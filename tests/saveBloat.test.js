@@ -1,11 +1,13 @@
 import { test, expect, describe } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { flatGame } from './helpers.js';
+import { setSetting } from '../js/simulation/settings.js';
 
 /** Flat game with a straight road and a queue of cars on it, so every tick sets `_key`/`_ahead`. */
 function trafficGame(seed = 4) {
   const g = flatGame(seed);
   const s = g.state;
+  setSetting(s, 'townTraffic', true); // private cars are off by default; this fixture needs them
   g.buildRoad(10, 20, 40, 20);
   const W = s.map.width;
   const path = [];

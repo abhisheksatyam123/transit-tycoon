@@ -2,6 +2,7 @@
 import { describe, test, expect } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { serializeState, serializeStateAsync } from '../js/simulation/save.js';
+import { setSetting } from '../js/simulation/settings.js';
 
 describe('time-sliced save', () => {
   test('async output === sync output on a small random world', async () => {
@@ -16,6 +17,7 @@ describe('time-sliced save', () => {
     const { loadMoscowData } = await import('../js/simulation/scenarios/moscowRegistry.js');
     await loadMoscowData();
     const g = Game.create({ seed: 1, scenario: 'moscow' });
+    setSetting(g.state, 'townTraffic', true); // private cars are off by default
     g.stepDays(5);
     expect(g.state.traffic.cars.length).toBeGreaterThan(0);
     const sync = serializeState(g.state);

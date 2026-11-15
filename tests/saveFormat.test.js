@@ -2,6 +2,7 @@ import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data 
 import { test, expect, describe } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
+import { setSetting } from '../js/simulation/settings.js';
 
 // Legacy scenario format: tiles compacted by dropping default-valued fields (pre tiles-rle-v1 saves).
 const TILE_DEFAULTS = { terrain: 'grass', height: 0, rail: 0, road: 0, building: null, owner: null };
@@ -53,6 +54,7 @@ describe('save format', () => {
   });
   test('packed traffic cars and station parcels round-trip exactly (scratch fields dropped)', () => {
     const g = Game.create({ scenario: 'moscow', seed: 1 });
+    setSetting(g.state, 'townTraffic', true); // private cars are off by default
     g.stepDays(5);
     expect(g.state.traffic.cars.length).toBeGreaterThan(0);
     const st = g.state;
