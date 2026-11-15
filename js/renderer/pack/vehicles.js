@@ -274,8 +274,8 @@ export function vehicleColour(livery, index) {
 }
 
 /**
- * Draw one OpenGFX vehicle. Sprites are anchored at the tile's top corner (like ground sprites),
- * so the tile centre (sx, sy) maps to top (sx, sy - HALF_H).
+ * Draw one OpenGFX vehicle. Road/rail sprites are centred on the vehicle's tile-centre ground point (sx, sy);
+ * aircraft (kind 'air') keep the top-corner anchor (sy - HALF_H).
  * @param {CanvasRenderingContext2D} ctx
  * @param {'loco'|'wagon'|'bus'|'truck'|'car'|'air'} kind
  * @param {string} model
@@ -294,7 +294,8 @@ function drawPackVehicle(ctx, kind, model, dir, sx, sy, opt = {}) {
   if (id === undefined || !pack.sprites[id]) return false;
   const colour = opt.colour || DEFAULT_CC;
   if (kind === 'air') return blitPack(ctx, id, sx, sy - HALF_H, colour);
-  return drawScaled(ctx, pack, id, colour, sx, sy - HALF_H);
+  // road/rail: sx,sy is the vehicle's ground point (tile centre); the sprite is centred on its origin, so no lift
+  return drawScaled(ctx, pack, id, colour, sx, sy);
 }
 
 /** Road/rail vehicles are drawn at this fraction of OpenGFX size so they fit one lane. */
