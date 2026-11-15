@@ -9,17 +9,21 @@ import { num } from '../format.js';
  * Key/value grid whose values can be updated in place.
  * @param {HTMLElement} parent
  * @param {string[]} labels
- * @returns {Record<string,(v:string|number)=>void>} setters keyed by label
+ * @returns {Record<string,(v:string|number)=>void> & {cells?: Record<string,HTMLElement>}} setters keyed by label; `.cells` holds the value elements
  */
 export function kvGrid(parent, labels) {
   const grid = el('div.kv-grid');
   /** @type {Record<string,(v:any)=>void>} */
   const set = {};
+  /** value cells by label (non-enumerable, so callers that walk the setters never see it) */
+  const cells = {};
   for (const l of labels) {
     const v = el('span.kv-value.mono');
     grid.append(el('span.kv-label', { text: l }), v);
     set[l] = (x) => setText(v, x);
+    cells[l] = v;
   }
+  Object.defineProperty(set, 'cells', { value: cells, enumerable: false });
   parent.appendChild(grid);
   return set;
 }

@@ -58,8 +58,8 @@ export function openVehicleDetail(app, id) {
     build(body, win) {
       app.renderer.overlay.selectedVehicleId = id;
       const set = kvGrid(body, ['State', 'Speed', 'Cargo', 'Load', 'Reliability', 'Age', 'Profit this year', 'Profit last year', 'Transfer credits', 'Value', 'Next order', 'Platform', 'Altitude', 'Service interval', 'Last service', 'Timetable']);
-      // U2: the State value cell gets a tone class (kvGrid builds it; this is its element)
-      const stateCell = [...body.querySelectorAll('.kv-label')].find((l) => l.textContent === 'State').nextElementSibling;
+      // U2: the State value cell gets a tone class (kvGrid exposes its value cells)
+      const stateCell = set.cells.State;
       const loadBar = bar(0);
       body.appendChild(loadBar);
       // OpenTTD VehicleDetailsWindow extra lines: only fields TT stores or derives from its models (vehicleSpec.js)
