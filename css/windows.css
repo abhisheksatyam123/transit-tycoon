@@ -223,3 +223,10 @@
 .news-item.news-off { opacity: 0.55; }
 /* Orders window: a stop that accepts none of the vehicle's cargo */
 .order-warn { color: #fbbf24; font-size: 0.85em; }
+
+/* U2 vehicle status */
+.state.st-good { color: #86efac; }
+.state.st-warn { color: #fbbf24; }
+.state.st-bad { color: #fca5a5; }
+.state.st-muted { color: var(--muted); }
+.table-row .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

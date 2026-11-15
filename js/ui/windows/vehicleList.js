@@ -15,6 +15,7 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
 import { wagonList } from '../../simulation/consist.js';
 import { cargoName } from '../cargo.js';
 import { bucketVehicles, sortBuckets, groupStatistics, groupKindLabel, GROUP_BY, BUCKET_SORTS } from '../vehicleGroupRows.js';
+import { vehicleStatusInfo } from '../vehicleStatus.js';
 
 /** Human label + css class for a vehicle state. */
 export const STATE_LABEL = {
@@ -378,8 +379,10 @@ export function openVehicleList(app) {
         }
         const v = item.v;
         setText(c[0], v.name);
-        setText(c[1], STATE_LABEL[v.state] || v.state);
-        c[1].className = 'state st-' + v.state;
+        const status = vehicleStatusInfo(v, app.game.state); // U2: plain-language text, tone drives the colour class
+        setText(c[1], status.text);
+        c[1].className = 'state st-' + status.tone;
+        c[1].title = status.detail || '';
         setText(c[2], money(v.profitThisYear));
         c[2].classList.toggle('neg', v.profitThisYear < 0);
         setText(c[3], money(v.profitLastYear));
