@@ -15,7 +15,7 @@ function stepsFor(hk) {
     ['Connect with rail', `Pick Rail (${kl(hk, 'tool:rail')}) and drag from one station end to the other. Track goes along x first, then y — drag several shorter pieces for curves. Green preview = OK (cost shown), red = blocked.`],
     ['Build a depot', `Pick Rail Depot (${kl(hk, 'tool:railDepot')}), press R until the exit faces your track, and place it next to the line so the exit connects.`],
     ['Buy a train', 'Click the depot → Buy vehicle. Choose an engine, Hopper Wagons for coal, and a few wagons.'],
-    ['Set orders', 'In the Orders window: Add order → click the mine station, then Add order → the power station. Set the mine order load to "Full load". Press Start.'],
+    ['Set orders', 'In the Orders window: + Add stop → click the mine station, then + Add stop → the power station. Set the mine order load to "Full load". Press Start.'],
     ['Earn money', `You are paid on delivery: farther and faster pays more. Watch income pop up and check Finances (${kl(hk, 'win:finances')}). Borrow if needed — interest is charged monthly.`],
     [`Goals (${kl(hk, 'win:goals')})`, null], // scenario-specific text: see goalsText()
     ['Grow', 'Run buses between two towns (Road, Bus Stop, Road Depot). Serving towns makes them grow. Deliver goods from secondary industries to towns.'],
