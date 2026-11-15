@@ -27,3 +27,11 @@ else stays default-preserving.
 
 Superseded default statements in older decision docs are listed in each doc under
 "Superseded 2026-11-14" and are not rewritten.
+
+## townTraffic save behaviour (2026-11-15)
+
+| Item | Decision | Basis |
+|---|---|---|
+| Saves that store `townTraffic` | Keep the saved value; no migration | `getSetting` (`js/simulation/settings.js:383-387`) honours stored keys. |
+| Saves without the key | Take the new default (off) | Same function falls back to `DEFAULT_SETTINGS`. |
+| SAVE_VERSION | No bump | No format change. |
