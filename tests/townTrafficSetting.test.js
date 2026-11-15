@@ -5,17 +5,18 @@ import { trafficTick } from '../js/simulation/traffic.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
 
 describe('townTraffic setting', () => {
-  it('defaults to true in DEFAULT_SETTINGS and fresh state', () => {
-    expect(DEFAULT_SETTINGS.townTraffic).toBe(true);
+  it('defaults to false in DEFAULT_SETTINGS and fresh state', () => {
+    expect(DEFAULT_SETTINGS.townTraffic).toBe(false);
     const game = Game.create({ seed: 1 });
-    expect(getSetting(game.state, 'townTraffic')).toBe(true);
+    expect(getSetting(game.state, 'townTraffic')).toBe(false);
   });
 
   it('when set to false, trafficTick clears existing cars and spawns 0 cars', () => {
     const game = Game.create({ seed: 1 });
+    setSetting(game.state, 'townTraffic', true); // default is off; enable explicitly to spawn cars
     const ctx = { state: game.state };
 
-    // Run a few ticks with default (true) to spawn cars
+    // Run a few ticks with townTraffic on to spawn cars
     for (let i = 0; i < 20; i++) {
       trafficTick(ctx);
     }

@@ -126,6 +126,6 @@ describe('generation is unchanged', () => {
     const g = Game.create({ seed: 1 });
     g.stepDays(60);
     const h = createHash('sha256').update(JSON.stringify(g.state)).digest('hex').slice(0, 16);
-    expect(h).toBe('385f87d0fd13ef1a');
+    expect(h).toBe('79e73526750be814');
   }, 30000);
 });

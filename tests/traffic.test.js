@@ -6,12 +6,16 @@ import { trafficCars, trafficStats } from '../js/simulation/traffic.js';
 import { trafficRefreshKey, TRAFFIC_REFRESH_TICKS } from '../js/ui/windows/traffic.js';
 import { TICKS_PER_DAY } from '../js/simulation/constants.js';
 import { LANE_CAPACITY, HISTORY_DAYS } from '../js/config/traffic.js';
+import { setSetting } from '../js/simulation/settings.js';
+
+// townTraffic defaults off (no ambient private cars); these simulation tests exercise car traffic, so enable it.
 
 function runDays(g, days) { g.stepDays(days); }
 
 describe('traffic simulation', () => {
   test('cars spawn in a generated world and complete trips', () => {
     const g = Game.create({ seed: 7 });
+    setSetting(g.state, 'townTraffic', true);
     runDays(g, 20);
     const st = g.state.traffic;
     expect(st.stats.tripsTotal + st.stats.failedTotal).toBeGreaterThan(0);
@@ -37,6 +41,7 @@ describe('traffic simulation', () => {
 
   test('a town cut off by removing a road produces failed trips', () => {
     const g = flatGame(9);
+    setSetting(g.state, 'townTraffic', true);
     const s = g.state;
     // two towns-worth of houses on a road segment; then cut the only road between them
     const town = s.towns[0];
@@ -57,6 +62,7 @@ describe('traffic simulation', () => {
 
   test('many cars on one road lower average speed ratio', () => {
     const g = flatGame(4);
+    setSetting(g.state, 'townTraffic', true);
     const s = g.state;
     g.buildRoad(10, 20, 40, 20);
     const W = s.map.width;
@@ -73,6 +79,7 @@ describe('traffic simulation', () => {
 
   test('120 days on 96x96 map completes the full workload', () => {
     const g = Game.create({ seed: 1 });
+    setSetting(g.state, 'townTraffic', true);
     const t0 = performance.now();
     runDays(g, 120);
     const ms = performance.now() - t0;

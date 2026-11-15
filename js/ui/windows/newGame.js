@@ -136,12 +136,13 @@ export function openNewGame(app) {
       const eras = /** @type {HTMLSelectElement} */ (el('select.input', null,
         el('option', { value: 'default', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
       const traffic = /** @type {HTMLSelectElement} */ (el('select.input', null,
-        el('option', { value: 'on', text: 'On (default)' }), el('option', { value: 'off', text: 'Off' })));
+        el('option', { value: 'off', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
       const largeHouses = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', checked: !!remembered.largeHouses, 'aria-label': 'Large houses' }));
       // Initial values follow the remembered Settings-window choices (carried over on start)
       extra.value = remembered.extraIndustries ? 'on' : 'default';
       farms.value = remembered.farmFields ? 'on' : 'default';
       eras.value = remembered.buildingEras ? 'on' : 'default';
+      traffic.value = 'off'; // townTraffic default off (no remembered pref for this key)
       ai.value = String(remembered.aiCompanies || 0);
       // T34 map generator options (OpenTTD genworld): default values reproduce the classic map
       const sel = (opts) => /** @type {HTMLSelectElement} */ (el('select.input', null, ...opts.map(([v, t]) => el('option', { value: v, text: t }))));
@@ -293,7 +294,7 @@ export function openNewGame(app) {
         else if (remembered.farmFields) settings.farmFields = false;
         if (eras.value === 'on') settings.buildingEras = true; // gap #31b opt-in
         else if (remembered.buildingEras) settings.buildingEras = false;
-        if (traffic.value === 'off') settings.townTraffic = false; // explicit off at new-game; default on unchanged
+        if (traffic.value === 'on') settings.townTraffic = true; // explicit on at new-game; default off
         if (largeHouses.checked) settings.largeHouses = true; // remembered via Settings; unticking overrides a remembered on
         else if (remembered.largeHouses) settings.largeHouses = false;
         if (Number(ai.value) > 0) settings.aiCompanies = Number(ai.value); // gap #25: only when > 0
