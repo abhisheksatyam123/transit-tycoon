@@ -277,3 +277,9 @@
 .order-row.cond .order-fields select { max-width: 130px; }
 /* empty list */
 .list.orders > .empty { padding: 10px; text-align: center; }
+/* U2 vehicle status */
+.state.st-good { color: #86efac; }
+.state.st-warn { color: #fbbf24; }
+.state.st-bad { color: #fca5a5; }
+.state.st-muted { color: var(--muted); }
+.table-row .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

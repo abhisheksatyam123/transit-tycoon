@@ -12,7 +12,7 @@ import { cargoSlices, currentOrder } from '../../simulation/orders.js';
 import { platformWarning } from '../../simulation/platformLength.js';
 import { findStation } from '../../simulation/state.js';
 import { openRename } from '../rename.js';
-import { STATE_LABEL } from './vehicleList.js';
+import { vehicleStatusInfo } from '../vehicleStatus.js';
 import { orderFlagText, hasTimetable, isDepotOrder } from '../../simulation/orders.js';
 import { getSetting } from '../../simulation/settings.js';
 import { consistMaxSpeedTiles } from '../../simulation/consist.js';
@@ -58,6 +58,8 @@ export function openVehicleDetail(app, id) {
     build(body, win) {
       app.renderer.overlay.selectedVehicleId = id;
       const set = kvGrid(body, ['State', 'Speed', 'Cargo', 'Load', 'Reliability', 'Age', 'Profit this year', 'Profit last year', 'Transfer credits', 'Value', 'Next order', 'Platform', 'Altitude', 'Service interval', 'Last service', 'Timetable']);
+      // U2: the State value cell gets a tone class (kvGrid builds it; this is its element)
+      const stateCell = [...body.querySelectorAll('.kv-label')].find((l) => l.textContent === 'State').nextElementSibling;
       const loadBar = bar(0);
       body.appendChild(loadBar);
       // OpenTTD VehicleDetailsWindow extra lines: only fields TT stores or derives from its models (vehicleSpec.js)
@@ -179,7 +181,10 @@ export function openVehicleDetail(app, id) {
         if (!v) { win.close(); return; }
         win.setTitle(v.name);
         paintUpdate(v);
-        set['State'](v.ubHold ? 'Waiting to unbunch' : (STATE_LABEL[v.state] || v.state));
+        const status = vehicleStatusInfo(v, g().state); // U2: plain-language status (destination, reason, progress)
+        set['State'](status.text);
+        stateCell.className = 'kv-value mono state st-' + status.tone;
+        stateCell.title = status.detail || '';
         // wagonSpeedLimits (off by default): show the effective consist cap when a wagon limits the train.
         const capTiles = v.kind === 'train' ? consistMaxSpeedTiles(g().state, v) : v.maxSpeed;
         const limLabel = v.engines && v.engines.length ? ' (engine limit)' : ' (wagon limit)';
