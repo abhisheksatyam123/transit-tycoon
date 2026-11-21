@@ -50,6 +50,11 @@ export function createCityHud(app, hostEl = null) {
     return { btn, lbl };
   };
 
+  // `app.open` opens a named window; older call sites used `app.openWindow`, which App never had
+  const openWin = (name) => {
+    if (typeof app?.open === 'function') app.open(name);
+    else if (typeof app?.openWindow === 'function') app.openWindow(name);
+  };
   const pClock = makePill('Time of day & weather (click to toggle Day/Night lighting)', () => {
     if (app?.renderer) {
       const on = toggleDayNight(app.renderer);
@@ -57,16 +62,16 @@ export function createCityHud(app, hostEl = null) {
     }
   });
   const pHappy = makePill('Citizen Happiness (click to open Construction Hub)', () => {
-    app?.openWindow?.('construction');
+    openWin('construction');
   });
   const pResearch = makePill('Active Research & Education (click to open Tech Tree)', () => {
-    app?.openWindow?.('supplyChain');
+    openWin('supplyChain');
   });
   const pSupply = makePill('Supply Chain Status (click to open Supply & Tech)', () => {
-    app?.openWindow?.('supplyChain');
+    openWin('supplyChain');
   });
   const pWorkers = makePill('Purposeful Traffic & Parallel Worker Threads (click to open Workers)', () => {
-    app?.openWindow?.('simWorkers');
+    openWin('simWorkers');
   });
   const pEvent = makePill('Active City Event', () => {
     const ev = app?.game?.getActiveCityEvent?.();

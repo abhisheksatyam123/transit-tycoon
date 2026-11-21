@@ -22,6 +22,7 @@ import { metroEntranceSprite } from '../sprites/metro.js';
 import { blit, makeSprite } from '../sprites/canvas.js';
 import { modernRoads, junctionSprite } from '../net/roadStyle.js';
 import { svgJunctionSprite, svgCrossingRoadArt, svgDeckRoadArt, svgCanvasReady } from '../svg/roadSvg.js';
+import { vectorPlatformSprite, stationVectorActive } from '../svg/stationSvg.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { tunnelPortalSprite } from '../sprites/tunnelPortal.js';
 import { straightAxis } from '../../simulation/network.js';
@@ -209,6 +210,13 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
     return drawTransportBase(ctx, { ...tile, [tile.overBridge]: 0, bridgeDeck: undefined, overBridge: undefined }, sx, sy, c, map, x, y);
   }
   if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawLandBridgeDeck in objects pass
+  // vector rail platforms (svg/stationSvg.js): drawn before the smooth-net early-out so a station
+  // tile always keeps its raised platforms, white edge line and tactile strip. Null = classic.
+  const bld = tile.building;
+  if (bld && bld.type === 'station' && bld.kind === 'rail' && !(bld.metro && tile.tunnel)) {
+    const sp = vectorPlatformSprite(bld.axis === 'y' ? 'y' : 'x');
+    if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
+  }
   // smooth net ribbons draw this road/rail surface (drawNetTile); terrain already drew the ground
   if (map && netDrawsSurface(map, tile, x, y)) return;
   const b = tile.building;
@@ -222,6 +230,16 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
     if (sp) drawSloped(ctx, sp, sx, sy, c);
     else if (tile.road | 0) drawTransportRoad(ctx, tile, sx, sy, c, map, x, y);
     return;
+  }
+  // vector road surface under bus / truck / tram stops (same SVG ribbons as the adjacent road, so
+  // the stop tile does not break the vector road look). Null / classic style falls through below.
+  if (b && b.type === 'station' && (b.kind === 'bus' || b.kind === 'truck' || b.kind === 'tram')
+      && stationVectorActive() && modernRoads() && svgCanvasReady() && tile.terrain !== 'water'
+      && tile.bridgeDeck === undefined && !tile.gradeSep && !tile.tunnel) {
+    const mask = (tile.road | 0) || (b.axis === 'y' ? 5 : 10);
+    const st = { paved: (tile.avenue | 0) > 0 || tile.owner === 'town', cls: tile.avenue | 0, hwy: tile.highway === 1 };
+    const sp = svgJunctionSprite(mask, st, makeSprite, null, junctionT0(map, x, y, mask));
+    if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
   }
   // monorail / maglev track (tile.trk) has no OpenGFX sprite: skip the pack rail art, draw the procedural track
   const barred = !!barredSet && !!map && isLevelCrossing(tile) && barredSet.has(y * map.width + x);

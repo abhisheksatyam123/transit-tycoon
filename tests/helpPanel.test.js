@@ -3,7 +3,7 @@
  */
 import { describe, test, expect, afterEach } from 'bun:test';
 import {
-  HELP_DISMISSED_KEY, helpDismissed, dismissHelp, gettingStartedSteps, gettingStartedControls,
+  HELP_DISMISSED_KEY, helpDismissed, dismissHelp, gettingStartedSteps, gettingStartedControls, isCompactScreen,
 } from '../js/ui/windows/gettingStarted.js';
 import { GOALS_DISMISSED_KEY, maybeOpenGoals } from '../js/ui/goalsAutoOpen.js';
 import { effectiveKeys } from '../js/ui/hotkeys.js';
@@ -56,6 +56,14 @@ describe('getting-started hint', () => {
     }
     expect(calls).toEqual(['open:industries', 'tool:rail', 'tool:station', 'open:vehicles', 'open:goals']);
     expect(gettingStartedControls(hk).length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('isCompactScreen rolls the hint up only on phones/short screens', () => {
+    const mq = (matches) => (q) => ({ matches: q === '(max-width: 640px), (max-height: 500px)' ? matches : false });
+    expect(isCompactScreen(mq(true))).toBe(true);
+    expect(isCompactScreen(mq(false))).toBe(false);
+    expect(isCompactScreen(undefined)).toBe(false);
+    expect(isCompactScreen(() => { throw new Error('blocked'); })).toBe(false);
   });
 });
 

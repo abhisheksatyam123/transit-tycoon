@@ -400,5 +400,11 @@
   line-height: 1.4;
 }
 @media (max-width: 640px), (max-height: 500px) {
-  .win.getting-started .win-body { max-height: 60vh; }
+  /* Phones/short screens: the first-run hint is a compact sheet tucked under the
+     Quick Start pill (which sits at the top-right). It opens rolled up to its title
+     bar; expanding it scrolls the body inside ~30vh so the map stays visible. */
+  .win.getting-started { top: 88px !important; }
+  .win.getting-started.shaded { width: auto !important; }
+  .win.getting-started .win-body { max-height: 30vh; }
+  .win.getting-started .win-stick { display: none; }
 }

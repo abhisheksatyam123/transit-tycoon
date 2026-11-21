@@ -85,11 +85,20 @@ export function gettingStartedControls(hk) {
   ];
 }
 
+/** True on phones/short screens, where the hint opens rolled up as a compact sheet. */
+export function isCompactScreen(mq = globalThis.window?.matchMedia) {
+  try {
+    return !!mq?.('(max-width: 640px), (max-height: 500px)')?.matches;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * @param {import('../app.js').App} app
  */
 export function openGettingStarted(app) {
-  return app.wm.open('gettingStarted', {
+  const win = app.wm.open('gettingStarted', {
     title: 'Getting started',
     width: 360,
     className: 'getting-started',
@@ -147,4 +156,7 @@ export function openGettingStarted(app) {
       ));
     },
   });
+  // Phones/short screens: start rolled up so the map, Quick Start pill and HUD stay visible.
+  if (win && isCompactScreen()) win.setShaded?.(true);
+  return win;
 }

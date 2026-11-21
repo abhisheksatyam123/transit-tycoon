@@ -38,6 +38,7 @@ import { drawOgfxTrees } from '../pack/trees.js';
 import { drawVectorTrees } from '../svg/treeSvg.js';
 import { vectorVehicleSprite } from '../svg/vehicleSvg.js';
 import { vectorIndustryTile } from '../svg/industrySvg.js';
+import { vectorRailStationSprite, vectorStopSprite } from '../svg/stationSvg.js';
 import { drawObjectTile } from '../pack/objects2.js';
 
 /** Array memos for the hottest sprites (avoid string keys per tile per frame). */
@@ -154,6 +155,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       return piece;
     }
     case 'station':
+      let vsp = null;
       if (b.kind === 'dock') {
         if (packActive() && waterAt) { // quay faces the water side (OpenTTD FLAT_X for N/S water, FLAT_Y for E/W)
           const ns = waterAt(0, -1) || waterAt(0, 1);
@@ -171,6 +173,10 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
         return null;
       }
       if (b.kind === 'rail' && b.metro && tile.tunnel) blit(ctx, metroEntranceSprite(b.axis === 'y' ? 'y' : 'x', b.color), sx, sy);
+      // vector station art (svg/stationSvg.js): canopies / station house and stop shelters.
+      // Airports, docks, waypoints, buoys and metro entrances stay on their classic sprites.
+      else if (b.kind === 'rail' && (vsp = vectorRailStationSprite(tile, b, stationTint(b)))) blit(ctx, vsp, sx, sy);
+      else if ((b.kind === 'bus' || b.kind === 'truck' || b.kind === 'tram') && (vsp = vectorStopSprite(b, stationTint(b)))) blit(ctx, vsp, sx, sy);
       else if (b.kind === 'rail' && b.style === 'brick' && packActive()) return null; // OpenGFX station building drawn by transport layer
       else if (b.kind === 'rail') blit(ctx, railStationCanopy(b.axis === 'y' ? 'y' : 'x', stationTint(b), b.style || null), sx, sy);
       else blit(ctx, roadStopSprite(b.kind === 'truck' ? 'truck' : b.kind === 'tram' ? 'tram' : 'bus', b.axis === 'y' ? 'y' : 'x', stationTint(b), b.style || null), sx, sy);

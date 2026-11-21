@@ -154,7 +154,7 @@ export function openConstructionManager(app) {
       });
       const btnSupplyWin = el('button.btn.sm', {
         type: 'button', text: 'Supply & Tech',
-        onclick: () => app.openWindow?.('supplyChain'),
+        onclick: () => (app.open ?? app.openWindow)?.('supplyChain'),
       });
       const btnMetro = el('button.btn.sm', {
         type: 'button', text: 'Metro Lines',
@@ -171,11 +171,11 @@ export function openConstructionManager(app) {
       const happyBadge = el('span.small', { style: { marginLeft: '4px', fontWeight: '600' }, text: '' });
       const btnWorkersWin = el('button.btn.sm', {
         type: 'button', text: 'Workers',
-        onclick: () => app.openWindow?.('simWorkers'),
+        onclick: () => (app.open ?? app.openWindow)?.('simWorkers'),
       });
       const btnTrafficWin = el('button.btn.sm', {
         type: 'button', text: 'Traffic Monitor',
-        onclick: () => app.openWindow?.('traffic'),
+        onclick: () => (app.open ?? app.openWindow)?.('traffic'),
       });
       modeRow.append(stagedLbl, congLbl, btnMetro, btnHeat, btnLens, btnEnv, btnDayNight, btnWeather, btnUndo, btnSupplyWin, btnWorkersWin, btnTrafficWin, happyBadge);
 

@@ -35,16 +35,33 @@
   }
 }
 
-/* phones: minimap (~116px) sits bottom-right, so the HUD floats above it at full width */
+/* phones: minimap (~116px) sits bottom-right, so the HUD floats above it at full width.
+ * Only a prioritised subset is shown (time+weather, happiness, cars); research,
+ * supply and worker pills would overflow the strip off the right edge. */
 @media (max-width: 640px) {
   #city-hud {
-    left: 8px;
-    right: 8px;
+    left: 50%;
+    right: auto;
     bottom: 104px;
-    transform: none;
-    width: auto;
-    max-width: none;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 16px);
+    gap: 4px;
+    padding: 3px 6px;
   }
+  #city-hud > .city-pill:nth-child(3),
+  #city-hud > .city-pill:nth-child(4) { display: none; }
+  #city-hud .city-pill {
+    padding: 3px 6px;
+    gap: 3px;
+    font-size: 10px;
+  }
+  /* dots double the pills' width budget; the tone is already in border/text colour */
+  #city-hud .city-pill .pill-dot { display: none; }
+  /* long labels (e.g. "1234 cars · 8T") shrink with an ellipsis instead of
+     pushing a pill past the strip's right edge */
+  #city-hud > .city-pill { flex-shrink: 1; min-width: 0; }
+  #city-hud .city-pill .mono { overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* landscape phones / short screens: minimap hidden (main.css), so use the full width */
