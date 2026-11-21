@@ -46,3 +46,8 @@ export function nearestTown(state, x, y) {
   }
   return best;
 }
+
+/** True when a station consists solely of buoy tiles. */
+export function isBuoyStation(st) {
+  return !!st && st.tiles.length > 0 && st.tiles.every((p) => p.kind === 'buoy');
+}

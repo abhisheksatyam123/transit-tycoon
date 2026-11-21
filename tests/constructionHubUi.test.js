@@ -1,0 +1,63 @@
+/** Unified Construction Hub UI tests: verifies every hub tool ID matches a registered tool + staged drag wiring. */
+import { test, expect, describe } from 'bun:test';
+import { CONSTRUCTION_HUB_TABS } from '../js/ui/windows/constructionManager.js';
+import { createTools } from '../js/ui/tools/index.js';
+import { createRoadTool } from '../js/ui/tools/road.js';
+import { createRailTool } from '../js/ui/tools/rail.js';
+import { flatGame } from './helpers.js';
+import { setSetting } from '../js/simulation/settings.js';
+
+describe('construction hub UI', () => {
+  test('every tool in CONSTRUCTION_HUB_TABS is registered in createTools()', () => {
+    const dummyApp = { game: flatGame(), renderer: { overlay: {} }, ui: {}, setTool() {}, exec(fn) { return fn(); } };
+    const registered = createTools(dummyApp);
+    const hubTools = CONSTRUCTION_HUB_TABS.flatMap((t) => t.tools || []);
+    expect(hubTools.length).toBeGreaterThanOrEqual(30);
+    for (const item of hubTools) {
+      expect(registered[item.id]).toBeDefined();
+    }
+  });
+
+  test('road and rail tools queue staged construction jobs when stagedConstruction setting is enabled', () => {
+    const g = flatGame();
+    setSetting(g.state, 'stagedConstruction', true);
+    let lastResult = null;
+    const app = {
+      game: g,
+      renderer: { overlay: {} },
+      ui: { updateHint() {}, refreshToolbar() {} },
+      exec(res) { lastResult = typeof res === 'function' ? res() : res; return lastResult; },
+      play() {},
+      toast() {},
+    };
+    const roadTool = createRoadTool(app);
+    roadTool.down({ x: 10, y: 10 });
+    roadTool.up({ x: 13, y: 10 });
+    expect(lastResult && lastResult.ok).toBe(true);
+    expect(g.listConstructionJobs().jobs.length).toBe(1);
+    expect(g.listConstructionJobs().jobs[0].kind).toBe('road');
+
+    const railTool = createRailTool(app);
+    railTool.down({ x: 10, y: 14 });
+    railTool.up({ x: 13, y: 14 });
+    expect(lastResult && lastResult.ok).toBe(true);
+    expect(g.listConstructionJobs().jobs.length).toBe(2);
+    expect(g.listConstructionJobs().jobs[1].kind).toBe('rail');
+  });
+  test('road and rail line tools expose clickable getOptions/setOption controls for geometry, elevation, highway, and rail tier', () => {
+    const g = flatGame();
+    const app = { game: g, renderer: { overlay: {} }, ui: { updateHint() {} }, railSel: 0 };
+    const road = createRoadTool(app);
+    road.setOption('shape', 'curve');
+    road.setOption('railMode', 'bridge');
+    road.setOption('highway', true);
+    expect(road.getOptions()).toMatchObject({ layer: 'road', shape: 'curve', railMode: 'bridge', highway: true });
+
+    const rail = createRailTool(app);
+    rail.setOption('shape', 'diag');
+    rail.setOption('railMode', 'tunnel');
+    rail.setOption('railSel', 'electric');
+    expect(rail.getOptions()).toMatchObject({ layer: 'rail', shape: 'diag', railMode: 'tunnel', railSel: 'electric' });
+  });
+
+});

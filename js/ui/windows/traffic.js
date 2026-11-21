@@ -1,3 +1,4 @@
+import { getTrafficPurposeSummary } from '../../simulation/purposefulTraffic.js';
 /**
  * Traffic Monitor window: live KPIs, 90-day history chart, congested roads, per-town table,
  * and renderer toggles (traffic heatmap, cars). Refresh is cheap: it reads cached stats.
@@ -86,7 +87,7 @@ export function openTraffic(app) {
           return null;
         }
       };
-      const kpiLabels = ['Active cars', 'Trips today', 'Trips total', 'Failed today', 'Failed total', 'Aborted (stuck)', 'Suppressed (no room)', 'Avg speed', 'Avg trip (days)', 'Congested tiles'];
+      const kpiLabels = ['Active cars', 'Trips today', 'Trips total', 'Failed today', 'Failed total', 'Aborted (stuck)', 'Suppressed (no room)', 'Shifted to transit', 'Avg speed', 'Avg trip (days)', 'Congested tiles'];
       const set = kvGrid(body, kpiLabels);
 
       const cv = /** @type {HTMLCanvasElement} */ (el('canvas', { width: 380, height: 90, style: { width: '100%', height: '90px' } }));
@@ -105,10 +106,18 @@ export function openTraffic(app) {
 
       const congList = el('div.list');
       const townWrap = el('div.table-wrap');
-      body.append(na, toggles, cv, legend, heading('Top congested roads'), congList, heading('Towns'), townWrap);
+      const purposeList = el('div.small', { style: { marginTop: '6px' } });
+            body.append(na, toggles, cv, legend, heading('Top congested roads'), congList, heading('Towns'), townWrap, heading('Traffic by Purpose'), purposeList);
       let sig = '';
 
       return () => {
+        const ps = getTrafficPurposeSummary(app.game.state);
+        purposeList.innerHTML = '';
+        for (const row of ps.rows) {
+          purposeList.append(el('div', {
+            text: `${row.label}: ${row.active} active | ${row.completed} arrived | ${row.aborted} jammed` + (row.cargoDelivered ? ` | ${row.cargoDelivered} cargo` : '') + (row.rpEarned ? ` | +${row.rpEarned} RP` : ''),
+          }));
+        }
         const st = get();
         na.style.display = st ? 'none' : '';
         if (!st) { setText(na, 'Traffic not available'); return; }
@@ -122,6 +131,7 @@ export function openTraffic(app) {
         set['Failed total'](num(st.failedTotal ?? 0));
         set['Aborted (stuck)'](num(st.abortedTotal ?? 0));
         set['Suppressed (no room)'](num(st.suppressedTotal ?? 0));
+        set['Shifted to transit'](num(st.shiftedTotal ?? 0));
         set['Avg speed'](pct(ratio, true));
         set['Avg trip (days)'](((ticks || 0) / 30).toFixed(1));
         set['Congested tiles'](num(st.congestedTiles ?? s.congestedTiles ?? 0));

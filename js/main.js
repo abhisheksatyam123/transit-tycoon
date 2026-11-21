@@ -1,3 +1,13 @@
+import { createCityHud } from './ui/cityHud.js';
+import { createCommandPalette } from './ui/commandPalette.js';
+import { createQuickStartGuide } from './ui/quickStartGuide.js';
+import { createAsyncTrafficRouter } from './workers/trafficRouteQueue.js';
+import { setExternalRouteCache } from './simulation/trafficRouting.js';
+import { setCachedEnvMap } from './simulation/cityServices.js';
+import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/minimapLenses.js';
+import { createCitySoundscape } from './ui/soundscape.js';
+import { createSimWorkerPool } from './workers/simPool.js';
+import { toggleEnvironmentOverlay } from './renderer/layers/environmentOverlay.js';
 /**
  * Entry point: creates/loads the Game, wires renderer, minimap, UI and the game loop.
  * Globals: `window.__game` (debug handle to the current Game instance) and
@@ -22,7 +32,7 @@ import { saveToSlotAsync, saveToSlot, readSlot, slotMeta } from './ui/storage.js
 import { lockAutosaveSlot, autosaveSlotLocked } from './ui/autosaveGuard.js';
 import { AUTOSAVE_SLOTS, advanceAutosaveCounter, autosaveIntervalMs, loadAutosavePrefs, pickAutosaveSlot } from './ui/autosavePrefs.js';
 import { cargoColorMap } from './ui/cargo.js';
-import { installAudioUnlock } from './audio/sfx.js';
+import { installAudioUnlock, isMuted } from './audio/sfx.js';
 import { TOOL_BUTTONS } from './ui/toolbar.js';
 import { runWithLoading, buildingLabel } from './ui/loading.js';
 import { createGameFast } from './ui/scenarioSnapshot.js';
@@ -32,6 +42,8 @@ import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
 import { maybeOpenGoals } from './ui/goalsAutoOpen.js';
+import { goalSnapshot } from './simulation/goals.js';
+import { SCENARIOS } from './simulation/scenarios/index.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
@@ -58,8 +70,9 @@ function scenarioFromUrl() {
 async function initialGame() {
   const req = scenarioFromUrl();
   if (req) {
+    const sc = SCENARIOS.find((s) => s.id === req.scenario);
     const game = await runWithLoading(buildingLabel(req.scenario), () =>
-      createGameFast({ scenario: req.scenario, seed: req.seed }));
+      createGameFast({ ...(sc?.defaults || {}), scenario: req.scenario, seed: req.seed }));
     return { game, restored: false, scenario: true, bootLoadError: null };
   }
   const clim = new URLSearchParams(location.search).get('climate');
@@ -208,6 +221,52 @@ async function main() {
   renderer.resize();
   const minimap = new Minimap(/** @type {HTMLCanvasElement} */ ($('minimap')), renderer);
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });
+  app.simPool = createSimWorkerPool();
+  app.trafficRouter = createAsyncTrafficRouter(app.simPool);
+  setExternalRouteCache((sx, sy, gx, gy, tick) => app.trafficRouter.getCachedRoute(sx, sy, gx, gy, tick));
+  const countCompletedGoals = (st) => {
+    const scenDone = goalSnapshot(st).completed || 0;
+    const randDone = st?.randomGoals?.done?.length || 0;
+    return scenDone + randDone;
+  };
+  const supplyMilestoneTier = (st) => {
+    const vals = Object.values(st?.supplyChain?.totalProduced || {});
+    let total = 0;
+    for (let i = 0; i < vals.length; i++) {
+      const n = Number(vals[i]);
+      if (Number.isFinite(n)) total += n;
+    }
+    return Math.floor(total / 50);
+  };
+  app.simCache = {
+    envTick: -999, envBusy: false,
+    routeTick: -999, routeBusy: false,
+    hudAt: 0,
+    unlockedTechs: game.state.research?.unlocked?.length || 0,
+    completedBlds: (game.state.cityBuildings || []).filter((b) => b.stage === 3).length,
+    completedGoals: countCompletedGoals(game.state),
+    supplyTier: supplyMilestoneTier(game.state),
+  };
+  const cityHud = createCityHud(app, $('viewport'));
+  app.commandPalette = createCommandPalette(app, document.body);
+  app.quickStart = createQuickStartGuide(app, $('viewport'));
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+      e.preventDefault();
+      app.commandPalette.toggle();
+    }
+  });
+  minimap.lensOverlayDraw = drawMinimapLensOverlay;
+  minimap.alertHitTest = (st, lens, mx, my, cw, ch) => {
+    const hit = hitTestMinimapAlert(st, lens, mx, my, cw, ch);
+    if (hit) app.toast(`Jumped to ${hit.label}`, hit.kind === 'jam' ? 'warn' : 'info');
+    return hit;
+  };
+  mountMinimapLensBar($('minimap-wrap'), minimap, app);
+  app.soundscape = createCitySoundscape();
+  const unlockSoundscape = () => app.soundscape.unlock();
+  window.addEventListener('pointerdown', unlockSoundscape, { once: true });
+  window.addEventListener('keydown', unlockSoundscape, { once: true });
   if (bootLoadError) {
     const msg = bootLoadError && bootLoadError.message ? bootLoadError.message : 'invalid data';
     app.toast('Autosave could not be loaded (' + msg + '). Starting a new game; the autosave slot will not be overwritten this session.', 'error', false, 12000);
@@ -255,6 +314,9 @@ async function main() {
     pause: () => app.togglePause(),
     metroOverlay: () => { app.renderer.showMetro = !app.renderer.showMetro; },
     linkOverlay: () => { toggleLinkOverlay(app.renderer); app.ui.refreshToolbar(); },
+    bottlenecks: () => { toggleBottlenecks(app.renderer); app.ui.refreshToolbar(); },
+    environmentOverlay: () => { const m = toggleEnvironmentOverlay(app.renderer); app.toast(`Environment overlay: ${m || 'off'}`, 'info'); app.ui.refreshToolbar(); },
+    undoBuild: () => { const res = app.game.undoLastBuild(); app.toast(res.ok ? `Undid ${res.label}` : (res.error || 'Nothing to undo'), res.ok ? 'good' : 'warn'); },
     graphics: () => togglePack(renderer),
     sound: () => toolbar.toggleSound(),
     screenshot: () => screenshotCanvas(renderer).then((name) => app.toast(`Saved ${name}`, 'good'), (e) => app.toast('Screenshot failed: ' + (e && e.message ? e.message : e), 'error')),
@@ -284,10 +346,57 @@ async function main() {
     frame(dt, now) {
       input.update(dt);
       app.updateFollow();
+      const envOverlayOn = Boolean(renderer.overlay?.environment);
+      const envInterval = envOverlayOn ? 24 : 48;
+      const envRelevant = envOverlayOn || Boolean(app.game.state.cityBuildings?.length || app.game.state.traffic);
+      if (envRelevant && app.simPool && !app.simCache.envBusy && (app.game.state.tick - app.simCache.envTick) >= envInterval) {
+        app.simCache.envBusy = true;
+        const targetState = app.game.state;
+        const targetTick = targetState.tick;
+        app.simPool.computeEnvironmentParallel(targetState).then((envMap) => {
+          if (envMap) {
+            setCachedEnvMap(targetState, envMap, targetTick);
+            if (renderer.overlay) renderer.overlay.envMap = envMap;
+          }
+          app.simCache.envTick = targetTick;
+        }).catch(() => {}).finally(() => { app.simCache.envBusy = false; });
+      }
       renderer.render(dt);
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
       minimap.draw(now);
+      if (app.trafficRouter && !app.simCache.routeBusy && app.game.state.traffic && (app.game.state.tick - app.simCache.routeTick) >= 48) {
+        app.simCache.routeBusy = true;
+        const rtTick = app.game.state.tick;
+        app.trafficRouter.prefetchTownRoutes(app.game.state, 24).then(() => {
+          app.simCache.routeTick = rtTick;
+        }).catch(() => {}).finally(() => { app.simCache.routeBusy = false; });
+      }
+      if (now - app.simCache.hudAt >= 250) {
+        app.simCache.hudAt = now;
+        cityHud.update();
+        if (app.soundscape) {
+          app.soundscape.update({
+            weather: app.game.getWeatherState(),
+            timeOfDay: app.game.getTimeOfDay(),
+            zoom: renderer.camera.zoom,
+            activeCars: app.game.state.traffic?.cars?.length || 0,
+            muted: isMuted(),
+          });
+          const curTechs = app.game.state.research?.unlocked?.length || 0;
+          if (curTechs > app.simCache.unlockedTechs) app.soundscape.playChime('tech_unlock');
+          app.simCache.unlockedTechs = curTechs;
+          const curBlds = (app.game.state.cityBuildings || []).filter((b) => b.stage === 3).length;
+          if (curBlds > app.simCache.completedBlds) app.soundscape.playChime('building_complete');
+          app.simCache.completedBlds = curBlds;
+          const curGoals = countCompletedGoals(app.game.state);
+          if (curGoals > app.simCache.completedGoals) app.soundscape.playChime('goal_complete');
+          app.simCache.completedGoals = curGoals;
+          const curSupplyTier = supplyMilestoneTier(app.game.state);
+          if (curSupplyTier > app.simCache.supplyTier) app.soundscape.playChime('supply_milestone');
+          app.simCache.supplyTier = curSupplyTier;
+        }
+      }
       if (renderer.showLinks) syncLinkLegend(renderer); // legend follows the minimap rect each frame
       // OpenTTD gui.autosave_interval: real-time periodic save to 'autosave' slot (game setting)
       {

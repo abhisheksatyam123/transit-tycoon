@@ -1,7 +1,9 @@
 // Verifies every .js file parses (syntax) and every relative ES import resolves to a file that exports the imported names.
 import { readdirSync, readFileSync, existsSync, statSync } from 'fs';
 import { join, dirname, resolve, relative } from 'path';
-const root = resolve(import.meta.dir, '..');
+import { fileURLToPath } from 'url';
+const __dir = import.meta.dir || dirname(fileURLToPath(import.meta.url));
+const root = resolve(__dir, '..');
 const files = [];
 (function walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (f === 'node_modules' || f.startsWith('.')) continue; statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') && files.push(p); } })(root);
 const exportsOf = (p) => { const s = readFileSync(p, 'utf8'); const names = new Set();

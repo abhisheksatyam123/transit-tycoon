@@ -33,6 +33,9 @@ export class Minimap {
     this.base = document.createElement('canvas');
     this.lastBase = -Infinity;
     this.dragging = false;
+    this.lens = 'default';
+    this.lensOverlayDraw = null;
+    this.alertHitTest = null;
     canvas.addEventListener('pointerdown', (e) => { this.dragging = true; canvas.setPointerCapture(e.pointerId); this.jump(e); });
     canvas.addEventListener('pointermove', (e) => { if (this.dragging) this.jump(e); });
     canvas.addEventListener('pointerup', () => { this.dragging = false; });
@@ -57,6 +60,14 @@ export class Minimap {
     const rect = this.canvas.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) * this.canvas.width) / rect.width;
     const my = ((e.clientY - rect.top) * this.canvas.height) / rect.height;
+    if (this.alertHitTest) {
+      const st = this.renderer.game.state;
+      const hit = this.alertHitTest(st, this.lens, mx, my, this.canvas.width, this.canvas.height);
+      if (hit) {
+        this.renderer.camera.centerOn(hit.x, hit.y);
+        return;
+      }
+    }
     const { s, ox, oy } = this.layout();
     const a = (mx - ox) / s, b = (2 * (my - oy)) / s; // a = x - y, b = x + y
     this.renderer.camera.centerOn((a + b) / 2, (b - a) / 2);
@@ -126,7 +137,7 @@ export class Minimap {
     // covers the sim tick, camera, canvas size and the overlay flags; the base is rebuilt above.
     const R = this.renderer, cam = R.camera, st = R.game.state;
     const key = [st.tick, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, canvas.width, canvas.height,
-      R.showMetro ? 1 : 0, R.showLinks ? 1 : 0, R.linkCargos, this.base.width].join('|');
+      R.showMetro ? 1 : 0, R.showLinks ? 1 : 0, R.linkCargos, this.lens, this.base.width].join('|');
     // the key misses edits made while paused (tick unchanged): repaint at least every 250 ms
     if (key === this._key && st === this._state && now - this._paintT < 250) return;
     this._key = key; this._state = st; this._paintT = now;
@@ -177,6 +188,7 @@ export class Minimap {
     }
     // viewport rectangle: world-screen -> minimap is a uniform scale k = s / HALF_W
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.lensOverlayDraw) this.lensOverlayDraw(ctx, st, this.lens, canvas.width, canvas.height, st.tick);
     const r = this.renderer.camera.worldRect(0);
     const k = s / HALF_W;
     ctx.strokeStyle = MINIMAP.viewport;

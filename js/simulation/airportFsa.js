@@ -9,7 +9,7 @@
  * the runway timer st.airRunwayUntil and v.hold are lazy fields that survive save/load.
  */
 import { airportTypeId, isHelicopter } from './airportTypes.js';
-import { airportBlockedByDisaster } from './disasters.js';
+import { airportBlockedByDisaster } from './disasterState.js';
 import { airLine } from './aircraft.js';
 import { HELI_PAD_TYPES, ftaTileOccupied } from './airportGround.js';
 

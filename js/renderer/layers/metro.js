@@ -86,8 +86,23 @@ export function drawMetroOverlay(ctx, renderer, range) {
   };
   ctx.save();
   ctx.lineCap = 'round';
-  ctx.globalAlpha = 0.72;
-  ctx.lineWidth = Math.max(2, 5 / zoom);
+  ctx.lineJoin = 'round';
+  const baseW = Math.max(2.6, 5.5 / zoom);
+  // Pass 1: crisp dark casing halo so all 16 metro colors pop clearly over roads and buildings
+  ctx.globalAlpha = 0.78;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = baseW + Math.max(2, 3.2 / zoom);
+  ctx.beginPath();
+  for (const e of edges) {
+    const p = pt(e.a), q = pt(e.b);
+    if (!p || !q) continue;
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
+  }
+  ctx.stroke();
+  // Pass 2: vivid metro line colors
+  ctx.globalAlpha = 0.94;
+  ctx.lineWidth = baseW;
   let cur = null;
   for (const e of edges) {
     const p = pt(e.a), q = pt(e.b);
@@ -100,38 +115,53 @@ export function drawMetroOverlay(ctx, renderer, range) {
   }
   ctx.globalAlpha = 1;
   // stations
-  const showLabels = zoom >= 0.9;
-  ctx.font = `600 ${Math.round(11 / zoom)}px "JetBrains Mono", ui-monospace, monospace`;
+  const showLabels = zoom >= 0.75;
+  const fontSize = Math.max(9, Math.round(11 / zoom));
+  ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
   for (const s of data.stations) {
     const i = s.y * W + s.x;
     const p = pt(i);
     if (!p) continue;
-    const r = Math.max(3.5, 7 / zoom);
+    const r = Math.max(4, 7.5 / zoom);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 1.2 / zoom, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.lineWidth = Math.max(1.5, 2.5 / zoom);
+    ctx.lineWidth = Math.max(1.8, 2.8 / zoom);
     ctx.strokeStyle = s.color;
     ctx.stroke();
     if (showLabels && s.name) {
-      ctx.fillStyle = 'rgba(10,15,26,0.85)';
-      ctx.fillText(s.name, p.x + r + 3 / zoom, p.y + 3 / zoom);
+      const tx = p.x + r + 4 / zoom;
+      const ty = p.y + fontSize * 0.35;
+      const tw = ctx.measureText ? ctx.measureText(s.name).width : s.name.length * fontSize * 0.6;
+      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+      ctx.fillRect(tx - 2 / zoom, ty - fontSize * 0.85, tw + 4 / zoom, fontSize * 1.15);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(s.name, tx, ty);
     }
   }
-  // trains
+  // trains (bright glowing capsules with white core)
   for (const v of renderer.game.state.vehicles) {
     if (!v.metroLine || v.state === 'depot') continue;
-    const lineCol = v.livery || '#ffffff';
+    const lineCol = hex(v.livery || '#ffffff');
     const p = pt(Math.round(v.ty) * W + Math.round(v.tx));
     if (!p) continue;
+    const tr = Math.max(3.5, 6.5 / zoom);
     ctx.beginPath();
-    ctx.arc(p.x, p.y - 2 / zoom, Math.max(3, 6 / zoom), 0, Math.PI * 2);
-    ctx.fillStyle = hex(lineCol);
-    ctx.shadowColor = hex(lineCol);
+    ctx.arc(p.x, p.y - 2 / zoom, tr, 0, Math.PI * 2);
+    ctx.fillStyle = lineCol;
+    ctx.shadowColor = lineCol;
     ctx.shadowBlur = 10;
     ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 2 / zoom, tr * 0.45, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
   }
   ctx.restore();
 }

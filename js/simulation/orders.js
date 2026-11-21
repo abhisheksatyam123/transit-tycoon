@@ -15,15 +15,18 @@ import { CARGO_BY_ID } from '../config/cargos.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { findStation, findDepot, findIndustry, nearestTown } from './state.js';
 import { refitCargos, refitCore } from './refit.js';
-import { normaliseCond } from './condOrders.js';
+import { normaliseCond } from './condOrderSpec.js';
 import { catchmentTiles, markPickup, takeWaiting, waitingAmount, addWaiting, recordCarrier } from './stations.js';
 import { deliverToIndustry } from './industries.js';
 import { clampCargoAgeOnPickup } from './loco/station.js';
 import { recordTownDelivery } from './townGrowth.js';
+import { onStationSupplyDelivery } from './supplyFreightBridge.js';
 import { vehicleModel } from './vehicles.js';
 import { notify } from './news.js';
 import { noteDelivery } from './goals.js';
+import { noteContractDelivery } from './contracts.js';
 import { subsidyMultiplier } from './subsidies.js';
+import { getCityEventMultipliers } from './cityEvents.js';
 import { MAX_WAITING } from './constants.js';
 import { cdApplies, loadFilter, nextHops, noteLeg } from './cargodist.js';
 import { stopKindOk, stationFitsVehicle, depotGoals } from './routing.js';
@@ -493,12 +496,17 @@ function deliverLoad(ctx, v, st) {
   const payee = companyOf(state, v);
   const mult = subsidyMultiplier(state, v.cargoId, load.sourceX, load.sourceY, st, ctx, payee);
   if (mult !== 1) pay = Math.round(pay * mult);
+  if (v.cargoId !== 'PASS') {
+    const eventFreightMul = getCityEventMultipliers(state).freightPayoutMul;
+    if (eventFreightMul !== 1) pay = Math.round(pay * eventFreightMul);
+  }
   recordDelivery(payee, v.cargoId, load.amount, dist);
   if (getSetting(state, 'townGrowthModel') === 'ottd') st.lastUnload = state.tick; // OTTD time_since_unload (tt: no write)
   if (st.ownerId != null) st.delivered = 1; // rival stations only (player stations never use it); OL StationFlags::flag_8 (VehicleHead.cpp:3134): lifts the rival rating override
   const acceptingInd = creditDelivery(state, st, v.cargoId, load.amount);
   noteFirstDelivery(ctx, state, st, v.cargoId, acceptingInd);
   noteDelivery(state, v.cargoId, load.amount, v.id, v.ownerId);
+  noteContractDelivery(ctx, v.cargoId, load.amount, st, v.ownerId);
   const amount = load.amount;
   load.amount = 0;
   load.fromStationId = null;
@@ -531,6 +539,7 @@ function creditDelivery(state, st, cargoId, amount) {
       return ind;
     }
   }
+  if (state.cityBuildings && state.cityBuildings.length) onStationSupplyDelivery(state, st, cargoId, amount);
   const town = nearestTown(state, st.x, st.y);
   if (town) recordTownDelivery(town, cargoId, amount, state);
   return null;

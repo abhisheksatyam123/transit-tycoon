@@ -1,3 +1,5 @@
+import { sharers, leaveOrderGroup } from './orderGroupState.js';
+export { sharers, leaveOrderGroup };
 /**
  * Shared order lists (OpenTTD shared orders, simplified). Vehicles that share an order list carry the
  * same `orderGroup` id (stored only when shared, so old saves are unchanged). Each vehicle still keeps its
@@ -9,10 +11,6 @@ import { resetUnbunch } from './unbunch.js';
 import { orderSlot } from './orders.js';
 
 /** Other vehicles that share v's order list. */
-export function sharers(state, v) {
-  if (v.orderGroup == null) return [];
-  return state.vehicles.filter((w) => w !== v && w.orderGroup === v.orderGroup);
-}
 
 /** True when `next` is `prev` with some orders removed (same order, possibly fewer). */
 function onlyRemovals(prev, next) {
@@ -71,9 +69,3 @@ export function joinSharedOrders(state, v, other, allocId) {
 }
 
 /** Remove v from its group; dissolve the group when a single member remains. */
-export function leaveOrderGroup(state, v) {
-  if (v.orderGroup == null) return;
-  const rest = sharers(state, v);
-  delete v.orderGroup;
-  if (rest.length === 1) delete rest[0].orderGroup;
-}

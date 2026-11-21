@@ -17,7 +17,7 @@
  *    version's cargo rating).
  */
 import { waitingAmount, takeWaiting, recomputeAcceptance } from '../stations.js';
-import { stationRatingFixed } from '../cheats.js';
+import { stationRatingFixed } from '../cheatFlags.js';
 import { notify } from '../news.js';
 import { CARGO_BY_ID } from '../../config/cargos.js';
 import { advertBonus } from '../townAuthority.js';

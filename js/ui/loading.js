@@ -61,7 +61,7 @@ export function buildingLabel(id) {
  * @returns {string}
  */
 export function scenarioTitle(id) {
-  const known = { metropolis: 'Metropolis', moscow: 'Moscow' };
+  const known = { metropolis: 'Metropolis', moscow: 'Moscow', tokyo: 'Tokyo Bay Metropolis', mumbai: 'Mumbai Suburban & Harbor', london: 'London Thames & Crossrail' };
   if (known[id]) return known[id];
   return String(id).charAt(0).toUpperCase() + String(id).slice(1);
 }

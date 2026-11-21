@@ -1,3 +1,4 @@
+import { TRUCK_CARGO_COLORS } from '../../config/trafficPurposes.js';
 /**
  * Traffic rendering layer: isometric 3-D car sprites and a road-load heatmap.
  * Pure drawing helpers; they only read game/traffic state and never mutate it.
@@ -104,7 +105,26 @@ const AXIS_ANG = { 2: 0, 4: Math.PI / 2, 8: Math.PI, 1: -Math.PI / 2 };
  * @param {number} sx world-screen x (tile-centre projected onto road surface)
  * @param {number} sy world-screen y
  */
+function drawSupplyTruck(ctx, car, sx, sy) {
+  ctx.save();
+  ctx.translate(sx, sy);
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath(); ctx.ellipse(0, 2, 7, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  // Cargo bed tinted by real cargo carried
+  ctx.fillStyle = (car.cargoId && TRUCK_CARGO_COLORS[car.cargoId]) || '#f97316';
+  ctx.fillRect(-6, -4, 8, 5);
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 0.8; ctx.strokeRect(-6, -4, 8, 5);
+  // White cab
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(2, -3, 4, 4);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(3.5, -2.5, 2, 1.5);
+  ctx.restore();
+}
+
 export function drawCar(ctx, car, sx, sy) {
+  if (car && car.kind === 'truck') { drawSupplyTruck(ctx, car, sx, sy); return; }
   if (!car) return;
   if (packActive() && drawPackCar(ctx, car, sx, sy)) return;
   const dir = AXIS_ANG[car.dir] !== undefined ? car.dir : 2;

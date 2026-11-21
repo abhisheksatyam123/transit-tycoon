@@ -13,7 +13,7 @@ const GOALS_DISMISSED_KEY = 'tt-goals-dismissed';
  * @param {any} game
  */
 export function maybeOpenGoals(app, game) {
-  if (game.state.scenario !== 'moscow') return;
+  if (!game.state.scenario || game.state.scenario === 'random') return;
   let dismissed = false;
   try { dismissed = localStorage.getItem(GOALS_DISMISSED_KEY) === '1'; } catch { /* storage blocked */ }
   if (dismissed) return;

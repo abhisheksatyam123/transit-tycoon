@@ -5,6 +5,8 @@
  * applyA11y() mirrors the values onto <html>: --ui-scale (number), class 'hc' and class 'reduce-motion'.
  */
 
+import { setReduceMotion } from '../renderer/vehicleFx.js';
+
 export const UI_SCALES = [75, 100, 125, 150, 200];
 export const A11Y_DEFAULTS = Object.freeze({ uiScale: 100, highContrast: false, reduceMotion: false });
 const KEY = 'tt.a11y';
@@ -45,6 +47,7 @@ export function loadA11y() {
 export function setA11y(patch) {
   const next = parseA11y(JSON.stringify({ ...loadA11y(), ...patch }));
   cache = next;
+  setReduceMotion(next.reduceMotion);
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode: keep in memory */ }
   return next;
 }
@@ -62,6 +65,7 @@ export function applyA11y(root) {
   const r = root || (typeof document !== 'undefined' ? document.documentElement : null);
   if (!r) return;
   const p = loadA11y();
+  setReduceMotion(p.reduceMotion);
   r.style.setProperty('--ui-scale', String(p.uiScale / 100));
   r.classList.toggle('hc', p.highContrast);
   r.classList.toggle('reduce-motion', p.reduceMotion);

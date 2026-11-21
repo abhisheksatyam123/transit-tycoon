@@ -24,7 +24,7 @@ function airportDepotPart(b) {
 import { findTown, findStation } from './state.js';
 import { RIVAL_OWNED, companyById } from './owner.js';
 import { demolishRefusal, applyDemolishPenalty } from './townAuthority.js';
-import { magicBulldozer, crossingTunnelsAllowed } from './cheats.js';
+import { magicBulldozer, crossingTunnelsAllowed } from './cheatFlags.js';
 import { recomputeAllAcceptance } from './stations.js';
 import { removeHQ } from './cmdHQ.js';
 import { OBJECT_TYPES } from './cmdObject.js'; // T31: demolishing any HQ tile removes the whole HQ
@@ -688,4 +688,38 @@ export function convertRoad(ctx, x0, y0, x1, y1, opts = {}) {
   }
   spend(state.company, "construction", cost);
   return { ok: true, cost, tiles: targets.length };
+}
+
+/**
+ * Smart portal-pair finder: starting at (x0, y0) and scanning along cardinal unit direction (dx, dy),
+ * finds the nearest valid far-side exit portal at the same height across an elevated hill.
+ * @param {any} state
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} dx -1, 0, or 1
+ * @param {number} dy -1, 0, or 1
+ * @param {{layer?:'rail'|'road'}} [opts]
+ * @returns {{ok:true,x0:number,y0:number,x1:number,y1:number,length:number}|{ok:false,error:string}}
+ */
+export function planAutoTunnel(state, x0, y0, dx, dy, opts = {}) {
+  const map = state.map;
+  if (Math.abs(dx) + Math.abs(dy) !== 1) return { ok: false, error: 'Direction must be cardinal' };
+  if (!coordsOk(map, x0, y0, x0, y0)) return { ok: false, error: ERR.bounds };
+  const layer = opts.layer === 'road' ? 'road' : 'rail';
+  const maxLen = getSetting(state, 'maxTunnelLength') || 16;
+  const allowCross = crossingTunnelsAllowed(state);
+  const startH = map.tiles[y0 * map.width + x0].height;
+  for (let dist = 2; dist < maxLen; dist++) {
+    const x1 = x0 + dx * dist, y1 = y0 + dy * dist;
+    if (!coordsOk(map, x0, y0, x1, y1)) break;
+    const endH = map.tiles[y1 * map.width + x1].height;
+    if (endH === startH) {
+      const pts = linePath(x0, y0, x1, y1);
+      const plan = planTunnel(map, pts, layer, maxLen, { ...opts, crossingTunnels: allowCross });
+      if (plan.ok) return { ok: true, x0, y0, x1, y1, length: pts.length };
+      return plan;
+    }
+    if (endH < startH) return { ok: false, error: 'No elevated hill ahead for tunnel' };
+  }
+  return { ok: false, error: 'No matching exit portal within tunnel length limit' };
 }

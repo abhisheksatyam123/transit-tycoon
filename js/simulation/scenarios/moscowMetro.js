@@ -80,7 +80,7 @@ function routeLine(state, stops, ring, log, label, geo) {
     if (a === b) continue;
     const p = routeRail(state.map, a, b, 200000, geo);
     if (!p) { failed++; log.push(`metro ${label}: no rail route between stops (tile ${a} -> ${b})`); continue; }
-    layRailPath(state.map, p, state.towns);
+    layRailPath(state.map, p, state.towns, true);
     segs.push(p);
   }
   return { path: segs.flat(), failed };
@@ -91,7 +91,8 @@ function placeStops(state, stops, names, path, log, label, color) {
   const { map } = state;
   const out = [];
   stops.forEach((tileIdx, k) => {
-    const pk = nearestStraight(map, path, tileIdx, tl(8));
+    let pk = nearestStraight(map, path, tileIdx, tl(8), true);
+    if (pk < 0) pk = nearestStraight(map, path, tileIdx, tl(18), true);
     if (pk < 0) { log.push(`metro ${label}: no straight track near stop "${names[k]}"`); return; }
     const t = path[pk];
     const st = placeStationTile(state, t, names[k], stationAxis(map, t));

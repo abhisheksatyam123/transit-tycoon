@@ -160,7 +160,44 @@ export const RAIL_TYPE_VEHICLE_MODELS = [
   { id: 'wag_maglev_goods', name: 'Maglev Goods Van', kind: 'wagon', railType: 3, optIn: 'maglev', introYear: 2020, speed: 0, capacity: 37, cost: 1500, running: 150, reliability: 1, cargos: ['GOOD'], news: false },
 ];
 
-export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS];
+/**
+ * Round 29 Track A: Expanded modern fleet (+24 player models across bus, truck, tram, engine, ship, aircraft).
+ * Kept out of VEHICLE_MODELS so legacy base catalog length and default news streams remain unchanged.
+ */
+export const MODERN_FLEET_MODELS = [
+  // --- buses (6) ---
+  { id: 'bus_minishuttle', name: 'Metro Mini-Shuttle', kind: 'bus', introYear: 1978, obsoleteYear: 2015, speed: 72, capacity: 24, cost: 4800, running: 780, reliability: 0.88, cargos: ['PASS'], news: false },
+  { id: 'bus_doubledecker', name: 'Double-Decker City Bus', kind: 'bus', introYear: 1965, obsoleteYear: 2005, speed: 68, capacity: 64, cost: 8200, running: 1350, reliability: 0.86, cargos: ['PASS'], news: false },
+  { id: 'bus_artic_brt', name: 'Articulated BRT Bendy Bus', kind: 'bus', introYear: 1988, speed: 76, capacity: 88, cost: 12800, running: 1850, reliability: 0.9, cargos: ['PASS'], news: false },
+  { id: 'bus_lowfloor_ev', name: 'Low-Floor Electric Bus', kind: 'bus', introYear: 2012, speed: 80, capacity: 58, cost: 14500, running: 1250, reliability: 0.94, cargos: ['PASS'], news: false },
+  { id: 'bus_express_coach', name: 'Intercity Express Coach', kind: 'bus', introYear: 1992, speed: 104, capacity: 52, cost: 11200, running: 1650, reliability: 0.92, cargos: ['PASS'], news: false },
+  { id: 'bus_hydrogen', name: 'Hydrogen Fuel-Cell Metrobus', kind: 'bus', introYear: 2022, speed: 88, capacity: 74, cost: 18500, running: 1400, reliability: 0.95, cargos: ['PASS'], news: false },
+  // --- trucks (6) ---
+  { id: 'trk_reefer_food', name: 'Refrigerated Food Van', kind: 'truck', introYear: 1974, speed: 82, capacity: 24, cost: 7200, running: 1250, reliability: 0.88, cargos: ['FOOD'], news: false },
+  { id: 'trk_mining_dumper', name: 'Heavy Mining Dumper', kind: 'truck', introYear: 1980, speed: 66, capacity: 36, cost: 9600, running: 1550, reliability: 0.87, cargos: ['IORE'], news: false },
+  { id: 'trk_steel_flatbed', name: 'Flatbed Steel Hauler', kind: 'truck', introYear: 1984, speed: 78, capacity: 32, cost: 8900, running: 1450, reliability: 0.89, cargos: ['STEL'], news: false },
+  { id: 'trk_concrete_mixer', name: 'Transit Concrete Mixer', kind: 'truck', introYear: 1976, speed: 72, capacity: 28, cost: 7900, running: 1350, reliability: 0.87, cargos: ['BMAT'], news: false },
+  { id: 'trk_container_semi', name: 'Intermodal Container Semi', kind: 'truck', introYear: 1990, speed: 92, capacity: 42, cost: 12400, running: 1800, reliability: 0.92, cargos: ['GOOD'], news: false },
+  { id: 'trk_ev_courier', name: 'Electric Urban Delivery Van', kind: 'truck', introYear: 2018, speed: 96, capacity: 26, cost: 11500, running: 1050, reliability: 0.95, cargos: ['MAIL'], news: false },
+  // --- trams (4) ---
+  { id: 'tram_heritage', name: 'Heritage Timber Streetcar', kind: 'tram', optIn: 'tram', introYear: 1928, obsoleteYear: 1975, speed: 48, capacity: 38, cost: 4800, running: 750, reliability: 0.84, cargos: ['PASS'], news: false },
+  { id: 'tram_lowfloor', name: 'Articulated Low-Floor Tram', kind: 'tram', optIn: 'tram', introYear: 1994, speed: 76, capacity: 92, cost: 14500, running: 1550, reliability: 0.91, cargos: ['PASS'], news: false },
+  { id: 'tram_metro_lrt', name: 'Modern Metro-Tram LRT', kind: 'tram', optIn: 'tram', introYear: 2008, speed: 90, capacity: 124, cost: 21000, running: 2100, reliability: 0.93, cargos: ['PASS'], news: false },
+  { id: 'tram_highcap', name: 'Ultra-Capacity City Light Rail', kind: 'tram', optIn: 'tram', introYear: 2020, speed: 98, capacity: 160, cost: 29500, running: 2600, reliability: 0.95, cargos: ['PASS'], news: false },
+  // --- engines / trains (4) ---
+  { id: 'eng_metro_emu', name: 'Urban Metro EMU', kind: 'engine', weight: 60, introYear: 1972, obsoleteYear: 2015, speed: 112, capacity: 0, cost: 19000, running: 4100, reliability: 0.91, power: 2200, news: false },
+  { id: 'eng_shinkansen', name: 'Shinkansen Bullet Express', kind: 'engine', weight: 68, introYear: 1985, speed: 260, capacity: 0, cost: 54000, running: 9600, reliability: 0.94, power: 6200, news: false },
+  { id: 'eng_heavy_freight', name: 'Twin-Unit Freight Electric', kind: 'engine', weight: 95, introYear: 1992, speed: 135, capacity: 0, cost: 44000, running: 7800, reliability: 0.92, power: 5400, news: false },
+  { id: 'eng_maglev_x', name: 'Hyper-Maglev Express', kind: 'engine', weight: 72, introYear: 2024, speed: 340, capacity: 0, cost: 88000, running: 13500, reliability: 0.96, power: 9000, news: false },
+  // --- ships (2) ---
+  { id: 'ship_hydrofoil', name: 'High-Speed Hydrofoil Ferry', kind: 'ship', introYear: 1982, speed: 68, capacity: 110, cost: 22000, running: 1900, reliability: 0.89, cargos: ['PASS'], news: false },
+  { id: 'ship_panamax', name: 'Panamax Container Vessel', kind: 'ship', introYear: 1994, speed: 44, capacity: 420, cost: 48000, running: 3600, reliability: 0.92, cargos: ['GOOD'], news: false },
+  // --- aircraft (2) ---
+  { id: 'air_turboprop', name: 'Regional Twin Turboprop', kind: 'aircraft', shape: 'prop', introYear: 1984, obsoleteYear: 2025, speed: 540, capacity: 68, cost: 145000, running: 19000, reliability: 0.91, cargos: ['PASS', 'MAIL'], news: false },
+  { id: 'air_widebody_ng', name: 'Next-Gen Composite Widebody', kind: 'aircraft', shape: 'widebody', introYear: 2015, speed: 940, capacity: 340, cost: 580000, running: 64000, reliability: 0.96, cargos: ['PASS', 'MAIL'], news: false },
+];
+
+export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS];
 
 /** Lookup by id. */
 export const MODEL_BY_ID = Object.fromEntries(ALL_VEHICLE_MODELS.map((m) => [m.id, m]));

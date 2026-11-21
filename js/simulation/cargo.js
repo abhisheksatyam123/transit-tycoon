@@ -9,6 +9,7 @@ import { ensureIndustryState } from './loco/industry.js';
 import { manhattan } from './state.js';
 import { cdApplies, splitByDest, noteSupply, noteSupplyAcc, demandParityOn, splitVia } from './cargodist.js';
 import { getSetting } from './settings.js';
+import { getCityEventMultipliers } from './cityEvents.js';
 
 /** Days of the month on which a production chunk is distributed. */
 
@@ -115,6 +116,7 @@ export function distributeTownCargo(state, rng, coverage) {
   // OpenTTD economy.town_cargo_scale (percent, def 100): applied after the original rng draws so the
   // default path (100) is unchanged in both rng consumption and rounding.
   const scale = Number(getSetting(state, 'townCargoScale'));
+  const eventPassMul = getCityEventMultipliers(state).passengerDemandMul;
   for (const town of state.towns) {
     for (const h of town.houses) {
       const i = h.y * map.width + h.x;
@@ -126,6 +128,9 @@ export function distributeTownCargo(state, rng, coverage) {
       if (Number.isFinite(scale) && scale !== 100) {
         pass = Math.max(0, Math.round((pass * scale) / 100));
         mail = Math.max(0, Math.round((mail * scale) / 100));
+      }
+      if (eventPassMul !== 1) {
+        pass = Math.max(0, Math.round(pass * eventPassMul));
       }
       town.passengersThisMonth += pass;
       town.mailThisMonth += mail;

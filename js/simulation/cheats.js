@@ -7,6 +7,8 @@
  */
 import { companyById } from './owner.js';
 import { transferRival } from './aiCompanies.js';
+import { CHEAT_FLAGS, magicBulldozer, cheatFlag, stationRatingFixed, noJetCrash, isCheated, crossingTunnelsAllowed, activeCompanyId } from './cheatFlags.js';
+export { CHEAT_FLAGS, magicBulldozer, cheatFlag, stationRatingFixed, noJetCrash, isCheated, crossingTunnelsAllowed, activeCompanyId };
 
 /** OpenTTD MoneyCheat step: the cheat window's money button adds 10,000,000 (cheat_gui.cpp _money_cheat_amount). */
 export const MONEY_CHEAT_AMOUNT = 10000000;
@@ -85,17 +87,12 @@ export function setMagicBulldozer(state, on) {
   return { ok: true, on: true };
 }
 
-/** True when the magic bulldozer is on (lazy: absent unless used). */
-export function magicBulldozer(state) {
-  return !!(state && state.cheats && state.cheats.magicBulldozer);
-}
 
 /**
  * Generic on/off cheat flags kept in state.cheats (lazy, like the magic bulldozer). Setting one on marks the game
  * cheated; turning it off deletes the key so a save stays clean. Keys: 'stationRating' (OpenTTD station_rating:
  * player stations rate 100%), 'noJetCrash' (OpenTTD no_jetcrash: jets at short-strip airports never crash by the 3276 rule).
  */
-export const CHEAT_FLAGS = ['stationRating', 'noJetCrash', 'crossingTunnels', 'setupProd'];
 
 /** Set a cheat flag (CHEAT_FLAGS). @returns {{ok:true,on:boolean}|{ok:false,error:string}} */
 export function setCheatFlag(state, key, on) {
@@ -109,24 +106,10 @@ export function setCheatFlag(state, key, on) {
   return { ok: true, on: true };
 }
 
-/** True when a cheat flag is on (lazy). */
-export function cheatFlag(state, key) {
-  return !!(state && state.cheats && state.cheats[key]);
-}
 
-/** OpenTTD station_rating cheat: player stations get the maximum rating (station_cmd.cpp:4016). */
-export function stationRatingFixed(state) { return cheatFlag(state, 'stationRating'); }
 
-/** OpenTTD no_jetcrash cheat: short-strip jet landings skip the 3276 crash chance (aircraft_cmd.cpp:1391). */
-export function noJetCrash(state) { return cheatFlag(state, 'noJetCrash'); }
 
-/** True when any cheat was used in this game (lazy). */
-export function isCheated(state) {
-  return !!(state && state.cheated);
-}
 
-/** OpenTTD crossing_tunnels cheat: tunnels may cross each other underground (cheat_type.h:30). */
-export function crossingTunnelsAllowed(state) { return cheatFlag(state, 'crossingTunnels'); }
 
 /**
  * Switch company (OpenTTD cheat_type.h:20 _cheats.switch_company.value,
@@ -134,9 +117,6 @@ export function crossingTunnelsAllowed(state) { return cheatFlag(state, 'crossin
  * player company. targetCompanyId null/0 = player company; otherwise must match a rival id.
  * Lazy: state.activeCompanyId is set only by this cheat; state.cheated is marked.
  */
-export function activeCompanyId(state) {
-  return (state && state.activeCompanyId) ?? 0;
-}
 export function switchCompany(state, targetCompanyId) {
   const target = targetCompanyId || null;
   if (target !== null) {

@@ -9,12 +9,13 @@
  */
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { playVehicle } from '../audio/sfx.js';
-import { loadA11y } from '../ui/a11yPrefs.js';
 import { KIND_SMOKE, KIND_DARK, KIND_SPARK, KIND_WAKE, KIND_EXHAUST } from './particles.js';
 
 const FX_KEY = 'tt.fx';
 /** @type {boolean} */
 let fxOn = readFx();
+/** @type {boolean} synced from UI accessibility prefs (avoids renderer -> ui import) */
+let reduceMotion = false;
 
 /** @returns {boolean} */
 function readFx() {
@@ -23,6 +24,10 @@ function readFx() {
 /** @returns {boolean} whether vehicle particles are drawn */
 export function isFxOn() { return fxOn; }
 /** @param {boolean} v */
+/** @param {boolean} v */
+export function setReduceMotion(v) { reduceMotion = !!v; }
+/** @returns {boolean} */
+export function isReduceMotion() { return reduceMotion; }
 export function setFxOn(v) {
   fxOn = !!v;
   try { localStorage.setItem(FX_KEY, fxOn ? '1' : '0'); } catch { /* ignore */ }
@@ -76,7 +81,7 @@ export class VehicleFx {
       }
       this.seen.set(v.id, { state: v.state, frame: this.frame });
     }
-    if (!fxOn || !smokeOn || this.budget <= 0 || this.smokeAmount === 0 || loadA11y().reduceMotion) return;
+    if (!fxOn || !smokeOn || this.budget <= 0 || this.smokeAmount === 0 || reduceMotion) return;
     const model = MODEL_BY_ID[v.modelId];
     const moving = s._run && v.speed > 0;
     // smoke_amount 1 = half the emission chance (r doubled before the thresholds below); 2 = normal

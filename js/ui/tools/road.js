@@ -1,5 +1,6 @@
 /** Road building tool (L, diagonal, curve or circle; C cycles shape; X toggles convert road to tram). */
 import { createLineTool } from './lineDrag.js';
+import { getSetting } from '../../simulation/settings.js';
 import { lTiles, rectTiles } from './geometry.js';
 
 /**
@@ -15,7 +16,7 @@ export function createRoadTool(app) {
       : 'Drag to build road. Crossing rail makes a level crossing. Circle: drag from centre. (X converts to tram).',
     command: (g, x0, y0, x1, y1, opts) => convertMode
       ? g.convertRoad(x0, y0, x1, y1, { ...opts, to: 'tram' })
-      : g.buildRoad(x0, y0, x1, y1, opts),
+      : (!opts?.dryRun && getSetting(g.state, 'stagedConstruction') ? g.queueConstructionJob({ kind: opts?.bridge ? 'flyover' : opts?.tunnel ? 'tunnel' : 'road', layer: 'road', x0, y0, x1, y1, opts }) : g.buildRoad(x0, y0, x1, y1, opts)),
     direct: () => convertMode,
     layer: 'road',
     tiles: (x0, y0, x1, y1) => convertMode ? rectTiles(x0, y0, x1, y1) : lTiles(x0, y0, x1, y1),

@@ -283,7 +283,7 @@ locoPieces.js centreline radii used by js/renderer/net/fit.js (see scratchpad/ar
 - **Planner:** `planBridges(map, pts)` in `js/simulation/cmdTrack.js`. Water on a drag is allowed only if the line is straight, both ends are land, the heads have equal height, and the total length (deck + 2 heads) is at most `MAX_BRIDGE_LENGTH` = 12 (`trackRules.js`). Otherwise the drag returns the error (`Can't build on water`, `Bridge heads must be at the same height`, `Bridge too long (max 12 tiles)`).
 - **Cost:** each new deck tile costs `COSTS.bridgeRail` (300) or `COSTS.bridgeRoad` (220) on top of the normal heads' track cost; the drag preview and dry run report the same total.
 - **Demolish:** demolishing any tile of a bridge (head or deck) removes the whole bridge (`bridgeCells`), charged as track demolition per tile.
-- **Tunnels:** not built. The height model has one integer height per tile with no separate underground layer, so a tunnel needs a new representation. Left out.
+- **Tunnels:** player rail and road tunnels (`buildTunnel`, `planAutoTunnel` in `cmdTrack.js`) use portal tiles (`tunnelPortal=1`) and underground runs (`tunnel=1, playerTunnel=1`) across elevated hills, with optional `crossingTunnels` cheat support.
 
 ## Town ratings + authority actions (T8)
 

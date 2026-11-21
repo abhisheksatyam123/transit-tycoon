@@ -9,12 +9,12 @@
  */
 import { getSetting } from './settings.js';
 import { notify } from './news.js';
-import { leaveOrderGroup } from './sharedOrders.js';
+import { leaveOrderGroup } from './orderGroupState.js';
 import { nearestTown } from './state.js';
 import { adjustCompanyRating } from './loco/town.js';
 import { vehicleModel } from './vehicles.js';
 import { createRng } from './rng.js';
-import { noJetCrash } from './cheats.js';
+import { noJetCrash } from './cheatFlags.js';
 import { airportTypeId, isHelicopter } from './airportTypes.js';
 import { getTile } from './map.js';
 

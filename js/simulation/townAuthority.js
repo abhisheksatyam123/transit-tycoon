@@ -18,18 +18,11 @@ import { checkMoney } from './trackRules.js';
 import { createRng } from './rng.js';
 import { notify } from './news.js';
 import { nearestTown, manhattan } from './state.js';
-import { getSetting } from './settings.js';
+import { getSetting, LOCAL_AUTHORITY_DIST, localAuthorityDist } from './settings.js';
+export { LOCAL_AUTHORITY_DIST, localAuthorityDist };
 import { ensureTown, adjustCompanyRating, MIN_COMPANY_RATING, MAX_COMPANY_RATING } from './loco/town.js';
 
 export const RATING_NEUTRAL = 500;
-/** dist_local_authority (OpenTTD default 20): stations/roads/trees within this manhattan distance belong to the town. */
-export const LOCAL_AUTHORITY_DIST = 20;
-
-/** Local authority radius (tiles) for this game: settings.distLocalAuthority (OpenTTD dist_local_authority, min 5). Default = LOCAL_AUTHORITY_DIST. */
-export function localAuthorityDist(state) {
-  const v = getSetting(state, 'distLocalAuthority');
-  return Number.isFinite(v) ? Math.max(5, v) : LOCAL_AUTHORITY_DIST;
-}
 /** Below this rating the local authority refuses station building and house / town road demolition. */
 export const REFUSE_BELOW = 0;
 /**

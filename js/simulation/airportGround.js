@@ -16,7 +16,7 @@
  */
 import { airportTypeId, isHelicopter } from './airportTypes.js';
 import { airLine } from './aircraft.js';
-import { airportBlockedByDisaster } from './disasters.js';
+import { airportBlockedByDisaster } from './disasterState.js';
 
 /** Airport types whose helicopters use the helipad ground phase (OTTD helipads: heliport, helidepot, helistation). */
 export const HELI_PAD_TYPES = new Set(['heliport', 'helidepot', 'helistation']);

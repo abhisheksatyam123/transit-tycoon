@@ -212,6 +212,9 @@ function putVarint(out, v) {
 function unpackCars(col) {
   const buf = b64ToBytes(col.path);
   const out = new Array(col.n);
+  const isV2 = col.fmt === 'cars-col-v2';
+  const hasPurpose = isV2 && Array.isArray(col.purpose) && Array.isArray(col.purposes);
+  const hasCargo = isV2 && Array.isArray(col.cargoId) && Array.isArray(col.cargos) && Array.isArray(col.cargoQty);
   let p = 0;
   const getVarint = () => {
     let v = 0, mul = 1, b;
@@ -222,11 +225,17 @@ function unpackCars(col) {
     const len = col.plen[q], path = new Array(len);
     let prev = 0;
     for (let k = 0; k < len; k++) { prev += unzigzag(getVarint()); path[k] = prev; }
-    out[q] = {
+    const car = {
       id: col.id[q], townId: col.townId[q], path,
       i: col.i[q], t: col.t[q], speed: col.speed[q], wait: col.wait[q], born: col.born[q],
       kind: col.kinds[col.kind[q]], color: col.color[q],
     };
+    if (hasPurpose && col.purpose[q] >= 0) car.purpose = col.purposes[col.purpose[q]];
+    if (hasCargo && col.cargoId[q] >= 0) {
+      car.cargoId = col.cargos[col.cargoId[q]];
+      car.cargoQty = col.cargoQty[q];
+    }
+    out[q] = car;
   }
   return out;
 }
@@ -315,7 +324,7 @@ function unpackTraffic(tr) {
     return unsupportedFormat('traffic array', a);
   };
   if (tr.cars !== undefined && tr.cars !== null && !Array.isArray(tr.cars)) {
-    if (tr.cars.fmt === 'cars-col-v1') tr.cars = unpackCars(tr.cars);
+    if (tr.cars.fmt === 'cars-col-v1' || tr.cars.fmt === 'cars-col-v2') tr.cars = unpackCars(tr.cars);
     else unsupportedFormat('traffic cars', tr.cars);
   }
   if (tr.load !== undefined) tr.load = up(tr.load);
@@ -326,19 +335,37 @@ function unpackTraffic(tr) {
 
 function* packCarsSteps(cars) {
   if (!Array.isArray(cars) || cars.length === 0) return cars;
+  let withPurpose = false;
+  let withCargo = false;
   for (const c of cars) {
+    if (!c || typeof c !== 'object') return cars;
     const keys = Object.keys(c).filter((k) => k[0] !== '_');
-    if (keys.length !== CAR_KEYS.length || keys.some((k, j) => k !== CAR_KEYS[j])) return cars;
+    if (keys.length < CAR_KEYS.length) return cars;
+    for (let j = 0; j < CAR_KEYS.length; j++) if (keys[j] !== CAR_KEYS[j]) return cars;
+    const extraLen = keys.length - CAR_KEYS.length;
+    if (extraLen === 1) {
+      if (keys[CAR_KEYS.length] !== 'purpose' || typeof c.purpose !== 'string') return cars;
+      withPurpose = true;
+    } else if (extraLen === 3) {
+      if (keys[CAR_KEYS.length] !== 'purpose' || keys[CAR_KEYS.length + 1] !== 'cargoId' || keys[CAR_KEYS.length + 2] !== 'cargoQty') return cars;
+      if (typeof c.purpose !== 'string' || typeof c.cargoId !== 'string' || !Number.isSafeInteger(c.cargoQty)) return cars;
+      withPurpose = true;
+      withCargo = true;
+    } else if (extraLen !== 0) {
+      return cars;
+    }
     if (!Array.isArray(c.path) || !c.path.every((v) => Number.isSafeInteger(v) && v >= 0)) return cars;
     if (CAR_INT_KEYS.some((k) => !Number.isInteger(c[k])) || typeof c.t !== 'number' || typeof c.speed !== 'number'
       || typeof c.kind !== 'string') return cars;
   }
   const kinds = [], kindIdx = new Map();
-  const col = { fmt: 'cars-col-v1', n: cars.length, plen: [], path: null };
+  const purposes = [], purposeIdx = new Map();
+  const cargos = [], cargoIdx = new Map();
+  const col = { fmt: withPurpose ? 'cars-col-v2' : 'cars-col-v1', n: cars.length, plen: [], path: null };
   for (const k of ['id', 'townId', 'i', 't', 'speed', 'wait', 'born', 'color']) col[k] = [];
   col.kind = [];
-  let total = 0;
-  for (const c of cars) total += c.path.length;
+  if (withPurpose) col.purpose = [];
+  if (withCargo) { col.cargoId = []; col.cargoQty = []; }
   const bytes = [];
   let ci = 0;
   for (const c of cars) {
@@ -347,12 +374,34 @@ function* packCarsSteps(cars) {
     let ki = kindIdx.get(c.kind);
     if (ki === undefined) { ki = kinds.length; kinds.push(c.kind); kindIdx.set(c.kind, ki); }
     col.kind.push(ki);
+    if (withPurpose) {
+      if (typeof c.purpose === 'string') {
+        let pi = purposeIdx.get(c.purpose);
+        if (pi === undefined) { pi = purposes.length; purposes.push(c.purpose); purposeIdx.set(c.purpose, pi); }
+        col.purpose.push(pi);
+      } else {
+        col.purpose.push(-1);
+      }
+    }
+    if (withCargo) {
+      if (typeof c.cargoId === 'string') {
+        let gi = cargoIdx.get(c.cargoId);
+        if (gi === undefined) { gi = cargos.length; cargos.push(c.cargoId); cargoIdx.set(c.cargoId, gi); }
+        col.cargoId.push(gi);
+        col.cargoQty.push(c.cargoQty);
+      } else {
+        col.cargoId.push(-1);
+        col.cargoQty.push(0);
+      }
+    }
     col.plen.push(c.path.length);
     // path: first tile absolute, then zigzag varint deltas (neighbouring tiles are close indices)
     let prev = 0;
     for (const v of c.path) { putVarint(bytes, zigzag(v - prev)); prev = v; }
   }
   col.kinds = kinds;
+  if (withPurpose) col.purposes = purposes;
+  if (withCargo) col.cargos = cargos;
   yield;
   col.path = bytesToB64(Uint8Array.from(bytes));
   yield;
@@ -639,6 +688,55 @@ function migrate(state) {
   // writes Infinity as null, so restore it here instead of leaving null for numeric readers.
   if (Array.isArray(state.vehicles)) {
     for (const v of state.vehicles) if (v.curveLimit === null) v.curveLimit = Infinity;
+  }
+  // Harden modern lazy systems only when already present (untouched baseline saves stay byte-identical).
+  if (state.cityBuildings !== undefined && !Array.isArray(state.cityBuildings)) {
+    state.cityBuildings = [];
+  }
+  if (state.supplyChain && typeof state.supplyChain === 'object') {
+    const sc = state.supplyChain;
+    if (!sc.stockpile || typeof sc.stockpile !== 'object') sc.stockpile = {};
+    if (!sc.dailyIn || typeof sc.dailyIn !== 'object') sc.dailyIn = {};
+    if (!sc.dailyOut || typeof sc.dailyOut !== 'object') sc.dailyOut = {};
+    if (!sc.totalProduced || typeof sc.totalProduced !== 'object') sc.totalProduced = {};
+    if (!Array.isArray(sc.shortages)) sc.shortages = [];
+    if (typeof sc.lastCycleTick !== 'number' || !Number.isFinite(sc.lastCycleTick)) sc.lastCycleTick = 0;
+    if (typeof sc.dailyRevenue !== 'number' || !Number.isFinite(sc.dailyRevenue)) sc.dailyRevenue = 0;
+  }
+  if (state.supplyFreight && typeof state.supplyFreight === 'object') {
+    const sf = state.supplyFreight;
+    if (typeof sf.bridgedStations !== 'number' || !Number.isFinite(sf.bridgedStations)) sf.bridgedStations = 0;
+    if (typeof sf.totalLoadedToRail !== 'number' || !Number.isFinite(sf.totalLoadedToRail)) sf.totalLoadedToRail = 0;
+    if (typeof sf.totalDeliveredFromRail !== 'number' || !Number.isFinite(sf.totalDeliveredFromRail)) sf.totalDeliveredFromRail = 0;
+  }
+  if (state.research && typeof state.research === 'object') {
+    const r = state.research;
+    if (typeof r.points !== 'number' || !Number.isFinite(r.points)) r.points = 0;
+    if (typeof r.totalEarned !== 'number' || !Number.isFinite(r.totalEarned)) r.totalEarned = 0;
+    if (!Array.isArray(r.unlocked)) r.unlocked = [];
+    if (typeof r.activeTechId !== 'string') r.activeTechId = null;
+    if (typeof r.dailyRp !== 'number' || !Number.isFinite(r.dailyRp)) r.dailyRp = 0;
+    if (typeof r.educationLevel !== 'number' || !Number.isFinite(r.educationLevel)) r.educationLevel = 0;
+  }
+  if (state.analyticsHistory !== undefined) {
+    if (!Array.isArray(state.analyticsHistory)) {
+      state.analyticsHistory = [];
+    } else if (state.analyticsHistory.length > 60) {
+      state.analyticsHistory = state.analyticsHistory.slice(-60);
+    }
+  }
+  if (state.cityEvents !== undefined && state.cityEvents !== null) {
+    const ce = typeof state.cityEvents === 'object' ? state.cityEvents : {};
+    state.cityEvents = {
+      active: ce.active ?? null,
+      history: Array.isArray(ce.history) ? ce.history.slice(-20) : [],
+      nextCheckTick: Number.isFinite(ce.nextCheckTick) ? ce.nextCheckTick : 0,
+    };
+  }
+  if (!state.hasZones) {
+    for (let i = 0; i < state.map.tiles.length; i++) {
+      if (state.map.tiles[i].zone) { state.hasZones = true; break; }
+    }
   }
   return state;
 }

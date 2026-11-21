@@ -35,6 +35,11 @@ import { openSettings } from './settings.js';
 import { openCheats } from './cheats.js';
 import { openHallOfFame } from './hallOfFame.js';
 import { openSubsidies } from './subsidies.js';
+import { openContracts } from './contracts.js';
+import { openSupplyChainWindow } from './supplyChain.js';
+import { openSimWorkersWindow } from './simWorkers.js';
+import { openCityAnalyticsWindow } from './cityAnalytics.js';
+import { openConstructionManager } from './constructionManager.js';
 import { openObjective } from './objective.js';
 import { openStoryBook } from './storyBook.js';
 import { openGraphs, openCargoRates } from './graphs.js';
@@ -82,6 +87,11 @@ const REGISTRY = {
   settings: openSettings,
   cheats: openCheats,
   subsidies: openSubsidies,
+  contracts: openContracts,
+  supplyChain: openSupplyChainWindow,
+  simWorkers: openSimWorkersWindow,
+  cityAnalytics: openCityAnalyticsWindow,
+  construction: openConstructionManager,
   objective: openObjective,
   storyBook: openStoryBook,
   graphs: openGraphs,

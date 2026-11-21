@@ -41,6 +41,7 @@ import { airportType } from './airportTypes.js';
 
 
 const AI_NAMES = ['Northern Lines', 'Velox Transit', 'Iron Coach Co.'];
+export const RIVAL_ARCHETYPES = ['freight', 'airline', 'commuter'];
 const AI_COLOURS = ['#d9482b', '#2b7fd9', '#3aa35a'];
 /** Town pair distance window (manhattan tiles). */
 export const ROUTE_MIN_DIST = 15;
@@ -49,6 +50,7 @@ export const ROUTE_MAX_DIST = 40;
 const ROUTE_BUDGET = 30000;
 /** Months of negative profit before a vehicle is sold. */
 const SELL_AFTER_MONTHS = 12;
+const SELL_AFTER_MONTHS_AGILE = 6;
 /** Months of negative company value before a rival is wound up (OpenTTD style bankruptcy). */
 export const BANKRUPT_MONTHS = 12;
 /** Buses per route: one more bus when passengers wait at an end and the route has fewer than this. */
@@ -66,6 +68,15 @@ function rivalColour(state, i) {
   const pc = state.company && state.company.colour;
   const cands = pc ? AI_COLOURS.filter((c) => c !== pc) : AI_COLOURS;
   return cands[i % cands.length];
+}
+
+
+/** Effective strategy archetype for a rival ('balanced' when aiArchetypes is off). */
+export function rivalArchetype(state, r) {
+  if (!getSetting(state, 'aiArchetypes')) return 'balanced';
+  if (r.archetype) return r.archetype;
+  const idx = (state.rivals || []).indexOf(r);
+  return RIVAL_ARCHETYPES[(idx >= 0 ? idx : 0) % RIVAL_ARCHETYPES.length];
 }
 
 /** Create the rivals (lazy; only when the setting asks for them). Returns the rival list. */
@@ -141,16 +152,29 @@ export function thinkPasses(state, mIdx) {
 
 /** One rival think pass: route building, renewal, vehicle additions, HQ (the actions the speed setting scales). */
 function thinkRival(ctx, state, r) {
-    if (r.money >= ROUTE_BUDGET && r.routes.length < MAX_ROUTES) buildNewRoute(ctx, r);
-    if (r.routes.some((q) => !q.air) && airRoutesOf(r).length < MAX_AIR_ROUTES && r.money >= airRouteBudget(state, airportType('small').cost, 'small', r.id) && r.negValueMonths === 0) buildAirRoute(ctx, r);
-    upgradeRivalAirports(ctx, r); // a route's airport grows in place when its towns pass the next bar (aiAirUpgrade.js)
-    renewRivalFleet(ctx, r); // old or obsolete vehicles renewed (aiRenew.js)
+    const arch = rivalArchetype(state, r);
+    if (arch === 'freight') {
+      if (railRoutesOf(r).length < MAX_RAIL_ROUTES && r.negValueMonths === 0) buildRailRoute(ctx, r);
+      if (r.money >= FREIGHT_BUDGET && r.routes.length < MAX_ROUTES) buildFreightRoute(ctx, r);
+      if (r.money >= ROUTE_BUDGET && r.routes.length < 2) buildNewRoute(ctx, r);
+      if (shipRoutesOf(r).length < MAX_SHIP_ROUTES && r.negValueMonths === 0) buildShipRoute(ctx, r);
+    } else if (arch === 'airline') {
+      if (airRoutesOf(r).length < MAX_AIR_ROUTES + 1 && r.money >= airRouteBudget(state, airportType('small').cost, 'small', r.id) && r.negValueMonths === 0) buildAirRoute(ctx, r);
+      if (r.money >= ROUTE_BUDGET && r.routes.length < MAX_ROUTES) buildNewRoute(ctx, r);
+    } else if (arch === 'commuter') {
+      if (r.money >= ROUTE_BUDGET && r.routes.length < MAX_ROUTES + 2) buildNewRoute(ctx, r);
+    } else {
+      if (r.money >= ROUTE_BUDGET && r.routes.length < MAX_ROUTES) buildNewRoute(ctx, r);
+      if (r.routes.some((q) => !q.air) && airRoutesOf(r).length < MAX_AIR_ROUTES && r.money >= airRouteBudget(state, airportType('small').cost, 'small', r.id) && r.negValueMonths === 0) buildAirRoute(ctx, r);
+      if (railRoutesOf(r).length < MAX_RAIL_ROUTES && r.negValueMonths === 0) buildRailRoute(ctx, r);
+      if (shipRoutesOf(r).length < MAX_SHIP_ROUTES && r.negValueMonths === 0) buildShipRoute(ctx, r);
+    }
+    upgradeRivalAirports(ctx, r);
+    renewRivalFleet(ctx, r);
     addBuses(ctx, r);
     addFreightTrucks(ctx, r);
     addAirPlanes(ctx, r);
-    if (railRoutesOf(r).length < MAX_RAIL_ROUTES && r.negValueMonths === 0) buildRailRoute(ctx, r); // budget checked inside
     addRailTrains(ctx, r);
-    if (shipRoutesOf(r).length < MAX_SHIP_ROUTES && r.negValueMonths === 0) buildShipRoute(ctx, r); // budget checked inside
     addShips(ctx, r);
     buildRivalHQ(ctx, r);
 }
@@ -186,7 +210,9 @@ function updateNegMonths(v) {
 function sellUnprofitable(ctx, r) {
   const { state } = ctx;
   for (const v of state.vehicles) {
-    if (v.ownerId !== r.id || (v.aiNegMonths || 0) < SELL_AFTER_MONTHS) continue;
+    const arch = rivalArchetype(state, r);
+    const limit = (arch === 'commuter' || arch === 'airline') ? SELL_AFTER_MONTHS_AGILE : SELL_AFTER_MONTHS;
+    if (v.ownerId !== r.id || (v.aiNegMonths || 0) < limit) continue;
     if (v.state === 'depot') {
       const res = sellVehicle(ctx, v.id, { owner: r.id });
       if (res.ok) r.vehicles = r.vehicles.filter((id) => id !== v.id);

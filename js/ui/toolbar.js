@@ -1,3 +1,4 @@
+import { toggleEnvironmentOverlay } from '../renderer/layers/environmentOverlay.js';
 /**
  * Main toolbar: speed controls, build tools, window buttons, sound toggle.
  * The most used items are always visible; the rest sit in flyout groups (OpenTTD-style) so the
@@ -89,6 +90,11 @@ const WINDOW_BUTTONS = [
   ['storyBook', 'Story', 'news', ''],
   ['extraViewport', 'Extra viewport', 'extra', ''],
   ['subsidies', 'Subsidies', 'subsidies', ''],
+  ['contracts', 'Contracts', 'subsidies', ''],
+  ['supplyChain', 'Supply & Tech', 'graphs', ''],
+  ['simWorkers', 'Workers', 'graphs', ''],
+  ['cityAnalytics', 'Analytics', 'graphs', ''],
+  ['construction', 'Construction', 'terraform', ''],
   ['metro', 'Metro', 'metro', 'U'],
   ['issues', 'Issues', 'issues', 'G'],
   ['settings', 'Settings', 'settings', ''],
@@ -115,12 +121,12 @@ const TOP_WINDOWS = ['vehicles', 'finances', 'issues', 'settings', 'save', 'load
  */
 export const TOOL_GROUPS = [
   ['rail', 'Rail+', 'electrify', ['electrify', 'waypoint']],
-  ['road', 'Road+', 'oneWay', ['oneWay', 'tram', 'roadWaypoint', 'busTerminal', 'truckTerminal']],
+  ['road', 'Road+', 'oneWay', ['highway', 'addLane', 'removeLane', 'roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector', 'oneWay', 'tram', 'roadWaypoint', 'busTerminal', 'truckTerminal']],
   ['water', 'Water', 'dock', ['dock', 'shipDepot', 'buoy', 'canal', 'lock']],
   ['air', 'Air', 'airport', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation']],
-  ['landscape', 'Landscape', 'terraform', ['terraform', 'plant', 'foundTown', 'fundIndustry', 'hq', 'objects', 'sign']],
+  ['landscape', 'Landscape', 'terraform', ['cityBuilding', 'zone', 'terraform', 'plant', 'foundTown', 'fundIndustry', 'hq', 'objects', 'sign']],
   ['lists', 'Lists', 'stations', ['win:towns', 'win:stations', 'win:depots', 'win:waypoints', 'win:industries', 'win:signs', 'win:map', 'win:metro']],
-  ['stats', 'Stats', 'graphs', ['win:graphs', 'win:cargoRates', 'win:traffic', 'win:goals', 'win:storyBook', 'win:subsidies', 'win:news', 'toggle:linkOverlay']],
+  ['stats', 'Stats', 'graphs', ['win:graphs', 'win:cargoRates', 'win:traffic', 'win:goals', 'win:storyBook', 'win:subsidies', 'win:contracts', 'win:supplyChain', 'win:simWorkers', 'win:cityAnalytics', 'win:construction', 'win:news', 'toggle:metroOverlay', 'toggle:linkOverlay', 'toggle:bottlenecks', 'toggle:environmentOverlay']],
   ['shots', 'Screenshot', 'camera', ['shot', 'shotDefaultZoom', 'shotZoomedIn', 'shotMap', 'win:extraViewport']],
 ];
 
@@ -250,6 +256,7 @@ export function createToolbar(root, app) {
   const toggleSound = () => {
     unlockAudio();
     setMuted(!isMuted());
+    app.soundscape?.setMuted(isMuted());
     sound.replaceChild(icon(isMuted() ? 'soundOff' : 'soundOn'), sound.firstChild);
     sound.classList.toggle('muted', isMuted());
     sound.setAttribute('aria-pressed', String(!isMuted()));
@@ -259,6 +266,29 @@ export function createToolbar(root, app) {
   titled.push([sound, 'Toggle sound', 'sound']);
   sound.classList.toggle('muted', isMuted());
   sound.setAttribute('aria-pressed', String(!isMuted())); // pressed = sound on
+
+  let ambientVol = 75;
+  try {
+    const saved = localStorage.getItem('tt.ambientVol');
+    if (saved !== null && saved !== '') {
+      const parsed = Number(saved);
+      if (Number.isFinite(parsed)) ambientVol = Math.max(0, Math.min(100, Math.round(parsed)));
+    }
+  } catch { /* ignore */ }
+  app.soundscape?.setVolume(ambientVol / 100);
+  const volSlider = /** @type {HTMLInputElement} */ (el('input.tb-vol-slider', {
+    type: 'range',
+    min: '0',
+    max: '100',
+    value: String(ambientVol),
+    title: 'Ambient Soundscape Volume',
+    'aria-label': 'Ambient Soundscape Volume',
+    oninput: (e) => {
+      const val = Math.max(0, Math.min(100, Number(/** @type {HTMLInputElement} */ (e.target).value)));
+      app.soundscape?.setVolume(val / 100);
+      try { localStorage.setItem('tt.ambientVol', String(val)); } catch { /* ignore */ }
+    },
+  }));
 
   // ---- flyout groups: each group = a toolbar button (with a caret) + a panel appended to <body> ----
   // (#toolbar scrolls horizontally, so the panel must be position:fixed outside it.)
@@ -321,6 +351,33 @@ export function createToolbar(root, app) {
         b.setAttribute('aria-checked', String(!!app.renderer.showLinks));
         if (app.renderer.showLinks) b.classList.add('active');
         titled.push([b, 'Link graph', 'linkOverlay']);
+        items.push(b);
+        return b;
+      }
+      if (m === 'toggle:metroOverlay') {
+        const b = flyItem('rail', 'Metro lines', 'J', () => { closeFlyouts(); app.renderer.showMetro = !app.renderer.showMetro; refresh(); }, 'menuitemcheckbox');
+        b.dataset.toggle = 'metroOverlay';
+        b.setAttribute('aria-checked', String(!!app.renderer.showMetro));
+        if (app.renderer.showMetro) b.classList.add('active');
+        titled.push([b, 'Metro lines', 'metroOverlay']);
+        items.push(b);
+        return b;
+      }
+      if (m === 'toggle:bottlenecks') {
+        const b = flyItem('traffic', 'Bottleneck lens', ';', () => { closeFlyouts(); toggleBottlenecks(app.renderer); refresh(); }, 'menuitemcheckbox');
+        b.dataset.toggle = 'bottlenecks';
+        b.setAttribute('aria-checked', String(!!(app.renderer.overlay && app.renderer.overlay.bottlenecks)));
+        if (app.renderer.overlay && app.renderer.overlay.bottlenecks) b.classList.add('active');
+        titled.push([b, 'Bottleneck lens', 'bottlenecks']);
+        items.push(b);
+        return b;
+      }
+      if (m === 'toggle:environmentOverlay') {
+        const b = flyItem('traffic', 'Noise & pollution', "'", () => { closeFlyouts(); toggleEnvironmentOverlay(app.renderer); refresh(); }, 'menuitemcheckbox');
+        b.dataset.toggle = 'environmentOverlay';
+        b.setAttribute('aria-checked', String(!!(app.renderer.overlay && app.renderer.overlay.environment)));
+        if (app.renderer.overlay && app.renderer.overlay.environment) b.classList.add('active');
+        titled.push([b, 'Noise & pollution', 'environmentOverlay']);
         items.push(b);
         return b;
       }
@@ -411,7 +468,15 @@ export function createToolbar(root, app) {
   root.appendChild(sep());
   root.appendChild(el('div.tb-group', { 'aria-label': 'Build tools' }, cat(toolBtns, groupBtn('rail'), groupBtn('road'), groupBtn('water'), groupBtn('air'), groupBtn('landscape'))));
   root.appendChild(sep());
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), sound)));
+  const cmdBtn = el('button.tb-btn.hud-btn.tb-cmd-btn', {
+    type: 'button',
+    text: 'Ctrl+K',
+    title: 'Open Command Palette (Ctrl+K)',
+    'aria-label': 'Open Command Palette (Ctrl+K)',
+    style: { fontFamily: 'var(--mono)', fontSize: '11px', fontWeight: '700', padding: '0 8px', letterSpacing: '0.02em', flexShrink: '0' },
+    onclick: () => { play('click'); app.commandPalette?.toggle?.(); },
+  });
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
   /** Greys out airport tools whose type is not introduced yet (tooltip: available from <year>). */
   /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. */
@@ -451,7 +516,7 @@ export function createToolbar(root, app) {
       lastTool = cur;
     }
     for (const b of toolBtns) { const on = !!cur && cur === b.dataset.tool; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
-    for (const g of groups) for (const b of g.items) if (b.dataset.toggle) { const on = !!app.renderer.showLinks; b.setAttribute('aria-checked', String(on)); b.classList.toggle('active', on); }
+    for (const g of groups) for (const b of g.items) if (b.dataset.toggle) { const on = b.dataset.toggle === 'metroOverlay' ? !!app.renderer.showMetro : b.dataset.toggle === 'bottlenecks' ? !!(app.renderer.overlay && app.renderer.overlay.bottlenecks) : b.dataset.toggle === 'environmentOverlay' ? !!(app.renderer.overlay && app.renderer.overlay.environment) : !!app.renderer.showLinks; b.setAttribute('aria-checked', String(on)); b.classList.toggle('active', on); }
     for (const g of groups) {
       const inGroup = !!cur && g.tools.includes(cur);
       g.btn.classList.toggle('active', inGroup);

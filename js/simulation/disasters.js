@@ -1,3 +1,5 @@
+import { airportBlockedByDisaster } from './disasterState.js';
+export { airportBlockedByDisaster };
 /**
  * Disasters (OpenTTD disaster_vehicle.cpp): a zeppelin that crashes on an airport runway and blocks landings there
  * for a while, and a small UFO that hunts a road vehicle and destroys it. Setting `disasters` (default off).
@@ -60,10 +62,7 @@ function airportStationAt(state, x, y) {
 }
 
 /** True while an airport's runway is blocked by a crashed zeppelin (OpenTTD AirportBlock::RunwayIn, line 273). */
-export function airportBlockedByDisaster(state, st) {
-  const z = state.disasters && state.disasters.zep;
-  return !!(z && st && z.stationId === st.id && z.state >= 2);
-}
+
 
 /** Road vehicle position in tile units (front of the vehicle along its path). */
 function roadPos(v) {

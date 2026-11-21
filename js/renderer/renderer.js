@@ -18,6 +18,12 @@ import { drawAircraftLayer, pruneAir } from './layers/air.js';
 import { groundedAirOffset } from './layers/airGround.js';
 import { drawDisasters } from './layers/disasters.js'; // disasters setting (procedural sprites)
 import { drawCar, drawTrafficHeat, interpolateCars } from './layers/traffic.js';
+import { drawEnvironmentOverlay } from './layers/environmentOverlay.js';
+import { drawCityBuildings } from './layers/cityBuildings.js';
+import { drawPlacementPreview } from './layers/placementPreview.js';
+import { drawZonesOverlay } from './layers/zonesOverlay.js';
+import { drawLivingCity } from './layers/livingCity.js';
+import { drawAtmosphereOverlay } from './layers/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
 import { createOverlayState, drawOverlays, drawUnderlays, tileDiamond, drawLabel, FloatingTexts } from './layers/overlays.js';
 import { OVERLAY, setPlayerColour } from './palette.js';
@@ -71,7 +77,7 @@ export class Renderer {
     /** heights owned by another (main) renderer; null = this renderer builds its own */
     this._sharedHeights = opts.heights || null;
     /** metro schematic overlay (key J); tunnel trains are shown only while on */
-    this.showMetro = false;
+    this.showMetro = !!(game && game.state && game.state.metro && game.state.metro.lines && game.state.metro.lines.length);
     /** link graph overlay (hotkey c); per-cargo filter, lazily filled by the legend */
     this.showLinks = false;
     this.linkCargos = null;
@@ -121,6 +127,8 @@ export class Renderer {
    * @param {any} game
    */
   setGame(game) {
+    this.showMetro = !!(game && game.state && game.state.metro && game.state.metro.lines && game.state.metro.lines.length);
+    invalidateMetro();
     this.game = game;
     const m = game.state.map;
     this.camera.setMap(m.width, m.height);
@@ -404,6 +412,14 @@ export class Renderer {
       if (f.x < range.x0 || f.x > range.x1 || f.y < range.y0 || f.y > range.y1) lmLate.push([f, p]);
     }
     if (this.overlay.trafficHeat) drawTrafficHeat(ctx, this.game, this.heights, range);
+    drawTrafficControl(ctx, this.game, this.heights, range);
+    drawConstructionSites(ctx, this.game, this.heights, range);
+    if (this.overlay.bottlenecks) drawBottlenecks(ctx, this.game, this.heights, range);
+    if (this.overlay.environment) drawEnvironmentOverlay(ctx, this.game, null, { mode: this.overlay.environment, envMap: this.overlay.envMap || null, heights: this.heights, range });
+    drawZonesOverlay(ctx, this.game, this.heights, range);
+    drawCityBuildings(ctx, this.game, this.heights, range);
+    drawLivingCity(ctx, this.game, this.heights, range);
+    if (this.overlay.buildingPreview) drawPlacementPreview(ctx, this.game, this.heights, this.overlay.buildingPreview);
 
     const tr = loadTransparency(); // null when every transparency toggle is off (renderer/transparency.js)
     const ca = catenaryAlpha(tr); // OpenTTD TO_CATENARY (UI only): overhead wires fade together
@@ -533,6 +549,7 @@ export class Renderer {
     // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
     drawBubbles(ctx, toylandState.on ? toylandState.pack : null, dt);
     drawOverlays(ctx, map, this.overlay);
+    drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr });
     // screen-space labels and floating texts: last, always above landmarks/vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showLinks) drawLinkOverlay(ctx, this, cam);

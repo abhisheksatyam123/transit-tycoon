@@ -33,7 +33,7 @@ import { labelComponents, labelComponentsAll } from '../diagIssue.js';
 import { TOWN_CORE_RADIUS } from '../diagChecksMap.js';
 import { getSetting } from '../settings.js';
 import { TICKS_PER_DAY } from '../constants.js';
-import { localAuthorityDist } from '../townAuthority.js';
+import { localAuthorityDist } from '../settings.js';
 import { manhattan } from '../state.js';
 
 /** kBuildSpeedToGrowthPerTick */

@@ -10,7 +10,7 @@ export const EDITOR_START_MIN = 1950;
 export const EDITOR_START_MAX = 2050;
 
 /** Tools usable in the scenario editor (toolbar and keyboard). */
-export const EDITOR_TOOLS = Object.freeze(['terraform', 'plant', 'foundTown', 'fundIndustry', 'objects', 'demolish', 'canal', 'lock']);
+export const EDITOR_TOOLS = Object.freeze(['terraform', 'plant', 'foundTown', 'fundIndustry', 'objects', 'demolish', 'canal', 'lock', 'road', 'cityBuilding', 'zone']);
 
 /** True for an editor map (lazy `state.editor`). */
 export function isEditor(state) {
@@ -58,4 +58,3 @@ export function playScenario(state) {
   state.date = { year, month: 0, day: 1 };
   return { ok: true, year };
 }
-

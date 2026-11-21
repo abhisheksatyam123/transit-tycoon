@@ -4,7 +4,7 @@ import { tl } from '../js/simulation/scenarios/moscowScale.js';
 import { createHash } from 'crypto';
 import { Game } from '../js/simulation/game.js';
 import { runDiagnostics } from '../js/simulation/diagnostics.js';
-import { buildScenario, SCENARIOS } from '../js/simulation/scenarios/index.js';
+import { buildScenario, SCENARIOS, SCENARIO_IDS } from '../js/simulation/scenarios/index.js';
 import { MOSCOW } from '../js/config/maps/moscow.js';
 import { miniMoscow } from './fixtures/miniMoscow.js';
 import { TICKS_PER_DAY } from '../js/simulation/constants.js';
@@ -23,8 +23,11 @@ describe('scenario registry and random worlds', () => {
     expect(sha(Game.create({ seed: 1 }).serialize())).toBe(RANDOM_HASH[1]);
     expect(sha(Game.create({ seed: 7 }).serialize())).toBe(RANDOM_HASH[7]);
   });
-  test('registry lists random and moscow', () => {
-    expect(SCENARIOS.map((s) => s.id)).toEqual(['random', 'moscow']);
+  test('registry lists random, moscow, tokyo, and mumbai', () => {
+    for (const id of ['random', 'moscow', 'tokyo', 'mumbai']) {
+      expect(SCENARIO_IDS).toContain(id);
+    }
+    expect(SCENARIOS.map((s) => s.id)).toEqual(SCENARIO_IDS);
   });
   test('missing map gives a clear error', () => {
     expect(() => buildScenario('moscow', Game.create({ seed: 1, width: 40, height: 40 }), null)).toThrow(/not baked yet/);

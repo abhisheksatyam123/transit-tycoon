@@ -4,6 +4,8 @@
 import { recomputePopulation } from './towns.js';
 import { pushNews } from './news.js';
 import { isArctic, isTropic } from './climate.js';
+import { getSetting } from './settings.js';
+import { getTownEnvironmentReport } from './environment.js';
 
 /** Population milestones that trigger news. */
 const MILESTONES = [500, 1000, 2000, 3000, 5000, 8000, 12000];
@@ -26,6 +28,9 @@ export function rollTownStats(state, town) {
   // TP tropic: water delivered this month (desert growth needs WATER too); lazy like the food counter
   if (town.waterThisMonth !== undefined) { town.waterLastMonth = town.waterThisMonth; delete town.waterThisMonth; }
   else if (town.waterLastMonth !== undefined) delete town.waterLastMonth;
+  if (getSetting(state, 'trafficEnvironment')) {
+    town.envReport = getTownEnvironmentReport(state, town);
+  }
   const before = town.population;
   recomputePopulation(state, town);
   for (const m of MILESTONES) {

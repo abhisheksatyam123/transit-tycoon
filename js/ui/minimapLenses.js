@@ -1,0 +1,554 @@
+/**
+ * Interactive Minimap Lenses & Alert Pins (UI-only; never mutates simulation state).
+ * Provides lens definitions, deterministic shortage/jam alert collection,
+ * canvas overlay rendering, and a compact lens selector bar for the minimap.
+ */
+import { el } from './dom.js';
+
+/** Ordered list of supported minimap lens IDs. */
+export const MINIMAP_LENSES = ['default', 'metro', 'traffic', 'zones', 'environment'];
+
+/** Short button labels for each minimap lens. */
+export const MINIMAP_LENS_LABELS = {
+  default: 'Map',
+  metro: 'Metro',
+  traffic: 'Traffic',
+  zones: 'Zones',
+  environment: 'Env',
+};
+
+const SHORTAGE_COLOR = '#f59e0b';
+const JAM_COLOR = '#ef4444';
+const JAM_LOAD_THRESHOLD = 0.65;
+const TRAFFIC_HEAT_THRESHOLD = 0.25;
+
+const ZONE_COLORS = {
+  R: 'rgba(16, 185, 129, 0.8)',
+  C: 'rgba(56, 189, 248, 0.8)',
+  I: 'rgba(245, 158, 11, 0.8)',
+};
+
+/**
+ * Per-state cache for `collectMinimapAlerts(state, maxAlerts)` to avoid rescanning
+ * `state.traffic.load` across all `W × H` tiles on every frame when tick/shortages are unchanged.
+ * @type {WeakMap<object, {tick:any, maxAlerts:number, shortagesLen:number, alerts:Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>}>}
+ */
+const _alertsCache = new WeakMap();
+
+/** Reusable offscreen canvas for caching static per-tile lens pixel layers in browsers. */
+let _lensOffscreen = null;
+let _lensOffscreenCtx = null;
+/** @type {{state:any, lens:string, canvasW:number, canvasH:number, tickBucket:number}|null} */
+let _lensOffscreenKey = null;
+
+/**
+ * Resolve the origin tile `{ x, y }` of a shortage record from `state.cityBuildings`.
+ * @param {any} shortage
+ * @param {Map<any, any>} byId
+ * @param {Map<string, any[]>} byBuildingId
+ * @param {Set<any>} usedBuildings
+ * @returns {{x:number, y:number}|null}
+ */
+function resolveShortageOrigin(shortage, byId, byBuildingId, usedBuildings) {
+  if (!shortage || typeof shortage !== 'object') return null;
+
+  let b = null;
+  if (shortage.id != null && byId.has(shortage.id)) {
+    b = byId.get(shortage.id);
+  } else if (shortage.buildingId && byBuildingId.has(shortage.buildingId)) {
+    const list = byBuildingId.get(shortage.buildingId);
+    b = list.find((item) => !usedBuildings.has(item)) || list[0] || null;
+  }
+
+  if (b) {
+    usedBuildings.add(b);
+    const x = Number.isFinite(b.originX) ? b.originX
+      : Number.isFinite(b.x) ? b.x
+      : (Array.isArray(b.tiles) && b.tiles[0] && Number.isFinite(b.tiles[0].x) ? b.tiles[0].x : NaN);
+    const y = Number.isFinite(b.originY) ? b.originY
+      : Number.isFinite(b.y) ? b.y
+      : (Array.isArray(b.tiles) && b.tiles[0] && Number.isFinite(b.tiles[0].y) ? b.tiles[0].y : NaN);
+    if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+  }
+
+  if (Number.isFinite(shortage.x) && Number.isFinite(shortage.y)) {
+    return { x: shortage.x, y: shortage.y };
+  }
+  return null;
+}
+
+/**
+ * Collect deterministic alert pins for the minimap (factory shortages and road traffic jams).
+ * Pure read-only helper — never mutates `state`.
+ *
+ * @param {any} state game state
+ * @param {number} [maxAlerts=12] maximum number of alerts returned
+ * @returns {Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>}
+ */
+export function collectMinimapAlerts(state, maxAlerts = 12) {
+  if (!state || typeof state !== 'object' || !state.map) return [];
+  const limit = Math.max(0, Number.isFinite(maxAlerts) ? Math.floor(maxAlerts) : 12);
+  if (limit === 0) return [];
+
+  const tick = state.tick;
+  const shortagesLen = state.supplyChain?.shortages?.length || 0;
+  const cached = _alertsCache.get(state);
+  if (
+    cached &&
+    cached.tick === tick &&
+    cached.maxAlerts === limit &&
+    cached.shortagesLen === shortagesLen
+  ) {
+    return cached.alerts;
+  }
+
+  /** @type {Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>} */
+  const alerts = [];
+  const seenKeys = new Set();
+
+  // 1. Factory shortages from state.supplyChain?.shortages mapped to state.cityBuildings origin tiles
+  const shortages = state.supplyChain && Array.isArray(state.supplyChain.shortages)
+    ? state.supplyChain.shortages
+    : [];
+  if (shortages.length > 0) {
+    const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+    const byId = new Map();
+    const byBuildingId = new Map();
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b) continue;
+      if (b.id != null) byId.set(b.id, b);
+      if (b.buildingId) {
+        let arr = byBuildingId.get(b.buildingId);
+        if (!arr) { arr = []; byBuildingId.set(b.buildingId, arr); }
+        arr.push(b);
+      }
+    }
+    const usedBuildings = new Set();
+
+    for (let i = 0; i < shortages.length && alerts.length < limit; i++) {
+      const s = shortages[i];
+      const pos = resolveShortageOrigin(s, byId, byBuildingId, usedBuildings);
+      if (!pos) continue;
+      const key = `shortage:${pos.x},${pos.y}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const missingText = Array.isArray(s.missing) && s.missing.length > 0
+        ? s.missing.join(', ')
+        : 'inputs';
+      alerts.push({
+        x: pos.x,
+        y: pos.y,
+        kind: 'shortage',
+        label: `${s.buildingId || 'Factory'} shortage (${missingText})`,
+        color: SHORTAGE_COLOR,
+      });
+    }
+  }
+
+  // 2. Top congested road tiles from state.traffic?.load (above 0.65)
+  if (alerts.length < limit) {
+    const load = state.traffic && state.traffic.load;
+    const W = state.map.width | 0;
+    const H = state.map.height | 0;
+    const tiles = state.map.tiles;
+    if (load && W > 0 && H > 0 && Array.isArray(tiles)) {
+      /** @type {Array<{idx:number, load:number}>} */
+      const jams = [];
+      const n = Math.min(tiles.length, load.length, W * H);
+      for (let i = 0; i < n; i++) {
+        const t = tiles[i];
+        if (!t || !t.road) continue;
+        const v = load[i] || 0;
+        if (v > JAM_LOAD_THRESHOLD) jams.push({ idx: i, load: v });
+      }
+      jams.sort((a, b) => (b.load - a.load) || (a.idx - b.idx));
+
+      for (let i = 0; i < jams.length && alerts.length < limit; i++) {
+        const j = jams[i];
+        const x = j.idx % W;
+        const y = Math.floor(j.idx / W);
+        const key = `jam:${x},${y}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        alerts.push({
+          x,
+          y,
+          kind: 'jam',
+          label: `Traffic jam (${Math.round(j.load * 100)}%)`,
+          color: JAM_COLOR,
+        });
+      }
+    }
+  }
+
+  _alertsCache.set(state, { tick, maxAlerts: limit, shortagesLen, alerts });
+  return alerts;
+}
+
+/**
+ * Hit-test minimap canvas coordinates `(mx, my)` against currently visible alert pins.
+ * Returns the closest active alert pin `{ x, y, kind, label, color }` within `hitRadiusPx`
+ * of `(alert.x / W * canvasW, alert.y / H * canvasH)` when alerts are visible
+ * (`lens !== 'default'` or urgent shortages exist), or `null` otherwise.
+ *
+ * @param {any} state
+ * @param {string} lens
+ * @param {number} mx
+ * @param {number} my
+ * @param {number} canvasW
+ * @param {number} canvasH
+ * @param {number} [hitRadiusPx=10]
+ * @returns {{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}|null}
+ */
+export function hitTestMinimapAlert(state, lens, mx, my, canvasW, canvasH, hitRadiusPx = 10) {
+  if (!state || !state.map) return null;
+  const W = state.map.width | 0;
+  const H = state.map.height | 0;
+  if (W <= 0 || H <= 0 || !(canvasW > 0) || !(canvasH > 0)) return null;
+  if (!Number.isFinite(mx) || !Number.isFinite(my)) return null;
+
+  const radius = Number.isFinite(hitRadiusPx) ? hitRadiusPx : 10;
+  if (radius < 0) return null;
+
+  const activeLens = MINIMAP_LENSES.includes(lens) ? lens : 'default';
+  const allAlerts = collectMinimapAlerts(state);
+  const visibleAlerts = activeLens !== 'default'
+    ? allAlerts
+    : allAlerts.filter((a) => a.kind === 'shortage');
+
+  if (visibleAlerts.length === 0) return null;
+
+  const maxDistSq = radius * radius;
+  let best = null;
+  let bestDistSq = Infinity;
+
+  for (let i = 0; i < visibleAlerts.length; i++) {
+    const a = visibleAlerts[i];
+    const px = (a.x / W) * canvasW;
+    const py = (a.y / H) * canvasH;
+    const dx = mx - px;
+    const dy = my - py;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= maxDistSq && distSq < bestDistSq) {
+      bestDistSq = distSq;
+      best = a;
+    }
+  }
+
+  return best;
+}
+
+/** True if tile represents a high-noise arterial/highway road. */
+function isHighNoiseRoad(tile, loadVal) {
+  if (!tile || !tile.road) return false;
+  return !!(
+    tile.highway ||
+    (tile.avenue && tile.avenue >= 2) ||
+    (tile.lanes && tile.lanes >= 4) ||
+    loadVal > 0.5
+  );
+}
+
+/** True if tile hosts a polluting factory or industrial building. */
+function isPollutingFactory(tile) {
+  if (!tile) return false;
+  if (tile.zone === 'I') return true;
+  const b = tile.building;
+  if (b && (b.type === 'industry' || b.category === 'industrial' || b.category === 'industry')) {
+    return true;
+  }
+  const cb = tile.cityBuilding;
+  if (cb && (cb.category === 'industrial' || cb.category === 'industry')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Render the static per-tile lens pixel layer onto `targetCtx`.
+ * @param {CanvasRenderingContext2D} targetCtx
+ * @param {any} state
+ * @param {string} activeLens
+ * @param {number} W
+ * @param {number} H
+ * @param {any[]} tiles
+ * @param {number} canvasW
+ * @param {number} canvasH
+ */
+function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, canvasH) {
+  const pw = Math.max(1.5, canvasW / W);
+  const ph = Math.max(1.5, canvasH / H);
+  const n = Math.min(tiles.length, W * H);
+
+  if (activeLens === 'metro') {
+    const lines = state.metro && Array.isArray(state.metro.lines) ? state.metro.lines : [];
+    const mw = Math.max(2, pw);
+    const mh = Math.max(2, ph);
+    for (let i = 0; i < n; i++) {
+      const t = tiles[i];
+      if (!t || !t.tunnel || t.metroColor === undefined || t.metroColor === null) continue;
+      const line = lines[t.metroColor];
+      const color = line && typeof line.color === 'string' && line.color ? line.color : '#38bdf8';
+      const x = i % W;
+      const y = Math.floor(i / W);
+      targetCtx.fillStyle = color;
+      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, mw, mh);
+    }
+  } else if (activeLens === 'traffic') {
+    const load = state.traffic && state.traffic.load;
+    if (load) {
+      const lim = Math.min(n, load.length);
+      for (let i = 0; i < lim; i++) {
+        const t = tiles[i];
+        if (!t || !t.road) continue;
+        const v = load[i] || 0;
+        if (v <= TRAFFIC_HEAT_THRESHOLD) continue;
+        const x = i % W;
+        const y = Math.floor(i / W);
+        targetCtx.fillStyle = v > JAM_LOAD_THRESHOLD
+          ? 'rgba(239, 68, 68, 0.9)'
+          : v > 0.45
+            ? 'rgba(245, 158, 11, 0.85)'
+            : 'rgba(250, 204, 21, 0.78)';
+        targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
+      }
+    }
+  } else if (activeLens === 'zones') {
+    for (let i = 0; i < n; i++) {
+      const t = tiles[i];
+      if (!t || !t.zone) continue;
+      const color = ZONE_COLORS[t.zone] || ZONE_COLORS[String(t.zone).toUpperCase()];
+      if (!color) continue;
+      const x = i % W;
+      const y = Math.floor(i / W);
+      targetCtx.fillStyle = color;
+      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
+    }
+  } else if (activeLens === 'environment') {
+    const load = state.traffic && state.traffic.load;
+    for (let i = 0; i < n; i++) {
+      const t = tiles[i];
+      if (!t) continue;
+      const loadVal = load ? (load[i] || 0) : 0;
+      const factory = isPollutingFactory(t);
+      const noisyRoad = isHighNoiseRoad(t, loadVal);
+      if (!factory && !noisyRoad) continue;
+      const x = i % W;
+      const y = Math.floor(i / W);
+      targetCtx.fillStyle = factory ? 'rgba(168, 85, 247, 0.6)' : 'rgba(245, 158, 11, 0.58)';
+      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
+    }
+  }
+}
+
+/**
+ * Draw the active minimap lens overlay and pulsing alert pins onto the minimap canvas.
+ * Maps tile `(x, y)` to `(x / W * canvasW, y / H * canvasH)`.
+ * Never mutates `state`.
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {any} state
+ * @param {string} lens
+ * @param {number} canvasW
+ * @param {number} canvasH
+ * @param {number} [tick=0]
+ */
+export function drawMinimapLensOverlay(ctx, state, lens, canvasW, canvasH, tick = 0) {
+  if (!ctx || !state || !state.map) return;
+  const m = state.map;
+  const W = m.width | 0;
+  const H = m.height | 0;
+  const tiles = m.tiles;
+  if (W <= 0 || H <= 0 || !Array.isArray(tiles) || !(canvasW > 0) || !(canvasH > 0)) return;
+
+  const activeLens = MINIMAP_LENSES.includes(lens) ? lens : 'default';
+
+  if (typeof ctx.save === 'function') ctx.save();
+
+  if (activeLens !== 'default') {
+    const canUseOffscreen =
+      typeof ctx.drawImage === 'function' &&
+      typeof document !== 'undefined' &&
+      document !== null &&
+      typeof document.createElement === 'function';
+
+    if (canUseOffscreen) {
+      if (!_lensOffscreen) {
+        const c = document.createElement('canvas');
+        const octx = c && typeof c.getContext === 'function' ? c.getContext('2d') : null;
+        if (octx) {
+          _lensOffscreen = c;
+          _lensOffscreenCtx = octx;
+        }
+      }
+    }
+
+    if (canUseOffscreen && _lensOffscreen && _lensOffscreenCtx) {
+      const tickBucket = Math.floor((tick || 0) / 12);
+      const hit =
+        _lensOffscreenKey !== null &&
+        _lensOffscreenKey.state === state &&
+        _lensOffscreenKey.lens === activeLens &&
+        _lensOffscreenKey.canvasW === canvasW &&
+        _lensOffscreenKey.canvasH === canvasH &&
+        _lensOffscreenKey.tickBucket === tickBucket;
+
+      if (!hit) {
+        if (_lensOffscreen.width !== canvasW) _lensOffscreen.width = canvasW;
+        if (_lensOffscreen.height !== canvasH) _lensOffscreen.height = canvasH;
+        if (typeof _lensOffscreenCtx.clearRect === 'function') {
+          _lensOffscreenCtx.clearRect(0, 0, canvasW, canvasH);
+        }
+        renderLensTiles(_lensOffscreenCtx, state, activeLens, W, H, tiles, canvasW, canvasH);
+        _lensOffscreenKey = { state, lens: activeLens, canvasW, canvasH, tickBucket };
+      }
+
+      ctx.drawImage(_lensOffscreen, 0, 0);
+    } else {
+      renderLensTiles(ctx, state, activeLens, W, H, tiles, canvasW, canvasH);
+    }
+  }
+
+  // Pulsing alert rings: always drawn when lens !== 'default', or when urgent shortages exist
+  const allAlerts = collectMinimapAlerts(state);
+  const visibleAlerts = activeLens !== 'default'
+    ? allAlerts
+    : allAlerts.filter((a) => a.kind === 'shortage');
+
+  if (visibleAlerts.length > 0) {
+    const pulse = (Math.sin((Number(tick) || 0) * 0.25) + 1) * 0.5;
+    const ringRadius = 3.5 + pulse * 3.5;
+    const dotRadius = 1.8;
+
+    for (let i = 0; i < visibleAlerts.length; i++) {
+      const a = visibleAlerts[i];
+      const cx = ((a.x + 0.5) / W) * canvasW;
+      const cy = ((a.y + 0.5) / H) * canvasH;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, dotRadius, 0, Math.PI * 2);
+      ctx.fillStyle = a.color;
+      ctx.fill();
+    }
+  }
+
+  if (typeof ctx.restore === 'function') ctx.restore();
+}
+
+/**
+ * Mount a compact lens toggle bar (`Map | Metro | Traffic | Zones | Env`) inside `minimapWrap`.
+ * Clicking a button updates `minimap.lens = id` and refreshes active styling.
+ *
+ * @param {HTMLElement|null} minimapWrap
+ * @param {any} minimap
+ * @param {any} [app]
+ * @returns {{el:HTMLElement, buttons:Record<string,HTMLButtonElement>, getLens:()=>string, setLens:(id:string)=>string, destroy:()=>void}}
+ */
+export function mountMinimapLensBar(minimapWrap, minimap, app) {
+  let activeLens = minimap && MINIMAP_LENSES.includes(minimap.lens) ? minimap.lens : 'default';
+  if (minimap && !MINIMAP_LENSES.includes(minimap.lens)) {
+    minimap.lens = activeLens;
+  }
+
+  const bar = el('div.minimap-lens-bar', {
+    role: 'group',
+    'aria-label': 'Minimap lenses',
+    style: {
+      display: 'flex',
+      gap: '2px',
+      marginTop: '3px',
+      width: '100%',
+      boxSizing: 'border-box',
+    },
+  });
+
+  /** @type {Record<string, HTMLButtonElement>} */
+  const buttons = {};
+
+  function applyActiveState() {
+    for (let i = 0; i < MINIMAP_LENSES.length; i++) {
+      const id = MINIMAP_LENSES[i];
+      const btn = buttons[id];
+      if (!btn) continue;
+      const isActive = id === activeLens;
+      if (btn.classList && typeof btn.classList.toggle === 'function') {
+        btn.classList.toggle('active', isActive);
+      }
+      if (typeof btn.setAttribute === 'function') {
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      }
+      if (btn.style) {
+        btn.style.background = isActive ? 'rgba(56, 189, 248, 0.25)' : 'rgba(15, 23, 42, 0.72)';
+        btn.style.color = isActive ? '#e0f2fe' : '#94a3b8';
+        btn.style.borderColor = isActive ? 'rgba(56, 189, 248, 0.75)' : 'rgba(148, 163, 184, 0.25)';
+      }
+    }
+  }
+
+  function setLens(id) {
+    const next = MINIMAP_LENSES.includes(id) ? id : 'default';
+    activeLens = next;
+    if (minimap) {
+      minimap.lens = next;
+      minimap._key = null;
+    }
+    applyActiveState();
+    if (next !== 'default') {
+      app?.quickStart?.markStep?.('switch_lens');
+    }
+    if (app && typeof app.onMinimapLensChange === 'function') {
+      app.onMinimapLensChange(next);
+    }
+    return next;
+  }
+
+  for (let i = 0; i < MINIMAP_LENSES.length; i++) {
+    const id = MINIMAP_LENSES[i];
+    const btn = /** @type {HTMLButtonElement} */ (el('button.minimap-lens-btn', {
+      type: 'button',
+      text: MINIMAP_LENS_LABELS[id],
+      title: `Minimap lens: ${MINIMAP_LENS_LABELS[id]}`,
+      dataset: { lens: id },
+      onclick: () => setLens(id),
+      style: {
+        flex: '1 1 0',
+        padding: '2px 3px',
+        fontSize: '10px',
+        lineHeight: '1.2',
+        border: '1px solid rgba(148, 163, 184, 0.25)',
+        borderRadius: '3px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      },
+    }));
+    buttons[id] = btn;
+    if (typeof bar.appendChild === 'function') bar.appendChild(btn);
+    else if (typeof bar.append === 'function') bar.append(btn);
+  }
+
+  applyActiveState();
+
+  if (minimapWrap) {
+    if (typeof minimapWrap.appendChild === 'function') minimapWrap.appendChild(bar);
+    else if (typeof minimapWrap.append === 'function') minimapWrap.append(bar);
+  }
+
+  return {
+    el: bar,
+    buttons,
+    getLens: () => activeLens,
+    setLens,
+    destroy() {
+      if (bar.parentNode && typeof bar.parentNode.removeChild === 'function') {
+        bar.parentNode.removeChild(bar);
+      }
+    },
+  };
+}

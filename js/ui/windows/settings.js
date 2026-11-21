@@ -203,7 +203,17 @@ export function openSettings(app) {
             inner.push(openRow);
           }
         }
-        for (const m of SETTING_META.filter((x) => x.group === g.id)) {
+        const groupMeta = SETTING_META.filter((x) => x.group === g.id);
+        if (g.id === 'environment' && !groupMeta.some((x) => x.key === 'cityEvents')) {
+          groupMeta.push({
+            key: 'cityEvents',
+            group: 'environment',
+            label: 'Dynamic City Events',
+            type: 'check',
+            help: 'Enables temporary city-wide events (stadium matches, tech expos, blizzards, steel booms, festivals) that modify passenger demand, freight payouts, road speeds, and factory output. Off = unchanged.',
+          });
+        }
+        for (const m of groupMeta) {
           const c = control(m);
           const dot = el('span.set-dot', { title: 'Differs from default' });
           const label = el('span.set-label', { text: m.label + (m.newGame ? ' (new games)' : '') }, dot);

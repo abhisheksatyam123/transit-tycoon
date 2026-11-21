@@ -53,3 +53,10 @@ export const JAM_ALPHA = 0.3;
 export const LOAD_ALPHA = 0.3;
 /** A* node budget for car routes. */
 export const PATH_MAX_NODES = 6000;
+
+/** Maximum share of private car trips shifted to public transit when transitModeShift is enabled (0..1). */
+export const MODE_SHIFT_MAX = 0.65;
+/** Monthly transported passengers per inhabitant needed for full ridership mode-shift contribution. */
+export const MODE_SHIFT_PAX_RATIO = 0.45;
+/** Weight of nearby passenger station coverage & rating in mode-shift calculation (0..1). */
+export const MODE_SHIFT_STATION_WEIGHT = 0.25;

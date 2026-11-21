@@ -5,7 +5,7 @@
  */
 import { currentOrder, advanceOrder, arriveAtStation } from './orders.js';
 import { findStation } from './state.js';
-import { isBuoyStation } from './cmdShip.js';
+import { isBuoyStation } from './state.js';
 import { shipStopAt } from './shipPath.js';
 
 /**

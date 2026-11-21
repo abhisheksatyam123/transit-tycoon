@@ -1,3 +1,5 @@
+import { isBuoyStation } from './state.js';
+export { isBuoyStation };
 /**
  * Ship infrastructure commands (OpenTTD station_cmd.cpp CmdBuildDock, ship depot, waypoint_cmd.cpp CmdBuildBuoy):
  * - dock: a land tile (no track, road or building) with at least one passable water neighbour. A station part of
@@ -147,7 +149,5 @@ export function buildBuoy(ctx, x, y, opts = {}) {
 }
 
 /** True when a station is a buoy (waypoint) station. */
-export function isBuoyStation(st) {
-  return !!st && st.tiles.length > 0 && st.tiles.every((p) => p.kind === 'buoy');
-}
+
 

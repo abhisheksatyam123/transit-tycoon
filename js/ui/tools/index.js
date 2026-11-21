@@ -26,6 +26,8 @@ import { createOneWayTool } from './oneWay.js';
 import { createShipTool } from './ship.js';
 import { createCanalTool, createLockTool } from './canal.js';
 import { createSignTool } from './sign.js';
+import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './trafficInfra.js';
+import { createCityBuildingTool, createZoneTool } from './cityBuilding.js';
 
 /**
  * @typedef {Object} Tool
@@ -84,5 +86,18 @@ export function createTools(app) {
     buoy: createShipTool(app, 'buoy'),
     canal: createCanalTool(app),
     lock: createLockTool(app),
+    highway: createHighwayTool(app),
+    roundabout: createRoundaboutTool(app),
+    interchange: createInterchangeTool(app),
+    trafficLights: createTrafficLightsTool(app),
+    junctionInspector: createJunctionInspectorTool(app),
+    roundaboutMini: createRoundaboutSizedTool(app, 2),
+    roundaboutGrand: createRoundaboutSizedTool(app, 5),
+    cloverleaf: createCloverleafTool(app),
+    trumpet: createTrumpetTool(app),
+    addLane: createAddLaneTool(app),
+    removeLane: createRemoveLaneTool(app),
+    cityBuilding: createCityBuildingTool(app),
+    zone: createZoneTool(app, 'R'),
   };
 }

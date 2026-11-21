@@ -8,6 +8,24 @@
 export const DEFAULT_SETTINGS = {
   /** OpenTTD-style: towns spawn private cars on roads. Default off = no private car traffic (only player/competitor vehicles); On = towns spawn private cars. */
   townTraffic: false,
+  /** Transit-to-traffic mode shift: strong bus/tram/rail passenger service reduces private car spawns in that town. Off = unchanged. */
+  transitModeShift: false,
+  /** Dynamic timed city & industry contracts (contracts.js). Off (default) = unchanged. */
+  contracts: false,
+  /** Distinct AI rival archetypes (freight, airline, commuter) with specialized expansion & pruning. Off = balanced. */
+  aiArchetypes: false,
+  /** Staged construction mode: infrastructure jobs are executed by animated construction crews via ConstructionManager. Off = instant build. */
+  stagedConstruction: false,
+  /** Congestion-aware dynamic A* car routing & turn-rule adherence (Trafficity-style). Off = unchanged. */
+  congestionRouting: false,
+  /** Road noise & industrial pollution environment reports for towns. Off = unchanged. */
+  trafficEnvironment: false,
+  /** Tech tree unlock gating: require researching tech before placing locked advanced buildings. Off = sandbox open. */
+  techTreeGating: false,
+  /** Rush-hour traffic surges & weather road-speed modulation. Off = unchanged. */
+  rushHourTraffic: false,
+  /** Dynamic city-wide events (festivals, expos, blizzards, booms, stadium nights) applying temporary economy/traffic multipliers. Off = unchanged. */
+  cityEvents: false,
   /** monthly inflation of costs and cargo payments (OpenLoco Economy::updateMonthly) */
   /** building eras (gap #31b): towns build period-appropriate houses by year. Off = unchanged. */
   buildingEras: false,
@@ -403,4 +421,13 @@ export function roadSideLocked(state) {
   if (!vs) return false;
   for (const v of vs) if (v.kind === 'road') return true;
   return false;
+}
+
+/** dist_local_authority (OpenTTD default 20): stations/roads/trees within this manhattan distance belong to the town. */
+export const LOCAL_AUTHORITY_DIST = 20;
+
+/** Local authority radius (tiles) for this game: settings.distLocalAuthority (OpenTTD dist_local_authority, min 5). */
+export function localAuthorityDist(state) {
+  const v = getSetting(state, 'distLocalAuthority');
+  return Number.isFinite(v) ? Math.max(5, v) : LOCAL_AUTHORITY_DIST;
 }

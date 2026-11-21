@@ -12,6 +12,7 @@ import { openWindow } from './windows/index.js';
 import { signedMoney, money } from './format.js';
 import { play, playVehicle } from '../audio/sfx.js';
 import { runWithLoading, buildingLabel, scenarioTitle } from './loading.js';
+import { SCENARIOS } from '../simulation/scenarios/index.js';
 import { createGameFast } from './scenarioSnapshot.js';
 import { checkBankruptcy } from './bankruptcy.js';
 import { openEnginePreviewDialog, closeEnginePreviewDialog, showPendingEnginePreview } from './enginePreviewDialog.js';
@@ -197,7 +198,9 @@ export class App {
     const pop = s.towns.reduce((a, t) => a + (t.population || 0), 0);
     const warn = Array.isArray(s.scenarioLog) ? s.scenarioLog.length : 0;
     const extra = warn ? ` (${warn} setup warning${warn === 1 ? '' : 's'})` : '';
-    this.toast(`${scenarioTitle(s.scenario)} ready: population ${pop.toLocaleString('en-US')}${extra}`, 'good');
+    const meta = SCENARIOS.find((sc) => sc.id === s.scenario);
+    const title = (meta && meta.name) || scenarioTitle(s.scenario);
+    this.toast(`${title} ready: population ${pop.toLocaleString('en-US')}${extra}`, 'good');
   }
 
   /**

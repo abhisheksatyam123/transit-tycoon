@@ -2,7 +2,6 @@
  * Moscow scenario: turns the baked MOSCOW map into a live game state. Entry point is
  * buildMoscow(game, map); the map object is passed in so tests can use a fixture.
  */
-import { setSetting } from '../settings.js';
 import { tl, TS } from './moscowScale.js';
 import { PATH_MAX_NODES } from '../../config/traffic.js';
 import { createMoscowMap, decodeLayers, applyTerrain, applyBits, markMajor, layLocalStreets, project, embankWaterRoads, upgradeTrunkRoads } from './moscowTiles.js';
@@ -12,10 +11,17 @@ import { buildBusLines } from './moscowBuses.js';
 import { buildAirports, airportReserve } from './moscowAirports.js';
 import { placeIndustry } from '../industries.js';
 import { createTraffic } from '../traffic.js';
+import { setSetting } from '../settings.js';
+import { placeCityBuilding } from '../cityBuildings.js';
+import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { recomputeAllAcceptance } from '../stations.js';
 import { INDUSTRY_BY_ID } from '../../config/industries.js';
 import { clearFootprint, pruneRoadIslands, joinRoadComponents, clearLinks, demolishHouseAt } from './moscowLand.js';
 import { placeLandmarks } from './moscowLandmarks.js';
+import { seedMoscowDistrictServices } from './moscowServices.js';
+import { configureMoscowTrafficControls } from './moscowTraffic.js';
+import { seedMoscowIndustrialCorridors, seedMoscowStarterZones, enableMoscowModernSystems, seedMoscowFreightRail } from './moscowEcosystem.js';
+import { buildMoskvaRiverFerries, buildMoscowRingRoundabouts } from './moscowRiverAndPlazas.js';
 import { planIndustries, namedSiteFootprint } from './moscowIndustry.js';
 import { recomputePopulation } from '../towns.js';
 import { cleanRail, pruneUnusedTails } from './moscowRail.js';
@@ -89,13 +95,78 @@ function buildIndustries(state, major, kremlin, log) {
  * after the footprint was cleared). Footprints are never part of a route.
  * @returns {number} footprint tiles cleared
  */
+
+/**
+ * Deterministically seed an authentic starter Moscow ecosystem of education/research,
+ * civic services, and raw-material supply-chain facilities on open road-adjacent land
+ * (never overwriting landmarks, stations, or rail).
+ */
+function seedMoscowCityEcosystem(state, kremlin, log) {
+  const map = state.map;
+  const W = map.width, H = map.height;
+  const targets = [
+    { id: 'university', ax: kremlin.x - 45, ay: kremlin.y + 52 },
+    { id: 'research_lab', ax: kremlin.x - 15, ay: kremlin.y + 38 },
+    { id: 'hospital', ax: kremlin.x + 18, ay: kremlin.y - 22 },
+    { id: 'civic_park', ax: kremlin.x - 10, ay: kremlin.y + 22 },
+    { id: 'iron_mine', ax: kremlin.x + 85, ay: kremlin.y + 65 },
+    { id: 'coal_mine', ax: kremlin.x + 75, ay: kremlin.y + 78 },
+    { id: 'bauxite_mine', ax: kremlin.x - 85, ay: kremlin.y - 65 },
+    { id: 'steel_mill', ax: kremlin.x + 65, ay: kremlin.y + 58 },
+    { id: 'aluminum_smelter', ax: kremlin.x - 70, ay: kremlin.y - 52 },
+    { id: 'electronics_fab', ax: kremlin.x - 52, ay: kremlin.y - 38 },
+    { id: 'car_factory', ax: kremlin.x + 42, ay: kremlin.y + 45 },
+    { id: 'food_plant', ax: kremlin.x - 48, ay: kremlin.y + 18 },
+    { id: 'grain_farm', ax: kremlin.x + 95, ay: kremlin.y - 75 },
+  ];
+  let placed = 0;
+  for (const item of targets) {
+    const spec = CITY_BUILDING_BY_ID[item.id];
+    if (!spec) continue;
+    let done = false;
+    for (let rad = 0; rad <= 36 && !done; rad += 2) {
+      for (let dy = -rad; dy <= rad && !done; dy += 2) {
+        for (let dx = -rad; dx <= rad && !done; dx += 2) {
+          if (Math.abs(dx) !== rad && Math.abs(dy) !== rad && rad > 0) continue;
+          const cx = Math.max(4, Math.min(W - spec.w - 4, item.ax + dx));
+          const cy = Math.max(4, Math.min(H - spec.h - 4, item.ay + dy));
+          const res = placeCityBuilding(state, null, item.id, cx, cy, 0, { free: true, staged: false, skipEnv: true });
+          if (res && res.ok) { placed++; done = true; }
+        }
+      }
+    }
+  }
+  log.push(`ecosystem: seeded ${placed}/${targets.length} Moscow supply-chain, university, and civic buildings`);
+  return placed;
+}
+
 export function clearLandmarkLinks(map) {
   let n = 0;
   map.tiles.forEach((t, i) => {
-    if (!t.building || t.building.type !== 'landmark' || !(t.road || t.rail)) return;
+    if (!t.building || t.building.type !== 'landmark') return;
+    const hasSurfaceRail = !!(t.rail && !t.tunnel);
+    if (!t.road && !hasSurfaceRail) return;
+    // Preserve deep underground metro tunnels (t.tunnel === 1) running beneath surface landmarks
+    const savedRail = t.tunnel ? t.rail : 0;
+    const savedTunnel = t.tunnel;
+    const savedMetroColor = t.metroColor;
     clearLinks({ map }, i);
-    delete t.tunnel;
-    delete t.metroColor;
+    if (savedTunnel && savedRail) {
+      const W = map.width, H = map.height;
+      const x = i % W, y = (i / W) | 0;
+      const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], B = [1, 2, 4, 8], O = [4, 8, 1, 2];
+      t.rail = savedRail;
+      t.tunnel = savedTunnel;
+      if (savedMetroColor !== undefined) t.metroColor = savedMetroColor;
+      for (let d = 0; d < 4; d++) {
+        if (!(savedRail & B[d])) continue;
+        const nx = x + DX[d], ny = y + DY[d];
+        if (nx >= 0 && ny >= 0 && nx < W && ny < H) map.tiles[ny * W + nx].rail |= O[d];
+      }
+    } else {
+      delete t.tunnel;
+      delete t.metroColor;
+    }
     n++;
   });
   return n;
@@ -247,11 +318,22 @@ export function buildMoscow(game, map) {
   if (joins.joined) log.push(`streets: joined ${joins.joined} cut-off road pieces with ${joins.tiles} connector tiles`);
   // industries last among the road-changing steps: pruneRoadIslands/joinRoadComponents could strip the access they are sited on
   const industries = buildIndustries(state, major, kremlin, log) + planIndustries(state, map, { L, major, kremlin, log }).placed;
+  setSetting(state, 'townTraffic', true);
+  setSetting(state, 'transitModeShift', true);
+  setSetting(state, 'congestionRouting', true);
+  seedMoscowIndustrialCorridors(state, kremlin, log);
+  seedMoscowDistrictServices(state, kremlin, log);
+  buildMoscowRingRoundabouts(state, kremlin, log);
+  configureMoscowTrafficControls(state, kremlin, log);
+  seedMoscowStarterZones(state, kremlin, log);
+  enableMoscowModernSystems(state, log);
   state.traffic = createTraffic(state);
   recomputeAllAcceptance(state);
   state.metro = { lines: metro.map((m) => ({ ref: m.ref, name: m.nameEn, nameEn: m.nameEn, color: m.color, ring: m.ring, stationIds: m.stationIds, vehicleIds: m.vehicleIds })) };
   const air = buildAirports(game, map, log);
-  state.scenarioMeta = { metro, bus, air, focus: { x: kremlin.x, y: kremlin.y }, landmarks };
+  const river = buildMoskvaRiverFerries(game, kremlin, log);
+  const freightRail = seedMoscowFreightRail(game, log);
+  state.scenarioMeta = { metro, bus, air, river, freightRail, focus: { x: kremlin.x, y: kremlin.y }, landmarks };
   // prebuilt vehicles were routed before the last road joins/prunes: re-plan any left lost, so day 0 starts clean
   const replanned = replanLost(game, log);
   // stations served by prebuilt vehicles start with their first-arrival news already seen (no launch spam)

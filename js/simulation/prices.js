@@ -58,3 +58,8 @@ export function effectiveMaxLoan(state) {
   // so scale by costScale (1.0 at start) instead — equivalent growth, correct units.
   return inflateCost(state, COST_INDEX.general, MAX_LOAN);
 }
+
+/** Inflated general monetary amount (contracts, fines, bonuses). */
+export function generalAmount(state, amount) {
+  return inflateCost(state, COST_INDEX.general, amount);
+}

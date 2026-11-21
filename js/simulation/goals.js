@@ -7,6 +7,8 @@
 import { notify } from './news.js';
 import { formatMoney } from './currency.js';
 import { findStation, manhattan } from './state.js';
+import { MOSCOW_MODERN_GOALS } from './scenarios/moscowGoals.js';
+import { computeCityHappiness } from './cityServices.js';
 
 /** Distance (tiles) within which a station counts as serving a town or landmark. */
 const SERVE_RADIUS = 6;
@@ -36,6 +38,7 @@ export const GOALS = [
     progress: ({ stats }) => ({ v: stats.landmarks, t: 8 }) },
   { id: 'value', title: 'Tycoon', desc: 'Grow company value (cash - loan + vehicles) to $8,000,000.', reward: 500000,
     progress: ({ stats }) => ({ v: stats.value, t: 8000000 }) },
+  ...MOSCOW_MODERN_GOALS,
 ];
 
 /** Create the goal record for a scenario game. Vehicles with id <= base were prebuilt by the scenario. */
@@ -116,15 +119,40 @@ export function makeStats(state) {
  * emits 'goal' for each completion. Returns the number of goals completed.
  * @param {{state:object, emit?:Function}} ctx
  */
+/** Active goal definitions: custom scenario items when seeded on state.goals.items, else Moscow GOALS. */
+function goalDefsFor(state) {
+  const items = state?.goals?.items;
+  return Array.isArray(items) && items.length ? items : GOALS;
+}
+
+/** Evaluate progress { v, t } for either a standard goal definition or a JSON-serialized scenario goal item. */
+function goalProgress(goal, state, stats) {
+  if (typeof goal.progress === 'function') return goal.progress({ state, stats });
+  const t = Number.isFinite(goal.target) && goal.target > 0 ? goal.target : 1;
+  const id = String(goal.id || '');
+  if (id.endsWith('_commuters')) return { v: state?.goals?.month?.PASS ?? state?.goals?.month?.PAS ?? 0, t };
+  if (id.endsWith('_industry')) return { v: state?.supplyChain?.totalProduced?.vehicles || 0, t };
+  if (id.endsWith('_tech_innovation')) return { v: state?.research?.unlocked?.length || 0, t };
+  if (id.endsWith('_citizen_happiness')) return { v: computeCityHappiness(state).overall, t };
+  if (id.endsWith('_green_wave') || id.endsWith('_flow')) {
+    const tStats = state?.traffic?.stats;
+    const active = Number.isFinite(tStats?.active) ? tStats.active : 0;
+    const avgSpeedRatio = Number.isFinite(tStats?.avgSpeedRatio) ? tStats.avgSpeedRatio : 0;
+    return { v: active >= 120 ? Math.round(avgSpeedRatio * 100) : 0, t };
+  }
+  return { v: Number.isFinite(goal.v) ? goal.v : 0, t };
+}
+
 export function evaluateGoals(ctx) {
   const { state } = ctx;
   const g = state.goals;
   if (!g) return 0;
+  const defs = goalDefsFor(state);
   let n = 0;
-  while (g.index < GOALS.length) {
-    const goal = GOALS[g.index];
+  while (g.index < defs.length) {
+    const goal = defs[g.index];
     const stats = makeStats(state);
-    const { v, t } = goal.progress({ state, stats });
+    const { v, t } = goalProgress(goal, state, stats);
     if (!(v >= t)) break;
     g.done.push(goal.id);
     g.index++;
@@ -148,15 +176,17 @@ export function rollGoalMonth(state) {
 export function goalSnapshot(state) {
   const g = state.goals;
   if (!g) return { goals: [], completed: 0, total: 0, current: null };
+  const defs = goalDefsFor(state);
   const stats = makeStats(state);
-  const rows = GOALS.map((goal, i) => {
+  const rows = defs.map((goal, i) => {
     const done = g.done.includes(goal.id);
     const active = !done && i === g.index;
-    const p = (i <= g.index) ? goal.progress({ state, stats }) : { v: 0, t: 1 };
+    const lockedT = Number.isFinite(goal.target) && goal.target > 0 ? goal.target : 1;
+    const p = (i <= g.index) ? goalProgress(goal, state, stats) : { v: 0, t: lockedT };
     return { id: goal.id, title: goal.title, desc: goal.desc, reward: goal.reward, done, active, v: p.v, t: p.t };
   });
   const current = rows.find((r) => r.active) || null;
-  return { goals: rows, completed: g.done.length, total: GOALS.length, current };
+  return { goals: rows, completed: g.done.length, total: defs.length, current };
 }
 
 /** Money formatting for news text (no DOM dependency). */

@@ -1,0 +1,295 @@
+/**
+ * Package 2 tests: Day/Night Cycle, Rush-Hour Rhythm & Dynamic Weather Engine + Renderer.
+ */
+import { describe, test, expect } from 'bun:test';
+import {
+  DAY_NIGHT_CYCLE_TICKS,
+  WEATHER_TYPES,
+  getTimeOfDay,
+  getWeatherState,
+} from '../js/simulation/atmosphere.js';
+import {
+  drawAtmosphereOverlay,
+  toggleDayNight,
+  toggleWeather,
+} from '../js/renderer/layers/atmosphere.js';
+
+/** Build a lightweight recording mock Canvas2D context. */
+function makeMockCtx(width = 800, height = 600) {
+  const ops = [];
+  const fills = [];
+  const strokes = [];
+  const rects = [];
+  const arcs = [];
+  return {
+    canvas: { width, height },
+    ops,
+    fills,
+    strokes,
+    rects,
+    arcs,
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    save() { ops.push('save'); },
+    restore() { ops.push('restore'); },
+    setTransform(a, b, c, d, e, f) { ops.push(['setTransform', a, b, c, d, e, f]); },
+    beginPath() { ops.push('beginPath'); },
+    closePath() { ops.push('closePath'); },
+    moveTo(x, y) { ops.push(['moveTo', x, y]); },
+    lineTo(x, y) { ops.push(['lineTo', x, y]); },
+    arc(x, y, r) {
+      arcs.push({ x, y, r, fillStyle: this.fillStyle });
+      ops.push(['arc', x, y, r]);
+    },
+    fillRect(x, y, w, h) {
+      rects.push({ x, y, w, h, fillStyle: this.fillStyle });
+      fills.push(this.fillStyle);
+      ops.push(['fillRect', x, y, w, h]);
+    },
+    fill() {
+      fills.push(this.fillStyle);
+      ops.push('fill');
+    },
+    stroke() {
+      strokes.push(this.strokeStyle);
+      ops.push('stroke');
+    },
+  };
+}
+
+/** Build a minimal mock game with flat tiles, optional buildings, and optional traffic cars. */
+function makeMockGame({ tick = 0, seed = 1, climate = 'temperate', month = 6, buildings = [], cars = [] } = {}) {
+  const width = 12;
+  const height = 12;
+  const tiles = Array.from({ length: width * height }, () => ({ height: 0, road: 0, building: null }));
+  for (const b of buildings) {
+    tiles[b.y * width + b.x].building = b.data;
+  }
+  return {
+    state: {
+      tick,
+      seed,
+      climate,
+      month,
+      map: { width, height, tiles },
+      traffic: { cars },
+    },
+  };
+}
+
+/** Find a deterministic (seed, tick) pair producing the requested weather kind. */
+function findWeatherState(targetKind, extra = {}) {
+  for (let period = 0; period < 80; period++) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const tick = period * 240;
+      const w = getWeatherState({ seed, tick, ...extra });
+      if (w.kind === targetKind) return { seed, tick, weather: w };
+    }
+  }
+  throw new Error(`Could not find deterministic state for weather kind=${targetKind}`);
+}
+
+describe('atmosphere simulation: getTimeOfDay', () => {
+  test('exports expected cycle length and weather types', () => {
+    expect(DAY_NIGHT_CYCLE_TICKS).toBe(480);
+    expect(WEATHER_TYPES).toEqual(['clear', 'cloudy', 'rain', 'snow', 'fog']);
+  });
+
+  test('starts in bright morning at hour 8 when tick = 0', () => {
+    const tod = getTimeOfDay({ tick: 0 });
+    expect(tod.hour).toBe(8);
+    expect(tod.phase).toBe('day');
+    expect(tod.darkness).toBe(0);
+    expect(tod.isRushHour).toBe(true);
+    expect(tod.rushMultiplier).toBe(1.45);
+  });
+
+  test('cycles smoothly through day, dusk, night, and dawn over 480 ticks', () => {
+    const midday = getTimeOfDay({ tick: 80 });   // 12:00
+    const dusk = getTimeOfDay({ tick: 215 });    // 18:45
+    const midnight = getTimeOfDay({ tick: 320 }); // 00:00
+    const dawn = getTimeOfDay({ tick: 445 });    // 06:15
+    const nextMorning = getTimeOfDay({ tick: 480 }); // 08:00
+
+    expect(midday.hour).toBe(12);
+    expect(midday.phase).toBe('day');
+    expect(midday.darkness).toBe(0);
+
+    expect(dusk.phase).toBe('dusk');
+    expect(dusk.darkness).toBeGreaterThanOrEqual(0.25);
+    expect(dusk.darkness).toBeLessThanOrEqual(0.5);
+
+    expect(midnight.hour).toBe(0);
+    expect(midnight.phase).toBe('night');
+    expect(midnight.darkness).toBeCloseTo(0.85, 5);
+
+    expect(dawn.phase).toBe('dawn');
+    expect(dawn.darkness).toBeGreaterThanOrEqual(0.25);
+    expect(dawn.darkness).toBeLessThanOrEqual(0.5);
+
+    expect(nextMorning.hour).toBe(8);
+    expect(nextMorning.phase).toBe('day');
+    expect(nextMorning.darkness).toBe(0);
+
+    // Verify smooth step-to-step continuity across the entire 480-tick cycle
+    let prev = getTimeOfDay({ tick: 0 }).darkness;
+    for (let t = 1; t <= DAY_NIGHT_CYCLE_TICKS; t++) {
+      const cur = getTimeOfDay({ tick: t }).darkness;
+      expect(cur).toBeGreaterThanOrEqual(0);
+      expect(cur).toBeLessThanOrEqual(1);
+      expect(Math.abs(cur - prev)).toBeLessThan(0.05);
+      prev = cur;
+    }
+  });
+
+  test('computes rush-hour and deep-night multipliers accurately', () => {
+    const morningRush = getTimeOfDay({ tick: 0 });   // 08:00
+    const afternoon = getTimeOfDay({ tick: 120 });   // 14:00
+    const eveningRush = getTimeOfDay({ tick: 200 }); // 18:00
+    const lateEvening = getTimeOfDay({ tick: 260 }); // 21:00
+    const deepNight = getTimeOfDay({ tick: 320 });   // 00:00
+
+    expect(morningRush.isRushHour).toBe(true);
+    expect(morningRush.rushMultiplier).toBe(1.45);
+
+    expect(afternoon.isRushHour).toBe(false);
+    expect(afternoon.rushMultiplier).toBe(1.0);
+
+    expect(eveningRush.isRushHour).toBe(true);
+    expect(eveningRush.rushMultiplier).toBe(1.45);
+
+    expect(lateEvening.isRushHour).toBe(false);
+    expect(lateEvening.rushMultiplier).toBe(1.0);
+
+    expect(deepNight.isRushHour).toBe(false);
+    expect(deepNight.rushMultiplier).toBe(0.55);
+  });
+});
+
+describe('atmosphere simulation: getWeatherState', () => {
+  test('is deterministic for the same seed and 240-tick period', () => {
+    const a = getWeatherState({ seed: 42, tick: 240, month: 6 });
+    const b = getWeatherState({ seed: 42, tick: 479, month: 6 });
+    expect(a).toEqual(b);
+    expect(WEATHER_TYPES).toContain(a.kind);
+    expect(a.intensity).toBeGreaterThanOrEqual(0);
+    expect(a.intensity).toBeLessThanOrEqual(1);
+  });
+
+  test('disallows snow in temperate summer and allows snow in arctic or winter months', () => {
+    for (let p = 0; p < 50; p++) {
+      const summer = getWeatherState({ seed: 7, tick: p * 240, climate: 'temperate', month: 7 });
+      expect(summer.kind).not.toBe('snow');
+    }
+
+    const arcticSnow = findWeatherState('snow', { climate: 'arctic', month: 7 });
+    expect(arcticSnow.weather.kind).toBe('snow');
+    expect(arcticSnow.weather.speedMultiplier).toBe(0.82);
+
+    const winterSnow = findWeatherState('snow', { climate: 'temperate', month: 12 });
+    expect(winterSnow.weather.kind).toBe('snow');
+    expect(winterSnow.weather.speedMultiplier).toBe(0.82);
+  });
+
+  test('returns expected speed multipliers for all weather kinds', () => {
+    expect(findWeatherState('clear', { month: 6 }).weather.speedMultiplier).toBe(1.0);
+    expect(findWeatherState('cloudy', { month: 6 }).weather.speedMultiplier).toBe(1.0);
+    expect(findWeatherState('rain', { month: 6 }).weather.speedMultiplier).toBe(0.88);
+    expect(findWeatherState('fog', { month: 6 }).weather.speedMultiplier).toBe(0.92);
+    expect(findWeatherState('snow', { climate: 'arctic' }).weather.speedMultiplier).toBe(0.82);
+  });
+});
+
+describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
+  test('toggleDayNight and toggleWeather toggle flags on renderer.overlay', () => {
+    const renderer = {};
+    expect(toggleDayNight(renderer)).toBe(true);
+    expect(renderer.overlay.dayNight).toBe(true);
+    expect(toggleDayNight(renderer)).toBe(false);
+    expect(renderer.overlay.dayNight).toBe(false);
+
+    expect(toggleWeather(renderer)).toBe(true);
+    expect(renderer.overlay.weather).toBe(true);
+    expect(toggleWeather(renderer)).toBe(false);
+    expect(renderer.overlay.weather).toBe(false);
+  });
+
+  test('midday clear sky draws no night tint, no window lights, and no weather particles', () => {
+    const clearCase = findWeatherState('clear', { month: 6 });
+    // Pick a tick inside that 240-tick period that is midday (hour 12 -> tick % 480 === 80)
+    const periodStart = Math.floor(clearCase.tick / 240) * 240;
+    const middayTick = periodStart % 480 === 0 ? periodStart + 80 : periodStart + 80;
+    // Ensure midday if periodStart is 0 mod 480; otherwise test with weather disabled for pure midday check
+    const game = makeMockGame({
+      tick: 80, // exact midday (12:00)
+      seed: clearCase.seed,
+      month: 6,
+      buildings: [{ x: 4, y: 4, data: { type: 'house' } }],
+      cars: [{ id: 1, fx: 5, fy: 5, dir: 2 }],
+    });
+    const ctx = makeMockCtx(800, 600);
+    drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
+
+    expect(ctx.rects.length).toBe(0);
+    expect(ctx.arcs.length).toBe(0);
+    expect(ctx.strokes.length).toBe(0);
+  });
+
+  test('night draws golden building window lights, twin car headlight cones, and indigo screen tint', () => {
+    const game = makeMockGame({
+      tick: 320, // midnight (hour 0, darkness 0.85)
+      seed: 1,
+      month: 6,
+      buildings: [
+        { x: 3, y: 3, data: { type: 'house' } },
+        { x: 5, y: 5, data: { type: 'city', anchor: true, originX: 5, originY: 5, w: 2, h: 2, floors: 4, stage: 3 } },
+        { x: 7, y: 7, data: { type: 'city', anchor: true, originX: 7, originY: 7, w: 1, h: 1, floors: 3, stage: 1 } }, // incomplete: no lights
+      ],
+      cars: [
+        { id: 10, fx: 4.5, fy: 4.5, ang: 0, dir: 2 },
+      ],
+    });
+    const ctx = makeMockCtx(800, 600);
+    drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
+
+    // Golden window dots & headlight lamps drawn via arc()
+    const goldenArcs = ctx.arcs.filter((a) => a.fillStyle.includes('255, 228, 132'));
+    expect(goldenArcs.length).toBeGreaterThan(0);
+
+    // Twin headlight cones drawn as closed triangles with warm headlight fill
+    const headlightCones = ctx.fills.filter((f) => f.includes('255, 242, 184'));
+    expect(headlightCones.length).toBe(2);
+
+    // Screen-space cool indigo night tint scaled by darkness * 0.36
+    const indigoRects = ctx.rects.filter((r) => r.fillStyle.includes('14, 22, 58'));
+    expect(indigoRects.length).toBe(1);
+    expect(indigoRects[0].w).toBe(800);
+    expect(indigoRects[0].h).toBe(600);
+  });
+
+  test('rain draws deterministic diagonal rain streaks', () => {
+    const rainCase = findWeatherState('rain', { month: 6 });
+    const game = makeMockGame({ tick: rainCase.tick, seed: rainCase.seed, month: 6 });
+    const ctx1 = makeMockCtx(800, 600);
+    const ctx2 = makeMockCtx(800, 600);
+
+    drawAtmosphereOverlay(ctx1, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+    drawAtmosphereOverlay(ctx2, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+
+    expect(ctx1.strokes.length).toBeGreaterThan(0);
+    expect(ctx1.strokes[0]).toContain('186, 218, 255');
+    expect(ctx1.ops).toEqual(ctx2.ops); // deterministic
+  });
+
+  test('snow draws deterministic drifting snowflakes in arctic/winter', () => {
+    const snowCase = findWeatherState('snow', { climate: 'arctic', month: 1 });
+    const game = makeMockGame({ tick: snowCase.tick, seed: snowCase.seed, climate: 'arctic', month: 1 });
+    const ctx = makeMockCtx(800, 600);
+
+    drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+
+    const snowFlakes = ctx.arcs.filter((a) => a.fillStyle.includes('245, 250, 255'));
+    expect(snowFlakes.length).toBeGreaterThan(30);
+  });
+});

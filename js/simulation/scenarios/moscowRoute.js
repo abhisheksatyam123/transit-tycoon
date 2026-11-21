@@ -116,9 +116,14 @@ export function routeRail(map, a, b, maxNodes = 200000, geo = null) {
       const t = T[j];
       const bd = t.building;
       const bt = bd ? bd.type : null;
-      if (bd && bt !== 'station' && bt !== 'house') continue;
-      if (j !== b && bt === 'station') continue;
-      if (bt === 'landmark') continue;
+      if (!geo) {
+        if (bd && bt !== 'station' && bt !== 'house') continue;
+        if (j !== b && bt === 'station') continue;
+        if (bt === 'landmark') continue;
+      } else {
+        // Deep underground metro tunnels may pass beneath surface landmarks, industries, and other stations
+        if (j !== b && bt === 'station') continue;
+      }
       const g = gc + (geo ? metroStep(t, j, geo) : stepCost(t));
       if (g < gScore[j]) {
         if (gScore[j] === Infinity) {
@@ -152,7 +157,7 @@ function demolishHouse(map, i, towns) {
  * Lay rail bits along a tile path (mutual links). Water tiles stay water (bridge).
  * @returns {{bridges:number, shared:number}} water tiles and road-shared tiles on the path
  */
-export function layRailPath(map, path, towns = []) {
+export function layRailPath(map, path, towns = [], underground = false) {
   const W = map.width;
   let bridges = 0, shared = 0;
   for (let k = 0; k + 1 < path.length; k++) {
@@ -167,7 +172,7 @@ export function layRailPath(map, path, towns = []) {
     const t = map.tiles[i];
     if (t.terrain === 'water') bridges++;
     if (t.road) shared++;
-    if (t.building && t.building.type === 'house') demolishHouse(map, i, towns);
+    if (!underground && t.building && t.building.type === 'house') demolishHouse(map, i, towns);
     if (!t.owner) t.owner = 'company';
   }
   return { bridges, shared };
@@ -191,7 +196,7 @@ export function stationAxis(map, i) {
  * Index in `path` nearest to `target` (tile index) that is a straight, station-capable tile.
  * @returns {number} path index or -1
  */
-export function nearestStraight(map, path, target, maxShift = tl(6)) {
+export function nearestStraight(map, path, target, maxShift = tl(6), allowForest = false) {
   const W = map.width;
   const tx = target % W, ty = Math.floor(target / W);
   let best = -1, bd = Infinity;
@@ -200,7 +205,7 @@ export function nearestStraight(map, path, target, maxShift = tl(6)) {
     const d = Math.abs(i % W - tx) + Math.abs(Math.floor(i / W) - ty);
     if (d > maxShift || d >= bd) continue;
     const t = map.tiles[i];
-    if (t.terrain === 'water' || t.terrain === 'forest' || (t.building && t.building.type !== 'house' && t.building.type !== 'station')) continue;
+    if (t.terrain === 'water' || (!allowForest && t.terrain === 'forest') || (t.building && t.building.type !== 'house' && t.building.type !== 'station')) continue;
     if (!stationAxis(map, i)) continue;
     bd = d; best = k;
   }

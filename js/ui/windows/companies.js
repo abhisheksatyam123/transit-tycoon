@@ -11,6 +11,7 @@ import { playerColourOf, COMPANY_COLOURS, setCompanyColour } from '../../simulat
 import { presidentDisplayName, presidentFaceId, MAX_PRESIDENT_FACE_ID } from '../../simulation/cmdRename.js';
 import { openRename } from '../rename.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
+import { rivalArchetype } from '../../simulation/aiCompanies.js';
 
 /** Rows for the company window: the player first, then the rivals (pure, testable). */
 export function companyRows(state) {

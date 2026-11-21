@@ -4,23 +4,29 @@
  * State lives in state.traffic (see scratchpad/traffic-contract.md). Pure & deterministic.
  */
 import { PLANS_PER_TICK } from '../config/traffic.js';
-import { getSetting } from './settings.js';
+import { getSetting, localAuthorityDist } from './settings.js';
 import { entersBarred } from './levelCrossing.js';
+import { canCrossJunction } from './trafficSignals.js';
+import { getTileLaneCapacity } from './laneControl.js';
+import { getWeatherState } from './atmosphere.js';
+import { getCityEventMultipliers } from './cityEvents.js';
+import { applyPurposefulTripOutcome } from './purposefulTraffic.js';
 import { TICKS_PER_DAY } from './constants.js';
 import { hashSeed, createRng } from './rng.js';
 import { roadConnected } from './network.js';
 import { dirBetween } from './constants.js';
+import { manhattan } from './state.js';
 import { planTrip, repath, linkBit, tileIndex } from './trafficTrips.js';
 import { authorityTown, ROAD_WORKS_SPEED } from './townAuthority.js';
 import {
   MAX_CARS, MAX_CARS_LIMIT, POP_PER_CAR_CAP, TRIPS_PER_POP_PER_DAY, CAR_SPEED, LANE_CAPACITY, CONGESTION_SLOW, LANE_OFFSET, GAP_MIN, ACCEL, DECEL, CORNER_SLOW,
   STUCK_TICKS, HISTORY_DAYS, CONGESTED_LOAD, LOAD_ALPHA, JAM_CONGESTED, JAM_ALPHA, HWY_LANE_OFFSET, HWY_LANE_CAPACITY,
+  MODE_SHIFT_MAX, MODE_SHIFT_PAX_RATIO, MODE_SHIFT_STATION_WEIGHT,
 } from '../config/traffic.js';
 
 /** Per-tile lane capacity: highway tiles (tile.highway on, tile.road present) hold HWY_LANE_CAPACITY. */
 function laneCapacity(map, tileIndex) {
-  const t = map.tiles[tileIndex];
-  return t && t.highway === 1 && t.road ? HWY_LANE_CAPACITY : LANE_CAPACITY;
+  return getTileLaneCapacity(map.tiles[tileIndex]);
 }
 
 /**
@@ -137,6 +143,35 @@ export function carCap(state) {
   return Math.min(MAX_CARS_LIMIT, Math.max(MAX_CARS, Math.floor(pop / POP_PER_CAR_CAP)));
 }
 
+
+/**
+ * Fraction (0..MODE_SHIFT_MAX) of a town's private-car trips shifted onto public transit.
+ * Returns 0 when the `transitModeShift` setting is off (preserves baseline world hash).
+ * Combines recent monthly passenger ridership with nearby active passenger station ratings.
+ * @param {object} state
+ * @param {object} town
+ * @returns {number}
+ */
+export function transitModeShiftShare(state, town) {
+  if (!getSetting(state, 'transitModeShift') || !town || !town.population) return 0;
+  const recentPax = Math.max(town.passengersTransported || 0, town.passengersLastMonth || 0);
+  const ridership = Math.min(1, recentPax / Math.max(100, town.population * MODE_SHIFT_PAX_RATIO));
+  const rad = localAuthorityDist(state);
+  let bestRating = 0;
+  let activeStations = 0;
+  for (const st of state.stations || []) {
+    if (manhattan(st.x, st.y, town.x, town.y) > rad) continue;
+    const r = st.rating && st.rating.PASS;
+    if (typeof r === 'number' && r > 0) {
+      activeStations++;
+      if (r > bestRating) bestRating = r;
+    }
+  }
+  const stationFactor = activeStations > 0 ? Math.min(1, (bestRating / 100) * Math.min(1, activeStations / 2)) : 0;
+  const combined = ridership * (1 - MODE_SHIFT_STATION_WEIGHT) + stationFactor * MODE_SHIFT_STATION_WEIGHT;
+  return Math.min(MODE_SHIFT_MAX, Math.max(0, combined * MODE_SHIFT_MAX));
+}
+
 /** Spawn cars for every town for this tick (each town draws once). */
 function spawnCars(ctx, tr, rng, occ) {
   const { state } = ctx;
@@ -146,11 +181,25 @@ function spawnCars(ctx, tr, rng, occ) {
   for (const town of state.towns) {
     if (!town.population) continue;
     if (!rng.chance(Math.min(1, town.population * rate))) continue;
+    const shift = transitModeShiftShare(state, town);
+    if (shift > 0 && rng.chance(shift)) {
+      const pt = tr.perTown[town.id] ||= { trips: 0, failed: 0, aborted: 0 };
+      pt.shifted = (pt.shifted || 0) + 1;
+      tr.stats.shiftedToday = (tr.stats.shiftedToday || 0) + 1;
+      tr.stats.shiftedTotal = (tr.stats.shiftedTotal || 0) + 1;
+      continue;
+    }
     if (tr.cars.length >= cap) { tr.stats.suppressedToday++; tr.stats.suppressedTotal++; continue; }
     if (plans >= PLANS_PER_TICK) break;
     plans++;
     const pt = tr.perTown[town.id] ||= { trips: 0, failed: 0, aborted: 0 };
-    const plan = planTrip(state, rng, town);
+    const useCong = !!getSetting(state, 'congestionRouting');
+    let carCounts = null;
+    if (useCong) {
+      carCounts = new Uint16Array(state.map.width * state.map.height);
+      for (const existing of tr.cars) carCounts[existing.path[existing.i]]++;
+    }
+    const plan = planTrip(state, rng, town, useCong ? { congestionRouting: true, carCounts } : null);
     if (!plan) continue;
     if (plan.failed) {
       pt.failed++; tr.stats.failedToday++; tr.stats.failedTotal++;
@@ -160,15 +209,21 @@ function spawnCars(ctx, tr, rng, occ) {
     const k0 = occKey(plan.path[0], linkBit(state.map, plan.path[0], plan.path[1]));
     if (occ[k0] >= laneCapacity(state.map, plan.path[0])) { tr.stats.suppressedToday++; tr.stats.suppressedTotal++; continue; }
     occAdd(occ, k0);
-    tr.cars.push({
+    const carRec = {
       id: tr.nextCarId++, townId: town.id, path: plan.path, i: 0, t: 0, speed: CAR_SPEED,
-      wait: 0, born: state.tick, kind: rng.chance(0.15) ? 'van' : 'car', color: rng.int(0, 7),
-    });
+      wait: 0, born: state.tick,
+      kind: plan.vehicleKind || (rng.chance(0.15) ? 'van' : 'car'),
+      color: rng.int(0, 7),
+      purpose: plan.purpose || 'commute_work',
+    };
+    if (plan.cargoId) { carRec.cargoId = plan.cargoId; carRec.cargoQty = plan.cargoQty || 1; }
+    tr.cars.push(carRec);
   }
 }
 
 /** Finish a car: count as trip, abort or failure. */
-function endCar(tr, c, ok, tick) {
+function endCar(tr, c, ok, tick, state = null) {
+  applyPurposefulTripOutcome(state, tr, c, ok);
   const pt = tr.perTown[c.townId] ||= { trips: 0, failed: 0, aborted: 0 };
   if (ok) {
     tr.stats.tripsToday++; tr.stats.tripsTotal++; pt.trips++;
@@ -276,16 +331,18 @@ function gapLimit(v, gap, leaderSpeed) {
  * Speed eases toward a target (congestion, corners, car ahead) by ACCEL / DECEL per tick.
  * @returns {boolean} true if the car is finished (arrived or aborted)
  */
-function moveCar(ctx, tr, c, occ, lanes) {
+function moveCar(ctx, tr, c, occ, lanes, eventRoadSpeedMul = 1) {
   const { state } = ctx;
   const map = state.map;
   const W = map.width;
   const last = c.path.length - 1;
-  if (c.i >= last) { endCar(tr, c, true, state.tick); return true; }
+  if (c.i >= last) { endCar(tr, c, true, state.tick, state); return true; }
   const a = c.path[c.i], b = c.path[c.i + 1];
   const here = c._key; // lane key of this tile's outgoing link, set by laneIndex this tick
   const load = occ[here] / laneCapacity(map, a);
   let target = CAR_SPEED * (1 - CONGESTION_SLOW * Math.min(1, load));
+  if (getSetting(state, 'rushHourTraffic')) target *= getWeatherState(state).speedMultiplier;
+  if (eventRoadSpeedMul !== 1) target *= eventRoadSpeedMul;
   if (worksTowns && roadWorksAt(state, a)) target *= ROAD_WORKS_SPEED;
   if (bendsAt(W, c.path, c.i)) target *= CORNER_SLOW;
   // car ahead in the same lane (larger progress on this tile)
@@ -309,25 +366,36 @@ function moveCar(ctx, tr, c, occ, lanes) {
   const ax = a % W, ay = Math.floor(a / W), bx = b % W, by = Math.floor(b / W);
   if (!roadConnected(map, ax, ay, bx, by)) {
     const np = repath(map, a, c.path[last]);
-    if (!np) { endCar(tr, c, false, state.tick); return true; }
+    if (!np) { endCar(tr, c, false, state.tick, state); return true; }
     c.path = np; c.i = 0; c.t = 0; c.wait = 0;
     return false;
   }
   if (ctx.barred && entersBarred(ctx.barred, W, a, b)) { // level crossing closed: wait for the train (levelCrossing.js)
     c.t = 1; c.speed = 0;
-    if (++c.wait >= STUCK_TICKS) { endCar(tr, c, false, state.tick); return true; }
+    if (++c.wait >= STUCK_TICKS) { endCar(tr, c, false, state.tick, state); return true; }
+    return false;
+  }
+  // Trafficity signal & priority check: physically hold cars on red lights or protected-turn waits
+  const nextTileIdx = c.i + 1 < last ? c.path[c.i + 2] : -1;
+  const nx = nextTileIdx >= 0 ? nextTileIdx % W : bx;
+  const ny = nextTileIdx >= 0 ? Math.floor(nextTileIdx / W) : by;
+  const sig = canCrossJunction(state, ax, ay, bx, by, nx, ny, state.tick);
+  if (!sig.allowed) {
+    c.t = 1; c.speed = 0;
+    tr.acc.blocked[a]++;
+    if (++c.wait >= STUCK_TICKS) { endCar(tr, c, false, state.tick, state); return true; }
     return false;
   }
   const nextKey = c.i + 1 < last ? occKey(b, linkBit(map, b, c.path[c.i + 2])) : null;
   if (nextKey !== null && occ[nextKey] >= laneCapacity(map, b)) {
     c.t = 1; c.speed = 0;
     tr.acc.blocked[a]++;
-    if (++c.wait >= STUCK_TICKS) { endCar(tr, c, false, state.tick); return true; }
+    if (++c.wait >= STUCK_TICKS) { endCar(tr, c, false, state.tick, state); return true; }
     return false;
   }
   c.wait = 0;
   c.i++; c.t -= 1;
-  if (c.i >= last) { endCar(tr, c, true, state.tick); return true; }
+  if (c.i >= last) { endCar(tr, c, true, state.tick, state); return true; }
   return false;
 }
 
@@ -359,7 +427,8 @@ export function trafficTick(ctx) {
   spawnCars(ctx, tr, rng, occ);
   const kept = [];
   const lanes = laneIndex(state.map, tr.cars, occ.length);
-  for (const c of tr.cars) if (!moveCar(ctx, tr, c, occ, lanes)) kept.push(c);
+  const eventRoadSpeedMul = getCityEventMultipliers(state).roadSpeedMul;
+  for (const c of tr.cars) if (!moveCar(ctx, tr, c, occ, lanes, eventRoadSpeedMul)) kept.push(c);
   if (laneFirst) for (const c of lanes) laneFirst[c._key] = -1;
   tr.cars = kept;
   worksTowns = null;
@@ -485,7 +554,7 @@ export function trafficStats(state) {
   for (const c of tr.cars) activeByTown[c.townId] = (activeByTown[c.townId] || 0) + 1;
   const perTown = state.towns.map((t) => {
     const p = tr.perTown[t.id] || { trips: 0, failed: 0, aborted: 0 };
-    return { townId: t.id, name: t.name, population: t.population, trips: p.trips, failed: p.failed, aborted: p.aborted, active: activeByTown[t.id] || 0 };
+    return { townId: t.id, name: t.name, population: t.population, trips: p.trips, failed: p.failed, aborted: p.aborted, shifted: p.shifted || 0, modeShift: transitModeShiftShare(state, t), active: activeByTown[t.id] || 0 };
   });
   return {
     ...tr.stats,

@@ -184,6 +184,29 @@ export function createLineTool(app, o) {
       const area = { x0: Math.min(s.x, t.x), y0: Math.min(s.y, t.y), x1: Math.max(s.x, t.x), y1: Math.max(s.y, t.y) };
       app.exec(res, { x: t.x, y: t.y, sound: o.sound, area });
     },
+    getOptions() {
+      return {
+        layer: o.layer || null,
+        shape,
+        railMode,
+        highway,
+        railSel: railSelOf(),
+        bridgeSel,
+      };
+    },
+    setOption(key, value) {
+      if (key === 'shape' && SHAPES.includes(value)) shape = value;
+      else if (key === 'railMode' && (value === 'normal' || value === 'bridge' || value === 'tunnel')) railMode = value;
+      else if (key === 'highway' && o.layer === 'road') highway = !!value;
+      else if (key === 'railSel' && o.layer === 'rail') {
+        if (RAIL_SELECTOR.includes(value)) app.railSelector = value;
+      } else if (key === 'bridgeSel') {
+        const idx = Number(value);
+        if (Number.isInteger(idx) && idx >= 0) bridgeSel = idx;
+      }
+      if (start && end) update();
+      app.ui?.updateHint?.();
+    },
     cancel() {
       start = null;
       lastKey = '';

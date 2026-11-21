@@ -19,6 +19,8 @@ import * as EnginePreview from '../enginePreview.js';
 import * as MessageManager from './messageManager.js';
 import * as Economy from './economy.js';
 import * as Subsidies from '../subsidies.js';
+import * as Contracts from '../contracts.js';
+import { constructionTick } from '../constructionManager.js';
 import * as Objective from '../objective.js';
 import { getSetting } from '../settings.js';
 import { calendarOn, advanceCalendar } from '../calendarClock.js'; // timekeepingUnits 'calendar' (opt-in); off = no-op
@@ -69,7 +71,7 @@ export function tickDate(game) {
     AiCompanies.updateMonthly(game); // gap #25 AI rivals (aiCompanies setting; off = bookkeeping only, no new builds)
     if (s.date.year <= 2029 && getSetting(s, 'inflation')) Economy.updateMonthly(game);
     Recession.updateMonthly(game); // economyRecessions setting (off by default): OpenTTD HandleEconomyFluctuations
-    Subsidies.updateMonthly(game); // transit-tycoon additions (OpenTTD subsidies, OpenLoco scenario objective)
+    Subsidies.updateMonthly(game); Contracts.updateMonthly(game); // transit-tycoon additions (OpenTTD subsidies, OpenLoco scenario objective)
     Objective.updateMonthly(game);
     TreeGrowth.updateMonthly(game); // gap #33 tree spread (setting treeGrowth, off by default)
     CargoDist.updateMonthly(s); // cargodist setting (off by default): rebuild the passenger/mail link graphs
@@ -103,4 +105,5 @@ export function tick(game) {
   VehicleManager.tick(game);
   StationManager.tick(game);
   CompanyManager.tick(game);
+  constructionTick(game.ctx);
 }
