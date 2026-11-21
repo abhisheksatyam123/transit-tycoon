@@ -43,6 +43,7 @@ import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
 import { maybeOpenGoals } from './ui/goalsAutoOpen.js';
+import { helpDismissed } from './ui/windows/gettingStarted.js';
 import { goalSnapshot } from './simulation/goals.js';
 import { SCENARIOS } from './simulation/scenarios/index.js';
 
@@ -431,14 +432,10 @@ async function main() {
   }
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
   else {
-    let seen = false;
-    try { seen = localStorage.getItem('tt-help-v1') === '1'; } catch { /* ignore */ }
-    if (seen) {
-      app.toast('Press H for help', 'info');
-    } else {
-      try { localStorage.setItem('tt-help-v1', '1'); } catch { /* ignore */ }
-      app.open('help');
-    }
+    // First run: a compact getting-started hint instead of the old full-height How-to-play
+    // window. "Don't show again" persists in tt.helpDismissed; the toolbar ?/Help button
+    // still opens the complete reference.
+    if (!helpDismissed()) app.open('gettingStarted');
   }
 }
 

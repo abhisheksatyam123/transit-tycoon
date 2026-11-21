@@ -28,6 +28,7 @@ import { openIssues } from './issues.js';
 import { openNewGame } from './newGame.js';
 import { openScenarioSetup, openScenarioEditor } from './scenarioEditor.js';
 import { openHelp } from './help.js';
+import { openGettingStarted } from './gettingStarted.js';
 import { openSave, openLoad } from './saveLoad.js';
 import { openMetro } from './metro.js';
 import { openGoals } from './goals.js';
@@ -79,6 +80,7 @@ const REGISTRY = {
   scenarioSetup: openScenarioSetup,
   scenarioEditor: openScenarioEditor,
   help: openHelp,
+  gettingStarted: openGettingStarted,
   save: openSave,
   load: openLoad,
   hallOfFame: openHallOfFame,

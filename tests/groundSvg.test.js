@@ -8,7 +8,7 @@ import {
   groundStyle, setGroundStyle, groundSvgReady, onGroundStyleChange,
   GROUND_COLORS, WATER, TONE, LIGHT_K,
   hash01, valueNoise, meadowNoise, slopeLight, cornerSlope, softSlope, slopeOfHeights, vertexColor, waterColor, kindColors,
-  temperateSnowKind, drawVectorGround,
+  parseHex, temperateSnowKind, drawVectorGround,
 } from '../js/renderer/svg/groundSvg.js';
 
 /** Minimal recording 2D context for the draw call. */
@@ -105,6 +105,39 @@ describe('vector ground colour field', () => {
     const lit = vertexColor('grass', 3, 3, 0.8, 0.8);
     const dark = vertexColor('grass', 3, 3, -0.8, -0.8);
     expect(lit[0] + lit[1] + lit[2]).toBeGreaterThan(dark[0] + dark[1] + dark[2]);
+  });
+
+  test('grass palette is a warm lush meadow (yellow-green, red above blue), with a sunlit alt tone', () => {
+    const pal = GROUND_COLORS.grass;
+    const [r, g, b] = parseHex(pal.base);
+    expect(g).toBeGreaterThan(r); // green dominant
+    expect(r).toBeGreaterThan(b + 10); // warm, not grey-green
+    const [ar, ag, ab] = parseHex(pal.alt);
+    expect(ag).toBeGreaterThan(g); // alt is the brighter sunlit tone
+    expect(ar).toBeGreaterThan(r);
+    expect(ab).toBeGreaterThan(b);
+    const c = vertexColor('grass', 3, 4, 0, 0);
+    expect(c[1]).toBeGreaterThan(c[0]);
+    expect(c[0]).toBeGreaterThan(c[2]);
+  });
+
+  test('meadow noise is broad and soft (no 2-tile facets) but still varies across patches', () => {
+    let worst = 0, min = 1, max = 0;
+    for (let x = -40; x <= 40; x++) for (let y = -40; y <= 40; y++) {
+      const a = meadowNoise(x, y);
+      min = Math.min(min, a); max = Math.max(max, a);
+      worst = Math.max(worst, Math.abs(meadowNoise(x + 1, y) - a), Math.abs(meadowNoise(x, y + 1) - a));
+    }
+    expect(worst).toBeLessThan(0.2); // no per-tile / triangle-scale jumps
+    expect(max - min).toBeGreaterThan(0.4); // still broad patches of tonal variation
+  });
+
+  test('rock/scrub is warm earth + olive, not a grey concrete plate', () => {
+    const [r, g, b] = parseHex(GROUND_COLORS.rock.base);
+    expect(r).toBeGreaterThan(b);
+    expect(r).toBeGreaterThan(g - 8);
+    const c = vertexColor('rock', 2, 5, 0, 0);
+    expect(c[0]).toBeGreaterThan(c[2]); // warm cast
   });
 
   test('terrain palette covers every kind the map uses; water tint goes from shallow to deep', () => {

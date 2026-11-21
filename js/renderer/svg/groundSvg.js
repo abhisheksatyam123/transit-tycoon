@@ -64,14 +64,16 @@ export function groundSvgReady() {
  * shoulder #8c826c) and sprites/palette.js TERRAIN. base fills the tile; tint warms/cools the noise.
  */
 export const GROUND_COLORS = {
-  grass: { base: '#6a9a4c', tuft: '#58853d', tuftLit: '#83b25f', flower: '#efe7bd', light: 1, tone: 1 },
-  forest: { base: '#567f3b', tuft: '#466a30', tuftLit: '#6d9a4c', flower: null, light: 0.9, tone: 1.1 },
-  desert: { base: '#d9c37c', tuft: '#c2a95f', tuftLit: '#e8d79b', flower: null, light: 1.15, tone: 1.5 },
-  // rock is a soft grey alpine surface: keep its noise/lighting low-amplitude, otherwise the two
-  // triangle gradients of a big open rock slope read as large light/dark facets at zoom 2
-  rock: { base: '#8d8b82', tuft: '#75746c', tuftLit: '#a6a59b', flower: null, light: 0.5, tone: 1.15 },
+  // lush warm meadow: a yellow-green sunlit tone (base) veined with a deeper green (alt), so the broad
+  // patches read as living grass rather than one flat industrial green.
+  grass: { base: '#71a143', alt: '#93c15e', tuft: '#57852f', tuftLit: '#a9d06e', flower: '#f4edc0', light: 1, tone: 1.15 },
+  forest: { base: '#4e7834', alt: '#6b9845', tuft: '#3e6128', tuftLit: '#82ac56', flower: null, light: 0.85, tone: 1.1 },
+  desert: { base: '#d9c27b', alt: '#ccb166', tuft: '#bda05a', tuftLit: '#ecdc9f', flower: null, light: 1.1, tone: 1.2 },
+  // scrub / bare earth: warm khaki earth mixed with olive scrub (not an alpine grey plate). Kept
+  // low-contrast so a large open patch has gentle variation instead of light/dark facets.
+  rock: { base: '#9c8a62', alt: '#838357', scrub: '#78813f', tuft: '#746442', tuftLit: '#b7a37a', flower: null, light: 0.6, tone: 1.25 },
   // snow is nearly white: keep its relief almost flat so no triangle facets show on big snowfields
-  snow: { base: '#e9eef3', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.3, tone: 0.5 },
+  snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.3, tone: 0.6 },
 };
 
 /**
@@ -79,16 +81,17 @@ export const GROUND_COLORS = {
  * gradient that follows the coast, never a per-tile checker) and the foam line.
  */
 export const WATER = {
-  deep: '#2f6fa8', shallow: '#4386b1', shallow2: '#4f92bb',
-  foam: 'rgba(238,249,253,0.82)', foamGlow: 'rgba(210,236,248,0.20)',
+  // slightly greener shallows so the shore sits with the warm meadow instead of reading cyan
+  deep: '#2f6fa8', shallow: '#4587ac', shallow2: '#5092b3',
+  foam: 'rgba(240,249,252,0.76)', foamGlow: 'rgba(214,238,248,0.17)',
 };
 
 /** Value-noise amplitude on the meadow (fraction of brightness, +-). */
-export const TONE = 0.028;
+export const TONE = 0.022;
 /** Lambert strength per level of slope (sun from the north-west). */
-export const LIGHT_K = 0.07;
+export const LIGHT_K = 0.055;
 /** Brightness clamp: slopes stay gentle, never hard light/dark bands. */
-const LIGHT_MIN = 0.92, LIGHT_MAX = 1.07;
+const LIGHT_MIN = 0.94, LIGHT_MAX = 1.055;
 
 /* --------------------------------------------------------------- colour maths */
 
@@ -122,9 +125,14 @@ export function valueNoise(x, y, seed = 0) {
   return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
 }
 
-/** Multi-octave meadow noise at a vertex, 0..1 (large soft patches, no tile grid). */
+/**
+ * Multi-octave meadow noise at a vertex, 0..1. Deliberately LOW frequency (lattice periods of ~7.4 and
+ * ~17.5 tiles, not the old 2/4 tiles which showed as large triangle facets): broad soft patches that
+ * run continuously across tiles. Fine grain comes from the tufts instead, so the ground never looks
+ * like a mosaic of per-tile diamonds.
+ */
 export function meadowNoise(vx, vy) {
-  return valueNoise(vx * 0.5, vy * 0.5, 1) * 0.68 + valueNoise(vx * 0.25, vy * 0.25, 2) * 0.32;
+  return valueNoise(vx * 0.135, vy * 0.135, 1) * 0.65 + valueNoise(vx * 0.057, vy * 0.057, 2) * 0.35;
 }
 
 /**
@@ -162,8 +170,8 @@ export function cornerSlope(hAt, vx, vy) {
 export function softSlope(hAt, vx, vy) {
   const blur = (x, y) => {
     let sum = 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += hAt(x + dx, y + dy);
-    return sum / 9;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += hAt(x + dx, y + dy);
+    return sum / 25;
   };
   return [(blur(vx + 2, vy) - blur(vx - 2, vy)) / 2, (blur(vx, vy + 2) - blur(vx, vy - 2)) / 2];
 }
@@ -180,17 +188,17 @@ export function slopeOfHeights(hs, vx, vy) {
   const d = hs.data, cw = hs.cw, xMax = hs.W, yMax = hs.H;
   const blur = (x, y) => {
     let sum = 0;
-    for (let dy = -1; dy <= 1; dy++) {
+    for (let dy = -2; dy <= 2; dy++) {
       let yy = y + dy;
       yy = yy < 0 ? 0 : yy > yMax ? yMax : yy;
       const row = yy * cw;
-      for (let dx = -1; dx <= 1; dx++) {
+      for (let dx = -2; dx <= 2; dx++) {
         let xx = x + dx;
         xx = xx < 0 ? 0 : xx > xMax ? xMax : xx;
         sum += d[row + xx];
       }
     }
-    return sum / 9;
+    return sum / 25;
   };
   return [(blur(vx + 2, vy) - blur(vx - 2, vy)) / 2, (blur(vx, vy + 2) - blur(vx, vy - 2)) / 2];
 }
@@ -227,11 +235,28 @@ export function kindColors(kind) {
  */
 export function vertexColor(kind, vx, vy, gx, gy) {
   const pal = kindColors(kind);
+  return paletteColor(pal, meadowNoise(vx, vy), slopeLight(gx, gy));
+}
+
+/**
+ * Palette colour from a noise value and a slope-light multiplier. The noise blends the kind's warm
+ * base into its alt tone (both continuous across tiles), then the light is applied per kind and a
+ * tiny luminance wobble keeps large patches from looking cell-shaded.
+ * @param {object} pal GROUND_COLORS entry
+ * @param {number} n meadowNoise 0..1
+ * @param {number} light slopeLight() multiplier around 1
+ * @returns {number[]} [r,g,b]
+ */
+function paletteColor(pal, n, light) {
   const base = parseHex(pal.base);
-  const tone = 1 + (meadowNoise(vx, vy) - 0.5) * 2 * TONE * (pal.tone ?? 1);
-  const light = 1 + (slopeLight(gx, gy) - 1) * (pal.light ?? 1);
-  const k = tone * light;
-  return [base[0] * k, base[1] * k, base[2] * k];
+  const alt = pal.alt ? parseHex(pal.alt) : base;
+  const t = Math.max(0, Math.min(1, 0.5 + (n - 0.5) * (pal.tone ?? 1)));
+  const k = (1 + (light - 1) * (pal.light ?? 1)) * (1 + (n - 0.5) * 2 * TONE);
+  return [
+    (base[0] + (alt[0] - base[0]) * t) * k,
+    (base[1] + (alt[1] - base[1]) * t) * k,
+    (base[2] + (alt[2] - base[2]) * t) * k,
+  ];
 }
 
 /**
@@ -253,7 +278,7 @@ export function waterColor(depth) {
  * cheaper. The values are pure functions of the heightfield/vertex coordinates; GroundCache calls
  * resetGroundVertexCache() when it starts a chunk, so a terraform or style switch never reuses stale
  * light. (A reset mid-build of another in-flight chunk only costs a recomputation, never a wrong colour.)
- * @type {Map<number, {tone:number, light:number}>}
+ * @type {Map<number, {n:number, light:number}>}
  */
 const vertexCache = new Map();
 let cacheHeights = null, cacheStride = 0;
@@ -269,7 +294,7 @@ export function resetGroundVertexCache() {
 }
 
 /**
- * Cached {tone, light, cols} of a vertex: noise multiplier, slope-light multiplier (Lambert, sun NW)
+ * Cached {n, light, cols} of a vertex: meadow noise value, slope-light multiplier (Lambert, sun NW)
  * and the resulting per-kind colours. Reused by every tile that shares the corner.
  * @param {{cornerH:(x:number,y:number)=>number}|null} hs
  * @param {number} vx
@@ -288,7 +313,7 @@ function vertexToneLight(hs, vx, vy, stride = 0) {
   let sl = [0, 0];
   if (hs) sl = hs.data && hs.cw ? slopeOfHeights(hs, vx, vy) : softSlope((x, y) => hs.cornerH(x, y), vx, vy);
   hit = {
-    tone: 1 + (meadowNoise(vx, vy) - 0.5) * 2 * TONE,
+    n: meadowNoise(vx, vy),
     light: slopeLight(sl[0], sl[1]),
     cols: new Array(5),
     css: new Array(5),
@@ -298,10 +323,10 @@ function vertexToneLight(hs, vx, vy, stride = 0) {
 }
 
 /**
- * Colour of a land vertex from its cached tone/light (same result as vertexColor, but reused by the
+ * Colour of a land vertex from its cached noise/light (same result as vertexColor, but reused by the
  * neighbouring tiles that share the corner). Returns the cached array: callers must not mutate it.
  * @param {string} kind
- * @param {{tone:number, light:number, cols:number[][]}} tl
+ * @param {{n:number, light:number, cols:number[][]}} tl
  * @returns {number[]} [r,g,b]
  */
 function cachedVertexColor(kind, tl) {
@@ -309,10 +334,7 @@ function cachedVertexColor(kind, tl) {
   let col = tl.cols[idx];
   if (col) return col;
   const pal = kindColors(kind);
-  const base = parseHex(pal.base);
-  const tone = 1 + (tl.tone - 1) * (pal.tone ?? 1);
-  const scale = tone * (1 + (tl.light - 1) * (pal.light ?? 1));
-  col = [base[0] * scale, base[1] * scale, base[2] * scale];
+  col = paletteColor(pal, tl.n, tl.light);
   tl.cols[idx] = col;
   return col;
 }
@@ -445,13 +467,17 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
   // the average corner colour: the corner lights differ so little that the shading is invisible, and a
   // single fill costs a fraction of two triangle gradients. Sloped tiles get the full interpolation.
   const pal = kindColors(kind);
+  // close-up detail LOD: scale-2 chunk rasters are used above zoom 1.1, where a denser grass grain is
+  // wanted; a scale-1 raster (wide views) keeps the sparse, calm tufts. ctx.getTransform is absent in
+  // the bun mocks, so tests always take the calm branch.
+  const detail = typeof ctx.getTransform === 'function' && Math.abs(ctx.getTransform().a) >= 1.5 ? 2 : 1;
   if ((lmax - lmin) * Math.abs(pal.light ?? 1) <= 0.012) {
     ctx.beginPath();
     ctx.moveTo(N[0], N[1]); ctx.lineTo(E[0], E[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]);
     ctx.closePath();
     ctx.fillStyle = css(avg);
     ctx.fill();
-    drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind);
+    drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind, detail);
     return true;
   }
 
@@ -477,7 +503,7 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
     ctx.beginPath(); ctx.moveTo(N[0], N[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]); ctx.closePath(); ctx.fill();
   }
 
-  drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind);
+  drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind, detail);
   return true;
 }
 
@@ -545,16 +571,36 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
 
 /**
  * Sparse deterministic grass tufts / the odd flower, drawn as tiny vector marks on grass and forest
- * tiles (a handful per tile at most; none on desert/rock/snow).
+ * tiles (a handful per tile at most; none on desert/rock/snow). `detail` 2 is the close-up raster:
+ * more clumps and slightly stronger blades so the meadow gains grain above zoom 1, while the wide-view
+ * raster stays calm.
  */
-function drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind) {
+function drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind, detail = 1) {
   const pal = kindColors(kind);
   const h = hash01(x, y, 7);
   if (kind === 'rock') {
-    // sparse darker pebbles / cracks so a rocky patch reads as rock, not a flat grey plate
-    if (h > 0.3) return;
+    // a scrub patch gets sparse olive bushes; dry rock gets faint pebbles / cracks. Both are tiny
+    // vector marks, so a warm earth patch never reads as a flat grey plate.
+    if (h < 0.2) {
+      ctx.strokeStyle = pal.scrub || pal.tuft;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const p = surfPt(sx, sy, c, 0.16 + hash01(x, y, 61 + i) * 0.68, 0.16 + hash01(x, y, 63 + i) * 0.68);
+        const len = 1.2 + hash01(x, y, 65 + i) * 1.6;
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(p[0] - 0.7, p[1] - len);
+        ctx.moveTo(p[0], p[1]);
+        ctx.lineTo(p[0] + 0.6, p[1] - len * 0.7);
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      return;
+    }
+    if (h > 0.44) return;
     ctx.strokeStyle = pal.tuft;
-    ctx.globalAlpha = 0.4;
+    ctx.globalAlpha = 0.36;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 0; i < 2; i++) {
@@ -584,22 +630,30 @@ function drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind) {
     return;
   }
   if (kind !== 'grass' && kind !== 'forest') return;
-  if (h > 0.42) return; // ~42% of tiles carry a mark; the meadow stays calm
-  const count = 1 + ((h * 7) | 0) % 3;
+  const near = detail === 2;
+  if (h > (near ? 0.72 : kind === 'forest' ? 0.46 : 0.55)) return; // most tiles carry short grass
+  // 2-3 clumps per tile wide, 3-4 close up; each clump is a few blades leaning a deterministic way.
+  // At zoom 1 the ~1 px strokes read as a low-contrast grain; close up they give a soft grass texture.
+  const count = near ? 3 + ((h * 17) | 0) % 2 : 2 + ((h * 13) | 0) % 2;
+  const phase = hash01(x, y, 91) * 6.283;
   for (let i = 0; i < count; i++) {
-    const u = 0.18 + hash01(x, y, 11 + i) * 0.64;
-    const v = 0.18 + hash01(x, y, 23 + i) * 0.64;
+    const u = 0.14 + hash01(x, y, 11 + i) * 0.72;
+    const v = 0.14 + hash01(x, y, 23 + i) * 0.72;
     const p = surfPt(sx, sy, c, u, v);
     const dark = hash01(x, y, 31 + i) < 0.5;
-    const len = 2.2 + hash01(x, y, 41 + i) * 1.6;
+    const len = (near ? 2.0 : 1.7) + hash01(x, y, 41 + i) * (near ? 1.8 : 1.5);
+    const lean = Math.cos(phase + i) * 0.9;
     ctx.strokeStyle = dark ? pal.tuft : pal.tuftLit;
-    ctx.globalAlpha = 0.55;
-    ctx.lineWidth = 0.9;
+    ctx.globalAlpha = near ? 0.52 : 0.42;
+    ctx.lineWidth = near ? 0.85 : 0.75;
+    // narrow, nearly vertical blades (a wide fan read as tiny triangles at zoom 4)
     ctx.beginPath();
+    ctx.moveTo(p[0] - 0.45, p[1]);
+    ctx.lineTo(p[0] - 0.55 + lean * 0.3, p[1] - len);
     ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(p[0] - 0.6, p[1] - len);
-    ctx.moveTo(p[0], p[1]);
-    ctx.lineTo(p[0] + 0.7, p[1] - len * 0.75);
+    ctx.lineTo(p[0] + lean * 0.35, p[1] - len * 1.18);
+    ctx.moveTo(p[0] + 0.45, p[1]);
+    ctx.lineTo(p[0] + 0.55 + lean * 0.3, p[1] - len * 0.85);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }

@@ -50,22 +50,43 @@ function goalsText(app, hk) {
  */
 export function openHelp(app) {
   return app.wm.open('help', {
-    title: 'How to play',
+    title: 'Help & reference',
     width: 460,
     className: 'help',
     build(body) {
-      body.appendChild(el('p.lead', { text: 'Build a transport company: connect industries and towns with rail and road, run vehicles with orders, and make a profit.' }));
-      const ol = el('ol.steps');
       const hk = effectiveKeys(currentOverrides());
-      for (const [t, d] of stepsFor(hk)) ol.appendChild(el('li', null, el('b', { text: t + '. ' }), d ?? goalsText(app, hk)));
-      body.appendChild(ol);
-      body.appendChild(el('h4.win-h', { text: 'Controls' }));
+      // Getting started: the tutorial steps, now under an explicit section header instead of
+      // being a 790px wall of text at the top of the window.
+      body.appendChild(el('details.help-section', { open: true },
+        el('summary.win-h.help-summary', { text: 'Getting started' }),
+        el('p.lead', { text: 'Build a transport company: connect industries and towns with rail and road, run vehicles with orders, and make a profit.' }),
+        (() => {
+          const ol = el('ol.steps');
+          for (const [t, d] of stepsFor(hk)) ol.appendChild(el('li', null, el('b', { text: t + '. ' }), d ?? goalsText(app, hk)));
+          return ol;
+        })(),
+      ));
+
+      // Controls: scannable key/value table, same content as before, folded so the
+      // reference window opens small instead of showing a 790px wall of text.
       const grid = el('div.kv-grid.keys');
       for (const [k, v] of keysFor(hk)) grid.append(el('span.kbd', { text: k }), el('span', { text: v }));
       grid.append(el('span.kbd', { text: keyLabel(hk['win:hotkeys']) }), el('span', { text: 'Keyboard shortcuts (this list is editable)' }));
-      body.appendChild(grid);
-      body.appendChild(el('p.small', null, el('button.btn', { type: 'button', text: 'Keyboard shortcuts…', title: 'View and change the keys', onclick: () => app.open('hotkeys') })));
-      body.appendChild(el('p.muted.small', { text: 'The game auto-saves regularly (and when the tab is hidden). Transit Tycoon JS is original code inspired by the gameplay of OpenTTD.' }));
+      body.appendChild(el('details.help-section', null,
+        el('summary.win-h.help-summary', { text: 'Controls' }),
+        grid,
+        el('p.small', null, el('button.btn', { type: 'button', text: 'Keyboard shortcuts…', title: 'View and change the keys', onclick: () => app.open('hotkeys') })),
+      ));
+
+      body.appendChild(el('details.help-section', null,
+        el('summary.win-h.help-summary', { text: 'Tips' }),
+        el('ul.help-tips', null,
+          el('li', { text: 'Click the map to inspect a tile, station, depot or vehicle.' }),
+          el('li', { text: 'The Quick Start card (bottom right) ticks off the first route automatically.' }),
+          el('li', { text: 'The game auto-saves regularly (and when the tab is hidden).' }),
+        ),
+        el('p.muted.small', { text: 'Transit Tycoon JS is original code inspired by the gameplay of OpenTTD.' }),
+      ));
     },
   });
 }

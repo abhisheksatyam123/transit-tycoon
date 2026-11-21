@@ -312,3 +312,93 @@
 .build-card.active { border-color: var(--accent); background: rgba(14, 165, 233, 0.2); color: #fff; }
 .build-card-title { font-size: 12px; font-weight: 600; color: #f8fafc; }
 .build-card-desc { font-size: 10.5px; color: var(--muted); line-height: 1.25; }
+
+/* ---- Getting started: compact first-run hint (js/ui/windows/gettingStarted.js) ---- */
+.win.getting-started .win-body {
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  gap: 7px;
+}
+.gs-lead {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.gs-section {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.42);
+}
+.gs-section[open] { background: rgba(15, 23, 42, 0.55); }
+.gs-summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 5px 9px;
+  color: #7dd3fc;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.gs-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.gs-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0 9px 4px;
+  display: flex;
+  flex-direction: column;
+}
+.gs-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
+}
+.gs-step:first-child { border-top: 0; padding-top: 2px; }
+.gs-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gs-step-title { font-size: 12px; font-weight: 600; color: #f1f5f9; }
+.gs-step-hint { margin: 0; color: #94a3b8; font-size: 11.5px; line-height: 1.4; }
+.gs-show { flex: 0 0 auto; }
+.gs-keys {
+  margin: 0;
+  padding: 2px 9px 8px;
+  gap: 4px 10px;
+  font-size: 11.5px;
+}
+.gs-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+.gs-dismiss { color: #94a3b8; }
+
+/* ---- Help & reference sections (js/ui/windows/help.js) ---- */
+.help .win-body { max-height: min(72vh, 680px); }
+.help-section { padding: 4px 0; border-top: 1px solid rgba(148, 163, 184, 0.14); }
+.help-section:first-child { padding-top: 0; border-top: 0; }
+.help-section[open] { display: flex; flex-direction: column; gap: 6px; }
+.help-summary {
+  margin: 0;
+  cursor: pointer;
+  user-select: none;
+}
+.help-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.help .help-tips {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #cbd5e1;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+@media (max-width: 640px), (max-height: 500px) {
+  .win.getting-started .win-body { max-height: 60vh; }
+}
