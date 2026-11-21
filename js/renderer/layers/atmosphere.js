@@ -207,10 +207,13 @@ function drawWeatherParticles(ctx, weather, tick, vpW, vpH) {
   if (!weather || weather.kind === 'clear' || weather.kind === 'cloudy' || weather.intensity <= 0) {
     return;
   }
+  // Smooth period fade (0..1): scales particle count and alpha so weather fades in/out, never snaps.
+  const fade = Number.isFinite(Number(weather.fade)) ? Math.max(0, Math.min(1, Number(weather.fade))) : 1;
+  if (fade <= 0) return;
 
   if (weather.kind === 'rain') {
-    const count = Math.round(48 + weather.intensity * 84);
-    const alpha = +(0.24 + weather.intensity * 0.28).toFixed(3);
+    const count = Math.round((48 + weather.intensity * 84) * fade);
+    const alpha = +((0.24 + weather.intensity * 0.28) * fade).toFixed(3);
     ctx.strokeStyle = `rgba(186, 218, 255, ${alpha})`;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
@@ -229,8 +232,8 @@ function drawWeatherParticles(ctx, weather, tick, vpW, vpH) {
   }
 
   if (weather.kind === 'snow') {
-    const count = Math.round(36 + weather.intensity * 68);
-    const alpha = +(0.45 + weather.intensity * 0.40).toFixed(3);
+    const count = Math.round((36 + weather.intensity * 68) * fade);
+    const alpha = +((0.45 + weather.intensity * 0.40) * fade).toFixed(3);
     ctx.fillStyle = `rgba(245, 250, 255, ${alpha})`;
     for (let i = 0; i < count; i++) {
       const h1 = hashInt(i, 307, 11);
@@ -248,12 +251,12 @@ function drawWeatherParticles(ctx, weather, tick, vpW, vpH) {
   }
 
   if (weather.kind === 'fog') {
-    const veilAlpha = +(0.12 + weather.intensity * 0.16).toFixed(4);
+    const veilAlpha = +((0.12 + weather.intensity * 0.16) * fade).toFixed(4);
     ctx.fillStyle = `rgba(218, 226, 236, ${veilAlpha})`;
     ctx.fillRect(0, 0, vpW, vpH);
 
     // Subtle drifting mist bands animated purely from tick
-    const bandAlpha = +(0.06 + weather.intensity * 0.08).toFixed(4);
+    const bandAlpha = +((0.06 + weather.intensity * 0.08) * fade).toFixed(4);
     ctx.fillStyle = `rgba(232, 238, 246, ${bandAlpha})`;
     for (let b = 0; b < 4; b++) {
       const bandH = Math.max(40, vpH * 0.16);

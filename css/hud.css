@@ -1,0 +1,65 @@
+/* hud overrides (loaded after polish.css).
+ * T3: Live City HUD strip moved from top-centre to bottom-centre of #viewport.
+ * #viewport ends where #statusbar begins (grid rows in main.css #app), so
+ * bottom:10px = 10px above the status bar. Polish's top:* rules are neutralised
+ * by top:auto here (this file is later in the cascade, same specificity).
+ */
+
+/* desktop / tablet: centred, never reaching the minimap (240px clearance each side) */
+#city-hud {
+  top: auto;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  right: auto;
+  width: max-content;
+  max-width: min(720px, calc(100vw - 2 * 240px));
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  box-sizing: border-box;
+}
+#city-hud .city-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* small screens: span from the left edge up to the minimap (minimap wrap ~193px + 10px inset) */
+@media (max-width: 900px) and (min-width: 641px) {
+  #city-hud {
+    left: 8px;
+    right: 210px;
+    bottom: 10px;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* phones: minimap (~116px) sits bottom-right, so the HUD floats above it at full width */
+@media (max-width: 640px) {
+  #city-hud {
+    left: 8px;
+    right: 8px;
+    bottom: 104px;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
+}
+
+/* landscape phones / short screens: minimap hidden (main.css), so use the full width */
+@media (max-height: 500px) {
+  #city-hud {
+    left: 50%;
+    right: auto;
+    bottom: 8px;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 16px);
+  }
+}
+
+/* lead: HUD sits below floating windows (#windows z 10); toasts float above the bottom HUD */
+#city-hud { z-index: 9; }
+#toasts { bottom: 56px; }
+@media (max-width: 640px) { #toasts { bottom: 146px; } }

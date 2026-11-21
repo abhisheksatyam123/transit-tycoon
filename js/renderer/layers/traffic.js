@@ -8,6 +8,7 @@ import { drawPackCar } from '../pack/vehicles.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { blit } from '../sprites/canvas.js';
 import { carSprite, carTraits } from '../sprites/cars.js';
+import { vectorCarSprite } from '../svg/vehicleSvg.js';
 import { getPoseMap, smoothPose, poseCovered } from '../net/pose.js';
 import { LANE_OFFSET, HWY_LANE_OFFSET, roadSideSign } from '../../config/traffic.js';
 
@@ -126,16 +127,19 @@ function drawSupplyTruck(ctx, car, sx, sy) {
 export function drawCar(ctx, car, sx, sy) {
   if (car && car.kind === 'truck') { drawSupplyTruck(ctx, car, sx, sy); return; }
   if (!car) return;
-  if (packActive() && drawPackCar(ctx, car, sx, sy)) return;
   const dir = AXIS_ANG[car.dir] !== undefined ? car.dir : 2;
   const t = carTraits(car.id | 0);
-  const s = carSprite(t.type, t.color, dir);
-  if (car.ang === undefined) { blit(ctx, s, sx, sy); return; }
+  // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
+  // procedural sprite stay as the classic fallback when Path2D is missing or vehicleStyle is 'classic'
+  const s = vectorCarSprite(t.type, t.color, dir);
+  if (!s && packActive() && drawPackCar(ctx, car, sx, sy)) return;
+  const sp = s || carSprite(t.type, t.color, dir);
+  if (car.ang === undefined) { blit(ctx, sp, sx, sy); return; }
   const rot = screenAngle(car.ang) - screenAngle(AXIS_ANG[dir]);
   ctx.save();
   ctx.translate(sx, sy);
   ctx.rotate(rot);
-  ctx.drawImage(s.canvas, -s.ax, -s.ay, s.w, s.h);
+  ctx.drawImage(sp.canvas, -sp.ax, -sp.ay, sp.w, sp.h);
   ctx.restore();
 }
 

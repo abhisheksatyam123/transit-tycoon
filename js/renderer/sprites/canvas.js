@@ -17,6 +17,8 @@ const SPRITE_SCALE = 2;
 
 /** When true, blit() uses the low-resolution mip (set by the renderer per frame). */
 let useLow = false;
+/** Effective device pixels per world pixel, set by the renderer per frame (zoom * devicePixelRatio). */
+let lodScale = SPRITE_SCALE;
 
 /**
  * Select sprite level of detail for subsequent blits.
@@ -24,7 +26,15 @@ let useLow = false;
  */
 export function setSpriteLod(pixelScale) {
   useLow = pixelScale <= 1.01;
+  lodScale = pixelScale;
 }
+
+/**
+ * Current sprite pixel scale (device pixels per world pixel). Art that builds its own sprites can pick a
+ * matching source resolution (e.g. vector trees: 2x normally, 4x only when zoomed past 2x).
+ * @returns {number}
+ */
+export function spritePixelScale() { return lodScale; }
 
 /**
  * Build the 1x mip of a sprite.
@@ -48,14 +58,16 @@ function lowRes(s) {
  * @param {number} ax
  * @param {number} ay
  * @param {(ctx:CanvasRenderingContext2D)=>void} draw
+ * @param {number} [scale] source pixels per world pixel (default SPRITE_SCALE; 4 for art that must stay
+ *   crisp at MAX_ZOOM = 4, e.g. the vector trees)
  * @returns {Sprite}
  */
-export function makeSprite(w, h, ax, ay, draw) {
+export function makeSprite(w, h, ax, ay, draw, scale = SPRITE_SCALE) {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil(w * SPRITE_SCALE);
-  canvas.height = Math.ceil(h * SPRITE_SCALE);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-  ctx.scale(SPRITE_SCALE, SPRITE_SCALE);
+  ctx.scale(scale, scale);
   ctx.translate(ax, ay);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';

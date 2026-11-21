@@ -6,6 +6,7 @@
  */
 import { makeSprite, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { SVG_PAD_X, SVG_PAD_Y } from '../svg/roadSvg.js';
 import { quad, P } from './shapes.js';
 import { EDGE, OPP, BITS, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED, CORNER, cornerLine } from './roadDiag.js';
 
@@ -406,15 +407,17 @@ export function roadSprite(mask, cls = 3, v = 0) {
  * @param {number} [v] variant bits (V_CHAMFER road, V_RCHAMFER rail, V_BRIDGE, V_SEP)
  * @returns {import('./canvas.js').Sprite}
  */
-export function crossingSprite(roadMask, railMask, cls = 3, v = 0) {
-  return cache.get(`x:${roadMask}:${railMask}:${cls}:${v}`, () => makeSprite(TILE_W, TILE_H + 16, HALF_W, HALF_H + 16, (ctx) => {
+export function crossingSprite(roadMask, railMask, cls = 3, v = 0, roadArt = null, artKey = '') {
+  return cache.get(`x:${roadMask}:${railMask}:${cls}:${v}:${artKey}`, () => makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 16 + SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + 16, (ctx) => {
     const sep = (v & V_SEP) !== 0;
     if (sep) {
       drawRails(ctx, railMask, false, (v & V_RCHAMFER) !== 0);
       drawRoad(ctx, roadMask, false, cls, v);
       return;
     }
-    drawRoad(ctx, roadMask, false, cls, v & ~(V_BRIDGE | V_BARRED));
+    // roadArt: optional road surface painter (origin = tile centre), e.g. the SVG road art (svg/roadSvg.js)
+    if (roadArt) roadArt(ctx);
+    else drawRoad(ctx, roadMask, false, cls, v & ~(V_BRIDGE | V_BARRED));
     drawRails(ctx, railMask, false, (v & V_RCHAMFER) !== 0);
     const alongU = (railMask & 10) !== 0;
     const posts = alongU ? [[-0.36, -0.36], [0.36, 0.36]] : [[0.36, -0.36], [-0.36, 0.36]];

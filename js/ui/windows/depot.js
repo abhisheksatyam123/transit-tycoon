@@ -131,6 +131,9 @@ export function updateConsistStrip(strip, app, v) {
   del.textContent = r.ok ? `− last wagon (refund ${money(r.cost)})` : '− wagon';
   del.disabled = !r.ok;
   del.title = r.ok ? 'Sell the last wagon of this train' : r.error;
+  // dry-run results for the engine buttons; hoisted so the cache below sees them after the block
+  let ea = null;
+  let er = null;
   if (epick && eadd && edel) {
     const engines = g.listModels('engine');
     if (!epick.options.length || epick.dataset.n !== String(engines.length)) {
@@ -138,8 +141,8 @@ export function updateConsistStrip(strip, app, v) {
       for (const m of engines) epick.appendChild(el('option', { value: m.id, text: `${m.name} (${money(m.cost)})` }));
       epick.dataset.n = String(engines.length);
     }
-    const ea = epick.value ? g.addEngine(v.id, epick.value, { dryRun: true }) : { ok: false, error: 'Pick an engine' };
-    const er = g.removeEngine(v.id, null, { dryRun: true });
+    ea = epick.value ? g.addEngine(v.id, epick.value, { dryRun: true }) : { ok: false, error: 'Pick an engine' };
+    er = g.removeEngine(v.id, null, { dryRun: true });
     eadd.textContent = ea.ok ? `+ engine (${money(ea.cost)})` : '+ engine';
     eadd.disabled = !ea.ok;
     eadd.title = ea.ok ? 'Attach this engine behind the lead engine' : ea.error;

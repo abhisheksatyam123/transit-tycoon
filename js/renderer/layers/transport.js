@@ -15,10 +15,13 @@ import { airportGround } from '../sprites/airport.js';
 import { airportTypeId } from '../../simulation/airportTypes.js';
 import { CORNER, BITS, reflectMask } from '../sprites/roadDiag.js';
 import { netDrawsSurface } from '../net/drawTile.js';
+import { getNet } from '../net/index.js';
 import { gradeSepSprite } from '../sprites/gradeSep.js';
 import { metroPlazaGround } from '../sprites/metroPlaza.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
-import { blit } from '../sprites/canvas.js';
+import { blit, makeSprite } from '../sprites/canvas.js';
+import { modernRoads, junctionSprite } from '../net/roadStyle.js';
+import { svgJunctionSprite, svgCrossingRoadArt, svgDeckRoadArt, svgCanvasReady } from '../svg/roadSvg.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { tunnelPortalSprite } from '../sprites/tunnelPortal.js';
 import { straightAxis } from '../../simulation/network.js';
@@ -27,6 +30,10 @@ import { straightAxis } from '../../simulation/network.js';
 const rails = new Array(16 * 2);
 const roads = new Array(16 * 64 * 4);
 const crossings = new Array(32 * 256 * 4 * 16);
+/** SVG-road level crossing sprites (modern road style). */
+const svgCrossings = new Map();
+/** SVG-road grade-separation sprites. */
+const svgDecks = new Map();
 
 /** Tile indices of level crossings barred this frame (levelCrossing.js; null = barring off). Set by the ground cache. */
 let barredSet = null;
@@ -127,6 +134,43 @@ function drawTrackTypeRails(ctx, tile, sx, sy, c) {
 /** Edge (corner pair) per direction bit for the corner heights [hN,hE,hS,hW]. */
 const TRAM_EDGE = { 1: [0, 1], 2: [1, 2], 4: [2, 3], 8: [3, 0] };
 
+/** Road mask bits N=1,E=2,S=4,W=8 -> unit arm vectors (tile space). */
+const ROAD_ARMS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
+
+/**
+ * Global dash phase (tile units) for a 2-arm node tile's ribbon scene: the arc length of the road net
+ * edge at the scene's overhang start, so the dashes on the junction/metro/crossing tile line up with
+ * the ribbon of the neighbouring tile instead of restarting at an arbitrary phase.
+ * @param {any} map
+ * @param {number} x
+ * @param {number} y
+ * @param {number} mask road mask
+ * @returns {number|undefined}
+ */
+function junctionT0(map, x, y, mask) {
+  if (!map) return undefined;
+  const arms = ROAD_ARMS.filter((a) => mask & a[0]);
+  if (arms.length !== 2) return undefined;
+  const list = getNet(map, 'road').byTile[y * map.width + x];
+  if (!list || !list.length) return undefined;
+  const [, ax, ay] = arms[0];
+  // junctionItems' polyline starts R = U/2 + 8 units from the centre: 8 units outside the edge midpoint
+  const px = x + 0.5 + ax * (0.5 + 8 / 128), py = y + 0.5 + ay * (0.5 + 8 / 128);
+  let best = 1e9, bt = 0;
+  for (const sp of list) {
+    const e = getNet(map, 'road').edges[sp.e], n = e.pts.length >> 1;
+    for (let k = Math.max(0, sp.i0 - 6); k < Math.min(n - 1, sp.i1 + 6); k++) {
+      const x0 = e.pts[2 * k], y0 = e.pts[2 * k + 1], dx = e.pts[2 * k + 2] - x0, dy = e.pts[2 * k + 3] - y0;
+      const ll = dx * dx + dy * dy;
+      let t = ll > 1e-9 ? ((px - x0) * dx + (py - y0) * dy) / ll : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = x0 + dx * t - px, qy = y0 + dy * t - py, d = qx * qx + qy * qy;
+      if (d < best) { best = d; bt = e.len[k] + t * Math.sqrt(ll); }
+    }
+  }
+  return best < 0.01 ? bt : undefined; // only trust a phase measured on the actual edge (not a fencepost)
+}
+
 /**
  * Tram rails (OpenTTD tram track): two thin dark rails per direction bit, from the tile centre to the
  * tile edge, following the corner heights. (sx,sy) is the iso tile centre at height 0.
@@ -173,11 +217,49 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
   if (b && b.type === 'station' && b.kind === 'rail' && b.metro && tile.tunnel) {
     // Moscow metro entrance: paved plaza, no rail; the pavilion is drawn by layers/objects.js
     drawSloped(ctx, metroPlazaGround(), sx, sy, c);
-    if (tile.road | 0) drawTransportRoad(ctx, tile, sx, sy, c, map, x, y);
+    const st = { paved: (tile.avenue | 0) > 0 || tile.owner === 'town' || tile.owner === 'company', cls: tile.avenue | 0, hwy: false };
+    const sp = r && modernRoads() ? svgJunctionSprite(r, st, makeSprite, null, junctionT0(map, x, y, r)) : null;
+    if (sp) drawSloped(ctx, sp, sx, sy, c);
+    else if (tile.road | 0) drawTransportRoad(ctx, tile, sx, sy, c, map, x, y);
     return;
   }
   // monorail / maglev track (tile.trk) has no OpenGFX sprite: skip the pack rail art, draw the procedural track
   const barred = !!barredSet && !!map && isLevelCrossing(tile) && barredSet.has(y * map.width + x);
+  // modern road style: plain road junctions / dead ends share the smooth ribbon shading (net/roadStyle.js)
+  // (a road over a metro tunnel is a plain surface street; player road tunnels / portals keep their sprites)
+  const surfaceRoad = tile.tunnel ? !tile.playerTunnel && !tile.tunnelPortal : !tile.rail;
+  if (modernRoads() && r && surfaceRoad && !b && tile.terrain !== 'water' && !tile.gradeSep && !diag) {
+    const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+    const st = { paved, cls: tile.avenue | 0, hwy: tile.highway === 1 };
+    // SVG-authored vector art (svg/roadSvg.js); per-pixel shader fallback without Path2D
+    let arms = null; // neighbour road styles per arm (sidewalks of a paved road entering an unpaved junction)
+    if (map && (!paved || tile.highway === 1)) {
+      for (const [bit, dx, dy] of [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]]) {
+        if (!(r & bit)) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+        const nt = map.tiles[ny * map.width + nx];
+        if (!nt.road) continue;
+        (arms || (arms = {}))[bit] = { paved: (nt.avenue | 0) > 0 || nt.owner === 'town', cls: nt.avenue | 0, hwy: nt.highway === 1 };
+      }
+    }
+    const sp = svgJunctionSprite(r, st, makeSprite, arms, junctionT0(map, x, y, r)) || junctionSprite(r, paved, tile.avenue | 0, makeSprite);
+    if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
+  }
+  // modern road style: level crossings get the SVG road surface under the (procedural) rails + barriers
+  if (modernRoads() && (r === 5 || r === 10) && (tile.rail === 5 || tile.rail === 10) && !tile.trk && !b && !tile.tunnel
+      && !tile.gradeSep && tile.terrain !== 'water' && svgCanvasReady()) {
+    const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+    const key = `${r}:${tile.rail}:${barred ? 1 : 0}:${paved ? 1 : 0}:${tile.avenue | 0}`;
+    let sp = svgCrossings.get(key);
+    if (!sp) {
+      const art = svgCrossingRoadArt(r, { paved, cls: tile.avenue | 0, hwy: false });
+      sp = crossingSprite(r, tile.rail, 0, barred ? V_BARRED : 0, art, 'svg' + key);
+      svgCrossings.set(key, sp);
+    }
+    drawSloped(ctx, sp, sx, sy, c);
+    return;
+  }
   if (!tile.trk && drawPackTransport(ctx, tile, sx, sy, c, diag, barred)) return;
   drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag);
 }
@@ -241,6 +323,17 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false) {
     if (tile.terrain === 'water') v |= V_BRIDGE;
   }
   if (rail && road && sep) {
+    if (modernRoads() && svgCanvasReady() && tile.terrain !== 'water') { // SVG-authored deck (svg/roadSvg.js)
+      const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+      const key = `svg${road}:${paved ? 1 : 0}:${tile.avenue | 0}:${tile.highway === 1 ? 1 : 0}`;
+      let sp = svgDecks.get(key + ':' + rail);
+      if (!sp) {
+        sp = gradeSepSprite(road, rail, cls, svgDeckRoadArt(road, { paved, cls: tile.avenue | 0, hwy: tile.highway === 1 }, junctionT0(map, x, y, road)), key);
+        svgDecks.set(key + ':' + rail, sp);
+      }
+      drawSloped(ctx, sp, sx, sy, c);
+      return;
+    }
     drawSloped(ctx, gradeSepSprite(road, rail, cls), sx, sy, c);
     return;
   }

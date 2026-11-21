@@ -376,6 +376,7 @@ async function main() {
       if (now - app.simCache.hudAt >= 250) {
         app.simCache.hudAt = now;
         cityHud.update();
+        app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({
             weather: app.game.getWeatherState(),

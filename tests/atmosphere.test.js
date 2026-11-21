@@ -4,8 +4,10 @@
 import { describe, test, expect } from 'bun:test';
 import {
   DAY_NIGHT_CYCLE_TICKS,
+  WEATHER_PERIOD_TICKS,
   WEATHER_TYPES,
   getTimeOfDay,
+  getWeatherFade,
   getWeatherState,
 } from '../js/simulation/atmosphere.js';
 import {
@@ -82,7 +84,8 @@ function makeMockGame({ tick = 0, seed = 1, climate = 'temperate', month = 6, bu
 function findWeatherState(targetKind, extra = {}) {
   for (let period = 0; period < 80; period++) {
     for (let seed = 1; seed <= 40; seed++) {
-      const tick = period * 240;
+      // Mid-period tick: fade is 1 here (fade is 0 at period boundaries).
+      const tick = period * WEATHER_PERIOD_TICKS + Math.floor(WEATHER_PERIOD_TICKS / 2);
       const w = getWeatherState({ seed, tick, ...extra });
       if (w.kind === targetKind) return { seed, tick, weather: w };
     }
@@ -168,10 +171,14 @@ describe('atmosphere simulation: getTimeOfDay', () => {
 });
 
 describe('atmosphere simulation: getWeatherState', () => {
-  test('is deterministic for the same seed and 240-tick period', () => {
-    const a = getWeatherState({ seed: 42, tick: 240, month: 6 });
-    const b = getWeatherState({ seed: 42, tick: 479, month: 6 });
-    expect(a).toEqual(b);
+  test('is deterministic for the same seed and weather period', () => {
+    expect(WEATHER_PERIOD_TICKS).toBe(960);
+    const a = getWeatherState({ seed: 42, tick: WEATHER_PERIOD_TICKS, month: 6 });
+    const b = getWeatherState({ seed: 42, tick: WEATHER_PERIOD_TICKS * 2 - 1, month: 6 });
+    // Kind/intensity/speed are period-determined; `fade` depends on the tick within the period.
+    const { fade: fadeA, ...rawA } = a;
+    const { fade: fadeB, ...rawB } = b;
+    expect(rawA).toEqual(rawB);
     expect(WEATHER_TYPES).toContain(a.kind);
     expect(a.intensity).toBeGreaterThanOrEqual(0);
     expect(a.intensity).toBeLessThanOrEqual(1);
@@ -179,7 +186,7 @@ describe('atmosphere simulation: getWeatherState', () => {
 
   test('disallows snow in temperate summer and allows snow in arctic or winter months', () => {
     for (let p = 0; p < 50; p++) {
-      const summer = getWeatherState({ seed: 7, tick: p * 240, climate: 'temperate', month: 7 });
+      const summer = getWeatherState({ seed: 7, tick: p * WEATHER_PERIOD_TICKS, climate: 'temperate', month: 7 });
       expect(summer.kind).not.toBe('snow');
     }
 
@@ -201,6 +208,35 @@ describe('atmosphere simulation: getWeatherState', () => {
   });
 });
 
+describe('atmosphere simulation: getWeatherFade (smooth in/out)', () => {
+  test('is 0 at period boundaries and 1 mid-period', () => {
+    expect(getWeatherFade(0)).toBe(0);
+    expect(getWeatherFade(WEATHER_PERIOD_TICKS)).toBe(0);
+    expect(getWeatherFade(WEATHER_PERIOD_TICKS * 3)).toBe(0);
+    expect(getWeatherFade(Math.floor(WEATHER_PERIOD_TICKS / 2))).toBe(1);
+  });
+
+  test('stays within [0, 1] and is continuous (no jumps between adjacent ticks)', () => {
+    let prev = getWeatherFade(0);
+    let maxStep = 0;
+    for (let t = 1; t <= WEATHER_PERIOD_TICKS * 3; t++) {
+      const f = getWeatherFade(t);
+      expect(f).toBeGreaterThanOrEqual(0);
+      expect(f).toBeLessThanOrEqual(1);
+      maxStep = Math.max(maxStep, Math.abs(f - prev));
+      prev = f;
+    }
+    // Ramp spans ~8% of the period with smoothstep; per-tick change stays small.
+    expect(maxStep).toBeLessThan(0.02);
+  });
+
+  test('is exposed on getWeatherState as `fade` and matches getWeatherFade', () => {
+    const w = getWeatherState({ seed: 3, tick: 480, month: 6 });
+    expect(w.fade).toBe(getWeatherFade(480));
+    expect(getWeatherState({ seed: 3, tick: 0, month: 6 }).fade).toBe(0);
+  });
+});
+
 describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
   test('toggleDayNight and toggleWeather toggle flags on renderer.overlay', () => {
     const renderer = {};
@@ -217,10 +253,7 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
 
   test('midday clear sky draws no night tint, no window lights, and no weather particles', () => {
     const clearCase = findWeatherState('clear', { month: 6 });
-    // Pick a tick inside that 240-tick period that is midday (hour 12 -> tick % 480 === 80)
-    const periodStart = Math.floor(clearCase.tick / 240) * 240;
-    const middayTick = periodStart % 480 === 0 ? periodStart + 80 : periodStart + 80;
-    // Ensure midday if periodStart is 0 mod 480; otherwise test with weather disabled for pure midday check
+    // Weather is disabled below, so only the time-of-day (midday) matters here.
     const game = makeMockGame({
       tick: 80, // exact midday (12:00)
       seed: clearCase.seed,

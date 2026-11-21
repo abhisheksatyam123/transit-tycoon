@@ -11,6 +11,7 @@ import { drawGround } from './layers/terrain.js';
 import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transport.js';
 import { drawNetTile } from './net/drawTile.js';
 import { setSpriteLod } from './sprites/canvas.js';
+import { onGroundStyleChange, resetGroundVertexCache } from './svg/groundSvg.js';
 
 export const CHUNK = 16;
 /** Max chunk canvases alive at once (a scale-2 chunk is ~2048x1312 px, ~10 MB). */
@@ -92,6 +93,8 @@ export class GroundCache {
     this.map = null;
     /** @type {Map<number, any>} in-progress chunk builds (tile-sliced), keyed by chunk index */
     this.jobs = new Map();
+    // ground art style switch (svg/groundSvg.js: vector/classic): repaint every cached chunk
+    onGroundStyleChange(() => this.invalidate());
   }
 
   /** Release every canvas and bind to a map. */
@@ -241,6 +244,7 @@ export class GroundCache {
     for (let d = x0 + y0; d <= x1 + y1; d++) {
       for (let x = Math.max(x0, d - y1); x <= Math.min(x1, d - y0); x++) order.push(x, d - x);
     }
+    resetGroundVertexCache(); // vector ground vertex light cache is per chunk (see svg/groundSvg.js)
     return { idx: cy * this.cols + cx, cx, cy, sig, scale, wx, wy, ww, wh, canvas, ctx, order, k: 0, stale: false, used: this.frame };
   }
 
@@ -261,7 +265,7 @@ export class GroundCache {
       const tile = m.tiles[y * m.width + x];
       const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
       const c = this.heights.tileCorners(x, y);
-      drawGround(ctx, m, x, y, sx, sy, 0, c);
+      drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights);
       drawTransport(ctx, tile, sx, sy, c, m, x, y);
       drawNetTile(ctx, m, x, y, sx, sy, this.heights);
       if (tile.tram) drawTramOverlay(ctx, tile, sx, sy, c);

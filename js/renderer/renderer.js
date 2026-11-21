@@ -552,7 +552,7 @@ export class Renderer {
     // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
     drawBubbles(ctx, toylandState.on ? toylandState.pack : null, dt);
     drawOverlays(ctx, map, this.overlay);
-    drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr });
+    drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr, dpr: this.dpr });
     // screen-space labels and floating texts: last, always above landmarks/vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showLinks) drawLinkOverlay(ctx, this, cam);

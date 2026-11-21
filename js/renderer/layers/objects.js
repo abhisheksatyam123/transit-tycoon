@@ -28,7 +28,16 @@ const OVERTAKE_EASE_TICKS = 4;
 import { blit, tileHash } from '../sprites/canvas.js';
 import { packActive } from '../pack/state.js';
 import { drawOgfxBuilding } from '../pack/objects.js';
+import {
+  vectorHouseSprite, vectorStyledHouseSprite, vectorLargeHouseSprite, vectorHouseActive,
+} from '../svg/buildingSvg.js';
+import { arcticState } from '../pack/arctic.js';
+import { tropicState } from '../pack/tropic.js';
+import { toylandState } from '../pack/toyland.js';
 import { drawOgfxTrees } from '../pack/trees.js';
+import { drawVectorTrees } from '../svg/treeSvg.js';
+import { vectorVehicleSprite } from '../svg/vehicleSvg.js';
+import { vectorIndustryTile } from '../svg/industrySvg.js';
 import { drawObjectTile } from '../pack/objects2.js';
 
 /** Array memos for the hottest sprites (avoid string keys per tile per frame). */
@@ -71,6 +80,40 @@ function industryMemo(style, piece, variant) {
  */
 export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField) {
   const b = tile.building;
+  // vector house art (svg/buildingSvg.js): ordinary 1x1 town houses, styled (Moscow / modern)
+  // houses and multi-tile footprints take precedence over the pack / procedural sprites.
+  // Toyland keeps its own art; arctic / tropic tint the shared vector scene builders.
+  const climate = toylandState.on ? null : arcticState.on ? 'arctic' : tropicState.on ? 'tropic' : null;
+  if (b && b.type === 'house' && !toylandState.on && vectorHouseActive()) {
+    const lv = Math.max(1, Math.min(4, b.level | 0));
+    const v = Math.abs((b.variant ?? tileHash(x, y)) | 0) % 16;
+    const snowy = climate === 'arctic' && tile.height >= arcticState.line - 1;
+    if (b.size) {
+      // one scene for the whole footprint, drawn once from the front-most part (last in the
+      // diagonal depth order); every other part of the house draws nothing
+      const [fx, fy] = b.size === '2x2' ? [b.ax + 1, b.ay + 1] : [b.ax + 1, b.ay];
+      if (x !== fx || y !== fy) return null;
+      const sp = vectorLargeHouseSprite(b.size, v, climate, snowy);
+      if (sp) { blit(ctx, sp, sx, sy); return null; }
+    } else if (b.style) {
+      const sp = vectorStyledHouseSprite(b.style, lv, v, climate, snowy);
+      if (sp) { blit(ctx, sp, sx, sy); return null; }
+    } else if (b.lgId === undefined) {
+      const sp = vectorHouseSprite(lv, v, climate, snowy);
+      if (sp) { blit(ctx, sp, sx, sy); return null; }
+    }
+  }
+  // vector industry art (svg/industrySvg.js): covers the temperate, extra-chain and tropic industry
+  // types and takes precedence over the pack / procedural sprites; toyland and uncovered types fall
+  // through to the existing renderer. The classic piece name is returned for the smoke emitters.
+  if (b && b.type === 'industry' && industryById) {
+    const ind = industryById(b.industryId);
+    if (ind) {
+      const dx = x - ind.x, dy = y - ind.y;
+      const r = vectorIndustryTile(ind.typeId, dx, dy, ind.w || 1, (b.industryId | 0) + dx + dy);
+      if (r) { blit(ctx, r.sprite, sx, sy); return r.piece; }
+    }
+  }
   if (b && (b.type === 'house' || b.type === 'industry') && packActive()) {
     const r = drawOgfxBuilding(ctx, tile, x, y, sx, sy, industryById);
     if (r !== false) return r;
@@ -84,6 +127,8 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     }
     if (tile.terrain === 'forest' && !tile.rail && !tile.road) {
       // tile.tree (lazy, planted with a chosen type) replaces only the species pick; absent = the original hash pick
+      // vector trees (svg/treeSvg.js, default ON): same hash -> same slot layout/count, crisp SVG look
+      if (drawVectorTrees(ctx, x, y, tileHash(x, y), sx, sy, tile.tree)) return null;
       if (packActive() && drawOgfxTrees(ctx, x, y, tileHash(x, y), sx, sy, tile.tree)) return null;
       const i = (tileHash(x, y) % 6) * 2 + (tile.height >= 6 ? 1 : 0);
       blit(ctx, trees[i] || (trees[i] = treeCluster(i >> 1, (i & 1) === 1)), sx, sy);
@@ -187,7 +232,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     const dx = -Math.sin(ang) * k, dy = Math.cos(ang) * k;
     sx += (dx - dy) * HALF_W; sy += (dx + dy) * HALF_H;
   }
-  const s = vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
+  // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
+  // procedural sprite stay as the classic fallback when Path2D is missing or vehicleStyle is 'classic'
+  const vs = vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
+  const s = vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
   if (selected) {
     ctx.strokeStyle = '#facc15';
     ctx.lineWidth = 1.5;
@@ -195,5 +243,5 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     ctx.ellipse(sx, sy, 14, 7, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  if (!(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
+  if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
 }

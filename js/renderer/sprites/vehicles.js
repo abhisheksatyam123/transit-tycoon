@@ -10,6 +10,7 @@ import { orient } from './iso3d.js';
 import { setCargoColorMap } from './cargoColors.js';
 import { drawBus, drawTrolley, drawTruck } from './buses.js';
 import { drawTram } from './trams.js';
+import { vectorVehicleSprite } from '../svg/vehicleSvg.js';
 import { drawEngine, drawMetroCar, drawWagon, ENGINE_FAMILY } from './trains.js';
 
 const cache = new SpriteCache();
@@ -95,6 +96,8 @@ export function setCargoColors(map) {
  * @returns {import('./canvas.js').Sprite}
  */
 export function vehicleSprite(part, dir, cargo, fill, info, gc) {
+  const v = vectorVehicleSprite(part, dir, cargo, fill, info, gc);
+  if (v) return v;
   const q = Math.round(Math.max(0, Math.min(1, fill || 0)) * 4) / 4;
   const d = dir === 1 || dir === 2 || dir === 4 || dir === 8 ? dir : 2;
   const mid = info && info.modelId ? info.modelId : '';

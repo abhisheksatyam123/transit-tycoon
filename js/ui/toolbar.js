@@ -479,6 +479,132 @@ export function createToolbar(root, app) {
   });
   root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
+  // ---- compact screens (phones / short landscape): two drawer buttons replace the long tool row ----
+  // "Build" and "Windows" open bottom-sheet grids built from the *same* buttons (moved, not cloned, so
+  // active state, hotkey titles and editor-mode hiding keep working). Desktop keeps the full toolbar.
+  const COMPACT_QUERY = '(max-width: 640px), (max-height: 500px)';
+  const compactMq = typeof matchMedia === 'function' ? matchMedia(COMPACT_QUERY) : null;
+  /** @type {{node:HTMLElement, parent:Node|null, next:Node|null}[]} */
+  const drawerMoved = [];
+  /** @type {{target:HTMLElement, nodes:HTMLElement[]}[]} */
+  const drawerPlans = [];
+  const groupById = (id) => groups.find((x) => x.id === id);
+  /** Add a titled icon/label grid section to a drawer panel; returns the grid. */
+  const drawerSection = (panel, title) => {
+    const grid = el('div.tb-drawer-grid');
+    panel.appendChild(el('div.tb-drawer-sec', null, el('div.tb-drawer-h', { text: title }), grid));
+    return grid;
+  };
+  /** Remember which nodes belong in a drawer target, in visual order. */
+  const planDrawer = (target, nodes) => drawerPlans.push({ target, nodes: nodes.filter(Boolean) });
+  /**
+   * Build a drawer: a menu button in the toolbar + a panel of moved buttons.
+   * @param {string} id @param {string} label @param {string} iconName
+   */
+  const makeDrawer = (id, label, iconName) => {
+    const panel = el('div.tb-flyout.tb-drawer', {
+      id: 'tb-drawer-' + id, role: 'menu', 'data-group': 'drawer-' + id, 'aria-label': label,
+    });
+    document.body.appendChild(panel);
+    /** @type {any} */
+    const g = { id: 'drawer-' + id, btn: null, panel, icon: iconName, shown: iconName, items: [], tools: [] };
+    const btn = tbButton(iconName, label, `${label} ▸`, (ev) => {
+      if (openGroup === g) { closeFlyouts(); return; }
+      openFlyout(g, ev && ev.detail === 0 ? 0 : undefined);
+    });
+    btn.classList.add('tb-grp', 'tb-drawer-btn');
+    btn.dataset.group = g.id;
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', panel.id);
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (openGroup !== g) openFlyout(g, e.key === 'ArrowUp' ? -1 : 0);
+        else g.items[e.key === 'ArrowUp' ? g.items.length - 1 : 0].focus({ preventScroll: true });
+      } else if (e.key === 'Escape' && openGroup === g) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFlyouts();
+      }
+    });
+    panel.addEventListener('keydown', (e) => {
+      const n = g.items.length;
+      const i = g.items.indexOf(/** @type {any} */ (document.activeElement));
+      const go = (j) => { e.preventDefault(); e.stopPropagation(); g.items[j].focus({ preventScroll: true }); };
+      if (e.key === 'ArrowDown') go(i < 0 ? 0 : (i + 1) % n);
+      else if (e.key === 'ArrowUp') go(i < 0 ? n - 1 : (i - 1 + n) % n);
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFlyouts(); }
+      else if (e.key === 'Tab') closeFlyouts(false);
+    });
+    btn.appendChild(el('span.tb-caret', { text: '▾' }));
+    // picking any entry closes the drawer (top-level tool/window buttons do not close flyouts themselves)
+    panel.addEventListener('click', (e) => {
+      const t = /** @type {any} */ (e.target);
+      if (t && typeof t.closest === 'function' && t.closest('button')) closeFlyouts(false);
+    });
+    g.btn = btn;
+    groups.push(g);
+    root.appendChild(btn);
+    return g;
+  };
+  const buildDrawer = makeDrawer('build', 'Build', 'terraform');
+  const buildToolsGrid = drawerSection(buildDrawer.panel, 'Tools');
+  planDrawer(buildToolsGrid, toolBtns);
+  buildDrawer.items.push(...toolBtns);
+  for (const gid of ['rail', 'road', 'water', 'air', 'landscape']) {
+    const g = groupById(gid);
+    if (!g || !g.items.length) continue;
+    const grid = drawerSection(buildDrawer.panel, g.btn.getAttribute('aria-label') || gid);
+    planDrawer(grid, g.items);
+    buildDrawer.items.push(...g.items);
+  }
+  const winDrawer = makeDrawer('windows', 'Windows', 'settings');
+  winDrawer.panel.classList.add('tb-drawer-win');
+  const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
+  planDrawer(winToolsGrid, winBtns);
+  winDrawer.items.push(...winBtns);
+  for (const gid of ['lists', 'stats', 'shots']) {
+    const g = groupById(gid);
+    if (!g || !g.items.length) continue;
+    const grid = drawerSection(winDrawer.panel, g.btn.getAttribute('aria-label') || gid);
+    planDrawer(grid, g.items);
+    winDrawer.items.push(...g.items);
+  }
+  const drawerFoot = el('div.tb-drawer-foot');
+  winDrawer.panel.appendChild(drawerFoot);
+  planDrawer(drawerFoot, [cmdBtn, sound, volSlider]);
+  winDrawer.items.push(cmdBtn, sound);
+  /**
+   * Switch the toolbar between full (desktop) and compact (phone) layouts.
+   * @param {boolean} [force]
+   */
+  const applyCompact = (force) => {
+    const on = typeof force === 'boolean' ? force : !!(compactMq && compactMq.matches);
+    if (on === root.classList.contains('tb-compact')) return;
+    closeFlyouts();
+    if (on) {
+      for (const { target, nodes } of drawerPlans) {
+        for (const node of nodes) {
+          drawerMoved.push({ node, parent: node.parentNode, next: node.nextSibling });
+          target.appendChild(node);
+        }
+      }
+      root.classList.add('tb-compact');
+    } else {
+      for (let i = drawerMoved.length - 1; i >= 0; i--) {
+        const { node, parent, next } = drawerMoved[i];
+        if (!parent) continue;
+        if (next && next.parentNode === parent) parent.insertBefore(node, next);
+        else parent.appendChild(node);
+      }
+      drawerMoved.length = 0;
+      root.classList.remove('tb-compact');
+    }
+    refit();
+  };
+
   /** Greys out airport tools whose type is not introduced yet (tooltip: available from <year>). */
   /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. */
   const applyEditorMode = () => {
@@ -538,6 +664,10 @@ export function createToolbar(root, app) {
   setInterval(applyAirAvailability, 1000); // cheap; picks up the year change within a second
   const refit = () => { fitToolbar(root); scrollHint(root); };
   refit();
+  // compact layout (Build/Windows drawers) for phones and short landscape screens
+  applyCompact();
+  if (compactMq && typeof compactMq.addEventListener === 'function') compactMq.addEventListener('change', () => applyCompact());
+  else window.addEventListener('resize', () => applyCompact());
   root.addEventListener('scroll', () => scrollHint(root), { passive: true });
   if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(root);
   else window.addEventListener('resize', refit);

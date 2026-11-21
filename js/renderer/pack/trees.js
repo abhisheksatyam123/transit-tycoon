@@ -145,6 +145,19 @@ function countBits(v) {
 }
 
 /**
+ * Tree slots of a forest tile (OpenTTD DrawTile_Trees layout + GetTreeCount): the popcount of the tile
+ * hash picks the 4-position layout group, the hash bits 2..3 the layout and bits 3..4 the tree count
+ * (1..4). Shared with the vector renderer (svg/treeSvg.js) so only the look changes, not placement.
+ * @param {number} hash tile hash
+ * @returns {{tmp:number, count:number, pos:number[][]}}
+ */
+export function treeSlots(hash) {
+  const h = hash >>> 0;
+  const tmp = countBits(h);
+  return { tmp, count: 1 + ((h >>> 3) & 3), pos: LAYOUT_XY[(tmp >> 2) & 3] };
+}
+
+/**
  * Draw the trees of one forest tile.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x tile x (ours)
@@ -164,7 +177,7 @@ export function drawOgfxTrees(ctx, x, y, hash, sx, sy, species) {
   const topX = sx, topY = (x + y) * HALF_H - HALF_H - S * min;
   const h = hash >>> 0;
   // OpenTTD tmp = CountBits(tile.base + X + Y); the tile hash stands in for the tile index.
-  const tmp = countBits(h);
+  const { tmp, count, pos } = treeSlots(h);
   // arctic games (opt-in, pack/arctic.js): sub-arctic tree types; snowy rows at snow density >= 2 (tree_cmd.cpp DrawTile_Trees)
   const arctic = arcticState.on && arcticState.pack;
   const density = arctic ? snowDensity(min, arcticState.line) : -1;
@@ -184,9 +197,6 @@ export function drawOgfxTrees(ctx, x, y, hash, sx, sy, species) {
   }
   // toyland games (opt-in, pack/toyland.js): TREE_TOYLAND rows (OpenTTD tree_land.h rows 128..163, 9 tree types)
   if (toylandState.on && !arctic && !tropicState.on) sprites = toylandTreeRow(tmp, sp);
-  const pos = LAYOUT_XY[(tmp >> 2) & 3];
-  // tree count 1..4 (OpenTTD GetTreeCount), deterministic from the hash
-  const count = 1 + ((h >>> 3) & 3);
   const pts = [];
   for (let i = 0; i < count; i++) {
     const X = pos[i][0], Y = pos[i][1];

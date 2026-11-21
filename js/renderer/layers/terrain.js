@@ -11,11 +11,12 @@ import { cliffFace } from '../sprites/terrain.js';
 import { blit } from '../sprites/canvas.js';
 import { packActive, packState } from '../pack/state.js';
 import { drawOgfxGround } from '../pack/ground.js';
-import { arcticActive, drawArcticSnow, drawArcticRock } from '../pack/arctic.js';
+import { arcticActive, arcticState, drawArcticSnow, drawArcticRock } from '../pack/arctic.js';
 import { tropicActive, drawTropicDesert } from '../pack/tropic.js';
 import { toylandActive, drawToylandGround } from '../pack/toyland.js';
 import { tropicZoneAt } from '../../simulation/climate.js';
 import { drawCanalPack, drawRiverPack, drawRiverBanks, extraActive, RIVER_BANKS, RIVER_INSET } from '../pack/extra.js';
+import { drawVectorGround, groundSvgReady } from '../svg/groundSvg.js';
 
 /** flat corner heights (river/shore helpers) */
 const flat = (c) => c[0] === c[1] && c[1] === c[2] && c[2] === c[3];
@@ -77,14 +78,26 @@ function top(k, v) {
  * @param {number} sy screen y of tile centre (flat, height 0)
  * @param {number} frame animation frame counter
  * @param {number[]} c corner heights [hN,hE,hS,hW] (levels) from Heights.tileCorners
+ * @param {{cornerH:(x:number,y:number)=>number}|null} [heights] vertex heights (vector ground normals)
  */
-export function drawGround(ctx, map, x, y, sx, sy, frame, c) {
+export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
   const W = map.width, H = map.height;
   const tile = map.tiles[y * W + x];
   const hash = tileHash(x, y);
   const k = KIND_INDEX[tile.terrain] ?? 0;
   // canal and lock water (tile.canal) follows the terrain heights too (a lock tile is a slope): procedural water
   const flowing = !!(tile.river || tile.canal);
+  // vector ground style (svg/groundSvg.js): one continuous meadow/water field with corner-interpolated
+  // lighting; takes over the whole ground (packs, arctic/tropic/toyland decorations) while active
+  if (groundSvgReady()) {
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
+    if (drawVectorGround(ctx, map, x, y, sx, sy, c, heights, arcticState.on)) {
+      if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock ?? null);
+      if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
+      return;
+    }
+  }
   // EXTRA pack (canal dikes/locks, river slopes; pack/extra.js): drawn in place of the procedural water when present
   // locks: rear wall at tile origin, front wall at the OTTD DrawTileSeq offset (pack/extra.js); tram overlay stays procedural (anchor unverified)
   if (tile.canal && extraActive() && drawCanalPack(ctx, map, x, y, sx, sy, c, tile.lock ?? null)) return;

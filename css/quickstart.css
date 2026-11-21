@@ -1,0 +1,334 @@
+/* Quick Start checklist card (js/ui/quickStartGuide.js). Loaded after polish.css,
+   so these rules supersede the older .qs-guide-* rules there. */
+
+.qs-guide {
+  position: absolute;
+  left: auto;
+  right: 14px;
+  bottom: 190px; /* clears the minimap (≈181px tall stack incl. margin) */
+  z-index: 8; /* above canvas + minimap, below #windows (10), toolbar (20), palette */
+  box-sizing: border-box;
+  width: 260px;
+  max-width: calc(100% - 28px);
+  max-height: calc(100% - 198px); /* never reach under the toolbar on short screens */
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(20, 30, 50, 0.94), rgba(10, 15, 26, 0.94));
+  border: 1px solid var(--panel-border, rgba(148, 163, 184, 0.18));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text, #e2e8f0);
+  font: 12px/1.35 var(--font, system-ui, sans-serif);
+  overflow: hidden;
+  pointer-events: auto;
+}
+.qs-guide[hidden],
+.qs-guide.is-dismissed {
+  display: none !important;
+}
+.qs-guide.is-complete {
+  border-color: rgba(74, 222, 128, 0.45);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(74, 222, 128, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* header */
+.qs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 8px 12px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.18), rgba(15, 23, 42, 0) 85%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+.qs-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.qs-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  color: #f8fafc;
+  white-space: nowrap;
+}
+.qs-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--accent, #38bdf8);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+.qs-guide.is-complete .qs-badge {
+  color: var(--good, #4ade80);
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.qs-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.qs-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #94a3b8);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.qs-btn:hover {
+  background: var(--btn-hover, rgba(30, 43, 68, 0.95));
+  border-color: var(--btn-border, rgba(148, 163, 184, 0.2));
+  color: var(--text, #e2e8f0);
+}
+.qs-btn:active {
+  transform: translateY(1px);
+}
+.qs-dismiss {
+  font-size: 16px;
+}
+.qs-btn:focus-visible,
+.qs-step:focus-visible {
+  outline: 2px solid var(--accent, #38bdf8);
+  outline-offset: 1px;
+}
+
+/* progress */
+.qs-progress {
+  position: relative;
+  height: 4px;
+  margin: 0 12px;
+  margin-top: 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+.qs-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  min-width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8 60%, #7dd3fc);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
+  transition: width 0.35s ease;
+}
+.qs-guide.is-complete .qs-progress-fill {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.45);
+}
+
+/* body + steps */
+.qs-body {
+  padding: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.qs-guide.is-collapsed .qs-body {
+  display: none !important;
+}
+.qs-guide.is-collapsed .qs-progress {
+  margin-bottom: 9px;
+}
+.qs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qs-step {
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.5);
+  color: var(--text, #e2e8f0);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.qs-step:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+.qs-check {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid rgba(148, 163, 184, 0.6);
+  background: transparent;
+  color: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.qs-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qs-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.qs-hint {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--muted, #94a3b8);
+  overflow-wrap: anywhere;
+}
+.qs-step.is-done .qs-hint {
+  opacity: 0.75;
+}
+.qs-step.is-done {
+  background: rgba(74, 222, 128, 0.06);
+  border-color: rgba(74, 222, 128, 0.22);
+  color: var(--muted, #94a3b8);
+}
+.qs-step.is-done .qs-check {
+  background: var(--good, #4ade80);
+  border-color: var(--good, #4ade80);
+  color: #052e16;
+}
+.qs-step.is-done .qs-label {
+  text-decoration: line-through;
+  text-decoration-color: rgba(148, 163, 184, 0.6);
+}
+
+/* mobile: compact card, sits above the bottom bars */
+@media (max-width: 700px) {
+  .qs-guide {
+    width: calc(100vw - 24px);
+    max-width: none;
+    left: auto;
+    right: 12px;
+    bottom: 76px; /* above the minimap (≈54px) and the bottom-centre HUD */
+    border-radius: 10px;
+  }
+  .qs-header {
+    padding: 7px 8px 6px 10px;
+  }
+  .qs-title {
+    font-size: 12px;
+  }
+  .qs-progress {
+    margin: 0 10px;
+    margin-top: 7px;
+  }
+  .qs-body {
+    padding: 6px;
+  }
+  .qs-list {
+    gap: 3px;
+  }
+  .qs-step {
+    padding: 4px 7px;
+    font-size: 11.5px;
+  }
+}
+
+/* touch screens: 40px header controls and 44px step rows */
+@media (pointer: coarse) {
+  .qs-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+    border-radius: 8px;
+  }
+  .qs-header {
+    padding: 6px 8px 6px 12px;
+  }
+  .qs-step {
+    min-height: 44px;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+}
+
+/* phones: start as a top-right pill (expanded card is capped above the bottom HUD) */
+@media (max-width: 640px) {
+  .qs-guide {
+    top: 8px;
+    left: auto;
+    right: 8px;
+    bottom: auto;
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: calc(100% - 146px);
+    border-radius: 10px;
+  }
+  .qs-guide.is-collapsed {
+    width: auto;
+    max-width: calc(100vw - 16px);
+  }
+  .qs-guide.is-collapsed .qs-progress {
+    margin-bottom: 7px;
+  }
+}
+
+/* landscape phones / short screens: minimap is hidden, so anchor under the toolbar on the right */
+@media (max-height: 500px) {
+  .qs-guide {
+    top: 8px;
+    left: auto;
+    right: 8px;
+    bottom: auto;
+    width: min(300px, 46vw);
+    max-height: calc(100% - 16px);
+  }
+  .qs-guide.is-collapsed {
+    width: auto;
+  }
+}

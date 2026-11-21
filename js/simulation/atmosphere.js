@@ -9,8 +9,11 @@ export const DAY_NIGHT_CYCLE_TICKS = 480;
 /** Supported weather kinds. */
 export const WEATHER_TYPES = ['clear', 'cloudy', 'rain', 'snow', 'fog'];
 
-/** Ticks per weather period before weather rolls deterministically to the next period. */
-const WEATHER_PERIOD_TICKS = 240;
+/** Ticks per weather period (960 = 10 game days) before weather rolls deterministically to the next period. */
+export const WEATHER_PERIOD_TICKS = 960;
+
+/** Fraction of a weather period spent fading in (and, mirrored, fading out) at each end. */
+export const WEATHER_FADE_FRACTION = 0.08;
 
 /** Speed multipliers by weather kind. */
 const WEATHER_SPEED_MULTIPLIERS = {
@@ -124,14 +127,32 @@ function isSnowAllowed(s) {
 }
 
 /**
- * Compute deterministic weather state from `(state.seed || 1)` and `Math.floor((state.tick || 0) / 240)`.
+ * Smooth weather fade factor for a tick: 0 at the start and end of each weather period, 1 across the
+ * middle, ramping with smoothstep over the first and last `WEATHER_FADE_FRACTION` of the period.
+ * Continuous across period boundaries (both sides are 0), so kind changes are never visible as snaps.
+ *
+ * @param {number} tick
+ * @returns {number} Fade in [0, 1]
+ */
+export function getWeatherFade(tick) {
+  const t = Number.isFinite(Number(tick)) ? Number(tick) : 0;
+  const phase = ((t % WEATHER_PERIOD_TICKS) + WEATHER_PERIOD_TICKS) % WEATHER_PERIOD_TICKS;
+  const u = phase / WEATHER_PERIOD_TICKS;
+  const ramp = WEATHER_FADE_FRACTION;
+  return Math.min(smoothstep(u / ramp), smoothstep((1 - u) / ramp));
+}
+
+/**
+ * Compute deterministic weather state from `(state.seed || 1)` and `Math.floor((state.tick || 0) / WEATHER_PERIOD_TICKS)`.
  * `'snow'` is allowed in arctic climate or winter months (12, 1, 2); otherwise `'clear'`, `'cloudy'`, `'rain'`, `'fog'`.
+ * `fade` (0..1) is the smooth in/out blend for the current tick; renderers should scale overlay strength by it.
  *
  * @param {any} state Game state (or `{ state }` wrapper)
  * @returns {{
  *   kind: 'clear'|'cloudy'|'rain'|'snow'|'fog',
  *   intensity: number,
- *   speedMultiplier: number
+ *   speedMultiplier: number,
+ *   fade: number
  * }}
  */
 export function getWeatherState(state) {
@@ -171,5 +192,6 @@ export function getWeatherState(state) {
     kind,
     intensity,
     speedMultiplier: WEATHER_SPEED_MULTIPLIERS[kind],
+    fade: getWeatherFade(tick),
   };
 }

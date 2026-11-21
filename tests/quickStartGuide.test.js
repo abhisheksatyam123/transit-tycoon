@@ -1,16 +1,14 @@
 /**
  * Tests for the Interactive Quick-Start Onboarding Checklist (js/ui/quickStartGuide.js).
+ * The checklist steps are auto-detected from game state; only the optional Ctrl+K step is manual.
  */
 import { describe, test, expect } from 'bun:test';
 import {
   QUICK_START_STORAGE_KEY,
   QUICK_START_STEPS,
   createQuickStartGuide,
+  detectCompletedSteps,
 } from '../js/ui/quickStartGuide.js';
-import { createCommandPalette } from '../js/ui/commandPalette.js';
-import { mountMinimapLensBar } from '../js/ui/minimapLenses.js';
-import { openSupplyChainWindow } from '../js/ui/windows/supplyChain.js';
-import { openCityAnalyticsWindow } from '../js/ui/windows/cityAnalytics.js';
 
 function makeMockEl(tag = 'div') {
   const classes = new Set();
@@ -93,6 +91,10 @@ function findAll(root, predicate, acc = []) {
   return acc;
 }
 
+function byClass(root, cls) {
+  return findAll(root, (n) => typeof n.className === 'string' && n.className.split(/\s+/).includes(cls));
+}
+
 function withMockEnv(fn) {
   const prevDoc = globalThis.document;
   const prevNode = globalThis.Node;
@@ -114,133 +116,217 @@ function withMockEnv(fn) {
   }
 }
 
-function makeMockApp() {
-  const calls = {
-    paletteOpened: 0,
-    openedWindows: [],
-    autoSpaced: 0,
-    toasts: [],
+/** A minimal but realistic game state: no player entities, no revenue yet. */
+function makeState() {
+  return {
+    map: { width: 3, height: 1, tiles: [{}, {}, {}] },
+    stations: [],
+    depots: [],
+    vehicles: [],
+    company: { ledger: { current: { income: 0, expenses: 0 }, history: [] } },
   };
+}
+
+function makeMockApp(state = makeState()) {
+  const calls = { tools: [], opened: [], paletteOpened: 0, toasts: [] };
   const app = {
     calls,
+    game: { state },
+    setTool(id) { calls.tools.push(id); },
+    open(name, arg) { calls.opened.push({ name, arg }); },
     commandPalette: {
       open() { calls.paletteOpened++; },
     },
-    minimap: {
-      lens: 'default',
-      _key: 'cached-key',
-    },
-    openWindow(winId) {
-      calls.openedWindows.push(winId);
-    },
-    toast(msg, tone) {
-      calls.toasts.push({ msg, tone });
-    },
-    game: {
-      autoSpaceAllBunchedLines() {
-        calls.autoSpaced++;
-        return { ok: true, linesSpaced: 2, vehiclesSpaced: 6 };
-      },
-    },
+    toast(msg, tone) { calls.toasts.push({ msg, tone }); },
   };
   return app;
 }
 
+const ids = QUICK_START_STEPS.map((s) => s.id);
+
 describe('Quick-Start Onboarding Checklist', () => {
-  test('exports storage key and 5 interactive steps', () => {
+  test('exports storage key and a well-defined beginner flow with labels and hints', () => {
     expect(QUICK_START_STORAGE_KEY).toBe('tt.quickStart.v1');
-    expect(QUICK_START_STEPS).toHaveLength(5);
-    expect(QUICK_START_STEPS.map((s) => s.id)).toEqual([
+    expect(QUICK_START_STEPS).toHaveLength(7);
+    expect(ids).toEqual([
+      'build_track',
+      'build_station',
+      'build_depot',
+      'buy_vehicle',
+      'set_orders',
+      'first_income',
       'open_palette',
-      'switch_lens',
-      'open_supply',
-      'open_analytics',
-      'auto_space',
     ]);
+    for (const step of QUICK_START_STEPS) {
+      expect(typeof step.label).toBe('string');
+      expect(step.label.length).toBeGreaterThan(3);
+      expect(typeof step.hint).toBe('string');
+      expect(step.hint.length).toBeGreaterThan(10);
+      expect(typeof step.action).toBe('function');
+    }
   });
 
-  test('clicking each of the 5 steps runs its action and increments progress', () => {
+  test('detectCompletedSteps reads the correct game-state fields', () => {
+    const state = makeState();
+    expect(detectCompletedSteps({ state })).toEqual([]);
+
+    // Town roads are not the player's; player-owned road/rail tiles are.
+    state.map.tiles[0] = { road: 1, owner: 'town' };
+    expect(detectCompletedSteps({ state })).toEqual([]);
+    state.map.tiles[1] = { rail: 4, owner: 'company' };
+    expect(detectCompletedSteps({ state })).toContain('build_track');
+
+    // Stations: player-owned, waypoints do not count.
+    state.stations.push({ id: 1, tiles: [{ kind: 'waypoint' }] });
+    expect(detectCompletedSteps({ state })).not.toContain('build_station');
+    state.stations.push({ id: 2, tiles: [{ kind: 'bus' }] });
+    expect(detectCompletedSteps({ state })).toContain('build_station');
+
+    // Depots (ownerId absent = player; rival-owned excluded).
+    state.depots.push({ id: 3, kind: 'road', ownerId: 9 });
+    expect(detectCompletedSteps({ state })).not.toContain('build_depot');
+    state.depots.push({ id: 4, kind: 'road' });
+    expect(detectCompletedSteps({ state })).toContain('build_depot');
+
+    // Vehicles: player-owned only.
+    state.vehicles.push({ id: 5, ownerId: 9, orders: [] });
+    expect(detectCompletedSteps({ state })).not.toContain('buy_vehicle');
+    state.vehicles.push({ id: 6, orders: [] });
+    expect(detectCompletedSteps({ state })).toContain('buy_vehicle');
+    expect(detectCompletedSteps({ state })).not.toContain('set_orders');
+
+    // Two or more orders = on a line.
+    state.vehicles[1].orders = [{ stationId: 2 }, { stationId: 8 }];
+    expect(detectCompletedSteps({ state })).toContain('set_orders');
+
+    // Income: current ledger or any closed month.
+    expect(detectCompletedSteps({ state })).not.toContain('first_income');
+    state.company.ledger.current.income = 120;
+    expect(detectCompletedSteps({ state })).toContain('first_income');
+    state.company.ledger.current.income = 0;
+    state.company.ledger.history.push({ income: 40, expenses: 10 });
+    expect(detectCompletedSteps({ state })).toContain('first_income');
+
+    // The manual palette step is never auto-detected.
+    expect(detectCompletedSteps({ state })).not.toContain('open_palette');
+  });
+
+  test('clicking a step runs its action; only the manual palette step self-completes', () => {
     withMockEnv(() => {
-      const host = makeMockEl('main');
-      const app = makeMockApp();
-      const guide = createQuickStartGuide(app, host);
+      const state = makeState();
+      const app = makeMockApp(state);
+      const guide = createQuickStartGuide(app, makeMockEl('main'));
+      const buttons = findAll(guide.el, (n) => n.dataset && typeof n.dataset.stepId === 'string');
+      expect(buttons).toHaveLength(7);
 
-      expect(host.children.length).toBe(1);
-      expect(guide.getProgress()).toMatchObject({
-        count: 0,
-        total: 5,
-        percent: 0,
-        dismissed: false,
-      });
+      // Build steps select the matching tool but do NOT claim completion.
+      buttons[0].click();
+      expect(app.calls.tools).toContain('road');
+      expect(guide.getProgress().count).toBe(0);
 
-      const stepBtns = findAll(guide.el, (n) => n.dataset && typeof n.dataset.stepId === 'string');
-      expect(stepBtns).toHaveLength(5);
+      buttons[1].click();
+      expect(app.calls.tools).toContain('station');
+      buttons[2].click();
+      expect(app.calls.tools).toContain('roadDepot');
 
-      const badge = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-badge'))[0];
-      const fill = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-progress-fill'))[0];
-      expect(badge.textContent).toBe('0 / 5');
-      expect(fill.style.width).toBe('0%');
+      // A newly built depot is auto-detected without clicking the card.
+      state.depots.push({ id: 4, kind: 'road' });
+      guide.refresh(true);
+      expect(guide.getProgress().completed).toContain('build_depot');
 
-      // Step 1: Open Command Palette
-      stepBtns[0].click();
+      // Buy vehicle opens the first player depot.
+      buttons[3].click();
+      expect(app.calls.opened).toContainEqual({ name: 'depot', arg: 4 });
+
+      // Orders opens the Vehicles list when no vehicle exists yet.
+      buttons[4].click();
+      expect(app.calls.opened).toContainEqual({ name: 'vehicles', arg: undefined });
+
+      // First income opens Finances.
+      buttons[5].click();
+      expect(app.calls.opened).toContainEqual({ name: 'finances', arg: undefined });
+
+      // Palette opens and is the one manual step.
+      buttons[6].click();
       expect(app.calls.paletteOpened).toBe(1);
-      expect(guide.getProgress().count).toBe(1);
-      expect(badge.textContent).toBe('1 / 5');
-      expect(fill.style.width).toBe('20%');
-
-      // Step 2: Switch Minimap Lens
-      stepBtns[1].click();
-      expect(app.minimap.lens).toBe('metro');
-      expect(app.minimap._key).toBeNull();
+      expect(guide.getProgress().completed).toContain('open_palette');
       expect(guide.getProgress().count).toBe(2);
-      expect(badge.textContent).toBe('2 / 5');
-
-      // Step 3: Open Supply Chains & Tech Tree
-      stepBtns[2].click();
-      expect(app.calls.openedWindows).toContain('supplyChain');
-      expect(guide.getProgress().count).toBe(3);
-
-      // Step 4: Open City Analytics & Trend Charts
-      stepBtns[3].click();
-      expect(app.calls.openedWindows).toContain('cityAnalytics');
-      expect(guide.getProgress().count).toBe(4);
-
-      // Step 5: Auto-Space Bunched Transit Lines + toast
-      stepBtns[4].click();
-      expect(app.calls.autoSpaced).toBe(1);
-      expect(app.calls.toasts.some((t) => t.msg.includes('Auto-spaced 2 lines (6 vehicles)'))).toBe(true);
-      expect(guide.getProgress()).toMatchObject({
-        count: 5,
-        total: 5,
-        percent: 100,
-      });
-      expect(badge.textContent).toBe('Quick Start ✓');
-      expect(fill.style.width).toBe('100%');
-      expect(guide.el.classList.contains('is-complete')).toBe(true);
     });
   });
 
-  test('markStep updates state, persists to localStorage, and ignores unknown IDs', () => {
+  test('refresh() auto-completes steps from live game state and persists them', () => {
     withMockEnv(() => {
-      const host = makeMockEl('main');
+      const state = makeState();
+      const app = makeMockApp(state);
+      const guide = createQuickStartGuide(app, makeMockEl('main'));
+
+      expect(guide.getProgress()).toMatchObject({ count: 0, total: 7, percent: 0 });
+
+      state.map.tiles[0] = { road: 2, owner: 'company' };
+      guide.refresh(true);
+      expect(guide.getProgress().completed).toContain('build_track');
+      expect(guide.getProgress().count).toBe(1);
+
+      state.stations.push({ id: 1, tiles: [{ kind: 'bus' }] });
+      state.depots.push({ id: 2, kind: 'road' });
+      state.vehicles.push({ id: 3, orders: [{ stationId: 1 }, { stationId: 4 }] });
+      state.company.ledger.current.income = 55;
+      guide.refresh(true);
+
+      expect(new Set(guide.getProgress().completed)).toEqual(new Set([
+        'build_track', 'build_station', 'build_depot', 'buy_vehicle', 'set_orders', 'first_income',
+      ]));
+      expect(guide.getProgress().count).toBe(6);
+      expect(guide.getProgress().percent).toBe(86);
+
+      const saved = JSON.parse(globalThis.localStorage.getItem(QUICK_START_STORAGE_KEY));
+      expect(saved.completed).toContain('first_income');
+      expect(saved.dismissed).toBe(false);
+
+      // Polling is throttled unless forced (same state + no force = no work/no throw).
+      guide.refresh();
+      expect(guide.getProgress().count).toBe(6);
+    });
+  });
+
+  test('markStep persists, ignores unknown IDs, and restores on re-mount', () => {
+    withMockEnv(() => {
       const app = makeMockApp();
-      const guide = createQuickStartGuide(app, host);
+      const guide = createQuickStartGuide(app, makeMockEl('main'));
 
       expect(guide.markStep('nonexistent_step')).toBe(false);
       expect(guide.getProgress().count).toBe(0);
 
-      expect(guide.markStep('open_supply')).toBe(true);
-      expect(guide.markStep('open_supply')).toBe(true);
-      expect(guide.getProgress().completed).toEqual(['open_supply']);
+      expect(guide.markStep('build_depot')).toBe(true);
+      expect(guide.markStep('build_depot')).toBe(true);
+      expect(guide.getProgress().completed).toEqual(['build_depot']);
 
       const saved = JSON.parse(globalThis.localStorage.getItem(QUICK_START_STORAGE_KEY));
-      expect(saved).toEqual({ completed: ['open_supply'], dismissed: false });
+      expect(saved).toEqual({ completed: ['build_depot'], dismissed: false });
 
-      // Re-mounting restores persisted progress
-      const host2 = makeMockEl('main');
-      const restored = createQuickStartGuide(app, host2);
-      expect(restored.getProgress().completed).toEqual(['open_supply']);
+      const restored = createQuickStartGuide(app, makeMockEl('main'));
+      expect(restored.getProgress().completed).toEqual(['build_depot']);
       expect(restored.getProgress().count).toBe(1);
+    });
+  });
+
+  test('starts collapsed on phone-width screens (matchMedia) and expands on tap', () => {
+    withMockEnv(() => {
+      const prev = globalThis.matchMedia;
+      globalThis.matchMedia = (q) => ({ matches: /max-width:\s*640px/.test(String(q)), addEventListener() {}, removeEventListener() {} });
+      try {
+        const guide = createQuickStartGuide(makeMockApp(), makeMockEl('main'));
+        const bodyEl = byClass(guide.el, 'qs-body')[0];
+        expect(guide.getProgress().collapsed).toBe(true);
+        expect(guide.el.classList.contains('is-collapsed')).toBe(true);
+        expect(bodyEl.style.display).toBe('none');
+        byClass(guide.el, 'qs-toggle')[0].click();
+        expect(guide.getProgress().collapsed).toBe(false);
+        expect(bodyEl.style.display).toBe('');
+      } finally {
+        if (prev === undefined) delete globalThis.matchMedia;
+        else globalThis.matchMedia = prev;
+      }
     });
   });
 
@@ -248,8 +334,8 @@ describe('Quick-Start Onboarding Checklist', () => {
     withMockEnv(() => {
       const host = makeMockEl('main');
       const guide = createQuickStartGuide(makeMockApp(), host);
-      const toggleBtn = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-toggle'))[0];
-      const bodyEl = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-body'))[0];
+      const toggleBtn = byClass(guide.el, 'qs-toggle')[0];
+      const bodyEl = byClass(guide.el, 'qs-body')[0];
 
       expect(bodyEl.style.display).toBe('');
       expect(guide.getProgress().collapsed).toBe(false);
@@ -257,47 +343,35 @@ describe('Quick-Start Onboarding Checklist', () => {
       toggleBtn.click();
       expect(bodyEl.style.display).toBe('none');
       expect(guide.el.classList.contains('is-collapsed')).toBe(true);
-      expect(guide.getProgress().collapsed).toBe(true);
 
       toggleBtn.click();
       expect(bodyEl.style.display).toBe('');
       expect(guide.el.classList.contains('is-collapsed')).toBe(false);
-      expect(guide.getProgress().collapsed).toBe(false);
     });
   });
 
-  test('auto-collapses guide body with "Quick Start ✓" badge on 5/5 completion while allowing re-expand, dismiss, and reset', () => {
+  test('auto-collapses with "Quick Start ✓" on 7/7, and dismiss/reset still work', () => {
     withMockEnv(() => {
       const host = makeMockEl('main');
       const guide = createQuickStartGuide(makeMockApp(), host);
-      const toggleBtn = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-toggle'))[0];
-      const bodyEl = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-body'))[0];
-      const badgeEl = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-badge'))[0];
-      const titleEl = findAll(guide.el, (n) => typeof n.className === 'string' && n.className.includes('qs-title') && !n.className.includes('qs-title-row'))[0];
+      const toggleBtn = byClass(guide.el, 'qs-toggle')[0];
+      const bodyEl = byClass(guide.el, 'qs-body')[0];
+      const badgeEl = byClass(guide.el, 'qs-badge')[0];
+      const titleEl = byClass(guide.el, 'qs-title')[0];
 
-      // First 4 steps keep the checklist body expanded
-      for (const step of QUICK_START_STEPS.slice(0, 4)) {
-        guide.markStep(step.id);
-      }
+      for (const step of QUICK_START_STEPS.slice(0, 6)) guide.markStep(step.id);
       expect(guide.getProgress().collapsed).toBe(false);
-      expect(bodyEl.style.display).toBe('');
-      expect(badgeEl.textContent).toBe('4 / 5');
-      expect(titleEl.style.display).toBe('');
+      expect(badgeEl.textContent).toBe('6 / 7');
 
-      // Completing the 5th step auto-collapses the body and shows the "Quick Start ✓" badge
-      guide.markStep(QUICK_START_STEPS[4].id);
-      expect(guide.getProgress()).toMatchObject({ count: 5, total: 5, percent: 100, collapsed: true });
+      guide.markStep(QUICK_START_STEPS[6].id);
+      expect(guide.getProgress()).toMatchObject({ count: 7, total: 7, percent: 100, collapsed: true });
       expect(bodyEl.style.display).toBe('none');
-      expect(guide.el.classList.contains('is-collapsed')).toBe(true);
       expect(guide.el.classList.contains('is-complete')).toBe(true);
       expect(badgeEl.textContent).toBe('Quick Start ✓');
       expect(titleEl.style.display).toBe('none');
-      expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
 
-      // Re-expanding, dismissing, and resetting still work cleanly
       toggleBtn.click();
       expect(guide.getProgress().collapsed).toBe(false);
-      expect(bodyEl.style.display).toBe('');
 
       guide.dismiss();
       expect(guide.getProgress().dismissed).toBe(true);
@@ -306,47 +380,19 @@ describe('Quick-Start Onboarding Checklist', () => {
       guide.reset();
       expect(guide.getProgress()).toMatchObject({ count: 0, dismissed: false, collapsed: false });
       expect(bodyEl.style.display).toBe('');
-      expect(badgeEl.textContent).toBe('0 / 5');
+      expect(badgeEl.textContent).toBe('0 / 7');
       expect(titleEl.style.display).toBe('');
     });
   });
 
-  test('dismiss hides and persists, and reset restores all 5 steps', () => {
+  test('renders a .qs-hint under every .qs-label', () => {
     withMockEnv(() => {
-      const host = makeMockEl('main');
-      const app = makeMockApp();
-      const guide = createQuickStartGuide(app, host);
-
-      guide.markStep('open_palette');
-      guide.markStep('open_analytics');
-      guide.dismiss();
-
-      expect(guide.el.style.display).toBe('none');
-      expect(guide.el.classList.contains('is-dismissed')).toBe(true);
-      expect(guide.getProgress().dismissed).toBe(true);
-
-      // Persisted dismissed state hides newly mounted guide
-      const host2 = makeMockEl('main');
-      const restored = createQuickStartGuide(app, host2);
-      expect(restored.el.style.display).toBe('none');
-      expect(restored.getProgress().dismissed).toBe(true);
-      expect(restored.getProgress().count).toBe(2);
-
-      // Reset restores visibility and clears all 5 steps
-      restored.reset();
-      expect(restored.el.style.display).toBe('');
-      expect(restored.el.classList.contains('is-dismissed')).toBe(false);
-      expect(restored.getProgress()).toMatchObject({
-        completed: [],
-        count: 0,
-        total: 5,
-        percent: 0,
-        dismissed: false,
-        collapsed: false,
-      });
-
-      const saved = JSON.parse(globalThis.localStorage.getItem(QUICK_START_STORAGE_KEY));
-      expect(saved).toEqual({ completed: [], dismissed: false });
+      const guide = createQuickStartGuide(makeMockApp(), makeMockEl('main'));
+      const hints = byClass(guide.el, 'qs-hint');
+      expect(hints).toHaveLength(7);
+      for (const hint of hints) expect(hint.textContent.length).toBeGreaterThan(10);
+      const textEls = byClass(guide.el, 'qs-text');
+      expect(textEls).toHaveLength(7);
     });
   });
 
@@ -361,86 +407,12 @@ describe('Quick-Start Onboarding Checklist', () => {
 
       expect(host.children.length).toBe(1);
       expect(guide.getProgress().count).toBe(0);
-      expect(guide.markStep('auto_space')).toBe(true);
+      expect(guide.markStep('open_palette')).toBe(true);
       expect(guide.getProgress().count).toBe(1);
 
       guide.destroy();
       expect(host.children.length).toBe(0);
       expect(guide.el.parentNode).toBeNull();
-    });
-  });
-
-  test('organic UI actions auto-complete Quick-Start steps without clicking inside the guide', () => {
-    withMockEnv(() => {
-      const host = makeMockEl('main');
-      const app = makeMockApp();
-      app.wm = {
-        open(id, opts) {
-          const body = makeMockEl('div');
-          const refresh = opts?.build?.(body);
-          return { id, body, refresh };
-        },
-      };
-      app.game.state = { cityAnalytics: { history: [] }, vehicles: [] };
-      app.game.getAllLineHeadways = () => [
-        { lineKey: 'bus:1', label: 'Line 1', kind: 'bus', count: 3, bunchingRatio: 0.72, bunched: true, vehicleIds: [] },
-      ];
-      app.game.autoSpaceLine = () => ({ ok: true, spaced: 3 });
-
-      const guide = createQuickStartGuide(app, host);
-      app.quickStart = guide;
-      expect(guide.getProgress().count).toBe(0);
-
-      // 1. Opening commandPalette organically marks open_palette
-      const paletteHost = makeMockEl('div');
-      const palette = createCommandPalette(app, paletteHost);
-      palette.open();
-      expect(guide.getProgress().completed).toContain('open_palette');
-      expect(guide.getProgress().count).toBe(1);
-      palette.destroy();
-
-      // 2. Switching minimap lens to default does not mark switch_lens; switching to traffic does
-      const minimapWrap = makeMockEl('div');
-      const lensBar = mountMinimapLensBar(minimapWrap, app.minimap, app);
-      lensBar.setLens('default');
-      expect(guide.getProgress().completed).not.toContain('switch_lens');
-      lensBar.setLens('traffic');
-      expect(guide.getProgress().completed).toContain('switch_lens');
-      expect(guide.getProgress().count).toBe(2);
-      lensBar.destroy();
-
-      // 3. Opening Supply Chain window organically marks open_supply
-      openSupplyChainWindow(app);
-      expect(guide.getProgress().completed).toContain('open_supply');
-      expect(guide.getProgress().count).toBe(3);
-
-      // 4. Opening City Analytics window organically marks open_analytics
-      const analyticsWin = openCityAnalyticsWindow(app);
-      expect(guide.getProgress().completed).toContain('open_analytics');
-      expect(guide.getProgress().count).toBe(4);
-
-      // 5. Clicking Auto-Space Bunched Lines button in City Analytics marks auto_space
-      const autoSpaceBtn = findAll(
-        analyticsWin.body,
-        (n) => n.tagName === 'BUTTON' && n.textContent === 'Auto-Space Bunched Lines',
-      )[0];
-      expect(autoSpaceBtn).toBeTruthy();
-      autoSpaceBtn.click();
-      expect(guide.getProgress().completed).toContain('auto_space');
-      expect(guide.getProgress().count).toBe(5);
-      expect(guide.getProgress().percent).toBe(100);
-
-      // 6. Per-line Space button also marks auto_space after reset
-      guide.reset();
-      expect(guide.getProgress().count).toBe(0);
-      const perLineSpaceBtn = findAll(
-        analyticsWin.body,
-        (n) => n.tagName === 'BUTTON' && n.dataset?.action === 'space',
-      )[0];
-      expect(perLineSpaceBtn).toBeTruthy();
-      perLineSpaceBtn.click();
-      expect(guide.getProgress().completed).toContain('auto_space');
-      expect(guide.getProgress().count).toBe(1);
     });
   });
 });

@@ -34,13 +34,13 @@ function drawPlane(ctx, sprite, sx, sy, h0, a, b) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {{x:number,y:number}[]} p three points
  */
-function clipTri(ctx, p) {
+function clipTri(ctx, p, seam = SEAM) {
   const gx = (p[0].x + p[1].x + p[2].x) / 3, gy = (p[0].y + p[1].y + p[2].y) / 3;
   ctx.beginPath();
   for (let i = 0; i < 3; i++) {
     const dx = p[i].x - gx, dy = p[i].y - gy;
     const l = Math.hypot(dx, dy) || 1;
-    const px = p[i].x + (dx / l) * SEAM, py = p[i].y + (dy / l) * SEAM;
+    const px = p[i].x + (dx / l) * seam, py = p[i].y + (dy / l) * seam;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
@@ -55,8 +55,10 @@ function clipTri(ctx, p) {
  * @param {number} sx flat (height 0) screen x of tile centre
  * @param {number} sy flat (height 0) screen y of tile centre
  * @param {number[]} c corner heights [hN,hE,hS,hW] in levels
+ * @param {number} [seam] triangle clip growth (px); default sprite.seam (sprites with a deliberate overhang
+ *   beyond the diamond, e.g. SVG road art, set it so the overhang survives the clip) or SEAM
  */
-export function drawSloped(ctx, sprite, sx, sy, c) {
+export function drawSloped(ctx, sprite, sx, sy, c, seam = sprite.seam ?? SEAM) {
   const [hN, hE, hS, hW] = c;
   if (hN === hE && hE === hS && hS === hW) {
     blit(ctx, sprite, sx, sy - S * hN);
@@ -76,11 +78,11 @@ export function drawSloped(ctx, sprite, sx, sy, c) {
   const pS = { x: sx, y: sy + HALF_H - S * hS };
   const pW = { x: sx - HALF_W, y: sy - S * hW };
   ctx.save();
-  clipTri(ctx, [pN, pE, pS]);
+  clipTri(ctx, [pN, pE, pS], seam);
   drawPlane(ctx, sprite, sx, sy, hN + 0.5 * (aA + bA), aA, bA);
   ctx.restore();
   ctx.save();
-  clipTri(ctx, [pN, pS, pW]);
+  clipTri(ctx, [pN, pS, pW], seam);
   drawPlane(ctx, sprite, sx, sy, hN + 0.5 * (aB + bB), aB, bB);
   ctx.restore();
 }
