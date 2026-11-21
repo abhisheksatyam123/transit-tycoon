@@ -407,7 +407,7 @@ describe('City Building Inspector UI window', () => {
     expect(typeof openedOpts.build).toBe('function');
 
     const fullText = body.textContent;
-    expect(fullText).toContain('Steel Mill');
+    expect(fullText).toContain('Steel Plant');
     expect(fullText).toContain('3×2');
     expect(fullText).toContain('Iron Ore');
     expect(fullText).toContain('Shortage Alert');

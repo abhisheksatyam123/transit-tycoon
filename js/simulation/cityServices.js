@@ -241,6 +241,9 @@ export function computeCityHappiness(state, opts = {}) {
   const bucket = Math.floor(tick / 24);
   const bldCount = state?.cityBuildings?.length || 0;
   const townCount = state?.towns?.length || 0;
+  // Inputs read directly below; part of the cache key so a change is never served stale.
+  const speedKey = state?.traffic?.stats?.avgSpeedRatio;
+  const eduKey = state?.research?.educationLevel;
 
   let workerEnv = null;
   if (canCache && opts?.forceEnv !== true) {
@@ -258,6 +261,8 @@ export function computeCityHappiness(state, opts = {}) {
       cached.bucket === bucket &&
       cached.bldCount === bldCount &&
       cached.townCount === townCount &&
+      cached.speedKey === speedKey &&
+      cached.eduKey === eduKey &&
       cached.envRef === envRef
     ) {
       return cached.result;
@@ -410,7 +415,7 @@ export function computeCityHappiness(state, opts = {}) {
   };
 
   if (canCache) {
-    _happinessCache.set(state, { bucket, bldCount, townCount, envRef, result });
+    _happinessCache.set(state, { bucket, bldCount, townCount, speedKey, eduKey, envRef, result });
   }
 
   return result;

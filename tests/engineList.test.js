@@ -3,7 +3,7 @@
 import { test, expect, describe } from 'bun:test';
 import { engineList } from '../js/simulation/consist.js';
 import { engineList as engineListDirect, engineWeight, engineWeightById, isMultihead, DEFAULT_ENGINE_WEIGHT } from '../js/simulation/consistEngines.js';
-import { MODEL_BY_ID } from '../js/config/vehicles.js';
+import { MODEL_BY_ID, MODERN_FLEET_MODELS } from '../js/config/vehicles.js';
 import { totalWeight, totalPower } from '../js/simulation/loco/vehicleMotion.js';
 import { realisticTrainSpeedStep, consistMotion, ENGINE_TONNES } from '../js/simulation/loco/trainRealistic.js';
 import { KMH_TO_TILES_PER_TICK } from '../js/simulation/loco/vehicleMotion.js';
@@ -49,9 +49,16 @@ describe('engine weight / multihead defaults (phase 1, no data change)', () => {
   });
   test('every train engine model carries weight 60 (data equals the default)', () => {
     // D17: multihead pairs are the one exception (a pair weighs two halves; see multiheadPairs.test.js)
-    const engines = Object.values(MODEL_BY_ID).filter((m) => m.kind === 'engine' && !m.multihead);
+    // Round 29 modern fleet engines carry their own weights (checked below), so they are excluded here.
+    const modern = new Set(MODERN_FLEET_MODELS.map((m) => m.id));
+    const engines = Object.values(MODEL_BY_ID).filter((m) => m.kind === 'engine' && !m.multihead && !modern.has(m.id));
     expect(engines.length).toBeGreaterThan(0);
     for (const m of engines) expect(engineWeightById(m.id)).toBe(60);
+  });
+  test('modern fleet engines report their data weight', () => {
+    const engines = MODERN_FLEET_MODELS.filter((m) => m.kind === 'engine');
+    expect(engines.length).toBeGreaterThan(0);
+    for (const m of engines) expect(engineWeightById(m.id)).toBe(m.weight);
   });
   test('unknown engine id uses the default weight', () => {
     expect(engineWeightById('no_such_engine')).toBe(60);

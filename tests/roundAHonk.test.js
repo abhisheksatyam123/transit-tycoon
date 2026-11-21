@@ -169,7 +169,8 @@ describe('honk button (OpenTTD vehicle_gui honk)', () => {
     expect(READ_ONLY_HOTKEYS.some((a) => /honk/i.test(a.label || ''))).toBe(false);
     expect(FIXED_SHORTCUTS.some((a) => /honk/i.test(a.label || ''))).toBe(false);
     // Binding counts are the pre-change ones: this feature added no key at all.
-    expect(HOTKEY_ACTIONS.length).toBe(36);
+    // 36 at the honk change; +5 later (contracts, construction, bottlenecks, environmentOverlay, undoBuild), none honk.
+    expect(HOTKEY_ACTIONS.length).toBe(41);
     expect(READ_ONLY_HOTKEYS.length).toBe(25);
     expect(FIXED_SHORTCUTS.length).toBe(10);
     expect(HOTKEY_ACTIONS.find((a) => a.id === 'win:help').key).toBe('h');

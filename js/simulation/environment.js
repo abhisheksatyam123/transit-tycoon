@@ -115,7 +115,7 @@ function industryPollution(tile, industryById) {
  */
 export function computeEnvironmentMap(state, carCounts = null) {
   const map = state && state.map;
-  if (!map || !map.width || !map.height) {
+  if (!map || !map.width || !map.height || !map.tiles) {
     return {
       width: 0,
       height: 0,

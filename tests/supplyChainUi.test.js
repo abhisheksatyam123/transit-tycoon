@@ -35,9 +35,10 @@ describe('SUPPLY_AND_RESEARCH_BUILDINGS config', () => {
       expect(SUPPLY_BUILDING_BY_ID[id]).toBeDefined();
     }
 
-    const existingIds = new Set(CITY_BUILDINGS.map((b) => b.id));
+    // CITY_BUILDINGS spreads these in; each supply id must appear there exactly once (no collision).
+    const cityIds = CITY_BUILDINGS.map((b) => b.id);
     for (const id of ids) {
-      expect(existingIds.has(id)).toBe(false);
+      expect(cityIds.filter((c) => c === id).length).toBe(1);
     }
   });
 

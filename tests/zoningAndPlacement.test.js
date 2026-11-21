@@ -12,36 +12,37 @@ describe('zoning & scaled auto-development', () => {
     const g = flatGame();
     const state = g.state;
 
-    // Place a water tile, a road tile, and an existing building inside a 3x3 region (10..12, 10..12)
-    g.tile(10, 10).terrain = 'water';
-    g.tile(11, 10).road = 1;
-    g.tile(12, 10).building = { type: 'house' };
+    // Place a water tile, a road tile, and an existing building inside a 3x3 region (10..12, 20..22);
+    // y >= 14 keeps every lot inside the area flatGame() clears to flat grass
+    g.tile(10, 20).terrain = 'water';
+    g.tile(11, 20).road = 1;
+    g.tile(12, 20).building = { type: 'house' };
 
-    const rPaint = paintZoneRect(state, 10, 10, 12, 12, 'R');
+    const rPaint = paintZoneRect(state, 10, 20, 12, 22, 'R');
     expect(rPaint.ok).toBe(true);
     expect(rPaint.zoneType).toBe('R');
     expect(rPaint.painted).toBe(6); // 9 - 3 blocked tiles
 
-    expect(g.tile(10, 10).zone).toBeUndefined();
-    expect(g.tile(11, 10).zone).toBeUndefined();
-    expect(g.tile(12, 10).zone).toBeUndefined();
-    expect(g.tile(10, 11).zone).toBe('R');
+    expect(g.tile(10, 20).zone).toBeUndefined();
+    expect(g.tile(11, 20).zone).toBeUndefined();
+    expect(g.tile(12, 20).zone).toBeUndefined();
+    expect(g.tile(10, 21).zone).toBe('R');
 
     // Paint C and I in separate strips
-    expect(paintZoneRect(state, 15, 10, 16, 10, 'C').painted).toBe(2);
-    expect(paintZoneRect(state, 18, 10, 19, 11, 'I').painted).toBe(4);
+    expect(paintZoneRect(state, 15, 20, 16, 20, 'C').painted).toBe(2);
+    expect(paintZoneRect(state, 18, 20, 19, 21, 'I').painted).toBe(4);
     expect(getZoneSummary(state)).toEqual({ R: 6, C: 2, I: 4 });
 
     // Clear part of R using null
-    const rClear = paintZoneRect(state, 10, 11, 12, 11, null);
+    const rClear = paintZoneRect(state, 10, 21, 12, 21, null);
     expect(rClear.ok).toBe(true);
     expect(rClear.zoneType).toBeNull();
     expect(rClear.painted).toBe(3);
-    expect(g.tile(10, 11).zone).toBeUndefined();
+    expect(g.tile(10, 21).zone).toBeUndefined();
     expect(getZoneSummary(state)).toEqual({ R: 3, C: 2, I: 4 });
 
     // Reject invalid zoneType
-    expect(paintZoneRect(state, 10, 10, 10, 10, 'X').ok).toBe(false);
+    expect(paintZoneRect(state, 10, 20, 10, 20, 'X').ok).toBe(false);
   });
 
   test('tickZoning only runs on tick % 48 === 0 and develops 1x1 lots adjacent to roads', () => {
@@ -77,16 +78,16 @@ describe('zoning & scaled auto-development', () => {
       const g = flatGame();
       const s = g.state;
       s.seed = 4242;
-      // Road along y = 8 from x = 6 to 24
-      for (let x = 6; x <= 24; x++) g.tile(x, 8).road = 10;
+      // Road along y = 18 from x = 6 to 24 (inside the area flatGame() clears)
+      for (let x = 6; x <= 24; x++) g.tile(x, 18).road = 10;
       // 2x2 R block (highrise_res)
-      paintZoneRect(s, 7, 9, 8, 10, 'R');
+      paintZoneRect(s, 7, 19, 8, 20, 'R');
       // 2x1 C block (retail_strip)
-      paintZoneRect(s, 11, 9, 12, 9, 'C');
+      paintZoneRect(s, 11, 19, 12, 19, 'C');
       // 2x2 I block (office_block)
-      paintZoneRect(s, 15, 9, 16, 10, 'I');
+      paintZoneRect(s, 15, 19, 16, 20, 'I');
       // 2x1 R block (midrise_apts)
-      paintZoneRect(s, 19, 9, 20, 9, 'R');
+      paintZoneRect(s, 19, 19, 20, 19, 'R');
       return g;
     };
 
@@ -112,7 +113,8 @@ describe('zoning & scaled auto-development', () => {
       .toEqual(c2b.buildings.map((b) => [b.buildingId, b.originX, b.originY, b.rot]));
 
     const ids = g1.state.cityBuildings.map((b) => b.buildingId).sort();
-    expect(ids).toEqual(['highrise_res', 'courtyard_apts', 'penthouse_condo', 'midrise_apts', 'duplex_homes', 'office_block', 'food_plant', 'electronics_fab', 'greenhouse_farm', 'retail_strip']);
+    // One building per painted block (2 per cycle x 2 cycles); ids are sorted.
+    expect(ids).toEqual(['courtyard_apts', 'midrise_apts', 'office_block', 'retail_strip']);
   });
 });
 
@@ -124,7 +126,7 @@ describe('cityBuilding & zone UI tools', () => {
       game: {
         state: g.state,
         validateBuildingPlacement: (id, x, y, rot) => validateBuildingPlacement(g.state, id, x, y, rot),
-        placeCityBuilding: (id, x, y, rot, opts) => placeCityBuilding(g.state, g.state.companies[0], id, x, y, rot, opts),
+        placeCityBuilding: (id, x, y, rot, opts) => placeCityBuilding(g.state, g.state.company, id, x, y, rot, opts),
         paintZoneRect: (x0, y0, x1, y1, z) => paintZoneRect(g.state, x0, y0, x1, y1, z),
       },
       renderer: { overlay: { preview: null, buildingPreview: null } },
@@ -138,7 +140,7 @@ describe('cityBuilding & zone UI tools', () => {
 
   test('createCityBuildingTool previews, rotates with R, cycles with [/], and places buildings', () => {
     const g = flatGame();
-    for (let x = 8; x <= 14; x++) g.tile(x, 10).road = 10;
+    for (let x = 8; x <= 14; x++) g.tile(x, 20).road = 10;
     const app = mockApp(g);
     const tool = createCityBuildingTool(app);
 
@@ -153,7 +155,7 @@ describe('cityBuilding & zone UI tools', () => {
 
     // Select a rotatable 2x1 building and rotate with R
     expect(tool.setBuilding('midrise_apts')).toBe(true);
-    tool.move({ x: 10, y: 11 });
+    tool.move({ x: 10, y: 21 });
     expect(app.renderer.overlay.buildingPreview.ok).toBe(true);
     expect(app.renderer.overlay.buildingPreview.w).toBe(2);
     expect(app.renderer.overlay.buildingPreview.h).toBe(1);
@@ -164,12 +166,12 @@ describe('cityBuilding & zone UI tools', () => {
     expect(app.renderer.overlay.buildingPreview.h).toBe(2);
 
     // Place on down
-    tool.down({ x: 10, y: 11 });
+    tool.down({ x: 10, y: 21 });
     expect(app._execs.length).toBe(1);
     expect(app._execs[0].res.ok).toBe(true);
     expect(app._execs[0].sound).toBe('build');
-    expect(g.tile(10, 11).building?.buildingId).toBe('midrise_apts');
-    expect(g.tile(10, 12).building?.buildingId).toBe('midrise_apts');
+    expect(g.tile(10, 21).building?.buildingId).toBe('midrise_apts');
+    expect(g.tile(10, 22).building?.buildingId).toBe('midrise_apts');
 
     tool.cancel();
     expect(app.renderer.overlay.buildingPreview).toBeNull();

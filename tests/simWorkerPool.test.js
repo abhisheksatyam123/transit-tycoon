@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import { Worker as NodeWorker } from 'node:worker_threads';
 
 import { computeEnvironmentMap, getTownEnvironmentReport } from '../js/simulation/environment.js';
@@ -282,6 +282,12 @@ describe('simKernels — pure deterministic kernels', () => {
 });
 
 describe('SimWorkerPool — fallback mode parity & scheduling', () => {
+  // Bun (unlike Node) has a global Web Worker, which would put a factory-less pool in 'workers'
+  // mode; hide it so this block exercises the headless fallback path on every runtime.
+  let savedWorker;
+  beforeAll(() => { savedWorker = globalThis.Worker; delete globalThis.Worker; });
+  afterAll(() => { if (savedWorker !== undefined) globalThis.Worker = savedWorker; });
+
   test('DEFAULT_WORKER_COUNT is safely clamped between 2 and 4', () => {
     expect(DEFAULT_WORKER_COUNT).toBeGreaterThanOrEqual(2);
     expect(DEFAULT_WORKER_COUNT).toBeLessThanOrEqual(4);

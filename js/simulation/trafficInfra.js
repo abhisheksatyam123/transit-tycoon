@@ -118,6 +118,7 @@ export function buildRoundabout(ctx, cx, cy, opts = {}) {
   // Clear center island & mark as roundabout plaza
   const center = map.tiles[cy * map.width + cx];
   center.road = 0;
+  delete center.avenue; // avenue class lives only on road tiles
   center.roundaboutIsland = 1;
   center.terrain = 'grass';
 

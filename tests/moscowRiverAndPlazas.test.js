@@ -220,5 +220,5 @@ describe('moscowRiverAndPlazas — live Moscow scenario smoke check', () => {
 
     const errs = runDiagnostics(game).filter((i) => i.severity === 'error');
     expect(errs).toEqual([]);
-  });
+  }, 60000); // full Moscow build: ~5-6 s, above the 5 s default
 });

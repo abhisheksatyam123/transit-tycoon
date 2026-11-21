@@ -67,7 +67,7 @@ describe('Moscow Scenario & Metro Line Visibility', () => {
     const ps = g.getTrafficPurposeSummary();
     expect(ps.totalActive).toBeGreaterThan(0);
     expect(ps.uselessCount).toBe(0);
-  });
+  }, 60000); // full Moscow build: ~5-6 s, above the 5 s default
 
   test('drawMetroOverlay renders dark-cased colored metro lines, stations, and trains cleanly', async () => {
     await loadMoscowData();

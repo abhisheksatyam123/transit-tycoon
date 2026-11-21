@@ -74,8 +74,7 @@ function handleMessage(msg) {
   }
 }
 
-// Browser Web Worker binding
-if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+function bindSelf() {
   self.onmessage = (event) => {
     const { response, transfer } = handleMessage(event && event.data);
     if (transfer.length > 0) {
@@ -84,10 +83,19 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
       self.postMessage(response);
     }
   };
-} else if (typeof process !== 'undefined' && process.versions && process.versions.node) {
-  // Node.js worker_threads binding (loaded dynamically so browsers never touch node: specifiers)
+}
+
+const hasSelf = typeof self !== 'undefined' && typeof self.postMessage === 'function';
+
+if (typeof process !== 'undefined' && process.versions && process.versions.node) {
+  // Node.js / Bun worker_threads binding (loaded dynamically so browsers never touch node: specifiers).
+  // Bun also defines `self` inside worker_threads workers, but only parentPort reaches a
+  // node:worker_threads parent, so parentPort wins whenever it exists.
   import('node:worker_threads').then(({ parentPort }) => {
-    if (!parentPort) return;
+    if (!parentPort) {
+      if (hasSelf) bindSelf();
+      return;
+    }
     parentPort.on('message', (data) => {
       const { response, transfer } = handleMessage(data);
       if (transfer.length > 0) {
@@ -96,5 +104,8 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
         parentPort.postMessage(response);
       }
     });
-  }).catch(() => {});
+  }).catch(() => { if (hasSelf) bindSelf(); });
+} else if (hasSelf) {
+  // Browser Web Worker binding
+  bindSelf();
 }

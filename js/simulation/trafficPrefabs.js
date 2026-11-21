@@ -167,6 +167,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     chargeCompany(state, comp, cost);
     const center = map.tiles[cy * map.width + cx];
     center.road = 0;
+    delete center.avenue; // avenue class lives only on road tiles
     center.roundaboutIsland = 1;
     center.terrain = 'grass';
     delete center.trafficControl;
@@ -204,6 +205,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     for (let dx = -1; dx <= 1; dx++) {
       const t = map.tiles[(cy + dy) * map.width + (cx + dx)];
       t.road = 0;
+      delete t.avenue; // avenue class lives only on road tiles
       t.roundaboutIsland = 1;
       t.terrain = 'grass';
       delete t.trafficControl;

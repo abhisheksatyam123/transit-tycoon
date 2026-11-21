@@ -338,6 +338,10 @@ describe('Command Palette (Ctrl+K)', () => {
 
     // 2 & 3. Export Analytics CSV & JSON (capture downloads via mock DOM + Blob/URL)
     const prevDoc = globalThis.document;
+    // Own plain Node class: other test files in the same Bun process can leave a FakeNode with
+    // read-only accessors on globalThis, which makeMockEl's Object.assign cannot write through.
+    const prevNode = globalThis.Node;
+    globalThis.Node = class MockNode {};
     const prevBlob = globalThis.Blob;
     const prevCreateObjUrl = globalThis.URL?.createObjectURL;
     const prevRevokeObjUrl = globalThis.URL?.revokeObjectURL;
@@ -393,6 +397,7 @@ describe('Command Palette (Ctrl+K)', () => {
       expect(toasts[toasts.length - 1].msg).toContain('JSON');
     } finally {
       globalThis.document = prevDoc;
+      globalThis.Node = prevNode;
       globalThis.Blob = prevBlob;
       globalThis.URL.createObjectURL = prevCreateObjUrl;
       globalThis.URL.revokeObjectURL = prevRevokeObjUrl;
