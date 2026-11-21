@@ -204,7 +204,7 @@ export function createLineTool(app, o) {
         const idx = Number(value);
         if (Number.isInteger(idx) && idx >= 0) bridgeSel = idx;
       }
-      if (start && end) update();
+      if (start) preview(start);
       app.ui?.updateHint?.();
     },
     cancel() {

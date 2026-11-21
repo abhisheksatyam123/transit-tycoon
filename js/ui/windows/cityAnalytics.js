@@ -11,6 +11,7 @@
 import { el, setText } from '../dom.js';
 import { money, signedMoney, num, monthName } from '../format.js';
 import { kvGrid, heading } from './common.js';
+import { buildAnalyticsCsv, buildAnalyticsJsonReport, downloadTextFile } from '../analyticsExport.js';
 import { MAX_HISTORY_MONTHS, getCityAnalyticsHistory } from '../../simulation/cityAnalytics.js';
 
 const SPARKLINE_W = 220;

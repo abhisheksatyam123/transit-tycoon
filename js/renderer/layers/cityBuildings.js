@@ -8,16 +8,8 @@ import { tileToScreen, HALF_W, HALF_H, TILE_H } from '../iso.js';
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { drawStyledBuilding } from './buildingStyles.js';
 
-/** Optional Package 1 building catalog cache (populated lazily if js/config/cityBuildings.js exists). */
-let catalogById = CITY_BUILDING_BY_ID;
-const CATALOG_PATH = ['..', '..', 'config', 'cityBuildings.js'].join('/');
-import(CATALOG_PATH)
-  .then((mod) => {
-    if (mod && mod.CITY_BUILDING_BY_ID) catalogById = mod.CITY_BUILDING_BY_ID;
-  })
-  .catch(() => {
-    // Package 1 config may be absent in isolated builds/tests; safe defaults apply.
-  });
+/** Building catalog (static import; the bundler resolves it, unlike a runtime-built import path). */
+const catalogById = CITY_BUILDING_BY_ID;
 
 /** Stage name to numeric index mapping. */
 const STAGE_MAP = {

@@ -1,4 +1,5 @@
 import { toggleEnvironmentOverlay } from '../renderer/layers/environmentOverlay.js';
+import { toggleBottlenecks } from '../renderer/layers/bottlenecks.js';
 /**
  * Main toolbar: speed controls, build tools, window buttons, sound toggle.
  * The most used items are always visible; the rest sit in flyout groups (OpenTTD-style) so the

@@ -41,7 +41,7 @@ function setTone(node, tone) {
  * @returns {{el:HTMLElement, update:()=>void, destroy:()=>void}}
  */
 export function createCityHud(app, hostEl = null) {
-  const root = el('div#city-hud', { role: 'region', 'aria-label': 'Live city telemetry' });
+  const root = el('div', { id: 'city-hud', role: 'region', 'aria-label': 'Live city telemetry' });
 
   const makePill = (title, onclick) => {
     const dot = el('span.pill-dot');

@@ -8,6 +8,7 @@ import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from
 import { createCitySoundscape } from './ui/soundscape.js';
 import { createSimWorkerPool } from './workers/simPool.js';
 import { toggleEnvironmentOverlay } from './renderer/layers/environmentOverlay.js';
+import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
 /**
  * Entry point: creates/loads the Game, wires renderer, minimap, UI and the game loop.
  * Globals: `window.__game` (debug handle to the current Game instance) and
