@@ -32,6 +32,9 @@ const PLAN_GLOW = 'rgba(205,235,255,0.85)';
 const PLAN_FILL = 'rgba(147,197,253,0.28)';
 const PLAN_STROKE = 'rgba(219,234,254,0.85)';
 const ISLAND_FILL = 'rgba(134,239,172,0.32)';
+/** level-ground tiles of a Road Builder "Level ground" build (earth tone: the terrain is reshaped) */
+const LEVEL_FILL = 'rgba(217,180,120,0.30)';
+const LEVEL_STROKE = 'rgba(253,230,190,0.85)';
 const RAIL_FILL = 'rgba(203,213,225,0.32)';
 /** Bridge deck (translucent slab at head height) and its pillars: same family as the real deck (sprites/landBridge.js). */
 const DECK_FILL = 'rgba(148,163,184,0.5)';
@@ -58,8 +61,9 @@ const NOUN = {
   tree: ['tree', 'trees'],
   island: ['island', 'islands'],
   other: ['tile', 'tiles'],
+  ground: ['tile', 'tiles'],
 };
-const VERB = { remove: 'Remove', build: 'Build', upgrade: 'Upgrade' };
+const VERB = { remove: 'Remove', build: 'Build', upgrade: 'Upgrade', level: 'Level ground' };
 
 /**
  * Normalise plan tiles for drawing. Drops malformed and out-of-bounds entries. For remove tiles on the road layer
@@ -125,7 +129,7 @@ export function planSummary(plan) {
     cats.set(c, (cats.get(c) || 0) + 1);
   }
   const parts = [];
-  for (const op of ['remove', 'build', 'upgrade']) {
+  for (const op of ['remove', 'build', 'upgrade', 'level']) {
     const cats = groups.get(op);
     if (!cats) continue;
     const bits = [];
@@ -475,7 +479,8 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
     const loop = isLoopPath(path);
     const lanes = typeFor(pv.roadType).lanes | 0 || 2;
     for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
-    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path), pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
+    // level-ground builds (levelRoad.js) draw the ribbon at the levelled height, as it will be built
+    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path), pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
   }
   for (const it of items) {
     if (!visible(it)) continue;
@@ -512,6 +517,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
     }
     if (it.island) tileDiamond(ctx, map, it.x, it.y, ISLAND_FILL, PLAN_STROKE, 1);
     else if (it.layer === 'rail') tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
+    else if (it.op === 'level') tileDiamond(ctx, map, it.x, it.y, LEVEL_FILL, LEVEL_STROKE, 1);
     else if (!(it.layer === 'road' && it.mask)) tileDiamond(ctx, map, it.x, it.y, PLAN_FILL, PLAN_STROKE, 1);
     if (it.op === 'upgrade') {
       const { sx, sy } = tileCentre(it.x, it.y, heights);

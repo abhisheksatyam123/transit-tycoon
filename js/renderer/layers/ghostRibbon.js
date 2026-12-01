@@ -86,12 +86,43 @@ export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOT
   return [...(fs ? [] : [path[0].x, path[0].y]), ...S, ...(fe ? [] : [path[n - 1].x, path[n - 1].y])];
 }
 
-/** Tile height at a tile-space point (average corner height of the nearest tile), in HEIGHT_STEP units. */
-function heightAt(heights, x, y) {
+/** Max spacing (tiles) between draped ghost points, so the ribbon follows the terrain between them. */
+const DRAPE_STEP = 0.25;
+
+/**
+ * Terrain height under a tile-space point, in levels: the same continuous surface the built road is drawn on
+ * (heights.surfaceH; bilinear with vector ground). Rounding to one tile's average height made the ghost jump at
+ * every tile edge on slopes (a bumpy, non-round ghost where the built road is smooth).
+ */
+export function ghostHeightAt(heights, x, y) {
   if (!heights) return 0;
-  const tx = Math.round(x), ty = Math.round(y);
-  const c = heights.tileCorners(tx, ty);
+  if (typeof heights.surfaceH === 'function') return heights.surfaceH(x, y);
+  const c = heights.tileCorners(Math.round(x), Math.round(y));
   return (c[0] + c[1] + c[2] + c[3]) / 4;
+}
+
+/**
+ * Ghost centreline in world (iso screen) space, draped on the terrain: segments longer than DRAPE_STEP are
+ * subdivided so slope changes inside a segment are followed like the built ribbon.
+ * @param {any} heights Heights or null
+ * @param {number[]} pts flat tile-space points
+ * @param {number|null} [flatH] constant height (levels) instead of the terrain: a level-ground build's road height
+ * @returns {number[]} flat screen points
+ */
+export function drapeGhostPoints(heights, pts, flatH = null) {
+  const scr = [];
+  const hAt = flatH === null || flatH === undefined ? (x, y) => ghostHeightAt(heights, x, y) : () => flatH;
+  const push = (x, y) => scr.push((x - y) * HALF_W, (x + y) * HALF_H - hAt(x, y) * HEIGHT_STEP);
+  for (let i = 0; i < pts.length; i += 2) {
+    const x = pts[i], y = pts[i + 1];
+    if (i > 0) {
+      const px = pts[i - 2], py = pts[i - 1];
+      const k = Math.ceil(Math.hypot(x - px, y - py) / DRAPE_STEP);
+      for (let j = 1; j < k; j++) push(px + ((x - px) * j) / k, py + ((y - py) * j) / k);
+    }
+    push(x, y);
+  }
+  return scr;
 }
 
 /**
@@ -100,16 +131,12 @@ function heightAt(heights, x, y) {
  * @param {CanvasRenderingContext2D} ctx world-space context
  * @param {any} heights Heights or null
  * @param {number[]} pts flat tile-space centreline (ghostRibbonPoints)
- * @param {{lanes:number, loop:boolean, ok:boolean, alpha:number, glow:string}} o
+ * @param {{lanes:number, loop:boolean, ok:boolean, alpha:number, glow:string, flatH?:number|null}} o flatH: draw at
+ *   that constant height (level-ground build) instead of draping on the terrain
  */
 export function drawGhostRibbon(ctx, heights, pts, o) {
   if (pts.length < 4) return;
-  const scr = [];
-  for (let i = 0; i < pts.length; i += 2) {
-    const x = pts[i], y = pts[i + 1];
-    const h = heightAt(heights, x, y) * HEIGHT_STEP;
-    scr.push((x - y) * HALF_W, (x + y) * HALF_H - h);
-  }
+  const scr = drapeGhostPoints(heights, pts, o.flatH ?? null);
   // road width: carriage half width A in tile units, widened by the sidewalk/edge margin; 1 tile ~ HALF_W px across
   const A = carriageHalfWidth(o.lanes) + 0.04;
   const width = 2 * A * HALF_W;

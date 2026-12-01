@@ -144,6 +144,11 @@ const FIT_CHIPS = [
   ['exact', 'Keep exact shape', 'The circle / curve stays exactly as drawn; a road that joins it meets it at a junction without bending it'],
   ['smooth', 'Smooth to fit', 'The road is re-fitted to its junctions (looser shape, follows the tiles)'],
 ];
+/** Circle / Curve: follow the terrain or level the ground under the road first (lineDrag option 'ground'). */
+const GROUND_CHIPS = [
+  ['follow', 'Follow terrain', 'The road lies on the ground as it is: on hills the circle / curve bends up and down with the slopes'],
+  ['level', 'Level ground', 'Level the ground under the road to one height first (costs terraforming; the shape stays exactly round). Not possible next to water or under buildings'],
+];
 const AXIS_CHIPS = [['auto', 'Auto', 'Auto: from where you click inside the tile'], ['x', 'X ↗', 'Straight piece along X (north-east)'], ['y', 'Y ↖', 'Straight piece along Y (north-west)']];
 /** Trumpet stem compass cells (grid-area names in css/roadBuilder.css). */
 const COMPASS = [['N', 'n'], ['W', 'w'], ['E', 'e'], ['S', 's']];
@@ -207,6 +212,8 @@ export function openRoadBuilder(app) {
 
       const fitChips = chipRow(FIT_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'fit', (f) => pick('fit', f), 'rb-axis');
       const fitBox = el('div.rb-sub.rb-fit', {}, el('div.rb-sub-label', { text: 'When roads join the circle / curve' }), fitChips.row);
+      const groundChips = chipRow(GROUND_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'ground', (g) => pick('ground', g), 'rb-axis');
+      const groundBox = el('div.rb-sub.rb-ground', {}, el('div.rb-sub-label', { text: 'Ground under the circle / curve' }), groundChips.row);
 
       // 3 Level: ground / tunnel / bridge, then bridge type cards while Bridge is chosen
       const levels = chipRow(LEVELS.map(([m, label]) => [m, label, LEVEL_ICON[m], m === 'bridge' ? 'Bridge: straight span between two equal-height hills or across water' : m === 'tunnel' ? 'Tunnel: straight underground section' : 'Ground: surface road']), 'level', (m) => pick('level', m));
@@ -309,11 +316,11 @@ export function openRoadBuilder(app) {
         el('div.rb-sec-body', {}, ...children));
       const roadSteps = [
         section('1', 'Road type', [cardGrid, el('div.rb-hint', { text: 'Tab / Shift+Tab (or H) cycles types' })]),
-        section('2', 'Draw', [shapes.row, fitBox]),
+        section('2', 'Draw', [shapes.row, fitBox, groundBox]),
         section('3', 'Level', [levels.row, bridgeBox]),
         section('4', 'Direction', [oneWayBox, axisBox, trumpetBox]),
       ];
-      const dimmable = [cardGrid, shapes.row, fitBox, levels.row, bridgeBox, oneWayBox, axisBox];
+      const dimmable = [cardGrid, shapes.row, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
       const info = el('span.rb-info-text', { text: 'Hover the map to preview' });
       const infoBar = el('div.rb-info', {}, el('span.rb-info-dot'), info);
       const keys = el('div.rb-keys', { text: 'Tab type · C shape · U level · K bridge · G upgrade · V one-way · R piece / stem · X tram · Esc stop' });
@@ -342,6 +349,8 @@ export function openRoadBuilder(app) {
         setActive(shapes.map, ro.shape);
         setActive(fitChips.map, ro.fit || 'exact');
         fitBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'curve');
+        setActive(groundChips.map, ro.ground || 'follow');
+        groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'curve');
         setActive(levels.map, ro.railMode);
         const railMode = ro.railMode;
         bridgeBox.classList.toggle('rb-hidden', railMode !== 'bridge');

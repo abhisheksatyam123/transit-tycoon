@@ -28,7 +28,8 @@ import { buildSignal, removeSignal, convertSignal } from './signals.js';
 import { buildSignalRun } from './signalRun.js';
 import { cycleSignalType, flipSignal } from './pathSignals.js';
 import { toggleOneWay } from './cmdOneWay.js';
-import { terraform, estimateTerraform, planTerraform } from './cmdTerraform.js';
+import { terraform, estimateTerraform, planTerraform, TERRA_ERR } from './cmdTerraform.js';
+import { levelSpec, unionArea } from './levelRoad.js';
 import { foundTown, fundIndustry, estimateFound } from './cmdFound.js';
 import { buildDepot, buildRailStation, buildRoadStop, moveStationSign } from './cmdStation.js';
 import { buildAirport } from './cmdAirport.js';
@@ -332,7 +333,32 @@ export class Game {
   buildRailPath(path, opts) { return withPathArea(buildLine(this.ctx, 'rail', 0, 0, 0, 0, { ...(opts || {}), path }), path); }
   /** Build a road along a shape path. opts: { highway?: boolean } */
   buildRoadPath(path, opts) {
+    if (opts && opts.levelGround) return this._buildRoadPathLevel(path, opts);
     return this._withUndo('Build Road Path', Array.isArray(path) ? path : [], opts, () => withPathArea(buildLine(this.ctx, 'road', 0, 0, 0, 0, { ...(opts || {}), path }), path));
+  }
+  /**
+   * buildRoadPath with opts.levelGround: level the ground under the path to one height (levelRoad.js), then build
+   * the road, as one action (one cost, one undo). The dry run is the real pair on a shadow state; the build is
+   * checked on a shadow first, so a refused road never leaves the ground changed. The result adds levelCost and
+   * levelTiles; the plan marks height-only tiles op 'level' (kind 'ground').
+   */
+  _buildRoadPathLevel(path, opts) {
+    const { levelGround: _lg, ...o } = opts; // eslint-disable-line no-unused-vars
+    const lv = levelSpec(this.state.map, path);
+    if (!lv) return this.buildRoadPath(path, o);
+    const run = (ctx) => {
+      const t = terraform(ctx, 'level', lv.rect, { tiles: lv.tiles, height: lv.height });
+      if (!t.ok && t.error !== TERRA_ERR.nothing) return { ok: false, error: `Cannot level the ground: ${t.error}` };
+      const r = buildLine(ctx, 'road', 0, 0, 0, 0, { ...o, dryRun: false, plan: false, path });
+      if (!r || !r.ok) return r;
+      const levelCost = t.ok ? t.cost : 0;
+      return withPathArea({ ...r, cost: (r.cost || 0) + levelCost, levelCost, levelTiles: t.ok ? t.tiles : 0, levelHeight: lv.height, area: unionArea(r.area || null, t.ok ? t.area : null) }, path);
+    };
+    const pre = sandboxPlan(this.state, null, run);
+    for (const p of pre.plan || []) if (p.layer === 'other' && !p.kind && p.op === 'build') { p.op = 'level'; p.kind = 'ground'; }
+    if (o.dryRun || !pre.ok) return pre;
+    const coords = [...path, ...(pre.plan || []).map((p) => ({ x: p.x, y: p.y }))];
+    return this._withUndo('Build Road Path (level ground)', coords, o, () => run(this.ctx));
   }
   demolish(x0, y0, x1, y1, opts) { return withLineArea(demolish(this.ctx, x0, y0, x1, y1, opts), x0, y0, x1, y1); }
   /** Electrify (or with opts.unelectrify remove catenary from) every rail tile in a rectangle. opts.dryRun = price only. */

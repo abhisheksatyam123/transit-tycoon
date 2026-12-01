@@ -180,15 +180,31 @@ function evaluate(state, op, rect, opts = {}) {
   }
   const startH = tiles[rect.y0 * W + rect.x0].height;
   const heightCap = getSetting(state, 'mapHeightLimit') ?? MAX_HEIGHT; // construction.map_height_limit (default = MAX_HEIGHT)
-  // rect tiles are pinned to their target height; every other tile relaxes toward the neighbour rule
+  // rect tiles are pinned to their target height; every other tile relaxes toward the neighbour rule.
+  // Level with opts.tiles + opts.height pins just those tiles (e.g. the ground under a Circle road, levelRoad.js)
   const pinned = new Map(); // idx -> target height
-  for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
-    const i = y * W + x, h = tiles[i].height;
-    const v = op === 'raise' ? h + 1 : op === 'lower' ? h - 1 : startH;
+  const pin = (x, y, v) => {
+    const h = tiles[y * W + x].height;
     // the cap only refuses RAISING a tile above it; lowering (or levelling down) is always allowed
-    if (v > h && v > heightCap) return { ok: false, error: TERRA_ERR.max };
-    if (v < MIN_HEIGHT) return { ok: false, error: TERRA_ERR.min };
-    pinned.set(i, v);
+    if (v > h && v > heightCap) return TERRA_ERR.max;
+    if (v < MIN_HEIGHT) return TERRA_ERR.min;
+    pinned.set(y * W + x, v);
+    return '';
+  };
+  if (op === 'level' && Array.isArray(opts.tiles)) {
+    const v = opts.height;
+    if (!Number.isInteger(v) || v < MIN_HEIGHT || v > MAX_HEIGHT) return { ok: false, error: 'Bad level height' };
+    for (const c of opts.tiles) {
+      if (!c || !coordsOk(map, c.x, c.y, c.x, c.y)) return { ok: false, error: ERR.bounds };
+      const e = pin(c.x, c.y, v);
+      if (e) return { ok: false, error: e };
+    }
+  } else {
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      const h = tiles[y * W + x].height;
+      const e = pin(x, y, op === 'raise' ? h + 1 : op === 'lower' ? h - 1 : startH);
+      if (e) return { ok: false, error: e };
+    }
   }
   const cur = new Map(); // idx -> planned height (changed tiles only)
   for (const [i, v] of pinned) if (v !== tiles[i].height) cur.set(i, v);

@@ -48,6 +48,10 @@ export function createLineTool(app, o) {
   let fit = 'exact';
   /** Stored shape for a road drag route (null = none). */
   const shapeOf = (r) => (o.layer === 'road' && fit === 'exact' && r && r.geom ? r.geom : null);
+  // Circle / Curve roads: 'follow' drapes the road over the terrain (hills bend the drawn shape); 'level' levels
+  // the ground under the road to one height first (game.buildRoadPath levelGround, simulation/levelRoad.js)
+  let ground = 'follow';
+  const levelOf = (r) => (o.layer === 'road' && ground === 'level' && r && r.geom ? { levelGround: true } : {});
   // road type (config/roadTypes.js ROAD_TYPES): Street 2 / Avenue 4 / Boulevard 6 / Highway. H cycles.
   let roadTypeId = 'street';
   const roadTypeCur = () => roadTypeOf(roadTypeId) || ROAD_TYPES[0];
@@ -137,19 +141,19 @@ export function createLineTool(app, o) {
     if (bridge) return { ok: false, error: 'Bridges must be straight' };
     const fn = o.layer === 'rail' ? g.buildRailPath : g.buildRoadPath;
     const geom = shapeOf(r);
-    return fn.call(g, r.path, { ...opts, ...roadOpts(), loop: r.loop, ...rsel, ...(geom ? { shape: geom } : {}) });
+    return fn.call(g, r.path, { ...opts, ...roadOpts(), loop: r.loop, ...rsel, ...(geom ? { shape: geom } : {}), ...levelOf(r) });
   };
 
   const preview = (end) => {
     if (!start || !end) return;
-    const key = `${shape},${fit},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
+    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
     if (key !== lastKey) {
       lastKey = key;
       const res = build(app.game, start.x, start.y, end.x, end.y, { dryRun: true, plan: true, ...pinOpts(start.x, start.y, end.x, end.y), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() });
       const plan = res && Array.isArray(res.plan) ? res.plan : null;
       const f = resultFields(res, plan);
       lastResult = res && res.ok
-        ? { ok: true, label: ghostLabel(f.head, money(res.cost || 0)), plan, badTiles: f.badTiles, bridgeType: f.bridgeType }
+        ? { ok: true, label: ghostLabel(f.head, money(res.cost || 0)), plan, badTiles: f.badTiles, bridgeType: f.bridgeType, levelH: Number.isInteger(res.levelHeight) ? res.levelHeight : null }
         : { ok: false, label: (res && res.error) || 'Not possible', plan, badTiles: f.badTiles, bridgeType: f.bridgeType };
     }
     const tiles = shapeTiles(start.x, start.y, end.x, end.y);
@@ -163,7 +167,7 @@ export function createLineTool(app, o) {
       ...(lastResult.plan ? { plan: lastResult.plan } : {}),
       ...(lastResult.badTiles ? { badTiles: lastResult.badTiles } : {}),
       ...(lastResult.bridgeType ? { bridgeType: lastResult.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, path: tiles, ...(geom ? { shapeGeom: geom } : {}) } : {}),
+      ...(road ? { roadType: roadTypeId, upgrade, path: tiles, ...(geom ? { shapeGeom: geom } : {}), ...(Number.isInteger(lastResult.levelH) ? { levelH: lastResult.levelH } : {}) } : {}),
       ...(rect ? { rect } : {}),
     };
   };
@@ -323,6 +327,7 @@ export function createLineTool(app, o) {
         layer: o.layer || null,
         shape,
         fit: o.layer === 'road' ? fit : 'smooth',
+        ground: o.layer === 'road' ? ground : 'follow',
         railMode,
         highway: o.layer === 'road' ? roadTypeCur().highway : false,
         roadType: o.layer === 'road' ? roadTypeCur().id : null,
@@ -338,6 +343,7 @@ export function createLineTool(app, o) {
     setOption(key, value) {
       if (key === 'shape' && SHAPES.includes(value)) shape = value;
       else if (key === 'fit' && o.layer === 'road' && (value === 'exact' || value === 'smooth')) { fit = value; lastKey = ''; }
+      else if (key === 'ground' && o.layer === 'road' && (value === 'follow' || value === 'level')) { ground = value; lastKey = ''; }
       else if ((key === 'railMode' || key === 'level') && (value === 'normal' || value === 'bridge' || value === 'tunnel')) railMode = value;
       else if (key === 'upgrade' && o.layer === 'road') upgrade = !!value;
       else if (key === 'highway' && o.layer === 'road') roadTypeId = value ? 'highway' : 'street'; // legacy boolean

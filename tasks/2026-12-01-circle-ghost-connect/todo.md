@@ -1,5 +1,5 @@
 # Circle ghost not round; circle deforms when roads are linked to it
-- Status: done
+- Status: done (round 2)
 - Created: 2026-12-01
 - Goal: "When i build circle the ghost circle is not circle but constructed circle is circle" + "when i link roads to the circle the circle is deformed" + "fix this aggressive deformation of road while connecting, give more control to user".
 
@@ -22,3 +22,23 @@
 - Numbers (Moscow, r=5, two roads joined): radius range 4.07..5.03 before -> 5.00..5.02 after (artifacts/before/grid.png vs after/grid.png).
 - Verification: full suite 4211 pass / 0 fail / 527 files; tests/roadShapeExact.test.js (12); dist rebuilt + check:dist OK; Playwright circle_e2e.mjs, rb_fit_e2e.mjs (no page errors).
 - Limit: Curve drags verified by unit tests only (no screenshot); roads built before this change have no stored shape and keep the old fit.
+
+## Round 2: "still deformation of circle on tile 35,53; ghost is also not circle while building circle"
+- Findings: on flat ground ghost and built are exactly round. On slopes: (a) ghost heightAt rounded to the nearest tile's
+  average height -> steps at every tile edge (bumpy ghost); (b) the built road follows the terrain (overlay
+  repro2/overlay_crop.png: built ribbon == exact circle draped with surfaceH), so on a hill the circle bends with the slopes.
+- [x] R1 ghost drapes on heights.surfaceH (continuous), segments subdivided to 0.25 tile (ghostRibbon.js drapeGhostPoints)
+- [x] R2 user control: Road Builder > Draw > "Ground under the circle / curve": Follow terrain (default) / Level ground
+  (lineDrag option ground; game.buildRoadPath levelGround = level corner tiles to the median height + build, one action/undo,
+  dry run on a shadow state; refused with reason next to water / under buildings). Ghost drawn at the levelled height,
+  levelled tiles shown as earth-tone diamonds, label "Build: 32 road · Level ground: N tiles · $X".
+- [x] R3 tests/roadLevelGround.test.js (8); Playwright circ_level2.mjs (artifacts/level/*), rb_ground_e2e.mjs
+- [x] R4 full suite, dist, commit, index
+- Round 2 result: ghost now drapes exactly like the built road (artifacts/fix1, level/follow_*). Level ground: ring tiles
+  32/32 flat at one height, built ring is a true ellipse (level/level_built.png vs follow_built.png). Level height = the
+  height of shore/building tiles when they all agree, else the lower median. Verification: tests/roadLevelGround.test.js (9);
+  full suite 4220 pass / 0 fail / 528 files (artifacts/full_suite3.log); check-imports OK 1164; dist rebuilt, check:dist OK
+  2235 files; Playwright circ_level2.mjs + rb_ground_e2e.mjs, no page errors.
+- Limits: Follow terrain stays the default (levelling spends money and reshapes land); levelling is refused (with the
+  reason) when the cascade must change water, shore with mixed heights, buildings, bridges or tunnels; junction tiles
+  where other roads cross the ring keep their axis-aligned crossing art.
