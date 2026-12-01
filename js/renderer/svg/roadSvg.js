@@ -17,6 +17,7 @@
  * When Path2D is unavailable (bun tests), callers fall back to the per-pixel shader (net/roadStyle.js).
  */
 import { HALF_W, HALF_H } from '../iso.js';
+import { LANE_W, MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../config/roadTypes.js';
 
 /** SVG units per tile edge. */
 export const U = 128;
@@ -49,61 +50,77 @@ export const COLORS = {
   median: '#5f8f3c',
 };
 
+/** Lane count of a style: explicit `lanes` (1..6), else the visual default of the road class. */
+export function lanesOf(s) {
+  if (s.lanes) return Math.max(MIN_ROAD_LANES, Math.min(MAX_ROAD_LANES, s.lanes | 0));
+  if (s.hwy) return 4;
+  return (s.cls | 0) > 0 ? ((s.cls | 0) === 3 ? 4 : 6) : 2;
+}
+
+/** Lane width across the carriage (two LANE_W: one lane spans a full 0.13 tile band). */
+const LANE = 2 * LANE_W;
+/** Sort bands widest first (stable): every band then overdraws only what lies inside it. */
+const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
+
 /**
- * Concentric stroke bands of a road class (widest first). h: half width (tile units); dash: [on, off]
- * (tile units) with phase = arc position where the first dash starts; mark: marking band (skipped in
- * junction boxes); walk: sidewalk band.
- * @param {{paved:boolean, cls:number, hwy:boolean, bridge?:boolean}} s
- * @returns {{h:number, c:string, dash?:number[], phase?:number, mark?:boolean, walk?:boolean, joints?:boolean}[]}
+ * Stroke bands of a road class (widest first). h: half width (tile units); dash: [on, off] (tile units) with
+ * phase = arc position where the first dash starts; mark: marking band (skipped in junction boxes); walk:
+ * sidewalk band; median: planted median band (skipped at junction boxes); role: stable key used to match
+ * bands of arms with different lane counts.
+ *
+ * Lanes (style.lanes, see lanesOf): the carriage half width is A = carriageHalfWidth(lanes) and the lanes
+ * fill the carriage between 0.04 margins, so lane boundaries sit at offsets (k - n/2) * 0.13 from the centre.
+ * Internal boundaries carry dashed white dividers (1 lane: none; 2: centre dash; 3: dividers, no centre; 4-5:
+ * double yellow centre; 6: planted median at the centre).
+ * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number, bridge?:boolean}} s
+ * @returns {{h:number, c:string, dash?:number[], phase?:number, mark?:boolean, walk?:boolean, joints?:boolean, median?:boolean, role:string}[]}
  */
 export function roadBands(s) {
   if (s.bridge) {
     // bridge deck over water: exactly the land road's bands (so pieces drawn by water and land tiles match
     // edge to edge), with a dark parapet + light rim just outside the outermost band
-    const inner = roadBands({ paved: s.paved, cls: s.cls, hwy: s.hwy });
+    const inner = roadBands({ paved: s.paved, cls: s.cls, hwy: s.hwy, lanes: s.lanes });
     const o = inner[0].h;
-    return [{ h: o + 0.03, c: '#2f3237' }, { h: o + 0.012, c: '#8a8d93' }, ...inner];
+    return [{ h: o + 0.03, c: '#2f3237', role: 'parapet' }, { h: o + 0.012, c: '#8a8d93', role: 'rim' }, ...inner];
   }
   const C = COLORS;
+  const n = lanesOf(s);
+  const A = carriageHalfWidth(n);
+  const out = [];
+  // dashed white dividers / centre marks between lanes; `skip` drops boundaries closer than skip to centre
+  const laneMarks = (skip) => {
+    for (let k = 1; k < n; k++) {
+      const o = (k - n / 2) * LANE;
+      if (Math.abs(o) < 1e-9) continue;
+      if (Math.abs(o) < skip) continue;
+      out.push({ h: Math.abs(o) + 0.007, c: C.white, dash: [0.25, 0.25], phase: 0, mark: true, role: 'mark' });
+      out.push({ h: Math.abs(o) - 0.007, c: C.asphalt, mark: true, role: 'mark' });
+    }
+  };
   if (s.hwy) {
-    return [
-      { h: 0.5, c: C.asphalt },
-      { h: 0.474, c: C.white, mark: true },
-      { h: 0.456, c: C.asphalt, mark: true },
-      { h: 0.279, c: C.white, dash: [0.22, 0.28], phase: 0, mark: true },
-      { h: 0.261, c: C.asphalt, mark: true },
-      { h: 0.085, c: C.kerb },
-      { h: 0.058, c: C.median },
-    ];
+    const O = Math.min(0.5, A + 0.10);
+    out.push({ h: O, c: C.asphalt, role: 'asphalt' });
+    out.push({ h: O - 0.026, c: C.white, mark: true, role: 'mark' }, { h: O - 0.044, c: C.asphalt, mark: true, role: 'mark' });
+    laneMarks(0.1);
+    out.push({ h: 0.085, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.058, c: C.median, median: true, role: 'median-green' });
+    return widestFirst(out);
   }
   if (s.paved) {
-    const av = (s.cls | 0) > 0;
-    const A = av ? 0.3 : 0.24;
-    const b = [
-      { h: WALK, c: C.walk, walk: true },
-      { h: WALK, c: C.joint, dash: [0.008, 0.117], phase: 0, joints: true },
-      { h: A + 0.034, c: C.kerb },
-      { h: A, c: C.gutter },
-      { h: A - 0.012, c: C.asphalt },
-    ];
-    if (av) {
-      b.push({ h: A / 2 + 0.007, c: C.white, dash: [0.25, 0.25], phase: 0.125, mark: true });
-      b.push({ h: A / 2 - 0.007, c: C.asphalt, mark: true });
-      b.push({ h: 0.024, c: C.yellow, mark: true });
-      b.push({ h: 0.009, c: C.asphalt, mark: true });
-    } else {
-      b.push({ h: 0.009, c: C.white, dash: [0.4, 0.6], phase: 0.3, mark: true });
-    }
-    return b;
+    const W = Math.min(0.5, A + 0.034 + 0.12); // sidewalk outer edge (grass verge hides ground seams)
+    out.push({ h: W, c: C.walk, walk: true, role: 'walk' });
+    out.push({ h: W, c: C.joint, dash: [0.008, 0.117], phase: 0, joints: true, role: 'joint' });
+    out.push({ h: A + 0.034, c: C.kerb, role: 'kerb' }, { h: A, c: C.gutter, role: 'gutter' }, { h: A - 0.012, c: C.asphalt, role: 'asphalt' });
+  } else {
+    out.push({ h: A + 0.045, c: C.shoulder, role: 'shoulder' }, { h: A, c: C.asphalt, role: 'asphalt' });
+    out.push({ h: A - 0.018, c: C.white, mark: true, role: 'mark' }, { h: A - 0.030, c: C.asphalt, mark: true, role: 'mark' });
   }
-  return [
-    { h: 0.26, c: C.shoulder },
-    { h: 0.215, c: C.asphalt },
-    { h: 0.197, c: C.white, mark: true },
-    { h: 0.185, c: C.asphalt, mark: true },
-    { h: 0.009, c: C.white, dash: [0.4, 0.6], phase: 0.3, mark: true },
-  ];
+  laneMarks(0);
+  if (n === 2) out.push({ h: 0.009, c: C.white, dash: [0.4, 0.6], phase: 0.3, mark: true, role: 'mark' });
+  if (n === 4 || n === 5) out.push({ h: 0.024, c: C.yellow, mark: true, role: 'mark' }, { h: 0.009, c: C.asphalt, mark: true, role: 'mark' });
+  if (n >= 6 && s.paved) out.push({ h: 0.05, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.035, c: C.median, median: true, role: 'median-green' });
+  return widestFirst(out);
 }
+
 
 const f1 = (v) => (Math.round(v * 10) / 10).toString();
 
@@ -143,99 +160,182 @@ export function ribbonItems(polys, s) {
 /** Arm unit vectors (tile space, y down) for road mask bits N=1, E=2, S=4, W=8. */
 const ARMS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
 
+/** Polyline (flat SVG units) of the two-arm node path: arm a edge -> arm b edge. Curves keep the midpoint at index. */
+function twoArmPath(a, b) {
+  const c = U / 2, R = U / 2 + 8;
+  const [, ax, ay] = a, [, bx, by] = b;
+  const p = [];
+  const e1 = [c + ax * R, c + ay * R], e2 = [c + bx * R, c + by * R];
+  if (ax === -bx && ay === -by) return { p: [e1[0], e1[1], e2[0], e2[1]], mid: -1 };
+  const N = 16;
+  for (let k = 0; k <= N; k++) {
+    const t = k / N, u = 1 - t;
+    // straight lead-in over the overhang, then the quadratic between the edge midpoints
+    const q0 = [c + ax * c, c + ay * c], q2 = [c + bx * c, c + by * c];
+    p.push(u * u * q0[0] + 2 * u * t * c + t * t * q2[0], u * u * q0[1] + 2 * u * t * c + t * t * q2[1]);
+  }
+  p.unshift(e1[0], e1[1]); p.push(e2[0], e2[1]);
+  return { p, mid: (N / 2 + 1) * 2 };
+}
+
+/** Length (tile units) of a flat polyline (SVG units). */
+function arcTiles(p) {
+  let L = 0;
+  for (let k = 2; k < p.length; k += 2) L += Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+  return L / U;
+}
+
+/** Lane-matched, non-marking bands of a style (junction / taper strokes). */
+const bodyBands = (s, lanes, node) => roadBands({ ...s, lanes }).filter((b) => !b.mark && !b.joints && !(node && b.median));
+
+/**
+ * Taper for a straight node between a narrow and a wide arm (both halves drawn from the tile centre out):
+ * the narrow arm's bands run from its edge to the centre, the wide arm's from the centre to its edge, and
+ * between them every non-marking band is a filled trapezoid from the narrow half width (at the narrow tile
+ * edge) to the wide half width (at the centre). Medians (wide only) taper to a point. Markings come after
+ * the carriageway fills (their inner asphalt bands would otherwise hide a median), medians last.
+ */
+function taperItems(s, a, b, la, lb, t0) {
+  const c = U / 2, R = 0.5 + 8 / U; // tile units
+  const [, ax, ay] = a;
+  const P = (sv, tv) => [c + (ax * sv - ay * tv) * U, c + (ay * sv + ax * tv) * U];
+  // forward polylines: arm a edge -> centre (s from +R to 0), centre -> arm b edge (s from 0 to -R)
+  const pa = [...P(R, 0), ...P(0, 0)], pb = [...P(0, 0), ...P(-R, 0)];
+  const aNarrow = la < lb;
+  const N = { p: aNarrow ? pa : pb, t0: aNarrow ? t0 : t0 + R }, W = { p: aNarrow ? pb : pa, t0: aNarrow ? t0 + R : t0 };
+  const sE = aNarrow ? 0.5 : -0.5; // narrow tile edge
+  const bN = bodyBands(s, Math.min(la, lb), false), bW = bodyBands(s, Math.max(la, lb), false);
+  const byRole = new Map(bN.map((q) => [q.role, q]));
+  const dN = polyD(N.p), dW = polyD(W.p);
+  const out = [];
+  const fill = (wide, n) => {
+    const hn = n ? n.h : 0, hw = wide.h;
+    const pt = (sv, tv) => P(sv, tv).map(f1);
+    const [x0, y0] = pt(sE, hn), [x1, y1] = pt(sE, -hn), [x2, y2] = pt(0, -hw), [x3, y3] = pt(0, hw);
+    out.push({ d: `M${x0} ${y0}L${x1} ${y1}L${x2} ${y2}L${x3} ${y3}Z`, fill: wide.c });
+  };
+  const stripe = (wide) => {
+    const n = byRole.get(wide.role);
+    if (n) out.push({ d: dN, stroke: n.c, w: 2 * n.h * U, cap: 'butt' });
+    out.push({ d: dW, stroke: wide.c, w: 2 * wide.h * U, cap: 'butt' });
+    fill(wide, n);
+  };
+  for (const q of bW) if (!q.median) stripe(q);
+  // markings of each half with its own arm's lanes (dash phase from the global arc position)
+  out.push(...ribbonItems([{ p: pa, t0 }], { ...s, lanes: la }).filter((i) => i.mark));
+  out.push(...ribbonItems([{ p: pb, t0: t0 + R }], { ...s, lanes: lb }).filter((i) => i.mark));
+  for (const q of bW) if (q.median) stripe(q);
+  return out;
+}
+
 /**
  * Junction / dead-end / corner node tile scene: arms from the centre to each connected edge midpoint
  * (round caps union into a turning disc), kerb fillets between perpendicular arms, a paved plaza on
  * town junctions, zebra crossings and stop lines on town junction arms.
+ * Arm widths: each arm carries min(node lanes, neighbour lanes) from opts.armStyles (bit -> neighbour style).
  * @param {number} mask road mask N=1,E=2,S=4,W=8
- * @param {{paved:boolean, cls:number, hwy:boolean}} s
+ * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number}} s
+ * @param {{t0?:number, noMarks?:boolean, armStyles?:Object<number,object>}} [opts]
  * @returns {object[]} items
  */
 export function junctionItems(mask, s, opts = {}) {
   const arms = ARMS.filter((a) => mask & a[0]);
   if (!arms.length) return [];
+  const own = lanesOf(s);
+  const armLanes = (a) => {
+    const ns = opts.armStyles && opts.armStyles[a[0]];
+    return ns ? Math.min(own, lanesOf(ns)) : own;
+  };
   if (arms.length === 2) {
     // straight or corner node tile (metro entrance, grade separation, crossing): the same ribbon bands as
     // degree-2 net tiles, along a straight line or a quadratic curve tangent to both arms at the tile edges
+    const la = armLanes(arms[0]), lb = armLanes(arms[1]);
     const c = U / 2, R = U / 2 + 8;
-    const [, ax, ay] = arms[0], [, bx, by] = arms[1];
-    const p = [];
-    const e1 = [c + ax * R, c + ay * R], e2 = [c + bx * R, c + by * R];
-    if (ax === -bx && ay === -by) p.push(e1[0], e1[1], e2[0], e2[1]);
-    else {
-      const N = 16;
-      for (let k = 0; k <= N; k++) {
-        const t = k / N, u = 1 - t;
-        // straight lead-in over the overhang, then the quadratic between the edge midpoints
-        const q0 = [c + ax * c, c + ay * c], q2 = [c + bx * c, c + by * c];
-        p.push(u * u * q0[0] + 2 * u * t * c + t * t * q2[0], u * u * q0[1] + 2 * u * t * c + t * t * q2[1]);
-      }
-      p.unshift(e1[0], e1[1]); p.push(e2[0], e2[1]);
-    }
     // t0: optional global arc length (tile units) at the overhang end, so dashes line up with the road
     // ribbon in the neighbouring net tile; default keeps the old local phase (tests / standalone).
-    const it = ribbonItems([{ p, t0: opts.t0 === undefined ? -(R - c) / U : opts.t0 }], s);
-    return opts.noMarks ? it.filter((i) => !i.mark) : it;
+    const t0 = opts.t0 === undefined ? -(R - c) / U : opts.t0;
+    const keep = (it) => (opts.noMarks ? it.filter((i) => !i.mark) : it);
+    const path = twoArmPath(arms[0], arms[1]);
+    if (la === lb) return keep(ribbonItems([{ p: path.p, t0 }], { ...s, lanes: la }));
+    const [, ax, ay] = arms[0], [, bx, by] = arms[1];
+    if (ax === -bx && ay === -by) return keep(taperItems(s, arms[0], arms[1], la, lb, t0));
+    // curved node with unequal arms: each half of the curve keeps its own arm's lanes (abrupt at the centre)
+    const h1 = path.p.slice(0, path.mid + 2), h2 = path.p.slice(path.mid);
+    const it1 = ribbonItems([{ p: h1, t0 }], { ...s, lanes: la });
+    const it2 = ribbonItems([{ p: h2, t0: t0 + arcTiles(h1) }], { ...s, lanes: lb });
+    return keep([...it1, ...it2]);
   }
   const c = U / 2, R = U / 2 + 4;
   const node = arms.length > 2;
   const plaza = s.paved && node;
-  let armD = '';
-  for (const [, ax, ay] of arms) armD += 'M' + c + ' ' + c + 'L' + f1(c + ax * R) + ' ' + f1(c + ay * R);
-  const items = [];
-  const bands = roadBands(s);
-  const A = bands.find((b) => b.c === COLORS.asphalt && !b.mark).h; // carriageway edge (fillet reference)
   const r = s.hwy ? 0.06 : 0.12; // kerb corner fillet radius (tile units)
+  // per arm: its own lane count, bands and carriageway edge (asphalt band half width)
+  const per = arms.map((a) => {
+    const L = armLanes(a);
+    const bands = bodyBands(s, L, node);
+    return { a, L, bands, A: bands.find((b) => b.role === 'asphalt').h };
+  });
+  const items = [];
+  let W = 0; // sidewalk outer half width of the widest arm: plaza size
+  for (const p of per) for (const b of p.bands) if (b.walk) W = Math.max(W, b.h);
   if (plaza) {
-    const i0 = (0.5 - WALK) * U, i1 = U - i0, rr = 0.06 * U;
+    const i0 = (0.5 - W) * U, i1 = U - i0, rr = 0.06 * U;
     items.push({ d: `M${i0 + rr} ${i0}H${i1 - rr}A${rr} ${rr} 0 0 1 ${i1} ${i0 + rr}V${i1 - rr}A${rr} ${rr} 0 0 1 ${i1 - rr} ${i1}`
       + `H${i0 + rr}A${rr} ${rr} 0 0 1 ${i0} ${i1 - rr}V${i0 + rr}A${rr} ${rr} 0 0 1 ${i0 + rr} ${i0}Z`, fill: COLORS.walk });
     let g = '';
     for (let k = 1; k < 8; k++) { const v = (k * U) / 8; g += `M${v} ${i0}V${i1}M${i0} ${v}H${i1}`; }
     items.push({ d: g, stroke: COLORS.joint, w: 0.9, cap: 'butt' });
   }
-  for (const b of bands) {
-    if (b.mark || b.joints) continue;
-    if (s.hwy && node && b.h < 0.1) continue; // highway median ends before a junction box
-    items.push({ d: armD, stroke: b.c, w: 2 * b.h * U, cap: 'round' });
+  // fillet of one perpendicular arm pair for one band role (concentric with the carriageway corner)
+  const fillet = (a1, p1, a2, p2, role) => {
+    const b1 = p1.bands.find((q) => q.role === role), b2 = p2.bands.find((q) => q.role === role);
+    if (!b1 || !b2 || b1.walk) return '';
+    const h1 = b1.h, h2 = b2.h, A1 = p1.A, A2 = p2.A;
+    const rho1 = A1 + r - h1, rho2 = A2 + r - h2;
+    if (Math.min(rho1, rho2) <= 0.004) return '';
+    const P = (s1, s2) => [c + (a1[1] * s1 + a2[1] * s2) * U, c + (a1[2] * s1 + a2[2] * s2) * U];
+    const K = P(h2, h1), Q1 = P(h2, A1 + r), Q2 = P(A2 + r, h1), Cc = P(A2 + r, A1 + r);
+    const cr = (Q1[0] - Cc[0]) * (Q2[1] - Cc[1]) - (Q1[1] - Cc[1]) * (Q2[0] - Cc[0]);
+    const arc = Math.abs(rho1 - rho2) < 1e-9
+      ? `A${f1(rho1 * U)} ${f1(rho1 * U)} 0 0 ${cr > 0 ? 1 : 0} ${f1(Q2[0])} ${f1(Q2[1])}`
+      : `Q${f1(Cc[0])} ${f1(Cc[1])} ${f1(Q2[0])} ${f1(Q2[1])}`; // unequal arms: quadratic through the corner
+    return `M${f1(K[0])} ${f1(K[1])}L${f1(Q1[0])} ${f1(Q1[1])}${arc}Z`;
+  };
+  // band-major, widest first (roles in the widest arm's order); each arm strokes its own width
+  const widest = per.reduce((x, y) => (y.bands[0].h > x.bands[0].h ? y : x));
+  for (const band of widest.bands) {
+    const role = band.role;
+    for (const p of per) {
+      const bp = p.bands.find((q) => q.role === role);
+      if (!bp) continue;
+      const [, ax, ay] = p.a;
+      items.push({ d: 'M' + c + ' ' + c + 'L' + f1(c + ax * R) + ' ' + f1(c + ay * R), stroke: bp.c, w: 2 * bp.h * U, cap: 'round' });
+    }
     // concave corner fillets between perpendicular arms (radius shrinks for wider bands: concentric arcs)
-    const rho = A + r - b.h;
-    if (rho <= 0.004 || b.walk) continue;
     let fd = '';
-    for (let i = 0; i < arms.length; i++) {
-      for (let j = 0; j < arms.length; j++) {
-        const a1 = arms[i], a2 = arms[j];
+    for (let i = 0; i < per.length; i++) {
+      for (let j = 0; j < per.length; j++) {
+        const a1 = per[i].a, a2 = per[j].a;
         if (a1[1] * a2[1] + a1[2] * a2[2] !== 0 || a1[0] >= a2[0]) continue; // perpendicular pairs, once
-        const P = (s1, s2) => [c + (a1[1] * s1 + a2[1] * s2) * U, c + (a1[2] * s1 + a2[2] * s2) * U];
-        const K = P(b.h, b.h), Q1 = P(b.h, A + r), Q2 = P(A + r, b.h), Cc = P(A + r, A + r);
-        const cr = (Q1[0] - Cc[0]) * (Q2[1] - Cc[1]) - (Q1[1] - Cc[1]) * (Q2[0] - Cc[0]);
-        fd += `M${f1(K[0])} ${f1(K[1])}L${f1(Q1[0])} ${f1(Q1[1])}A${f1(rho * U)} ${f1(rho * U)} 0 0 ${cr > 0 ? 1 : 0} ${f1(Q2[0])} ${f1(Q2[1])}Z`;
+        fd += fillet(a1, per[i], a2, per[j], role);
       }
     }
-    if (fd) items.push({ d: fd, fill: b.c });
+    if (fd) items.push({ d: fd, fill: band.c });
   }
   if (opts.noMarks) return items;
   // markings
-  if (!node && !s.hwy) {
-    // dead end / corner: solid centre line from the edge toward the turning area (matches straights' colour)
-    const yel = s.paved && (s.cls | 0) > 0;
+  if (!node && !s.hwy && per[0].L >= 4 && s.paved) {
+    // dead end, 4+ lanes: solid double yellow centre from the edge toward the turning area
     let md = '';
-    const through = mask === 5 || mask === 10; // straight node tile (e.g. metro entrance): edge-to-edge centre line
-    for (const [, ax, ay] of arms) md += 'M' + f1(c + ax * R) + ' ' + f1(c + ay * R) + 'L' + f1(c + ax * U * (through ? 0 : 0.3)) + ' ' + f1(c + ay * U * (through ? 0 : 0.3));
-    if (through && !yel) {
-      const [, ax, ay] = arms[0];
-      items.push({ d: 'M' + f1(c + ax * 0.2 * U) + ' ' + f1(c + ay * 0.2 * U) + 'L' + f1(c - ax * 0.2 * U) + ' ' + f1(c - ay * 0.2 * U), stroke: COLORS.white, w: 0.018 * U, cap: 'butt' });
-    }
-    if (yel) {
-      items.push({ d: md, stroke: COLORS.yellow, w: 0.048 * U, cap: 'butt' });
-      items.push({ d: md, stroke: COLORS.asphalt, w: 0.018 * U, cap: 'butt' });
-    }
+    for (const [, ax, ay] of arms) md += 'M' + f1(c + ax * R) + ' ' + f1(c + ay * R) + 'L' + f1(c + ax * U * 0.3) + ' ' + f1(c + ay * U * 0.3);
+    items.push({ d: md, stroke: COLORS.yellow, w: 0.048 * U, cap: 'butt' });
+    items.push({ d: md, stroke: COLORS.asphalt, w: 0.018 * U, cap: 'butt' });
   }
   if (s.paved && node && !s.hwy) {
+    // zebra crossing across each arm, sized by that arm's carriageway
     let zd = '';
-    const Z = A - 0.035;
-    for (const [, ax, ay] of arms) {
-      const nx = -ay, ny = ax;
+    for (const p of per) {
+      const [, ax, ay] = p.a, nx = -ay, ny = ax, Z = p.A - 0.035;
       const zc = 0.405 * U;
       zd += 'M' + f1(c + ax * zc - nx * Z * U) + ' ' + f1(c + ay * zc - ny * Z * U) + 'L' + f1(c + ax * zc + nx * Z * U) + ' ' + f1(c + ay * zc + ny * Z * U);
     }
@@ -342,7 +442,7 @@ const junctionSprites = new Map();
  * @param {(w:number,h:number,ax:number,ay:number,draw:(ctx:CanvasRenderingContext2D)=>void)=>any} makeSprite
  * @returns {any|null}
  */
-const styleCode = (s) => (s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0);
+const styleCode = (s) => `${(s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0)}.${lanesOf(s)}`;
 
 /**
  * Arm stubs for junction arms whose neighbouring road has another style (e.g. an avenue with sidewalks
@@ -372,7 +472,9 @@ function armStub(arm, ns) {
 
 export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = undefined) {
   if (!svgCanvasReady()) return null;
-  let key = String((mask & 15) * 16 + styleCode(s));
+  const own = lanesOf(s);
+  let key = (mask & 15) + '|' + styleCode(s);
+  if (s.bridge) key += '|bridge'; // parapeted water junction: must not share the land sprite
   // straight node tiles carry a dash phase that must match the net ribbon entering from the neighbour;
   // quantise to 0.01 tile so the sprite cache still shares identical scenes
   if (t0 !== undefined) key += '@' + (Math.round(t0 * 100) / 100);
@@ -380,14 +482,18 @@ export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = un
   if (armStyles) {
     for (const a of ARMS) {
       const ns = armStyles[a[0]];
-      if (!(mask & a[0]) || !ns || styleCode(ns) === styleCode(s) || !ns.paved || ns.hwy || (s.paved && !s.hwy)) continue;
+      if (!(mask & a[0]) || !ns) continue;
+      // arms of a neighbour with fewer lanes narrow the junction arm (see junctionItems)
+      const L = Math.min(own, lanesOf(ns));
+      if (L !== own) key += ':' + a[0] + '=L' + L;
+      if (styleCode(ns) === styleCode(s) || !ns.paved || ns.hwy || (s.paved && !s.hwy)) continue;
       key += ':' + a[0] + '=' + styleCode(ns);
       stubs.push(a, ns);
     }
   }
   let sp = junctionSprites.get(key);
   if (sp !== undefined) return sp;
-  const items = junctionItems(mask & 15, s, { t0 });
+  const items = junctionItems(mask & 15, s, { t0, armStyles });
   // stubs on top: the paved neighbour's kerbs/sidewalks run 0.2 tile into the junction and end in a
   // round nose, its carriageway fills between them (then the junction surface takes over)
   for (let k = 0; k < stubs.length; k += 2) items.push(...armStub(stubs[k], stubs[k + 1]));

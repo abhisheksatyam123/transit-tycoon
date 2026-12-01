@@ -22,6 +22,17 @@ function stepsFor(hk) {
   ];
 }
 
+/** City sim reference items; key names follow current bindings (hk = effectiveKeys). */
+function citySimFor(hk) {
+  return [
+    ['Town growth & happiness', 'Towns grow faster when served by your stations and when happy (Happy pill in the HUD).'],
+    ['Civic buildings & upkeep', 'Happiness comes from civic buildings (clinics, schools and parks via Landscape > City Building or the Happy HUD pill, which opens the Construction Hub), low pollution/traffic and moderate taxes. Completed civic buildings cost monthly Services upkeep in Finances.'],
+    ['City taxes', `Set City tax in Finances (${kl(hk, 'win:finances')}; 6% is neutral). Taxes earn monthly money from served towns and city buildings, while high rates hurt happiness and R/C/I demand.`],
+    ['Zones & R/C/I demand', `Paint Residential, Commercial or Industrial zones next to roads with Landscape > Zone Land (or open the Construction Hub via Stats > Construction, ${kl(hk, 'win:construction')}). Zones develop only while the R/C/I HUD pill shows positive demand.`],
+    ['Contracts', `Open Stats > Contracts (${kl(hk, 'win:contracts')}) to accept timed delivery and traffic-relief goals for bonus rewards.`],
+  ];
+}
+
 /** Controls reference rows; the key column follows the current bindings (hk = effectiveKeys). */
 function keysFor(hk) {
   return [
@@ -64,6 +75,16 @@ export function openHelp(app) {
           const ol = el('ol.steps');
           for (const [t, d] of stepsFor(hk)) ol.appendChild(el('li', null, el('b', { text: t + '. ' }), d ?? goalsText(app, hk)));
           return ol;
+        })(),
+      ));
+
+      body.appendChild(el('details.help-section', null,
+        el('summary.win-h.help-summary', { text: 'City sim' }),
+        el('p.lead', { text: 'New games default to the City sim play style, linking town growth, civic services, taxes, zoning and contracts.' }),
+        (() => {
+          const ul = el('ul.help-tips');
+          for (const [t, d] of citySimFor(hk)) ul.appendChild(el('li', null, el('b', { text: t + '. ' }), d));
+          return ul;
         })(),
       ));
 

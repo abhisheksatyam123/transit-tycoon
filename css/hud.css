@@ -5,7 +5,11 @@
  * by top:auto here (this file is later in the cascade, same specificity).
  */
 
-/* desktop / tablet: centred, never reaching the minimap (240px clearance each side) */
+/* desktop / tablet: centred, never reaching the minimap (~220px wide) at the right.
+ * B4: the old 720px cap made scrollWidth (up to ~990px with all six pills) exceed
+ * clientWidth, so the rightmost pills were clipped behind a hidden scrollbar.
+ * Let the strip use the space between the viewport edges, and wrap pills onto a
+ * second row (anchored to the bottom) instead of clipping them on narrow desktops. */
 #city-hud {
   top: auto;
   bottom: 10px;
@@ -13,9 +17,11 @@
   transform: translateX(-50%);
   right: auto;
   width: max-content;
-  max-width: min(720px, calc(100vw - 2 * 240px));
-  flex-wrap: nowrap;
-  justify-content: flex-start;
+  /* centred: at most (viewport - 2 * 228px), i.e. 10px clear of the minimap on the right */
+  max-width: calc(100vw - 456px);
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 4px;
   box-sizing: border-box;
 }
 #city-hud .city-pill {
@@ -32,25 +38,32 @@
     transform: none;
     width: auto;
     max-width: none;
+    /* B4: tablets clipped too (e.g. 800px: scrollWidth 852 vs clientWidth 580) */
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
   }
 }
 
-/* phones: minimap (~116px) sits bottom-right, so the HUD floats above it at full width.
- * Only a prioritised subset is shown (time+weather, happiness, cars); research,
- * supply and worker pills would overflow the strip off the right edge. */
+/* phones: the minimap (~120px tall incl. layer tabs) sits bottom-right, so the HUD floats above it (bottom 164px
+ * clears its top edge at 844px tall) at full width. Only a prioritised subset is shown (time+weather, happiness,
+ * R/C/I demand, cars); research and supply pills would overflow the strip off the right edge. */
 @media (max-width: 640px) {
   #city-hud {
     left: 50%;
     right: auto;
-    bottom: 104px;
+    bottom: 164px;
     transform: translateX(-50%);
     width: max-content;
     max-width: calc(100vw - 16px);
     gap: 4px;
     padding: 3px 6px;
+    /* phones keep the original single-row, prioritised subset (390px fits exactly) */
+    flex-wrap: nowrap;
   }
-  #city-hud > .city-pill:nth-child(3),
-  #city-hud > .city-pill:nth-child(4) { display: none; }
+  /* children: clock, happy, R/C/I, R&D, supply, cars: hide R&D and supply */
+  #city-hud > .city-pill:nth-child(4),
+  #city-hud > .city-pill:nth-child(5) { display: none; }
   #city-hud .city-pill {
     padding: 3px 6px;
     gap: 3px;
@@ -79,4 +92,4 @@
 /* lead: HUD sits below floating windows (#windows z 10); toasts float above the bottom HUD */
 #city-hud { z-index: 9; }
 #toasts { bottom: 56px; }
-@media (max-width: 640px) { #toasts { bottom: 146px; } }
+@media (max-width: 640px) { #toasts { bottom: 200px; } } /* above the HUD strip (bottom 164px) */

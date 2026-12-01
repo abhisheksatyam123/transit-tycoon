@@ -7,7 +7,7 @@ import { date, money } from '../format.js';
 import { OBJECTIVE_TYPES } from '../../simulation/objective.js';
 import { mapgenOptions } from '../../simulation/game.js';
 import { greyscaleFromPixels, heightsForMap, HEIGHTMAP_LEVELS, HEIGHTMAP_ROTATIONS } from '../../simulation/heightmap.js';
-import { loadNewGameSettings, newGameMapgenSelection, saveNewGameMapgen, saveNewGameSetting } from '../newGamePrefs.js';
+import { loadNewGameSettings, newGameMapgenSelection, saveNewGameMapgen, saveNewGameSetting, loadPlayStyle, savePlayStyle, playStyleSettings } from '../newGamePrefs.js';
 import { DEFAULT_SETTINGS } from '../../simulation/settings.js';
 import { COMPANY_COLOURS, DEFAULT_PLAYER_COLOUR } from '../../simulation/companyColour.js';
 import { logger } from '../logger.js';
@@ -135,14 +135,18 @@ export function openNewGame(app) {
         el('option', { value: 'default', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
       const eras = /** @type {HTMLSelectElement} */ (el('select.input', null,
         el('option', { value: 'default', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
-      const traffic = /** @type {HTMLSelectElement} */ (el('select.input', null,
-        el('option', { value: 'off', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
+      // Play style: 'city' turns on environment, events, contracts and happiness-driven growth
+      const style = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Play style',
+        title: 'City sim: noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster. Classic: transport only. Republic: state economy without rivals, subsidies, or autonomous town growth.' },
+        el('option', { value: 'city', text: 'City sim (recommended)' }),
+        el('option', { value: 'classic', text: 'Classic transport' }),
+        el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' })));
+      style.value = loadPlayStyle();
       const largeHouses = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', checked: !!remembered.largeHouses, 'aria-label': 'Large houses' }));
       // Initial values follow the remembered Settings-window choices (carried over on start)
       extra.value = remembered.extraIndustries ? 'on' : 'default';
       farms.value = remembered.farmFields ? 'on' : 'default';
       eras.value = remembered.buildingEras ? 'on' : 'default';
-      traffic.value = 'off'; // townTraffic default off (no remembered pref for this key)
       ai.value = String(remembered.aiCompanies || 0);
       // T34 map generator options (OpenTTD genworld): default values reproduce the classic map
       const sel = (opts) => /** @type {HTMLSelectElement} */ (el('select.input', null, ...opts.map(([v, t]) => el('option', { value: v, text: t }))));
@@ -237,7 +241,7 @@ export function openNewGame(app) {
       const adv = el('details.newgame-adv', null, el('summary', { text: 'Scenario options' }),
         field('Objective', objType), field('Target', objTarget), field('Years', objYears),
         field('Max loan', maxLoan), field('Inflation', infl), field('Payment %', pay), field('Breakdowns', brk),
-        field('Extra industries', extra), field('Farm fields', farms), field('Building eras', eras), field('Town traffic', traffic), field('AI competitors', ai), field('Company colour', colourSel),
+        field('Extra industries', extra), field('Farm fields', farms), field('Building eras', eras), field('AI competitors', ai), field('Company colour', colourSel),
         el('label.field', null, el('span.field-label', { text: 'Large houses' }), largeHouses),
         field('Terrain', mgTerrain), field('Sea level', mgSea), field('Rivers', mgRivers), field('Cliffs', mgCliffs), field('Lakes', mgLakes), field('Mountain style', mgMountain), field('Smoothness', mgSmooth), field('Variety distribution', mgVariety),
         field('Town density', mgTowns), field('Town roads', mgLayout), field('Industry density', mgInd),
@@ -259,6 +263,7 @@ export function openNewGame(app) {
       body.append(
         field('Scenario', scenario),
         desc,
+        field('Play style', style),
         field('Seed', el('span.inline', null, seed, dice)),
         field('Map size', size),
         field('Map height', heightSel),
@@ -284,7 +289,9 @@ export function openNewGame(app) {
         const objective = newGameObjective(objType.value, objTarget.value, objYears.value, sc && sc.defaults && sc.defaults.objective);
         if (objective) opts.objective = objective;
         if (Number(maxLoan.value) > 0) opts.maxLoan = Number(maxLoan.value);
-        const settings = {};
+        // Play style (random worlds only: scenarios set up their own systems, and Moscow keeps its day-0 snapshot)
+        savePlayStyle(style.value);
+        const settings = !sc || sc.id === 'random' ? playStyleSettings(style.value) : {};
         if (infl.value === 'off') settings.inflation = false;
         if (Number(pay.value) > 0) settings.cargoPaymentPercent = Number(pay.value);
         if (brk.value !== 'default') settings.breakdowns = brk.value;
@@ -294,7 +301,6 @@ export function openNewGame(app) {
         else if (remembered.farmFields) settings.farmFields = false;
         if (eras.value === 'on') settings.buildingEras = true; // gap #31b opt-in
         else if (remembered.buildingEras) settings.buildingEras = false;
-        if (traffic.value === 'on') settings.townTraffic = true; // explicit on at new-game; default off
         if (largeHouses.checked) settings.largeHouses = true; // remembered via Settings; unticking overrides a remembered on
         else if (remembered.largeHouses) settings.largeHouses = false;
         if (Number(ai.value) > 0) settings.aiCompanies = Number(ai.value); // gap #25: only when > 0

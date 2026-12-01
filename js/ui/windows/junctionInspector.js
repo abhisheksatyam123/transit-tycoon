@@ -10,6 +10,7 @@ import {
   configureTrafficLight,
   syncTrafficLightCorridor,
 } from '../../simulation/trafficSignals.js';
+import { TURN_LEFT, TURN_ALL } from '../../simulation/laneControl.js';
 
 const CONTROL_LABELS = {
   none: 'None',
@@ -158,10 +159,12 @@ export function openJunctionInspector(app, x, y) {
           const g = app.game;
           if (!g || typeof g.setTurnRestriction !== 'function') return;
           const info = getJunctionInfo(g.state, x, y);
-          const cur = Boolean(info && info.turnRestrictions && info.turnRestrictions[dir]);
-          const res = g.setTurnRestriction(x, y, dir, !cur);
+          const mask = info?.turnRules?.[dir] ?? TURN_ALL;
+          const nextMask = mask ^ TURN_LEFT;
+          const res = g.setTurnRestriction(x, y, dir, nextMask);
+          const restricted = (nextMask & TURN_LEFT) === 0;
           if (res && !res.ok && res.error) setText(statusLine, res.error);
-          else setText(statusLine, `${label} approach left turn ${!cur ? 'restricted' : 'allowed'}`);
+          else setText(statusLine, `${label} approach left turn ${restricted ? 'restricted' : 'allowed'}`);
         });
         turnBtns[dir] = btn;
         turnRow.append(btn);
@@ -228,7 +231,8 @@ export function openJunctionInspector(app, x, y) {
         turnSection.style.display = hasTurnApi ? '' : 'none';
         if (hasTurnApi) {
           for (const [dir, btn] of Object.entries(turnBtns)) {
-            const restricted = Boolean(info.turnRestrictions && info.turnRestrictions[dir]);
+            const mask = info.turnRules?.[dir] ?? TURN_ALL;
+            const restricted = (mask & TURN_LEFT) === 0;
             btn.classList.toggle('active', restricted);
           }
         }

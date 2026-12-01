@@ -150,7 +150,7 @@ export function openVehicleDetail(app, id) {
       const refitBtn = el('button.btn.sm', { type: 'button', text: 'Refit' });
       const refitNote = el('span.muted.small');
       const v0 = app.findVehicle(id);
-      const cargos = v0 ? refitCargos(v0) || [] : [];
+      const cargos = v0 ? refitCargos(v0, g().state) || [] : [];
       for (const c of cargos) refitSel.appendChild(el('option', { value: c, text: cargoName(c) }));
       refitSel.disabled = cargos.length < 2;
       refitBtn.addEventListener('click', () => {

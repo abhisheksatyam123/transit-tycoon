@@ -17,7 +17,6 @@ import { lm3dFronts, lm3dOverlayBuckets, drawLm3dGround, drawLm3dObjects, invali
 import { drawAircraftLayer, pruneAir } from './layers/air.js';
 import { groundedAirOffset } from './layers/airGround.js';
 import { drawDisasters } from './layers/disasters.js'; // disasters setting (procedural sprites)
-import { drawCar, drawTrafficHeat, interpolateCars } from './layers/traffic.js';
 import { drawEnvironmentOverlay } from './layers/environmentOverlay.js';
 import { drawCityBuildings } from './layers/cityBuildings.js';
 import { drawPlacementPreview } from './layers/placementPreview.js';
@@ -28,9 +27,10 @@ import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawLivingCity } from './layers/livingCity.js';
 import { drawAtmosphereOverlay } from './layers/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
+import { drawPreviewGhost } from './layers/buildGhost.js';
 import { createOverlayState, drawOverlays, drawUnderlays, tileDiamond, drawLabel, FloatingTexts } from './layers/overlays.js';
 import { OVERLAY, setPlayerColour } from './palette.js';
-import { roadSideSign } from '../config/traffic.js';
+import { roadSideSign } from '../config/roadSide.js';
 import { getSetting } from '../simulation/settings.js';
 import { Smoke } from './particles.js';
 import { drawBubbles } from './bubbles.js';
@@ -100,12 +100,10 @@ export class Renderer {
     this.segScreen = [];
     /** reused picking records (segScreen.length is reset each frame; only the last frame is read) */
     this._segPool = [];
-    /** reusable out-param for tileCenterScreenInto in the per-segment/per-car loops */
+    /** reusable out-param for tileCenterScreenInto in the per-segment loops */
     this._tp = { x: 0, y: 0 };
     /** reused set for the aircraft prune pass (one per frame before) */
     this._airSeen = new Set();
-    /** @type {any[][]} traffic cars bucketed by diagonal */
-    this.carBuckets = [];
     /** @type {any[]} aircraft segments (drawn after the map pass) */
     this.airSegs = [];
     this.setGame(game);
@@ -151,8 +149,7 @@ export class Renderer {
     setToylandClimate(isToyland(game.state), m);
     // the climate's own ground pack (arctic / tropic / toyland) loads on demand; temperate loads none
     ensureClimatePack(isArctic(game.state) ? 'arctic' : isTropic(game.state) ? 'tropic' : isToyland(game.state) ? 'toyland' : null);
-    this.carBuckets = [];
-    for (let i = 0; i < m.width + m.height; i++) { this.buckets.push([]); this.carBuckets.push([]); }
+    for (let i = 0; i < m.width + m.height; i++) this.buckets.push([]);
   }
 
   /** Resize backing store to the element's CSS size × devicePixelRatio. */
@@ -346,21 +343,6 @@ export class Renderer {
     }
   }
 
-  /** Bucket traffic cars by diagonal (x+y); reuses the bucket arrays. */
-  collectCars() {
-    const b = this.carBuckets;
-    for (let i = 0; i < b.length; i++) b[i].length = 0;
-    if (typeof this.game.trafficCars !== 'function') return;
-    const raw = this.game.trafficCars();
-    if (!raw || !raw.length) return;
-    const cars = interpolateCars(raw, this.game.state.tick, performance.now());
-    const last = b.length - 1;
-    for (const car of cars) {
-      const d = Math.max(0, Math.min(last, Math.ceil(car.fx + car.fy - 0.001)));
-      b[d].push(car);
-    }
-  }
-
   /**
    * Draw a frame.
    * @param {number} dt seconds since last frame
@@ -411,10 +393,9 @@ export class Renderer {
     const lmFronts = lm3dFronts(map), lmLate = [];
     for (const f of lmFronts) {
       const p = { x: (f.x - f.y) * HALF_W, y: (f.x + f.y) * HALF_H - this.heights.centerH(f.x, f.y) * HEIGHT_STEP };
-      drawLm3dGround(ctx, f.id, f.x, f.y, p.x, p.y, r);
+      drawLm3dGround(ctx, f.id, f.x, f.y, p.x, p.y, r, map.crop);
       if (f.x < range.x0 || f.x > range.x1 || f.y < range.y0 || f.y > range.y1) lmLate.push([f, p]);
     }
-    if (this.overlay.trafficHeat) drawTrafficHeat(ctx, this.game, this.heights, range);
     drawTrafficControl(ctx, this.game, this.heights, range);
     drawConstructionSites(ctx, this.game, this.heights, range);
     if (this.overlay.bottlenecks) drawBottlenecks(ctx, this.game, this.heights, range);
@@ -426,9 +407,6 @@ export class Renderer {
 
     const tr = loadTransparency(); // null when every transparency toggle is off (renderer/transparency.js)
     const ca = catenaryAlpha(tr); // OpenTTD TO_CATENARY (UI only): overhead wires fade together
-    const showCars = this.overlay.trafficCars !== false;
-    if (showCars) this.collectCars();
-
     // TY: toyland industry ground is the lowest layer: draw it for every visible industry tile first, so the
     // buildings of the object pass below are never painted over by the ground of a later diagonal (OTTD)
     toylandState.groundDone = false;
@@ -469,16 +447,6 @@ export class Renderer {
           this.vfx.segment(this.smoke, s, p.x, p.y, smokeOn);
         }
       }
-      // road traffic on this diagonal
-      if (showCars) {
-        const cb = this.carBuckets[d];
-        for (let i = 0; i < cb.length; i++) {
-          const car = cb[i];
-          const p = this.tileCenterScreenInto(car.fx, car.fy, this._tp);
-          if (p.x < r.x0 || p.x > r.x1 || p.y < r.y0 || p.y > r.y1 + 140) continue;
-          drawCar(ctx, car, p.x, p.y);
-        }
-      }
       // static objects
       for (let x = xa; x <= xb; x++) {
         const y = d - x;
@@ -489,8 +457,8 @@ export class Renderer {
         wx = x; wy = y;
         const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
         if (lb && lb.lm3d) { // ensemble sprites are wide: never culled by their front tile position
-          if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r);
-          if (lb.front) drawLm3dObjects(ctx, lb.id, x, y, sx, sy, r);
+          if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r, map.crop);
+          if (lb.front) drawLm3dObjects(ctx, lb.id, x, y, sx, sy, r, map.crop);
           continue;
         }
         if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 160 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined)) {
@@ -526,12 +494,12 @@ export class Renderer {
           drawSignalPost(ctx, sx, sy, !!(state.resv && state.resv[y * W + x] !== undefined), typeof tile.signal === 'object' ? tile.signal.type : 'block', typeof tile.signal === 'object' ? tile.signal.dir : 0, signalPostSideSign.value);
           if (fa !== 1) ctx.globalAlpha = 1;
         }
-        if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r);
+        if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r, map.crop);
       }
     }
 
     toylandState.groundDone = false;
-    for (const [f, p] of lmLate) drawLm3dObjects(ctx, f.id, f.x, f.y, p.x, p.y, r);
+    for (const [f, p] of lmLate) drawLm3dObjects(ctx, f.id, f.x, f.y, p.x, p.y, r, map.crop);
     if (this.showMetro) drawMetroOverlay(ctx, this, range);
     // aircraft: above the whole map pass (shadow on the ground, body lifted by altitude)
     if (this.airSegs.length) {
@@ -551,7 +519,10 @@ export class Renderer {
     this.smoke.draw(ctx, dt);
     // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
     drawBubbles(ctx, toylandState.on ? toylandState.pack : null, dt);
-    drawOverlays(ctx, map, this.overlay);
+    // Build/remove preview: exact plan tiles when the dry run carries `plan` (layers/buildGhost.js); otherwise the
+    // road drag ghost (layers/roadGhost.js); other tools keep the tile diamonds.
+    const ghostOn = !!this.overlay.preview && drawPreviewGhost(ctx, map, this.heights, this.overlay.preview, range);
+    drawOverlays(ctx, map, ghostOn ? { ...this.overlay, preview: null } : this.overlay);
     drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr, dpr: this.dpr });
     // screen-space labels and floating texts: last, always above landmarks/vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);

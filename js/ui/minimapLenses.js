@@ -4,23 +4,25 @@
  * canvas overlay rendering, and a compact lens selector bar for the minimap.
  */
 import { el } from './dom.js';
+import { featureItemShown } from './featureUi.js';
 
 /** Ordered list of supported minimap lens IDs. */
-export const MINIMAP_LENSES = ['default', 'metro', 'traffic', 'zones', 'environment'];
+export const MINIMAP_LENSES = ['default', 'metro', 'zones', 'environment'];
+
+/** Lenses the player can pick now: the metro lens waits for its feature flag (featureUi.js). */
+export function visibleMinimapLenses() {
+  return MINIMAP_LENSES.filter((id) => featureItemShown('lens:' + id));
+}
 
 /** Short button labels for each minimap lens. */
 export const MINIMAP_LENS_LABELS = {
   default: 'Map',
   metro: 'Metro',
-  traffic: 'Traffic',
   zones: 'Zones',
   environment: 'Env',
 };
 
 const SHORTAGE_COLOR = '#f59e0b';
-const JAM_COLOR = '#ef4444';
-const JAM_LOAD_THRESHOLD = 0.65;
-const TRAFFIC_HEAT_THRESHOLD = 0.25;
 
 const ZONE_COLORS = {
   R: 'rgba(16, 185, 129, 0.8)',
@@ -30,8 +32,8 @@ const ZONE_COLORS = {
 
 /**
  * Per-state cache for `collectMinimapAlerts(state, maxAlerts)` to avoid rescanning
- * `state.traffic.load` across all `W × H` tiles on every frame when tick/shortages are unchanged.
- * @type {WeakMap<object, {tick:any, maxAlerts:number, shortagesLen:number, alerts:Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>}>}
+ * the tiles on every frame when tick/shortages are unchanged.
+ * @type {WeakMap<object, {tick:any, maxAlerts:number, shortagesLen:number, alerts:Array<{x:number, y:number, kind:'shortage', label:string, color:string}>}>}
  */
 const _alertsCache = new WeakMap();
 
@@ -78,12 +80,12 @@ function resolveShortageOrigin(shortage, byId, byBuildingId, usedBuildings) {
 }
 
 /**
- * Collect deterministic alert pins for the minimap (factory shortages and road traffic jams).
+ * Collect deterministic alert pins for the minimap (factory shortages).
  * Pure read-only helper — never mutates `state`.
  *
  * @param {any} state game state
  * @param {number} [maxAlerts=12] maximum number of alerts returned
- * @returns {Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>}
+ * @returns {Array<{x:number, y:number, kind:'shortage', label:string, color:string}>}
  */
 export function collectMinimapAlerts(state, maxAlerts = 12) {
   if (!state || typeof state !== 'object' || !state.map) return [];
@@ -102,7 +104,7 @@ export function collectMinimapAlerts(state, maxAlerts = 12) {
     return cached.alerts;
   }
 
-  /** @type {Array<{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}>} */
+  /** @type {Array<{x:number, y:number, kind:'shortage', label:string, color:string}>} */
   const alerts = [];
   const seenKeys = new Set();
 
@@ -146,41 +148,6 @@ export function collectMinimapAlerts(state, maxAlerts = 12) {
     }
   }
 
-  // 2. Top congested road tiles from state.traffic?.load (above 0.65)
-  if (alerts.length < limit) {
-    const load = state.traffic && state.traffic.load;
-    const W = state.map.width | 0;
-    const H = state.map.height | 0;
-    const tiles = state.map.tiles;
-    if (load && W > 0 && H > 0 && Array.isArray(tiles)) {
-      /** @type {Array<{idx:number, load:number}>} */
-      const jams = [];
-      const n = Math.min(tiles.length, load.length, W * H);
-      for (let i = 0; i < n; i++) {
-        const t = tiles[i];
-        if (!t || !t.road) continue;
-        const v = load[i] || 0;
-        if (v > JAM_LOAD_THRESHOLD) jams.push({ idx: i, load: v });
-      }
-      jams.sort((a, b) => (b.load - a.load) || (a.idx - b.idx));
-
-      for (let i = 0; i < jams.length && alerts.length < limit; i++) {
-        const j = jams[i];
-        const x = j.idx % W;
-        const y = Math.floor(j.idx / W);
-        const key = `jam:${x},${y}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        alerts.push({
-          x,
-          y,
-          kind: 'jam',
-          label: `Traffic jam (${Math.round(j.load * 100)}%)`,
-          color: JAM_COLOR,
-        });
-      }
-    }
-  }
 
   _alertsCache.set(state, { tick, maxAlerts: limit, shortagesLen, alerts });
   return alerts;
@@ -199,7 +166,7 @@ export function collectMinimapAlerts(state, maxAlerts = 12) {
  * @param {number} canvasW
  * @param {number} canvasH
  * @param {number} [hitRadiusPx=10]
- * @returns {{x:number, y:number, kind:'shortage'|'jam', label:string, color:string}|null}
+ * @returns {{x:number, y:number, kind:'shortage', label:string, color:string}|null}
  */
 export function hitTestMinimapAlert(state, lens, mx, my, canvasW, canvasH, hitRadiusPx = 10) {
   if (!state || !state.map) return null;
@@ -240,13 +207,12 @@ export function hitTestMinimapAlert(state, lens, mx, my, canvasW, canvasH, hitRa
 }
 
 /** True if tile represents a high-noise arterial/highway road. */
-function isHighNoiseRoad(tile, loadVal) {
+function isHighNoiseRoad(tile) {
   if (!tile || !tile.road) return false;
   return !!(
     tile.highway ||
     (tile.avenue && tile.avenue >= 2) ||
-    (tile.lanes && tile.lanes >= 4) ||
-    loadVal > 0.5
+    (tile.lanes && tile.lanes >= 4)
   );
 }
 
@@ -295,25 +261,6 @@ function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, can
       targetCtx.fillStyle = color;
       targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, mw, mh);
     }
-  } else if (activeLens === 'traffic') {
-    const load = state.traffic && state.traffic.load;
-    if (load) {
-      const lim = Math.min(n, load.length);
-      for (let i = 0; i < lim; i++) {
-        const t = tiles[i];
-        if (!t || !t.road) continue;
-        const v = load[i] || 0;
-        if (v <= TRAFFIC_HEAT_THRESHOLD) continue;
-        const x = i % W;
-        const y = Math.floor(i / W);
-        targetCtx.fillStyle = v > JAM_LOAD_THRESHOLD
-          ? 'rgba(239, 68, 68, 0.9)'
-          : v > 0.45
-            ? 'rgba(245, 158, 11, 0.85)'
-            : 'rgba(250, 204, 21, 0.78)';
-        targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
-      }
-    }
   } else if (activeLens === 'zones') {
     for (let i = 0; i < n; i++) {
       const t = tiles[i];
@@ -326,13 +273,11 @@ function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, can
       targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
     }
   } else if (activeLens === 'environment') {
-    const load = state.traffic && state.traffic.load;
     for (let i = 0; i < n; i++) {
       const t = tiles[i];
       if (!t) continue;
-      const loadVal = load ? (load[i] || 0) : 0;
       const factory = isPollutingFactory(t);
-      const noisyRoad = isHighNoiseRoad(t, loadVal);
+      const noisyRoad = isHighNoiseRoad(t);
       if (!factory && !noisyRoad) continue;
       const x = i % W;
       const y = Math.floor(i / W);
@@ -443,7 +388,7 @@ export function drawMinimapLensOverlay(ctx, state, lens, canvasW, canvasH, tick 
 }
 
 /**
- * Mount a compact lens toggle bar (`Map | Metro | Traffic | Zones | Env`) inside `minimapWrap`.
+ * Mount a compact lens toggle bar (`Map | Metro | Zones | Env`) inside `minimapWrap`.
  * Clicking a button updates `minimap.lens = id` and refreshes active styling.
  *
  * @param {HTMLElement|null} minimapWrap
@@ -452,8 +397,9 @@ export function drawMinimapLensOverlay(ctx, state, lens, canvasW, canvasH, tick 
  * @returns {{el:HTMLElement, buttons:Record<string,HTMLButtonElement>, getLens:()=>string, setLens:(id:string)=>string, destroy:()=>void}}
  */
 export function mountMinimapLensBar(minimapWrap, minimap, app) {
-  let activeLens = minimap && MINIMAP_LENSES.includes(minimap.lens) ? minimap.lens : 'default';
-  if (minimap && !MINIMAP_LENSES.includes(minimap.lens)) {
+  const lensOk = (id) => visibleMinimapLenses().includes(id);
+  let activeLens = minimap && lensOk(minimap.lens) ? minimap.lens : 'default';
+  if (minimap && !lensOk(minimap.lens)) {
     minimap.lens = activeLens;
   }
 
@@ -473,8 +419,9 @@ export function mountMinimapLensBar(minimapWrap, minimap, app) {
   const buttons = {};
 
   function applyActiveState() {
-    for (let i = 0; i < MINIMAP_LENSES.length; i++) {
-      const id = MINIMAP_LENSES[i];
+    const lenses = visibleMinimapLenses();
+    for (let i = 0; i < lenses.length; i++) {
+      const id = lenses[i];
       const btn = buttons[id];
       if (!btn) continue;
       const isActive = id === activeLens;
@@ -493,7 +440,7 @@ export function mountMinimapLensBar(minimapWrap, minimap, app) {
   }
 
   function setLens(id) {
-    const next = MINIMAP_LENSES.includes(id) ? id : 'default';
+    const next = visibleMinimapLenses().includes(id) ? id : 'default';
     activeLens = next;
     if (minimap) {
       minimap.lens = next;
@@ -509,8 +456,9 @@ export function mountMinimapLensBar(minimapWrap, minimap, app) {
     return next;
   }
 
-  for (let i = 0; i < MINIMAP_LENSES.length; i++) {
-    const id = MINIMAP_LENSES[i];
+  const lensIds = visibleMinimapLenses();
+  for (let i = 0; i < lensIds.length; i++) {
+    const id = lensIds[i];
     const btn = /** @type {HTMLButtonElement} */ (el('button.minimap-lens-btn', {
       type: 'button',
       text: MINIMAP_LENS_LABELS[id],

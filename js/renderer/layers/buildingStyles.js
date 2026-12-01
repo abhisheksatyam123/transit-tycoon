@@ -966,6 +966,17 @@ const STYLE_RENDERERS = {
   warehouse: drawStyleWarehouse,
   tech_fab: drawStyleTechFab,
   workshop: drawStyleWorkshop,
+  distribution_office: drawStyleWorkshop, // R4.1 logistics office (reuses the workshop look)
+  coal_power_plant: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#f59e0b'), // R9 power plant
+  substation: drawStyleWorkshop, // R9 substation (reuses the workshop look)
+  water_pump: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#0ea5e9'), // R10 water pump
+  water_tower: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#38bdf8'), // R10 water tower
+  sewage_plant: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#22d3ee'), // R10 sewage plant
+  police_station: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#2563eb'), // R8 police (blue)
+  fire_station: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#dc2626'), // R8 fire (red)
+  fuel_depot: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#f59e0b'), // R11 fuel depot (amber)
+  fuel_refinery: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#a16207'), // R11 fuel refinery
+  customs_house: (ctx, fp, meta, opts) => drawStyleHeavyPlant(ctx, fp, meta, opts, '#0ea5e9'), // R12 customs house
   bakery: drawStyleBakery,
   villa: drawStyleVilla,
   duplex: drawStyleDuplex,

@@ -7,6 +7,7 @@ import { blit } from '../sprites/canvas.js';
 import { packActive } from '../pack/state.js';
 import { drawPackAircraft } from '../pack/vehicles.js';
 import { MODEL_BY_ID } from '../../config/vehicles.js';
+import { vehicleStyle, vehicleSvgReady } from '../svg/vehicleSvg.js';
 
 /** True for a helicopter model id. */
 function isHeliModel(id) {
@@ -56,6 +57,7 @@ export function pruneAir(seen) {
  */
 export function drawAircraftLayer(ctx, segs, toScreen, selV) {
   segs.sort((a, b) => a.x + a.y - (b.x + b.y));
+  const vec = vehicleStyle() === 'vector' && vehicleSvgReady();
   for (const s of segs) {
     const p = toScreen(s.x, s.y);
     const h = airHeading(s);
@@ -73,6 +75,8 @@ export function drawAircraftLayer(ctx, segs, toScreen, selV) {
       ctx.stroke();
     }
     // s._gc: group livery (renderer.js; undefined = default colours). Helicopters have no OpenGFX sprite in the atlas: always the procedural rotor model
-    if (!(packActive() && !isHeliModel(s._model) && drawPackAircraft(ctx, s._model, h, p.x, p.y - alt * ALT_PX, s._gc))) blit(ctx, aircraftSprite(s._model, h, lv, false, s._gc), p.x, p.y - alt * ALT_PX);
+    // vector style: the outlined procedural model wins over the OpenGFX pack (same precedence as the other vector art)
+    if (vec) blit(ctx, aircraftSprite(s._model, h, lv, false, s._gc, true), p.x, p.y - alt * ALT_PX);
+    else if (!(packActive() && !isHeliModel(s._model) && drawPackAircraft(ctx, s._model, h, p.x, p.y - alt * ALT_PX, s._gc))) blit(ctx, aircraftSprite(s._model, h, lv, false, s._gc), p.x, p.y - alt * ALT_PX);
   }
 }

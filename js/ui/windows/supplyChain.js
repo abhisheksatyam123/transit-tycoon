@@ -291,16 +291,16 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
       const selectTech = (tech, availableRp) => {
         const g = app.game;
         if (!g || typeof g.selectResearch !== 'function') return;
-        const run = () => g.selectResearch(tech.id);
-        const res = typeof app.exec === 'function' ? app.exec(run) : run();
+        const res = g.selectResearch(tech.id);
+        const ok = typeof app.exec === 'function' ? app.exec(res) === true : !!(res && res.ok);
         const instant = availableRp >= (Number(tech.cost) || 0);
-        if (res && res.ok === false) {
-          app.toast?.(res.error || `Cannot research ${tech.name}`, 'warn');
-        } else {
+        if (ok) {
           app.toast?.(
             instant ? `Unlocked ${tech.name}` : `Researching ${tech.name}`,
             instant ? 'good' : 'info',
           );
+        } else if (typeof app.exec !== 'function') {
+          app.toast?.((res && res.error) || `Cannot research ${tech.name}`, 'warn');
         }
         refresh();
       };

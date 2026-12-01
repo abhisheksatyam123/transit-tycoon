@@ -79,12 +79,13 @@ export function openTitleMenu(app, opts = {}) {
     const req = sc.id === 'moscow' ? MOSCOW_REQUEST : { ...sc.defaults, scenario: sc.id, seed: 1 };
     const label = sc.id === 'moscow' ? 'Moscow scenario' : sc.name;
     const hint = sc.id === 'moscow' ? 'Real-OSM Moscow with staged goals' : sc.description;
-    rows.push(btn(label, hint, replacing(async () => {
-      const game = await runWithLoading(buildingLabel(sc.id), () => createGameFast(req, app.GameClass));
+    const start = (r) => replacing(async () => {
+      const game = await runWithLoading(buildingLabel(sc.id), () => createGameFast(r, app.GameClass));
       app.setGame(game);
       app.announceScenario(game);
       maybeOpenGoals(app, game);
-    })));
+    });
+    rows.push(btn(label, hint, start(req)));
   }
   rows.push(btn('Load game', 'Load a saved game', then(() => app.open('load'))));
   rows.push(btn('Hall of fame', 'Top 10 finished games per scenario (this browser)', then(() => app.open('hallOfFame'))));

@@ -366,19 +366,6 @@ export function drawPackSegment(ctx, seg, sx, sy, fill) {
 }
 
 /**
- * Draw one traffic car from its heading (traffic.js drawCar). Cars use OpenTTD small vehicles.
- * @param {CanvasRenderingContext2D} ctx
- * @param {{id?:number, dir:number, ang?:number}} car
- * @param {number} sx
- * @param {number} sy
- * @returns {boolean} true when drawn from the pack
- */
-export function drawPackCar(ctx, car, sx, sy) {
-  const dir = car.ang !== undefined ? dirFromAng(car.ang) : dirFromBit(car.dir);
-  return drawPackVehicle(ctx, 'car', '', dir, sx, sy, { id: car.id | 0, colour: vehicleColour(undefined, car.id | 0) });
-}
-
-/**
  * Draw one aircraft body at altitude (air.js). h is the aircraft heading index (0 = +x, 45 deg steps).
  * @param {CanvasRenderingContext2D} ctx
  * @param {string} model aircraft model id (ac_*)

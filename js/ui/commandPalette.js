@@ -4,17 +4,18 @@
  */
 import { el, clear } from './dom.js';
 import { CITY_BUILDINGS } from '../config/cityBuildings.js';
-import { MINIMAP_LENSES, MINIMAP_LENS_LABELS } from './minimapLenses.js';
+import { visibleMinimapLenses, MINIMAP_LENS_LABELS } from './minimapLenses.js';
 import { buildAnalyticsCsv, buildAnalyticsJsonReport, downloadTextFile } from './analyticsExport.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
 
 /** Canonical window entries indexed by the command palette. */
 const PALETTE_WINDOWS = [
   { id: 'cityAnalytics', title: 'Analytics', subtitle: 'City KPIs, population & economy charts', keywords: ['window', 'analytics', 'kpi', 'stats', 'charts', 'city'] },
+  { id: 'trade', title: 'Customs & Trade', subtitle: 'Hard currency, export & import prices, trade balance (Customs setting)', keywords: ['window', 'customs', 'trade', 'export', 'import', 'prices', 'currency'] },
+  { id: 'budget', title: 'State Budget', subtitle: 'Monthly ledger, wages, retail, loans in both currencies (State budget setting)', keywords: ['window', 'budget', 'state', 'wages', 'ledger', 'loan', 'bankrupt'] },
   { id: 'supplyChain', title: 'Supply & Tech', subtitle: 'Supply chain stockpiles, factories & research tree', keywords: ['window', 'supply', 'tech', 'research', 'r&d', 'chain', 'science'] },
   { id: 'simWorkers', title: 'Parallel Workers', subtitle: 'Background worker threads & simulation telemetry', keywords: ['window', 'workers', 'parallel', 'threads', 'performance'] },
   { id: 'construction', title: 'Construction Hub', subtitle: 'Build roads, zones, depots & city buildings', keywords: ['window', 'construction', 'hub', 'build', 'city', 'buildings'] },
-  { id: 'traffic', title: 'Traffic', subtitle: 'Road congestion, intersections & traffic overview', keywords: ['window', 'traffic', 'roads', 'congestion', 'cars'] },
   { id: 'goals', title: 'Goals', subtitle: 'Active milestones, objectives & rewards', keywords: ['window', 'goals', 'objectives', 'milestones', 'quests'] },
   { id: 'finances', title: 'Finances', subtitle: 'Company income, expenses, loans & balance sheet', keywords: ['window', 'finances', 'money', 'budget', 'loan', 'bank'] },
   { id: 'vehicles', title: 'Vehicles', subtitle: 'Fleet list for trains, buses, trucks, ships & aircraft', keywords: ['window', 'vehicles', 'fleet', 'trains', 'buses', 'trucks'] },
@@ -23,7 +24,6 @@ const PALETTE_WINDOWS = [
 const LENS_KEYWORDS = {
   default: ['minimap', 'lens', 'map', 'default', 'terrain', 'overview'],
   metro: ['minimap', 'lens', 'metro', 'rail', 'transit', 'subway', 'lines'],
-  traffic: ['minimap', 'lens', 'traffic', 'congestion', 'heat', 'roads'],
   zones: ['minimap', 'lens', 'zones', 'zoning', 'residential', 'commercial', 'industrial'],
   environment: ['minimap', 'lens', 'env', 'environment', 'noise', 'pollution', 'ecology'],
 };
@@ -107,8 +107,9 @@ export function collectCommandPaletteItems(app) {
   }
 
   // 2. Minimap Lenses
-  for (let i = 0; i < MINIMAP_LENSES.length; i++) {
-    const lensId = MINIMAP_LENSES[i];
+  const lenses = visibleMinimapLenses(); // metro lens only while its feature flag is on
+  for (let i = 0; i < lenses.length; i++) {
+    const lensId = lenses[i];
     const label = MINIMAP_LENS_LABELS[lensId] || lensId;
     items.push({
       id: `lens:${lensId}`,

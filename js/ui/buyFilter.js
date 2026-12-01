@@ -67,14 +67,19 @@ export function sortModels(models, key, dir = 1) {
     .map((x) => x.m);
 }
 
+/** Default cargo list of a model (the static `cargos` array). */
+const staticCargos = (m) => (m && m.cargos) || [];
+
 /**
  * Cargo ids the models can carry, sorted, for the filter dropdown.
  * @param {any[]} models
+ * @param {(m:any)=>string[]} [cargosOf] cargo list per model; defaults to the static `cargos` (identical
+ *   result), the window passes refit.js effectiveCargos so the supply-only cargos appear when the setting is on
  * @returns {string[]}
  */
-export function cargoFilterOptions(models) {
+export function cargoFilterOptions(models, cargosOf = staticCargos) {
   const set = new Set();
-  for (const m of models) for (const c of (m && m.cargos) || []) set.add(c);
+  for (const m of models) for (const c of cargosOf(m) || []) set.add(c);
   return [...set].sort();
 }
 
@@ -82,11 +87,12 @@ export function cargoFilterOptions(models) {
  * Models that can carry `cargo`. BUY_FILTER_ALL keeps every model (the same list as before).
  * @param {any[]} models
  * @param {string} cargo
+ * @param {(m:any)=>string[]} [cargosOf] cargo list per model (default: static `cargos`)
  * @returns {any[]}
  */
-export function filterModelsByCargo(models, cargo) {
+export function filterModelsByCargo(models, cargo, cargosOf = staticCargos) {
   if (!cargo) return models.slice();
-  return models.filter((m) => ((m && m.cargos) || []).includes(cargo));
+  return models.filter((m) => (cargosOf(m) || []).includes(cargo));
 }
 
 /**

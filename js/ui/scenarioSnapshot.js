@@ -7,6 +7,7 @@
 import { Game } from '../simulation/game.js';
 import { MAP_DEFAULTS } from '../simulation/constants.js';
 import { loadMoscowData, loadMoscowDataFor } from '../simulation/scenarios/moscowRegistry.js';
+import { currentFeatures } from '../config/features.js';
 import { logger } from './logger.js';
 
 export const SNAPSHOT_PATH = 'assets/scenarios/moscow-day0.json';
@@ -16,10 +17,13 @@ export const SNAPSHOT_REQUEST = Object.freeze({ scenario: 'moscow', seed: 1 });
 
 /**
  * True when opts asks for exactly the default Moscow game: no option other than scenario/seed
- * differs from its default (undefined or equal to MAP_DEFAULTS; no objective/settings/maxLoan).
+ * differs from its default (undefined or equal to MAP_DEFAULTS; no objective/settings/maxLoan), and every
+ * project feature flag is on (the snapshot was baked with all of them on).
  * @param {any} opts
  */
 export function isSnapshotRequest(opts) {
+  // the baked snapshot is the all-features-on build (no feature record in its meta): any switched-off feature means build live
+  if (Object.values(currentFeatures()).some((on) => on !== true)) return false;
   if (!opts || opts.scenario !== SNAPSHOT_REQUEST.scenario || opts.seed !== SNAPSHOT_REQUEST.seed) return false;
   for (const k of Object.keys(opts)) {
     if (k === 'scenario' || k === 'seed') continue;

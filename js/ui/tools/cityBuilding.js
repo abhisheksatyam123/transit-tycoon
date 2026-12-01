@@ -74,7 +74,7 @@ export function createCityBuildingTool(app) {
       if (!t) return;
       const staged = !!getSetting(app.game.state, 'stagedConstruction');
       const res = app.game.placeCityBuilding(buildingId, t.x, t.y, rot, { staged });
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res && res.ok) {
         const spec = getSpec();
         const w = res.building?.w ?? (rot === 1 && spec?.rotatable ? spec.h : spec?.w ?? 1);
@@ -168,10 +168,13 @@ export function createZoneTool(app, zoneType = 'R') {
       start = null;
       if (app.renderer?.overlay) app.renderer.overlay.preview = null;
       const res = app.game.paintZoneRect(s.x, s.y, t.x, t.y, currentZone);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res && res.ok) {
         const action = currentZone === null ? `Cleared ${res.painted}` : `Zoned ${res.painted} as ${zoneLabel(currentZone)}`;
         app.toast?.(action, 'info');
+        if (currentZone !== null && res.noRoad > 0) {
+          app.toast?.(`${res.noRoad} zoned tiles have no road access — zones only develop next to roads.`, 'info');
+        }
       }
       app.ui?.updateHint?.();
     },

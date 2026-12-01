@@ -5,7 +5,7 @@
  * 'tt.newGameMapgen': the New Game dialog's map-generator select choices (see below).
  */
 import { SETTING_META } from './settingsGroups.js';
-import { DEFAULT_SETTINGS } from '../simulation/settings.js';
+import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS } from '../simulation/settings.js';
 import { MAPGEN_DEFAULTS } from '../simulation/game.js';
 import { HEIGHTMAP_ROTATIONS } from '../simulation/heightmap.js';
 
@@ -177,4 +177,42 @@ export function carryOverNewGameSettings(opts, remembered) {
   if (!opts || opts.scenario === 'moscow' || opts.editor) return opts;
   const settings = { ...remembered, ...(opts.settings || {}) };
   return { ...opts, settings };
+}
+
+/** Browser key of the remembered play style ('city' | 'classic' | 'republic'). */
+export const PLAY_STYLE_KEY = 'tt.playStyle';
+/** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS). */
+export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic']);
+/** Play style used when none is remembered. */
+export const DEFAULT_PLAY_STYLE = 'city';
+
+/** @returns {'city'|'classic'|'republic'} the remembered play style, or the default */
+export function loadPlayStyle() {
+  try {
+    const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(PLAY_STYLE_KEY);
+    return PLAY_STYLES.includes(/** @type {any} */ (v)) ? /** @type {any} */ (v) : DEFAULT_PLAY_STYLE;
+  } catch {
+    return DEFAULT_PLAY_STYLE;
+  }
+}
+
+/** Remember the play style for the next New Game and first boot. Unknown values are ignored. */
+export function savePlayStyle(style) {
+  if (!PLAY_STYLES.includes(style)) return;
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(PLAY_STYLE_KEY, style);
+  } catch {
+    // storage unavailable: the choice still applies to this game
+  }
+}
+
+/**
+ * Game settings a play style adds to a random-world new game (a fresh copy; {} for 'classic').
+ * @param {string} style
+ * @returns {Record<string, boolean|number|string>}
+ */
+export function playStyleSettings(style) {
+  if (style === 'classic') return {};
+  if (style === 'republic') return { ...REPUBLIC_MODE_SETTINGS };
+  return { ...CITY_MODE_SETTINGS };
 }

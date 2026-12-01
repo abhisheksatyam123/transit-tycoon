@@ -12,6 +12,7 @@ import { presidentDisplayName, presidentFaceId, MAX_PRESIDENT_FACE_ID } from '..
 import { openRename } from '../rename.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
 import { rivalArchetype } from '../../simulation/aiCompanies.js';
+import { featureItemShown } from '../featureUi.js';
 
 /** Rows for the company window: the player first, then the rivals (pure, testable). */
 export function companyRows(state) {
@@ -88,6 +89,9 @@ function colourChooser(app) {
 
 /** Vehicle types of the colour scheme (cmdGroup.js TYPE_COLOUR_KEYS) with their labels. */
 const SCHEME_TYPES = [['rail', 'Trains & metro'], ['road', 'Buses & trucks'], ['tram', 'Trams'], ['air', 'Aircraft'], ['ship', 'Ships']];
+/** Colour rows for the feature-gated types only while their flag is on; the rail row drops 'metro' while it is off. */
+const schemeRows = () => SCHEME_TYPES.filter(([type]) => featureItemShown(type))
+  .map(([type, label]) => [type, type === 'rail' && !featureItemShown('metro') ? 'Trains' : label]);
 
 /**
  * Colour scheme (OpenLoco CompanyWindow colour scheme tab / OpenTTD livery, simplified): one swatch row per vehicle
@@ -102,7 +106,7 @@ function colourScheme(app) {
     const s = JSON.stringify(tc) + (app.game.state.company.colour || '');
     if (s === sig) return;
     sig = s;
-    const rows = SCHEME_TYPES.map(([type, label]) => {
+    const rows = schemeRows().map(([type, label]) => {
       const cur = tc[type] || null;
       const set = (hex) => { app.exec(app.game.setTypeColour(type, hex), { sound: 'click' }); app.wm.updateAll(); };
       return el('div.colour-row', { style: { display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center', margin: '2px 0' } },

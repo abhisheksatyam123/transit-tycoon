@@ -84,7 +84,7 @@ function drawHeatDiamond(ctx, x, y, h, fill) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {object} state game state (or `{ state }` game wrapper)
  * @param {object|null} cam Camera instance with `visibleTileRange()` (optional if `opts.range` is given)
- * @param {{enabled?:boolean,mode?:'both'|'noise'|'pollution',opacity?:number,envMap?:object,carCounts?:any,heights?:any,range?:{x0:number,x1:number,y0:number,y1:number}}} [opts={}]
+ * @param {{enabled?:boolean,mode?:'both'|'noise'|'pollution',opacity?:number,envMap?:object,heights?:any,range?:{x0:number,x1:number,y0:number,y1:number}}} [opts={}]
  */
 export function drawEnvironmentOverlay(ctx, state, cam, opts = {}) {
   if (!ctx || opts.enabled === false) return;
@@ -96,7 +96,7 @@ export function drawEnvironmentOverlay(ctx, state, cam, opts = {}) {
   const H = map.height;
   const mode = opts.mode || 'both';
   const opacity = opts.opacity != null ? opts.opacity : 1;
-  const env = opts.envMap || computeEnvironmentMap(simState, opts.carCounts || null);
+  const env = opts.envMap || computeEnvironmentMap(simState);
   if (!env || env.width !== W || env.height !== H) return;
 
   const range = opts.range || (cam && typeof cam.visibleTileRange === 'function'

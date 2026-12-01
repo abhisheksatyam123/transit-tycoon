@@ -23,7 +23,6 @@ import { openVehicleDetail } from './vehicleDetail.js';
 import { openOrders } from './orders.js';
 import { openFinances } from './finances.js';
 import { openNews } from './news.js';
-import { openTraffic } from './traffic.js';
 import { openIssues } from './issues.js';
 import { openNewGame } from './newGame.js';
 import { openScenarioSetup, openScenarioEditor } from './scenarioEditor.js';
@@ -38,9 +37,12 @@ import { openHallOfFame } from './hallOfFame.js';
 import { openSubsidies } from './subsidies.js';
 import { openContracts } from './contracts.js';
 import { openSupplyChainWindow } from './supplyChain.js';
+import { openTrade } from './trade.js';
+import { openBudget } from './budget.js';
 import { openSimWorkersWindow } from './simWorkers.js';
 import { openCityAnalyticsWindow } from './cityAnalytics.js';
 import { openConstructionManager } from './constructionManager.js';
+import { openRoadBuilder } from './roadBuilder.js';
 import { openObjective } from './objective.js';
 import { openStoryBook } from './storyBook.js';
 import { openGraphs, openCargoRates } from './graphs.js';
@@ -74,7 +76,6 @@ const REGISTRY = {
   orders: openOrders,
   finances: openFinances,
   news: openNews,
-  traffic: openTraffic,
   issues: openIssues,
   newGame: openNewGame,
   scenarioSetup: openScenarioSetup,
@@ -91,9 +92,12 @@ const REGISTRY = {
   subsidies: openSubsidies,
   contracts: openContracts,
   supplyChain: openSupplyChainWindow,
+  trade: openTrade, // R12 customs (Trade window)
+  budget: openBudget, // R13 state budget (Budget window)
   simWorkers: openSimWorkersWindow,
   cityAnalytics: openCityAnalyticsWindow,
   construction: openConstructionManager,
+  roadBuilder: openRoadBuilder,
   objective: openObjective,
   storyBook: openStoryBook,
   graphs: openGraphs,

@@ -2,7 +2,6 @@
  * Bottleneck Lens map overlay (render-only; never mutates simulation state).
  * Highlights three operational trouble spots directly on the isometric map:
  *  - Overcrowded or low-rating player stations (amber/red diamond)
- *  - Congested / jammed road tiles (orange/red tile outline)
  *  - Lost, broken-down, or loss-making player vehicles (red ring)
  */
 import { tileToScreen, TILE_W, TILE_H } from '../iso.js';
@@ -11,21 +10,18 @@ import { tileToScreen, TILE_W, TILE_H } from '../iso.js';
 export const OVERCROWDED_WAITING = 120;
 /** Station cargo rating below which a served station is flagged. */
 export const LOW_RATING_THRESHOLD = 35;
-/** Road jam EMA threshold (matches config/traffic.js JAM_CONGESTED). */
-export const ROAD_JAM_THRESHOLD = 0.25;
 
 /**
  * Collect current operational bottlenecks from game state (pure, read-only, testable without DOM).
  * @param {any} state
  * @returns {{stations:Array<{id:number,x:number,y:number,severity:'high'|'med',reason:string}>,
  *            vehicles:Array<{id:number,x:number,y:number,severity:'high'|'med',reason:string}>,
- *            roads:Array<{x:number,y:number,jam:number,severity:'high'|'med'}>}}
+ *            }}
  */
 export function collectBottlenecks(state) {
   const stations = [];
   const vehicles = [];
-  const roads = [];
-  if (!state) return { stations, vehicles, roads };
+  if (!state) return { stations, vehicles };
 
   for (const st of state.stations || []) {
     if (st.ownerId != null) continue;
@@ -54,18 +50,8 @@ export function collectBottlenecks(state) {
     }
   }
 
-  const tr = state.traffic;
-  if (tr && tr.jam && state.map) {
-    const W = state.map.width;
-    for (let i = 0; i < tr.jam.length; i++) {
-      const jam = tr.jam[i] || 0;
-      if (jam >= ROAD_JAM_THRESHOLD && state.map.tiles[i]?.road) {
-        roads.push({ x: i % W, y: Math.floor(i / W), jam, severity: jam >= 0.5 ? 'high' : 'med' });
-      }
-    }
-  }
 
-  return { stations, vehicles, roads };
+  return { stations, vehicles };
 }
 
 /** Toggle the Bottleneck Lens overlay on the renderer. */
@@ -103,17 +89,11 @@ function drawDiamond(ctx, x, y, h, fill, stroke) {
 export function drawBottlenecks(ctx, game, heights, range) {
   const state = game && game.state;
   if (!state) return;
-  const { stations, vehicles, roads } = collectBottlenecks(state);
+  const { stations, vehicles } = collectBottlenecks(state);
   const inRange = (x, y) => x >= range.x0 && x <= range.x1 && y >= range.y0 && y <= range.y1;
   const hAt = (x, y) => (heights && typeof heights.tileH === 'function' ? heights.tileH(x, y) : (state.map.tiles[y * state.map.width + x]?.height || 0));
 
   ctx.save();
-  for (const r of roads) {
-    if (!inRange(r.x, r.y)) continue;
-    drawDiamond(ctx, r.x, r.y, hAt(r.x, r.y),
-      r.severity === 'high' ? 'rgba(239,68,68,0.34)' : 'rgba(249,115,22,0.28)',
-      r.severity === 'high' ? '#ef4444' : '#f97316');
-  }
   for (const s of stations) {
     if (!inRange(s.x, s.y)) continue;
     drawDiamond(ctx, s.x, s.y, hAt(s.x, s.y),

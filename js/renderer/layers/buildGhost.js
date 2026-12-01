@@ -1,0 +1,552 @@
+/**
+ * Build / upgrade / bulldoze preview ghost (T2). A dry run may return `plan: PlanTile[]` (contract in
+ * tasks/2026-12-01-road-hover-ghost/todo.md): the exact tiles a click would change. When the overlay preview
+ * carries a plan, this module draws exactly those tiles:
+ *  - build / upgrade road tiles: real road art (svg/roadSvg.js) at GHOST_ALPHA with a soft light-blue glow;
+ *    upgrade tiles get a small up-arrow; one-way tiles get white chevrons;
+ *  - remove tiles: red translucent (road art tinted red, other kinds as a red tile);
+ *  - island / rail / other tiles: translucent diamonds;
+ *  - invalid (ok === false): red wash over the plan tiles, or red diamonds on the cursor tiles when the plan is empty.
+ * Without a plan the callers keep the old behaviour (roadGhost.js drawRoadGhost, plain diamonds).
+ *
+ * Pure parts (testable without a canvas): planItems, planSummary, ghostLabel.
+ */
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { drawSloped } from '../slope.js';
+import { makeSprite } from '../sprites/canvas.js';
+import { svgJunctionSprite, svgCanvasReady } from '../svg/roadSvg.js';
+import { OVERLAY } from '../palette.js';
+import { tileDiamond } from './overlays.js';
+import { roadType, roadTypeOf } from '../../config/roadTypes.js';
+import { bridgeType } from '../../config/bridges.js';
+import { drawRoadGhost } from './roadGhost.js';
+import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon } from './ghostRibbon.js';
+
+/** Ghost opacity of the planned road art (the ground under it stays readable). */
+export const GHOST_ALPHA = 0.55;
+/** Red translucent fill for removed tiles (same family as OVERLAY.invalid). */
+const REMOVE_FILL = 'rgba(239,68,68,0.45)';
+const REMOVE_STROKE = 'rgba(252,165,165,0.9)';
+/** Soft light-blue glow around planned road art. */
+const PLAN_GLOW = 'rgba(205,235,255,0.85)';
+const PLAN_FILL = 'rgba(147,197,253,0.28)';
+const PLAN_STROKE = 'rgba(219,234,254,0.85)';
+const ISLAND_FILL = 'rgba(134,239,172,0.32)';
+const RAIL_FILL = 'rgba(203,213,225,0.32)';
+/** Bridge deck (translucent slab at head height) and its pillars: same family as the real deck (sprites/landBridge.js). */
+const DECK_FILL = 'rgba(148,163,184,0.5)';
+const DECK_STROKE = 'rgba(226,232,240,0.9)';
+const PILLAR_FILL = 'rgba(100,116,139,0.45)';
+const PILLAR_STROKE = 'rgba(203,213,225,0.7)';
+/** Tunnel outline (dashed, underground) and portal markers. */
+const TUNNEL_STROKE = 'rgba(196,181,253,0.9)';
+const PORTAL_FILL = 'rgba(167,139,250,0.85)';
+/** Strong red for tiles that block the build (preview.badTiles). */
+const BAD_FILL = 'rgba(220,38,38,0.7)';
+const BAD_STROKE = 'rgba(254,202,202,1)';
+
+/** Noun per remove/build category: [singular, plural]. Roads are uncountable for the summary. */
+const NOUN = {
+  road: ['road', 'road'],
+  track: ['track', 'track'],
+  rail: ['track', 'track'],
+  house: ['house', 'houses'],
+  building: ['building', 'buildings'],
+  station: ['station', 'stations'],
+  depot: ['depot', 'depots'],
+  object: ['object', 'objects'],
+  tree: ['tree', 'trees'],
+  island: ['island', 'islands'],
+  other: ['tile', 'tiles'],
+};
+const VERB = { remove: 'Remove', build: 'Build', upgrade: 'Upgrade' };
+
+/**
+ * Normalise plan tiles for drawing. Drops malformed and out-of-bounds entries. For remove tiles on the road layer
+ * without a `road` mask, the mask and road type come from the current map tile (when `map` is given).
+ * @param {any} plan PlanTile[] (or anything else: returns [])
+ * @param {{width:number,height:number,tiles:any[]}} [map]
+ * @returns {{x:number,y:number,op:string,layer:string,kind:string|null,mask:number|null,roadType:string|null,lanes:number|undefined,highway:boolean|undefined,oneWay:number,island:boolean,rail:number|undefined,level:'bridge'|'tunnel'|null,deckH:number|undefined}[]}
+ */
+export function planItems(plan, map) {
+  if (!Array.isArray(plan)) return [];
+  const W = map ? map.width : Infinity, H = map ? map.height : Infinity;
+  const out = [];
+  for (const p of plan) {
+    if (!p || !Number.isInteger(p.x) || !Number.isInteger(p.y)) continue;
+    if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
+    let op = p.op || 'build';
+    const layer = p.layer || 'other';
+    let mask = Number.isInteger(p.road) ? p.road & 15 : null;
+    let rt = typeof p.roadType === 'string' ? p.roadType : null;
+    // demolish plans carry the FINAL road mask: a road tile that keeps some road only loses the link to a removed
+    // neighbour ("trim"): it is not removed, so it is neither drawn red nor counted
+    if (op === 'remove' && layer === 'road' && mask) op = 'trim';
+    if (op === 'remove' && map && map.tiles) {
+      const cur = map.tiles[p.y * map.width + p.x];
+      // a removed road tile is drawn as the road it is now (red), not its final (empty) mask
+      if (layer === 'road' && cur) mask = (cur.road | 0) & 15;
+      if (!rt && cur) rt = roadTypeOf(cur);
+    }
+    if (op === 'trim') continue;
+    out.push({
+      x: p.x, y: p.y, op, layer, kind: p.kind || null, mask, roadType: rt,
+      lanes: Number.isInteger(p.lanes) ? p.lanes : undefined,
+      highway: typeof p.highway === 'boolean' ? p.highway : undefined,
+      oneWay: p.oneWay | 0, island: !!p.island, rail: p.rail,
+      level: p.level === 'bridge' || p.level === 'tunnel' ? p.level : null,
+      deckH: Number.isFinite(p.deckH) ? p.deckH : undefined,
+    });
+  }
+  return out;
+}
+
+/** Noun category of a plan tile for the summary: road, track (rail layer), or its kind. */
+function categoryOf(item) {
+  if (item.island) return 'island';
+  if (item.layer === 'road') return 'road';
+  if (item.layer === 'rail') return item.kind && NOUN[item.kind] ? item.kind : 'track';
+  return item.kind || 'other';
+}
+
+/**
+ * Short summary of a plan for the cursor label, e.g. "Remove: 6 road, 2 house" (plural from NOUN).
+ * Groups by op in the order remove, build, upgrade. Empty string for an empty plan.
+ * @param {any} plan PlanTile[]
+ * @returns {string}
+ */
+export function planSummary(plan) {
+  const items = planItems(plan);
+  const groups = new Map();
+  for (const it of items) {
+    if (!groups.has(it.op)) groups.set(it.op, new Map());
+    const cats = groups.get(it.op);
+    const c = categoryOf(it);
+    cats.set(c, (cats.get(c) || 0) + 1);
+  }
+  const parts = [];
+  for (const op of ['remove', 'build', 'upgrade']) {
+    const cats = groups.get(op);
+    if (!cats) continue;
+    const bits = [];
+    for (const [c, n] of cats) {
+      const names = NOUN[c] || [c, `${c}s`];
+      bits.push(`${n} ${n === 1 ? names[0] : names[1]}`);
+    }
+    parts.push(`${VERB[op] || op}: ${bits.join(', ')}`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * Cursor label: summary and cost text joined with a middle dot ("Remove: 6 road · $120"). Either part may be empty.
+ * @param {string} summary from planSummary ('' when there is no plan)
+ * @param {string} costText already formatted money text ('' to omit)
+ * @returns {string}
+ */
+export function ghostLabel(summary, costText) {
+  return [summary, costText].filter(Boolean).join(' · ');
+}
+
+/**
+ * Bridge type name for the cursor label when the preview carries `bridgeType` (a bridges.js id, from buildLine's
+ * result). '' when there is none or the id is unknown.
+ * @param {any} pv overlay preview
+ * @returns {string}
+ */
+export function bridgeTypeName(pv) {
+  const bt = pv && pv.bridgeType ? bridgeType(pv.bridgeType) : null;
+  return bt ? bt.name : '';
+}
+
+/** Road type for a plan tile: its own roadType, else the preview's, else street. */
+function typeFor(id) {
+  return roadType(id) || roadType('street');
+}
+
+/** Road art style for svgJunctionSprite from a plan tile (per-tile lanes/highway override the type). */
+function styleFor(item, fallbackId) {
+  const t = typeFor(item.roadType || fallbackId);
+  return {
+    paved: !!t.sidewalk, cls: 0,
+    hwy: item.highway !== undefined ? item.highway : !!t.highway,
+    lanes: item.lanes !== undefined ? item.lanes : t.lanes,
+  };
+}
+
+/** Screen-space centre (sx, sy) of a tile, lifted to its average corner height. */
+function tileCentre(x, y, heights) {
+  const c = heights ? heights.tileCorners(x, y) : [0, 0, 0, 0];
+  const h = (c[0] + c[1] + c[2] + c[3]) / 4 * HEIGHT_STEP;
+  return { sx: (x - y) * HALF_W, sy: (x + y) * HALF_H - h, c };
+}
+
+/** Upgrade marker: small white up-arrow above the tile centre (screen space). */
+function drawUpArrow(ctx, sx, sy) {
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 9);
+  ctx.lineTo(sx + 4.5, sy - 3);
+  ctx.lineTo(sx + 1.5, sy - 3);
+  ctx.lineTo(sx + 1.5, sy + 2);
+  ctx.lineTo(sx - 1.5, sy + 2);
+  ctx.lineTo(sx - 1.5, sy - 3);
+  ctx.lineTo(sx - 4.5, sy - 3);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15,23,42,0.7)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/** One-way chevron along the tile's primary axis (oneWay 1 = +x / +y direction, 2 = reverse), as roadGhost.js does. */
+function drawChevron(ctx, item, heights, lift = 0) {
+  const along = item.mask !== null && (item.mask & 10) !== 0 ? [1, 0] : [0, 1]; // E|W axis or N|S
+  const sgn = item.oneWay === 1 ? 1 : -1;
+  const dx = along[0] * sgn, dy = along[1] * sgn;
+  const { sx, sy: sy0 } = tileCentre(item.x, item.y, heights);
+  const sy = sy0 - lift; // bridge decks: chevron on the deck, not on the ground
+  const ux = (dx - dy) * HALF_W, uy = (dx + dy) * HALF_H;
+  const len = Math.hypot(ux, uy) || 1;
+  const fx = ux / len, fy = uy / len;
+  const tx = sx + fx * 7, ty = sy + fy * 7;
+  const bx = -fx * 4, by = -fy * 4, px = -fy * 3, py = fx * 3;
+  ctx.beginPath();
+  ctx.moveTo(sx - fx * 7, sy - fy * 7); ctx.lineTo(tx, ty);
+  ctx.moveTo(tx + bx + px, ty + by + py); ctx.lineTo(tx, ty); ctx.lineTo(tx + bx - px, ty + by - py);
+  ctx.stroke();
+}
+
+/** Draw the translucent road art of one plan tile, or nothing when it has no mask / SVG roads are off. */
+function drawArt(ctx, item, heights, fallbackId) {
+  if (item.mask === null || !item.mask || !svgCanvasReady()) return false;
+  const sp = svgJunctionSprite(item.mask, styleFor(item, fallbackId), makeSprite);
+  if (!sp) return false;
+  const c = heights ? heights.tileCorners(item.x, item.y) : [0, 0, 0, 0];
+  drawSloped(ctx, sp, (item.x - item.y) * HALF_W, (item.x + item.y) * HALF_H, c);
+  return true;
+}
+
+/** Edge strokes of the rectangle outline (perimeter tiles only), in the tile-diamond geometry of overlays.js. */
+function drawRectOutline(ctx, map, heights, rect, range) {
+  const x0 = Math.max(rect.x0, 0), y0 = Math.max(rect.y0, 0);
+  const x1 = Math.min(rect.x1, map.width - 1), y1 = Math.min(rect.y1, map.height - 1);
+  if (x0 > x1 || y0 > y1) return;
+  const pt = (x, y, k) => {
+    const c = heights ? heights.tileCorners(x, y) : [0, 0, 0, 0];
+    const sx = (x - y) * HALF_W, fy = (x + y) * HALF_H;
+    if (k === 0) return { x: sx, y: fy - HALF_H - c[0] * HEIGHT_STEP };
+    if (k === 1) return { x: sx + HALF_W, y: fy - c[1] * HEIGHT_STEP };
+    if (k === 2) return { x: sx, y: fy + HALF_H - c[2] * HEIGHT_STEP };
+    return { x: sx - HALF_W, y: fy - c[3] * HEIGHT_STEP };
+  };
+  const edge = (a, b) => {
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  };
+  ctx.save();
+  ctx.strokeStyle = REMOVE_STROKE;
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.85;
+  const inR = (x) => !range || (x >= range.x0 - 2 && x <= range.x1 + 2);
+  for (let x = x0; x <= x1; x++) {
+    if (!inR(x)) continue;
+    edge(pt(x, y0, 0), pt(x, y0, 1)); // north edge: top -> right corner of the tile
+    edge(pt(x, y1, 2), pt(x, y1, 3)); // south edge: bottom -> left
+  }
+  for (let y = y0; y <= y1; y++) {
+    if (range && (y < range.y0 - 2 || y > range.y1 + 2)) continue;
+    edge(pt(x1, y, 1), pt(x1, y, 2)); // east edge: right -> bottom
+    edge(pt(x0, y, 3), pt(x0, y, 0)); // west edge: left -> top
+  }
+  ctx.restore();
+}
+
+/** Ground height of a tile for the bridge drawing: heights.centerH when available, else the tile's own height. */
+function groundH(map, heights, x, y) {
+  if (heights && heights.centerH) return heights.centerH(x, y);
+  const t = map.tiles[y * map.width + x];
+  return t ? t.height : 0;
+}
+
+/** Water tile (a bridge deck over water carries no bridge flag: the terrain says it is a deck). */
+const isWaterTile = (map, x, y) => {
+  const t = map.tiles[y * map.width + x];
+  return !!t && t.terrain === 'water';
+};
+
+/**
+ * Bridge item: a plan tile the build turns into bridge (level 'bridge' from buildPreview, or a road/rail tile
+ * laid on water, which is how buildLine's water bridges are planned). Removals are never bridges.
+ * @returns {boolean}
+ */
+export function isBridgeItem(it, map) {
+  if (!it || it.op === 'remove') return false;
+  if (it.level === 'bridge') return true;
+  return !!map && (it.layer === 'road' || it.layer === 'rail') && isWaterTile(map, it.x, it.y);
+}
+
+/**
+ * Deck height (integer tile level) of every bridge item, keyed 'x,y'. A land bridge carries its own deckH
+ * (buildPreview: the deck height). Otherwise the deck of a connected run of bridge items is the height of its
+ * land tiles: the run itself, plus the land plan tiles next to a water tile of the run (the heads of a water bridge).
+ * @param {ReturnType<typeof planItems>} items
+ * @param {{width:number,height:number,tiles:any[]}} map
+ * @returns {Map<string, number>}
+ */
+export function bridgeDeckLevels(items, map) {
+  const out = new Map();
+  const key = (x, y) => `${x},${y}`;
+  const byKey = new Map(items.map((it) => [key(it.x, it.y), it]));
+  const bridge = new Set(items.filter((it) => isBridgeItem(it, map)).map((it) => key(it.x, it.y)));
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const seen = new Set();
+  for (const start of bridge) {
+    if (seen.has(start)) continue;
+    // connected component of bridge items (4-adjacent)
+    const comp = [], stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const k = stack.pop();
+      comp.push(k);
+      const [x, y] = k.split(',').map(Number);
+      for (const [dx, dy] of dirs) {
+        const nk = key(x + dx, y + dy);
+        if (bridge.has(nk) && !seen.has(nk)) { seen.add(nk); stack.push(nk); }
+      }
+    }
+    let level = -Infinity;
+    for (const k of comp) {
+      const [x, y] = k.split(',').map(Number);
+      const it = byKey.get(k);
+      if (it.deckH !== undefined) level = Math.max(level, it.deckH);
+      if (!isWaterTile(map, x, y)) level = Math.max(level, map.tiles[y * map.width + x].height);
+      else {
+        // water deck: the heads are the land plan tiles next to it
+        for (const [dx, dy] of dirs) {
+          const n = byKey.get(key(x + dx, y + dy));
+          if (n && !bridge.has(key(n.x, n.y)) && !isWaterTile(map, n.x, n.y)) level = Math.max(level, map.tiles[n.y * map.width + n.x].height);
+        }
+      }
+    }
+    if (!Number.isFinite(level)) level = 0;
+    for (const k of comp) out.set(k, level);
+  }
+  return out;
+}
+
+/** Average corner height (tile units) of a tile: the lift tileCentre applies. */
+function avgCorner(x, y, heights) {
+  const c = heights ? heights.tileCorners(x, y) : [0, 0, 0, 0];
+  return (c[0] + c[1] + c[2] + c[3]) / 4;
+}
+
+/**
+ * Translucent bridge deck of one plan tile at head height h: pillars down to the ground (or water), the deck
+ * slab (same diamond as sprites/landBridge.js) and the road art on the deck. Mirrors the real deck's geometry.
+ */
+function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
+  const { x, y } = it;
+  const sx = (x - y) * HALF_W, sy0 = (x + y) * HALF_H;
+  const deckSy = sy0 - h * HEIGHT_STEP;
+  const groundY = sy0 - groundH(map, heights, x, y) * HEIGHT_STEP;
+  ctx.save();
+  ctx.globalAlpha = GHOST_ALPHA;
+  // pillars: two, as the real deck
+  // same geometry as sprites/landBridge.js (pillars always drawn, at least 2px long)
+  const pY0 = deckSy + 2, pY1 = Math.max(pY0 + 2, groundY + 4);
+  ctx.fillStyle = PILLAR_FILL; ctx.strokeStyle = PILLAR_STROKE; ctx.lineWidth = 1;
+  for (const px of [sx - 10, sx + 10]) {
+    ctx.fillRect(px - 2, pY0, 4, pY1 - pY0);
+    ctx.strokeRect(px - 2, pY0, 4, pY1 - pY0);
+  }
+  // deck slab at head height
+  ctx.beginPath();
+  ctx.moveTo(sx, deckSy - HALF_H);
+  ctx.lineTo(sx + HALF_W, deckSy);
+  ctx.lineTo(sx, deckSy + HALF_H);
+  ctx.lineTo(sx - HALF_W, deckSy);
+  ctx.closePath();
+  ctx.fillStyle = ok ? DECK_FILL : REMOVE_FILL;
+  ctx.fill();
+  ctx.strokeStyle = ok ? DECK_STROKE : REMOVE_STROKE;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+  // road art on the deck (flat at h, like the real deck)
+  if (it.layer === 'road' && it.mask && svgCanvasReady()) {
+    const style = { ...styleFor(it, pv.roadType), bridge: isWaterTile(map, x, y) };
+    const sp = svgJunctionSprite(it.mask, style, makeSprite);
+    if (sp) {
+      ctx.save();
+      ctx.globalAlpha = GHOST_ALPHA;
+      ctx.shadowColor = PLAN_GLOW; ctx.shadowBlur = 4;
+      drawSloped(ctx, sp, sx, sy0, [h, h, h, h]);
+      ctx.restore();
+    }
+    if (it.oneWay) {
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+      drawChevron(ctx, it, heights, (h - avgCorner(x, y, heights)) * HEIGHT_STEP);
+      ctx.restore();
+    }
+  }
+}
+
+/**
+ * Tunnel plan tiles: a dashed outline of the underground path on the ground, with a portal marker (post and ring)
+ * at both ends. Drawn after the other plan tiles, no road art (the road is underground).
+ * @param {ReturnType<typeof planItems>} tunnels tunnel items of the plan (level 'tunnel')
+ */
+function drawTunnelGhost(ctx, map, heights, tunnels, ok) {
+  if (tunnels.length === 0) return;
+  const order = [...tunnels].sort((a, b) => (a.x + a.y) - (b.x + b.y));
+  const stroke = ok ? TUNNEL_STROKE : 'rgba(252,165,165,0.9)';
+  ctx.save();
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = stroke; ctx.lineWidth = 1.5;
+  for (const it of order) tileDiamond(ctx, map, it.x, it.y, null, stroke, 2);
+  ctx.beginPath();
+  order.forEach((it, k) => {
+    const { sx, sy } = tileCentre(it.x, it.y, heights);
+    if (k === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+  });
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  // portal markers at the two ends: a post from the ground and a ring on top
+  for (const it of [order[0], order[order.length - 1]]) {
+    const { sx, sy } = tileCentre(it.x, it.y, heights);
+    ctx.save();
+    ctx.globalAlpha = GHOST_ALPHA + 0.3;
+    ctx.strokeStyle = stroke; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 12); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx, sy - 13, 4, 0, Math.PI * 2);
+    ctx.fillStyle = ok ? PORTAL_FILL : 'rgba(248,113,113,0.85)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(15,23,42,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** Strong red diamond with a small x on each preview.badTiles tile (the tiles that block the build). */
+function drawBadTiles(ctx, map, heights, pv, range) {
+  if (pv.ok !== false || !Array.isArray(pv.badTiles)) return 0;
+  let n = 0;
+  for (const b of pv.badTiles) {
+    if (!b || !Number.isInteger(b.x) || !Number.isInteger(b.y)) continue;
+    if (b.x < 0 || b.y < 0 || b.x >= map.width || b.y >= map.height) continue;
+    if (range && (b.x < range.x0 - 2 || b.x > range.x1 + 2 || b.y < range.y0 - 2 || b.y > range.y1 + 2)) continue;
+    n++;
+    tileDiamond(ctx, map, b.x, b.y, BAD_FILL, BAD_STROKE, 0);
+    const { sx, sy } = tileCentre(b.x, b.y, heights);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx - 3.5, sy - 3.5); ctx.lineTo(sx + 3.5, sy + 3.5);
+    ctx.moveTo(sx + 3.5, sy - 3.5); ctx.lineTo(sx - 3.5, sy + 3.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+  return n;
+}
+
+/**
+ * Draw the plan of a preview. Returns the number of plan tiles drawn (0 for an empty or fully out-of-range plan).
+ * @param {CanvasRenderingContext2D} ctx world-space context (camera transform active)
+ * @param {any} map
+ * @param {any} heights Heights instance or null
+ * @param {{plan:any[], ok?:boolean, roadType?:string, rect?:{x0:number,y0:number,x1:number,y1:number}}} pv
+ * @param {{x0:number,y0:number,x1:number,y1:number}} [range] visible tile range (culls plan tiles outside it)
+ * @returns {number}
+ */
+export function drawPlanGhost(ctx, map, heights, pv, range) {
+  const ok = pv.ok !== false;
+  const items = planItems(pv.plan, map);
+  const deckLv = bridgeDeckLevels(items, map);
+  const tunnels = [];
+  let drawn = 0;
+  const visible = (it) => !range || (it.x >= range.x0 - 2 && it.x <= range.x1 + 2 && it.y >= range.y0 - 2 && it.y <= range.y1 + 2);
+  // diagonal / curve / circle drag: the road body is one smooth ribbon (smoothed like the built road) instead of
+  // per-tile junction sprites (zig-zag staircase). Straight drags and special items keep the per-tile art.
+  const ribbonTiles = new Set();
+  const path = pv.path;
+  if (Array.isArray(path) && path.length >= 3 && !isStraightPath(path) && path.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))
+    && items.every((it) => it.op !== 'remove' && !isBridgeItem(it, map) && it.level !== 'tunnel')) {
+    const loop = isLoopPath(path);
+    const lanes = typeFor(pv.roadType).lanes | 0 || 2;
+    for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
+    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
+  }
+  for (const it of items) {
+    if (!visible(it)) continue;
+    drawn++;
+    if (it.level === 'tunnel' && it.op !== 'remove') { tunnels.push(it); continue; }
+    if (isBridgeItem(it, map)) {
+      const h = deckLv.get(`${it.x},${it.y}`) ?? (it.deckH ?? map.tiles[it.y * map.width + it.x].height);
+      drawBridgeDeck(ctx, map, heights, it, h, pv, ok);
+      continue;
+    }
+    if (it.op === 'remove') {
+      // removal: road art tinted red, anything else as a red tile
+      ctx.save();
+      ctx.globalAlpha = GHOST_ALPHA;
+      drawArt(ctx, it, heights, pv.roadType);
+      ctx.restore();
+      tileDiamond(ctx, map, it.x, it.y, REMOVE_FILL, REMOVE_STROKE, 0);
+      continue;
+    }
+    if (it.layer === 'road' && it.mask) {
+      ctx.save();
+      ctx.globalAlpha = GHOST_ALPHA;
+      ctx.shadowColor = PLAN_GLOW;
+      ctx.shadowBlur = 4;
+      if (!ribbonTiles.has(`${it.x},${it.y}`)) drawArt(ctx, it, heights, pv.roadType);
+      ctx.restore();
+      if (it.oneWay && it.mask !== null) {
+        ctx.save();
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
+        drawChevron(ctx, it, heights);
+        ctx.restore();
+      }
+    }
+    if (it.island) tileDiamond(ctx, map, it.x, it.y, ISLAND_FILL, PLAN_STROKE, 1);
+    else if (it.layer === 'rail') tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
+    else if (!(it.layer === 'road' && it.mask)) tileDiamond(ctx, map, it.x, it.y, PLAN_FILL, PLAN_STROKE, 1);
+    if (it.op === 'upgrade') {
+      const { sx, sy } = tileCentre(it.x, it.y, heights);
+      drawUpArrow(ctx, sx, sy);
+    }
+    if (!ok && it.op !== 'remove' && !ribbonTiles.has(`${it.x},${it.y}`)) tileDiamond(ctx, map, it.x, it.y, OVERLAY.invalid, null, 0);
+  }
+  drawTunnelGhost(ctx, map, heights, tunnels, ok);
+  if (pv.rect) drawRectOutline(ctx, map, heights, pv.rect, range);
+  return drawn;
+}
+
+/**
+ * Preview dispatch for the renderer. A plan wins (exact tiles); otherwise the road drag ghost (roadGhost.js,
+ * guessed masks) when the preview has a road type. Returns true when the ghost replaced the tile diamonds.
+ * An invalid plan preview with no drawable tiles shows red diamonds on the cursor tiles.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {any} map
+ * @param {any} heights
+ * @param {any} pv overlay.preview
+ * @param {{x0:number,y0:number,x1:number,y1:number}} [range]
+ * @returns {boolean}
+ */
+export function drawPreviewGhost(ctx, map, heights, pv, range) {
+  if (!pv) return false;
+  if (Array.isArray(pv.plan)) {
+    const drawn = drawPlanGhost(ctx, map, heights, pv, range);
+    const bad = new Set(Array.isArray(pv.badTiles) ? pv.badTiles.map((b) => `${b && b.x},${b && b.y}`) : []);
+    if (!drawn && pv.ok === false && Array.isArray(pv.tiles)) {
+      // empty plan (a failed dry run): the cursor tiles in light red, the blocking tiles below in strong red
+      for (const t of pv.tiles) if (!bad.has(`${t.x},${t.y}`)) tileDiamond(ctx, map, t.x, t.y, OVERLAY.invalid, OVERLAY.invalidStroke, 1);
+    }
+    drawBadTiles(ctx, map, heights, pv, range);
+    return true;
+  }
+  if (pv.roadType) return drawRoadGhost(ctx, map, heights, pv);
+  return false;
+}

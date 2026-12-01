@@ -7,6 +7,7 @@ import { money } from '../format.js';
 import { heading, listOrEmpty } from './common.js';
 import { describeContract, contractTargetPos, listContracts } from '../../simulation/contracts.js';
 import { generalAmount } from '../../simulation/prices.js';
+import { getSetting } from '../../simulation/settings.js';
 
 /**
  * @param {import('../app.js').App} app
@@ -43,8 +44,8 @@ export function openContracts(app) {
             const rew = money(generalAmount(state, c.reward));
             setText(row.children[0], describeContract(state, c));
             setText(row.children[1], `${rew} · ${c.durationMonths} mo`);
-            row.children[2].onclick = () => app.exec(() => app.game.acceptContract(c.id));
-          }, 'No open contract offers (enable Contracts in Settings)');
+            row.children[2].onclick = () => app.exec(app.game.acceptContract(c.id));
+          }, getSetting(state, 'contracts') ? 'No open offers yet: new contracts are offered at the start of most months' : 'No open contract offers (enable Contracts in Settings)');
       };
     },
   });

@@ -257,6 +257,8 @@ export class App {
     this.tool = next && next !== this.tool ? next : null;
     // Plant trees: the build-trees picker (type + mode) is open while that tool is active (OpenTTD BuildTreesWindow)
     if (this.tool?.id === 'plant') this.open('plantTrees');
+    // Road tool (hotkey 2, toolbar Road, Construction Hub): open the Road Builder panel unless it is already open
+    if (this.tool?.id === 'road' && !this.wm?.windows?.has('roadBuilder')) this.open('roadBuilder');
     else if (this.wm?.windows?.has('plantTrees')) this.wm.close('plantTrees');
     const ov = this.renderer.overlay;
     ov.preview = null;

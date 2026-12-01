@@ -8,6 +8,8 @@ import { openJunctionInspector } from '../windows/junctionInspector.js';
  */
 import { createLineTool } from './lineDrag.js';
 import { lTiles } from './geometry.js';
+import { money } from '../format.js';
+import { planSummary, ghostLabel } from '../../renderer/layers/buildGhost.js';
 import { TRAFFIC_CONTROL_MODES } from '../../simulation/trafficInfra.js';
 
 /** Drag tool to upgrade roads to 4-lane highways. */
@@ -19,6 +21,18 @@ export function createHighwayTool(app) {
     layer: 'road',
     tiles: lTiles,
   });
+}
+
+/**
+ * Overlay preview for a component dry run: the exact plan (renderer draws the translucent road layout from it when
+ * present; otherwise the footprint diamonds), cost or error label, and the old cost/error fields.
+ * @param {{x:number,y:number}[]} tiles footprint (fallback diamonds)
+ * @param {{ok:boolean,cost?:number,error?:string,plan?:any[]}} res dry-run result
+ */
+function previewOf(tiles, res) {
+  const plan = res && Array.isArray(res.plan) ? res.plan : null;
+  const label = res && res.ok ? ghostLabel(plan ? planSummary(plan) : '', money(res.cost || 0)) : ((res && res.error) || 'Not possible');
+  return { tiles, ok: !!(res && res.ok), cost: res && res.cost, error: res && res.error, label, ...(plan ? { plan } : {}) };
 }
 
 /** Footprint helper for square prefab tools (roundabout 3x3, interchange 5x5). */
@@ -33,7 +47,7 @@ export function createRoundaboutTool(app) {
   const show = (t) => {
     if (!t || !app.renderer?.overlay) return;
     const res = app.game.buildRoundabout(t.x, t.y, { dryRun: true });
-    app.renderer.overlay.preview = { tiles: rectAround(t.x, t.y, 1), ok: res.ok, cost: res.cost, error: res.error };
+    app.renderer.overlay.preview = previewOf(rectAround(t.x, t.y, 1), res);
   };
   return {
     id: 'roundabout', label: 'Roundabout (3x3)',
@@ -42,7 +56,7 @@ export function createRoundaboutTool(app) {
     down(t) {
       if (!t) return;
       const res = app.game.buildRoundabout(t.x, t.y);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       show(t);
     },
     up() {},
@@ -55,7 +69,7 @@ export function createInterchangeTool(app) {
   const show = (t) => {
     if (!t || !app.renderer?.overlay) return;
     const res = app.game.buildInterchange(t.x, t.y, { dryRun: true });
-    app.renderer.overlay.preview = { tiles: rectAround(t.x, t.y, 2), ok: res.ok, cost: res.cost, error: res.error };
+    app.renderer.overlay.preview = previewOf(rectAround(t.x, t.y, 2), res);
   };
   return {
     id: 'interchange', label: 'Interchange (5x5)',
@@ -64,7 +78,7 @@ export function createInterchangeTool(app) {
     down(t) {
       if (!t) return;
       const res = app.game.buildInterchange(t.x, t.y);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       show(t);
     },
     up() {},
@@ -94,7 +108,7 @@ export function createTrafficLightsTool(app) {
       if (!t) return;
       const mode = nextMode(t);
       const res = app.game.setIntersectionControl(t.x, t.y, mode);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res.ok) app.toast?.(`Junction control: ${mode}`, 'info');
       show(t);
     },
@@ -135,7 +149,7 @@ export function createRoundaboutSizedTool(app, size = 2) {
   const show = (t) => {
     if (!t || !app.renderer?.overlay) return;
     const res = app.game.buildRoundaboutSized(t.x, t.y, size, { dryRun: true });
-    app.renderer.overlay.preview = { tiles: tilesFor(t), ok: res.ok, cost: res.cost, error: res.error };
+    app.renderer.overlay.preview = previewOf(tilesFor(t), res);
   };
   return {
     id: size === 2 ? 'roundaboutMini' : 'roundaboutGrand',
@@ -147,7 +161,7 @@ export function createRoundaboutSizedTool(app, size = 2) {
     down(t) {
       if (!t) return;
       const res = app.game.buildRoundaboutSized(t.x, t.y, size);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       show(t);
     },
     up() {},
@@ -160,7 +174,7 @@ export function createCloverleafTool(app) {
   const show = (t) => {
     if (!t || !app.renderer?.overlay) return;
     const res = app.game.buildCloverleafInterchange(t.x, t.y, { dryRun: true });
-    app.renderer.overlay.preview = { tiles: rectAround(t.x, t.y, 3), ok: res.ok, cost: res.cost, error: res.error };
+    app.renderer.overlay.preview = previewOf(rectAround(t.x, t.y, 3), res);
   };
   return {
     id: 'cloverleaf', label: 'Cloverleaf (7x7)',
@@ -169,7 +183,7 @@ export function createCloverleafTool(app) {
     down(t) {
       if (!t) return;
       const res = app.game.buildCloverleafInterchange(t.x, t.y);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       show(t);
     },
     up() {},
@@ -181,25 +195,37 @@ export function createCloverleafTool(app) {
 export function createTrumpetTool(app) {
   const DIRS = ['S', 'W', 'N', 'E'];
   let dirIdx = 0;
+  let lastT = null;
   const show = (t) => {
     if (!t || !app.renderer?.overlay) return;
+    lastT = t;
     const res = app.game.buildTrumpetInterchange(t.x, t.y, DIRS[dirIdx], { dryRun: true });
-    app.renderer.overlay.preview = { tiles: rectAround(t.x, t.y, 2), ok: res.ok, cost: res.cost, error: res.error };
+    app.renderer.overlay.preview = previewOf(rectAround(t.x, t.y, 2), res);
   };
   return {
     id: 'trumpet', label: 'Trumpet T-Interchange (5x5)',
+    /** Road Builder compass (N/E/S/W stem) and the hint keys: setOption('dir', v) refreshes the ghost. */
+    getOptions() { return { dir: DIRS[dirIdx] }; },
+    setOption(key, value) {
+      if (key === 'dir' && DIRS.includes(value)) {
+        dirIdx = DIRS.indexOf(value);
+        if (lastT) show(lastT);
+        app.ui?.updateHint?.();
+      }
+    },
     hint: 'Click to place a 5x5 Trumpet T-Junction Interchange. Press R to rotate stem direction.',
     move: show,
     down(t) {
       if (!t) return;
       const res = app.game.buildTrumpetInterchange(t.x, t.y, DIRS[dirIdx]);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       show(t);
     },
     up() {},
     key(e) {
       if (e.key === 'r' || e.key === 'R') {
         dirIdx = (dirIdx + 1) % DIRS.length;
+        if (lastT) show(lastT);
         app.toast?.(`Trumpet stem direction: ${DIRS[dirIdx]}`, 'info');
         return true;
       }
@@ -224,7 +250,7 @@ export function createAddLaneTool(app) {
     down(t) {
       if (!t) return;
       const res = app.game.addRoadLane(t.x, t.y);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res.ok) app.toast?.(`Widened road to ${res.lanes} lanes`, 'info');
       show(t);
     },
@@ -248,7 +274,7 @@ export function createRemoveLaneTool(app) {
     down(t) {
       if (!t) return;
       const res = app.game.removeRoadLane(t.x, t.y);
-      app.exec(res, 'build');
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res.ok) app.toast?.(`Narrowed road to ${res.lanes} lanes`, 'info');
       show(t);
     },

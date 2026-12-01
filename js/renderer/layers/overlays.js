@@ -30,7 +30,7 @@ import { OVERLAY } from '../palette.js';
  * @returns {OverlayState}
  */
 export function createOverlayState() {
-  return { hover: null, preview: null, catchment: null, selection: null, selectedVehicleId: null, trafficCars: true, trafficHeat: false };
+  return { hover: null, preview: null, catchment: null, selection: null, selectedVehicleId: null };
 }
 
 /**

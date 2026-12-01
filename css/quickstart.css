@@ -306,7 +306,7 @@
     bottom: auto;
     width: calc(100vw - 16px);
     max-width: none;
-    max-height: calc(100% - 146px);
+    max-height: calc(100% - 206px);
     border-radius: 10px;
   }
   .qs-guide.is-collapsed {

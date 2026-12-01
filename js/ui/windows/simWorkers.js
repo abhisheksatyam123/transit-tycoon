@@ -180,25 +180,21 @@ export function openSimWorkersWindow(app) {
       });
       const benchEmpty = el('div.small.muted', { text: 'Click "Run Parallel Benchmark" to measure environment and routing throughput.' });
       const benchKpiWrap = el('div', { style: { display: 'none' } });
-      const benchKpi = kvGrid(benchKpiWrap, ['Env Pass', 'Route Pass', 'Total Time', 'Tiles Processed', 'Routes Solved']);
+      const benchKpi = kvGrid(benchKpiWrap, ['Env Pass', 'Total Time', 'Tiles Processed']);
       benchGridWrap.append(benchEmpty, benchKpiWrap);
 
       const applyBenchmarkResult = (result) => {
         if (!result || typeof result !== 'object') return;
         lastBench = {
           envMs: Number(result.envMs ?? 0) || 0,
-          routeMs: Number(result.routeMs ?? 0) || 0,
-          totalMs: Number(result.totalMs ?? ((Number(result.envMs) || 0) + (Number(result.routeMs) || 0))) || 0,
+          totalMs: Number(result.totalMs ?? (Number(result.envMs) || 0)) || 0,
           tilesProcessed: Number(result.tilesProcessed ?? 0) || 0,
-          routesSolved: Number(result.routesSolved ?? 0) || 0,
         };
         benchEmpty.style.display = 'none';
         benchKpiWrap.style.display = '';
         benchKpi['Env Pass'](formatMs(lastBench.envMs));
-        benchKpi['Route Pass'](formatMs(lastBench.routeMs));
         benchKpi['Total Time'](formatMs(lastBench.totalMs));
         benchKpi['Tiles Processed'](num(lastBench.tilesProcessed));
-        benchKpi['Routes Solved'](num(lastBench.routesSolved));
         setText(benchStatus, `Last run: ${formatMs(lastBench.totalMs)}`);
       };
 
@@ -247,25 +243,6 @@ export function openSimWorkersWindow(app) {
       });
       benchControls.append(benchBtn, benchStatus);
 
-      // Async Traffic Router section
-      const routerCard = el('div', {
-        style: {
-          padding: '8px 10px',
-          borderRadius: '6px',
-          background: 'rgba(15,23,42,0.5)',
-          border: '1px solid rgba(148,163,184,0.22)',
-        },
-      });
-      const routerEmpty = el('div.small.muted', { text: 'Async traffic router not active' });
-      const routerKpiWrap = el('div', { style: { display: 'none' } });
-      const routerKpi = kvGrid(routerKpiWrap, [
-        'Prefetch Batches Run',
-        'Cached Routes',
-        'Cache Hits / Misses',
-        'Last Batch Latency',
-      ]);
-      routerCard.append(routerEmpty, routerKpiWrap);
-
       content.append(
         heading('Thread Pool Size'),
         threadRow,
@@ -275,8 +252,6 @@ export function openSimWorkersWindow(app) {
         heading('Parallel Benchmark'),
         benchControls,
         benchGridWrap,
-        heading('Async Traffic Router'),
-        routerCard,
       );
 
       body.append(na, content);
@@ -347,26 +322,6 @@ export function openSimWorkersWindow(app) {
           },
           'No workers active',
         );
-
-        const routerStats = app.trafficRouter?.getStats?.() ?? null;
-        if (routerStats && typeof routerStats === 'object') {
-          routerEmpty.style.display = 'none';
-          routerKpiWrap.style.display = '';
-          const batchesRun = Number(routerStats.batchesRun ?? 0) || 0;
-          const routesCached = Number(routerStats.routesCached ?? 0) || 0;
-          const cacheHits = Number(routerStats.cacheHits ?? 0) || 0;
-          const cacheMisses = Number(routerStats.cacheMisses ?? 0) || 0;
-          const lastBatchMs = Number(routerStats.lastBatchMs ?? 0);
-          const safeLastBatchMs = Number.isFinite(lastBatchMs) ? lastBatchMs : 0;
-
-          routerKpi['Prefetch Batches Run'](num(batchesRun));
-          routerKpi['Cached Routes'](num(routesCached));
-          routerKpi['Cache Hits / Misses'](`${num(cacheHits)} / ${num(cacheMisses)}`);
-          routerKpi['Last Batch Latency'](`${safeLastBatchMs.toFixed(1)} ms`);
-        } else {
-          routerEmpty.style.display = '';
-          routerKpiWrap.style.display = 'none';
-        }
       };
 
       refresh();

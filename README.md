@@ -69,6 +69,35 @@ certificates enabled in the tailnet admin console. See [`docs/DEPLOY.md`](docs/D
 6. Open the train's **Orders**: station at the mine (*full load*), then the power station. Start it.
 7. Get paid on delivery — farther and faster deliveries pay more. Use buses between towns to grow them.
 
+For a complete reference of every tool, window, game system, shortcut and setting, see [docs/PLAYER_GUIDE.md](docs/PLAYER_GUIDE.md).
+
+For the current capabilities and the roadmap toward a country management (Workers & Resources–style) game, see [docs/SPEC_COUNTRY_MANAGEMENT.md](docs/SPEC_COUNTRY_MANAGEMENT.md).
+
+New games use the **City sim** play style by default (New game > Play style; **Classic transport** turns it off).
+It switches on town traffic, transit mode shift, rush hour, city events, contracts, happiness-driven growth,
+service upkeep, city taxes and R/C/I demand. Civic buildings (Construction > City > Civic, or click the **Happy** pill) raise town happiness;
+happy towns (40+) grow faster, unhappy ones (<20) grow slower and towns in unrest (<10) stop building houses. Each civic building costs 1% of its build price
+per month ("Services upkeep" in Finances).
+City taxes pay for them: each month you collect the tax rate (Finances > City tax, 6% is neutral) from towns you
+serve with a station and from city buildings; higher rates make towns unhappier. Painted zones (Construction > City >
+Zone) develop only while the **R/C/I** pill shows positive demand: jobs attract residents, residents want shops and jobs.
+
+## Focus mode (feature flags)
+
+The game is being rebuilt around a smaller, realistic core (public transport first, inspired by Workers &
+Resources). Whole systems are switched off for every game in `js/config/features.js` and come back one at a
+time:
+
+| Flag | Off means |
+|---|---|
+| `privateCars` | no private car traffic (the only individually simulated people); car settings, Traffic lens hidden |
+| `metro` | no prebuilt Moscow metro; Metro window, lens and hotkey hidden |
+| `trams` | tram track, tram stops and tram vehicles unavailable and hidden |
+| `moscowFullMap` | Moscow builds on a 160 × 160 tile (16 × 16 km) core around the Kremlin instead of the full 457 × 663 map |
+
+Set a flag to `true` to bring the system back. `bun test` runs with every flag on (`bunfig.toml` preloads
+`tests/setup/allFeatures.js`); `tests/features.test.js` and `tests/featuresUi.test.js` check the off state.
+
 ## Features
 - Generated terrain (hills, water, forests, snow) drawn as continuous sloped ground; towns with road grids, intercity roads, 10 industry types in cargo chains
 - Rail (with level crossings), roads, rail stations, bus/truck stops, depots
@@ -83,7 +112,7 @@ certificates enabled in the tailnet admin console. See [`docs/DEPLOY.md`](docs/D
 - **Moscow scenario** (`?scenario=moscow`): real OpenStreetMap data (© OpenStreetMap contributors, ODbL) baked by
   `tools/moscow/bake.js` — roads by class, rail, rivers, parks/forests, satellite cities, 17 metro lines on the real
   tunnel geometry, Seven Sisters and other landmarks, Soviet/modern building styles, industry on real industrial land,
-  SVO/VKO/DME airports with aircraft
+  SVO/VKO/DME airports with aircraft. `bun run simulate:moscow` prints a real-world comparison (game vs approximate real Moscow counts and scale ratios) at the start and end of the run.
 - Metro (tunnels, entrances, overlay **J**, Metro window **U**), airports and aircraft (Airport tool **0**)
 - Vehicle variety: 10 car body types, buses/trolleybuses/trucks, train families and liveries
 
@@ -106,6 +135,8 @@ It builds bus lines in the two largest towns, a road link and a coal line, runs 
 ```
 Columns: `act` active cars, `trips`/`failed`/`aborted` cumulative trips (failed = no route, aborted = stuck),
 `speed` average speed ratio (1 = free flow), `congested` congested road tiles, `issues e/w/i` error/warn/info counts.
+Flags: `--real-money` starts from the normal game money instead of the harness's $2M; `--settings k=v,...` overrides
+game settings (e.g. `--settings happinessGrowth=true,serviceUpkeep=true`).
 Exit code is `1` if there is any error-level issue or the determinism check fails, otherwise `0`.
 
 ## Project layout

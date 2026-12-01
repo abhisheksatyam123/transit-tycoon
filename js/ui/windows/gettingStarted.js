@@ -71,6 +71,18 @@ export function gettingStartedSteps(hk) {
       hint: 'Goals shows the current objective and its reward.',
       action: (app) => app.open('goals'),
     },
+    {
+      id: 'civic',
+      title: `Keep towns happy (${kl(hk, 'win:construction')})`,
+      hint: 'Open the Construction Hub (Civic) or Landscape > City Building to place a clinic, school or park; higher happiness makes towns grow faster and civic buildings cost monthly upkeep.',
+      action: (app) => app.open('construction', { tab: 'city', bldgCat: 'civic' }),
+    },
+    {
+      id: 'zone',
+      title: 'Zone R/C/I & check city budget',
+      hint: `Paint zones (Landscape > Zone Land) while the R/C/I pill is positive, balance City tax (6% neutral) in Finances (${kl(hk, 'win:finances')}), and check Stats > Contracts (${kl(hk, 'win:contracts')}).`,
+      action: (app) => app.setTool('zone'),
+    },
   ];
 }
 

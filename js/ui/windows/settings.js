@@ -5,7 +5,7 @@
  */
 import { el } from '../dom.js';
 import { allSettings, setSetting, getSetting, roadSideLocked, DEFAULT_SETTINGS } from '../../simulation/settings.js';
-import { SETTING_GROUPS, SETTING_META, PREF_META, isChanged, matchesQuery } from '../settingsGroups.js';
+import { SETTING_GROUPS, SETTING_META, PREF_META, isChanged, matchesQuery, settingShown } from '../settingsGroups.js';
 import { isMuted, setMuted, unlockAudio, getSfxVolume, setSfxVolume } from '../../audio/sfx.js';
 import { savedGfxMode, togglePack } from '../../renderer/pack/index.js';
 import { isFxOn, setFxOn } from '../../renderer/vehicleFx.js';
@@ -203,7 +203,7 @@ export function openSettings(app) {
             inner.push(openRow);
           }
         }
-        const groupMeta = SETTING_META.filter((x) => x.group === g.id);
+        const groupMeta = SETTING_META.filter((x) => x.group === g.id && settingShown(x.key));
         if (g.id === 'environment' && !groupMeta.some((x) => x.key === 'cityEvents')) {
           groupMeta.push({
             key: 'cityEvents',

@@ -47,11 +47,24 @@ function simplify(pts, eps) {
 }
 
 /** Max radius for a turn of angle th (radians) on this kind of path. */
-function maxRadius(kind, th, cls) {
+function maxRadius(kind, th, cls, lanes = 2) {
   if (kind === 'rail') return th < 0.9 ? RADII.railLarge45 : RADII.railCurve;
-  const r = RADII.roadCurve * (cls === 1 ? 1.8 : 1);
+  const r = Math.max(RADII.roadCurve * (cls === 1 ? 1.8 : 1), wideRoadRadius(lanes));
   return th < 0.9 ? r * 1.6 : r;
 }
+
+/**
+ * Traficity-style wider bends for wider roads: 1-2 lanes keep the OpenLoco radius (1.2 tiles), 4 lanes 1.43,
+ * 6 lanes 1.65 (cap). The cap keeps the extra inward cut of a 90° bend small (L-turn centreline distance from
+ * the corner tile centre: 2 lanes 1.07, 6 lanes 1.18 tiles) so vehicle poses still project onto the ribbon.
+ * @param {number} lanes visual lane count (roadTypes.visualLanes)
+ */
+export function wideRoadRadius(lanes) {
+  if (!(lanes > 2)) return RADII.roadCurve;
+  return Math.min(WIDE_RADIUS_MAX, RADII.roadCurve + (lanes - 2) * 0.1125);
+}
+/** Largest wide-road fillet radius (tiles). */
+export const WIDE_RADIUS_MAX = 1.65;
 
 /** Push points from a to b at <= STEP spacing (excluding a, including b). */
 function line(out, a, b) {
@@ -72,6 +85,7 @@ export function smoothPath(raw, opts = {}) {
   if (n < 2) return raw.slice();
   const P = [];
   for (let i = 0; i < n; i++) P.push([raw[2 * i], raw[2 * i + 1]]);
+  if (opts.loop && n >= 3) return smoothLoop(P, opts);
   const steps = opts.steps;
   let core = P;
   if (!opts.loop && steps && steps.length >= 2) {
@@ -106,7 +120,10 @@ export function smoothPath(raw, opts = {}) {
     const th = Math.atan2(Math.abs(cr), dt);
     if (th < 1e-3) continue;
     const tan2 = Math.tan(th / 2);
-    let t = maxRadius(opts.kind, th, opts.cls | 0) * tan2;
+    let t = maxRadius(opts.kind, th, opts.cls | 0, opts.lanes | 0) * tan2;
+    // gentle road bends between long straights: sweep them with a long arc (Traficity look) instead of
+    // the tight OpenLoco radius, which left a visible kink in otherwise straight avenues
+    if (opts.kind !== 'rail' && th < GENTLE_TH) t = Math.max(t, GENTLE_RADIUS * tan2);
     t = Math.min(t, share(i - 1), share(i));
     const R = t / tan2;
     const p0 = [v[0] - ux * t, v[1] - uy * t];
@@ -127,8 +144,109 @@ export function smoothPath(raw, opts = {}) {
   return relax(out, opts.kind === 'rail' ? SMOOTH_W.rail : SMOOTH_W.road);
 }
 
-/** Road DP tolerances tried in order (tiles); a wider one is kept only if the result stays in the chain's tiles. */
-const ROAD_EPS_LADDER = [DP_EPS, 0.8, 1.0];
+/**
+ * Closed loop (ring of tiles): P is the cyclic boundary-midpoint path (the seam runs through the seed tile, so
+ * P[n-1] -> P[0] is a real segment). Douglas-Peucker on the two arcs between P[0] and the farthest point, cyclic
+ * corner fillets (same radii as the open path) and a cyclic relaxation. Returns a flat closed polyline whose
+ * last point equals its first, so the ring has no gap, kink or seam at the wrap.
+ */
+function smoothLoop(P, opts) {
+  const n = P.length;
+  let far = 1, fd = -1;
+  for (let i = 1; i < n; i++) {
+    const d = Math.hypot(P[i][0] - P[0][0], P[i][1] - P[0][1]);
+    if (d > fd) { fd = d; far = i; }
+  }
+  const h1 = simplify(P.slice(0, far + 1), DP_EPS);
+  const h2 = simplify([...P.slice(far), P[0]], DP_EPS);
+  const V = [...h1.slice(0, -1), ...h2.slice(0, -1)];
+  const m = V.length;
+  if (m < 3) { const flat = []; for (const p of P) flat.push(p[0], p[1]); flat.push(P[0][0], P[0][1]); return flat; }
+  const lens = V.map((v, i) => { const w = V[(i + 1) % m]; return Math.hypot(w[0] - v[0], w[1] - v[1]); });
+  const corners = [];
+  for (let i = 0; i < m; i++) {
+    const a = V[(i - 1 + m) % m], v = V[i], b = V[(i + 1) % m];
+    const la = lens[(i - 1 + m) % m], lb = lens[i];
+    const none = { p0: v, arc: [] };
+    if (!(la > 1e-9) || !(lb > 1e-9)) { corners.push(none); continue; }
+    const ux = (v[0] - a[0]) / la, uy = (v[1] - a[1]) / la;
+    const wx = (b[0] - v[0]) / lb, wy = (b[1] - v[1]) / lb;
+    const cr = ux * wy - uy * wx, dt = ux * wx + uy * wy;
+    const th = Math.atan2(Math.abs(cr), dt);
+    if (th < 1e-3) { corners.push(none); continue; }
+    const tan2 = Math.tan(th / 2);
+    let t = maxRadius(opts.kind, th, opts.cls | 0, opts.lanes | 0) * tan2;
+    if (opts.kind !== 'rail' && th < GENTLE_TH) t = Math.max(t, GENTLE_RADIUS * tan2);
+    t = Math.min(t, 0.5 * la, 0.5 * lb);
+    const R = t / tan2;
+    const p0 = [v[0] - ux * t, v[1] - uy * t];
+    const s = cr > 0 ? 1 : -1;
+    const cx = p0[0] - uy * R * s, cy = p0[1] + ux * R * s;
+    const a0 = Math.atan2(p0[1] - cy, p0[0] - cx);
+    const arcN = Math.max(2, Math.ceil((R * th) / STEP));
+    const arc = [];
+    for (let k = 1; k <= arcN; k++) {
+      const ang = a0 + s * th * (k / arcN);
+      arc.push([cx + Math.cos(ang) * R, cy + Math.sin(ang) * R]);
+    }
+    corners.push({ p0, arc });
+  }
+  const out = [corners[0].p0[0], corners[0].p0[1]];
+  for (let i = 0; i < m; i++) {
+    const c = corners[i];
+    for (const q of c.arc) out.push(q[0], q[1]);
+    const from = c.arc.length ? c.arc[c.arc.length - 1] : c.p0;
+    line(out, from, corners[(i + 1) % m].p0);
+  }
+  out[out.length - 2] = out[0]; out[out.length - 1] = out[1]; // exact closure
+  return relaxLoop(out, SMOOTH_W.road);
+}
+
+/**
+ * Resample a closed flat polyline (last point == first) at uniform arc length and apply two passes of a cyclic
+ * moving average (half-window w tiles). No lead-in is pinned on a loop. Returns a closed flat polyline.
+ */
+function relaxLoop(C, w) {
+  const n = C.length / 2 - 1; // unique vertices
+  const cum = [0];
+  for (let k = 0; k < n; k++) {
+    const j = (k + 1) % (n + 1);
+    cum.push(cum[k] + Math.hypot(C[2 * j] - C[2 * k], C[2 * j + 1] - C[2 * k + 1]));
+  }
+  const Ltot = cum[n];
+  if (!(Ltot > 1e-9)) return C;
+  const N = Math.max(8, Math.round(Ltot / STEP));
+  const sp = Ltot / N;
+  let A = [];
+  let seg = 0;
+  for (let j = 0; j < N; j++) {
+    const s = j * sp;
+    while (seg < n - 1 && cum[seg + 1] < s) seg++;
+    const L = cum[seg + 1] - cum[seg] || 1e-9;
+    const f = (s - cum[seg]) / L;
+    const a = seg, b = (seg + 1) % (n + 1);
+    A.push(C[2 * a] + (C[2 * b] - C[2 * a]) * f, C[2 * a + 1] + (C[2 * b + 1] - C[2 * a + 1]) * f);
+  }
+  const H = Math.max(1, Math.round(w / sp));
+  for (let pass = 0; pass < 2; pass++) {
+    const B = A.slice();
+    for (let j = 0; j < N; j++) {
+      let sx = 0, sy = 0;
+      for (let d = -H; d <= H; d++) {
+        const q = (j + d + N * 4) % N;
+        sx += A[2 * q]; sy += A[2 * q + 1];
+      }
+      B[2 * j] = sx / (2 * H + 1); B[2 * j + 1] = sy / (2 * H + 1);
+    }
+    A = B;
+  }
+  A.push(A[0], A[1]);
+  return A;
+}
+
+/** Road bends below this angle (rad, ~35°) use the long GENTLE_RADIUS arc (still limited by the straights). */
+const GENTLE_TH = 0.6;
+const GENTLE_RADIUS = 5;
 
 /**
  * Simplify a centreline. Rail: unchanged (DP_EPS_RAIL). Road: adaptive tolerance so long slanted
@@ -147,23 +265,49 @@ function simplifyChain(pts, opts, P, d0, d1) {
   // node tile centres at the chain ends (boundary midpoint + half a tile back into the node)
   if (d0) cells.add(Math.round(P[0][1] - d0[1] * 0.5) * 100000 + Math.round(P[0][0] - d0[0] * 0.5));
   if (d1) { const q = P[P.length - 1]; cells.add(Math.round(q[1] + d1[1] * 0.5) * 100000 + Math.round(q[0] + d1[0] * 0.5)); }
-  const inside = (x, y) => cells.has(Math.round(y) * 100000 + Math.round(x));
-  let best = null;
-  for (const eps of ROAD_EPS_LADDER) {
-    const out = simplify(pts, eps);
-    if (eps === DP_EPS) { best = out; continue; }
-    let ok = out.length > 1 && cells.size > 0;
-    for (let i = 0; ok && i + 1 < out.length; i++) {
-      const [ax, ay] = out[i], [bx, by] = out[i + 1];
-      const L = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.ceil(L / 0.1));
-      for (let k = 0; k <= m && ok; k++) {
-        const x = ax + (bx - ax) * k / m, y = ay + (by - ay) * k / m;
-        if (!inside(x, y)) ok = false;
-      }
+  const has = (x, y) => cells.has(Math.round(y) * 100000 + Math.round(x));
+  // corridor = chain tiles grown by CORRIDOR_MARGIN: a 2:1 / 3:1 OSM staircase only becomes one straight
+  // when the line may graze the outer corners of the step tiles (the ribbon covers them anyway)
+  const M = CORRIDOR_MARGIN;
+  const inside = (x, y) => has(x, y) || has(x + M, y) || has(x - M, y) || has(x, y + M) || has(x, y - M);
+  if (!cells.size) return simplify(pts, DP_EPS);
+  return corridorSimplify(pts, inside);
+}
+
+/** True when the straight a->b stays inside the corridor (sampled every 0.1 tile). */
+function segInside(a, b, inside) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.max(1, Math.ceil(L / 0.1));
+  for (let k = 1; k < m; k++) if (!inside(a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m)) return false;
+  return true;
+}
+
+/** Corridor growth around the chain tiles (tiles). */
+const CORRIDOR_MARGIN = 0.3;
+/** Lookahead (raw points) past a failed straight before the greedy run stops extending. */
+const CORRIDOR_LOOKAHEAD = 4;
+
+/**
+ * Greedy corridor simplification (Traficity-style clean roads): from each kept vertex take the FARTHEST
+ * point whose straight connection stays inside the chain's tiles. Long OSM staircases with irregular
+ * jogs become one straight (or a few long straights) instead of many short DP pieces that the fillets
+ * turned into S-bends. Per-segment, so one tight spot no longer forces the whole chain to the finest
+ * tolerance (the old global DP ladder did).
+ * @param {number[][]} pts @param {(x:number,y:number)=>boolean} inside @returns {number[][]}
+ */
+function corridorSimplify(pts, inside) {
+  const n = pts.length;
+  if (n <= 2) return pts.slice();
+  const out = [pts[0]];
+  let i = 0;
+  while (i < n - 1) {
+    let best = i + 1, miss = 0;
+    for (let j = i + 2; j < n; j++) {
+      if (segInside(pts[i], pts[j], inside)) { best = j; miss = 0; } else if (++miss > CORRIDOR_LOOKAHEAD) break;
     }
-    if (ok) best = out;
+    out.push(pts[best]);
+    i = best;
   }
-  return best;
+  return out;
 }
 
 /** Half-window (tiles) of the final centreline relaxation: rounds DP zig-zags on player curves/circles. */

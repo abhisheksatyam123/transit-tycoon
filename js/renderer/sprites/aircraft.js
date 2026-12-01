@@ -5,7 +5,7 @@
  * liveries. Sprites are anchored at the aircraft centre on the ground plane (z = 0); the body
  * itself is drawn lifted by LIFT px so the renderer can offset it by altitude.
  */
-import { makeSprite, SpriteCache } from './canvas.js';
+import { makeSprite, SpriteCache, spritePixelScale } from './canvas.js';
 import { HALF_W, HALF_H } from '../iso.js';
 
 const cache = new SpriteCache();
@@ -82,18 +82,21 @@ export function headingIndex(dx, dy) {
  * @param {number} livery index into LIVERIES
  * @param {boolean} [flat] ground shadow silhouette (no lift, no altitude shading)
  */
-export function aircraftSprite(modelId, heading, livery, flat, colour) {
+export function aircraftSprite(modelId, heading, livery, flat, colour, vec = false) {
   const h = ((heading | 0) % 8 + 8) % 8;
   const lv = ((livery | 0) % LIVERIES.length + LIVERIES.length) % LIVERIES.length;
   // colour: '#rrggbb' type/group colour (renderer s._gc) replaces the livery stripe and tail; else the numbered livery
-  const key = `ac:${modelId}:${h}:${lv}:${flat ? 1 : 0}:${colour || ''}`;
+  // vec: vector style (crisp ink outlines, source resolution follows the camera like the other vector art)
+  const scale = vec ? (spritePixelScale() > 2.2 ? 4 : 2) : undefined;
+  const key = `ac:${modelId}:${h}:${lv}:${flat ? 1 : 0}:${colour || ''}:${vec ? 'v' + scale : ''}`;
   const L = colour ? { id: 'type', body: '#f8fafc', stripe: colour, tail: colour } : LIVERIES[lv];
   const g = aircraftGeom(modelId);
   return cache.get(key, () => makeSprite(AIRCRAFT_SIZE, AIRCRAFT_SIZE, AIRCRAFT_SIZE / 2, AIRCRAFT_SIZE / 2, (ctx) => {
     if (flat) drawShadow(ctx, g, h);
-    else if (g.kind === 'heli') drawHelicopter(ctx, g, h, L);
+    else if (g.kind === 'heli') drawHelicopter(ctx, g, h, L, vec);
+    else if (vec) drawVectorPlane(ctx, g, h, L);
     else drawPlane(ctx, g, h, L);
-  }));
+  }, scale));
 }
 
 /**
@@ -133,6 +136,22 @@ function fillPts(ctx, Q, pts, color) {
   });
   ctx.closePath();
   ctx.fill();
+}
+
+/** Ink used for vector-style outlines (same as svg/vehicleSvg.js INK). */
+const INK = '#12171f';
+
+/** Stroke a closed polygon of frame points (vector-style outline). */
+function outlinePts(ctx, Q, pts, color, width) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  pts.forEach(([a, b, z], i) => {
+    const [x, y] = Q(a, b, z);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.stroke();
 }
 
 /** Ground shadow: flat silhouette (wings + fuselage) at z = 0. */
@@ -177,7 +196,7 @@ function wingPts(g, s, z) {
  * as a thin ellipse so it reads as spinning). Used for helicopter models; OpenGFX has no helicopter
  * sprites in the atlas, so this is the sprite for both render modes.
  */
-function drawHelicopter(ctx, g, h, lv) {
+function drawHelicopter(ctx, g, h, lv, vec = false) {
   const Q = frame(h);
   const L = g.L;
   const zc = 9; // cabin centre height
@@ -192,6 +211,7 @@ function drawHelicopter(ctx, g, h, lv) {
     strokePts(ctx, Q, [[L * 0.14, s * 0.16, 2], [L * 0.14, s * 0.16, 5]], '#334155', 1);
   }
   // cabin: rounded body approximated by a stack of ellipses-as-strokes
+  if (vec) strokePts(ctx, Q, [[-L * 0.22, 0, zc], [L * 0.28, 0, zc]], INK, g.fuse * 1.5 + 1.2);
   strokePts(ctx, Q, [[-L * 0.22, 0, zc], [L * 0.28, 0, zc]], body, g.fuse * 1.5);
   strokePts(ctx, Q, [[-L * 0.2, 0, zc - 1.6], [L * 0.26, 0, zc - 1.6]], stripe, Math.max(1.4, g.fuse * 0.35));
   // windscreen (front)
@@ -209,7 +229,7 @@ function drawHelicopter(ctx, g, h, lv) {
   strokePts(ctx, Q, [[0, -R * 0.9, zc + 5.5], [0, R * 0.9, zc + 5.5]], 'rgba(226,232,240,0.7)', 0.9);
 }
 
-function drawPlane(ctx, g, h, lv) {
+function drawPlane(ctx, g, h, lv, vec = false) {
   const Q = frame(h);
   const L = g.L, S = g.S;
   const zb = 10; // fuselage axis height
@@ -232,6 +252,7 @@ function drawPlane(ctx, g, h, lv) {
           strokePts(ctx, Q, [[a0 + 0.12, b, engZ + 1.5], [a0 + 0.12, b, engZ - 1.5]], '#e5e7eb', 2);
           strokePts(ctx, Q, [[a0 + 0.13, b, engZ + 6], [a0 + 0.13, b, engZ - 6]], 'rgba(148,163,184,0.7)', 1.2);
         } else {
+          if (vec) strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.1, b, engZ]], INK, 7.2);
           strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.1, b, engZ]], '#334155', 6);
           strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.06, b, engZ]], '#94a3b8', 3);
         }
@@ -243,6 +264,7 @@ function drawPlane(ctx, g, h, lv) {
   const wcol = lv.body;
   fillPts(ctx, Q, wingPts(g, 1, wingZ), wcol);
   fillPts(ctx, Q, wingPts(g, -1, wingZ), shade);
+  if (vec) { outlinePts(ctx, Q, wingPts(g, 1, wingZ), INK, 0.6); outlinePts(ctx, Q, wingPts(g, -1, wingZ), INK, 0.6); }
 
   // rear engines (side-mounted on the aft fuselage)
   if (g.eng === 'rear') {
@@ -257,15 +279,18 @@ function drawPlane(ctx, g, h, lv) {
   const hs = [[tailA + 0.07, 0, tailZ - 1], [tailA - 0.04, 0.23, tailZ - 1], [tailA - 0.12, 0.23, tailZ - 1], [tailA - 0.06, 0, tailZ - 1]];
   fillPts(ctx, Q, hs, wcol);
   fillPts(ctx, Q, hs.map(([a, b, z]) => [a, -b, z]), shade);
+  if (vec) { outlinePts(ctx, Q, hs, INK, 0.5); outlinePts(ctx, Q, hs.map(([a, b, z]) => [a, -b, z]), INK, 0.5); }
 
   // vertical fin in livery tail colour
   const finTop = g.tail === 'T' ? g.fin + 2 : g.fin;
   const fin = [[tailA + 0.1, 0, zb], [tailA - 0.08, 0, finTop], [tailA - 0.02, 0, zb]];
   fillPts(ctx, Q, fin, lv.tail);
+  if (vec) outlinePts(ctx, Q, fin, INK, 0.55);
   // fin is perpendicular to the wings; fallback thin silhouette outline
   strokePts(ctx, Q, [[tailA + 0.1, 0, zb], [tailA - 0.08, 0, finTop]], 'rgba(0,0,0,0.25)', 0.6);
 
   // fuselage: white body, belly shade underneath, livery stripe along the side
+  if (vec) strokePts(ctx, Q, [[-L / 2 + 0.01, 0, zb - 0.7], [L / 2 - 0.03, 0, zb - 0.7]], INK, g.fuse + 2.6);
   strokePts(ctx, Q, [[-L / 2 + 0.02, 0, zb - 1.5], [L / 2 - 0.05, 0, zb - 1.5]], '#94a3b8', g.fuse + 1);
   strokePts(ctx, Q, [[-L / 2, 0, zb], [L / 2 - 0.02, 0, zb]], wcol, g.fuse);
   // livery cheatline (stripe) over the middle of the fuselage
@@ -284,4 +309,111 @@ function drawPlane(ctx, g, h, lv) {
   if (g.eng === 'rear') {
     for (const s of [1, -1]) strokePts(ctx, Q, [[-L * 0.22, s * 0.07, 8], [-L * 0.2, s * 0.07, 8]], '#e2e8f0', 3);
   }
+}
+
+/** Darken / lighten a '#rrggbb' colour by factor f. */
+function tint(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (k) => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f)));
+  return `rgb(${c(16)},${c(8)},${c(0)})`;
+}
+
+/**
+ * Vector-style plane (vector vehicle style): tapered fuselage extruded as a stack of outlines so it
+ * reads as a tube, swept wings with thickness and ink outlines, engine pods, fin and tailplane in the
+ * livery, a cheatline and window row on the side turned towards the viewer and a dark windscreen.
+ * Same frame / lift / anchor as drawPlane, so altitude, shadow and selection ring are unchanged.
+ */
+function drawVectorPlane(ctx, g, h, lv) {
+  const Q = frame(h);
+  const L = g.L;
+  const S = g.S * 1.22;
+  const gw = { ...g, S };
+  const zb = 10, wingZ = 7.2, engZ = 5.2;
+  const body = lv.body, belly = '#94a3b8';
+  // side of the fuselage facing the viewer (screen-down = +u +v); right wing is +b
+  const t = h * Math.PI / 4;
+  const vis = (-Math.sin(t) + Math.cos(t)) >= 0 ? 1 : -1;
+  const R = g.fuse / 2 / 35.8 * 1.15; // fuselage half width (tile units) from the classic stroke width
+  const half = L / 2;
+  /** fuselage outline at height z: rounded nose, straight body, tail cone up to the fin */
+  const fuseOutline = (z, k = 1) => {
+    const pts = [];
+    const r = R * k;
+    const noseA = half - R * 2.2, tailA = -half + L * 0.24;
+    for (let i = 0; i <= 6; i++) { // nose cap (half ellipse), right side to left side
+      const th = -Math.PI / 2 + (i / 6) * Math.PI;
+      pts.push([noseA + Math.cos(th) * R * 2.2, Math.sin(th) * r, z]);
+    }
+    pts.push([tailA, r, z], [-half, r * 0.28, z + 1.6], [-half, -r * 0.28, z + 1.6], [tailA, -r, z]);
+    return pts;
+  };
+  const wings = (z) => [wingPts(gw, 1, z), wingPts(gw, -1, z)];
+  const near = vis > 0 ? 1 : -1;
+  // far wing + engines first, then fuselage, then the near wing (painter order seen from above)
+  const wingFill = (side, z) => {
+    const w = wingPts(gw, side, z);
+    fillPts(ctx, Q, wingPts(gw, side, z - 1), tint('#64748b', 1));
+    fillPts(ctx, Q, w, side === near ? body : tint(body.startsWith('#') ? body : '#f8fafc', 0.86));
+    outlinePts(ctx, Q, w, INK, 0.55);
+  };
+  const engine = (side) => {
+    if (g.eng !== 'wing') return;
+    for (let k = 0; k < g.nEng; k++) {
+      const b = side * (S * (0.17 + k * 0.17));
+      const a0 = L * 0.12 - 0.08;
+      if (g.kind === 'prop') {
+        strokePts(ctx, Q, [[a0, b, engZ + 1], [a0 + 0.12, b, engZ + 1]], INK, 5.4);
+        strokePts(ctx, Q, [[a0, b, engZ + 1], [a0 + 0.12, b, engZ + 1]], '#334155', 4);
+        strokePts(ctx, Q, [[a0 + 0.14, b - 0.07, engZ + 1], [a0 + 0.14, b + 0.07, engZ + 1]], 'rgba(203,213,225,0.75)', 1.1);
+      } else {
+        strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.11, b, engZ]], INK, 6.4);
+        strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.11, b, engZ]], '#475569', 5);
+        strokePts(ctx, Q, [[a0 + 0.07, b, engZ], [a0 + 0.11, b, engZ]], '#cbd5e1', 3.4);
+      }
+    }
+  };
+  engine(-near);
+  wingFill(-near, wingZ);
+  // tailplane (far half), fuselage tube, tailplane (near half)
+  const tailA = -L * 0.42;
+  const tailZ = g.tail === 'T' ? g.fin + 1 : zb + 1;
+  const hs = (side) => [[tailA + 0.06, 0, tailZ], [tailA - 0.05, side * 0.24, tailZ], [tailA - 0.12, side * 0.24, tailZ], [tailA - 0.08, 0, tailZ]];
+  if (g.tail !== 'T') { fillPts(ctx, Q, hs(-near), tint('#e2e8f0', 0.9)); outlinePts(ctx, Q, hs(-near), INK, 0.5); }
+  // tube: ink silhouette, belly layers, top
+  const th = Math.max(3, g.fuse * 0.55);
+  fillPts(ctx, Q, fuseOutline(zb - th), INK);
+  outlinePts(ctx, Q, fuseOutline(zb - th), INK, 1.2);
+  for (let i = 0; i < 4; i++) fillPts(ctx, Q, fuseOutline(zb - th + (i + 0.5) * th / 4), i < 2 ? belly : tint('#e2e8f0', 0.96));
+  fillPts(ctx, Q, fuseOutline(zb), body);
+  outlinePts(ctx, Q, fuseOutline(zb), INK, 0.6);
+  // cheatline + windows along the visible side
+  const sb = vis * R * 0.92;
+  strokePts(ctx, Q, [[-half + L * 0.2, sb, zb - th * 0.55], [half - R * 2.4, sb, zb - th * 0.55]], lv.stripe, Math.max(1.2, g.fuse * 0.2));
+  const n = Math.round(L * 16);
+  for (let i = 0; i < n; i++) {
+    const a = -half + L * 0.24 + (i / n) * (L * 0.62);
+    strokePts(ctx, Q, [[a, sb, zb - th * 0.2], [a + 0.01, sb, zb - th * 0.2]], '#1e3a5f', Math.max(0.9, g.fuse * 0.16));
+  }
+  // windscreen on the nose
+  const wa = half - R * 1.2;
+  fillPts(ctx, Q, [[wa, -R * 0.7, zb - 0.2], [wa + R * 0.7, -R * 0.5, zb - 0.6], [wa + R * 0.7, R * 0.5, zb - 0.6], [wa, R * 0.7, zb - 0.2]], '#0f172a');
+  // rear engines on the aft fuselage
+  if (g.eng === 'rear') {
+    for (const side of [-near, near]) {
+      strokePts(ctx, Q, [[-L * 0.24, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], INK, 6);
+      strokePts(ctx, Q, [[-L * 0.24, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], '#475569', 4.6);
+      strokePts(ctx, Q, [[-L * 0.13, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], '#cbd5e1', 3);
+    }
+  }
+  if (g.tail !== 'T') { fillPts(ctx, Q, hs(near), '#e2e8f0'); outlinePts(ctx, Q, hs(near), INK, 0.5); }
+  // fin (vertical, livery tail colour) and T-tail tailplane on top of it
+  const finTop = g.tail === 'T' ? g.fin + 2 : g.fin;
+  const fin = [[tailA + 0.12, 0, zb], [tailA - 0.07, 0, finTop], [tailA - 0.13, 0, finTop], [-half + 0.01, 0, zb + 1]];
+  fillPts(ctx, Q, fin, lv.tail);
+  outlinePts(ctx, Q, fin, INK, 0.6);
+  if (g.tail === 'T') for (const side of [-near, near]) { fillPts(ctx, Q, hs(side), '#e2e8f0'); outlinePts(ctx, Q, hs(side), INK, 0.5); }
+  engine(near);
+  wingFill(near, wingZ);
+  void wings;
 }

@@ -9,6 +9,7 @@
  * Screen: tile (x,y) top corner N = (x,y) screen top, E = (x+1,y) right, S bottom, W left.
  */
 import { HEIGHT_STEP } from './iso.js';
+import { smoothSlopes } from './slope.js';
 import { airportType, airportTypeId } from '../simulation/airportTypes.js';
 
 /** Largest airport footprint side (airportTypes.js: international is 7x7); scan padding for area-scoped flatten. */
@@ -137,7 +138,8 @@ export class Heights {
 
   /**
    * Surface height at float tile coordinates (integer = tile centre). Coordinates outside the map
-   * are clamped to the edge tile. Linear within each of the two triangles of the tile.
+   * are clamped to the edge tile. Linear within each of the two triangles of the tile (classic ground),
+   * or bilinear over the tile when smoothSlopes() (vector ground; same surface drawSloped uses).
    * @param {number} fx
    * @param {number} fy
    * @returns {number} height in levels (>= 0)
@@ -152,6 +154,10 @@ export class Heights {
     const v = clamp(fy - y, -0.5, 0.5);
     const hN = this.cornerH(x, y), hE = this.cornerH(x + 1, y);
     const hS = this.cornerH(x + 1, y + 1), hW = this.cornerH(x, y + 1);
+    if (smoothSlopes()) { // bilinear, matching drawSloped's smooth surface (vector ground)
+      const U = u + 0.5, V = v + 0.5;
+      return hN * (1 - U) * (1 - V) + hE * U * (1 - V) + hS * U * V + hW * (1 - U) * V;
+    }
     if (u >= v) {
       return hN + (hE - hN) * (u + 0.5) + (hS - hE) * (v + 0.5);
     }

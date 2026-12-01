@@ -6,11 +6,16 @@ import { money, monthName } from '../format.js';
 import { kvGrid } from './common.js';
 import { openRename } from '../rename.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
-import { getSetting } from '../../simulation/settings.js';
+import { getSetting, setSetting } from '../../simulation/settings.js';
+import { getTaxRate, taxBase, monthlyTaxIncome, taxHappinessDelta, TAX_RATE_MIN, TAX_RATE_MAX, TAX_RATE_NEUTRAL, TAX_HEAVY_ABOVE } from '../../simulation/cityBudget.js';
 import { maxLoanCap, REVENUE_KINDS } from '../../simulation/economy.js';
+import { generalAmount } from '../../simulation/prices.js';
+import { stateBudgetEnabled, budgetSummary } from '../../simulation/stateBudget.js';
 
 const LOAN_STEP = 10000;
-const TYPE_LABEL = { construction: 'Construction', vehicles: 'New vehicles', running: 'Running costs', income: 'Income', interest: 'Loan interest', property: 'Property upkeep', infrastructure: 'Infrastructure maintenance' };
+const TYPE_LABEL = { construction: 'Construction', vehicles: 'New vehicles', running: 'Running costs', income: 'Income', interest: 'Loan interest', property: 'Property upkeep', infrastructure: 'Infrastructure maintenance', services: 'Services upkeep', taxes: 'City taxes', commerce: 'City commerce', contracts: 'Contracts', wages: 'State wages', retail: 'Retail sales', utilities: 'Utility upkeep' };
+/** Ledger types stored as money earned (positive = revenue); every other type is stored as a positive cost. */
+export const INCOME_TYPES = new Set(['income', 'taxes', 'commerce', 'contracts', 'retail']);
 const KIND_LABEL = { train: 'Train', tram: 'Tram', bus: 'Bus', truck: 'Truck', ship: 'Ship', aircraft: 'Aircraft' };
 
 /** View periods offered above the ledger; Monthly is the default (the existing 12-month view). */
@@ -50,8 +55,9 @@ export function categoryTotals(byType) {
   const b = byType || {};
   const v = (t) => Number(b[t] || 0);
   return {
-    revenue: v('income'),
-    operating: v('running') + v('interest') + v('property') + v('infrastructure'),
+    revenue: v('income') + v('taxes') + v('commerce') + v('contracts') + v('retail'),
+    // wages / utilities: R13 state budget lines (0 unless stateBudget is on)
+    operating: v('running') + v('interest') + v('property') + v('infrastructure') + v('services') + v('wages') + v('utilities'),
     capital: v('construction') + v('vehicles'),
   };
 }
@@ -124,7 +130,7 @@ function expenditureByType(exp) {
   for (const [k, v] of Object.entries(exp || {})) {
     const n = Number(v) || 0;
     if (!n) continue;
-    out[k] = k === 'income' ? n : -n;
+    out[k] = INCOME_TYPES.has(k) ? n : -n;
   }
   return out;
 }
@@ -142,9 +148,12 @@ export function yearColumns(expenditures, currentYear, max = YEAR_COLUMNS) {
   const cols = [];
   for (let i = n - 1; i >= 0; i--) {
     const byType = expenditureByType(exps[i]);
-    const income = Number(byType.income) || 0;
+    let income = 0;
     let expenses = 0;
-    for (const [k, v] of Object.entries(byType)) if (k !== 'income') expenses += Number(v) || 0;
+    for (const [k, v] of Object.entries(byType)) {
+      if (INCOME_TYPES.has(k)) income += Number(v) || 0;
+      else expenses += Number(v) || 0;
+    }
     const y = year - i;
     cols.push({ label: i === 0 ? 'This year' : String(y), title: i === 0 ? `Current year (${y})` : String(y), year: y, income, expenses, byType });
   }
@@ -170,6 +179,45 @@ export function openFinances(app) {
       const autoBox = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
       autoBox.addEventListener('change', () => { app.exec(app.game.setLoanAutopay(autoBox.checked), { sound: 'click' }); });
       body.appendChild(el('div.btn-row', null, el('label.small', { title: 'Repay the loan from cash every day while cash is positive' }, autoBox, ' Loan autopay')));
+      // city tax rate (opt-in cityTaxes, on in the City sim play style): hidden while the setting is off
+      const taxSel = /** @type {HTMLSelectElement} */ (el('select', { 'aria-label': 'City tax rate' }));
+      for (let r = TAX_RATE_MIN; r <= TAX_RATE_MAX; r++) taxSel.appendChild(el('option', { value: String(r), text: `${r}%${r === TAX_RATE_NEUTRAL ? ' (neutral)' : r > TAX_HEAVY_ABOVE ? ' (heavy)' : ''}` }));
+      taxSel.addEventListener('change', () => { setSetting(app.game.state, 'cityTaxRate', Number(taxSel.value)); sig = ''; refreshTax(); });
+      const taxInfo = el('span.small.muted');
+      const taxRow = el('div.btn-row.tax-row', null, el('label.small', { title: 'Monthly tax on towns you serve (one of your stations near the centre) and on city buildings. Above 6% towns get unhappier, below 6% happier. Above 12% the penalty doubles and half of each extra percent is evaded.' }, 'City tax ', taxSel), taxInfo);
+      body.appendChild(taxRow);
+      // R13 state budget (opt-in stateBudget): a section that opens the Budget window; hidden while the setting is off
+      const budgetBtn = el('button.btn', { type: 'button', text: 'State budget…', onclick: () => app.open('budget') });
+      const budgetInfo = el('span.small.muted');
+      // R12 customs (opt-in): the Trade window sits next to the budget, the other half of the state's accounts
+      const tradeBtn = el('button.btn', { type: 'button', text: 'Customs & trade…', onclick: () => app.open('trade') });
+      const budgetRow = el('div.btn-row.budget-row', null, budgetBtn, tradeBtn, budgetInfo);
+      budgetRow.style.display = 'none';
+      body.appendChild(budgetRow);
+      const refreshBudget = () => {
+        const st = app.game.state;
+        const on = stateBudgetEnabled(st);
+        const customsOn = !!getSetting(st, 'customs');
+        budgetRow.style.display = on || customsOn ? '' : 'none';
+        budgetBtn.style.display = on ? '' : 'none';
+        tradeBtn.style.display = customsOn ? '' : 'none';
+        if (!on) { setText(budgetInfo, ''); return; }
+        const sum = budgetSummary(st);
+        if (!sum) return;
+        const moved = sum.thisMonth ? sum.thisMonth.cashNet : 0;
+        setText(budgetInfo, sum.bankrupt ? 'The state is bankrupt' : `This month moves ${money(moved)} · treasury ${money(sum.balance.local)} · hard ${money(sum.balance.hard)}${sum.warnings.length ? ` · ${sum.warnings.length} warning${sum.warnings.length === 1 ? '' : 's'}` : ''}`);
+      };
+      const refreshTax = () => {
+        const st = app.game.state;
+        const on = !!getSetting(st, 'cityTaxes');
+        taxRow.style.display = on ? '' : 'none';
+        if (!on) return;
+        const rate = getTaxRate(st);
+        if (document.activeElement !== taxSel) taxSel.value = String(rate);
+        const base = taxBase(st);
+        const mood = taxHappinessDelta(st);
+        setText(taxInfo, `≈ ${money(generalAmount(st, monthlyTaxIncome(st)))}/month from ${base.servedTowns} served town${base.servedTowns === 1 ? '' : 's'} and ${base.cityResidents + base.business} city taxpayers · happiness ${mood > 0 ? '+' : ''}${mood}`);
+      };
       let period = DEFAULT_FINANCE_PERIOD;
       let sig = '';
       const tabs = el('div.btn-row', { style: { marginTop: '0' } });
@@ -219,6 +267,8 @@ export function openFinances(app) {
         set['Max loan'](money(maxLoanCap(app.game.state, c)));
         set['Interest (yearly)'](interestLabel(app.game.state));
         refreshKinds(c);
+        refreshTax();
+        refreshBudget();
         autoBox.checked = !!c.autopayLoan;
         let cols;
         if (period === 'quarterly') {
@@ -247,11 +297,11 @@ export function openFinances(app) {
         table.appendChild(el('tr', null, el('th', { text: '' }), cols.map((col) => el('th', { text: col.label, title: col.title }))));
         for (const t of types) {
           // infrastructure maintenance row only once a month was charged (setting on): default games keep their table
-          if (t === 'infrastructure' && cols.every((col) => !(col.h.byType || {})[t])) continue;
+          if ((t === 'infrastructure' || t === 'services' || t === 'taxes' || t === 'commerce' || t === 'contracts' || t === 'wages' || t === 'retail' || t === 'utilities') && cols.every((col) => !(col.h.byType || {})[t])) continue;
           table.appendChild(el('tr', null, el('td.lbl', { text: TYPE_LABEL[t] || t }),
             cols.map((col) => {
               const v = (col.h.byType || {})[t] || 0;
-              const signed = t === 'income' ? v : -v;
+              const signed = INCOME_TYPES.has(t) ? v : -v;
               return el('td.mono' + (signed < 0 ? '.neg' : signed > 0 ? '.pos' : ''), { text: v ? money(signed) : '—' });
             })));
         }

@@ -17,11 +17,12 @@ import { vehicleSprite } from '../sprites/vehicles.js';
 import { playerVehicleColour } from '../palette.js';
 import { waypointSprite, roadWaypointSprite } from '../sprites/waypoint.js';
 import { shipDockSprite, buoySprite, shipDepotSprite, shipSegmentSprite } from '../sprites/ships.js';
+import { vectorShipSprite, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../svg/shipSvg.js';
 import { drawPackSegment } from '../pack/vehicles.js';
 import { drawPackShipSegment, drawPackDock, drawPackShipDepot, drawPackBuoy } from '../pack/ships.js';
 import { getPoseMap, smoothPose, angleFromBit, poseCovered } from '../net/pose.js';
 import { HALF_W, HALF_H } from '../iso.js';
-import { LANE_OFFSET, roadSideSign } from '../../config/traffic.js';
+import { LANE_OFFSET, roadSideSign } from '../../config/roadSide.js';
 
 /** Ticks to ease the overtaking lane shift in (render only). */
 const OVERTAKE_EASE_TICKS = 4;
@@ -157,6 +158,9 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     case 'station':
       let vsp = null;
       if (b.kind === 'dock') {
+        const wside = !waterAt ? 'S' : waterAt(0, 1) ? 'S' : waterAt(1, 0) ? 'E' : waterAt(0, -1) ? 'N' : waterAt(-1, 0) ? 'W' : 'S';
+        const vd = vectorDockSprite(wside);
+        if (vd) { blit(ctx, vd, sx, sy); return null; }
         if (packActive() && waterAt) { // quay faces the water side (OpenTTD FLAT_X for N/S water, FLAT_Y for E/W)
           const ns = waterAt(0, -1) || waterAt(0, 1);
           if (drawPackDock(ctx, sx, sy, ns ? 'x' : 'y')) return null;
@@ -165,6 +169,8 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       }
       if (b.kind === 'waypoint') { blit(ctx, b.road ? roadWaypointSprite() : waypointSprite(), sx, sy); return null; }
       if (b.kind === 'buoy') {
+        const vb = vectorBuoySprite();
+        if (vb) { blit(ctx, vb, sx, sy); return null; }
         if (packActive() && drawPackBuoy(ctx, sx, sy)) return null;
         blit(ctx, buoySprite(), sx, sy); return null;
       }
@@ -174,7 +180,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       }
       if (b.kind === 'rail' && b.metro && tile.tunnel) blit(ctx, metroEntranceSprite(b.axis === 'y' ? 'y' : 'x', b.color), sx, sy);
       // vector station art (svg/stationSvg.js): canopies / station house and stop shelters.
-      // Airports, docks, waypoints, buoys and metro entrances stay on their classic sprites.
+      // Docks and buoys: svg/shipSvg.js above. Airports, waypoints and metro entrances stay on their classic sprites.
       else if (b.kind === 'rail' && (vsp = vectorRailStationSprite(tile, b, stationTint(b)))) blit(ctx, vsp, sx, sy);
       else if ((b.kind === 'bus' || b.kind === 'truck' || b.kind === 'tram') && (vsp = vectorStopSprite(b, stationTint(b)))) blit(ctx, vsp, sx, sy);
       else if (b.kind === 'rail' && b.style === 'brick' && packActive()) return null; // OpenGFX station building drawn by transport layer
@@ -191,6 +197,8 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     case 'depot':
       if (b.kind === 'air') { if (airportTypeId(b) !== 'heliport') blit(ctx, airportObject('hangar', (x + y) | 0), sx, sy); return null; }
       if (b.kind === 'ship') {
+        const vdp = vectorShipDepotSprite(b.dir || 4);
+        if (vdp) { blit(ctx, vdp, sx, sy); return null; }
         if (packActive() && drawPackShipDepot(ctx, b.dir || 4, sx, sy, waterAt)) return null;
         blit(ctx, shipDepotSprite(), sx, sy); return null;
       }
@@ -222,10 +230,12 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
       seg = { ...seg, ang: p.angle };
     }
   }
-  if (seg.part === 'ship') { // ships: OpenGFX ship sprites when the pack is active, else procedural hull
-    if (packActive() && drawPackShipSegment(ctx, seg, sx, sy)) return;
+  if (seg.part === 'ship') { // ships: vector art, else OpenGFX ship sprites when the pack is active, else procedural hull
     // player ships: group/type colour (seg._gc) else the chosen company colour (palette.js); rivals keep the hull colours
     const shipCol = seg._gc || (seg._info && seg._info.ownerId == null ? playerVehicleColour() || undefined : undefined);
+    const vsh = vectorShipSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
+    if (vsh) { blit(ctx, vsh, sx, sy); return; }
+    if (packActive() && drawPackShipSegment(ctx, seg, sx, sy)) return;
     const ms = shipSegmentSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
     blit(ctx, ms, sx, sy);
     return;
@@ -240,7 +250,7 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
   }
   // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
   // procedural sprite stay as the classic fallback when Path2D is missing or vehicleStyle is 'classic'
-  const vs = vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
+  const vs = vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic);
   const s = vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
   if (selected) {
     ctx.strokeStyle = '#facc15';

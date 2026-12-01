@@ -12,6 +12,7 @@
 
 import { FIXED_SHORTCUTS } from '../input/fixedShortcuts.js';
 import { TRANSPARENCY_OPTIONS } from '../renderer/transparency.js';
+import { featureItemShown } from './featureUi.js';
 
 export const HOTKEYS_STORAGE_KEY = 'tt.hotkeys';
 
@@ -58,7 +59,6 @@ export const HOTKEY_ACTIONS = [
   { id: 'win:graphs', label: 'Graphs', group: 'Windows', key: 'e' },
   { id: 'win:industries', label: 'Industries', group: 'Windows', key: 'i' },
   { id: 'win:news', label: 'News', group: 'Windows', key: 'n' },
-  { id: 'win:traffic', label: 'Traffic', group: 'Windows', key: 'x' },
   { id: 'win:issues', label: 'Issues', group: 'Windows', key: 'g' },
   { id: 'win:metro', label: 'Metro', group: 'Windows', key: 'u' },
   { id: 'win:signs', label: 'Signs', group: 'Windows', key: '/' },
@@ -108,7 +108,7 @@ export const READ_ONLY_HOTKEYS = [
   { label: 'Objects: cycle', group: 'Build tools', keys: 'J' },
   { label: 'Line drag: cycle shape', group: 'Build tools', keys: 'C' },
   { label: 'Line drag: tunnel / bridge (rail, road)', group: 'Build tools', keys: 'U' },
-  { label: 'Line drag: highway class (road)', group: 'Build tools', keys: 'H' },
+  { label: 'Line drag: road type (Street/Avenue/Boulevard/Highway)', group: 'Build tools', keys: 'H' },
   // Fixed global keys (OpenTTD main_gui/toolbar_gui); listed from the same table input.js dispatches.
   ...FIXED_SHORTCUTS.map((s) => ({
     label: s.label,
@@ -331,6 +331,7 @@ export function hotkeyTitle(label, id, keys = effectiveKeys(loadOverrides())) {
 export function shortcutTable(keys, handlers) {
   const out = {};
   for (const a of HOTKEY_ACTIONS) {
+    if (!featureItemShown(a.id)) continue; // feature switched off: no key for it
     const k = keys[a.id];
     const fn = handlers[a.id];
     if (k && fn) out[k] = fn;

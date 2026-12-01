@@ -5,11 +5,12 @@
  *  - 2-column visual card grid (.build-grid / .build-card)
  *  - Live clickable Build Options bar for complex road/rail geometry (Ground/Bridge/Tunnel, L/Diagonal/Curve/Circle,
  *    Street vs. 4-Lane Highway, Rail/Electric/Monorail/Maglev)
- *  - Staged Crews vs. Instant Build toggle + Traffic Heat / Bottleneck Lens quick-toggles
+ *  - Staged Crews vs. Instant Build toggle + Bottleneck Lens quick-toggles
  */
 import { el, setText } from '../dom.js';
 import { money } from '../format.js';
 import { heading, listOrEmpty } from './common.js';
+import { featureItemShown } from '../featureUi.js';
 import { getSetting, setSetting } from '../../simulation/settings.js';
 import { listConstructionJobs } from '../../simulation/constructionManager.js';
 import { CONSTRUCTION_VEHICLES, CONSTRUCTION_JOB_PROFILES } from '../../config/constructionVehicles.js';
@@ -18,7 +19,9 @@ import { toggleEnvironmentOverlay } from '../../renderer/layers/environmentOverl
 import { toggleDayNight, toggleWeather } from '../../renderer/layers/atmosphere.js';
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
+import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { CITY_BUILDINGS } from '../../config/cityBuildings.js';
+import { SERVICE_UPKEEP_PERCENT } from '../../simulation/serviceUpkeep.js';
 
 /**
  * Tabbed tool palette definitions (exported so tests can verify every toolId exists in createTools).
@@ -66,7 +69,7 @@ export const CONSTRUCTION_HUB_TABS = [
     id: 'city', label: 'City & Civic',
     tools: [
       { id: 'cityBuilding', label: 'Scaled City Building (1x1..3x3)', desc: 'Place tile-scaled homes, shops, parks, hospitals & towers (R rotates)' },
-      { id: 'zone', label: 'Zone R/C/I District', desc: 'Drag-paint Residential, Commercial & Industrial zones (C cycles)' },
+      { id: 'zone', label: 'Zone R/C/I District', desc: 'Drag-paint Residential, Commercial & Industrial zones (C cycles). Zones develop next to roads while R/C/I demand is positive.' },
       { id: 'foundTown', label: 'Found Town', desc: 'Establish a new town on the map' },
       { id: 'fundIndustry', label: 'Fund Industry', desc: 'Build a new primary or secondary industry' },
       { id: 'terraform', label: 'Terraform', desc: 'Raise, lower, or level terrain (C cycles)' },
@@ -103,13 +106,14 @@ const ELEVATION_MODES = [['normal', 'Ground'], ['bridge', 'Bridge / Flyover'], [
 
 /**
  * @param {import('../app.js').App} app
+ * @param {{tab?:string, bldgCat?:string}} [arg] initial tab and building category (e.g. the Happy pill opens City > Civic)
  */
-export function openConstructionManager(app) {
+export function openConstructionManager(app, arg) {
   return app.wm.open('construction', {
     title: 'Construction Hub & Crew Manager',
     width: 580,
     build(body) {
-      let activeTab = 'roads';
+      let activeTab = arg && CONSTRUCTION_HUB_TABS.some((t) => t.id === arg.tab) ? arg.tab : 'roads';
       let crewFilter = 'all';
       let searchQuery = '';
 
@@ -120,10 +124,6 @@ export function openConstructionManager(app) {
       cbStaged.addEventListener('change', () => {
         setSetting(app.game.state, 'stagedConstruction', cbStaged.checked);
         app.toast?.(`Construction mode: ${cbStaged.checked ? 'Staged crews (animated)' : 'Instant build'}`, 'info');
-      });
-      const btnHeat = el('button.btn.sm', {
-        type: 'button', text: 'Traffic Heat',
-        onclick: () => { if (app.renderer?.overlay) app.renderer.overlay.trafficHeat = !app.renderer.overlay.trafficHeat; },
       });
       const btnLens = el('button.btn.sm', {
         type: 'button', text: 'Bottleneck Lens',
@@ -146,12 +146,6 @@ export function openConstructionManager(app) {
           else app.toast?.(res.error || 'Nothing to undo', 'warn');
         },
       });
-      const cbCong = el('input', { type: 'checkbox' });
-      const congLbl = el('label.small', { title: 'Cars dynamically detour around live road congestion and obey turn rules' }, cbCong, ' Smart routing');
-      cbCong.addEventListener('change', () => {
-        setSetting(app.game.state, 'congestionRouting', cbCong.checked);
-        app.toast?.(`Congestion-aware routing: ${cbCong.checked ? 'ON' : 'OFF'}`, 'info');
-      });
       const btnSupplyWin = el('button.btn.sm', {
         type: 'button', text: 'Supply & Tech',
         onclick: () => (app.open ?? app.openWindow)?.('supplyChain'),
@@ -173,11 +167,7 @@ export function openConstructionManager(app) {
         type: 'button', text: 'Workers',
         onclick: () => (app.open ?? app.openWindow)?.('simWorkers'),
       });
-      const btnTrafficWin = el('button.btn.sm', {
-        type: 'button', text: 'Traffic Monitor',
-        onclick: () => (app.open ?? app.openWindow)?.('traffic'),
-      });
-      modeRow.append(stagedLbl, congLbl, btnMetro, btnHeat, btnLens, btnEnv, btnDayNight, btnWeather, btnUndo, btnSupplyWin, btnWorkersWin, btnTrafficWin, happyBadge);
+      modeRow.append(stagedLbl, btnMetro, btnLens, btnEnv, btnDayNight, btnWeather, btnUndo, btnSupplyWin, btnWorkersWin, happyBadge);
 
       // Category tab bar
       const tabRow = el('div.btn-row', { style: { marginTop: '0', marginBottom: '4px' } });
@@ -197,8 +187,8 @@ export function openConstructionManager(app) {
           type: 'button', text: lbl,
           onclick: () => {
             const targetId = activeTab === 'rail' ? 'rail' : 'road';
-            if (app.activeTool?.id !== targetId) app.setTool(targetId);
-            app.activeTool?.setOption?.('railMode', m);
+            if (app.tool?.id !== targetId) app.setTool(targetId);
+            app.tool?.setOption?.('railMode', m);
           },
         });
         elevBtns.set(m, b);
@@ -211,23 +201,24 @@ export function openConstructionManager(app) {
           type: 'button', text: SHAPE_LABEL[sh] || sh,
           onclick: () => {
             const targetId = activeTab === 'rail' ? 'rail' : 'road';
-            if (app.activeTool?.id !== targetId) app.setTool(targetId);
-            app.activeTool?.setOption?.('shape', sh);
+            if (app.tool?.id !== targetId) app.setTool(targetId);
+            app.tool?.setOption?.('shape', sh);
           },
         });
         shapeBtns.set(sh, b);
         shapeGroup.append(b);
       }
-      const roadClassGroup = el('div.build-opts-group', null, el('span.build-opts-label', { text: 'Class:' }));
-      const btnStreet = el('button.btn.sm', {
-        type: 'button', text: '2-Lane',
-        onclick: () => { if (app.activeTool?.id !== 'road') app.setTool('road'); app.activeTool?.setOption?.('highway', false); },
-      });
-      const btnHwy = el('button.btn.sm', {
-        type: 'button', text: '4-Lane Hwy',
-        onclick: () => { if (app.activeTool?.id !== 'road') app.setTool('road'); app.activeTool?.setOption?.('highway', true); },
-      });
-      roadClassGroup.append(btnStreet, btnHwy);
+      // road type picker (config/roadTypes.js): Street 2 / Avenue 4 / Boulevard 6 / Highway
+      const roadClassGroup = el('div.build-opts-group', null, el('span.build-opts-label', { text: 'Type:' }));
+      const roadTypeBtns = new Map();
+      for (const rt of ROAD_TYPES) {
+        const b = el('button.btn.sm', {
+          type: 'button', text: `${rt.name} (${rt.lanes})`, title: rt.desc,
+          onclick: () => { if (app.tool?.id !== 'road') app.setTool('road'); app.tool?.setOption?.('roadType', rt.id); },
+        });
+        roadTypeBtns.set(rt.id, b);
+        roadClassGroup.append(b);
+      }
 
       const railTierGroup = el('div.build-opts-group', null, el('span.build-opts-label', { text: 'Track:' }));
       const railTierBtns = new Map();
@@ -235,13 +226,13 @@ export function openConstructionManager(app) {
       RAIL_SELECTOR.forEach((tier) => {
         const b = el('button.btn.sm', {
           type: 'button', text: RAIL_LABELS[tier] || tier,
-          onclick: () => { if (app.activeTool?.id !== 'rail') app.setTool('rail'); app.activeTool?.setOption?.('railSel', tier); },
+          onclick: () => { if (app.tool?.id !== 'rail') app.setTool('rail'); app.tool?.setOption?.('railSel', tier); },
         });
         railTierBtns.set(tier, b);
         railTierGroup.append(b);
       });
       const bldgGroup = el('div.build-opts-group', { style: { flexWrap: 'wrap' } }, el('span.build-opts-label', { text: 'Lot:' }));
-      let bldgCat = 'all';
+      let bldgCat = arg && typeof arg.bldgCat === 'string' ? arg.bldgCat : 'all';
       const BLDG_CATS = [
         ['all', 'All'],
         ['residential', 'Homes'],
@@ -273,10 +264,10 @@ export function openConstructionManager(app) {
         const b = el('button.btn.sm', {
           type: 'button',
           text: `${spec.name} (${spec.w}x${spec.h})`,
-          title: `${spec.category} | ${spec.w}x${spec.h} tiles | $${spec.cost}`,
+          title: `${spec.category} | ${spec.w}x${spec.h} tiles | $${spec.cost}${spec.category === 'civic' ? ` | raises nearby happiness; upkeep ${SERVICE_UPKEEP_PERCENT}% of the price per month when Service upkeep is on (City sim)` : ''}`,
           onclick: () => {
-            if (app.activeTool?.id !== 'cityBuilding') app.setTool('cityBuilding');
-            app.activeTool?.setBuilding?.(spec.id);
+            if (app.tool?.id !== 'cityBuilding') app.setTool('cityBuilding');
+            app.tool?.setBuilding?.(spec.id);
           },
         });
         bldgBtns.set(spec.id, b);
@@ -286,8 +277,8 @@ export function openConstructionManager(app) {
       const btnRotBldg = el('button.btn.sm', {
         type: 'button', text: 'Rotate (R)',
         onclick: () => {
-          if (app.activeTool?.id !== 'cityBuilding') app.setTool('cityBuilding');
-          app.activeTool?.rotate?.();
+          if (app.tool?.id !== 'cityBuilding') app.setTool('cityBuilding');
+          app.tool?.rotate?.();
         },
       });
       bldgGroup.append(btnRotBldg);
@@ -308,6 +299,7 @@ export function openConstructionManager(app) {
         if (searchQuery) {
           for (const t of CONSTRUCTION_HUB_TABS) {
             for (const item of t.tools || []) {
+              if (!featureItemShown(item.id)) continue; // tram tools while the trams flag is off
               if (item.label.toLowerCase().includes(searchQuery) || item.desc.toLowerCase().includes(searchQuery) || item.id.toLowerCase().includes(searchQuery)) {
                 items.push(item);
               }
@@ -315,7 +307,7 @@ export function openConstructionManager(app) {
           }
         } else {
           const tab = CONSTRUCTION_HUB_TABS.find((t) => t.id === activeTab);
-          items = tab?.tools || [];
+          items = (tab?.tools || []).filter((item) => featureItemShown(item.id));
         }
         for (const item of items) {
           const card = el('button.build-card', {
@@ -348,13 +340,13 @@ export function openConstructionManager(app) {
       const renderTabVisibility = () => {
         for (const [id, b] of tabBtns) b.classList.toggle('active', id === activeTab);
         const isCrews = activeTab === 'crews';
-        const showCityBldg = activeTab === 'city' || app.activeTool?.id === 'cityBuilding';
+        const showCityBldg = activeTab === 'city' || app.tool?.id === 'cityBuilding';
         const showOpts = activeTab === 'roads' || activeTab === 'rail' || showCityBldg;
         bldgGroup.style.display = showCityBldg ? '' : 'none';
         elevGroup.style.display = (activeTab === 'roads' || activeTab === 'rail') ? '' : 'none';
         shapeGroup.style.display = (activeTab === 'roads' || activeTab === 'rail') ? '' : 'none';
         if (showCityBldg) {
-          const curB = app.activeTool?.id === 'cityBuilding' ? app.activeTool.getBuilding?.() : null;
+          const curB = app.tool?.id === 'cityBuilding' ? app.tool.getBuilding?.() : null;
           for (const [bid, btn] of bldgBtns) {
             btn.classList.toggle('active', curB === bid);
             const unlocked = typeof app.game?.isBuildingUnlocked === 'function' ? app.game.isBuildingUnlocked(bid) : true;
@@ -376,8 +368,6 @@ export function openConstructionManager(app) {
       return () => {
         const state = app.game.state;
         cbStaged.checked = !!getSetting(state, 'stagedConstruction');
-        cbCong.checked = !!getSetting(state, 'congestionRouting');
-        btnHeat.classList.toggle('active', !!(app.renderer?.overlay?.trafficHeat));
         btnLens.classList.toggle('active', !!(app.renderer?.overlay?.bottlenecks));
         btnMetro.classList.toggle('active', !!(app.renderer?.showMetro));
         btnEnv.classList.toggle('active', !!(app.renderer?.overlay?.environment));
@@ -392,7 +382,7 @@ export function openConstructionManager(app) {
         const crewsBtn = tabBtns.get('crews');
         if (crewsBtn) setText(crewsBtn, jobs.length ? `Active Crews (${jobs.length})` : 'Active Crews');
 
-        const curTool = app.activeTool;
+        const curTool = app.tool;
         const curToolId = curTool?.id || null;
         for (const [id, card] of toolCards) card.classList.toggle('active', id === curToolId);
 
@@ -400,8 +390,7 @@ export function openConstructionManager(app) {
         const opts = curTool && typeof curTool.getOptions === 'function' ? curTool.getOptions() : null;
         for (const [m, b] of elevBtns) b.classList.toggle('active', !!(opts && opts.railMode === m));
         for (const [sh, b] of shapeBtns) b.classList.toggle('active', !!(opts && opts.shape === sh));
-        btnStreet.classList.toggle('active', !!(opts && opts.layer === 'road' && !opts.highway));
-        btnHwy.classList.toggle('active', !!(opts && opts.layer === 'road' && opts.highway));
+        for (const [rid, b] of roadTypeBtns) b.classList.toggle('active', !!(opts && opts.layer === 'road' && opts.roadType === rid));
         const year = state.date?.year || 1950;
         RAIL_SELECTOR.forEach((tier) => {
           const b = railTierBtns.get(tier);
@@ -431,9 +420,9 @@ export function openConstructionManager(app) {
             setText(row.children[1], `${pct}% · ${money(j.cost || 0)}`);
             row.children[2].onclick = () => app.centerOn(Math.round((j.x0 + j.x1) / 2), Math.round((j.y0 + j.y1) / 2));
             setText(row.children[3], j.status === 'paused' ? 'Resume' : 'Pause');
-            row.children[3].onclick = () => app.exec(() => j.status === 'paused' ? app.game.resumeConstructionJob(j.id) : app.game.pauseConstructionJob(j.id));
-            row.children[4].onclick = () => app.exec(() => app.game.rushConstructionJob(j.id));
-            row.children[5].onclick = () => app.exec(() => app.game.cancelConstructionJob(j.id));
+            row.children[3].onclick = () => app.exec(j.status === 'paused' ? app.game.resumeConstructionJob(j.id) : app.game.pauseConstructionJob(j.id));
+            row.children[4].onclick = () => app.exec(app.game.rushConstructionJob(j.id));
+            row.children[5].onclick = () => app.exec(app.game.cancelConstructionJob(j.id));
           }, 'No active construction jobs (enable Staged crews above and drag road/rail)');
 
         const activeCrew = visible.reduce((a, j) => a + (j.workers ? j.workers.length : 0), 0);

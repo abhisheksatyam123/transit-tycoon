@@ -204,7 +204,7 @@ export function updateStopCard(row, it, ctx) {
     d.unb.disabled = !!why && !o.unbunch;
     d.unb.dataset.base ??= d.unb.title;
     d.unb.title = why && !o.unbunch ? `Unbunch refused: ${why}` : d.unb.dataset.base;
-    const opts = refitCargos(v) || [];
+    const opts = refitCargos(v, app.game.state) || [];
     const sig = opts.join(',');
     if (d.refit.dataset.sig !== sig) {
       d.refit.dataset.sig = sig;

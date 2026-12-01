@@ -8,7 +8,7 @@ import { scanIssues } from '../diagCache.js';
 const SEVERITIES = ['error', 'warn', 'info'];
 const SEV_LABEL = { error: 'Errors', warn: 'Warnings', info: 'Info' };
 const SEV_COLOR = { error: '#f87171', warn: '#fbbf24', info: '#38bdf8' };
-const CATEGORIES = ['network', 'traffic', 'vehicle', 'station', 'finance', 'town', 'invariant'];
+const CATEGORIES = ['network', 'vehicle', 'station', 'finance', 'town', 'invariant'];
 
 /**
  * Handle a click on an issue: centre/select the tile and open related windows.

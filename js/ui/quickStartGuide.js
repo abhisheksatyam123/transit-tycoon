@@ -59,6 +59,12 @@ function hasEarnedIncome(state) {
   return Array.isArray(ledger.history) && ledger.history.some((m) => Number(m?.income) > 0);
 }
 
+/** Player-placed civic buildings (clinics, schools, parks); scenario-seeded free buildings have cost 0. */
+function hasPlayerCivicBuilding(state) {
+  const list = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+  return list.some((b) => b && b.category === 'civic' && b.cost !== 0);
+}
+
 /**
  * Ordered beginner onboarding steps.
  * `detect(game)` returns true when the game state already satisfies the step.
@@ -138,6 +144,18 @@ export const QUICK_START_STEPS = Object.freeze([
     },
     detect(game) {
       return hasEarnedIncome(game?.state);
+    },
+  }),
+  Object.freeze({
+    id: 'build_civic',
+    label: 'Make a town happy',
+    hint: 'Build a clinic, school or park (Happy pill or Landscape > City Building); civic buildings cost monthly upkeep.',
+    action(app) {
+      if (typeof app?.open === 'function') app.open('construction', { tab: 'city', bldgCat: 'civic' });
+      else app?.setTool?.('cityBuilding');
+    },
+    detect(game) {
+      return hasPlayerCivicBuilding(game?.state);
     },
   }),
   Object.freeze({

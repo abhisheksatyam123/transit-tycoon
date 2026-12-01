@@ -7,14 +7,6 @@
 import { tileToScreen } from '../iso.js';
 import { getTimeOfDay, getWeatherState } from '../../simulation/atmosphere.js';
 
-/** Axis headings for traffic cars by direction bit (matches layers/traffic.js). */
-const AXIS_ANG = { 2: 0, 4: Math.PI / 2, 8: Math.PI, 1: -Math.PI / 2 };
-
-/** Convert tile-space heading (rad) to isometric screen-space heading (rad). */
-function screenAngle(a) {
-  return Math.atan2(Math.sin(a) + Math.cos(a), Math.cos(a) - Math.sin(a));
-}
-
 /** Deterministic integer hash for window lit patterns and weather particle positions. */
 function hashInt(a, b, c = 0) {
   let h = (Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1) ^ Math.imul(c | 0, 0x9e3779b1)) | 0;
@@ -123,63 +115,6 @@ function drawNightBuildingLights(ctx, map, heights, range, darkness) {
           }
         }
       }
-    }
-  }
-}
-
-/** Draw twin warm headlight cones in front of active visible traffic cars. */
-function drawNightCarHeadlights(ctx, state, map, heights, range, darkness) {
-  const cars = state.traffic && Array.isArray(state.traffic.cars) ? state.traffic.cars : null;
-  if (!cars || !cars.length) return;
-
-  const glowStrength = Math.min(1, (darkness - 0.25) / 0.6);
-  const coneAlpha = +(0.24 + glowStrength * 0.24).toFixed(3);
-  const lampAlpha = +(0.65 + glowStrength * 0.30).toFixed(3);
-  const coneFill = `rgba(255, 242, 184, ${coneAlpha})`;
-  const lampFill = `rgba(255, 250, 220, ${lampAlpha})`;
-
-  const coneLen = 15;
-  const coneHalfSpread = 3.2;
-  const lampOffset = 2.4;
-
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    if (!car) continue;
-    const fx = car.fx !== undefined ? Number(car.fx) : Number(car.x);
-    const fy = car.fy !== undefined ? Number(car.fy) : Number(car.y);
-    if (!Number.isFinite(fx) || !Number.isFinite(fy)) continue;
-    if (fx < range.x0 - 1 || fx > range.x1 + 1 || fy < range.y0 - 1 || fy > range.y1 + 1) continue;
-
-    const elev = heightAt(heights, map, Math.round(fx), Math.round(fy));
-    const p = tileToScreen(fx, fy, elev);
-    const tileAng = typeof car.ang === 'number' && Number.isFinite(car.ang)
-      ? car.ang
-      : (AXIS_ANG[car.dir] !== undefined ? AXIS_ANG[car.dir] : 0);
-    const sAng = screenAngle(tileAng);
-    const fwdX = Math.cos(sAng);
-    const fwdY = Math.sin(sAng);
-    const rightX = -fwdY;
-    const rightY = fwdX;
-
-    // Twin headlight cones (left & right front lamps)
-    for (const side of [-1, 1]) {
-      const ox = p.x + fwdX * 3 + rightX * (side * lampOffset);
-      const oy = p.y + fwdY * 3 + rightY * (side * lampOffset);
-      const tipX = ox + fwdX * coneLen;
-      const tipY = oy + fwdY * coneLen;
-
-      ctx.fillStyle = coneFill;
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(tipX + rightX * coneHalfSpread, tipY + rightY * coneHalfSpread);
-      ctx.lineTo(tipX - rightX * coneHalfSpread, tipY - rightY * coneHalfSpread);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = lampFill;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 1.3, 0, Math.PI * 2);
-      ctx.fill();
     }
   }
 }
@@ -295,7 +230,6 @@ export function drawAtmosphereOverlay(ctx, game, heights, range, viewport = null
     const r = range || { x0: 0, y0: 0, x1: map.width - 1, y1: map.height - 1 };
     ctx.save();
     drawNightBuildingLights(ctx, map, heights, r, tod.darkness);
-    drawNightCarHeadlights(ctx, state, map, heights, r, tod.darkness);
     ctx.restore();
   }
 

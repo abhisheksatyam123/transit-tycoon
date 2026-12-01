@@ -12,6 +12,8 @@ import { openConfirm } from '../modal.js';
 import { actionList, ratingTitle, townRating } from '../../simulation/townAuthority.js';
 import { isArctic, snowLineOf, isTropic, tropicZoneAt } from '../../simulation/climate.js';
 import { MAX_TOWN_TEXT_LENGTH } from '../../simulation/cmdRename.js';
+import { getSetting } from '../../simulation/settings.js';
+import { publicServicesEnabled, townServiceScore } from '../../simulation/publicServices.js';
 
 /**
  * Population-history series for the town graph (pure). `hist` is town.hist (monthly population, oldest first);
@@ -37,7 +39,22 @@ export function openTown(app, id) {
     title: 'Town',
     width: 280,
     build(body, win) {
-      const set = kvGrid(body, ['Population', 'Houses', 'Passengers last month', 'Passengers transported', 'Goods delivered', 'Growth', 'Local authority']);
+      const state0 = app.game && app.game.state;
+      const happyOn = Boolean(getSetting(state0, 'happinessGrowth'));
+      const needsOn = Boolean(getSetting(state0, 'citizenNeeds'));
+      const popOn = Boolean(getSetting(state0, 'populationDynamics'));
+      const servicesOn = publicServicesEnabled(state0);
+      const republicOn = Boolean(getSetting(state0, 'republicMode'));
+      const labels = ['Population', 'Houses', 'Passengers last month', 'Passengers transported', 'Goods delivered'];
+      if (happyOn) labels.push('Happiness');
+      if (needsOn) labels.push('Needs');
+      // R8 public services: average police/fire/health/education coverage of the town's buildings
+      if (servicesOn) labels.push('Services');
+      // R7 population dynamics (opt-in): cohort split, education level and last month's migration
+      if (popOn) labels.push('Population split', 'Skilled', 'Migration');
+      labels.push('Growth');
+      if (!republicOn) labels.push('Local authority');
+      const set = kvGrid(body, labels);
       // F13: OTTD-style growth requirements (only in sub-tropic desert / sub-arctic snow-line towns)
       const needWrap = el('div');
       const needSet = kvGrid(needWrap, ['Food required to grow', 'Water required to grow']);
@@ -100,27 +117,81 @@ export function openTown(app, id) {
         set['Passengers last month'](num(t.passengersLastMonth));
         set['Passengers transported'](num(t.passengersTransported));
         set['Goods delivered'](num(t.goodsDelivered));
-        const g = t.passengersTransported > 0 || t.goodsDelivered > 0 ? 'Fast (served)' : 'Slow (no service)';
-        set['Growth'](g);
+        const happyGrowth = Boolean(getSetting(app.game.state, 'happinessGrowth'));
+        if (happyGrowth && set['Happiness']) {
+          set['Happiness'](typeof t.happiness === 'number' && Number.isFinite(t.happiness) ? `${Math.round(t.happiness)}%` : '—');
+        }
+        // citizenNeeds: last monthly food/goods satisfaction of THIS town's residents
+        if (needsOn && set['Needs']) {
+          const cn = app.game.state.citizenNeeds;
+          const sat = cn && cn.byTown ? cn.byTown[String(t.id != null ? t.id : '')] : null;
+          const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
+          set['Needs'](sat ? `Food ${pct(sat.food)} · Goods ${pct(sat.goods)}` : '—');
+        }
+        // R8 public services: mean coverage score of the consumer buildings near the town centre
+        if (servicesOn && set['Services']) {
+          set['Services'](`${townServiceScore(app.game.state, t)}%`);
+        }
+        // R7: cohort split / skilled share / migration recorded by population.js for this town
+        if (popOn && set['Population split']) {
+          const p = app.game.state.population;
+          // population.js keys town records as 't<id>' (building records as 'b<id>')
+          const rec = p && p.byTown ? p.byTown['t' + (t.id != null ? t.id : '')] : null;
+          if (rec) {
+            set['Population split'](`Children ${num(rec.children)} · Workers ${num(rec.workers)} · Retired ${num(rec.retired)}`);
+            const share = rec.workers > 0 ? Math.round((rec.skilled / rec.workers) * 100) : 0;
+            set['Skilled'](`${share}%`);
+            const mig = rec.migration || { in: 0, out: 0 };
+            set['Migration'](`+${num(mig.in)} / -${num(mig.out)}`);
+          } else {
+            set['Population split']('—');
+            set['Skilled']('—');
+            set['Migration']('—');
+          }
+        }
+        const baseGrowth = t.passengersTransported > 0 || t.goodsDelivered > 0 ? 'Fast (served)' : 'Slow (no service)';
+        const spd = typeof t.buildSpeed === 'number' ? t.buildSpeed : 1;
+        const g = happyGrowth
+          ? (spd === 0 ? 'Stalled (unhappy: build parks/clinics/schools)' : `${baseGrowth} · speed ${spd}`)
+          : baseGrowth;
+        // Republic mode: towns never grow on their own (townGrowthRate 'none'); the player builds all housing
+        const noGrowth = getSetting(app.game.state, 'republicMode') === true || getSetting(app.game.state, 'townGrowthRate') === 'none';
+        set['Growth'](noGrowth ? 'None (build housing yourself)' : g);
         const need = growthNeeds(app.game.state, t);
         needWrap.hidden = !need;
         if (need) {
           needSet['Food required to grow'](`delivered ${num(t.foodLastMonth || 0)} last month`);
           needSet['Water required to grow'](need.water ? `delivered ${num(t.waterLastMonth || 0)} last month` : 'not required here');
         }
-        const r = townRating(t);
-        set['Local authority'](`${ratingTitle(r)} (${r})`);
-        const list = actionList(app.game.state, t);
-        // rebuild the action buttons only when the state they show changes (cheap per-tick refresh)
-        const key = list.map((a) => `${a.id}:${a.enabled}:${a.cost}:${a.detail}`).join('|');
-        if (key !== lastKey) {
-          lastKey = key;
-          rows.replaceChildren(...list.map((a) => el('div.town-auth-row', null,
-            el('button.btn', { type: 'button', text: `${a.label} · ${money(a.cost)}`, disabled: !a.enabled, onclick: () => {
-              app.exec(app.game.townAction(id, a.id), { quiet: true });
-              lastKey = '';
-            } }),
-            el('div.town-auth-detail', { text: a.detail }))));
+        const setAuthRowHidden = (hidden) => {
+          const cell = set.cells && set.cells['Local authority'];
+          if (!cell) return;
+          cell.hidden = hidden;
+          const kids = cell.parentNode && cell.parentNode.children;
+          if (!kids) return;
+          const idx = Array.prototype.indexOf.call(kids, cell);
+          if (idx > 0 && kids[idx - 1]) kids[idx - 1].hidden = hidden;
+        };
+        const republic = Boolean(getSetting(app.game.state, 'republicMode'));
+        auth.hidden = republic;
+        setAuthRowHidden(republic);
+        if (republic) {
+          if (lastKey !== '') { rows.replaceChildren(); lastKey = ''; }
+        } else {
+          const r = townRating(t);
+          if (set['Local authority']) set['Local authority'](`${ratingTitle(r)} (${r})`);
+          const list = actionList(app.game.state, t);
+          // rebuild the action buttons only when the state they show changes (cheap per-tick refresh)
+          const key = list.map((a) => `${a.id}:${a.enabled}:${a.cost}:${a.detail}`).join('|');
+          if (key !== lastKey) {
+            lastKey = key;
+            rows.replaceChildren(...list.map((a) => el('div.town-auth-row', null,
+              el('button.btn', { type: 'button', text: `${a.label} · ${money(a.cost)}`, disabled: !a.enabled, onclick: () => {
+                app.exec(app.game.townAction(id, a.id), { quiet: true });
+                lastKey = '';
+              } }),
+              el('div.town-auth-detail', { text: a.detail }))));
+          }
         }
       };
     },

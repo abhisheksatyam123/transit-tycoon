@@ -1,8 +1,8 @@
 /**
  * City Analytics & SVG Trend Charts window (Round 20 Track 4 + Round 21 Track D):
  *  - Displays KPI cards and inline SVG sparklines for Treasury, City Happiness %,
- *    Transit Mode Share %, Traffic Flow %, and Freight Delivered.
- *  - Displays secondary summary KPIs (Population, Active Cars, Monthly Profit, History Window).
+ *    and Freight Delivered.
+ *  - Displays secondary summary KPIs (Population, Monthly Profit, History Window).
  *  - Provides a one-click "Auto-Space Bunched Lines" button calling
  *    `app.game.autoSpaceAllBunchedLines?.()`.
  *  - Displays a Per-Line Headway & Fleet Health Inspector reading
@@ -38,22 +38,6 @@ const METRIC_CARDS = [
     key: 'happiness',
     label: 'City Happiness %',
     color: '#4ade80',
-    formatValue: (v) => `${Math.round(v)}%`,
-    formatDelta: (d) => `${d > 0 ? '+' : ''}${Math.round(d)}%`,
-    fixedRange: { min: 0, max: 100 },
-  },
-  {
-    key: 'modeSharePct',
-    label: 'Transit Mode Share %',
-    color: '#a78bfa',
-    formatValue: (v) => `${Math.round(v)}%`,
-    formatDelta: (d) => `${d > 0 ? '+' : ''}${Math.round(d)}%`,
-    fixedRange: { min: 0, max: 100 },
-  },
-  {
-    key: 'trafficFlowPct',
-    label: 'Traffic Flow %',
-    color: '#fbbf24',
     formatValue: (v) => `${Math.round(v)}%`,
     formatDelta: (d) => `${d > 0 ? '+' : ''}${Math.round(d)}%`,
     fixedRange: { min: 0, max: 100 },
@@ -302,7 +286,7 @@ export function openCityAnalyticsWindow(app) {
       content.append(topRow);
 
       // Summary KPI strip
-      const summaryKpi = kvGrid(content, ['Population', 'Active Cars', 'Monthly Profit', 'History Window']);
+      const summaryKpi = kvGrid(content, ['Population', 'Monthly Profit', 'History Window']);
 
       // Metric cards grid with inline SVG sparklines
       const cardsGrid = el('div', {
@@ -583,7 +567,6 @@ export function openCityAnalyticsWindow(app) {
         }
 
         summaryKpi['Population'](latest ? num(latest.population) : '0');
-        summaryKpi['Active Cars'](latest ? num(latest.activeCars) : '0');
         summaryKpi['Monthly Profit'](latest ? signedMoney(latest.profit) : money(0));
         summaryKpi['History Window'](`${samples.length} / ${MAX_HISTORY_MONTHS} mo`);
 

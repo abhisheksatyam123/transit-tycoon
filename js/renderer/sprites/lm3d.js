@@ -27,9 +27,12 @@ function pickLevel(e, scale, ground) {
   return im ? { im, use } : null;
 }
 
-function blit(ctx, e, x, y, sx, sy, ground, rect) {
+function blit(ctx, e, x, y, sx, sy, ground, rect, crop) {
   const scale = ctx.getTransform ? Math.abs(ctx.getTransform().a) : 1;
-  const dx = sx - (x - y) * HALF_W, dy = sy - (x + y) * HALF_H; // terrain height offset of the front tile
+  // baked wx/wy are in full-map world pixels; subtract the crop origin when the map is cropped
+  const cx = crop ? (crop.x0 - crop.y0) * HALF_W : 0;
+  const cy = crop ? (crop.x0 + crop.y0) * HALF_H : 0;
+  const dx = sx - (x - y) * HALF_W - cx, dy = sy - (x + y) * HALF_H - cy;
   const l0 = ground ? e.levels[0].g && { ...e.levels[0].g, z: e.levels[0].z } : e.levels[0];
   // cull before picking a level so off-screen ensembles never start loading their (large) zoom-4 images
   if (rect && l0) { const X0 = l0.wx + dx, Y0 = l0.wy + dy; if (X0 - 8 > rect.x1 || Y0 > rect.y1 + 148 || X0 + l0.w / l0.z + 8 < rect.x0 || Y0 + l0.h / l0.z + 8 < rect.y0) return; }
@@ -98,10 +101,10 @@ export function lm3dOverlayBuckets(map) {
 }
 
 /** Ground image (plazas, parks, paths) of ensemble `id`; drawn before all objects so nothing tall is painted over. */
-export function drawLm3dGround(ctx, id, x, y, sx, sy, rect) { const e = LM3D[id]; if (e) blit(ctx, e, x, y, sx, sy, true, rect); }
+export function drawLm3dGround(ctx, id, x, y, sx, sy, rect, crop) { const e = LM3D[id]; if (e) blit(ctx, e, x, y, sx, sy, true, rect, crop); }
 
 /** 3D objects image of ensemble `id` (from its front tile, or after the tile loop when the front tile is off-screen). */
-export function drawLm3dObjects(ctx, id, x, y, sx, sy, rect) { const e = LM3D[id]; if (e) blit(ctx, e, x, y, sx, sy, false, rect); }
+export function drawLm3dObjects(ctx, id, x, y, sx, sy, rect, crop) { const e = LM3D[id]; if (e) blit(ctx, e, x, y, sx, sy, false, rect, crop); }
 
 /** True when a landmark id is a baked 3D ensemble. */
 
@@ -111,4 +114,4 @@ export function drawLm3dObjects(ctx, id, x, y, sx, sy, rect) { const e = LM3D[id
  * Draw ensemble `id` from its front tile (x,y) whose world-screen centre is (sx,sy) (includes terrain height).
  * @param {CanvasRenderingContext2D} ctx
  */
-export function drawLm3d(ctx, id, x, y, sx, sy) { const e = LM3D[id]; if (!e) return false; blit(ctx, e, x, y, sx, sy, false, null); return true; }
+export function drawLm3d(ctx, id, x, y, sx, sy, crop) { const e = LM3D[id]; if (!e) return false; blit(ctx, e, x, y, sx, sy, false, null, crop); return true; }

@@ -9,6 +9,7 @@ import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
 import { packState } from '../pack/state.js';
 import { roadSprite } from '../pack/road.js';
 import { getNet } from './index.js';
+import { visualLanes } from '../../config/roadTypes.js';
 import { modernRoads, shadeRoad } from './roadStyle.js';
 import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/roadSvg.js';
 
@@ -187,9 +188,10 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
       }
       if (!be || best > 0.27) continue; // |d| > ~0.52
       let ef = ef_.get(be);
-      if (ef === undefined) { ef = (kind === 'road' ? (isPaved(map, be) ? 1 : 0) | (isHwy(map, be) ? 2 : 0) : 0); ef_.set(be, ef); }
+      if (ef === undefined) { ef = (kind === 'road' ? (isPaved(map, be) ? 1 : 0) | (isHwy(map, be) ? 2 : 0) | (edgeLanes(map, be) << 2) : 0); ef_.set(be, ef); }
       const paved = kind === 'road' && (ef & 1) !== 0;
       const hwy = kind === 'road' && (ef & 2) !== 0;
+      const lanes = ef >> 2;
       if (kind === 'road' && modern) {
         const o = (py * W + px) * 4;
         const onWaterM = map.tiles[i].terrain === 'water';
@@ -197,13 +199,13 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
         if (onWaterM) { // bridge deck: plain carriageway between dark parapets, water beyond
           if (adm > 0.4) continue;
           if (adm > 0.32) { const sh = adm > 0.37 ? 52 : 92; out[o] = sh; out[o + 1] = sh; out[o + 2] = sh + 4; out[o + 3] = 255; any = true; continue; }
-          if (!shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, aa, px, py }) || out[o + 3] < 255) {
+          if (!shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, lanes, aa, px, py }) || out[o + 3] < 255) {
             out[o] = 96; out[o + 1] = 90; out[o + 2] = 84; out[o + 3] = 255;
           }
           any = true;
           continue;
         }
-        if (shadeRoad(out, o, bd, bt, { paved, cls: be.cls | 0, hwy, aa, px, py })) any = true;
+        if (shadeRoad(out, o, bd, bt, { paved, cls: be.cls | 0, hwy, lanes, aa, px, py })) any = true;
         continue;
       }
       // highway tiles sample the procedural highway strip even in OpenGFX mode (no matching pack sprite)
@@ -271,6 +273,12 @@ function isPaved(map, e) {
   return !!t && ((t.avenue | 0) > 0 || t.owner === 'town');
 }
 
+/** Visual lane count (config/roadTypes.js) of the edge's first tile: the width the edge's ribbon is drawn at. */
+function edgeLanes(map, e) {
+  const ti = e.tiles.length ? e.tiles[0] : e.a;
+  return ti >= 0 ? visualLanes(map.tiles[ti]) : 0;
+}
+
 /**
  * Textured tile-top sprite for tile (x,y) (road then rail), or null when nothing to draw.
  * @returns {any|null} sprite for drawSloped
@@ -289,7 +297,7 @@ export function netTileSprite(map, x, y, ogfx = true) {
   const key = ((y * map.width + x) * 2 + (ogfx ? 1 : 0)) * 2 + (modernRoads() ? 1 : 0);
   // tile fields paint() reads directly; they can change without a net rebuild (owner, terrain from sim)
   const t = map.tiles[y * map.width + x];
-  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain;
+  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain + ',' + (t.roadLanes | 0);
   // isPaved/isHwy read the attributes of the edge's first tile: every edge listed for this tile
   for (const kind of ['road', 'rail']) {
     const list = getNet(map, kind).byTile[y * map.width + x];
@@ -298,7 +306,7 @@ export function netTileSprite(map, x, y, ogfx = true) {
       const e = getNet(map, kind).edges[sp.e];
       const ti = e.tiles.length ? e.tiles[0] : e.a;
       const et = ti >= 0 ? map.tiles[ti] : null;
-      sig += '|' + ti + ':' + (et ? (et.avenue | 0) + ',' + (et.highway | 0) + ',' + (et.road | 0) + ',' + et.owner : '-');
+      sig += '|' + ti + ':' + (et ? (et.avenue | 0) + ',' + (et.highway | 0) + ',' + (et.road | 0) + ',' + et.owner + ',' + (et.roadLanes | 0) + ',' + visualLanes(et) : '-');
     }
   }
   const hit = mm.m.get(key);
@@ -357,7 +365,10 @@ function svgSpriteFor(scene) {
   return sp;
 }
 
-const BOX = 6; // canonical straight-line extent beyond the tile (SVG units)
+// canonical straight-line extent beyond the tile (SVG units). It must exceed the widest ribbon half width
+// (0.55 tile incl. bridge parapets): a diagonal line cut closer ends in a butt cap whose corner leaves
+// wedge-shaped gaps in the neighbouring tile corners (visible on 4+ lane staircase diagonals)
+const BOX = Math.ceil(0.6 * U);
 /** Road mask bits N=1,E=2,S=4,W=8 -> unit arm vectors (tile space). */
 const ARMS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
 /** f1: quantise SVG path numbers to 0.1 units (same as roadSvg.polyD). */
@@ -402,8 +413,8 @@ function svgRoadScene(map, x, y, bridge) {
   const groups = new Map();
   for (const sp of list) {
     const e = net.edges[sp.e];
-    const style = { paved: isPaved(map, e), cls: e.cls | 0, hwy: isHwy(map, e), bridge };
-    const sk = (bridge ? 'b' : '') + (style.hwy ? 'h' : style.paved ? 'p' : 'r') + style.cls;
+    const style = { paved: isPaved(map, e), cls: e.cls | 0, hwy: isHwy(map, e), lanes: edgeLanes(map, e), bridge };
+    const sk = (bridge ? 'b' : '') + (style.hwy ? 'h' : style.paved ? 'p' : 'r') + style.cls + 'l' + style.lanes;
     const np = e.pts.length >> 1;
     // extend the span by ~0.75 tile of arc each way: strokes end in butt caps, so a span cut at the tile's
     // index range left short square-ended bars and gaps where a wide ribbon passes near a tile corner

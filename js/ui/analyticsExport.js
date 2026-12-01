@@ -17,10 +17,7 @@ export const CSV_COLUMNS = Object.freeze([
   'treasury',
   'profit',
   'happiness',
-  'modeSharePct',
-  'trafficFlowPct',
   'freightDelivered',
-  'activeCars',
   'population',
 ]);
 

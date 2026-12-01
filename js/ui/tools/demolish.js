@@ -12,5 +12,6 @@ export function createDemolishTool(app) {
     hint: 'Click or drag a rectangle to demolish track, roads, stations, depots and trees.',
     command: (g, x0, y0, x1, y1, opts) => g.demolish(x0, y0, x1, y1, opts),
     tiles: rectTiles,
+    ghostRect: true, // hover + drag show the red removal ghost (plan) and the rectangle outline
   });
 }

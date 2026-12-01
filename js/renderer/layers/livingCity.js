@@ -1,14 +1,43 @@
 /**
  * Living City Renderer (render-only; never mutates simulation state).
- * Renders two deterministic visual layers animated purely from `state.tick`:
- *   1. Visible Supply-Chain Haulers travelling back-and-forth between completed
- *      Tier-1 suppliers, Tier-2 plants, and Tier-3 factories within 40 tiles.
- *   2. Ambient Pedestrians strolling along the perimeters of completed parks,
- *      plazas/malls, and educational campuses.
+ * Renders visible Supply-Chain Haulers travelling back-and-forth between completed
+ * Tier-1 suppliers, Tier-2 plants, and Tier-3 factories within 40 tiles, animated
+ * purely from `state.tick`.
  * No imports from js/ui/.
  */
 import { tileToScreen, HALF_W, HALF_H, TILE_H } from '../iso.js';
 import { BUILDING_RECIPES } from '../../config/supplyChain.js';
+import { vectorCarSprite } from '../svg/vehicleSvg.js';
+import { CAR_TYPES, CAR_PALETTE } from '../sprites/cars.js';
+import { blit } from '../sprites/canvas.js';
+
+const BOX_TRUCK = CAR_TYPES.indexOf('box_truck');
+
+/** Axis headings of the four car sprites by direction bit. */
+const AXIS_ANG = { 2: 0, 4: Math.PI / 2, 8: Math.PI, 1: -Math.PI / 2 };
+
+/**
+ * Direction bit of the axis sprite nearest a vehicle's tile-space heading (E=2 at 0, S=4 at pi/2, W=8, N=1);
+ * falls back to car.dir when there is no heading.
+ * @param {{dir?:number, ang?:number}} car
+ */
+export function headingDir(car) {
+  if (!car || car.ang === undefined || !Number.isFinite(car.ang)) return AXIS_ANG[car && car.dir] !== undefined ? car.dir : 2;
+  const q = ((Math.round(car.ang / (Math.PI / 2)) % 4) + 4) % 4;
+  return [2, 4, 8, 1][q];
+}
+
+/** Index of the CAR_PALETTE colour nearest a '#rrggbb' tint (supply trucks take their cargo colour). */
+const _palCache = new Map();
+export function nearestPaletteIndex(hex) {
+  if (_palCache.has(hex)) return _palCache.get(hex);
+  const rgb = (h) => { const n = parseInt(String(h).slice(1, 7), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const [r, g, b] = rgb(hex);
+  let best = 0, bd = Infinity;
+  CAR_PALETTE.forEach((c, i) => { const [r2, g2, b2] = rgb(c); const d = (r - r2) ** 2 + (g - g2) ** 2 + (b - b2) ** 2; if (d < bd) { bd = d; best = i; } });
+  _palCache.set(hex, best);
+  return best;
+}
 
 /** Maximum corridor length (in tiles) for pairing supply-chain haulers. */
 export const MAX_HAULER_DISTANCE = 40;
@@ -38,17 +67,6 @@ const TIER3_IDS = new Set([
   'logistics_hub',
 ]);
 
-/** Completed parks, plazas/malls, and campuses that attract ambient pedestrians. */
-const PEDESTRIAN_HUB_IDS = new Set([
-  'pocket_park',
-  'civic_park',
-  'shopping_mall',
-  'retail_strip',
-  'university',
-  'tech_campus',
-  'school',
-]);
-
 /** Cargo bed colors keyed by cargo/source type. */
 export const HAULER_CARGO_COLORS = {
   iron_ore: '#a0522d',      // rust ore
@@ -64,30 +82,15 @@ export const HAULER_CARGO_COLORS = {
   consumer_goods: '#3b82f6',
 };
 
-/** Deterministic clothing palette for ambient strolling pedestrians. */
-const PEDESTRIAN_COLORS = [
-  '#f97316',
-  '#38bdf8',
-  '#a855f7',
-  '#facc15',
-  '#ec4899',
-  '#10b981',
-  '#e2e8f0',
-  '#fb7185',
-];
-
 /** Maximum supply corridors drawn per frame to keep rendering lightweight on huge maps. */
 const MAX_CORRIDORS = 64;
 
 /**
  * Module-level cache keyed by `state` storing `{ bldCount, stationCount, roadCount,
- * completedSig, source, rangeKey, anchors, corridors }` so large maps (e.g. 320x320)
+ * completedSig, source, rangeKey, corridors }` so large maps (e.g. 320x320)
  * never repeat full-map O(W*H) tile scans or O(N^2) corridor pairing every frame.
  */
 const _roadAnchorCache = new WeakMap();
-
-/** Reusable scratch point for perimeterPoint() to avoid per-pedestrian allocations. */
-const _perimPt = { fx: 0, fy: 0 };
 
 /** Check whether a building record represents a completed structure. */
 function isCompleted(b) {
@@ -226,36 +229,8 @@ function buildSupplyCorridors(buildings) {
   return corridors;
 }
 
-/** Build precomputed pedestrian hub anchors from completed buildings. */
-function buildPedestrianAnchors(buildings) {
-  const anchors = [];
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    if (!PEDESTRIAN_HUB_IDS.has(b.buildingId)) continue;
-    const xMin = b.ox - 0.36;
-    const yMin = b.oy - 0.36;
-    const xMax = b.ox + b.w - 0.64;
-    const yMax = b.oy + b.h - 0.64;
-    const perim = 2 * ((xMax - xMin) + (yMax - yMin));
-    const count = Math.min(8, Math.max(3, (b.w + b.h) * 2));
-    anchors.push({
-      ox: b.ox,
-      oy: b.oy,
-      w: b.w,
-      h: b.h,
-      xMin,
-      yMin,
-      xMax,
-      yMax,
-      perim,
-      count,
-    });
-  }
-  return anchors;
-}
-
 /**
- * Retrieve cached supply corridors and pedestrian anchors for `state`, rebuilding
+ * Retrieve cached supply corridors for `state`, rebuilding
  * only when building/station/road counts, completion state, or tile-fallback viewport
  * bounds change.
  */
@@ -309,7 +284,6 @@ function getLivingCityCache(state, map, range) {
       completedHash,
       rangeKey: '',
       corridors: buildSupplyCorridors(buildings),
-      anchors: buildPedestrianAnchors(buildings),
     };
     _roadAnchorCache.set(state, entry);
     return entry;
@@ -345,7 +319,6 @@ function getLivingCityCache(state, map, range) {
     completedHash: 0,
     rangeKey,
     corridors: buildSupplyCorridors(buildings),
-    anchors: buildPedestrianAnchors(buildings),
   };
   _roadAnchorCache.set(state, entry);
   return entry;
@@ -397,51 +370,8 @@ function drawCargoTruck(ctx, x, y, ux, uy, cargoColor) {
   ctx.fill();
 }
 
-/** Map perimeter progress `s` around rectangle [xMin..xMax] x [yMin..yMax] into `_perimPt`. */
-function perimeterPoint(xMin, yMin, xMax, yMax, s) {
-  const dx = Math.max(0.2, xMax - xMin);
-  const dy = Math.max(0.2, yMax - yMin);
-  const perim = 2 * (dx + dy);
-  const p = ((s % perim) + perim) % perim;
-  if (p < dx) {
-    _perimPt.fx = xMin + p;
-    _perimPt.fy = yMin;
-  } else if (p < dx + dy) {
-    _perimPt.fx = xMax;
-    _perimPt.fy = yMin + (p - dx);
-  } else if (p < 2 * dx + dy) {
-    _perimPt.fx = xMax - (p - dx - dy);
-    _perimPt.fy = yMax;
-  } else {
-    _perimPt.fx = xMin;
-    _perimPt.fy = yMax - (p - 2 * dx - dy);
-  }
-  return _perimPt;
-}
-
-/** Draw a small strolling citizen dot at screen (x, y). */
-function drawPedestrian(ctx, x, y, color) {
-  // Ground shadow
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-  ctx.beginPath();
-  ctx.arc(x, y + 1.0, 1.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Body
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(x, y - 0.8, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Head
-  ctx.fillStyle = '#fef3c7';
-  ctx.beginPath();
-  ctx.arc(x, y - 2.9, 1.05, 0, Math.PI * 2);
-  ctx.fill();
-}
-
 /**
- * Render animated supply-chain cargo haulers and ambient strolling pedestrians.
+ * Render animated supply-chain cargo haulers.
  * Purely deterministic from `state.tick`; never mutates simulation state.
  *
  * @param {CanvasRenderingContext2D} ctx
@@ -460,8 +390,8 @@ export function drawLivingCity(ctx, game, heights, range) {
   const r = range || { x0: 0, y0: 0, x1: W - 1, y1: H - 1 };
   const tick = Number(state.tick) || 0;
 
-  const { corridors, anchors } = getLivingCityCache(state, map, range);
-  if (!corridors.length && !anchors.length) return;
+  const { corridors } = getLivingCityCache(state, map, range);
+  if (!corridors.length) return;
 
   const hasTileH = !!(heights && typeof heights.tileH === 'function');
   const tiles = map.tiles;
@@ -510,42 +440,11 @@ export function drawLivingCity(ctx, game, heights, range) {
 
     const cargoColor = goingBack ? c.backColor : c.outColor;
     ensureSaved();
-    drawCargoTruck(ctx, pos.x, pos.y, dirX / len, dirY / len, cargoColor);
-  }
-
-  // 2. Ambient Pedestrians around parks, plazas/malls, and campuses
-  const pedStep = Math.max(0.025, 0.04 * (HALF_H / (TILE_H * 0.5)));
-  const pedMinX = r.x0 - 1;
-  const pedMaxX = r.x1 + 1;
-  const pedMinY = r.y0 - 1;
-  const pedMaxY = r.y1 + 1;
-  const bobScale = (HALF_W / 32) * 0.8;
-
-  for (let i = 0; i < anchors.length; i++) {
-    const b = anchors[i];
-    // Viewport culling against building footprint
-    if (b.ox + b.w < pedMinX || b.ox > pedMaxX || b.oy + b.h < pedMinY || b.oy > pedMaxY) continue;
-
-    const elev = hAt(b.ox, b.oy);
-    const { xMin, yMin, xMax, yMax, perim, count } = b;
-
-    for (let k = 0; k < count; k++) {
-      const dir = (k % 2 === 0) ? 1 : -1;
-      const speed = pedStep + (k % 3) * 0.012;
-      const seedOffset = ((b.ox * 19 + b.oy * 37 + k * 53) % 100) / 100 * perim;
-      const s = seedOffset + dir * tick * speed;
-      const pt = perimeterPoint(xMin, yMin, xMax, yMax, s);
-
-      // Per-pedestrian tile-bounds culling skips off-screen pedestrians cleanly
-      if (pt.fx < pedMinX || pt.fx > pedMaxX || pt.fy < pedMinY || pt.fy > pedMaxY) continue;
-
-      const sc = tileToScreen(pt.fx, pt.fy, elev);
-      // Tiny deterministic vertical bob proportional to HALF_W scale
-      const bob = Math.abs(Math.sin(tick * 0.35 + k * 1.7)) * bobScale;
-      const color = PEDESTRIAN_COLORS[(b.ox + b.oy + k) % PEDESTRIAN_COLORS.length];
-      ensureSaved();
-      drawPedestrian(ctx, sc.x, sc.y - bob, color);
-    }
+    // vector style: a real box truck facing the axis nearest its tile-space heading; flat 2D truck otherwise
+    const ang = goingBack ? Math.atan2(c.src.cy - c.dst.cy, c.src.cx - c.dst.cx) : Math.atan2(c.dst.cy - c.src.cy, c.dst.cx - c.src.cx);
+    const vs = vectorCarSprite(BOX_TRUCK, nearestPaletteIndex(cargoColor), headingDir({ ang }));
+    if (vs) blit(ctx, vs, pos.x, pos.y);
+    else drawCargoTruck(ctx, pos.x, pos.y, dirX / len, dirY / len, cargoColor);
   }
 
   if (saved) ctx.restore();

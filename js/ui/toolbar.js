@@ -19,6 +19,7 @@ import { AIRPORT_TYPES } from '../simulation/airportTypes.js';
 import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
 import { recordGameEnd } from './highscore.js';
 import { syncEditorBanner } from './windows/scenarioEditor.js';
+import { featureItemShown } from './featureUi.js';
 
 /** "Available from <year>" when an airport tool's type is not introduced in `year`, else null. */
 function airportLocked(toolId, year) {
@@ -65,6 +66,19 @@ export const TOOL_BUTTONS = [
   ['objects', 'Objects', 'objects', ''],
   ['oneWay', 'One-way road', 'oneWay', ''],
   ['tram', 'Tram track', 'road', ''],
+  ['highway', 'Highway Upgrade', 'road', ''],
+  ['addLane', 'Add Road Lane (+1)', 'road', ''],
+  ['removeLane', 'Remove Road Lane (-1)', 'road', ''],
+  ['roundaboutMini', 'Mini Roundabout (2x2)', 'road', ''],
+  ['roundabout', 'Roundabout (3x3)', 'road', ''],
+  ['roundaboutGrand', 'Grand Roundabout (5x5)', 'road', ''],
+  ['interchange', 'Interchange (5x5)', 'road', ''],
+  ['cloverleaf', 'Cloverleaf (7x7)', 'road', ''],
+  ['trumpet', 'Trumpet T-Interchange (5x5)', 'road', ''],
+  ['trafficLights', 'Traffic Lights', 'signal', ''],
+  ['junctionInspector', 'Junction Inspector', 'query', ''],
+  ['cityBuilding', 'City Building', 'towns', ''],
+  ['zone', 'Zone Land', 'map', ''],
   ['dock', 'Dock', 'dock', ''],
   ['shipDepot', 'Ship Depot', 'shipDepot', ''],
   ['buoy', 'Buoy', 'buoy', ''],
@@ -86,7 +100,6 @@ const WINDOW_BUTTONS = [
   ['industries', 'Industries', 'industries', 'I'],
   ['signs', 'Signs', 'sign', '/'],
   ['news', 'News', 'news', 'N'],
-  ['traffic', 'Traffic', 'traffic', 'X'],
   ['goals', 'Goals', 'goals', 'O'],
   ['storyBook', 'Story', 'news', ''],
   ['extraViewport', 'Extra viewport', 'extra', ''],
@@ -109,9 +122,21 @@ const WINDOW_BUTTONS = [
 export const TOP_TOOLS = ['rail', 'road', 'station', 'busStop', 'truckStop', 'tramStop', 'railDepot', 'roadDepot', 'demolish', 'query', 'signal'];
 /** D9: opt-in terminal stop tools; shown only when setting terminalRoadStops is on. */
 const TERMINAL_TOOLS = ['busTerminal', 'truckTerminal'];
-/** True when a toolbar tool may be shown: terminal tools need terminalRoadStops on. */
+/** Items hidden in Republic mode (state economy: no zoning, town founding, or subsidies). */
+const REPUBLIC_HIDDEN_ITEMS = ['zone', 'foundTown', 'win:subsidies'];
+/**
+ * True when a toolbar tool or window entry may be shown under the current game settings:
+ * terminal tools need terminalRoadStops on; republic mode hides zoning, town founding, and subsidies.
+ */
+export function toolShownForSettings(state, id) {
+  if (!featureItemShown(id)) return false; // tram / metro items while their feature flag is off
+  if (TERMINAL_TOOLS.includes(id) && getSetting(state, 'terminalRoadStops') !== true) return false;
+  if (REPUBLIC_HIDDEN_ITEMS.includes(id) && getSetting(state, 'republicMode') === true) return false;
+  return true;
+}
+/** Back-compat alias for callers importing terminalToolShown. */
 export function terminalToolShown(state, id) {
-  return !TERMINAL_TOOLS.includes(id) || getSetting(state, 'terminalRoadStops') === true;
+  return toolShownForSettings(state, id);
 }
 /** Windows shown as top-level buttons; the rest live in flyout groups. */
 const TOP_WINDOWS = ['vehicles', 'finances', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
@@ -127,7 +152,7 @@ export const TOOL_GROUPS = [
   ['air', 'Air', 'airport', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation']],
   ['landscape', 'Landscape', 'terraform', ['cityBuilding', 'zone', 'terraform', 'plant', 'foundTown', 'fundIndustry', 'hq', 'objects', 'sign']],
   ['lists', 'Lists', 'stations', ['win:towns', 'win:stations', 'win:depots', 'win:waypoints', 'win:industries', 'win:signs', 'win:map', 'win:metro']],
-  ['stats', 'Stats', 'graphs', ['win:graphs', 'win:cargoRates', 'win:traffic', 'win:goals', 'win:storyBook', 'win:subsidies', 'win:contracts', 'win:supplyChain', 'win:simWorkers', 'win:cityAnalytics', 'win:construction', 'win:news', 'toggle:metroOverlay', 'toggle:linkOverlay', 'toggle:bottlenecks', 'toggle:environmentOverlay']],
+  ['stats', 'Stats', 'graphs', ['win:graphs', 'win:cargoRates', 'win:goals', 'win:storyBook', 'win:subsidies', 'win:contracts', 'win:supplyChain', 'win:simWorkers', 'win:cityAnalytics', 'win:construction', 'win:news', 'toggle:metroOverlay', 'toggle:linkOverlay', 'toggle:bottlenecks', 'toggle:environmentOverlay']],
   ['shots', 'Screenshot', 'camera', ['shot', 'shotDefaultZoom', 'shotZoomedIn', 'shotMap', 'win:extraViewport']],
 ];
 
@@ -217,7 +242,7 @@ export function createToolbar(root, app) {
   const winInfo = new Map(WINDOW_BUTTONS.map((w) => [w[0], w]));
 
   // ---- top-level tool and window buttons ----
-  const toolBtns = TOP_TOOLS.filter((id) => toolInfo.has(id)).map((id) => {
+  const toolBtns = TOP_TOOLS.filter((id) => toolInfo.has(id) && featureItemShown(id)).map((id) => {
     const [, label, ic, key] = /** @type {any} */ (toolInfo.get(id));
     const b = tbButton(ic, label, key ? `${label} (${key})` : label, () => { play('click'); app.setTool(id); });
     b.dataset.tool = id;
@@ -332,7 +357,7 @@ export function createToolbar(root, app) {
     p.style.top = top / k + 'px';
   };
   for (const [gid, label, gicon, members0] of TOOL_GROUPS) {
-    const members = members0.filter((m) => m.startsWith('win:') || m.startsWith('toggle:') || toolInfo.has(m) || SHOT_ITEMS[m]);
+    const members = members0.filter((m) => featureItemShown(m) && (m.startsWith('win:') || m.startsWith('toggle:') || toolInfo.has(m) || SHOT_ITEMS[m]));
     if (!members.length) continue;
     const items = [];
     const toolIds = [];
@@ -606,10 +631,12 @@ export function createToolbar(root, app) {
   };
 
   /** Greys out airport tools whose type is not introduced yet (tooltip: available from <year>). */
-  /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. */
+  /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. Also applies setting-based visibility. */
   const applyEditorMode = () => {
-    const on = !!(app.game && app.game.state && app.game.state.editor);
-    const allowed = (b) => (!on || !b.dataset.tool || EDITOR_TOOLS.includes(b.dataset.tool)) && terminalToolShown(app.game && app.game.state, b.dataset.tool);
+    const state = app.game && app.game.state;
+    const on = !!(state && state.editor);
+    const itemId = (b) => b.dataset.tool || (b.dataset.win ? `win:${b.dataset.win}` : undefined);
+    const allowed = (b) => (!on || !b.dataset.tool || EDITOR_TOOLS.includes(b.dataset.tool)) && toolShownForSettings(state, itemId(b));
     for (const g of groups) {
       if (g.id === 'lists') continue; // windows only
       for (const b of g.items) b.style.display = allowed(b) ? '' : 'none';
@@ -618,6 +645,7 @@ export function createToolbar(root, app) {
       if (hide && openGroup === g) closeFlyouts();
     }
     for (const b of toolBtns) b.style.display = allowed(b) ? '' : 'none';
+    for (const b of winBtns) b.style.display = allowed(b) ? '' : 'none';
     syncEditorBanner(app.game);
   };
   const applyAirAvailability = () => {

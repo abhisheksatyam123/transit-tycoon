@@ -6,6 +6,7 @@
  * the least-recently-drawn ones are released (width = height = 0). Stale-scale chunks are drawn
  * (scaled) until rebuilt, so a zoom change never shows a hole.
  */
+import { getNet } from './net/index.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from './iso.js';
 import { drawGround } from './layers/terrain.js';
 import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transport.js';
@@ -244,8 +245,24 @@ export class GroundCache {
     for (let d = x0 + y0; d <= x1 + y1; d++) {
       for (let x = Math.max(x0, d - y1); x <= Math.min(x1, d - y0); x++) order.push(x, d - x);
     }
+    // road/rail ribbons are a second pass over the ground (all chunk ground first). A ribbon's sprite
+    // overhangs its tile by the SVG pad, so drawing it inside the per-tile loop let a later tile's ground
+    // (or the next chunk's canvas, composited on top) hide the overhang: notches at chunk seams and on
+    // staircases. Ring tiles one step outside the chunk are included so their overhang lands on top of
+    // this chunk's ground too (their own chunk drew them under its ground).
+    // keep every tile with a ribbon span (byTile), not just road/rail tiles: ribbons of diagonal roads cross
+    // the corners of the grass tiles beside them, and those tiles paint that part of the ribbon
+    const roads = []; // interior + one-tile ring, diagonal order
+    const rbt = getNet(m, 'road').byTile, gbt = getNet(m, 'rail').byTile;
+    const rx0 = Math.max(0, x0 - 1), rx1 = Math.min(m.width - 1, x1 + 1), ry0 = Math.max(0, y0 - 1), ry1 = Math.min(m.height - 1, y1 + 1);
+    for (let d = rx0 + ry0; d <= rx1 + ry1; d++) {
+      for (let x = Math.max(rx0, d - ry1); x <= Math.min(rx1, d - ry0); x++) {
+        const y = d - x, i = y * m.width + x;
+        if (rbt[i] || gbt[i]) roads.push(x, y);
+      }
+    }
     resetGroundVertexCache(); // vector ground vertex light cache is per chunk (see svg/groundSvg.js)
-    return { idx: cy * this.cols + cx, cx, cy, sig, scale, wx, wy, ww, wh, canvas, ctx, order, k: 0, stale: false, used: this.frame };
+    return { idx: cy * this.cols + cx, cx, cy, sig, scale, wx, wy, ww, wh, canvas, ctx, order, roads, k: 0, r: 0, stale: false, used: this.frame };
   }
 
   /**
@@ -267,10 +284,18 @@ export class GroundCache {
       const c = this.heights.tileCorners(x, y);
       drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights);
       drawTransport(ctx, tile, sx, sy, c, m, x, y);
-      drawNetTile(ctx, m, x, y, sx, sy, this.heights);
       if (tile.tram) drawTramOverlay(ctx, tile, sx, sy, c);
     }
-    return job.k >= order.length;
+    // ribbons after all ground of the chunk (see startJob)
+    const roads = job.roads;
+    while (job.k >= order.length && job.r < roads.length) {
+      if (job.r > 0 && performance.now() >= deadline) break;
+      const x = roads[job.r], y = roads[job.r + 1];
+      job.r += 2;
+      const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
+      drawNetTile(ctx, m, x, y, sx, sy, this.heights);
+    }
+    return job.k >= order.length && job.r >= roads.length;
   }
 
   /** Swap a finished job in as the chunk's canvas (the old canvas is released). */

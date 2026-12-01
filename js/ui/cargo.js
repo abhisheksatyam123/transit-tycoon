@@ -1,11 +1,14 @@
 /**
  * Read-only cargo metadata helpers for the UI (names, colours) from the core data table.
  */
-import { CARGOS } from '../config/cargos.js';
+import { CARGOS, CARGO_BY_ID } from '../config/cargos.js';
 
-/** @type {Record<string, {id:string,name:string,color:string,unit:string}>} */
-const BY_ID = {};
-for (const c of CARGOS) BY_ID[c.id] = c;
+/**
+ * Name/colour lookup. CARGO_BY_ID also holds the supply-only cargos (BAUX, ALUM, CONC, ELEC, VEHI, CGDS),
+ * so a vehicle refitted to one of them shows its name and colour instead of the raw id and the fallback grey.
+ * @type {Record<string, {id:string,name:string,color:string,unit:string}>}
+ */
+const BY_ID = CARGO_BY_ID;
 
 /** All cargo records in table order. */
 
@@ -39,7 +42,9 @@ export function cargoColor(id) {
  */
 export function cargoColorMap() {
   const m = {};
+  // Classic cargos first (unchanged order), then the supply-only ids so the renderer can tint them too.
   for (const c of CARGOS) m[c.id] = c.color;
+  for (const id of Object.keys(CARGO_BY_ID)) if (!(id in m)) m[id] = CARGO_BY_ID[id].color;
   return m;
 }
 

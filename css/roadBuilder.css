@@ -1,0 +1,124 @@
+/* ---- Road Builder panel (js/ui/windows/roadBuilder.js): visual steps, glyph chips, bridge cards, live info ---- */
+.rb-hidden { display: none !important; }
+.rb-dim { opacity: 0.5; }
+.rb-ico { display: block; }
+.rb-ico-wrap { display: inline-flex; align-items: center; justify-content: center; color: inherit; }
+.rb-hint { font-size: 10.5px; color: #94a3b8; line-height: 1.35; }
+.rb-sec-label, .rb-sub-label, .rb-grp-head {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8;
+}
+.rb-mode { margin-bottom: 6px; }
+.rb-mode .rb-sec-label { margin: 0 0 4px 2px; }
+
+/* segmented mode control: blue build, amber upgrade, red bulldoze (matches the build ghost) */
+.rb-seg {
+  display: flex; overflow: hidden; border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(15, 23, 42, 0.7);
+}
+.rb-seg-btn {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 6px 4px; background: none; border: 0; border-right: 1px solid rgba(148, 163, 184, 0.18);
+  color: #94a3b8; font-size: 12px; cursor: pointer;
+}
+.rb-seg-btn:last-child { border-right: 0; }
+.rb-seg-btn:hover { color: #e2e8f0; background: rgba(51, 65, 85, 0.5); }
+.rb-seg-build .rb-ico { color: #38bdf8; }
+.rb-seg-upgrade .rb-ico { color: #f59e0b; }
+.rb-seg-bulldoze .rb-ico { color: #ef4444; }
+.rb-seg-btn.active { color: #fff; font-weight: 600; }
+.rb-seg-build.active { background: rgba(56, 189, 248, 0.25); box-shadow: inset 0 -2px 0 #38bdf8; }
+.rb-seg-upgrade.active { background: rgba(245, 158, 11, 0.24); box-shadow: inset 0 -2px 0 #f59e0b; }
+.rb-seg-bulldoze.active { background: rgba(239, 68, 68, 0.24); box-shadow: inset 0 -2px 0 #ef4444; }
+
+/* collapsible steps */
+.rb-sec {
+  margin-bottom: 6px; border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.18); background: rgba(15, 23, 42, 0.55);
+}
+.rb-sec-head {
+  display: flex; align-items: center; gap: 7px; padding: 6px 9px; cursor: pointer; list-style: none;
+  font-size: 12px; font-weight: 600; color: #e2e8f0; user-select: none;
+}
+.rb-sec-head::-webkit-details-marker { display: none; }
+.rb-sec-head::after { content: '▾'; margin-left: auto; color: #64748b; transition: transform 0.15s; }
+.rb-sec:not([open]) > .rb-sec-head::after { transform: rotate(-90deg); }
+.rb-step {
+  width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(56, 189, 248, 0.2); color: #7dd3fc; font-size: 10.5px;
+}
+.rb-sec-body { display: flex; flex-direction: column; gap: 6px; padding: 0 9px 8px; }
+
+/* 1 road type cards */
+.rb-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.rb-card { gap: 3px; }
+.rb-icon-wrap { display: flex; align-items: center; justify-content: center; min-height: 36px; padding: 2px 0; }
+.rb-icon { display: block; max-width: 100%; height: auto; }
+
+/* 2 / 3 / 4 chips */
+.rb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.rb-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; font-size: 11.5px;
+  background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 6px;
+  color: #cbd5e1; cursor: pointer;
+}
+.rb-chip > .rb-ico-wrap { order: -1; }
+.rb-chip:hover { border-color: rgba(56, 189, 248, 0.5); color: #f1f5f9; }
+.rb-chip.active { border-color: #38bdf8; background: rgba(14, 165, 233, 0.25); color: #fff; }
+.rb-chip.active .rb-ico-wrap { color: #7dd3fc; }
+.rb-chips.rb-axis .rb-chip { flex: 1; justify-content: center; }
+
+/* bridge type cards */
+.rb-bridge { display: flex; flex-direction: column; gap: 4px; }
+.rb-blist { display: flex; flex-direction: column; gap: 3px; max-height: 210px; overflow-y: auto; padding-right: 2px; }
+.rb-bcard {
+  display: flex; align-items: center; gap: 8px; text-align: left; padding: 5px 7px; cursor: pointer;
+  border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(15, 23, 42, 0.75); color: #cbd5e1;
+}
+.rb-bcard:hover { border-color: rgba(56, 189, 248, 0.5); }
+.rb-bcard.active { border-color: #38bdf8; background: rgba(14, 165, 233, 0.22); color: #fff; }
+.rb-bsilh { flex: 0 0 56px; display: flex; justify-content: center; color: #94a3b8; }
+.rb-bcard.active .rb-bsilh { color: #7dd3fc; }
+.rb-silh { display: block; width: 48px; height: 18px; }
+.rb-btext { display: flex; flex-direction: column; min-width: 0; }
+.rb-bname { font-size: 11.5px; font-weight: 600; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-bmeta { font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 4 direction: one-way arrows, piece orientation, trumpet compass */
+.rb-sub { display: flex; flex-direction: column; gap: 4px; }
+.rb-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.rb-dirbtn {
+  padding: 8px 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: #e2e8f0;
+  border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.8);
+}
+.rb-dirbtn:hover { border-color: rgba(250, 204, 21, 0.5); }
+.rb-dirbtn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #fef9c3; box-shadow: inset 0 -2px 0 #facc15; }
+.rb-compass {
+  display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto auto; gap: 4px;
+  grid-template-areas: '. n .' 'w . e' '. s .'; width: 150px; margin: 0 auto;
+}
+.rb-cbtn {
+  padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; color: #cbd5e1;
+  border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.8);
+}
+.rb-cbtn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #fef9c3; }
+
+/* 5 components */
+.rb-comps { display: flex; flex-direction: column; gap: 7px; }
+.rb-grp-head { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
+.rb-grp-head .rb-ico { color: #94a3b8; }
+.rb-comp { font-size: 11px; padding: 3px 7px; }
+
+/* live info strip */
+.rb-info {
+  display: flex; align-items: center; gap: 7px; min-height: 18px; margin-top: 2px; padding: 6px 9px;
+  border-radius: 7px; background: rgba(2, 6, 23, 0.78); border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12px; color: #cbd5e1;
+}
+.rb-info-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #64748b; }
+.rb-info-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-info.ok { border-color: rgba(56, 189, 248, 0.5); color: #e0f2fe; }
+.rb-info.ok .rb-info-dot { background: #38bdf8; }
+.rb-info.bad { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
+.rb-info.bad .rb-info-dot { background: #ef4444; }
+.rb-keys { margin-top: 6px; font-size: 10.5px; line-height: 1.4; color: #64748b; }
+.rb-scroll { display: flex; flex-direction: column; max-height: min(62vh, 560px); overflow-y: auto; padding-right: 2px; }

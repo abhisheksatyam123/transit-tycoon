@@ -5,6 +5,7 @@
 import { listModels, stationsNear } from '../simulation/queries.js';
 import { buildCoverage } from '../simulation/stations.js';
 import { industryTiles, industryType } from '../simulation/industries.js';
+import { effectiveCargos } from '../simulation/refit.js';
 
 const RADIUS = 12;
 const PAX = new Set(['PASS', 'MAIL']);
@@ -87,7 +88,7 @@ export function chooseBuyDefaults(state, depot) {
   const freight = suppliedFreight(trucks, state, { x: depot.x, y: depot.y });
   const models = listModels(state, 'truck');
   for (const c of freight) {
-    const carrying = models.filter((m) => (m.cargos || []).includes(c));
+    const carrying = models.filter((m) => effectiveCargos((m && m.cargos) || [], state).includes(c));
     const pick = cheapest(carrying);
     if (pick) return { modelId: pick.id, cargo: c };
   }

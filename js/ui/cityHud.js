@@ -1,10 +1,13 @@
 /**
  * Floating Live City HUD Strip (UI-only; never mutates simulation state).
  * Shows real-time Time & Weather, Citizen Happiness %, Active Research,
- * Supply Chain status, and Purposeful Traffic + Worker Threads at a glance.
+ * Supply Chain status, and Worker Threads at a glance.
  */
 import { el, setText } from './dom.js';
 import { toggleDayNight } from '../renderer/layers/atmosphere.js';
+import { TICKS_PER_DAY } from '../simulation/constants.js';
+import { rciLabel } from '../simulation/cityDemand.js';
+import { getSetting } from '../simulation/settings.js';
 
 const WEATHER_ICONS = {
   clear: '☀',
@@ -40,6 +43,18 @@ function setTone(node, tone) {
  * @param {HTMLElement|null} [hostEl]
  * @returns {{el:HTMLElement, update:()=>void, destroy:()=>void}}
  */
+/** Remaining ticks as player-facing days ("3 days", "1 day", "<1 day"). */
+function daysLeft(ticks) {
+  const d = Math.ceil(ticks / TICKS_PER_DAY);
+  return ticks <= 0 ? '0 days' : d <= 1 ? (ticks < TICKS_PER_DAY ? '<1 day' : '1 day') : `${d} days`;
+}
+
+/** Set a tooltip on a real or mock element. */
+function setTitle(node, text) {
+  node.title = text;
+  if (typeof node.setAttribute === 'function') node.setAttribute('title', text);
+}
+
 export function createCityHud(app, hostEl = null) {
   const root = el('div', { id: 'city-hud', role: 'region', 'aria-label': 'Live city telemetry' });
 
@@ -51,9 +66,9 @@ export function createCityHud(app, hostEl = null) {
   };
 
   // `app.open` opens a named window; older call sites used `app.openWindow`, which App never had
-  const openWin = (name) => {
-    if (typeof app?.open === 'function') app.open(name);
-    else if (typeof app?.openWindow === 'function') app.openWindow(name);
+  const openWin = (name, arg) => {
+    if (typeof app?.open === 'function') app.open(name, arg);
+    else if (typeof app?.openWindow === 'function') app.openWindow(name, arg);
   };
   const pClock = makePill('Time of day & weather (click to toggle Day/Night lighting)', () => {
     if (app?.renderer) {
@@ -61,29 +76,32 @@ export function createCityHud(app, hostEl = null) {
       app.toast?.(`Day/Night cycle: ${on ? 'ON' : 'OFF'}`, 'info');
     }
   });
-  const pHappy = makePill('Citizen Happiness (click to open Construction Hub)', () => {
-    openWin('construction');
+  const pHappy = makePill('Citizen Happiness (click to build clinics, schools and parks)', () => {
+    openWin('construction', { tab: 'city', bldgCat: 'civic' });
   });
   const pResearch = makePill('Active Research & Education (click to open Tech Tree)', () => {
-    openWin('supplyChain');
+    openWin('supplyChain', 'research');
   });
   const pSupply = makePill('Supply Chain Status (click to open Supply & Tech)', () => {
     openWin('supplyChain');
   });
-  const pWorkers = makePill('Purposeful Traffic & Parallel Worker Threads (click to open Workers)', () => {
+  const pDemand = makePill('R/C/I demand (click to paint zones)', () => {
+    openWin('construction', { tab: 'city' });
+  });
+  const pWorkers = makePill('Parallel Worker Threads (click to open Workers)', () => {
     openWin('simWorkers');
   });
   const pEvent = makePill('Active City Event', () => {
     const ev = app?.game?.getActiveCityEvent?.();
     if (ev) {
       const rem = Math.max(0, (ev.endTick || 0) - (app.game.state?.tick || 0));
-      app.toast?.(`${ev.icon} ${ev.name}: ${ev.description} (${rem} ticks left)`, 'info');
+      app.toast?.(`${ev.icon} ${ev.name}: ${ev.description} (${daysLeft(rem)} left)`, 'info');
     }
   });
   pEvent.btn.style.display = 'none';
   let eventMounted = false;
 
-  root.append(pClock.btn, pHappy.btn, pResearch.btn, pSupply.btn, pWorkers.btn);
+  root.append(pClock.btn, pHappy.btn, pDemand.btn, pResearch.btn, pSupply.btn, pWorkers.btn);
   const host = hostEl || (typeof document !== 'undefined' ? document.getElementById('viewport') : null);
   if (host) host.append(root);
 
@@ -103,6 +121,30 @@ export function createCityHud(app, hostEl = null) {
       const h = g.computeCityHappiness();
       setText(pHappy.lbl, `Happy ${h.overall}% · ${h.rating}`);
       setTone(pHappy.btn, h.overall >= 75 ? 'good' : h.overall >= 55 ? 'info' : h.overall >= 40 ? 'warn' : 'bad');
+      // explain what the number is made of and how to raise it (the tooltip is the only in-place help)
+      const parts = ['health', 'education', 'recreation', 'environment', 'traffic']
+        .filter((k) => typeof h[k] === 'number').map((k) => `${k} ${h[k]}`).join(', ');
+      const growth = g.state.settings && g.state.settings.happinessGrowth ? ' Towns at 40+ grow faster; below 10 they stop building.' : '';
+      const taxes = g.state.settings && g.state.settings.cityTaxes && h.taxes
+        ? ` Taxes ${h.taxes > 0 ? '+' : ''}${h.taxes} (Finances: City tax).` : '';
+      setTitle(pHappy.btn, `Citizen happiness${parts ? ` (${parts})` : ''}. Raise it with clinics, schools and parks near houses, clean air and free-flowing roads.${taxes}${growth} Click to build services (Construction Hub > Civic).`);
+    }
+
+    // R&D and Supply only run once the player has placed a city building (Game.step): hide them until then
+    const cityLayer = Array.isArray(g.state.cityBuildings) && g.state.cityBuildings.length > 0;
+    pResearch.btn.style.display = cityLayer ? '' : 'none';
+    pSupply.btn.style.display = cityLayer ? '' : 'none';
+
+    // R/C/I demand (opt-in rciDemand): shown once the player has zones or city buildings (hidden in republicMode)
+    const republic = getSetting(g.state, 'republicMode') === true;
+    const demandOn = !republic && !!(g.state.settings && g.state.settings.rciDemand) && (g.state.hasZones || cityLayer);
+    pDemand.btn.style.display = demandOn ? '' : 'none';
+    if (demandOn && typeof g.getRciDemand === 'function') {
+      const d = g.getRciDemand();
+      setText(pDemand.lbl, rciLabel(d));
+      const best = Math.max(d.R, d.C, d.I);
+      setTone(pDemand.btn, best > 0 ? 'good' : 'warn');
+      setTitle(pDemand.btn, `Zone demand: residential ${d.R}, commercial ${d.C}, industrial ${d.I}. Zones develop only while their demand is positive. ${d.residents} residents, ${d.jobsC + d.jobsI + d.jobsOther} jobs. Jobs attract residents; residents want shops and jobs; low taxes and happy towns raise all demand. Click to paint zones.`);
     }
 
     // 3. Research & Tech Tree
@@ -129,24 +171,22 @@ export function createCityHud(app, hostEl = null) {
       } else {
         const veh = sc.totalProduced?.vehicles || 0;
         const steel = sc.stockpile?.steel || 0;
-        setText(pSupply.lbl, veh > 0 ? `Supply OK · ${veh} cars` : `Supply OK · ${steel} steel`);
+        setText(pSupply.lbl, veh > 0 ? `Supply OK · ${veh} cars built` : `Supply OK · ${steel} steel`);
         setTone(pSupply.btn, 'good');
       }
     }
 
-    // 5. Purposeful Traffic & Parallel Workers
-    const ps = typeof g.getTrafficPurposeSummary === 'function' ? g.getTrafficPurposeSummary() : null;
+    // 5. Parallel Workers
     const ws = app.simPool && typeof app.simPool.getStats === 'function' ? app.simPool.getStats() : null;
-    const carsN = ps ? ps.totalActive : 0;
     const threadsN = ws ? ws.workerCount : 1;
-    setText(pWorkers.lbl, `${carsN} cars · ${threadsN}T`);
+    setText(pWorkers.lbl, `${threadsN}T`);
     setTone(pWorkers.btn, ws && ws.mode === 'workers' ? 'good' : 'info');
 
     // 6. Optional Active City Event pill (mounted only while an event is active)
     const ev = typeof g.getActiveCityEvent === 'function' ? g.getActiveCityEvent() : null;
     if (ev) {
       const rem = Math.max(0, (ev.endTick || 0) - (g.state.tick || 0));
-      const tip = `${ev.description} (${rem} ticks remaining)`;
+      const tip = `${ev.description} (${daysLeft(rem)} remaining)`;
       setText(pEvent.lbl, `${ev.icon} ${ev.name}`);
       pEvent.btn.title = tip;
       if (typeof pEvent.btn.setAttribute === 'function') pEvent.btn.setAttribute('title', tip);

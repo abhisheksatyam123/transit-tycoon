@@ -6,12 +6,15 @@
  *    edge midpoint, axis-aligned, so ribbons join the node sprites.
  *  - edge: { pts: Float32Array [x0,y0,x1,y1,...] (tile units, tile (x,y) centre = (x,y), edges at ±0.5),
  *            len: Float32Array cumulative arc length per point, tiles: Int32Array interior tile indices in order,
- *            a, b: node tile index at each end (-1 for a closed loop), cls: road class (tile.avenue|0) }
+ *            a, b: node tile index at each end (-1 for a closed loop), cls: road class (tile.avenue|0),
+ *            lanes: visual lane count of the first tile (config/roadTypes.js visualLanes) }
+ *  - road lane change: a degree-2 road tile with a connected neighbour of fewer visual lanes is a node (see laneStep).
  *  - byTile[i]: array of { e, i0, i1 } point-index spans of edges whose ribbon may touch tile i (or undefined).
  *  - covered: Uint8Array, 1 for tiles drawn by the net (edge interior tiles).
  * Raw path = tile-boundary midpoints; fit.js smoothPath() turns it into Locomotion-style geometry.
  */
 import { smoothPath } from './fit.js';
+import { visualLanes } from '../../config/roadTypes.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], BIT = [1, 2, 4, 8], OPP = [2, 3, 0, 1];
 const cache = new WeakMap();
@@ -126,6 +129,7 @@ function build(map, kind) {
     // metro line broke into per-tile sprites and drew staircases); surface road+rail crossings stay nodes.
     const crossing = (t.road | 0) && (t.rail | 0) && (kind === 'rail' || !t.tunnel);
     if (deg !== 2 || t.building || crossing || (kind === 'rail' && t.tunnel)) isNode[i] = 1; // water = bridge: drawn by the net
+    else if (kind === 'road' && laneStep(T, W, i, m)) isNode[i] = 1; // lane change: the wider tile hosts the taper
   }
   const covered = new Uint8Array(n);
   const usedDir = new Uint8Array(n); // per tile, directions already walked
@@ -148,10 +152,13 @@ function build(map, kind) {
     }
   };
   const addEdge = (start, d0, loop) => {
-    const { tiles, steps, end } = walk(start, d0);
+    const { tiles: walked, steps, end } = walk(start, d0);
+    // a closed loop's seed tile is interior too (the ring's wrap segment runs through it): index it as well
+    const tiles = loop ? [start, ...walked] : walked;
     const raw = pathPoints(start, steps, W);
-    const pts = smoothPath(raw, { kind, loop, map, tiles, steps, cls: T[tiles[0] ?? start].avenue | 0 });
-    edges.push(finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, T[tiles[0] ?? start].avenue | 0));
+    const first = T[walked[0] ?? start];
+    const pts = smoothPath(raw, { kind, loop, map, tiles, steps, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0 });
+    edges.push(finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first)));
   };
   for (let i = 0; i < n; i++) {
     if (!isNode[i]) continue;
@@ -179,11 +186,30 @@ function pathPoints(start, steps, W) {
   return out;
 }
 
-function finish(pts, tiles, a, b, cls) {
+/**
+ * Lane change at a degree-2 road tile: true when a connected road neighbour (bit m, tile i) has FEWER visual
+ * lanes than tile i, so tile i becomes a node (drawn with per-arm widths + taper by layers/transport.js).
+ * Equal-lane neighbours keep the tile an edge tile.
+ */
+function laneStep(T, W, i, m) {
+  // bridge decks over water stay ribbon tiles: node sprites on water fall back to the old pixel art
+  // (layers/transport.js only draws SVG junctions on land), which showed as a dark speckled patch in Moscow
+  if (T[i].terrain === 'water') return false;
+  const own = visualLanes(T[i]);
+  const x = i % W, y = (i / W) | 0;
+  for (let d = 0; d < 4; d++) {
+    if (!(m & BIT[d])) continue;
+    const j = (y + DY[d]) * W + x + DX[d];
+    if (visualLanes(T[j]) < own) return true;
+  }
+  return false;
+}
+
+function finish(pts, tiles, a, b, cls, lanes) {
   const P = Float32Array.from(pts);
   const len = new Float32Array(P.length / 2);
   for (let k = 1; k < len.length; k++) len[k] = len[k - 1] + Math.hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
-  return { pts: P, len, tiles: Int32Array.from(tiles), a, b, cls };
+  return { pts: P, len, tiles: Int32Array.from(tiles), a, b, cls, lanes };
 }
 
 function indexEdge(e, ei, byTile, W, H) {

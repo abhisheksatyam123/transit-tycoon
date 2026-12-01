@@ -5,6 +5,17 @@
  */
 
 import { effectiveKeys, currentOverrides, keyLabel } from './hotkeys.js';
+import { settingDisabledByFeature } from '../config/features.js';
+import { featureItemShown } from './featureUi.js';
+
+/**
+ * True when the Settings window should list a game setting: not owned by a switched-off feature
+ * (private cars: FEATURE_SETTINGS; trams: tram settings). Hidden rows still apply their default in the sim.
+ * @param {string} key
+ */
+export function settingShown(key) {
+  return !settingDisabledByFeature(key) && featureItemShown(key);
+}
 
 /** @type {{id:string,title:string,help:string}[]} */
 export const SETTING_GROUPS = [
@@ -23,15 +34,45 @@ export const SETTING_GROUPS = [
  * @type {{key:string,group:string,label:string,help:string,type:'check'|'number'|'select',min?:number,max?:number,options?:[string,string][],newGame?:boolean}[]}
  */
 export const SETTING_META = [
-  { key: 'congestionRouting', group: 'construction', label: 'Congestion-aware car routing', type: 'check',
-    help: 'Private cars dynamically choose routes factoring in live tile congestion, highway speeds, traffic lights, and junction turn restrictions. Off (default) = unchanged.' },
   { key: 'techTreeGating', group: 'construction', label: 'Tech tree building unlocks', type: 'check',
     help: 'When enabled, advanced smelters, car plants, universities, and skyscrapers require unlocking their technology in the Tech Tree before placement. Off = all buildings available.' },
-  { key: 'rushHourTraffic', group: 'environment', label: 'Rush-hour & weather traffic', type: 'check',
-    help: 'Modulates car demand during morning/evening rush hours and reduces road speeds during rain, snow, and fog. Off = unchanged.' },
   { key: 'cityEvents', group: 'environment', label: 'Dynamic city events', type: 'check', help: 'Enable periodic city-wide demand, speed, and freight boom events. Off = unchanged.' },
-  { key: 'trafficEnvironment', group: 'environment', label: 'Road noise & industrial pollution', type: 'check',
-    help: 'Tracks road noise and industrial pollution around towns and computes monthly town environment growth reports. Off (default) = unchanged.' },
+  { key: 'happinessGrowth', group: 'environment', label: 'Happiness drives town growth', type: 'check',
+    help: 'Happy towns (clinics, schools and parks nearby, clean air, quiet and free-flowing roads) grow faster; very unhappy towns grow slower. Off = unchanged.' },
+  { key: 'serviceUpkeep', group: 'environment', label: 'Service upkeep', type: 'check',
+    help: 'Clinics, schools, parks and other civic buildings cost 2% of their build price every month (Finances: Services). Off = they only cost their build price.' },
+  { key: 'cityTaxes', group: 'environment', label: 'City taxes', type: 'check',
+    help: 'Collect a monthly tax from towns you serve (a station of yours near the centre) and from city buildings (Finances: City taxes). Rates above 6% make towns unhappier; below 6% happier. Off = no taxes.' },
+  { key: 'cityTaxRate', group: 'environment', label: 'City tax rate (%)', type: 'number', min: 0, max: 20,
+    help: 'Tax rate when City taxes is on. 6% is neutral; each point above costs 3 happiness and 4 R/C/I demand, each point below adds 2 happiness and 4 demand.' },
+  { key: 'rciDemand', group: 'environment', label: 'R/C/I demand', type: 'check',
+    help: 'Zoned land develops only while there is demand for it: jobs attract residents, residents want shops and jobs, happy cities attract newcomers. Off = zones always develop.' },
+  { key: 'republicMode', group: 'economy', label: 'Republic mode (state economy)', type: 'check',
+    help: 'Workers & Resources style state economy: hides zoning, town founding, subsidies and local town authority UI. Off (default) = unchanged.' },
+  { key: 'workforce', group: 'economy', label: 'Workforce: workers must reach jobs', type: 'check',
+    help: 'City buildings produce only as far as they are staffed by workers living within walking distance or linked by your passenger routes (recomputed monthly). Off (default) = unchanged.' },
+  { key: 'physicalResources', group: 'economy', label: 'Physical resources: goods stored at buildings, moved by vehicles', type: 'check',
+    help: 'Workers & Resources style: every recipe building keeps its own storage (100 units per resource). Inputs are taken from that building\'s storage, outputs stay there until a vehicle hauls them to a nearby freight station. Off (default) = the global stockpile, unchanged.' },
+  { key: 'materialConstruction', group: 'economy', label: 'Material construction: sites need delivered materials', type: 'check',
+    help: 'Workers & Resources style: staged city buildings only progress while their construction site holds the required materials (delivered by vehicle or bought as imports). Off (default) = unchanged.' },
+  { key: 'distributionOffices', group: 'economy', label: 'Distribution offices: local trucking & warehouses', type: 'check',
+    help: 'Warehouses store goods; a distribution office moves goods between buildings within its radius without player routes. Off (default) = unchanged.' },
+  { key: 'citizenNeeds', group: 'economy', label: 'Citizen needs: residents consume food & goods', type: 'check',
+    help: 'Workers & Resources style: shops must be supplied with food and consumer goods; residents buy them every month and unmet needs lower happiness. Off (default) = unchanged.' },
+  { key: 'powerGrid', group: 'economy', label: 'Power grid: buildings need electricity', type: 'check',
+    help: 'Power plants burn coal from their storage and feed substations; buildings outside a powered substation or during a shortfall produce less. Off (default) = unchanged.' },
+  { key: 'populationDynamics', group: 'economy', label: 'Population: residents age, learn, migrate', type: 'check',
+    help: 'Workers & Resources style: residents age and die, children become workers, education decides who can fill skilled jobs, and unhappy or jobless people leave. Off (default) = town populations change only by the built-in growth rules.' },
+  { key: 'waterNetwork', group: 'economy', label: 'Water network: pumps, pipes and sewage', type: 'check',
+    help: 'Water pumps and treatment plants supply buildings within pipe range; buildings without water produce less and residents without water lose happiness. Off (default) = unchanged.' },
+  { key: 'publicServices', group: 'economy', label: 'Public services: police, fire, health, education', type: 'check',
+    help: 'Workers & Resources style: stations cover buildings within their radius up to their capacity; uncovered fires damage buildings and uncovered crime lowers happiness. Off (default) = coverage is cosmetic.' },
+  { key: 'fuelSupply', group: 'economy', label: 'Fuel: vehicles burn fuel from depots', type: 'check',
+    help: 'Workers & Resources style: depots and fuel stations stock fuel produced by an oil refinery; vehicles burn it per trip and a fleet without fuel stops. Off (default) = vehicles never need fuel.' },
+  { key: 'customs', group: 'economy', label: 'Customs: exports settle at a customs house', type: 'check',
+    help: 'Workers & Resources style: goods leave the country only through a customs house, import and export prices drift every month, and exports pay in a second hard currency. Off (default) = exports earn the flat recipe value anywhere.' },
+  { key: 'stateBudget', group: 'economy', label: 'State budget: wages, upkeep, trade and loans', type: 'check',
+    help: 'Workers & Resources style: every month is booked as a ledger (wages, retail income, service and utility upkeep, trade balance, loans with interest) and going bankrupt in either currency has consequences. Off (default) = the classic finances window only.' },
   { key: 'stagedConstruction', group: 'construction', label: 'Staged construction crews', type: 'check',
     help: 'When enabled, Construction Manager jobs deploy animated pavers, cranes, pile drivers, track layers, and excavators over time before committing roads, bridges, flyovers, rail, and tunnels. Off (default) = unchanged.' },
   { key: 'levelCrossings', group: 'construction', label: 'Level crossing barriers', type: 'check',
@@ -207,8 +248,6 @@ export const SETTING_META = [
   { key: 'planeSpeedFactor', group: 'vehicles', label: 'Plane speed factor', type: 'select',
     options: [['1', '1 (full speed)'], ['2', '1/2'], ['3', '1/3'], ['4', '1/4']],
     help: 'Divides aircraft speed (OpenTTD plane_speed). 1 = full speed (default).' },
-    { key: 'townTraffic', group: 'environment', label: 'Town private-car traffic', type: 'check', help: 'Towns spawn private cars on roads (traffic density and congestion). Off (default) = no private car traffic, OpenTTD-style (only player and competitor vehicles). On = towns spawn private cars.' },
-  { key: 'transitModeShift', group: 'environment', label: 'Transit-to-traffic mode shift', type: 'check', help: 'When private-car traffic is on, towns with strong passenger transit service shift up to 65% of car trips onto public transit, visibly reducing road congestion. Off (default) = unchanged.' },
   { key: 'townGrowthRate', group: 'environment', label: 'Town growth rate', type: 'select',
     options: [['none', 'None'], ['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast'], ['veryfast', 'Very fast']],
     help: 'How fast towns build (OpenTTD economy.town_growth_rate). Normal = the current growth. None = towns stop growing.' },

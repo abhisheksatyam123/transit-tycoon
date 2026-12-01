@@ -8,6 +8,7 @@ import {
   HOTKEY_ACTIONS, READ_ONLY_HOTKEYS, effectiveKeys, currentOverrides, setOverrides, defaultKeys,
   keyFromEvent, keyLabel, findConflict, actionLabel, bindProblem, bindKey, resetOverrides, captureKeydown,
 } from '../hotkeys.js';
+import { featureItemShown } from '../featureUi.js';
 
 /**
  * @param {import('../app.js').App} app
@@ -95,6 +96,7 @@ export function openHotkeys(app) {
       };
 
       for (const a of HOTKEY_ACTIONS) {
+        if (!featureItemShown(a.id)) continue; // feature switched off
         const cell = /** @type {HTMLButtonElement} */ (el('button.btn.hk-key', { type: 'button', 'aria-label': `Key for ${a.label}`, title: 'Click, then press a key' }));
         cell.addEventListener('click', () => startCapture(a.id));
         const row = el('div.hk-row', { dataset: { action: a.id } }, el('span.hk-label', { text: a.label }), cell);

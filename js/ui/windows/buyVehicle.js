@@ -12,6 +12,7 @@ import { getSetting } from '../../simulation/settings.js';
 import { money, num, kmhText } from '../format.js';
 import { cargoName } from '../cargo.js';
 import { chooseBuyDefaults } from '../buyDefaults.js';
+import { effectiveCargos } from '../../simulation/refit.js';
 import { isEngineHidden, setEngineHidden } from '../../simulation/cmdEngineVisibility.js';
 import { engineDisplayName } from '../../simulation/cmdRename.js';
 import { modelTractiveKn } from '../../simulation/vehicleSpec.js';
@@ -31,14 +32,15 @@ function fillModels(s, models, state) {
 }
 
 /**
- * Fill a cargo select from a model's cargos.
+ * Fill a cargo select from a model's cargos (the window passes the effective list, which includes the
+ * supply-only cargos while physicalResources is on).
  * @param {HTMLSelectElement} sel
  * @param {any} model
+ * @param {string[]} [cargos]
  */
-function fillCargo(sel, model) {
+function fillCargo(sel, model, cargos = (model && model.cargos) || []) {
   const prev = sel.value;
   clear(sel);
-  const cargos = (model && model.cargos) || [];
   for (const c of cargos) sel.appendChild(el('option', { value: c, text: cargoName(c) }));
   if (cargos.includes(prev)) sel.value = prev;
   sel.disabled = cargos.length <= 1;
@@ -103,10 +105,13 @@ export function openBuyVehicle(app, depotId) {
       for (const m of [...engines, ...wagons, ...roadModels]) byId[m.id] = m;
       // the filter applies to the carrier models (wagons, or the road/air/ship model); engines pull any wagon
       const carriers = rail ? wagons : roadModels;
+      // Supply-only cargos (BAUX, ALUM, ...) are carriable by class while physicalResources is on; off, this
+      // returns each model's static list and the window is exactly as before.
+      const cargosOf = (m) => effectiveCargos((m && m.cargos) || [], g.state);
       let sort = loadBuySort();
       let filter = BUY_FILTER_ALL;
       const sortList = (list) => sortModels(list, sort.key, sort.dir);
-      const visibleCarriers = () => sortList(filterModelsByCargo(carriers, filter));
+      const visibleCarriers = () => sortList(filterModelsByCargo(carriers, filter, cargosOf));
       const cargoSel = /** @type {HTMLSelectElement} */ (el('select.input'));
       const total = el('div.total.mono');
       const statA = el('div.muted.small');
@@ -115,7 +120,7 @@ export function openBuyVehicle(app, depotId) {
       // cargo filter + sort controls (UI only; the sort is remembered in localStorage, never in the save)
       const filterSel = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Filter by cargo' }));
       filterSel.appendChild(el('option', { value: BUY_FILTER_ALL, text: 'All cargo' }));
-      for (const c of cargoFilterOptions(carriers)) filterSel.appendChild(el('option', { value: c, text: cargoName(c) }));
+      for (const c of cargoFilterOptions(carriers, cargosOf)) filterSel.appendChild(el('option', { value: c, text: cargoName(c) }));
       const sortSel = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Sort models by' }));
       for (const [key, label] of BUY_SORTERS) sortSel.appendChild(el('option', { value: key, text: label }));
       sortSel.value = sort.key;
@@ -222,7 +227,7 @@ export function openBuyVehicle(app, depotId) {
       let smart = null;
       if (!rail && !air && !ship && roadSel) smart = chooseBuyDefaults(g.state, depot);
       if (smart && smart.modelId && roadSel.querySelector(`option[value="${smart.modelId}"]`)) roadSel.value = smart.modelId;
-      const onModel = () => { fillCargo(cargoSel, current()); recompute(); paintHide(); };
+      const onModel = () => { fillCargo(cargoSel, current(), cargosOf(current())); recompute(); paintHide(); };
       for (const s of [engineSel, wagonSel, roadSel, countIn]) if (s) s.addEventListener('input', onModel);
       onModel();
       if (smart && smart.cargo && [...cargoSel.options].some((o) => o.value === smart.cargo)) cargoSel.value = smart.cargo;
@@ -238,7 +243,7 @@ export function openBuyVehicle(app, depotId) {
         relist();
         onModel();
         // picking a cargo selects a model that carries it, and that cargo
-        if (filter && !(current() && (current().cargos || []).includes(filter))) {
+        if (filter && !cargosOf(current()).includes(filter)) {
           const first = visibleCarriers()[0];
           if (first) { if (rail) wagonSel.value = first.id; else roadSel.value = first.id; }
           onModel();
