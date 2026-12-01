@@ -1,1 +1,22 @@
-
+- [done] 2026-11-29-wr-r3-physical-resources — W&R R3: per-building storage, goods moved only by vehicles — 45faa47
+- [done] 2026-11-29-country-spec — Spec: current capabilities + roadmap to a country management game — e9cf1e2
+- [done] 2026-11-29-wr-phase-a — W&R Phase A in parallel: R3.1 exact cargos, R4 material construction, R4.1 distribution — cb2fecf
+- [done] 2026-11-29-wr-phase-b — W&R wave 2 in parallel: R6 citizen needs, R9 power grid v1 — 237d7c4
+- [done] 2026-11-29-wr-phase-c — W&R wave 3 in parallel: R7 population dynamics, R10 water network — 02344d6
+- [done] 2026-11-29-wr-phase-d — W&R wave 4 in parallel: R8 public services, R11 fuel — 85e8968
+- [done] 2026-11-29-wr-phase-e — W&R wave 5 in parallel: R12 customs & trade, R13 state budget — 4f553a4
+- [done] 2026-11-29-moscow-real-compare — Moscow scenario: real-life vehicle comparison report — 7504c85
+- [done] 2026-11-29-moscow-transit-only — Focus mode step 1: private cars, metro, trams off game-wide (feature flags) — ba2096e
+- [done] 2026-11-29-moscow-core-map — Focus mode step 2: smaller Moscow map (core 16x16 km) — e847e2b
+- [done] 2026-11-29-road-width-curves — Road building: variable road widths (Traficity-inspired), then curves — 75e5bae
+- [done] 2026-11-30-moscow-road-quality — Moscow road network upgrade: clean SVG roads instead of sprites, no wavy/zig-zag roads — 635d01d
+- [done] 2026-11-30-road-builder-architecture — Road builder architecture (Traficity-style road types + components) — 5fef68c
+- [done] 2026-11-30-remove-roaming-population — Remove roaming-population simulation entirely — c3b9540
+- [done] 2026-12-01-road-hover-ghost — Exact transparent build/delete preview (road types, components, bulldoze) — 0b47400
+- [done] 2026-12-01-road-builder-ux — Road Builder: more intuitive + visual; direction selection; bridges — 3162248
+- [done] 2026-12-01-draw-shapes — Draw shapes: circle not round, diagonal and curve not visible — 21e7643
+- [done] 2026-12-01-traficity-research — Research: Traficity road building (for our Road Builder) — no code
+- [done] 2026-12-01-road-line-undo — Road line builds on the undo stack — fd1b428
+- [done] 2026-12-01-road-lane-drag — Road Builder: drag lane tool (+1/-1 lane along a road) — 4d763b5
+- [done] 2026-12-01-undo-ctrlz-refund — Undo: Ctrl+Z alias + refund equals the build cost — 4687496
+- [done] 2026-12-01-pushkin-diag-artifacts — Diagonal road near Pushkin builds through buildings — 98b87e4
