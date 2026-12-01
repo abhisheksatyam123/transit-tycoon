@@ -1,5 +1,5 @@
 # Circle ghost not round; circle deforms when roads are linked to it
-- Status: done (round 2)
+- Status: done (round 3)
 - Created: 2026-12-01
 - Goal: "When i build circle the ghost circle is not circle but constructed circle is circle" + "when i link roads to the circle the circle is deformed" + "fix this aggressive deformation of road while connecting, give more control to user".
 
@@ -42,3 +42,16 @@
 - Limits: Follow terrain stays the default (levelling spends money and reshapes land); levelling is refused (with the
   reason) when the cascade must change water, shore with mixed heights, buildings, bridges or tunnels; junction tiles
   where other roads cross the ring keep their axis-aligned crossing art.
+
+## Round 3: "ghost of circle still not circle; circle deformed when I add roads" (user screenshot: spurs on every tile of the west side)
+- Cause: every junction on the ring was a graph node drawn with the axis-aligned junction sprite, and the ring edges
+  between them were 0-1 tiles long (too short for the stored shape: SHAPE_MIN_RUN 3) -> the generic fit drew a straight
+  staircase. A circle drawn over existing road tiles also did not store its shape on them.
+- [x] net/index.js through junctions: a degree>=3 junction with two arms on one stored ring is drawn by the ribbons:
+  the ring runs on its ellipse across the tile (both ring edges end on the same ellipse point, same tangent), the joining
+  road runs on into the ring carriageway (shapeFit.spurIntoRing) -> clean T mouths. net.through = ring arm bits.
+- [x] cmdTrack buildLine: existing road tiles on a Circle/Curve line take its rshape when they have none.
+- [x] tests/roadShapeThrough.test.js (6); Playwright ring_spurs.mjs / ring_over.mjs before (HEAD on :5198) vs after
+  (artifacts/spurs/*): staircase -> round ring; circle drawn across existing spurs: round ghost and round built ring.
+- Limit: the ghost of a NEW spur shows its junction tile with the per-tile junction art until it is built.
+- Round 3 verification: full suite 4226 pass / 0 fail / 529 files (artifacts/full_suite4.log); check-imports OK 1165; dist rebuilt + check:dist OK.

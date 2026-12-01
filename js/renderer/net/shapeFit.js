@@ -100,3 +100,64 @@ export function shapeRuns(T, walked) {
   }
   return any ? runs : null;
 }
+
+/** Point of ellipse g at the parameter of (x,y) (radial projection on a circle). */
+export function ellipsePoint(g, x, y) {
+  const th = param(g, x, y);
+  return [g[0] + g[2] * Math.cos(th), g[1] + g[3] * Math.sin(th)];
+}
+
+/**
+ * Distance from (x,y) to ellipse g and the unit normal there (from the curve towards the point; any unit vector
+ * when on it). Exact for a circle; a local search around the point's parameter for an ellipse.
+ * @returns {{d:number, nx:number, ny:number}}
+ */
+export function ellipseDist(g, x, y) {
+  const [cx, cy, a, b] = g;
+  if (Math.abs(a - b) < 1e-9) {
+    const dx = x - cx, dy = y - cy, r = Math.hypot(dx, dy) || 1e-9;
+    return { d: Math.abs(r - a), nx: dx / r, ny: dy / r };
+  }
+  const th0 = param(g, x, y);
+  let best = Infinity, bx = 0, by = 0;
+  for (let k = -40; k <= 40; k++) {
+    const th = th0 + k * 0.015;
+    const ex = cx + a * Math.cos(th), ey = cy + b * Math.sin(th);
+    const d = Math.hypot(x - ex, y - ey);
+    if (d < best) { best = d; bx = ex; by = ey; }
+  }
+  // normal of the ellipse at the closest sample (gradient of (x/a)^2 + (y/b)^2)
+  const gx = (bx - cx) / (a * a), gy = (by - cy) / (b * b), gl = Math.hypot(gx, gy) || 1;
+  return { d: best, nx: gx / gl, ny: gy / gl };
+}
+
+/** Max extension (tiles) of a joining road into a through junction tile (past its edge midpoint). */
+const SPUR_MAX = 0.9;
+
+/**
+ * A road that joins a shaped ring at a "through junction" (net/index.js: the ring is drawn on its ellipse across the
+ * junction tile instead of the axis-aligned junction sprite) runs on from the junction tile's edge midpoint (px,py)
+ * along its axis (ux,uy) into the ring. It stops where both of its sides lie inside the ring's carriageway, past the
+ * ring's edge line: the layered ribbon bands (roadSvg ribbonItems) then merge the two roads into a clean T (the spur's
+ * asphalt cuts the ring's edge line across the mouth; the ring's asphalt covers the spur's marks inside the ring).
+ * @param {number[]} g ring ellipse @param {number} aRing ring carriage half width @param {number} aSpur spur half width
+ * @returns {number[]} flat points after (px,py), ending at the stop point (empty when already inside)
+ */
+export function spurIntoRing(px, py, ux, uy, g, aRing, aSpur) {
+  const out = [];
+  const inside = (x, y) => {
+    const { d, nx, ny } = ellipseDist(g, x, y);
+    const c = Math.max(0.2, Math.abs(ux * nx + uy * ny)); // cos of the angle between the spur and the ring normal
+    const target = Math.max(0, aRing - 0.03 - (aSpur * Math.sqrt(Math.max(0, 1 - c * c))) / c);
+    return d <= target;
+  };
+  if (inside(px, py)) return out;
+  let s = 0;
+  for (let k = 1; k * 0.02 <= SPUR_MAX + 1e-9; k++) {
+    s = k * 0.02;
+    if (inside(px + ux * s, py + uy * s)) break;
+  }
+  const n = Math.max(1, Math.ceil(s / STEP));
+  for (let k = 1; k <= n; k++) out.push(px + (ux * s * k) / n, py + (uy * s * k) / n);
+  return out;
+}

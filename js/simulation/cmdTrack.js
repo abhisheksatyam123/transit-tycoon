@@ -400,9 +400,12 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     if (onLine.has(i) && !plan.deck.has(i)) clearTerrain(t);
     if (layer === 'rail' && (t.rail | bits) !== t.rail) delete t.signal; // new rail bits: signal no longer on straight track
     // drawn shape (Circle / Curve, shapes.js geom): new road tiles remember the exact ellipse so the renderer keeps it
-    // round when other roads join later; any other new road tile drops a stale one. Existing road keeps its own.
-    if (layer === 'road' && !(t.road | 0) && onLine.has(i)) {
-      if (shapeOk) t.rshape = opts.shape.slice(); else delete t.rshape;
+    // round when other roads join later; any other new road tile drops a stale one. An existing road tile the shape
+    // runs over (a junction with that road now) takes the shape when it has none, so neighbouring junctions on the
+    // ring stay on the ellipse too; a tile with its own stored shape keeps it.
+    if (layer === 'road' && onLine.has(i)) {
+      if (!(t.road | 0)) { if (shapeOk) t.rshape = opts.shape.slice(); else delete t.rshape; }
+      else if (shapeOk && !t.rshape) t.rshape = opts.shape.slice();
     }
     t[layer] |= bits;
     if (layer === 'rail' && onLine.has(i) && !plan.deck.has(i)) {

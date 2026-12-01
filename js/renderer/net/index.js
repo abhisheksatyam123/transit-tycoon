@@ -15,8 +15,8 @@
  * Raw path = tile-boundary midpoints; fit.js smoothPath() turns it into Locomotion-style geometry.
  */
 import { smoothPath } from './fit.js';
-import { shapeRuns, shapeKey, ellipseRun, ellipseLoop } from './shapeFit.js';
-import { visualLanes } from '../../config/roadTypes.js';
+import { shapeRuns, shapeKey, ellipseRun, ellipseLoop, ellipsePoint, spurIntoRing } from './shapeFit.js';
+import { visualLanes, carriageHalfWidth } from '../../config/roadTypes.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], BIT = [1, 2, 4, 8], OPP = [2, 3, 0, 1];
 const cache = new WeakMap();
@@ -167,6 +167,39 @@ function build(map, kind) {
     if (deg !== 2 || t.building || crossing || (kind === 'rail' && t.tunnel)) isNode[i] = 1; // water = bridge: drawn by the net
     else if (kind === 'road' && laneStep(T, W, i, m)) isNode[i] = 1; // lane change: the wider tile hosts the taper
   }
+  // through junctions (road): a junction on a stored Circle / Curve ring (two of its arms lead to tiles of one shape)
+  // stays a graph node, but the ring is drawn on its ellipse straight across the tile and the joining roads run
+  // into the ring (spurIntoRing), instead of an axis-aligned junction sprite: with roads joining every tile or two,
+  // the sprites turned the side of a circle into a straight staircase. thrArms = the two ring arm bits.
+  const thrArms = new Uint8Array(n);
+  const thrG = new Map(); // tile -> ring ellipse
+  if (kind === 'road') {
+    for (let i = 0; i < n; i++) {
+      const m = conn[i];
+      const m1 = m & (m - 1), m2 = m1 & (m1 - 1); // m without its lowest one / two bits
+      if (!isNode[i] || !m2) continue; // degree >= 3
+      const t = T[i];
+      if (t.building || (t.rail | 0) || t.tunnel || t.tunnelPortal || t.playerTunnel || t.bridgeDeck !== undefined || t.overBridge
+        || t.gradeSep || t.terrain === 'water' || t.roundaboutIsland) continue;
+      const x = i % W, y = (i / W) | 0;
+      const arms = new Map(); // shape key -> { bits, g }
+      for (let d = 0; d < 4; d++) {
+        if (!(m & BIT[d])) continue;
+        const nt = T[(y + DY[d]) * W + x + DX[d]];
+        const k = shapeKey(nt);
+        if (k === null) continue;
+        const a = arms.get(k) || { bits: 0, n: 0, g: nt.rshape };
+        a.bits |= BIT[d]; a.n++;
+        arms.set(k, a);
+      }
+      const own = shapeKey(t);
+      let pick = own !== null ? arms.get(own) : null;
+      if (own === null) for (const a of arms.values()) if (a.n === 2) { if (pick) { pick = null; break; } pick = a; }
+      if (!pick || pick.n !== 2) continue;
+      thrArms[i] = pick.bits;
+      thrG.set(i, pick.g);
+    }
+  }
   // free road dead ends: a plain land road tile with one connection is drawn by the ribbon (round end in the
   // line's own heading) instead of an axis-aligned stub sprite, so a diagonal ends straight, without a hook
   const freeEnd = new Uint8Array(n);
@@ -210,10 +243,17 @@ function build(map, kind) {
     if (fs) covered[start] = 1;
     if (fe) covered[end] = 1;
     const raw = pathPoints(start, steps, W);
+    const lastD = steps[steps.length - 1];
+    // through-junction ends: on the ring (ellipse runs on to the junction) or a road joining the ring there
+    const ringA = !loop && thrArms[start] ? (thrArms[start] & BIT[d0]) !== 0 : false;
+    const ringB = !loop && thrArms[end] && end !== start ? (thrArms[end] & BIT[OPP[lastD]]) !== 0 : false;
+    const spurA = !loop && thrArms[start] && !ringA, spurB = !loop && thrArms[end] && end !== start && !ringB;
     const first = T[walked[0] ?? start];
     const fit = { kind, map, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0 };
-    const pts = (kind === 'road' && shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit))
+    let pts = ((ringA || ringB) && throughPts(raw, walked, start, end, ringA, ringB, fs, fe, thrG.get(ringA ? start : end), map))
+      || (kind === 'road' && shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit))
       || smoothPath(raw, { ...fit, loop, tiles, steps, freeStart: fs, freeEnd: fe });
+    if (spurA || spurB) pts = spurPts(pts, start, end, d0, lastD, spurA, spurB, thrG, map, carriageHalfWidth(fit.lanes));
     const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first));
     if (fs) e.freeA = true; // ribbon ends inside tile a (round cap)
     if (fe) e.freeB = true;
@@ -229,9 +269,10 @@ function build(map, kind) {
     covered[i] = 1;
     addEdge(i, d, true);
   }
+  for (let i = 0; i < n; i++) if (thrArms[i]) covered[i] = 1; // drawn by the ribbons, not a junction sprite
   const byTile = new Array(n);
   edges.forEach((e, ei) => indexEdge(e, ei, byTile, W, H));
-  return { kind, edges, byTile, covered, nodes: isNode };
+  return { kind, edges, byTile, covered, nodes: isNode, through: thrArms };
 }
 
 /**
@@ -269,6 +310,44 @@ function shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit) {
       const tiles = [...(atStart ? [start] : []), ...walked.slice(r.j0, r.j1 + 1), ...(atEnd ? [end] : [])];
       push(smoothPath(sub, { ...fit, tiles, steps: steps.slice(r.j0, r.j1 + 2), freeStart: atStart, freeEnd: atEnd }));
     }
+  }
+  return out;
+}
+
+/**
+ * Ring edge with a through-junction end (see build): the ellipse runs on to the junction tile's ellipse point (the
+ * neighbouring ring edge starts at the same point with the same tangent, so the ring is one smooth curve), a normal
+ * node end keeps its blended boundary pin. Null when an interior tile is not on that ring (generic fit instead).
+ */
+function throughPts(raw, walked, start, end, ringA, ringB, fs, fe, g, map) {
+  const T = map.tiles, W = map.width, key = g ? g.join(',') : null;
+  if (key === null || !walked.every((i) => shapeKey(T[i]) === key)) return null;
+  const ctr = (i) => [i % W, (i / W) | 0];
+  const guide = [...(ringA || fs ? [ctr(start)] : []), ...walked.map(ctr), ...(ringB || fe ? [ctr(end)] : [])];
+  const from = ringA || fs ? null : [raw[0], raw[1]];
+  const to = ringB || fe ? null : [raw[raw.length - 2], raw[raw.length - 1]];
+  if (guide.length + (from ? 1 : 0) + (to ? 1 : 0) < 2) return null;
+  const pts = ellipseRun(g, guide, from, to);
+  // the ring end sits exactly on the junction's ellipse point (both ring edges share it)
+  if (ringA) { const p = ellipsePoint(g, ...ctr(start)); pts[0] = p[0]; pts[1] = p[1]; }
+  if (ringB) { const p = ellipsePoint(g, ...ctr(end)); pts[pts.length - 2] = p[0]; pts[pts.length - 1] = p[1]; }
+  return pts;
+}
+
+/** A road joining a ring at a through junction: run its end(s) on into the ring (spurIntoRing). */
+function spurPts(pts, start, end, d0, lastD, spurA, spurB, thrG, map, aSpur) {
+  const T = map.tiles, out = Array.from(pts);
+  const aOf = (i) => carriageHalfWidth(visualLanes(T[i]));
+  if (spurB) {
+    const n = out.length;
+    out.push(...spurIntoRing(out[n - 2], out[n - 1], DX[lastD], DY[lastD], thrG.get(end), aOf(end), aSpur));
+  }
+  if (spurA) {
+    // the path leaves the start tile along d0: into the tile is the opposite way
+    const ext = spurIntoRing(out[0], out[1], -DX[d0], -DY[d0], thrG.get(start), aOf(start), aSpur);
+    const pre = [];
+    for (let k = ext.length - 2; k >= 0; k -= 2) pre.push(ext[k], ext[k + 1]);
+    out.unshift(...pre);
   }
   return out;
 }
