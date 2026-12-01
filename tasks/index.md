@@ -17,4 +17,4 @@
 - [done] 2026-12-01-draw-shapes — Draw shapes: circle not round, diagonal and curve not visible — 21e7643
 - [done] 2026-12-01-traficity-research — Research: Traficity road building (for our Road Builder) — no code
 - [done] 2026-12-01-road-line-undo — Road line builds on the undo stack — fd1b428
-- [done] 2026-12-01-road-lane-drag — Road Builder: drag lane tool (+1/-1 lane along a road)
+- [done] 2026-12-01-road-lane-drag — Road Builder: drag lane tool (+1/-1 lane along a road) — 4d763b5
