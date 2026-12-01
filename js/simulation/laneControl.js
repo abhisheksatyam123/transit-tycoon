@@ -6,6 +6,7 @@ import { inBounds } from './map.js';
 import { ERR } from './trackRules.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
+import { visualLanes } from '../config/roadTypes.js';
 
 export const MIN_LANES = 1;
 export const MAX_LANES = 6;
@@ -58,6 +59,76 @@ export function getTileLaneCapacity(tile) {
 }
 
 /**
+ * Lane count a lane edit starts from: the count the player sees (config/roadTypes.js visualLanes, which also
+ * reads Moscow `tile.avenue` classes), so widening a 6-lane avenue goes to MAX, not from 2 to 3.
+ * @param {object} tile road tile
+ * @returns {number}
+ */
+function editBaseLanes(tile) {
+  return Math.max(MIN_LANES, Math.min(MAX_LANES, visualLanes(tile) || getRoadLaneCount(tile)));
+}
+
+/** Write a lane count: adding up to 4+ lanes gives highway speed (tile.highway/roadHighway); under 4 clears it. */
+function setLanes(tile, lanes, delta) {
+  tile.roadLanes = lanes;
+  if (lanes >= 4 && delta > 0) {
+    tile.roadHighway = true;
+    tile.highway = 1;
+  } else if (lanes < 4) {
+    delete tile.roadHighway;
+    if (tile.highway === 1) delete tile.highway;
+  }
+}
+
+/**
+ * Add (`delta` = +1) or remove (`delta` = -1) one lane on every road tile of `coords` (Traficity-style lane drag).
+ * Tiles without road, and tiles already at MAX_LANES (adding) or MIN_LANES (removing), are skipped; the edit fails
+ * only when no tile can change. Cost: LANE_ADD_COST / LANE_REMOVE_COST per changed tile, charged once.
+ * @param {object} state
+ * @param {object|null} company payer (defaults to state.company)
+ * @param {{x:number,y:number}[]} coords tiles (duplicates counted once)
+ * @param {1|-1} delta
+ * @param {{dryRun?:boolean}} [opts]
+ * @returns {{ok:true,cost:number,changed:number,lanes:number,skipped:number}|{ok:false,error:string}}
+ *   `lanes` is the new lane count of the last changed tile (single-tile callers read it)
+ */
+export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
+  if (!state || !state.map) return { ok: false, error: ERR.bounds };
+  if (delta !== 1 && delta !== -1) return { ok: false, error: 'Lane change must be +1 or -1' };
+  const map = state.map;
+  const seen = new Set();
+  const targets = [];
+  let roads = 0;
+  let inside = 0;
+  for (const c of coords || []) {
+    if (!c || !inBounds(map, c.x, c.y)) continue;
+    inside++;
+    const i = c.y * map.width + c.x;
+    if (seen.has(i)) continue;
+    seen.add(i);
+    const tile = map.tiles[i];
+    if (!tile || !tile.road) continue;
+    roads++;
+    const cur = editBaseLanes(tile);
+    const next = cur + delta;
+    if (next < MIN_LANES || next > MAX_LANES) continue;
+    targets.push({ tile, next });
+  }
+  if (!inside) return { ok: false, error: ERR.bounds };
+  if (!roads) return { ok: false, error: 'No road on tile' };
+  if (!targets.length) return { ok: false, error: delta > 0 ? 'Maximum road lanes reached' : 'Minimum road lanes reached' };
+  const cost = constructionTotal(state, targets.length * (delta > 0 ? LANE_ADD_COST : LANE_REMOVE_COST));
+  const comp = company || state.company;
+  if (comp && comp.money < cost) return { ok: false, error: ERR.money };
+  const lanes = targets[targets.length - 1].next;
+  const out = { ok: true, cost, changed: targets.length, lanes, skipped: roads - targets.length };
+  if (opts.dryRun) return out;
+  if (comp) spend(comp, 'construction', cost);
+  for (const { tile, next } of targets) setLanes(tile, next, delta);
+  return out;
+}
+
+/**
  * Increment a road tile's lane count by 1 up to MAX_LANES.
  * Charges the company via `spend` and sets `tile.roadHighway = true` when lanes >= 4.
  * @param {object} state
@@ -67,31 +138,7 @@ export function getTileLaneCapacity(tile) {
  * @returns {{ok:true,lanes:number,cost:number}|{ok:false,error:string}}
  */
 export function addRoadLane(state, company, x, y) {
-  if (!state || !state.map || !inBounds(state.map, x, y)) {
-    return { ok: false, error: ERR.bounds };
-  }
-  const tile = state.map.tiles[y * state.map.width + x];
-  if (!tile || !tile.road) {
-    return { ok: false, error: 'No road on tile' };
-  }
-  const current = getRoadLaneCount(tile);
-  if (current >= MAX_LANES) {
-    return { ok: false, error: 'Maximum road lanes reached' };
-  }
-  const cost = constructionTotal(state, LANE_ADD_COST);
-  const comp = company || state.company;
-  if (comp && comp.money < cost) {
-    return { ok: false, error: ERR.money };
-  }
-  if (comp) spend(comp, 'construction', cost);
-
-  const nextLanes = current + 1;
-  tile.roadLanes = nextLanes;
-  if (nextLanes >= 4) {
-    tile.roadHighway = true;
-    tile.highway = 1;
-  }
-  return { ok: true, lanes: nextLanes, cost };
+  return adjustRoadLanes(state, company, [{ x, y }], 1);
 }
 
 /**
@@ -104,31 +151,7 @@ export function addRoadLane(state, company, x, y) {
  * @returns {{ok:true,lanes:number,cost:number}|{ok:false,error:string}}
  */
 export function removeRoadLane(state, company, x, y) {
-  if (!state || !state.map || !inBounds(state.map, x, y)) {
-    return { ok: false, error: ERR.bounds };
-  }
-  const tile = state.map.tiles[y * state.map.width + x];
-  if (!tile || !tile.road) {
-    return { ok: false, error: 'No road on tile' };
-  }
-  const current = getRoadLaneCount(tile);
-  if (current <= MIN_LANES) {
-    return { ok: false, error: 'Minimum road lanes reached' };
-  }
-  const cost = constructionTotal(state, LANE_REMOVE_COST);
-  const comp = company || state.company;
-  if (comp && comp.money < cost) {
-    return { ok: false, error: ERR.money };
-  }
-  if (comp) spend(comp, 'construction', cost);
-
-  const nextLanes = current - 1;
-  tile.roadLanes = nextLanes;
-  if (nextLanes < 4) {
-    delete tile.roadHighway;
-    if (tile.highway === 1) delete tile.highway;
-  }
-  return { ok: true, lanes: nextLanes, cost };
+  return adjustRoadLanes(state, company, [{ x, y }], -1);
 }
 
 /**

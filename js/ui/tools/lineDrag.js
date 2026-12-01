@@ -28,6 +28,8 @@ import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/iso.js';
  * @property {(x0:number,y0:number,x1:number,y1:number)=>{x:number,y:number}[]} tiles
  * @property {'build'|'demolish'} sound
  * @property {'rail'|'road'} [layer] when set, enables shape modes (L/Diagonal/Curve/Circle, C cycles)
+ * @property {boolean} [hover] show the hover ghost (one-tile dry run) for a tool without a road layer
+ * @property {(res:any, plan:any[]|null)=>string} [summary] label head from a successful dry run (default planSummary)
  */
 
 /**
@@ -85,7 +87,7 @@ export function createLineTool(app, o) {
   /** Label + extra preview fields from a dry-run result (bridge name in the label; bad tiles for the ghost). */
   const resultFields = (res, plan) => {
     const bt = res && res.bridgeType ? bridgeTypeOf(res.bridgeType) : null;
-    const summary = plan ? planSummary(plan) : '';
+    const summary = o.summary && res && res.ok ? o.summary(res, plan) : plan ? planSummary(plan) : '';
     const head = bt ? [summary, `${bt.name} bridge`].filter(Boolean).join(' · ') : summary;
     return { badTiles: res && res.badTiles, bridgeType: res && res.bridgeType ? res.bridgeType : null, head };
   };
@@ -104,7 +106,7 @@ export function createLineTool(app, o) {
   let lastHover = null;
   let hoverMemo = { key: '', res: null };
   /** Tool shows a hover ghost (road build/upgrade and demolish; convert-to-tram keeps plain diamonds). */
-  const hoverable = () => (o.layer === 'road' && !o.direct?.()) || !!o.ghostRect;
+  const hoverable = () => (o.layer === 'road' && !o.direct?.()) || !!o.ghostRect || !!o.hover;
   /** Re-run the preview for the current drag, or for the hovered tile when not dragging. */
   const refresh = () => { if (start) preview(start); else if (lastHover) hoverPreview(lastHover); };
   const shapeTiles = (x0, y0, x1, y1) => {

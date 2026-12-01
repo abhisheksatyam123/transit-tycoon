@@ -348,14 +348,21 @@ describe('behavioral App.exec wiring', () => {
       createRoundaboutSizedTool(app, 5),
       createCloverleafTool(app),
       createTrumpetTool(app),
-      createAddLaneTool(app),
-      createRemoveLaneTool(app),
     ];
     for (const tool of infraTools) {
       const before = execCalls.length;
       tool.down({ x: 25, y: 25 });
       expect(execCalls.length).toBe(before + 1);
       expect(execCalls.at(-1).o).toEqual({ x: 25, y: 25, sound: 'build' });
+    }
+    // lane tools are drag tools (click = one-tile drag): exec runs on release with the drag area
+    for (const tool of [createAddLaneTool(app), createRemoveLaneTool(app)]) {
+      const before = execCalls.length;
+      tool.down({ x: 25, y: 25 });
+      expect(execCalls.length).toBe(before);
+      tool.up({ x: 25, y: 25 });
+      expect(execCalls.length).toBe(before + 1);
+      expect(execCalls.at(-1).o).toEqual({ x: 25, y: 25, sound: 'build', area: { x0: 25, y0: 25, x1: 25, y1: 25 } });
     }
   });
 });

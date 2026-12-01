@@ -489,12 +489,13 @@ describe('Road Builder redesign: direction, piece orientation, bridge cards', ()
     const win = openRoadBuilder(app);
     app.setTool('road');
     const seg = findAll(win.body, (n) => n.dataset?.mode);
-    expect(seg.map((n) => n.dataset.mode)).toEqual(['build', 'upgrade', 'bulldoze']);
+    expect(seg.map((n) => n.dataset.mode)).toEqual(['build', 'upgrade', 'lanes', 'bulldoze']);
     expect(seg[0].classList.contains('rb-seg-build')).toBe(true);
     expect(seg[1].classList.contains('rb-seg-upgrade')).toBe(true);
-    expect(seg[2].classList.contains('rb-seg-bulldoze')).toBe(true);
-    seg[2].click();
+    expect(seg[2].classList.contains('rb-seg-lanes')).toBe(true);
+    expect(seg[3].classList.contains('rb-seg-bulldoze')).toBe(true);
+    seg[3].click();
     win.update();
-    expect(seg[2].classList.contains('active')).toBe(true);
+    expect(seg[3].classList.contains('active')).toBe(true);
   });
 });

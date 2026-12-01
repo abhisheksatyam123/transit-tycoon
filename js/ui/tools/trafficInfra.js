@@ -235,50 +235,41 @@ export function createTrumpetTool(app) {
   };
 }
 
-/** Click road tiles to add an individual lane (up to 6 lanes). */
-export function createAddLaneTool(app) {
-  const show = (t) => {
-    if (!t || !app.renderer?.overlay) return;
-    const tile = app.game.state.map.tiles[t.y * app.game.state.map.width + t.x];
-    const ok = !!(tile && tile.road);
-    app.renderer.overlay.preview = { tiles: [t], ok, cost: ok ? 1500 : 0, error: ok ? null : 'Requires road tile' };
-  };
-  return {
-    id: 'addLane', label: 'Add Road Lane (+1)',
-    hint: 'Click any road tile to widen it by 1 lane (up to 6 lanes; 4+ lanes become highway speed).',
-    move: show,
-    down(t) {
-      if (!t) return;
-      const res = app.game.addRoadLane(t.x, t.y);
-      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
-      if (res.ok) app.toast?.(`Widened road to ${res.lanes} lanes`, 'info');
-      show(t);
-    },
-    up() {},
-    cancel() { if (app.renderer?.overlay) app.renderer.overlay.preview = null; },
-  };
+/**
+ * Lane-tool label head from a dry run: "+1 lane: 5 road → 3 lanes" (the new count when every changed tile ends the
+ * same), plus how many road tiles are already at the limit.
+ * @param {1|-1} delta
+ * @param {{changed?:number, skipped?:number, lanes?:number}} res
+ * @param {{lanes?:number}[]|null} plan
+ * @returns {string}
+ */
+export function laneSummary(delta, res, plan) {
+  const n = res.changed || 0;
+  const counts = new Set((plan || []).map((p) => p.lanes).filter((l) => Number.isInteger(l)));
+  const lanes = counts.size === 1 ? [...counts][0] : !plan && Number.isInteger(res.lanes) && n === 1 ? res.lanes : null;
+  const to = lanes ? ` → ${lanes} lane${lanes === 1 ? '' : 's'}` : '';
+  const skip = res.skipped ? ` (${res.skipped} at ${delta > 0 ? 'max 6' : 'min 1'})` : '';
+  return `${delta > 0 ? '+1' : '−1'} lane: ${n} road${to}${skip}`;
 }
 
-/** Click road tiles to remove an individual lane (down to 1 lane). */
-export function createRemoveLaneTool(app) {
-  const show = (t) => {
-    if (!t || !app.renderer?.overlay) return;
-    const tile = app.game.state.map.tiles[t.y * app.game.state.map.width + t.x];
-    const ok = !!(tile && tile.road);
-    app.renderer.overlay.preview = { tiles: [t], ok, cost: ok ? 500 : 0, error: ok ? null : 'Requires road tile' };
-  };
-  return {
-    id: 'removeLane', label: 'Remove Road Lane (-1)',
-    hint: 'Click any road tile to narrow it by 1 lane (down to 1 lane).',
-    move: show,
-    down(t) {
-      if (!t) return;
-      const res = app.game.removeRoadLane(t.x, t.y);
-      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
-      if (res.ok) app.toast?.(`Narrowed road to ${res.lanes} lanes`, 'info');
-      show(t);
-    },
-    up() {},
-    cancel() { if (app.renderer?.overlay) app.renderer.overlay.preview = null; },
-  };
+/** Shared lane drag tool: click one road tile or drag along a road; each road tile on the route gains / loses one lane. */
+function createLaneTool(app, delta) {
+  return createLineTool(app, {
+    id: delta > 0 ? 'addLane' : 'removeLane',
+    label: delta > 0 ? 'Add Road Lane (+1)' : 'Remove Road Lane (-1)',
+    hint: delta > 0
+      ? 'Click a road tile or drag along a road to widen it by 1 lane (up to 6 lanes; 4+ lanes run at highway speed).'
+      : 'Click a road tile or drag along a road to narrow it by 1 lane (down to 1 lane).',
+    command: (g, x0, y0, x1, y1, opts) => g.adjustRoadLanes(x0, y0, x1, y1, delta, opts),
+    tiles: lTiles,
+    sound: 'build',
+    hover: true,
+    summary: (res, plan) => laneSummary(delta, res, plan),
+  });
 }
+
+/** Drag (or click) along road tiles to add one lane each (up to 6 lanes). */
+export function createAddLaneTool(app) { return createLaneTool(app, 1); }
+
+/** Drag (or click) along road tiles to remove one lane each (down to 1 lane). */
+export function createRemoveLaneTool(app) { return createLaneTool(app, -1); }

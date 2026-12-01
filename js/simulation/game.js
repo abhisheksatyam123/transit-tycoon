@@ -64,7 +64,7 @@ import { buildRoundaboutSized as buildRoundaboutSizedCmd, buildCloverleafInterch
 import { sandboxPlan } from './buildPreview.js';
 import { captureTileRegion, recordBuildUndo, undoLastBuild as undoLastBuildCmd, getUndoHistory as getUndoHistoryOf } from './buildUndo.js';
 import { linePath } from './network.js';
-import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, setTurnRestriction as setTurnRestrictionCmd } from './laneControl.js';
+import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, adjustRoadLanes as adjustRoadLanesCmd, setTurnRestriction as setTurnRestrictionCmd } from './laneControl.js';
 import { computeEnvironmentMap as computeEnvironmentMapOf, getTownEnvironmentReport as getTownEnvironmentReportOf } from './environment.js';
 import { validateBuildingPlacement as validateBuildingPlacementOf, placeCityBuilding as placeCityBuildingCmd, tickCityBuildingConstruction, demolishCityBuilding as demolishCityBuildingCmd } from './cityBuildings.js';
 import { paintZoneRect as paintZoneRectCmd, tickZoning, getZoneSummary as getZoneSummaryOf } from './zoning.js';
@@ -606,12 +606,22 @@ export class Game {
     if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 3), (_c, st) => buildTrumpetInterchangeCmd(st, st.company, cx, cy, stemDir));
     return this._withUndo('Trumpet Interchange (5x5)', this._rectCoords(cx, cy, 3), opts, () => buildTrumpetInterchangeCmd(this.state, this.state.company, cx, cy, stemDir));
   }
+  /**
+   * Lane drag (Road Builder Lanes mode): +1 (`delta` 1) or -1 (`delta` -1) lane on every road tile of the L route
+   * x0,y0 -> x1,y1 (linePath). One undo entry per drag. `{dryRun, plan}` returns the exact tile plan for the ghost.
+   */
+  adjustRoadLanes(x0, y0, x1, y1, delta, opts) {
+    const coords = this._lineCoords(x0, y0, x1, y1);
+    if (opts && opts.dryRun && opts.plan) return sandboxPlan(this.state, coords, (_c, st) => adjustRoadLanesCmd(st, st.company, coords, delta));
+    const label = delta > 0 ? 'Add Road Lanes' : 'Remove Road Lanes';
+    return this._withUndo(label, coords, opts, () => adjustRoadLanesCmd(this.state, this.state.company, coords, delta, opts || {}));
+  }
   addRoadLane(x, y, opts) {
-    if (opts && opts.dryRun) return { ok: true, cost: 1500 };
+    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], 1, { dryRun: true });
     return this._withUndo('Add Road Lane', [{ x, y }], opts, () => addRoadLaneCmd(this.state, this.state.company, x, y));
   }
   removeRoadLane(x, y, opts) {
-    if (opts && opts.dryRun) return { ok: true, cost: 500 };
+    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], -1, { dryRun: true });
     return this._withUndo('Remove Road Lane', [{ x, y }], opts, () => removeRoadLaneCmd(this.state, this.state.company, x, y));
   }
   setTurnRestriction(x, y, approachDir, allowedMask) { return setTurnRestrictionCmd(this.state, x, y, approachDir, allowedMask); }

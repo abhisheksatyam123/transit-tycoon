@@ -11,6 +11,7 @@ import { money } from '../format.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { featureItemShown } from '../featureUi.js';
+import { effectiveKeys, currentOverrides, keyLabel } from '../hotkeys.js';
 
 /** Drawn-level buttons: lineDrag railMode values (setOption('level', ...)). */
 const LEVELS = [['normal', 'Ground'], ['tunnel', 'Tunnel'], ['bridge', 'Bridge']];
@@ -51,10 +52,11 @@ const LEVEL_ICON = {
   tunnel: '<path d="M2 4H20"/><path d="M3 15A8 8 0 0 1 19 15"/>',
   bridge: '<path d="M2 5H20"/><path d="M6 5V15M16 5V15"/><path d="M2 16.5H20" stroke-width="1"/>',
 };
-/** Mode colours match the build ghost: blue build, amber upgrade, red bulldoze. */
+/** Mode colours match the build ghost: blue build, amber upgrade, green lanes, red bulldoze. */
 const MODE_ICON = {
   build: '<path d="M11 3V19M3 11H19"/>',
   upgrade: '<path d="M11 17V5M5 10L11 4L17 10"/>',
+  lanes: '<path d="M3 3V19M8.5 3V19" /><path d="M16 7V17M11 12H21"/>',
   bulldoze: '<path d="M4 5H18M8 5V3H14V5M6 5L7 17H15L16 5"/>',
 };
 const GROUP_ICON = {
@@ -124,6 +126,16 @@ export function roadIconSvg(t, { scale = 1, arrows = false } = {}) {
 /** Lane text: "2 lanes" or "2 lanes one-way". */
 export function laneLabel(t) {
   return `${t.lanes} lanes${t.lanesBack === 0 ? ' one-way' : ''}`;
+}
+
+/** Lane tools (Lanes mode): ui/tools/index.js ids. */
+const LANE_TOOLS = ['addLane', 'removeLane'];
+const LANE_CHIPS = [['addLane', '+1 lane', 'Widen: +1 lane on each road tile (max 6)'], ['removeLane', '−1 lane', 'Narrow: −1 lane on each road tile (min 1)']];
+
+/** " Undo (Shift+1) reverts the whole drag." from the current undoBuild binding (ui/hotkeys.js), '' when unbound. */
+function undoKeyText() {
+  const k = effectiveKeys(currentOverrides()).undoBuild;
+  return k ? ` Undo (${keyLabel(k)}) reverts the whole drag.` : '';
 }
 
 /** Piece orientation labels (setOption('axis', ...)). */
@@ -243,6 +255,7 @@ export function openRoadBuilder(app) {
       const modes = [
         ['build', 'Build', 'Build: new road (drag or click)', () => pick('upgrade', false)],
         ['upgrade', 'Upgrade', 'Upgrade: drag over an existing road to convert it to the selected type (G)', () => pick('upgrade', true)],
+        ['lanes', 'Lanes', 'Lanes: click a road tile or drag along a road to add or remove one lane (1 to 6 lanes)', () => { if (!LANE_TOOLS.includes(app.tool?.id)) app.setTool('addLane'); }],
         ['bulldoze', 'Bulldoze', 'Bulldoze: drag over roads and buildings to remove them', () => { if (app.tool?.id !== 'demolish') app.setTool('demolish'); }],
       ];
       const modeBar = el('div.rb-seg');
@@ -251,6 +264,16 @@ export function openRoadBuilder(app) {
         modeBtns.set(id, b);
         modeBar.append(b);
       }
+
+      // Lanes mode: +1 / -1 lane tools (ui/tools/trafficInfra.js lane drag); shown while a lane tool is active
+      const laneBtns = new Map();
+      const laneRow = el('div.rb-dirs');
+      for (const [id, text, tip] of LANE_CHIPS) {
+        const b = el('button.rb-dirbtn.rb-lanebtn', { type: 'button', text, title: tip, dataset: { lane: id }, onclick: () => { if (app.tool?.id !== id) app.setTool(id); } });
+        laneBtns.set(id, b);
+        laneRow.append(b);
+      }
+      const laneBox = el('div.rb-sub.rb-lanes', {}, laneRow, el('div.rb-hint', { text: `Click a road tile, or drag along a road: every road tile on the line changes by one lane.${undoKeyText()}` }));
 
       // Components: icon group headers, chips switch to the existing tool
       const compBtns = new Map();
@@ -290,7 +313,7 @@ export function openRoadBuilder(app) {
       // steps scroll inside their own region; the live info strip and key line stay pinned at the bottom
       body.append(
         el('div.rb-scroll', {},
-          el('div.rb-mode', {}, el('div.rb-sec-label', { text: 'Mode' }), modeBar),
+          el('div.rb-mode', {}, el('div.rb-sec-label', { text: 'Mode' }), modeBar, laneBox),
           ...roadSteps,
           section('5', 'Components', [compBox], false),
         ),
@@ -326,8 +349,11 @@ export function openRoadBuilder(app) {
         trumpetBox.classList.toggle('rb-hidden', !onTrumpet);
         const td = onTrumpet && typeof tool.getOptions === 'function' ? tool.getOptions().dir : null;
         setActive(compassBtns, td);
-        const mode = tool?.id === 'demolish' ? 'bulldoze' : onRoad && ro.upgrade ? 'upgrade' : onRoad ? 'build' : null;
+        const onLanes = LANE_TOOLS.includes(tool?.id);
+        const mode = tool?.id === 'demolish' ? 'bulldoze' : onLanes ? 'lanes' : onRoad && ro.upgrade ? 'upgrade' : onRoad ? 'build' : null;
         setActive(modeBtns, mode);
+        laneBox.classList.toggle('rb-hidden', !onLanes);
+        setActive(laneBtns, onLanes ? tool.id : null);
         setActive(compBtns, tool?.id ?? null);
         for (const n of dimmable) n.classList.toggle('rb-dim', !onRoad);
         // live info strip: the overlay preview label (build / upgrade / remove / component), red when not possible
@@ -336,7 +362,7 @@ export function openRoadBuilder(app) {
           info.textContent = p.label;
           infoBar.className = `rb-info ${p.ok ? 'ok' : 'bad'}`;
         } else {
-          info.textContent = !tool ? 'Pick a tool above, or hover the map to preview' : onRoad ? (ro.upgrade ? 'Upgrade: drag over an existing road' : 'Build: click or drag on the map') : 'Hover the map to preview';
+          info.textContent = !tool ? 'Pick a tool above, or hover the map to preview' : onRoad ? (ro.upgrade ? 'Upgrade: drag over an existing road' : 'Build: click or drag on the map') : onLanes ? 'Lanes: click or drag along a road' : 'Hover the map to preview';
           infoBar.className = 'rb-info';
         }
       };
