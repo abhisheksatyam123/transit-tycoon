@@ -1,0 +1,11 @@
+Running as unit: run-p354609-i354610.scope; invocation ID: 77d31f750781434cab1e800e2c6eb408
+render paths: {
+ "svgJunction": 384,
+ "svgRibbon": 1891,
+ "svgStop": 24,
+ "svgStaircaseCorner": 39,
+ "SPRITE:building-depot/road": 12,
+ "svgWaterNode": 3
+}
+examples: {"SPRITE:building-depot/road":[[92,9],[78,31],[22,49],[44,67],[134,75],[79,86]]}
+{"edges":315,"totalLenTiles":1634,"curvatureFlipsPer10Tiles":"0.81","wavyEdges":13,"worst":[["5.4","7",117,124,6],["3.6","11",121,107,6],["3.0","7",26,1,4],["3.0","7",22,24,6],["3.0","10",25,109,4],["3.0","14",31,122,4],["2.8","7",118,88,6],["2.6","12",145,50,4],["2.5","12",21,9,4],["2.5","8",113,103,6],["2.3","9",138,82,6],["2.2","9",66,62,6]]}
