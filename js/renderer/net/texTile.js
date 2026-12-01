@@ -424,7 +424,10 @@ function svgRoadScene(map, x, y, bridge) {
     if (raw.length < 4) continue;
     let g = groups.get(sk);
     if (!g) { g = { style, polys: [] }; groups.set(sk, g); }
-    g.polys.push(canonical(raw, e.len[i0]));
+    const q = canonical(raw, e.len[i0]);
+    // the span reaches a free dead end of the edge: round the ribbon's end there (the far end is clipped away)
+    if ((e.freeA && i0 === 0) || (e.freeB && i1 === np - 1)) q.round = true;
+    g.polys.push(q);
   }
   if (!groups.size) return null;
   const items = [];
@@ -453,7 +456,7 @@ function svgRoadScene(map, x, y, bridge) {
     const it = ribbonItems(g.polys, g.style);
     for (const q of it) items.push(q);
     key += sk + ':';
-    for (const q of it) if (q.dash || q === it[0]) key += q.d + '|' + (q.off || 0) + ';';
+    for (const q of it) if (q.dash || q === it[0]) key += q.d + '|' + (q.off || 0) + (q.cap === 'round' ? 'r' : '') + ';';
   }
   return { items, key };
 }

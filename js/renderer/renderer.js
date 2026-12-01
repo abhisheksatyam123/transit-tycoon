@@ -38,7 +38,7 @@ import { VehicleFx } from './vehicleFx.js';
 import { SMOKE } from './sprites/buildings.js';
 import { P } from './sprites/shapes.js';
 import { setSpriteLod } from './sprites/canvas.js';
-import { invalidateNet, invalidateNetArea } from './net/index.js';
+import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from './net/index.js';
 import { GroundCache } from './groundCache.js';
 import { setArcticClimate } from './pack/arctic.js';
 import { ensureClimatePack } from './pack/index.js';
@@ -271,6 +271,17 @@ export class Renderer {
    */
   invalidateGround(area) {
     if (this.ground) this.ground.invalidate(area);
+    // edges touching the area are re-fitted as a whole: repaint the chunks along them as well (deduped per chunk)
+    if (area && this.ground && this.game) {
+      const map = this.game.state.map, seen = new Set();
+      for (const t of netEdgeTilesInArea(map, area)) {
+        const x = t % map.width, y = (t / map.width) | 0;
+        const k = (x >> 3) * 100003 + (y >> 3); // 8-tile buckets: invalidate() adds its own ±1 tile margin
+        if (seen.has(k)) continue;
+        seen.add(k);
+        this.ground.invalidate({ x0: x, y0: y, x1: x, y1: y });
+      }
+    }
     invalidateMetro(); // metro overlay edges/stations depend on tunnel/line/station tiles
     if (this.game) {
       const map = this.game.state.map;

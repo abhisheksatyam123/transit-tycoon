@@ -30,7 +30,7 @@ describe('toolbar TOOL_GROUPS vs TOOL_BUTTONS', () => {
     expect(buttonIds.has('cityBuilding')).toBe(true);
   });
 
-  test('Road+ traffic tools are present in Road+ group and TOOL_BUTTONS', () => {
+  test('Road traffic tools are present in Road group and TOOL_BUTTONS', () => {
     const road = TOOL_GROUPS.find((g) => g[0] === 'road');
     expect(road).toBeDefined();
     const trafficTools = [

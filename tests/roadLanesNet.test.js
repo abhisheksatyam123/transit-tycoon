@@ -48,11 +48,13 @@ describe('road lanes -> net nodes and edge lanes', () => {
     const low = net.edges.find((e) => e.a === idx(0, 1) || e.b === idx(0, 1));
     expect(low).toBeDefined();
     expect(low.lanes).toBe(2);
-    expect(low.tiles.length).toBe(2); // tiles 1 and 2
+    expect(low.tiles.length).toBe(3); // free dead end 0 (ribbon-drawn) + tiles 1 and 2
+    expect(!!(low.freeA || low.freeB)).toBe(true);
     const high = net.edges.find((e) => e.a === idx(3) && e.b === idx(5));
     expect(high).toBeDefined();
     expect(high.lanes).toBe(4);
-    expect(high.tiles.length).toBe(1); // tile 4
+    expect(high.tiles.length).toBe(2); // tile 4 + free dead end 5
+    expect(high.freeB).toBe(true);
   });
 
   test('uniform 4-lane road: only the two dead ends are nodes, one edge with lanes 4', () => {

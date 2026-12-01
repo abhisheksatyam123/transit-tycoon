@@ -20,7 +20,7 @@ import { tileDiamond } from './overlays.js';
 import { roadType, roadTypeOf } from '../../config/roadTypes.js';
 import { bridgeType } from '../../config/bridges.js';
 import { drawRoadGhost } from './roadGhost.js';
-import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon } from './ghostRibbon.js';
+import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon, ghostFreeEnds } from './ghostRibbon.js';
 
 /** Ghost opacity of the planned road art (the ground under it stays readable). */
 export const GHOST_ALPHA = 0.55;
@@ -475,7 +475,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
     const loop = isLoopPath(path);
     const lanes = typeFor(pv.roadType).lanes | 0 || 2;
     for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
-    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
+    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path)), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
   }
   for (const it of items) {
     if (!visible(it)) continue;

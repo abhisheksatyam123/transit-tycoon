@@ -7,7 +7,8 @@
  *  - edge: { pts: Float32Array [x0,y0,x1,y1,...] (tile units, tile (x,y) centre = (x,y), edges at ±0.5),
  *            len: Float32Array cumulative arc length per point, tiles: Int32Array interior tile indices in order,
  *            a, b: node tile index at each end (-1 for a closed loop), cls: road class (tile.avenue|0),
- *            lanes: visual lane count of the first tile (config/roadTypes.js visualLanes) }
+ *            lanes: visual lane count of the first tile (config/roadTypes.js visualLanes),
+ *            freeA / freeB: true when that end is a free road dead end drawn by the ribbon (round cap, tile covered) }
  *  - road lane change: a degree-2 road tile with a connected neighbour of fewer visual lanes is a node (see laneStep).
  *  - byTile[i]: array of { e, i0, i1 } point-index spans of edges whose ribbon may touch tile i (or undefined).
  *  - covered: Uint8Array, 1 for tiles drawn by the net (edge interior tiles).
@@ -91,6 +92,40 @@ function netTouchesArea(net, map, area, pad = 2) {
   return false;
 }
 
+/**
+ * Tiles of every cached edge (road and rail) whose ribbon touches an area (widened by `pad`), plus their end
+ * nodes. A build that adds a junction or extends a dead end re-fits the WHOLE edge (e.g. a straight diagonal
+ * gets an axis lead at its new junction, shifting the line along its full length), so the ground chunks of the
+ * edge's far tiles must be repainted too, not only the chunks around the build. Reads the cache only (no build).
+ * @param {{width:number,height:number,tiles:any[]}} map
+ * @param {{x0:number,y0:number,x1:number,y1:number}} area
+ * @returns {number[]} tile indices (unordered, unique)
+ */
+export function netEdgeTilesInArea(map, area, pad = 1) {
+  const c = map && cache.get(map);
+  if (!c || !area) return [];
+  const W = map.width, H = map.height;
+  const x0 = Math.max(0, Math.min(area.x0, area.x1) - pad), x1 = Math.min(W - 1, Math.max(area.x0, area.x1) + pad);
+  const y0 = Math.max(0, Math.min(area.y0, area.y1) - pad), y1 = Math.min(H - 1, Math.max(area.y0, area.y1) + pad);
+  const out = new Set();
+  for (const kind of ['road', 'rail']) {
+    const net = c[kind];
+    if (!net) continue;
+    const hit = new Set();
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const list = net.byTile[y * W + x];
+      if (list) for (const sp of list) hit.add(sp.e);
+    }
+    for (const ei of hit) {
+      const e = net.edges[ei];
+      for (const t of e.tiles) out.add(t);
+      if (e.a >= 0) out.add(e.a);
+      if (e.b >= 0) out.add(e.b);
+    }
+  }
+  return [...out];
+}
+
 /** Drop the cached nets touched by an area (road/rail), leaving the other kind cached. */
 export function invalidateNetArea(map, area) {
   if (!map || !area) { invalidateNet(map); return; }
@@ -131,6 +166,19 @@ function build(map, kind) {
     if (deg !== 2 || t.building || crossing || (kind === 'rail' && t.tunnel)) isNode[i] = 1; // water = bridge: drawn by the net
     else if (kind === 'road' && laneStep(T, W, i, m)) isNode[i] = 1; // lane change: the wider tile hosts the taper
   }
+  // free road dead ends: a plain land road tile with one connection is drawn by the ribbon (round end in the
+  // line's own heading) instead of an axis-aligned stub sprite, so a diagonal ends straight, without a hook
+  const freeEnd = new Uint8Array(n);
+  if (kind === 'road') {
+    for (let i = 0; i < n; i++) {
+      const m = conn[i];
+      if (!m || (m & (m - 1))) continue; // degree 1 only
+      const t = T[i];
+      if (t.building || (t.rail | 0) || t.tunnel || t.tunnelPortal || t.playerTunnel || t.bridgeDeck !== undefined || t.overBridge
+        || t.gradeSep || t.terrain === 'water' || t.tram || t.highway === 1) continue;
+      freeEnd[i] = 1;
+    }
+  }
   const covered = new Uint8Array(n);
   const usedDir = new Uint8Array(n); // per tile, directions already walked
   const edges = [];
@@ -153,12 +201,20 @@ function build(map, kind) {
   };
   const addEdge = (start, d0, loop) => {
     const { tiles: walked, steps, end } = walk(start, d0);
+    // free dead ends join the edge (covered, ribbon-drawn) when the edge has a real run (>= 2 steps)
+    const fs = !loop && steps.length >= 2 && freeEnd[start] === 1;
+    const fe = !loop && steps.length >= 2 && freeEnd[end] === 1 && end !== start;
     // a closed loop's seed tile is interior too (the ring's wrap segment runs through it): index it as well
-    const tiles = loop ? [start, ...walked] : walked;
+    const tiles = loop ? [start, ...walked] : [...(fs ? [start] : []), ...walked, ...(fe ? [end] : [])];
+    if (fs) covered[start] = 1;
+    if (fe) covered[end] = 1;
     const raw = pathPoints(start, steps, W);
     const first = T[walked[0] ?? start];
-    const pts = smoothPath(raw, { kind, loop, map, tiles, steps, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0 });
-    edges.push(finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first)));
+    const pts = smoothPath(raw, { kind, loop, map, tiles, steps, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0, freeStart: fs, freeEnd: fe });
+    const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first));
+    if (fs) e.freeA = true; // ribbon ends inside tile a (round cap)
+    if (fe) e.freeB = true;
+    edges.push(e);
   };
   for (let i = 0; i < n; i++) {
     if (!isNode[i]) continue;

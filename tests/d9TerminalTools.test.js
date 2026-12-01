@@ -16,7 +16,7 @@ function visibleFlyoutIds(state, groupId) {
 }
 
 describe('D9 terminal tools: toolbar', () => {
-  test('setting off: busTerminal/truckTerminal are not shown in Road+ or anywhere', () => {
+  test('setting off: busTerminal/truckTerminal are not shown in Road or anywhere', () => {
     const g = flatGame();
     expect(getSetting(g.state, 'terminalRoadStops')).toBe(false);
     const road = visibleFlyoutIds(g.state, 'road');
@@ -25,7 +25,7 @@ describe('D9 terminal tools: toolbar', () => {
     expect(terminalToolShown(undefined, 'busTerminal')).toBe(false);
   });
 
-  test('setting on: both are shown in Road+ and not in the top row', () => {
+  test('setting on: both are shown in Road and not in the top row', () => {
     const g = flatGame();
     setSetting(g.state, 'terminalRoadStops', true);
     const road = visibleFlyoutIds(g.state, 'road');

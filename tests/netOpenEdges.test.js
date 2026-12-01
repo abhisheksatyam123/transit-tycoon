@@ -49,5 +49,7 @@ test('open-edge net output is unchanged (pinned hash)', () => {
   const m = fixtureMap();
   const net = getNet(m, 'road');
   expect(net.edges.every((e) => e.a >= 0 && e.b >= 0)).toBe(true);
-  expect(netHash(net)).toBe('52ce25357023ea20f45982ea85b6e1406ac5485520afe785de0d2b3d87f6ecfe');
+  // re-pinned 2026-12-01: free road dead ends are now ribbon-drawn (edge.freeA/freeB, no axis hook); every
+  // fixture edge touching a dead end changed, node-to-node edges are byte-identical to the previous pin
+  expect(netHash(net)).toBe('f0334a25df0220cfe1524b4120b9ce821b05f6381a83f351c65bc633d0af7041');
 });

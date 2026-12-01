@@ -145,7 +145,8 @@ export function ribbonItems(polys, s) {
   const ds = polys.map((q) => polyD(q.p));
   for (const b of roadBands(s)) {
     if (!b.dash) {
-      for (const d of ds) items.push({ d, stroke: b.c, w: 2 * b.h * U, cap: 'butt', mark: !!b.mark });
+      // q.round: span ends at a free dead end (net/index.js freeA/freeB): body bands get round caps there
+      ds.forEach((d, k) => items.push({ d, stroke: b.c, w: 2 * b.h * U, cap: polys[k].round && !b.mark ? 'round' : 'butt', mark: !!b.mark }));
       continue;
     }
     const per = (b.dash[0] + b.dash[1]) * U;

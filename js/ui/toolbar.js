@@ -38,9 +38,9 @@ export const TOOL_BUTTONS = [
   ['station', 'Station', 'station', '3'],
   ['busStop', 'Bus Stop', 'bus', '4'],
   ['truckStop', 'Truck Stop', 'truck', '5'],
-  ['tramStop', 'Tram Stop', 'bus', ''],
-  ['busTerminal', 'Bus Terminal', 'bus', ''],
-  ['truckTerminal', 'Truck Terminal', 'truck', ''],
+  ['tramStop', 'Tram Stop', 'tram', ''],
+  ['busTerminal', 'Bus Terminal', 'terminal', ''],
+  ['truckTerminal', 'Truck Terminal', 'terminal', ''],
   ['railDepot', 'Rail Depot', 'railDepot', '6'],
   ['roadDepot', 'Road Depot', 'roadDepot', '7'],
   ['demolish', 'Demolish', 'demolish', '8'],
@@ -52,12 +52,12 @@ export const TOOL_BUTTONS = [
   ['sign', 'Sign', 'sign', ''],
   ['airport', 'Airport', 'airport', '0'],
   ['smallAirport', 'Small airport', 'airport', ''],
-  ['heliport', 'Heliport', 'airport', ''],
+  ['heliport', 'Heliport', 'heliport', ''],
   ['commuterAirport', 'Commuter airport', 'airport', ''],
   ['metroAirport', 'Metropolitan airport', 'airport', ''],
   ['intlAirport', 'International airport', 'airport', ''],
-  ['helidepot', 'Helidepot', 'airport', ''],
-  ['helistation', 'Helistation', 'airport', ''],
+  ['helidepot', 'Helidepot', 'helidepot', ''],
+  ['helistation', 'Helistation', 'heliport', ''],
   ['terraform', 'Terraform', 'terraform', 'Z'],
   ['plant', 'Plant trees', 'plant', 'Y'],
   ['foundTown', 'Found town', 'foundTown', ''],
@@ -65,18 +65,18 @@ export const TOOL_BUTTONS = [
   ['hq', 'Company HQ', 'hq', ''],
   ['objects', 'Objects', 'objects', ''],
   ['oneWay', 'One-way road', 'oneWay', ''],
-  ['tram', 'Tram track', 'road', ''],
-  ['highway', 'Highway Upgrade', 'road', ''],
-  ['addLane', 'Add Road Lane (+1)', 'road', ''],
-  ['removeLane', 'Remove Road Lane (-1)', 'road', ''],
-  ['roundaboutMini', 'Mini Roundabout (2x2)', 'road', ''],
-  ['roundabout', 'Roundabout (3x3)', 'road', ''],
-  ['roundaboutGrand', 'Grand Roundabout (5x5)', 'road', ''],
-  ['interchange', 'Interchange (5x5)', 'road', ''],
-  ['cloverleaf', 'Cloverleaf (7x7)', 'road', ''],
-  ['trumpet', 'Trumpet T-Interchange (5x5)', 'road', ''],
-  ['trafficLights', 'Traffic Lights', 'signal', ''],
-  ['junctionInspector', 'Junction Inspector', 'query', ''],
+  ['tram', 'Tram track', 'tram', ''],
+  ['highway', 'Highway Upgrade', 'highway', ''],
+  ['addLane', 'Add Road Lane (+1)', 'laneAdd', ''],
+  ['removeLane', 'Remove Road Lane (-1)', 'laneRemove', ''],
+  ['roundaboutMini', 'Mini Roundabout (2x2)', 'roundaboutSmall', ''],
+  ['roundabout', 'Roundabout (3x3)', 'roundabout', ''],
+  ['roundaboutGrand', 'Grand Roundabout (5x5)', 'roundabout', ''],
+  ['interchange', 'Interchange (5x5)', 'interchange', ''],
+  ['cloverleaf', 'Cloverleaf (7x7)', 'cloverleaf', ''],
+  ['trumpet', 'Trumpet T-Interchange (5x5)', 'trumpet', ''],
+  ['trafficLights', 'Traffic Lights', 'trafficLights', ''],
+  ['junctionInspector', 'Junction Inspector', 'junction', ''],
   ['cityBuilding', 'City Building', 'towns', ''],
   ['zone', 'Zone Land', 'map', ''],
   ['dock', 'Dock', 'dock', ''],
@@ -119,7 +119,8 @@ const WINDOW_BUTTONS = [
 ];
 
 /** Tools shown as top-level buttons; every other tool lives in a flyout group. */
-export const TOP_TOOLS = ['rail', 'road', 'station', 'busStop', 'truckStop', 'tramStop', 'railDepot', 'roadDepot', 'demolish', 'query', 'signal'];
+/** Cross-mode tools only: every rail / road / water / air tool sits behind its mode's single group icon. */
+export const TOP_TOOLS = ['demolish', 'query'];
 /** D9: opt-in terminal stop tools; shown only when setting terminalRoadStops is on. */
 const TERMINAL_TOOLS = ['busTerminal', 'truckTerminal'];
 /** Items hidden in Republic mode (state economy: no zoning, town founding, or subsidies). */
@@ -142,15 +143,45 @@ export function terminalToolShown(state, id) {
 const TOP_WINDOWS = ['vehicles', 'finances', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
 
 /**
+ * Sections of the mode groups: [heading, member ids]. The flyout shows one column per section;
+ * TOOL_GROUPS members are the sections flattened, in the same order.
+ * @type {Record<string, [string, string[]][]>}
+ */
+export const TOOL_SECTIONS = {
+  rail: [
+    ['Track', ['rail', 'signal', 'electrify', 'waypoint']],
+    ['Stations & depots', ['station', 'railDepot']],
+  ],
+  road: [
+    ['Roads', ['road', 'tram', 'oneWay', 'highway', 'addLane', 'removeLane']],
+    ['Stops & depots', ['busStop', 'truckStop', 'tramStop', 'busTerminal', 'truckTerminal', 'roadDepot', 'roadWaypoint']],
+    ['Junctions', ['roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector']],
+  ],
+  water: [
+    ['Ports', ['dock', 'shipDepot', 'buoy']],
+    ['Waterways', ['canal', 'lock']],
+  ],
+  air: [
+    ['Airports', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport']],
+    ['Helicopters', ['heliport', 'helistation', 'helidepot']],
+  ],
+  landscape: [
+    ['Land', ['terraform', 'plant', 'objects', 'sign']],
+    ['Towns & industry', ['cityBuilding', 'zone', 'foundTown', 'fundIndustry', 'hq']],
+  ],
+};
+const flatSections = (gid) => TOOL_SECTIONS[gid].flatMap((sec) => sec[1]);
+
+/**
  * Flyout groups: [groupId, label, groupIcon, members].
  * A member is a tool id (from TOOL_BUTTONS) or, with a `win:` prefix, a window name (from WINDOW_BUTTONS).
  */
 export const TOOL_GROUPS = [
-  ['rail', 'Rail+', 'electrify', ['electrify', 'waypoint']],
-  ['road', 'Road+', 'oneWay', ['highway', 'addLane', 'removeLane', 'roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector', 'oneWay', 'tram', 'roadWaypoint', 'busTerminal', 'truckTerminal']],
-  ['water', 'Water', 'dock', ['dock', 'shipDepot', 'buoy', 'canal', 'lock']],
-  ['air', 'Air', 'airport', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation']],
-  ['landscape', 'Landscape', 'terraform', ['cityBuilding', 'zone', 'terraform', 'plant', 'foundTown', 'fundIndustry', 'hq', 'objects', 'sign']],
+  ['rail', 'Rail', 'rail', flatSections('rail')],
+  ['road', 'Road', 'road', flatSections('road')],
+  ['water', 'Water', 'dock', flatSections('water')],
+  ['air', 'Air', 'airport', flatSections('air')],
+  ['landscape', 'Landscape', 'terraform', flatSections('landscape')],
   ['lists', 'Lists', 'stations', ['win:towns', 'win:stations', 'win:depots', 'win:waypoints', 'win:industries', 'win:signs', 'win:map', 'win:metro']],
   ['stats', 'Stats', 'graphs', ['win:graphs', 'win:cargoRates', 'win:goals', 'win:storyBook', 'win:subsidies', 'win:contracts', 'win:supplyChain', 'win:simWorkers', 'win:cityAnalytics', 'win:construction', 'win:news', 'toggle:metroOverlay', 'toggle:linkOverlay', 'toggle:bottlenecks', 'toggle:environmentOverlay']],
   ['shots', 'Screenshot', 'camera', ['shot', 'shotDefaultZoom', 'shotZoomedIn', 'shotMap', 'win:extraViewport']],
@@ -428,12 +459,30 @@ export function createToolbar(root, app) {
       return b;
     });
     const panelId = 'tb-fly-' + gid;
-    const panel = el('div.tb-flyout', { id: panelId, role: 'menu', 'data-group': gid, 'aria-label': label }, panelItems);
+    // Mode groups (TOOL_SECTIONS) lay their items out as headed columns; the others are a plain list.
+    /** @type {{head:HTMLElement, items:HTMLButtonElement[], box:HTMLElement}[]} */
+    const sections = [];
+    let panelBody = panelItems;
+    if (TOOL_SECTIONS[gid]) {
+      const byId = new Map(members.map((m, n) => [m, panelItems[n]]));
+      for (const [title, ids] of TOOL_SECTIONS[gid]) {
+        const secItems = ids.map((id) => byId.get(id)).filter(Boolean);
+        if (!secItems.length) continue;
+        const head = el('div.tb-fly-h', { role: 'presentation', text: title });
+        const box = el('div.tb-fly-sec', { role: 'group', 'aria-label': title }, head, secItems);
+        sections.push({ head, items: secItems, box });
+      }
+      panelBody = sections.map((x) => x.box);
+      // keyboard order follows the columns
+      items.length = 0;
+      for (const x of sections) items.push(...x.items);
+    }
+    const panel = el(sections.length > 1 ? 'div.tb-flyout.tb-fly-cols' : 'div.tb-flyout', { id: panelId, role: 'menu', 'data-group': gid, 'aria-label': `${label} tools` }, panelBody);
     document.body.appendChild(panel);
     /** @type {any} */
-    const g = { id: gid, btn: null, panel, icon: gicon, shown: gicon, items, tools: toolIds };
+    const g = { id: gid, btn: null, panel, icon: gicon, shown: gicon, items, tools: toolIds, sections };
     // WAI-ARIA menu button: Enter/Space (click with detail 0) and ArrowDown/ArrowUp open and focus an item
-    const btn = tbButton(gicon, label, `${label} ▾`, (ev) => {
+    const btn = tbButton(gicon, label, TOOL_SECTIONS[gid] ? `${label} tools ▾` : `${label} ▾`, (ev) => {
       if (openGroup === g) { closeFlyouts(); return; }
       const fromKeyboard = !!ev && ev.detail === 0;
       openFlyout(g, fromKeyboard ? 0 : undefined);
@@ -464,6 +513,14 @@ export function createToolbar(root, app) {
       else if (e.key === 'ArrowUp') go(i < 0 ? n - 1 : (i - 1 + n) % n);
       else if (e.key === 'Home') go(0);
       else if (e.key === 'End') go(n - 1);
+      else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && g.sections.length > 1) {
+        // jump to the same row of the next/previous visible column
+        const vis = g.sections.filter((x) => x.box.style.display !== 'none');
+        const si = vis.findIndex((x) => x.items.includes(/** @type {any} */ (document.activeElement)));
+        const row = si < 0 ? 0 : vis[si].items.indexOf(/** @type {any} */ (document.activeElement));
+        const to = vis[((si < 0 ? 0 : si) + (e.key === 'ArrowRight' ? 1 : -1) + vis.length) % vis.length];
+        go(g.items.indexOf(to.items[Math.min(row, to.items.length - 1)]));
+      }
       else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFlyouts(); }
       else if (e.key === 'Tab') closeFlyouts(false);
     });
@@ -492,7 +549,7 @@ export function createToolbar(root, app) {
   root.appendChild(el('div.tb-brand', null, el('span.tb-name', { text: 'Transit Tycoon' })));
   root.appendChild(el('div.tb-group', { 'aria-label': 'Speed' }, speedBtns));
   root.appendChild(sep());
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Build tools' }, cat(toolBtns, groupBtn('rail'), groupBtn('road'), groupBtn('water'), groupBtn('air'), groupBtn('landscape'))));
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Build tools' }, cat(groupBtn('rail'), groupBtn('road'), groupBtn('water'), groupBtn('air'), groupBtn('landscape'), toolBtns)));
   root.appendChild(sep());
   const cmdBtn = el('button.tb-btn.hud-btn.tb-cmd-btn', {
     type: 'button',
@@ -575,9 +632,6 @@ export function createToolbar(root, app) {
     return g;
   };
   const buildDrawer = makeDrawer('build', 'Build', 'terraform');
-  const buildToolsGrid = drawerSection(buildDrawer.panel, 'Tools');
-  planDrawer(buildToolsGrid, toolBtns);
-  buildDrawer.items.push(...toolBtns);
   for (const gid of ['rail', 'road', 'water', 'air', 'landscape']) {
     const g = groupById(gid);
     if (!g || !g.items.length) continue;
@@ -585,6 +639,9 @@ export function createToolbar(root, app) {
     planDrawer(grid, g.items);
     buildDrawer.items.push(...g.items);
   }
+  const buildToolsGrid = drawerSection(buildDrawer.panel, 'General');
+  planDrawer(buildToolsGrid, toolBtns);
+  buildDrawer.items.push(...toolBtns);
   const winDrawer = makeDrawer('windows', 'Windows', 'settings');
   winDrawer.panel.classList.add('tb-drawer-win');
   const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
@@ -640,6 +697,8 @@ export function createToolbar(root, app) {
     for (const g of groups) {
       if (g.id === 'lists') continue; // windows only
       for (const b of g.items) b.style.display = allowed(b) ? '' : 'none';
+      // a column whose tools are all hidden (editor mode, feature flags, settings) hides with its heading
+      for (const x of g.sections || []) x.box.style.display = x.items.some(allowed) ? '' : 'none';
       const hide = on && !g.items.some(allowed);
       g.btn.style.display = hide ? 'none' : '';
       if (hide && openGroup === g) closeFlyouts();

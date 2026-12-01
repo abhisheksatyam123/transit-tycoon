@@ -23,9 +23,9 @@ test('circle ring is a loop; ghost ribbon is closed (last point == first, no gap
   }
 });
 
-test('open diagonal ghost starts and ends at its end tile centres', () => {
+test('open diagonal ghost joining existing roads starts and ends at its end tile centres', () => {
   const path = routeFor('diag', 3, 3, 9, 7).path;
-  const P = ghostRibbonPoints(path, false, 2);
+  const P = ghostRibbonPoints(path, false, 2, { start: false, end: false });
   expect([P[0], P[1]]).toEqual([path[0].x, path[0].y]);
   expect([P[P.length - 2], P[P.length - 1]]).toEqual([path[path.length - 1].x, path[path.length - 1].y]);
 });

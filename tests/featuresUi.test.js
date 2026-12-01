@@ -66,7 +66,10 @@ describe('toolbar', () => {
   test('with every flag on the tram and metro toolbar items are listed again', () => {
     setFeatures(ALL_ON);
     expect(toolShownForSettings(undefined, 'tramStop')).toBe(true);
-    expect(TOP_TOOLS.filter(featureItemShown)).toContain('tramStop');
+    expect(TOP_TOOLS).not.toContain('tramStop'); // mode tools live in their group
+    const road = TOOL_GROUPS.find((g) => g[0] === 'road')[3].filter(featureItemShown);
+    expect(road).toContain('tramStop');
+    expect(road).toContain('tram');
     expect(TOOL_GROUPS.flatMap((g) => g[3])).toContain('win:metro');
     expect(TOOL_BUTTONS.some((b) => b[0] === 'tram')).toBe(true);
   });

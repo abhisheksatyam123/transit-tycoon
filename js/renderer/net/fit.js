@@ -78,6 +78,8 @@ function line(out, a, b) {
  * @param {number[]} raw flat [x0,y0,...]
  * @param {{kind:'road'|'rail', loop?:boolean, steps?:number[], cls?:number}} opts steps = travel direction index
  *   (0 N,1 E,2 S,3 W) of each raw step; steps[0] enters the first tile, steps[last] enters the end node.
+ *   freeStart / freeEnd: that end is a dead end drawn by the ribbon (no axis-aligned lead to a node sprite);
+ *   the line keeps its own heading and stops FREE_END_EXT inside the end tile.
  * @returns {number[]} flat smoothed points (first/last equal raw first/last)
  */
 export function smoothPath(raw, opts = {}) {
@@ -90,11 +92,16 @@ export function smoothPath(raw, opts = {}) {
   let core = P;
   if (!opts.loop && steps && steps.length >= 2) {
     const d0 = DIR[steps[0]], d1 = DIR[steps[steps.length - 1]];
+    const fs = !!opts.freeStart, fe = !!opts.freeEnd;
     const A = [P[0][0] + d0[0] * 0.5, P[0][1] + d0[1] * 0.5]; // first tile centre-line, axis aligned lead
     const B = [P[n - 1][0] - d1[0] * 0.5, P[n - 1][1] - d1[1] * 0.5];
-    core = [A, ...P.slice(1, n - 1), B];
+    // a free end (dead end drawn by the ribbon itself, no node sprite to meet) needs no axis-aligned lead:
+    // the simplified line runs straight from the end tile's boundary, so a staircase stays one 45° line
+    core = [fs ? P[0] : A, ...P.slice(1, n - 1), fe ? P[n - 1] : B];
     core = simplifyChain(core, opts, P, d0, d1);
-    core = [P[0], ...core, P[n - 1]];
+    // free ends: extend the first/last straight half a tile back into the end tile (it ends there, round-capped)
+    const ext = (q, r) => { const L = Math.hypot(q[0] - r[0], q[1] - r[1]) || 1; return [q[0] + (q[0] - r[0]) / L * FREE_END_EXT, q[1] + (q[1] - r[1]) / L * FREE_END_EXT]; };
+    core = [fs ? ext(core[0], core[1]) : P[0], ...core, fe ? ext(core[core.length - 1], core[core.length - 2]) : P[n - 1]];
   } else {
     core = simplifyChain(P, opts, P, null, null);
   }
@@ -141,7 +148,7 @@ export function smoothPath(raw, opts = {}) {
   }
   line(out, cur, Q[Q.length - 1]);
   out[out.length - 2] = Q[Q.length - 1][0]; out[out.length - 1] = Q[Q.length - 1][1];
-  return relax(out, opts.kind === 'rail' ? SMOOTH_W.rail : SMOOTH_W.road);
+  return relax(out, opts.kind === 'rail' ? SMOOTH_W.rail : SMOOTH_W.road, !!opts.freeStart, !!opts.freeEnd);
 }
 
 /**
@@ -310,6 +317,9 @@ function corridorSimplify(pts, inside) {
   return out;
 }
 
+/** How far a free (dead-end) ribbon end reaches back into its end tile past the tile boundary (tiles). */
+export const FREE_END_EXT = 0.4;
+
 /** Half-window (tiles) of the final centreline relaxation: rounds DP zig-zags on player curves/circles. */
 const SMOOTH_W = { road: 1.0, rail: 2.0 };
 
@@ -319,7 +329,7 @@ const SMOOTH_W = { road: 1.0, rail: 2.0 };
  * 1:1 staircase diagonals are unchanged; corners and jogs become smooth curves. Render-only.
  * @param {number[]} pts flat points @param {number} w @returns {number[]}
  */
-function relax(pts, w) {
+function relax(pts, w, freeStart = false, freeEnd = false) {
   const n = pts.length / 2;
   if (n < 3 || !(w > 0)) return pts;
   const R = [pts[0], pts[1]];
@@ -338,8 +348,10 @@ function relax(pts, w) {
   for (let pass = 0; pass < 2; pass++) {
     const B = A.slice();
     const K = Math.min(Math.round(0.5 / STEP), (m - 1) >> 1); // keep the 0.5-tile lead in/out exact
-    for (let i = K + 1; i < m - 1 - K; i++) {
-      const h = Math.min(H, i - K, m - 1 - K - i);
+    // a free end has no lead to keep: the averaging window may shrink to the end point itself
+    const K0 = freeStart ? 0 : K, K1 = freeEnd ? 0 : K;
+    for (let i = K0 + 1; i < m - 1 - K1; i++) {
+      const h = Math.min(H, i - K0, m - 1 - K1 - i);
       let sx = 0, sy = 0;
       for (let j = i - h; j <= i + h; j++) { sx += A[2 * j]; sy += A[2 * j + 1]; }
       B[2 * i] = sx / (2 * h + 1); B[2 * i + 1] = sy / (2 * h + 1);

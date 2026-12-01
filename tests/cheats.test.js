@@ -92,7 +92,7 @@ describe('cheats: magic bulldozer', () => {
 });
 
 describe('cheats: UI wiring', () => {
-  test('road waypoint tool is in the Road+ group; cheats window hotkey is hidden (not rebindable)', () => {
+  test('road waypoint tool is in the Road group; cheats window hotkey is hidden (not rebindable)', () => {
     expect(TOOL_BUTTONS.some((t) => t[0] === 'roadWaypoint')).toBe(true);
     const road = TOOL_GROUPS.find((g) => g[0] === 'road');
     expect(road[3]).toContain('roadWaypoint');

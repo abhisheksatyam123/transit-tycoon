@@ -90,6 +90,17 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: var(--panel); border: 1px solid var(--panel-border); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
 }
 .tb-flyout.open { display: flex; }
+.tb-flyout.tb-fly-cols { flex-direction: row; flex-wrap: wrap; align-items: stretch; gap: 0; padding: 6px 4px; }
+.tb-fly-sec { display: flex; flex-direction: column; gap: 2px; min-width: 176px; padding: 0 6px; }
+.tb-fly-sec + .tb-fly-sec { border-left: 1px solid rgba(148, 163, 184, 0.14); }
+.tb-fly-h {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: #7dd3fc;
+  padding: 2px 8px 5px; margin-bottom: 2px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); white-space: nowrap; user-select: none;
+}
+.tb-fly-cols .tb-fly-item { padding: 5px 8px; }
+.tb-fly-item svg { color: #93c5fd; }
+.tb-fly-item:hover svg, .tb-fly-item.active svg { color: #e0f2fe; }
+html.hc .tb-fly-h { color: #ffffff; border-color: #ffffff; }
 .tb-fly-item {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 6px;
   background: transparent; border: 1px solid transparent; color: #cbd5e1; font: inherit; font-size: 12px;
