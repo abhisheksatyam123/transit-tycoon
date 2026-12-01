@@ -1,13 +1,11 @@
 /**
  * Tests for Package 2 of the Trafficity parity upgrade:
- *  - Congestion-aware dynamic car routing (trafficRouting.js)
  *  - Multi-size roundabouts (2x2 / 3x3 / 5x5) + Cloverleaf & Trumpet interchanges (trafficPrefabs.js)
  *  - Deterministic build undo stack (buildUndo.js)
  */
 import { test, expect, describe } from 'bun:test';
 import { flatGame } from './helpers.js';
-import { OPPOSITE } from '../js/simulation/constants.js';
-import { computeTileTrafficCost, findCongestionAwareRoute } from '../js/simulation/trafficRouting.js';
+import { findPath } from '../js/simulation/pathfinder.js';
 import {
   buildRoundaboutSized,
   buildCloverleafInterchange,
@@ -20,97 +18,6 @@ import {
   undoLastBuild,
   getUndoHistory,
 } from '../js/simulation/buildUndo.js';
-
-describe('trafficRouting — congestion-aware dynamic car routing', () => {
-  test('computeTileTrafficCost reflects road speed class, traffic lights, and squared congestion penalty', () => {
-    const g = flatGame();
-    expect(g.buildRoad(10, 20, 14, 20).ok).toBe(true);
-    const W = g.state.map.width;
-    const baseRoad = computeTileTrafficCost(g.state, 12, 20, null);
-    expect(baseRoad).toBeGreaterThan(0);
-
-    // Highway tile is cheaper (faster) than normal road
-    g.tile(11, 20).highway = 1;
-    const hwyCost = computeTileTrafficCost(g.state, 11, 20, null);
-    expect(hwyCost).toBeLessThan(baseRoad);
-
-    // Roundabout tile is slightly smoother than normal road
-    g.tile(13, 20).trafficControl = 'roundabout';
-    const rbCost = computeTileTrafficCost(g.state, 13, 20, null);
-    expect(rbCost).toBeLessThan(baseRoad);
-
-    // Traffic light adds positive delay
-    g.tile(14, 20).trafficControl = 'lights';
-    const lightCost = computeTileTrafficCost(g.state, 14, 20, null);
-    expect(lightCost).toBeGreaterThan(baseRoad);
-
-    // Squared congestion penalty increases sharply with load
-    const countsLow = new Map([[20 * W + 12, 1]]);
-    const countsHigh = new Map([[20 * W + 12, 4]]);
-    const lowCost = computeTileTrafficCost(g.state, 12, 20, countsLow);
-    const highCost = computeTileTrafficCost(g.state, 12, 20, countsHigh);
-    expect(lowCost).toBeGreaterThan(baseRoad);
-    expect(highCost - baseRoad).toBeGreaterThan((lowCost - baseRoad) * 10);
-  });
-
-  test('findCongestionAwareRoute takes straight road when clear and detours onto longer bypass when jammed', () => {
-    const g = flatGame();
-    const W = g.state.map.width;
-    // Direct straight road: (10, 20) -> (18, 20) (length 9 tiles)
-    expect(g.buildRoad(10, 20, 18, 20).ok).toBe(true);
-    // Longer bypass 2 tiles north: (10,20)->(10,18)->(18,18)->(18,20) (length 13 tiles)
-    expect(g.buildRoad(10, 20, 10, 18).ok).toBe(true);
-    expect(g.buildRoad(10, 18, 18, 18).ok).toBe(true);
-    expect(g.buildRoad(18, 18, 18, 20).ok).toBe(true);
-
-    // Clear road: should pick the direct straight route along y=20
-    const clearRoute = findCongestionAwareRoute(g.state, 10, 20, 18, 20, null);
-    expect(clearRoute).not.toBeNull();
-    expect(clearRoute[0]).toEqual({ x: 10, y: 20 });
-    expect(clearRoute[clearRoute.length - 1]).toEqual({ x: 18, y: 20 });
-    expect(clearRoute.every((p) => p.y === 20)).toBe(true);
-
-    // Heavily congested direct road: should detour via y=18 bypass
-    const carCounts = new Int32Array(W * g.state.map.height);
-    for (let x = 11; x <= 17; x++) carCounts[20 * W + x] = 6;
-    const detourRoute = findCongestionAwareRoute(g.state, 10, 20, 18, 20, carCounts);
-    expect(detourRoute).not.toBeNull();
-    expect(detourRoute[0]).toEqual({ x: 10, y: 20 });
-    expect(detourRoute[detourRoute.length - 1]).toEqual({ x: 18, y: 20 });
-    expect(detourRoute.some((p) => p.y === 18)).toBe(true);
-
-    // Deterministic across repeated invocations
-    const detourRoute2 = findCongestionAwareRoute(g.state, 10, 20, 18, 20, carCounts);
-    expect(detourRoute2).toEqual(detourRoute);
-  });
-
-  test('findCongestionAwareRoute respects roadOneWay flags and optional isTurnAllowed callback', () => {
-    const g = flatGame();
-    // Straight road (10,20)->(14,20)
-    expect(g.buildRoad(10, 20, 14, 20).ok).toBe(true);
-    // Mark (12,20) as one-way West (bit 8) so Eastbound traffic is blocked
-    g.tile(12, 20).roadOneWay = 8;
-    expect(findCongestionAwareRoute(g.state, 10, 20, 14, 20, null)).toBeNull();
-    // Westbound traffic is still allowed
-    const west = findCongestionAwareRoute(g.state, 14, 20, 10, 20, null);
-    expect(west).not.toBeNull();
-    expect(west.length).toBe(5);
-
-    // Clear one-way and test isTurnAllowed callback banning a right/south turn from East (and U-turns)
-    delete g.tile(12, 20).roadOneWay;
-    expect(g.buildRoad(12, 20, 12, 22).ok).toBe(true);
-    const forbidSouthFromEastNoUTurn = (tile, inDir, outDir) => (
-      outDir !== OPPOSITE[inDir] && !(inDir === 2 && outDir === 4)
-    );
-    expect(
-      findCongestionAwareRoute(g.state, 10, 20, 12, 22, null, { isTurnAllowed: forbidSouthFromEastNoUTurn })
-    ).toBeNull();
-    // Without restriction, route succeeds
-    const allowed = findCongestionAwareRoute(g.state, 10, 20, 12, 22, null);
-    expect(allowed).not.toBeNull();
-    expect(allowed[allowed.length - 1]).toEqual({ x: 12, y: 22 });
-  });
-});
 
 describe('trafficPrefabs — multi-size roundabouts and highway interchanges', () => {
   test('buildRoundaboutSized supports size 2 (2x2 mini), 3 (3x3 standard), and 5 (5x5 grand with stubs)', () => {
@@ -194,7 +101,7 @@ describe('trafficPrefabs — multi-size roundabouts and highway interchanges', (
       expect(g.tile(25 + sx * 2, 24 + sy * 2).highway).toBe(1);
       expect(g.tile(25 + sx * 2, 24 + sy * 2).road).toBeGreaterThan(0);
     }
-    const route = findCongestionAwareRoute(s, 25, 21, 28, 24, null);
+    const route = findPath(s.map, { x: 25, y: 21 }, [{ x: 28, y: 24 }], 'road');
     expect(route).not.toBeNull();
     expect(route[0]).toEqual({ x: 25, y: 21 });
     expect(route[route.length - 1]).toEqual({ x: 28, y: 24 });
@@ -217,14 +124,14 @@ describe('trafficPrefabs — multi-size roundabouts and highway interchanges', (
     expect(g.tile(20, 20).highway).toBe(1);
     expect(g.tile(22, 20).highway).toBe(1);
     // Navigable from West mainline to South stem
-    const route = findCongestionAwareRoute(s, 18, 22, 20, 24, null);
+    const route = findPath(s.map, { x: 18, y: 22 }, [{ x: 20, y: 24 }], 'road');
     expect(route).not.toBeNull();
 
     // Rotated East stemDir works cleanly
     const resE = buildTrumpetInterchange(s, s.company, 35, 22, 'E');
     expect(resE.ok).toBe(true);
     expect(g.tile(37, 22).highway).toBe(1);
-    const routeE = findCongestionAwareRoute(s, 35, 20, 37, 22, null);
+    const routeE = findPath(s.map, { x: 35, y: 20 }, [{ x: 37, y: 22 }], 'road');
     expect(routeE).not.toBeNull();
   });
 });

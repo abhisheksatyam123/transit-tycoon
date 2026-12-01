@@ -57,16 +57,13 @@ describe('Moscow Scenario & Metro Line Visibility', () => {
     expect(md.edges.length).toBeGreaterThan(5000);
     expect(md.stations.length).toBeGreaterThanOrEqual(260);
     expect(md.edges.filter((e) => e.color === '#9ca3af').length).toBe(0);
-    // Verify 0 missing stations, seeded Moscow ecosystem, 0 lost vehicles & purposeful traffic
+    // Verify 0 missing stations, seeded Moscow ecosystem, 0 lost vehicles
     const missing = (s.scenarioLog || []).filter((l) => /no straight track near stop/i.test(l));
     expect(missing.length).toBe(0);
     expect((s.cityBuildings || []).length).toBeGreaterThanOrEqual(10);
     for (let i = 0; i < 120; i++) g.step();
     const lost = s.vehicles.filter((v) => v.state === 'lost');
     expect(lost.length).toBe(0);
-    const ps = g.getTrafficPurposeSummary();
-    expect(ps.totalActive).toBeGreaterThan(0);
-    expect(ps.uselessCount).toBe(0);
   }, 60000); // full Moscow build: ~5-6 s, above the 5 s default
 
   test('drawMetroOverlay renders dark-cased colored metro lines, stations, and trains cleanly', async () => {

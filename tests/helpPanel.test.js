@@ -54,7 +54,15 @@ describe('getting-started hint', () => {
       expect(typeof s.action).toBe('function');
       s.action(app);
     }
-    expect(calls).toEqual(['open:industries', 'tool:rail', 'tool:station', 'open:vehicles', 'open:goals']);
+    expect(calls).toEqual([
+      'open:industries',
+      'tool:rail',
+      'tool:station',
+      'open:vehicles',
+      'open:goals',
+      'open:construction',
+      'tool:zone',
+    ]);
     expect(gettingStartedControls(hk).length).toBeGreaterThanOrEqual(4);
   });
 

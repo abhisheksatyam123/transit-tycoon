@@ -75,3 +75,28 @@ describe('new-game settings carry-over (tt.newGameSettings)', () => {
     expect(carryOverNewGameSettings({ scenario: 'metropolis' }, rem).settings).toEqual({ largeHouses: true });
   });
 });
+
+describe('play style (newGamePrefs)', () => {
+  test('defaults to city; city adds CITY_MODE_SETTINGS, classic adds nothing', async () => {
+    const { loadPlayStyle, savePlayStyle, playStyleSettings, PLAY_STYLE_KEY } = await import('../js/ui/newGamePrefs.js');
+    const { CITY_MODE_SETTINGS } = await import('../js/simulation/settings.js');
+    const store = new Map();
+    const prev = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+    try {
+      expect(loadPlayStyle()).toBe('city');
+      savePlayStyle('classic');
+      expect(store.get(PLAY_STYLE_KEY)).toBe('classic');
+      expect(loadPlayStyle()).toBe('classic');
+      savePlayStyle('bogus');
+      expect(loadPlayStyle()).toBe('classic');
+      expect(playStyleSettings('classic')).toEqual({});
+      const city = playStyleSettings('city');
+      expect(city).toEqual({ ...CITY_MODE_SETTINGS });
+      city.contracts = false; // a copy: the preset itself is not changed
+      expect(CITY_MODE_SETTINGS.contracts).toBe(true);
+    } finally {
+      globalThis.localStorage = prev;
+    }
+  });
+});

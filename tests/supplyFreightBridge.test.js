@@ -39,6 +39,9 @@ describe('supplyFreightBridge mappings and constants', () => {
   test('maps every supply-chain resource to a valid cargo ID in CARGOS', () => {
     expect(BRIDGE_RADIUS).toBe(6);
     for (const res of SUPPLY_RESOURCES) {
+      // Legacy (physicalResources off) map predates the water/sewage utility resources: they are
+      // only mapped by SUPPLY_TO_CARGO_MAP_EXACT, so the classic bridge skips them safely.
+      if (res.category === 'utility') continue;
       const cargoId = SUPPLY_TO_CARGO_MAP[res.id];
       expect(typeof cargoId).toBe('string');
       expect(CARGO_BY_ID[cargoId]).toBeDefined();

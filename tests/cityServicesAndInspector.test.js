@@ -184,16 +184,14 @@ describe('City services coverage & citizen happiness', () => {
     expect(full.townScores[0].overall).toBeGreaterThan(base.townScores[0].overall);
   });
 
-  test('computeCityHappiness reflects traffic avgSpeedRatio when traffic is active', () => {
+  test('computeCityHappiness traffic score is neutral (80) now that private-car traffic is removed', () => {
     const state = makeFlatState();
-    state.traffic = { stats: { avgSpeedRatio: 0.45 } };
-    const jammed = computeCityHappiness(state);
-    expect(jammed.traffic).toBe(45);
-
+    state.traffic = { stats: { avgSpeedRatio: 0.45 } }; // removed input: must be ignored
+    const a = computeCityHappiness(state);
+    expect(a.traffic).toBe(80);
     state.traffic = { stats: { avgSpeedRatio: 0.95 } };
-    const smooth = computeCityHappiness(state);
-    expect(smooth.traffic).toBe(95);
-    expect(smooth.overall).toBeGreaterThan(jammed.overall);
+    expect(computeCityHappiness(state).traffic).toBe(80);
+    expect(computeCityHappiness(state).overall).toBe(a.overall);
   });
 });
 

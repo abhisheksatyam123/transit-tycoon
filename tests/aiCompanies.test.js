@@ -21,8 +21,10 @@ function world(rivals, seed = 3) {
 describe('aiCompanies', () => {
   test('default (0) leaves the world hash unchanged (see MP note)', () => {
     const out = execFileSync(process.execPath, ['tools/world-hash.js'], { cwd: ROOT, encoding: 'utf8' });
-    // MP: ind.hist is saved, so the serialized hash changed (hist-stripped hash is still 211ce1138012979d).
-    expect(out).toContain('hash 79e73526750be814');
+    // Re-pinned after the private-car simulation was removed: state.traffic and the removed settings
+    // (townTraffic, rushHourTraffic, trafficEnvironment, ...) are no longer part of the serialized world.
+    // The rival-off invariant itself is checked in the 'setting 0' test below.
+    expect(out).toContain('hash e4b6eae2393204a6');
   }, 30000);
 
   test('with 0 rivals no rival state is created', () => {
@@ -143,5 +145,9 @@ describe('aiCompanies stage 2', () => {
     g.stepDays(60);
     expect(g.state.rivals).toBeUndefined();
     expect(g.state.company.loan).toBe(100000);
+    // explicit 0 must equal the default (no setting touched) world, byte for byte
+    const d = world(null);
+    d.stepDays(60);
+    expect(JSON.stringify(g.state)).toBe(JSON.stringify(d.state));
   }, 30000);
 });

@@ -8,7 +8,6 @@ import { serializeState, parseState } from '../js/simulation/save.js';
 import { TICKS_PER_DAY } from '../js/simulation/constants.js';
 import { createRng } from '../js/simulation/rng.js';
 import { updateAuthorityMonthly, actionList, townAction, townRating, RATING_BRIBE_DOWN_TO, RATING_BRIBE_UP_STEP, EXCLUSIVE_MONTHS, ROAD_WORKS_MONTHS, BRIBE_UNWANTED_MONTHS } from '../js/simulation/townAuthority.js';
-import { createTraffic } from '../js/simulation/traffic.js';
 import { COSTS } from '../js/config/costs.js';
 
 function townGame() {
@@ -128,9 +127,8 @@ describe('road reconstruction', () => {
     expect(loaded.towns[0].roadWorksMonths).toBe(ROAD_WORKS_MONTHS);
   });
 
-  test('no road-works field and a fresh traffic state without the action (default behaviour unchanged)', () => {
+  test('no road-works field on a default town (default behaviour unchanged)', () => {
     const { s } = townGame();
-    expect(createTraffic(s)).toBeTruthy();
     expect(s.towns[0].roadWorksMonths).toBeUndefined();
   });
 });

@@ -7,6 +7,32 @@ import { validateBuildingPlacement, placeCityBuilding } from '../js/simulation/c
 import { createCityBuildingTool, createZoneTool } from '../js/ui/tools/cityBuilding.js';
 
 describe('zoning & scaled auto-development', () => {
+  test('paintZoneRect reports noRoad: tiles next to a road are 0, isolated painted tiles are counted', () => {
+    const g = flatGame();
+    const state = g.state;
+    // Road along y=30 (x 40..42); paint the row y=31 directly beside it: all have road access
+    for (let x = 40; x <= 42; x++) g.tile(x, 30).road = 1;
+    const beside = paintZoneRect(state, 40, 31, 42, 31, 'R');
+    expect(beside.ok).toBe(true);
+    expect(beside.painted).toBe(3);
+    expect(beside.noRoad).toBe(0);
+
+    // Isolated 2x2 block far from any road: all 4 painted tiles lack road access
+    const isolated = paintZoneRect(state, 50, 50, 51, 51, 'I');
+    expect(isolated.painted).toBe(4);
+    expect(isolated.noRoad).toBe(4);
+
+    // Mixed: a 3x2 block at y=31..32; row 31 touches the road (y=30), row 32 does not
+    const mixed = paintZoneRect(state, 40, 31, 42, 32, 'C');
+    expect(mixed.painted).toBe(6);
+    expect(mixed.noRoad).toBe(3);
+
+    // Clearing never counts as no-road
+    const cleared = paintZoneRect(state, 50, 50, 51, 51, null);
+    expect(cleared.painted).toBe(4);
+    expect(cleared.noRoad).toBe(0);
+  });
+
   test('paintZoneRect paints R/C/I on buildable land, skips water/roads/buildings, and clears with null', () => {
     expect(ZONE_TYPES).toEqual(['R', 'C', 'I']);
     const g = flatGame();
@@ -132,7 +158,7 @@ describe('cityBuilding & zone UI tools', () => {
       renderer: { overlay: { preview: null, buildingPreview: null } },
       ui: { updateHint() {} },
       toast(msg, kind) { toasts.push({ msg, kind }); },
-      exec(res, sound) { execs.push({ res, sound }); return !!(res && res.ok); },
+      exec(res, o = {}) { execs.push({ res, sound: o.sound, x: o.x, y: o.y }); return !!(res && res.ok); },
       _toasts: toasts,
       _execs: execs,
     };
@@ -170,6 +196,7 @@ describe('cityBuilding & zone UI tools', () => {
     expect(app._execs.length).toBe(1);
     expect(app._execs[0].res.ok).toBe(true);
     expect(app._execs[0].sound).toBe('build');
+    expect(typeof app._execs[0].x).toBe('number'); // options object (cost popup position), not a bare string
     expect(g.tile(10, 21).building?.buildingId).toBe('midrise_apts');
     expect(g.tile(10, 22).building?.buildingId).toBe('midrise_apts');
 

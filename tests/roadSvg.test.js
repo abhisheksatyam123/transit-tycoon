@@ -3,7 +3,7 @@ import { U, roadBands, ribbonItems, junctionItems, itemsToSvg, polyD, svgCanvasR
 import { TILE_W, TILE_H } from '../js/renderer/iso.js';
 
 const TOWN = { paved: true, cls: 0, hwy: false };
-const AVE = { paved: true, cls: 2, hwy: false };
+const AVE = { paved: true, cls: 2, hwy: false, lanes: 4 }; // 4 lanes: double yellow centre
 const RURAL = { paved: false, cls: 0, hwy: false };
 const HWY = { paved: false, cls: 0, hwy: true };
 
@@ -71,7 +71,7 @@ test('bridge deck keeps the land road bands (pieces drawn by water and land tile
 });
 
 test('corner node tiles use curved ribbons with continuous markings', () => {
-  const it = junctionItems(12, { paved: true, cls: 2, hwy: false });
+  const it = junctionItems(12, { paved: true, cls: 2, hwy: false, lanes: 4 });
   expect(it.some((i) => i.stroke === '#efbf3a')).toBe(true); // avenue double yellow runs through the corner
   expect(it.every((i) => i.cap === 'butt')).toBe(true);
 });
@@ -94,4 +94,102 @@ test('junction ribbon takes a global dash phase (t0) so it matches the neighbour
   expect(j.off).toBe(r.off);
   const j0 = junctionItems(5, { ...TOWN, cls: 2 }).find((i) => i.stroke === '#f1f1ea' && i.dash);
   expect(j0.off).not.toBe(j.off); // default local phase is unchanged (tests/standalone)
+});
+
+import { lanesOf, junctionItems as jItems } from '../js/renderer/svg/roadSvg.js';
+import { carriageHalfWidth } from '../js/config/roadTypes.js';
+
+/** Carriageway half width drawn for a style: town kerb (paved), asphalt (rural), outer asphalt (highway). */
+function drawnHalf(s) {
+  const b = roadBands(s);
+  if (s.hwy) return b.find((q) => q.role === 'asphalt').h;
+  if (s.paved) return b.find((q) => q.role === 'kerb').h - 0.034;
+  return b.find((q) => q.role === 'asphalt').h;
+}
+
+describe('lane-driven road widths', () => {
+  test('lanesOf: explicit lanes, else the visual default of the class', () => {
+    expect(lanesOf({ paved: false, cls: 0, hwy: false })).toBe(2);
+    expect(lanesOf({ paved: true, cls: 2, hwy: false })).toBe(6);
+    expect(lanesOf({ paved: true, cls: 3, hwy: false })).toBe(4);
+    expect(lanesOf({ paved: false, cls: 0, hwy: true })).toBe(4);
+    expect(lanesOf({ paved: true, cls: 0, hwy: false, lanes: 1 })).toBe(1);
+    expect(lanesOf({ paved: true, cls: 0, hwy: false, lanes: 9 })).toBe(6);
+  });
+
+  test('carriage half width strictly increases with lanes 1..6 (paved, rural, highway)', () => {
+    for (const base of [{ paved: true, cls: 0, hwy: false }, { paved: false, cls: 0, hwy: false }, { paved: false, cls: 0, hwy: true }]) {
+      let prev = 0;
+      for (let n = 1; n <= 6; n++) {
+        const h = drawnHalf({ ...base, lanes: n });
+        expect(h).toBeGreaterThan(prev);
+        prev = h;
+      }
+    }
+    // paved and rural carriages match the shared contract exactly
+    for (let n = 1; n <= 6; n++) {
+      expect(drawnHalf({ paved: true, cls: 0, hwy: false, lanes: n })).toBeCloseTo(carriageHalfWidth(n), 9);
+      expect(drawnHalf({ paved: false, cls: 0, hwy: false, lanes: n })).toBeCloseTo(carriageHalfWidth(n), 9);
+    }
+  });
+
+  test('marking rules by lane count: 1 none, 2 dashed centre, 4 double yellow, 6 median', () => {
+    const marks = (n) => roadBands({ paved: true, cls: 0, hwy: false, lanes: n });
+    const at0 = (b) => b.filter((q) => q.h < 0.03 && q.mark);
+    // 1 lane: no centre marking
+    expect(at0(marks(1)).length).toBe(0);
+    // 2 lanes: dashed white centre line
+    expect(at0(marks(2)).some((q) => q.c === '#f1f1ea' && q.dash)).toBe(true);
+    // 4 lanes: double solid yellow centre, dashed white dividers at +-0.13
+    const m4 = marks(4);
+    expect(m4.some((q) => q.c === '#efbf3a' && q.h === 0.024)).toBe(true);
+    expect(m4.some((q) => q.c === '#f1f1ea' && q.dash && Math.abs(q.h - 0.137) < 1e-9)).toBe(true);
+    // 6 lanes: planted median (kerb + green) at the centre, and no yellow
+    const m6 = marks(6);
+    expect(m6.some((q) => q.c === '#5f8f3c' && q.median)).toBe(true);
+    expect(m6.some((q) => q.c === '#efbf3a')).toBe(false);
+    // highway: median always, rural 1 lane: no centre dash
+    expect(roadBands({ paved: false, cls: 0, hwy: true, lanes: 4 }).some((q) => q.c === '#5f8f3c')).toBe(true);
+    expect(roadBands({ paved: false, cls: 0, hwy: false, lanes: 1 }).some((q) => q.dash && q.h < 0.03)).toBe(false);
+  });
+
+  test('junction arms with different lanes stroke different widths', () => {
+    const own = { paved: false, cls: 0, hwy: false, lanes: 6 };
+    const items = jItems(7, own, { armStyles: { 1: { paved: false, lanes: 2 } } }); // N narrow, E and S own width
+    const asphaltRound = (d) => items.find((i) => i.cap === 'round' && i.stroke === '#3c4149' && i.d.startsWith(d));
+    const north = asphaltRound('M64 64L64 ');
+    const east = asphaltRound('M64 64L132 64');
+    expect(north).toBeTruthy();
+    expect(east).toBeTruthy();
+    expect(north.w).toBeLessThan(east.w);
+    expect(north.w).toBeCloseTo(2 * carriageHalfWidth(2) * 128, 6); // rural asphalt = carriage half width
+  });
+
+  test('two-arm straight node with unequal lanes tapers (filled trapezoids), equal lanes do not', () => {
+    const s = { paved: true, cls: 0, hwy: false, lanes: 4 };
+    const tapered = jItems(5, s, { armStyles: { 1: { paved: true, lanes: 2 } } });
+    expect(tapered.filter((i) => i.fill).length).toBeGreaterThanOrEqual(4); // walk, kerb, gutter, asphalt
+    const equal = jItems(5, s, { armStyles: { 1: { paved: true, lanes: 4 } } });
+    expect(equal.filter((i) => i.fill).length).toBe(0);
+  });
+
+  test('sprite cache keys include lanes (and per-arm lanes)', () => {
+    const hadPath2D = typeof globalThis.Path2D !== 'undefined';
+    if (!hadPath2D) globalThis.Path2D = class {};
+    try {
+      const mk = () => ({ made: true });
+      const s2 = { paved: false, cls: 0, hwy: false, lanes: 2 };
+      const s4 = { ...s2, lanes: 4 };
+      const a = svgJunctionSprite(7, s2, mk);
+      const b = svgJunctionSprite(7, s4, mk);
+      expect(a).toBeTruthy();
+      expect(b).toBeTruthy();
+      expect(a).not.toBe(b);
+      expect(svgJunctionSprite(7, s2, mk)).toBe(a); // cached
+      const c = svgJunctionSprite(7, s2, mk, { 1: { paved: false, lanes: 1 } });
+      expect(c).not.toBe(a);
+    } finally {
+      if (!hadPath2D) delete globalThis.Path2D;
+    }
+  });
 });

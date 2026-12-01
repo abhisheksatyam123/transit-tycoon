@@ -31,7 +31,7 @@ function makeState(buildings = [], tick = SUPPLY_CYCLE_TICKS, money = 10000) {
 
 describe('supplyChain config catalog', () => {
   test('exports all tiered resources, recipes, and construction material bonuses', () => {
-    expect(SUPPLY_RESOURCES.length).toBe(11);
+    expect(SUPPLY_RESOURCES.length).toBe(14);
     const expectedResources = [
       'iron_ore', 'bauxite', 'coal', 'crops',
       'steel', 'aluminum', 'concrete', 'electronics', 'packaged_food',

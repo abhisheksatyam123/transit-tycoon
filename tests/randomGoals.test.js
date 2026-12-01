@@ -1,7 +1,7 @@
 import { test, expect, describe } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
-import { RANDOM_GOALS, evaluateRandomGoals, randomGoalSnapshot, freightTotal } from '../js/simulation/randomGoals.js';
+import { RANDOM_GOALS, TUTORIAL_GOAL_COUNT, civicBuildingCount, evaluateRandomGoals, randomGoalSnapshot, freightTotal } from '../js/simulation/randomGoals.js';
 
 const fresh = () => Game.create({ seed: 7 });
 const station = (id) => ({ id, x: 1, y: 1, kind: 'bus' });
@@ -58,10 +58,30 @@ describe('random-world goals', () => {
     s.vehicles.push(veh(1, 2, 1000), veh(2, 2, 1000), veh(3, 2, 1000), veh(4, 2, 1000), veh(5, 2, 1000));
     s.company.money = 300000; s.company.loan = 0;
     evaluateRandomGoals(g.ctx);
-    expect(s.rgoals.done).toEqual(RANDOM_GOALS.map((x) => x.id));
+    // the whole tutorial completes; the list then waits at the first city goal (no civic building yet)
+    expect(s.rgoals.done).toEqual(RANDOM_GOALS.slice(0, TUTORIAL_GOAL_COUNT).map((x) => x.id));
     const row = snap(g);
-    expect(row.completed).toBe(RANDOM_GOALS.length);
-    expect(row.goals.every((r) => r.done)).toBe(true);
+    expect(row.completed).toBe(TUTORIAL_GOAL_COUNT);
+    expect(row.goals[TUTORIAL_GOAL_COUNT].id).toBe('service');
+    expect(row.goals[TUTORIAL_GOAL_COUNT].active).toBe(true);
+  });
+
+  test('city goals: services, a happy town, a 3,000 town and a $1M company', () => {
+    const g = fresh();
+    snap(g);
+    const s = g.state;
+    s.rgoals.index = TUTORIAL_GOAL_COUNT; s.rgoals.done = RANDOM_GOALS.slice(0, TUTORIAL_GOAL_COUNT).map((x) => x.id);
+    s.cityBuildings = [{ buildingId: 'clinic', stage: 3 }];
+    s.towns[0].happiness = 61;
+    s.towns[0].population = 3000;
+    s.company.money = 1_100_000; s.company.loan = 0;
+    evaluateRandomGoals(g.ctx);
+    expect(s.rgoals.done.slice(TUTORIAL_GOAL_COUNT)).toEqual(['service', 'happy60', 'town3000', 'value1m']);
+    expect(snap(g).completed).toBe(RANDOM_GOALS.length);
+  });
+
+  test('an unfinished civic building does not count', () => {
+    expect(civicBuildingCount({ cityBuildings: [{ buildingId: 'clinic', stage: 1 }, { buildingId: 'cottage', stage: 3 }] })).toBe(0);
   });
 
   test('profit stage needs 5 vehicles with positive recent profit', () => {

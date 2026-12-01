@@ -6,7 +6,6 @@
  *  - supplyFreight (bridgedStations, totalLoadedToRail, totalDeliveredFromRail)
  *  - research (points, activeTechId, unlocked)
  *  - trafficSignals, laneControl (roadLanes, turnRules), and zoning (tile.zone, hasZones)
- *  - purposefulTraffic (cars with purpose, cargoId, cargoQty, origin, dest; purposeStats; cars-col-v2 packing)
  *  - scenarioMeta (freightRail, roundabouts, riverFerries / river, focus, landmarks)
  *  - Moscow scenario round-trip (miniMoscow + full Moscow) with post-reload stepping and zero lost vehicles
  */
@@ -19,11 +18,8 @@ import { TURN_LEFT, TURN_STRAIGHT } from '../js/simulation/laneControl.js';
 import { onStationSupplyDelivery, syncSupplyStations } from '../js/simulation/supplyFreightBridge.js';
 import { tickSupplyChain } from '../js/simulation/supplyChain.js';
 import { tickResearch } from '../js/simulation/techTree.js';
-import { applyPurposefulTripOutcome } from '../js/simulation/purposefulTraffic.js';
 import { buildScenario } from '../js/simulation/scenarios/index.js';
 import { miniMoscow } from './fixtures/miniMoscow.js';
-
-const stripScratch = (c) => Object.fromEntries(Object.entries(c).filter(([k]) => k[0] !== '_'));
 
 /** Create a clean, flat 48x48 grass world with a starter town so placements are deterministic. */
 function makeCleanFlatGame(seed = 2026) {
@@ -41,10 +37,7 @@ function makeCleanFlatGame(seed = 2026) {
 function buildPopulatedModernGame(seed = 2026) {
   const game = makeCleanFlatGame(seed);
   const s = game.state;
-  setSetting(s, 'townTraffic', true);
   setSetting(s, 'contracts', true);
-  setSetting(s, 'rushHourTraffic', true);
-  setSetting(s, 'trafficEnvironment', true);
 
   // Road network: east-west corridor + two north-south cross-streets for signals, lanes, and access
   expect(game.buildRoad(6, 16, 30, 16).ok).toBe(true);
@@ -134,28 +127,6 @@ function buildPopulatedModernGame(seed = 2026) {
   expect(rTick.ticked).toBe(true);
   expect(s.research.points).toBeGreaterThan(0);
 
-  // Purposeful traffic: cars with purpose, cargoId, cargoQty, origin, dest + scratch fields + purposeStats
-  const W = s.map.width;
-  const roadPath = [];
-  for (let x = 8; x <= 26; x++) roadPath.push(16 * W + x);
-  s.traffic.cars = [
-    {
-      id: 501, townId: 1, path: [...roadPath], i: 2, t: 0.35, speed: 0.08, wait: 0, born: 1,
-      kind: 'car', color: 2, purpose: 'commute_work',
-      origin: { x: 8, y: 16 }, dest: { x: 26, y: 16 },
-      _key: 123, _ahead: null,
-    },
-    {
-      id: 502, townId: 1, path: [...roadPath], i: 5, t: 0.6, speed: 0.06, wait: 1, born: 2,
-      kind: 'truck', color: 4, purpose: 'freight_supply', cargoId: 'iron_ore', cargoQty: 3,
-      origin: { x: 8, y: 14 }, dest: { x: 16, y: 14 },
-      _key: 456, _ahead: null,
-    },
-  ];
-  s.traffic.nextCarId = 510;
-  applyPurposefulTripOutcome(s, s.traffic, { purpose: 'education' }, true);
-  applyPurposefulTripOutcome(s, s.traffic, { purpose: 'shop' }, true);
-
   // Scenario metadata covering Moscow-style modern fields
   s.scenarioMeta = {
     freightRail: { ok: true, stations: [freightStation.id], depotId: null, vehicleId: null, trackTiles: 8, failedTrackTiles: 0 },
@@ -220,11 +191,7 @@ describe('modern save/load round-trip (classic and packed)', () => {
     expect(after.hasZones).toBe(true);
     expect(reloaded.getZoneSummary()).toEqual(game.getZoneSummary());
 
-    // 6. purposefulTraffic (purpose, cargoId, cargoQty, origin, dest, purposeStats)
-    expect(after.traffic.cars).toEqual(before.traffic.cars.map(stripScratch));
-    expect(after.traffic.purposeStats).toEqual(before.traffic.purposeStats);
-
-    // 7. scenarioMeta
+    // 6. scenarioMeta
     expect(after.scenarioMeta).toEqual(before.scenarioMeta);
 
     // Step 24 ticks post-reload without errors and verify deterministic parity
@@ -233,45 +200,6 @@ describe('modern save/load round-trip (classic and packed)', () => {
       reloaded.step();
     }
     expect(reloaded.serialize()).toBe(game.serialize());
-  });
-
-  test('packed scenario path uses cars-col-v2 for purposeful cars and keeps tiles/sub-objects isolated', () => {
-    const game = buildPopulatedModernGame(2027);
-    const s = game.state;
-    s.scenario = 'modern-packed-test';
-    // Standard purposeful cars (exact spawnCars key order: purpose + optional cargoId/cargoQty)
-    const W = s.map.width;
-    const roadPath = [16 * W + 8, 16 * W + 9, 16 * W + 10, 16 * W + 11];
-    s.traffic.cars = [
-      {
-        id: 1, townId: 1, path: [...roadPath], i: 0, t: 0.25, speed: 0.08, wait: 0, born: 0,
-        kind: 'car', color: 1, purpose: 'commute_work', _key: 10, _ahead: null,
-      },
-      {
-        id: 2, townId: 1, path: [...roadPath], i: 1, t: 0.5, speed: 0.06, wait: 2, born: 1,
-        kind: 'truck', color: 3, purpose: 'freight_supply', cargoId: 'steel', cargoQty: 2, _key: 11, _ahead: null,
-      },
-    ];
-
-    const json = serializeState(s);
-    const raw = JSON.parse(json);
-    expect(raw.map.tiles.format).toBe('tiles-rle-v1');
-    expect(raw.traffic.cars.fmt).toBe('cars-col-v2');
-
-    const back = parseState(json);
-    expect(back.traffic.cars).toEqual(s.traffic.cars.map(stripScratch));
-    expect(JSON.stringify(back.traffic.cars)).toBe(JSON.stringify(s.traffic.cars.map(stripScratch)));
-    expect(back.cityBuildings).toEqual(s.cityBuildings);
-    expect(back.supplyChain).toEqual(s.supplyChain);
-    expect(back.supplyFreight).toEqual(s.supplyFreight);
-    expect(back.research).toEqual(s.research);
-    expect(back.scenarioMeta).toEqual(s.scenarioMeta);
-
-    // Mutating a tile's signalConfig or turnRules on the reloaded state must not alias other tiles
-    const t1 = back.map.tiles[16 * W + 14];
-    const t2 = back.map.tiles[16 * W + 22];
-    t1.signalConfig.nsTicks = 99;
-    expect(t2.signalConfig.nsTicks).not.toBe(99);
   });
 
   test('migrate hardens partial modern sub-states and recovers hasZones when zoned tiles exist', () => {
@@ -302,15 +230,12 @@ describe('Moscow scenario modern save/load round-trip', () => {
     buildScenario('moscow', game, miniMoscow());
     game.state.scenario = 'moscow';
 
-    // Advance 30 ticks so purposeful traffic spawns and daily supply/research cycles execute
+    // Advance 30 ticks so daily supply/research cycles execute
     for (let i = 0; i < 30; i++) game.step();
 
     const json = game.serialize();
     const raw = JSON.parse(json);
     expect(raw.map.tiles.format).toBe('tiles-rle-v1');
-    if (game.state.traffic.cars.length > 0) {
-      expect(raw.traffic.cars.fmt).toBe('cars-col-v2');
-    }
 
     const reloaded = Game.deserialize(json);
     expect(reloaded.state.cityBuildings).toEqual(game.state.cityBuildings);
@@ -319,7 +244,6 @@ describe('Moscow scenario modern save/load round-trip', () => {
     expect(reloaded.state.research).toEqual(game.state.research);
     expect(reloaded.state.hasZones).toBe(true);
     expect(reloaded.state.scenarioMeta).toEqual(game.state.scenarioMeta);
-    expect(reloaded.state.traffic.cars).toEqual(game.state.traffic.cars.map(stripScratch));
 
     for (let i = 0; i < 24; i++) {
       game.step();

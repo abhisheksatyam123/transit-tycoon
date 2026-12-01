@@ -127,34 +127,30 @@ function makeMockEl(tag = 'div') {
 
 describe('Interactive Minimap Lenses & Alert Pins', () => {
   test('exports expected lens IDs and labels', () => {
-    expect(MINIMAP_LENSES).toEqual(['default', 'metro', 'traffic', 'zones', 'environment']);
+    expect(MINIMAP_LENSES).toEqual(['default', 'metro', 'zones', 'environment']); // traffic lens removed with private cars
     expect(MINIMAP_LENS_LABELS).toEqual({
       default: 'Map',
       metro: 'Metro',
-      traffic: 'Traffic',
       zones: 'Zones',
       environment: 'Env',
     });
   });
 
-  test('collectMinimapAlerts extracts deterministic shortage and traffic jam pins', () => {
+  test('collectMinimapAlerts extracts deterministic shortage pins (traffic jam pins removed)', () => {
     const state = makeMockState();
     const alerts = collectMinimapAlerts(state, 12);
 
-    expect(alerts.length).toBe(3);
+    expect(alerts.length).toBe(1);
     // Shortage mapped to steel_mill origin (8, 7) with amber #f59e0b
     expect(alerts[0]).toMatchObject({ x: 8, y: 7, kind: 'shortage', color: '#f59e0b' });
     expect(alerts[0].label).toContain('steel_mill');
-    // Top congested road tiles (> 0.65) sorted descending by load, crimson #ef4444
-    expect(alerts[1]).toMatchObject({ x: 6, y: 4, kind: 'jam', color: '#ef4444' });
-    expect(alerts[2]).toMatchObject({ x: 6, y: 3, kind: 'jam', color: '#ef4444' });
 
     // Respects maxAlerts cap
-    expect(collectMinimapAlerts(state, 2).length).toBe(2);
+    expect(collectMinimapAlerts(state, 2).length).toBe(1);
     expect(collectMinimapAlerts(state, 0).length).toBe(0);
   });
 
-  test('hitTestMinimapAlert detects hits on shortage/jam pins and returns null when far or hidden', () => {
+  test('hitTestMinimapAlert detects hits on shortage pins and returns null when far or hidden', () => {
     const state = makeMockState();
     const canvasW = 200;
     const canvasH = 100;
@@ -170,27 +166,12 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
     // Clicking far away returns null
     expect(hitTestMinimapAlert(state, 'default', 10, 10, canvasW, canvasH)).toBeNull();
 
-    // Jam pins at (6, 4) -> (120, 40) and (6, 3) -> (120, 30) are hidden on 'default' lens
-    expect(hitTestMinimapAlert(state, 'default', 120, 40, canvasW, canvasH)).toBeNull();
-
-    // Jam pin IS hittable when lens !== 'default'
-    const hitJamTraffic = hitTestMinimapAlert(state, 'traffic', 120, 40, canvasW, canvasH);
-    expect(hitJamTraffic).toMatchObject({ x: 6, y: 4, kind: 'jam', color: '#ef4444' });
-
-    // Returns closest pin when two jam pins (120, 40) and (120, 30) are both within radius
-    const hitClosest = hitTestMinimapAlert(state, 'traffic', 120, 33, canvasW, canvasH, 10);
-    expect(hitClosest).toMatchObject({ x: 6, y: 3, kind: 'jam' });
-
-    // Clicking far away on active lens returns null
-    expect(hitTestMinimapAlert(state, 'traffic', 10, 10, canvasW, canvasH)).toBeNull();
-
-    // When no shortages exist on 'default' lens, returns null even on jam coordinates
+    // When no shortages exist, returns null even on the shortage coordinates
     const noShortageState = { ...state, supplyChain: { shortages: [] } };
     expect(hitTestMinimapAlert(noShortageState, 'default', 160, 70, canvasW, canvasH)).toBeNull();
-    expect(hitTestMinimapAlert(noShortageState, 'default', 120, 40, canvasW, canvasH)).toBeNull();
   });
 
-  test('drawMinimapLensOverlay renders all 5 lenses cleanly on a mock Canvas2D context', () => {
+  test('drawMinimapLensOverlay renders all 4 lenses cleanly on a mock Canvas2D context', () => {
     const state = makeMockState();
     const W = 200;
     const H = 100;
@@ -200,9 +181,8 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
     drawMinimapLensOverlay(ctxDefault, state, 'default', W, H, 10);
     expect(ctxDefault.ops.filter((o) => o.op === 'fillRect').length).toBe(0);
     expect(ctxDefault.ops.filter((o) => o.op === 'stroke' && o.strokeStyle === '#f59e0b').length).toBe(1);
-    expect(ctxDefault.ops.filter((o) => o.op === 'stroke' && o.strokeStyle === '#ef4444').length).toBe(0);
 
-    // 2. metro: draws 2 colored tunnel tiles + all 3 alert rings
+    // 2. metro: draws 2 colored tunnel tiles + the shortage alert ring
     const ctxMetro = makeMockCtx();
     drawMinimapLensOverlay(ctxMetro, state, 'metro', W, H, 10);
     const metroRects = ctxMetro.ops.filter((o) => o.op === 'fillRect');
@@ -211,32 +191,26 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
     expect(metroRects[0].x).toBeCloseTo((2 / 10) * W, 5);
     expect(metroRects[0].y).toBeCloseTo((1 / 10) * H, 5);
     expect(metroRects[1].fillStyle).toBe('#2563eb');
-    expect(ctxMetro.ops.filter((o) => o.op === 'stroke').length).toBe(3);
+    expect(ctxMetro.ops.filter((o) => o.op === 'stroke').length).toBe(1);
 
-    // 3. traffic: draws heat pixels for road tiles > 0.25 (3 tiles) + alerts
-    const ctxTraffic = makeMockCtx();
-    drawMinimapLensOverlay(ctxTraffic, state, 'traffic', W, H, 10);
-    expect(ctxTraffic.ops.filter((o) => o.op === 'fillRect').length).toBe(3);
-    expect(ctxTraffic.ops.filter((o) => o.op === 'stroke').length).toBe(3);
-
-    // 4. zones: draws emerald/sky/amber pixels for R, C, I (3 tiles) + alerts
+    // 3. zones: draws emerald/sky/amber pixels for R, C, I (3 tiles) + alerts
     const ctxZones = makeMockCtx();
     drawMinimapLensOverlay(ctxZones, state, 'zones', W, H, 10);
     const zoneRects = ctxZones.ops.filter((o) => o.op === 'fillRect');
     expect(zoneRects.length).toBe(3);
-    expect(ctxZones.ops.filter((o) => o.op === 'stroke').length).toBe(3);
+    expect(ctxZones.ops.filter((o) => o.op === 'stroke').length).toBe(1);
 
-    // 5. environment: draws amber/purple heat pixels for highways and factories + alerts
+    // 4. environment: draws amber/purple heat pixels for highways and factories + alerts
     const ctxEnv = makeMockCtx();
     drawMinimapLensOverlay(ctxEnv, state, 'environment', W, H, 10);
     const envRects = ctxEnv.ops.filter((o) => o.op === 'fillRect');
     expect(envRects.length).toBeGreaterThanOrEqual(4);
     expect(envRects.some((r) => r.fillStyle.includes('168, 85, 247'))).toBe(true);
     expect(envRects.some((r) => r.fillStyle.includes('245, 158, 11'))).toBe(true);
-    expect(ctxEnv.ops.filter((o) => o.op === 'stroke').length).toBe(3);
+    expect(ctxEnv.ops.filter((o) => o.op === 'stroke').length).toBe(1);
   });
 
-  test('mountMinimapLensBar mounts 5 buttons and switches minimap.lens cleanly', () => {
+  test('mountMinimapLensBar mounts 4 buttons and switches minimap.lens cleanly', () => {
     const prevDoc = globalThis.document;
     globalThis.document = {
       createElement: (tag) => makeMockEl(tag),
@@ -250,8 +224,8 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
 
       const bar = mountMinimapLensBar(wrap, minimap, app);
       expect(wrap.children.length).toBe(1);
-      expect(bar.el.children.length).toBe(5);
-      expect(bar.el.children.map((b) => b.textContent)).toEqual(['Map', 'Metro', 'Traffic', 'Zones', 'Env']);
+      expect(bar.el.children.length).toBe(4);
+      expect(bar.el.children.map((b) => b.textContent)).toEqual(['Map', 'Metro', 'Zones', 'Env']);
       expect(bar.buttons.default.classList.contains('active')).toBe(true);
       expect(bar.buttons.default.getAttribute('aria-pressed')).toBe('true');
 

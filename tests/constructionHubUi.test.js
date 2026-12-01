@@ -61,3 +61,31 @@ describe('construction hub UI', () => {
   });
 
 });
+
+describe('construction hub talks to the active tool', () => {
+  // App keeps the active tool in `app.tool` (app.js setTool). The hub used `app.activeTool`, which never exists:
+  // picking a city building always placed a cottage and the road/rail option buttons did nothing.
+  test('no window or HUD code reads the non-existent app.activeTool', async () => {
+    const { readFileSync, readdirSync } = await import('node:fs');
+    const files = [
+      ...readdirSync(new URL('../js/ui/windows/', import.meta.url)).map((f) => new URL('../js/ui/windows/' + f, import.meta.url)),
+      ...readdirSync(new URL('../js/ui/', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => new URL('../js/ui/' + f, import.meta.url)),
+    ];
+    const offenders = files.filter((u) => readFileSync(u, 'utf8').includes('app.activeTool')).map((u) => u.pathname.split('/js/')[1]);
+    expect(offenders).toEqual([]);
+  });
+
+  test('city building tool: setBuilding then down() places the chosen building', async () => {
+    const { createCityBuildingTool } = await import('../js/ui/tools/cityBuilding.js');
+    const g = flatGame();
+    g.state.company.money = 1e6;
+    const app = { game: g, renderer: { overlay: {} }, exec(res) { return res; }, toast() {} };
+    const tool = createCityBuildingTool(app);
+    tool.setBuilding('clinic');
+    let spot = null;
+    for (let y = 2; y < 90 && !spot; y++) for (let x = 2; x < 90 && !spot; x++) if (g.validateBuildingPlacement('clinic', x, y, 0)?.ok) spot = { x, y };
+    expect(spot).not.toBeNull();
+    tool.down(spot);
+    expect(g.state.cityBuildings.at(-1).buildingId).toBe('clinic');
+  });
+});

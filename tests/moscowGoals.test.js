@@ -25,13 +25,12 @@ function makeBaseState() {
 describe('MOSCOW_MODERN_GOALS schema', () => {
   test('exports 4 goals with valid schema, exact ids, titles, and rewards', () => {
     expect(Array.isArray(MOSCOW_MODERN_GOALS)).toBe(true);
-    expect(MOSCOW_MODERN_GOALS.length).toBe(4);
+    expect(MOSCOW_MODERN_GOALS.length).toBe(3); // moscow_traffic_flow (private-car speed goal) removed
 
     const expected = [
       { id: 'moscow_research_t1', title: 'MSU Breakthrough', reward: 150000, t: 2 },
       { id: 'moscow_supply_cars', title: 'Moscow Auto Industry', reward: 250000, t: 100 },
       { id: 'moscow_happiness', title: 'Thriving Metropolis', reward: 300000, t: 70 },
-      { id: 'moscow_traffic_flow', title: 'Green-Wave Capital', reward: 350000, t: 65 },
     ];
 
     const emptyState = {};
@@ -123,42 +122,3 @@ describe('moscow_happiness (Thriving Metropolis)', () => {
   });
 });
 
-describe('moscow_traffic_flow (Green-Wave Capital)', () => {
-  test('requires at least 150 active vehicles and >= 65% average road speed', () => {
-    const goal = goalById('moscow_traffic_flow');
-    const state = makeBaseState();
-
-    // Initially 0 active vehicles
-    const p0 = goal.progress({ state, stats: {} });
-    expect(p0).toEqual({ v: 0, t: 65 });
-    expect(p0.v >= p0.t).toBe(false);
-
-    // High speed but below 150 active vehicles -> still 0
-    state.traffic.stats.active = 149;
-    state.traffic.stats.avgSpeedRatio = 0.92;
-    const pLowActive = goal.progress({ state, stats: {} });
-    expect(pLowActive).toEqual({ v: 0, t: 65 });
-    expect(pLowActive.v >= pLowActive.t).toBe(false);
-
-    // Enough active vehicles but speed below 65% -> incomplete
-    state.traffic.stats.active = 180;
-    state.traffic.stats.avgSpeedRatio = 0.64;
-    const pLowSpeed = goal.progress({ state, stats: {} });
-    expect(pLowSpeed).toEqual({ v: 64, t: 65 });
-    expect(pLowSpeed.v >= pLowSpeed.t).toBe(false);
-
-    // Exact threshold: 150 active vehicles at 65% speed -> complete
-    state.traffic.stats.active = 150;
-    state.traffic.stats.avgSpeedRatio = 0.65;
-    const pExact = goal.progress({ state, stats: {} });
-    expect(pExact).toEqual({ v: 65, t: 65 });
-    expect(pExact.v >= pExact.t).toBe(true);
-
-    // Above threshold: 220 active vehicles at 78.4% speed -> complete
-    state.traffic.stats.active = 220;
-    state.traffic.stats.avgSpeedRatio = 0.784;
-    const pAbove = goal.progress({ state, stats: {} });
-    expect(pAbove).toEqual({ v: 78, t: 65 });
-    expect(pAbove.v >= pAbove.t).toBe(true);
-  });
-});

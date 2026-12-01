@@ -17,18 +17,15 @@ describe('old save compatibility (db3c782 fixture)', () => {
     expect(st.tick).toBe(289);
     expect(st.scenario).toBe('moscow');
     expect(st.map.tiles.length).toBe(st.map.width * st.map.height);
-    expect(st.traffic.cars.length).toBe(700);
-    expect(st.traffic.load.length).toBe(st.map.width * st.map.height);
+    // private-car traffic was removed: its state is dropped on load (save.js parseState)
+    expect(st.traffic).toBeUndefined();
   });
 
-  test('re-serialising the old save is lossless', () => {
+  test('re-serialising the old save is lossless (minus dropped private-car state)', () => {
     const a = parseState(txt);
     const b = parseState(serializeState(a));
     expect(b.tick).toBe(a.tick);
-    expect(b.traffic.cars).toEqual(a.traffic.cars);
-    expect(b.traffic.load).toEqual(a.traffic.load);
-    expect(b.traffic.jam).toEqual(a.traffic.jam);
-    expect(b.traffic.acc.samples).toEqual(a.traffic.acc.samples);
+    expect(b.traffic).toBeUndefined();
     expect(b.map.tiles).toEqual(a.map.tiles);
   });
 

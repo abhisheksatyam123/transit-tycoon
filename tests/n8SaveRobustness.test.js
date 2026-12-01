@@ -1,7 +1,7 @@
 /** N8 save/load robustness: boot autosave guard, unknown packed formats, Moscow detection, parseState checks. */
 import { test, expect, describe, beforeEach, afterAll } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
-import { parseState, serializeState, stripCarsScratch } from '../js/simulation/save.js';
+import { parseState, serializeState } from '../js/simulation/save.js';
 import { isMoscowSave } from '../js/simulation/scenarios/moscowRegistry.js';
 import { saveToSlot, readSlot, slotPresence } from '../js/ui/storage.js';
 import {
@@ -32,18 +32,6 @@ describe('boot autosave guard', () => {
 });
 
 describe('unknown packed sub-formats are rejected with a clear error', () => {
-  test('traffic RLE array with an unknown rle tag', () => {
-    const st = smallState();
-    st.traffic.load = { rle: 9, n: st.map.tiles.length, d: '' };
-    expect(() => parseState(st)).toThrow(/unsupported traffic array format/);
-  });
-
-  test('traffic cars with an unknown fmt', () => {
-    const st = smallState();
-    st.traffic.cars = { fmt: 'cars-col-v9', n: 0 };
-    expect(() => parseState(st)).toThrow(/unsupported traffic cars format: cars-col-v9/);
-  });
-
   test('station cargo with an unknown fmt', () => {
     const st = smallState();
     st.stations = [{ cargo: { COAL: { fmt: 'parcels-v9', n: 1, d: '' } } }];
@@ -110,34 +98,6 @@ describe('parseState validates the state shape', () => {
     const st2 = smallState();
     st2.map.width = 0;
     expect(() => parseState(st2)).toThrow(/bad map dimensions/);
-  });
-});
-
-describe('car scratch keys', () => {
-  test('stripCarsScratch removes only `_` keys and keeps the same array when clean', () => {
-    const clean = [{ id: 1, path: [2] }];
-    expect(stripCarsScratch(clean)).toBe(clean);
-    const dirty = [{ id: 1, path: [2], _key: 'x', _ahead: { id: 2 } }];
-    const out = stripCarsScratch(dirty);
-    expect(out).toEqual([{ id: 1, path: [2] }]);
-    expect(dirty[0]._key).toBe('x'); // input untouched
-  });
-
-  test('the scenario fallback raw-car path also drops scratch keys', () => {
-    const st = smallState();
-    const n = st.map.width * st.map.height;
-    st.scenario = 'test'; // use the packed scenario serialiser
-    // An extra non-scratch key forces packCarsSteps to fall back to the raw car array.
-    st.traffic.cars = [{
-      id: 1, townId: 0, path: [0], i: 0, t: 0, speed: 0.1, wait: 0, born: 0, kind: 'car', color: 0,
-      _key: 7, extra: true,
-    }];
-    st.traffic.load = new Array(n).fill(0);
-    st.traffic.jam = new Array(n).fill(0);
-    st.traffic.acc = { samples: new Array(n).fill(0), blocked: new Array(n).fill(0), speedSum: 0, speedN: 0 };
-    const back = JSON.parse(serializeState(st));
-    expect(back.traffic.cars[0]._key).toBeUndefined();
-    expect(back.traffic.cars[0].extra).toBe(true);
   });
 });
 

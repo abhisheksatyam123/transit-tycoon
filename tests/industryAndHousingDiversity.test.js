@@ -16,7 +16,7 @@ import { computeEnvironmentMap } from '../js/simulation/environment.js';
 describe('Round 8 Track A: 27-building catalog completeness & footprints', () => {
   test('catalog defines all 27 buildings with valid 1x1..3x3 footprints and complete required fields', () => {
     expect(TILE_UNIT_METERS).toBe(16);
-    expect(CITY_BUILDINGS.length).toBe(36);
+    expect(CITY_BUILDINGS.length).toBe(48) // 27 city + 9 supply/research + 2 logistics (warehouse, distribution_office) + 2 power + 3 water + 2 service (police_station, fire_station) + 2 fuel (fuel_depot, fuel_refinery) + 1 customs (customs_house);
 
     const validCategories = ['residential', 'commercial', 'office', 'civic', 'industrial', 'agriculture', 'education'];
     const seenIds = new Set();

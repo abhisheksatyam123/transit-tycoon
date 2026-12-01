@@ -13,8 +13,8 @@ import { LM3D } from '../js/config/landmarks3d.js';
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 // R12 (OpenLoco game loop + managers, js/simulation/loco/): day-0 state gained dayCounter/industry/economy fields
 const RANDOM_HASH = {
-  1: '00b88f4ced002931a42cb9aeedf68ad63bac20d13359ebce1637c57ca01b2bef', // re-pinned 2026-11-14 (approved default flips D2/D5/D8)
-  7: '428112d4457d9ce22294e10a4f62b62a40678afb07d9af2d668e1e9c6d88b82b',
+  1: 'beacdd46065ab74a30bb3e312e259150da0aefe2b4c26eed36397b8732cefb01', // re-pinned 2026-11-30 (private-car traffic removed: state.traffic no longer saved)
+  7: 'f8854c90ec9dabc2e8c5fa00817e100f68c8b1b172bbe308c51b4e6b9090b145', // re-pinned 2026-11-30 (same cause)
 };
 const mini = () => { const g = Game.create({ seed: 3, width: 40, height: 40 }); const r = buildScenario('moscow', g, miniMoscow()); return { g, r }; };
 

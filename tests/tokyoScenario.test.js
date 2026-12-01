@@ -6,8 +6,7 @@
  *  - >= 2 running passenger trains on the Yamanote loop + >= 1 running coastal freight train
  *  - 0 lost vehicles after stepping 120 ticks
  *  - `getFreightBridgeStats(state).bridgedStations > 0`
- *  - `getTrafficPurposeSummary(state).uselessCount === 0`
- *  - Modern settings (`rushHourTraffic`, `trafficEnvironment`, `contracts`, `cityEvents`) & 5 Tokyo campaign goals
+ *  - Modern settings (`contracts`, `cityEvents`) & 4 Tokyo campaign goals
  *  - Determinism across two independent runs
  *  - Full `Game.serialize()` -> `Game.deserialize()` round-trip + post-reload stepping
  */
@@ -15,7 +14,6 @@ import { describe, test, expect } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { TOKYO_SCENARIO_META, TOKYO_CAMPAIGN_GOALS, buildTokyoScenario } from '../js/simulation/scenarios/tokyo.js';
 import { getFreightBridgeStats } from '../js/simulation/supplyFreightBridge.js';
-import { getTrafficPurposeSummary } from '../js/simulation/purposefulTraffic.js';
 
 function createTokyoGame(seed = 1995) {
   const game = Game.create({
@@ -29,7 +27,7 @@ function createTokyoGame(seed = 1995) {
 }
 
 describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
-  test('exports valid TOKYO_SCENARIO_META and 5 Tokyo campaign goals', () => {
+  test('exports valid TOKYO_SCENARIO_META and 4 Tokyo campaign goals', () => {
     expect(TOKYO_SCENARIO_META.id).toBe('tokyo');
     expect(TOKYO_SCENARIO_META.name).toBe('Tokyo Bay Metropolis');
     expect(TOKYO_SCENARIO_META.startYear).toBe(1995);
@@ -38,7 +36,7 @@ describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
     expect(typeof TOKYO_SCENARIO_META.description).toBe('string');
     expect(TOKYO_SCENARIO_META.description.length).toBeGreaterThan(20);
 
-    expect(TOKYO_CAMPAIGN_GOALS.length).toBe(5);
+    expect(TOKYO_CAMPAIGN_GOALS.length).toBe(4);
     for (const g of TOKYO_CAMPAIGN_GOALS) {
       expect(typeof g.id).toBe('string');
       expect(typeof g.title).toBe('string');
@@ -96,20 +94,18 @@ describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
       expect(v.state).not.toBe('lost');
     }
 
-    // Modern settings & 5 Tokyo campaign goals
-    expect(state.settings.rushHourTraffic).toBe(true);
-    expect(state.settings.trafficEnvironment).toBe(true);
+    // Modern settings & 4 Tokyo campaign goals
     expect(state.settings.contracts).toBe(true);
     expect(state.settings.cityEvents).toBe(true);
     expect(state.goals).toBeDefined();
     expect(Array.isArray(state.goals.items)).toBe(true);
-    expect(state.goals.items.length).toBe(5);
+    expect(state.goals.items.length).toBe(4);
 
     // Freight bridge active on day 1
     expect(getFreightBridgeStats(state).bridgedStations).toBeGreaterThan(0);
   });
 
-  test('runs 120 ticks with 0 lost vehicles, active freight bridge, and 0 useless traffic trips', () => {
+  test('runs 120 ticks with 0 lost vehicles, active freight bridge', () => {
     const { game } = createTokyoGame(1995);
     const { state } = game;
 
@@ -122,7 +118,6 @@ describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
     expect(state.vehicles.filter((v) => v.lost).length).toBe(0);
     expect(state.vehicles.filter((v) => v.state === 'lost').length).toBe(0);
     expect(getFreightBridgeStats(state).bridgedStations).toBeGreaterThan(0);
-    expect(getTrafficPurposeSummary(state).uselessCount).toBe(0);
   });
 
   test('is 100% deterministic across two independent runs', () => {
@@ -143,7 +138,6 @@ describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
       runB.game.state.vehicles.map((v) => ({ id: v.id, x: v.x, y: v.y, state: v.state })),
     );
     expect(getFreightBridgeStats(runA.game.state)).toEqual(getFreightBridgeStats(runB.game.state));
-    expect(getTrafficPurposeSummary(runA.game.state)).toEqual(getTrafficPurposeSummary(runB.game.state));
   });
 
   test('round-trips cleanly through Game.serialize() -> Game.deserialize() and continues stepping', () => {
@@ -159,13 +153,12 @@ describe('Round 23 Track C — Tokyo Bay Metropolis Scenario', () => {
     expect(reloaded.state.towns.length).toBe(game.state.towns.length);
     expect(reloaded.state.stations.length).toBe(game.state.stations.length);
     expect(reloaded.state.vehicles.length).toBe(game.state.vehicles.length);
-    expect(reloaded.state.goals.items.length).toBe(5);
+    expect(reloaded.state.goals.items.length).toBe(4);
 
     for (let t = 0; t < 40; t++) reloaded.step();
 
     expect(reloaded.state.tick).toBe(80);
     expect(reloaded.state.vehicles.filter((v) => v.lost || v.state === 'lost').length).toBe(0);
     expect(getFreightBridgeStats(reloaded.state).bridgedStations).toBeGreaterThan(0);
-    expect(getTrafficPurposeSummary(reloaded.state).uselessCount).toBe(0);
   });
 });

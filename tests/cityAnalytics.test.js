@@ -83,10 +83,7 @@ describe('cityAnalytics simulation', () => {
     expect(onCadence.month).toBe(0);
     expect(onCadence.treasury).toBe(500000);
     expect(onCadence.profit).toBe(24000);
-    expect(onCadence.modeSharePct).toBe(40);
-    expect(onCadence.trafficFlowPct).toBe(78);
     expect(onCadence.freightDelivered).toBe(120);
-    expect(onCadence.activeCars).toBe(3);
     expect(onCadence.population).toBe(2000);
     expect(typeof onCadence.happiness).toBe('number');
     expect(onCadence.happiness).toBeGreaterThanOrEqual(0);
@@ -149,10 +146,7 @@ describe('cityAnalytics simulation', () => {
     expect(hist.latest.tick).toBe(480);
     expect(hist.deltas.treasury).toBe(75000);
     expect(hist.deltas.profit).toBe(6000);
-    expect(hist.deltas.modeSharePct).toBe(15);
-    expect(hist.deltas.trafficFlowPct).toBe(7);
     expect(hist.deltas.freightDelivered).toBe(75);
-    expect(hist.deltas.activeCars).toBe(2);
     expect(hist.deltas.population).toBe(150);
   });
 
@@ -295,7 +289,7 @@ function withFakeDom(fn) {
 }
 
 describe('openCityAnalyticsWindow UI', () => {
-  test('opens window, renders 5 SVG trend charts, and triggers Auto-Space Bunched Lines', () => {
+  test('opens window, renders 3 SVG trend charts, and triggers Auto-Space Bunched Lines', () => {
     withFakeDom(() => {
       const state = makeState({ tick: 240 });
       recordCityAnalyticsSample(state);
@@ -338,14 +332,12 @@ describe('openCityAnalyticsWindow UI', () => {
       const text = body.textContent;
       expect(text).toContain('Treasury');
       expect(text).toContain('City Happiness %');
-      expect(text).toContain('Transit Mode Share %');
-      expect(text).toContain('Traffic Flow %');
       expect(text).toContain('Freight Delivered');
       expect(text).toContain('Line Health & Headway Inspector');
       expect(text).toContain('No active transit lines');
 
       const svgHolders = body.findAll((n) => n.innerHTML.includes('<svg viewBox="0 0 220 48"'));
-      expect(svgHolders.length).toBe(5);
+      expect(svgHolders.length).toBe(3); // treasury, happiness, freight
 
       const btn = body.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Auto-Space Bunched Lines')[0];
       expect(btn).toBeTruthy();

@@ -121,10 +121,11 @@ describe('Command Palette (Ctrl+K)', () => {
     const winTitles = items.filter((it) => it.category === 'Window').map((it) => it.title);
     expect(winTitles).toEqual([
       'Analytics',
+      'Customs & Trade', // R12 Trade window
+      'State Budget', // R13 Budget window
       'Supply & Tech',
       'Parallel Workers',
       'Construction Hub',
-      'Traffic',
       'Goals',
       'Finances',
       'Vehicles',
@@ -132,7 +133,7 @@ describe('Command Palette (Ctrl+K)', () => {
 
     // 2. Minimap Lenses
     const lensTitles = items.filter((it) => it.category === 'Lens').map((it) => it.title);
-    expect(lensTitles).toEqual(['Map', 'Metro', 'Traffic', 'Zones', 'Env']);
+    expect(lensTitles).toEqual(['Map', 'Metro', 'Zones', 'Env']);
 
     // 3. All CITY_BUILDINGS
     const bldgItems = items.filter((it) => it.category === 'Building');
@@ -173,10 +174,13 @@ describe('Command Palette (Ctrl+K)', () => {
     // Default empty query respects limit
     expect(filterCommandItems(items, '', 5).length).toBe(5);
 
-    // Exact match 'Traffic' beats substring/keyword matches
-    const trafficRes = filterCommandItems(items, 'traffic');
-    expect(trafficRes[0].title).toBe('Traffic');
-    expect(trafficRes[1].title).toBe('Traffic');
+    // The Traffic window and Traffic lens were removed with the private-car simulation
+    expect(items.some((it) => it.title === 'Traffic')).toBe(false);
+    expect(filterCommandItems(items, 'traffic').some((it) => it.title === 'Traffic')).toBe(false);
+
+    // Exact match 'Metro' ranks first
+    const metroRes = filterCommandItems(items, 'metro');
+    expect(metroRes[0].title).toBe('Metro');
 
     // Exact match 'Env' ranks first
     const envRes = filterCommandItems(items, 'env');

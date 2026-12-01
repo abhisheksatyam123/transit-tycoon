@@ -2,11 +2,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  carScene, busScene, trolleyScene, tramScene, truckScene, vehicleScene,
+  carScene, busScene, trolleyScene, tramScene, truckScene, vehicleScene, engineScene, metroScene, wagonScene,
+  truckBodyFor, semiSectionScene,
   vectorCarSprite, vectorVehicleSprite, vehicleStyle, setVehicleStyle, vehicleSvgReady,
 } from '../js/renderer/svg/vehicleSvg.js';
 import { CAR_TYPES, CAR_PALETTE } from '../js/renderer/sprites/cars.js';
 import { setCargoColorMap } from '../js/renderer/sprites/cargoColors.js';
+import { ALL_VEHICLE_MODELS } from '../js/config/vehicles.js';
+import { shade } from '../js/renderer/palette.js';
 
 setCargoColorMap({ COAL: '#26262b', WOOD: '#8b5a2b' });
 
@@ -111,13 +114,45 @@ describe('vehicleSvg buses / trolleys / trams / trucks', () => {
       truckScene(2, 'box', 'WOOD', 1, '#1e6fd9').items, 'cargo colour changes the body stripe');
   });
 
-  test('vehicleScene covers bus/tram/truck and leaves rail classic', () => {
-    assert.equal(vehicleScene('loco', 2, '', 0, { modelId: 'eng_puffer' }), null);
-    assert.equal(vehicleScene('wagon', 2, 'COAL', 1, { modelId: 'wag_hopper' }), null);
+  test('vehicleScene covers bus/tram/truck and rail', () => {
+    assert.equal(vehicleScene('loco', 2, '', 0, { modelId: 'eng_puffer' }).kind, 'loco');
+    assert.equal(vehicleScene('wagon', 2, 'COAL', 1, { modelId: 'wag_hopper' }).kind, 'wagon');
+    assert.equal(vehicleScene('ship', 2, '', 0, { modelId: 'shp_ferry' }), null, 'ships stay classic');
     assert.equal(vehicleScene('bus', 2, '', 0, { modelId: 'bus_city' }).kind, 'bus');
     assert.equal(vehicleScene('bus', 2, '', 0, { modelId: 'tram_electric', roadType: 'tram' }).kind, 'tram');
     assert.equal(vehicleScene('bus', 2, '', 0, { modelId: 'bus_city', livery: 'trolley' }).kind, 'bus');
     assert.equal(vehicleScene('truck', 2, 'COAL', 1, { modelId: 'trk_bulk' }).kind, 'truck');
+  });
+});
+
+describe('vehicleSvg rail vehicles', () => {
+  const FAMILIES = ['steam_small', 'steam_big', 'diesel', 'electric', 'hst'];
+  const CARGOS = ['PASS', 'MAIL', 'OIL', 'WOOD', 'STEL', 'LVST', 'GOOD', 'GRAI', 'COAL', 'IORE'];
+
+  test('every engine family renders a bounded scene in all 4 directions and variants', () => {
+    for (const fam of FAMILIES) for (const dir of DIRS) for (const v of [0, 1]) {
+      const sc = engineScene(dir, fam, v);
+      assert.ok(sc.items.length > 20, `${fam} dir ${dir} has faces`);
+      assertInside(sc);
+    }
+    assert.notDeepEqual(engineScene(2, 'diesel', 0).items, engineScene(2, 'diesel', 1).items, 'variant changes the livery');
+    assert.notDeepEqual(engineScene(2, 'diesel', 0).items, engineScene(8, 'diesel', 0).items, 'cab end follows travel direction');
+  });
+
+  test('every wagon cargo renders a bounded scene; load height follows fill', () => {
+    for (const c of CARGOS) for (const dir of DIRS) for (const f of [0, 0.5, 1]) assertInside(wagonScene(dir, c, f));
+    assert.ok(wagonScene(2, 'COAL', 1).items.length > wagonScene(2, 'COAL', 0).items.length, 'loaded hopper shows cargo');
+    assert.notDeepEqual(wagonScene(2, 'WOOD', 0.25).items, wagonScene(2, 'WOOD', 1).items);
+  });
+
+  test('metro cars carry the line colour; the lead car has a cab', () => {
+    for (const dir of DIRS) { assertInside(metroScene(dir, '#16a34a', true)); assertInside(metroScene(dir, null, false)); }
+    const green = metroScene(2, '#16a34a', false);
+    assert.notEqual(JSON.stringify(green.items), JSON.stringify(metroScene(2, '#dc2626', false).items), 'line colour changes the stripe');
+    assert.equal(JSON.stringify(metroScene(2, 'bogus', false).items), JSON.stringify(metroScene(2, '#dc2626', false).items), 'invalid colour falls back to red');
+    assert.ok(metroScene(2, '#16a34a', true).items.length > green.items.length, 'lead car adds the cab');
+    assert.equal(vehicleScene('loco', 2, '', 0, { kind: 'train', metroLine: 'L1', livery: '#16a34a' }).items.length,
+      metroScene(2, '#16a34a', true).items.length, 'metro trains route to metroScene');
   });
 });
 
@@ -138,5 +173,76 @@ describe('vehicleSvg style switch and classic fallback', () => {
     // unknown values fall back to vector
     setVehicleStyle('nonsense');
     assert.equal(vehicleStyle(), 'vector');
+  });
+});
+
+describe('vehicleSvg bus / truck / tram models', () => {
+  const ROAD = ALL_VEHICLE_MODELS.filter((m) => m.kind === 'bus' || m.kind === 'truck' || m.kind === 'tram');
+  const infoFor = (m) => ({ modelId: m.id, id: 3, kind: 'road', roadType: m.kind === 'truck' ? 'road' : m.kind, ownerId: null });
+  const partFor = (m) => (m.kind === 'truck' ? 'truck' : 'bus');
+  const sig = (sc) => sc.items.map((it) => it.d).join('|');
+  const width = (sc) => { const xs = coords(sc).map(([x]) => x); return Math.max(...xs) - Math.min(...xs); };
+
+  test('every road model renders a bounded scene in all 4 directions (each section of articulated models)', () => {
+    assert.ok(ROAD.length > 40);
+    for (const m of ROAD) {
+      const n = m.parts && m.parts.length > 1 ? m.parts.length : 1;
+      for (const dir of DIRS) for (let k = 0; k < n; k++) {
+        const sc = vehicleScene(partFor(m), dir, (m.cargos || ['PASS'])[0], 1, infoFor(m), undefined, n > 1 ? k : undefined);
+        assert.ok(sc && sc.items.length > 10, `${m.id} dir ${dir} part ${k}`);
+        assertInside(sc);
+      }
+    }
+  });
+
+  test('every truck model has its own body (no blind cargo fallback)', () => {
+    for (const m of ROAD.filter((x) => x.kind === 'truck')) {
+      if (m.id === 'trk_heavy') continue; // carries several cargos: body follows the load
+      // a mapped model keeps its body whatever the cargo argument (unmapped ids would follow the cargo)
+      assert.equal(truckBodyFor(m.id, 'OIL'), truckBodyFor(m.id, 'WOOD'), m.id);
+    }
+    assert.equal(truckBodyFor('trk_food', 'FOOD'), 'reefer');
+    assert.equal(truckBodyFor('trk_concrete_mixer', 'BMAT'), 'mixer');
+    assert.equal(truckBodyFor('trk_container_semi', 'GOOD'), 'container');
+    assert.equal(truckBodyFor('trk_heavy', 'WOOD'), 'logs');
+    assert.equal(truckBodyFor('trk_heavy', 'STEL'), 'flat');
+    assert.equal(truckBodyFor('trk_unknown', 'OIL'), 'tank');
+  });
+
+  test('later bus models no longer reuse the 1920s omnibus', () => {
+    const at = (id) => sig(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id, kind: 'bus' })));
+    const city = at('bus_city');
+    for (const id of ['bus_modern', 'bus_minishuttle', 'bus_doubledecker', 'bus_lowfloor_ev', 'bus_hydrogen', 'bus_express_coach']) {
+      assert.notEqual(at(id), city, id);
+    }
+    // double-decker is taller than the city bus, the midibus shorter
+    const h = (id) => { const ys = coords(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id, kind: 'bus' }))).map(([, y]) => y); return Math.max(...ys) - Math.min(...ys); };
+    assert.ok(h('bus_doubledecker') > h('bus_city') + 3);
+    assert.ok(width(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_minishuttle', kind: 'bus' }))) < width(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_city', kind: 'bus' }))));
+  });
+
+  test('articulated segments draw one section each, not the whole vehicle', () => {
+    for (const id of ['bus_artic', 'tram_artic', 'trk_artic']) {
+      const m = ALL_VEHICLE_MODELS.find((x) => x.id === id);
+      const head = vehicleScene(partFor(m), 2, (m.cargos || ['PASS'])[0], 1, infoFor(m), undefined, 0);
+      const tail = vehicleScene(partFor(m), 2, (m.cargos || ['PASS'])[0], 1, infoFor(m), undefined, 1);
+      assert.notEqual(sig(head), sig(tail), `${id}: head and tail sections differ`);
+    }
+    // the lorry: tractor unit and a separate trailer
+    const tractor = semiSectionScene(2, 0, 2, 0.25, 'COAL', 1, '#1e6fd9');
+    const trailer = semiSectionScene(2, 1, 2, 0.25, 'COAL', 1, '#1e6fd9');
+    const cabEdge = shade('#1e6fd9', 0.5); // cab faces are outlined one shade below the paint
+    assert.ok(tractor.items.some((it) => it.stroke === cabEdge), 'tractor carries the cab paint');
+    assert.ok(!trailer.items.some((it) => it.stroke === cabEdge), 'trailer has no cab');
+    assert.ok(width(trailer) > width(tractor));
+  });
+
+  test('cargo load shows on new truck bodies (fill 0 vs 1 differ)', () => {
+    for (const body of ['covered', 'crates', 'reefer', 'mixer', 'dumper', 'armoured', 'van']) {
+      assertInside(truckScene(2, body, 'COAL', 1, '#1e6fd9'));
+      assertInside(truckScene(8, body, 'COAL', 0, '#1e6fd9'));
+    }
+    assert.notEqual(sig(truckScene(2, 'crates', 'FRUIT', 1, '#b91c1c')), sig(truckScene(2, 'crates', 'FRUIT', 0, '#b91c1c')));
+    assert.notEqual(sig(truckScene(2, 'dumper', 'IORE', 1, '#b91c1c')), sig(truckScene(2, 'dumper', 'IORE', 0, '#b91c1c')));
   });
 });

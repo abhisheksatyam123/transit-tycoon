@@ -4,27 +4,19 @@
  * Exercises a 600-tick deterministic Moscow simulation with:
  *  - `miniMoscow` scenario & `seedMoscowEcosystem(game)`
  *  - Dynamic city events enabled (`state.settings.cityEvents = true`)
- *  - `AsyncTrafficRouter(createSimWorkerPool())` with periodic `prefetchTownRoutes(game.state, 12)` every 120 ticks
  *  - Mid-run headway unbunching via `game.autoSpaceAllBunchedLines()` at tick 300
- *  - Production memory/state guardrails, zero lost vehicles, zero useless traffic,
- *    active freight bridge, save/load round-trip at tick 600 + 24 post-reload ticks,
- *    and clean worker pool termination in `finally`.
+ *  - Production memory/state guardrails, zero lost vehicles,
+ *    active freight bridge, save/load round-trip at tick 600 + 24 post-reload ticks.
  */
 import '../js/simulation/scenarios/moscowData.js';
 import { describe, test, expect } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { buildScenario } from '../js/simulation/scenarios/index.js';
 import { seedMoscowEcosystem } from '../js/simulation/scenarios/moscowEcosystem.js';
-import { getTrafficPurposeSummary } from '../js/simulation/purposefulTraffic.js';
 import { getFreightBridgeStats } from '../js/simulation/supplyFreightBridge.js';
-import { setExternalRouteCache, resetExternalRouteCacheStats } from '../js/simulation/trafficRouting.js';
-import { createSimWorkerPool } from '../js/workers/simPool.js';
-import { AsyncTrafficRouter } from '../js/workers/trafficRouteQueue.js';
 import { miniMoscow } from './fixtures/miniMoscow.js';
 
 const SOAK_TICKS = 600;
-const PREFETCH_INTERVAL = 120;
-const PREFETCH_MAX_REQUESTS = 12;
 const AUTOSPACE_TICK = 300;
 const POST_RELOAD_TICKS = 24;
 
@@ -62,32 +54,17 @@ function buildSeededMoscowGridGame(width = 128, height = 128, seed = 42) {
 async function runMoscowSoak(game) {
   game.state.settings.cityEvents = true;
 
-  const pool = createSimWorkerPool();
-  const router = new AsyncTrafficRouter(pool);
-
-  setExternalRouteCache((sx, sy, gx, gy, tick) =>
-    router.getCachedRoute(sx, sy, gx, gy, tick),
-  );
-  resetExternalRouteCacheStats();
-
-  try {
-    let prefetchBatches = 0;
+  {
     let autoSpaceResult = null;
 
     for (let t = 1; t <= SOAK_TICKS; t++) {
       game.step();
-
-      if (t % PREFETCH_INTERVAL === 0) {
-        await router.prefetchTownRoutes(game.state, PREFETCH_MAX_REQUESTS);
-        prefetchBatches += 1;
-      }
 
       if (t === AUTOSPACE_TICK) {
         autoSpaceResult = game.autoSpaceAllBunchedLines();
       }
     }
 
-    expect(prefetchBatches).toBe(SOAK_TICKS / PREFETCH_INTERVAL);
     expect(autoSpaceResult).not.toBeNull();
     expect(autoSpaceResult.ok).toBe(true);
 
@@ -101,18 +78,10 @@ async function runMoscowSoak(game) {
     expect(Array.isArray(game.state.cityEvents.history)).toBe(true);
     expect(game.state.cityEvents.history.length).toBeLessThanOrEqual(20);
 
-    // 3. AsyncTrafficRouter cache bounded (<= 512)
-    const routerStats = router.getStats();
-    expect(routerStats.routesCached).toBeLessThanOrEqual(512);
-
     // 4. Zero lost vehicles (check both `.lost` flag and `.state === 'lost'`)
     expect(game.state.vehicles.length).toBeGreaterThan(0);
     expect(game.state.vehicles.filter((v) => v.lost).length).toBe(0);
     expect(game.state.vehicles.filter((v) => v.state === 'lost').length).toBe(0);
-
-    // 5. Purposeful traffic integrity: zero useless trips
-    const purposeSummary = getTrafficPurposeSummary(game.state);
-    expect(purposeSummary.uselessCount).toBe(0);
 
     // 6. Freight bridge active
     const freightStats = getFreightBridgeStats(game.state);
@@ -132,11 +101,7 @@ async function runMoscowSoak(game) {
     expect(reloaded.state.tick).toBe(game.state.tick + POST_RELOAD_TICKS);
     expect(reloaded.state.vehicles.filter((v) => v.lost).length).toBe(0);
     expect(reloaded.state.vehicles.filter((v) => v.state === 'lost').length).toBe(0);
-    expect(getTrafficPurposeSummary(reloaded.state).uselessCount).toBe(0);
     expect(getFreightBridgeStats(reloaded.state).bridgedStations).toBeGreaterThan(0);
-  } finally {
-    setExternalRouteCache(null);
-    await pool.terminate();
   }
 }
 

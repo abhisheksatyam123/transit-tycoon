@@ -196,7 +196,7 @@ describe('seedMoscowStarterZones', () => {
 });
 
 describe('enableMoscowModernSystems', () => {
-  test('enables contracts, rushHourTraffic, trafficEnvironment and selects industrial_metallurgy', () => {
+  test('enables contracts and selects industrial_metallurgy', () => {
     const state = makeMoscowGridState();
     const log = [];
 
@@ -205,13 +205,10 @@ describe('enableMoscowModernSystems', () => {
     expect(res).toEqual({
       activeTechId: MOSCOW_STARTER_TECH_ID,
       contractsEnabled: true,
-      rushHourEnabled: true,
     });
     expect(res.activeTechId).toBe('industrial_metallurgy');
     expect(state.research?.activeTechId).toBe('industrial_metallurgy');
     expect(getSetting(state, 'contracts')).toBe(true);
-    expect(getSetting(state, 'rushHourTraffic')).toBe(true);
-    expect(getSetting(state, 'trafficEnvironment')).toBe(true);
     expect(log.length).toBe(1);
     expect(log[0]).toContain('industrial_metallurgy');
 
@@ -227,7 +224,6 @@ describe('enableMoscowModernSystems', () => {
     expect(enableMoscowModernSystems(null, [])).toEqual({
       activeTechId: null,
       contractsEnabled: false,
-      rushHourEnabled: false,
     });
   });
 });
@@ -293,8 +289,6 @@ describe('miniMoscow integration', () => {
     expect(getZoneSummary(state).R + getZoneSummary(state).C + getZoneSummary(state).I).toBeGreaterThan(0);
     expect(state.research?.activeTechId).toBe('industrial_metallurgy');
     expect(getSetting(state, 'contracts')).toBe(true);
-    expect(getSetting(state, 'rushHourTraffic')).toBe(true);
-    expect(getSetting(state, 'trafficEnvironment')).toBe(true);
 
     // Verify Moscow freight rail shuttle was built and bridged on day 1 with 0 lost vehicles
     const rail = state.scenarioMeta?.freightRail;

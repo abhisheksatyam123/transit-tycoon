@@ -147,7 +147,7 @@ const ids = QUICK_START_STEPS.map((s) => s.id);
 describe('Quick-Start Onboarding Checklist', () => {
   test('exports storage key and a well-defined beginner flow with labels and hints', () => {
     expect(QUICK_START_STORAGE_KEY).toBe('tt.quickStart.v1');
-    expect(QUICK_START_STEPS).toHaveLength(7);
+    expect(QUICK_START_STEPS).toHaveLength(8);
     expect(ids).toEqual([
       'build_track',
       'build_station',
@@ -155,6 +155,7 @@ describe('Quick-Start Onboarding Checklist', () => {
       'buy_vehicle',
       'set_orders',
       'first_income',
+      'build_civic',
       'open_palette',
     ]);
     for (const step of QUICK_START_STEPS) {
@@ -207,6 +208,15 @@ describe('Quick-Start Onboarding Checklist', () => {
     state.company.ledger.history.push({ income: 40, expenses: 10 });
     expect(detectCompletedSteps({ state })).toContain('first_income');
 
+    // Civic buildings: scenario-seeded free buildings (cost 0) and non-civic buildings do not count; player-placed civic does.
+    state.cityBuildings = [
+      { id: 7, buildingId: 'clinic', category: 'civic', cost: 0 },
+      { id: 8, buildingId: 'cottage', category: 'residential', cost: 1200 },
+    ];
+    expect(detectCompletedSteps({ state })).not.toContain('build_civic');
+    state.cityBuildings.push({ id: 9, buildingId: 'clinic', category: 'civic', cost: 8500 });
+    expect(detectCompletedSteps({ state })).toContain('build_civic');
+
     // The manual palette step is never auto-detected.
     expect(detectCompletedSteps({ state })).not.toContain('open_palette');
   });
@@ -217,7 +227,7 @@ describe('Quick-Start Onboarding Checklist', () => {
       const app = makeMockApp(state);
       const guide = createQuickStartGuide(app, makeMockEl('main'));
       const buttons = findAll(guide.el, (n) => n.dataset && typeof n.dataset.stepId === 'string');
-      expect(buttons).toHaveLength(7);
+      expect(buttons).toHaveLength(8);
 
       // Build steps select the matching tool but do NOT claim completion.
       buttons[0].click();
@@ -246,8 +256,13 @@ describe('Quick-Start Onboarding Checklist', () => {
       buttons[5].click();
       expect(app.calls.opened).toContainEqual({ name: 'finances', arg: undefined });
 
-      // Palette opens and is the one manual step.
+      // Civic step opens Construction Hub on City & Civic filtered to civic, without self-completing.
       buttons[6].click();
+      expect(app.calls.opened).toContainEqual({ name: 'construction', arg: { tab: 'city', bldgCat: 'civic' } });
+      expect(guide.getProgress().completed).not.toContain('build_civic');
+
+      // Palette opens and is the one manual step.
+      buttons[7].click();
       expect(app.calls.paletteOpened).toBe(1);
       expect(guide.getProgress().completed).toContain('open_palette');
       expect(guide.getProgress().count).toBe(2);
@@ -260,7 +275,7 @@ describe('Quick-Start Onboarding Checklist', () => {
       const app = makeMockApp(state);
       const guide = createQuickStartGuide(app, makeMockEl('main'));
 
-      expect(guide.getProgress()).toMatchObject({ count: 0, total: 7, percent: 0 });
+      expect(guide.getProgress()).toMatchObject({ count: 0, total: 8, percent: 0 });
 
       state.map.tiles[0] = { road: 2, owner: 'company' };
       guide.refresh(true);
@@ -271,21 +286,23 @@ describe('Quick-Start Onboarding Checklist', () => {
       state.depots.push({ id: 2, kind: 'road' });
       state.vehicles.push({ id: 3, orders: [{ stationId: 1 }, { stationId: 4 }] });
       state.company.ledger.current.income = 55;
+      state.cityBuildings = [{ id: 4, buildingId: 'clinic', category: 'civic', cost: 8500 }];
       guide.refresh(true);
 
       expect(new Set(guide.getProgress().completed)).toEqual(new Set([
-        'build_track', 'build_station', 'build_depot', 'buy_vehicle', 'set_orders', 'first_income',
+        'build_track', 'build_station', 'build_depot', 'buy_vehicle', 'set_orders', 'first_income', 'build_civic',
       ]));
-      expect(guide.getProgress().count).toBe(6);
-      expect(guide.getProgress().percent).toBe(86);
+      expect(guide.getProgress().count).toBe(7);
+      expect(guide.getProgress().percent).toBe(88);
 
       const saved = JSON.parse(globalThis.localStorage.getItem(QUICK_START_STORAGE_KEY));
       expect(saved.completed).toContain('first_income');
+      expect(saved.completed).toContain('build_civic');
       expect(saved.dismissed).toBe(false);
 
       // Polling is throttled unless forced (same state + no force = no work/no throw).
       guide.refresh();
-      expect(guide.getProgress().count).toBe(6);
+      expect(guide.getProgress().count).toBe(7);
     });
   });
 
@@ -350,7 +367,7 @@ describe('Quick-Start Onboarding Checklist', () => {
     });
   });
 
-  test('auto-collapses with "Quick Start ✓" on 7/7, and dismiss/reset still work', () => {
+  test('auto-collapses with "Quick Start ✓" on 8/8, and dismiss/reset still work', () => {
     withMockEnv(() => {
       const host = makeMockEl('main');
       const guide = createQuickStartGuide(makeMockApp(), host);
@@ -359,12 +376,12 @@ describe('Quick-Start Onboarding Checklist', () => {
       const badgeEl = byClass(guide.el, 'qs-badge')[0];
       const titleEl = byClass(guide.el, 'qs-title')[0];
 
-      for (const step of QUICK_START_STEPS.slice(0, 6)) guide.markStep(step.id);
+      for (const step of QUICK_START_STEPS.slice(0, 7)) guide.markStep(step.id);
       expect(guide.getProgress().collapsed).toBe(false);
-      expect(badgeEl.textContent).toBe('6 / 7');
+      expect(badgeEl.textContent).toBe('7 / 8');
 
-      guide.markStep(QUICK_START_STEPS[6].id);
-      expect(guide.getProgress()).toMatchObject({ count: 7, total: 7, percent: 100, collapsed: true });
+      guide.markStep(QUICK_START_STEPS[7].id);
+      expect(guide.getProgress()).toMatchObject({ count: 8, total: 8, percent: 100, collapsed: true });
       expect(bodyEl.style.display).toBe('none');
       expect(guide.el.classList.contains('is-complete')).toBe(true);
       expect(badgeEl.textContent).toBe('Quick Start ✓');
@@ -380,7 +397,7 @@ describe('Quick-Start Onboarding Checklist', () => {
       guide.reset();
       expect(guide.getProgress()).toMatchObject({ count: 0, dismissed: false, collapsed: false });
       expect(bodyEl.style.display).toBe('');
-      expect(badgeEl.textContent).toBe('0 / 7');
+      expect(badgeEl.textContent).toBe('0 / 8');
       expect(titleEl.style.display).toBe('');
     });
   });
@@ -389,10 +406,10 @@ describe('Quick-Start Onboarding Checklist', () => {
     withMockEnv(() => {
       const guide = createQuickStartGuide(makeMockApp(), makeMockEl('main'));
       const hints = byClass(guide.el, 'qs-hint');
-      expect(hints).toHaveLength(7);
+      expect(hints).toHaveLength(8);
       for (const hint of hints) expect(hint.textContent.length).toBeGreaterThan(10);
       const textEls = byClass(guide.el, 'qs-text');
-      expect(textEls).toHaveLength(7);
+      expect(textEls).toHaveLength(8);
     });
   });
 

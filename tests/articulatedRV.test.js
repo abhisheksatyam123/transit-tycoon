@@ -131,6 +131,8 @@ describe('articulated segments and occupancy', () => {
     expect(segs[0].x).toBe(16);
     expect(segs[1].x).toBeLessThan(segs[0].x);
     expect(segs[0].x - segs[1].x).toBeCloseTo(MODEL_BY_ID.bus_artic.parts[0].length / 2 + MODEL_BY_ID.bus_artic.parts[1].length / 2, 9);
+    // part index lets the renderer draw each section (front body / rear body), not the whole bus twice
+    expect(segs.map((s) => s.artic)).toEqual([0, 1]);
   });
 
   test('loaded fill is distributed over the parts head first', () => {

@@ -108,10 +108,7 @@ describe('analyticsExport', () => {
       'treasury',
       'profit',
       'happiness',
-      'modeSharePct',
-      'trafficFlowPct',
       'freightDelivered',
-      'activeCars',
       'population',
     ]);
   });
@@ -157,17 +154,14 @@ describe('analyticsExport', () => {
     expect(row1.length).toBe(CSV_COLUMNS.length);
     expect(row2.length).toBe(CSV_COLUMNS.length);
 
-    // Verify tick, year, month, treasury, profit, modeSharePct, trafficFlowPct, freightDelivered, activeCars, population
+    // Verify tick, year, month, treasury, profit, happiness, freightDelivered, population
     expect(row1[0]).toBe('0');
     expect(row1[1]).toBe('2026');
     expect(row1[2]).toBe('0');
     expect(row1[3]).toBe('500000');
     expect(row1[4]).toBe('35000');
-    expect(row1[6]).toBe('55');
-    expect(row1[7]).toBe('82');
-    expect(row1[8]).toBe('310');
-    expect(row1[9]).toBe('4');
-    expect(row1[10]).toBe('5000');
+    expect(row1[6]).toBe('310');
+    expect(row1[7]).toBe('5000');
 
     expect(row2[0]).toBe('240');
     expect(row2[1]).toBe('2026');

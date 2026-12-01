@@ -188,10 +188,8 @@ describe('Parallel City Workers UI window (simWorkers)', () => {
           benchmarkStateArg = state;
           return {
             envMs: 4.25,
-            routeMs: 6.75,
             totalMs: 11.0,
             tilesProcessed: 4096,
-            routesSolved: 240,
           };
         },
       },
@@ -228,10 +226,8 @@ describe('Parallel City Workers UI window (simWorkers)', () => {
     expect(benchmarkStateArg).toBe(mockState);
     const afterBenchText = win.body.textContent;
     expect(afterBenchText).toContain('4.25 ms');
-    expect(afterBenchText).toContain('6.75 ms');
     expect(afterBenchText).toContain('11.00 ms');
     expect(afterBenchText).toContain('4,096');
-    expect(afterBenchText).toContain('240');
   });
 
   test('displays Single-Thread Fallback badge when pool runs in fallback mode', () => {

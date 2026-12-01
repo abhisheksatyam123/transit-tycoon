@@ -216,42 +216,7 @@ describe('livingCity renderer layer', () => {
     expect(ctx.fills.length).toBe(0);
   });
 
-  test('renders ambient pedestrians around parks, malls, and universities and advances coordinates deterministically', () => {
-    const game = makeMockGame(32, 32, 0);
-    addCityBuilding(game, 'civic_park', 5, 5, 2, 2, 3);
-    addCityBuilding(game, 'university', 12, 5, 3, 2, 3);
-    addCityBuilding(game, 'shopping_mall', 5, 12, 2, 2, 3);
-
-    const range = { x0: 0, y0: 0, x1: 25, y1: 25 };
-    const before = JSON.stringify(game.state);
-
-    const ctx0 = makeMockCtx();
-    drawLivingCity(ctx0, game, flatHeights, range);
-
-    // Each pedestrian draws 3 arcs (shadow, body, head)
-    expect(ctx0.arcs.length).toBeGreaterThanOrEqual(3 * 12);
-
-    // Zero state mutation
-    expect(JSON.stringify(game.state)).toBe(before);
-
-    // Same tick produces identical arc coordinates
-    const ctx0Repeat = makeMockCtx();
-    drawLivingCity(ctx0Repeat, game, flatHeights, range);
-    expect(ctx0Repeat.arcs).toEqual(ctx0.arcs);
-
-    // Advancing tick shifts pedestrian positions along perimeters
-    game.state.tick = 18;
-    const ctx18 = makeMockCtx();
-    drawLivingCity(ctx18, game, flatHeights, range);
-
-    expect(ctx18.arcs.length).toBe(ctx0.arcs.length);
-    const moved = ctx18.arcs.some((a, idx) =>
-      Math.abs(a.x - ctx0.arcs[idx].x) > 0.01 || Math.abs(a.y - ctx0.arcs[idx].y) > 0.01
-    );
-    expect(moved).toBe(true);
-  });
-
-  test('supports tile-only fixtures when state.cityBuildings is absent and never mutates state', () => {
+  test('draws tile-only fixtures when state.cityBuildings is absent without mutating state', () => {
     const game = makeMockGame(24, 24, 12);
     delete game.state.cityBuildings;
     game.tile(6, 6).building = {
@@ -269,7 +234,6 @@ describe('livingCity renderer layer', () => {
     const ctx = makeMockCtx();
     drawLivingCity(ctx, game, flatHeights, { x0: 0, y0: 0, x1: 15, y1: 15 });
 
-    expect(ctx.arcs.length).toBeGreaterThanOrEqual(9);
     expect(JSON.stringify(game.state)).toBe(before);
   });
 });

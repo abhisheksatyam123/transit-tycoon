@@ -7,6 +7,7 @@ import { GOALS, evaluateGoals, goalSnapshot, noteDelivery, rollGoalMonth, makeSt
 import { tickDate } from '../js/simulation/loco/gameLoop.js';
 import * as CompanyManager from '../js/simulation/loco/companyManager.js';
 import { parseState } from '../js/simulation/save.js';
+import { RANDOM_GOALS } from '../js/simulation/randomGoals.js';
 
 const scenarioGame = () => {
   const g = Game.create({ seed: 3, width: 40, height: 40 });
@@ -19,9 +20,9 @@ describe('goals: random worlds and setup', () => {
     const g = Game.create({ seed: 5 });
     expect(g.state.goals).toBeUndefined();
     expect(g.state.rgoals).toBeUndefined();
-    expect(g.goals().total).toBe(7);
+    expect(g.goals().total).toBe(RANDOM_GOALS.length);
     expect(g.state.goals).toBeUndefined();
-    expect(g.goals().goals.length).toBe(7);
+    expect(g.goals().goals.length).toBe(RANDOM_GOALS.length);
   });
 
   test('scenario games start at the first goal with the prebuilt fleet as baseline', () => {

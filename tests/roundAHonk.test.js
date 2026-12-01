@@ -170,7 +170,8 @@ describe('honk button (OpenTTD vehicle_gui honk)', () => {
     expect(FIXED_SHORTCUTS.some((a) => /honk/i.test(a.label || ''))).toBe(false);
     // Binding counts are the pre-change ones: this feature added no key at all.
     // 36 at the honk change; +5 later (contracts, construction, bottlenecks, environmentOverlay, undoBuild), none honk.
-    expect(HOTKEY_ACTIONS.length).toBe(41);
+    // -1 since: the Traffic window hotkey (win:traffic, key x) was removed with the private-car simulation.
+    expect(HOTKEY_ACTIONS.length).toBe(40);
     expect(READ_ONLY_HOTKEYS.length).toBe(25);
     expect(FIXED_SHORTCUTS.length).toBe(10);
     expect(HOTKEY_ACTIONS.find((a) => a.id === 'win:help').key).toBe('h');

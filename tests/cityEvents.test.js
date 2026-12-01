@@ -10,15 +10,16 @@
 import { test, expect, describe } from 'bun:test';
 import {
   CITY_EVENT_CATALOG,
+  CITY_EVENT_CHECK_INTERVAL,
+  CITY_EVENT_CHANCE_PERCENT,
   triggerCityEvent,
   tickCityEvents,
   getActiveCityEvent,
   getCityEventMultipliers,
 } from '../js/simulation/cityEvents.js';
 import { tickSupplyChain } from '../js/simulation/supplyChain.js';
-import { createTraffic, trafficTick } from '../js/simulation/traffic.js';
-import { CAR_SPEED } from '../js/config/traffic.js';
 import { DEFAULT_SETTINGS } from '../js/simulation/settings.js';
+import { TICKS_PER_DAY } from '../js/simulation/constants.js';
 import { unload } from '../js/simulation/orders.js';
 import { distributeTownCargo } from '../js/simulation/cargo.js';
 
@@ -45,7 +46,7 @@ describe('CITY_EVENT_CATALOG', () => {
         roadSpeedMul: 0.9,
         freightPayoutMul: 1.0,
         factoryOutputMul: 1.0,
-        durationTicks: 160,
+        durationTicks: 3 * TICKS_PER_DAY,
       },
       tech_expo: {
         name: 'International Tech Expo',
@@ -53,7 +54,7 @@ describe('CITY_EVENT_CATALOG', () => {
         roadSpeedMul: 0.95,
         freightPayoutMul: 1.15,
         factoryOutputMul: 1.25,
-        durationTicks: 200,
+        durationTicks: 10 * TICKS_PER_DAY,
       },
       heavy_blizzard: {
         name: 'Heavy Winter Blizzard',
@@ -61,7 +62,7 @@ describe('CITY_EVENT_CATALOG', () => {
         roadSpeedMul: 0.72,
         freightPayoutMul: 1.2,
         factoryOutputMul: 0.9,
-        durationTicks: 140,
+        durationTicks: 7 * TICKS_PER_DAY,
       },
       steel_boom: {
         name: 'Infrastructure Steel Boom',
@@ -69,7 +70,7 @@ describe('CITY_EVENT_CATALOG', () => {
         roadSpeedMul: 1.0,
         freightPayoutMul: 1.35,
         factoryOutputMul: 1.3,
-        durationTicks: 220,
+        durationTicks: 30 * TICKS_PER_DAY,
       },
       transit_festival: {
         name: 'City Transit Festival',
@@ -77,7 +78,7 @@ describe('CITY_EVENT_CATALOG', () => {
         roadSpeedMul: 1.05,
         freightPayoutMul: 1.1,
         factoryOutputMul: 1.0,
-        durationTicks: 180,
+        durationTicks: 5 * TICKS_PER_DAY,
       },
     };
 
@@ -119,8 +120,9 @@ describe('disabled / baseline determinism guard', () => {
   });
 
   test('tickCityEvents with opts.force runs even when settings.cityEvents is falsy', () => {
-    const state = makeState({ tick: 360, seed: 99, settings: {} });
-    const ev = tickCityEvents(state, { force: true });
+    const state = makeState({ tick: 0, seed: 99, settings: {} });
+    let ev = null;
+    for (let k = 1; k <= 24 && !ev; k++) { state.tick = k * CITY_EVENT_CHECK_INTERVAL; ev = tickCityEvents(state, { force: true }); }
     expect(ev).not.toBeNull();
     expect(state.cityEvents).toBeDefined();
     expect(state.cityEvents.active).toEqual(ev);
@@ -141,7 +143,7 @@ describe('triggerCityEvent and history cap', () => {
     expect(res.event.id).toBe('tech_expo');
     expect(res.event.name).toBe('International Tech Expo');
     expect(res.event.startTick).toBe(50);
-    expect(res.event.endTick).toBe(250);
+    expect(res.event.endTick).toBe(50 + 10 * TICKS_PER_DAY);
     expect(res.event.multipliers).toEqual({
       passengerDemandMul: 1.3,
       freightPayoutMul: 1.15,
@@ -171,9 +173,10 @@ describe('triggerCityEvent and history cap', () => {
 describe('expiry and multipliers', () => {
   test('event expires cleanly at endTick and multipliers return to 1.0', () => {
     const state = makeState({ tick: 100 });
-    triggerCityEvent(state, 'heavy_blizzard'); // duration 140 -> endTick 240
+    triggerCityEvent(state, 'heavy_blizzard'); // 7 days -> endTick 100 + 7 * TICKS_PER_DAY
+    const endTick = 100 + 7 * TICKS_PER_DAY;
 
-    state.tick = 239;
+    state.tick = endTick - 1;
     expect(getActiveCityEvent(state)?.id).toBe('heavy_blizzard');
     expect(getCityEventMultipliers(state)).toEqual({
       passengerDemandMul: 1.15,
@@ -183,7 +186,7 @@ describe('expiry and multipliers', () => {
     });
 
     // At exact endTick, getActiveCityEvent and getCityEventMultipliers already treat it as expired
-    state.tick = 240;
+    state.tick = endTick;
     expect(getActiveCityEvent(state)).toBeNull();
     expect(getCityEventMultipliers(state)).toEqual({
       passengerDemandMul: 1.0,
@@ -200,14 +203,15 @@ describe('expiry and multipliers', () => {
 });
 
 describe('deterministic auto-triggering via tickCityEvents', () => {
-  test('two identical states produce identical event timelines every 360 ticks', () => {
+  test('two identical states produce identical event timelines (monthly rolls)', () => {
     const stateA = makeState({ tick: 0, seed: 424242, settings: { cityEvents: true } });
     const stateB = makeState({ tick: 0, seed: 424242, settings: { cityEvents: true } });
 
     const seenA = [];
     const seenB = [];
 
-    for (let t = 0; t <= 1800; t += 20) {
+    // three game years in 20-tick steps (20 divides the monthly interval)
+    for (let t = 0; t <= 36 * CITY_EVENT_CHECK_INTERVAL; t += 20) {
       stateA.tick = t;
       stateB.tick = t;
       const a = tickCityEvents(stateA);
@@ -218,29 +222,135 @@ describe('deterministic auto-triggering via tickCityEvents', () => {
     }
 
     expect(seenA).toEqual(seenB);
+    // about CITY_EVENT_CHANCE_PERCENT of 36 monthly rolls start an event: occasional, not constant
     expect(seenA.length).toBeGreaterThanOrEqual(4);
-    // Triggers occur on 360-tick intervals starting at tick 360
-    expect(seenA[0].tick).toBe(360);
-    expect(seenA[1].tick).toBe(720);
-    expect(seenA[2].tick).toBe(1080);
-    expect(seenA[3].tick).toBe(1440);
+    expect(seenA.length).toBeLessThanOrEqual(30);
+    // events only start on the monthly roll, and never overlap
+    for (const e of seenA) expect(e.tick % CITY_EVENT_CHECK_INTERVAL).toBe(0);
+    for (let i = 1; i < seenA.length; i++) expect(seenA[i].tick).toBeGreaterThanOrEqual(seenA[i - 1].endTick);
     expect(stateA.cityEvents.history).toEqual(stateB.cityEvents.history);
   });
 
-  test('different seeds produce valid catalog events without Math.random', () => {
+  test('different seeds produce valid catalog events without Math.random, at roughly the configured chance', () => {
     const pickedIds = new Set();
-    for (let seed = 1; seed <= 50; seed++) {
-      const state = makeState({ tick: 360, seed, settings: { cityEvents: true } });
+    let fired = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const state = makeState({ tick: CITY_EVENT_CHECK_INTERVAL, seed, settings: { cityEvents: true } });
       const ev = tickCityEvents(state);
-      expect(ev).not.toBeNull();
+      if (!ev) continue;
+      fired++;
       pickedIds.add(ev.id);
+      expect(CITY_EVENT_CATALOG.some((c) => c.id === ev.id)).toBe(true);
     }
-    // Across 50 seeds, multiple distinct catalog events should be chosen
     expect(pickedIds.size).toBeGreaterThan(1);
+    expect(fired).toBeGreaterThan(200 * (CITY_EVENT_CHANCE_PERCENT - 15) / 100);
+    expect(fired).toBeLessThan(200 * (CITY_EVENT_CHANCE_PERCENT + 15) / 100);
+  });
+
+  test('no blizzard outside winter months', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const state = makeState({ tick: CITY_EVENT_CHECK_INTERVAL, seed, settings: { cityEvents: true }, date: { year: 1950, month: 6, day: 1 } });
+      const ev = tickCityEvents(state);
+      if (ev) expect(ev.id).not.toBe('heavy_blizzard');
+    }
+  });
+
+  test('a started event is announced in the news', () => {
+    let announced = null;
+    for (let seed = 1; seed <= 50 && !announced; seed++) {
+      const state = makeState({ tick: CITY_EVENT_CHECK_INTERVAL, seed, settings: { cityEvents: true }, date: { year: 1950, month: 0, day: 1 }, news: [] });
+      const ev = tickCityEvents(state);
+      if (ev) announced = { ev, news: state.news };
+    }
+    expect(announced).not.toBeNull();
+    expect(announced.news.length).toBe(1);
+    expect(announced.news[0].text).toContain(announced.ev.name);
+  });
+
+  test('no two consecutive history entries share an id over a 3-year run', () => {
+    for (const useForce of [false, true]) {
+      const state = makeState({
+        tick: 0,
+        seed: 424242,
+        settings: useForce ? {} : { cityEvents: true },
+      });
+      const opts = useForce ? { force: true } : undefined;
+      for (let t = 0; t <= 36 * CITY_EVENT_CHECK_INTERVAL; t += 20) {
+        state.tick = t;
+        tickCityEvents(state, opts);
+      }
+      const { history } = state.cityEvents;
+      expect(history.length).toBeGreaterThanOrEqual(4);
+      for (let i = 1; i < history.length; i++) {
+        expect(history[i].id).not.toBe(history[i - 1].id);
+      }
+    }
+  });
+
+  test('outside winter, heavy_blizzard is never chosen and selection is uniform over eligible events', () => {
+    const nonWinterIds = CITY_EVENT_CATALOG.filter((e) => e.id !== 'heavy_blizzard').map((e) => e.id);
+
+    // Without prior history: uniform across the 4 non-blizzard events (steel_boom is not ~2x)
+    const baseCounts = Object.fromEntries(nonWinterIds.map((id) => [id, 0]));
+    let baseTotal = 0;
+    for (let seed = 1; seed <= 2000; seed++) {
+      const state = makeState({
+        tick: CITY_EVENT_CHECK_INTERVAL,
+        seed,
+        settings: { cityEvents: true },
+        date: { year: 1950, month: 6, day: 1 },
+      });
+      const ev = tickCityEvents(state);
+      if (!ev) continue;
+      expect(ev.id).not.toBe('heavy_blizzard');
+      baseCounts[ev.id]++;
+      baseTotal++;
+    }
+    expect(baseTotal).toBeGreaterThan(500);
+    for (const id of nonWinterIds) {
+      const share = baseCounts[id] / baseTotal;
+      expect(share).toBeGreaterThan(0.18);
+      expect(share).toBeLessThan(0.32);
+    }
+
+    // With a previous event in history: uniform across the 3 remaining non-blizzard events
+    for (const prevId of nonWinterIds) {
+      const counts = Object.fromEntries(nonWinterIds.map((id) => [id, 0]));
+      let total = 0;
+      for (let seed = 1; seed <= 1500; seed++) {
+        const state = makeState({
+          tick: CITY_EVENT_CHECK_INTERVAL,
+          seed,
+          settings: { cityEvents: true },
+          date: { year: 1950, month: 6, day: 1 },
+          cityEvents: {
+            active: null,
+            history: [{ id: prevId }],
+            nextCheckTick: CITY_EVENT_CHECK_INTERVAL,
+          },
+        });
+        const ev = tickCityEvents(state);
+        if (!ev) continue;
+        expect(ev.id).not.toBe('heavy_blizzard');
+        expect(ev.id).not.toBe(prevId);
+        counts[ev.id]++;
+        total++;
+      }
+      expect(total).toBeGreaterThan(400);
+      for (const id of nonWinterIds) {
+        if (id === prevId) {
+          expect(counts[id]).toBe(0);
+        } else {
+          const share = counts[id] / total;
+          expect(share).toBeGreaterThan(0.25);
+          expect(share).toBeLessThan(0.42);
+        }
+      }
+    }
   });
 });
 
-describe('Round 22 Track A: Gameplay integration (supplyChain & traffic)', () => {
+describe('Round 22 Track A: Gameplay integration (supplyChain)', () => {
   test('steel_boom (factoryOutputMul = 1.3) increases tickSupplyChain output vs baseline', () => {
     const makeSupplyState = () => ({
       tick: 24,
@@ -273,79 +383,6 @@ describe('Round 22 Track A: Gameplay integration (supplyChain & traffic)', () =>
     expect(boomRes.produced.steel).toBe(5);
     expect(boomRes.produced.iron_ore).toBeGreaterThan(baseRes.produced.iron_ore);
     expect(boomRes.produced.steel).toBeGreaterThan(baseRes.produced.steel);
-  });
-
-  test('heavy_blizzard (roadSpeedMul = 0.72) reduces traffic car speed vs baseline', () => {
-    const makeRoadState = () => {
-      const width = 12;
-      const height = 4;
-      const tiles = [];
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const isRoad = y === 1 && x >= 1 && x <= 10;
-          tiles.push({
-            terrain: 'grass',
-            height: 1,
-            road: isRoad ? 1 : 0,
-          });
-        }
-      }
-      const state = {
-        tick: 10,
-        seed: 777,
-        settings: { townTraffic: true },
-        map: { width, height, tiles },
-        towns: [],
-        vehicles: [],
-        stations: [],
-      };
-      state.traffic = createTraffic(state);
-      // Place a single car on a straight horizontal road (row y=1, x=1..10)
-      const path = [];
-      for (let x = 1; x <= 10; x++) path.push(1 * width + x);
-      state.traffic.cars.push({
-        id: 1,
-        townId: 0,
-        path,
-        i: 0,
-        t: 0,
-        speed: CAR_SPEED,
-        wait: 0,
-        born: 10,
-        kind: 'car',
-        color: 0,
-        purpose: 'commute_work',
-      });
-      return state;
-    };
-
-    const baseState = makeRoadState();
-    const blizzardState = makeRoadState();
-    const trig = triggerCityEvent(blizzardState, 'heavy_blizzard');
-    expect(trig.ok).toBe(true);
-    expect(getCityEventMultipliers(blizzardState).roadSpeedMul).toBe(0.72);
-
-    // Advance 6 ticks so both cars settle onto their target speed
-    for (let step = 0; step < 6; step++) {
-      baseState.tick++;
-      blizzardState.tick++;
-      trafficTick({ state: baseState });
-      trafficTick({ state: blizzardState });
-    }
-
-    const baseCar = baseState.traffic.cars[0];
-    const blizzardCar = blizzardState.traffic.cars[0];
-    expect(baseCar).toBeDefined();
-    expect(blizzardCar).toBeDefined();
-
-    // Settled speed ratio should reflect roadSpeedMul = 0.72
-    expect(blizzardCar.speed).toBeLessThan(baseCar.speed);
-    expect(blizzardCar.speed / baseCar.speed).toBeCloseTo(0.72, 4);
-
-    // Total distance progressed under blizzard should be strictly lower than baseline
-    const baseDist = baseCar.i + baseCar.t;
-    const blizzardDist = blizzardCar.i + blizzardCar.t;
-    expect(blizzardDist).toBeLessThan(baseDist);
   });
 });
 

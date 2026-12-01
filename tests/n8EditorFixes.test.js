@@ -92,22 +92,19 @@ describe('New Game objective choice', () => {
 });
 
 describe('removing all editor towns mirrors deleteTown cleanup', () => {
-  test('subsidies and traffic tied to removed towns are dropped', () => {
+  test('subsidies tied to removed towns are dropped', () => {
     const g = editor();
     setSetting(g.state, 'townFounding', 'allowed');
     expect(manyRandomTowns(g).ok).toBe(true);
     const ids = g.state.towns.map((t) => t.id);
     expect(ids.length).toBeGreaterThan(0);
     const a = ids[0];
-    g.state.traffic = { cars: [{ townId: a }, { townId: -1 }], perTown: { [a]: 3, [-1]: 2 } };
     g.state.subsidies = {
       offers: [{ src: { type: 'town', id: a }, dst: { type: 'industry', id: 1 } }, { src: { type: 'industry', id: 1 }, dst: { type: 'industry', id: 2 } }],
       awarded: [{ src: { type: 'town', id: a }, dst: { type: 'town', id: a } }],
     };
     expect(removeAllTowns(g).ok).toBe(true);
     expect(g.state.towns.length).toBe(0);
-    expect(g.state.traffic.cars.some((c) => c.townId === a)).toBe(false);
-    expect(g.state.traffic.perTown[a]).toBeUndefined();
     expect(g.state.subsidies.offers.length).toBe(1);
     expect(g.state.subsidies.awarded.length).toBe(0);
   });

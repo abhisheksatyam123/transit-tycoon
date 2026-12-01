@@ -60,8 +60,8 @@ function makeMockCtx(width = 800, height = 600) {
   };
 }
 
-/** Build a minimal mock game with flat tiles, optional buildings, and optional traffic cars. */
-function makeMockGame({ tick = 0, seed = 1, climate = 'temperate', month = 6, buildings = [], cars = [] } = {}) {
+/** Build a minimal mock game with flat tiles and optional buildings. */
+function makeMockGame({ tick = 0, seed = 1, climate = 'temperate', month = 6, buildings = [] } = {}) {
   const width = 12;
   const height = 12;
   const tiles = Array.from({ length: width * height }, () => ({ height: 0, road: 0, building: null }));
@@ -75,7 +75,6 @@ function makeMockGame({ tick = 0, seed = 1, climate = 'temperate', month = 6, bu
       climate,
       month,
       map: { width, height, tiles },
-      traffic: { cars },
     },
   };
 }
@@ -259,7 +258,6 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
       seed: clearCase.seed,
       month: 6,
       buildings: [{ x: 4, y: 4, data: { type: 'house' } }],
-      cars: [{ id: 1, fx: 5, fy: 5, dir: 2 }],
     });
     const ctx = makeMockCtx(800, 600);
     drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
@@ -269,7 +267,7 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     expect(ctx.strokes.length).toBe(0);
   });
 
-  test('night draws golden building window lights, twin car headlight cones, and indigo screen tint', () => {
+  test('night draws golden building window lights and indigo screen tint (no car headlights)', () => {
     const game = makeMockGame({
       tick: 320, // midnight (hour 0, darkness 0.85)
       seed: 1,
@@ -279,9 +277,6 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
         { x: 5, y: 5, data: { type: 'city', anchor: true, originX: 5, originY: 5, w: 2, h: 2, floors: 4, stage: 3 } },
         { x: 7, y: 7, data: { type: 'city', anchor: true, originX: 7, originY: 7, w: 1, h: 1, floors: 3, stage: 1 } }, // incomplete: no lights
       ],
-      cars: [
-        { id: 10, fx: 4.5, fy: 4.5, ang: 0, dir: 2 },
-      ],
     });
     const ctx = makeMockCtx(800, 600);
     drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
@@ -290,9 +285,9 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     const goldenArcs = ctx.arcs.filter((a) => a.fillStyle.includes('255, 228, 132'));
     expect(goldenArcs.length).toBeGreaterThan(0);
 
-    // Twin headlight cones drawn as closed triangles with warm headlight fill
+    // Private-car headlight cones were removed with the car simulation
     const headlightCones = ctx.fills.filter((f) => f.includes('255, 242, 184'));
-    expect(headlightCones.length).toBe(2);
+    expect(headlightCones.length).toBe(0);
 
     // Screen-space cool indigo night tint scaled by darkness * 0.36
     const indigoRects = ctx.rects.filter((r) => r.fillStyle.includes('14, 22, 58'));

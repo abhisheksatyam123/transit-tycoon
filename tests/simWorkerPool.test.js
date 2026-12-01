@@ -2,12 +2,10 @@ import { describe, test, expect, beforeAll, afterAll } from 'bun:test';
 import { Worker as NodeWorker } from 'node:worker_threads';
 
 import { computeEnvironmentMap, getTownEnvironmentReport } from '../js/simulation/environment.js';
-import { findCongestionAwareRoute } from '../js/simulation/trafficRouting.js';
 import {
   extractCompactMap,
   computeEnvironmentBand,
   mergeEnvironmentBands,
-  solveRouteBatch,
   evaluateTownEnvBatch,
 } from '../js/workers/simKernels.js';
 import {
@@ -102,20 +100,6 @@ function buildTestCityState(W = 32, H = 30) {
     if (x % 6 === 0) at(x, 23).park = true;
   }
 
-  // Traffic load, jam, and live cars
-  const load = new Float32Array(N);
-  const jam = new Float32Array(N);
-  for (let x = 4; x <= 28; x++) {
-    load[10 * W + x] = (x % 5) * 1.25;
-    load[15 * W + x] = (x % 4) * 2.0;
-    jam[10 * W + x] = x >= 12 && x <= 18 ? 0.65 : 0.1;
-  }
-  const cars = [
-    { path: [4 * W + 4, 4 * W + 5, 4 * W + 6], i: 1 },
-    { path: [15 * W + 12, 15 * W + 13], i: 0 },
-    { path: [20 * W + 20, 20 * W + 21], i: 1 },
-  ];
-
   const industries = [
     { id: 101, type: 'coal_mine' },
     { id: 102, type: 'sawmill' },
@@ -164,7 +148,6 @@ function buildTestCityState(W = 32, H = 30) {
     map: { width: W, height: H, tiles },
     industries,
     towns,
-    traffic: { load, jam, cars },
   };
 }
 
@@ -227,7 +210,7 @@ describe('simKernels — pure deterministic kernels', () => {
     expect(snap.map.tiles.length).toBe(32 * 30);
     expect(snap.industries.length).toBe(2);
     expect(snap.towns.length).toBe(4);
-    expect(snap.traffic.liveCars instanceof Float32Array).toBe(true);
+    expect(snap.traffic).toBeUndefined(); // private-car traffic is no longer part of the compact map
 
     // Must survive structuredClone cleanly
     const cloned = structuredClone(snap);
@@ -253,22 +236,9 @@ describe('simKernels — pure deterministic kernels', () => {
     expectFloat32ByteExact(merged.pollution, ref.pollution);
   });
 
-  test('solveRouteBatch and evaluateTownEnvBatch match single-threaded baselines', () => {
+  test('evaluateTownEnvBatch matches single-threaded baselines', () => {
     const state = buildTestCityState();
     const snap = extractCompactMap(state);
-    const requests = [
-      { id: 'r1', sx: 4, sy: 4, gx: 28, gy: 26 },
-      { id: 'r2', sx: 28, sy: 10, gx: 4, gy: 20 },
-      { id: 'r3', sx: 0, sy: 0, gx: 28, gy: 26 }, // non-road start -> null
-    ];
-    const batch = solveRouteBatch({ stateSnapshot: snap, requests });
-    expect(batch.results.length).toBe(3);
-    for (let i = 0; i < requests.length; i++) {
-      const r = requests[i];
-      const expected = findCongestionAwareRoute(state, r.sx, r.sy, r.gx, r.gy);
-      expect(batch.results[i].id).toBe(r.id);
-      expect(batch.results[i].path).toEqual(expected);
-    }
 
     const envMap = computeEnvironmentMap(state);
     const townBatch = evaluateTownEnvBatch({ stateSnapshot: snap, towns: snap.towns, envMap });
@@ -297,13 +267,6 @@ describe('SimWorkerPool — fallback mode parity & scheduling', () => {
     const state = buildTestCityState(32, 30);
     const refDefault = computeEnvironmentMap(state);
 
-    // Also test with explicit carCounts Map
-    const carCounts = new Map([
-      [10 * 32 + 12, 5],
-      [15 * 32 + 16, 7],
-      [20 * 32 + 20, 3],
-    ]);
-    const refWithCars = computeEnvironmentMap(state, carCounts);
 
     for (const workerCount of [1, 2, 4, 6]) {
       const pool = createSimWorkerPool({ workerCount });
@@ -316,43 +279,8 @@ describe('SimWorkerPool — fallback mode parity & scheduling', () => {
       expectFloat32ByteExact(parDefault.noise, refDefault.noise);
       expectFloat32ByteExact(parDefault.pollution, refDefault.pollution);
 
-      const parWithCars = await pool.computeEnvironmentParallel(state, carCounts);
-      expect(parWithCars.maxNoise).toBe(refWithCars.maxNoise);
-      expect(parWithCars.maxPollution).toBe(refWithCars.maxPollution);
-      expectFloat32ByteExact(parWithCars.noise, refWithCars.noise);
-      expectFloat32ByteExact(parWithCars.pollution, refWithCars.pollution);
-
       pool.terminate();
     }
-  });
-
-  test('parallel route batch matches findCongestionAwareRoute identically in order', async () => {
-    const state = buildTestCityState(32, 30);
-    const carCounts = new Float32Array(32 * 30);
-    for (let x = 4; x <= 28; x++) carCounts[10 * 32 + x] = 9; // heavy jam on row 10
-
-    const requests = [
-      { id: 'alpha', sx: 4, sy: 4, gx: 28, gy: 4 },
-      { id: 'beta', sx: 28, sy: 4, gx: 4, gy: 4 }, // must detour around eastbound one-way
-      { id: 'gamma', sx: 4, sy: 10, gx: 28, gy: 10 }, // congested row 10 -> prefers highway row 15
-      { id: 'delta', sx: 12, sy: 4, gx: 20, gy: 26 },
-      { id: 'epsilon', sx: 28, sy: 26, gx: 4, gy: 15 },
-      { id: 'zeta', sx: 1, sy: 1, gx: 20, gy: 20 }, // unreachable
-      { id: 'eta', sx: 20, sy: 15, gx: 20, gy: 15 }, // start === goal
-    ];
-
-    const pool = new SimWorkerPool({ workerCount: 4 });
-    const results = await pool.routeBatchParallel(state, requests, carCounts);
-
-    expect(results.length).toBe(requests.length);
-    for (let i = 0; i < requests.length; i++) {
-      const req = requests[i];
-      const expected = findCongestionAwareRoute(state, req.sx, req.sy, req.gx, req.gy, carCounts);
-      expect(results[i].id).toBe(req.id);
-      expect(results[i].path).toEqual(expected);
-    }
-
-    pool.terminate();
   });
 
   test('evaluateTownsParallel matches getTownEnvironmentReport identically', async () => {
@@ -373,7 +301,7 @@ describe('SimWorkerPool — fallback mode parity & scheduling', () => {
 });
 
 describe('SimWorkerPool — real OS multi-threading via node:worker_threads', () => {
-  test('multiple OS worker threads compute environment bands & routes byte-for-byte identically', async () => {
+  test('multiple OS worker threads compute environment bands byte-for-byte identically', async () => {
     const state = buildTestCityState(32, 30);
     const refEnv = computeEnvironmentMap(state);
 
@@ -408,23 +336,6 @@ describe('SimWorkerPool — real OS multi-threading via node:worker_threads', ()
         expect(w.lastError).toBeNull();
       }
 
-      // Run parallel route batch across OS worker threads
-      const requests = [
-        { id: 1, sx: 4, sy: 4, gx: 28, gy: 26 },
-        { id: 2, sx: 28, sy: 4, gx: 4, gy: 4 },
-        { id: 3, sx: 4, sy: 10, gx: 28, gy: 10 },
-        { id: 4, sx: 20, sy: 26, gx: 12, gy: 4 },
-        { id: 5, sx: 12, sy: 15, gx: 28, gy: 20 },
-      ];
-      const routeResults = await pool.routeBatchParallel(state, requests);
-      expect(routeResults.length).toBe(requests.length);
-      for (let i = 0; i < requests.length; i++) {
-        const req = requests[i];
-        const expected = findCongestionAwareRoute(state, req.sx, req.sy, req.gx, req.gy);
-        expect(routeResults[i].id).toBe(req.id);
-        expect(routeResults[i].path).toEqual(expected);
-      }
-
       // Run parallel town evaluation across OS worker threads
       const townReports = await pool.evaluateTownsParallel(state, parEnv);
       expect(townReports.length).toBe(state.towns.length);
@@ -453,10 +364,8 @@ describe('SimWorkerPool — real OS multi-threading via node:worker_threads', ()
       expect(bench.mode).toBe('workers');
       expect(bench.workerCount).toBe(2);
       expect(bench.tilesProcessed).toBe(32 * 30);
-      expect(bench.routesSolved).toBeGreaterThan(0);
       expect(bench.envMs).toBeGreaterThanOrEqual(0);
-      expect(bench.routeMs).toBeGreaterThanOrEqual(0);
-      expect(bench.totalMs).toBeCloseTo(bench.envMs + bench.routeMs, 6);
+      expect(bench.totalMs).toBeCloseTo(bench.envMs, 6);
 
       // Resize clamping and re-execution
       expect(pool.resize(0)).toBe(1);
