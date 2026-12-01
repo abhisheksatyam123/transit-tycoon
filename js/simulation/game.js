@@ -63,6 +63,7 @@ import { configureTrafficLight as configureTrafficLightCmd, syncTrafficLightCorr
 import { buildRoundaboutSized as buildRoundaboutSizedCmd, buildCloverleafInterchange as buildCloverleafInterchangeCmd, buildTrumpetInterchange as buildTrumpetInterchangeCmd } from './trafficPrefabs.js';
 import { sandboxPlan } from './buildPreview.js';
 import { captureTileRegion, recordBuildUndo, undoLastBuild as undoLastBuildCmd, getUndoHistory as getUndoHistoryOf } from './buildUndo.js';
+import { linePath } from './network.js';
 import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, setTurnRestriction as setTurnRestrictionCmd } from './laneControl.js';
 import { computeEnvironmentMap as computeEnvironmentMapOf, getTownEnvironmentReport as getTownEnvironmentReportOf } from './environment.js';
 import { validateBuildingPlacement as validateBuildingPlacementOf, placeCityBuilding as placeCityBuildingCmd, tickCityBuildingConstruction, demolishCityBuilding as demolishCityBuildingCmd } from './cityBuildings.js';
@@ -314,17 +315,25 @@ export class Game {
   /** Player rail tunnel between two portals on a straight line (see cmdTrack buildTunnel). */
   buildTunnel(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1); }
   /** Player road tunnel (straight, same as rail). */
-  buildRoadTunnel(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1); }
+  buildRoadTunnel(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Road Tunnel', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1));
+  }
   /** Player road valley bridge (straight, same as rail). */
-  buildRoadBridge(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1); }
+  buildRoadBridge(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Road Bridge', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
+  }
   /** Player rail valley bridge between two heads on a straight line (see cmdTrack buildLandBridge). */
   buildLandBridge(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1); }
   buildTram(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'tram', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
-  buildRoad(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
+  buildRoad(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Road', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
+  }
   /** Build along an explicit 4-connected tile path (opts.loop = closed ring); see shapes.js. */
   buildRailPath(path, opts) { return withPathArea(buildLine(this.ctx, 'rail', 0, 0, 0, 0, { ...(opts || {}), path }), path); }
   /** Build a road along a shape path. opts: { highway?: boolean } */
-  buildRoadPath(path, opts) { return withPathArea(buildLine(this.ctx, 'road', 0, 0, 0, 0, { ...(opts || {}), path }), path); }
+  buildRoadPath(path, opts) {
+    return this._withUndo('Build Road Path', Array.isArray(path) ? path : [], opts, () => withPathArea(buildLine(this.ctx, 'road', 0, 0, 0, 0, { ...(opts || {}), path }), path));
+  }
   demolish(x0, y0, x1, y1, opts) { return withLineArea(demolish(this.ctx, x0, y0, x1, y1, opts), x0, y0, x1, y1); }
   /** Electrify (or with opts.unelectrify remove catenary from) every rail tile in a rectangle. opts.dryRun = price only. */
   convertRail(x0, y0, x1, y1, opts) { return withLineArea(convertRail(this.ctx, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
@@ -555,6 +564,8 @@ export class Game {
     if (res && res.ok) recordBuildUndo(this.state, comp, label, snap, cashBefore);
     return res;
   }
+  /** Tiles a straight (L-shaped) line build touches: the same route buildLine uses (linePath). */
+  _lineCoords(x0, y0, x1, y1) { return linePath(x0, y0, x1, y1); }
   _rectCoords(cx, cy, radius) {
     const out = [];
     for (let dy = -radius; dy <= radius; dy++)

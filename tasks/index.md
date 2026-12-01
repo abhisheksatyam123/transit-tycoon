@@ -16,3 +16,4 @@
 - [done] 2026-12-01-road-builder-ux — Road Builder: more intuitive + visual; direction selection; bridges — 3162248
 - [done] 2026-12-01-draw-shapes — Draw shapes: circle not round, diagonal and curve not visible — 21e7643
 - [done] 2026-12-01-traficity-research — Research: Traficity road building (for our Road Builder) — no code
+- [done] 2026-12-01-road-line-undo — Road line builds on the undo stack — 5154190
