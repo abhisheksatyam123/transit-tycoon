@@ -10,6 +10,7 @@
  * Everything here is lazy: a town without authority fields behaves as rating 500, no statue, no funding.
  * Day-0 states and random worlds therefore serialize exactly as before until a rating changes.
  */
+import { featureOn } from '../config/features.js';
 import { TICKS_PER_DAY } from './constants.js';
 import { COSTS } from '../config/costs.js';
 import { constructionTotal } from './prices.js';
@@ -115,6 +116,7 @@ function rankCss(r) {
 
 /** A short refusal reason if the local authority at (x,y) forbids building, else null. `owner` null = player. */
 export function refusalAt(state, x, y, owner = null) {
+  if (!featureOn('townAuthorityRefusal')) return null; // switched off game-wide (js/config/features.js)
   const t = authorityTown(state, x, y);
   if (!t) return null;
   // Each company is judged by its own rating (the player's is town.companyRating); rivals default to neutral.

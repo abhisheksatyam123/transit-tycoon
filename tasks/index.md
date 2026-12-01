@@ -20,3 +20,4 @@
 - [done] 2026-12-01-road-lane-drag — Road Builder: drag lane tool (+1/-1 lane along a road) — 4d763b5
 - [done] 2026-12-01-undo-ctrlz-refund — Undo: Ctrl+Z alias + refund equals the build cost — 4687496
 - [done] 2026-12-01-pushkin-diag-artifacts — Diagonal road near Pushkin builds through buildings — 98b87e4
+- [done] 2026-12-01-authority-refusal-off — Local authority refusal switched off (feature flag)

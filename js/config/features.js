@@ -9,6 +9,9 @@
  * - trams: tram track, tram stops and tram vehicles.
  * - moscowFullMap: the whole baked Moscow map (45.7 x 66.3 km). While off, Moscow is cropped to the core
  *   square MOSCOW_CORE around the Kremlin (js/simulation/scenarios/moscowCrop.js).
+ * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
+ *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
+ *   it never refuses; ratings still move (penalties, monthly drift, town actions).
  *
  * Tests run with every feature on (tests/setup/allFeatures.js, preloaded by bunfig.toml) so the systems
  * keep their coverage; tests/features.test.js checks the shipped (focus) defaults.
@@ -19,6 +22,7 @@ export const DEFAULT_FEATURES = Object.freeze({
   metro: false,
   trams: false,
   moscowFullMap: false,
+  townAuthorityRefusal: false,
 });
 
 /** Settings owned by a feature: forced false while the feature is off. Empty: no setting depends on a flag now. */

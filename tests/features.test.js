@@ -22,7 +22,7 @@ afterAll(restoreAllOn);
 
 describe('shipped defaults', () => {
   test('DEFAULT_FEATURES: metro and trams are off (focus mode)', () => {
-    expect(DEFAULT_FEATURES).toEqual({ metro: false, trams: false, moscowFullMap: false });
+    expect(DEFAULT_FEATURES).toEqual({ metro: false, trams: false, moscowFullMap: false, townAuthorityRefusal: false });
     expect(Object.isFrozen(DEFAULT_FEATURES)).toBe(true);
   });
 

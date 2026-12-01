@@ -160,7 +160,7 @@ export const SETTING_META = [
     help: 'Allow each vehicle group its own autorenew on/off, overriding the company autorenew setting for that group only. Groups without their own setting keep following the company. Off = autorenew is company-wide only (current).' },
   { key: 'townCouncilTolerance', group: 'difficulty', label: 'Town council tolerance', type: 'select',
     options: [['0', 'Lenient (default)'], ['1', 'Tolerant'], ['2', 'Hostile'], ['3', 'Permissive']],
-    help: 'Local authority attitude (OpenTTD difficulty.town_council_tolerance). Lenient: refuses below 0 rating. Tolerant: refuses below 200. Hostile: refuses below 400. Permissive: never refuses.' },
+    help: 'Local authority attitude (OpenTTD difficulty.town_council_tolerance). Lenient: refuses below 0 rating. Tolerant: refuses below 200. Hostile: refuses below 400. Permissive: never refuses. Note: local authority refusal is currently switched off game-wide (feature flag townAuthorityRefusal), so no level refuses until it is turned back on.' },
   { key: 'trainFlipReverse', group: 'difficulty', label: 'Train turn-around', type: 'select',
     options: [['all', 'Anywhere (default)'], ['endOfLine', 'End of line only'], ['none', 'Never']],
     help: 'OpenTTD difficulty.train_flip_reverse_allowed: where trains may turn around (reverse command and blocked trains). Never: trains wait instead of turning. OpenTTD backs trains up; this game only turns them.' },
