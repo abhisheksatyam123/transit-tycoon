@@ -1,0 +1,191 @@
+js/main.js:5:import { createAsyncTrafficRouter } from './workers/trafficRouteQueue.js';
+js/main.js:6:import { setExternalRouteCache } from './simulation/trafficRouting.js';
+js/main.js:235:  app.trafficRouter = createAsyncTrafficRouter(app.simPool);
+js/main.js:236:  setExternalRouteCache((sx, sy, gx, gy, tick) => app.trafficRouter.getCachedRoute(sx, sy, gx, gy, tick));
+js/main.js:361:      const envRelevant = envOverlayOn || Boolean(app.game.state.cityBuildings?.length || app.game.state.traffic);
+js/main.js:378:      if (app.trafficRouter && !app.simCache.routeBusy && app.game.state.traffic && isSimCacheDue(app.game.state.tick, app.simCache.routeTick, 48)) {
+js/main.js:394:            activeCars: app.game.state.traffic?.cars?.length || 0,
+js/ui/windows/newGame.js:143:        title: (featureOn('privateCars') ? 'City sim: private cars, noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster.' : 'City sim: noise and pollution
+js/ui/windows/newGame.js:153:      traffic.value = 'style'; // townTraffic follows the play style unless set here
+js/ui/windows/newGame.js:248:        field('Extra industries', extra), field('Farm fields', farms), field('Building eras', eras), featureOn('privateCars') && field('Town traffic', traffic), field('AI competitors', ai), field('Comp
+js/ui/windows/newGame.js:308:        if (traffic.value === 'on') settings.townTraffic = true; // explicit choice wins over the play style
+js/ui/windows/newGame.js:309:        else if (traffic.value === 'off') { delete settings.townTraffic; delete settings.transitModeShift; delete settings.rushHourTraffic; }
+js/ui/windows/index.js:26:import { openTraffic } from './traffic.js';
+js/ui/windows/index.js:80:  traffic: openTraffic,
+js/ui/windows/constructionManager.js:156:        setSetting(app.game.state, 'congestionRouting', cbCong.checked);
+js/ui/windows/constructionManager.js:385:        cbCong.checked = !!getSetting(state, 'congestionRouting');
+js/ui/cityHud.js:92:  // private-car count shown only while the privateCars flag is on (features.js); the pill stays for worker threads
+js/ui/cityHud.js:93:  const carsOn = featureOn('privateCars');
+js/ui/cityHud.js:183:    const ps = typeof g.getTrafficPurposeSummary === 'function' ? g.getTrafficPurposeSummary() : null;
+js/ui/featureUi.js:20:  ['lens:traffic', 'privateCars'],
+js/ui/minimapLenses.js:39: * `state.traffic.load` across all `W × H` tiles on every frame when tick/shortages are unchanged.
+js/ui/minimapLenses.js:155:  // 2. Top congested road tiles from state.traffic?.load (above 0.65)
+js/ui/minimapLenses.js:157:    const load = state.traffic && state.traffic.load;
+js/ui/minimapLenses.js:305:    const load = state.traffic && state.traffic.load;
+js/ui/minimapLenses.js:335:    const load = state.traffic && state.traffic.load;
+js/ui/tools/trafficInfra.js:76:export function createTrafficLightsTool(app) {
+js/ui/tools/index.js:29:import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createCloverleafTool, createTrumpetTool, createAddLa
+js/ui/tools/index.js:92:    trafficLights: createTrafficLightsTool(app),
+js/ui/settingsGroups.js:37:  { key: 'congestionRouting', group: 'construction', label: 'Congestion-aware car routing', type: 'check',
+js/ui/settingsGroups.js:41:  { key: 'rushHourTraffic', group: 'environment', label: 'Rush-hour & weather traffic', type: 'check',
+js/ui/settingsGroups.js:80:  { key: 'trafficEnvironment', group: 'environment', label: 'Road noise & industrial pollution', type: 'check',
+js/ui/settingsGroups.js:257:    { key: 'townTraffic', group: 'environment', label: 'Town private-car traffic', type: 'check', help: 'Towns spawn private cars on roads (traffic density and congestion). Off (default) = no private ca
+js/ui/settingsGroups.js:258:  { key: 'transitModeShift', group: 'environment', label: 'Transit-to-traffic mode shift', type: 'check', help: 'When private-car traffic is on, towns with strong passenger transit service shift up to 6
+js/simulation/goals.js:138:    const tStats = state?.traffic?.stats;
+js/simulation/settings.js:12:  townTraffic: false,
+js/simulation/settings.js:14:  transitModeShift: false,
+js/simulation/settings.js:22:  congestionRouting: false,
+js/simulation/settings.js:24:  trafficEnvironment: false,
+js/simulation/settings.js:28:  rushHourTraffic: false,
+js/simulation/settings.js:438:  townTraffic: true,
+js/simulation/settings.js:439:  transitModeShift: true,
+js/simulation/settings.js:440:  trafficEnvironment: true,
+js/simulation/settings.js:441:  rushHourTraffic: true,
+js/simulation/editorGen.js:18:import { createTraffic } from './traffic.js';
+js/simulation/editorGen.js:173:  state.traffic = createTraffic(state);
+js/simulation/editorGen.js:336:  if (state.traffic && Array.isArray(state.traffic.cars)) {
+js/simulation/editorGen.js:337:    state.traffic.cars = state.traffic.cars.filter((c) => !ids.has(c.townId));
+js/simulation/editorGen.js:338:    if (state.traffic.perTown) for (const id of ids) delete state.traffic.perTown[id];
+js/simulation/environment.js:27:/** Resolve live car count at tile index `i` from optional `carCounts` or `state.traffic`. */
+js/simulation/environment.js:28:function readCarCount(carCounts, trafficLoad, i) {
+js/simulation/environment.js:33:  return trafficLoad ? (trafficLoad[i] || 0) : 0;
+js/simulation/environment.js:146:  const tr = state.traffic;
+js/simulation/environment.js:154:  const trafficLoad = tr && tr.load ? tr.load : null;
+js/simulation/environment.js:169:        const cars = readCarCount(carCounts, trafficLoad, idx) + (liveCars ? liveCars[idx] : 0);
+js/simulation/diagChecksEntities.js:167: * Traffic diagnostics from game.trafficStats() (or state.traffic.stats) when present.
+js/simulation/cityServices.js:250: * `state.cityBuildings`, `state.towns`, `state.research`, `state.traffic`, and
+js/simulation/cityServices.js:283:  const speedKey = state?.traffic?.stats?.avgSpeedRatio;
+js/simulation/cityServices.js:346:  // Traffic score from state.traffic.stats.avgSpeedRatio (default 80 if traffic off)
+js/simulation/cityServices.js:348:  const rawSpeedRatio = state && state.traffic && state.traffic.stats
+js/simulation/cityServices.js:349:    ? state.traffic.stats.avgSpeedRatio
+js/simulation/game.js:53:import { createTraffic, trafficCars, trafficStats, trafficLoad } from './traffic.js';
+js/simulation/game.js:82:import { getTrafficPurposeSummary as getTrafficPurposeSummaryOf } from './purposefulTraffic.js';
+js/simulation/game.js:144:  state.traffic = createTraffic(state);
+js/simulation/game.js:239:    state.traffic = createTraffic(state);
+js/simulation/game.js:532:  trafficCars() { return trafficCars(this.state); }
+js/simulation/game.js:533:  trafficStats() { return trafficStats(this.state); }
+js/simulation/game.js:534:  trafficLoad(x, y) { return trafficLoad(this.state, x, y); }
+js/simulation/game.js:647:  getTrafficPurposeSummary() { return getTrafficPurposeSummaryOf(this.state); }
+js/simulation/save.js:5:import { createTraffic } from './traffic.js';
+js/simulation/save.js:456:  const tr = state.traffic;
+js/simulation/save.js:474:  const tr = state.traffic ? yield* packTrafficSteps(state.traffic) : state.traffic;
+js/simulation/save.js:638:  if (state && state.traffic && typeof state.traffic === 'object') unpackTraffic(state.traffic);
+js/simulation/save.js:677:  if (!state.traffic) state.traffic = createTraffic(state);
+js/simulation/save.js:678:  const tr = state.traffic;
+js/simulation/townGrowth.js:31:  if (getSetting(state, 'trafficEnvironment')) {
+js/simulation/diagnostics.js:3: * Pure: reads game.state and optional game.trafficStats(); never mutates.
+js/simulation/diagnostics.js:13: * @param {object} game Game instance (needs .state; optional .trafficStats())
+js/simulation/diagnostics.js:36:    (g) => checkTraffic(typeof g.trafficStats === 'function' ? safeStats(g) : null),
+js/simulation/diagnostics.js:41:/** Call game.trafficStats() defensively; null when it throws or is absent. */
+js/simulation/diagnostics.js:44:    return game.trafficStats() || null;
+js/simulation/loco/vehicleManager.js:9:import { trafficTick, trafficDaily } from '../traffic.js';
+js/simulation/loco/vehicleManager.js:37:  trafficTick(ctx);
+js/simulation/loco/vehicleManager.js:43:  trafficDaily(game.ctx);
+js/simulation/scenarios/moscowGoals.js:59:      const tStats = state?.traffic?.stats;
+js/simulation/scenarios/moscow.js:16:import { createTraffic } from '../traffic.js';
+js/simulation/scenarios/moscow.js:298:  const noCars = transit || !featureOn('privateCars');
+js/simulation/scenarios/moscow.js:351:    // no private cars: townTraffic stays off, so nothing spawns in state.traffic.cars
+js/simulation/scenarios/moscow.js:352:    setSetting(state, 'townTraffic', false);
+js/simulation/scenarios/moscow.js:354:    setSetting(state, 'townTraffic', true);
+js/simulation/scenarios/moscow.js:355:    setSetting(state, 'transitModeShift', true);
+js/simulation/scenarios/moscow.js:356:    setSetting(state, 'congestionRouting', true);
+js/simulation/scenarios/moscow.js:366:    setSetting(state, 'rushHourTraffic', false);
+js/simulation/scenarios/moscow.js:367:    setSetting(state, 'trafficEnvironment', false);
+js/simulation/scenarios/moscow.js:370:  state.traffic = createTraffic(state);
+js/simulation/scenarios/moscowEcosystem.js:406: * - Enables `contracts`, `rushHourTraffic`, and `trafficEnvironment` via `setSetting`
+js/simulation/scenarios/moscowEcosystem.js:420:  setSetting(state, 'rushHourTraffic', true);
+js/simulation/scenarios/moscowEcosystem.js:422:  setSetting(state, 'trafficEnvironment', true);
+js/simulation/scenarios/moscowEcosystem.js:436:      `systems: enabled contracts (offers:${offers}), rushHourTraffic, trafficEnvironment; active research=${activeTechId || 'none'}`,
+js/simulation/scenarios/london.js:16: *  - Modern simulation settings (`rushHourTraffic`, `trafficEnvironment`, `contracts`, `cityEvents`)
+js/simulation/scenarios/london.js:32:import { createTraffic } from '../traffic.js';
+js/simulation/scenarios/london.js:135:      const tStats = state?.traffic?.stats;
+js/simulation/scenarios/london.js:815:  setSetting(state, 'townTraffic', true);
+js/simulation/scenarios/london.js:816:  setSetting(state, 'transitModeShift', true);
+js/simulation/scenarios/london.js:817:  setSetting(state, 'congestionRouting', true);
+js/simulation/scenarios/london.js:818:  setSetting(state, 'rushHourTraffic', true);
+js/simulation/scenarios/london.js:819:  setSetting(state, 'trafficEnvironment', true);
+js/simulation/scenarios/london.js:840:    `systems: enabled rushHourTraffic, trafficEnvironment, contracts, cityEvents; research=${activeTechId || 'none'}; seeded ${state.goals.items.length} London campaign goals`,
+js/simulation/scenarios/london.js:940:  state.traffic = createTraffic(state);
+js/simulation/scenarios/tokyo.js:13: *  - Modern simulation settings (`rushHourTraffic`, `trafficEnvironment`, `contracts`, `cityEvents`)
+js/simulation/scenarios/tokyo.js:28:import { createTraffic } from '../traffic.js';
+js/simulation/scenarios/tokyo.js:124:      const tStats = state?.traffic?.stats;
+js/simulation/scenarios/tokyo.js:694:  setSetting(state, 'townTraffic', true);
+js/simulation/scenarios/tokyo.js:695:  setSetting(state, 'transitModeShift', true);
+js/simulation/scenarios/tokyo.js:696:  setSetting(state, 'congestionRouting', true);
+js/simulation/scenarios/tokyo.js:697:  setSetting(state, 'rushHourTraffic', true);
+js/simulation/scenarios/tokyo.js:698:  setSetting(state, 'trafficEnvironment', true);
+js/simulation/scenarios/tokyo.js:721:    `systems: enabled rushHourTraffic, trafficEnvironment, contracts, cityEvents; research=${activeTechId || 'none'}; seeded ${state.goals.items.length} Tokyo campaign goals`,
+js/simulation/scenarios/tokyo.js:782:  state.traffic = createTraffic(state);
+js/simulation/scenarios/mumbai.js:15: *  - Modern simulation settings (`rushHourTraffic`, `trafficEnvironment`, `contracts`, `cityEvents`)
+js/simulation/scenarios/mumbai.js:31:import { createTraffic } from '../traffic.js';
+js/simulation/scenarios/mumbai.js:134:      const tStats = state?.traffic?.stats;
+js/simulation/scenarios/mumbai.js:776:  setSetting(state, 'townTraffic', true);
+js/simulation/scenarios/mumbai.js:777:  setSetting(state, 'transitModeShift', true);
+js/simulation/scenarios/mumbai.js:778:  setSetting(state, 'congestionRouting', true);
+js/simulation/scenarios/mumbai.js:779:  setSetting(state, 'rushHourTraffic', true);
+js/simulation/scenarios/mumbai.js:780:  setSetting(state, 'trafficEnvironment', true);
+js/simulation/scenarios/mumbai.js:801:    `systems: enabled rushHourTraffic, trafficEnvironment, contracts, cityEvents; research=${activeTechId || 'none'}; seeded ${state.goals.items.length} Mumbai campaign goals`,
+js/simulation/scenarios/mumbai.js:901:  state.traffic = createTraffic(state);
+js/simulation/cityAnalytics.js:134:  const modeSharePct = computeModeSharePct(state.traffic);
+js/simulation/cityAnalytics.js:135:  const trafficFlowPct = computeTrafficFlowPct(state.traffic);
+js/simulation/cityAnalytics.js:137:  const activeCars = computeActiveCars(state.traffic);
+js/simulation/cmdTownEdit.js:90:  if (state.traffic && Array.isArray(state.traffic.cars)) {
+js/simulation/cmdTownEdit.js:91:    state.traffic.cars = state.traffic.cars.filter((c) => c.townId !== townId);
+js/simulation/cmdTownEdit.js:92:    if (state.traffic.perTown) delete state.traffic.perTown[townId];
+js/simulation/contracts.js:4: * Offers timed cargo-delivery quotas (and, when townTraffic is on, civic congestion-relief
+js/simulation/contracts.js:100:  if (getSetting(state, 'townTraffic') && state.towns.length && rng.chance(0.25)) {
+js/simulation/contracts.js:200:  const tr = state.traffic;
+js/workers/simKernels.js:12:import { findCongestionAwareRoute } from '../simulation/trafficRouting.js';
+js/workers/simKernels.js:34:function readCarCount(carCounts, trafficLoad, i) {
+js/workers/simKernels.js:39:  return trafficLoad ? (trafficLoad[i] || 0) : 0;
+js/workers/simKernels.js:204:  const tr = state.traffic;
+js/workers/simKernels.js:283:  const tr = stateSnapshot.traffic;
+js/workers/simKernels.js:296:  const trafficLoad = tr && tr.load ? tr.load : null;
+js/workers/simKernels.js:314:        const cars = readCarCount(carCounts, trafficLoad, idx) + (liveCars ? liveCars[idx] : 0);
+js/workers/simKernels.js:483:    const path = findCongestionAwareRoute(
+js/config/features.js:8: * - privateCars: individual car agents (town traffic) and the car-only systems built on them. While off,
+js/config/features.js:9: *   getSetting() reports every key in FEATURE_SETTINGS.privateCars as false (js/simulation/settings.js).
+js/config/features.js:21:  privateCars: false,
+js/config/features.js:29:  privateCars: Object.freeze(['townTraffic', 'transitModeShift', 'congestionRouting', 'rushHourTraffic', 'trafficEnvironment']),
+js/renderer/sprites/cars.js:88:function drawCar(ctx, name, col, axis, s) {
+js/renderer/sprites/cars.js:273:    drawCar(ctx, name, col, axis, sg);
+js/renderer/layers/atmosphere.js:132:  const cars = state.traffic && Array.isArray(state.traffic.cars) ? state.traffic.cars : null;
+js/renderer/layers/bottlenecks.js:57:  const tr = state.traffic;
+js/renderer/layers/overlays.js:33:  return { hover: null, preview: null, catchment: null, selection: null, selectedVehicleId: null, trafficCars: true, trafficHeat: false };
+js/renderer/layers/livingCity.js:6: *   2. Ambient Pedestrians strolling along the perimeters of completed parks,
+js/renderer/layers/livingCity.js:47:/** Completed parks, plazas/malls, and campuses that attract ambient pedestrians. */
+js/renderer/layers/livingCity.js:73:/** Deterministic clothing palette for ambient strolling pedestrians. */
+js/renderer/layers/livingCity.js:95:/** Reusable scratch point for perimeterPoint() to avoid per-pedestrian allocations. */
+js/renderer/layers/livingCity.js:235:/** Build precomputed pedestrian hub anchors from completed buildings. */
+js/renderer/layers/livingCity.js:236:function buildPedestrianAnchors(buildings) {
+js/renderer/layers/livingCity.js:264: * Retrieve cached supply corridors and pedestrian anchors for `state`, rebuilding
+js/renderer/layers/livingCity.js:318:      anchors: buildPedestrianAnchors(buildings),
+js/renderer/layers/livingCity.js:354:    anchors: buildPedestrianAnchors(buildings),
+js/renderer/layers/livingCity.js:361:function drawCargoTruck(ctx, x, y, ux, uy, cargoColor) {
+js/renderer/layers/livingCity.js:429:function drawPedestrian(ctx, x, y, color) {
+js/renderer/layers/livingCity.js:450: * Render animated supply-chain cargo haulers and ambient strolling pedestrians.
+js/renderer/layers/livingCity.js:523:    else drawCargoTruck(ctx, pos.x, pos.y, dirX / len, dirY / len, cargoColor);
+js/renderer/layers/livingCity.js:526:  // 2. Ambient Pedestrians around parks, plazas/malls, and campuses
+js/renderer/layers/livingCity.js:549:      // Per-pedestrian tile-bounds culling skips off-screen pedestrians cleanly
+js/renderer/layers/livingCity.js:557:      drawPedestrian(ctx, sc.x, sc.y - bob, color);
+js/renderer/renderer.js:20:import { drawCar, drawTrafficHeat, interpolateCars } from './layers/traffic.js';
+js/renderer/renderer.js:354:    if (typeof this.game.trafficCars !== 'function') return;
+js/renderer/renderer.js:355:    const raw = this.game.trafficCars();
+js/renderer/renderer.js:357:    const cars = interpolateCars(raw, this.game.state.tick, performance.now());
+js/renderer/renderer.js:418:    if (this.overlay.trafficHeat) drawTrafficHeat(ctx, this.game, this.heights, range);
+js/renderer/renderer.js:430:    const showCars = this.overlay.trafficCars !== false;
+js/renderer/renderer.js:480:          drawCar(ctx, car, p.x, p.y);
+js/renderer/pack/vehicles.js:369: * Draw one traffic car from its heading (traffic.js drawCar). Cars use OpenTTD small vehicles.
+tools/moscow/realCompare.js:23:  privateCarsRegistered: Object.freeze({ value: 4_500_000, unit: 'cars', note: 'registered private cars (game shows cars active on road, not registered)' }),
+tools/moscow/realCompare.js:55: * @param {{tileMeters?: number, carCap?: number}} [opts]
+tools/moscow/realCompare.js:75:  const hasTraffic = !!state.traffic;
+tools/moscow/realCompare.js:76:  const activeCars = hasTraffic && Array.isArray(state.traffic.cars) ? state.traffic.cars.length : 0;
+tools/moscow/realCompare.js:94:      key: 'privateCars', label: 'private cars active', game: activeCars, real: realOf('privateCarsRegistered'),
+tools/moscow/realCompare.js:95:      note: hasTraffic ? 'active on road vs registered' : 'no state.traffic in this state (game count is 0)',
+tools/moscow/realCompare.js:97:    { key: 'carCap', label: 'car cap', game: opts.carCap ?? null, real: null, note: 'traffic car cap setting; no real figure' },
+tools/simulate-city.js:15:import { carCap } from '../js/simulation/traffic.js';
+tools/simulate-city.js:204:  const ts = g.trafficStats ? safe(() => g.trafficStats()) : null;
+tools/simulate-city.js:289:  return compareToReal(g.state, { tileMeters: MOSCOW_TILE_M, carCap: carCap(g.state) });
+tools/lm3d/osm.js:63:    else if ((t.highway === 'pedestrian' && t.area === 'yes') || t['area:highway'] === 'pedestrian' || t['area:highway'] === 'footway') kind = 'paving';
+tools/lm3d/osm.js:71:const ROAD_W = { motorway: 20, trunk: 18, primary: 16, secondary: 13, tertiary: 11, residential: 8, unclassified: 8, living_street: 7, service: 5, pedestrian: 8, footway: 3.5, path: 3, cycleway: 3, steps: 3 };
+tools/lm3d/osm.js:78:    const kind = ['pedestrian', 'footway', 'path', 'cycleway', 'steps'].includes(t.highway) ? 'paving' : 'asphalt';

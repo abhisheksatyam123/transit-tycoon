@@ -1,0 +1,14 @@
+MISSING FILE tasks/2026-11-29-moscow-real-compare/artifacts/day0-smoke.js -> ../../../js/simulation/traffic.js
+MISSING FILE tasks/2026-11-29-wr-phase-e/artifacts/moscow_counts.js -> ../../../js/simulation/traffic.js
+MISSING EXPORT tests/bottlenecks.test.js: 'ROAD_JAM_THRESHOLD' from ../js/renderer/layers/bottlenecks.js
+MISSING FILE tests/moscowSoak.test.js -> ../js/simulation/purposefulTraffic.js
+MISSING FILE tests/moscowSoak.test.js -> ../js/simulation/trafficRouting.js
+MISSING FILE tests/moscowSoak.test.js -> ../js/workers/trafficRouteQueue.js
+MISSING FILE tests/phaseAIntegration.test.js -> ../js/simulation/purposefulTraffic.js
+MISSING FILE tests/physicalResources.test.js -> ../js/simulation/purposefulTraffic.js
+MISSING FILE tests/townActions2.test.js -> ../js/simulation/traffic.js
+MISSING FILE tests/saveRoundTripModern.test.js -> ../js/simulation/purposefulTraffic.js
+MISSING EXPORT tests/n8SaveRobustness.test.js: 'stripCarsScratch' from ../js/simulation/save.js
+MISSING FILE tests/simWorkerPool.test.js -> ../js/simulation/trafficRouting.js
+MISSING EXPORT tests/simWorkerPool.test.js: 'solveRouteBatch' from ../js/workers/simKernels.js
+13 problems

@@ -1,0 +1,15 @@
+     25 tests/hq.test.js:
+      4 tests/techBonusesWired.test.js:
+      3 tests/saveBloat.test.js:
+      3 tests/moscowEcosystem.test.js:
+      2 tests/saveFormat.test.js:
+      2 tests/moscowTransit.test.js:
+      2 tests/commandPalette.test.js:
+      2 tests/analyticsExport.test.js:
+      1 tests/simWorkerPool.test.js:
+      1 tests/saveSpeed.test.js:
+      1 tests/roundAHonk.test.js:
+      1 tests/n8EditorFixes.test.js:
+      1 tests/cityServicesAndInspector.test.js:
+      1 tests/atmosphere.test.js:
+      1 tests/aiCompanies.test.js:
