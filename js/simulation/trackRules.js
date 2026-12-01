@@ -15,6 +15,9 @@ export const ERR = {
   industry: 'Tile occupied by an industry',
   station: 'Tile occupied by a station',
   depot: 'Tile occupied by a depot',
+  landmark: 'Tile occupied by a landmark',
+  building: 'Tile occupied by a building',
+  hq: 'Tile occupied by a company HQ',
   crossing: 'Level crossings must be straight and perpendicular',
   money: 'Not enough money',
   built: 'Already built',
@@ -69,6 +72,12 @@ export function canAddBits(tile, layer, bits, deck = false, crossingTunnels = fa
       if (b.kind !== layer || (bits & ~b.dir)) return ERR.depot;
       return null;
     }
+    // every other building blocks track and road: landmarks (Moscow monuments, Kremlin), city buildings
+    // (schools, clinics...), the company HQ. Without this a road (diagonal staircases in particular) was laid
+    // UNDER them and drawn through the building.
+    if (b.type === 'landmark') return ERR.landmark;
+    if (b.type === 'hq') return ERR.hq;
+    return ERR.building;
   }
   // tram track lies on road tiles (shared with road traffic) or free land; it never mixes with rail
   if (layer === 'tram') return tile.rail ? ERR.crossing : null;

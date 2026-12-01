@@ -1,0 +1,361 @@
+{
+ "results": [
+  {
+   "drag": [
+    [
+     66,
+     60
+    ],
+    [
+     69,
+     63
+    ]
+   ],
+   "preview": {
+    "label": "Tile occupied by a building",
+    "ok": false,
+    "path": [
+     [
+      66,
+      60
+     ],
+     [
+      67,
+      60
+     ],
+     [
+      67,
+      61
+     ],
+     [
+      68,
+      61
+     ],
+     [
+      68,
+      62
+     ],
+     [
+      69,
+      62
+     ],
+     [
+      69,
+      63
+     ]
+    ],
+    "plan": []
+   },
+   "changed": []
+  },
+  {
+   "drag": [
+    [
+     69,
+     62
+    ],
+    [
+     74,
+     66
+    ]
+   ],
+   "preview": {
+    "label": "Tile occupied by a landmark",
+    "ok": false,
+    "path": [
+     [
+      69,
+      62
+     ],
+     [
+      70,
+      62
+     ],
+     [
+      70,
+      63
+     ],
+     [
+      71,
+      63
+     ],
+     [
+      71,
+      64
+     ],
+     [
+      72,
+      64
+     ],
+     [
+      72,
+      65
+     ],
+     [
+      73,
+      65
+     ],
+     [
+      73,
+      66
+     ],
+     [
+      74,
+      66
+     ]
+    ],
+    "plan": []
+   },
+   "changed": []
+  },
+  {
+   "drag": [
+    [
+     72,
+     60
+    ],
+    [
+     77,
+     62
+    ]
+   ],
+   "preview": {
+    "label": "Build: 8 road · $720",
+    "ok": true,
+    "path": [
+     [
+      72,
+      60
+     ],
+     [
+      73,
+      60
+     ],
+     [
+      73,
+      61
+     ],
+     [
+      74,
+      61
+     ],
+     [
+      74,
+      62
+     ],
+     [
+      75,
+      62
+     ],
+     [
+      76,
+      62
+     ],
+     [
+      77,
+      62
+     ]
+    ],
+    "plan": [
+     [
+      72,
+      60,
+      "build",
+      2,
+      ""
+     ],
+     [
+      73,
+      60,
+      "build",
+      12,
+      ""
+     ],
+     [
+      73,
+      61,
+      "build",
+      3,
+      ""
+     ],
+     [
+      74,
+      61,
+      "build",
+      12,
+      ""
+     ],
+     [
+      74,
+      62,
+      "build",
+      3,
+      ""
+     ],
+     [
+      75,
+      62,
+      "build",
+      10,
+      ""
+     ],
+     [
+      76,
+      62,
+      "build",
+      10,
+      ""
+     ],
+     [
+      77,
+      62,
+      "build",
+      8,
+      ""
+     ]
+    ]
+   },
+   "changed": [
+    "72,60 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":2,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "73,60 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":12,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "73,61 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":3,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "74,61 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":12,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "74,62 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":3,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "75,62 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":10,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "76,62 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":10,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "77,62 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":8,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}"
+   ]
+  },
+  {
+   "drag": [
+    [
+     67,
+     63
+    ],
+    [
+     69,
+     69
+    ]
+   ],
+   "preview": {
+    "label": "Build: 9 road · $810",
+    "ok": true,
+    "path": [
+     [
+      67,
+      63
+     ],
+     [
+      67,
+      64
+     ],
+     [
+      68,
+      64
+     ],
+     [
+      68,
+      65
+     ],
+     [
+      69,
+      65
+     ],
+     [
+      69,
+      66
+     ],
+     [
+      69,
+      67
+     ],
+     [
+      69,
+      68
+     ],
+     [
+      69,
+      69
+     ]
+    ],
+    "plan": [
+     [
+      67,
+      63,
+      "build",
+      4,
+      ""
+     ],
+     [
+      67,
+      64,
+      "build",
+      3,
+      ""
+     ],
+     [
+      68,
+      64,
+      "build",
+      12,
+      ""
+     ],
+     [
+      68,
+      65,
+      "build",
+      3,
+      ""
+     ],
+     [
+      69,
+      65,
+      "build",
+      12,
+      ""
+     ],
+     [
+      69,
+      66,
+      "build",
+      5,
+      ""
+     ],
+     [
+      69,
+      67,
+      "build",
+      5,
+      ""
+     ],
+     [
+      69,
+      68,
+      "build",
+      5,
+      ""
+     ],
+     [
+      69,
+      69,
+      "build",
+      1,
+      ""
+     ]
+    ]
+   },
+   "changed": [
+    "67,63 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":4,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "67,64 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":3,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "68,64 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":12,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "68,65 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":3,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "69,65 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":12,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "69,66 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":5,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "69,67 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":5,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "69,68 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":5,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}",
+    "69,69 {\"road\":0,\"b\":null,\"rt\":null,\"ln\":null,\"ob\":null} -> {\"road\":1,\"b\":null,\"rt\":\"street\",\"ln\":2,\"ob\":null}"
+   ]
+  }
+ ],
+ "errors": []
+}
