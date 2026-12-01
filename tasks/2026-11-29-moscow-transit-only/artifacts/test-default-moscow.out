@@ -1,0 +1,38 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/moscowScenario.test.js:
+(pass) scenario registry and random worlds > random worlds are byte-identical to the recorded hashes [99.55ms]
+(pass) scenario registry and random worlds > registry lists random, moscow, tokyo, and mumbai [1.58ms]
+(pass) scenario registry and random worlds > missing map gives a clear error [11.74ms]
+(pass) mini Moscow fixture > towns are created from districts plus the Kremlin town [192.60ms]
+(pass) mini Moscow fixture > houses sit next to roads and population is positive [89.36ms]
+(pass) mini Moscow fixture > metro trains run between named stations and no error diagnostics [66.70ms]
+(pass) mini Moscow fixture > half-linked track is never produced [63.46ms]
+(pass) mini Moscow fixture > same seed gives identical serialization [132.65ms]
+(pass) mini Moscow fixture > save/load round trip keeps scenario and log [66.01ms]
+(pass) mini Moscow fixture > the game steps for a few days without errors [213.98ms]
+(pass) real Moscow map > population, metro lines and no error diagnostics [2638.54ms]
+(pass) Moscow fidelity (T24) > focus point is the Kremlin and the Kremlin town is present [2152.41ms]
+(pass) Moscow fidelity (T24) > no industry within 30 tiles of the Kremlin [0.19ms]
+(pass) Moscow fidelity (T24) > every contract landmark is present with a full, consistent footprint [64.82ms]
+(pass) Moscow fidelity (T24) > Gorky Park is a forest strip with no houses [0.26ms]
+(pass) Moscow fidelity (T24) > kremlin is within 3 tiles of water and east of Red Square side [0.17ms]
+(pass) Moscow fidelity (T24) > avenue classes present on many road tiles and only on road tiles [10.05ms]
+(pass) Moscow fidelity (T24) > landmark and avenue tiles survive save/load [214.27ms]
+(pass) Moscow fidelity (T24) > landmark tiles are reported by diagnostics without errors [42.41ms]
+(pass) Moscow fidelity on fixture > avenue field is only set on road tiles and survives a round trip [56.68ms]
+(pass) Moscow fidelity on fixture > tileInfo describes landmark and avenue tiles [51.72ms]
+
+tests/f11_scenarioSave.test.js:
+(pass) F11 scenario file save/load > editor JSON keeps the editor flag and start year; deserialized + playScenario starts the company [9.65ms]
+(pass) F11 scenario file save/load > playScenario refuses a normal game (no editor field) [1.65ms]
+
+tests/moscowSnapshot.test.js:
+(pass) Moscow day-0 snapshot > snapshot equals a fresh Moscow build (seed 1) [2137.27ms]
+(pass) Moscow day-0 snapshot > deserialized snapshot advances identically to a fresh build [17821.90ms]
+(pass) Moscow day-0 snapshot > only the exact default Moscow request uses the snapshot [0.25ms]
+
+ 26 pass
+ 0 fail
+ 29254 expect() calls
+Ran 26 tests across 3 files. [26.28s]

@@ -1,0 +1,16 @@
+bun test v1.4.4 (38afee6c8)
+
+tests/moscowTransit.test.js:
+(pass) Moscow public-transport-only variant > state is the Moscow scenario with the transit variant [0.08ms]
+(pass) Moscow public-transport-only variant > no metro: no vehicle on a metro line and no metro lines [0.07ms]
+(pass) Moscow public-transport-only variant > buses exist (at least 20 road vehicles at day 0) [175.32ms]
+(pass) Moscow public-transport-only variant > car-only systems are off; contracts and city events stay on [0.16ms]
+(pass) Moscow public-transport-only variant > no private cars spawn over 10 game days [4447.74ms]
+(pass) Moscow public-transport-only variant > tram track and tram stop builds are refused [0.25ms]
+(pass) Moscow public-transport-only variant > save/load round trip keeps the variant [365.15ms]
+(pass) Moscow public-transport-only variant > the variant request never uses the day-0 snapshot [0.10ms]
+
+ 8 pass
+ 0 fail
+ 21 expect() calls
+Ran 8 tests across 1 file. [6.95s]
