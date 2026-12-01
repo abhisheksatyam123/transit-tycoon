@@ -1,0 +1,36 @@
+// Runtime probe with the shipped feature flags (no test preload): cropped Moscow core.
+import '../../../js/simulation/scenarios/moscowData.js';
+import { Game } from '../../../js/simulation/game.js';
+import { featureOn, currentFeatures } from '../../../js/config/features.js';
+
+console.log('features', JSON.stringify(currentFeatures()), 'moscowFullMap', featureOn('moscowFullMap'));
+const t0 = performance.now();
+const game = Game.create({ scenario: 'moscow', seed: 1 });
+const ms = Math.round(performance.now() - t0);
+const s = game.state;
+const meta = s.scenarioMeta || {};
+const byKind = {};
+for (const v of s.vehicles) byKind[v.kind] = (byKind[v.kind] || 0) + 1;
+const landmarks = new Set();
+for (const t of s.map.tiles) if (t.building?.type === 'landmark') landmarks.add(t.building.id);
+console.log('build_ms', ms);
+console.log('map', s.map.width, 'x', s.map.height, 'crop', JSON.stringify(meta.crop));
+console.log('towns', s.towns.length, 'population', s.towns.reduce((a, t) => a + (t.population || 0), 0));
+console.log('vehicles', s.vehicles.length, JSON.stringify(byKind));
+console.log('stations', s.stations.length, 'industries', (s.industries || []).length, 'depots', (s.depots || []).length);
+console.log('landmark ids on map', [...landmarks].sort().join(','));
+console.log('lm3dOverlays', (s.map.lm3dOverlays || []).length);
+console.log('airports', JSON.stringify((meta.air?.airports || []).map((a) => a.id + '@' + a.x + ',' + a.y)));
+const lines = (s.scenarioLog || []).filter((l) => /skip|outside|fail|no |not |error|shifted/i.test(l));
+console.log('scenarioLog lines', (s.scenarioLog || []).length, 'matching:');
+for (const l of lines) console.log('  ' + l);
+const out = (s.scenarioLog || []).filter((l) => /^landmark/.test(l) && !/no footprint tiles \(drawn/.test(l));
+console.log('landmark log (ensembles placed or skipped, overlays omitted):', out.length); for (const l of out) console.log('  ' + l.slice(0, 160));
+const m0 = s.company.money;
+const t1 = performance.now();
+game.stepDays(60);
+console.log('step60_ms', Math.round(performance.now() - t1));
+const running = s.vehicles.filter((v) => v.state !== undefined && v.state !== 'stopped').length;
+console.log('money', m0, '->', s.company.money, 'vehicles', s.vehicles.length, 'non-idle', running);
+const back = Game.deserialize(game.serialize());
+console.log('save/load map', back.state.map.width, back.state.map.height, 'crop', JSON.stringify(back.state.scenarioMeta?.crop), 'equal json', back.serialize() === game.serialize());
