@@ -22,3 +22,4 @@
 - [done] 2026-12-01-pushkin-diag-artifacts — Diagonal road near Pushkin builds through buildings — 98b87e4
 - [done] 2026-12-01-authority-refusal-off — Local authority refusal switched off (feature flag)
 - [done] 2026-12-01-toolbar-groups-diagonal — Toolbar: one icon each for Rail/Road/Water/Air; diagonal roads drawn straight — 21a3491
+- [done] 2026-12-01-circle-ghost-connect — Circle ghost round + drawn shapes kept exact when roads join — 29332d2
