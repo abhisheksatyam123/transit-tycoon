@@ -1,0 +1,1 @@
+- 2026-12-01 09:21 [sub] T2 code done: loop seed+cyclic smoothLoop (net/index.js, fit.js), ghostRibbon.js ribbon in buildGhost; open-edge hash pinned; tests pass scoped; full suite running -> artifacts/T2_full.log
