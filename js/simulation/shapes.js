@@ -132,10 +132,30 @@ export function circlePath(cx, cy, r) {
  */
 export function routeFor(shape, x0, y0, x1, y1) {
   if (shape === 'diag') return { path: diagPath(x0, y0, x1, y1), loop: false };
-  if (shape === 'curve') return { path: arcPath(x0, y0, x1, y1), loop: false };
+  if (shape === 'curve') return { path: arcPath(x0, y0, x1, y1), loop: false, geom: arcGeom(x0, y0, x1, y1) };
   if (shape === 'circle') {
     const r = Math.max(2, Math.abs(x1 - x0), Math.abs(y1 - y0));
-    return { path: circlePath(x0, y0, r), loop: true };
+    return { path: circlePath(x0, y0, r), loop: true, geom: [x0, y0, r, r] };
   }
   return null;
+}
+
+/**
+ * Exact ellipse [cx, cy, a, b] (tile units, centre on a tile centre) of a Curve drag, the one arcPath()
+ * rasterises; null when the drag is a straight/diagonal fallback (a or b = 0).
+ * @returns {number[]|null}
+ */
+export function arcGeom(x0, y0, x1, y1) {
+  const a = Math.abs(x1 - x0), b = Math.abs(y1 - y0);
+  if (a === 0 || b === 0) return null;
+  return a >= b ? [x0, y1, a, b] : [x1, y0, a, b];
+}
+
+/** Largest stored shape radius (tiles); bigger values are rejected as bad input. */
+export const SHAPE_MAX_RADIUS = 512;
+
+/** True for a valid stored road shape [cx, cy, a, b] (finite integers, radii 1..SHAPE_MAX_RADIUS). */
+export function validShape(g) {
+  return Array.isArray(g) && g.length === 4 && g.every((v) => Number.isInteger(v))
+    && g[2] >= 1 && g[3] >= 1 && g[2] <= SHAPE_MAX_RADIUS && g[3] <= SHAPE_MAX_RADIUS;
 }

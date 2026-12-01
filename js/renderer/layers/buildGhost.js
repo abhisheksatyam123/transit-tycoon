@@ -475,7 +475,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
     const loop = isLoopPath(path);
     const lanes = typeFor(pv.roadType).lanes | 0 || 2;
     for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
-    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path)), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
+    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path), pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW });
   }
   for (const it of items) {
     if (!visible(it)) continue;

@@ -4,6 +4,7 @@
  * ghostRibbonPoints() is pure (tile space); drawGhostRibbon() paints it in the iso world space.
  */
 import { smoothPath } from '../net/fit.js';
+import { ellipseRun, ellipseLoop } from '../net/shapeFit.js';
 import { carriageHalfWidth, visualLanes } from '../../config/roadTypes.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 
@@ -55,10 +56,18 @@ export function isLoopPath(path) {
  * @param {number} [lanes] visual lanes for the fillet radius (roadTypes.visualLanes)
  * @param {{start:boolean,end:boolean}} [ends] free ends (dead ends once built, see net/index.js freeEnd): the line keeps
  *   its heading into the end tile like the built ribbon; a non-free end (joins an existing road) gets the axis lead
+ * @param {number[]|null} [geom] stored-shape ellipse [cx, cy, a, b] (shapes.js routeFor geom) when the drag keeps it exact
  * @returns {number[]} flat points; a loop's last point equals its first
  */
-export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOTH) {
+export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOTH, geom = null) {
   const n = path.length;
+  // Circle / Curve drawn with "Keep exact shape": the ghost is the exact ellipse the built road will follow
+  // (net/shapeFit.js); an end that joins an existing road bends to that tile's centre like the built junction
+  if (Array.isArray(geom) && geom.length === 4 && n >= 3) {
+    const C = path.map((p) => [p.x, p.y]);
+    if (loop) return ellipseLoop(geom, C);
+    return ellipseRun(geom, C, null, null);
+  }
   const raw = [], steps = [];
   const stepCount = loop ? n : n - 1;
   for (let k = 0; k < stepCount; k++) {

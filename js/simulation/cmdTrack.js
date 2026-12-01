@@ -13,7 +13,7 @@ import { upgradeRoadLine, oneWayDirs, roadTypeLanes } from './roadTypeBuild.js';
 import { COSTS } from '../config/costs.js';
 import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '../config/railTypes.js';
 import { linePath, pruneOneWay } from './network.js';
-import { pathOk } from './shapes.js';
+import { pathOk, validShape } from './shapes.js';
 import { getTile, inBounds, isLevelTile } from './map.js';
 import { straightAxis } from './network.js';
 import { spend } from './economy.js';
@@ -394,10 +394,16 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   const money = checkMoney(state, cost, payee || state.company);
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost, tiles: n };
+  const shapeOk = layer === 'road' && !!custom && validShape(opts.shape);
   for (const [i, bits] of want) {
     const t = map.tiles[i];
     if (onLine.has(i) && !plan.deck.has(i)) clearTerrain(t);
     if (layer === 'rail' && (t.rail | bits) !== t.rail) delete t.signal; // new rail bits: signal no longer on straight track
+    // drawn shape (Circle / Curve, shapes.js geom): new road tiles remember the exact ellipse so the renderer keeps it
+    // round when other roads join later; any other new road tile drops a stale one. Existing road keeps its own.
+    if (layer === 'road' && !(t.road | 0) && onLine.has(i)) {
+      if (shapeOk) t.rshape = opts.shape.slice(); else delete t.rshape;
+    }
     t[layer] |= bits;
     if (layer === 'rail' && onLine.has(i) && !plan.deck.has(i)) {
       if (trk) t.trk = trk; else if (t.trk) delete t.trk; // lazy track type (absent = plain rail)
@@ -451,6 +457,7 @@ function stripLayer(map, x, y, layer) {
     pruneOneWay(nt);
   }
   t[layer] = 0;
+  if (layer === 'road') delete t.rshape;
   pruneOneWay(t);
 }
 

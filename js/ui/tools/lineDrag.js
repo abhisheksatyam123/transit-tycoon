@@ -43,6 +43,11 @@ export function createLineTool(app, o) {
   let start = null;
   let lastKey = '';
   let shape = 'L';
+  // Circle / Curve roads: 'exact' stores the drawn ellipse on the tiles (stays round when roads join later),
+  // 'smooth' leaves the shape to the generic fit (old behaviour: re-fitted to every junction)
+  let fit = 'exact';
+  /** Stored shape for a road drag route (null = none). */
+  const shapeOf = (r) => (o.layer === 'road' && fit === 'exact' && r && r.geom ? r.geom : null);
   // road type (config/roadTypes.js ROAD_TYPES): Street 2 / Avenue 4 / Boulevard 6 / Highway. H cycles.
   let roadTypeId = 'street';
   const roadTypeCur = () => roadTypeOf(roadTypeId) || ROAD_TYPES[0];
@@ -131,12 +136,13 @@ export function createLineTool(app, o) {
     if (tunnel) return { ok: false, error: 'Tunnels must be straight' };
     if (bridge) return { ok: false, error: 'Bridges must be straight' };
     const fn = o.layer === 'rail' ? g.buildRailPath : g.buildRoadPath;
-    return fn.call(g, r.path, { ...opts, ...roadOpts(), loop: r.loop, ...rsel });
+    const geom = shapeOf(r);
+    return fn.call(g, r.path, { ...opts, ...roadOpts(), loop: r.loop, ...rsel, ...(geom ? { shape: geom } : {}) });
   };
 
   const preview = (end) => {
     if (!start || !end) return;
-    const key = `${shape},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
+    const key = `${shape},${fit},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
     if (key !== lastKey) {
       lastKey = key;
       const res = build(app.game, start.x, start.y, end.x, end.y, { dryRun: true, plan: true, ...pinOpts(start.x, start.y, end.x, end.y), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() });
@@ -147,6 +153,8 @@ export function createLineTool(app, o) {
         : { ok: false, label: (res && res.error) || 'Not possible', plan, badTiles: f.badTiles, bridgeType: f.bridgeType };
     }
     const tiles = shapeTiles(start.x, start.y, end.x, end.y);
+    const sh = effShape(start.x, start.y, end.x, end.y);
+    const geom = !o.direct?.() && sh !== 'L' ? shapeOf(routeFor(sh, start.x, start.y, end.x, end.y)) : null;
     // road ghost data (T7 renderer draws the real road-type width along `path`); convert mode stays plain
     const road = o.layer === 'road' && !o.direct?.();
     const rect = o.ghostRect ? rectOf(start, end) : null;
@@ -155,7 +163,7 @@ export function createLineTool(app, o) {
       ...(lastResult.plan ? { plan: lastResult.plan } : {}),
       ...(lastResult.badTiles ? { badTiles: lastResult.badTiles } : {}),
       ...(lastResult.bridgeType ? { bridgeType: lastResult.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, path: tiles } : {}),
+      ...(road ? { roadType: roadTypeId, upgrade, path: tiles, ...(geom ? { shapeGeom: geom } : {}) } : {}),
       ...(rect ? { rect } : {}),
     };
   };
@@ -314,6 +322,7 @@ export function createLineTool(app, o) {
       return {
         layer: o.layer || null,
         shape,
+        fit: o.layer === 'road' ? fit : 'smooth',
         railMode,
         highway: o.layer === 'road' ? roadTypeCur().highway : false,
         roadType: o.layer === 'road' ? roadTypeCur().id : null,
@@ -328,6 +337,7 @@ export function createLineTool(app, o) {
     },
     setOption(key, value) {
       if (key === 'shape' && SHAPES.includes(value)) shape = value;
+      else if (key === 'fit' && o.layer === 'road' && (value === 'exact' || value === 'smooth')) { fit = value; lastKey = ''; }
       else if ((key === 'railMode' || key === 'level') && (value === 'normal' || value === 'bridge' || value === 'tunnel')) railMode = value;
       else if (key === 'upgrade' && o.layer === 'road') upgrade = !!value;
       else if (key === 'highway' && o.layer === 'road') roadTypeId = value ? 'highway' : 'street'; // legacy boolean

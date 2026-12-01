@@ -15,6 +15,7 @@
  * Raw path = tile-boundary midpoints; fit.js smoothPath() turns it into Locomotion-style geometry.
  */
 import { smoothPath } from './fit.js';
+import { shapeRuns, shapeKey, ellipseRun, ellipseLoop } from './shapeFit.js';
 import { visualLanes } from '../../config/roadTypes.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], BIT = [1, 2, 4, 8], OPP = [2, 3, 0, 1];
@@ -210,7 +211,9 @@ function build(map, kind) {
     if (fe) covered[end] = 1;
     const raw = pathPoints(start, steps, W);
     const first = T[walked[0] ?? start];
-    const pts = smoothPath(raw, { kind, loop, map, tiles, steps, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0, freeStart: fs, freeEnd: fe });
+    const fit = { kind, map, cls: first.avenue | 0, lanes: kind === 'road' ? visualLanes(first) : 0 };
+    const pts = (kind === 'road' && shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit))
+      || smoothPath(raw, { ...fit, loop, tiles, steps, freeStart: fs, freeEnd: fe });
     const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first));
     if (fs) e.freeA = true; // ribbon ends inside tile a (round cap)
     if (fe) e.freeB = true;
@@ -229,6 +232,45 @@ function build(map, kind) {
   const byTile = new Array(n);
   edges.forEach((e, ei) => indexEdge(e, ei, byTile, W, H));
   return { kind, edges, byTile, covered, nodes: isNode };
+}
+
+/**
+ * Road edge drawn partly / fully on stored Circle / Curve shapes (shapeFit.js): shaped runs follow their exact
+ * ellipse (pinned to the node / run boundary points), the other runs keep the generic fit. Null = no shaped run.
+ * @param {number[]} raw boundary-midpoint path (pathPoints) @param {number[]} steps @param {number[]} walked
+ */
+function shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit) {
+  const T = fit.map.tiles, W = fit.map.width;
+  const ctr = (i) => [i % W, (i / W) | 0];
+  if (loop) {
+    const ring = [start, ...walked];
+    const key = shapeKey(T[start]);
+    if (key === null || ring.length < 8 || !ring.every((i) => shapeKey(T[i]) === key)) return null;
+    return ellipseLoop(T[start].rshape, ring.map(ctr));
+  }
+  const runs = shapeRuns(T, walked);
+  if (!runs) return null;
+  const last = walked.length - 1;
+  const P = (k) => [raw[2 * k], raw[2 * k + 1]];
+  const out = [];
+  const push = (seg) => {
+    let k0 = 0;
+    if (out.length && Math.hypot(seg[0] - out[out.length - 2], seg[1] - out[out.length - 1]) < 1e-6) k0 = 2;
+    for (let k = k0; k < seg.length; k++) out.push(seg[k]);
+  };
+  for (const r of runs) {
+    const atStart = r.j0 === 0 && fs, atEnd = r.j1 === last && fe;
+    if (r.g) {
+      // free end tile: the ellipse runs on to its centre (round cap); otherwise pin the boundary point
+      const guide = [...(atStart ? [ctr(start)] : []), ...walked.slice(r.j0, r.j1 + 1).map(ctr), ...(atEnd ? [ctr(end)] : [])];
+      push(ellipseRun(r.g, guide, atStart ? null : P(r.j0), atEnd ? null : P(r.j1 + 1)));
+    } else {
+      const sub = raw.slice(2 * r.j0, 2 * (r.j1 + 2));
+      const tiles = [...(atStart ? [start] : []), ...walked.slice(r.j0, r.j1 + 1), ...(atEnd ? [end] : [])];
+      push(smoothPath(sub, { ...fit, tiles, steps: steps.slice(r.j0, r.j1 + 2), freeStart: atStart, freeEnd: atEnd }));
+    }
+  }
+  return out;
 }
 
 /** Boundary-midpoint path: start node centre-edge, then each crossed tile boundary. */
