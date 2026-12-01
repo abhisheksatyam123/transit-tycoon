@@ -2,8 +2,10 @@
  * Vehicle creation and visual segments (locomotive + trailing wagons).
  */
 import { MODEL_BY_ID, ALL_VEHICLE_MODELS } from '../config/vehicles.js';
+import { effectiveCargos } from './refit.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { getSetting } from './settings.js';
+import { featureOn } from '../config/features.js';
 import { isTropic, isToyland } from './climate.js';
 import { KMH_TO_TILES_PER_TICK, AIR_KMH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
 import { SEGMENT_SPACING, MAX_WAGONS, dirBetween } from './constants.js';
@@ -31,6 +33,7 @@ const TOYLAND_REPLACED_KINDS = new Set(['bus', 'engine']);
  * (a bank on the map, or the extraIndustries setting). Default games never see them.
  */
 export function modelAvailable(state, model, ownerId = null) {
+  if (model && model.kind === 'tram' && !featureOn('trams')) return false; // trams switched off (features.js)
   if (previewBlocks(state, model, ownerId)) return false; // engine preview (enginePreview setting): exclusive to another company
   // TY5: temperate buses and steam/diesel locos are hidden in toyland games once a toyland model of the same kind is
   // purchasable (OpenTTD toyland engines); until then they stay the buyable fallback
@@ -85,9 +88,11 @@ function classOf(model) {
  * @param {number} year current year
  * @param {number} maxEngines max EXTRA engines allowed behind the lead engine (0 = multiEngineConsists off,
  *   spec.engines is then ignored and no engine list is stored)
+ * @param {object|null} state game state, used to resolve the supply-only cargos of the model's classes when the
+ *   `physicalResources` setting is on (refit.js effectiveCargos); null keeps the static catalogue rule
  * @returns {{ok:true,cost:number,template:object}|{ok:false,error:string}}
  */
-export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagons = MAX_WAGONS, maxTrainLength = null, maxEngines = 0) {
+export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagons = MAX_WAGONS, maxTrainLength = null, maxEngines = 0, state = null) {
   const model = MODEL_BY_ID[spec && spec.modelId];
   if (!model || model.kind === 'wagon') return { ok: false, error: 'Unknown vehicle model' };
   if (model.introYear > year) return { ok: false, error: 'Model not yet available' };
@@ -118,7 +123,7 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
     }
     const unitCount = (extra) => (extra ? extra.length : 0) + 1;
     if (Array.isArray(spec.consist) && spec.consist.length) {
-      const r = resolveMixed(model, spec.consist, year, cost, running, neverExpire, maxWagons, maxTrainLength, unitCount(engines));
+      const r = resolveMixed(model, spec.consist, year, cost, running, neverExpire, maxWagons, maxTrainLength, unitCount(engines), state);
       if (!r.ok) return r;
       if (engines) r.template.engines = engines;
       return r;
@@ -128,13 +133,13 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
     if (maxTrainLength != null && ((wagons + unitCount(engines)) * SEGMENT_SPACING) > maxTrainLength + 1e-9) return { ok: false, error: 'Train is too long' };
     if (wagons > 0) {
       let wagon = spec.wagonModelId ? MODEL_BY_ID[spec.wagonModelId] : null;
-      if (!wagon && spec.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && m.cargos.includes(spec.cargoId));
+      if (!wagon && spec.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(spec.cargoId));
       if (!wagon && !spec.wagonModelId) wagon = MODEL_BY_ID.wag_coach;
       if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
       if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
       if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
       cargoId = spec.cargoId || wagon.cargos[0];
-      if (!wagon.cargos.includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
+      if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
       wagonModelId = wagon.id;
       cost += wagon.cost * wagons;
       running += wagon.running * wagons;
@@ -142,7 +147,7 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
     }
   } else {
     cargoId = spec.cargoId || model.cargos[0];
-    if (!model.cargos.includes(cargoId)) return { ok: false, error: `${model.name} cannot carry ${cargoId}` };
+    if (!effectiveCargos(model.cargos, state).includes(cargoId)) return { ok: false, error: `${model.name} cannot carry ${cargoId}` };
   }
   const template = { model, wagonModelId, wagons, cargoId, capacity, running };
   if (engines) template.engines = engines;
@@ -153,7 +158,7 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
  * Mixed consist (spec.consist = [{modelId, cargoId?}] per wagon, engine excluded): every wagon is checked like a
  * single-model purchase; the template carries the list so createVehicle can set v.consist.
  */
-function resolveMixed(model, list, year, cost, running, neverExpire = false, maxWagons = MAX_WAGONS, maxTrainLength = null, engineCount = 1) {
+function resolveMixed(model, list, year, cost, running, neverExpire = false, maxWagons = MAX_WAGONS, maxTrainLength = null, engineCount = 1, state = null) {
   const consist = [];
   for (const w of list) {
     const wagon = MODEL_BY_ID[w && w.modelId];
@@ -161,7 +166,7 @@ function resolveMixed(model, list, year, cost, running, neverExpire = false, max
     if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
     if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
     const cargoId = (w.cargoId) || wagon.cargos[0];
-    if (!wagon.cargos.includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
+    if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
     consist.push({ modelId: wagon.id, cargoId });
     cost += wagon.cost;
     running += wagon.running;
@@ -354,7 +359,8 @@ function articSegments(v, ap, pts, headDir) {
   for (let k = 0; k < ap.length; k++) {
     const pos = pointAlong(pts, off[k], false);
     const dir = pos.dir || headDir || 2;
-    out.push({ x: pos.x, y: pos.y, dir, part: kind, cargoId: v.cargoId, loaded: fills[k] > 0, fill: fills[k] });
+    // artic: part index (head = 0) so the renderer draws this section, not the whole vehicle
+    out.push({ x: pos.x, y: pos.y, dir, part: kind, cargoId: v.cargoId, loaded: fills[k] > 0, fill: fills[k], artic: k });
   }
   return out;
 }

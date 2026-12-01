@@ -1,16 +1,16 @@
 /**
  * Issue detector: runs every diagnostic check over a Game and returns a flat Issue list.
- * Pure: reads game.state and optional game.trafficStats(); never mutates.
+ * Pure: reads game.state; never mutates.
  */
 import { checkTrackBits, checkTownRoads, checkDeadEnds } from './diagChecksMap.js';
-import { checkInvariants, checkVehicles, checkOrderAcceptance, checkStations, checkFinance, checkTraffic } from './diagChecksEntities.js';
+import { checkInvariants, checkVehicles, checkOrderAcceptance, checkStations, checkFinance } from './diagChecksEntities.js';
 
 /** Severity order used for display. */
 export const SEVERITIES = ['error', 'warn', 'info'];
 
 /**
  * Run all checks over a game.
- * @param {object} game Game instance (needs .state; optional .trafficStats())
+ * @param {object} game Game instance (needs .state)
  * @returns {{id:string,severity:'error'|'warn'|'info',category:string,message:string,x?:number,y?:number,vehicleId?:number,stationId?:number,townId?:number}[]}
  */
 export function runDiagnostics(game) {
@@ -33,18 +33,8 @@ export function diagStages() {
     (g) => checkVehicles(g.state),
     (g) => checkOrderAcceptance(g.state),
     (g) => checkStations(g.state),
-    (g) => checkTraffic(typeof g.trafficStats === 'function' ? safeStats(g) : null),
     (g) => checkFinance(g.state),
   ];
-}
-
-/** Call game.trafficStats() defensively; null when it throws or is absent. */
-function safeStats(game) {
-  try {
-    return game.trafficStats() || null;
-  } catch {
-    return null;
-  }
 }
 
 /**

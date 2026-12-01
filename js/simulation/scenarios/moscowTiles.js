@@ -11,14 +11,31 @@ import { TILE_M } from './moscowScale.js';
 /** Projection of the baked map (see scratchpad contract): west/north edge in degrees. */
 const PROJ = { lonW: 37.22, latN: 55.99 };
 
+/** Top-left baked tile of the map being built (the core crop origin; {0,0} for the full map). */
+let origin = { x: 0, y: 0 };
+
 /**
- * Project lat/lon to baked tile coordinates (MOSCOW.tileMeters).
+ * Set the origin used by project() and the landmark ensembles while a cropped map is built.
+ * buildMoscow sets it from the crop and resets it to null in a finally block.
+ * @param {{x0:number,y0:number}|null|undefined} crop
+ */
+export function setProjectionOrigin(crop) {
+  origin = crop ? { x: crop.x0 | 0, y: crop.y0 | 0 } : { x: 0, y: 0 };
+}
+
+/** @returns {{x:number,y:number}} the current origin (baked tile of the map's tile 0,0) */
+export function projectionOrigin() {
+  return origin;
+}
+
+/**
+ * Project lat/lon to tile coordinates of the map being built (MOSCOW.tileMeters, minus the crop origin).
  * @returns {{x:number,y:number}}
  */
 export function project(lat, lon) {
   return {
-    x: Math.round((lon - PROJ.lonW) * 111320 * Math.cos((55.75 * Math.PI) / 180) / TILE_M),
-    y: Math.round((PROJ.latN - lat) * 110574 / TILE_M),
+    x: Math.round((lon - PROJ.lonW) * 111320 * Math.cos((55.75 * Math.PI) / 180) / TILE_M) - origin.x,
+    y: Math.round((PROJ.latN - lat) * 110574 / TILE_M) - origin.y,
   };
 }
 
@@ -57,7 +74,9 @@ function bitsOf(c) {
 
 /** Build the blank tile grid for the baked dimensions. */
 export function createMoscowMap(baked) {
-  return createMap(baked.width, baked.height);
+  const map = createMap(baked.width, baked.height);
+  if (baked.crop) map.crop = { x0: baked.crop.x0, y0: baked.crop.y0 };
+  return map;
 }
 
 /**

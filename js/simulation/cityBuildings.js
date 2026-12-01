@@ -13,8 +13,15 @@ import { constructionTotal } from './prices.js';
 import { infiniteMoney } from './settings.js';
 import { computeEnvironmentMap } from './environment.js';
 import { isBuildingUnlocked, getBuildingTechRequirement } from './cityServices.js';
-import { consumeBuildingMaterials } from './supplyChain.js';
+import { consumeBuildingMaterials, physicalResourcesEnabled, SUPPLY_CYCLE_TICKS } from './supplyChain.js';
 import { BUILDING_MATERIAL_BONUS } from '../config/supplyChain.js';
+import { getTechBonuses } from './techTree.js';
+import {
+  materialConstructionEnabled,
+  createSiteForBuilding,
+  siteProgressAllowance,
+  drawSiteFromStorages,
+} from './constructionSites.js';
 
 /** Ordered construction stages indexed 0..3. */
 export const BUILDING_STAGES = ['excavation', 'foundation', 'frame', 'complete'];
@@ -313,7 +320,10 @@ export function placeCityBuilding(state, company, buildingId, cx, cy, rot = 0, o
 
   let speedMultiplier = 1;
   let materialsUsed = false;
-  if (opts && opts.staged && !opts.free) {
+  // Material construction: staged sites need steel/concrete delivered (see constructionSites.js).
+  // It replaces the old optional stockpile bonus path; with the setting off the code below is unchanged.
+  const materialSite = !!(opts && opts.staged && !opts.free && materialConstructionEnabled(state));
+  if (opts && opts.staged && !opts.free && !materialSite) {
     const matBonus = BUILDING_MATERIAL_BONUS[v.spec.category];
     if (matBonus) {
       const matRes = consumeBuildingMaterials(state, matBonus.steel || 0, matBonus.concrete || 0);
@@ -342,6 +352,8 @@ export function placeCityBuilding(state, company, buildingId, cx, cy, rot = 0, o
     jobs: v.spec.jobs,
     builtTick: state.tick || 0,
   };
+  // Sites stay on the finished record (plain JSON for saves); the inspector hides them at stage 3.
+  if (materialSite) createSiteForBuilding(building);
   state.cityBuildings.push(building);
 
   return {
@@ -369,6 +381,18 @@ export function tickCityBuildingConstruction(state) {
 
   let advanced = 0;
   let completed = 0;
+  const materialOn = materialConstructionEnabled(state);
+  // Non-physical games pull outstanding site materials from the global stockpile once per supply
+  // cycle (physical resources are delivered by vehicles instead; see constructionSites.js).
+  if (materialOn && !physicalResourcesEnabled(state) && (Math.trunc(state.tick) || 0) % SUPPLY_CYCLE_TICKS === 0) {
+    for (let i = 0; i < state.cityBuildings.length; i++) {
+      const b = state.cityBuildings[i];
+      if (!b || b.stage >= 3 || !b.site) continue;
+      drawSiteFromStorages(state, b);
+    }
+  }
+  const { buildSpeedMult } = getTechBonuses(state);
+  const techBuildMult = buildSpeedMult > 0 && Number.isFinite(buildSpeedMult) ? buildSpeedMult : 1;
 
   for (let i = 0; i < state.cityBuildings.length; i++) {
     const b = state.cityBuildings[i];
@@ -376,9 +400,17 @@ export function tickCityBuildingConstruction(state) {
 
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
     const buildTicks = Math.max(1, b.buildTicks || (spec ? spec.buildTicks : 20));
-    const step = (100 / buildTicks) * (b.speedMultiplier || 1);
+    const stepBase = (100 / buildTicks) * (b.speedMultiplier || 1);
+    const step = techBuildMult !== 1 ? stepBase * techBuildMult : stepBase;
     const nextProgress = b.progress + step;
-    b.progress = nextProgress >= 99.9999 ? 100 : Math.min(100, nextProgress);
+    let target = nextProgress >= 99.9999 ? 100 : Math.min(100, nextProgress);
+    // Material sites cap progress at the fraction of materials delivered; work resumes as more arrives.
+    if (materialOn && b.site) {
+      const allowance = siteProgressAllowance(b);
+      const capProgress = allowance >= 1 ? 100 : allowance * 100;
+      if (target > capProgress) target = capProgress;
+    }
+    b.progress = target;
     b.stage = stageForProgress(b.progress);
 
     if (state.map && Array.isArray(b.tiles)) {

@@ -11,6 +11,12 @@ import { recomputeAllAcceptance } from '../stations.js';
 import { manhattan } from '../state.js';
 import { tickTown, updateMonthlyTown, adjustCompanyRating, ensureTown, pushTownHistory } from './town.js';
 import { updateAuthorityMonthly, FUND_BUILD_SPEED } from '../townAuthority.js';
+import { applyHappinessGrowth } from '../happinessGrowth.js';
+import { recomputeWorkforce } from '../workforce.js';
+import { updateCitizenNeeds } from '../citizenNeeds.js';
+import { updatePopulation } from '../population.js';
+import { tickPublicServices } from '../publicServices.js';
+import { tickCustoms } from '../customs.js';
 
 /**
  * TownManager::tick: every 8th scenario tick one town updates (slot (ticks/8) % N). OpenLoco uses a fixed
@@ -36,8 +42,14 @@ export function updateMonthly(game) {
     rollTownStats(s, town);
     pushTownHistory(town, s.date); // month-end population sample (after the monthly roll)
   }
+  updateCitizenNeeds(s); // citizenNeeds setting (opt-in): shops feed residents this month; no-op when off
+  applyHappinessGrowth(s); // opt-in (happinessGrowth): happy towns build faster; no-op when off
   updateAuthorityMonthly(s);
   recomputeAllAcceptance(s);
+  updatePopulation(s); // R7 populationDynamics (opt-in): aging, births/deaths, education, migration; no-op when off
+  recomputeWorkforce(s); // workforce setting (opt-in): worker pools per building; no-op when off
+  tickPublicServices(s); // R8 publicServices (opt-in): coverage, fires, crime; no-op when off
+  tickCustoms(s); // R12 customs (opt-in): monthly trade-balance rollup + price drift; no-op when off
 }
 
 /** Station -> closest town (OpenLoco: Station::town), cached on the station. */

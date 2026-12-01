@@ -5,6 +5,7 @@
  */
 import { tl, TS } from './moscowScale.js';
 import { project } from './moscowTiles.js';
+import { inBounds } from '../map.js';
 
 /** Real airport positions: [id, name, lat, lon]. */
 const AIRPORT_SITES = [
@@ -46,6 +47,7 @@ export function airportReserve(gm, map) {
   const W = gm.width, H = gm.height, out = new Uint8Array(W * H);
   const { rx, ry } = AIRPORT_RESERVE;
   for (const s of sitePositions(map)) {
+    if (!inBounds(gm, s.p.x, s.p.y)) continue; // outside a cropped map: no reserve
     const cx = Math.max(rx, Math.min(W - 1 - rx, s.p.x)), cy = Math.max(ry, Math.min(H - 1 - ry, s.p.y));
     for (let y = cy - ry; y <= cy + ry; y++) for (let x = cx - rx; x <= cx + rx; x++) out[y * W + x] = 1;
   }
@@ -78,6 +80,7 @@ export function buildAirports(game, map, log) {
   const out = { airports: [], aircraft: [] };
   const sites = sitePositions(map);
   for (const s of sites) {
+    if (!inBounds(game.state.map, s.p.x, s.p.y)) { log.push(`airport ${s.id}: site ${s.p.x},${s.p.y} outside the map, skipped`); continue; }
     const at = findAirportSite(game, s.p.x, s.p.y);
     if (!at) { log.push(`airport ${s.id}: no clearable 6x4 site near ${s.p.x},${s.p.y}`); continue; }
     const r = game.buildAirport(at.x, at.y);

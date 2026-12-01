@@ -7,7 +7,7 @@
 import { tl, TS } from './moscowScale.js';
 import { clearFootprint, clearable } from './moscowLand.js';
 import { inBounds } from '../map.js';
-import { project } from './moscowTiles.js';
+import { project, projectionOrigin } from './moscowTiles.js';
 import { LM3D } from '../../config/landmarks3d.js';
 
 /** Maximum shift (tiles, Chebyshev) of a landmark footprint away from its real position. */
@@ -119,6 +119,12 @@ export function placeLandmarks(state, map, major, log) {
   return out;
 }
 
+/** Ensemble copy with tiles and front moved by the crop origin (the LM3D data itself is not mutated). */
+function shiftEnsemble(e, o) {
+  const front = Array.isArray(e.front) ? [e.front[0] - o.x, e.front[1] - o.y] : e.front;
+  return { ...e, tiles: e.tiles.map(([x, y]) => [x - o.x, y - o.y]), front };
+}
+
 /** Stamp the landmark building on each footprint tile; the front tile is (w-1, h-1). */
 function stampLandmark(state, spec, x0, y0) {
   const { map } = state;
@@ -137,7 +143,9 @@ function stampLandmark(state, spec, x0, y0) {
 function placeEnsembles(state, log) {
   const { map } = state; const out = []; const overlays = [];
   if (globalThis.process?.env?.NO_LM3D) return out; // tools/lm3d/bake.js reads the world without ensembles
-  for (const e of Object.values(LM3D)) {
+  const o = projectionOrigin(); // cropped map: ensemble tiles are absolute baked coordinates
+  for (const e0 of Object.values(LM3D)) {
+    const e = o.x || o.y ? shiftEnsemble(e0, o) : e0;
     const placed = [];
     for (const [x, y] of e.tiles) {
       if (!inBounds(map, x, y)) continue;

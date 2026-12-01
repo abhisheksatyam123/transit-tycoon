@@ -336,6 +336,7 @@ export function getJunctionInfo(state, x, y) {
     rawControl: tile.trafficControl || 'none',
     config,
     phase,
+    turnRules: tile.turnRules ? { ...tile.turnRules } : null,
     turnRestrictions: tile.turnRestrictions ? { ...tile.turnRestrictions } : null,
     tick,
   };

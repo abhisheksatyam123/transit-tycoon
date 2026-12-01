@@ -12,8 +12,6 @@ import { computeCityHappiness } from '../cityServices.js';
 const RESEARCH_T1_TARGET = 2;
 const SUPPLY_CARS_TARGET = 100;
 const HAPPINESS_TARGET = 70;
-const TRAFFIC_MIN_ACTIVE = 150;
-const TRAFFIC_SPEED_TARGET = 65;
 
 /**
  * Progressive Moscow modern campaign goals in unlock order.
@@ -49,20 +47,5 @@ export const MOSCOW_MODERN_GOALS = [
       v: computeCityHappiness(state).overall,
       t: HAPPINESS_TARGET,
     }),
-  },
-  {
-    id: 'moscow_traffic_flow',
-    title: 'Green-Wave Capital',
-    desc: 'Maintain at least 65% average road speed with at least 150 active purposeful vehicles.',
-    reward: 350000,
-    progress: ({ state }) => {
-      const tStats = state?.traffic?.stats;
-      const active = Number.isFinite(tStats?.active) ? tStats.active : 0;
-      const avgSpeedRatio = Number.isFinite(tStats?.avgSpeedRatio) ? tStats.avgSpeedRatio : 0;
-      return {
-        v: active >= TRAFFIC_MIN_ACTIVE ? Math.round(avgSpeedRatio * 100) : 0,
-        t: TRAFFIC_SPEED_TARGET,
-      };
-    },
   },
 ];

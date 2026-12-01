@@ -10,7 +10,7 @@
  *    2 active passenger trains running with valid orders and 0 lost vehicles)
  *  - Modern coastal industrial & civic cluster + starter R/C/I zones + active coastal freight shuttle
  *    bridged via `syncSupplyStations(state, { force: true })`
- *  - Modern simulation settings (`rushHourTraffic`, `trafficEnvironment`, `contracts`, `cityEvents`)
+ *  - Modern simulation settings (`contracts`, `cityEvents`)
  *    and 5 Tokyo campaign goals seeded on `state.goals`
  */
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
@@ -25,7 +25,6 @@ import { purchasable } from '../vehicles.js';
 import { BRIDGE_RADIUS, syncSupplyStations } from '../supplyFreightBridge.js';
 import { configureTrafficLight, syncTrafficLightCorridor } from '../trafficSignals.js';
 import { buildRoundaboutSized } from '../trafficPrefabs.js';
-import { createTraffic } from '../traffic.js';
 import { recomputeAllAcceptance, addWaiting } from '../stations.js';
 import { recomputePopulation } from '../towns.js';
 import { initGoals } from '../goals.js';
@@ -113,22 +112,6 @@ export const TOKYO_CAMPAIGN_GOALS = Object.freeze([
       v: computeCityHappiness(state).overall,
       t: 75,
     }),
-  }),
-  Object.freeze({
-    id: 'tokyo_green_wave',
-    title: 'Shinjuku–Ginza Green Wave',
-    desc: 'Maintain at least 65% average road speed with at least 120 active vehicles.',
-    reward: 350000,
-    target: 65,
-    progress: ({ state }) => {
-      const tStats = state?.traffic?.stats;
-      const active = Number.isFinite(tStats?.active) ? tStats.active : 0;
-      const avgSpeedRatio = Number.isFinite(tStats?.avgSpeedRatio) ? tStats.avgSpeedRatio : 0;
-      return {
-        v: active >= 120 ? Math.round(avgSpeedRatio * 100) : 0,
-        t: 65,
-      };
-    },
   }),
 ]);
 
@@ -691,11 +674,6 @@ function buildCoastalFreightShuttle(game, log) {
 
 /** Enable modern Tokyo gameplay systems & seed 5 Tokyo campaign goals on `state.goals`. */
 function enableTokyoModernSystemsAndGoals(state, log) {
-  setSetting(state, 'townTraffic', true);
-  setSetting(state, 'transitModeShift', true);
-  setSetting(state, 'congestionRouting', true);
-  setSetting(state, 'rushHourTraffic', true);
-  setSetting(state, 'trafficEnvironment', true);
   setSetting(state, 'contracts', true);
   setSetting(state, 'cityEvents', true);
 
@@ -718,7 +696,7 @@ function enableTokyoModernSystemsAndGoals(state, log) {
   }));
 
   log.push(
-    `systems: enabled rushHourTraffic, trafficEnvironment, contracts, cityEvents; research=${activeTechId || 'none'}; seeded ${state.goals.items.length} Tokyo campaign goals`,
+    `systems: enabled contracts, cityEvents; research=${activeTechId || 'none'}; seeded ${state.goals.items.length} Tokyo campaign goals`,
   );
   return { activeTechId, goalsCount: state.goals.items.length };
 }
@@ -779,7 +757,6 @@ export function buildTokyoScenario(game) {
   const freight = buildCoastalFreightShuttle(game, log);
 
   // 7. Traffic simulation, station acceptance, and modern systems + 5 Tokyo campaign goals
-  state.traffic = createTraffic(state);
   recomputeAllAcceptance(state);
 
   // Ensure Day-1 passenger acceptance & initial commuter waiting pool on Yamanote stations

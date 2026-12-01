@@ -25,7 +25,7 @@ import { resetUnbunch, unbunchDepart } from './unbunch.js';
 import { applyServiceInterval, MAX_SERVICE_INTERVAL } from './service.js';
 import { dayNumber } from './date.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
-import { refitCargos, refitCore } from './refit.js';
+import { refitCargos, refitCore, effectiveCargos } from './refit.js';
 import { DIRS, SEGMENT_SPACING } from './constants.js';
 import { companyOf, ownerMismatch, companyById, stampOwner, RIVAL_OWNED } from './owner.js';
 import { wagonList, setWagonList, wagonUnitPrice } from './consist.js';
@@ -72,7 +72,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
       if (em && isMultihead(em)) return { ok: false, error: `${em.name} is a whole train engine, not an extra engine` };
     }
   }
-  const r = resolvePurchase(depot, spec || {}, state.date.year, getSetting(state, 'neverExpireVehicles'), getSetting(state, 'maxTrainWagons'), getSetting(state, 'maxTrainLength'), maxEngines);
+  const r = resolvePurchase(depot, spec || {}, state.date.year, getSetting(state, 'neverExpireVehicles'), getSetting(state, 'maxTrainWagons'), getSetting(state, 'maxTrainLength'), maxEngines, state);
   if (!r.ok) return r;
   const limit = vehicleLimitError(state, vehicleKindOfModel(r.template.model), opts.owner ?? null);
   if (limit) return { ok: false, error: limit };
@@ -685,9 +685,9 @@ export function refitVehicle(ctx, id, cargoId, opts = {}) {
  * Wagon model a train's consist uses: its current wagon model, or (for a train with no wagons yet) the
  * wagon carrying its cargo, else the default coach. Null when none is available in `year`.
  */
-function consistWagonFor(v, year, neverExpire = false) {
+function consistWagonFor(v, year, neverExpire = false, state = null) {
   let wagon = v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null;
-  if (!wagon && v.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && m.cargos.includes(v.cargoId));
+  if (!wagon && v.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(v.cargoId));
   if (!wagon) wagon = MODEL_BY_ID.wag_coach;
   if (!wagon || wagon.kind !== 'wagon' || wagon.introYear > year || !purchasable(wagon, year, neverExpire)) return null;
   return wagon;
@@ -706,7 +706,7 @@ function consistCheck(ctx, id, n, opts = {}) {
   if (v.state !== 'depot') return { ok: false, error: 'Train must be stopped in a depot to change its wagons' };
   if (!Number.isInteger(n) || n < 1) return { ok: false, error: 'Wagon count must be a positive whole number' };
   if ((v.load ? v.load.amount || 0 : 0) > 0) return { ok: false, error: 'Unload the train before changing its wagons' };
-  const wagon = consistWagonFor(v, state.date.year, getSetting(state, 'neverExpireVehicles'));
+  const wagon = consistWagonFor(v, state.date.year, getSetting(state, 'neverExpireVehicles'), state);
   if (!wagon) return { ok: false, error: 'No wagon model available' };
   return { ok: true, v, wagon, unit: vehiclePrice(state, wagon.cost) };
 }
@@ -749,7 +749,7 @@ export function addWagons(ctx, id, n, opts = {}) {
   const maxWagons = getSetting(state, 'maxTrainWagons');
   if (v.wagons + n > maxWagons) return { ok: false, error: `A train can have at most ${maxWagons} wagons` };
   if (((v.wagons + n + 1 + extraEngineCount(v)) * SEGMENT_SPACING) > getSetting(state, 'maxTrainLength') + 1e-9) return { ok: false, error: 'Train is too long' };
-  if (v.cargoId && !wagon.cargos.includes(v.cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${v.cargoId}` };
+  if (v.cargoId && !effectiveCargos(wagon.cargos, state).includes(v.cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${v.cargoId}` };
   const cost = unit * n;
   const capacity = wagon.capacity * (v.wagons + n);
   const money = checkMoney(state, cost);
@@ -935,7 +935,7 @@ export function addWagonModel(ctx, id, modelId, opts = {}) {
   if (wagon.introYear > state.date.year) return { ok: false, error: 'Wagon not yet available' };
   if (!purchasable(wagon, state.date.year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Wagon is obsolete' };
   const cargoId = opts.cargoId || wagon.cargos[0];
-  if (!wagon.cargos.includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
+  if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
   const list = wagonList(v);
   const maxWagons = getSetting(state, 'maxTrainWagons');
   if (list.length >= maxWagons) return { ok: false, error: `A train can have at most ${maxWagons} wagons` };

@@ -15,6 +15,7 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
+import { featureOn } from '../config/features.js';
 import { invalidateBlocks } from './signals.js';
 import { deleteOrdersMatching } from './condOrders.js';
 import { extraEngineCount } from './consistEngines.js';
@@ -177,6 +178,9 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
   const map = state.map;
   if (kind !== 'bus' && kind !== 'truck' && kind !== 'tram') return { ok: false, error: 'Invalid stop kind' };
+  // Moscow 'transit' variant: no trams
+  if (kind === 'tram' && state.scenarioVariant === 'transit') return { ok: false, error: 'Trams are disabled in this scenario' };
+  if (kind === 'tram' && !featureOn('trams')) return { ok: false, error: 'Trams are disabled' };
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   const refused = refusalAt(state, x, y, opts.owner ?? null);
   if (refused) return { ok: false, error: refused };

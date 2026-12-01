@@ -2,13 +2,11 @@
  * Save/load: the whole game is the JSON-serialisable `state` object.
  */
 import { SAVE_VERSION } from './constants.js';
-import { createTraffic } from './traffic.js';
 import { LM3D, moscowLoaded } from './scenarios/moscowRegistry.js';
 import { ensureGoals } from './goals.js';
 
 /** Yield to the caller every this many tiles / cars (the driver decides whether to yield to the event loop). */
 const TILE_CHUNK = 1024;
-const CAR_CHUNK = 8;
 /** Max main-thread time per slice of an async save (ms). The sync path ignores it. */
 const SAVE_SLICE_MS = 8;
 
@@ -18,8 +16,8 @@ const SAVE_CHUNK_CHARS = 512 * 1024;
 /**
  * Serialise state to a JSON string (synchronous: one run of the shared generator, see serializeStateSteps).
  * Random worlds keep the classic format (byte-identical). Scenario (real-map) saves pack the
- * big arrays: tiles become a dictionary of distinct tile JSONs + run-length coded indices, and
- * traffic per-tile arrays become run-length coded binary (format tag `rle: 1`).
+ * big arrays: tiles become a dictionary of distinct tile JSONs + run-length coded indices.
+ * Saves never contain `traffic` (private-car simulation removed): a loaded old save drops it (migrate).
  * @param {object} state
  * @returns {string}
  */
@@ -152,33 +150,6 @@ function unpackRuns(p) {
 }
 
 /**
- * Fractional arrays (traffic load/jam are rounded to 2-3 decimals): find a power-of-ten scale S so that
- * every v satisfies Math.round(v*S)/S === v exactly, then pack the integers. Null when no scale fits.
- */
-function packScaled(arr) {
-  for (const S of [1, 10, 100, 1000, 10000]) {
-    let ok = true;
-    const ints = new Array(arr.length);
-    for (let i = 0; i < arr.length && ok; i++) {
-      const v = arr[i];
-      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) { ok = false; break; }
-      const n = Math.round(v * S);
-      if (n / S !== v || !Number.isSafeInteger(n)) ok = false; else ints[i] = n;
-    }
-    if (ok) {
-      const p = packRuns(ints);
-      if (p) return S === 1 ? p : { ...p, rle: 2, s: S }; // rle 2 = scaled integers (old builds see an unknown tag)
-    }
-  }
-  return null;
-}
-
-/** Packed arrays are objects with `rle: 1`; anything else is a plain (unpacked) array. */
-function isPackedRuns(x) {
-  return !!x && typeof x === 'object' && !Array.isArray(x) && (x.rle === 1 || x.rle === 2);
-}
-
-/**
  * A non-array object in a packed slot is a sub-format tag. Unknown tags used to be left as-is, which made
  * the first simulation tick crash; reject the save up front with a clear message instead.
  * @param {string} what
@@ -194,11 +165,6 @@ function unsupportedFormat(what, x) {
 /** Named packed sub-formats that this build can still read. */
 const PARCEL_FORMATS = new Set(['parcels-v1', 'parcels-v2', 'parcels-v3']);
 
-/** Car keys in creation order (see traffic.js spawnCars). */
-const CAR_KEYS = ['id', 'townId', 'path', 'i', 't', 'speed', 'wait', 'born', 'kind', 'color'];
-const CAR_INT_KEYS = ['id', 'townId', 'i', 'wait', 'born', 'color'];
-
-
 function zigzag(d) { return d >= 0 ? d * 2 : -d * 2 - 1; }
 function unzigzag(z) { return z % 2 === 0 ? z / 2 : -(z + 1) / 2; }
 
@@ -207,39 +173,6 @@ function putVarint(out, v) {
   while (v >= 128) { out.push((v % 128) | 128); v = Math.floor(v / 128); }
   out.push(v);
 }
-
-/** Inverse of packCars: rebuilds cars with the same key order as the original objects. */
-function unpackCars(col) {
-  const buf = b64ToBytes(col.path);
-  const out = new Array(col.n);
-  const isV2 = col.fmt === 'cars-col-v2';
-  const hasPurpose = isV2 && Array.isArray(col.purpose) && Array.isArray(col.purposes);
-  const hasCargo = isV2 && Array.isArray(col.cargoId) && Array.isArray(col.cargos) && Array.isArray(col.cargoQty);
-  let p = 0;
-  const getVarint = () => {
-    let v = 0, mul = 1, b;
-    do { b = buf[p++]; v += (b & 127) * mul; mul *= 128; } while (b & 128);
-    return v;
-  };
-  for (let q = 0; q < col.n; q++) {
-    const len = col.plen[q], path = new Array(len);
-    let prev = 0;
-    for (let k = 0; k < len; k++) { prev += unzigzag(getVarint()); path[k] = prev; }
-    const car = {
-      id: col.id[q], townId: col.townId[q], path,
-      i: col.i[q], t: col.t[q], speed: col.speed[q], wait: col.wait[q], born: col.born[q],
-      kind: col.kinds[col.kind[q]], color: col.color[q],
-    };
-    if (hasPurpose && col.purpose[q] >= 0) car.purpose = col.purposes[col.purpose[q]];
-    if (hasCargo && col.cargoId[q] >= 0) {
-      car.cargoId = col.cargos[col.cargoId[q]];
-      car.cargoQty = col.cargoQty[q];
-    }
-    out[q] = car;
-  }
-  return out;
-}
-
 
 /** Station cargo parcels {amount,sourceX,sourceY,sinceTick} -> columns (int fields, zigzag deltas). */
 const PARCEL_KEYS = ['amount', 'sourceX', 'sourceY', 'sinceTick'];
@@ -317,149 +250,6 @@ function unpackStations(stations) {
   return stations;
 }
 
-function unpackTraffic(tr) {
-  const up = (a) => {
-    if (Array.isArray(a) || a === undefined || a === null) return a;
-    if (isPackedRuns(a)) return unpackRuns(a);
-    return unsupportedFormat('traffic array', a);
-  };
-  if (tr.cars !== undefined && tr.cars !== null && !Array.isArray(tr.cars)) {
-    if (tr.cars.fmt === 'cars-col-v1' || tr.cars.fmt === 'cars-col-v2') tr.cars = unpackCars(tr.cars);
-    else unsupportedFormat('traffic cars', tr.cars);
-  }
-  if (tr.load !== undefined) tr.load = up(tr.load);
-  if (tr.jam !== undefined) tr.jam = up(tr.jam);
-  if (tr.acc) { tr.acc.samples = up(tr.acc.samples); tr.acc.blocked = up(tr.acc.blocked); }
-  return tr;
-}
-
-function* packCarsSteps(cars) {
-  if (!Array.isArray(cars) || cars.length === 0) return cars;
-  let withPurpose = false;
-  let withCargo = false;
-  for (const c of cars) {
-    if (!c || typeof c !== 'object') return cars;
-    const keys = Object.keys(c).filter((k) => k[0] !== '_');
-    if (keys.length < CAR_KEYS.length) return cars;
-    for (let j = 0; j < CAR_KEYS.length; j++) if (keys[j] !== CAR_KEYS[j]) return cars;
-    const extraLen = keys.length - CAR_KEYS.length;
-    if (extraLen === 1) {
-      if (keys[CAR_KEYS.length] !== 'purpose' || typeof c.purpose !== 'string') return cars;
-      withPurpose = true;
-    } else if (extraLen === 3) {
-      if (keys[CAR_KEYS.length] !== 'purpose' || keys[CAR_KEYS.length + 1] !== 'cargoId' || keys[CAR_KEYS.length + 2] !== 'cargoQty') return cars;
-      if (typeof c.purpose !== 'string' || typeof c.cargoId !== 'string' || !Number.isSafeInteger(c.cargoQty)) return cars;
-      withPurpose = true;
-      withCargo = true;
-    } else if (extraLen !== 0) {
-      return cars;
-    }
-    if (!Array.isArray(c.path) || !c.path.every((v) => Number.isSafeInteger(v) && v >= 0)) return cars;
-    if (CAR_INT_KEYS.some((k) => !Number.isInteger(c[k])) || typeof c.t !== 'number' || typeof c.speed !== 'number'
-      || typeof c.kind !== 'string') return cars;
-  }
-  const kinds = [], kindIdx = new Map();
-  const purposes = [], purposeIdx = new Map();
-  const cargos = [], cargoIdx = new Map();
-  const col = { fmt: withPurpose ? 'cars-col-v2' : 'cars-col-v1', n: cars.length, plen: [], path: null };
-  for (const k of ['id', 'townId', 'i', 't', 'speed', 'wait', 'born', 'color']) col[k] = [];
-  col.kind = [];
-  if (withPurpose) col.purpose = [];
-  if (withCargo) { col.cargoId = []; col.cargoQty = []; }
-  const bytes = [];
-  let ci = 0;
-  for (const c of cars) {
-    if (++ci % CAR_CHUNK === 0) yield;
-    for (const k of ['id', 'townId', 'i', 't', 'speed', 'wait', 'born', 'color']) col[k].push(c[k]);
-    let ki = kindIdx.get(c.kind);
-    if (ki === undefined) { ki = kinds.length; kinds.push(c.kind); kindIdx.set(c.kind, ki); }
-    col.kind.push(ki);
-    if (withPurpose) {
-      if (typeof c.purpose === 'string') {
-        let pi = purposeIdx.get(c.purpose);
-        if (pi === undefined) { pi = purposes.length; purposes.push(c.purpose); purposeIdx.set(c.purpose, pi); }
-        col.purpose.push(pi);
-      } else {
-        col.purpose.push(-1);
-      }
-    }
-    if (withCargo) {
-      if (typeof c.cargoId === 'string') {
-        let gi = cargoIdx.get(c.cargoId);
-        if (gi === undefined) { gi = cargos.length; cargos.push(c.cargoId); cargoIdx.set(c.cargoId, gi); }
-        col.cargoId.push(gi);
-        col.cargoQty.push(c.cargoQty);
-      } else {
-        col.cargoId.push(-1);
-        col.cargoQty.push(0);
-      }
-    }
-    col.plen.push(c.path.length);
-    // path: first tile absolute, then zigzag varint deltas (neighbouring tiles are close indices)
-    let prev = 0;
-    for (const v of c.path) { putVarint(bytes, zigzag(v - prev)); prev = v; }
-  }
-  col.kinds = kinds;
-  if (withPurpose) col.purposes = purposes;
-  if (withCargo) col.cargos = cargos;
-  yield;
-  col.path = bytesToB64(Uint8Array.from(bytes));
-  yield;
-  return col;
-}
-
-function* packTrafficSteps(tr) {
-  const pk = (a) => (Array.isArray(a) ? (packRuns(a) ?? packScaled(a) ?? a) : a);
-  const load = pk(tr.load);
-  yield;
-  const jam = pk(tr.jam);
-  yield;
-  // packCarsSteps ignores `_`-prefixed scratch keys when it packs; when it falls back to the raw car array,
-  // strip them here like the classic path so no save embeds per-tick scratch fields.
-  const cars = stripCarsScratch(yield* packCarsSteps(tr.cars));
-  yield;
-  const out = { ...tr, load, jam, cars };
-  if (tr.acc) {
-    const samples = pk(tr.acc.samples);
-    yield;
-    out.acc = { ...tr.acc, samples, blocked: pk(tr.acc.blocked) };
-  }
-  return out;
-}
-
-/**
- * Classic saves are JSON.stringify(state), but traffic cars carry per-tick scratch fields (`_key`, `_ahead`)
- * that the next tick rebuilds. Drop them exactly as packCarsSteps does (any `_`-prefixed key), so the save
- * does not embed the `_ahead` car copies; nothing else is touched.
- */
-export function stripCarsScratch(cars) {
-  if (!Array.isArray(cars) || cars.length === 0) return cars;
-  let scratch = false;
-  for (const c of cars) {
-    if (!c || typeof c !== 'object') continue;
-    for (const k of Object.keys(c)) if (k[0] === '_') { scratch = true; break; }
-    if (scratch) break;
-  }
-  if (!scratch) return cars;
-  const out = new Array(cars.length);
-  for (let i = 0; i < cars.length; i++) {
-    const c = cars[i];
-    if (!c || typeof c !== 'object') { out[i] = c; continue; }
-    const o = {};
-    for (const k of Object.keys(c)) if (k[0] !== '_') o[k] = c[k];
-    out[i] = o;
-  }
-  return out;
-}
-
-function stripCarScratch(state) {
-  const tr = state.traffic;
-  const cars = tr && tr.cars;
-  const out = stripCarsScratch(cars);
-  if (out === cars) return state;
-  return { ...state, traffic: { ...tr, cars: out } };
-}
-
 /**
  * The one serialisation implementation. A generator: `yield` marks a point where the caller may pause
  * (serializeState runs it to the end; serializeStateAsync pauses on its time budget). Output fragments are
@@ -469,12 +259,12 @@ function stripCarScratch(state) {
  * @returns {Generator<void, void, void>}
  */
 function* serializeStateSteps(state, sink) {
-  if (!state.scenario) { sink.write(JSON.stringify(stripCarScratch(state))); return; }
-  const tiles = Array.isArray(state.map.tiles) ? yield* packTilesSteps(state.map.tiles) : state.map.tiles;
-  const tr = state.traffic ? yield* packTrafficSteps(state.traffic) : state.traffic;
+  const { traffic: _legacyTraffic, ...saved } = state; // never written: state.traffic was removed with private cars
+  if (!saved.scenario) { sink.write(JSON.stringify(saved)); return; }
+  const tiles = Array.isArray(saved.map.tiles) ? yield* packTilesSteps(saved.map.tiles) : saved.map.tiles;
   yield;
-  const stations = packStations(state.stations);
-  const top = { ...state, map: { ...state.map, tiles }, traffic: tr, stations };
+  const stations = packStations(saved.stations);
+  const top = { ...saved, map: { ...saved.map, tiles }, stations };
   // Same bytes as JSON.stringify(top): one entry per own key, undefined/function/symbol values omitted.
   // Written key by key so the work can be sliced between keys.
   let first = true;
@@ -635,7 +425,6 @@ export function parseState(json) {
     }
     state.map.tiles = state.map.tiles.map(expandTile); // legacy compact tiles
   }
-  if (state && state.traffic && typeof state.traffic === 'object') unpackTraffic(state.traffic);
   if (state && Array.isArray(state.stations)) unpackStations(state.stations);
   validateState(state);
   if (state.version !== SAVE_VERSION) throw new Error(`Unsupported save version ${state.version}`);
@@ -660,12 +449,19 @@ export const SAVE_REVISION = 0;
 /** @type {Array<(state: object) => void>} */
 export const MIGRATIONS = [];
 
+/** Settings keys of removed systems (private cars); old saves may still hold them. */
+const REMOVED_SETTINGS = ['townTraffic', 'transitModeShift', 'congestionRouting', 'trafficEnvironment', 'rushHourTraffic'];
+
 /** Fill fields added after a save was written (keeps old saves of the same version loadable). */
 function migrate(state) {
+  // private-car traffic was removed: drop its state and the settings that only drove it (old saves carry them)
+  delete state.traffic;
+  if (state.settings && typeof state.settings === 'object') {
+    for (const k of REMOVED_SETTINGS) delete state.settings[k];
+  }
   state.news ??= [];
   state.depots ??= [];
   state.company.negativeMonths ??= 0;
-  const n = state.map.width * state.map.height;
   if (state.scenario === 'moscow' && !Array.isArray(state.map.lm3dOverlays)) { // draw Moscow monuments added after this save was written
     if (!moscowLoaded()) throw new Error('Moscow data not loaded: await loadMoscowData() before loading this save');
     state.map.lm3dOverlays = Object.values(LM3D)
@@ -674,16 +470,6 @@ function migrate(state) {
       .map((e) => ({ id: e.id, x: e.front[0], y: e.front[1] }));
   }
   ensureGoals(state);
-  if (!state.traffic) state.traffic = createTraffic(state);
-  const tr = state.traffic;
-  tr.load ??= [];
-  if (tr.load.length !== n) tr.load = new Array(n).fill(0);
-  tr.jam ??= [];
-  if (tr.jam.length !== n) tr.jam = new Array(n).fill(0);
-  tr.acc ??= { samples: new Array(n).fill(0), blocked: new Array(n).fill(0), speedSum: 0, speedN: 0 };
-  if (tr.acc.samples.length !== n) tr.acc.samples = new Array(n).fill(0);
-  tr.acc.blocked ??= new Array(n).fill(0);
-  if (tr.acc.blocked.length !== n) tr.acc.blocked = new Array(n).fill(0);
   // curveLimit is NO_LIMIT (Infinity) on a straight path (loco/trainRealistic.js); JSON.stringify
   // writes Infinity as null, so restore it here instead of leaving null for numeric readers.
   if (Array.isArray(state.vehicles)) {

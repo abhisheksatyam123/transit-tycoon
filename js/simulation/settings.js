@@ -4,28 +4,56 @@
  * which falls back to DEFAULT_SETTINGS. The Settings window and scenarios write values with setSetting().
  */
 
+import { settingDisabledByFeature } from '../config/features.js';
+
 /** Defaults; adding a key here must keep current behaviour for existing games. */
 export const DEFAULT_SETTINGS = {
-  /** OpenTTD-style: towns spawn private cars on roads. Default off = no private car traffic (only player/competitor vehicles); On = towns spawn private cars. */
-  townTraffic: false,
-  /** Transit-to-traffic mode shift: strong bus/tram/rail passenger service reduces private car spawns in that town. Off = unchanged. */
-  transitModeShift: false,
   /** Dynamic timed city & industry contracts (contracts.js). Off (default) = unchanged. */
   contracts: false,
   /** Distinct AI rival archetypes (freight, airline, commuter) with specialized expansion & pruning. Off = balanced. */
   aiArchetypes: false,
   /** Staged construction mode: infrastructure jobs are executed by animated construction crews via ConstructionManager. Off = instant build. */
   stagedConstruction: false,
-  /** Congestion-aware dynamic A* car routing & turn-rule adherence (Trafficity-style). Off = unchanged. */
-  congestionRouting: false,
-  /** Road noise & industrial pollution environment reports for towns. Off = unchanged. */
-  trafficEnvironment: false,
   /** Tech tree unlock gating: require researching tech before placing locked advanced buildings. Off = sandbox open. */
   techTreeGating: false,
-  /** Rush-hour traffic surges & weather road-speed modulation. Off = unchanged. */
-  rushHourTraffic: false,
   /** Dynamic city-wide events (festivals, expos, blizzards, booms, stadium nights) applying temporary economy/traffic multipliers. Off = unchanged. */
   cityEvents: false,
+  /** Town happiness (services, environment, traffic; cityServices.js) changes how fast a town grows (happinessGrowth.js). Off = unchanged. */
+  happinessGrowth: false,
+  /** Civic city buildings (clinics, schools, parks...) cost a monthly upkeep (serviceUpkeep.js). Off = unchanged (services cost only their build price). */
+  serviceUpkeep: false,
+  /** Monthly city taxes on served towns and city buildings; above-neutral rates lower happiness (cityBudget.js). Off = unchanged. */
+  cityTaxes: false,
+  /** City tax rate in percent (0..20, neutral 6). Only used when cityTaxes is on. */
+  cityTaxRate: 6,
+  /** Zoned land develops only while its R/C/I demand is positive (cityDemand.js). Off = zones always develop. */
+  rciDemand: false,
+  /** Republic mode (Workers & Resources style state economy): hides zoning, town founding, subsidies, and town authority UI; paired with REPUBLIC_MODE_SETTINGS. Off = unchanged. */
+  republicMode: false,
+  /** Workforce (workforce.js): city buildings produce only when workers can reach them on foot or by your transit. Off = unchanged. */
+  workforce: false,
+  /** Physical resources (supplyChain.js): W&R-style goods are stored at each building and only move by vehicle. Off = global stockpile, unchanged. */
+  physicalResources: false,
+  /** Material construction (constructionSites.js): staged city buildings need delivered materials to progress. Off = unchanged. */
+  materialConstruction: false,
+  /** Distribution offices (distribution.js): warehouses and local trucking between nearby buildings. Off = unchanged. */
+  distributionOffices: false,
+  /** Citizen needs (citizenNeeds.js): residents consume food and goods from shops; unmet needs lower happiness. Off = unchanged. */
+  citizenNeeds: false,
+  /** Power grid (powerGrid.js): power plants burn fuel, substations distribute power, unpowered buildings slow down. Off = unchanged. */
+  powerGrid: false,
+  /** Population dynamics (population.js): residents age, die, are born, need education to fill skilled jobs, and migrate. Off = unchanged. */
+  populationDynamics: false,
+  /** Water network (waterNetwork.js): pumps, pipes and treatment plants supply water and take sewage away. Off = unchanged. */
+  waterNetwork: false,
+  /** Public services (publicServices.js): police, fire, health and education cover buildings within capacity; fires and crime cost buildings or happiness. Off = unchanged. */
+  publicServices: false,
+  /** Fuel supply (fuel.js): depots and fuel stations stock fuel, vehicles burn it per trip, a fleet without fuel stops. Off = unchanged. */
+  fuelSupply: false,
+  /** Customs and trade (customs.js): exports are settled at a customs house, prices drift monthly, a second hard currency. Off = unchanged. */
+  customs: false,
+  /** State budget (stateBudget.js): monthly ledger of wages, retail, upkeep, trade and loans in both currencies. Off = unchanged. */
+  stateBudget: false,
   /** monthly inflation of costs and cargo payments (OpenLoco Economy::updateMonthly) */
   /** building eras (gap #31b): towns build period-appropriate houses by year. Off = unchanged. */
   buildingEras: false,
@@ -392,6 +420,49 @@ export const DEFAULT_SETTINGS = {
   groupAutorenew: false,
 };
 
+/**
+ * "City sim" play style: the city systems a new game turns on when the player picks it (New Game window, first boot).
+ * DEFAULT_SETTINGS stays unchanged, so Game.create() without settings, old saves and world hashes are unaffected.
+ */
+export const CITY_MODE_SETTINGS = Object.freeze({
+  cityEvents: true,
+  contracts: true,
+  happinessGrowth: true,
+  serviceUpkeep: true,
+  cityTaxes: true,
+  rciDemand: true,
+});
+
+/**
+ * "Republic" play style (Workers & Resources style): the player is the state and builds everything;
+ * staged construction on, no AI rivals, no subsidies, no autonomous town growth/houses/zoning, and no town authority actions or city taxes.
+ */
+export const REPUBLIC_MODE_SETTINGS = Object.freeze({
+  ...CITY_MODE_SETTINGS,
+  republicMode: true,
+  workforce: true,
+  physicalResources: true,
+  materialConstruction: true,
+  distributionOffices: true,
+  citizenNeeds: true,
+  powerGrid: true,
+  populationDynamics: true,
+  waterNetwork: true,
+  publicServices: true,
+  fuelSupply: true,
+  customs: true,
+  stateBudget: true,
+  stagedConstruction: true,
+  subsidies: false,
+  exclusiveRights: false,
+  fundBuildings: false,
+  aiCompanies: 0,
+  townGrowthRate: 'none',
+  placeHouses: false,
+  cityTaxes: false,
+  rciDemand: false,
+});
+
 /** OpenTTD difficulty.infinite_money: true = no affordability or bankruptcy checks. */
 export function infiniteMoney(state) {
   return getSetting(state, 'infiniteMoney') === true;
@@ -399,6 +470,7 @@ export function infiniteMoney(state) {
 
 /** Read a setting (state.settings value or the default). */
 export function getSetting(state, key) {
+  if (settingDisabledByFeature(key)) return false; // js/config/features.js: the owning system is switched off
   const s = state && state.settings;
   if (s && Object.prototype.hasOwnProperty.call(s, key)) return s[key];
   return DEFAULT_SETTINGS[key];

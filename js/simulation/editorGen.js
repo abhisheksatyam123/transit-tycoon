@@ -15,7 +15,6 @@ import { recomputeAllAcceptance } from './stations.js';
 import { TOWN_MIN_DIST } from './cmdFound.js';
 import { makeTile, generateTerrain, getTile, inBounds, neighbours } from './map.js';
 import { createRng, hashSeed } from './rng.js';
-import { createTraffic } from './traffic.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { paintZoneRect } from './zoning.js';
 import { mapgenOptions } from './game.js';
@@ -170,7 +169,6 @@ export function regenerateEditorTerrain(game, opts = {}) {
     generateTerrain(state.map, game.rng, { ...mg, seed: state.seed });
   }
 
-  state.traffic = createTraffic(state);
   recomputeAllAcceptance(state);
   return { ok: true, seed: state.seed, stats: getEditorMapStats(state) };
 }
@@ -326,16 +324,12 @@ export function removeAllTowns(game) {
     }
   }
   state.towns = [];
-  // mirror deleteTown: subsidies and traffic tied to the removed towns go too
+  // mirror deleteTown: subsidies tied to the removed towns go too
   if (state.subsidies) {
     const hit = (e) => e && e.type === 'town' && ids.has(e.id);
     const keep = (s) => !hit(s.src) && !hit(s.dst);
     if (state.subsidies.offers) state.subsidies.offers = state.subsidies.offers.filter(keep);
     if (state.subsidies.awarded) state.subsidies.awarded = state.subsidies.awarded.filter(keep);
-  }
-  if (state.traffic && Array.isArray(state.traffic.cars)) {
-    state.traffic.cars = state.traffic.cars.filter((c) => !ids.has(c.townId));
-    if (state.traffic.perTown) for (const id of ids) delete state.traffic.perTown[id];
   }
   recomputeAllAcceptance(state);
   return { ok: true, removed };

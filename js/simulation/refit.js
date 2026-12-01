@@ -15,17 +15,68 @@ import { getSetting } from './settings.js';
 export const REFIT_COST_FRACTION = 0.1;
 
 /**
- * Cargo a vehicle may be refitted to: a road vehicle / aircraft model's `cargos`, or a train's wagon model's
- * `cargos` (all wagons of a train carry one cargo). Null when the vehicle has no cargo model.
+ * Supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS) a freight vehicle of a static cargo class also
+ * carries while the `physicalResources` setting is on. Keyed by the static cargo that defines the class:
+ * bulk hoppers (COAL / IORE) take bauxite and concrete, flat/steel wagons take aluminium, and goods vans
+ * take electronics, vehicles, consumer goods and the liquid utility cargos (water, sewage, fuel). The
+ * vehicle catalogue stays unchanged; the extras are derived here so classic games and saves are untouched.
  */
-export function refitCargos(v) {
+export const SUPPLY_CARGO_EXTRAS = Object.freeze({
+  IORE: Object.freeze(['BAUX', 'CONC']),
+  COAL: Object.freeze(['BAUX', 'CONC']),
+  STEL: Object.freeze(['ALUM']),
+  GOOD: Object.freeze(['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']),
+});
+
+/**
+ * A copy of `cargos` with the supply-only cargos its classes add (deduplicated, base order first, then
+ * extras in a deterministic per-class order). Returns `cargos` itself when there is nothing to add, so a
+ * list without a mapped class keeps its exact array identity.
+ * @param {string[]} cargos static model cargo ids
+ * @returns {string[]}
+ */
+export function supplyCargoExtras(cargos) {
+  if (!Array.isArray(cargos)) return cargos;
+  const out = cargos.slice();
+  const seen = new Set(out);
+  for (const c of cargos) {
+    const extra = SUPPLY_CARGO_EXTRAS[c];
+    if (!extra) continue;
+    for (const e of extra) {
+      if (seen.has(e)) continue;
+      seen.add(e);
+      out.push(e);
+    }
+  }
+  return out.length === cargos.length ? cargos : out;
+}
+
+/**
+ * Cargo list a model/vehicle effectively supports. With `state` given and the `physicalResources` setting
+ * on, the supply-only cargos of its classes are appended (supplyCargoExtras); otherwise the static list is
+ * returned unchanged (same array object), so setting-off games, saves and UI lists are byte-identical.
+ * @param {string[]} cargos
+ * @param {object|null} state
+ * @returns {string[]}
+ */
+export function effectiveCargos(cargos, state = null) {
+  if (!cargos || !state || !getSetting(state, 'physicalResources')) return cargos;
+  return supplyCargoExtras(cargos);
+}
+
+/**
+ * Cargo a vehicle may be refitted to: a road vehicle / aircraft model's `cargos`, or a train's wagon model's
+ * `cargos` (all wagons of a train carry one cargo). Null when the vehicle has no cargo model. With `state`
+ * and `physicalResources` on, the supply-only cargos of the model's classes are included.
+ */
+export function refitCargos(v, state = null) {
   const m = MODEL_BY_ID[v.modelId];
   if (!m) return null;
   if (m.kind === 'engine') {
     const w = v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null;
-    return w ? w.cargos : [];
+    return w ? effectiveCargos(w.cargos, state) : [];
   }
-  return m.cargos || [];
+  return effectiveCargos(m.cargos || [], state);
 }
 
 /**
@@ -76,7 +127,7 @@ export function truncateLoad(load, keep) {
 export function refitCore(ctx, v, cargoId, opts = {}) {
   const { state } = ctx;
   const model = MODEL_BY_ID[v.modelId];
-  const supported = refitCargos(v);
+  const supported = refitCargos(v, state);
   if (!model || !supported) return { ok: false, error: 'Vehicle cannot be refitted' };
   if (!supported.length) return { ok: false, error: 'Vehicle has no cargo to refit' };
   if (!supported.includes(cargoId)) return { ok: false, error: `Cannot carry ${cargoId}` };

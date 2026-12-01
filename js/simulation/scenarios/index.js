@@ -26,14 +26,14 @@ export const SCENARIO_IDS = SCENARIOS.map((s) => s.id);
  * @param {object} [map] override map object (tests); defaults to the baked MOSCOW
  * @returns {object} build report (see buildMoscow)
  */
-export function buildScenario(id, game, map = MOSCOW_DATA.map) {
+export function buildScenario(id, game, map = MOSCOW_DATA.map, opts = undefined) {
   if (id === 'tokyo') return buildTokyoScenario(game);
   if (id === 'mumbai') return buildMumbaiScenario(game);
   if (id === 'london') return buildLondonScenario(game);
   if (id !== 'moscow') throw new Error(`Unknown scenario ${id}`);
   if (!MOSCOW_DATA.build) throw new Error('Moscow data not loaded: await loadMoscowData() (or import scenarios/moscowData.js)');
   if (!map) throw new Error('Moscow map not baked yet: run bun tools/moscow/bake.js');
-  const report = MOSCOW_DATA.build(game, map);
+  const report = opts ? MOSCOW_DATA.build(game, map, opts) : MOSCOW_DATA.build(game, map);
   initGoals(game.state); // after prebuilt vehicles: their ids are the goal baseline
   return report;
 }

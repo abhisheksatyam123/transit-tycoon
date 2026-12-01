@@ -4,8 +4,12 @@
  * the list was first opened. The record lives in state.rgoals and is created lazily on the first UI
  * request (game.goals()), so a random world's state, saves and tools/world-hash.js output are unchanged
  * until the player opens the Goals window. No cash rewards: only news. Pure: no DOM.
+ * After the 7 tutorial stages come longer city goals (TUTORIAL_GOAL_COUNT onwards): services, a happy town,
+ * a big town and a $1M company, so a random world keeps a direction after the tutorial.
  */
 import { notify } from './news.js';
+import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { computeCityHappiness } from './cityServices.js';
 import { calculateCompanyValue, totalRecentProfit } from './loco/company.js';
 
 /** Freight cargo ids: everything delivered except passengers and mail. */
@@ -30,7 +34,39 @@ export const RANDOM_GOALS = [
     progress: (s) => ({ v: s.vehicles.filter((v) => v.ownerId == null && totalRecentProfit(v) > 0).length, t: 5 }) },
   { id: 'value250k', title: 'Reach company value $250,000', hint: 'Company value = cash - loan + vehicle value + 8 x recent profit. Repay the loan to raise it.', unit: '$',
     progress: (s) => ({ v: Math.max(0, calculateCompanyValue(s.company, s.vehicles.filter((v) => v.ownerId == null)).companyValue), t: 250000 }) },
+  // ---- city goals (after the tutorial)
+  { id: 'service', title: 'Build a clinic, school or park', hint: 'Landscape > City buildings. Services near houses raise happiness; in the City sim play style happy towns grow faster.', unit: '',
+    progress: (s) => ({ v: Math.min(1, civicBuildingCount(s)), t: 1 }) },
+  { id: 'happy60', title: 'Make a town 60% happy', hint: 'Cover a town with health, education and recreation, keep factories away from houses and roads flowing (move people by transit).', unit: '%',
+    progress: (s) => ({ v: bestTownHappiness(s), t: 60 }) },
+  { id: 'town3000', title: 'Grow a town to 3,000 people', hint: 'Towns grow when you move their passengers, mail and goods, and faster when they are happy.', unit: '',
+    progress: (s) => ({ v: s.towns.reduce((m, t) => Math.max(m, t.population || 0), 0), t: 3000 }) },
+  { id: 'value1m', title: 'Reach company value $1,000,000', hint: 'Grow your best routes, replace old vehicles and repay the loan.', unit: '$',
+    progress: (s) => ({ v: Math.max(0, calculateCompanyValue(s.company, s.vehicles.filter((v) => v.ownerId == null)).companyValue), t: 1000000 }) },
 ];
+
+/** Number of tutorial stages at the start of RANDOM_GOALS (the rest are longer city goals). */
+export const TUTORIAL_GOAL_COUNT = 7;
+
+/** Completed civic city buildings (clinics, schools, parks...). */
+export function civicBuildingCount(state) {
+  let n = 0;
+  for (const b of state.cityBuildings || []) {
+    if (!b || b.stage !== 3) continue;
+    const spec = CITY_BUILDING_BY_ID[b.buildingId];
+    if ((b.category || (spec && spec.category)) === 'civic') n++;
+  }
+  return n;
+}
+
+/** Highest town happiness: the monthly value when happinessGrowth stores it, otherwise computed (cached). */
+export function bestTownHappiness(state) {
+  let best = -1;
+  for (const t of state.towns) if (typeof t.happiness === 'number') best = Math.max(best, t.happiness);
+  if (best >= 0) return best;
+  const r = computeCityHappiness(state);
+  return (r.townScores || []).reduce((m, t) => Math.max(m, t.overall || 0), 0);
+}
 
 /** Total units of non-passenger cargo delivered by the company. */
 export function freightTotal(state) {

@@ -47,6 +47,7 @@ import { typedGate, releaseReservations } from './pathSignals.js';
 import { overtakeEnabled, overtakeBlocker, tryOvertake, overtakeTick, overtakeSpeed } from './roadOvertake.js';
 import { CROSSING_HOLD, entersBarred } from './levelCrossing.js';
 import { consistMaxSpeedTiles } from './consist.js';
+import { fuelEnabled, vehicleFuelRatio } from './fuel.js'; // fuelSupply setting (off = inert)
 
 /** Ticks between path retries for lost vehicles. */
 const LOST_RETRY_TICKS = 2 * TICKS_PER_DAY;
@@ -98,6 +99,10 @@ export function vehicleTick(ctx, v) {
       }
       return;
     case 'running':
+      // R11 fuelSupply: an empty tank holds the vehicle in place for this tick (no path advance, no
+      // cargo movement, no revenue) until a depot in range can refuel it. Inert without a fuel depot,
+      // and the setting-off path is a single boolean read.
+      if (fuelEnabled(ctx.state) && vehicleFuelRatio(ctx.state, v.id) <= 0) { v.speed = 0; return; }
       if (v.overtakeId !== undefined) overtakeTick(ctx, v); // OpenTTD overtaking state (roadOvertake.js)
       if (v.kind === 'ship') { moveShip(ctx, v); return; }
       if (v.kind === 'aircraft' && v.ftaGroundEnd != null) { // FTA ground phase (airportGround.js)

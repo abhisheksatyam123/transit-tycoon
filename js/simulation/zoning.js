@@ -6,6 +6,9 @@ import { getTile, inBounds, neighbours } from './map.js';
 import { makeRng } from './rng.js';
 import { objectBlocks } from './trackRules.js';
 import { placeCityBuilding } from './cityBuildings.js';
+import { getSetting } from './settings.js';
+import { computeRciDemand } from './cityDemand.js';
+import { computeCityHappiness } from './cityServices.js';
 
 /** Valid zone categories: Residential, Commercial, Industrial/Office. */
 export const ZONE_TYPES = ['R', 'C', 'I'];
@@ -47,15 +50,16 @@ function isZoneableLand(tile) {
  * @param {number} x1
  * @param {number} y1
  * @param {'R'|'C'|'I'|null} zoneType
- * @returns {{ok:boolean, painted:number, zoneType:'R'|'C'|'I'|null, error?:string}}
+ * @returns {{ok:boolean, painted:number, noRoad:number, zoneType:'R'|'C'|'I'|null, error?:string}}
+ *   `noRoad` counts painted tiles with no orthogonally adjacent road (0 when clearing).
  */
 export function paintZoneRect(state, x0, y0, x1, y1, zoneType) {
   if (zoneType !== null && !ZONE_TYPES.includes(zoneType)) {
-    return { ok: false, painted: 0, zoneType, error: 'Invalid zone type' };
+    return { ok: false, painted: 0, noRoad: 0, zoneType, error: 'Invalid zone type' };
   }
   const map = state && state.map;
   if (!map || !map.tiles) {
-    return { ok: false, painted: 0, zoneType, error: 'Missing map' };
+    return { ok: false, painted: 0, noRoad: 0, zoneType, error: 'Missing map' };
   }
 
   const ax = Math.max(0, Math.min(Math.trunc(x0), Math.trunc(x1)));
@@ -64,6 +68,7 @@ export function paintZoneRect(state, x0, y0, x1, y1, zoneType) {
   const by = Math.min(map.height - 1, Math.max(Math.trunc(y0), Math.trunc(y1)));
 
   let painted = 0;
+  let noRoad = 0;
   for (let y = ay; y <= by; y++) {
     for (let x = ax; x <= bx; x++) {
       if (!inBounds(map, x, y)) continue;
@@ -78,11 +83,12 @@ export function paintZoneRect(state, x0, y0, x1, y1, zoneType) {
         if (!isZoneableLand(tile)) continue;
         tile.zone = zoneType;
         painted++;
+        if (!hasAdjacentRoad(map, x, y)) noRoad++;
       }
     }
   }
 
-  return { ok: true, painted, zoneType };
+  return { ok: true, painted, noRoad, zoneType };
 }
 
 /**
@@ -287,14 +293,22 @@ export function tickZoning(state) {
     candidates[j] = tmp;
   }
 
+  // opt-in R/C/I demand (cityDemand.js): a zone type develops only while its demand is positive. Recomputed after
+  // each building so one cycle cannot overshoot. Off: every zone develops as before.
+  const demandOn = !!getSetting(state, 'rciDemand');
+  const happiness = demandOn ? computeCityHappiness(state).overall : 50;
+  let demand = demandOn ? computeRciDemand(state, { happiness }) : null;
+
   const maxPerCycle = 2;
   const buildings = [];
   for (let i = 0; i < candidates.length && buildings.length < maxPerCycle; i++) {
     const c = candidates[i];
+    if (demand && !(demand[c.zone] > 0)) continue;
     if (!isAvailableZonedTile(map, c.x, c.y, c.zone)) continue;
     const res = tryDevelopCandidate(state, c.x, c.y, c.zone, rng);
     if (res && res.ok && res.building) {
       buildings.push(res.building);
+      if (demand) demand = computeRciDemand(state, { happiness });
     }
   }
 

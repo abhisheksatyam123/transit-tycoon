@@ -10,6 +10,11 @@ import { getSetting } from './settings.js';
 import { isTechUnlocked } from './techTree.js';
 import { computeEnvironmentMap, getTownEnvironmentReport } from './environment.js';
 import { inBounds, getTile } from './map.js';
+import { taxHappinessDelta, townServed } from './cityBudget.js';
+import { localAuthorityDist } from './settings.js';
+import { needsEnabled, townNeedsScore, cityNeedsScore } from './citizenNeeds.js';
+import { cityServiceScore, publicServicesEnabled, townServiceScore } from './publicServices.js';
+import { budgetHappinessDelta } from './stateBudget.js';
 
 /** Non-mutating WeakMap caches keyed by `state` (preserves byte-identical saves & hashes). */
 const _workerEnvCache = new WeakMap();
@@ -30,6 +35,9 @@ export function setCachedEnvMap(state, envMap, tick = state?.tick ?? 0) {
   }
   _workerEnvCache.set(state, { tick: Number.isFinite(tick) ? tick : 0, envMap });
 }
+
+/** Overall-happiness weight of the public-services component (R8); the rest shrinks proportionally. */
+export const SERVICES_HAPPINESS_WEIGHT = 0.12;
 
 /** Service coverage radii (in tiles) for civic & education buildings. */
 export const SERVICE_RADII = {
@@ -148,6 +156,36 @@ function collectServiceProviders(completedBuildings, state) {
 }
 
 /**
+ * Collect the service provider lists once, so callers that query many points (population.js: one per
+ * residential building) do not rebuild them per point. Pure: reads `state` only.
+ * @param {object} state game state
+ * @param {object[]} [completed] completed buildings (defaults to the completed city buildings of `state`)
+ * @returns {{health:object[],education:object[],recreation:object[]}}
+ */
+export function getServiceCoverageIndex(state, completed = null) {
+  const all = completed || (Array.isArray(state && state.cityBuildings)
+    ? state.cityBuildings.filter((b) => b && b.stage === 3)
+    : []);
+  return collectServiceProviders(all, state);
+}
+
+/**
+ * Education score (0..100) at a map point: education service coverage 70% + research level 30%, the same
+ * blend `computeCityHappiness` uses for a town (`tEdu`). Pure.
+ * @param {object} state game state
+ * @param {number} x tile x
+ * @param {number} y tile y
+ * @param {{education:object[]}|null} [index] prebuilt provider index (`getServiceCoverageIndex`)
+ * @returns {number} 0..100
+ */
+export function educationScoreAt(state, x, y, index = null) {
+  const providers = index || getServiceCoverageIndex(state);
+  const coverage = coverageAtPoint(x, y, providers.education);
+  const level = clamp100(Number(state && state.research ? state.research.educationLevel : 0) || 0);
+  return clamp100(Math.round(coverage * 0.70 + level * 0.30));
+}
+
+/**
  * Evaluate deterministic service coverage (0..100) at coordinate `(x, y)`
  * from a list of service provider entries.
  */
@@ -209,7 +247,7 @@ export function isBuildingUnlocked(state, buildingId) {
 
 /**
  * Compute deterministic citywide citizen happiness scores (0..100) from completed
- * `state.cityBuildings`, `state.towns`, `state.research`, `state.traffic`, and
+ * `state.cityBuildings`, `state.towns`, `state.research`, and
  * environmental noise/pollution reports. Does not mutate `state`.
  *
  * @param {object} state game state
@@ -242,8 +280,24 @@ export function computeCityHappiness(state, opts = {}) {
   const bldCount = state?.cityBuildings?.length || 0;
   const townCount = state?.towns?.length || 0;
   // Inputs read directly below; part of the cache key so a change is never served stale.
-  const speedKey = state?.traffic?.stats?.avgSpeedRatio;
   const eduKey = state?.research?.educationLevel;
+  // city taxes (opt-in cityTaxes): rate above/below neutral shifts every overall score; 0 when off
+  const taxKey = state && typeof state === 'object' ? taxHappinessDelta(state) : 0;
+  // R13 state budget (opt-in): a bankrupt state costs every town BANKRUPT_HAPPINESS_PENALTY points; 0 when off.
+  const budgetKey = state && typeof state === 'object' ? budgetHappinessDelta(state) : 0;
+  const stationKey = taxKey ? (state.stations || []).length : 0; // served towns change when stations are built
+  const taxRad = taxKey ? localAuthorityDist(state) : 0;
+  // citizen needs (opt-in citizenNeeds): state.citizenNeeds is replaced monthly by
+  // citizenNeeds.updateCitizenNeeds, so its identity is the cache key for the new input.
+  const needsOn = Boolean(state && typeof state === 'object' && needsEnabled(state));
+  const needsRef = needsOn ? (state.citizenNeeds || null) : null;
+  // public services (opt-in publicServices): state.publicServices is replaced monthly by
+  // publicServices.tickPublicServices, so its identity is the cache key for the new input.
+  const servicesOn = Boolean(state && typeof state === 'object' && publicServicesEnabled(state));
+  const servicesRef = servicesOn ? (state.publicServices || null) : null;
+  // The old weights shrink by (1 - SERVICES_HAPPINESS_WEIGHT) when services are on, so every
+  // weight still sums to 1; with the setting off this is exactly 1 (historical numbers).
+  const weightScale = servicesOn ? 1 - SERVICES_HAPPINESS_WEIGHT : 1;
 
   let workerEnv = null;
   if (canCache && opts?.forceEnv !== true) {
@@ -261,8 +315,14 @@ export function computeCityHappiness(state, opts = {}) {
       cached.bucket === bucket &&
       cached.bldCount === bldCount &&
       cached.townCount === townCount &&
-      cached.speedKey === speedKey &&
       cached.eduKey === eduKey &&
+      cached.taxKey === taxKey &&
+      cached.budgetKey === budgetKey &&
+      cached.stationKey === stationKey &&
+      cached.needsOn === needsOn &&
+      cached.needsRef === needsRef &&
+      cached.servicesOn === servicesOn &&
+      cached.servicesRef === servicesRef &&
       cached.envRef === envRef
     ) {
       return cached.result;
@@ -281,19 +341,19 @@ export function computeCityHappiness(state, opts = {}) {
   const towns = Array.isArray(state && state.towns) ? state.towns : [];
   const envMap = workerEnv || (state && state.map && state.map.tiles ? computeEnvironmentMap(state) : null);
 
-  // Traffic score from state.traffic.stats.avgSpeedRatio (default 80 if traffic off)
-  let traffic = 80;
-  const rawSpeedRatio = state && state.traffic && state.traffic.stats
-    ? state.traffic.stats.avgSpeedRatio
-    : undefined;
-  if (typeof rawSpeedRatio === 'number' && Number.isFinite(rawSpeedRatio)) {
-    const scaled = rawSpeedRatio <= 1 ? rawSpeedRatio * 100 : rawSpeedRatio;
-    traffic = clamp100(Math.round(scaled));
-  }
+  // Traffic score: no road-traffic simulation (private cars removed), so the neutral no-data default 80.
+  const traffic = 80;
 
   const eduLevel = clamp100(
     Number(state && state.research ? state.research.educationLevel : 0) || 0,
   );
+
+  // Citizen-needs component: citywide average of every source for the overall score; each town's
+  // own satisfaction for its own score. 100 before the first monthly pass (no penalty at start).
+  const cityNeeds = needsOn ? cityNeedsScore(state) : 100;
+  // Public-services component: citywide coverage of what buildings need, minus uncovered crime.
+  // 100 before the first monthly pass (no penalty at game start), like cityNeedsScore.
+  const cityServices = servicesOn ? cityServiceScore(state) : 100;
 
   const townScores = [];
   let townHealthSum = 0;
@@ -320,12 +380,22 @@ export function computeCityHappiness(state, opts = {}) {
     const stress = envReport.avgNoise * 0.45 + envReport.avgPollution * 0.55;
     const tEnv = clamp100(Math.round(100 - stress));
 
+    // taxes only move the mood of towns that pay them (a player station near the centre, cityBudget.js townServed)
+    const townTax = taxKey && townServed(state, town, taxRad) ? taxKey : 0;
+    const tNeeds = needsOn ? townNeedsScore(state, town.id != null ? town.id : i) : 100;
+    const tServices = servicesOn ? townServiceScore(state, town) : 100;
+    // Setting on: the old weights shrink proportionally (needs x0.8) to make room for needs 0.20,
+    // and again by (1 - SERVICES_HAPPINESS_WEIGHT) for the services component. Setting off: the
+    // exact historical expression, so off-mode numbers stay byte-identical.
     const tOverall = clamp100(Math.round(
-      tHealth * 0.25 +
-      tEdu * 0.20 +
-      tRec * 0.15 +
-      tEnv * 0.25 +
-      traffic * 0.15,
+      tHealth * (needsOn ? 0.20 : 0.25) * weightScale +
+      tEdu * (needsOn ? 0.16 : 0.20) * weightScale +
+      tRec * (needsOn ? 0.12 : 0.15) * weightScale +
+      tEnv * (needsOn ? 0.20 : 0.25) * weightScale +
+      traffic * (needsOn ? 0.12 : 0.15) * weightScale +
+      (needsOn ? tNeeds * 0.20 * weightScale : 0) +
+      (servicesOn ? tServices * SERVICES_HAPPINESS_WEIGHT : 0) +
+      townTax + budgetKey,
     ));
 
     townScores.push({
@@ -337,9 +407,12 @@ export function computeCityHappiness(state, opts = {}) {
       education: tEdu,
       recreation: tRec,
       environment: tEnv,
+      taxes: townTax,
       overall: tOverall,
       rating: ratingForScore(tOverall),
     });
+    if (needsOn) townScores[townScores.length - 1].needs = tNeeds;
+    if (servicesOn) townScores[townScores.length - 1].services = tServices;
 
     townHealthSum += tHealth;
     townEduCovSum += tEduCov;
@@ -396,11 +469,14 @@ export function computeCityHappiness(state, opts = {}) {
   }
 
   const overall = clamp100(Math.round(
-    health * 0.25 +
-    education * 0.20 +
-    recreation * 0.15 +
-    environment * 0.25 +
-    traffic * 0.15,
+    health * (needsOn ? 0.20 : 0.25) * weightScale +
+    education * (needsOn ? 0.16 : 0.20) * weightScale +
+    recreation * (needsOn ? 0.12 : 0.15) * weightScale +
+    environment * (needsOn ? 0.20 : 0.25) * weightScale +
+    traffic * (needsOn ? 0.12 : 0.15) * weightScale +
+    (needsOn ? cityNeeds * 0.20 * weightScale : 0) +
+    (servicesOn ? cityServices * SERVICES_HAPPINESS_WEIGHT : 0) +
+    taxKey + budgetKey,
   ));
 
   const result = {
@@ -409,13 +485,19 @@ export function computeCityHappiness(state, opts = {}) {
     recreation,
     environment,
     traffic,
+    taxes: taxKey,
     overall,
     rating: ratingForScore(overall),
     townScores,
   };
+  if (needsOn) result.needs = cityNeeds;
+  if (servicesOn) result.services = cityServices;
 
   if (canCache) {
-    _happinessCache.set(state, { bucket, bldCount, townCount, speedKey, eduKey, envRef, result });
+    _happinessCache.set(state, {
+      bucket, bldCount, townCount, eduKey, taxKey, stationKey, needsOn, needsRef,
+      servicesOn, servicesRef, envRef, budgetKey, result,
+    });
   }
 
   return result;
@@ -554,6 +636,8 @@ export function getBuildingInspection(state, x, y) {
     progress: round2(progress),
     pop,
     jobs,
+    // R8 public services: an uncovered fire sets this flag; the inspector shows the output penalty.
+    damaged: rec ? rec.damaged === true : false,
     recipe,
     shortage,
     localNoise,

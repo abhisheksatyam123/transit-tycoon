@@ -1,4 +1,7 @@
-import { SUPPLY_AND_RESEARCH_BUILDINGS } from './supplyBuildings.js';
+import { SUPPLY_AND_RESEARCH_BUILDINGS, LOGISTICS_BUILDINGS, POWER_BUILDINGS, WATER_BUILDINGS } from './supplyBuildings.js';
+import { SERVICE_BUILDINGS } from './serviceBuildings.js';
+import { FUEL_BUILDINGS } from './fuelBuildings.js';
+import { CUSTOMS_BUILDINGS } from './customsBuildings.js';
 /**
  * Tile-scaled city building catalog (pure static config — zero simulation or DOM imports).
  * Every building footprint is defined in multiples of the smallest 1x1 tile (`TILE_UNIT_METERS` = 16m).
@@ -572,6 +575,12 @@ export const CITY_BUILDINGS = [
     style: 'sky_res',
   },
   ...SUPPLY_AND_RESEARCH_BUILDINGS,
+  ...LOGISTICS_BUILDINGS,
+  ...POWER_BUILDINGS,
+  ...WATER_BUILDINGS,
+  ...SERVICE_BUILDINGS,
+  ...FUEL_BUILDINGS,
+  ...CUSTOMS_BUILDINGS,
 ];
 
 /** Lookup map from building id to spec object. */

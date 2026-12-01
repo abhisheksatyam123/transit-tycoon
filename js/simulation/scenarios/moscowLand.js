@@ -189,7 +189,7 @@ function roadLabels(map) {
  * @param {number} [maxLen=20] longest connector in tiles
  * @returns {{joined:number, tiles:number}}
  */
-export function joinRoadComponents(state, maxLen = tl(20)) {
+export function joinRoadComponents(state, maxLen = tl(20), opts = {}) {
   const { map } = state;
   const W = map.width, N = W * map.height;
   const { lab, sizes, main } = roadLabels(map);
@@ -199,46 +199,54 @@ export function joinRoadComponents(state, maxLen = tl(20)) {
     const t = map.tiles[j];
     return t.terrain !== 'water' && !t.rail && !t.road && (!t.building || t.building.type === 'house');
   };
-  for (let id = 0; id < sizes.length; id++) {
-    if (id === main) continue;
-    const prev = new Int32Array(N).fill(-2);
-    const dist = new Int32Array(N);
-    let q = [];
-    for (let i = 0; i < N; i++) if (lab[i] === id) { prev[i] = -1; q.push(i); }
-    let hit = -1;
-    for (let depth = 0; q.length && hit < 0 && depth <= maxLen; depth++) {
-      const nq = [];
-      for (const i of q) {
-        const x = i % W, y = (i - x) / W;
-        for (const d of DIRS) {
-          if (!inBounds(map, x + d.dx, y + d.dy)) continue;
-          const j = (y + d.dy) * W + x + d.dx;
-          if (prev[j] !== -2) continue;
-          if (lab[j] === main && !map.tiles[j].building) { prev[j] = i; hit = j; break; }
-          if (!free(j)) continue;
-          prev[j] = i; dist[j] = dist[i] + 1; nq.push(j);
+  const done = new Uint8Array(sizes.length);
+  done[main] = 1;
+  let passJoined = 0;
+  do {
+    passJoined = 0;
+    for (let id = 0; id < sizes.length; id++) {
+      if (done[id]) continue;
+      const prev = new Int32Array(N).fill(-2);
+      const dist = new Int32Array(N);
+      let q = [];
+      for (let i = 0; i < N; i++) if (lab[i] === id && (!opts.skipBuildings || !map.tiles[i].building)) { prev[i] = -1; q.push(i); }
+      let hit = -1;
+      for (let depth = 0; q.length && hit < 0 && depth <= maxLen; depth++) {
+        const nq = [];
+        for (const i of q) {
+          const x = i % W, y = (i - x) / W;
+          for (const d of DIRS) {
+            if (!inBounds(map, x + d.dx, y + d.dy)) continue;
+            const j = (y + d.dy) * W + x + d.dx;
+            if (prev[j] !== -2) continue;
+            if (lab[j] === main && !map.tiles[j].building) { prev[j] = i; hit = j; break; }
+            if (!free(j)) continue;
+            prev[j] = i; dist[j] = dist[i] + 1; nq.push(j);
+          }
+          if (hit >= 0) break;
         }
-        if (hit >= 0) break;
+        q = nq;
       }
-      q = nq;
-    }
-    if (hit < 0) continue;
-    for (let j = hit; prev[j] >= 0; j = prev[j]) {
-      const i = prev[j];
-      const t = map.tiles[i];
-      if (lab[i] !== id) {
-        demolishHouseAt(state, i);
-        if (t.terrain === 'forest') t.terrain = 'grass';
-        t.owner = 'town';
-        lab[i] = main;
-        tiles++;
+      if (hit < 0) continue;
+      for (let j = hit; prev[j] >= 0; j = prev[j]) {
+        const i = prev[j];
+        const t = map.tiles[i];
+        if (lab[i] !== id) {
+          demolishHouseAt(state, i);
+          if (t.terrain === 'forest') t.terrain = 'grass';
+          t.owner = 'town';
+          lab[i] = main;
+          tiles++;
+        }
+        const d = DIRS.find((dd) => (i % W) + dd.dx === j % W && Math.floor(i / W) + dd.dy === Math.floor(j / W));
+        t.road |= d.bit;
+        map.tiles[j].road |= OPPOSITE[d.bit];
       }
-      const d = DIRS.find((dd) => (i % W) + dd.dx === j % W && Math.floor(i / W) + dd.dy === Math.floor(j / W));
-      t.road |= d.bit;
-      map.tiles[j].road |= OPPOSITE[d.bit];
+      for (let i = 0; i < N; i++) if (lab[i] === id) lab[i] = main;
+      done[id] = 1;
+      joined++;
+      passJoined++;
     }
-    for (let i = 0; i < N; i++) if (lab[i] === id) lab[i] = main;
-    joined++;
-  }
+  } while (opts.retry && passJoined > 0);
   return { joined, tiles };
 }

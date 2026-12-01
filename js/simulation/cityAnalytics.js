@@ -17,10 +17,7 @@ const DELTA_FIELDS = [
   'treasury',
   'profit',
   'happiness',
-  'modeSharePct',
-  'trafficFlowPct',
   'freightDelivered',
-  'activeCars',
   'population',
 ];
 
@@ -46,49 +43,6 @@ function computeProfit(company) {
     const expenses = finiteOr(cur.expenses, 0);
     return Math.round(income - expenses);
   }
-  return 0;
-}
-
-function computeModeSharePct(traffic) {
-  if (!traffic || typeof traffic !== 'object') return 0;
-  const stats = traffic.stats && typeof traffic.stats === 'object' ? traffic.stats : traffic;
-  if (typeof stats.modeSharePct === 'number' && Number.isFinite(stats.modeSharePct)) {
-    return clamp100(Math.round(stats.modeSharePct));
-  }
-  const shiftedTotal = finiteOr(stats.shiftedTotal, 0);
-  const tripsTotal = finiteOr(stats.tripsTotal, 0);
-  if (shiftedTotal + tripsTotal > 0) {
-    return clamp100(Math.round((shiftedTotal / (shiftedTotal + tripsTotal)) * 100));
-  }
-  const shiftedToday = finiteOr(stats.shiftedToday, 0);
-  const tripsToday = finiteOr(stats.tripsToday, 0);
-  if (shiftedToday + tripsToday > 0) {
-    return clamp100(Math.round((shiftedToday / (shiftedToday + tripsToday)) * 100));
-  }
-  return 0;
-}
-
-function computeTrafficFlowPct(traffic) {
-  if (!traffic || typeof traffic !== 'object') return 0;
-  const stats = traffic.stats && typeof traffic.stats === 'object' ? traffic.stats : traffic;
-  if (typeof stats.trafficFlowPct === 'number' && Number.isFinite(stats.trafficFlowPct)) {
-    return clamp100(Math.round(stats.trafficFlowPct));
-  }
-  const raw = stats.avgSpeedRatio;
-  if (typeof raw === 'number' && Number.isFinite(raw)) {
-    const scaled = raw <= 1 ? raw * 100 : raw;
-    return clamp100(Math.round(scaled));
-  }
-  return 100;
-}
-
-function computeActiveCars(traffic) {
-  if (!traffic || typeof traffic !== 'object') return 0;
-  const stats = traffic.stats && typeof traffic.stats === 'object' ? traffic.stats : null;
-  if (stats && typeof stats.active === 'number' && Number.isFinite(stats.active)) {
-    return Math.max(0, Math.round(stats.active));
-  }
-  if (Array.isArray(traffic.cars)) return traffic.cars.length;
   return 0;
 }
 
@@ -131,10 +85,7 @@ function buildSnapshot(state, tick) {
   const happinessResult = computeCityHappiness(state);
   const happiness = clamp100(Math.round(finiteOr(happinessResult && happinessResult.overall, 0)));
 
-  const modeSharePct = computeModeSharePct(state.traffic);
-  const trafficFlowPct = computeTrafficFlowPct(state.traffic);
   const freightDelivered = computeFreightDelivered(state.supplyFreight);
-  const activeCars = computeActiveCars(state.traffic);
   const population = computePopulation(state.towns);
 
   return {
@@ -144,10 +95,7 @@ function buildSnapshot(state, tick) {
     treasury,
     profit,
     happiness,
-    modeSharePct,
-    trafficFlowPct,
     freightDelivered,
-    activeCars,
     population,
   };
 }
@@ -196,10 +144,7 @@ export function recordCityAnalyticsSample(state, opts = {}) {
  *     treasury: number,
  *     profit: number,
  *     happiness: number,
- *     modeSharePct: number,
- *     trafficFlowPct: number,
  *     freightDelivered: number,
- *     activeCars: number,
  *     population: number,
  *   }
  * }}

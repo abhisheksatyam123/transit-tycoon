@@ -4,6 +4,8 @@
 import { CATCHMENT, ACCEPT_THRESHOLD, DIRS } from './constants.js';
 import { tileRadius } from '../config/stationTypes.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
+import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { HOUSE_POP } from './towns.js';
 import { allocId, findStation } from './state.js';
 import { stationName } from './naming.js';
 import { getSetting } from './settings.js';
@@ -146,6 +148,42 @@ export function buildCoverage(state) {
 }
 
 /**
+ * Equivalent per-tile house population for a completed city building tile (`stage === 3`),
+ * or 0 if under construction / unknown.
+ */
+export function cityBuildingEquivPop(b) {
+  if (!b || b.type !== 'city' || b.stage !== 3) return 0;
+  const spec = CITY_BUILDING_BY_ID[b.buildingId];
+  if (!spec) return 0;
+  const w = b.w || spec.w || 1;
+  const h = b.h || spec.h || 1;
+  return Math.round(((spec.pop || 0) + (spec.jobs || 0) / 2) / (w * h));
+}
+
+/** Map a per-tile equivalent population to the closest house level (1..4). */
+function houseLevelForPop(pop) {
+  if (pop <= 0) return 0;
+  let best = 1;
+  let bestDiff = Math.abs(pop - HOUSE_POP[1]);
+  for (let lvl = 2; lvl < HOUSE_POP.length; lvl++) {
+    const diff = Math.abs(pop - HOUSE_POP[lvl]);
+    if (diff <= bestDiff) { best = lvl; bestDiff = diff; }
+  }
+  return best;
+}
+
+/** Acceptance per cargo (in eighths) of one house tile at `level`. */
+function houseAcceptance(state, level) {
+  const a = { PASS: level + 3, MAIL: level + 1 };
+  if (level >= 2) a.GOOD = level * 2;
+  // T-IN: towns of level 2+ also take food and building materials when extraIndustries is on
+  if (level >= 2 && getSetting(state, 'extraIndustries')) { a.FOOD = level * 2; a.BMAT = level * 2; }
+  // TY2: toyland towns accept sweets, toys and fizzy drinks (OpenTTD town acceptance in toyland)
+  if (level >= 2 && isToyland(state)) { a.SWEETS = level * 2; a.TOYS = level * 2; a.FIZZY_DRINKS = level * 2; }
+  return a;
+}
+
+/**
  * Acceptance per cargo (in eighths) of one tile.
  * @returns {{[cargoId:string]:number}}
  */
@@ -154,12 +192,15 @@ export function tileAcceptance(state, x, y) {
   const b = t.building;
   if (!b) return {};
   if (b.type === 'house') {
-    const a = { PASS: b.level + 3, MAIL: b.level + 1 };
-    if (b.level >= 2) a.GOOD = b.level * 2;
-    // T-IN: towns of level 2+ also take food and building materials when extraIndustries is on
-    if (b.level >= 2 && getSetting(state, 'extraIndustries')) { a.FOOD = b.level * 2; a.BMAT = b.level * 2; }
-    // TY2: toyland towns accept sweets, toys and fizzy drinks (OpenTTD town acceptance in toyland)
-    if (b.level >= 2 && isToyland(state)) { a.SWEETS = b.level * 2; a.TOYS = b.level * 2; a.FIZZY_DRINKS = b.level * 2; }
+    return houseAcceptance(state, b.level);
+  }
+  if (b.type === 'city') {
+    const equivPop = cityBuildingEquivPop(b);
+    if (equivPop <= 0) return {};
+    const level = houseLevelForPop(equivPop);
+    const a = houseAcceptance(state, level);
+    const spec = CITY_BUILDING_BY_ID[b.buildingId];
+    if (spec && spec.category === 'commercial' && !a.GOOD) a.GOOD = Math.max(4, level * 2);
     return a;
   }
   if (b.type === 'industry') {

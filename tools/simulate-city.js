@@ -2,7 +2,7 @@
 /**
  * Headless real-city harness: generates a world, builds bus lines, a town link and a coal line,
  * runs for N years printing monthly stats, then reports diagnostics and a save/load determinism check.
- * Usage: bun tools/simulate-city.js [--seed N] [--years Y] [--json path]
+ * Usage: bun tools/simulate-city.js [--seed N] [--years Y] [--json path] [--scenario moscow [--variant transit]]
  */
 import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { tl } from '../js/simulation/scenarios/moscowScale.js';
@@ -12,17 +12,33 @@ import { runDiagnostics, summarizeIssues } from '../js/simulation/diagnostics.js
 import { labelComponents, labelComponentsAll } from '../js/simulation/diagIssue.js';
 import { placeIndustry } from '../js/simulation/industries.js';
 import { TICKS_PER_DAY } from '../js/simulation/constants.js';
+import { MOSCOW_TILE_M } from '../js/config/maps/moscowMeta.js';
+import { compareToReal, formatComparison } from './moscow/realCompare.js';
 
 // ---------------------------------------------------------------- args
 function parseArgs(argv) {
-  const o = { seed: 1, years: 3, json: null, scenario: null };
+  const o = { seed: 1, years: 3, json: null, scenario: null, variant: null, realMoney: false, settings: null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--seed') o.seed = Number(argv[++i]);
     else if (argv[i] === '--years') o.years = Number(argv[++i]);
     else if (argv[i] === '--json') o.json = argv[++i];
     else if (argv[i] === '--scenario') o.scenario = argv[++i];
+    else if (argv[i] === '--variant') o.variant = argv[++i]; // scenario variant id, e.g. transit (Moscow: public transport only)
+    else if (argv[i] === '--settings') o.settings = parseSettingsArg(argv[++i]); // key=value,key2=value2 (true/false/numbers parsed)
+    else if (argv[i] === '--real-money') o.realMoney = true; // keep the real start money (balance check) instead of 2,000,000
   }
   return o;
+}
+
+/** Parse `a=true,b=3,c=x` into a settings object (true/false/numbers converted). */
+function parseSettingsArg(text) {
+  const out = {};
+  for (const part of String(text || '').split(',')) {
+    const [k, v = 'true'] = part.split('=');
+    if (!k) continue;
+    out[k.trim()] = v === 'true' ? true : v === 'false' ? false : Number.isFinite(Number(v)) ? Number(v) : v;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- tile helpers
@@ -150,6 +166,8 @@ function buildCoalLine(g, report) {
   attempt(report, 'coal orders', g.setOrders(bought.vehicle.id, [{ stationId: stA.id, full: true }, { stationId: stB.id, full: false }]));
   attempt(report, 'start coal train', g.startVehicle(bought.vehicle.id));
   report.setup.push(`coal line ${mine.id}->${plant.id}, ${dist} tiles, rail row y=${y}`);
+  // the straight-row layout only works when the plant is on that row: say so instead of reporting a working line
+  if (!stB.accepts || !stB.accepts.COAL) report.setup.push(`setup: plant station ${stB.id} does not accept COAL (plant at ${plant.x},${plant.y}, station row y=${y}): the coal train cannot deliver`);
 }
 
 // ---------------------------------------------------------------- run
@@ -182,15 +200,12 @@ function monthLine(g, issues) {
   const pop = s.towns.reduce((a, t) => a + (t.population || 0), 0);
   const running = s.vehicles.filter((v) => v.state === 'running').length;
   const lost = s.vehicles.filter((v) => v.state === 'lost').length;
-  const ts = g.trafficStats ? safe(() => g.trafficStats()) : null;
   const sum = summarizeIssues(issues);
   const date = `${s.date.year}-${String(s.date.month + 1).padStart(2, '0')}`;
-  const traffic = ts ? ` traffic act=${ts.active} trips=${ts.tripsTotal} failed=${ts.failedTotal} aborted=${ts.abortedTotal} suppressed=${ts.suppressedTotal ?? 0} speed=${(ts.avgSpeedRatio ?? 0).toFixed(2)} congested=${ts.congestedTiles}` : ' traffic=n/a';
-  const text = `${date} money=${Math.round(s.company.money)} income=${ledger ? Math.round(ledger.income) : 'n/a'} pop=${pop} veh run=${running} lost=${lost}${traffic} issues e=${sum.error} w=${sum.warn} i=${sum.info}`;
-  return { date, money: s.company.money, income: ledger ? ledger.income : null, population: pop, vehicles: { running, lost }, traffic: ts ? { active: ts.active, trips: ts.tripsTotal, failed: ts.failedTotal, aborted: ts.abortedTotal, suppressed: ts.suppressedTotal ?? 0, avgSpeedRatio: ts.avgSpeedRatio, congested: ts.congestedTiles } : null, issues: sum, text };
+  const text = `${date} money=${Math.round(s.company.money)} income=${ledger ? Math.round(ledger.income) : 'n/a'} pop=${pop} veh run=${running} lost=${lost} issues e=${sum.error} w=${sum.warn} i=${sum.info}`;
+  return { date, money: s.company.money, income: ledger ? ledger.income : null, population: pop, vehicles: { running, lost }, issues: sum, text };
 }
 
-function safe(fn) { try { return fn(); } catch { return null; } }
 
 // ---------------------------------------------------------------- invariants & determinism
 /** Extra consistency checks beyond the diagnostics: returns list of strings. */
@@ -233,6 +248,12 @@ function printReport(r) {
   console.log('== invariants ==');
   for (const line of r.invariants) console.log('  ' + line);
   console.log(`== determinism (save/load, 30 days) == ${r.determinism}`);
+  if (r.realCompare) {
+    for (const phase of ['start', 'end']) {
+      console.log(`== real-world comparison (${phase}) ==`);
+      for (const line of formatComparison(r.realCompare[phase])) console.log('  ' + line);
+    }
+  }
 }
 
 function main() {
@@ -241,18 +262,27 @@ function main() {
 
   if (args.scenario) {
     // scenario worlds build their own network; the harness only runs and checks them
-    const game = Game.create({ scenario: args.scenario, seed: args.seed });
+    const game = Game.create({ scenario: args.scenario, seed: args.seed, ...(args.variant ? { variant: args.variant } : {}) });
     report.setup.push(...game.state.scenarioLog.map((l) => `scenario: ${l}`));
+    if (args.scenario === 'moscow') report.realCompare = { start: compareRealWorld(game), end: null };
     return runAndReport(game, report, args);
   }
-  const game = Game.create({ seed: args.seed });
+  const game = Game.create(args.settings ? { seed: args.seed, settings: args.settings } : { seed: args.seed });
   const s = game.state;
-  s.company.money = 2_000_000;
+  const money0 = s.company.money;
+  if (!args.realMoney) s.company.money = 2_000_000;
+  const before = s.company.money;
 
   buildBusNetwork(game, report);
   connectTowns(game, report);
   buildCoalLine(game, report);
+  report.setup.push(`start money ${Math.round(money0)}${args.realMoney ? ' (real)' : ' (topped up to 2,000,000)'}, setup spent ${Math.round(before - s.company.money)}, after setup ${Math.round(s.company.money)}`);
   return runAndReport(game, report, args);
+}
+
+/** Game counts vs approximate real Moscow figures (see tools/moscow/realCompare.js). */
+function compareRealWorld(g) {
+  return compareToReal(g.state, { tileMeters: MOSCOW_TILE_M });
 }
 
 /** Run the years, then diagnostics, invariants and determinism; print and exit. */
@@ -261,6 +291,7 @@ function runAndReport(game, report, args) {
   const issues0 = runDiagnostics(game);
   report.setup.push(`initial issues: ${issues0.length}`);
   runYears(game, report, args.years);
+  if (report.realCompare) report.realCompare.end = compareRealWorld(game);
 
   report.issues = runDiagnostics(game);
   report.summary = summarizeIssues(report.issues);

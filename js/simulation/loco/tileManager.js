@@ -18,11 +18,13 @@
  *  - town->var_19C[i][0|1] (produced/transported) -> town.passengersThisMonth/mailThisMonth, transportedThisMonth.
  */
 import { servingStations, deliverToStations } from '../cargo.js';
-import { buildCoverage } from '../stations.js';
+import { buildCoverage, cityBuildingEquivPop } from '../stations.js';
 import { HOUSE_POP } from '../towns.js';
+import { nearestTown } from '../state.js';
 import { updateDaily as townUpdateDaily } from './townManager.js';
 import { recessionHalve } from '../recession.js';
 import { getSetting } from '../settings.js';
+import { getCityEventMultipliers } from '../cityEvents.js';
 
 const TILE_TICKS_PER_MONTH = (30.4 * 96) / 256;
 const REMOVE_AGE = 40;
@@ -125,6 +127,70 @@ function townOf(state, id) {
   return c.map.get(id);
 }
 
+const cityRateCache = new Map();
+
+/** Cached OpenLoco / Bitcount cargo rates for a per-tile equivalent population. */
+function cityCargoRates(equivPop) {
+  let entry = cityRateCache.get(equivPop);
+  if (!entry) {
+    entry = {
+      passQ: quantityFor(equivPop / 3),
+      mailQ: quantityFor(equivPop / 15),
+      passRate: bitcountRateFor(equivPop / 3),
+      mailRate: bitcountRateFor(equivPop / 15),
+    };
+    cityRateCache.set(equivPop, entry);
+  }
+  return entry;
+}
+
+/** Generate and deliver passengers/mail for one house or completed city building tile. */
+function generateHouseCargo(game, cov, i, x, y, town, passQ, mailQ, passRate, mailRate, mode) {
+  const { state, rng } = game;
+  let pass = 0, mail = 0;
+  if (mode === 'bitcount') {
+    // OpenTTD town_cmd.cpp:632-640: only one quarter of the tile-loop visits produce cargo,
+    // keyed by the tile bits. TimerGameTick::counter advances 256 between visits of the same
+    // tile, so bits 8-9 of the tick cycle through all four phases (1/4 of visits per house).
+    if (bitcountVisitActive(state.tick, i)) {
+      const rp = Math.floor(rng.next() * 4294967296) >>> 0;
+      const rm = Math.floor(rng.next() * 4294967296) >>> 0;
+      pass = recessionHalve(state, bitcountAmount(passRate, rp));
+      mail = recessionHalve(state, bitcountAmount(mailRate, rm));
+      pass = scaleTownCargo(state, pass, rp);
+      mail = scaleTownCargo(state, mail, rm);
+    }
+  } else {
+    // 'original': current OpenLoco-style path, unchanged (one shared r16, (r>>2)+1 if r<Q).
+    const r16 = Math.floor(rng.next() * 65536);
+    const rp = r16 & 0xff, rm = r16 >> 8;
+    if (rp < passQ) pass = (rp >> 2) + 1;
+    if (rm < mailQ) mail = (rm >> 2) + 1;
+    pass = recessionHalve(state, pass); mail = recessionHalve(state, mail); // economyRecessions (OpenTTD TownGenerateCargo)
+  }
+  // city events (opt-in cityEvents): festivals, matches and expos raise passenger demand; no rng drawn
+  if (pass && state.cityEvents && state.cityEvents.active) {
+    const mul = getCityEventMultipliers(state).passengerDemandMul;
+    if (mul !== 1) pass = Math.max(0, Math.round(pass * mul));
+  }
+  if (!pass && !mail) return;
+  const targetTown = town !== undefined ? town : (state.towns && state.towns.length ? nearestTown(state, x, y) : null);
+  if (targetTown) {
+    targetTown.passengersThisMonth += pass;
+    targetTown.mailThisMonth += mail;
+  }
+  if (!cov.has(i)) return;
+  if (pass) {
+    const sp = servingStations(state, cov, [i], 'PASS', x, y);
+    const moved = deliverToStations(state, sp, 'PASS', pass, x, y);
+    if (targetTown) targetTown.transportedThisMonth += moved;
+  }
+  if (mail) {
+    const sm = servingStations(state, cov, [i], 'MAIL', x, y);
+    deliverToStations(state, sm, 'MAIL', mail, x, y);
+  }
+}
+
 /** BuildingElement::tick for one house tile. `mode` is read once per tick by `tick`. */
 function tickHouse(game, cov, i, x, y, b, mode) {
   const { state, rng } = game;
@@ -137,39 +203,15 @@ function tickHouse(game, cov, i, x, y, b, mode) {
     b.age = 0; b.variant = rng.int(0, 15); // rebuilt in place
   }
   const level = b.level;
-  let pass = 0, mail = 0;
-  if (mode === 'bitcount') {
-    // OpenTTD town_cmd.cpp:632-640: only one quarter of the tile-loop visits produce cargo,
-    // keyed by the tile bits. TimerGameTick::counter advances 256 between visits of the same
-    // tile, so bits 8-9 of the tick cycle through all four phases (1/4 of visits per house).
-    if (bitcountVisitActive(state.tick, i)) {
-      const rp = Math.floor(rng.next() * 4294967296) >>> 0;
-      const rm = Math.floor(rng.next() * 4294967296) >>> 0;
-      pass = recessionHalve(state, bitcountAmount(BITCOUNT_PASS_RATE[level], rp));
-      mail = recessionHalve(state, bitcountAmount(BITCOUNT_MAIL_RATE[level], rm));
-      pass = scaleTownCargo(state, pass, rp);
-      mail = scaleTownCargo(state, mail, rm);
-    }
-  } else {
-    // 'original': current OpenLoco-style path, unchanged (one shared r16, (r>>2)+1 if r<Q).
-    const r16 = Math.floor(rng.next() * 65536);
-    const rp = r16 & 0xff, rm = r16 >> 8;
-    if (rp < PASS_Q[level]) pass = (rp >> 2) + 1;
-    if (rm < MAIL_Q[level]) mail = (rm >> 2) + 1;
-    pass = recessionHalve(state, pass); mail = recessionHalve(state, mail); // economyRecessions (OpenTTD TownGenerateCargo)
-  }
-  if (!pass && !mail) return;
-  town.passengersThisMonth += pass;
-  town.mailThisMonth += mail;
-  if (!cov.has(i)) return;
-  if (pass) {
-    const sp = servingStations(state, cov, [i], 'PASS', x, y);
-    town.transportedThisMonth += deliverToStations(state, sp, 'PASS', pass, x, y);
-  }
-  if (mail) {
-    const sm = servingStations(state, cov, [i], 'MAIL', x, y);
-    deliverToStations(state, sm, 'MAIL', mail, x, y);
-  }
+  generateHouseCargo(game, cov, i, x, y, town, PASS_Q[level], MAIL_Q[level], BITCOUNT_PASS_RATE[level], BITCOUNT_MAIL_RATE[level], mode);
+}
+
+/** Per-tile passenger/mail generation for a completed city building (`b.stage === 3`). */
+function tickCityBuilding(game, cov, i, x, y, b, mode) {
+  const equivPop = cityBuildingEquivPop(b);
+  if (equivPop <= 0) return;
+  const { passQ, mailQ, passRate, mailRate } = cityCargoRates(equivPop);
+  generateHouseCargo(game, cov, i, x, y, undefined, passQ, mailQ, passRate, mailRate, mode);
 }
 
 /**
@@ -188,7 +230,9 @@ export function tick(game, newDay) {
   for (let y = start >> 4; y < h; y += 16) {
     for (let x = start & 15, i = y * w + x; x < w; x += 16, i += 16) {
       const b = tiles[i].building;
-      if (b && b.type === 'house') tickHouse(game, cov, i, x, y, b, mode);
+      if (!b) continue;
+      if (b.type === 'house') tickHouse(game, cov, i, x, y, b, mode);
+      else if (b.type === 'city') tickCityBuilding(game, cov, i, x, y, b, mode);
     }
   }
   s.tileUpdateStart = (start + 9) & 0xff;

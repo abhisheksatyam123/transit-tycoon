@@ -32,24 +32,24 @@ export function planLandBridge(map, pts, layer = 'rail', maxLen = MAX_BRIDGE_LEN
   if (n < 3) return { ok: false, error: 'Bridge needs at least one tile between the heads' };
   const straight = pts.every((p) => p.x === pts[0].x) || pts.every((p) => p.y === pts[0].y);
   if (!straight) return { ok: false, error: 'Bridges must be straight' };
-  if (n > maxLen) return { ok: false, error: `Bridge too long (max ${maxLen} tiles)` };
+  if (n > maxLen) return { ok: false, error: `Bridge too long (max ${maxLen} tiles)`, badTiles: pts.slice(maxLen) };
 
   const axis = pts[0].x === pts[1].x ? 'y' : 'x';
   const tiles = pts.map((p) => map.tiles[p.y * map.width + p.x]);
   const a = tiles[0], b = tiles[n - 1];
 
   if (a.terrain === 'water' || b.terrain === 'water') {
-    return { ok: false, error: 'Bridge heads must be on land' };
+    return { ok: false, error: 'Bridge heads must be on land', badTiles: [a, b].map((t, k) => (t.terrain === 'water' ? pts[k ? n - 1 : 0] : null)).filter(Boolean) };
   }
   if (a.height !== b.height) {
-    return { ok: false, error: 'Bridge heads must be at the same height' };
+    return { ok: false, error: 'Bridge heads must be at the same height', badTiles: [pts[0], pts[n - 1]] };
   }
   const h = a.height;
 
-  for (const t of [a, b]) {
-    if (objectBlocks(t)) return { ok: false, error: ERR.object };
+  for (const [k, t] of [[0, a], [n - 1, b]]) {
+    if (objectBlocks(t)) return { ok: false, error: ERR.object, badTiles: [pts[k]] };
     if (t.building || t[other] || t.overBridge || (t[layer] & ~AXIS_BITS[axis])) {
-      return { ok: false, error: 'Bridge heads need a free tile or straight track on the axis' };
+      return { ok: false, error: 'Bridge heads need a free tile or straight track on the axis', badTiles: [pts[k]] };
     }
   }
 
@@ -57,17 +57,18 @@ export function planLandBridge(map, pts, layer = 'rail', maxLen = MAX_BRIDGE_LEN
   const over = new Map(); // tile index -> bridge layer, for deck tiles above ground track of the other layer
   for (let k = 1; k < n - 1; k++) {
     const t = tiles[k];
-    if (t.building) return { ok: false, error: 'Bridge is blocked by a building' };
-    if (t[layer]) return { ok: false, error: 'Bridge is blocked by track or road' };
-    if (t.tunnel || t.playerTunnel) return { ok: false, error: 'Bridge is blocked by a tunnel' };
-    if (t.bridgeDeck !== undefined || t.playerBridge) return { ok: false, error: 'Bridge is blocked by another bridge' };
+    const bad = [pts[k]];
+    if (t.building) return { ok: false, error: 'Bridge is blocked by a building', badTiles: bad };
+    if (t[layer]) return { ok: false, error: 'Bridge is blocked by track or road', badTiles: bad };
+    if (t.tunnel || t.playerTunnel) return { ok: false, error: 'Bridge is blocked by a tunnel', badTiles: bad };
+    if (t.bridgeDeck !== undefined || t.playerBridge) return { ok: false, error: 'Bridge is blocked by another bridge', badTiles: bad };
     const i = pts[k].y * map.width + pts[k].x;
     if (t[other]) {
       // OpenTTD-style: the deck runs over ground track of the other layer; that tile keeps its own track
-      if (t.height >= h) return { ok: false, error: 'Bridge must clear the road or track below' };
+      if (t.height >= h) return { ok: false, error: 'Bridge must clear the road or track below', badTiles: bad };
       over.set(i, layer);
     } else if (t.height >= h) {
-      return { ok: false, error: 'Bridge must run higher than the valley floor' };
+      return { ok: false, error: 'Bridge must run higher than the valley floor', badTiles: bad };
     }
     deck.add(i);
   }
@@ -147,7 +148,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     if (btype.introYear > 0 && state.date.year < btype.introYear) return { ok: false, error: `${btype.name} bridge not yet available` };
     const [minSpan, maxSpan] = bridgeSpanLimits(btype);
     if (pts.length < minSpan) return { ok: false, error: `${btype.name} bridge needs a longer span` };
-    if (pts.length > maxSpan) return { ok: false, error: `${btype.name} bridge too long (max ${maxSpan - 2} tiles)` };
+    if (pts.length > maxSpan) return { ok: false, error: `${btype.name} bridge too long (max ${maxSpan - 2} tiles)`, badTiles: pts.slice(maxSpan) };
     costMult = bridgeCostMult(btype);
   }
   const n = pts.length;
@@ -184,7 +185,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   cost = constructionTotal(state, cost);
   const money = checkMoney(state, cost);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: n };
+  if (opts.dryRun) return { ok: true, cost, tiles: n, ...(btype ? { bridgeType: btype.id } : {}) };
 
   for (const p of pts) {
     const i = p.y * map.width + p.x;
@@ -207,5 +208,5 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   invalidateBlocks(state);
   spend(state.company, 'construction', cost);
-  return { ok: true, cost, tiles: n };
+  return { ok: true, cost, tiles: n, ...(btype ? { bridgeType: btype.id } : {}) };
 }

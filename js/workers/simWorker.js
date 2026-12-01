@@ -5,7 +5,6 @@
  */
 import {
   computeEnvironmentBand,
-  solveRouteBatch,
   evaluateTownEnvBatch,
 } from './simKernels.js';
 
@@ -42,10 +41,6 @@ function handleMessage(msg) {
         }
         break;
       }
-
-      case 'route_batch':
-        result = solveRouteBatch(payload);
-        break;
 
       case 'town_env_batch':
         result = evaluateTownEnvBatch(payload);

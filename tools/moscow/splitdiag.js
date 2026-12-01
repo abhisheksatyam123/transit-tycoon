@@ -1,15 +1,13 @@
 #!/usr/bin/env bun
 /**
- * Diagnostic for Moscow town-roads-split warnings and failed car trips.
+ * Diagnostic for Moscow town-roads-split warnings.
  * Usage: bun tools/moscow/splitdiag.js [--days N] [--seed S]
- * Lists each split town (component sizes + tile coords) and, per town, the road components of
- * houses vs. destinations (other town / industry) to show where trips cannot route.
+ * Lists each split town (component sizes + tile coords).
  */
 import '../../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { Game } from '../../js/simulation/game.js';
 import { labelComponents, labelComponentsAll } from '../../js/simulation/diagIssue.js';
 import { TOWN_CORE_RADIUS } from '../../js/simulation/diagChecksMap.js';
-import { neighbours } from '../../js/simulation/map.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? Number(args[i + 1]) : d; };
@@ -39,28 +37,3 @@ for (const town of s.towns) {
   }
 }
 console.log(`splits=${splits}`);
-console.log('== sampled failed trips (planTrip on each town, origin -> dest) ==');
-import { planTrip } from '../../js/simulation/trafficTrips.js';
-import { createRng, hashSeed } from '../../js/simulation/rng.js';
-const rng = createRng({ r: hashSeed(String(seed) + ':splitdiag') }, 'r');
-const per = opt('--samples', 40);
-const failByTown = new Map();
-let fails = 0, total = 0;
-for (const town of s.towns) {
-  if (!town.population) continue;
-  for (let k = 0; k < per; k++) {
-    total++;
-    const p = planTrip(s, rng, town);
-    if (p && p.failed) {
-      fails++;
-      failByTown.set(town.name, (failByTown.get(town.name) || 0) + 1);
-    }
-  }
-}
-console.log(`sampled=${total} failed=${fails}`);
-for (const [n, c] of [...failByTown.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30)) {
-  const t = s.towns.find((q) => q.name === n);
-  const hr = t.houses.map((h) => neighbours(map, h.x, h.y).find((q) => q.tile.road));
-  const comps = [...new Set(hr.filter(Boolean).map((q) => labels[q.y * W + q.x]))];
-  console.log(`  ${n} (${t.x},${t.y}) pop=${t.population} fails=${c} houseRoadComps=${JSON.stringify(comps)}`);
-}

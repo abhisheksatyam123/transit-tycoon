@@ -8,12 +8,15 @@
  */
 import '../../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { Game } from '../../js/simulation/game.js';
+import { setFeatures, DEFAULT_FEATURES } from '../../js/config/features.js';
 import { SNAPSHOT_PATH, SNAPSHOT_META_PATH, SNAPSHOT_REQUEST } from '../../js/ui/scenarioSnapshot.js';
 import { createHash } from 'crypto';
 import { mkdirSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 
 const root = resolve(import.meta.dir, '../..');
+// the snapshot is the all-features-on build (features default off in the shipped game)
+setFeatures(Object.fromEntries(Object.keys(DEFAULT_FEATURES).map((k) => [k, true])));
 const json = Game.create({ ...SNAPSHOT_REQUEST }).serialize();
 const sha256 = createHash('sha256').update(json).digest('hex');
 mkdirSync(dirname(join(root, SNAPSHOT_PATH)), { recursive: true });

@@ -15,7 +15,9 @@ import { evaluateRandomGoals } from '../randomGoals.js';
 import { updateHQ } from '../cmdHQ.js';
 import { notify } from '../news.js';
 import { infrastructureMaintenance } from '../infrastructure.js';
-import { propertyUpkeep, upkeepFor, closeLedgerMonth, spend, monthlyLoanInterest, maxLoanCap } from '../economy.js';
+import { serviceUpkeep } from '../serviceUpkeep.js';
+import { monthlyTaxIncome } from '../cityBudget.js';
+import { propertyUpkeep, upkeepFor, closeLedgerMonth, spend, earn, monthlyLoanInterest, maxLoanCap } from '../economy.js';
 import { sharesValue } from '../shares.js';
 import { findVehicle } from '../state.js';
 import { infiniteMoney, getSetting } from '../settings.js';
@@ -27,6 +29,7 @@ import {
   ensureCompany, calculatePerformanceIndex, calculateCompanyValue, performanceToRating, headquarterVariation,
   pushHistory, updateYearlyExpenditure, RATING_NAMES, BANKRUPT_MONTHS,
 } from './company.js';
+import { budgetMonth } from '../stateBudget.js';
 
 /** CompanyManager::tick: AI scheduling is skipped; finishes the deferred monthly ledger roll-over. */
 export function tick(game) {
@@ -95,6 +98,13 @@ export function updateMonthly1(game) {
   for (const r of s.rivals || []) spend(r, 'property', inflateCost(s, COST_INDEX.property, upkeepFor(s, r.id)));
   // infrastructure maintenance (OpenTTD economy.infrastructure_maintenance, economy.cpp CompaniesGenStatistics): off by default
   spend(c, 'infrastructure', inflateCost(s, COST_INDEX.property, infrastructureMaintenance(s)));
+  // civic city building upkeep (opt-in serviceUpkeep, on in the City sim play style): 0 when off
+  spend(c, 'services', inflateCost(s, COST_INDEX.property, serviceUpkeep(s)));
+  // city taxes (opt-in cityTaxes, on in the City sim play style): 0 when off
+  earn(c, inflateCost(s, COST_INDEX.general, monthlyTaxIncome(s)), 'taxes');
+  // R13 state budget (opt-in): book the month's ledger after the lines above were settled; moves only
+  // wages, retail and utilities (cashNet). Runs after TownManager.updateMonthly, so tickCustoms has rolled up.
+  budgetMonth(s);
 
   // bankruptcy: 3 / 6 months warnings, 9 months declared
   if (!c.bankrupt) {

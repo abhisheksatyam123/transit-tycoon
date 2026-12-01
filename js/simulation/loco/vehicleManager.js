@@ -6,7 +6,6 @@
 import { vehicleTick } from '../movement.js';
 import { beginOccupancy, syncOccupancy, releaseOccupancy } from '../blocking.js';
 import { vehiclesYearly } from '../vehicleLife.js';
-import { trafficTick, trafficDaily } from '../traffic.js';
 import { refreshBarred } from '../levelCrossing.js';
 import { getSetting } from '../settings.js';
 import { removeVehicle } from '../planeCrash.js';
@@ -34,13 +33,11 @@ export function tick(game) {
   ctx.collide = false;
   ctx.occupancy = null;
   releaseOccupancy(occ); // nothing reads the index after this point: clear in place for the next tick
-  trafficTick(ctx);
   ctx.barredNew = null;
 }
 
 /** VehicleManager::updateDaily. */
 export function updateDaily(game) {
-  trafficDaily(game.ctx);
   const year = game.state.date.year;
   for (const v of game.state.vehicles) vehicleDaily(game.ctx, v, game.rng, year);
 }

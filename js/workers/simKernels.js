@@ -9,7 +9,7 @@
 import { getRoadLaneCount } from '../simulation/laneControl.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getTownEnvironmentReport } from '../simulation/environment.js';
-import { findCongestionAwareRoute } from '../simulation/trafficRouting.js';
+import { getTechBonuses } from '../simulation/techTree.js';
 
 const HEAVY_INDUSTRIES = new Set([
   'coal_mine', 'power_station', 'oil_wells', 'refinery', 'factory',
@@ -29,14 +29,6 @@ const LIGHT_INDUSTRIES = new Set([
 
 /** Generous vertical halo (rows) covering max radiation radius + multi-tile building offsets. */
 const DEFAULT_HALO_ROWS = 12;
-
-function readCarCount(carCounts, trafficLoad, i) {
-  if (carCounts) {
-    if (carCounts instanceof Map) return carCounts.get(i) || 0;
-    return carCounts[i] || 0;
-  }
-  return trafficLoad ? (trafficLoad[i] || 0) : 0;
-}
 
 function hasTrees(tile) {
   return !!(tile && (tile.terrain === 'forest' || (tile.trees && tile.trees > 0)));
@@ -113,28 +105,20 @@ function radiateSignedBand(slice, W, H, y0, y1, cx, cy, delta, radius) {
   }
 }
 
-/** Clone a TypedArray or Array preserving exact numeric type and precision. */
-function cloneNumericArray(arr) {
-  if (!arr) return null;
-  if (ArrayBuffer.isView(arr)) return new arr.constructor(arr);
-  if (Array.isArray(arr)) return arr.slice();
-  return null;
-}
-
 /**
  * Extract a lightweight, structured-cloneable snapshot of `state` containing only
- * the map tiles, industries, towns, and traffic arrays needed by simulation workers.
+ * the map tiles, industries, towns and research unlocks needed by simulation workers.
  * @param {object} state
- * @returns {{map:{width:number,height:number,tiles:Array,pathMaxNodes?:number},industries:Array,towns:Array,traffic:object|null}}
+ * @returns {{map:{width:number,height:number,tiles:Array},industries:Array,towns:Array,research:object|null}}
  */
 export function extractCompactMap(state) {
   const map = state && state.map;
   if (!map || !map.width || !map.height) {
     return {
-      map: { width: 0, height: 0, tiles: [], pathMaxNodes: undefined },
+      map: { width: 0, height: 0, tiles: [] },
       industries: [],
       towns: [],
-      traffic: null,
+      research: null,
     };
   }
 
@@ -159,6 +143,7 @@ export function extractCompactMap(state) {
     if (t.airport) ct.airport = t.airport;
     if (t.road) ct.road = t.road;
     if (t.roadLanes !== undefined) ct.roadLanes = t.roadLanes;
+    if (t.roadType !== undefined) ct.roadType = t.roadType; // Road Builder type id (routing uses oneWay; type is for the kernel's road info)
     if (t.roadHighway !== undefined) ct.roadHighway = t.roadHighway;
     if (t.highway !== undefined) ct.highway = t.highway;
     if (t.roundabout !== undefined) ct.roundabout = t.roundabout;
@@ -197,36 +182,19 @@ export function extractCompactMap(state) {
       }))
     : [];
 
-  let traffic = null;
-  const tr = state.traffic;
-  if (tr) {
-    let liveCars = null;
-    if (tr.liveCars) {
-      liveCars = cloneNumericArray(tr.liveCars);
-    } else if (Array.isArray(tr.cars) && tr.cars.length > 0) {
-      liveCars = new Float32Array(N);
-      for (const c of tr.cars) {
-        const idx = c && c.path && c.path[c.i];
-        if (idx >= 0 && idx < N) liveCars[idx] += 1;
-      }
-    }
-    traffic = {
-      load: cloneNumericArray(tr.load),
-      jam: cloneNumericArray(tr.jam),
-      liveCars,
-    };
-  }
+  const research = state.research && Array.isArray(state.research.unlocked)
+    ? { unlocked: state.research.unlocked.slice() }
+    : null;
 
   return {
     map: {
       width,
       height,
       tiles,
-      pathMaxNodes: map.pathMaxNodes,
     },
     industries,
     towns,
-    traffic,
+    research,
   };
 }
 
@@ -235,11 +203,11 @@ export function extractCompactMap(state) {
  * handling the vertical radiation halo so band boundaries have zero seam differences
  * and match single-threaded `computeEnvironmentMap()` byte-for-byte.
  *
- * @param {{stateSnapshot:object,carCounts?:ArrayLike<number>|Map<number,number>|null,y0:number,y1:number}} payload
+ * @param {{stateSnapshot:object,y0:number,y1:number}} payload
  * @returns {{y0:number,y1:number,width:number,noiseSlice:Float32Array,pollutionSlice:Float32Array,maxNoise:number,maxPollution:number}}
  */
 export function computeEnvironmentBand(payload) {
-  const { stateSnapshot, carCounts = null } = payload || {};
+  const { stateSnapshot } = payload || {};
   const map = stateSnapshot && stateSnapshot.map;
   if (!map || !map.width || !map.height) {
     return {
@@ -272,21 +240,7 @@ export function computeEnvironmentBand(payload) {
     for (const ind of stateSnapshot.industries) industryById.set(ind.id, ind);
   }
 
-  const tr = stateSnapshot.traffic;
-  let liveCars = null;
-  if (!carCounts && tr) {
-    if (tr.liveCars) {
-      liveCars = tr.liveCars;
-    } else if (Array.isArray(tr.cars) && tr.cars.length > 0) {
-      liveCars = new Float32Array(N);
-      for (const c of tr.cars) {
-        const idx = c && c.path && c.path[c.i];
-        if (idx >= 0 && idx < N) liveCars[idx] += 1;
-      }
-    }
-  }
-  const trafficLoad = tr && tr.load ? tr.load : null;
-  const trafficJam = tr && tr.jam ? tr.jam : null;
+  const { noiseMult, pollutionMult } = getTechBonuses(stateSnapshot);
 
   // Pass 1: radiate from all sources within vertical halo in exact ascending (y, x) order
   const srcY0 = Math.max(0, y0 - DEFAULT_HALO_ROWS);
@@ -302,32 +256,36 @@ export function computeEnvironmentBand(payload) {
       if (t.road) {
         const lanes = getRoadLaneCount(t);
         const isHighway = !!(t.roadHighway || t.highway === 1 || lanes >= 4);
-        const cars = readCarCount(carCounts, trafficLoad, idx) + (liveCars ? liveCars[idx] : 0);
-        const jam = trafficJam ? (trafficJam[idx] || 0) : 0;
-
-        const roadNoise = 8 + lanes * 6 + (isHighway ? 16 : 0) + Math.min(40, cars * 8);
+        const roadNoiseBase = 8 + lanes * 6 + (isHighway ? 16 : 0);
+        const roadNoise = noiseMult !== 1 ? roadNoiseBase * noiseMult : roadNoiseBase;
         radiateBand(noiseSlice, W, H, y0, y1, x, y, roadNoise, isHighway ? 4 : 3);
 
-        const roadPoll = Math.min(35, cars * 5) + (jam >= 0.25 ? jam * 28 : 0) + (isHighway ? 6 : 0);
+        const roadPollBase = isHighway ? 6 : 0;
+        const roadPoll = pollutionMult !== 1 ? roadPollBase * pollutionMult : roadPollBase;
         if (roadPoll > 0) {
           radiateBand(pollutionSlice, W, H, y0, y1, x, y, roadPoll, 3);
         }
       }
 
       if (t.rail) {
-        radiateBand(noiseSlice, W, H, y0, y1, x, y, 26, 3);
+        const railNoise = noiseMult !== 1 ? 26 * noiseMult : 26;
+        radiateBand(noiseSlice, W, H, y0, y1, x, y, railNoise, 3);
       }
 
       if (isAirport(t)) {
-        radiateBand(noiseSlice, W, H, y0, y1, x, y, 60, 5);
-        radiateBand(pollutionSlice, W, H, y0, y1, x, y, 18, 4);
+        const airNoise = noiseMult !== 1 ? 60 * noiseMult : 60;
+        const airPoll = pollutionMult !== 1 ? 18 * pollutionMult : 18;
+        radiateBand(noiseSlice, W, H, y0, y1, x, y, airNoise, 5);
+        radiateBand(pollutionSlice, W, H, y0, y1, x, y, airPoll, 4);
       }
 
       if (t.building && t.building.type === 'industry') {
         const poll = industryPollution(t, industryById);
         if (poll > 0) {
-          radiateBand(pollutionSlice, W, H, y0, y1, x, y, poll, 5);
-          radiateBand(noiseSlice, W, H, y0, y1, x, y, poll * 0.35, 3);
+          const indPoll = pollutionMult !== 1 ? poll * pollutionMult : poll;
+          const indNoise = noiseMult !== 1 ? (poll * 0.35) * noiseMult : poll * 0.35;
+          radiateBand(pollutionSlice, W, H, y0, y1, x, y, indPoll, 5);
+          radiateBand(noiseSlice, W, H, y0, y1, x, y, indNoise, 3);
         }
       }
 
@@ -340,10 +298,12 @@ export function computeEnvironmentBand(payload) {
           const cy = y + Math.floor((bh - 1) / 2);
           const extent = Math.max(bw, bh) - 1;
           if (spec.noiseDelta) {
-            radiateSignedBand(noiseSlice, W, H, y0, y1, cx, cy, spec.noiseDelta, 3 + extent);
+            const noiseDelta = (spec.noiseDelta > 0 && noiseMult !== 1) ? spec.noiseDelta * noiseMult : spec.noiseDelta;
+            radiateSignedBand(noiseSlice, W, H, y0, y1, cx, cy, noiseDelta, 3 + extent);
           }
           if (spec.pollutionDelta) {
-            radiateSignedBand(pollutionSlice, W, H, y0, y1, cx, cy, spec.pollutionDelta, 4 + extent);
+            const pollDelta = (spec.pollutionDelta > 0 && pollutionMult !== 1) ? spec.pollutionDelta * pollutionMult : spec.pollutionDelta;
+            radiateSignedBand(pollutionSlice, W, H, y0, y1, cx, cy, pollDelta, 4 + extent);
           }
         }
       }
@@ -450,30 +410,6 @@ export function mergeEnvironmentBands(width, height, bands) {
   }
 
   return { width, height, noise, pollution, maxNoise, maxPollution };
-}
-
-/**
- * Solve a batch of congestion-aware route requests in deterministic order.
- * @param {{stateSnapshot:object,requests:Array<{id:any,sx:number,sy:number,gx:number,gy:number}>,carCounts?:any,opts?:object}} payload
- * @returns {{results:Array<{id:any,path:Array<{x:number,y:number}>|null}>}}
- */
-export function solveRouteBatch(payload) {
-  const { stateSnapshot, requests = [], carCounts = null, opts = {} } = payload || {};
-  const results = new Array(requests.length);
-  for (let i = 0; i < requests.length; i++) {
-    const req = requests[i];
-    const path = findCongestionAwareRoute(
-      stateSnapshot,
-      req.sx,
-      req.sy,
-      req.gx,
-      req.gy,
-      carCounts,
-      opts || {},
-    );
-    results[i] = { id: req.id, path };
-  }
-  return { results };
 }
 
 /**

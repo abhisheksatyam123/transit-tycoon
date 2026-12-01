@@ -6,6 +6,7 @@
  */
 import { getRoadLaneCount } from './laneControl.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { getTechBonuses } from './techTree.js';
 
 const HEAVY_INDUSTRIES = new Set([
   'coal_mine', 'power_station', 'oil_wells', 'refinery', 'factory',
@@ -22,15 +23,6 @@ const LIGHT_INDUSTRIES = new Set([
   'farm', 'sawmill', 'food_plant', 'food_plant_tropic', 'maize_farm',
   'fruit_plantation', 'rubber_plantation', 'lumber_mill', 'diamond_mine',
 ]);
-
-/** Resolve live car count at tile index `i` from optional `carCounts` or `state.traffic`. */
-function readCarCount(carCounts, trafficLoad, i) {
-  if (carCounts) {
-    if (carCounts instanceof Map) return carCounts.get(i) || 0;
-    return carCounts[i] || 0;
-  }
-  return trafficLoad ? (trafficLoad[i] || 0) : 0;
-}
 
 /** True if tile has trees (forest terrain or explicit tree count). */
 function hasTrees(tile) {
@@ -109,11 +101,11 @@ function industryPollution(tile, industryById) {
 
 /**
  * Compute deterministic per-tile noise (0..100) and pollution (0..100) maps.
- * @param {object} state game state containing `map` (and optionally `traffic`, `industries`)
- * @param {ArrayLike<number>|Map<number,number>|null} [carCounts=null] optional per-tile car counts
+ * Road noise and pollution come from road lanes and highways only (no private-car traffic is simulated).
+ * @param {object} state game state containing `map` (and optionally `industries`)
  * @returns {{width:number,height:number,noise:Float32Array,pollution:Float32Array,maxNoise:number,maxPollution:number}}
  */
-export function computeEnvironmentMap(state, carCounts = null) {
+export function computeEnvironmentMap(state) {
   const map = state && state.map;
   if (!map || !map.width || !map.height || !map.tiles) {
     return {
@@ -140,18 +132,7 @@ export function computeEnvironmentMap(state, carCounts = null) {
     for (const ind of state.industries) industryById.set(ind.id, ind);
   }
 
-  // If no explicit carCounts provided, combine live car positions with traffic load EMA
-  let liveCars = null;
-  const tr = state.traffic;
-  if (!carCounts && tr && Array.isArray(tr.cars) && tr.cars.length > 0) {
-    liveCars = new Float32Array(N);
-    for (const c of tr.cars) {
-      const idx = c.path && c.path[c.i];
-      if (idx >= 0 && idx < N) liveCars[idx] += 1;
-    }
-  }
-  const trafficLoad = tr && tr.load ? tr.load : null;
-  const trafficJam = tr && tr.jam ? tr.jam : null;
+  const { noiseMult, pollutionMult } = getTechBonuses(state);
 
   // Pass 1: radiate noise & pollution from sources
   for (let y = 0; y < H; y++) {
@@ -164,33 +145,37 @@ export function computeEnvironmentMap(state, carCounts = null) {
       if (t.road) {
         const lanes = getRoadLaneCount(t);
         const isHighway = !!(t.roadHighway || t.highway === 1 || lanes >= 4);
-        const cars = readCarCount(carCounts, trafficLoad, idx) + (liveCars ? liveCars[idx] : 0);
-        const jam = trafficJam ? (trafficJam[idx] || 0) : 0;
-
-        const roadNoise = 8 + lanes * 6 + (isHighway ? 16 : 0) + Math.min(40, cars * 8);
+        const roadNoiseBase = 8 + lanes * 6 + (isHighway ? 16 : 0);
+        const roadNoise = noiseMult !== 1 ? roadNoiseBase * noiseMult : roadNoiseBase;
         radiate(noise, W, H, x, y, roadNoise, isHighway ? 4 : 3);
 
-        // Congested or heavy-traffic roads emit exhaust pollution
-        const roadPoll = Math.min(35, cars * 5) + (jam >= 0.25 ? jam * 28 : 0) + (isHighway ? 6 : 0);
+        // Highways emit exhaust pollution
+        const roadPollBase = isHighway ? 6 : 0;
+        const roadPoll = pollutionMult !== 1 ? roadPollBase * pollutionMult : roadPollBase;
         if (roadPoll > 0) {
           radiate(pollution, W, H, x, y, roadPoll, 3);
         }
       }
 
       if (t.rail) {
-        radiate(noise, W, H, x, y, 26, 3);
+        const railNoise = noiseMult !== 1 ? 26 * noiseMult : 26;
+        radiate(noise, W, H, x, y, railNoise, 3);
       }
 
       if (isAirport(t)) {
-        radiate(noise, W, H, x, y, 60, 5);
-        radiate(pollution, W, H, x, y, 18, 4);
+        const airNoise = noiseMult !== 1 ? 60 * noiseMult : 60;
+        const airPoll = pollutionMult !== 1 ? 18 * pollutionMult : 18;
+        radiate(noise, W, H, x, y, airNoise, 5);
+        radiate(pollution, W, H, x, y, airPoll, 4);
       }
 
       if (t.building && t.building.type === 'industry') {
         const poll = industryPollution(t, industryById);
         if (poll > 0) {
-          radiate(pollution, W, H, x, y, poll, 5);
-          radiate(noise, W, H, x, y, poll * 0.35, 3);
+          const indPoll = pollutionMult !== 1 ? poll * pollutionMult : poll;
+          const indNoise = noiseMult !== 1 ? (poll * 0.35) * noiseMult : poll * 0.35;
+          radiate(pollution, W, H, x, y, indPoll, 5);
+          radiate(noise, W, H, x, y, indNoise, 3);
         }
       }
 
@@ -203,10 +188,12 @@ export function computeEnvironmentMap(state, carCounts = null) {
           const cy = y + Math.floor((bh - 1) / 2);
           const extent = Math.max(bw, bh) - 1;
           if (spec.noiseDelta) {
-            radiateSigned(noise, W, H, cx, cy, spec.noiseDelta, 3 + extent);
+            const noiseDelta = (spec.noiseDelta > 0 && noiseMult !== 1) ? spec.noiseDelta * noiseMult : spec.noiseDelta;
+            radiateSigned(noise, W, H, cx, cy, noiseDelta, 3 + extent);
           }
           if (spec.pollutionDelta) {
-            radiateSigned(pollution, W, H, cx, cy, spec.pollutionDelta, 4 + extent);
+            const pollDelta = (spec.pollutionDelta > 0 && pollutionMult !== 1) ? spec.pollutionDelta * pollutionMult : spec.pollutionDelta;
+            radiateSigned(pollution, W, H, cx, cy, pollDelta, 4 + extent);
           }
         }
       }

@@ -32,7 +32,7 @@ const result = await Bun.build({
   format: 'esm',
   splitting: true,
   minify: true,
-  sourcemap: 'none',
+  sourcemap: 'linked', // emit .map files + sourceMappingURL so DevTools shows original js/ sources
   naming: { entry: '[name].js', chunk: 'chunk-[hash].js', asset: 'asset-[hash].[ext]' },
 });
 if (!result.success) {

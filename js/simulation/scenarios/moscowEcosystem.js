@@ -403,23 +403,21 @@ export function seedMoscowStarterZones(state, kremlin, log = []) {
 
 /**
  * Activate modern simulation systems for Moscow:
- * - Enables `contracts`, `rushHourTraffic`, and `trafficEnvironment` via `setSetting`
+ * - Enables `contracts` and `cityEvents` via `setSetting`
  * - Selects `'industrial_metallurgy'` as active Tier 1 research
  * - Runs `tickContracts` (monthly contract offer generator) when date/news state is ready
  *
  * @param {object} state game state
  * @param {string[]} [log=[]] optional scenario build log array
- * @returns {{ activeTechId: string|null, contractsEnabled: boolean, rushHourEnabled: boolean }}
+ * @returns {{ activeTechId: string|null, contractsEnabled: boolean }}
  */
 export function enableMoscowModernSystems(state, log = []) {
   if (!state) {
-    return { activeTechId: null, contractsEnabled: false, rushHourEnabled: false };
+    return { activeTechId: null, contractsEnabled: false };
   }
 
   setSetting(state, 'contracts', true);
-  setSetting(state, 'rushHourTraffic', true);
   setSetting(state, 'cityEvents', true);
-  setSetting(state, 'trafficEnvironment', true);
 
   const res = selectResearch(state, MOSCOW_STARTER_TECH_ID);
   const activeTechId = res && res.ok
@@ -433,14 +431,13 @@ export function enableMoscowModernSystems(state, log = []) {
   if (Array.isArray(log)) {
     const offers = state.contracts && Array.isArray(state.contracts.offers) ? state.contracts.offers.length : 0;
     log.push(
-      `systems: enabled contracts (offers:${offers}), rushHourTraffic, trafficEnvironment; active research=${activeTechId || 'none'}`,
+      `systems: enabled contracts (offers:${offers}); active research=${activeTechId || 'none'}`,
     );
   }
 
   return {
     activeTechId,
     contractsEnabled: true,
-    rushHourEnabled: true,
   };
 }
 

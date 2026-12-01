@@ -127,12 +127,19 @@ export function undoLastBuild(state, company) {
   const entry = state.undoStack.pop();
   const map = state.map;
   let restoredTiles = 0;
+  const removedCityIds = new Set();
 
   if (map && Array.isArray(entry.snapshot)) {
     for (let i = 0; i < entry.snapshot.length; i++) {
       const rec = entry.snapshot[i];
       const tile = map.tiles[rec.idx];
       if (!tile) continue;
+      if (tile.building && tile.building.type === 'city' && tile.building.id != null) {
+        const snapB = rec.data && rec.data.building;
+        if (!snapB || snapB.type !== 'city' || snapB.id !== tile.building.id) {
+          removedCityIds.add(tile.building.id);
+        }
+      }
       // Remove any keys added after the snapshot was captured
       const existingKeys = Object.keys(tile);
       for (let k = 0; k < existingKeys.length; k++) {
@@ -146,6 +153,10 @@ export function undoLastBuild(state, company) {
       }
       restoredTiles++;
     }
+  }
+
+  if (removedCityIds.size > 0 && Array.isArray(state.cityBuildings)) {
+    state.cityBuildings = state.cityBuildings.filter((b) => b && !removedCityIds.has(b.id));
   }
 
   const comp = company || state.company;

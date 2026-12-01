@@ -915,7 +915,7 @@ function waitingForStop(state, st, cargoId, nextId) {
  * the supported cargo with the most waiting for its next stop; the current cargo wins ties. Null = keep the current.
  */
 export function autoRefitTarget(state, v, st) {
-  const supported = refitCargos(v) || [];
+  const supported = refitCargos(v, state) || [];
   if (supported.length < 2) return null;
   const next = vehicleNextStop(v);
   let best = supported.includes(v.cargoId) ? v.cargoId : null;
@@ -1096,7 +1096,7 @@ function normaliseDepotOrder(state, v, o) {
     entry.unbunch = true;
   }
   if (o.refit != null) {
-    if (!(refitCargos(v) || []).includes(o.refit)) return { ok: false, error: `Cannot refit this vehicle to ${o.refit}` };
+    if (!(refitCargos(v, state) || []).includes(o.refit)) return { ok: false, error: `Cannot refit this vehicle to ${o.refit}` };
     entry.refit = o.refit;
   }
   return { ok: true, entry };

@@ -3,15 +3,17 @@
  * buildMoscow(game, map); the map object is passed in so tests can use a fixture.
  */
 import { tl, TS } from './moscowScale.js';
-import { PATH_MAX_NODES } from '../../config/traffic.js';
-import { createMoscowMap, decodeLayers, applyTerrain, applyBits, markMajor, layLocalStreets, project, embankWaterRoads, upgradeTrunkRoads } from './moscowTiles.js';
+import { createMoscowMap, decodeLayers, applyTerrain, applyBits, markMajor, layLocalStreets, project, embankWaterRoads, upgradeTrunkRoads, setProjectionOrigin } from './moscowTiles.js';
+import { MOSCOW_CORE, cropBakedMap } from './moscowCrop.js';
+import { MOSCOW_DATA } from './moscowRegistry.js';
+import { inBounds } from '../map.js';
 import { makeTowns, placeHouses } from './moscowTowns.js';
 import { buildMetroLine, pickMetroLines, metroGeometry } from './moscowMetro.js';
 import { buildBusLines } from './moscowBuses.js';
 import { buildAirports, airportReserve } from './moscowAirports.js';
 import { placeIndustry } from '../industries.js';
-import { createTraffic } from '../traffic.js';
 import { setSetting } from '../settings.js';
+import { featureOn } from '../../config/features.js';
 import { placeCityBuilding } from '../cityBuildings.js';
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { recomputeAllAcceptance } from '../stations.js';
@@ -19,7 +21,6 @@ import { INDUSTRY_BY_ID } from '../../config/industries.js';
 import { clearFootprint, pruneRoadIslands, joinRoadComponents, clearLinks, demolishHouseAt } from './moscowLand.js';
 import { placeLandmarks } from './moscowLandmarks.js';
 import { seedMoscowDistrictServices } from './moscowServices.js';
-import { configureMoscowTrafficControls } from './moscowTraffic.js';
 import { seedMoscowIndustrialCorridors, seedMoscowStarterZones, enableMoscowModernSystems, seedMoscowFreightRail } from './moscowEcosystem.js';
 import { buildMoskvaRiverFerries, buildMoscowRingRoundabouts } from './moscowRiverAndPlazas.js';
 import { planIndustries, namedSiteFootprint } from './moscowIndustry.js';
@@ -78,6 +79,7 @@ function buildIndustries(state, major, kremlin, log) {
     const type = INDUSTRY_BY_ID[typeId];
     if (!type) { log.push(`industry ${label}: unknown type ${typeId}`); continue; }
     const c = project(lat, lon);
+    if (!inBounds(state.map, c.x, c.y)) { log.push(`industry ${label}: site ${c.x},${c.y} outside the map, skipped`); continue; }
     const a = namedSiteFootprint(state, typeId, c.x, c.y, tl(8), major);
     if (!a) { log.push(`industry ${label}: no clearable site within ${tl(8)} tiles of ${c.x},${c.y}`); continue; }
     const far = Math.hypot(a.x + type.w / 2 - kremlin.x, a.y + type.h / 2 - kremlin.y);
@@ -265,16 +267,37 @@ function markServedStations(state) {
  * @param {object} map baked MOSCOW object
  * @returns {{towns:number,population:number,houses:number,streets:number,metro:object[],bus:object,industries:number,log:string[]}}
  */
-export function buildMoscow(game, map) {
+export function buildMoscow(game, map, opts = {}) {
+  // focus mode: the whole baked map is cropped to the core square around the Kremlin (features.js moscowFullMap)
+  const crop = !featureOn('moscowFullMap') && !map.crop && isFullBakedMap(map) ? MOSCOW_CORE : null;
+  const src = crop ? cropBakedMap(map, crop) : map;
+  setProjectionOrigin(src.crop);
+  try {
+    return buildMoscowMap(game, src, opts);
+  } finally {
+    setProjectionOrigin(null);
+  }
+}
+
+/** The baked MOSCOW object (identity once moscowData.js is loaded, or the 457 x 663 baked dimensions). */
+function isFullBakedMap(map) {
+  return map === MOSCOW_DATA.map || (map.width === 457 && map.height === 663);
+}
+
+/** Build on an already-cropped or full map (see buildMoscow). */
+function buildMoscowMap(game, map, opts) {
   const { state } = game;
   const log = [];
+  // 'transit' variant: same real map, public transport only (no metro or trams)
+  const transit = opts.variant === 'transit';
+  // project feature flags (js/config/features.js): a switched-off system is not built
+  const noMetro = transit || !featureOn('metro');
   state.scenario = 'moscow';
+  if (transit) state.scenarioVariant = 'transit';
   state.company.money = MOSCOW_MONEY;
   // OpenLoco loop (~96 ticks/day) makes the prebuilt network earn ~1.1M/month at 100%; 40% keeps the old ~0.4M balance
   setSetting(state, 'cargoPaymentPercent', MOSCOW_PAYMENT_PERCENT);
   const { L, major, streets, highways } = buildTiles(state, map);
-  // car route search budget: 100 m tiles double every path length (random worlds keep PATH_MAX_NODES)
-  state.map.pathMaxNodes = Math.round(PATH_MAX_NODES * TS * TS);
   const kremlin = landmark(map, 'kremlin', [55.752, 37.6175]);
   const city = landmark(map, 'moscow_city', [55.749, 37.539]);
   const landmarks = placeLandmarks(state, map, major, log);
@@ -286,7 +309,7 @@ export function buildMoscow(game, map) {
   if (streets.pruned) log.push(`streets: pruned ${streets.pruned} tiles of local roads not connected to the major network`);
   if (thinned) log.push(`buildings: removed ${thinned} houses to clear transport corridors and spacing`);
   const metro = [];
-  for (const line of pickMetroLines(map.metroLines || [])) {
+  for (const line of noMetro ? [] : pickMetroLines(map.metroLines || [])) {
     const stops = line.stations.map((s) => ({ x: s.x, y: s.y }));
     const geo = metroGeometry(L, map.metroLines || [], line);
     const r = buildMetroLine(game, line, stops, log, metro.length, geo);
@@ -313,27 +336,23 @@ export function buildMoscow(game, map) {
   // airports after buses (aircraft need a free hangar depot); road-connected below by pruneRoadIslands / joins
   const islands = pruneRoadIslands(state, 150 * TS * TS);
   if (islands) log.push(`streets: pruned ${islands} tiles of tiny road islands (bridge stubs)`);
-  const joins = joinRoadComponents(state, tl(60));
+  const joins = joinRoadComponents(state, tl(60), map.crop ? { skipBuildings: true, retry: true } : undefined);
   if (joins.tiles) for (const t of state.towns) recomputePopulation(state, t);
   if (joins.joined) log.push(`streets: joined ${joins.joined} cut-off road pieces with ${joins.tiles} connector tiles`);
   // industries last among the road-changing steps: pruneRoadIslands/joinRoadComponents could strip the access they are sited on
   const industries = buildIndustries(state, major, kremlin, log) + planIndustries(state, map, { L, major, kremlin, log }).placed;
-  setSetting(state, 'townTraffic', true);
-  setSetting(state, 'transitModeShift', true);
-  setSetting(state, 'congestionRouting', true);
   seedMoscowIndustrialCorridors(state, kremlin, log);
   seedMoscowDistrictServices(state, kremlin, log);
   buildMoscowRingRoundabouts(state, kremlin, log);
-  configureMoscowTrafficControls(state, kremlin, log);
   seedMoscowStarterZones(state, kremlin, log);
   enableMoscowModernSystems(state, log);
-  state.traffic = createTraffic(state);
+  if (transit) log.push('variant transit: public transport only (no metro or trams)');
   recomputeAllAcceptance(state);
   state.metro = { lines: metro.map((m) => ({ ref: m.ref, name: m.nameEn, nameEn: m.nameEn, color: m.color, ring: m.ring, stationIds: m.stationIds, vehicleIds: m.vehicleIds })) };
   const air = buildAirports(game, map, log);
   const river = buildMoskvaRiverFerries(game, kremlin, log);
   const freightRail = seedMoscowFreightRail(game, log);
-  state.scenarioMeta = { metro, bus, air, river, freightRail, focus: { x: kremlin.x, y: kremlin.y }, landmarks };
+  state.scenarioMeta = { metro, bus, air, river, freightRail, focus: { x: kremlin.x, y: kremlin.y }, landmarks, ...(map.crop ? { crop: map.crop } : {}) };
   // prebuilt vehicles were routed before the last road joins/prunes: re-plan any left lost, so day 0 starts clean
   const replanned = replanLost(game, log);
   // stations served by prebuilt vehicles start with their first-arrival news already seen (no launch spam)

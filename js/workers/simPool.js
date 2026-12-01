@@ -6,7 +6,6 @@ import {
   extractCompactMap,
   computeEnvironmentBand,
   mergeEnvironmentBands,
-  solveRouteBatch,
   evaluateTownEnvBatch,
 } from './simKernels.js';
 
@@ -37,8 +36,6 @@ function runKernelLocally(task, payload) {
       return { pong: true, ts: Date.now() };
     case 'environment_band':
       return computeEnvironmentBand(payload);
-    case 'route_batch':
-      return solveRouteBatch(payload);
     case 'town_env_batch':
       return evaluateTownEnvBatch(payload);
     default:
@@ -48,7 +45,7 @@ function runKernelLocally(task, payload) {
 
 /**
  * Multi-worker simulation pool for parallel environment field computation,
- * congestion-aware route batching, and town environment evaluation.
+ * and town environment evaluation.
  */
 export class SimWorkerPool {
   /**
@@ -252,10 +249,9 @@ export class SimWorkerPool {
    * Partition map rows `[0..H-1]` into horizontal bands, compute all bands concurrently,
    * and stitch them into a complete environment map matching `computeEnvironmentMap()` byte-for-byte.
    * @param {object} state
-   * @param {ArrayLike<number>|Map<number,number>|null} [carCounts=null]
    * @returns {Promise<{width:number,height:number,noise:Float32Array,pollution:Float32Array,maxNoise:number,maxPollution:number}>}
    */
-  async computeEnvironmentParallel(state, carCounts = null) {
+  async computeEnvironmentParallel(state) {
     const map = state && state.map;
     if (!map || !map.width || !map.height) {
       return {
@@ -283,61 +279,11 @@ export class SimWorkerPool {
       const y0 = y;
       const y1 = y + rows - 1;
       y += rows;
-      tasks.push(this.dispatch('environment_band', { stateSnapshot, carCounts, y0, y1 }));
+      tasks.push(this.dispatch('environment_band', { stateSnapshot, y0, y1 }));
     }
 
     const bands = await Promise.all(tasks);
     const merged = mergeEnvironmentBands(W, H, bands);
-
-    this._batchCount += 1;
-    this._totalBatchMs += nowMs() - t0;
-    return merged;
-  }
-
-  /**
-   * Chunk route requests across workers concurrently and reassemble results
-   * in exact original request order.
-   * @param {object} state
-   * @param {Array<{id:any,sx:number,sy:number,gx:number,gy:number}>} requests
-   * @param {ArrayLike<number>|Map<number,number>|Object|null} [carCounts=null]
-   * @param {object} [opts={}]
-   * @returns {Promise<Array<{id:any,path:Array<{x:number,y:number}>|null}>>}
-   */
-  async routeBatchParallel(state, requests, carCounts = null, opts = {}) {
-    if (!Array.isArray(requests) || requests.length === 0) return [];
-
-    const t0 = nowMs();
-    const stateSnapshot = extractCompactMap(state);
-    const hasNonCloneableOpts = opts && typeof opts.isTurnAllowed === 'function';
-
-    if (hasNonCloneableOpts && this.mode === 'workers') {
-      // Functions cannot cross structured clone boundaries; run locally preserving semantics
-      const { results } = solveRouteBatch({ stateSnapshot, requests, carCounts, opts });
-      this._batchCount += 1;
-      this._totalBatchMs += nowMs() - t0;
-      return results;
-    }
-
-    const chunkCount = Math.min(this.workerCount, requests.length);
-    const baseSize = Math.floor(requests.length / chunkCount);
-    const remainder = requests.length % chunkCount;
-
-    const tasks = [];
-    let offset = 0;
-    for (let i = 0; i < chunkCount; i++) {
-      const size = baseSize + (i < remainder ? 1 : 0);
-      const chunk = requests.slice(offset, offset + size);
-      offset += size;
-      tasks.push(this.dispatch('route_batch', { stateSnapshot, requests: chunk, carCounts, opts }));
-    }
-
-    const chunkResults = await Promise.all(tasks);
-    const merged = [];
-    for (const res of chunkResults) {
-      if (res && Array.isArray(res.results)) {
-        for (const item of res.results) merged.push(item);
-      }
-    }
 
     this._batchCount += 1;
     this._totalBatchMs += nowMs() - t0;
@@ -384,9 +330,9 @@ export class SimWorkerPool {
   }
 
   /**
-   * Run a deterministic parallel environment + routing benchmark on `state`.
+   * Run a deterministic parallel environment benchmark on `state`.
    * @param {object} state
-   * @returns {Promise<{mode:string,workerCount:number,envMs:number,routeMs:number,totalMs:number,tilesProcessed:number,routesSolved:number}>}
+   * @returns {Promise<{mode:string,workerCount:number,envMs:number,totalMs:number,tilesProcessed:number}>}
    */
   async runBenchmark(state) {
     const map = state && state.map;
@@ -397,46 +343,12 @@ export class SimWorkerPool {
     await this.computeEnvironmentParallel(state);
     const envMs = nowMs() - tEnv0;
 
-    // Collect deterministic sample road coordinates for route batch benchmark
-    const roadCoords = [];
-    if (map && Array.isArray(map.tiles)) {
-      for (let y = 0; y < H; y++) {
-        const row = y * W;
-        for (let x = 0; x < W; x++) {
-          const t = map.tiles[row + x];
-          if (t && t.road) roadCoords.push({ x, y });
-        }
-      }
-    }
-
-    const requests = [];
-    if (roadCoords.length >= 2) {
-      const sampleCount = Math.min(24, Math.floor(roadCoords.length / 2));
-      const step = Math.max(1, Math.floor(roadCoords.length / (sampleCount * 2)));
-      for (let i = 0; i < sampleCount; i++) {
-        const a = roadCoords[(i * step) % roadCoords.length];
-        const b = roadCoords[(roadCoords.length - 1 - ((i * step) % roadCoords.length))];
-        requests.push({ id: i, sx: a.x, sy: a.y, gx: b.x, gy: b.y });
-      }
-    }
-
-    const tRoute0 = nowMs();
-    const routeResults = await this.routeBatchParallel(state, requests);
-    const routeMs = nowMs() - tRoute0;
-
-    let routesSolved = 0;
-    for (const r of routeResults) {
-      if (r && Array.isArray(r.path) && r.path.length > 0) routesSolved += 1;
-    }
-
     return {
       mode: this.mode,
       workerCount: this.workerCount,
       envMs,
-      routeMs,
-      totalMs: envMs + routeMs,
+      totalMs: envMs,
       tilesProcessed: W * H,
-      routesSolved,
     };
   }
 

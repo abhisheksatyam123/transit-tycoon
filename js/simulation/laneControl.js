@@ -15,7 +15,7 @@ export const TURN_STRAIGHT = 2;
 export const TURN_RIGHT = 4;
 export const TURN_ALL = 7;
 
-const LANE_ADD_COST = 45;
+export const LANE_ADD_COST = 45;
 const LANE_REMOVE_COST = 15;
 
 const DIR_ORDER = ['N', 'E', 'S', 'W'];

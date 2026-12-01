@@ -70,6 +70,17 @@ export function earn(company, amount, type = 'income') {
 }
 
 /**
+ * earn() for callers that may hold a bare `{money}` company (unit-test fixtures, early boot): goes through the ledger
+ * when the company has one, otherwise just adds the money. Used by city-economy income (supply-chain exports,
+ * freight arrivals) so it shows in Finances instead of appearing from nowhere.
+ */
+export function creditCompany(company, amount, type = 'income') {
+  if (!company || !amount || typeof company.money !== 'number') return;
+  if (company.ledger && company.ledger.current) earn(company, amount, type);
+  else company.money += amount;
+}
+
+/**
  * Monthly loan interest (World/Company.cpp:724): loan * loanInterestRate / 1200, with loanInterestRate in
  * OpenLoco percent units from the `loanInterestRate` setting. Shared by the player and AI rivals.
  */

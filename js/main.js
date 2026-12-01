@@ -1,8 +1,7 @@
 import { createCityHud } from './ui/cityHud.js';
+import { isSimCacheDue } from './ui/simCacheDue.js';
 import { createCommandPalette } from './ui/commandPalette.js';
 import { createQuickStartGuide } from './ui/quickStartGuide.js';
-import { createAsyncTrafficRouter } from './workers/trafficRouteQueue.js';
-import { setExternalRouteCache } from './simulation/trafficRouting.js';
 import { setCachedEnvMap } from './simulation/cityServices.js';
 import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/minimapLenses.js';
 import { createCitySoundscape } from './ui/soundscape.js';
@@ -46,20 +45,24 @@ import { maybeOpenGoals } from './ui/goalsAutoOpen.js';
 import { helpDismissed } from './ui/windows/gettingStarted.js';
 import { goalSnapshot } from './simulation/goals.js';
 import { SCENARIOS } from './simulation/scenarios/index.js';
+import { loadPlayStyle, playStyleSettings } from './ui/newGamePrefs.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
 
 /**
- * URL boot: `?scenario=<id>[&seed=N]` builds that scenario (skips the autosave).
- * @returns {{scenario:string, seed:number}|null}
+ * URL boot: `?scenario=<id>[&seed=N][&variant=transit]` builds that scenario (skips the autosave).
+ * `variant` is only added to the request when present, so `?scenario=moscow` keeps the day-0 snapshot.
+ * @returns {{scenario:string, seed:number, variant?:string}|null}
  */
 function scenarioFromUrl() {
   const q = new URLSearchParams(location.search);
   const scenario = q.get('scenario');
   if (!scenario) return null;
   const seed = Number(q.get('seed'));
-  return { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 };
+  const req = { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 };
+  if (q.get('variant') === 'transit') req.variant = 'transit';
+  return req;
 }
 
 /**
@@ -74,7 +77,7 @@ async function initialGame() {
   if (req) {
     const sc = SCENARIOS.find((s) => s.id === req.scenario);
     const game = await runWithLoading(buildingLabel(req.scenario), () =>
-      createGameFast({ ...(sc?.defaults || {}), scenario: req.scenario, seed: req.seed }));
+      createGameFast({ ...(sc?.defaults || {}), scenario: req.scenario, seed: req.seed, ...(req.variant ? { variant: req.variant } : {}) }));
     return { game, restored: false, scenario: true, bootLoadError: null };
   }
   const clim = new URLSearchParams(location.search).get('climate');
@@ -99,7 +102,10 @@ async function initialGame() {
   // ?townLayout=original|better|2x2|3x3|random: debug/e2e opt-in for the town road layout (default 'mixed' is not stored)
   const tl = new URLSearchParams(location.search).get('townLayout');
   const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
-  return { game: Game.create({ seed: Math.floor(Math.random() * 1e9), mapgen }), restored: false, scenario: false, bootLoadError };
+  // first boot / no autosave: the remembered play style (default 'city' = city systems on, see newGamePrefs.js)
+  const settings = playStyleSettings(loadPlayStyle());
+  const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
+  return { game: Game.create(opts), restored: false, scenario: false, bootLoadError };
 }
 
 /** Autosave; warns once per session when the browser storage quota is exceeded. */
@@ -224,8 +230,6 @@ async function main() {
   const minimap = new Minimap(/** @type {HTMLCanvasElement} */ ($('minimap')), renderer);
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });
   app.simPool = createSimWorkerPool();
-  app.trafficRouter = createAsyncTrafficRouter(app.simPool);
-  setExternalRouteCache((sx, sy, gx, gy, tick) => app.trafficRouter.getCachedRoute(sx, sy, gx, gy, tick));
   const countCompletedGoals = (st) => {
     const scenDone = goalSnapshot(st).completed || 0;
     const randDone = st?.randomGoals?.done?.length || 0;
@@ -242,7 +246,6 @@ async function main() {
   };
   app.simCache = {
     envTick: -999, envBusy: false,
-    routeTick: -999, routeBusy: false,
     hudAt: 0,
     unlockedTechs: game.state.research?.unlocked?.length || 0,
     completedBlds: (game.state.cityBuildings || []).filter((b) => b.stage === 3).length,
@@ -350,8 +353,8 @@ async function main() {
       app.updateFollow();
       const envOverlayOn = Boolean(renderer.overlay?.environment);
       const envInterval = envOverlayOn ? 24 : 48;
-      const envRelevant = envOverlayOn || Boolean(app.game.state.cityBuildings?.length || app.game.state.traffic);
-      if (envRelevant && app.simPool && !app.simCache.envBusy && (app.game.state.tick - app.simCache.envTick) >= envInterval) {
+      const envRelevant = envOverlayOn || Boolean(app.game.state.cityBuildings?.length);
+      if (envRelevant && app.simPool && !app.simCache.envBusy && isSimCacheDue(app.game.state.tick, app.simCache.envTick, envInterval)) {
         app.simCache.envBusy = true;
         const targetState = app.game.state;
         const targetTick = targetState.tick;
@@ -367,13 +370,6 @@ async function main() {
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
       minimap.draw(now);
-      if (app.trafficRouter && !app.simCache.routeBusy && app.game.state.traffic && (app.game.state.tick - app.simCache.routeTick) >= 48) {
-        app.simCache.routeBusy = true;
-        const rtTick = app.game.state.tick;
-        app.trafficRouter.prefetchTownRoutes(app.game.state, 24).then(() => {
-          app.simCache.routeTick = rtTick;
-        }).catch(() => {}).finally(() => { app.simCache.routeBusy = false; });
-      }
       if (now - app.simCache.hudAt >= 250) {
         app.simCache.hudAt = now;
         cityHud.update();
@@ -383,7 +379,6 @@ async function main() {
             weather: app.game.getWeatherState(),
             timeOfDay: app.game.getTimeOfDay(),
             zoom: renderer.camera.zoom,
-            activeCars: app.game.state.traffic?.cars?.length || 0,
             muted: isMuted(),
           });
           const curTechs = app.game.state.research?.unlocked?.length || 0;

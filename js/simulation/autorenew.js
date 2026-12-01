@@ -12,6 +12,7 @@
 import { getSetting } from './settings.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { resolvePurchase, createVehicle, effectiveMaxAge, isVehicleOld } from './vehicles.js';
+import { effectiveCargos } from './refit.js';
 import { isReplaceWhenOldFor, autoreplaceTarget, groupProtectBlocksAll, isKeepLengthFor } from './autoreplace.js';
 import { vehiclePrice } from './prices.js';
 import { spend } from './economy.js';
@@ -76,7 +77,7 @@ function wagonRuleTarget(state, v, wagonModelId, cargoId) {
   if (!to || to === wagonModelId) return undefined;
   const model = MODEL_BY_ID[to];
   if (!model || model.kind !== 'wagon') return undefined;
-  if (cargoId && !model.cargos.includes(cargoId)) return undefined;
+  if (cargoId && !effectiveCargos(model.cargos, state).includes(cargoId)) return undefined;
   if (isReplaceWhenOldFor(state, v, wagonModelId) && !isVehicleOld(state, v)) return undefined;
   return to;
 }
@@ -152,14 +153,14 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
   };
   if (engines) spec.engines = engines;
   // road vehicles keep their cargo when the new model carries it; otherwise the model's default cargo
-  if (v.kind === 'road' && MODEL_BY_ID[newModelId] && !MODEL_BY_ID[newModelId].cargos.includes(v.cargoId)) spec.cargoId = undefined;
+  if (v.kind === 'road' && MODEL_BY_ID[newModelId] && !effectiveCargos(MODEL_BY_ID[newModelId].cargos, state).includes(v.cargoId)) spec.cargoId = undefined;
   // A wagon-only rule keeps the engine, so an out-of-production engine may still be rebuilt (the wagon models have no
   // obsolete year); same-model autorenew keeps the old purchasable check.
   const neverExpire = getSetting(state, 'neverExpireVehicles')
     || (reason === 'autoreplace' && newModelId === v.modelId && v.kind === 'train');
   const maxEngines = getSetting(state, 'multiEngineConsists') === true ? MAX_EXTRA_ENGINES : 0;
   const r = resolvePurchase(depot, spec, state.date.year, neverExpire, getSetting(state, 'maxTrainWagons'),
-    keepLength ? getSetting(state, 'maxTrainLength') : null, maxEngines);
+    keepLength ? getSetting(state, 'maxTrainLength') : null, maxEngines, state);
   if (!r.ok) return { ok: false, error: r.error };
   const price = vehiclePrice(state, r.cost);
   const diff = price - (v.value || 0);

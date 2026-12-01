@@ -47,9 +47,9 @@ import { findStation, findVehicle } from './state.js';
 import { notify } from './news.js';
 import { listModels, stationsNear, tileInfo } from './queries.js';
 import { parseState, serializeState, serializeStateAsync } from './save.js';
+import { featureOn } from '../config/features.js';
 import { moscowLoaded, loadMoscowDataFor } from './scenarios/moscowRegistry.js';
 import { buildScenario } from './scenarios/index.js';
-import { createTraffic, trafficCars, trafficStats, trafficLoad } from './traffic.js';
 import { initGoals, goalSnapshot } from './goals.js';
 import { randomGoalSnapshot } from './randomGoals.js';
 import { tick as locoTick } from './loco/gameLoop.js';
@@ -61,6 +61,7 @@ import { acceptContract as acceptContractCmd, listContracts as listContractsOf }
 import { upgradeHighway as upgradeHighwayCmd, buildRoundabout as buildRoundaboutCmd, buildInterchange as buildInterchangeCmd, setIntersectionControl as setIntersectionControlCmd } from './trafficInfra.js';
 import { configureTrafficLight as configureTrafficLightCmd, syncTrafficLightCorridor as syncTrafficLightCorridorCmd, getJunctionInfo as getJunctionInfoOf } from './trafficSignals.js';
 import { buildRoundaboutSized as buildRoundaboutSizedCmd, buildCloverleafInterchange as buildCloverleafInterchangeCmd, buildTrumpetInterchange as buildTrumpetInterchangeCmd } from './trafficPrefabs.js';
+import { sandboxPlan } from './buildPreview.js';
 import { captureTileRegion, recordBuildUndo, undoLastBuild as undoLastBuildCmd, getUndoHistory as getUndoHistoryOf } from './buildUndo.js';
 import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, setTurnRestriction as setTurnRestrictionCmd } from './laneControl.js';
 import { computeEnvironmentMap as computeEnvironmentMapOf, getTownEnvironmentReport as getTownEnvironmentReportOf } from './environment.js';
@@ -68,13 +69,16 @@ import { validateBuildingPlacement as validateBuildingPlacementOf, placeCityBuil
 import { paintZoneRect as paintZoneRectCmd, tickZoning, getZoneSummary as getZoneSummaryOf } from './zoning.js';
 import { tickSupplyChain, getSupplyChainSnapshot as getSupplyChainSnapshotOf, consumeBuildingMaterials as consumeBuildingMaterialsCmd } from './supplyChain.js';
 import { syncSupplyStations, getFreightBridgeStats as getFreightBridgeStatsOf } from './supplyFreightBridge.js';
+import { tickDistribution } from './distribution.js';
+import { tickFuel } from './fuel.js';
+import { noteBudgetSupplyTick } from './stateBudget.js';
 import { autoSpaceLine as autoSpaceLineCmd, getAllLineHeadways as getAllLineHeadwaysOf } from './headwaySpacing.js';
 import { recordCityAnalyticsSample as recordCityAnalyticsSampleOf, getCityAnalyticsHistory as getCityAnalyticsHistoryOf } from './cityAnalytics.js';
 import { tickCityEvents, triggerCityEvent as triggerCityEventCmd, getActiveCityEvent as getActiveCityEventOf, getCityEventMultipliers as getCityEventMultipliersOf } from './cityEvents.js';
 import { tickResearch, selectResearch as selectResearchCmd, unlockTech as unlockTechCmd, isTechUnlocked as isTechUnlockedOf, getTechBonuses as getTechBonusesOf, getResearchSnapshot as getResearchSnapshotOf } from './techTree.js';
+import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness as computeCityHappinessOf, getBuildingInspection as getBuildingInspectionOf, isBuildingUnlocked as isBuildingUnlockedOf } from './cityServices.js';
 import { getTimeOfDay as getTimeOfDayOf, getWeatherState as getWeatherStateOf } from './atmosphere.js';
-import { getTrafficPurposeSummary as getTrafficPurposeSummaryOf } from './purposefulTraffic.js';
 import { CITY_BUILDING_BY_ID, rotatedFootprint } from '../config/cityBuildings.js';
 import { queueConstructionJob as queueConstructionJobCmd, pauseConstructionJob as pauseConstructionJobCmd, resumeConstructionJob as resumeConstructionJobCmd, cancelConstructionJob as cancelConstructionJobCmd, rushConstructionJob as rushConstructionJobCmd, listConstructionJobs as listConstructionJobsOf, constructionWorkers as constructionWorkersOf } from './constructionManager.js';
 import { switchCompany as switchCompanyCheat, activeCompanyId as activeCompanyIdOf, moneyCheat, clearDebtCheat, acquireCompanyCheat } from './cheats.js';
@@ -92,9 +96,11 @@ import * as gcmd from './cmdGroup.js';
 function createScenarioGame(game, o) {
   const s = game.state;
   s.scenario = o.scenario;
-  const report = buildScenario(o.scenario, game);
+  // variant (Moscow only): 'transit' = public transport only (no metro or trams)
+  const report = buildScenario(o.scenario, game, undefined, o.variant ? { variant: o.variant } : undefined);
   s.scenarioLog = report.log;
-  notify(game.ctx, `Welcome to ${o.scenario}! ${s.company.name} was founded in ${o.startYear}. Connect the districts by metro and bus.`, 'good', undefined, undefined, 'general');
+  const how = s.scenarioVariant === 'transit' || !featureOn('metro') ? 'by bus' : 'by metro and bus';
+  notify(game.ctx, `Welcome to ${o.scenario}! ${s.company.name} was founded in ${o.startYear}. Connect the districts ${how}.`, 'good', undefined, undefined, 'general');
   return game;
 }
 
@@ -134,7 +140,6 @@ function createEditorGame(game, o) {
     // no water at all: an empty flat map is land everywhere (OpenTTD flat-world editor map)
     for (const t of state.map.tiles) { t.terrain = 'grass'; t.height = 1; }
   }
-  state.traffic = createTraffic(state);
   recomputeAllAcceptance(state);
   notify(game.ctx, `Scenario editor: build the landscape, towns and industries, then Play. Time is paused and editing is free.`, 'info', undefined, undefined, 'general');
   return game;
@@ -229,7 +234,6 @@ export class Game {
     connectTowns(state);
     repairTownRoads(state);
     industriesMonthStart(state, game.rng);
-    state.traffic = createTraffic(state);
     recomputeAllAcceptance(state);
     notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     applyOptions(game, o);
@@ -287,7 +291,10 @@ export class Game {
       tickCityBuildingConstruction(this.state);
       tickResearch(this.state);
       tickSupplyChain(this.state, getTechBonusesOf(this.state));
+      noteBudgetSupplyTick(this.state); // R13 stateBudget (opt-in): month trade line accumulator; no-op when off
       syncSupplyStations(this.state);
+      tickDistribution(this.state);
+      tickFuel(this.state); // R11 fuelSupply (opt-in, self-gated to once a day): burn + refuel; no-op when off
       recordCityAnalyticsSampleOf(this.state);
     }
     if (this.state.hasZones) tickZoning(this.state);
@@ -519,9 +526,6 @@ export class Game {
   setLoanAutopay(on) { const c = this.state.company; c.autopayLoan = !!on; return { ok: true, cost: 0, autopayLoan: !!on }; }
 
   // ---- queries ----
-  trafficCars() { return trafficCars(this.state); }
-  trafficStats() { return trafficStats(this.state); }
-  trafficLoad(x, y) { return trafficLoad(this.state, x, y); }
   tile(x, y) { return getTile(this.state.map, x, y); }
   inBounds(x, y) { return inBounds(this.state.map, x, y); }
   tileInfo(x, y) { return this.inBounds(x, y) ? tileInfo(this.state, x, y, demolish(this.ctx, x, y, x, y, { dryRun: true })) : null; }
@@ -565,9 +569,11 @@ export class Game {
     return this._withUndo('Upgrade Highway', coords, opts, () => upgradeHighwayCmd(this.ctx, x0, y0, x1, y1, opts));
   }
   buildRoundabout(cx, cy, opts) {
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 2), (c) => buildRoundaboutCmd(c, cx, cy, { ...opts, dryRun: false }));
     return this._withUndo('Roundabout (3x3)', this._rectCoords(cx, cy, 2), opts, () => buildRoundaboutCmd(this.ctx, cx, cy, opts));
   }
   buildInterchange(cx, cy, opts) {
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 3), (c) => buildInterchangeCmd(c, cx, cy, { ...opts, dryRun: false }));
     return this._withUndo('Diamond Interchange (5x5)', this._rectCoords(cx, cy, 3), opts, () => buildInterchangeCmd(this.ctx, cx, cy, opts));
   }
   setIntersectionControl(x, y, mode, opts) { return setIntersectionControlCmd(this.ctx, x, y, mode, opts); }
@@ -576,16 +582,17 @@ export class Game {
   syncTrafficLightCorridor(x, y, opts) { return syncTrafficLightCorridorCmd(this.state, x, y, opts); }
   getJunctionInfo(x, y) { return getJunctionInfoOf(this.state, x, y); }
   buildRoundaboutSized(cx, cy, size = 3, opts) {
-    if (opts && opts.dryRun) return { ok: true, cost: size === 5 ? 24000 : size === 3 ? 9500 : 4200 };
     const r = size === 5 ? 4 : 2;
+    // dry run = the real prefab on a shadow state (plan + real validation/cost); the prefab takes no opts
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, r), (_c, st) => buildRoundaboutSizedCmd(st, st.company, cx, cy, size));
     return this._withUndo(`Roundabout (${size}x${size})`, this._rectCoords(cx, cy, r), opts, () => buildRoundaboutSizedCmd(this.state, this.state.company, cx, cy, size));
   }
   buildCloverleafInterchange(cx, cy, opts) {
-    if (opts && opts.dryRun) return { ok: true, cost: 48000 };
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 4), (_c, st) => buildCloverleafInterchangeCmd(st, st.company, cx, cy));
     return this._withUndo('Cloverleaf Interchange (7x7)', this._rectCoords(cx, cy, 4), opts, () => buildCloverleafInterchangeCmd(this.state, this.state.company, cx, cy));
   }
   buildTrumpetInterchange(cx, cy, stemDir = 'S', opts) {
-    if (opts && opts.dryRun) return { ok: true, cost: 28000 };
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 3), (_c, st) => buildTrumpetInterchangeCmd(st, st.company, cx, cy, stemDir));
     return this._withUndo('Trumpet Interchange (5x5)', this._rectCoords(cx, cy, 3), opts, () => buildTrumpetInterchangeCmd(this.state, this.state.company, cx, cy, stemDir));
   }
   addRoadLane(x, y, opts) {
@@ -599,7 +606,7 @@ export class Game {
   setTurnRestriction(x, y, approachDir, allowedMask) { return setTurnRestrictionCmd(this.state, x, y, approachDir, allowedMask); }
   undoLastBuild() { return undoLastBuildCmd(this.state, this.state.company); }
   getUndoHistory() { return getUndoHistoryOf(this.state); }
-  computeEnvironmentMap(carCounts = null) { return computeEnvironmentMapOf(this.state, carCounts); }
+  computeEnvironmentMap() { return computeEnvironmentMapOf(this.state); }
   getTownEnvironmentReport(town) { return getTownEnvironmentReportOf(this.state, town); }
 
   validateBuildingPlacement(buildingId, cx, cy, rot = 0) {
@@ -628,11 +635,12 @@ export class Game {
   isTechUnlocked(techId) { return isTechUnlockedOf(this.state, techId); }
   getTechBonuses() { return getTechBonusesOf(this.state); }
   computeCityHappiness() { return computeCityHappinessOf(this.state); }
+  /** R/C/I demand (-100..100 each, cityDemand.js) at the current citywide happiness. */
+  getRciDemand() { return computeRciDemand(this.state, { happiness: computeCityHappinessOf(this.state).overall }); }
   getBuildingInspection(x, y) { return getBuildingInspectionOf(this.state, x, y); }
   isBuildingUnlocked(buildingId) { return isBuildingUnlockedOf(this.state, buildingId); }
   getTimeOfDay() { return getTimeOfDayOf(this.state); }
   getWeatherState() { return getWeatherStateOf(this.state); }
-  getTrafficPurposeSummary() { return getTrafficPurposeSummaryOf(this.state); }
   getFreightBridgeStats() { return getFreightBridgeStatsOf(this.state); }
   autoSpaceLine(lineKeyOrVehicleIds, opts) { return autoSpaceLineCmd(this.state, lineKeyOrVehicleIds, opts); }
   getAllLineHeadways() { return getAllLineHeadwaysOf(this.state); }

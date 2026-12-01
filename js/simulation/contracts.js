@@ -1,8 +1,7 @@
 /**
  * Dynamic City & Industry Contracts (pure, deterministic, opt-in via settings.contracts).
  *
- * Offers timed cargo-delivery quotas (and, when townTraffic is on, civic congestion-relief
- * contracts) in both random worlds and scenarios.
+ * Offers timed cargo-delivery quotas in both random worlds and scenarios.
  * State lives lazily in state.contracts = { nextId, offers:[], active:[], completed:0, failed:0 }.
  * Uses an isolated monthly PRNG derived from (seed, year*12+month) so game.rng is never touched.
  */
@@ -47,9 +46,6 @@ export function contractTargetName(state, c) {
 /** One-line description of a contract. */
 export function describeContract(state, c) {
   const name = contractTargetName(state, c);
-  if (c.kind === 'congestion') {
-    return `Traffic relief in ${name}: keep road jam ≤ ${Math.round(c.maxJam * 100)}% for ${c.target} mo`;
-  }
   const cargo = CARGO_BY_ID[c.cargoId];
   return `Deliver ${c.target} ${cargo ? cargo.name : c.cargoId} to ${name}`;
 }
@@ -95,23 +91,6 @@ function makeContractOffer(state, rng) {
   const hasSimilar = (kind, dst, cargoId) => existing.some(
     (c) => c.kind === kind && c.dst.type === dst.type && c.dst.id === dst.id && c.cargoId === cargoId
   );
-
-  // 25% chance to offer a civic congestion-relief contract when private car traffic is enabled
-  if (getSetting(state, 'townTraffic') && state.towns.length && rng.chance(0.25)) {
-    const towns = state.towns.filter((t) => t.population >= 300 && !hasSimilar('congestion', { type: 'town', id: t.id }, null));
-    if (towns.length) {
-      const t = rng.pick(towns);
-      const targetMonths = 3;
-      const reward = Math.round((45000 + t.population * 20) / 1000) * 1000;
-      return {
-        id: 0, kind: 'congestion', cargoId: null,
-        dst: { type: 'town', id: t.id },
-        maxJam: 0.2, target: targetMonths, progress: 0,
-        durationMonths: 9, remainingMonths: 9, expiresMonths: OFFER_MONTHS,
-        reward, penalty: Math.round(reward * 0.15),
-      };
-    }
-  }
 
   // Build candidate cargo destinations (industries + towns)
   const candidates = [];
@@ -195,22 +174,6 @@ export function noteContractDelivery(ctx, cargoId, amount, toStation, ownerId = 
   state.contracts.active = remaining;
 }
 
-/** Compute mean road jam ratio around a town for civic congestion contracts. */
-function townAvgJam(state, town) {
-  const tr = state.traffic;
-  if (!tr || !tr.jam) return 0;
-  const W = state.map.width, H = state.map.height;
-  let sum = 0, n = 0;
-  const r = 8;
-  for (let y = Math.max(0, town.y - r); y <= Math.min(H - 1, town.y + r); y++) {
-    for (let x = Math.max(0, town.x - r); x <= Math.min(W - 1, town.x + r); x++) {
-      const idx = y * W + x;
-      if (state.map.tiles[idx].road) { sum += tr.jam[idx] || 0; n++; }
-    }
-  }
-  return n ? sum / n : 0;
-}
-
 /** Monthly update: age offers, evaluate active contracts, and generate new offers when enabled. */
 export function updateMonthly(game) {
   const state = game.state;
@@ -223,13 +186,6 @@ export function updateMonthly(game) {
     const nextActive = [];
     for (const c of store.active) {
       if (!targetEntity(state, c.dst)) continue;
-      if (c.kind === 'congestion') {
-        const town = findTown(state, c.dst.id);
-        if (town && townAvgJam(state, town) <= c.maxJam) {
-          c.progress++;
-          if (c.progress >= c.target) { completeContract(game.ctx, c); continue; }
-        }
-      }
       c.remainingMonths--;
       if (c.remainingMonths <= 0) { failContract(game.ctx, c); continue; }
       nextActive.push(c);

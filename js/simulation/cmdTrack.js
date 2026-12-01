@@ -1,11 +1,15 @@
 import { buildLandBridge, landBridgeCells } from './landBridges.js';
 import { getSetting } from './settings.js';
+import { featureOn } from '../config/features.js';
 /**
  * Track commands: buildRail, buildRoad (shared line builder) and demolish.
  */
 import { DIRS, OPPOSITE, AXIS_BITS, dirBetween } from './constants.js';
 import { isStationPort } from './stationLinks.js';
 import { constructionTotal } from './prices.js';
+import { getRoadLaneCount, LANE_ADD_COST } from './laneControl.js';
+import { MIN_ROAD_LANES, MAX_ROAD_LANES, roadType as roadTypeById } from '../config/roadTypes.js';
+import { upgradeRoadLine, oneWayDirs, roadTypeLanes } from './roadTypeBuild.js';
 import { COSTS } from '../config/costs.js';
 import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '../config/railTypes.js';
 import { linePath, pruneOneWay } from './network.js';
@@ -16,6 +20,7 @@ import { spend } from './economy.js';
 import { ERR, MAX_BRIDGE_LENGTH, MAX_TUNNEL_LENGTH, canAddBits, clearingCost, clearTerrain, coordsOk, checkMoney, objectError } from './trackRules.js';
 import { removeStationTile, removeDepot, vehicleOnTile } from './cmdStation.js';
 import { airportLayoutFor, airportTypeId, airportType } from './airportTypes.js';
+import { sandboxPlan } from './buildPreview.js';
 
 /** Part name of the air depot tile for an airport building (hangar, or helipad for a heliport). */
 function airportDepotPart(b) {
@@ -32,6 +37,7 @@ import { invalidateBlocks } from './signals.js';
 import { clearHouseAt } from './largeHouses.js';
 import { lockParts } from './cmdCanal.js';
 import { aqueductCells } from './aqueduct.js';
+import { demolishCityBuilding } from './cityBuildings.js';
 
 /**
  * Plan player bridges for a line. A bridge is a straight run of water tiles (its deck) between two
@@ -44,7 +50,7 @@ export function planBridges(map, pts, maxLen = MAX_BRIDGE_LENGTH) {
   const water = tiles.map((t) => t.terrain === 'water');
   if (!water.some(Boolean)) return { ok: true, deck: new Set() };
   const straight = pts.every((p) => p.x === pts[0].x) || pts.every((p) => p.y === pts[0].y);
-  if (!straight) return { ok: false, error: ERR.water };
+  if (!straight) return { ok: false, error: ERR.water, badTiles: pts.filter((p, k) => water[k]) };
   const deck = new Set();
   const n = pts.length;
   let i = 0;
@@ -53,9 +59,9 @@ export function planBridges(map, pts, maxLen = MAX_BRIDGE_LENGTH) {
     let j = i;
     while (j < n && water[j]) j++;
     // both heads must be on the line and on land
-    if (i === 0 || j >= n) return { ok: false, error: ERR.water };
-    if (j - i + 2 > maxLen) return { ok: false, error: `Bridge too long (max ${maxLen} tiles)` };
-    if (tiles[i - 1].height !== tiles[j].height) return { ok: false, error: 'Bridge heads must be at the same height' };
+    if (i === 0 || j >= n) return { ok: false, error: ERR.water, badTiles: pts.slice(i, j) }; // water run ending on the map edge of the line: a head is water
+    if (j - i + 2 > maxLen) return { ok: false, error: `Bridge too long (max ${maxLen} tiles)`, badTiles: pts.slice(i + Math.max(0, maxLen - 2), j) };
+    if (tiles[i - 1].height !== tiles[j].height) return { ok: false, error: 'Bridge heads must be at the same height', badTiles: [pts[i - 1], pts[j]] };
     for (let k = i; k < j; k++) deck.add(pts[k].y * map.width + pts[k].x);
     i = j;
   }
@@ -248,8 +254,15 @@ export function bridgeCells(map, x, y, layer) {
  * @returns {{ok:true,cost:number,tiles:number}|{ok:false,error:string}}
  */
 export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
+  // dry run: the real apply runs on a shadow state; `plan` lists every tile it would change (buildPreview.js)
+  if (opts && opts.dryRun && opts.plan) { // exact tile plan for the UI ghost (opt-in: ~6 ms state clone on Moscow)
+    return sandboxPlan(ctx.state, null, (c) => buildLine(c, layer, x0, y0, x1, y1, { ...opts, dryRun: false }));
+  }
   const { state } = ctx;
   const map = state.map;
+  // Moscow 'transit' variant: no trams
+  if (layer === 'tram' && state.scenarioVariant === 'transit') return { ok: false, error: 'Trams are disabled in this scenario' };
+  if (layer === 'tram' && !featureOn('trams')) return { ok: false, error: 'Trams are disabled' };
   if (opts.bridge === true) return buildLandBridge(ctx, x0, y0, x1, y1, { ...opts, layer });
   if (opts.tunnel === true) return buildTunnel(ctx, x0, y0, x1, y1, { ...opts, layer });
   const custom = Array.isArray(opts.path) ? opts.path : null;
@@ -264,6 +277,11 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   if (getSetting(state, 'buildOnSlopes') === false) {
     for (const p of pts) if (!isLevelTile(map, p.x, p.y)) return { ok: false, error: ERR.slope };
   }
+  // Road Builder road type (config/roadTypes.js): opts.roadType sets lanes and highway (opts.lanes/highway are ignored).
+  // opts.upgrade converts the existing road tiles of the line in place (up or down); tiles without road are skipped.
+  const typed = layer === 'road' && opts.roadType !== undefined && opts.roadType !== null ? roadTypeById(opts.roadType) : null;
+  if (layer === 'road' && opts.roadType !== undefined && opts.roadType !== null && !typed) return { ok: false, error: 'Unknown road type' };
+  if (typed && opts.upgrade === true) return upgradeRoadLine(state, pts, typed, opts);
   // track type (OpenTTD RailType, config/railTypes.js): 0 = plain rail (default, untouched). Monorail / maglev lines
   // carry tile.trk; existing track of another type on the line is converted (OpenTTD CmdConvertRail).
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
@@ -303,9 +321,14 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   for (const p of pts) {
     const i = p.y * map.width + p.x;
     const err = canAddBits(getTile(map, p.x, p.y), layer, want.get(i), plan.deck.has(i));
-    if (err) return { ok: false, error: err };
+    if (err) return { ok: false, error: err, badTiles: [{ x: p.x, y: p.y }] };
   }
   // apply the requested highway class to road tiles of this line (upgrade in place / fresh build)
+  // requested lane count for road tiles of this line (road tool road types: Street 2 / Avenue 4 / Boulevard 6).
+  // Undefined = leave tile.roadLanes alone (legacy). Never downgrades an existing road tile.
+  const lanesReq = layer === 'road' && !typed && opts.lanes !== undefined && Number.isFinite(+opts.lanes)
+    ? Math.min(MAX_ROAD_LANES, Math.max(MIN_ROAD_LANES, Math.round(+opts.lanes))) : 0;
+  const laneSet = new Map(); // tile index -> new roadLanes (only tiles whose lane count increases)
   let hwy = 0;
   if (layer === 'road' && opts.highway === true) {
     for (const p of pts) {
@@ -328,23 +351,44 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   let cost = 0, changed = 0;
   const base = layer === 'rail' ? COSTS.rail : layer === 'tram' ? COSTS.tram : COSTS.road;
   const onLine = new Set(pts.map((p) => p.y * map.width + p.x));
-  const isHwy = layer === 'road' && opts.highway === true;
+  const isHwy = layer === 'road' && !typed && opts.highway === true;
+  // typed road build: tiles that take the type (fresh road, or existing road narrower than the type), and one-way directions
+  const typedSet = new Map(); // tile index -> true
+  let typedCost = 0;
+  const dirOf = typed && typed.lanesBack === 0 ? oneWayDirs(pts, map.width, opts.oneWayDir === 'reverse') : null; // opts.oneWayDir 'reverse': against the drag
   const trkBase = trk ? railBuildCost(trk) : base;
   for (const [i, bits] of want) {
     const t = map.tiles[i];
     const fresh = (t[layer] | bits) !== t[layer];
+    if (typed) {
+      // never downgrades: an existing road tile takes the type only when the type is wider
+      const takes = onLine.has(i) && (!t.road || typed.lanes > roadTypeLanes(t));
+      if (!fresh && !takes) continue;
+      changed++;
+      if (takes) { typedSet.set(i, true); typedCost += constructionTotal(state, typed.costPerTile); }
+      if (onLine.has(i)) {
+        if (fresh) cost += plan.deck.has(i) ? COSTS.bridgeRoad : trkBase;
+        if (!plan.deck.has(i)) cost += clearingCost(t);
+      }
+      continue;
+    }
     const upgrade = isHwy && t[layer] !== 0 && t.highway !== 1;
+    // lane upgrade: fresh tiles count from 2 lanes, existing road tiles from their current count
+    const laneOld = t.road ? getRoadLaneCount(t) : 2;
+    const laneUp = lanesReq > laneOld && onLine.has(i);
+    if (lanesReq && onLine.has(i) && (!t.road || laneUp)) laneSet.set(i, lanesReq); // fresh tiles always take the type's lanes
     // track of another type on this line: converted in place (OpenTTD CmdConvertRail, rail.h RailConvertCost)
     const conv = layer === 'rail' && onLine.has(i) && !!t.rail && (t.trk | 0) !== trk && !plan.deck.has(i);
-    if (!fresh && !upgrade && !conv) continue;
+    if (!fresh && !upgrade && !conv && !laneUp) continue;
     changed++;
-    if (plan.deck.has(i)) { if (fresh) cost += layer === 'rail' ? COSTS.bridgeRail : COSTS.bridgeRoad; continue; }
+    const laneCost = laneUp ? constructionTotal(state, LANE_ADD_COST) * (lanesReq - laneOld) : 0;
+    if (plan.deck.has(i)) { if (fresh) cost += layer === 'rail' ? COSTS.bridgeRail : COSTS.bridgeRoad; cost += laneCost; continue; }
     if (conv) { cost += railConvertCost(trk); continue; }
-    if (onLine.has(i)) cost += (fresh ? trkBase : 0) + (isHwy ? base * Math.max(0, 2 - (fresh ? 1 : 0)) : 0) + clearingCost(t);
+    if (onLine.has(i)) cost += (fresh ? trkBase : 0) + (isHwy ? base * Math.max(0, 2 - (fresh ? 1 : 0)) : 0) + clearingCost(t) + laneCost;
     if (onLine.has(i) && opts.electric && layer === 'rail' && !t.elec) cost += COSTS.electrify; // rail selector "electric": catenary too
   }
   if (changed === 0) return { ok: false, error: ERR.built };
-  cost = constructionTotal(state, cost);
+  cost = constructionTotal(state, cost) + typedCost;
   const payee = companyById(state, opts.owner ?? null);
   if (opts.owner != null && !payee) return { ok: false, error: 'Unknown company' };
   const money = checkMoney(state, cost, payee || state.company);
@@ -360,6 +404,15 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       if (opts.electric) t.elec = 1;
     }
     if (isHwy) t.highway = 1;
+    if (typedSet.has(i)) {
+      t.roadType = typed.id;
+      t.roadLanes = typed.lanes;
+      if (typed.highway) t.highway = 1;
+      else { delete t.highway; delete t.roadHighway; }
+      const dir = dirOf && dirOf.get(i);
+      if (dir) t.oneWay = dir; else delete t.oneWay; // pruned below when the tile is not plain straight road
+    }
+    if (laneSet.has(i)) t.roadLanes = laneSet.get(i);
     if (!t.owner) {
       t.owner = opts.owner != null ? 'rival' : 'company'; // rival roads: no player upkeep (economy.js)
       if (opts.owner != null) t.rivalId = opts.owner; // lazy: which rival pays the road upkeep (economy.upkeepFor)
@@ -369,6 +422,18 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   invalidateBlocks(state);
   spend(payee || state.company, 'construction', cost);
   return { ok: true, cost, tiles: n };
+}
+
+/** Demolish job kind of a tile that a multi-tile job clears (station, industry, city, hq...), from its real state. */
+function derivedDemolishKind(t) {
+  const b = t.building;
+  if (t.aqueduct) return 'aqueduct';
+  if (b && b.type) return b.type === 'house' ? 'house' : b.type === 'industry' ? 'industry' : b.type;
+  if (t.rail || t.road) return 'track';
+  if (t.tram) return 'tram';
+  if (t.object) return 'object';
+  if (t.canal) return 'canal';
+  return 'clear';
 }
 
 /**
@@ -419,6 +484,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
   let cost = 0, sawIndustry = false;
   // an airport is removed as a whole: expand any touched airport tile to its footprint
   const seenAirport = new Set();
+  const seenCity = new Set();
   const cells = [];
   for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) cells.push({ x, y });
   // a player bridge (deck over water + both heads) is removed as a whole
@@ -513,6 +579,14 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
         if (hqOwner != null) return { ok: false, error: RIVAL_OWNED }; // demolishing a rival HQ is refused
         jobs.push({ x, y, kind: 'hq', owner: hqOwner }); continue;
       }
+      if (b && b.type === 'city') {
+        const cid = b.id != null ? b.id : `origin:${b.originX ?? x},${b.originY ?? y}`;
+        if (!seenCity.has(cid)) {
+          seenCity.add(cid);
+          jobs.push({ x, y, kind: 'city' });
+        }
+        continue;
+      }
       if (t.object && !b && OBJECT_TYPES.includes(t.object.type)) { jobs.push({ x, y, kind: 'object' }); continue; } // objects: no refund
       if (t.tram && !t.rail) {
         jobs.push({ x, y, kind: 'tram' });
@@ -536,7 +610,13 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
   cost = constructionTotal(state, cost);
   const money = checkMoney(state, cost);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: jobs.length };
+  if (opts.dryRun && !opts.plan) return { ok: true, cost, tiles: jobs.length };
+  if (opts.dryRun) {
+    // exact plan (opt-in, UI ghost): the real demolish runs on a shadow state; job kinds label the tiles the jobs clear
+    const jobKind = new Map(jobs.map((j) => [j.y * map.width + j.x, j.kind]));
+    const kindOf = (x, y, o) => jobKind.get(y * map.width + x) || derivedDemolishKind(o);
+    return sandboxPlan(state, null, (c) => demolish(c, x0, y0, x1, y1, { ...opts, dryRun: false }), { remove: true, kindOf });
+  }
   applyDemolishPenalty(state, jobs);
   for (const j of jobs) {
     const t = map.tiles[j.y * map.width + j.x];
@@ -584,6 +664,13 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       const town = findTown(state, t.building.townId);
       if (town) town.houses = town.houses.filter((h) => h.x !== j.x || h.y !== j.y);
       t.building = null; t.owner = null;
+    } else if (j.kind === 'city') {
+      const res = demolishCityBuilding(state, state.company, j.x, j.y);
+      if (res && res.tiles) {
+        for (const q of res.tiles) {
+          if (!cells.some((z) => z.x === q.x && z.y === q.y)) cells.push(q);
+        }
+      }
     } else if (j.kind === 'tram') {
       stripLayer(map, j.x, j.y, 'tram'); // a road tile keeps its road; only the tram bits go
     } else if (j.kind === 'track') {

@@ -9,8 +9,8 @@ import { statSync, readFileSync } from 'node:fs';
 const ROOT = join(import.meta.dir, '..', 'dist');
 const gz = new Map();
 const PORT = Number(process.env.PORT) || 5174;
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
-const GZIP = /\.(js|css|json|html|svg|md|txt)$/;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json' };
+const GZIP = /\.(js|css|json|html|svg|md|txt|map)$/;
 
 /** Cache policy: hashed chunks immutable, images a day, everything else revalidate. */
 function cacheControl(p) {

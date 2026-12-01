@@ -6,7 +6,7 @@
  * expandTown: runs the normal town growth step 8 times (OpenLoco TownWindow expand: 8 x Town::grow).
  * deleteTown: removes the town's houses, its town-owned roads and the town record. Refused while any
  *   company station references the town (OpenTTD CmdDeleteTown: stations/waypoints/depots refuse).
- *   Town-linked records (subsidy endpoints, traffic cars of the town) are dropped so nothing dangles.
+ *   Town-linked records (subsidy endpoints) are dropped so nothing dangles.
  * demolishIndustry: the industry removal of the game (removeIndustry), as the demolish tool uses.
  */
 import { isEditor } from './scenarioEditor.js';
@@ -86,10 +86,6 @@ export function deleteTown(game, townId) {
     const keep = (s) => !hit(s.src) && !hit(s.dst);
     if (state.subsidies.offers) state.subsidies.offers = state.subsidies.offers.filter(keep);
     if (state.subsidies.awarded) state.subsidies.awarded = state.subsidies.awarded.filter(keep);
-  }
-  if (state.traffic && Array.isArray(state.traffic.cars)) {
-    state.traffic.cars = state.traffic.cars.filter((c) => c.townId !== townId);
-    if (state.traffic.perTown) delete state.traffic.perTown[townId];
   }
   recomputeAllAcceptance(state);
   return { ok: true, houses, roads };

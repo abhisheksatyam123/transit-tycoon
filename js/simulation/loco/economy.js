@@ -21,7 +21,10 @@ const INFLATION_FACTORS = [20, 20, 20, 20, 23, 20, 23, 23, 20, 17, 17, 20, 20, 2
 /** Cost indices into the 32 currency multiplication factors (synthetic mapping for transit-tycoon). */
 export const COST_INDEX = {
   general: 0, construction: 11, vehicles: 12, running: 13, property: 14,
-  cargo: { PASS: 1, MAIL: 2, COAL: 3, WOOD: 4, OIL: 5, GRAI: 6, LVST: 7, IORE: 8, STEL: 9, GOOD: 10 },
+  // The supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS, physicalResources games) reuse the factor of the
+  // closest classic class so their payment inflates like the goods they replace (they never appear in classic games).
+  cargo: { PASS: 1, MAIL: 2, COAL: 3, WOOD: 4, OIL: 5, GRAI: 6, LVST: 7, IORE: 8, STEL: 9, GOOD: 10,
+    BAUX: 3, CONC: 3, ALUM: 9, ELEC: 10, VEHI: 10, CGDS: 10 },
 };
 
 const START_FACTOR = 1024;

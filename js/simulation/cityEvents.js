@@ -6,8 +6,15 @@
  * that apply bounded multipliers to passenger demand, freight payouts, road speeds, and
  * factory output.
  */
+import { TICKS_PER_DAY } from './constants.js';
+import { pushNews } from './news.js';
 
-export const CITY_EVENT_CHECK_INTERVAL = 360;
+/** Ticks between event rolls: one game month (30 days of TICKS_PER_DAY). */
+export const CITY_EVENT_CHECK_INTERVAL = 30 * TICKS_PER_DAY;
+/** Chance (percent) that a monthly roll starts an event: about four or five events a year. */
+export const CITY_EVENT_CHANCE_PERCENT = 40;
+/** Months (0 = January) in which a blizzard may start. */
+export const BLIZZARD_MONTHS = Object.freeze([11, 0, 1]);
 export const MAX_CITY_EVENT_HISTORY = 20;
 
 const NEUTRAL_MULTIPLIERS = Object.freeze({
@@ -44,7 +51,7 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     'Stadium Match Night',
     '🏟️',
     'A sold-out championship match surges citywide passenger demand while slowing stadium-area road traffic.',
-    160,
+    3 * TICKS_PER_DAY,
     { passengerDemandMul: 1.45, freightPayoutMul: 1.0, roadSpeedMul: 0.9, factoryOutputMul: 1.0 }
   ),
   defineEvent(
@@ -52,7 +59,7 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     'International Tech Expo',
     '💻',
     'Global delegates pack the convention center, lifting passenger travel, freight rates, and industrial output.',
-    200,
+    10 * TICKS_PER_DAY,
     { passengerDemandMul: 1.3, freightPayoutMul: 1.15, roadSpeedMul: 0.95, factoryOutputMul: 1.25 }
   ),
   defineEvent(
@@ -60,7 +67,7 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     'Heavy Winter Blizzard',
     '❄️',
     'Severe snowfall slows road speeds across the city while shifting commuters to transit and raising freight payouts.',
-    140,
+    7 * TICKS_PER_DAY,
     { passengerDemandMul: 1.15, freightPayoutMul: 1.2, roadSpeedMul: 0.72, factoryOutputMul: 0.9 }
   ),
   defineEvent(
@@ -68,7 +75,7 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     'Infrastructure Steel Boom',
     '🏗️',
     'Major civic construction projects drive strong factory output and premium freight payouts across the network.',
-    220,
+    30 * TICKS_PER_DAY,
     { passengerDemandMul: 1.0, freightPayoutMul: 1.35, roadSpeedMul: 1.0, factoryOutputMul: 1.3 }
   ),
   defineEvent(
@@ -76,7 +83,7 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     'City Transit Festival',
     '🎉',
     'A citywide mobility celebration boosts passenger ridership, eases road flow, and raises freight payouts.',
-    180,
+    5 * TICKS_PER_DAY,
     { passengerDemandMul: 1.35, freightPayoutMul: 1.1, roadSpeedMul: 1.05, factoryOutputMul: 1.0 }
   ),
 ]);
@@ -200,10 +207,25 @@ export function tickCityEvents(state, opts = {}) {
   }
 
   if (!bucket.active && tick >= bucket.nextCheckTick) {
-    const idx = hashSeedTick(state.seed, tick) % CITY_EVENT_CATALOG.length;
-    const chosen = CITY_EVENT_CATALOG[idx];
-    const res = triggerCityEvent(state, chosen.id, { startTick: tick });
     bucket.nextCheckTick = tick + CITY_EVENT_CHECK_INTERVAL;
+    const h = hashSeedTick(state.seed, tick);
+    if ((h >>> 8) % 100 >= CITY_EVENT_CHANCE_PERCENT) return null; // a quiet month
+    // blizzards only in winter (and never in desert or toyland climates); avoid repeating the previous event
+    const month = state.date && Number.isFinite(state.date.month) ? state.date.month : 0;
+    const climate = state.mapgen && state.mapgen.climate;
+    const winter = BLIZZARD_MONTHS.includes(month) && climate !== 'tropic' && climate !== 'toyland';
+    const lastId = bucket.history.length > 0 ? bucket.history[bucket.history.length - 1]?.id : null;
+    const baseEligible = winter
+      ? CITY_EVENT_CATALOG
+      : CITY_EVENT_CATALOG.filter((ev) => ev.id !== 'heavy_blizzard');
+    const withoutLast = lastId ? baseEligible.filter((ev) => ev.id !== lastId) : baseEligible;
+    const eligible = withoutLast.length > 0 ? withoutLast : baseEligible;
+    const chosen = eligible[h % eligible.length];
+    const res = triggerCityEvent(state, chosen.id, { startTick: tick });
+    if (res.event && state.date && state.news) {
+      const days = Math.max(1, Math.round((res.event.endTick - res.event.startTick) / TICKS_PER_DAY));
+      pushNews(state, `${res.event.icon} ${res.event.name} (${days} days): ${res.event.description}`, 'info', undefined, undefined, 'general');
+    }
     return res.event;
   }
 

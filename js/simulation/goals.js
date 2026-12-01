@@ -134,12 +134,6 @@ function goalProgress(goal, state, stats) {
   if (id.endsWith('_industry')) return { v: state?.supplyChain?.totalProduced?.vehicles || 0, t };
   if (id.endsWith('_tech_innovation')) return { v: state?.research?.unlocked?.length || 0, t };
   if (id.endsWith('_citizen_happiness')) return { v: computeCityHappiness(state).overall, t };
-  if (id.endsWith('_green_wave') || id.endsWith('_flow')) {
-    const tStats = state?.traffic?.stats;
-    const active = Number.isFinite(tStats?.active) ? tStats.active : 0;
-    const avgSpeedRatio = Number.isFinite(tStats?.avgSpeedRatio) ? tStats.avgSpeedRatio : 0;
-    return { v: active >= 120 ? Math.round(avgSpeedRatio * 100) : 0, t };
-  }
   return { v: Number.isFinite(goal.v) ? goal.v : 0, t };
 }
 
