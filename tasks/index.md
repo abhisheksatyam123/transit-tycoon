@@ -1,0 +1,18 @@
+- [done] 2026-11-29-wr-r3-physical-resources — W&R R3: per-building storage, goods moved only by vehicles — uncommitted
+- [done] 2026-11-29-country-spec — Spec: current capabilities + roadmap to a country management game — uncommitted
+- [done] 2026-11-29-wr-phase-a — W&R Phase A in parallel: R3.1 exact cargos, R4 material construction, R4.1 distribution — uncommitted
+- [done] 2026-11-29-wr-phase-b — W&R wave 2 in parallel: R6 citizen needs, R9 power grid v1 — uncommitted
+- [done] 2026-11-29-wr-phase-c — W&R wave 3 in parallel: R7 population dynamics, R10 water network — uncommitted
+- [done] 2026-11-29-wr-phase-d — W&R wave 4 in parallel: R8 public services, R11 fuel — uncommitted
+- [done] 2026-11-29-wr-phase-e — W&R wave 5 in parallel: R12 customs & trade, R13 state budget — uncommitted
+- [done] 2026-11-29-moscow-real-compare — Moscow scenario: real-life vehicle comparison report — uncommitted
+- [done] 2026-11-29-moscow-transit-only — Focus mode step 1: private cars, metro, trams off game-wide (feature flags) — uncommitted
+- [done] 2026-11-29-moscow-core-map — Focus mode step 2: smaller Moscow map (core 16x16 km) — uncommitted
+- [done] 2026-11-29-road-width-curves — Road building: variable road widths (Traficity-inspired), then curves — uncommitted
+- [done] 2026-11-30-moscow-road-quality — Moscow road network upgrade: clean SVG roads instead of sprites, no wavy/zig-zag roads — uncommitted
+- [done] 2026-11-30-road-builder-architecture — Road builder architecture (Traficity-style road types + components) — uncommitted
+- [done] 2026-11-30-remove-roaming-population — Remove roaming-population simulation entirely — uncommitted
+- [done] 2026-12-01-road-hover-ghost — Exact transparent build/delete preview (road types, components, bulldoze) — uncommitted
+- [done] 2026-12-01-road-builder-ux — Road Builder: more intuitive + visual; direction selection; bridges — uncommitted
+- [done] 2026-12-01-draw-shapes — Draw shapes: circle not round, diagonal and curve not visible — uncommitted
+- [done] 2026-12-01-traficity-research — Research: Traficity road building (for our Road Builder) — no code
