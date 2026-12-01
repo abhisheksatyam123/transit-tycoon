@@ -109,6 +109,10 @@ export const READ_ONLY_HOTKEYS = [
   { label: 'Line drag: cycle shape', group: 'Build tools', keys: 'C' },
   { label: 'Line drag: tunnel / bridge (rail, road)', group: 'Build tools', keys: 'U' },
   { label: 'Line drag: road type (Street/Avenue/Boulevard/Highway)', group: 'Build tools', keys: 'H' },
+  { label: 'Road: build / upgrade mode', group: 'Build tools', keys: 'G (Road tool)' },
+  { label: 'Road: one-way direction (along / against the drag)', group: 'Build tools', keys: 'V (Road tool)' },
+  { label: 'Road: single piece orientation; trumpet stem', group: 'Build tools', keys: 'R (Road or Trumpet tool)' },
+  { label: 'Undo last build (standard alias)', group: 'Build', keys: 'Ctrl+Z / Cmd+Z (unless rebound to another action)' },
   // Fixed global keys (OpenTTD main_gui/toolbar_gui); listed from the same table input.js dispatches.
   ...FIXED_SHORTCUTS.map((s) => ({
     label: s.label,
@@ -336,7 +340,25 @@ export function shortcutTable(keys, handlers) {
     const fn = handlers[a.id];
     if (k && fn) out[k] = fn;
   }
+  // Ctrl+Z (Cmd+Z: keyFromEvent maps Meta to ctrl) always undoes the last build too, as in most builders
+  // (Traficity research rec #1), unless the player bound Ctrl+Z to another action.
+  if (handlers.undoBuild && !out[UNDO_ALIAS]) out[UNDO_ALIAS] = handlers.undoBuild;
   return out;
+}
+
+/** Built-in second key of the undoBuild action (see shortcutTable). */
+export const UNDO_ALIAS = 'ctrl+z';
+
+/**
+ * Label of every key that undoes the last build: "Ctrl+Z or !" (the alias only when it still dispatches undo).
+ * @param {Record<string,string>} keys effective keys
+ * @returns {string} '' when nothing undoes
+ */
+export function undoKeysLabel(keys) {
+  const own = keys.undoBuild || '';
+  const aliasFree = !Object.entries(keys).some(([id, k]) => id !== 'undoBuild' && k === UNDO_ALIAS);
+  const labels = [aliasFree ? keyLabel(UNDO_ALIAS) : '', own ? keyLabel(own) : ''].filter(Boolean);
+  return [...new Set(labels)].join(' or ');
 }
 
 /**

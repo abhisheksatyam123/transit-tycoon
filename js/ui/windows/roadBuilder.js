@@ -11,7 +11,7 @@ import { money } from '../format.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { featureItemShown } from '../featureUi.js';
-import { effectiveKeys, currentOverrides, keyLabel } from '../hotkeys.js';
+import { effectiveKeys, currentOverrides, undoKeysLabel } from '../hotkeys.js';
 
 /** Drawn-level buttons: lineDrag railMode values (setOption('level', ...)). */
 const LEVELS = [['normal', 'Ground'], ['tunnel', 'Tunnel'], ['bridge', 'Bridge']];
@@ -132,10 +132,10 @@ export function laneLabel(t) {
 const LANE_TOOLS = ['addLane', 'removeLane'];
 const LANE_CHIPS = [['addLane', '+1 lane', 'Widen: +1 lane on each road tile (max 6)'], ['removeLane', '−1 lane', 'Narrow: −1 lane on each road tile (min 1)']];
 
-/** " Undo (Shift+1) reverts the whole drag." from the current undoBuild binding (ui/hotkeys.js), '' when unbound. */
+/** " Undo (Ctrl+Z or !) reverts the whole drag." from the current undo keys (ui/hotkeys.js undoKeysLabel). */
 function undoKeyText() {
-  const k = effectiveKeys(currentOverrides()).undoBuild;
-  return k ? ` Undo (${keyLabel(k)}) reverts the whole drag.` : '';
+  const k = undoKeysLabel(effectiveKeys(currentOverrides()));
+  return k ? ` Undo (${k}) reverts the whole drag.` : '';
 }
 
 /** Piece orientation labels (setOption('axis', ...)). */

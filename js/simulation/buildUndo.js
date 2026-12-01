@@ -114,7 +114,7 @@ export function recordBuildUndo(state, company, label, snapshot, cashBefore) {
 
 /**
  * Undo the most recent build action: restores all captured tiles in-place and refunds
- * the net cash spent (`cashBefore - currentCash`, clamped to >= 0).
+ * the build's own cost (`cashBefore - cashAfter` of the entry, clamped to >= 0).
  *
  * @param {object} state game state
  * @param {object} [company] company to refund (defaults to `state.company`)
@@ -160,8 +160,13 @@ export function undoLastBuild(state, company) {
   }
 
   const comp = company || state.company;
-  const cashNow = readCompanyCash(comp);
-  const refunded = Math.max(0, entry.cashBefore - cashNow);
+  // Refund exactly what this build cost (cash before -> after the build). Using the cash NOW would refund every
+  // purchase made since (build $450, buy a $50,000 vehicle, undo -> $50,450) and swallow income earned since.
+  // Entries saved before cashAfter existed keep the old rule.
+  const spent = typeof entry.cashAfter === 'number'
+    ? entry.cashBefore - entry.cashAfter
+    : entry.cashBefore - readCompanyCash(comp);
+  const refunded = Math.max(0, spent);
   if (refunded > 0) refundCompanyCash(comp, refunded);
 
   return {
