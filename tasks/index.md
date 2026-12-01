@@ -21,3 +21,4 @@
 - [done] 2026-12-01-undo-ctrlz-refund — Undo: Ctrl+Z alias + refund equals the build cost — 4687496
 - [done] 2026-12-01-pushkin-diag-artifacts — Diagonal road near Pushkin builds through buildings — 98b87e4
 - [done] 2026-12-01-authority-refusal-off — Local authority refusal switched off (feature flag)
+- [done] 2026-12-01-toolbar-groups-diagonal — Toolbar: one icon each for Rail/Road/Water/Air; diagonal roads drawn straight — 21a3491
