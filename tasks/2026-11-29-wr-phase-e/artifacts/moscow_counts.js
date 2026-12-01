@@ -1,0 +1,26 @@
+// Day-0 inventory of the Moscow scenario (seed 1) for real-world comparison.
+import '../../../js/simulation/scenarios/moscowData.js';
+import { Game } from '../../../js/simulation/game.js';
+import { MOSCOW_TILE_M } from '../../../js/config/maps/moscowMeta.js';
+const g = Game.create({ scenario: 'moscow', seed: 1 });
+const s = g.state;
+const v = s.vehicles || [];
+const by = (arr, f) => arr.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+console.log('sample vehicle keys:', Object.keys(v[0] || {}).slice(0, 40).join(','));
+console.log('map', s.width + 'x' + s.height, 'tiles @', MOSCOW_TILE_M, 'm =', (s.width * MOSCOW_TILE_M / 1000) + 'x' + (s.height * MOSCOW_TILE_M / 1000), 'km');
+console.log('towns', s.towns.length, 'population', s.towns.reduce((a, t) => a + (t.population || 0), 0));
+console.log('vehicles total', v.length);
+console.log('by type', JSON.stringify(by(v, (x) => x.type || x.kind || x.vehicleType)));
+console.log('by model', JSON.stringify(by(v, (x) => x.modelId || x.model || x.engineId)));
+console.log('by owner', JSON.stringify(by(v, (x) => x.ownerId ?? x.companyId ?? x.owner)));
+console.log('stations', (s.stations || []).length, JSON.stringify(by(s.stations || [], (x) => x.type || x.kind)));
+console.log('lines/routes', (s.lines || s.routes || []).length);
+console.log('settings', JSON.stringify(s.settings));
+const m = s.map || s.world || {};
+console.log('map dims', s.mapWidth, s.mapHeight, m.width, m.height, (s.tiles && s.tiles.length));
+const trains = v.filter((x) => x.kind === 'train');
+console.log('trains: metro', trains.filter((x) => x.metroLine != null).length, 'non-metro', trains.filter((x) => x.metroLine == null).length);
+console.log('metro trains by line', JSON.stringify(by(trains.filter((x) => x.metroLine != null), (x) => x.metroLine)));
+console.log('train wagons (avg)', (trains.reduce((a, x) => a + (x.wagons ? (x.wagons.length ?? x.wagons) : 0), 0) / trains.length).toFixed(1), 'capacity avg', (trains.reduce((a, x) => a + (x.capacity || 0), 0) / trains.length).toFixed(0));
+console.log('bus capacity', v.find((x) => x.kind === 'road')?.capacity);
+console.log('state keys', Object.keys(s).filter((k) => /metro|line|bus|traffic|map|width|size/i.test(k)).join(','));
