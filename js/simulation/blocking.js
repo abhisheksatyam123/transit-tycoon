@@ -16,7 +16,7 @@
  *  - aircraft and vehicles in a depot are not indexed;
  *  - trams are unindexed on their own tram layer, unless the opt-in `tramQueue` setting puts them on the road layer.
  */
-import { TICKS_PER_DAY, OPPOSITE, dirBetween } from './constants.js';
+import { TICKS_PER_DAY, OPPOSITE, AXIS_BITS, dirBetween } from './constants.js';
 import { blockIndex, guardedBlock } from './signals.js';
 import { articSpan } from './articulated.js';
 import { getSetting } from './settings.js';
@@ -368,6 +368,125 @@ function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
  */
 export function blockerOn(ctx, v, layer, x, y, dir, outDir = dir) {
   return scanTileOccupancy(ctx, v, layer, x, y, dir, outDir).blocker;
+}
+
+/** The four orthogonal neighbours of a tile, as [dx, dy]. */
+const NEIGHBOURS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+/**
+ * Cross-traffic entry conflict: another road vehicle on a perpendicular approach to tile (x,y) that would
+ * enter it in the same tick as `v`.
+ *
+ * Why this is needed: a road vehicle's head is drawn `progress` of the way from its current tile centre to
+ * the next one, so once progress > 0.5 the body is already inside the next tile, but the occupancy index
+ * still keeps it on the previous tile until progress reaches 1. Two vehicles approaching one tile from
+ * perpendicular directions (a depot apron, an uncontrolled corner, a junction) therefore both see it as
+ * empty and both drive in - e.g. two depot exits converging on one road tile, or a turn crossing a bus
+ * leaving a stop. The resulting heads overlap by up to ~1 tile (`roadCloserThanLen` tails).
+ *
+ * The rule serialises the crossing: of the vehicles about to enter the same tile from perpendicular
+ * approaches only the closest to the tile (higher progress, lower id on a tie) proceeds; the others stop
+ * at the usual stop line (or wait inside their depot). Same-direction traffic from a single approach is
+ * left to the lane/stop-tile rules in scanTileOccupancy, so parallel lanes and oncoming passing are
+ * unchanged. The loser sees the winner as a normal blocker, so blockedTicks/blockedBy and the deadlock
+ * escape semantics keep working.
+ */
+export function approachBlocker(ctx, v, layer, x, y, inDir) {
+  if (layer !== 'road') return null;
+  const occ = indexOf(ctx);
+  if (!occ.road.size) return null;
+  const W = ctx.state.map.width;
+  const vProg = v.progress || 0;
+  for (let i = 0; i < NEIGHBOURS.length; i++) {
+    const nx = x + NEIGHBOURS[i][0], ny = y + NEIGHBOURS[i][1];
+    const arr = occ.road.get(ny * W + nx);
+    if (!arr) continue;
+    const od = dirBetween(nx, ny, x, y);
+    // only perpendicular approaches conflict; the same road and oncoming traffic keep their rules
+    if (!((inDir & AXIS_BITS.y) && (od & AXIS_BITS.x)) && !((inDir & AXIS_BITS.x) && (od & AXIS_BITS.y))) continue;
+    for (let j = 0; j < arr.length; j++) {
+      const o = arr[j];
+      if (o === v || o.kind !== 'road' || o.state !== 'running') continue;
+      if (o.tx !== nx || o.ty !== ny) continue; // a trailing body cell, not the head on this approach
+      const op = o.path;
+      if (!op || o.pathIndex + 1 >= op.length) continue;
+      const target = op[o.pathIndex + 1];
+      if (target.x !== x || target.y !== y) continue; // not about to enter the same tile
+      // held at a red light / closed crossing: it cannot legally enter now, so it does not win the tile
+      if (o.blockedBy !== undefined && o.blockedBy < 0) continue;
+      const oProg = o.progress || 0;
+      // A vehicle queued at its stop line (not overhanging the target) cannot claim the crossing: without this a
+      // stopped vehicle would hold every perpendicular approach for as long as it waits for its own leader.
+      if (oProg <= 0.5 && (o.speed === 0 || o.blockedBy !== undefined)) continue;
+      if (oProg > vProg + 1e-9 || (oProg >= vProg - 1e-9 && o.id < v.id)) return o;
+    }
+  }
+  return null;
+}
+
+/**
+ * A same-direction vehicle directly ahead of `v` on v's own tile while `v` is standing at a path start
+ * (progress 0: leaving a stop bay / depot apron). The tile is still the leader's until progress reaches 1,
+ * so starting now would put both bodies in one tile; wait until the leader's head has crossed into the next
+ * tile. Only called for progress === 0, so the moving-vehicle hot path is untouched.
+ * @returns {object|null} the leader, or null
+ */
+export function sameTileLeader(ctx, v, layer, x, y, dir) {
+  if (layer !== 'road' || v.progress !== 0) return null;
+  const list = vehiclesOn(ctx, layer, x, y);
+  if (!list) return null;
+  const vLane = Number.isInteger(v.lane) ? v.lane : -1;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o === v || o.kind !== 'road' || o.state !== 'running' || o.tx !== x || o.ty !== y) continue;
+    const oDir = vehicleDir(o);
+    if (oDir !== dir) continue;
+    if ((o.progress || 0) <= (v.progress || 0)) continue; // behind v on the same tile, not ahead
+    if (oLane(o) >= 0 && vLane >= 0 && oLane(o) !== vLane) continue; // legal parallel lane
+    return o;
+  }
+  return null;
+}
+
+/** Lane slot of a road vehicle (0 when it has none: single-lane tile or not assigned yet). */
+function oLane(o) {
+  return Number.isInteger(o.lane) ? o.lane : -1;
+}
+
+/**
+ * Lane-drop merge lookahead: `v` and a same-direction vehicle `o` are side by side in different lanes of the
+ * current tile (ax, ay), and both are about to enter the same single-lane tile b. Once `o` is ahead it owns the
+ * merged lane: without this, v keeps its own progress on the wide tile and both overhang b before either is
+ * indexed there (an overlap of up to ~0.5 tile at the merge). Parallel lanes on a multi-lane target are legal
+ * and stay untouched, as do stop bays / junction tiles (their own rules apply).
+ * @returns {object|null} the vehicle ahead in the other lane, or null
+ */
+export function laneMergeBlocker(ctx, v, layer, ax, ay, b, dir) {
+  if (layer !== 'road' || !Number.isInteger(v.lane)) return null;
+  if (isStopTile(ctx.state, ax, ay) || isStopTile(ctx.state, b.x, b.y)) return null;
+  const W = ctx.state.map.width;
+  const ta = ctx.state.map.tiles[ay * W + ax], tb = ctx.state.map.tiles[b.y * W + b.x];
+  if (!ta || !tb) return null;
+  if (ROAD_DEG[(ta.road | 0) & 15] > 2) return null;
+  // only an ordinary road tile that holds one lane for the movement needs a merge; junctions and stop bays
+  // keep their own rules (signals / approach serialisation), and a multi-lane target keeps parallel lanes.
+  if (ROAD_DEG[(tb.road | 0) & 15] > 2 || tb.keepClear || roadDirCapacity(tb) > 1) return null;
+  if (roadDirCapacity(ta) <= 1) return null;
+  const list = vehiclesOn(ctx, layer, ax, ay);
+  if (!list) return null;
+  const vp = v.progress || 0;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (o === v || o.kind !== 'road' || o.state !== 'running' || o.tx !== ax || o.ty !== ay) continue;
+    if (!Number.isInteger(o.lane) || o.lane === v.lane) continue; // same lane follows by the normal rules
+    if ((o.progress || 0) <= vp + 1e-9) continue; // behind v on the wide tile, not ahead
+    const op = o.path, oi = o.pathIndex;
+    if (!op || oi + 1 >= op.length) continue;
+    if (op[oi + 1].x !== b.x || op[oi + 1].y !== b.y) continue; // not merging into v's target
+    if (vehicleDir(o) !== dir) continue;
+    return o;
+  }
+  return null;
 }
 
 /**

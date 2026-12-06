@@ -39,7 +39,7 @@ import { currentOrder, advanceOrder, arriveAtStation, loadingTick, stopMode, isD
 import { unbunchArrive, unbunchWaits, unbunchDepart } from './unbunch.js';
 import { resolveConditionals } from './condOrders.js';
 import { notify } from './news.js';
-import { BLOCK_TIMEOUT_TICKS, DRIVE_THROUGH_TICKS, occupancyLayer, blockerOn, assignRoadLane, vehiclesOn, trainInBlock, bayInUse, vehicleDir } from './blocking.js';
+import { BLOCK_TIMEOUT_TICKS, DRIVE_THROUGH_TICKS, occupancyLayer, blockerOn, assignRoadLane, vehiclesOn, trainInBlock, bayInUse, vehicleDir, approachBlocker, sameTileLeader, laneMergeBlocker } from './blocking.js';
 import { canCrossJunction } from './trafficSignals.js';
 import { articParts } from './articulated.js';
 import { guardedBlock } from './signals.js';
@@ -498,6 +498,16 @@ function nextBlocker(ctx, v) {
     const same = blockerOn(ctx, v, layer, b.x, b.y, dir, outDir);
     if (same && overtakeEnabled(ctx.state) && tryOvertake(ctx, v, same)) return overtakeBlocker(ctx, v, b.x, b.y, dir);
     if (same) return same;
+    // standing at a path start (leaving a stop bay / depot apron) while the vehicle ahead still has its body
+    // on this tile: do not start into it (both heads would share the tile until the leader's progress hits 1)
+    const ahead = sameTileLeader(ctx, v, layer, a.x, a.y, dir);
+    if (ahead) return ahead;
+    // two parallel lanes merging into one: the vehicle ahead in the other lane owns the merged lane
+    const merge = laneMergeBlocker(ctx, v, layer, a.x, a.y, b, dir);
+    if (merge) return merge;
+    // cross traffic about to enter the same tile from a perpendicular approach: serialise it (blocking.js)
+    const cross = approachBlocker(ctx, v, layer, b.x, b.y, dir);
+    if (cross) return cross;
     const W = ctx.state.map.width;
     const tb = ctx.state.map.tiles[b.y * W + b.x];
     if (tb) {
@@ -681,6 +691,18 @@ function hold(ctx, v, blocker, atSignal = false) {
   if (blocker.id >= 0 && blocker.state !== 'loading' && shouldEscapeCycle(ctx, v)) {
     if (v.kind === 'road' && v.progress > 0.06) { v.progress = Math.max(0, v.progress - Math.max(v.maxSpeed || 0.06, 0.06)); return; }
     if (turnAround(ctx, v)) return;
+  }
+  // Road vehicle about to reverse after the full block timeout: back up smoothly to the tile centre first.
+  // turnAround resets progress to 0, which from the stop line (0.28) would snap the head backwards by more
+  // than a quarter tile in one tick (a visible reverse teleport; the audit's speedExceedMaxStep). Easing at
+  // 0.05/tick keeps every step below the physical limit and lands on the centre before the reversal.
+  // Only a vehicle held at/behind the stop line eases back: once past it the old behaviour (turn back at the
+  // timeout) is kept, so an overdue turn-around is not postponed (e3RoadTimeout, deadlock-escape timing).
+  if (v.kind === 'road' && v.blockedTicks >= BLOCK_TIMEOUT_TICKS && v.progress > 0 && v.progress <= 0.32
+      && blocker.state !== 'loading' && blocker !== TRAFFIC_HOLD && blocker !== CROSSING_HOLD
+      && getSetting(ctx.state, 'roadvehDriveThrough') !== true) {
+    v.progress = Math.max(0, v.progress - 0.05);
+    return;
   }
   // blocked for a full timeout by a moving vehicle: turn around once (blockedTicks restarts on success)
   if (v.blockedTicks >= BLOCK_TIMEOUT_TICKS && (v.blockedTicks === BLOCK_TIMEOUT_TICKS || (v.blockedTicks - BLOCK_TIMEOUT_TICKS) % 16 === 0)
