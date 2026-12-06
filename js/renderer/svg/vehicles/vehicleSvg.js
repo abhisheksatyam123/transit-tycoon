@@ -2379,8 +2379,8 @@ function rotTrolleyItems(items, body, stripe, ang) {
   }
 }
 
-/** Rotated pantograph on a tram or electric locomotive roof. */
-function rotPantograph(items, ang, f, W, H) {
+/** Rotated pantograph on a tram roof. */
+function rotTramPantograph(items, ang, f, W, H) {
   const zb = H + 0.4;
   rotBox(items, ang, f - 0.03, f + 0.03, -W * 0.5, W * 0.5, H, zb, '#4b5563', '#6b7280', '#1f2937', 0.35);
   for (const b of [-W * 0.3, W * 0.3]) {
@@ -2447,7 +2447,7 @@ function rotTramItems(items, spec, body, electric, ang, section) {
       rotBar(items, ang, [0, 0, H + 1.6], [-carL * 0.9, 0, H + 6.8], 0.45, '#374151');
     } else {
       const s = section ? secs[0] : secs[Math.floor((secs.length - 1) / 2) + (secs.length > 2 ? 0 : 1)];
-      if (!section || section.k === 0) rotPantograph(items, ang, s.a + (s.b - s.a) * 0.55, W, H);
+      if (!section || section.k === 0) rotTramPantograph(items, ang, s.a + (s.b - s.a) * 0.55, W, H);
     }
   }
   rotLamps(items, ang, s0.a, s1.b, W, 1.9, 2.7, { in: 0.5, out: 0.86, front: s1.front, rear: s0.rear });

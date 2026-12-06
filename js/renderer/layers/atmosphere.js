@@ -190,15 +190,26 @@ function drawWeatherParticles(ctx, weather, tick, vpW, vpH) {
     ctx.fillStyle = `rgba(218, 226, 236, ${veilAlpha})`;
     ctx.fillRect(0, 0, vpW, vpH);
 
-    // Subtle drifting mist bands animated purely from tick
+    // Soft drifting mist: one full-screen vertical gradient with a few low-alpha peaks and
+    // transparent stops between them. No hard rectangle seams, and no boxes outside the map.
+    // The whole pattern is a pure function of tick, so frames are deterministic and stable.
     const bandAlpha = +((0.06 + weather.intensity * 0.08) * fade).toFixed(4);
-    ctx.fillStyle = `rgba(232, 238, 246, ${bandAlpha})`;
+    const mist = ctx.createLinearGradient(0, 0, 0, vpH);
+    const halo = 0.07;
+    mist.addColorStop(0, 'rgba(232, 238, 246, 0)');
     for (let b = 0; b < 4; b++) {
-      const bandH = Math.max(40, vpH * 0.16);
-      const by = ((b * 0.24 + 0.06) * vpH) + Math.sin(tick * 0.03 + b * 1.7) * 12;
-      const bx = (((tick * (1.2 + b * 0.4) + b * 230) % (vpW + 240)) - 240);
-      ctx.fillRect(bx, by, vpW * 0.65, bandH);
+      const base = 0.155 + b * 0.24;
+      const drift = Math.sin(tick * 0.012 + b * 1.7) * 0.03;
+      const pos = Math.max(halo + 0.01, Math.min(1 - halo - 0.01, base + drift));
+      const a0 = Math.max(0, pos - halo);
+      const a1 = Math.min(1, pos + halo);
+      mist.addColorStop(+a0.toFixed(4), 'rgba(232, 238, 246, 0)');
+      mist.addColorStop(+pos.toFixed(4), `rgba(232, 238, 246, ${bandAlpha})`);
+      mist.addColorStop(+a1.toFixed(4), 'rgba(232, 238, 246, 0)');
     }
+    mist.addColorStop(1, 'rgba(232, 238, 246, 0)');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 0, vpW, vpH);
   }
 }
 

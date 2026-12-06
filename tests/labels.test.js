@@ -1,6 +1,6 @@
 import { test, expect, describe, beforeEach } from 'bun:test';
-import { townSignText, signRect, rectInView, pointInRect, stationSignsVisible, stationSignStyle, loadLabelPrefs, setLabelPref, resetLabelPrefsCache, LABEL_KEY, STATION_SIGN_MIN_ZOOM, SIGN_GAP } from '../js/renderer/labels.js';
-import { labelAt } from '../js/renderer/layers/labels.js';
+import { townSignText, signRect, rectInView, rectsOverlap, pointInRect, stationSignsVisible, stationSignStyle, loadLabelPrefs, setLabelPref, resetLabelPrefsCache, LABEL_KEY, STATION_SIGN_MIN_ZOOM, SIGN_GAP } from '../js/renderer/labels.js';
+import { labelAt, drawLabels } from '../js/renderer/layers/labels.js';
 
 describe('map name signs (labels)', () => {
   beforeEach(() => { resetLabelPrefsCache(); globalThis.localStorage = undefined; });
@@ -59,5 +59,137 @@ describe('map name signs (labels)', () => {
     resetLabelPrefsCache();
     expect(loadLabelPrefs()).toEqual({ towns: false, stations: true });
     globalThis.localStorage = undefined;
+  });
+});
+
+/** Recording mock Canvas2D context for the label layer (screen-space drawing only). */
+function makeLabelCtx() {
+  const rects = [];
+  const texts = [];
+  let pending = null;
+  return {
+    rects,
+    texts,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    lineWidth: 1,
+    fillStyle: '',
+    strokeStyle: '',
+    measureText(text) { return { width: text.length * 6 }; },
+    beginPath() { pending = null; },
+    roundRect(x, y, w, h) {
+      pending = { x, y, w, h, fillStyle: this.fillStyle, strokeStyle: this.strokeStyle };
+      rects.push(pending);
+    },
+    fill() { if (pending) pending.fillStyle = this.fillStyle; },
+    stroke() { if (pending) pending.strokeStyle = this.strokeStyle; },
+    fillText(text, x, y) { texts.push({ text, x, y, fillStyle: this.fillStyle }); },
+  };
+}
+
+/** Camera stub: screen == world coordinates, zoom 1, whole test map visible. */
+function makeLabelCam() {
+  return {
+    zoom: 1,
+    viewW: 800,
+    viewH: 600,
+    worldToScreen(x, y) { return { x, y }; },
+    visibleTileRange() { return { x0: 0, y0: 0, x1: 4000, y1: 4000 }; },
+  };
+}
+
+function makeLabelRenderer(state) {
+  return {
+    game: { state },
+    showMetro: false,
+    labelHits: [],
+    tileCenterScreen(x, y) { return { x, y }; },
+  };
+}
+
+function drawFixture(state) {
+  const ctx = makeLabelCtx();
+  const renderer = makeLabelRenderer(state);
+  const cam = makeLabelCam();
+  drawLabels(ctx, renderer, cam);
+  return { ctx, renderer, cam };
+}
+
+describe('map name signs (label collision culling)', () => {
+  beforeEach(() => { resetLabelPrefsCache(); globalThis.localStorage = undefined; });
+
+  test('overlapping station badges are culled; separated stations remain', () => {
+    const { ctx, renderer } = drawFixture({
+      company: { name: 'me' },
+      towns: [{ id: 10, name: 'TownA', population: 100, x: 150, y: 200 }],
+      stations: [
+        { id: 1, name: 'S1', x: 400, y: 200 },
+        { id: 2, name: 'S2', x: 405, y: 205 }, // overlaps S1 -> skipped
+        { id: 3, name: 'S3', x: 700, y: 500 },
+        { id: 4, name: 'S4', x: 704, y: 502 }, // overlaps S3 -> skipped
+      ],
+    });
+    const drawn = renderer.labelHits.map((h) => `${h.kind}:${h.id}`);
+    expect(drawn).toEqual(['town:10', 'station:1', 'station:3']);
+    expect(ctx.rects.length).toBe(3);
+    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'S1', 'S3']);
+    // No two drawn boxes are closer than the 3 px collision margin.
+    for (let i = 0; i < renderer.labelHits.length; i++) {
+      for (let j = i + 1; j < renderer.labelHits.length; j++) {
+        expect(rectsOverlap(renderer.labelHits[i], renderer.labelHits[j], 3)).toBe(false);
+      }
+    }
+    // Clicking where a culled station would have been selects nothing (hits only contain drawn labels).
+    expect(labelAt(renderer.labelHits, 405, 197)).toBe(null);
+  });
+
+  test('towns and map signs outrank stations when boxes collide', () => {
+    const { renderer } = drawFixture({
+      company: { name: 'me' },
+      towns: [{ id: 10, name: 'TownA', population: 100, x: 300, y: 250 }],
+      signs: [
+        { id: 30, text: 'TOWN', x: 300, y: 250 },  // collides with the town -> skipped
+        { id: 31, text: 'SIGN', x: 600, y: 400 },
+      ],
+      stations: [
+        { id: 20, name: 'S20', x: 300, y: 250 },   // collides with the town -> skipped
+        { id: 21, name: 'S21', x: 600, y: 400 },   // collides with the sign -> skipped
+        { id: 22, name: 'S22', x: 760, y: 540 },   // free -> drawn
+      ],
+    });
+    expect(renderer.labelHits.map((h) => `${h.kind}:${h.id}`)).toEqual(['town:10', 'sign:31', 'station:22']);
+
+    const drawnIds = new Set(renderer.labelHits.map((h) => h.id));
+    expect(drawnIds.has(30)).toBe(false);
+    expect(drawnIds.has(20)).toBe(false);
+    expect(drawnIds.has(21)).toBe(false);
+
+    expect(labelAt(renderer.labelHits, 300, 235)).toEqual({ kind: 'town', id: 10 });
+    expect(labelAt(renderer.labelHits, 600, 385)).toEqual({ kind: 'sign', id: 31 });
+    expect(labelAt(renderer.labelHits, 760, 525)).toEqual({ kind: 'station', id: 22 });
+  });
+
+  test('labelHits match exactly the rectangles and texts that were drawn', () => {
+    const { ctx, renderer } = drawFixture({
+      company: { name: 'me' },
+      towns: [{ id: 10, name: 'TownA', population: 100, x: 150, y: 200 }],
+      signs: [{ id: 30, text: 'NOTE', x: 500, y: 300 }],
+      stations: [
+        { id: 1, name: 'S1', x: 650, y: 200 },
+        { id: 2, name: 'S2', x: 650, y: 202 }, // overlaps S1 -> culled
+        { id: 3, name: 'OFFSCREEN', x: 900, y: 200 }, // viewport-culled
+      ],
+    });
+    expect(renderer.labelHits.length).toBe(3);
+    expect(ctx.rects.length).toBe(renderer.labelHits.length);
+    expect(ctx.texts.length).toBe(renderer.labelHits.length);
+    for (let i = 0; i < renderer.labelHits.length; i++) {
+      const hit = renderer.labelHits[i];
+      const rect = ctx.rects[i];
+      expect({ x: hit.x, y: hit.y, w: hit.w, h: hit.h }).toEqual({ x: rect.x, y: rect.y, w: rect.w, h: rect.h });
+      expect(labelAt(renderer.labelHits, hit.x + hit.w / 2, hit.y + hit.h / 2)).toEqual({ kind: hit.kind, id: hit.id });
+    }
+    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'NOTE', 'S1']);
   });
 });

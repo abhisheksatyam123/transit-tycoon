@@ -3,11 +3,13 @@
  * and the floating texts; the hit list is rebuilt each frame so a click can open the matching window.
  * Object pool: no per-frame allocation beyond the reused hit records.
  */
-import { loadLabelPrefs, townSignText, signRect, rectInView, stationSignsVisible, stationSignStyle, TOWN_POP_MIN_ZOOM } from '../labels.js';
+import { loadLabelPrefs, townSignText, signRect, rectInView, rectsOverlap, stationSignsVisible, stationSignStyle, TOWN_POP_MIN_ZOOM } from '../labels.js';
 
 
 const FONT = '600 12px "JetBrains Mono", ui-monospace, monospace';
 const PAD_X = 6, H = 18, RADIUS = 4;
+/** Minimum gap (CSS px) kept between two drawn sign boxes. */
+const LABEL_MARGIN = 3;
 /** @type {Map<string, number>} measured text widths (bounded) */
 const widthCache = new Map();
 
@@ -44,11 +46,23 @@ export function drawLabels(ctx, renderer, cam) {
   const c = { x: 0, y: 0 };
   const center = (x, y) => (typeof renderer.tileCenterScreenInto === 'function'
     ? renderer.tileCenterScreenInto(x, y, c) : renderer.tileCenterScreen(x, y));
+  /** True when `r` does not collide with any label already accepted this frame. */
+  const free = (r) => {
+    for (let i = 0; i < hits.length; i++) {
+      if (rectsOverlap(r, hits[i], LABEL_MARGIN)) return false;
+    }
+    return true;
+  };
+  /**
+   * Draw one sign unless it is off-screen or collides with a higher-priority label.
+   * Priority is the call order: towns first, then map signs, then station badges.
+   */
   const place = (kind, id, wx, wy, text, fill, textCol, border, lineWidth = 1) => {
     const p = cam.worldToScreen(wx, wy);
     const w = textWidth(ctx, text) + PAD_X * 2;
     const r = signRect(p.x, p.y, w, H);
-    if (!rectInView(r, cam.viewW, cam.viewH, 8)) return;
+    if (!rectInView(r, cam.viewW, cam.viewH, 8)) return false;
+    if (!free(r)) return false;
     ctx.beginPath();
     ctx.roundRect(r.x, r.y, r.w, r.h, RADIUS);
     ctx.fillStyle = fill;
@@ -59,13 +73,26 @@ export function drawLabels(ctx, renderer, cam) {
     ctx.fillStyle = textCol;
     ctx.fillText(text, r.x + PAD_X, r.y + H / 2 + 0.5);
     hits.push({ kind, id, x: r.x, y: r.y, w: r.w, h: r.h });
+    return true;
   };
+  // Priority order: town names identify the place, map signs are player-authored, station badges
+  // are the most numerous and therefore lowest priority. Lower-priority labels are skipped when
+  // their box would overlap a label already placed this frame (deterministic, stable frame-to-frame).
   if (prefs.towns && Array.isArray(state.towns)) {
     const popOn = zoom >= TOWN_POP_MIN_ZOOM;
     for (const t of state.towns) {
       if (!vis(t.x, t.y)) continue;
       const p = center(t.x, t.y);
       place('town', t.id, p.x, p.y, townSignText(t.name, t.population, zoom), 'rgba(10,15,26,0.88)', '#f8fafc', popOn ? '#94a3b8' : '#64748b');
+    }
+  }
+  // map signs (OpenTTD signs): player text labels, lazy state.signs (absent = none)
+  const signs = state.signs;
+  if (signs && signs.length) {
+    for (const sg of signs) {
+      if (!vis(sg.x, sg.y)) continue;
+      const p = center(sg.x, sg.y);
+      place('sign', sg.id, p.x, p.y, sg.text, '#fef3c7', '#1c1917', '#b45309');
     }
   }
   if (showStations && Array.isArray(state.stations)) {
@@ -76,15 +103,6 @@ export function drawLabels(ctx, renderer, cam) {
       const p = center(sx, sy);
       const sty = stationSignStyle(state, st);
       place('station', st.id, p.x, p.y, st.name, sty.fill, '#ffffff', sty.rival ? '#fde68a' : 'rgba(255,255,255,0.7)');
-    }
-  }
-  // map signs (OpenTTD signs): player text labels, always shown; lazy state.signs (absent = none)
-  const signs = state.signs;
-  if (signs && signs.length) {
-    for (const sg of signs) {
-      if (!vis(sg.x, sg.y)) continue;
-      const p = center(sg.x, sg.y);
-      place('sign', sg.id, p.x, p.y, sg.text, '#fef3c7', '#1c1917', '#b45309');
     }
   }
   ctx.textAlign = 'left';

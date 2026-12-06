@@ -23,6 +23,21 @@ function makeMockCtx(width = 800, height = 600) {
   const strokes = [];
   const rects = [];
   const arcs = [];
+  const gradients = [];
+  const makeGradient = (kind, args) => {
+    const g = {
+      kind,
+      args,
+      stops: [],
+      addColorStop(offset, color) {
+        this.stops.push([offset, color]);
+        ops.push(['addColorStop', offset, color]);
+      },
+    };
+    gradients.push(g);
+    ops.push([kind, ...args]);
+    return g;
+  };
   return {
     canvas: { width, height },
     ops,
@@ -30,6 +45,7 @@ function makeMockCtx(width = 800, height = 600) {
     strokes,
     rects,
     arcs,
+    gradients,
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
@@ -44,6 +60,8 @@ function makeMockCtx(width = 800, height = 600) {
       arcs.push({ x, y, r, fillStyle: this.fillStyle });
       ops.push(['arc', x, y, r]);
     },
+    createLinearGradient(x0, y0, x1, y1) { return makeGradient('createLinearGradient', [x0, y0, x1, y1]); },
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return makeGradient('createRadialGradient', [x0, y0, r0, x1, y1, r1]); },
     fillRect(x, y, w, h) {
       rects.push({ x, y, w, h, fillStyle: this.fillStyle });
       fills.push(this.fillStyle);
@@ -58,6 +76,12 @@ function makeMockCtx(width = 800, height = 600) {
       ops.push('stroke');
     },
   };
+}
+
+/** Parse the alpha channel of an rgba() colour string (1 when absent). */
+function alphaOf(color) {
+  const m = /rgba\([^)]*,\s*([0-9.]+)\)$/.exec(String(color));
+  return m ? Number(m[1]) : 1;
 }
 
 /** Build a minimal mock game with flat tiles and optional buildings. */
@@ -319,5 +343,50 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
 
     const snowFlakes = ctx.arcs.filter((a) => a.fillStyle.includes('245, 250, 255'));
     expect(snowFlakes.length).toBeGreaterThan(30);
+  });
+
+  test('fog draws a soft full-screen veil with no hard rectangular mist bands', () => {
+    const fogCase = findWeatherState('fog', { month: 6 });
+    const game = makeMockGame({ tick: fogCase.tick, seed: fogCase.seed, month: 6 });
+    const ctx = makeMockCtx(800, 600);
+
+    drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+
+    // The fog still lays a full-screen low-alpha veil.
+    const veil = ctx.rects.filter((r) => typeof r.fillStyle === 'string' && r.fillStyle.includes('218, 226, 236'));
+    expect(veil.length).toBe(1);
+    expect({ x: veil[0].x, y: veil[0].y, w: veil[0].w, h: veil[0].h }).toEqual({ x: 0, y: 0, w: 800, h: 600 });
+    expect(alphaOf(veil[0].fillStyle)).toBeGreaterThan(0);
+    expect(alphaOf(veil[0].fillStyle)).toBeLessThan(0.35);
+
+    // Mist is a gradient (soft edges), not a set of partial-size solid rectangles.
+    expect(ctx.gradients.length).toBeGreaterThan(0);
+    const gradientRects = ctx.rects.filter((r) => r.fillStyle && typeof r.fillStyle === 'object');
+    expect(gradientRects.length).toBe(1);
+    expect({ x: gradientRects[0].x, y: gradientRects[0].y, w: gradientRects[0].w, h: gradientRects[0].h })
+      .toEqual({ x: 0, y: 0, w: 800, h: 600 });
+    expect(ctx.rects.filter((r) => r.x !== 0 || r.y !== 0 || r.w !== 800 || r.h !== 600)).toEqual([]);
+
+    // Every solid fill is translucent; the gradient fades to transparent at both screen edges.
+    for (const r of ctx.rects) {
+      if (typeof r.fillStyle === 'string') expect(alphaOf(r.fillStyle)).toBeLessThan(1);
+    }
+    const mist = ctx.gradients[0];
+    expect(mist.kind).toBe('createLinearGradient');
+    expect(mist.stops.length).toBeGreaterThanOrEqual(5);
+    expect(mist.stops[0][0]).toBe(0);
+    expect(mist.stops[mist.stops.length - 1][0]).toBe(1);
+    expect(alphaOf(mist.stops[0][1])).toBe(0);
+    expect(alphaOf(mist.stops[mist.stops.length - 1][1])).toBe(0);
+    for (const [, color] of mist.stops) expect(alphaOf(color)).toBeLessThan(0.2);
+
+    // Deterministic for the same tick/seed, but drifts deterministically with the tick.
+    const ctx2 = makeMockCtx(800, 600);
+    drawAtmosphereOverlay(ctx2, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+    expect(ctx2.ops).toEqual(ctx.ops);
+    const later = makeMockGame({ tick: fogCase.tick + 64, seed: fogCase.seed, month: 6 });
+    const ctx3 = makeMockCtx(800, 600);
+    drawAtmosphereOverlay(ctx3, later, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
+    expect(ctx3.ops).not.toEqual(ctx.ops);
   });
 });

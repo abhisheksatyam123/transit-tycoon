@@ -62,6 +62,15 @@ export function rectInView(r, viewW, viewH, margin = 0) {
   return r.x + r.w >= -margin && r.x <= viewW + margin && r.y + r.h >= -margin && r.y <= viewH + margin;
 }
 
+/**
+ * True when two sign boxes overlap, or sit closer than `margin` px.
+ * Used to keep higher-priority labels readable (towns > map signs > stations).
+ */
+export function rectsOverlap(a, b, margin = 0) {
+  return a.x < b.x + b.w + margin && b.x < a.x + a.w + margin
+    && a.y < b.y + b.h + margin && b.y < a.y + a.h + margin;
+}
+
 /** Point-in-box test for click hit testing. */
 export function pointInRect(px, py, r) {
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
