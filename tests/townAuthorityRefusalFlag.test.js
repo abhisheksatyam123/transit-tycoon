@@ -3,12 +3,14 @@
  * while off the local authority never refuses (demolishing town roads / houses, building stations); on = old rule.
  * The test preload turns every flag on, so each test sets the flag it needs and restores it.
  */
-import { test, expect, describe, afterEach } from 'bun:test';
+import { test, expect, describe, beforeAll, afterEach } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
-import { DEFAULT_FEATURES, setFeatures } from '../js/config/features.js';
+import { DEFAULT_FEATURES, currentFeatures, setFeatures } from '../js/config/features.js';
 import { refusalAt } from '../js/simulation/townAuthority.js';
 
-afterEach(() => setFeatures({ townAuthorityRefusal: true })); // back to the suite preload (all on)
+let saved;
+beforeAll(() => { saved = currentFeatures(); });
+afterEach(() => setFeatures(saved));
 
 /** A game, the town with houses, a town road tile inside its authority, rating far below every threshold. */
 function hostileTown() {

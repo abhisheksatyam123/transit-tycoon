@@ -3,7 +3,6 @@
  * bunfig.toml turns every flag on for the suite; each block here switches flags off explicitly and
  * restores every flag to on afterwards (not resetFeatures(), which would leave the later test files off).
  */
-import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { test, expect, describe, beforeAll, afterAll } from 'bun:test';
 import { DEFAULT_FEATURES, featureOn, setFeatures, resetFeatures, currentFeatures } from '../js/config/features.js';
 import { Game } from '../js/simulation/game.js';
@@ -11,18 +10,27 @@ import { buildRoadStop } from '../js/simulation/cmdStation.js';
 import { buildLine } from '../js/simulation/cmdTrack.js';
 import { modelAvailable } from '../js/simulation/vehicles.js';
 import { ALL_VEHICLE_MODELS } from '../js/config/vehicles.js';
-import { isSnapshotRequest, SNAPSHOT_REQUEST } from '../js/ui/scenarioSnapshot.js';
 
 const SLOW = 240000;
 const ALL_ON = Object.fromEntries(Object.keys(DEFAULT_FEATURES).map((k) => [k, true]));
 const ALL_OFF = Object.fromEntries(Object.keys(DEFAULT_FEATURES).map((k) => [k, false]));
 const restoreAllOn = () => setFeatures(ALL_ON);
 
-afterAll(restoreAllOn);
+let saved;
+beforeAll(() => { saved = currentFeatures(); });
+afterAll(() => setFeatures(saved));
 
 describe('shipped defaults', () => {
-  test('DEFAULT_FEATURES: metro and trams are off (focus mode)', () => {
-    expect(DEFAULT_FEATURES).toEqual({ metro: false, trams: false, moscowFullMap: false, townAuthorityRefusal: false });
+  test('DEFAULT_FEATURES: focus flags off, steepLand, viaducts, waterLevels and blueprints on', () => {
+    expect(DEFAULT_FEATURES).toEqual({
+      metro: false,
+      trams: false,
+      townAuthorityRefusal: false,
+      blueprints: true,
+      steepLand: true,
+      viaducts: true,
+      waterLevels: true,
+    });
     expect(Object.isFrozen(DEFAULT_FEATURES)).toBe(true);
   });
 
@@ -81,46 +89,6 @@ describe('trams gate (random world)', () => {
       const bus = ALL_VEHICLE_MODELS.find((m) => m.kind === 'bus' && !m.optIn);
       expect(bus).toBeTruthy();
       expect(modelAvailable(g.state, bus)).toBe(true);
-    } finally {
-      restoreAllOn();
-    }
-  });
-});
-
-describe('metro off (Moscow build)', () => {
-  let game;
-  beforeAll(() => {
-    setFeatures(ALL_OFF);
-    game = Game.create({ scenario: 'moscow', seed: 1 });
-  }, SLOW);
-  afterAll(restoreAllOn);
-
-  test('no vehicle on a metro line and no metro lines', () => {
-    const vehicles = Object.values(game.state.vehicles || {});
-    expect(vehicles.filter((v) => v.metroLine != null).length).toBe(0);
-    expect(game.state.metro.lines.length).toBe(0);
-  }, SLOW);
-
-});
-
-describe('snapshot use', () => {
-  test('the default Moscow request uses the snapshot only while every feature is on', () => {
-    setFeatures(ALL_ON);
-    expect(isSnapshotRequest({ ...SNAPSHOT_REQUEST })).toBe(true);
-    for (const k of Object.keys(DEFAULT_FEATURES)) {
-      setFeatures({ [k]: false });
-      try {
-        expect(isSnapshotRequest({ ...SNAPSHOT_REQUEST })).toBe(false);
-      } finally {
-        restoreAllOn();
-      }
-    }
-  });
-
-  test('shipped defaults (all off) never use the snapshot', () => {
-    setFeatures(ALL_OFF);
-    try {
-      expect(isSnapshotRequest({ ...SNAPSHOT_REQUEST })).toBe(false);
     } finally {
       restoreAllOn();
     }

@@ -62,7 +62,7 @@ describe('adjustRoadLanes (sim)', () => {
     expect(g.adjustRoadLanes(20, 30, 25, 30, 1).error).toBe('No road on tile');
   });
 
-  test('lane edits start from the drawn lane count (Moscow avenue classes), removing never adds highway speed', () => {
+  test('lane edits start from the drawn lane count (avenue classes), removing never adds highway speed', () => {
     const g = flatGame();
     expect(g.buildRoad(10, 20, 11, 20).ok).toBe(true);
     const a = g.tile(10, 20), b = g.tile(11, 20);

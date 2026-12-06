@@ -6,7 +6,7 @@
  */
 import { makeSprite, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { SVG_PAD_X, SVG_PAD_Y } from '../svg/roadSvg.js';
+import { SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 import { P, quad } from './shapes.js';
 import { drawRails, drawRoad } from './transport.js';
 import { V_SEP } from './roadDiag.js';

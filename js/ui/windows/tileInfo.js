@@ -11,7 +11,7 @@ import { el, clear } from '../dom.js';
 export function openTileInfo(app, pos) {
   app.wm.close('tileInfo');
   return app.wm.open('tileInfo', {
-    title: `Tile ${pos.x}, ${pos.y}`,
+    title: 'Tile ' + pos.x + ', ' + pos.y,
     width: 300,
     build(body) {
       const lines = el('div.info-lines');
@@ -20,9 +20,13 @@ export function openTileInfo(app, pos) {
       let sig = '';
       return () => {
         const info = app.game.tileInfo(pos.x, pos.y);
-        const s = JSON.stringify(info.lines) + (info.station ? info.station.id : '') + (info.depot ? info.depot.id : '');
+
+        const s = JSON.stringify(info.lines)
+          + (info.station ? info.station.id : '')
+          + (info.depot ? info.depot.id : '');
         if (s === sig) return;
         sig = s;
+
         clear(lines);
         for (const l of info.lines || []) lines.appendChild(el('div.info-line', { text: l }));
         clear(links);

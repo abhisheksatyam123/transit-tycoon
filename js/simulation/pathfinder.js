@@ -8,6 +8,9 @@ import { vehiclesOn, trainInBlock, beginOccupancy, releaseOccupancy } from './bl
 import { guardedBlock, isBlockWall } from './signals.js';
 import { isTypedSignal } from './pathSignals.js';
 
+/** Extra path cost of a step against a one-way / typed signal (avoided whenever any legal route exists). */
+const WRONG_WAY_SIGNAL = 5000;
+
 /**
  * OpenTTD YAPF-like rail cost constants.
  * In OpenTTD, YAPF_TILE_LENGTH = 100:
@@ -144,8 +147,12 @@ export function findPath(map, start, goals, layer, opts = {}) {
       if (trkReq >= 0 && (nt.trk | 0) !== trkReq) continue; // wrong track type for this train
       // one-way roads (T42): both the tile left and the tile entered must allow this travel direction
       if (layer === 'road' && (tile.oneWay || nt.oneWay) && !(oneWayAllows(tile, d.dx, d.dy) && oneWayAllows(nt, d.dx, d.dy))) continue;
+      // one-way / typed rail signals (pathSignals.js typedGate): a train never plans a step against the signal's direction
+      // (a heavy cost, not a wall: a single-track line whose only route is against a one-way signal still plans and holds)
+      const against = layer === 'rail' && nt.signal && isTypedSignal(nt.signal) && nt.signal.dir !== d.bit && !(currentVeh && currentVeh.forceProceed);
       const prev = came[cur];
       let step = 1;
+      if (against) step += WRONG_WAY_SIGNAL;
       if (!pathCostsActive) {
         if (prev >= 0 && prev !== cur - (ni - cur)) step = 1.2;
       } else {

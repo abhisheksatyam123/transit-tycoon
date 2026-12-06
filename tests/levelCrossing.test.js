@@ -22,9 +22,10 @@ const trainAt = (x, y, path) => ({ id: 9, kind: 'train', state: 'running', speed
   progress: 0, tx: x, ty: y, path, pathIndex: 0, history: [{ x, y }], orders: [], orderIndex: 0 });
 
 describe('level crossings', () => {
-  test('default off and tile predicate', () => {
-    expect(DEFAULT_SETTINGS.levelCrossings).toBe(false);
-    expect(levelCrossingsOn({ settings: {} })).toBe(false);
+  test('default on and tile predicate', () => {
+    expect(DEFAULT_SETTINGS.levelCrossings).toBe(true);
+    expect(levelCrossingsOn({ settings: {} })).toBe(true);
+    expect(levelCrossingsOn({ settings: { levelCrossings: false } })).toBe(false);
     expect(isLevelCrossing({ road: 10, rail: 5 })).toBe(true);
     expect(isLevelCrossing({ road: 10 })).toBe(false);
     expect(isLevelCrossing({ road: 10, rail: 5, gradeSep: 1 })).toBe(false);
@@ -105,8 +106,42 @@ describe('level crossings', () => {
 
   test('setSetting toggles the gate on a real game', () => {
     const g = flatGame(3);
+    expect(levelCrossingsOn(g.state)).toBe(true);
+    setSetting(g.state, 'levelCrossings', false);
+    expect(levelCrossingsOn(g.state)).toBe(false);
     setSetting(g.state, 'levelCrossings', true);
     expect(levelCrossingsOn(g.state)).toBe(true);
     expect(computeBarred(g.state).size).toBe(0);
+  });
+
+  test('tram stops before a barred crossing even when tramQueue is off', () => {
+    const st = fakeState(true);
+    for (let x = 0; x < W; x++) st.map.tiles[5 * W + x].tram = 10;
+    const tram = {
+      id: 2, kind: 'road', roadType: 'tram', state: 'running', speed: 0.5, maxSpeed: 0.5,
+      progress: 0, tx: 3, ty: 5, path: [3, 4, 5, 6, 7].map((px) => ({ x: px, y: 5 })), pathIndex: 0,
+      history: [{ x: 3, y: 5 }, { x: 2, y: 5 }], orders: [], orderIndex: 0,
+    };
+    const train = trainAt(5, 5, [{ x: 5, y: 4 }, { x: 5, y: 5 }, { x: 5, y: 6 }]);
+    train.pathIndex = 1;
+    st.vehicles = [tram, train];
+    const ctx = { state: st, emit: () => {}, occupancy: null };
+    ctx.barred = computeBarred(st);
+    for (let i = 0; i < 60; i++) vehicleTick(ctx, tram);
+    expect(tram.tx).toBeLessThan(5);
+  });
+
+  test('road vehicle waiting at barred crossing never drives through or turns around on timeout', () => {
+    const st = fakeState(true);
+    st.settings.roadvehDriveThrough = true;
+    const bus = busAt(4, [4, 5, 6]);
+    const train = trainAt(5, 5, [{ x: 5, y: 4 }, { x: 5, y: 5 }, { x: 5, y: 6 }]);
+    train.pathIndex = 1;
+    st.vehicles = [bus, train];
+    const ctx = { state: st, emit: () => {}, occupancy: null };
+    ctx.barred = computeBarred(st);
+    for (let i = 0; i < 2100; i++) vehicleTick(ctx, bus);
+    expect(bus.tx).toBe(4);
+    expect(bus.path.length).toBe(3);
   });
 });

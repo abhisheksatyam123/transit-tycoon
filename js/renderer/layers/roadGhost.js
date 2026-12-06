@@ -9,7 +9,7 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { drawSloped } from '../slope.js';
 import { makeSprite } from '../sprites/canvas.js';
-import { svgJunctionSprite, svgCanvasReady } from '../svg/roadSvg.js';
+import { svgJunctionSprite, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
 import { OVERLAY } from '../palette.js';
 import { tileDiamond } from './overlays.js';
 import { roadType } from '../../config/roadTypes.js';

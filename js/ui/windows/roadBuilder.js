@@ -7,26 +7,31 @@
  * Opened by the road tool (app.setTool('road') in app.js); `update()` polls the active tool on every refresh tick.
  */
 import { el } from '../dom.js';
+import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
+import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { featureItemShown } from '../featureUi.js';
 import { effectiveKeys, currentOverrides, undoKeysLabel } from '../hotkeys.js';
 
 /** Drawn-level buttons: lineDrag railMode values (setOption('level', ...)). */
 const LEVELS = [['normal', 'Ground'], ['tunnel', 'Tunnel'], ['bridge', 'Bridge']];
 /** Shape chips: label and tooltip ('L' is the straight / elbow route). */
-const SHAPE_NAMES = { L: 'Straight', diag: 'Diagonal', curve: 'Curve', circle: 'Circle' };
+const ROAD_SHAPES = [...SHAPES, 'grid'];
+const SHAPE_NAMES = { L: 'Straight', diag: 'Diagonal', curve: 'Curve', circle: 'Circle', grid: 'Grid' };
 const SHAPE_TIPS = {
   L: 'Straight line, or an L-shaped route with two straight legs',
   diag: 'Diagonal staircase from the start tile to the cursor',
-  curve: 'Smooth curve from the start tile to the cursor',
+  curve: 'RCT piece-by-piece curves, curved bridges & sloped ramps (click start, Enter to build, Backspace to undo)',
   circle: 'Circle: drag from the centre outwards',
+  grid: 'City grid: drag a rectangle to lay a multi-block street grid ([ / ] adjusts spacing)',
 };
+const GRID_SPACING_CHIPS = [[3, '3×3', 'Tight 3-tile city blocks'], [4, '4×4', 'Standard 4-tile city blocks'], [5, '5×5', 'Medium 5-tile city blocks'], [6, '6×6', 'Wide 6-tile city blocks']];
 /** Component tools (ids from ui/tools/index.js createTools; labels mirror the Construction Hub). */
 export const ROAD_COMPONENT_GROUPS = [
   { id: 'roundabouts', label: 'Roundabouts', tools: [
-    ['roundaboutMini', 'Mini 2x2'], ['roundabout', 'Roundabout 3x3'], ['roundaboutGrand', 'Grand 5x5'],
+    ['roundaboutMini', 'Mini 2x2'], ['roundabout', 'Roundabout 3x3'], ['roundaboutGrand', 'Grand 5x5'], ['roundaboutSpiral', 'Spiral 5x5'],
   ] },
   { id: 'interchanges', label: 'Interchanges', tools: [
     ['interchange', 'Diamond 5x5'], ['cloverleaf', 'Cloverleaf 7x7'], ['trumpet', 'Trumpet 5x5'],
@@ -46,6 +51,7 @@ const SHAPE_ICON = {
   diag: '<path d="M3 13L19 3"/>',
   curve: '<path d="M3 13Q3 3 19 3"/>',
   circle: '<circle cx="11" cy="8" r="5.5"/>',
+  grid: '<rect x="3" y="2" width="16" height="12" rx="1"/><path d="M8.3 2V14M13.7 2V14M3 8H19"/>',
 };
 const LEVEL_ICON = {
   normal: '<path d="M2 11H20"/><path d="M4 14.5H7M9 14.5H13M15 14.5H18" stroke-width="1"/>',
@@ -159,6 +165,7 @@ const COMPASS = [['N', 'n'], ['W', 'w'], ['E', 'e'], ['S', 's']];
  */
 export function openRoadBuilder(app) {
   return app.wm.open('roadBuilder', {
+    onClose() { if (app.renderer?.overlay) app.renderer.overlay.preview = null; },
     title: 'Road Builder',
     width: 348,
     build(body) {
@@ -208,12 +215,32 @@ export function openRoadBuilder(app) {
       }
 
       // 2 Draw: shape chips
-      const shapes = chipRow(SHAPES.map((s) => [s, SHAPE_NAMES[s] || SHAPE_LABEL[s] || s, SHAPE_ICON[s] || SHAPE_ICON.L, SHAPE_TIPS[s] || '']), 'shape', (s) => pick('shape', s));
+      const shapes = chipRow(ROAD_SHAPES.map((s) => [s, SHAPE_NAMES[s] || SHAPE_LABEL[s] || s, SHAPE_ICON[s] || SHAPE_ICON.L, SHAPE_TIPS[s] || '']), 'shape', (s) => pick('shape', s));
+      const gridSpacingChips = chipRow(GRID_SPACING_CHIPS.map(([n, label, tip]) => [String(n), label, '', tip]), 'gridSpacing', (n) => pick('gridSpacing', Number(n)), 'rb-axis');
+      const gridBox = el('div.rb-sub.rb-grid', {}, el('div.rb-sub-label', { text: 'Block spacing ([ / ])' }), gridSpacingChips.row);
 
       const fitChips = chipRow(FIT_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'fit', (f) => pick('fit', f), 'rb-axis');
       const fitBox = el('div.rb-sub.rb-fit', {}, el('div.rb-sub-label', { text: 'When roads join the circle / curve' }), fitChips.row);
       const groundChips = chipRow(GROUND_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'ground', (g) => pick('ground', g), 'rb-axis');
       const groundBox = el('div.rb-sub.rb-ground', {}, el('div.rb-sub-label', { text: 'Ground under the circle / curve' }), groundChips.row);
+      // Unified RCT piece-by-piece controls (shown inside Step 2 whenever Curve is selected)
+      const rctPieceChips = chipRow(RCT_PIECES.map((p) => [p.id, p.short, '', p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
+      const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), `${sl.short} ${sl.id}`, '', sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
+      const rctBuildBtn = el('button.rb-dirbtn', { type: 'button', text: 'Build Piece (Enter)', title: 'Stamp previewed curve/bridge piece and advance', onclick: () => pick('rctBuild', true) });
+      const rctUndoBtn = el('button.rb-dirbtn', { type: 'button', text: '⌫ Undo', title: 'Delete last piece and step back (Backspace)', onclick: () => pick('rctUndo', true) });
+      const rctRotBtn = el('button.rb-dirbtn', { type: 'button', text: '↻ Rotate (R)', title: 'Rotate starting heading N/E/S/W', onclick: () => pick('rctRotate', 1) });
+      const rctCostEl = el('div.rb-hint.rb-rct-cost', { text: '' });
+      const rctLevelCb = el('input', { type: 'checkbox', dataset: { rctLevel: '1' }, onchange: () => pick('rctLevel', rctLevelCb.checked) });
+      const rctLevelRow = el('label.rb-hint', { title: 'Cut or fill the ground under a piece that would clip into the terrain (priced in the cost)' }, rctLevelCb, ' Level ground');
+      const rctBox = el('div.rb-sub.rb-rct', {},
+        el('div.rb-sub-label', { text: 'Curve / Curved Bridge Piece (RCT)' }),
+        rctPieceChips.row,
+        el('div.rb-sub-label', { text: 'Slope / Elevation (Q Up · F Level · E Down)' }),
+        rctSlopeChips.row,
+        rctLevelRow,
+        rctCostEl,
+        el('div.rb-dirs', {}, rctBuildBtn, rctUndoBtn, rctRotBtn),
+      );
 
       // 3 Level: ground / tunnel / bridge, then bridge type cards while Bridge is chosen
       const levels = chipRow(LEVELS.map(([m, label]) => [m, label, LEVEL_ICON[m], m === 'bridge' ? 'Bridge: straight span between two equal-height hills or across water' : m === 'tunnel' ? 'Tunnel: straight underground section' : 'Ground: surface road']), 'level', (m) => pick('level', m));
@@ -316,11 +343,11 @@ export function openRoadBuilder(app) {
         el('div.rb-sec-body', {}, ...children));
       const roadSteps = [
         section('1', 'Road type', [cardGrid, el('div.rb-hint', { text: 'Tab / Shift+Tab (or H) cycles types' })]),
-        section('2', 'Draw', [shapes.row, fitBox, groundBox]),
+        section('2', 'Draw', [shapes.row, gridBox, rctBox, fitBox, groundBox]),
         section('3', 'Level', [levels.row, bridgeBox]),
         section('4', 'Direction', [oneWayBox, axisBox, trumpetBox]),
       ];
-      const dimmable = [cardGrid, shapes.row, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
+      const dimmable = [cardGrid, shapes.row, gridBox, rctBox, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
       const info = el('span.rb-info-text', { text: 'Hover the map to preview' });
       const infoBar = el('div.rb-info', {}, el('span.rb-info-dot'), info);
       const keys = el('div.rb-keys', { text: 'Tab type · C shape · U level · K bridge · G upgrade · V one-way · R piece / stem · X tram · Esc stop' });
@@ -347,10 +374,29 @@ export function openRoadBuilder(app) {
         const ro = roadOpts();
         setActive(cardBtns, ro.roadType);
         setActive(shapes.map, ro.shape);
+        setActive(gridSpacingChips.map, String(ro.gridSpacing || 4));
+        gridBox.classList.toggle('rb-hidden', ro.shape !== 'grid');
+        rctBox.classList.toggle('rb-hidden', ro.shape !== 'curve');
+        if (ro.shape === 'curve') {
+          setActive(rctPieceChips.map, ro.rctPiece || 'right_med');
+          const slopeOk = (ro.rctAllowed || [0]).includes(ro.rctSlope || 0) ? (ro.rctSlope || 0) : 0;
+          setActive(rctSlopeChips.map, String(slopeOk));
+          for (const [dz, b] of rctSlopeChips.map) {
+            b.hidden = Math.abs(Number(dz)) === 2 && !ro.rctSteep; // steep chips only when the road/track type has the steep trait
+            b.disabled = !(ro.rctAllowed || [0]).includes(Number(dz));
+          }
+          rctLevelCb.checked = !!ro.rctLevel;
+          const rd = rctReadout(ro.rctPlan);
+          rctBuildBtn.disabled = rd.disabled;
+          rctCostEl.textContent = rd.text;
+          rctCostEl.style.color = rd.ok ? '' : '#e55';
+          rctUndoBtn.disabled = !(ro.rctHistoryLen > 0);
+          rctUndoBtn.textContent = `⌫ Undo (${ro.rctHistoryLen || 0})`;
+        }
         setActive(fitChips.map, ro.fit || 'exact');
-        fitBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'curve');
+        fitBox.classList.toggle('rb-hidden', ro.shape !== 'circle');
         setActive(groundChips.map, ro.ground || 'follow');
-        groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'curve');
+        groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle');
         setActive(levels.map, ro.railMode);
         const railMode = ro.railMode;
         bridgeBox.classList.toggle('rb-hidden', railMode !== 'bridge');

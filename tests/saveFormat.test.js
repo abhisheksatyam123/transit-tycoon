@@ -1,4 +1,3 @@
-import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { test, expect, describe } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
@@ -17,10 +16,11 @@ function toLegacy(state) {
 }
 
 describe('save format', () => {
-  const game = Game.create({ scenario: 'moscow', seed: 1 });
+  const game = Game.create({ seed: 1 });
+  game.state.scenario = 'random'; // a set scenario id selects the packed save format
   const state = game.state;
 
-  test('scenario (Moscow-like) round-trip is exact', () => {
+  test('packed-format round-trip is exact', () => {
     const str = serializeState(state);
     const back = parseState(str);
     expect(JSON.stringify(back)).toBe(JSON.stringify(state));
@@ -39,7 +39,7 @@ describe('save format', () => {
   });
 
   test('loads the previous compact scenario format (defaults omitted)', () => {
-    // Smaller 64x64 random map: the compact-format property does not depend on the 384x384 Moscow tiles,
+    // Smaller 64x64 random map: the compact-format property does not depend on large maps,
     // and stringifying/parsing those dominated this test's run time.
     const small = Game.create({ seed: 2, width: 64, height: 64, townCount: 3, industryCount: 4 }).state;
     const back = parseState(toLegacy(small));
@@ -54,7 +54,8 @@ describe('save format', () => {
   });
 
   test('station parcels round-trip exactly and no traffic state is written', () => {
-    const g = Game.create({ scenario: 'moscow', seed: 1 });
+    const g = Game.create({ seed: 1 });
+    g.state.scenario = 'random';
     g.stepDays(5);
     const st = g.state;
     const back = parseState(serializeState(st));
@@ -64,7 +65,8 @@ describe('save format', () => {
   }, 30000);
 
   test('a save carrying the removed traffic cars still loads (cars dropped, stations kept)', () => {
-    const g = Game.create({ scenario: 'moscow', seed: 1 });
+    const g = Game.create({ seed: 1 });
+    g.state.scenario = 'random';
     const legacy = JSON.parse(serializeState(g.state));
     legacy.traffic = { cars: [{ id: 1, townId: 0, path: [3, 4, 5], i: 0, t: 0, speed: 0.1, wait: 0, born: 0, kind: 'car', color: 2 }], nextCarId: 2 };
     const back = parseState(JSON.stringify(legacy));

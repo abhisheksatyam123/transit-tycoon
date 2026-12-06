@@ -44,14 +44,6 @@ export function stationsNear(state, x, y, radius) {
   return state.stations.filter((st) => st.tiles.some((t) => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) <= radius));
 }
 
-/** Display names for landmark ids (contract). */
-const LANDMARK_NAMES = {
-  kremlin: 'Moscow Kremlin', red_square: "Red Square & St Basil's Cathedral", moscow_city: 'Moscow City business district',
-  msu: 'Lomonosov Moscow State University', ostankino: 'Ostankino TV Tower', luzhniki: 'Luzhniki Stadium',
-  christ_saviour: 'Cathedral of Christ the Saviour', bolshoi: 'Bolshoi Theatre', vdnkh: 'VDNKh exhibition centre',
-  gorky_park: 'Gorky Park',
-};
-const landmarkTitle = (id) => LANDMARK_NAMES[id] || id;
 /** Names for avenue classes (tile.avenue). */
 const AVENUE_NAME = { 1: 'motorway', 2: 'primary', 3: 'secondary' };
 const cargoName = (id) => (CARGO_BY_ID[id] ? CARGO_BY_ID[id].name : id);
@@ -110,8 +102,6 @@ export function tileInfo(state, x, y, clear = null) {
         if (n > 0) L.push(`Waiting: ${n} ${cargoName(c)} (rating ${out.station.rating[c] ?? '-'}%)`);
       }
     }
-  } else if (b && b.type === 'landmark') {
-    L.push(`${landmarkTitle(b.id)}${b.w * b.h > 1 ? ` (${b.w}×${b.h} footprint)` : ''}`);
   } else if (b && b.type === 'depot') {
     out.depot = findDepot(state, b.depotId);
     L.push(`${b.kind === 'rail' ? 'Rail' : 'Road'} depot`);

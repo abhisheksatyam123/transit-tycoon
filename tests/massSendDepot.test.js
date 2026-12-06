@@ -19,7 +19,7 @@ describe('mass send to depot', () => {
   test('stop variant: every listed vehicle gets a depot goal and stops inside', () => {
     const { g, vs } = setup(3);
     for (const v of vs) g.startVehicle(v.id);
-    for (let i = 0; i < 40; i++) g.step();
+    for (let i = 0; i < 400; i++) g.step(); // X2b: vehicles leave a shared depot one at a time (queued inside it)
     const ids = vs.map((v) => v.id);
     const r = g.massSendToDepot(ids, false);
     expect(r.ok).toBe(true);
@@ -35,7 +35,7 @@ describe('mass send to depot', () => {
   test('service variant: vehicles are serviced in the depot and continue their orders', () => {
     const { g, vs } = setup(2);
     for (const v of vs) g.startVehicle(v.id);
-    for (let i = 0; i < 40; i++) g.step();
+    for (let i = 0; i < 400; i++) g.step(); // X2b: vehicles leave a shared depot one at a time (queued inside it)
     const before = vs.map((v) => v.services || 0);
     const r = g.massSendToDepot(vs.map((v) => v.id), true);
     expect(r.count).toBe(2);
@@ -53,7 +53,7 @@ describe('mass send to depot', () => {
   test('skips vehicles already heading to a depot and unknown ids', () => {
     const { g, vs } = setup(2);
     for (const v of vs) g.startVehicle(v.id);
-    for (let i = 0; i < 40; i++) g.step();
+    for (let i = 0; i < 400 && !vs.every((v) => v.state === "running"); i++) g.step(); // X2b: vehicles leave a shared depot one at a time
     expect(g.sendToDepot(vs[0].id).ok).toBe(true);
     const r = g.massSendToDepot([vs[0].id, vs[1].id, 424242], true);
     expect(r.count).toBe(1);
@@ -65,7 +65,7 @@ describe('mass send to depot', () => {
   test('dry run changes nothing', () => {
     const { g, vs } = setup(2);
     for (const v of vs) g.startVehicle(v.id);
-    for (let i = 0; i < 40; i++) g.step();
+    for (let i = 0; i < 400; i++) g.step(); // X2b: vehicles leave a shared depot one at a time (queued inside it)
     const r = g.massSendToDepot(vs.map((v) => v.id), true, { dryRun: true });
     expect(r.count).toBe(2);
     for (const v of vs) expect(v.serviceTrip).toBeFalsy();

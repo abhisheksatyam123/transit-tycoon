@@ -83,7 +83,7 @@ export function clearHouseAt(state, x, y) {
  * @returns {boolean} true if a multi-tile house was placed
  */
 export function placeLargeHouse(state, rng, town, x, y, level, year) {
-  if (!largeHousesEnabled(state) || state.scenario === 'moscow') return false;
+  if (!largeHousesEnabled(state)) return false;
   if (!rng.chance(LARGE_HOUSE_CHANCE)) return false;
   const { map } = state;
   // the climate of the site decides which groups may cover it: the tile under (x, y) (footprint is flat, see below)

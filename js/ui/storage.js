@@ -245,22 +245,37 @@ export function importFromFile() {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
+    input.style.display = 'none';
+    const GRACE_MS = 1500;
     let settled = false;
+    let reading = false;
+    let blurSeen = false;
     let closeTimer = null;
-    const onFocus = () => {
-      // Chrome/Firefox fire 'cancel' when the picker is dismissed; older engines only return focus.
-      // Wait a moment so a change event from a selected file wins the race, then resolve null.
-      if (settled || typeof window === 'undefined') return;
-      window.removeEventListener('focus', onFocus);
+    const hasFile = () => !!(input.files && input.files.length);
+    // 'cancel' and the focus fallback are only tentative: a 'change' carrying a file always wins.
+    const tentativeNull = () => {
+      if (settled || reading || closeTimer != null) return;
       closeTimer = setTimeout(() => {
-        if (!settled && !(input.files && input.files.length)) done(null);
-      }, 500);
+        closeTimer = null;
+        if (!settled && !reading && !hasFile()) done(null);
+        else if (!settled && !reading) onChange();
+      }, GRACE_MS);
     };
+    const onBlur = () => { blurSeen = true; };
+    const onFocus = () => {
+      // older engines never fire 'cancel': returning focus after the window lost it is the only hint
+      if (blurSeen) tentativeNull();
+    };
+    const onCancel = () => tentativeNull();
     const cleanup = () => {
       if (closeTimer != null) { clearTimeout(closeTimer); closeTimer = null; }
       input.removeEventListener('change', onChange);
       input.removeEventListener('cancel', onCancel);
-      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('blur', onBlur);
+      }
+      if (input.parentNode && input.parentNode.removeChild) input.parentNode.removeChild(input);
     };
     const done = (text) => {
       if (settled) return;
@@ -268,15 +283,21 @@ export function importFromFile() {
       cleanup();
       resolve(text);
     };
-    const onCancel = () => done(null);
-    const onChange = () => {
+    function onChange() {
+      if (settled || reading) return;
       const f = input.files && input.files[0];
-      if (!f) return done(null);
+      if (!f) return tentativeNull();
+      reading = true;
+      if (closeTimer != null) { clearTimeout(closeTimer); closeTimer = null; }
       f.text().then(done, () => done(null));
-    };
+    }
     input.addEventListener('change', onChange);
     input.addEventListener('cancel', onCancel);
-    if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onBlur);
+      window.addEventListener('focus', onFocus);
+    }
+    if (typeof document !== 'undefined' && document.body && document.body.appendChild) document.body.appendChild(input);
     input.click();
   });
 }

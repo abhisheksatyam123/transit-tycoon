@@ -9,9 +9,9 @@ import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
 import { packState } from '../pack/state.js';
 import { roadSprite } from '../pack/road.js';
 import { getNet } from './index.js';
-import { visualLanes } from '../../config/roadTypes.js';
+import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { modernRoads, shadeRoad } from './roadStyle.js';
-import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/roadSvg.js';
+import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 
 let bxBuf = new Float32Array(64);
 const BBOX_M = 0.55; // > sqrt(0.27): span bbox margin for paint()
@@ -269,8 +269,7 @@ function isHwy(map, e) {
 
 function isPaved(map, e) {
   const ti = e.tiles.length ? e.tiles[0] : e.a;
-  const t = ti >= 0 ? map.tiles[ti] : null;
-  return !!t && ((t.avenue | 0) > 0 || t.owner === 'town');
+  return isPavedRoad(ti >= 0 ? map.tiles[ti] : null);
 }
 
 /** Visual lane count (config/roadTypes.js) of the edge's first tile: the width the edge's ribbon is drawn at. */
@@ -285,7 +284,7 @@ function edgeLanes(map, e) {
  */
 /**
  * Memo of netTileSprite results (W7d). Chunks are rebuilt on zoom / lowRes / invalidate and the same tile
- * was painted up to 3x in the first 10 s of Moscow. Keyed on the road+rail net objects: invalidateNet()
+ * was painted up to 3x in the first 10 s on large maps. Keyed on the road+rail net objects: invalidateNet()
  * (called by every ground invalidation) replaces them, which drops the memo. Holds the sprite itself.
  */
 const memo = new WeakMap(); // road net -> { rail: railNet, m: Map<key, {sig, s}> }
@@ -306,7 +305,7 @@ export function netTileSprite(map, x, y, ogfx = true) {
       const e = getNet(map, kind).edges[sp.e];
       const ti = e.tiles.length ? e.tiles[0] : e.a;
       const et = ti >= 0 ? map.tiles[ti] : null;
-      sig += '|' + ti + ':' + (et ? (et.avenue | 0) + ',' + (et.highway | 0) + ',' + (et.road | 0) + ',' + et.owner + ',' + (et.roadLanes | 0) + ',' + visualLanes(et) : '-');
+      sig += '|' + ti + ':' + (et ? (et.avenue | 0) + ',' + (et.highway | 0) + ',' + (et.road | 0) + ',' + et.owner + ',' + (et.roadType || '') + ',' + (et.roadLanes | 0) + ',' + visualLanes(et) : '-');
     }
   }
   const hit = mm.m.get(key);

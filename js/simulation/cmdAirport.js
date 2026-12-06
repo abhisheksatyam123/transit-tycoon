@@ -14,6 +14,7 @@ import { removeStationTile, removeDepot, spreadLimit, distantJoinRefused } from 
 import { companyById, ownerMismatch, stampOwner, RIVAL_OWNED } from './owner.js';
 import { findStation } from './state.js';
 import { clearHouseAt } from './largeHouses.js';
+import { levelThenBuild } from './levelFootprint.js';
 
 /**
  * Build an airport with its top-left footprint corner at (x,y). opts.type: airport type id (default city).
@@ -24,6 +25,11 @@ import { clearHouseAt } from './largeHouses.js';
 export function buildAirport(ctx, x, y, opts = {}) {
   const { state } = ctx;
   const map = state.map;
+  if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (levelFootprint.js)
+    const t0 = airportType(opts.type && AIRPORT_TYPES[opts.type] ? opts.type : DEFAULT_AIRPORT_TYPE);
+    const fp = coordsOk(map, x, y, x + t0.w - 1, y + t0.h - 1) ? { x0: x, y0: y, x1: x + t0.w - 1, y1: y + t0.h - 1 } : null;
+    if (fp) return levelThenBuild(ctx, fp, opts, (c, o) => buildAirport(c, x, y, o));
+  }
   const typeId = opts.type && AIRPORT_TYPES[opts.type] ? opts.type : DEFAULT_AIRPORT_TYPE;
   const type = airportType(typeId);
   const tagged = typeId !== DEFAULT_AIRPORT_TYPE; // city stays untagged

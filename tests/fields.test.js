@@ -4,7 +4,7 @@
  */
 import { test, expect, describe } from 'bun:test';
 import { drawOgfxField } from '../js/renderer/pack/fields.js';
-import { setGroundStyle } from '../js/renderer/svg/groundSvg.js';
+import { setGroundStyle } from '../js/renderer/svg/infrastructure/groundSvg.js';
 
 /** Minimal recording 2D context for the vector field path. */
 function mockCtx() {

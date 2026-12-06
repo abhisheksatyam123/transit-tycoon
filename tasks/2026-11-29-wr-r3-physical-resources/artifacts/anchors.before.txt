@@ -1,7 +1,0 @@
-(#building-tools-reference)
-(#city-sim-towns-happiness-budget-and-growth)
-(#interface-preferences)
-(#screens-information-and-controls)
-(#settings-reference)
-(#starting-saving-and-game-modes)
-(#vehicles-routes-and-cargo)

@@ -1,5 +1,5 @@
 import { test, expect, describe } from 'bun:test';
-import { U, roadBands, ribbonItems, junctionItems, itemsToSvg, polyD, svgCanvasReady, svgJunctionSprite, SVG_PAD_X, SVG_PAD_Y } from '../js/renderer/svg/roadSvg.js';
+import { U, roadBands, ribbonItems, junctionItems, itemsToSvg, polyD, svgCanvasReady, svgJunctionSprite, SVG_PAD_X, SVG_PAD_Y } from '../js/renderer/svg/infrastructure/roadSvg.js';
 import { TILE_W, TILE_H } from '../js/renderer/iso.js';
 
 const TOWN = { paved: true, cls: 0, hwy: false };
@@ -96,8 +96,8 @@ test('junction ribbon takes a global dash phase (t0) so it matches the neighbour
   expect(j0.off).not.toBe(j.off); // default local phase is unchanged (tests/standalone)
 });
 
-import { lanesOf, junctionItems as jItems } from '../js/renderer/svg/roadSvg.js';
-import { carriageHalfWidth } from '../js/config/roadTypes.js';
+import { lanesOf, junctionItems as jItems } from '../js/renderer/svg/infrastructure/roadSvg.js';
+import { carriageHalfWidth, isPavedRoad } from '../js/config/roadTypes.js';
 
 /** Carriageway half width drawn for a style: town kerb (paved), asphalt (rural), outer asphalt (highway). */
 function drawnHalf(s) {
@@ -191,5 +191,17 @@ describe('lane-driven road widths', () => {
     } finally {
       if (!hadPath2D) delete globalThis.Path2D;
     }
+  });
+
+  test('player avenues and boulevards count as paved and 6-lane always renders planted green median', () => {
+    expect(isPavedRoad({ road: 5, owner: 'company', roadType: 'avenue', roadLanes: 4 })).toBe(true);
+    expect(isPavedRoad({ road: 5, owner: 'company', roadType: 'boulevard', roadLanes: 6 })).toBe(true);
+    expect(isPavedRoad({ road: 5, owner: 'company', roadType: 'street', roadLanes: 2 })).toBe(false);
+    expect(isPavedRoad({ road: 5, owner: 'company', highway: 1, roadType: 'highway', roadLanes: 4 })).toBe(false);
+    const m6Unpaved = roadBands({ paved: false, cls: 0, hwy: false, lanes: 6 });
+    expect(m6Unpaved.some((q) => q.c === '#5f8f3c' && q.median)).toBe(true);
+    const m4 = roadBands({ paved: true, cls: 0, hwy: false, lanes: 4 });
+    expect(m4.some((q) => q.c === '#efbf3a' && q.h === 0.024)).toBe(true);
+    expect(m4.some((q) => q.h === 0.032 && q.mark)).toBe(true);
   });
 });

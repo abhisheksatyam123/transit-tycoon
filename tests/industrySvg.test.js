@@ -3,7 +3,7 @@ import {
   industryScene, industrySceneSvg, industrySvgReady, industryStyle, setIndustryStyle,
   industryVectorStyle, industryVectorPiece, vectorIndustrySprite, vectorIndustryTile,
   clearIndustrySprites, COVERED, TALL, GROUND,
-} from '../js/renderer/svg/industrySvg.js';
+} from '../js/renderer/svg/buildings/industrySvg.js';
 import { INDUSTRY_BY_ID } from '../js/config/industries.js';
 import { industryPiece } from '../js/renderer/sprites/industries.js';
 

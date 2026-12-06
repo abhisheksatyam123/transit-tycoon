@@ -25,7 +25,7 @@ let gameYear = 2000;
 /** @param {number} y */
 
 /**
- * Candidate OpenTTD house ids per our house class (level 1..4 or Moscow style).
+ * Candidate OpenTTD house ids per our house class (level 1..4).
  * Chosen from _original_house_specs by population and era; deterministic per tile hash.
  */
 export const HOUSE_POOLS = {
@@ -34,17 +34,6 @@ export const HOUSE_POOLS = {
   L2: [26, 27, 28, 29, 30],
   L3: [13, 14, 15, 16, 18],
   L4: [0, 1, 4],
-  // Moscow styles -> plausible temperate houses (only ids with stage-3 building sprites)
-  cottage: [3, 6, 25, 31],
-  historic: [26, 27, 14, 15],
-  khrushchyovka: [2, 13, 19],
-  panel: [2, 13, 19],
-  stalinka: [14, 15, 16, 1],
-  modern: [0, 4],
-  glass: [0, 4, 30],
-  mall: [18, 31, 25],
-  industrial: [29, 13],
-  warehouse: [29, 13],
 };
 
 /** Usable (has a stage-3 building sprite) house ids for a pool, filtered by min year. */
@@ -56,20 +45,20 @@ function candidates(pool, year) {
 
 /**
  * Pick the OpenTTD house id and stage-3 [ground, building] pair for a tile.
- * @param {{level?:number, style?:string, variant?:number}} b tile.building
+ * @param {{level?:number, variant?:number}} b tile.building
  * @param {number} x
  * @param {number} y
  * @param {number} year
  * @returns {number[]|null} [ground, building] sprite ids
  */
 export function houseSprites(b, x, y, year = gameYear) {
-  // building eras (buildingEras setting): the type was chosen at placement; style (Moscow) wins
-  if (b.houseId && !b.style && HOUSE_TABLE[b.houseId]) {
+  // building eras (buildingEras setting): the type was chosen at placement
+  if (b.houseId && HOUSE_TABLE[b.houseId]) {
     const hp = tileHash(x, y);
     const own = HOUSE_TABLE[b.houseId].pairs[hp & 3];
     if (own && own[1]) return own;
   }
-  const key = b.style && HOUSE_POOLS[b.style] ? b.style : 'L' + Math.max(1, Math.min(4, b.level | 0 || 1));
+  const key = 'L' + Math.max(1, Math.min(4, b.level | 0 || 1));
   const pool = candidates(HOUSE_POOLS[key], year);
   if (!pool.length) return null;
   const h = tileHash(x, y);

@@ -1,6 +1,6 @@
 /**
- * Town and station name signs (screen space, constant pixel size). Drawn after the world and the
- * floating texts; the hit list is rebuilt each frame so a click can open the matching window.
+ * Town and station name signs (screen space, constant pixel size). Drawn after the world
+ * and the floating texts; the hit list is rebuilt each frame so a click can open the matching window.
  * Object pool: no per-frame allocation beyond the reused hit records.
  */
 import { loadLabelPrefs, townSignText, signRect, rectInView, stationSignsVisible, stationSignStyle, TOWN_POP_MIN_ZOOM } from '../labels.js';
@@ -44,7 +44,7 @@ export function drawLabels(ctx, renderer, cam) {
   const c = { x: 0, y: 0 };
   const center = (x, y) => (typeof renderer.tileCenterScreenInto === 'function'
     ? renderer.tileCenterScreenInto(x, y, c) : renderer.tileCenterScreen(x, y));
-  const place = (kind, id, wx, wy, text, fill, textCol, border) => {
+  const place = (kind, id, wx, wy, text, fill, textCol, border, lineWidth = 1) => {
     const p = cam.worldToScreen(wx, wy);
     const w = textWidth(ctx, text) + PAD_X * 2;
     const r = signRect(p.x, p.y, w, H);
@@ -53,14 +53,14 @@ export function drawLabels(ctx, renderer, cam) {
     ctx.roundRect(r.x, r.y, r.w, r.h, RADIUS);
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = 1;
+    ctx.lineWidth = lineWidth;
     ctx.strokeStyle = border;
     ctx.stroke();
     ctx.fillStyle = textCol;
     ctx.fillText(text, r.x + PAD_X, r.y + H / 2 + 0.5);
     hits.push({ kind, id, x: r.x, y: r.y, w: r.w, h: r.h });
   };
-  if (prefs.towns) {
+  if (prefs.towns && Array.isArray(state.towns)) {
     const popOn = zoom >= TOWN_POP_MIN_ZOOM;
     for (const t of state.towns) {
       if (!vis(t.x, t.y)) continue;
@@ -68,7 +68,7 @@ export function drawLabels(ctx, renderer, cam) {
       place('town', t.id, p.x, p.y, townSignText(t.name, t.population, zoom), 'rgba(10,15,26,0.88)', '#f8fafc', popOn ? '#94a3b8' : '#64748b');
     }
   }
-  if (showStations) {
+  if (showStations && Array.isArray(state.stations)) {
     for (const st of state.stations) {
       const sx = st.signTile ? st.signTile.x : st.x;
       const sy = st.signTile ? st.signTile.y : st.y;
@@ -92,7 +92,7 @@ export function drawLabels(ctx, renderer, cam) {
 
 /**
  * Topmost sign under a viewport point (CSS px), or null. Later hits are drawn on top, so scan backwards.
- * @returns {{kind:'town'|'station'|'sign', id:number}|null}
+ * @returns {{kind:'town'|'station'|'sign'|'tileInfo', id:number|{x:number,y:number}}|null}
  */
 export function labelAt(hits, px, py) {
   if (!hits) return null;

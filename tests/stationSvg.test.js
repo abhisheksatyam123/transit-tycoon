@@ -1,12 +1,12 @@
 import { test, expect, describe } from 'bun:test';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../js/renderer/iso.js';
-import { COLORS as ROAD } from '../js/renderer/svg/roadSvg.js';
+import { COLORS as ROAD } from '../js/renderer/svg/infrastructure/roadSvg.js';
 import {
   platformScene, railStationScene, stopScene, stationSceneSvg,
   stationSvgReady, stationStyle, setStationStyle, stationVectorActive,
   vectorPlatformSprite, vectorRailStationSprite, vectorStopSprite,
   clearStationSprites, railStationLevel, railStationStart, TALL,
-} from '../js/renderer/svg/stationSvg.js';
+} from '../js/renderer/svg/infrastructure/stationSvg.js';
 
 const pathOk = (it) => {
   expect(typeof it.d).toBe('string');
@@ -96,12 +96,17 @@ describe('SVG station art', () => {
   });
 
   test('every station style produces a distinct but well-formed scene', () => {
-    const styles = ['standard', 'wooden', 'brick', 'modern'];
+    const styles = ['standard', 'wooden', 'brick', 'shed', 'modern'];
     const bodies = styles.map((st) => JSON.stringify(railStationScene('x', 2, st, null, true)));
     expect(new Set(bodies).size).toBe(styles.length);
+    const platBodies = styles.map((st) => JSON.stringify(platformScene('x', st)));
+    expect(new Set(platBodies).size).toBe(styles.length);
     for (const st of styles) {
+      for (const it of platformScene('x', st).items) pathOk(it);
       for (const it of railStationScene('x', 2, st, null, true).items) pathOk(it);
-      for (const it of stopScene('bus', 'x', st === 'brick' ? 'standard' : st, null).items) pathOk(it);
+      if (st !== 'shed') {
+        for (const it of stopScene('bus', 'x', st === 'brick' ? 'standard' : st, null).items) pathOk(it);
+      }
     }
     for (const st of ['standard', 'shelter', 'modern']) {
       expect(stopScene('bus', 'x', st, null).items.length).toBeGreaterThan(6);

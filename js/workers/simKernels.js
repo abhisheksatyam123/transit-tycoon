@@ -198,6 +198,118 @@ export function extractCompactMap(state) {
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Compact environment input (worker transfer format)
+//
+// computeEnvironmentBand reads only these tile properties: terrain (forest / water), trees > 0,
+// park, roundaboutIsland === 1, object === 'park', airport, road, roadLanes, roadHighway,
+// highway === 1, rail, building. Instead of cloning ~20 fields of every tile object to every
+// worker, the main thread packs exactly those into typed arrays (+ one JSON string for the
+// buildings, which are sparse). Unpacking rebuilds tile objects that the kernel reads identically,
+// so results stay byte-for-byte equal to computeEnvironmentMap().
+// ---------------------------------------------------------------------------------------------
+const F_TREES = 1, F_PARK = 2, F_ISLAND = 4, F_OBJPARK = 8, F_AIRPORT = 16, F_ROAD = 32,
+  F_ROADHWY = 64, F_HWY = 128, F_RAIL = 256, F_MISSING = 512;
+const T_OTHER = 0, T_FOREST = 1, T_WATER = 2;
+
+/**
+ * Pack the environment-relevant part of `state` (main thread). Cost: one pass over the tiles.
+ * @param {object} state
+ * @returns {{width:number,height:number,terrain:Uint8Array,flags:Uint16Array,lanes:Float32Array,
+ *   bIdx:Int32Array,bJson:string,industries:{id:any,type:any}[],research:{unlocked:any[]}|null,sig:number}}
+ */
+export function packEnvInput(state) {
+  const map = state && state.map;
+  const W = map && map.width ? map.width : 0, H = map && map.height ? map.height : 0, N = W * H;
+  const terrain = new Uint8Array(N), flags = new Uint16Array(N), lanes = new Float32Array(N);
+  const bIdx = [], bRecs = [];
+  const tiles = (map && map.tiles) || [];
+  let h = (0x811c9dc5 ^ W ^ (H << 16)) | 0; // signature folded into the same pass (no second scan)
+  for (let i = 0; i < N; i++) {
+    const t = tiles[i];
+    if (!t) { flags[i] = F_MISSING; lanes[i] = NaN; h = Math.imul(h ^ (F_MISSING << 2), 16777619); continue; }
+    terrain[i] = t.terrain === 'forest' ? T_FOREST : t.terrain === 'water' ? T_WATER : T_OTHER;
+    let f = 0;
+    if (t.trees && t.trees > 0) f |= F_TREES;
+    if (t.park) f |= F_PARK;
+    if (t.roundaboutIsland === 1) f |= F_ISLAND;
+    if (t.object === 'park') f |= F_OBJPARK;
+    if (t.airport) f |= F_AIRPORT;
+    if (t.road) f |= F_ROAD;
+    if (t.roadHighway) f |= F_ROADHWY;
+    if (t.highway === 1) f |= F_HWY;
+    if (t.rail) f |= F_RAIL;
+    flags[i] = f;
+    const ln = typeof t.roadLanes === 'number' ? t.roadLanes : NaN;
+    lanes[i] = ln;
+    h = Math.imul(h ^ (terrain[i] | (f << 2)), 16777619);
+    if (ln === ln) h = Math.imul(h ^ (Math.round(ln * 64) + 0x5bd1), 16777619); else h = Math.imul(h ^ i, 16777619);
+    const b = t.building;
+    // only buildings the kernel reacts to: parks, airports, industry, city-building anchors
+    // (every other building type leaves noise/pollution unchanged, so it is not sent)
+    if (b && (b.type === 'park' || b.type === 'industry' || (b.type === 'station' && b.kind === 'airport')
+      || (b.type === 'city' && b.anchor))) {
+      const cb = { type: b.type };
+      if (b.kind !== undefined) cb.kind = b.kind;
+      if (b.industryType !== undefined) cb.industryType = b.industryType;
+      if (b.industryId !== undefined) cb.industryId = b.industryId;
+      if (b.buildingId !== undefined) cb.buildingId = b.buildingId;
+      if (b.anchor !== undefined) cb.anchor = b.anchor;
+      if (b.w !== undefined) cb.w = b.w;
+      if (b.h !== undefined) cb.h = b.h;
+      bIdx.push(i); bRecs.push(cb);
+    }
+  }
+  const industries = Array.isArray(state && state.industries) ? state.industries.map((ind) => ({ id: ind.id, type: ind.type })) : [];
+  const research = state && state.research && Array.isArray(state.research.unlocked) ? { unlocked: state.research.unlocked.slice() } : null;
+  const packed = { width: W, height: H, terrain, flags, lanes, bIdx: Int32Array.from(bIdx), bJson: JSON.stringify(bRecs), industries, research, sig: 0 };
+  const str = packed.bJson + '|' + bIdx.join(',') + '|' + JSON.stringify(industries) + '|' + JSON.stringify(research);
+  for (let k = 0; k < str.length; k++) h = Math.imul(h ^ str.charCodeAt(k), 16777619);
+  packed.sig = h >>> 0;
+  return packed;
+}
+
+/** 32-bit FNV-1a style hash of a packed input (standalone form; packEnvInput computes its own while packing). */
+export function envInputSignature(p) {
+  let h = 0x811c9dc5 ^ p.width ^ (p.height << 16);
+  const mixArr = (a) => { for (let i = 0; i < a.length; i++) { h ^= a[i]; h = Math.imul(h, 16777619); } };
+  mixArr(p.terrain); mixArr(p.flags); mixArr(p.bIdx);
+  const lb = new Uint32Array(p.lanes.buffer, p.lanes.byteOffset, p.lanes.length); mixArr(lb);
+  const str = p.bJson + '|' + JSON.stringify(p.industries) + '|' + JSON.stringify(p.research);
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+/**
+ * Rebuild a kernel snapshot (`{map:{width,height,tiles},industries,research}`) from a packed input.
+ * @param {ReturnType<typeof packEnvInput>} p
+ */
+export function unpackEnvInput(p) {
+  const W = p.width, H = p.height, N = W * H, tiles = new Array(N);
+  for (let i = 0; i < N; i++) {
+    const f = p.flags[i];
+    if (f & F_MISSING) { tiles[i] = null; continue; }
+    const t = {};
+    const tc = p.terrain[i];
+    if (tc === T_FOREST) t.terrain = 'forest'; else if (tc === T_WATER) t.terrain = 'water';
+    if (f & F_TREES) t.trees = 1;
+    if (f & F_PARK) t.park = true;
+    if (f & F_ISLAND) t.roundaboutIsland = 1;
+    if (f & F_OBJPARK) t.object = 'park';
+    if (f & F_AIRPORT) t.airport = true;
+    if (f & F_ROAD) t.road = 1;
+    if (f & F_ROADHWY) t.roadHighway = true;
+    if (f & F_HWY) t.highway = 1;
+    if (f & F_RAIL) t.rail = 1;
+    const ln = p.lanes[i];
+    if (ln === ln) t.roadLanes = ln; // not NaN
+    tiles[i] = t;
+  }
+  const recs = JSON.parse(p.bJson);
+  for (let k = 0; k < p.bIdx.length; k++) { const t = tiles[p.bIdx[k]]; if (t) t.building = recs[k]; }
+  return { map: { width: W, height: H, tiles }, industries: p.industries || [], towns: [], research: p.research || null };
+}
+
 /**
  * Compute deterministic noise and pollution slices for rows `[y0..y1]` (inclusive),
  * handling the vertical radiation halo so band boundaries have zero seam differences
@@ -207,7 +319,7 @@ export function extractCompactMap(state) {
  * @returns {{y0:number,y1:number,width:number,noiseSlice:Float32Array,pollutionSlice:Float32Array,maxNoise:number,maxPollution:number}}
  */
 export function computeEnvironmentBand(payload) {
-  const { stateSnapshot } = payload || {};
+  const stateSnapshot = payload && payload.packed ? unpackEnvInput(payload.packed) : (payload || {}).stateSnapshot;
   const map = stateSnapshot && stateSnapshot.map;
   if (!map || !map.width || !map.height) {
     return {

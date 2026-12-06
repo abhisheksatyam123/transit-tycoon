@@ -9,7 +9,7 @@ import {
   GROUND_COLORS, WATER, TONE, LIGHT_K,
   hash01, valueNoise, meadowNoise, slopeLight, cornerSlope, softSlope, slopeOfHeights, vertexColor, waterColor, kindColors,
   parseHex, temperateSnowKind, drawVectorGround,
-} from '../js/renderer/svg/groundSvg.js';
+} from '../js/renderer/svg/infrastructure/groundSvg.js';
 
 /** Minimal recording 2D context for the draw call. */
 function mockCtx() {

@@ -10,7 +10,7 @@
  *  - unk5u (3 bit counter) -> building.ageTick; age (0..63) -> building.age. Houses are always "constructed" (TT places
  *    finished houses), so the construction animation phase is skipped.
  *  - age >= 40: removal if rand16 <= 16 (OpenLoco removes the building and lets the town re-grow). Replacement is done in
- *    place here (new variant, age 0, same level) so hand-built (Moscow) districts do not vanish.
+ *    place here (new variant, age 0, same level) so hand-built districts do not vanish.
  *  - producedCargoType/producedQuantity -> passengers = HOUSE_POP[level]/3 per month, mail = pop/15 per month; the
  *    quantity Q (byte) is derived so the expected production of the original randArr formula (amount = r/4+1 for r < Q)
  *    matches those monthly figures (11.4 tile ticks per house per month).

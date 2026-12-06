@@ -10,7 +10,7 @@ describe('giant screenshot plan', () => {
     expect(p.width).toBeLessThanOrEqual(GIANT_MAX_SIDE);
   });
 
-  test('Moscow-sized map is scaled down to fit the cap', () => {
+  test('Very large map is scaled down to fit the cap', () => {
     const p = giantShotPlan({ mapW: 457, mapH: 663, maxHeight: 8 });
     expect(p.zoom).toBeLessThan(1);
     expect(p.zoom).toBeGreaterThan(0.1);

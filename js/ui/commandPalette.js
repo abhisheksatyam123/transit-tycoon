@@ -3,6 +3,7 @@
  * Never mutates simulation state directly; all actions delegate to existing `app` hooks.
  */
 import { el, clear } from './dom.js';
+import { money } from './format.js';
 import { CITY_BUILDINGS } from '../config/cityBuildings.js';
 import { visibleMinimapLenses, MINIMAP_LENS_LABELS } from './minimapLenses.js';
 import { buildAnalyticsCsv, buildAnalyticsJsonReport, downloadTextFile } from './analyticsExport.js';
@@ -29,12 +30,16 @@ const LENS_KEYWORDS = {
 };
 
 /**
- * Open a named window via `app.open` (or `app.openWindow` fallback).
+ * Open a named window via `app.open` (or `app.openWindow` fallback), and unshade if already open.
  * @param {any} app
  * @param {string} windowId
  */
 function openAppWindow(app, windowId) {
   if (!app) return;
+  const existing = app.wm?.windows?.get?.(windowId);
+  if (existing?.shaded && typeof existing.setShaded === 'function') {
+    existing.setShaded(false);
+  }
   if (typeof app.open === 'function') app.open(windowId);
   else if (typeof app.openWindow === 'function') app.openWindow(windowId);
 }
@@ -105,6 +110,96 @@ export function collectCommandPaletteItems(app) {
       run: () => openAppWindow(app, w.id),
     });
   }
+
+  // 1b. Core Build Tools & Workflows
+  items.push(
+    {
+      id: 'tool:roadBuilder',
+      category: 'Tool',
+      title: 'Road Builder',
+      subtitle: 'Build streets, highways, bridges, tunnels, curves & roundabouts',
+      keywords: ['tool', 'build', 'road', 'roads', 'street', 'highway', 'bridge', 'curved', 'curve', 'tunnel', 'roundabout', 'interchange', 'grid', 'lanes', 'builder'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'road') {
+          app.setTool('road');
+        }
+        openAppWindow(app, 'roadBuilder');
+      },
+    },
+    {
+      id: 'tool:railBuilder',
+      category: 'Tool',
+      title: 'Rail Builder',
+      subtitle: 'Build rail, electric, monorail & maglev tracks, bridges, tunnels & curves',
+      keywords: ['tool', 'build', 'rail', 'track', 'tracks', 'train', 'railway', 'electric', 'monorail', 'maglev', 'bridge', 'curved', 'curve', 'tunnel', 'signal', 'builder'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'rail') {
+          app.setTool('rail');
+        }
+        openAppWindow(app, 'railBuilder');
+      },
+    },
+    {
+      id: 'tool:undoLastBuild',
+      category: 'Tool',
+      title: 'Undo Last Build',
+      subtitle: 'Revert the last road, rail, or prefab build (Ctrl+Z)',
+      keywords: ['undo', 'revert', 'back', 'ctrl+z', 'cancel', 'refund', 'last', 'build'],
+      run: () => {
+        const fn = app?.game?.undoLastBuild;
+        if (typeof fn !== 'function') {
+          app?.toast?.('Undo build is unavailable', 'warn');
+          return;
+        }
+        try {
+          const res = fn.call(app.game);
+          if (res?.ok) {
+            const refund = Number.isFinite(res.refunded) && res.refunded > 0
+              ? ` (+${money(res.refunded)})`
+              : '';
+            app?.toast?.(`Undid ${res.label || 'last build'}${refund}`, 'good');
+          } else {
+            app?.toast?.(res?.error || 'Nothing to undo', 'warn');
+          }
+        } catch (err) {
+          app?.toast?.(err?.message || 'Could not undo last build', 'warn');
+        }
+      },
+    },
+    {
+      id: 'tool:junctionInspector',
+      category: 'Tool',
+      title: 'Junction Inspector',
+      subtitle: 'Inspect intersections, tune signal phases, protected lefts & turn rules',
+      keywords: ['tool', 'junction', 'intersection', 'inspector', 'lights', 'signals', 'turns', 'phases', 'roundabout', 'green-wave'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'junctionInspector') {
+          app.setTool('junctionInspector');
+        }
+      },
+    },
+    {
+      id: 'tool:routeWizard',
+      category: 'Tool',
+      title: 'Quick Route Wizard',
+      subtitle: 'Set up a bus, truck, or train route in one guided flow',
+      keywords: ['tool', 'route', 'line', 'bus line', 'train line', 'orders', 'launch', 'wizard', 'bus', 'truck', 'train', 'quick'],
+      run: () => openAppWindow(app, 'routeWizard'),
+    },
+    {
+      id: 'tool:buildingCatalog',
+      category: 'Tool',
+      title: 'City Building Catalog',
+      subtitle: 'Browse and place civic services, utilities, culture & housing',
+      keywords: ['tool', 'build', 'building', 'buildings', 'catalog', 'city', 'civic', 'stadium', 'solar', 'fire station', 'police', 'university', 'hotel', 'hospital', 'utilities', 'services', 'culture'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'cityBuilding') {
+          app.setTool('cityBuilding');
+        }
+        openAppWindow(app, 'buildingCatalog');
+      },
+    },
+  );
 
   // 2. Minimap Lenses
   const lenses = visibleMinimapLenses(); // metro lens only while its feature flag is on
@@ -453,7 +548,7 @@ export function createCommandPalette(app, hostEl = null) {
 
   const input = /** @type {HTMLInputElement} */ (el('input.cmd-palette-input', {
     type: 'text',
-    placeholder: 'Search windows, actions, lenses, buildings, towns, stations…',
+    placeholder: 'Search windows, tools, actions, lenses, buildings, towns, stations…',
     'aria-label': 'Search commands',
     autocomplete: 'off',
   }));

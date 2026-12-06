@@ -2,8 +2,7 @@
  * Save/load: the whole game is the JSON-serialisable `state` object.
  */
 import { SAVE_VERSION } from './constants.js';
-import { LM3D, moscowLoaded } from './scenarios/moscowRegistry.js';
-import { ensureGoals } from './goals.js';
+import { SCENARIO_IDS } from './scenarios/index.js';
 
 /** Yield to the caller every this many tiles / cars (the driver decides whether to yield to the event loop). */
 const TILE_CHUNK = 1024;
@@ -15,7 +14,7 @@ const SAVE_CHUNK_CHARS = 512 * 1024;
 
 /**
  * Serialise state to a JSON string (synchronous: one run of the shared generator, see serializeStateSteps).
- * Random worlds keep the classic format (byte-identical). Scenario (real-map) saves pack the
+ * Random worlds keep the classic format (byte-identical). Saves with `state.scenario` set pack the
  * big arrays: tiles become a dictionary of distinct tile JSONs + run-length coded indices.
  * Saves never contain `traffic` (private-car simulation removed): a loaded old save drops it (migrate).
  * @param {object} state
@@ -462,14 +461,7 @@ function migrate(state) {
   state.news ??= [];
   state.depots ??= [];
   state.company.negativeMonths ??= 0;
-  if (state.scenario === 'moscow' && !Array.isArray(state.map.lm3dOverlays)) { // draw Moscow monuments added after this save was written
-    if (!moscowLoaded()) throw new Error('Moscow data not loaded: await loadMoscowData() before loading this save');
-    state.map.lm3dOverlays = Object.values(LM3D)
-      .filter((e) => !e.tiles?.length && Array.isArray(e.front) && Number.isInteger(e.front[0]) && Number.isInteger(e.front[1])
-        && e.front[0] >= 0 && e.front[1] >= 0 && e.front[0] < state.map.width && e.front[1] < state.map.height)
-      .map((e) => ({ id: e.id, x: e.front[0], y: e.front[1] }));
-  }
-  ensureGoals(state);
+  if (state.scenario && state.scenario !== 'random' && !SCENARIO_IDS.includes(state.scenario)) throw new Error('Unsupported save: city scenarios (' + state.scenario + ') were removed from the game');
   // curveLimit is NO_LIMIT (Infinity) on a straight path (loco/trainRealistic.js); JSON.stringify
   // writes Infinity as null, so restore it here instead of leaving null for numeric readers.
   if (Array.isArray(state.vehicles)) {

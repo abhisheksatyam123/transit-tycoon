@@ -1,3 +1,4 @@
+import { buildViaduct } from './viaduct.js';
 import { isTropic } from './climate.js';
 /**
  * Game: composes the simulation modules. Owns `state` (plain JSON), the seeded RNG,
@@ -25,14 +26,17 @@ import { buildLine, demolish, convertRoad } from './cmdTrack.js';
 import { planAutoTunnel as planAutoTunnelCmd } from './cmdTrack.js';
 import { convertRail } from './cmdElectrify.js';
 import { buildSignal, removeSignal, convertSignal } from './signals.js';
-import { buildSignalRun } from './signalRun.js';
+import { buildSignalRun, buildSignalSection as buildSignalSectionCmd, traceRailSection } from './signalRun.js';
 import { cycleSignalType, flipSignal } from './pathSignals.js';
 import { toggleOneWay } from './cmdOneWay.js';
 import { terraform, estimateTerraform, planTerraform, TERRA_ERR } from './cmdTerraform.js';
+import { changeWater, estimateWater } from './cmdWater.js';
+import { featureOn } from '../config/features.js';
 import { levelSpec, unionArea } from './levelRoad.js';
 import { foundTown, fundIndustry, estimateFound } from './cmdFound.js';
 import { buildDepot, buildRailStation, buildRoadStop, moveStationSign } from './cmdStation.js';
 import { buildAirport } from './cmdAirport.js';
+import { planLevelFootprint } from './levelFootprint.js';
 import { buildDock, buildShipDepot, buildBuoy } from './cmdShip.js';
 import { buildRailWaypoint, buildRoadWaypoint } from './cmdWaypoint.js';
 import { buildCanal, buildLock } from './cmdCanal.js';
@@ -48,21 +52,21 @@ import { findStation, findVehicle } from './state.js';
 import { notify } from './news.js';
 import { listModels, stationsNear, tileInfo } from './queries.js';
 import { parseState, serializeState, serializeStateAsync } from './save.js';
-import { featureOn } from '../config/features.js';
-import { moscowLoaded, loadMoscowDataFor } from './scenarios/moscowRegistry.js';
-import { buildScenario } from './scenarios/index.js';
-import { initGoals, goalSnapshot } from './goals.js';
 import { randomGoalSnapshot } from './randomGoals.js';
 import { tick as locoTick } from './loco/gameLoop.js';
 import { setSetting, getSetting, DEFAULT_SETTINGS } from './settings.js';
 import { createObjective } from './objective.js';
-import { SCENARIOS } from './scenarios/index.js';
+import { SCENARIOS, SCENARIO_IDS } from './scenarios/index.js';
+import { buildStressWorld } from './scenarios/stress.js';
 import { setCompanyColour } from './companyColour.js';
 import { acceptContract as acceptContractCmd, listContracts as listContractsOf } from './contracts.js';
 import { upgradeHighway as upgradeHighwayCmd, buildRoundabout as buildRoundaboutCmd, buildInterchange as buildInterchangeCmd, setIntersectionControl as setIntersectionControlCmd } from './trafficInfra.js';
-import { configureTrafficLight as configureTrafficLightCmd, syncTrafficLightCorridor as syncTrafficLightCorridorCmd, getJunctionInfo as getJunctionInfoOf } from './trafficSignals.js';
-import { buildRoundaboutSized as buildRoundaboutSizedCmd, buildCloverleafInterchange as buildCloverleafInterchangeCmd, buildTrumpetInterchange as buildTrumpetInterchangeCmd } from './trafficPrefabs.js';
+import { configureTrafficLight as configureTrafficLightCmd, syncTrafficLightCorridor as syncTrafficLightCorridorCmd, getJunctionInfo as getJunctionInfoOf, setKeepClear as setKeepClearCmd } from './trafficSignals.js';
+import { buildRoundaboutSized as buildRoundaboutSizedCmd, buildSpiralRoundabout as buildSpiralRoundaboutCmd, buildCloverleafInterchange as buildCloverleafInterchangeCmd, buildTrumpetInterchange as buildTrumpetInterchangeCmd } from './trafficPrefabs.js';
+import { buildRoadGrid as buildRoadGridCmd, gridTiles } from './roadGrid.js';
+import { planRctPiece as planRctPieceCmd, placeRctPiece as placeRctPieceCmd, undoRctPiece as undoRctPieceCmd } from './rctBuilder.js';
 import { sandboxPlan } from './buildPreview.js';
+import { planPaste as planBlueprintPaste, pasteBlueprint as pasteBlueprintCmd } from './blueprint.js';
 import { captureTileRegion, recordBuildUndo, undoLastBuild as undoLastBuildCmd, getUndoHistory as getUndoHistoryOf } from './buildUndo.js';
 import { linePath } from './network.js';
 import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, adjustRoadLanes as adjustRoadLanesCmd, setTurnRestriction as setTurnRestrictionCmd } from './laneControl.js';
@@ -87,24 +91,6 @@ import { switchCompany as switchCompanyCheat, activeCompanyId as activeCompanyId
 import { setAutoreplace, setAutoreplaceWhenOld, setGroupAutoreplace, clearGroupAutoreplace, setGroupAutoreplaceWhenOld, autoreplaceWhenOldState, setGroupKeepLength, keepLengthState } from './autoreplace.js';
 import { massAutoreplace } from './autorenew.js';
 import * as gcmd from './cmdGroup.js';
-
-
-/**
- * Build a named real-map scenario onto a freshly created game.
- * @param {Game} game
- * @param {{scenario:string,startYear:number}} o resolved options
- * @returns {Game}
- */
-function createScenarioGame(game, o) {
-  const s = game.state;
-  s.scenario = o.scenario;
-  // variant (Moscow only): 'transit' = public transport only (no metro or trams)
-  const report = buildScenario(o.scenario, game, undefined, o.variant ? { variant: o.variant } : undefined);
-  s.scenarioLog = report.log;
-  const how = s.scenarioVariant === 'transit' || !featureOn('metro') ? 'by bus' : 'by metro and bus';
-  notify(game.ctx, `Welcome to ${o.scenario}! ${s.company.name} was founded in ${o.startYear}. Connect the districts ${how}.`, 'good', undefined, undefined, 'general');
-  return game;
-}
 
 
 /**
@@ -196,7 +182,11 @@ export class Game {
    * @param {{seed?:number|string,width?:number,height?:number,startYear?:number,townCount?:number,industryCount?:number}} [opts]
    */
   static create(opts = {}) {
-    const o = { ...MAP_DEFAULTS, ...opts };
+    const sc0 = opts.scenario && opts.scenario !== 'random' ? SCENARIOS.find((c) => c.id === opts.scenario) : null;
+    if (opts.scenario && opts.scenario !== 'random' && !sc0) throw new Error('Unknown scenario: ' + opts.scenario);
+    const st0 = sc0 && sc0.stress ? sc0.stress : null;
+    const o = { ...MAP_DEFAULTS, ...(st0 ? { seed: st0.seed } : {}), ...opts, ...(st0 ? { width: st0.size, height: st0.size, townCount: Math.max(8, Math.round(st0.size * st0.size / 1200)), industryCount: Math.max(18, Math.round(st0.size * st0.size / 800)) } : {}) };
+    if (st0) o.settings = { maxRoadVeh: 100000, maxTrains: 100000, maxAircraft: 100000, maxShips: 100000, ...(opts.settings || {}) };
     const state = {
       version: SAVE_VERSION, seed: o.seed, rngState: hashSeed(o.seed), tick: 0, dayCounter: 0,
       date: { year: o.startYear, month: 0, day: 1 },
@@ -207,11 +197,6 @@ export class Game {
     const game = new Game(state);
     if (o.maxLoan > 0) state.company.maxLoan = Math.max(state.company.loan, Math.floor(o.maxLoan));
     if (o.editor) return createEditorGame(game, o);
-    if (o.scenario && o.scenario !== 'random') {
-      createScenarioGame(game, o);
-      applyOptions(game, o);
-      return game;
-    }
     // T29 opt-in settings must be set before generation (they change what the generator places)
     for (const k of ['extraIndustries', 'farmFields', 'buildingEras', 'spawnPrimaryIndustryOnly', 'townRoadTurns']) if (o.settings && o.settings[k]) setSetting(state, k, true);
     // snowRespread defaults to true: an explicit boolean (incl. false) is honoured, absent keeps the default
@@ -239,19 +224,23 @@ export class Game {
     recomputeAllAcceptance(state);
     notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     applyOptions(game, o);
+    if (st0) {
+      state.scenario = sc0.id;
+      const res = buildStressWorld(game, { size: st0.size, vehicles: st0.vehicles, progress: o.progress });
+      game.stressFocus = res.focus; // transient: the UI centres the camera here
+    }
     return game;
   }
 
   /** @param {string|object} json */
   static deserialize(json) {
     const state = parseState(json);
-    if (state.scenario === 'moscow' && !moscowLoaded()) throw new Error('Moscow data not loaded: await loadMoscowData() before loading a Moscow save');
+    if (state.scenario && state.scenario !== 'random' && !SCENARIO_IDS.includes(state.scenario)) throw new Error('Unsupported save: city scenarios (' + state.scenario + ') were removed from the game');
     return new Game(state);
   }
 
-  /** Async load: fetches the Moscow data chunk first when the save needs it (browser), then deserializes. */
+  /** Async load (kept async for callers), then deserializes. */
   static async deserializeAsync(json) {
-    await loadMoscowDataFor(json);
     return Game.deserialize(json);
   }
 
@@ -271,7 +260,7 @@ export class Game {
   addCash(amount) { return moneyCheat(this.ctx.state, amount); }
   clearDebt() { return clearDebtCheat(this.ctx.state); }
   acquireCompany(rivalId) { return acquireCompanyCheat(this.ctx, rivalId); }
-  goals() { return this.state.scenario ? goalSnapshot(this.state) : randomGoalSnapshot(this.ctx); }
+  goals() { return randomGoalSnapshot(this.ctx); }
 
   /** Scenario editor: leave editor mode and start the company (see scenarioEditor.js). */
   playScenario() {
@@ -312,9 +301,13 @@ export class Game {
   }
 
   // ---- commands ----
-  buildRail(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, opts), x0, y0, x1, y1); }
+  buildRail(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Rail', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, opts), x0, y0, x1, y1));
+  }
   /** Player rail tunnel between two portals on a straight line (see cmdTrack buildTunnel). */
-  buildTunnel(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1); }
+  buildTunnel(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Rail Tunnel', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1));
+  }
   /** Player road tunnel (straight, same as rail). */
   buildRoadTunnel(x0, y0, x1, y1, opts) {
     return this._withUndo('Build Road Tunnel', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), tunnel: true }), x0, y0, x1, y1));
@@ -324,13 +317,52 @@ export class Game {
     return this._withUndo('Build Road Bridge', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
   }
   /** Player rail valley bridge between two heads on a straight line (see cmdTrack buildLandBridge). */
-  buildLandBridge(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1); }
+  buildLandBridge(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Rail Bridge', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
+  }
+  /** Viaduct: straight elevated deck at 1..4 levels above the highest ground under it (simulation/viaduct.js). */
+  buildViaduct(x0, y0, x1, y1, opts) {
+    return this._withUndo('Build Viaduct', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildViaduct(this.state, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
+  }
   buildTram(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'tram', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
   buildRoad(x0, y0, x1, y1, opts) {
     return this._withUndo('Build Road', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
   }
+  /** Build a multi-block city street grid across [x0..x1] x [y0..y1] (Trafficity-style; roadGrid.js). */
+  /** Plan a RollerCoaster-Tycoon-style sequential piece (straight, curved bridge, ramp, overpass). */
+  planRctPiece(cursor, pieceId, opts) {
+    return planRctPieceCmd(this.state, cursor, pieceId, opts || {});
+  }
+  /** Place a RollerCoaster-Tycoon-style sequential piece and advance the construction cursor. */
+  placeRctPiece(cursor, pieceId, opts) {
+    const res = placeRctPieceCmd(this.ctx, cursor, pieceId, opts || {});
+    if (res && res.ok && res.undoRecord && res.undoRecord.snaps.length) {
+      const W = this.state.map.width;
+      const pts = res.undoRecord.snaps.map((sn) => ({ x: sn.idx % W, y: Math.floor(sn.idx / W) }));
+      return withPathArea(res, pts);
+    }
+    return res;
+  }
+  /** Undo the last RollerCoaster-Tycoon-style sequential piece (Backspace). */
+  undoRctPiece(undoRecord) {
+    const pts = undoRecord && undoRecord.snaps
+      ? undoRecord.snaps.map((sn) => ({ x: sn.idx % this.state.map.width, y: Math.floor(sn.idx / this.state.map.width) }))
+      : [];
+    const res = undoRctPieceCmd(this.ctx, undoRecord);
+    return pts.length ? withPathArea(res, pts) : res;
+  }
+  /** Blueprint dry run: the rotated layout placed at (x,y) (blueprint.js planPaste). */
+  planBlueprint(bp, x, y, rot) { return planBlueprintPaste(this.state, bp, x, y, rot); }
+  /** Paste a blueprint as one undoable action (blueprint.js pasteBlueprint). */
+  pasteBlueprint(bp, x, y, rot, opts) { return pasteBlueprintCmd(this, bp, x, y, rot, opts || {}); }
+  buildRoadGrid(x0, y0, x1, y1, opts) {
+    const coords = gridTiles(x0, y0, x1, y1, opts && opts.spacing);
+    return this._withUndo('Build Road Grid', coords, opts, () => buildRoadGridCmd(this.ctx, x0, y0, x1, y1, opts || {}));
+  }
   /** Build along an explicit 4-connected tile path (opts.loop = closed ring); see shapes.js. */
-  buildRailPath(path, opts) { return withPathArea(buildLine(this.ctx, 'rail', 0, 0, 0, 0, { ...(opts || {}), path }), path); }
+  buildRailPath(path, opts) {
+    return this._withUndo('Build Rail Path', Array.isArray(path) ? path : [], opts, () => withPathArea(buildLine(this.ctx, 'rail', 0, 0, 0, 0, { ...(opts || {}), path }), path));
+  }
   /** Build a road along a shape path. opts: { highway?: boolean } */
   buildRoadPath(path, opts) {
     if (opts && opts.levelGround) return this._buildRoadPathLevel(path, opts);
@@ -369,6 +401,8 @@ export class Game {
   buildSignal(x, y, opts) { return buildSignal(this.ctx, x, y, opts); }
   /** Drag signals along a run of tiles (signalRun.js): build every opts.spacing tiles, or opts.remove all. */
   buildSignalRun(tiles, opts) { return buildSignalRun(this.ctx, tiles, opts); }
+  /** Auto signals along the whole rail section under (x,y) (signalRun.js buildSignalSection; undoable). */
+  buildSignalSection(x, y, opts) { return this._withUndo('Auto signals', traceRailSection(this.state, x, y), opts, () => buildSignalSectionCmd(this.ctx, x, y, opts || {})); }
   /** One-way road toggle on a straight road tile (T42): two-way -> +axis -> -axis -> two-way. */
   toggleOneWay(x, y, opts) { return toggleOneWay(this.ctx, x, y, opts); }
   /** Cycle an existing signal's kind: block -> oneway -> path -> block (T3c). */
@@ -379,6 +413,12 @@ export class Game {
   convertSignal(x, y, type, opts) { return convertSignal(this.ctx, x, y, type, opts); }
   /** Terraform: op 'raise'|'lower'|'level'|'plant' over rect {x0,y0,x1,y1}. */
   terraform(op, rect, opts) { return terraform(this.ctx, op, rect, opts); }
+  /** Raise/lower water to `level` over the basin at rect (feature waterLevels). opts.dryRun = check only. */
+  water(op, level, rect, opts) {
+    if (!featureOn('waterLevels')) return { ok: false, error: 'Water levels are not available yet' };
+    return changeWater(this.ctx, op, level, rect, opts);
+  }
+  estimateWater(op, level, rect) { return featureOn('waterLevels') ? estimateWater(this.state, op, level, rect) : { ok: false, cost: 0, tiles: 0, error: 'Water levels are not available yet' }; }
   estimateTerraform(op, rect, opts) { return estimateTerraform(this.state, op, rect, opts); }
   planTerraform(op, rect, opts) { return planTerraform(this.state, op, rect, opts); }
   /** Found a town at tile (x,y) (OpenTTD CMD_FOUND_TOWN). Charges COSTS.foundTown; opts.dryRun = check only. */
@@ -617,12 +657,17 @@ export class Game {
 
   configureTrafficLight(x, y, opts) { return configureTrafficLightCmd(this.state, x, y, opts); }
   syncTrafficLightCorridor(x, y, opts) { return syncTrafficLightCorridorCmd(this.state, x, y, opts); }
+  setKeepClear(x, y, enabled) { return setKeepClearCmd(this.state, x, y, enabled); }
   getJunctionInfo(x, y) { return getJunctionInfoOf(this.state, x, y); }
   buildRoundaboutSized(cx, cy, size = 3, opts) {
     const r = size === 5 ? 4 : 2;
     // dry run = the real prefab on a shadow state (plan + real validation/cost); the prefab takes no opts
     if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, r), (_c, st) => buildRoundaboutSizedCmd(st, st.company, cx, cy, size));
     return this._withUndo(`Roundabout (${size}x${size})`, this._rectCoords(cx, cy, r), opts, () => buildRoundaboutSizedCmd(this.state, this.state.company, cx, cy, size));
+  }
+  buildSpiralRoundabout(cx, cy, opts) {
+    if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 4), (_c, st) => buildSpiralRoundaboutCmd(st, st.company, cx, cy));
+    return this._withUndo('Spiral Roundabout (5x5)', this._rectCoords(cx, cy, 4), opts, () => buildSpiralRoundaboutCmd(this.state, this.state.company, cx, cy));
   }
   buildCloverleafInterchange(cx, cy, opts) {
     if (opts && opts.dryRun) return sandboxPlan(this.state, this._rectCoords(cx, cy, 4), (_c, st) => buildCloverleafInterchangeCmd(st, st.company, cx, cy));
@@ -652,16 +697,19 @@ export class Game {
   }
   setTurnRestriction(x, y, approachDir, allowedMask) { return setTurnRestrictionCmd(this.state, x, y, approachDir, allowedMask); }
   undoLastBuild() { return undoLastBuildCmd(this.state, this.state.company); }
+  undo() { return this.undoLastBuild(); }
   getUndoHistory() { return getUndoHistoryOf(this.state); }
   computeEnvironmentMap() { return computeEnvironmentMapOf(this.state); }
   getTownEnvironmentReport(town) { return getTownEnvironmentReportOf(this.state, town); }
 
-  validateBuildingPlacement(buildingId, cx, cy, rot = 0) {
-    return validateBuildingPlacementOf(this.state, buildingId, cx, cy, rot);
+  validateBuildingPlacement(buildingId, cx, cy, rot = 0, opts = null) {
+    return validateBuildingPlacementOf(this.state, buildingId, cx, cy, rot, opts);
   }
   placeCityBuilding(buildingId, cx, cy, rot = 0, opts = {}) {
     const spec = CITY_BUILDING_BY_ID[buildingId];
-    const fp = spec ? rotatedFootprint(spec, cx, cy, rot).tiles : [{ x: cx, y: cy }];
+    let fp = spec ? rotatedFootprint(spec, cx, cy, rot).tiles : [{ x: cx, y: cy }];
+    // levelGround: the undo area also covers the neighbours the level cascade moves (levelFootprint.js)
+    if (opts && opts.levelGround) fp = [...fp, ...planLevelFootprint(this.state, fp).changes.map((c) => ({ x: c.x, y: c.y }))];
     return this._withUndo(`Build ${spec ? spec.name : buildingId}`, fp, opts, () =>
       placeCityBuildingCmd(this.state, this.state.company, buildingId, cx, cy, rot, opts)
     );

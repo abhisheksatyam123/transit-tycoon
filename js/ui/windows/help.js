@@ -47,13 +47,12 @@ function keysFor(hk) {
   ];
 }
 
-const MOSCOW_GOALS = 'In Moscow, staged goals pay bonuses: a first route, busy months, serving six districts and the landmarks, a Kremlin–VDNKh link, and a company value of $8M. Each one unlocks the next.';
 /** Generic goals text; the Goals window key follows the current binding. */
 const genericGoals = (hk) => `The Goals window (${kl(hk, 'win:goals')}) shows your company objective and its progress; reach it before the deadline.`;
 
-/** Goals step text for the running game (Moscow staged goals only in the Moscow scenario). */
+/** Goals step text for the running game. */
 function goalsText(app, hk) {
-  return app.game && app.game.state && app.game.state.scenario === 'moscow' ? MOSCOW_GOALS : genericGoals(hk);
+  return genericGoals(hk);
 }
 
 /**

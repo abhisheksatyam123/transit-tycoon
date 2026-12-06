@@ -1,5 +1,5 @@
 /**
- * Road / rail / tram never go under landmarks, city buildings or the company HQ (task 2026-12-01-pushkin-diag-artifacts:
+ * Road / rail / tram never go under city buildings or the company HQ (task 2026-12-01-pushkin-diag-artifacts:
  * a diagonal road beside the Pushkin monument was laid under the neighbouring city buildings and drawn through them).
  */
 import { test, expect, describe } from 'bun:test';
@@ -8,13 +8,12 @@ import { canAddBits, ERR } from '../js/simulation/trackRules.js';
 import { diagPath } from '../js/simulation/shapes.js';
 
 const BLOCKERS = [
-  ['landmark', { type: 'landmark', id: 'r7d_pushkin' }, ERR.landmark],
   ['city building', { type: 'city', id: 7, kind: 'school' }, ERR.building],
   ['company HQ', { type: 'hq', owner: null, dx: 0, dy: 0 }, ERR.hq],
   ['unknown building type', { type: 'monument' }, ERR.building],
 ];
 
-describe('track and road are refused on landmark / city / HQ tiles', () => {
+describe('track and road are refused on city / HQ tiles', () => {
   for (const [name, building, err] of BLOCKERS) {
     test(`${name}: canAddBits refuses road, rail and tram`, () => {
       const tile = { terrain: 'grass', road: 0, rail: 0, building: { ...building } };
@@ -40,7 +39,7 @@ describe('track and road are refused on landmark / city / HQ tiles', () => {
 
   test('a diagonal past the building (not onto it) still builds', () => {
     const g = flatGame();
-    g.tile(14, 20).building = { type: 'landmark', id: 'x' };
+    g.tile(14, 20).building = { type: 'hq' };
     const res = g.buildRoadPath(diagPath(10, 16, 13, 19));
     expect(res.ok).toBe(true);
     expect(g.tile(14, 20).road | 0).toBe(0);

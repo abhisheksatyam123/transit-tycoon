@@ -4,9 +4,34 @@
  * TT_HOST env binds a specific interface, default 0.0.0.0 = all interfaces; e.g. TT_HOST=100.105.86.72 for Tailscale-only).
  */
 import { join, normalize, extname } from 'node:path';
+import { appendFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 
 const ROOT = import.meta.dir;
 const PORT = Number(process.env.PORT) || 5173;
+/**
+ * Frontend telemetry sink (same contract as tools/serve-dist.js): POST appends JSON lines to
+ * .host/telemetry.ndjson; GET /telemetry?n=50 returns the last n records.
+ */
+async function telemetry(req, dir) {
+  const file = join(dir, 'telemetry.ndjson');
+  if (req.method === 'POST') {
+    const text = await req.text();
+    if (text.length > 64 * 1024) return new Response('Too large', { status: 413 });
+    let body;
+    try { body = JSON.parse(text); } catch { return new Response('Bad JSON', { status: 400 }); }
+    const at = new Date().toISOString(), ua = (req.headers.get('user-agent') || '').slice(0, 120);
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(file, (Array.isArray(body) ? body : [body]).slice(0, 20).map((r) => JSON.stringify({ at, ua, ...r })).join('\n') + '\n');
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (req.method === 'GET') {
+    const n = Math.min(500, Math.max(1, Number(new URL(req.url).searchParams.get('n')) || 50));
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+    return Response.json(lines.slice(-n).map((l) => JSON.parse(l)), { headers: { 'Cache-Control': 'no-store' } });
+  }
+  return new Response('Method not allowed', { status: 405 });
+}
+
 /** Bind address: TT_HOST env, default 0.0.0.0 (localhost + LAN/Tailscale). */
 const HOST = process.env.TT_HOST || '0.0.0.0';
 
@@ -57,6 +82,7 @@ const server = Bun.serve({
   hostname: HOST,
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/telemetry') return telemetry(req, join(ROOT, '.host'));
     const path = resolvePath(url.pathname);
     if (!path) return new Response('Forbidden', { status: 403 });
     const file = Bun.file(path);

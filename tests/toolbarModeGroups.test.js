@@ -9,7 +9,7 @@ import { TOOL_BUTTONS, TOOL_GROUPS, TOOL_SECTIONS, TOP_TOOLS } from '../js/ui/to
 const group = (id) => TOOL_GROUPS.find((g) => g[0] === id);
 const MODE = {
   rail: ['rail', 'station', 'railDepot', 'signal', 'electrify', 'waypoint'],
-  road: ['road', 'busStop', 'truckStop', 'tramStop', 'roadDepot', 'busTerminal', 'truckTerminal', 'roadWaypoint', 'oneWay', 'tram', 'highway',
+  road: ['road', 'busStop', 'truckStop', 'tramStop', 'roadDepot', 'busTerminal', 'truckTerminal', 'roadWaypoint', 'oneWay', 'blueprint', 'tram', 'highway',
     'addLane', 'removeLane', 'roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector'],
   water: ['dock', 'shipDepot', 'buoy', 'canal', 'lock'],
   air: ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation'],

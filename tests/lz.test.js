@@ -1,4 +1,3 @@
-import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { test, expect } from 'bun:test';
 import { compress, decompress } from '../js/ui/lz.js';
 import { Game } from '../js/simulation/game.js';
@@ -43,8 +42,8 @@ test('random strings round-trip', () => {
   expect(decompress(compress(aaa))).toBe(aaa);
 });
 
-test('real Moscow save round-trip', () => {
-  const g = Game.create({ scenario: 'moscow', seed: 1 });
+test('real game save round-trip', () => {
+  const g = Game.create({ seed: 1 });
   for (let i = 0; i < 600; i++) g.step();
   const s = g.serialize();
   const t0 = performance.now();
@@ -52,7 +51,7 @@ test('real Moscow save round-trip', () => {
   const t1 = performance.now();
   const back = decompress(c);
   const t2 = performance.now();
-  console.log(`moscow save: ${s.length} chars -> ${c.length} chars; compress ${(t1 - t0).toFixed(0)} ms, decompress ${(t2 - t1).toFixed(0)} ms`);
+  console.log(`save: ${s.length} chars -> ${c.length} chars; compress ${(t1 - t0).toFixed(0)} ms, decompress ${(t2 - t1).toFixed(0)} ms`);
   expect(back === s).toBe(true);
   expect(c.length).toBeLessThan(2_000_000);
   expect(noLoneSurrogates(c)).toBe(true);

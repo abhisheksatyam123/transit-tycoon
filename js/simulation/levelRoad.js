@@ -7,6 +7,8 @@
  * opts.tiles) keeps every other tile within one level of its neighbours.
  */
 
+import { pickLevelHeight } from './levelFootprint.js';
+
 /**
  * Tiles to pin and the target height for levelling under `path`, or null when the path is empty.
  * @param {{width:number,height:number,tiles:any[]}} map
@@ -16,7 +18,7 @@
 export function levelSpec(map, path) {
   if (!map || !Array.isArray(path) || !path.length) return null;
   const W = map.width, H = map.height;
-  const seen = new Set(), tiles = [], hs = [];
+  const seen = new Set(), tiles = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const p of path) {
     if (!p) continue;
@@ -27,31 +29,14 @@ export function levelSpec(map, path) {
       if (seen.has(i)) continue;
       seen.add(i);
       tiles.push({ x, y });
-      hs.push(map.tiles[i].height | 0);
       if (x < x0) x0 = x; if (x > x1) x1 = x;
       if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
   }
   if (!tiles.length) return null;
-  // tiles whose height cannot change (shore, buildings): when they all share one height, level to it, so a
-  // circle beside a lake or round a building can still be levelled
-  const fixedH = new Set();
-  for (const t of tiles) if (fixedTile(map, t.x, t.y)) fixedH.add(map.tiles[t.y * W + t.x].height | 0);
-  hs.sort((a, b) => a - b);
-  // else the lower median: on an even split prefer cutting down over filling up (the cap refuses raising, never lowering)
-  const height = fixedH.size === 1 ? [...fixedH][0] : hs[(hs.length - 1) >> 1];
+  // fixed tiles (shore, buildings) sharing one height win, so a circle beside a lake can still be levelled
+  const height = pickLevelHeight(map, tiles, { honourFixed: true });
   return { tiles, height, rect: { x0, y0, x1, y1 } };
-}
-
-/** True when terraforming may never change this tile (cmdTerraform blockReason: water, shore, buildings). */
-function fixedTile(map, x, y) {
-  const W = map.width, H = map.height, t = map.tiles[y * W + x];
-  if (t.terrain === 'water' || t.building) return true;
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    const nx = x + dx, ny = y + dy;
-    if ((dx || dy) && nx >= 0 && ny >= 0 && nx < W && ny < H && map.tiles[ny * W + nx].terrain === 'water') return true;
-  }
-  return false;
 }
 
 /** Union of two {x0,y0,x1,y1} areas (either may be null). */

@@ -41,6 +41,7 @@ export const CONSTRUCTION_HUB_TABS = [
       { id: 'removeLane', label: 'Remove Road Lane (-1)', desc: 'Click or drag along a road: -1 lane per tile, down to 1 lane' },
       { id: 'roundaboutMini', label: 'Mini Roundabout (2x2)', desc: 'Compact city-street 2x2 roundabout' },
       { id: 'roundaboutGrand', label: 'Grand Roundabout (5x5)', desc: 'High-capacity 4-lane highway roundabout' },
+      { id: 'roundaboutSpiral', label: 'Spiral Roundabout (5x5)', desc: 'Multi-lane clockwise spiral roundabout (upgrades existing roundabouts in place)' },
       { id: 'cloverleaf', label: 'Cloverleaf Interchange (7x7)', desc: 'Full 4-loop expressway cloverleaf' },
       { id: 'trumpet', label: 'Trumpet Interchange (5x5)', desc: 'Highway T-junction interchange (R rotates)' },
       { id: 'oneWay', label: 'One-Way Road', desc: 'Direct traffic flow to relieve bottlenecks' },

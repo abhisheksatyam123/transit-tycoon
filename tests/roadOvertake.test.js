@@ -112,12 +112,14 @@ describe('roadOvertake rules', () => {
 });
 
 describe('roadOvertake in a game', () => {
+  // X2: the old 26-tile road only worked because the bus tailgated inside the truck's spacing out of the depot (the overlap
+  // bug); with a proper gap the bus needs a longer straight road, with the stops far apart, to catch up before the stop.
   function roadWorld() {
     const g = flatGame(33);
-    expect(g.buildRoad(20, 24, 50, 24).ok).toBe(true);
-    expect(g.buildRoadStop(40, 24, 'truck').ok).toBe(true);
-    expect(g.buildRoadStop(46, 24, 'truck').ok).toBe(true);
-    expect(g.buildDepot(24, 25, 'road', 1).ok).toBe(true);
+    expect(g.buildRoad(6, 24, 58, 24).ok).toBe(true);
+    expect(g.buildRoadStop(52, 24, 'truck').ok).toBe(true);
+    expect(g.buildRoadStop(57, 24, 'truck').ok).toBe(true);
+    expect(g.buildDepot(8, 25, 'road', 1).ok).toBe(true);
     return g;
   }
   function run(on) {
@@ -127,8 +129,8 @@ describe('roadOvertake in a game', () => {
     const st = (x) => g.state.stations.find((s) => s.tiles.some((t) => t.x === x && t.y === 24));
     const truck = g.buyVehicle(depot.id, { modelId: 'trk_bulk' }).vehicle; // 48 km/h, the slow one (lower id)
     const bus = g.buyVehicle(depot.id, { modelId: 'trk_goods' }).vehicle; // 56 km/h, the fast one
-    expect(g.setOrders(bus.id, [{ stationId: st(46).id, full: false }]).ok).toBe(true);
-    expect(g.setOrders(truck.id, [{ stationId: st(46).id, full: false }]).ok).toBe(true);
+    expect(g.setOrders(bus.id, [{ stationId: st(57).id, full: false }]).ok).toBe(true);
+    expect(g.setOrders(truck.id, [{ stationId: st(57).id, full: false }]).ok).toBe(true);
     expect(g.startVehicle(truck.id).ok).toBe(true);
     expect(g.startVehicle(bus.id).ok).toBe(true); // same tick: the fast one catches the slow one on the open road
     let overtook = false;

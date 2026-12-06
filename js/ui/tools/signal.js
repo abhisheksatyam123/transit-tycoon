@@ -14,6 +14,7 @@ import { signalDefaultDir, SIGNAL_KINDS } from '../../simulation/signals.js';
 import { lTiles } from './geometry.js';
 import { diagPath } from '../../simulation/shapes.js';
 import { getSignalSpacing } from '../signalSpacing.js';
+import { traceRailSection } from '../../simulation/signalRun.js';
 
 /**
  * Tiles of a signal drag from a to b: straight when aligned, a 45-degree staircase when diagonal, else L-shaped.
@@ -26,6 +27,17 @@ export function signalDragTiles(x0, y0, x1, y1) {
   return lTiles(x0, y0, x1, y1);
 }
 
+/** Bounding box {x0,y0,x1,y1} of a result's positions (for the renderer area invalidation); null when none. */
+function positionsArea(res) {
+  if (!res || !res.positions || !res.positions.length) return undefined;
+  const area = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const p of res.positions) {
+    area.x0 = Math.min(area.x0, p.x); area.x1 = Math.max(area.x1, p.x);
+    area.y0 = Math.min(area.y0, p.y); area.y1 = Math.max(area.y1, p.y);
+  }
+  return area;
+}
+
 /** @param {import('../app.js').App} app */
 export function createSignalTool(app) {
   /** Kind used for the next placement (T3c): block (two-way), oneway or path. */
@@ -34,7 +46,7 @@ export function createSignalTool(app) {
   const base = createPlacementTool(app, {
     id: 'signal',
     label: 'Signal',
-    hint: () => 'Click a straight rail tile to place a ' + names[kind] + ' signal (' + money(app.game.buildSignal(0, 0, { dryRun: true }).cost || 0) + '). Drag along track to place one every ' + getSignalSpacing() + ' tiles; Ctrl+drag removes. Key S: next kind (now: ' + names[kind] + '); click a one-way/path signal to reverse it, click again to remove; click a block signal to remove it; Ctrl+click an existing signal to convert it to the selected kind. Esc cancels.',
+    hint: () => 'Click a straight rail tile to place a ' + names[kind] + ' signal (' + money(app.game.buildSignal(0, 0, { dryRun: true }).cost || 0) + '). Drag along track to place one every ' + getSignalSpacing() + ' tiles; Ctrl+drag removes. Key S: next kind (now: ' + names[kind] + '); click a one-way/path signal to reverse it, click again to remove; click a block signal to remove it; Ctrl+click an existing signal to convert it to the selected kind; Ctrl+click plain track signals the whole section (junction, station or track end). Esc cancels.',
     command: (game, x, y, opts) => {
       const t = game.state.map.tiles[y * game.state.map.width + x];
       if (!t.signal) return game.buildSignal(x, y, { ...opts, type: kind });
@@ -66,6 +78,17 @@ export function createSignalTool(app) {
     }
   };
 
+  /** Ctrl+hover on plain track: dry-run the whole section and preview its tiles, cost and count. */
+  const sectionPreview = (t) => {
+    const key = `S${t.x},${t.y},${getSignalSpacing()},${kind}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    const tiles = traceRailSection(app.game.state, t.x, t.y);
+    const res = app.game.buildSignalSection(t.x, t.y, { spacing: getSignalSpacing(), type: kind, dryRun: true });
+    const label = res.ok ? `${res.tiles} signal${res.tiles === 1 ? '' : 's'} · ${money(res.cost || 0)} (section)` : res.error;
+    app.renderer.overlay.preview = { tiles, ok: !!res.ok, label };
+  };
+
   return {
     id: base.id,
     label: base.label,
@@ -73,6 +96,7 @@ export function createSignalTool(app) {
     key: base.key,
     move(t) {
       if (start) preview(t);
+      else if (t.ctrl && !app.game.state.map.tiles[t.y * app.game.state.map.width + t.x].signal) sectionPreview(t);
       else base.move(t);
     },
     down(t) {
@@ -92,6 +116,12 @@ export function createSignalTool(app) {
         if (t.ctrl && tile.signal) {
           const res = app.game.convertSignal(t.x, t.y, kind);
           app.exec(res, { x: t.x, y: t.y, sound: 'build' });
+          return;
+        }
+        // Ctrl+click on plain track: auto signals along the whole section (one action, one cost)
+        if (t.ctrl) {
+          const res = app.game.buildSignalSection(t.x, t.y, { spacing: getSignalSpacing(), type: kind });
+          app.exec(res, { x: t.x, y: t.y, sound: 'build', area: positionsArea(res) });
           return;
         }
         base.up(t);

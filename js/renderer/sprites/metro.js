@@ -1,5 +1,5 @@
 /**
- * Moscow metro entrance pavilion (surface part of an underground station), drawn on the station tile
+ * metro entrance pavilion (surface part of an underground station), drawn on the station tile
  * over a paved plaza (sprites/metroPlaza.js); the rail under it is tunnel. About a quarter of a tile
  * in footprint, low dark-red stone pavilion with a line-colour band, a grey cap, and a red
  * illuminated "M" sign on a short pole (OpenGFX pixel style, roughly 16 px tall).

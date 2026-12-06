@@ -8,7 +8,7 @@ import { COMPANY } from '../palette.js';
 import { box, quad, poly, gableRoof, P } from './shapes.js';
 import { drawRails, drawRoad } from './transport.js';
 
-export { houseSprite, STYLES } from './houses.js';
+export { houseSprite } from './houses.js';
 export { industrySprite, industryStyle, industryPiece, SMOKE } from './industries.js';
 
 const cache = new SpriteCache();

@@ -7,12 +7,9 @@
  */
 import { MODEL_BY_ID } from '../config/vehicles.js';
 
-/** Parts of an articulated road vehicle, or null for a plain road vehicle / a train / a ship / an aircraft. */
-export function articParts(v) {
-  if (!v || v.kind !== 'road' || !v.modelId) return null;
-  const m = MODEL_BY_ID[v.modelId];
-  return m && m.parts && m.parts.length > 1 ? m.parts : null;
-}
+/** Precomputed lookup maps for the few articulated road models (avoids per-tick MODEL_BY_ID lookups for all plain vehicles). */
+const ARTIC_PARTS = new Map();
+const ARTIC_SPAN = new Map();
 
 /** Distance (tiles, along the path) from the head centre to each part centre. offsets[0] = 0. */
 export function partOffsets(parts) {
@@ -22,12 +19,25 @@ export function partOffsets(parts) {
   return off;
 }
 
+for (const id in MODEL_BY_ID) {
+  const m = MODEL_BY_ID[id];
+  if (m && m.parts && m.parts.length > 1) {
+    ARTIC_PARTS.set(id, m.parts);
+    const off = partOffsets(m.parts);
+    ARTIC_SPAN.set(id, off[off.length - 1]);
+  }
+}
+
+/** Parts of an articulated road vehicle, or null for a plain road vehicle / a train / a ship / an aircraft. */
+export function articParts(v) {
+  if (!v || v.kind !== 'road' || !v.modelId) return null;
+  return ARTIC_PARTS.get(v.modelId) || null;
+}
+
 /** Path span (tiles) from the head to the last part; 0 for a plain vehicle. */
 export function articSpan(v) {
-  const p = articParts(v);
-  if (!p) return 0;
-  const off = partOffsets(p);
-  return off[off.length - 1];
+  if (!v || v.kind !== 'road' || !v.modelId) return 0;
+  return ARTIC_SPAN.get(v.modelId) || 0;
 }
 
 /**

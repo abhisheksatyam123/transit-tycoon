@@ -56,6 +56,7 @@ function normalizePoolStats(stats) {
         busy,
         completed,
         avgMs,
+        utilisation: typeof w?.utilisation === 'number' ? w.utilisation : null,
       };
     })
     : Array.from({ length: activeThreads }, (_, idx) => ({
@@ -74,7 +75,17 @@ function normalizePoolStats(stats) {
     stats.avgBatchMs ?? stats.avgLatencyMs ?? stats.avgBatchLatencyMs ?? stats.avgMs ?? 0,
   ) || 0;
 
-  return { parallel, activeThreads, totalTasks, avgBatchMs, workers };
+  const b = stats.breakdown || null;
+  return {
+    parallel, activeThreads, totalTasks, avgBatchMs, workers,
+    tasksPerSec: Number(stats.tasksPerSec) || 0,
+    batchesByKind: stats.batchesByKind || null,
+    cores: typeof stats.hardwareConcurrency === 'number' ? stats.hardwareConcurrency : null,
+    batches: Number(stats.batches) || 0,
+    skipped: Number(stats.skippedBatches) || 0,
+    startupMs: typeof stats.startupBatchMs === 'number' ? stats.startupBatchMs : null,
+    breakdown: b,
+  };
 }
 
 /**
@@ -111,9 +122,14 @@ export function openSimWorkersWindow(app) {
       const threadHint = el('span.small.muted.mono');
       badgeRow.append(modeBadge, threadHint);
       content.append(badgeRow);
+      content.append(el('div.small.muted', { style: { marginBottom: '8px' }, text: 'Workers compute the environment (noise/pollution) map only, and only while a city-building or environment view needs it. Vehicle simulation (trains, road vehicles, blocking) runs on the main thread; when it cannot keep 40 ticks/s the status bar shows "Simulation behind" while input and rendering stay smooth.' }));
 
       // Summary KPIs
       const kpi = kvGrid(content, ['Active Threads', 'Total Parallel Tasks', 'Avg Batch Latency']);
+      // Where a batch's time goes (rolling means of the last 20 batches). Latency used to be a lifetime
+      // mean that mostly measured time spent waiting for the main thread (rendering), not worker work.
+      const kpi2 = kvGrid(content, ['Main thread / batch', 'Worker compute', 'Waiting for main thread', 'Batches run / skipped']);
+      const kpi3 = kvGrid(content, ['Tasks / sec', 'Task Mix', 'Sim Loop']);
 
       // Thread-count selector
       const threadRow = el('div.btn-row', { style: { marginTop: '4px', marginBottom: '8px' } });
@@ -178,7 +194,7 @@ export function openSimWorkersWindow(app) {
           border: '1px solid rgba(148,163,184,0.22)',
         },
       });
-      const benchEmpty = el('div.small.muted', { text: 'Click "Run Parallel Benchmark" to measure environment and routing throughput.' });
+      const benchEmpty = el('div.small.muted', { text: 'Click "Run Parallel Benchmark" to measure environment-map throughput.' });
       const benchKpiWrap = el('div', { style: { display: 'none' } });
       const benchKpi = kvGrid(benchKpiWrap, ['Env Pass', 'Total Time', 'Tiles Processed']);
       benchGridWrap.append(benchEmpty, benchKpiWrap);
@@ -187,8 +203,12 @@ export function openSimWorkersWindow(app) {
         if (!result || typeof result !== 'object') return;
         lastBench = {
           envMs: Number(result.envMs ?? 0) || 0,
+          routeMs: Number(result.routeMs ?? 0) || 0,
+          vehicleMs: Number(result.vehicleMs ?? 0) || 0,
           totalMs: Number(result.totalMs ?? (Number(result.envMs) || 0)) || 0,
           tilesProcessed: Number(result.tilesProcessed ?? 0) || 0,
+          routesSolved: Number(result.routesSolved ?? 0) || 0,
+          vehiclesAnalyzed: Number(result.vehiclesAnalyzed ?? 0) || 0,
         };
         benchEmpty.style.display = 'none';
         benchKpiWrap.style.display = '';
@@ -204,12 +224,13 @@ export function openSimWorkersWindow(app) {
         onclick: () => {
           if (benchRunning) return;
           const pool = app.simPool;
-          if (!pool || typeof pool.runBenchmark !== 'function') {
+          const runBench = pool && (typeof pool.runFullBenchmark === 'function' ? pool.runFullBenchmark.bind(pool) : (typeof pool.runBenchmark === 'function' ? pool.runBenchmark.bind(pool) : null));
+          if (!runBench) {
             app.toast?.('Benchmark unavailable', 'warn');
             return;
           }
           try {
-            const out = pool.runBenchmark(app.game?.state);
+            const out = runBench(app.game?.state);
             if (out && typeof out.then === 'function') {
               benchRunning = true;
               benchBtn.disabled = true;
@@ -282,9 +303,26 @@ export function openSimWorkersWindow(app) {
         const busyCount = view.workers.filter((w) => w.busy).length;
         setText(threadHint, `${busyCount}/${view.activeThreads} busy`);
 
-        kpi['Active Threads'](`${view.activeThreads} / 8`);
+        kpi['Active Threads'](`${view.activeThreads} / 8 max${view.cores ? ` · ${view.cores} CPU cores` : ''}`);
         kpi['Total Parallel Tasks'](num(view.totalTasks));
-        kpi['Avg Batch Latency'](formatMs(view.avgBatchMs));
+        kpi['Avg Batch Latency'](formatMs(view.avgBatchMs) + (view.breakdown ? ' (last 20)' : ''));
+        const bd = view.breakdown;
+        kpi2['Main thread / batch'](bd ? `${formatMs(bd.mainThreadMs)} (pack ${formatMs(bd.prepMs)}, send ${formatMs(bd.sendMs)}, merge ${formatMs(bd.mergeMs)})` : '—');
+        kpi2['Worker compute'](bd ? `${formatMs(bd.computeMs)} (start delay ${formatMs(bd.inMs)})` : '—');
+        kpi2['Waiting for main thread'](bd ? formatMs(bd.replyWaitMs) : '—');
+        kpi2['Batches run / skipped'](`${num(view.batches)} / ${num(view.skipped)} (skipped = map unchanged)${view.startupMs !== null ? ` · start-up ${formatMs(view.startupMs)}` : ''}`);
+
+        kpi3['Tasks / sec'](`${view.tasksPerSec.toFixed(1)} tasks/s`);
+        const bk = view.batchesByKind;
+        kpi3['Task Mix'](bk ? `Environment map ${num(bk.env)} · Town env ${num(bk.townEnv || 0)}` : '—');
+        const ls = app.loopStats || null;
+        if (ls && ls.targetTps > 0) {
+          kpi3['Sim Loop'](`${ls.tps}/${ls.targetTps} tps (${ls.behind ? 'behind' : 'on-time'}, ${ls.simMsAvg} ms/frame)`);
+        } else if (ls) {
+          kpi3['Sim Loop'](`Paused (${ls.fps} fps)`);
+        } else {
+          kpi3['Sim Loop']('—');
+        }
 
         for (const [n, btn] of threadBtns) {
           btn.classList.toggle('active', n === view.activeThreads);
@@ -317,7 +355,9 @@ export function openSimWorkersWindow(app) {
             row.children[1].style.color = w.busy ? '#38bdf8' : '#94a3b8';
             setText(row.children[2], num(w.completed));
             setText(row.children[3], formatMs(w.avgMs));
-            const frac = w.busy ? Math.max(0.25, w.completed / maxTasks) : (w.completed / maxTasks);
+            // Load = share of time spent computing (real utilisation); task-count ratio only for old stats
+            const frac = w.utilisation !== null ? Math.min(1, w.utilisation * 10) : (w.busy ? Math.max(0.25, w.completed / maxTasks) : (w.completed / maxTasks));
+            row.title = w.utilisation !== null ? `Computing ${(w.utilisation * 100).toFixed(1)}% of the time (bar scaled x10)` : '';
             setBar(row.children[4], frac, w.busy ? '#38bdf8' : '#22c55e');
           },
           'No workers active',

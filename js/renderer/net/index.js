@@ -214,6 +214,7 @@ function build(map, kind) {
     }
   }
   const covered = new Uint8Array(n);
+  const tileEdge = new Int32Array(n).fill(-1);
   const usedDir = new Uint8Array(n); // per tile, directions already walked
   const edges = [];
   const walk = (start, d0) => {
@@ -257,7 +258,9 @@ function build(map, kind) {
     const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first));
     if (fs) e.freeA = true; // ribbon ends inside tile a (round cap)
     if (fe) e.freeB = true;
+    const ei = edges.length;
     edges.push(e);
+    for (let k = 0; k < e.tiles.length; k++) tileEdge[e.tiles[k]] = ei;
   };
   for (let i = 0; i < n; i++) {
     if (!isNode[i]) continue;
@@ -272,7 +275,7 @@ function build(map, kind) {
   for (let i = 0; i < n; i++) if (thrArms[i]) covered[i] = 1; // drawn by the ribbons, not a junction sprite
   const byTile = new Array(n);
   edges.forEach((e, ei) => indexEdge(e, ei, byTile, W, H));
-  return { kind, edges, byTile, covered, nodes: isNode, through: thrArms };
+  return { kind, edges, byTile, covered, tileEdge, nodes: isNode, through: thrArms };
 }
 
 /**
@@ -370,7 +373,7 @@ function pathPoints(start, steps, W) {
  */
 function laneStep(T, W, i, m) {
   // bridge decks over water stay ribbon tiles: node sprites on water fall back to the old pixel art
-  // (layers/transport.js only draws SVG junctions on land), which showed as a dark speckled patch in Moscow
+  // (layers/transport.js only draws SVG junctions on land), which showed as a dark speckled patch on large maps
   if (T[i].terrain === 'water') return false;
   const own = visualLanes(T[i]);
   const x = i % W, y = (i / W) | 0;

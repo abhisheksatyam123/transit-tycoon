@@ -6,7 +6,7 @@
  */
 import { makeSprite, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { SVG_PAD_X, SVG_PAD_Y } from '../svg/roadSvg.js';
+import { SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 import { quad, P } from './shapes.js';
 import { EDGE, OPP, BITS, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED, CORNER, cornerLine } from './roadDiag.js';
 
@@ -196,7 +196,10 @@ const OVER = 0.04;
  * @param {number} cls
  */
 function drawChamferRoad(ctx, mask, markings, cls) {
-  const { W, asphalt, pave } = ROAD_CLS[cls] || ROAD_CLS[3];
+  const base = ROAD_CLS[cls] || ROAD_CLS[3];
+  const W = base.W;
+  const asphalt = base.asphalt;
+  const pave = base.pave;
   const pts = cornerLine(mask, true);
   ctx.save();
   clipTile(ctx);
@@ -269,7 +272,10 @@ function drawParapet(ctx, mask, W, chamfer) {
  * @param {number} [v] variant bits (V_CHAMFER, V_BRIDGE, V_SEP)
  */
 export function drawRoad(ctx, mask, markings = true, cls = 3, v = 0) {
-  const { W, asphalt, pave } = ROAD_CLS[cls] || ROAD_CLS[3];
+  const base = ROAD_CLS[cls] || ROAD_CLS[3];
+  const W = base.W;
+  const asphalt = base.asphalt;
+  const pave = base.pave;
   const chamfer = (v & V_CHAMFER) !== 0;
   if (chamfer) {
     drawChamferRoad(ctx, mask, markings, cls);
@@ -304,27 +310,62 @@ function drawArcRoad(ctx, mask, markings, cls, W, asphalt, pave) {
   ctx.restore();
 }
 
+
+/** Draw subtle wheel-track wear & dark gutter shadow so roads read with real depth. */
+function drawAsphaltDetails(ctx, spokes, W) {
+  const wear = 'rgba(15,23,42,0.22)';
+  const gutter = 'rgba(10,14,22,0.42)';
+  for (const b of spokes) {
+    const [u, v] = EDGE[b];
+    // Dark gutter lines recessed along both curbs
+    ctx.strokeStyle = gutter;
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([]);
+    for (const o of [-(W - 0.015), W - 0.015]) {
+      const pts = u === 0 ? [[o, 0], [o, v]] : [[0, o], [u, o]];
+      strokeLine(ctx, pts, 0.44);
+    }
+    // Subtle dual tire-wear tracks in each lane
+    ctx.strokeStyle = wear;
+    ctx.lineWidth = 1.6;
+    for (const o of [-W * 0.48, W * 0.48]) {
+      const pts = u === 0 ? [[o, 0], [o, v]] : [[0, o], [u, o]];
+      strokeLine(ctx, pts, 0.46);
+    }
+  }
+}
+
 /** Square-cornered road (straights, junctions, isolated turns). */
 function drawSquareRoad(ctx, mask, markings, cls, W, asphalt, pave) {
   const spokes = BITS.filter((b) => mask & b);
   const E = OVER;
-  // pavement
-  quad(ctx, -W - 0.05, -W - 0.05, W + 0.05, W + 0.05, 0.2, pave);
+  // clean narrow raised footpath apron along road shoulders
+  const SW = Math.min(0.49, W + 0.085);
+  quad(ctx, -SW, -SW, SW, SW, 0.38, pave);
   for (const b of spokes) {
     const [u, v] = EDGE[b];
-    if (u === 0) quad(ctx, -W - 0.05, Math.min(0, v) - (v ? E : 0), W + 0.05, Math.max(0, v) + (v ? E : 0), 0.2, pave);
-    else quad(ctx, Math.min(0, u) - (u ? E : 0), -W - 0.05, Math.max(0, u) + (u ? E : 0), W + 0.05, 0.2, pave);
+    if (u === 0) quad(ctx, -SW, Math.min(0, v) - (v ? E : 0), SW, Math.max(0, v) + (v ? E : 0), 0.38, pave);
+    else quad(ctx, Math.min(0, u) - (u ? E : 0), -SW, Math.max(0, u) + (u ? E : 0), SW, 0.38, pave);
   }
-  // asphalt
-  quad(ctx, -W, -W, W, W, 0.4, asphalt);
+  // crisp recessed curb shadow line
+  const CB = W + 0.018;
+  quad(ctx, -CB, -CB, CB, CB, 0.28, 'rgba(15,23,42,0.48)');
   for (const b of spokes) {
     const [u, v] = EDGE[b];
-    if (u === 0) quad(ctx, -W, Math.min(0, v) - (v ? E : 0), W, Math.max(0, v) + (v ? E : 0), 0.4, asphalt);
-    else quad(ctx, Math.min(0, u) - (u ? E : 0), -W, Math.max(0, u) + (u ? E : 0), W, 0.4, asphalt);
+    if (u === 0) quad(ctx, -CB, Math.min(0, v) - (v ? E : 0), CB, Math.max(0, v) + (v ? E : 0), 0.28, 'rgba(15,23,42,0.48)');
+    else quad(ctx, Math.min(0, u) - (u ? E : 0), -CB, Math.max(0, u) + (u ? E : 0), CB, 0.28, 'rgba(15,23,42,0.48)');
   }
+  // recessed road asphalt (sits lower than raised footpath)
+  quad(ctx, -W, -W, W, W, 0.20, asphalt);
+  for (const b of spokes) {
+    const [u, v] = EDGE[b];
+    if (u === 0) quad(ctx, -W, Math.min(0, v) - (v ? E : 0), W, Math.max(0, v) + (v ? E : 0), 0.20, asphalt);
+    else quad(ctx, Math.min(0, u) - (u ? E : 0), -W, Math.max(0, u) + (u ? E : 0), W, 0.20, asphalt);
+  }
+  drawAsphaltDetails(ctx, spokes, W);
+  const straight = spokes.length === 2 && OPP[spokes[0]] === spokes[1];
   if (cls === 1) {
-    // dual carriageway: grass/concrete median along every straight spoke, lane dashes on each side
-    const straight = spokes.length === 2 && OPP[spokes[0]] === spokes[1];
+    // dual carriageway: median along every straight spoke, lane dashes on each side
     if (straight) {
       const b = spokes[0];
       const [u, v] = EDGE[b];
@@ -347,7 +388,6 @@ function drawSquareRoad(ctx, mask, markings, cls, W, asphalt, pave) {
     return;
   }
   if (!markings) return;
-  const straight = spokes.length === 2 && OPP[spokes[0]] === spokes[1];
   if (cls === 2) {
     // double yellow centre line
     ctx.strokeStyle = '#f2d24b';
@@ -395,7 +435,7 @@ export function railSprite(mask, chamfer = false) {
  * @returns {import('./canvas.js').Sprite}
  */
 export function roadSprite(mask, cls = 3, v = 0) {
-  return cache.get(`d:${mask}:${cls}:${v}`, () => makeSprite(TILE_W, TILE_H + 4, HALF_W, HALF_H + 4, (ctx) => drawRoad(ctx, mask, true, cls, v)));
+  return cache.get('d:' + mask + ':' + cls + ':' + v, () => makeSprite(TILE_W, TILE_H + 4, HALF_W, HALF_H + 4, (ctx) => drawRoad(ctx, mask, true, cls, v)));
 }
 
 /**

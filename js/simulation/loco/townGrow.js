@@ -19,18 +19,12 @@
  *    an existing house with probability 1/32 (the !(srand & 0x7C000000) test).
  *  - TT_BUILD_CHANCE scales the success of a construction attempt so that growth stays at TT's pace (a grow call
  *    here can try a house at every step along up to 75 road tiles).
- *  - Moscow: houses and roads never enter ensembleBoxes (baked landmark sprites) and new houses get a Moscow style.
  */
 import { DIR_BY_BIT, OPPOSITE } from '../constants.js';
 import { layStreet, placeHouse, nextToRoad } from '../towns.js';
 import { placeLargeHouse } from '../largeHouses.js';
 import { erasEnabled, eraHouse, houseAllowedInYear, pickEraHouse } from '../buildingEras.js';
 import { roadAllowedHere, nextGrowthAction } from '../townLayout.js';
-import { pickStyle, tileDist } from '../scenarios/moscowStyles.js';
-import { ensembleBoxes } from '../scenarios/moscowTowns.js';
-import { findRoadPath, layRoadPath } from '../townRoads.js';
-import { labelComponents, labelComponentsAll } from '../diagIssue.js';
-import { TOWN_CORE_RADIUS } from '../diagChecksMap.js';
 import { getSetting } from '../settings.js';
 import { TICKS_PER_DAY } from '../constants.js';
 import { localAuthorityDist } from '../settings.js';
@@ -58,15 +52,6 @@ const SPIRAL = (() => {
 
 const popcount = (v) => (v & 1) + ((v >> 1) & 1) + ((v >> 2) & 1) + ((v >> 3) & 1);
 const tileAt = (map, x, y) => (x < 0 || y < 0 || x >= map.width || y >= map.height ? null : map.tiles[y * map.width + x]);
-
-const boxCache = new WeakMap();
-/** Tiles that must stay free of new roads/houses (Moscow ensemble sprite boxes), else null. */
-function protectedTiles(state) {
-  if (state.scenario !== 'moscow') return null;
-  let b = boxCache.get(state.map);
-  if (!b) { b = ensembleBoxes(state.map); boxCache.set(state.map, b); }
-  return b;
-}
 
 /** TownManager::getClosestTownAndDensity (id only). */
 function closestTown(state, x, y) {
@@ -110,133 +95,20 @@ function findRoadExtent(game, town) {
   return { x: res.x, y: res.y, dir: bits[Math.floor(game.rng.next() * bits.length)] };
 }
 
-/**
- * M2: a street started by buildInitialRoad must join the town's core network, else the town-roads-split
- * diagnostic reports it (Moscow only; random worlds keep their original growth so their hash is unchanged).
- * Lays a short A* road from the new street to the nearest existing core road tile, if one is reachable.
- */
-function joinStreetToCore(state, town, street) {
-  const { map } = state;
-  const R = TOWN_CORE_RADIUS, R2 = R * R;
-  const inCore = (x, y) => (x - town.x) ** 2 + (y - town.y) ** 2 <= R2;
-  const prot = protectedTiles(state);
-  const own = new Set(street.map((p) => p.y * map.width + p.x));
-  const goals = new Set();
-  // only the network that holds the town's existing roads (the one the diagnostic measures against)
-  const labels = labelComponentsAll(map, 'road');
-  let home = -1, bd = Infinity;
-  for (let y = town.y - R; y <= town.y + R; y++) for (let x = town.x - R; x <= town.x + R; x++) {
-    if (x < 0 || y < 0 || x >= map.width || y >= map.height || !inCore(x, y)) continue;
-    const i = y * map.width + x;
-    if (!map.tiles[i].road || own.has(i)) continue;
-    const d = (x - town.x) ** 2 + (y - town.y) ** 2;
-    if (d < bd) { bd = d; home = labels[i]; }
-  }
-  if (home < 0) return;
-  const R2x = 4 * R2;
-  for (let y = town.y - 2 * R; y <= town.y + 2 * R; y++) for (let x = town.x - 2 * R; x <= town.x + 2 * R; x++) {
-    if (x < 0 || y < 0 || x >= map.width || y >= map.height || (x - town.x) ** 2 + (y - town.y) ** 2 > R2x) continue;
-    const i = y * map.width + x;
-    if (map.tiles[i].road && !own.has(i) && labels[i] === home) goals.add(i);
-  }
-  if (!goals.size) return;
-  const allowed = (x, y) => (x - town.x) ** 2 + (y - town.y) ** 2 <= 4 * R2 && !(prot && prot[y * map.width + x]);
-  const path = findRoadPath(map, street, goals, { x: town.x, y: town.y }, allowed, 2, getSetting(state, 'townRoadTurns'));
-  if (path) layRoadPath(state, path);
-}
-
 /** buildInitialRoad: first free tile of the spiral gets a two-tile street in a random direction. */
 function buildInitialRoad(game, town) {
   const { state, rng } = game;
   const { map } = state;
-  const prot = protectedTiles(state);
   for (const [ox, oy] of SPIRAL) {
     const x = town.x + ox, y = town.y + oy;
     const t = tileAt(map, x, y);
     if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object) continue;
-    if (prot && prot[y * map.width + x]) continue;
     const d = DIR_BY_BIT[BITS[rng.int(0, 3)]];
     if (layStreet(state, [{ x, y }, { x: x + d.dx, y: y + d.dy }]) > 1) {
-      if (state.scenario === 'moscow') joinStreetToCore(state, town, [{ x, y }, { x: x + d.dx, y: y + d.dy }]);
       return true;
     }
   }
   return false;
-}
-
-/**
- * M4 (Moscow only): shortest 4-connected land path (BFS, free to turn) from a source tile to a goal
- * tile. Intermediate tiles must be open ground (no road, building, rail, water, tunnel/bridge, or
- * a step taller than 1). Used when findRoadPath finds no path (with townRoadTurns off its straight-run rule blocks bends).
- */
-function bfsRoadPath(map, sources, goals, allowed, prot) {
-  const W = map.width, H = map.height, N = W * H;
-  const prev = new Int32Array(N).fill(-2);
-  const q = [];
-  for (const s of sources) { const i = s.y * W + s.x; if (prev[i] === -2) { prev[i] = -1; q.push(i); } }
-  for (let qi = 0; qi < q.length; qi++) {
-    const i = q[qi];
-    if (goals.has(i)) {
-      const out = [];
-      for (let c = i; c !== -1; c = prev[c]) out.push({ x: c % W, y: Math.floor(c / W) });
-      return out.reverse();
-    }
-    const x = i % W, y = Math.floor(i / W), cur = map.tiles[i];
-    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
-      const nx = x + dx, ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H || !allowed(nx, ny)) continue;
-      const j = ny * W + nx;
-      if (prev[j] !== -2) continue;
-      const t = map.tiles[j];
-      if (!goals.has(j)) {
-        if (t.road || t.terrain === 'water' || t.building || t.rail || t.playerTunnel || t.playerBridge || t.bridgeDeck !== undefined) continue;
-        if (prot && prot[j]) continue;
-      } else if (!t.road) continue;
-      if (Math.abs(t.height - cur.height) > 1) continue;
-      prev[j] = i;
-      q.push(j);
-    }
-  }
-  return null;
-}
-
-/**
- * M3 (Moscow only): monthly repair of a town's core road network. Any core road piece that is not on
- * the town's largest network piece is joined to it by a short road (<= REPAIR_MAX_LEN tiles), mirroring
- * OpenTTD towns that only grow from connected road. Returns the number of joins laid.
- */
-const REPAIR_MAX_LEN = 24;
-export function repairTownRoads(state, town, labels) {
-  const { map } = state;
-  const W = map.width, R = TOWN_CORE_RADIUS, R2 = R * R;
-  const inCore = (x, y) => (x - town.x) ** 2 + (y - town.y) ** 2 <= R2;
-  const count = new Map();
-  for (let y = town.y - R; y <= town.y + R; y++) for (let x = town.x - R; x <= town.x + R; x++) {
-    if (x < 0 || y < 0 || x >= W || y >= map.height || !inCore(x, y)) continue;
-    const l = labels[y * W + x];
-    if (l >= 0) count.set(l, (count.get(l) || 0) + 1);
-  }
-  if (count.size < 2) return 0;
-  let main = -1, best = -1;
-  for (const [l, c] of count) if (c > best || (c === best && l < main)) { best = c; main = l; }
-  const prot = protectedTiles(state);
-  const allowed = (x, y) => (x - town.x) ** 2 + (y - town.y) ** 2 <= 4 * R2 && !(prot && prot[y * W + x]);
-  let joins = 0;
-  for (const [l] of count) {
-    if (l === main) continue;
-    const sources = [], goals = new Set();
-    for (let y = town.y - 2 * R; y <= town.y + 2 * R; y++) for (let x = town.x - 2 * R; x <= town.x + 2 * R; x++) {
-      if (x < 0 || y < 0 || x >= W || y >= map.height || (x - town.x) ** 2 + (y - town.y) ** 2 > 4 * R2) continue;
-      const i = y * W + x;
-      if (labels[i] === l && map.tiles[i].road) sources.push({ x, y });
-      else if (labels[i] === main && map.tiles[i].road) goals.add(i);
-    }
-    if (!sources.length || !goals.size) continue;
-    let path = findRoadPath(map, sources, goals, { x: town.x, y: town.y }, allowed, 2, getSetting(state, 'townRoadTurns'));
-    if (!path) path = bfsRoadPath(map, sources, goals, allowed, prot);  // with townRoadTurns off, findRoadPath cannot turn after a source
-    if (path && path.length <= REPAIR_MAX_LEN) { layRoadPath(state, path); joins++; }
-  }
-  return joins;
 }
 
 /** constructBuilding: house (or upgrade) on a random side of the road tile (x, y) heading `dir`. */
@@ -257,8 +129,6 @@ function constructBuilding(game, town, x, y, dir) {
     return;
   }
   if (t.terrain === 'water' || t.road || t.rail) return;
-  const prot = protectedTiles(state);
-  if (prot && prot[by * map.width + bx]) return;
   const R = 4 + Math.floor(Math.sqrt(town.houses.length) * 1.3);
   const dist = Math.abs(bx - town.x) + Math.abs(by - town.y);
   const centrality = Math.max(0, 1 - dist / (R * 1.5));
@@ -266,10 +136,6 @@ function constructBuilding(game, town, x, y, dir) {
   // largeHouses (opt-in): a 1x2 / 2x2 house may cover this site instead of a 1x1 house
   if (placeLargeHouse(state, rng, town, bx, by, level, state.date.year)) return;
   if (!placeHouse(state, rng, town, bx, by, level)) return;
-  if (state.scenario === 'moscow') {
-    const k = state.scenarioMeta?.focus ?? town;
-    t.building.style = pickStyle(rng, tileDist(bx, by, k.x, k.y), false);
-  }
 }
 
 /** appendToRoadEnd: lay one road tile at (x, y), joined to the tile behind it (direction `dir`). */
@@ -278,8 +144,6 @@ function appendToRoadEnd(game, town, fromX, fromY, x, y, dir, iteration) {
   const { map } = state;
   const t = tileAt(map, x, y);
   if (!t || t.road || t.building || t.rail || t.object || t.terrain === 'water') return false;
-  const prot = protectedTiles(state);
-  if (prot && prot[y * map.width + x]) return false;
   if (iteration >= 2 && countBuildings(map, x, y, 2) < 2) return false;
   const layout = town.layout || 'better';
   const step = nextGrowthAction(state, game.rng, town, x, y, dir, layout);
@@ -302,8 +166,6 @@ function addRoadJunction(game, town, x, y) {
   const nx = x + d.dx, ny = y + d.dy;
   const n = tileAt(map, nx, ny);
   if (!n || n.road || n.building || n.rail || n.object || n.terrain === 'water') return false;
-  const prot = protectedTiles(state);
-  if (prot && prot[ny * map.width + nx]) return false;
   const layout = town.layout || 'better';
   if (nextGrowthAction(state, rng, town, nx, ny, e, layout).action === 'stop') return false;
   return layStreet(state, [{ x, y }, { x: nx, y: ny }]) > 1;
@@ -322,7 +184,7 @@ function renewObsoleteHouse(state, rng, town) {
   for (let k = 0; k < Math.min(hs.length, 16) && done < 4; k++) {
     const h = hs[(start + k) % hs.length];
     const t = map.tiles[h.y * map.width + h.x];
-    if (!t || !t.building || t.building.type !== 'house' || t.building.style) continue;
+    if (!t || !t.building || t.building.type !== 'house') continue;
     const cur = eraHouse(t.building.houseId);
     if (cur && houseAllowedInYear(cur, year)) continue;
     const hid = pickEraHouse(rng, t.building.level, year);

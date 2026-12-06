@@ -27,6 +27,7 @@ export function createCityBuildingTool(app) {
   /** @type {0|1} */
   let rot = 0;
   let lastTile = null;
+  let levelGround = false; // L toggles: level the footprint to one height first (levelFootprint.js)
 
   const getSpec = () => CITY_BUILDING_BY_ID[buildingId] || CITY_BUILDINGS[0] || null;
 
@@ -34,7 +35,7 @@ export function createCityBuildingTool(app) {
     if (!t) return;
     lastTile = { x: t.x, y: t.y };
     if (!app.renderer?.overlay) return;
-    const res = app.game.validateBuildingPlacement(buildingId, t.x, t.y, rot);
+    const res = app.game.validateBuildingPlacement(buildingId, t.x, t.y, rot, levelGround ? { levelGround: true } : undefined);
     app.renderer.overlay.buildingPreview = { ...res, x: t.x, y: t.y };
   };
 
@@ -73,7 +74,7 @@ export function createCityBuildingTool(app) {
     down(t) {
       if (!t) return;
       const staged = !!getSetting(app.game.state, 'stagedConstruction');
-      const res = app.game.placeCityBuilding(buildingId, t.x, t.y, rot, { staged });
+      const res = app.game.placeCityBuilding(buildingId, t.x, t.y, rot, { staged, ...(levelGround ? { levelGround: true } : {}) });
       app.exec(res, { x: t.x, y: t.y, sound: 'build' });
       if (res && res.ok) {
         const spec = getSpec();
@@ -87,6 +88,12 @@ export function createCityBuildingTool(app) {
     up() {},
     key(e) {
       if (!e) return false;
+      if (e.key === 'l' || e.key === 'L') {
+        levelGround = !levelGround;
+        app.toast?.('Level ground: ' + (levelGround ? 'on' : 'off'), 'info');
+        if (lastTile) showPreview(lastTile);
+        return true;
+      }
       if (e.key === 'r' || e.key === 'R') {
         rotate();
         const spec = getSpec();

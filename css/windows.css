@@ -3,13 +3,18 @@
   position: absolute; min-width: 220px; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
   display: flex; flex-direction: column; border-radius: 10px; overflow: hidden; user-select: text;
 }
-.win.focused { border-color: rgba(56, 189, 248, 0.35); }
+.win.focused,
+.win.win-active {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 10px 28px rgba(2, 6, 23, 0.55);
+}
 .win-header {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 12px;
-  cursor: move; background: linear-gradient(180deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 38, 0.9));
+  cursor: pointer; background: linear-gradient(180deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 38, 0.9));
   border-bottom: 1px solid rgba(148, 163, 184, 0.14); user-select: none; touch-action: none;
 }
-.win-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.win-header:active { cursor: grabbing; }
+.win-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; cursor: pointer; }
 /* title bar controls: shade, pin, close (close last so narrow layouts keep a predictable order) */
 .win-ctrls { display: flex; align-items: center; gap: 2px; flex: 0 0 auto; }
 .win-btn {
@@ -26,7 +31,23 @@
 .win-close:hover { color: #fff; background: rgba(239, 68, 68, 0.3); border-color: rgba(239, 68, 68, 0.5); }
 .win-body { padding: 10px 12px 12px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
 /* shaded (rolled up) window: body hidden, title bar and position kept */
-.win.shaded > .win-body { display: none; }
+.win.shaded,
+.win.win-shaded {
+  min-width: 196px;
+  border-radius: 999px;
+  opacity: 0.88;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.4);
+  transition: opacity 0.15s ease, box-shadow 0.15s ease;
+}
+.win.shaded:hover,
+.win.win-shaded:hover { opacity: 1; }
+.win.shaded > .win-header,
+.win.win-shaded > .win-header {
+  padding: 4px 6px 4px 12px;
+  border-bottom: 0;
+}
+.win.shaded > .win-body,
+.win.win-shaded > .win-body { display: none; }
 .win-h { margin: 8px 0 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
 
 .btn {

@@ -1,4 +1,3 @@
-import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { test, expect, describe, beforeEach } from 'bun:test';
 import {
   NEW_GAME_SETTING_KEYS, parseNewGameSettings, loadNewGameSettings, saveNewGameSetting, carryOverNewGameSettings,
@@ -66,10 +65,8 @@ describe('new-game settings carry-over (tt.newGameSettings)', () => {
     expect('settings' in carryOverNewGameSettings(opts, {})).toBe(false);
   });
 
-  test('Moscow scenario and editor games are not changed', () => {
+  test('editor games are not changed', () => {
     const rem = { largeHouses: true };
-    const m = { scenario: 'moscow', seed: 1 };
-    expect(carryOverNewGameSettings(m, rem)).toBe(m);
     const e = { editor: true, width: 64 };
     expect(carryOverNewGameSettings(e, rem)).toBe(e);
     expect(carryOverNewGameSettings({ scenario: 'metropolis' }, rem).settings).toEqual({ largeHouses: true });

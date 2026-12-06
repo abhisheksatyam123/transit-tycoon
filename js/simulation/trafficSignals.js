@@ -1,11 +1,13 @@
 /**
  * Trafficity-parity traffic signal simulation: custom phase timers, protected left turns,
- * green-wave corridor synchronization, and deterministic junction crossing physics.
+ * green-wave corridor synchronization, keep-clear junction boxes, automatic road-hierarchy
+ * priority, and deterministic junction crossing physics.
  * Pure & deterministic — no DOM, no Math.random, no UI/renderer imports.
  */
 import { DIRS, OPPOSITE, dirBetween } from './constants.js';
 import { inBounds, getTile } from './map.js';
 import { roadDegree } from './trafficInfra.js';
+import { roadTypeOf, roadType } from '../config/roadTypes.js';
 
 export const DEFAULT_SIGNAL_CONFIG = Object.freeze({
   nsTicks: 32,
@@ -14,6 +16,8 @@ export const DEFAULT_SIGNAL_CONFIG = Object.freeze({
   offsetTicks: 0,
   syncGroup: 0,
 });
+
+export const CATEGORY_RANK = Object.freeze({ urban: 1, arterial: 2, highway: 3 });
 
 /** Counter-clockwise (left turn) outgoing direction bit for each incoming travel direction bit. */
 const LEFT_OF = { 1: 8, 2: 1, 4: 2, 8: 4 };
@@ -39,6 +43,71 @@ function normalizeControlMode(tile) {
   if (raw === 'lights') return 'lights';
   if (raw === 'ns_priority' || raw === 'priority_ns') return 'ns_priority';
   if (raw === 'ew_priority' || raw === 'priority_ew') return 'ew_priority';
+  return 'none';
+}
+
+/**
+ * Enable or disable a Keep-Clear junction box on a road tile.
+ * Stored lazily as `tile.keepClear = 1` when enabled and deleted when disabled.
+ * @param {object} state
+ * @param {number} x
+ * @param {number} y
+ * @param {boolean} enabled
+ * @returns {{ok:true, x:number, y:number, keepClear:boolean}|{ok:false, error:string}}
+ */
+export function setKeepClear(state, x, y, enabled) {
+  if (!state || !state.map || !inBounds(state.map, x, y)) {
+    return { ok: false, error: 'Out of bounds' };
+  }
+  const tile = getTile(state.map, x, y);
+  if (!tile || !tile.road) {
+    return { ok: false, error: 'Tile has no road' };
+  }
+  const flag = Boolean(enabled);
+  if (flag) {
+    tile.keepClear = 1;
+  } else {
+    delete tile.keepClear;
+  }
+  return { ok: true, x, y, keepClear: flag };
+}
+
+/**
+ * Determine automatic road-hierarchy priority at tile (x, y) by comparing the max road
+ * category rank of connected N/S neighbors against connected E/W neighbors.
+ * @param {object} state
+ * @param {number} x
+ * @param {number} y
+ * @returns {'ns_priority'|'ew_priority'|'none'}
+ */
+export function getHierarchyPriority(state, x, y) {
+  if (!state || !state.map || !inBounds(state.map, x, y)) return 'none';
+  const map = state.map;
+  const tile = getTile(map, x, y);
+  if (!tile || !tile.road) return 'none';
+
+  let nsRank = 0;
+  let ewRank = 0;
+  for (const d of DIRS) {
+    if ((tile.road & d.bit) === 0) continue;
+    const nx = x + d.dx;
+    const ny = y + d.dy;
+    if (!inBounds(map, nx, ny)) continue;
+    const neighbor = getTile(map, nx, ny);
+    if (!neighbor || (neighbor.road & OPPOSITE[d.bit]) === 0) continue;
+    const rtId = roadTypeOf(neighbor);
+    const rt = rtId ? roadType(rtId) : null;
+    const rank = rt ? (CATEGORY_RANK[rt.category] || 0) : 0;
+    if (d.bit === 1 || d.bit === 4) {
+      if (rank > nsRank) nsRank = rank;
+    } else {
+      if (rank > ewRank) ewRank = rank;
+    }
+  }
+
+  if (nsRank === 0 || ewRank === 0) return 'none';
+  if (nsRank > ewRank) return 'ns_priority';
+  if (ewRank > nsRank) return 'ew_priority';
   return 'none';
 }
 
@@ -239,9 +308,10 @@ export function syncTrafficLightCorridor(state, x, y, opts = {}) {
  * @param {number|null|undefined} nextX
  * @param {number|null|undefined} nextY
  * @param {number} tick
+ * @param {{exitBlocked?:boolean, useHierarchyPriority?:boolean}} [opts]
  * @returns {{allowed:boolean, reason:string}}
  */
-export function canCrossJunction(state, fromX, fromY, toX, toY, nextX, nextY, tick) {
+export function canCrossJunction(state, fromX, fromY, toX, toY, nextX, nextY, tick, opts = {}) {
   if (!state || !state.map || !inBounds(state.map, toX, toY)) {
     return { allowed: false, reason: 'out_of_bounds' };
   }
@@ -250,11 +320,38 @@ export function canCrossJunction(state, fromX, fromY, toX, toY, nextX, nextY, ti
     return { allowed: false, reason: 'no_road' };
   }
 
+  if (tile.keepClear === 1 && opts && opts.exitBlocked === true) {
+    return { allowed: false, reason: 'keep_clear_blocked' };
+  }
+
   const mode = normalizeControlMode(tile);
   if (mode === 'roundabout') {
     return { allowed: true, reason: 'roundabout_yield' };
   }
   if (mode === 'none') {
+    if (opts && opts.useHierarchyPriority === true) {
+      const hp = getHierarchyPriority(state, toX, toY);
+      if (hp !== 'none') {
+        const inDir = dirBetween(fromX, fromY, toX, toY);
+        if (!inDir) {
+          return { allowed: true, reason: 'non_adjacent' };
+        }
+        const isNS = inDir === 1 || inDir === 4;
+        const t = Number.isFinite(tick) ? Math.floor(tick) : 0;
+        if (hp === 'ns_priority') {
+          if (isNS) return { allowed: true, reason: 'hierarchy_priority_axis' };
+          return posMod(t, 16) >= 10
+            ? { allowed: true, reason: 'yield_gap' }
+            : { allowed: false, reason: 'hierarchy_yield_to_ns' };
+        }
+        if (hp === 'ew_priority') {
+          if (!isNS) return { allowed: true, reason: 'hierarchy_priority_axis' };
+          return posMod(t, 16) >= 10
+            ? { allowed: true, reason: 'yield_gap' }
+            : { allowed: false, reason: 'hierarchy_yield_to_ew' };
+        }
+      }
+    }
     return { allowed: true, reason: 'uncontrolled' };
   }
 
@@ -328,10 +425,13 @@ export function getJunctionInfo(state, x, y) {
     x,
     y,
     hasRoad: Boolean(tile.road),
+    roadMask: tile.road | 0,
     degree,
     isJunction: Boolean(tile.road) && degree >= 3,
     highway: tile.highway === 1,
     roundabout: tile.roundabout === 1,
+    keepClear: tile.keepClear === 1,
+    hierarchyPriority: getHierarchyPriority(state, x, y),
     controlMode,
     rawControl: tile.trafficControl || 'none',
     config,

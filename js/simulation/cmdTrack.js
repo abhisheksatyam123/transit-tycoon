@@ -15,6 +15,7 @@ import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '
 import { linePath, pruneOneWay } from './network.js';
 import { pathOk, validShape } from './shapes.js';
 import { getTile, inBounds, isLevelTile } from './map.js';
+import { steepRefused, STEEP_ERR } from './steep.js';
 import { straightAxis } from './network.js';
 import { spend } from './economy.js';
 import { ERR, MAX_BRIDGE_LENGTH, MAX_TUNNEL_LENGTH, canAddBits, clearingCost, clearTerrain, coordsOk, checkMoney, objectError } from './trackRules.js';
@@ -42,7 +43,7 @@ import { demolishCityBuilding } from './cityBuildings.js';
 /**
  * Plan player bridges for a line. A bridge is a straight run of water tiles (its deck) between two
  * land heads at equal height; deck tiles keep terrain 'water' and carry the layer bits, the same
- * representation the Moscow scenario bridges use, so rendering and traversal need no special case.
+ * representation legacy bridges use, so rendering and traversal need no special case.
  * @returns {{ok:true,deck:Set<number>}|{ok:false,error:string}}
  */
 export function planBridges(map, pts, maxLen = MAX_BRIDGE_LENGTH) {
@@ -107,7 +108,7 @@ function planTunnel(map, pts, layer = 'rail', maxLen = MAX_TUNNEL_LENGTH, opts =
   return { ok: true, inner, portals };
 }
 
-/** A tile belongs to a player-built tunnel (not a Moscow metro tunnel). */
+/** A tile belongs to a player-built tunnel (not a metro tunnel). */
 const isPlayerTunnel = (t) => !!(t && t.playerTunnel);
 
 /**
@@ -150,6 +151,9 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   const map = state.map;
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   const layer = opts.layer === 'road' ? 'road' : 'rail';
+  const trk = layer === 'rail' ? (opts.trk | 0) : 0;
+  if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
+  if (trk && !trackTypeAvailable(trk, state.date.year)) return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
   const pts = linePath(x0, y0, x1, y1);
   const allowCross = crossingTunnelsAllowed(state);
   const plan = planTunnel(map, pts, layer, getSetting(state, 'maxTunnelLength'), { ...opts, crossingTunnels: allowCross });
@@ -186,6 +190,10 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
     const t = map.tiles[i];
     clearTerrain(t);
     t[layer] |= bits;
+    if (layer === 'rail') {
+      if (trk) t.trk = trk; else if (t.trk) delete t.trk;
+      if (opts.electric) t.elec = 1;
+    }
     t.playerTunnel = 1;
     if (plan.inner.has(i)) t.tunnel = 1;
     else { t.tunnelPortal = 1; delete t.tunnel; }
@@ -255,13 +263,11 @@ export function bridgeCells(map, x, y, layer) {
  */
 export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   // dry run: the real apply runs on a shadow state; `plan` lists every tile it would change (buildPreview.js)
-  if (opts && opts.dryRun && opts.plan) { // exact tile plan for the UI ghost (opt-in: ~6 ms state clone on Moscow)
+  if (opts && opts.dryRun && opts.plan) { // exact tile plan for the UI ghost (opt-in: ~6 ms state clone on large maps)
     return sandboxPlan(ctx.state, null, (c) => buildLine(c, layer, x0, y0, x1, y1, { ...opts, dryRun: false }));
   }
   const { state } = ctx;
   const map = state.map;
-  // Moscow 'transit' variant: no trams
-  if (layer === 'tram' && state.scenarioVariant === 'transit') return { ok: false, error: 'Trams are disabled in this scenario' };
   if (layer === 'tram' && !featureOn('trams')) return { ok: false, error: 'Trams are disabled' };
   if (opts.bridge === true) return buildLandBridge(ctx, x0, y0, x1, y1, { ...opts, layer });
   if (opts.tunnel === true) return buildTunnel(ctx, x0, y0, x1, y1, { ...opts, layer });
@@ -273,6 +279,8 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   } else if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   const pts = custom || linePath(x0, y0, x1, y1);
   const n = pts.length;
+  // steepLand: no track on steep (double-height) tiles (steep.js)
+  if (steepRefused(map, pts)) return { ok: false, error: STEEP_ERR };
   // construction.build_on_slopes (default on = no check, TT's historic behaviour)
   if (getSetting(state, 'buildOnSlopes') === false) {
     for (const p of pts) if (!isLevelTile(map, p.x, p.y)) return { ok: false, error: ERR.slope };
@@ -408,7 +416,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       else if (shapeOk && !t.rshape) t.rshape = opts.shape.slice();
     }
     t[layer] |= bits;
-    if (layer === 'rail' && onLine.has(i) && !plan.deck.has(i)) {
+    if (layer === 'rail' && onLine.has(i)) {
       if (trk) t.trk = trk; else if (t.trk) delete t.trk; // lazy track type (absent = plain rail)
       if (opts.electric) t.elec = 1;
     }
@@ -685,17 +693,20 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       stripLayer(map, j.x, j.y, 'tram'); // a road tile keeps its road; only the tram bits go
     } else if (j.kind === 'track') {
       if (t.overBridge) {
-        // OpenTTD-style: the deck above ground track goes, the ground track of the other layer stays
+        // OpenTTD/RCT-style: the deck above ground track goes, the ground track underneath stays
         const ol = t.overBridge;
-        delete t.overBridge; delete t.bridgeDeck; delete t.playerBridge; delete t.bridgeType;
-        if (ol === 'rail') { delete t.signal; delete t.elec; delete t.trk; }
-        stripLayer(map, j.x, j.y, ol);
+        const hadOverBits = !!t.overBits;
+        delete t.overBridge; delete t.overBits; delete t.bridgeDeck; delete t.bridgeRamp; delete t.playerBridge; delete t.bridgeType;
+        if (!hadOverBits) {
+          if (ol === 'rail') { delete t.signal; delete t.elec; delete t.trk; }
+          stripLayer(map, j.x, j.y, ol);
+        }
         continue;
       }
       delete t.signal;
       delete t.elec; delete t.trk;
       if (t.playerTunnel) { delete t.playerTunnel; delete t.tunnel; delete t.tunnelPortal; }
-      if (t.playerBridge) { delete t.playerBridge; delete t.bridgeDeck; delete t.bridgeType; }
+      if (t.playerBridge) { delete t.playerBridge; delete t.bridgeDeck; delete t.bridgeRamp; delete t.bridgeType; delete t.overBits; }
       stripLayer(map, j.x, j.y, 'rail');
       stripLayer(map, j.x, j.y, 'road');
       stripLayer(map, j.x, j.y, 'tram');

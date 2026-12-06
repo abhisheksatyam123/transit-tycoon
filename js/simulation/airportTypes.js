@@ -97,7 +97,7 @@ const HELISTATION_LAYOUT = gridLayout([
 
 /**
  * Airport type table. `catchment` = station catchment radius (tiles). City keeps 6 so existing saves and the
- * Moscow sim are unchanged (OpenTTD airport_defaults.h uses 5 for city). `planes`: which planes may use it
+ * existing sims are unchanged (OpenTTD airport_defaults.h uses 5 for city). `planes`: which planes may use it
  * ('all', 'small' = at most SMALL_MAX_CAPACITY seats, 'none' = helicopters only). `cost` scales with the tile
  * count (city 24 tiles = 60000; new types are priced by footprint size).
  */

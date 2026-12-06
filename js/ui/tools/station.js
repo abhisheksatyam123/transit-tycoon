@@ -22,6 +22,7 @@ const RADIUS = 4;
 export function createStationTool(app) {
   let axis = /** @type {'x'|'y'} */ ('x');
   let length = 3;
+  let platforms = 1;
   let style = DEFAULT_STYLE;
   let dragStart = /** @type {{x:number,y:number}|null} */ (null);
   const year = () => app.game.state.date.year;
@@ -55,18 +56,19 @@ export function createStationTool(app) {
   const plan = (x, y) => {
     const r = rectFor(x, y);
     if (r) return r;
-    return { x, y, length, platforms: 1, axis: axisAt(x, y) };
+    return { x, y, length, platforms, axis: axisAt(x, y) };
   };
+  let levelGround = false; // L toggles: level the platforms to one height first
   const tool = createPlacementTool(app, {
     id: 'station', label: 'Rail Station', catchment: RADIUS, joinKind: 'rail',
     hint: () => {
       const s = styleById('rail', style);
       const drag = dragStart ? ' Drag a rectangle: long side = length, short side = platforms.' : '';
-      return `Rail station: axis ${axis.toUpperCase()}, length ${length}, style ${s.name}. R rotates, [ ] length, S style, Ctrl+click joins a distant station.${drag}`;
+      return `Rail station: axis ${axis.toUpperCase()}, ${platforms}×${length}, style ${s.name}. R rotates, [ ] length, S style, Ctrl+click joins a distant station. L: level ground ${levelGround ? 'ON' : 'off'}.${drag}`;
     },
     command: (g, x, y, opts) => {
       const p = (opts && opts.plan) || plan(x, y);
-      return g.buildRailStation(p.x, p.y, p.axis || axis, p.length, { ...(opts || {}), plan: undefined, platforms: p.platforms, style, player: true, trk: selectorTrackOf(app) });
+      return g.buildRailStation(p.x, p.y, p.axis || axis, p.length, { ...(opts || {}), plan: undefined, platforms: p.platforms, style, player: true, trk: selectorTrackOf(app), ...(levelGround ? { levelGround: true } : {}) });
     },
     footprint: (x, y) => {
       const p = plan(x, y);
@@ -77,9 +79,10 @@ export function createStationTool(app) {
       return out;
     },
     key(e) {
+      if (e.key === 'l' || e.key === 'L') { levelGround = !levelGround; return true; }
       if (e.key === 'r' || e.key === 'R') { axis = axis === 'x' ? 'y' : 'x'; return true; }
       if (e.key === '[') { length = Math.max(1, length - 1); return true; }
-      if (e.key === ']') { length = Math.min(6, length + 1); return true; }
+      if (e.key === ']') { length = Math.min(10, length + 1); return true; }
       if (e.key === 's' || e.key === 'S') {
         const list = availableStyles('rail', year()).map((s) => s.id);
         const i = list.indexOf(style);
@@ -89,6 +92,23 @@ export function createStationTool(app) {
       return false;
     },
   });
+  tool.getOptions = () => ({
+    axis,
+    length,
+    platforms,
+    style,
+    levelGround,
+    styles: availableStyles('rail', year()),
+  });
+  tool.setOption = (k, v) => {
+    if (k === 'axis' && (v === 'x' || v === 'y')) axis = v;
+    else if (k === 'length') length = Math.max(1, Math.min(10, (v | 0) || 1));
+    else if (k === 'platforms') platforms = Math.max(1, Math.min(6, (v | 0) || 1));
+    else if (k === 'style') {
+      const list = availableStyles('rail', year()).map((s) => s.id);
+      if (list.includes(v)) style = v;
+    } else if (k === 'levelGround') levelGround = !!v;
+  };
   const base = { down: tool.down, move: tool.move, up: tool.up, cancel: tool.cancel };
   tool.down = (t) => { dragStart = { x: t.x, y: t.y }; base.down(t); };
   tool.move = (t) => base.move(t);

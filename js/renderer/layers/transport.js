@@ -10,7 +10,6 @@ import { railStationGround } from '../sprites/buildings.js';
 import { drawSloped } from '../slope.js';
 import { drawPackTransport } from '../pack/transport.js';
 import { isLevelCrossing } from '../../simulation/levelCrossing.js';
-import { landmarkGround, landmarkGroundKind } from '../sprites/landmarks.js';
 import { airportGround } from '../sprites/airport.js';
 import { airportTypeId } from '../../simulation/airportTypes.js';
 import { CORNER, BITS, reflectMask } from '../sprites/roadDiag.js';
@@ -21,10 +20,10 @@ import { metroPlazaGround } from '../sprites/metroPlaza.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
 import { blit, makeSprite } from '../sprites/canvas.js';
 import { modernRoads, junctionSprite } from '../net/roadStyle.js';
-import { svgJunctionSprite, svgCrossingRoadArt, svgDeckRoadArt, svgCanvasReady } from '../svg/roadSvg.js';
-import { vectorPlatformSprite, stationVectorActive } from '../svg/stationSvg.js';
+import { svgJunctionSprite, svgCrossingRoadArt, svgDeckRoadArt, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
+import { vectorPlatformSprite, stationVectorActive } from '../svg/infrastructure/stationSvg.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
-import { visualLanes } from '../../config/roadTypes.js';
+import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { tunnelPortalSprite } from '../sprites/tunnelPortal.js';
 import { straightAxis } from '../../simulation/network.js';
 
@@ -88,8 +87,8 @@ function isStaircaseCorner(map, x, y, mask) {
  * @param {number} [x] tile x
  * @param {number} [y] tile y
  */
-export function drawTransport(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
-  drawTransportBase(ctx, tile, sx, sy, c, map, x, y);
+export function drawTransport(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state = null) {
+  drawTransportBase(ctx, tile, sx, sy, c, map, x, y, state);
 }
 
 /** Tram rails go on top of every road surface (incl. smooth net ribbons): the ground cache calls this last. */
@@ -221,17 +220,17 @@ export function roadNodeRoute(tile, f) {
 }
 
 /** Road/rail/station ground of a tile (the body of drawTransport). */
-function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
+function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state = null) {
   if (tile.overBridge) {
     // deck over ground track: only the ground layer is drawn here, the deck by drawLandBridgeDeck (objects pass)
-    return drawTransportBase(ctx, { ...tile, [tile.overBridge]: 0, bridgeDeck: undefined, overBridge: undefined }, sx, sy, c, map, x, y);
+    return drawTransportBase(ctx, { ...tile, [tile.overBridge]: 0, bridgeDeck: undefined, overBridge: undefined }, sx, sy, c, map, x, y, state);
   }
   if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawLandBridgeDeck in objects pass
   // vector rail platforms (svg/stationSvg.js): drawn before the smooth-net early-out so a station
   // tile always keeps its raised platforms, white edge line and tactile strip. Null = classic.
   const bld = tile.building;
   if (bld && bld.type === 'station' && bld.kind === 'rail' && !(bld.metro && tile.tunnel)) {
-    const sp = vectorPlatformSprite(bld.axis === 'y' ? 'y' : 'x');
+    const sp = vectorPlatformSprite(bld.axis === 'y' ? 'y' : 'x', bld.style);
     if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
   }
   // smooth net ribbons draw this road/rail surface (drawNetTile); terrain already drew the ground
@@ -240,12 +239,12 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
   const r = tile.road | 0;
   const diag = !!map && !tile.rail && CORNER[r] !== undefined && isStaircaseCorner(map, x, y, r);
   if (b && b.type === 'station' && b.kind === 'rail' && b.metro && tile.tunnel) {
-    // Moscow metro entrance: paved plaza, no rail; the pavilion is drawn by layers/objects.js
+    // metro entrance: paved plaza, no rail; the pavilion is drawn by layers/objects.js
     drawSloped(ctx, metroPlazaGround(), sx, sy, c);
     const st = { paved: (tile.avenue | 0) > 0 || tile.owner === 'town' || tile.owner === 'company', cls: tile.avenue | 0, hwy: false, lanes: visualLanes(tile) };
     const sp = r && modernRoads() ? svgJunctionSprite(r, st, makeSprite, map ? junctionArms(map, x, y, r) : null, junctionT0(map, x, y, r)) : null;
     if (sp) drawSloped(ctx, sp, sx, sy, c);
-    else if (tile.road | 0) drawTransportRoad(ctx, tile, sx, sy, c, map, x, y);
+    else if (tile.road | 0) drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, false, state);
     return;
   }
   // vector road surface under bus / truck / tram stops (same SVG ribbons as the adjacent road, so
@@ -254,7 +253,7 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
       && stationVectorActive() && modernRoads() && svgCanvasReady() && tile.terrain !== 'water'
       && tile.bridgeDeck === undefined && !tile.gradeSep && !tile.tunnel) {
     const mask = (tile.road | 0) || (b.axis === 'y' ? 5 : 10);
-    const st = { paved: (tile.avenue | 0) > 0 || tile.owner === 'town', cls: tile.avenue | 0, hwy: tile.highway === 1, lanes: visualLanes(tile) };
+    const st = { paved: isPavedRoad(tile), cls: tile.avenue | 0, hwy: tile.highway === 1, lanes: visualLanes(tile) };
     const sp = svgJunctionSprite(mask, st, makeSprite, tile.road && map ? junctionArms(map, x, y, mask) : null, junctionT0(map, x, y, mask));
     if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
   }
@@ -265,7 +264,7 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
   const surfaceRoad = tile.tunnel ? !tile.playerTunnel && !tile.tunnelPortal : !tile.rail;
   const route = roadNodeRoute(tile, { modern: modernRoads(), svgReady: svgCanvasReady(), surfaceRoad, building: !!b, diag });
   if (route) {
-    const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+    const paved = isPavedRoad(tile);
     // water node: bridge-style parapets (roadSvg bands, own cache key); land: SVG art, pixel shader fallback
     const st = { paved, cls: tile.avenue | 0, hwy: tile.highway === 1, lanes: visualLanes(tile), ...(route === 'water' ? { bridge: true } : null) };
     // SVG-authored vector art (svg/roadSvg.js); per-pixel shader fallback without Path2D
@@ -279,7 +278,7 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
   // modern road style: level crossings get the SVG road surface under the (procedural) rails + barriers
   if (modernRoads() && (r === 5 || r === 10) && (tile.rail === 5 || tile.rail === 10) && !tile.trk && !b && !tile.tunnel
       && !tile.gradeSep && tile.terrain !== 'water' && svgCanvasReady()) {
-    const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+    const paved = isPavedRoad(tile);
     const lanes = visualLanes(tile);
     const key = `${r}:${tile.rail}:${barred ? 1 : 0}:${paved ? 1 : 0}:${tile.avenue | 0}:${lanes}`;
     let sp = svgCrossings.get(key);
@@ -292,7 +291,7 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0) {
     return;
   }
   if (!tile.trk && drawPackTransport(ctx, tile, sx, sy, c, diag, barred)) return;
-  drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag);
+  drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag, state);
 }
 
 /**
@@ -324,7 +323,7 @@ function junctionArms(map, x, y, mask) {
     if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
     const nt = map.tiles[ny * map.width + nx];
     if (!nt.road) continue;
-    (arms || (arms = {}))[bit] = { paved: (nt.avenue | 0) > 0 || nt.owner === 'town', cls: nt.avenue | 0, hwy: nt.highway === 1, lanes: visualLanes(nt) };
+    (arms || (arms = {}))[bit] = { paved: isPavedRoad(nt), cls: nt.avenue | 0, hwy: nt.highway === 1, lanes: visualLanes(nt) };
   }
   return arms;
 }
@@ -341,16 +340,11 @@ function junctionArms(map, x, y, mask) {
  * @param {number} y
  * @param {boolean} [diag]
  */
-function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false) {
+function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state = null) {
   const b = tile.building && tile.building.kind !== 'waypoint' ? tile.building : null; // waypoint: plain rail ground
   if (b && b.type === 'station' && b.kind === 'rail') {
     const a = b.axis === 'y' ? 'y' : 'x';
     drawSloped(ctx, stationGround[a] || (stationGround[a] = railStationGround(a)), sx, sy, c);
-    return;
-  }
-  if (b && b.type === 'landmark') {
-    const k = landmarkGroundKind(b.id);
-    drawSloped(ctx, landmarkGround(k), sx, sy, c);
     return;
   }
   if (b && b.type === 'station' && b.kind === 'airport') {
@@ -377,7 +371,7 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false) {
   }
   if (rail && road && sep) {
     if (modernRoads() && svgCanvasReady() && tile.terrain !== 'water') { // SVG-authored deck (svg/roadSvg.js)
-      const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
+      const paved = isPavedRoad(tile);
       const lanes = visualLanes(tile);
       const key = `svg${road}:${paved ? 1 : 0}:${tile.avenue | 0}:${tile.highway === 1 ? 1 : 0}:${lanes}`;
       let sp = svgDecks.get(key + ':' + rail);

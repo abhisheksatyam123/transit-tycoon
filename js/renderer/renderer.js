@@ -12,8 +12,7 @@ import { packActive } from './pack/state.js';
  */
 import { HALF_W, HALF_H, HEIGHT_STEP, pickTileQuad } from './iso.js';
 import { Camera } from './camera.js';
-import { drawObject, drawSegment } from './layers/objects.js';
-import { lm3dFronts, lm3dOverlayBuckets, drawLm3dGround, drawLm3dObjects, invalidateLm3d } from './sprites/lm3d.js';
+import { drawObject, drawSegment, resolveRoadSegmentPose } from './layers/objects.js';
 import { drawAircraftLayer, pruneAir } from './layers/air.js';
 import { groundedAirOffset } from './layers/airGround.js';
 import { drawDisasters } from './layers/disasters.js'; // disasters setting (procedural sprites)
@@ -24,7 +23,6 @@ import { drawZonesOverlay } from './layers/zonesOverlay.js';
 import { drawTrafficControl } from './layers/trafficControl.js';
 import { drawConstructionSites } from './layers/construction.js';
 import { drawBottlenecks } from './layers/bottlenecks.js';
-import { drawLivingCity } from './layers/livingCity.js';
 import { drawAtmosphereOverlay } from './layers/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
 import { drawPreviewGhost } from './layers/buildGhost.js';
@@ -40,6 +38,11 @@ import { P } from './sprites/shapes.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from './net/index.js';
 import { GroundCache } from './groundCache.js';
+import { ObjectChunkCache } from './objectCache.js';
+import { RenderScale } from './renderScale.js';
+import { vectorHouseActive } from './svg/buildings/buildingSvg.js';
+import { arcticState } from './pack/arctic.js';
+import { tropicState } from './pack/tropic.js';
 import { setArcticClimate } from './pack/arctic.js';
 import { ensureClimatePack } from './pack/index.js';
 import { setTropicClimate } from './pack/tropic.js';
@@ -47,7 +50,8 @@ import { setToylandClimate, toylandState, drawToylandIndustryGround } from './pa
 import { industryAnimState } from './pack/industries.js';
 import { isArctic, snowLineOf, isTropic, isToyland } from '../simulation/climate.js';
 import { Heights } from './heights.js';
-import { setPoseMap } from './net/pose.js';
+import { setPoseMap, poseConsist } from './net/pose.js';
+import { SEGMENT_SPACING } from '../simulation/constants.js';
 import { setOverlayHeights } from './layers/overlays.js';
 import { drawSignalPost, signalPostSide, signalPostSideSign } from './layers/signals.js';
 import { drawCatenary, drawTramWires } from './layers/catenary.js';
@@ -135,11 +139,12 @@ export class Renderer {
     this.camera.setMap(m.width, m.height);
     this._indLen = -1;
     this._indArr = null;
-    invalidateLm3d(); // landmark front/overlay caches are per-map; rebuild on the next frame
     this.buckets = [];
     this.heights = this._sharedHeights || new Heights(m);
     setOverlayHeights(this.heights);
     if (!this.ground) this.ground = new GroundCache();
+    this.objCache = new ObjectChunkCache(); // static object chunks (objectCache.js)
+    this.renderScale = new RenderScale(); // adaptive backing-store resolution (renderScale.js)
     this.ground.reset(m, this.heights);
     // sub-arctic climate (opt-in): snow line and flag for the ground drawing; temperate games leave it off
     setArcticClimate(isArctic(game.state), snowLineOf(game.state));
@@ -155,7 +160,8 @@ export class Renderer {
   /** Resize backing store to the element's CSS size × devicePixelRatio. */
   resize() {
     if (this.fixedView) return; // whole-map export: the caller sets canvas size and camera
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.baseDpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = this.baseDpr * (this.renderScale ? this.renderScale.factor : 1);
     const w = this.canvas.clientWidth || 800, h = this.canvas.clientHeight || 600;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
@@ -211,8 +217,8 @@ export class Renderer {
    * @param {number} fy
    * @returns {{x:number,y:number}}
    */
-  tileCenterScreen(fx, fy) {
-    return this.tileCenterScreenInto(fx, fy, { x: 0, y: 0 });
+  tileCenterScreen(fx, fy, layer = null) {
+    return this.tileCenterScreenInto(fx, fy, { x: 0, y: 0 }, layer);
   }
 
   /**
@@ -220,10 +226,11 @@ export class Renderer {
    * @param {number} fx
    * @param {number} fy
    * @param {{x:number,y:number}} out
+   * @param {'rail'|'road'|null} [layer]
    * @returns {{x:number,y:number}}
    */
-  tileCenterScreenInto(fx, fy, out) {
-    const h = this.heights.surfaceH(fx, fy);
+  tileCenterScreenInto(fx, fy, out, layer = null) {
+    const h = this.heights.surfaceH(fx, fy, layer);
     out.x = (fx - fy) * HALF_W;
     out.y = (fx + fy) * HALF_H - h * HEIGHT_STEP;
     return out;
@@ -271,6 +278,7 @@ export class Renderer {
    */
   invalidateGround(area) {
     if (this.ground) this.ground.invalidate(area);
+    if (this.objCache) this.objCache.invalidate(area);
     // edges touching the area are re-fitted as a whole: repaint the chunks along them as well (deduped per chunk)
     if (area && this.ground && this.game) {
       const map = this.game.state.map, seen = new Set();
@@ -329,6 +337,7 @@ export class Renderer {
       let segs;
       try { segs = game.getVehicleSegments(v); } catch { continue; }
       if (!segs) continue;
+      if (v.kind === 'train' && segs.length > 1) poseConsist(game.state.map, 'rail', segs, SEGMENT_SPACING);
       for (const s of segs) {
         if (!this.showMetro || !v.metroLine) {
           const tt = tiles[Math.round(s.y) * W + Math.round(s.x)];
@@ -347,7 +356,10 @@ export class Renderer {
           this.airSegs.push(s);
           continue;
         }
-        const d = Math.max(0, Math.min(last, Math.ceil(s.x + s.y - 0.001)));
+        if (s.part === 'bus' || s.part === 'truck' || s.part === 'trolley') resolveRoadSegmentPose(game.state.map, s);
+        const rx = s._rx !== undefined ? s._rx : s.x;
+        const ry = s._ry !== undefined ? s._ry : s.y;
+        const d = Math.max(0, Math.min(last, Math.ceil(rx + ry - 0.001)));
         s._run = v.state === 'running';
         b[d].push(s);
       }
@@ -359,6 +371,7 @@ export class Renderer {
    * @param {number} dt seconds since last frame
    */
   render(dt) {
+    const T0 = performance.now(); const ph = {}; // phase timings for telemetry/perf.js
     this.resize();
     this.frame++;
     toylandState.animFrame = this.frame; // TY5 industry animation phase (pack/toyland.js toylandAnimKids)
@@ -391,29 +404,20 @@ export class Renderer {
 
     // ground + transport come from cached chunks (below everything else)
     this.ground.setBarred(this.game && this.game.ctx ? this.game.ctx.barred || null : null); // level crossing barriers (levelCrossing.js)
+    let Tm = performance.now(); ph.setup = Tm - T0;
     this.ground.draw(ctx, range, z, (this.frame & 31) === 0, 6, r);
+    ph.ground = performance.now() - Tm; Tm = performance.now();
     drawUnderlays(ctx, map, this.overlay);
-    // baked landmark ensembles: flat ground first (under every object); objects in painter's order.
-    // Generic overlays draw in tile order; stamped (geographically accurate) fronts draw after
-    // overlays on the same tile so major monuments stay prominent.
-    const lm3dOverlays = lm3dOverlayBuckets(map);
     // one shared water test for the whole frame (was a new closure per object tile); reads its tile from wx/wy
     let wx = 0, wy = 0;
     const fieldAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && map.tiles[ny * W + nx].field !== undefined; };
     const waterAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && shipPassable(map, ny * W + nx); };
-    const lmFronts = lm3dFronts(map), lmLate = [];
-    for (const f of lmFronts) {
-      const p = { x: (f.x - f.y) * HALF_W, y: (f.x + f.y) * HALF_H - this.heights.centerH(f.x, f.y) * HEIGHT_STEP };
-      drawLm3dGround(ctx, f.id, f.x, f.y, p.x, p.y, r, map.crop);
-      if (f.x < range.x0 || f.x > range.x1 || f.y < range.y0 || f.y > range.y1) lmLate.push([f, p]);
-    }
     drawTrafficControl(ctx, this.game, this.heights, range);
     drawConstructionSites(ctx, this.game, this.heights, range);
     if (this.overlay.bottlenecks) drawBottlenecks(ctx, this.game, this.heights, range);
     if (this.overlay.environment) drawEnvironmentOverlay(ctx, this.game, null, { mode: this.overlay.environment, envMap: this.overlay.envMap || null, heights: this.heights, range });
     drawZonesOverlay(ctx, this.game, this.heights, range);
     drawCityBuildings(ctx, this.game, this.heights, range);
-    drawLivingCity(ctx, this.game, this.heights, range);
     if (this.overlay.buildingPreview) drawPlacementPreview(ctx, this.game, this.heights, this.overlay.buildingPreview);
 
     const tr = loadTransparency(); // null when every transparency toggle is off (renderer/transparency.js)
@@ -428,7 +432,7 @@ export class Renderer {
           const y = d - x;
           const tile = tiles[y * W + x];
           const b = tile.building;
-          if (!b || b.type !== 'industry' || b.lm3d) continue;
+          if (!b || b.type !== 'industry') continue;
           const sx = (x - y) * HALF_W;
           const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
           if (sx < r.x0 || sx > r.x1 || sy < r.y0 - 20 || sy > r.y1 + 160) continue;
@@ -438,6 +442,38 @@ export class Renderer {
       }
     }
     toylandState.groundDone = toylandState.on;
+    ph.overlays = performance.now() - Tm; Tm = performance.now(); // underlays, city buildings, living city
+    // static objects from cached chunks (objectCache.js); vehicle-adjacent chunks stay in the loop below.
+    // Transparency toggles and toyland keep the live path (per-tile alpha / ground-first pass).
+    const objCache = this.objCache;
+    objCache.bind(map);
+    if (!tr && !toylandState.on) {
+      objCache.draw(ctx, range, z, {
+        view: r,
+        key: `${arcticState.on}|${tropicState.on}|${packActive()}|${vectorHouseActive()}`,
+        buckets: this.buckets, smokeOn: (this.frame & 7) === 0, frame: this.frame,
+        drawTile: (c, x, y) => {
+          const tile = tiles[y * W + x];
+          const lb = tile.building;
+          if (!(lb || tile.object || tile.terrain === 'forest' || tile.field !== undefined)) return null;
+          const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
+          wx = x; wy = y;
+          const piece = drawObject(c, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt);
+          return piece && SMOKE[piece] ? { piece, sx, sy } : null; // only pieces that emit smoke (as the live loop)
+        },
+        emit: (sx, sy, piece) => {
+          const sm = SMOKE[piece]; if (!sm) return;
+          const [ou, ov, oz] = sm;
+          const [px, py] = P(ou, ov, oz);
+          this.smoke.emit(sx + px, sy + py, 3, piece === 'chimney' || piece === 'blast');
+        },
+      });
+    } else { objCache.cachedNow.clear(); objCache.perf = null; }
+    ph.objCache = performance.now() - Tm; Tm = performance.now();
+    const lc = { tiles: 0, segs: 0, objLive: 0, arrows: 0, decks: 0 }; // loop draw counts (telemetry)
+    const skip = this.debugSkip || null; // perf experiments only: { vehicles, objLive } (set from the console)
+    // per-frame telemetry for frontend/perf.js (paint counts from the cached chunk draws)
+    this.perfFrame = { screenPx: this.canvas.width * this.canvas.height, zoom: cam.zoom, ground: this.ground.perf ? { ...this.ground.perf, pending: this.ground.pending } : null, obj: objCache.perf || null };
     for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
       const xa = Math.max(range.x0, d - range.y1), xb = Math.min(range.x1, d - range.y0);
       // OpenGFX bridge decks: back (deck + pillars) under the vehicles of this diagonal (OTTD DrawBridgeMiddle)
@@ -446,12 +482,22 @@ export class Renderer {
         const dsx = (2 * x - d) * HALF_W;
         if (t && t.bridgeDeck !== undefined && !(dsx < r.x0 - 64 || dsx > r.x1 + 64)) drawDeckBack(ctx, t, dsx, d * HALF_H, this.heights.tileCorners(x, d - x));
       }
-      // vehicles on this diagonal
+      // vehicles on this diagonal (sorted back-to-front by isometric depth x+y)
       const bucket = this.buckets[d];
       if (bucket && bucket.length) {
+        if (bucket.length > 1) {
+          bucket.sort((a, b) => {
+            const ax = a._rx !== undefined ? a._rx : a.x, ay = a._ry !== undefined ? a._ry : a.y;
+            const bx = b._rx !== undefined ? b._rx : b.x, by = b._ry !== undefined ? b._ry : b.y;
+            return (ax + ay) - (bx + by) || (ax - ay) - (bx - by) || (a._vid || 0) - (b._vid || 0);
+          });
+        }
         for (const s of bucket) {
-          const p = this.tileCenterScreenInto(s.x, s.y, this._tp);
+          const layer = s.kind === 'train' ? 'rail' : s.kind === 'road' ? 'road' : null;
+          const p = this.tileCenterScreenInto(s.x, s.y, this._tp, layer);
           if (p.x < r.x0 || p.x > r.x1 || p.y < r.y0 || p.y > r.y1 + 140) continue;
+          if (skip && skip.vehicles) continue;
+          lc.segs++;
           drawSegment(ctx, s, p.x, p.y, s._vid === selV);
           const scr = cam.worldToScreen(p.x, p.y - 6);
           this.pushSegScreen(scr.x, scr.y, s._vid);
@@ -463,22 +509,16 @@ export class Renderer {
         const y = d - x;
         const sx = (x - y) * HALF_W;
         const tile = tiles[y * W + x];
-        const lb = tile.building;
-        const overlays = lm3dOverlays.size ? lm3dOverlays.get(y * W + x) : undefined;
         wx = x; wy = y;
         const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
-        if (lb && lb.lm3d) { // ensemble sprites are wide: never culled by their front tile position
-          if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r, map.crop);
-          if (lb.front) drawLm3dObjects(ctx, lb.id, x, y, sx, sy, r, map.crop);
-          continue;
-        }
+        lc.tiles++;
         if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 160 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined)) {
           // transparency toggles (UI only): hidden trees skip the draw, faded objects use globalAlpha; tr null = unchanged
           const ta = tr ? tileTransparency(tile, tr) : 1;
           let piece = null;
-          if (ta !== 0) {
+          if (ta !== 0 && !objCache.isCached(x, y)) { // cached tiles were drawn by the pre-pass (smoke too)
             if (ta !== 1) ctx.globalAlpha = ta;
-            piece = drawObject(ctx, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt);
+            if (!(skip && skip.objLive)) { lc.objLive++; piece = drawObject(ctx, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt); }
             if (ta !== 1) ctx.globalAlpha = 1;
           }
           if (piece && smokeOn && SMOKE[piece] && ((x * 7 + y * 3 + (this.frame >> 3)) % 3 === 0)) {
@@ -487,12 +527,14 @@ export class Renderer {
             this.smoke.emit(sx + px, sy + py, 3, piece === 'chimney' || piece === 'blast');
           }
         }
-        if (tile.oneWay && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) drawOneWayArrow(ctx, sx, sy, tile.oneWay, tile.road | 0);
+        if (tile.oneWay && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) { lc.arrows++; drawOneWayArrow(ctx, sx, sy, tile.oneWay, tile.road | 0); }
         if (tile.bridgeDeck !== undefined && sy >= r.y0 - 100 && sy <= r.y1 + 100 && !(sx < r.x0 - 64 || sx > r.x1 + 64)) {
           const fb = classAlpha(tr, 'bridges'); // transparency toggle (UI only; hidden = 0)
           if (fb !== 1) ctx.globalAlpha = fb;
-          if (packActive()) drawDeckFront(ctx, tile, sx, (x + y) * HALF_H);
-          else drawLandBridgeDeck(ctx, tile, sx, sy, this.heights, map, x, y);
+          if (!packActive() || tile.bridgeRamp || !drawDeckFront(ctx, tile, sx, (x + y) * HALF_H)) {
+            lc.decks++;
+            drawLandBridgeDeck(ctx, tile, sx, sy, this.heights, map, x, y);
+          }
           if (fb !== 1) ctx.globalAlpha = 1;
         }
         if (tile.aqueduct && tile.aqueduct.role === 'deck' && sy >= r.y0 - 100 && sy <= r.y1 + 100 && !(sx < r.x0 - 64 || sx > r.x1 + 64)) drawAqueductDeck(ctx, tile, sx, sy, this.heights, x, y);
@@ -505,12 +547,11 @@ export class Renderer {
           drawSignalPost(ctx, sx, sy, !!(state.resv && state.resv[y * W + x] !== undefined), typeof tile.signal === 'object' ? tile.signal.type : 'block', typeof tile.signal === 'object' ? tile.signal.dir : 0, signalPostSideSign.value);
           if (fa !== 1) ctx.globalAlpha = 1;
         }
-        if (overlays && sy >= r.y0 - 220 && sy <= r.y1 + 160) for (const o of overlays) drawLm3dObjects(ctx, o.id, x, y, sx, sy, r, map.crop);
       }
     }
 
     toylandState.groundDone = false;
-    for (const [f, p] of lmLate) drawLm3dObjects(ctx, f.id, f.x, f.y, p.x, p.y, r, map.crop);
+    ph.loop = performance.now() - Tm; Tm = performance.now(); // per-diagonal vehicles + live objects
     if (this.showMetro) drawMetroOverlay(ctx, this, range);
     // aircraft: above the whole map pass (shadow on the ground, body lifted by altitude)
     if (this.airSegs.length) {
@@ -535,12 +576,21 @@ export class Renderer {
     const ghostOn = !!this.overlay.preview && drawPreviewGhost(ctx, map, this.heights, this.overlay.preview, range);
     drawOverlays(ctx, map, ghostOn ? { ...this.overlay, preview: null } : this.overlay);
     drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr, dpr: this.dpr });
-    // screen-space labels and floating texts: last, always above landmarks/vehicles
+    // screen-space labels and floating texts: last, always above vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showLinks) drawLinkOverlay(ctx, this, cam);
     this.floating.draw(ctx, dt, cam, !!(tr && tr.text)); // OpenTTD TransparencyOption::Text: hide income popups
     // town/station name signs (screen space); the hit list feeds click-to-open in input.js
+    ph.late = performance.now() - Tm; Tm = performance.now(); // late: aircraft, effects
     drawLabels(ctx, this, cam);
+    ph.labels = performance.now() - Tm;
+    if (this.perfFrame) { this.perfFrame.phases = ph; this.perfFrame.loopCounts = lc; this.perfFrame.renderScale = this.renderScale.factor; this.perfFrame.dpr = this.dpr; }
+    // adaptive resolution: the new backing size applies from the next frame's resize()
+    if (!this.fixedView && this.renderScale) {
+      const gp = this.ground.perf, op = this.objCache.perf;
+      const building = !!((gp && gp.built) || this.ground.pending || (op && (op.built || op.missing)));
+      this.renderScale.sample(performance.now() - T0, this.baseDpr || 1, building);
+    }
     const pv = this.overlay.preview;
     if (pv && pv.label && pv.tiles.length) {
       const t = pv.tiles[pv.tiles.length - 1];

@@ -16,11 +16,12 @@ const RAIL_TYPE_RAIL = 0;
 const RAIL_TYPE_MONO = 2;
 const RAIL_TYPE_MAGLEV = 3;
 
-/** id -> {id, name, key (selector label), costMul, introYear (0 = always), engine (the OTTD intro engine)} */
+/** `steep` = OpenLoco TrackTraitFlags::steepSlope: +-2 level piece slopes allowed (plain rail no; monorail/maglev climb steeply).
+ * id -> {id, name, key (selector label), costMul, introYear (0 = always), engine (the OTTD intro engine)} */
 export const RAIL_TYPES = {
-  0: { id: 0, name: 'Rail', costMul: 8, introYear: 0, engine: null },
-  2: { id: 2, name: 'Monorail', costMul: 16, introYear: 1998, engine: 'eng_mono_x2001' },
-  3: { id: 3, name: 'Maglev', costMul: 24, introYear: 2020, engine: 'eng_maglev_lev1' },
+  0: { id: 0, name: 'Rail', steep: false, costMul: 8, introYear: 0, engine: null },
+  2: { id: 2, name: 'Monorail', steep: true, costMul: 16, introYear: 1998, engine: 'eng_mono_x2001' },
+  3: { id: 3, name: 'Maglev', steep: true, costMul: 24, introYear: 2020, engine: 'eng_maglev_lev1' },
 };
 
 /** Track-type ids with a non-zero id (monorail, maglev). */

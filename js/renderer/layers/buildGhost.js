@@ -14,7 +14,7 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { drawSloped } from '../slope.js';
 import { makeSprite } from '../sprites/canvas.js';
-import { svgJunctionSprite, svgCanvasReady } from '../svg/roadSvg.js';
+import { svgJunctionSprite, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
 import { OVERLAY } from '../palette.js';
 import { tileDiamond } from './overlays.js';
 import { roadType, roadTypeOf } from '../../config/roadTypes.js';
@@ -474,13 +474,16 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
   // per-tile junction sprites (zig-zag staircase). Straight drags and special items keep the per-tile art.
   const ribbonTiles = new Set();
   const path = pv.path;
-  if (Array.isArray(path) && path.length >= 3 && !isStraightPath(path) && path.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))
-    && items.every((it) => it.op !== 'remove' && !isBridgeItem(it, map) && it.level !== 'tunnel')) {
+  const pathConnected = Array.isArray(path) && path.length >= 3 && !isStraightPath(path)
+    && path.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))
+    && path.every((p, idx) => idx === 0 || Math.abs(p.x - path[idx - 1].x) + Math.abs(p.y - path[idx - 1].y) === 1);
+  if (pathConnected && (!ok || items.every((it) => it.op !== 'remove' && !isBridgeItem(it, map) && it.level !== 'tunnel'))) {
     const loop = isLoopPath(path);
     const lanes = typeFor(pv.roadType).lanes | 0 || 2;
     for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
     // level-ground builds (levelRoad.js) draw the ribbon at the levelled height, as it will be built
     drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path), pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
+    drawn += path.length;
   }
   for (const it of items) {
     if (!visible(it)) continue;

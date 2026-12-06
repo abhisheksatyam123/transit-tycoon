@@ -43,6 +43,8 @@ import { openSimWorkersWindow } from './simWorkers.js';
 import { openCityAnalyticsWindow } from './cityAnalytics.js';
 import { openConstructionManager } from './constructionManager.js';
 import { openRoadBuilder } from './roadBuilder.js';
+import { openRailBuilder } from './railBuilder.js';
+import { openBuildingCatalog } from './buildingCatalog.js';
 import { openObjective } from './objective.js';
 import { openStoryBook } from './storyBook.js';
 import { openGraphs, openCargoRates } from './graphs.js';
@@ -52,6 +54,7 @@ import { openCompanies } from './companies.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
 import { openHotkeys } from './hotkeys.js';
 import { openExtraViewport } from './extraViewport.js';
+import { openRouteWizard } from './routeWizard.js';
 
 /** @type {Record<string,(app:any,arg?:any)=>any>} */
 const REGISTRY = {
@@ -98,6 +101,8 @@ const REGISTRY = {
   cityAnalytics: openCityAnalyticsWindow,
   construction: openConstructionManager,
   roadBuilder: openRoadBuilder,
+  railBuilder: openRailBuilder,
+  buildingCatalog: openBuildingCatalog,
   objective: openObjective,
   storyBook: openStoryBook,
   graphs: openGraphs,
@@ -107,6 +112,7 @@ const REGISTRY = {
   companies: openCompanies,
   companyInfrastructure: openCompanyInfrastructure,
   extraViewport: openExtraViewport,
+  routeWizard: openRouteWizard,
 };
 
 /**

@@ -15,13 +15,19 @@ import { tropicZonesReset, isArctic, isToyland, isTropic } from './climate.js';
 import { COSTS } from '../config/costs.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
-import { ERR, checkMoney, coordsOk, objectError } from './trackRules.js';
+import { ERR, checkMoney, coordsOk, objectError, clearingCost, clearTerrain } from './trackRules.js';
 import { cornerSlopeOk } from './map.js';
 import { getSetting } from './settings.js';
+import { demolishRefusal, applyDemolishPenalty } from './townAuthority.js';
+import { magicBulldozer } from './cheatFlags.js';
+import { findTown } from './state.js';
+import { maxStep } from './steep.js';
 
 const MIN_HEIGHT = 0;
 export const MAX_HEIGHT = 7;
-const TERRAFORM_OPS = ['raise', 'lower', 'level', 'plant'];
+const TERRAFORM_OPS = ['raise', 'lower', 'level', 'plant', 'hill', 'dig'];
+/** Mountain brush radius range (OpenLoco LowerRaiseLandMountain). */
+export const MOUNTAIN_RADIUS_MAX = 5;
 
 /** Tree-planting modes (OpenTTD tree_gui.cpp PM_NORMAL / PM_FOREST_SM / PM_FOREST_LG). */
 export const PLANT_MODES = ['normal', 'forestSmall', 'forestLarge'];
@@ -82,7 +88,14 @@ export const TERRA_ERR = {
   slope: 'Track or road would not fit the new slope',
   trackBridge: 'Bridge above: track under it cannot change',
   tunnel: 'Tunnel below: its ground cannot change',
+  canal: 'Canals, locks and aqueducts cannot be terraformed',
+  bigHouse: 'Large building: demolish it first',
 };
+
+/** True for an ordinary one-tile town house: terraform clears it and bills the demolition (OpenLoco TileManager clear). */
+function clearableHouse(t) {
+  return !!(t.building && t.building.type === 'house' && !t.building.size && !t.rail && !t.road && !t.tram);
+}
 
 /**
  * Why a tile may not change height ('' when it may). With autoslope on, rail/road tiles are not blocked
@@ -90,9 +103,11 @@ export const TERRA_ERR = {
  */
 function blockReason(map, x, y, autoslope) {
   const t = map.tiles[y * map.width + x];
+  if (t.canal || t.lock || t.aqueduct) return TERRA_ERR.canal;
   if (t.terrain === 'water') return TERRA_ERR.water;
   if (objectError(t)) return objectError(t);
-  if (t.building) return TERRA_ERR.structure;
+  if (t.building && t.building.type === 'house' && t.building.size) return TERRA_ERR.bigHouse;
+  if (t.building && !clearableHouse(t)) return TERRA_ERR.structure;
   if (t.tunnel || t.tunnelPortal) return TERRA_ERR.tunnel;
   if (t.bridgeDeck !== undefined || t.playerBridge) return 'Bridge above: its ground cannot change';
   if (t.rail || t.road) {
@@ -150,6 +165,9 @@ function evaluate(state, op, rect, opts = {}) {
     }
     const mode = opts.mode || 'normal';
     if (mode !== 'normal' && !FOREST_GROUP[mode]) return { ok: false, error: 'Unknown planting mode' };
+    // H6 density: fraction of plantable tiles kept (1 = all); deterministic per tile so estimate == commit
+    const density = opts.density ?? 1;
+    if (typeof density !== 'number' || !(density > 0 && density <= 1)) return { ok: false, error: 'Bad density' };
     const plantable = (x, y) => {
       const t = tiles[y * W + x];
       return t.terrain === 'grass' && !t.building && !t.rail && !t.road;
@@ -159,6 +177,7 @@ function evaluate(state, op, rect, opts = {}) {
     const add = (x, y) => {
       const i = y * W + x;
       if (seen.has(i) || !plantable(x, y)) return;
+      if (density < 1 && scatterHash(x, y, 0x6a09e667) / 4294967296 >= density) return;
       seen.add(i);
       const c = { i, x, y, terrain: 'forest' };
       if (tree !== undefined) c.tree = tree;
@@ -191,7 +210,16 @@ function evaluate(state, op, rect, opts = {}) {
     pinned.set(y * W + x, v);
     return '';
   };
-  if (op === 'level' && Array.isArray(opts.tiles)) {
+  if (op === 'hill' || op === 'dig') {
+    // mountain brush: only the centre tile (rect.x0,y0) moves r levels; the neighbour cascade shapes the slope (r tiles wide)
+    const r = opts.radius ?? 1;
+    if (!Number.isInteger(r) || r < 1 || r > MOUNTAIN_RADIUS_MAX) return { ok: false, error: 'Bad mountain radius' };
+    const h = tiles[rect.y0 * W + rect.x0].height;
+    const v = op === 'hill' ? Math.min(h + r, Math.max(heightCap, h)) : Math.max(h - r, MIN_HEIGHT);
+    const e = pin(rect.x0, rect.y0, v);
+    if (e) return { ok: false, error: e };
+    area.x0 = area.x1 = rect.x0; area.y0 = area.y1 = rect.y0;
+  } else if (op === 'level' && Array.isArray(opts.tiles)) {
     const v = opts.height;
     if (!Number.isInteger(v) || v < MIN_HEIGHT || v > MAX_HEIGHT) return { ok: false, error: 'Bad level height' };
     for (const c of opts.tiles) {
@@ -200,8 +228,18 @@ function evaluate(state, op, rect, opts = {}) {
       if (e) return { ok: false, error: e };
     }
   } else {
+    // OpenLoco RaiseLand/LowerLand area rule: over a multi-tile rectangle only the lowest tiles rise / the highest sink
+    const multi = xa !== xb || ya !== yb;
+    let ext = op === 'raise' ? Infinity : -Infinity;
+    if (multi && (op === 'raise' || op === 'lower')) {
+      for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+        const h = tiles[y * W + x].height;
+        ext = op === 'raise' ? Math.min(ext, h) : Math.max(ext, h);
+      }
+    }
     for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
       const h = tiles[y * W + x].height;
+      if (multi && (op === 'raise' || op === 'lower') && h !== ext) continue;
       const e = pin(x, y, op === 'raise' ? h + 1 : op === 'lower' ? h - 1 : startH);
       if (e) return { ok: false, error: e };
     }
@@ -216,7 +254,14 @@ function evaluate(state, op, rect, opts = {}) {
     if (!blocked.has(i)) blocked.set(i, blockReason(map, i % W, Math.floor(i / W), autoslope));
     return blocked.get(i);
   };
-  for (const i of cur.keys()) { const e = reasonOf(i); if (e) return { ok: false, error: e }; }
+  let skipped = 0;
+  for (const i of [...cur.keys()]) {
+    const e = reasonOf(i);
+    if (!e) continue;
+    if (!opts.skipBlocked) return { ok: false, error: e };
+    cur.delete(i); pinned.delete(i); skipped++; // skipBlocked: leave this tile unchanged
+  }
+  if (!cur.size) return { ok: false, error: TERRA_ERR.nothing, skipped };
   // worklist: neighbours of changed tiles; each step clamps a free tile into [max(nb)-1, min(nb)+1]
   const queue = [];
   const inQueue = new Set();
@@ -233,6 +278,7 @@ function evaluate(state, op, rect, opts = {}) {
   for (const i of [...cur.keys()]) enqueueAround(i);
   let steps = 0;
   const limit = 64 * map.width * map.height + 1000;
+  const step = maxStep(); // 1 level, or 2 with the steepLand feature (steep.js)
   while (queue.length) {
     const j = queue.shift();
     inQueue.delete(j);
@@ -245,8 +291,8 @@ function evaluate(state, op, rect, opts = {}) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= map.height) continue;
       const g = get(ny * W + nx);
-      if (g - 1 > lo) lo = g - 1;
-      if (g + 1 < hi) hi = g + 1;
+      if (g - step > lo) lo = g - step;
+      if (g + step < hi) hi = g + step;
     }
     const nv = v < lo ? lo : v > hi ? hi : v;
     if (nv === v) continue;
@@ -263,23 +309,31 @@ function evaluate(state, op, rect, opts = {}) {
     for (const [dx, dy] of NB8) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= map.height) continue;
-      if (Math.abs(get(ny * W + nx) - v) > 1) return { ok: false, error: TERRA_ERR.steep };
+      if (Math.abs(get(ny * W + nx) - v) > step) return { ok: false, error: TERRA_ERR.steep };
     }
   }
   if (autoslope && !trackSlopesOk(map, cur, get)) return { ok: false, error: TERRA_ERR.slope };
   const changes = [];
+  const jobs = [];
   let raw = 0;
   for (const [i, v] of cur) {
     const from = tiles[i].height;
     if (v === from) continue;
-    const x = i % W, y = Math.floor(i / W);
-    changes.push({ i, x, y, from, to: v });
+    const x = i % W, y = Math.floor(i / W), t = tiles[i];
+    const c = { i, x, y, from, to: v };
+    if (clearableHouse(t)) { c.clear = 'house'; raw += COSTS.demolishHouse; jobs.push({ x, y, kind: 'house' }); }
+    else if (t.terrain === 'forest') { c.clear = 'forest'; raw += clearingCost(t); jobs.push({ x, y, kind: 'clear' }); }
+    changes.push(c);
     raw += Math.abs(v - from) * COSTS.terraformStep;
     area.x0 = Math.min(area.x0, x); area.x1 = Math.max(area.x1, x);
     area.y0 = Math.min(area.y0, y); area.y1 = Math.max(area.y1, y);
   }
-  if (!changes.length) return { ok: false, error: TERRA_ERR.nothing };
-  return { ok: true, changes, raw, area };
+  if (!changes.length) return { ok: false, error: TERRA_ERR.nothing, skipped };
+  if (jobs.length && !state.editor && !magicBulldozer(state)) {
+    const refused = demolishRefusal(state, jobs);
+    if (refused) return { ok: false, error: refused };
+  }
+  return { ok: true, changes, raw, area, jobs, skipped };
 }
 
 /** Planned changes for a terraform op (pure): {ok, changes:[{x,y,...}], raw, area} or {ok:false,error}. */
@@ -296,11 +350,11 @@ export function planTerraform(state, op, rect, opts) {
  */
 export function estimateTerraform(state, op, rect, opts) {
   const p = evaluate(state, op, rect, opts);
-  if (!p.ok) return { ok: false, cost: 0, tiles: 0, error: p.error };
+  if (!p.ok) return { ok: false, cost: 0, tiles: 0, error: p.error, skipped: p.skipped || 0 };
   const cost = constructionTotal(state, p.raw);
   const money = checkMoney(state, cost);
-  if (money) return { ok: false, cost, tiles: p.changes.length, error: money.error };
-  return { ok: true, cost, tiles: p.changes.length, error: null };
+  if (money) return { ok: false, cost, tiles: p.changes.length, error: money.error, skipped: p.skipped || 0 };
+  return { ok: true, cost, tiles: p.changes.length, error: null, skipped: p.skipped || 0 };
 }
 
 /**
@@ -311,19 +365,26 @@ export function estimateTerraform(state, op, rect, opts) {
 export function terraform(ctx, op, rect, opts = {}) {
   const { state } = ctx;
   const p = evaluate(state, op, rect, opts);
-  if (!p.ok) return { ok: false, error: p.error };
+  if (!p.ok) return { ok: false, error: p.error, ...(p.skipped ? { skipped: p.skipped } : {}) };
   const cost = constructionTotal(state, p.raw);
   const money = checkMoney(state, cost);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: p.changes.length };
+  const skipped = p.skipped || 0;
+  if (opts.dryRun) return { ok: true, cost, tiles: p.changes.length, skipped };
   const map = state.map;
+  if (p.jobs && p.jobs.length && !state.editor) applyDemolishPenalty(state, p.jobs);
   for (const c of p.changes) {
     const t = map.tiles[c.i];
+    if (c.clear === 'house') {
+      const town = findTown(state, t.building.townId);
+      if (town) town.houses = town.houses.filter((h) => h.x !== c.x || h.y !== c.y);
+      t.building = null; t.owner = null;
+    } else if (c.clear === 'forest') clearTerrain(t);
     if (c.terrain) t.terrain = c.terrain;
     else t.height = c.to;
     if (c.tree !== undefined) t.tree = c.tree; // lazy: only tiles planted with a chosen type carry the field
   }
   tropicZonesReset(map); // sub-tropical zones depend on heights and water (climate.js)
   spend(state.company, 'construction', state.editor ? 0 : cost);
-  return { ok: true, cost, tiles: p.changes.length, area: p.area };
+  return { ok: true, cost, tiles: p.changes.length, area: p.area, skipped };
 }

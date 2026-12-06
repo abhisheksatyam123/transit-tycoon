@@ -6,7 +6,7 @@
  */
 import { HALF_W, HALF_H, HEIGHT_STEP as S } from './iso.js';
 import { blit } from './sprites/canvas.js';
-import { groundSvgReady } from './svg/groundSvg.js';
+import { groundSvgReady } from './svg/infrastructure/groundSvg.js';
 
 const EPS = 1e-6;
 /** outward expansion of clip polygons (hides seams between triangles) */

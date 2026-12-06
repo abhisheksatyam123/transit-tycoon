@@ -12,7 +12,21 @@ import { drawGround } from './layers/terrain.js';
 import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transport.js';
 import { drawNetTile } from './net/drawTile.js';
 import { setSpriteLod } from './sprites/canvas.js';
-import { onGroundStyleChange, resetGroundVertexCache } from './svg/groundSvg.js';
+import { buildBands, drawChunkBands } from './paintBands.js';
+import { onGroundStyleChange, resetGroundVertexCache } from './svg/infrastructure/groundSvg.js';
+
+/**
+ * Draw a chunk canvas inside a rectangular clip. Measured in the renderer (draw-bench.log): the same
+ * drawImage with a clip is about 2.4x faster than without, so every cached chunk draw goes through here.
+ */
+export function drawChunk(ctx, canvas, x, y, w, h) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(canvas, x, y, w, h);
+  ctx.restore();
+}
 
 export const CHUNK = 16;
 /** Max chunk canvases alive at once (a scale-2 chunk is ~2048x1312 px, ~10 MB). */
@@ -202,8 +216,15 @@ export class GroundCache {
         if (t.tram) h = (Math.imul(h, 31) + 1) | 0;
         if (t.river) h = (Math.imul(h, 31) + 2) | 0;
         if (t.canal) h = (Math.imul(h, 31) + 3) | 0;
+        if (t.waterH !== undefined && t.waterH !== null) h = (Math.imul(h, 31) + ((t.waterH | 0) + 1) * 193) | 0;
         if (t.lock) h = (Math.imul(h, 31) + (typeof t.lock === 'number' ? t.lock : 4)) | 0;
         if (t.overBridge) h = (Math.imul(h, 31) + strHash(String(t.overBridge))) | 0;
+        if (t.overBits) h = (Math.imul(h, 31) + (t.overBits | 0)) | 0;
+        if (t.bridgeRamp) {
+          const r = t.bridgeRamp;
+          const c = r.corner ? ((r.corner.entry | 0) + 1) * 31 + ((r.corner.exit | 0) + 1) * 97 : 0;
+          h = (Math.imul(h, 31) + ((r.dir | 0) * 17 + (r.fromH | 0) * 7 + (r.toH | 0) + c)) | 0;
+        }
         if (t.playerTunnel) h = (Math.imul(h, 31) + 5) | 0;
         if (b && b.type === 'station') {
           if (b.kind) h = (Math.imul(h, 31) + strHash(String(b.kind))) | 0;
@@ -233,6 +254,14 @@ export class GroundCache {
     const m = this.map;
     const x0 = cx * CHUNK, y0 = cy * CHUNK;
     const x1 = Math.min(m.width, x0 + CHUNK) - 1, y1 = Math.min(m.height, y0 + CHUNK) - 1;
+    // Ensure vertex heights for this chunk and its 1-tile halo match current tile heights/waterH
+    // (e.g. when a flood/lake command or script only invalidated a partial area or skipped refreshArea).
+    if (this.heights && typeof this.heights.refreshArea === 'function') {
+      const hx0 = Math.max(0, x0 - 1), hy0 = Math.max(0, y0 - 1);
+      const hx1 = Math.min(m.width - 1, x1 + 1), hy1 = Math.min(m.height - 1, y1 + 1);
+      this.heights.refreshArea(hx0, hy0, hx1, hy1);
+      sig = this.signature(cx, cy);
+    }
     const { wx, wy, ww, wh } = chunkWorldRect(cx, cy, m);
     const scale = this.scale;
     const canvas = document.createElement('canvas');
@@ -274,7 +303,7 @@ export class GroundCache {
     setSpriteLod(job.scale);
     // always paint >=1 tile (so a job makes progress), but yield before starting the next if the
     // frame budget is exhausted — a single complex net tile (texTile.paint) can take 100ms+, and
-    // the old post-tile check let that overshoot create >100ms startup frames on Moscow.
+    // the old post-tile check let that overshoot create >100ms startup frames on large maps.
     while (job.k < order.length) {
       if (job.k > 0 && performance.now() >= deadline) break;
       const x = order[job.k], y = order[job.k + 1];
@@ -303,7 +332,10 @@ export class GroundCache {
     const old = this.chunks[job.idx];
     if (old && old.canvas) { old.canvas.width = 0; old.canvas.height = 0; }
     this.jobs.delete(job.idx);
-    this.chunks[job.idx] = { canvas: job.canvas, wx: job.wx, wy: job.wy, ww: job.ww, wh: job.wh, sig: job.stale ? -1 : job.sig, scale: job.scale, used: this.frame };
+    const t0 = performance.now();
+    const paint = buildBands(job.canvas, job.ww, job.wh); // exact-paint bands (paintBands.js)
+    this.chunks[job.idx] = { canvas: job.canvas, wx: job.wx, wy: job.wy, ww: job.ww, wh: job.wh, sig: job.stale ? -1 : job.sig, scale: job.scale, used: this.frame, paint };
+    if (this.perf) { this.perf.built++; this.perf.ms += performance.now() - t0; }
     return this.chunks[job.idx];
   }
 
@@ -375,6 +407,7 @@ export class GroundCache {
    */
   draw(ctx, range, pixelScale, checkSig, buildBudget = 6, view = null) {
     const scale = chunkScaleFor(pixelScale);
+    const acc = this.perf = { n: 0, px: 0, op: 0, built: 0, ms: 0 }; // per-frame telemetry (read by renderer)
     setBarredTiles(this.barred || null);
     this.scale = scale;
     this.frame++;
@@ -385,6 +418,7 @@ export class GroundCache {
     const t0 = performance.now();
     const budgetMs = this.missingLast > 0 ? BUILD_BUDGET_MISSING_MS : BUILD_BUDGET_MS;
     let worked = false;
+    let jobSpent = 0; // ms of chunk-job work this frame
     for (let s = cx0 + cy0; s <= cx1 + cy1; s++) {
       for (let cx = Math.max(cx0, s - cy1); cx <= Math.min(cx1, s - cy0); cx++) {
         const cy = s - cx;
@@ -405,10 +439,15 @@ export class GroundCache {
         }
         if (job) {
           job.used = frame;
-          // time-sliced: the frame budget is shared by all chunks; the first tile of a frame always runs
-          if (!worked || performance.now() - t0 < budgetMs) {
+          // time-sliced: the frame budget is shared by all chunk jobs; the first tile of a frame always runs.
+          // The budget counts only job work (jobSpent), not the time spent drawing cached chunks and
+          // placeholders before this point: with many visible chunks that drawing used up the whole budget
+          // and jobs advanced one tile per frame (zoomed-out views stayed on placeholder grass for minutes).
+          if (!worked || jobSpent < budgetMs) {
             worked = true;
-            if (this.stepJob(job, t0 + budgetMs)) use = this.finishJob(job);
+            const js = performance.now();
+            if (this.stepJob(job, js + Math.max(0, budgetMs - jobSpent))) use = this.finishJob(job);
+            jobSpent += performance.now() - js;
           }
           if (use === rec) {
             if (!rec) { this.placeholder(ctx, cx, cy); this.pending++; use = null; } // stale chunk is drawn meanwhile
@@ -416,7 +455,7 @@ export class GroundCache {
         }
         if (use) {
           use.used = frame;
-          ctx.drawImage(use.canvas, use.wx, use.wy, use.ww, use.wh);
+          drawChunkBands(ctx, use, view, pixelScale, acc);
         }
       }
     }

@@ -30,12 +30,12 @@ describe('player rail valley bridges (B1)', () => {
     expect(planLandBridge(map, notStraight).ok).toBe(false);
     expect(planLandBridge(map, notStraight).error).toMatch(/straight/i);
 
-    // unequal heads
+    // heads two levels apart: refused
     g.tile(30, 20).height = 3;
-    g.tile(34, 20).height = 4;
+    g.tile(34, 20).height = 5;
     const pts = [ { x: 30, y: 20 }, { x: 31, y: 20 }, { x: 32, y: 20 }, { x: 33, y: 20 }, { x: 34, y: 20 } ];
     expect(planLandBridge(map, pts).ok).toBe(false);
-    expect(planLandBridge(map, pts).error).toMatch(/same height/i);
+    expect(planLandBridge(map, pts).error).toMatch(/one height level apart/i);
 
     // reset heads to equal
     g.tile(34, 20).height = 3;
@@ -159,6 +159,86 @@ describe('player rail valley bridges (B1)', () => {
     // Head tile
     const r2 = g.terraform('lower', { x0: 30, y0: 20, x1: 30, y1: 20 });
     expect(r2.ok).toBe(false);
+  });
+
+  test('equal heads: no levelling, plan has no level changes', () => {
+    const g = valley(31, 33, 20, 1, 3);
+    const plan = planLandBridge(g.state.map, [30, 31, 32, 33, 34].map((x) => ({ x, y: 20 })), 'rail', 12, g.state);
+    expect(plan.ok).toBe(true);
+    expect(plan.levels.length).toBe(0);
+    expect(plan.levelRaw).toBe(0);
+    expect(plan.height).toBe(3);
+    // valley floor 2 levels below the deck (test valley): 1 extra level -> 1 + 1 * BRIDGE_HEIGHT_FACTOR
+    for (const i of plan.deck) expect(plan.spanMult.get(i)).toBeCloseTo(1.05, 6);
+  });
+
+  test('heads 1 level apart: higher head levelled down, both heads level, cost includes levelling', () => {
+    const g = valley(31, 33, 20, 1, 3);
+    g.tile(34, 20).height = 4; // east head one level higher than the west head (3)
+    const map = g.state.map;
+    const plan = planLandBridge(map, [30, 31, 32, 33, 34].map((x) => ({ x, y: 20 })), 'rail', 12, g.state);
+    expect(plan.ok).toBe(true);
+    expect(plan.height).toBe(3);
+    // the head is levelled; the terraform smoothing rule may also move ground next to it (priced in levelRaw)
+    expect(plan.levels.some((c) => c.i === 20 * map.width + 34 && c.from === 4 && c.to === 3)).toBe(true);
+    expect(plan.levelRaw).toBeGreaterThan(0);
+
+    const beforeMoney = g.state.company.money;
+    const dry = g.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    expect(dry.ok).toBe(true);
+    expect(g.tile(34, 20).height).toBe(4); // dry run changes nothing
+
+    const withoutLevel = valley(31, 33, 20, 1, 3);
+    const flat = withoutLevel.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    expect(dry.cost).toBeGreaterThan(flat.cost); // levelling is in the price
+
+    const r = g.buildLandBridge(30, 20, 34, 20);
+    expect(r.ok).toBe(true);
+    expect(r.cost).toBe(dry.cost);
+    expect(beforeMoney - g.state.company.money).toBe(r.cost);
+    expect(g.tile(30, 20).height).toBe(3);
+    expect(g.tile(34, 20).height).toBe(3);
+    expect(g.tile(34, 20).playerBridge).toBe(1);
+    expect(g.tile(34, 20).rail & (E | W)).toBe(E | W);
+  });
+
+  test('heads 1 level apart with the higher head west: it is the one levelled', () => {
+    const g = valley(31, 33, 20, 1, 3);
+    g.tile(30, 20).height = 4;
+    const r = g.buildLandBridge(30, 20, 34, 20);
+    expect(r.ok).toBe(true);
+    expect(g.tile(30, 20).height).toBe(3);
+    expect(g.tile(34, 20).height).toBe(3);
+  });
+
+  test('higher head that cannot be levelled (shore beside it) is refused with a clear message', () => {
+    const g = valley(31, 33, 20, 1, 3);
+    g.tile(34, 20).height = 4;
+    g.tile(35, 20).terrain = 'water'; // shore next to the higher head: its ground cannot change
+    const dry = g.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    expect(dry.ok).toBe(false);
+    expect(dry.error).toMatch(/Cannot level the higher bridge head/i);
+    const r = g.buildLandBridge(30, 20, 34, 20);
+    expect(r.ok).toBe(false);
+    expect(g.tile(34, 20).height).toBe(4);
+  });
+
+  test('higher deck costs more than a 1-level-deep deck', () => {
+    const low = valley(31, 33, 20, 1, 3);
+    const lowDry = low.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    const deep = valley(31, 33, 20, 1, 4); // heads at 4, deck tiles still 1: 3 levels deep
+    const deepDry = deep.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    expect(lowDry.ok && deepDry.ok).toBe(true);
+    expect(deepDry.cost).toBeGreaterThan(lowDry.cost);
+    // multiplier: ground 1 level below the deck = exactly 1 (unchanged); each further level +5%
+    const shallow = valley(31, 33, 20, 2, 3); // ground 2, deck 3: 1 level deep -> unchanged
+    const sPlan = planLandBridge(shallow.state.map, [30, 31, 32, 33, 34].map((x) => ({ x, y: 20 })), 'rail', 12, shallow.state);
+    expect(sPlan.spanMult.get(20 * shallow.state.map.width + 32)).toBe(1);
+    const plan2 = planLandBridge(low.state.map, [30, 31, 32, 33, 34].map((x) => ({ x, y: 20 })), 'rail', 12, low.state);
+    expect(plan2.spanMult.get(20 * low.state.map.width + 32)).toBeCloseTo(1.05, 6); // ground 1, deck 3: 2 deep
+    const sDry = shallow.buildLandBridge(30, 20, 34, 20, { dryRun: true });
+    expect(sDry.ok && lowDry.ok).toBe(true);
+    expect(lowDry.cost).toBeGreaterThan(sDry.cost);
   });
 
   test('save round-trip preserves bridgeDeck and playerBridge', () => {

@@ -1,0 +1,244 @@
+/* ---- City Building Catalog floating window (js/ui/windows/buildingCatalog.js) ---- */
+.bc-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bc-search-row {
+  display: flex;
+  align-items: center;
+}
+
+.bc-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: #f1f5f9;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 7px;
+  outline: none;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.bc-search::placeholder {
+  color: #64748b;
+}
+
+.bc-search:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+}
+
+/* Category filter pills */
+.bc-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.bc-pill:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+  background: rgba(51, 65, 85, 0.75);
+}
+
+.bc-pill.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.26);
+  color: #fff;
+  font-weight: 600;
+}
+
+.bc-pill-count {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  color: #94a3b8;
+}
+
+.bc-pill.active .bc-pill-count {
+  background: rgba(56, 189, 248, 0.28);
+  color: #e0f2fe;
+}
+
+/* 2-column scrollable card grid */
+.bc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.bc-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 6px 7px;
+  text-align: left;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, transform 0.1s;
+}
+
+.bc-card:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(30, 41, 59, 0.84);
+}
+
+.bc-card.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+  color: #fff;
+}
+
+.bc-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 54px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.5);
+  overflow: hidden;
+}
+
+.bc-thumb svg {
+  max-width: 100%;
+  max-height: 50px;
+  width: auto;
+  height: auto;
+  display: block;
+}
+
+.bc-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bc-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.bc-size {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bc-cost {
+  color: #7dd3fc;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bc-empty {
+  grid-column: 1 / -1;
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  border-radius: 8px;
+}
+
+/* Footer bar */
+.bc-footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.bc-rot-btn {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e0f2fe;
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.bc-rot-btn:hover:not(:disabled) {
+  background: rgba(14, 165, 233, 0.35);
+  border-color: #38bdf8;
+}
+
+.bc-rot-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bc-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-esc {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.bc-esc kbd {
+  padding: 1px 4px;
+  font-size: 10px;
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 4px;
+}

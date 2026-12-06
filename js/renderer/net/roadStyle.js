@@ -7,6 +7,8 @@
  * Pure pixel maths (no canvas), so it runs in groundCache chunk builds and in tests.
  */
 
+import { carriageHalfWidth } from '../../config/roadTypes.js';
+
 /** Persisted style switch: 'modern' (default) or 'classic' (original OpenGFX/procedural textures). */
 const KEY = 'tt.roadStyle';
 let style = 'modern';
@@ -70,6 +72,8 @@ export function shadeRoad(out, o, d, t, p) {
   const aa = p.aa;
   const g = grain(p.px, p.py) * 4;
   let alpha = 1;
+  const nLanes = p.lanes || (p.hwy ? 4 : p.cls > 0 ? (p.cls === 3 ? 4 : 6) : 2);
+  const roadHalf = nLanes >= 4 ? carriageHalfWidth(nLanes) : (p.cls > 0 ? 0.26 : 0.235);
   if (p.hwy) {
     if (ad > 0.5 + aa) return false;
     mix(col, ASPHALT, ASPHALT_WORN, band(ad, 0.15, 0.2, 0.03) + band(ad, 0.34, 0.39, 0.03));
@@ -80,8 +84,8 @@ export function shadeRoad(out, o, d, t, p) {
     if (f < 0.22) mix(col, col, LINE_WHITE, band(ad, 0.262, 0.278, aa * 0.7));
     alpha = 1 - ramp(ad, 0.5 - aa, 0.5 + aa);
   } else if (p.paved) {
-    const A = p.cls > 0 ? 0.26 : 0.235;
-    const kerb0 = A + 0.012, kerb1 = A + 0.042;
+    const A = roadHalf;
+    const kerb0 = A + 0.012, kerb1 = Math.min(0.49, A + 0.042);
     const outer = p.plaza ? 9 : 0.5;
     if (ad > outer + aa) return false;
     if (ad < kerb0) {
@@ -100,7 +104,7 @@ export function shadeRoad(out, o, d, t, p) {
     if (ad >= kerb0 - aa && ad < kerb0 + aa) { mix(tmp, ASPHALT, KERB, ramp(ad, kerb0 - aa, kerb0 + aa)); col[0] = tmp[0]; col[1] = tmp[1]; col[2] = tmp[2]; }
     if (!p.plaza) alpha = 1 - ramp(ad, outer - aa, outer + aa);
   } else {
-    const A = 0.22, outer = 0.265;
+    const A = nLanes >= 4 ? roadHalf : 0.22, outer = Math.min(0.5, A + 0.045);
     if (ad > outer + aa) return false;
     if (ad < A) {
       mix(col, ASPHALT, ASPHALT_WORN, band(ad, 0.07, 0.13, 0.03));
@@ -112,8 +116,11 @@ export function shadeRoad(out, o, d, t, p) {
   }
   // centre markings (not on highways; not inside a junction box)
   if (!p.hwy && p.centre !== false && !(p.node && (p.s ?? 1) < 0.3)) {
-    if (p.cls > 0) {
-      mix(col, col, LINE_YELLOW, Math.max(band(ad, 0.007, 0.019, aa * 0.6), 0) * 0.95);
+    if (nLanes >= 6) {
+      if (ad < 0.035) mix(col, col, [86, 132, 54], 1);
+      else if (ad < 0.05) mix(col, col, KERB, band(ad, 0.035, 0.05, aa));
+    } else if (nLanes >= 4 || p.cls > 0) {
+      mix(col, col, LINE_YELLOW, band(ad, 0.005, 0.024, aa * 0.6) * 0.98);
     } else {
       const tq = ((t % 1) + 1) % 1;
       if (tq > 0.28 && tq < 0.72) mix(col, col, LINE_WHITE, (1 - ramp(ad, 0.009, 0.009 + aa)) * 0.9);
@@ -121,7 +128,7 @@ export function shadeRoad(out, o, d, t, p) {
   }
   // town junction arms: zebra crossing then a stop line on the approach lane
   if (p.node && p.paved && !p.hwy && p.s !== undefined) {
-    const A = p.cls > 0 ? 0.26 : 0.235;
+    const A = roadHalf;
     if (ad < A - 0.02) {
       if (p.s > 0.33 && p.s < 0.45) {
         const z = ((ad % 0.06) + 0.06) % 0.06;

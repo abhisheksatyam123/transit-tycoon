@@ -88,6 +88,7 @@ export function smoothPath(raw, opts = {}) {
   const P = [];
   for (let i = 0; i < n; i++) P.push([raw[2 * i], raw[2 * i + 1]]);
   if (opts.loop && n >= 3) return smoothLoop(P, opts);
+  const adjBld = opts.kind === 'rail' && opts.map && hasAdjacentBuilding(opts.map, opts.tiles);
   const steps = opts.steps;
   let core = P;
   if (!opts.loop && steps && steps.length >= 2) {
@@ -98,12 +99,12 @@ export function smoothPath(raw, opts = {}) {
     // a free end (dead end drawn by the ribbon itself, no node sprite to meet) needs no axis-aligned lead:
     // the simplified line runs straight from the end tile's boundary, so a staircase stays one 45° line
     core = [fs ? P[0] : A, ...P.slice(1, n - 1), fe ? P[n - 1] : B];
-    core = simplifyChain(core, opts, P, d0, d1);
+    core = simplifyChain(core, opts, P, d0, d1, adjBld);
     // free ends: extend the first/last straight half a tile back into the end tile (it ends there, round-capped)
     const ext = (q, r) => { const L = Math.hypot(q[0] - r[0], q[1] - r[1]) || 1; return [q[0] + (q[0] - r[0]) / L * FREE_END_EXT, q[1] + (q[1] - r[1]) / L * FREE_END_EXT]; };
     core = [fs ? ext(core[0], core[1]) : P[0], ...core, fe ? ext(core[core.length - 1], core[core.length - 2]) : P[n - 1]];
   } else {
-    core = simplifyChain(P, opts, P, null, null);
+    core = simplifyChain(P, opts, P, null, null, adjBld);
   }
   // drop duplicate points
   const Q = [core[0]];
@@ -117,7 +118,13 @@ export function smoothPath(raw, opts = {}) {
   for (let i = 0; i + 1 < Q.length; i++) lens.push(Math.hypot(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]));
   // tangent length available at each vertex end of each segment: half the segment, whole lead segments
   const lastSeg = lens.length - 1;
-  const share = (si) => (si === 0 || si === lastSeg ? 1 : 0.5) * lens[si];
+  const share = (si) => {
+    const cap = si === 0 || si === lastSeg ? lens[si] : 0.5 * lens[si];
+    if (adjBld && ((si === 0 && !opts.freeStart) || (si === lastSeg && !opts.freeEnd))) {
+      return Math.max(0, cap - 0.15);
+    }
+    return cap;
+  };
   let cur = Q[0];
   for (let i = 1; i < Q.length - 1; i++) {
     const a = Q[i - 1], v = Q[i], b = Q[i + 1];
@@ -264,8 +271,26 @@ const GENTLE_RADIUS = 5;
  * @param {number[][]} P raw boundary-midpoint path (for node-centre bookkeeping)
  * @param {number[]|null} d0 first travel direction vector, d1 last
  */
-function simplifyChain(pts, opts, P, d0, d1) {
-  if (opts.kind === 'rail' || !opts.map) return simplify(pts, opts.kind === 'rail' ? DP_EPS_RAIL : DP_EPS);
+function hasAdjacentBuilding(map, tiles) {
+  if (!map || !tiles || !tiles.length) return false;
+  const W = map.width, H = map.height, T = map.tiles;
+  for (const ti of tiles) {
+    const x = ti % W, y = (ti / W) | 0;
+    for (const [dx, dy] of DIR) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      if (T[ny * W + nx].building) return true;
+    }
+  }
+  return false;
+}
+
+function simplifyChain(pts, opts, P, d0, d1, adjBld = false) {
+  if (opts.kind === 'rail') {
+    if (!opts.map || !adjBld) return simplify(pts, DP_EPS_RAIL);
+  } else if (!opts.map) {
+    return simplify(pts, DP_EPS);
+  }
   const W = opts.map.width;
   const cells = new Set();
   for (const t of opts.tiles || []) cells.add(((t / W) | 0) * 100000 + (t % W));
@@ -273,12 +298,28 @@ function simplifyChain(pts, opts, P, d0, d1) {
   if (d0) cells.add(Math.round(P[0][1] - d0[1] * 0.5) * 100000 + Math.round(P[0][0] - d0[0] * 0.5));
   if (d1) { const q = P[P.length - 1]; cells.add(Math.round(q[1] + d1[1] * 0.5) * 100000 + Math.round(q[0] + d1[0] * 0.5)); }
   const has = (x, y) => cells.has(Math.round(y) * 100000 + Math.round(x));
-  // corridor = chain tiles grown by CORRIDOR_MARGIN: a 2:1 / 3:1 OSM staircase only becomes one straight
-  // when the line may graze the outer corners of the step tiles (the ribbon covers them anyway)
-  const M = CORRIDOR_MARGIN;
-  const inside = (x, y) => has(x, y) || has(x + M, y) || has(x - M, y) || has(x, y + M) || has(x, y - M);
-  if (!cells.size) return simplify(pts, DP_EPS);
-  return corridorSimplify(pts, inside);
+  // corridor = chain tiles grown by margin: keeps curves near stations inside the track corridor and clear of buildings
+  const M = opts.kind === 'rail' ? 0.35 : CORRIDOR_MARGIN;
+  const bldAt = (x, y) => {
+    const bx = Math.round(x), by = Math.round(y);
+    return bx >= 0 && by >= 0 && bx < W && by < opts.map.height && !!opts.map.tiles[by * W + bx].building;
+  };
+  const inside = (x, y) => (opts.kind !== 'rail' || !bldAt(x, y))
+    && (has(x, y) || has(x + M, y) || has(x - M, y) || has(x, y + M) || has(x, y - M));
+  if (!cells.size) return simplify(pts, opts.kind === 'rail' ? DP_EPS_RAIL : DP_EPS);
+  const out = corridorSimplify(pts, inside);
+  // keep the axis-aligned lead-in / lead-out points so track exits stations/nodes straight before curving
+  if (opts.kind === 'rail' && pts.length >= 4 && out.length >= 2) {
+    const first = pts[0], second = pts[1], penult = pts[pts.length - 2], last = pts[pts.length - 1];
+    if (Math.hypot(out[1][0] - first[0], out[1][1] - first[1]) > Math.hypot(second[0] - first[0], second[1] - first[1]) + 1e-4) {
+      out.splice(1, 0, second);
+    }
+    const ol = out.length;
+    if (Math.hypot(out[ol - 2][0] - last[0], out[ol - 2][1] - last[1]) > Math.hypot(penult[0] - last[0], penult[1] - last[1]) + 1e-4) {
+      out.splice(ol - 1, 0, penult);
+    }
+  }
+  return out;
 }
 
 /** True when the straight a->b stays inside the corridor (sampled every 0.1 tile). */

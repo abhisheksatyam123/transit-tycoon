@@ -1,7 +1,7 @@
 /**
  * Tree growth and spread (gap #33; OpenTTD tree_cmd.cpp TileLoop_Trees, OpenLoco TreeElement tick).
  * Trees are the 'forest' terrain. Once a month, when the lazy setting `treeGrowth` is on, a fixed
- * number of random map tiles is sampled (never the whole map, so the cost is constant on Moscow). Each
+ * number of random map tiles is sampled (never the whole map, so the cost is constant on large maps). Each
  * forest tile may seed one new tree on a random 4-neighbour that is free grass (no building, track,
  * road, water or other terrain change). A hard cap limits the number of new trees per pass.
  *

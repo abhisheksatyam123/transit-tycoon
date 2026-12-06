@@ -54,9 +54,9 @@ export const TRAM_VEHICLE_MODELS = [
  * articulatedRV setting is on (default off, so default games and hashes are unchanged).
  */
 export const ARTIC_VEHICLE_MODELS = [
-  { id: 'bus_artic', name: 'Articulated City Bus', kind: 'bus', optIn: 'articulated', introYear: 1968, speed: 64, capacity: 60, cost: 9800, running: 1400, reliability: 0.85, cargos: ['PASS'], news: false, parts: [{ capacity: 30, length: 0.5 }, { capacity: 30, length: 0.5 }] },
-  { id: 'trk_artic', name: 'Articulated Bulk Lorry', kind: 'truck', optIn: 'articulated', introYear: 1958, speed: 72, capacity: 40, cost: 8600, running: 1600, reliability: 0.84, cargos: ['COAL', 'IORE', 'GRAI'], news: false, parts: [{ capacity: 20, length: 0.5 }, { capacity: 20, length: 0.5 }] },
-  { id: 'tram_artic', name: 'Articulated Tram', kind: 'tram', optIn: 'articulated', introYear: 1935, speed: 60, capacity: 80, cost: 12000, running: 1200, reliability: 0.86, cargos: ['PASS'], news: false, parts: [{ capacity: 40, length: 0.72 }, { capacity: 40, length: 0.72 }] },
+  { id: 'bus_artic', name: 'Articulated City Bus', kind: 'bus', optIn: 'articulated', introYear: 1968, speed: 64, capacity: 60, cost: 9800, running: 1400, reliability: 0.85, cargos: ['PASS'], news: false, parts: [{ capacity: 30, length: 0.24 }, { capacity: 30, length: 0.24 }] },
+  { id: 'trk_artic', name: 'Articulated Bulk Lorry', kind: 'truck', optIn: 'articulated', introYear: 1958, speed: 72, capacity: 40, cost: 8600, running: 1600, reliability: 0.84, cargos: ['COAL', 'IORE', 'GRAI'], news: false, parts: [{ capacity: 20, length: 0.36 }, { capacity: 20, length: 0.36 }] },
+  { id: 'tram_artic', name: 'Articulated Tram', kind: 'tram', optIn: 'articulated', introYear: 1935, speed: 60, capacity: 80, cost: 12000, running: 1200, reliability: 0.86, cargos: ['PASS'], news: false, parts: [{ capacity: 40, length: 0.32 }, { capacity: 40, length: 0.32 }] },
 ];
 
 /** Road/rail models plus aircraft (lookup and purchase only; VEHICLE_MODELS keeps its news list). */

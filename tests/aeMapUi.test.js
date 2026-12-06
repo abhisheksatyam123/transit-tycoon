@@ -1,5 +1,4 @@
 // New Game map options persistence + the town-layout Settings row (UI/preferences only; generation unchanged).
-import '../js/simulation/scenarios/moscowData.js'; // registers the Moscow data (Node: no dynamic import)
 import { test, expect, describe, beforeEach } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { DEFAULT_SETTINGS, getSetting } from '../js/simulation/settings.js';

@@ -165,8 +165,7 @@ export function newGameMapgenSelection(rememberedSettings = {}, storedMapgen = l
 
 /**
  * Merge remembered new-game settings into New Game options. Explicit dialog choices (opts.settings) win.
- * Returns opts unchanged (same object) when nothing is remembered, or for the Moscow scenario (its day-0 snapshot
- * path must stay as it is) and editor games.
+ * Returns opts unchanged (same object) when nothing is remembered, or for editor games.
  * @template {{scenario?:string, editor?:any, settings?:Record<string, any>}} T
  * @param {T} opts
  * @param {Record<string, boolean|number>} remembered
@@ -174,7 +173,7 @@ export function newGameMapgenSelection(rememberedSettings = {}, storedMapgen = l
  */
 export function carryOverNewGameSettings(opts, remembered) {
   if (!remembered || !Object.keys(remembered).length) return opts;
-  if (!opts || opts.scenario === 'moscow' || opts.editor) return opts;
+  if (!opts || opts.editor) return opts;
   const settings = { ...remembered, ...(opts.settings || {}) };
   return { ...opts, settings };
 }

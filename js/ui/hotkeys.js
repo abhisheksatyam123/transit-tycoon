@@ -391,3 +391,86 @@ export function setOverrides(overrides) {
   saveOverrides(current);
   emitHotkeysChanged();
 }
+
+/**
+ * True when an event target or focused element is a text/form input or contentEditable region.
+ * @param {any} target
+ * @returns {boolean}
+ */
+export function isEditableTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable === true) return true;
+  const ce = target.contentEditable ?? (typeof target.getAttribute === 'function' ? target.getAttribute('contenteditable') : null);
+  if (ce === '' || ce === 'true' || ce === 'plaintext-only') return true;
+  if (typeof target.closest === 'function' && target.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Format a clear user-facing toast message and severity for an undoLastBuild() result.
+ * @param {{ok?:boolean, label?:string|null, refunded?:number, error?:string}|null|undefined} res
+ * @returns {{message:string, kind:'good'|'warn'}}
+ */
+export function formatUndoToast(res) {
+  if (!res || !res.ok) {
+    return { message: (res && res.error) || 'Nothing to undo', kind: 'warn' };
+  }
+  const base = res.label ? `Undid ${res.label}` : 'Undid last build';
+  const refunded = typeof res.refunded === 'number' && res.refunded > 0 ? Math.round(res.refunded) : 0;
+  const suffix = refunded > 0 ? ` (refunded $${refunded.toLocaleString()})` : '';
+  return { message: `${base}${suffix}`, kind: 'good' };
+}
+
+/**
+ * Execute app.game.undoLastBuild(), refresh UI/toolbar state, and display a toast.
+ * @param {any} app
+ */
+export function performUndoBuild(app) {
+  const res = app?.game?.undoLastBuild?.() ?? { ok: false, error: 'Nothing to undo' };
+  const { message, kind } = formatUndoToast(res);
+  app?.toast?.(message, kind);
+  app?.syncUi?.();
+  app?.toolbar?.update?.();
+  app?.ui?.refreshToolbar?.();
+  return res;
+}
+
+/** Active global undo listeners per event target so re-binding never double-fires. */
+const activeUndoBindings = new WeakMap();
+
+/**
+ * Wire global Ctrl+Z / Cmd+Z to undo the last build action, ignoring Shift combos and editable inputs.
+ * Runs in capture phase and stops immediate propagation when handled so input.js does not double-undo.
+ * @param {any} app
+ * @param {{addEventListener:Function, removeEventListener?:Function}|null} [target]
+ * @returns {()=>void} unbind
+ */
+export function bindGlobalUndoHotkey(app, target = (typeof window !== 'undefined' ? window : null)) {
+  if (!target || typeof target.addEventListener !== 'function') return () => {};
+  const prev = activeUndoBindings.get(target);
+  if (prev) prev();
+  const onKeyDown = (e) => {
+    if (!e || e.defaultPrevented) return;
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    const k = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+    if (k !== 'z' && e.code !== 'KeyZ') return;
+    const active = (typeof document !== 'undefined' && document && document.activeElement) ? document.activeElement : null;
+    if (isEditableTarget(e.target) || isEditableTarget(active)) return;
+    const keys = effectiveKeys(currentOverrides());
+    if (Object.entries(keys).some(([id, bound]) => id !== 'undoBuild' && bound === UNDO_ALIAS)) return;
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+    performUndoBuild(app);
+  };
+  target.addEventListener('keydown', onKeyDown, true);
+  const unbind = () => {
+    target.removeEventListener?.('keydown', onKeyDown, true);
+    if (activeUndoBindings.get(target) === unbind) activeUndoBindings.delete(target);
+  };
+  activeUndoBindings.set(target, unbind);
+  return unbind;
+}

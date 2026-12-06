@@ -11,9 +11,7 @@ import { createTools } from './tools/index.js';
 import { openWindow } from './windows/index.js';
 import { signedMoney, money } from './format.js';
 import { play, playVehicle } from '../audio/sfx.js';
-import { runWithLoading, buildingLabel, scenarioTitle } from './loading.js';
-import { SCENARIOS } from '../simulation/scenarios/index.js';
-import { createGameFast } from './scenarioSnapshot.js';
+import { runWithLoading, buildingLabel } from './loading.js';
 import { checkBankruptcy } from './bankruptcy.js';
 import { openEnginePreviewDialog, closeEnginePreviewDialog, showPendingEnginePreview } from './enginePreviewDialog.js';
 import { touchIssues } from './diagCache.js';
@@ -29,7 +27,7 @@ import { unlockAutosaveSlot } from './autosaveGuard.js';
 /** Speed while Tab is held (OpenTTD fast forward = the fastest speed). */
 const FAST_FORWARD_SPEED = 4;
 export const ISSUE_COMMANDS = ['setIndustryProduction', 'buildRail', 'buildTunnel', 'buildRoadTunnel', 'buildRoadBridge', 'buildLandBridge', 'buildTram', 'buildRoad',
-  'buildRailPath', 'buildRoadPath', 'demolish', 'convertRail', 'convertRoad', 'buildSignal', 'buildSignalRun', 'toggleOneWay', 'cycleSignalType', 'flipSignal',
+  'buildRailPath', 'buildRoadPath', 'demolish', 'convertRail', 'convertRoad', 'buildSignal', 'pasteBlueprint', 'buildSignalRun', 'buildSignalSection', 'toggleOneWay', 'cycleSignalType', 'flipSignal',
   'removeSignal', 'convertSignal', 'buildRailStation', 'buildRoadStop', 'buildDepot', 'buildAirport', 'buildDock', 'buildShipDepot', 'buildBuoy', 'buildRailWaypoint', 'buildRoadWaypoint',
   'buildCanal', 'buildLock', 'buyVehicle', 'setGroupColour', 'setGroupFlag', 'setTypeColour', 'setVehicleColour', 'setOrders', 'modifyOrder', 'skipToOrder', 'startVehicle', 'stopVehicle', 'sendToDepot', 'sendForService', 'massSendToDepot',
   'sellVehicle', 'reverseVehicle', 'forceTrainProceed', 'turnRoadVehicle', 'massStartStop', 'cloneVehicle', 'refitVehicle', 'addWagons', 'removeWagons', 'addWagonModel', 'addEngine', 'removeEngine',
@@ -179,28 +177,13 @@ export class App {
   async newGame(opts) {
     const companyColour = opts && opts.companyColour; // New Game colour choice: applied after creation, never passed to the generator
     if (companyColour) { opts = { ...opts }; delete opts.companyColour; }
-    // OpenTTD new-game settings: remembered Settings-window choices apply to every new game (not Moscow, not editor)
+    // OpenTTD new-game settings: remembered Settings-window choices apply to every new game (not editor)
     opts = carryOverNewGameSettings(opts, loadNewGameSettings());
-    const game = await runWithLoading(buildingLabel(opts && opts.scenario), () => createGameFast(opts, this.GameClass));
+    const game = await runWithLoading(buildingLabel(opts && opts.scenario), () => this.GameClass.create(opts));
     if (companyColour) game.setCompanyColour(companyColour);
     this.setGame(game);
     if (loadGamePrefs().pauseOnNewGame && !game.state.editor) this.setSpeed(0); // OpenTTD pause_on_newgame (browser pref)
-    if (game.state.scenario) this.announceScenario(game);
-    else this.toast(`New game started (seed ${game.state.seed})`, 'good');
-  }
-
-  /**
-   * Toast a freshly built scenario: population + number of setup warnings.
-   * @param {any} game
-   */
-  announceScenario(game) {
-    const s = game.state;
-    const pop = s.towns.reduce((a, t) => a + (t.population || 0), 0);
-    const warn = Array.isArray(s.scenarioLog) ? s.scenarioLog.length : 0;
-    const extra = warn ? ` (${warn} setup warning${warn === 1 ? '' : 's'})` : '';
-    const meta = SCENARIOS.find((sc) => sc.id === s.scenario);
-    const title = (meta && meta.name) || scenarioTitle(s.scenario);
-    this.toast(`${title} ready: population ${pop.toLocaleString('en-US')}${extra}`, 'good');
+    this.toast(`New game started (seed ${game.state.seed})`, 'good');
   }
 
   /**
@@ -227,11 +210,9 @@ export class App {
     }
   }
 
-  /** Centre the camera on the scenario focus (e.g. the Kremlin), else the largest town, else the map centre. */
+  /** Centre the camera on the largest town, else the map centre. */
   centerOnInterest() {
     const s = this.game.state;
-    const f = s.scenarioMeta && s.scenarioMeta.focus;
-    if (f && Number.isFinite(f.x) && Number.isFinite(f.y)) { this.centerOn(f.x, f.y); return; }
     const towns = s.towns.slice().sort((a, b) => b.population - a.population);
     if (towns.length) this.centerOn(towns[0].x, towns[0].y);
     else this.centerOn(s.map.width / 2, s.map.height / 2);
@@ -257,9 +238,51 @@ export class App {
     this.tool = next && next !== this.tool ? next : null;
     // Plant trees: the build-trees picker (type + mode) is open while that tool is active (OpenTTD BuildTreesWindow)
     if (this.tool?.id === 'plant') this.open('plantTrees');
-    // Road tool (hotkey 2, toolbar Road, Construction Hub): open the Road Builder panel unless it is already open
-    if (this.tool?.id === 'road' && !this.wm?.windows?.has('roadBuilder')) this.open('roadBuilder');
     else if (this.wm?.windows?.has('plantTrees')) this.wm.close('plantTrees');
+    // Smart builder coordination: keep only one active builder open, docked top-left,
+    // and auto-shade open builders when returning to query or idle (null) so the map opens up.
+    const activeId = this.tool?.id ?? null;
+    const closeIfOpen = (wid) => {
+      if (this.wm?.isOpen ? this.wm.isOpen(wid) : this.wm?.windows?.has(wid)) {
+        this.wm?.close?.(wid);
+      }
+    };
+    if (activeId === 'road') {
+      closeIfOpen('railBuilder');
+      closeIfOpen('buildingCatalog');
+      let rb = this.wm?.windows?.get('roadBuilder') || null;
+      if (!rb) rb = this.open('roadBuilder') || this.wm?.windows?.get('roadBuilder') || null;
+      else if (rb.shaded) rb.setShaded?.(false);
+      if (rb) {
+        this.wm?.anchorWindow?.(rb, 'top-left');
+        this.wm?.focus?.(rb);
+      }
+    } else if (activeId === 'rail') {
+      closeIfOpen('roadBuilder');
+      closeIfOpen('buildingCatalog');
+      let rb = this.wm?.windows?.get('railBuilder') || null;
+      if (!rb) rb = this.open('railBuilder') || this.wm?.windows?.get('railBuilder') || null;
+      else if (rb.shaded) rb.setShaded?.(false);
+      if (rb) {
+        this.wm?.anchorWindow?.(rb, 'top-left');
+        this.wm?.focus?.(rb);
+      }
+    } else if (activeId === 'cityBuilding') {
+      closeIfOpen('roadBuilder');
+      closeIfOpen('railBuilder');
+      let bc = this.wm?.windows?.get('buildingCatalog') || null;
+      if (!bc) bc = this.open('buildingCatalog') || this.wm?.windows?.get('buildingCatalog') || null;
+      else if (bc.shaded) bc.setShaded?.(false);
+      if (bc) {
+        this.wm?.anchorWindow?.(bc, 'top-left');
+        this.wm?.focus?.(bc);
+      }
+    } else if (activeId === 'query' || activeId === null) {
+      for (const bid of ['roadBuilder', 'railBuilder', 'buildingCatalog']) {
+        const bw = this.wm?.windows?.get(bid);
+        if (bw && !bw.shaded) bw.setShaded?.(true);
+      }
+    }
     const ov = this.renderer.overlay;
     ov.preview = null;
     if (!this.tool) this.refreshSelectionCatchment();

@@ -81,14 +81,16 @@ describe('unbunch spreads a bunched shared group', () => {
     // every departure from the unbunch depot stamps ubLast (LeaveUnbunchingDepot): log the stamps
     const leaves = new Map(fleet.map((v) => [v.id, []]));
     for (const v of fleet) expect(L.g.startVehicle(v.id).ok).toBe(true);
-    for (let t = 0; t < 80 * 96; t++) {
+    for (let t = 0; t < 200 * 96; t++) {
       L.g.step();
       for (const v of fleet) if (v.ubLast !== undefined && leaves.get(v.id).at(-1) !== v.ubLast) leaves.get(v.id).push(v.ubLast);
-      if (fleet.every((v) => leaves.get(v.id).length >= 4)) break;
+      if (fleet.every((v) => leaves.get(v.id).length >= 8)) break;
     }
-    for (const v of fleet) expect(leaves.get(v.id).length).toBeGreaterThanOrEqual(4);
+    for (const v of fleet) expect(leaves.get(v.id).length).toBeGreaterThanOrEqual(8);
+    // X2b: with real spacing at the depot exit / stops the bunched start needs a few more rounds to settle, so the
+    // steady state is read from the later departures.
     // steady state: the group's departures are evenly spread, each gap = round trip / n / n (OpenTTD separation)
-    const all = [...fleet.flatMap((v) => leaves.get(v.id).slice(2))].sort((x, y) => x - y);
+    const all = [...fleet.flatMap((v) => leaves.get(v.id).slice(5))].sort((x, y) => x - y);
     const gaps = all.slice(1).map((t, i) => t - all[i]);
     const sum = fleet.reduce((acc, v) => acc + v.ubRound, 0); // sum of round trips of the 3 members
     const sep = Math.max(Math.floor(sum / 9), 1); // total / n / n with n = 3

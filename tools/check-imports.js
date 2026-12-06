@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 const __dir = import.meta.dir || dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dir, '..');
 const files = [];
-(function walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (f === 'node_modules' || f.startsWith('.')) continue; statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') && files.push(p); } })(root);
+(function walk(d) { for (const f of readdirSync(d)) { const p = join(d, f); if (f === 'node_modules' || f === 'tasks' || f.startsWith('.')) continue; statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') && files.push(p); } })(root);
 const exportsOf = (p) => { const s = readFileSync(p, 'utf8'); const names = new Set();
   for (const m of s.matchAll(/export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
   for (const m of s.matchAll(/export\s*\{([^}]*)\}/g)) m[1].split(',').forEach(x => { const n = x.trim().split(/\s+as\s+/).pop(); if (n) names.add(n); });

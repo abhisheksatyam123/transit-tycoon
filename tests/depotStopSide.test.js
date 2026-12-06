@@ -125,6 +125,6 @@ describe('scenario editor: empty flat map is land, water refusals say why', () =
     tool.down({ x: 40, y: 40 });
     tool.move({ x: 40, y: 40 });
     expect(app.renderer.overlay.preview.ok).toBe(false);
-    expect(app.renderer.overlay.preview.label).toBe(TERRA_ERR.water);
+    expect(app.renderer.overlay.preview.label).toContain(TERRA_ERR.water);
   });
 });

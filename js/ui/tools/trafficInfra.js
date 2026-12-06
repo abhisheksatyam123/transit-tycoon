@@ -169,6 +169,28 @@ export function createRoundaboutSizedTool(app, size = 2) {
   };
 }
 
+/** Click-to-place 5x5 multi-lane Spiral / Turbo Roundabout tool (upgrades existing roundabouts in place). */
+export function createSpiralRoundaboutTool(app) {
+  const show = (t) => {
+    if (!t || !app.renderer?.overlay) return;
+    const res = app.game.buildSpiralRoundabout(t.x, t.y, { dryRun: true });
+    app.renderer.overlay.preview = previewOf(rectAround(t.x, t.y, 2), res);
+  };
+  return {
+    id: 'roundaboutSpiral', label: 'Spiral Roundabout (5x5)',
+    hint: 'Click to place a 5x5 multi-lane Spiral Roundabout (plop over an existing roundabout to upgrade at 25% off).',
+    move: show,
+    down(t) {
+      if (!t) return;
+      const res = app.game.buildSpiralRoundabout(t.x, t.y);
+      app.exec(res, { x: t.x, y: t.y, sound: 'build' });
+      show(t);
+    },
+    up() {},
+    cancel() { if (app.renderer?.overlay) app.renderer.overlay.preview = null; },
+  };
+}
+
 /** Click-to-place 7x7 Cloverleaf Highway Interchange tool. */
 export function createCloverleafTool(app) {
   const show = (t) => {

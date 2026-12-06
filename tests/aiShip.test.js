@@ -73,9 +73,14 @@ describe('aiCompanies: rival ship routes', () => {
 
   test('the rival ship earns money within a year', () => {
     const { g, r } = shared;
-    g.stepDays(365);
-    const earned = g.state.vehicles.filter((v) => v.ownerId === r.id && v.kind === 'ship')
-      .reduce((n, v) => n + (v.profit || []).reduce((s, x) => s + x, 0), 0);
+    // X2b: the yearly profit buckets roll over, so a delivery early in the year can have left the 4-bucket window by day 365
+    // (the first delivery lands at a different tick whenever any vehicle behaviour changes): keep the best total seen.
+    let earned = -Infinity;
+    for (let m = 0; m < 12; m++) {
+      g.stepDays(30);
+      earned = Math.max(earned, g.state.vehicles.filter((v) => v.ownerId === r.id && v.kind === 'ship')
+        .reduce((n, v) => n + (v.profit || []).reduce((s, x) => s + x, 0), 0));
+    }
     expect(earned).toBeGreaterThan(0);
   }, 120000);
 

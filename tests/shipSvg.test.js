@@ -1,7 +1,9 @@
 import { describe, test, expect } from 'bun:test';
-import { shipScene, vectorShipSprite, dockScene, shipDepotScene, buoyScene, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../js/renderer/svg/shipSvg.js';
+import { binToAngle, HEADING_STEPS } from '../js/renderer/svg/isoAngle.js';
+import { shipScene, vectorShipSprite, clearShipSprites, dockScene, shipDepotScene, buoyScene, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../js/renderer/svg/vehicles/shipSvg.js';
 
 const MODELS = ['ship_ferry', 'ship_oiltanker', 'ship_cargo', 'ship_hydrofoil', 'ship_panamax', 'unknown'];
+const SHIP_MODELS = MODELS.slice(0, 5);
 const DIRS = [1, 2, 4, 8];
 
 /** all numeric coordinates of a scene's path data */
@@ -28,6 +30,49 @@ describe('vector ships', () => {
     }
   });
 
+  test('every ship model renders bounded, finite, 16-angle smooth rotation across all 16 headings', () => {
+    for (const m of SHIP_MODELS) {
+      const unique = new Set();
+      for (let bin = 0; bin < HEADING_STEPS; bin++) {
+        const ang = binToAngle(bin);
+        const sc = shipScene(m, 2, undefined, ang);
+        expect(sc.bin).toBe(bin);
+        expect(sc.items.length).toBeGreaterThan(10);
+        expect([sc.w, sc.h, sc.ax, sc.ay]).toEqual([56, 56, 28, 37]);
+        for (const [x, y] of coords(sc)) {
+          expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+          expect(x).toBeGreaterThanOrEqual(-sc.ax - 0.6); expect(x).toBeLessThanOrEqual(sc.w - sc.ax + 0.6);
+          expect(y).toBeGreaterThanOrEqual(-sc.ay - 0.6); expect(y).toBeLessThanOrEqual(sc.h - sc.ay + 0.6);
+        }
+        unique.add(JSON.stringify(sc.items));
+      }
+      expect(unique.size).toBe(16);
+    }
+  });
+
+  test('cardinal angleRad stays exact backward-compatible while diagonal headings render distinct rotated hulls', () => {
+    const cardinalMap = [
+      [0, 2],
+      [Math.PI / 2, 4],
+      [Math.PI, 8],
+      [-Math.PI / 2, 1],
+    ];
+    for (const m of SHIP_MODELS) {
+      const cardinalSet = new Set();
+      for (const [ang, dir] of cardinalMap) {
+        const byDir = JSON.stringify(shipScene(m, dir).items);
+        const byAng = JSON.stringify(shipScene(m, 2, undefined, ang).items);
+        expect(byAng).toBe(byDir);
+        cardinalSet.add(byDir);
+      }
+      // Diagonal bins (e.g. bin 1, 2, 3) must not snap to any cardinal scene
+      for (const bin of [1, 2, 3, 5, 6, 7]) {
+        const diag = JSON.stringify(shipScene(m, 2, undefined, binToAngle(bin)).items);
+        expect(cardinalSet.has(diag)).toBe(false);
+      }
+    }
+  });
+
   test('the bow points along the travel direction', () => {
     // hull outline tip (local a = +L) lands at the screen extreme in the travel direction
     const tipX = (d) => Math.max(...coords(shipScene('ship_cargo', d)).map(([x]) => x));
@@ -44,12 +89,14 @@ describe('vector ships', () => {
   });
 
   test('models differ (superstructure / cargo details)', () => {
-    const seen = new Set(MODELS.slice(0, 5).map((m) => JSON.stringify(shipScene(m, 2).items)));
+    const seen = new Set(SHIP_MODELS.map((m) => JSON.stringify(shipScene(m, 2).items)));
     expect(seen.size).toBe(5);
   });
 
   test('no Path2D in bun: classic fallback (null sprite)', () => {
     expect(vectorShipSprite('ship_ferry', 2)).toBe(null);
+    expect(vectorShipSprite('ship_ferry', 2, undefined, Math.PI / 4)).toBe(null);
+    expect(() => clearShipSprites()).not.toThrow();
   });
 });
 

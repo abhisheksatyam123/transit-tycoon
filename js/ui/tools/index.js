@@ -17,7 +17,8 @@ import { createElectrifyTool } from './electrify.js';
 import { createWaypointTool, createRoadWaypointTool } from './waypoint.js';
 import { createQueryTool } from './query.js';
 import { createAirportTool } from './airport.js';
-import { createTerraformTool, createPlantTool } from './terraform.js';
+import { createTerraformTool } from './terraform.js';
+import { createPlantTool } from './plant.js';
 import { createFoundTownTool, createFundIndustryTool } from './found.js';
 import { createHQTool } from './hq.js';
 import { createObjectsTool } from './objects.js';
@@ -26,8 +27,11 @@ import { createOneWayTool } from './oneWay.js';
 import { createShipTool } from './ship.js';
 import { createCanalTool, createLockTool } from './canal.js';
 import { createSignTool } from './sign.js';
-import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './trafficInfra.js';
+import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createSpiralRoundaboutTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './trafficInfra.js';
 import { createCityBuildingTool, createZoneTool } from './cityBuilding.js';
+import { createBlueprintTool } from './blueprint.js';
+import { createWaterTool } from './water.js';
+import { createViaductTool } from './viaduct.js';
 
 /**
  * @typedef {Object} Tool
@@ -50,7 +54,9 @@ export function createTools(app) {
   return {
     rail: createRailTool(app),
     road: createRoadTool(app),
+    viaduct: createViaductTool(app),
     oneWay: createOneWayTool(app),
+    blueprint: createBlueprintTool(app),
     tram: createTramTool(app),
     station: createStationTool(app),
     busStop: createBusStopTool(app),
@@ -75,6 +81,8 @@ export function createTools(app) {
     helistation: createAirportTool(app, 'helistation'),
     terraform: createTerraformTool(app),
     plant: createPlantTool(app),
+    waterRaise: createWaterTool(app, 'raise'),
+    waterLower: createWaterTool(app, 'lower'),
     foundTown: createFoundTownTool(app),
     fundIndustry: createFundIndustryTool(app),
     hq: createHQTool(app),
@@ -93,6 +101,7 @@ export function createTools(app) {
     junctionInspector: createJunctionInspectorTool(app),
     roundaboutMini: createRoundaboutSizedTool(app, 2),
     roundaboutGrand: createRoundaboutSizedTool(app, 5),
+    roundaboutSpiral: createSpiralRoundaboutTool(app),
     cloverleaf: createCloverleafTool(app),
     trumpet: createTrumpetTool(app),
     addLane: createAddLaneTool(app),

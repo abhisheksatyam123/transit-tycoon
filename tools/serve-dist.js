@@ -5,10 +5,36 @@
  * code-split chunks immutable. Env: PORT, TT_HOST (bind address; default 0.0.0.0).
  */
 import { join, normalize, extname } from 'node:path';
-import { statSync, readFileSync } from 'node:fs';
+import { statSync, readFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
 const ROOT = join(import.meta.dir, '..', 'dist');
 const gz = new Map();
 const PORT = Number(process.env.PORT) || 5174;
+/** Frontend telemetry sink: POST /telemetry appends one JSON record per line to .host/telemetry.ndjson;
+ *  GET /telemetry?n=50 returns the last n records as a JSON array. Written by js/telemetry/perf.js. */
+const TELE_DIR = join(import.meta.dir, '..', '.host');
+const TELE_FILE = join(TELE_DIR, 'telemetry.ndjson');
+const TELE_MAX_BODY = 64 * 1024;
+
+async function telemetry(req) {
+  if (req.method === 'POST') {
+    const text = await req.text();
+    if (text.length > TELE_MAX_BODY) return new Response('Too large', { status: 413 });
+    let body;
+    try { body = JSON.parse(text); } catch { return new Response('Bad JSON', { status: 400 }); }
+    const batch = (Array.isArray(body) ? body : [body]).slice(0, 20);
+    const at = new Date().toISOString();
+    const ua = (req.headers.get('user-agent') || '').slice(0, 120);
+    mkdirSync(TELE_DIR, { recursive: true });
+    appendFileSync(TELE_FILE, batch.map((r) => JSON.stringify({ at, ua, ...r })).join('\n') + '\n');
+    return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+  }
+  if (req.method === 'GET') {
+    const n = Math.min(500, Math.max(1, Number(new URL(req.url).searchParams.get('n')) || 50));
+    const lines = existsSync(TELE_FILE) ? readFileSync(TELE_FILE, 'utf8').split('\n').filter(Boolean) : [];
+    return Response.json(lines.slice(-n).map((l) => JSON.parse(l)), { headers: { 'Cache-Control': 'no-store' } });
+  }
+  return new Response('Method not allowed', { status: 405 });
+}
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json' };
 const GZIP = /\.(js|css|json|html|svg|md|txt|map)$/;
 
@@ -32,6 +58,7 @@ Bun.serve({
       try { build = JSON.parse(readFileSync(join(ROOT, 'build.json'), 'utf8')); } catch { /* no stamp */ }
       return Response.json({ ok: true, build, uptimeS: Math.round(process.uptime()) }, { headers: { 'Cache-Control': 'no-store' } });
     }
+    if (p === '/telemetry') return telemetry(req);
     if (p === '/' || p === '') p = '/index.html';
     const full = normalize(join(ROOT, p));
     if (!full.startsWith(ROOT)) return new Response('Forbidden', { status: 403 });

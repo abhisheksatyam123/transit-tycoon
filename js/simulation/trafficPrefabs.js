@@ -1,5 +1,6 @@
 /**
- * Multi-size roundabouts (2x2 / 3x3 / 5x5) and highway interchanges (cloverleaf & trumpet).
+ * Multi-size roundabouts (2x2 / 3x3 / 5x5), 5x5 spiral (turbo) roundabouts,
+ * and highway interchanges (cloverleaf & trumpet).
  * Pure, deterministic simulation module — no DOM, no Math.random, no UI/renderer imports.
  */
 import { DIRS, OPPOSITE } from './constants.js';
@@ -14,6 +15,9 @@ const ROUNDABOUT_COSTS = {
   3: 1200,
   5: 2800,
 };
+
+const SPIRAL_ROUNDABOUT_COST = 3400;
+const ROUNDABOUT_UPGRADE_DISCOUNT = 0.75;
 
 const CLOVERLEAF_COST = 6400;
 const TRUMPET_COST = 4200;
@@ -54,6 +58,64 @@ function validateRect(map, x0, y0, x1, y1, label) {
   return null;
 }
 
+/** Check whether any tile in [x0..x1] x [y0..y1] already belongs to a roundabout. */
+function hasExistingRoundabout(map, x0, y0, x1, y1) {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const t = map.tiles[y * map.width + x];
+      if (!t) continue;
+      if (
+        t.roundabout === 1 ||
+        t.roundaboutIsland === 1 ||
+        t.trafficControl === 'roundabout' ||
+        t.spiralRoundabout === 1
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Clear stale interior road/roundabout/trafficControl/signalConfig/turnRules metadata inside a footprint. */
+function clearFootprint(map, x0, y0, x1, y1) {
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const t = map.tiles[y * map.width + x];
+      if (!t) continue;
+      t.road = 0;
+      delete t.highway;
+      delete t.roadHighway;
+      delete t.roadLanes;
+      delete t.roundabout;
+      delete t.roundaboutIsland;
+      delete t.spiralRoundabout;
+      delete t.spiralDir;
+      delete t.trafficControl;
+      delete t.signalConfig;
+      delete t.turnRules;
+      delete t.oneWay;
+      delete t.avenue;
+    }
+  }
+}
+
+/** Re-link any external road tiles outside [x0..x1] x [y0..y1] that already point into perimeter ring tiles. */
+function preserveExternalPerimeterLinks(map, ring, x0, y0, x1, y1) {
+  for (const [rx, ry] of ring) {
+    for (const d of DIRS) {
+      const ox = rx + d.dx;
+      const oy = ry + d.dy;
+      if (ox >= x0 && ox <= x1 && oy >= y0 && oy <= y1) continue;
+      if (!inBounds(map, ox, oy)) continue;
+      const ext = map.tiles[oy * map.width + ox];
+      if (ext && ext.road && (ext.road & OPPOSITE[d.bit])) {
+        linkRoad(map, rx, ry, ox, oy);
+      }
+    }
+  }
+}
+
 /** Check whether `company` can afford `cost`. */
 function canAfford(state, company, cost) {
   if (infiniteMoney(state)) return true;
@@ -75,13 +137,31 @@ function chargeCompany(state, company, cost) {
 }
 
 /** Prepare a tile for road/highway placement (clears forest/rock/field). */
-function prepareRoadTile(map, x, y, { highway = false, roundabout = false, trafficControl = null, owner = 'company' } = {}) {
+function prepareRoadTile(
+  map,
+  x,
+  y,
+  {
+    highway = false,
+    roadLanes = null,
+    roundabout = false,
+    spiralRoundabout = false,
+    spiralDir = null,
+    oneWay = 0,
+    trafficControl = null,
+    owner = 'company',
+  } = {},
+) {
   const t = map.tiles[y * map.width + x];
   if (t.terrain === 'forest' || t.terrain === 'rock') t.terrain = 'grass';
   if (t.field !== undefined) delete t.field;
   if (t.roundaboutIsland) delete t.roundaboutIsland;
   if (highway) t.highway = 1;
+  if (roadLanes != null) t.roadLanes = roadLanes;
   if (roundabout) t.roundabout = 1;
+  if (spiralRoundabout) t.spiralRoundabout = 1;
+  if (spiralDir) t.spiralDir = spiralDir;
+  if (oneWay) t.oneWay = oneWay;
   if (trafficControl) t.trafficControl = trafficControl;
   t.owner = owner;
   return t;
@@ -106,20 +186,23 @@ function rectCoords(x0, y0, x1, y1) {
 }
 
 /**
- * Build a multi-size roundabout:
+ * Build or upgrade a multi-size roundabout in place:
  *  - `size = 2`: 2x2 mini roundabout with top-left at `(cx, cy)` (`[cx..cx+1] x [cy..cy+1]`)
  *  - `size = 3`: 3x3 standard roundabout centered at `(cx, cy)` with 1x1 central island
  *  - `size = 5`: 5x5 grand 4-lane highway roundabout centered at `(cx, cy)` with 3x3 central island
  *                and cardinal approach stubs at `±3` when in bounds and clear
  *
- * Sets `trafficControl = 'roundabout'`, proper road bitmasks, and charges `company` via `spend`.
+ * Supports stamping directly over an existing 4-way road junction or upgrading a smaller roundabout
+ * in place (clearing stale interior road/control/signal/turn-rule metadata while preserving external
+ * perimeter connections and stitching cardinal approaches). Applies a 25% discount when upgrading
+ * an existing roundabout.
  *
  * @param {object} state
  * @param {object} company
  * @param {number} cx
  * @param {number} cy
  * @param {2|3|5} [size=3]
- * @returns {{ok:true,size:number,cost:number,cx:number,cy:number,tiles:{x:number,y:number}[]}|{ok:false,error:string}}
+ * @returns {{ok:true,size:number,cost:number,cx:number,cy:number,upgraded:boolean,tiles:{x:number,y:number}[]}|{ok:false,error:string}}
  */
 export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
   const map = state && state.map;
@@ -128,14 +211,19 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     return { ok: false, error: `Unsupported roundabout size: ${size} (expected 2, 3, or 5)` };
   }
   const comp = company || state.company;
-  const cost = constructionTotal(state, ROUNDABOUT_COSTS[size]);
+  const baseCost = constructionTotal(state, ROUNDABOUT_COSTS[size]);
 
   if (size === 2) {
-    const err = validateRect(map, cx, cy, cx + 1, cy + 1, 'roundabout');
+    const x0 = cx, y0 = cy, x1 = cx + 1, y1 = cy + 1;
+    const err = validateRect(map, x0, y0, x1, y1, 'roundabout');
     if (err) return { ok: false, error: err };
+    const upgraded = hasExistingRoundabout(map, x0, y0, x1, y1);
+    const cost = upgraded ? Math.round(baseCost * ROUNDABOUT_UPGRADE_DISCOUNT) : baseCost;
     if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
     chargeCompany(state, comp, cost);
+    clearFootprint(map, x0, y0, x1, y1);
+
     const ring = [
       [cx, cy],
       [cx + 1, cy],
@@ -156,21 +244,24 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
       [cx, cy, cx - 1, cy], [cx, cy + 1, cx - 1, cy + 1],
     ];
     for (const [rx, ry, ox, oy] of stitches) stitchIfRoad(map, rx, ry, ox, oy);
-    return { ok: true, size: 2, cost, cx, cy, tiles: rectCoords(cx, cy, cx + 1, cy + 1) };
+    return { ok: true, size: 2, cost, cx, cy, upgraded, tiles: rectCoords(x0, y0, x1, y1) };
   }
 
   if (size === 3) {
-    const err = validateRect(map, cx - 1, cy - 1, cx + 1, cy + 1, 'roundabout');
+    const x0 = cx - 1, y0 = cy - 1, x1 = cx + 1, y1 = cy + 1;
+    const err = validateRect(map, x0, y0, x1, y1, 'roundabout');
     if (err) return { ok: false, error: err };
+    const upgraded = hasExistingRoundabout(map, x0, y0, x1, y1);
+    const cost = upgraded ? Math.round(baseCost * ROUNDABOUT_UPGRADE_DISCOUNT) : baseCost;
     if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
     chargeCompany(state, comp, cost);
+    clearFootprint(map, x0, y0, x1, y1);
+
     const center = map.tiles[cy * map.width + cx];
     center.road = 0;
-    delete center.avenue; // avenue class lives only on road tiles
     center.roundaboutIsland = 1;
     center.terrain = 'grass';
-    delete center.trafficControl;
 
     const ring = [
       [cx - 1, cy - 1], [cx, cy - 1], [cx + 1, cy - 1],
@@ -183,6 +274,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
       prepareRoadTile(map, x, y, { highway: true, roundabout: true, trafficControl: 'roundabout' });
       linkRoad(map, x, y, nx, ny);
     }
+    preserveExternalPerimeterLinks(map, ring, x0, y0, x1, y1);
     const approaches = [
       [cx, cy - 1, cx, cy - 2],
       [cx + 1, cy, cx + 2, cy],
@@ -190,26 +282,27 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
       [cx - 1, cy, cx - 2, cy],
     ];
     for (const [rx, ry, ox, oy] of approaches) stitchIfRoad(map, rx, ry, ox, oy);
-    return { ok: true, size: 3, cost, cx, cy, tiles: rectCoords(cx - 1, cy - 1, cx + 1, cy + 1) };
+    return { ok: true, size: 3, cost, cx, cy, upgraded, tiles: rectCoords(x0, y0, x1, y1) };
   }
 
   // size === 5: 5x5 grand 4-lane highway roundabout with 3x3 landscaped center & cardinal approach stubs
-  const err = validateRect(map, cx - 2, cy - 2, cx + 2, cy + 2, 'roundabout');
+  const x0 = cx - 2, y0 = cy - 2, x1 = cx + 2, y1 = cy + 2;
+  const err = validateRect(map, x0, y0, x1, y1, 'roundabout');
   if (err) return { ok: false, error: err };
+  const upgraded = hasExistingRoundabout(map, x0, y0, x1, y1);
+  const cost = upgraded ? Math.round(baseCost * ROUNDABOUT_UPGRADE_DISCOUNT) : baseCost;
   if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
   chargeCompany(state, comp, cost);
+  clearFootprint(map, x0, y0, x1, y1);
 
   // Inner 3x3 landscaped island
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const t = map.tiles[(cy + dy) * map.width + (cx + dx)];
       t.road = 0;
-      delete t.avenue; // avenue class lives only on road tiles
       t.roundaboutIsland = 1;
       t.terrain = 'grass';
-      delete t.trafficControl;
-      delete t.roundabout;
     }
   }
 
@@ -226,8 +319,9 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     prepareRoadTile(map, x, y, { highway: true, roundabout: true, trafficControl: 'roundabout' });
     linkRoad(map, x, y, nx, ny);
   }
+  preserveExternalPerimeterLinks(map, ring, x0, y0, x1, y1);
 
-  const affected = rectCoords(cx - 2, cy - 2, cx + 2, cy + 2);
+  const affected = rectCoords(x0, y0, x1, y1);
 
   // Cardinal 4-lane highway approach stubs at ±3 (built when in bounds & unobstructed, stitched to ±4)
   const stubs = [
@@ -249,7 +343,108 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     }
   }
 
-  return { ok: true, size: 5, cost, cx, cy, tiles: affected };
+  return { ok: true, size: 5, cost, cx, cy, upgraded, tiles: affected };
+}
+
+/**
+ * Build a 5x5 multi-lane spiral (turbo) roundabout centered at `(cx, cy)`.
+ * Features a 3x3 landscaped central island, a 16-tile 4-lane highway outer ring with
+ * clockwise directional guidance (`spiralDir` on all ring tiles and `oneWay` on straight
+ * ring segments), and 4 cardinal 4-lane approach stubs at `±3` stitched to `±4`.
+ * Supports in-place upgrade over existing roundabouts with a 25% discount.
+ *
+ * @param {object} state
+ * @param {object} company
+ * @param {number} cx
+ * @param {number} cy
+ * @returns {{ok:true,kind:'spiral_roundabout',size:5,cost:number,cx:number,cy:number,upgraded:boolean,tiles:{x:number,y:number}[]}|{ok:false,error:string}}
+ */
+export function buildSpiralRoundabout(state, company, cx, cy) {
+  const map = state && state.map;
+  if (!map) return { ok: false, error: 'Invalid state' };
+
+  const x0 = cx - 2, y0 = cy - 2, x1 = cx + 2, y1 = cy + 2;
+  const err = validateRect(map, x0, y0, x1, y1, 'spiral roundabout');
+  if (err) return { ok: false, error: err };
+
+  const comp = company || state.company;
+  const upgraded = hasExistingRoundabout(map, x0, y0, x1, y1);
+  const baseCost = constructionTotal(state, SPIRAL_ROUNDABOUT_COST);
+  const cost = upgraded ? Math.round(baseCost * ROUNDABOUT_UPGRADE_DISCOUNT) : baseCost;
+  if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
+
+  chargeCompany(state, comp, cost);
+  clearFootprint(map, x0, y0, x1, y1);
+
+  // Inner 3x3 landscaped central island
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = map.tiles[(cy + dy) * map.width + (cx + dx)];
+      t.road = 0;
+      t.roundaboutIsland = 1;
+      t.terrain = 'grass';
+    }
+  }
+
+  // Outer 16-tile 4-lane highway spiral ring (clockwise): [x, y, spiralDir, oneWay]
+  // oneWay is set on the 8 pure straight ring segments (1 = +x/+y, 2 = -x/-y) so pathfinding
+  // enforces clockwise circulation while corners and cardinal entry/exit junctions stay navigable.
+  const ring = [
+    [cx - 2, cy - 2, 'E', 0],
+    [cx - 1, cy - 2, 'E', 1],
+    [cx,     cy - 2, 'E', 0],
+    [cx + 1, cy - 2, 'E', 1],
+    [cx + 2, cy - 2, 'S', 0],
+    [cx + 2, cy - 1, 'S', 1],
+    [cx + 2, cy,     'S', 0],
+    [cx + 2, cy + 1, 'S', 1],
+    [cx + 2, cy + 2, 'W', 0],
+    [cx + 1, cy + 2, 'W', 2],
+    [cx,     cy + 2, 'W', 0],
+    [cx - 1, cy + 2, 'W', 2],
+    [cx - 2, cy + 2, 'N', 0],
+    [cx - 2, cy + 1, 'N', 2],
+    [cx - 2, cy,     'N', 0],
+    [cx - 2, cy - 1, 'N', 2],
+  ];
+  for (let i = 0; i < ring.length; i++) {
+    const [x, y, spiralDir, oneWay] = ring[i];
+    const [nx, ny] = ring[(i + 1) % ring.length];
+    prepareRoadTile(map, x, y, {
+      highway: true,
+      roadLanes: 4,
+      roundabout: true,
+      spiralRoundabout: true,
+      spiralDir,
+      oneWay,
+      trafficControl: 'roundabout',
+    });
+    linkRoad(map, x, y, nx, ny);
+  }
+
+  const affected = rectCoords(x0, y0, x1, y1);
+
+  // Cardinal 4-lane highway approach stubs at ±3 stitched to ±4
+  const stubs = [
+    [cx, cy - 2, cx, cy - 3, cx, cy - 4],
+    [cx + 2, cy, cx + 3, cy, cx + 4, cy],
+    [cx, cy + 2, cx, cy + 3, cx, cy + 4],
+    [cx - 2, cy, cx - 3, cy, cx - 4, cy],
+  ];
+  for (const [rx, ry, sx, sy, ox, oy] of stubs) {
+    if (!inBounds(map, sx, sy)) continue;
+    const stTile = map.tiles[sy * map.width + sx];
+    if (!tileBlockedError(stTile, 'spiral roundabout')) {
+      prepareRoadTile(map, sx, sy, { highway: true, roadLanes: 4 });
+      linkRoad(map, rx, ry, sx, sy);
+      affected.push({ x: sx, y: sy });
+      stitchIfRoad(map, sx, sy, ox, oy);
+    } else if (stTile.road) {
+      linkRoad(map, rx, ry, sx, sy);
+    }
+  }
+
+  return { ok: true, kind: 'spiral_roundabout', size: 5, cost, cx, cy, upgraded, tiles: affected };
 }
 
 /**

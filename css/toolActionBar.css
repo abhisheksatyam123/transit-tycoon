@@ -1,0 +1,351 @@
+/* ---- Contextual Floating Tool Action Bar (js/ui/toolActionBar.js) ---- */
+
+#tool-action-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  row-gap: 4px;
+  width: max-content;
+  max-width: calc(100vw - 456px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(10, 15, 26, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font, 'Inter', system-ui, -apple-system, sans-serif);
+}
+
+#tool-action-bar::-webkit-scrollbar {
+  display: none;
+}
+
+#tool-action-bar[hidden] {
+  display: none !important;
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  white-space: nowrap;
+}
+
+.tab-badge-rail {
+  color: #fef3c7;
+  background: rgba(250, 204, 21, 0.16);
+  border-color: rgba(250, 204, 21, 0.42);
+}
+
+.tab-badge-building {
+  text-transform: none;
+  letter-spacing: 0.01em;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #e0e7ff;
+  background: rgba(99, 102, 241, 0.2);
+  border-color: rgba(129, 140, 248, 0.46);
+}
+
+.tab-badge-zone {
+  color: #dcfce7;
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(74, 222, 128, 0.42);
+}
+
+.tab-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(148, 163, 184, 0.2);
+  flex-shrink: 0;
+}
+
+.tab-group {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+/* Segmented pill groups (Shape, Level, Building Cycle, Zone) */
+.tab-seg {
+  gap: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(20, 29, 47, 0.82);
+  color: #cbd5e1;
+  font: 500 11.5px/1 var(--font, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.tab-btn:hover {
+  background: rgba(30, 43, 68, 0.96);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #f8fafc;
+}
+
+.tab-btn:active {
+  transform: translateY(1px);
+}
+
+.tab-seg-btn {
+  border: 0;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 0;
+  background: transparent;
+  padding: 0 10px;
+}
+
+.tab-seg-btn:last-child {
+  border-right: 0;
+}
+
+.tab-seg-btn:hover {
+  background: rgba(51, 65, 85, 0.55);
+  color: #f8fafc;
+}
+
+.tab-seg-btn.active {
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.32) 0%, rgba(2, 132, 199, 0.44) 100%);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 #38bdf8;
+}
+
+/* City Building compact cycle + rotate buttons */
+.tab-cycle-btn {
+  padding: 0 8px;
+  font-size: 10.5px;
+  color: #c7d2fe;
+}
+
+.tab-cycle-btn:hover {
+  background: rgba(99, 102, 241, 0.28);
+  color: #ffffff;
+}
+
+.tab-rotate-btn {
+  border-color: rgba(129, 140, 248, 0.38);
+  background: rgba(99, 102, 241, 0.14);
+  color: #e0e7ff;
+  font-weight: 600;
+}
+
+.tab-rotate-btn:hover {
+  border-color: #818cf8;
+  background: rgba(99, 102, 241, 0.28);
+  color: #ffffff;
+}
+
+/* Zone segmented pill color accents (R green, C blue, I amber, Clear muted) */
+.tab-zone-R {
+  color: #86efac;
+}
+
+.tab-zone-R:hover {
+  background: rgba(34, 197, 94, 0.18);
+  color: #dcfce7;
+}
+
+.tab-zone-R.active {
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.3) 0%, rgba(22, 163, 74, 0.44) 100%);
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #4ade80;
+}
+
+.tab-zone-C {
+  color: #93c5fd;
+}
+
+.tab-zone-C:hover {
+  background: rgba(59, 130, 246, 0.18);
+  color: #dbeafe;
+}
+
+.tab-zone-C.active {
+  background: linear-gradient(180deg, rgba(59, 130, 246, 0.32) 0%, rgba(37, 99, 235, 0.46) 100%);
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #60a5fa;
+}
+
+.tab-zone-I {
+  color: #fcd34d;
+}
+
+.tab-zone-I:hover {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fef3c7;
+}
+
+.tab-zone-I.active {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.3) 0%, rgba(217, 119, 6, 0.44) 100%);
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #fbbf24;
+}
+
+.tab-zone-clear {
+  color: #94a3b8;
+}
+
+.tab-zone-clear:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+}
+
+.tab-zone-clear.active {
+  background: linear-gradient(180deg, rgba(148, 163, 184, 0.24) 0%, rgba(100, 116, 139, 0.38) 100%);
+  color: #f8fafc;
+  box-shadow: inset 0 -2px 0 #94a3b8;
+}
+
+/* Inline RCT Curve buttons (gold accent matching Road Builder) */
+.tab-rct {
+  gap: 4px;
+}
+
+.tab-rct-btn {
+  border-color: rgba(250, 204, 21, 0.34);
+  background: rgba(250, 204, 21, 0.12);
+  color: #fef08a;
+  font-weight: 600;
+  padding: 0 8px;
+}
+
+.tab-rct-btn:hover {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.24);
+  color: #fefce8;
+}
+
+.tab-rct-build {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(250, 204, 21, 0.2);
+}
+
+.tab-actions {
+  gap: 4px;
+}
+
+.tab-panel-btn {
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #bae6fd;
+}
+
+.tab-undo-btn {
+  border-color: rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+}
+
+.tab-undo-btn:hover {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.18);
+  color: #fef9c3;
+}
+
+.tab-done-btn {
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+}
+
+.tab-done-btn:hover {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+
+/* Medium screens: stay clear of #minimap-wrap on the right and wrap cleanly */
+@media (max-width: 900px) and (min-width: 641px) {
+  #tool-action-bar {
+    left: 8px;
+    right: 210px;
+    bottom: 58px;
+    transform: none;
+    width: auto;
+    max-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    border-radius: 14px;
+  }
+}
+
+/* Small phones: float cleanly above #city-hud (which sits at bottom: 164px) */
+@media (max-width: 640px) {
+  #tool-action-bar {
+    bottom: 204px;
+    max-width: calc(100vw - 16px);
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: 4px 6px;
+    gap: 4px;
+    border-radius: 14px;
+  }
+  .tab-btn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .tab-sep {
+    display: none;
+  }
+}
+
+/* High contrast accessibility mode */
+html.hc #tool-action-bar {
+  background: #000000;
+  border-color: #ffffff;
+}
+html.hc .tab-seg-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+html.hc .tab-zone-R.active {
+  background: #15803d;
+}
+html.hc .tab-zone-C.active {
+  background: #1d4ed8;
+}
+html.hc .tab-zone-I.active {
+  background: #b45309;
+}
+html.hc .tab-zone-clear.active {
+  background: #475569;
+}

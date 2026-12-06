@@ -5,8 +5,6 @@ import {
 } from '../js/renderer/groundCache.js';
 import { Renderer } from '../js/renderer/renderer.js';
 import { invalidateMetro, metroData } from '../js/renderer/layers/metro.js';
-import { lm3dOverlayBuckets, invalidateLm3d } from '../js/renderer/sprites/lm3d.js';
-import { LM3D } from '../js/simulation/scenarios/moscowRegistry.js';
 import { getNet, invalidateNet, invalidateNetArea, invalidateNetKind, netKindsInArea } from '../js/renderer/net/index.js';
 
 function makeMap(W = 64, H = 64) {
@@ -176,7 +174,7 @@ describe('area-scoped invalidation (N8)', () => {
   });
 });
 
-describe('metro and landmark cache invalidation (N8)', () => {
+describe('metro cache invalidation (N8)', () => {
   test('metroData rebuilds after invalidateMetro (new tunnel edge appears)', () => {
     const tiles = [];
     for (let i = 0; i < 64; i++) tiles.push({ terrain: 'grass', height: 0 });
@@ -190,18 +188,6 @@ describe('metro and landmark cache invalidation (N8)', () => {
     expect(metroData(state).edges.length).toBe(1); // still cached
     invalidateMetro();
     expect(metroData(state).edges.length).toBe(2);
-  });
-
-  test('lm3dOverlayBuckets picks up an inserted overlay after the generation bump', () => {
-    LM3D.n8probe = { levels: [] };
-    const map = makeMap(8, 8);
-    map.lm3dOverlays = [];
-    expect(lm3dOverlayBuckets(map).size).toBe(0);
-    map.lm3dOverlays.push({ id: 'n8probe', x: 1, y: 2 });
-    invalidateLm3d();
-    const buckets = lm3dOverlayBuckets(map);
-    expect(buckets.get(2 * map.width + 1).map((o) => o.id)).toEqual(['n8probe']);
-    delete LM3D.n8probe;
   });
 });
 

@@ -2,7 +2,7 @@ import { test, expect, describe } from 'bun:test';
 import {
   houseScene, houseSceneSvg, buildingSvgReady, buildingStyle, setBuildingStyle,
   vectorHouseSprite, clearHouseSprites, TALL, WALLS, shade,
-} from '../js/renderer/svg/buildingSvg.js';
+} from '../js/renderer/svg/buildings/buildingSvg.js';
 
 describe('SVG town-house art', () => {
   test('scene generation is deterministic per level/variant', () => {

@@ -16,10 +16,14 @@
  *  - aircraft and vehicles in a depot are not indexed;
  *  - trams are unindexed on their own tram layer, unless the opt-in `tramQueue` setting puts them on the road layer.
  */
-import { TICKS_PER_DAY, dirBetween } from './constants.js';
+import { TICKS_PER_DAY, OPPOSITE, dirBetween } from './constants.js';
 import { blockIndex, guardedBlock } from './signals.js';
 import { articSpan } from './articulated.js';
 import { getSetting } from './settings.js';
+import { visualLanes } from '../config/roadTypes.js';
+
+/** Bitmask popcount for 4-bit road connection masks (N=1, E=2, S=4, W=8). */
+const ROAD_DEG = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
 
 /** A vehicle blocked this long by a moving (not loading) vehicle turns around / re-plans (3 days). */
 export const BLOCK_TIMEOUT_TICKS = 3 * TICKS_PER_DAY;
@@ -98,7 +102,8 @@ function bodyKeys(state, v, pool, layer) {
     return keys;
   }
   // articulated road vehicles cover every tile their parts span (articulated.js); plain ones the head and the tile behind
-  const n = layer === 'road' ? Math.min(articSpan(v) ? Math.ceil(articSpan(v)) + 2 : 2, h.length) : h.length;
+  const span = layer === 'road' ? articSpan(v) : 0;
+  const n = layer === 'road' ? Math.min(span ? Math.ceil(span) + 2 : 2, h.length) : h.length;
   const keys = takeKeyArray(pool, n) || new Array(n);
   for (let i = 0; i < n; i++) keys[i] = h[i].y * w + h[i].x;
   return keys;
@@ -249,23 +254,130 @@ export function vehiclesOn(ctx, layer, x, y) {
   return indexOf(ctx)[layer].get(y * ctx.state.map.width + x) || null;
 }
 
+/** Parallel same-direction vehicle capacity per tile for a road tile. */
+export function roadDirCapacity(tile) {
+  if (!tile || !tile.road || tile.rail) return 1;
+  const lanes = visualLanes(tile) || 2;
+  if (tile.oneWay) return Math.max(1, lanes);
+  if (lanes >= 6) return 3;
+  if (lanes >= 4) return 2;
+  return 1;
+}
+
 /**
- * First vehicle that blocks `v` from entering tile (x,y) moving in direction `dir`, or null.
+ * Inspect occupancy on tile (x,y) for vehicle `v` moving `dir -> outDir`.
+ * Returns `{ blocker, freeLane }` where `freeLane` is the lowest/preferred free directional lane
+ * slot on multi-lane tiles (`0..cap-1`).
  */
-export function blockerOn(ctx, v, layer, x, y, dir) {
+function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
+  const tile = ctx.state.map.tiles[y * ctx.state.map.width + x];
+  const stop = layer === 'road' && isStopTile(ctx.state, x, y);
+  const deg = layer === 'road' && tile ? ROAD_DEG[(tile.road | 0) & 15] : 0;
+  const cap = layer === 'road' && deg <= 2 && !stop && tile && !tile.keepClear ? roadDirCapacity(tile) : 1;
+  const pref = Number.isInteger(v.lane) && v.lane >= 0 && v.lane < cap ? v.lane : 0;
   const list = vehiclesOn(ctx, layer, x, y);
-  if (!list) return null;
+  if (!list) return { blocker: null, freeLane: pref, cap };
+  const opp = dir ? OPPOSITE[dir] : 0;
+  const oppOut = outDir ? OPPOSITE[outDir] : opp;
+  let usedMask = 0;
+  let firstSame = null;
+  let prefBlocker = null;
   for (const o of list) {
     if (o === v) continue;
-    // only same-way traffic blocks: trains are single track with no signals yet, so head-on trains pass;
-    // a road stop tile is one bay, not two lanes: any road vehicle on it blocks
-    if (dir && (layer === 'rail' || !isStopTile(ctx.state, x, y))) {
-      const od = vehicleDir(o);
-      if (od && od !== dir) continue; // oncoming / crossing road traffic does not block
+    if (!dir) return { blocker: o, freeLane: 0, cap };
+    // a road stop tile is one bay for whoever stops there (entering it, or loading/stopped in it); only two
+    // vehicles that both merely drive straight through it pass in opposite lanes without blocking. If an outgoing
+    // vehicle `o` is specifically blocked by `v` itself on the approach, allow the opposite-lane swap to clear it.
+    const vStops = !!v.path && v.pathIndex + 1 >= v.path.length - 1;
+    const oStops = !!o.path && (o.tx === x && o.ty === y ? o.pathIndex >= o.path.length - 1 : o.pathIndex + 1 >= o.path.length - 1);
+    if (stop && (o.state === 'loading' || o.state === 'stopped' || oStops || (vStops && o.state === 'running' && o.blockedBy !== v.id))) {
+      return { blocker: o, freeLane: 0, cap };
     }
-    return o;
+    const h = o.history;
+    const onHead = o.tx === x && o.ty === y;
+    let idx = 0;
+    let oIn = 0;
+    let oOut = 0;
+    if (onHead) {
+      oOut = vehicleDir(o);
+      if (h && h.length > 1) oIn = dirBetween(h[1].x, h[1].y, x, y);
+    } else if (h) {
+      // Fast check idx=1 first (covers all plain road vehicles and most train segments)
+      if (h.length > 1 && h[1].x === x && h[1].y === y) idx = 1;
+      else {
+        for (let i = 2; i < h.length; i++) {
+          if (h[i].x === x && h[i].y === y) { idx = i; break; }
+        }
+      }
+      if (idx > 0) {
+        oOut = dirBetween(x, y, h[idx - 1].x, h[idx - 1].y);
+        if (idx + 1 < h.length) oIn = dirBetween(h[idx + 1].x, h[idx + 1].y, x, y);
+      } else {
+        oOut = vehicleDir(o);
+      }
+    } else {
+      oOut = vehicleDir(o);
+    }
+
+    // a vehicle that reversed on or beside this tile (history goes there and straight back) has no real entry lane
+    if (oIn && oOut && oIn === OPPOSITE[oOut]) oIn = 0;
+
+    if (layer === 'rail') {
+      // Only strictly oncoming head-on trains on the same axis pass on unsignalled track;
+      // same-direction, turning, and crossing trains block.
+      if (oOut === opp && (!oIn || oIn === oppOut)) continue;
+      return { blocker: o, freeLane: 0, cap };
+    }
+
+    // Road layer (non-stop):
+    if (deg >= 3) {
+      const span = articSpan(o);
+      const bodyOnTile = onHead || (span > 0 && idx > 0 && idx <= Math.ceil(span));
+      if (!bodyOnTile) {
+        // o has already moved past junction (x,y): only block if v enters/exits into o's lane
+        if (oOut === dir || oOut === outDir || oIn === dir) return { blocker: o, freeLane: 0, cap };
+        continue;
+      }
+      // o is physically on junction (x,y): only straight opposite-lane through-traffic can pass
+      if (dir === outDir && oOut === opp && (!oIn || oIn === opp)) continue;
+      return { blocker: o, freeLane: 0, cap };
+    }
+
+    // Plain straight or 2-arm corner road: strictly opposite lane passes
+    if (oOut === opp && (!oIn || oIn === oppOut)) continue;
+    // Multi-lane road: parallel vehicles moving the same way occupy distinct directional lanes
+    if (cap > 1 && oOut === outDir && (!oIn || oIn === dir)) {
+      const ol = Number.isInteger(o.lane) ? Math.min(cap - 1, Math.max(0, o.lane)) : 0;
+      usedMask |= 1 << ol;
+      if (!firstSame) firstSame = o;
+      if (ol === pref && !prefBlocker) prefBlocker = o;
+      continue;
+    }
+    return { blocker: o, freeLane: 0, cap };
   }
-  return null;
+  if (cap <= 1) return { blocker: null, freeLane: 0, cap };
+  if (!(usedMask & (1 << pref))) return { blocker: null, freeLane: pref, cap };
+  for (let k = 0; k < cap; k++) {
+    if (!(usedMask & (1 << k))) return { blocker: null, freeLane: k, cap };
+  }
+  return { blocker: prefBlocker || firstSame, freeLane: pref, cap };
+}
+
+/**
+ * First vehicle that blocks `v` from entering tile (x,y) moving in direction `dir` (and exiting in `outDir`), or null.
+ */
+export function blockerOn(ctx, v, layer, x, y, dir, outDir = dir) {
+  return scanTileOccupancy(ctx, v, layer, x, y, dir, outDir).blocker;
+}
+
+/**
+ * Assign `v.lane` when entering tile (x,y) on the road layer (`0..cap-1` on multi-lane roads,
+ * deleted on 1-2 lane tiles so single-lane saves stay untouched).
+ */
+export function assignRoadLane(ctx, v, x, y, dir, outDir = dir) {
+  const { freeLane, cap } = scanTileOccupancy(ctx, v, 'road', x, y, dir, outDir);
+  if (cap > 1) v.lane = freeLane;
+  else delete v.lane;
 }
 
 /** True when tile (x,y) belongs to a station (a road stop bay or a rail platform). */

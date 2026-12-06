@@ -2,7 +2,6 @@
  * Republic mode (step 1): settings preset, play style wiring, simulation invariants
  * (no autonomous town growth, no subsidies, no rival companies), and UI hiding.
  */
-import '../js/simulation/scenarios/moscowData.js';
 import { describe, test, expect } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import {

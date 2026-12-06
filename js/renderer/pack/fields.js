@@ -7,7 +7,7 @@
  */
 import { blitPack } from './draw.js';
 import { HALF_W, HALF_H } from '../iso.js';
-import { groundSvgReady, hash01 } from '../svg/groundSvg.js';
+import { groundSvgReady, hash01 } from '../svg/infrastructure/groundSvg.js';
 
 const SPR_FARMLAND_BARE = 4126;
 const SPR_FARMLAND_STATE_STEP = 19;

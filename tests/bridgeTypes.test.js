@@ -8,6 +8,7 @@ import { vehicleTick } from '../js/simulation/movement.js';
 import { KMH_TO_TILES_PER_TICK } from '../js/simulation/loco/vehicleMotion.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
 import { COSTS } from '../js/config/costs.js';
+import { planLandBridge } from '../js/simulation/landBridges.js';
 
 /** Flat map with a valley at x 30..34 on row 20 (heights 3 outside, 1 in the valley): heads at 29 and 35 (7 tiles). */
 function valley(year = 1990, span = 5) {
@@ -78,8 +79,20 @@ describe('building a typed bridge', () => {
     const base = valley(1990).buildLandBridge(29, 20, endX(5), 20, { dryRun: true });
     const typed = valley(1990).buildLandBridge(29, 20, endX(5), 20, { dryRun: true, bridgeType: 'suspension_concrete' });
     expect(base.ok && typed.ok).toBe(true);
-    const deckCost = Math.round(COSTS.bridgeRail * bridgeCostMult(bridgeType('suspension_concrete')));
-    expect(typed.cost - base.cost).toBe(3 * (deckCost - COSTS.bridgeRail)); // 5 tiles = 2 heads + 3 deck
+    // buildLandBridge prices each deck tile as round((COSTS.rail + round(bridgeRail * typeMult)) * heightMult) + clearing
+    // (landBridges.js), so the type difference per deck tile is taken at that tile's height multiplier.
+    const g = valley(1990);
+    const plan = planLandBridge(g.state.map, [29, 30, 31, 32, 33].map((x) => ({ x, y: 20 })), 'rail', 12, g.state);
+    const typeMult = bridgeCostMult(bridgeType('suspension_concrete'));
+    let expected = 0;
+    for (const i of plan.deck) {
+      const m = plan.spanMult.get(i);
+      const plain = Math.round((COSTS.rail + Math.round(COSTS.bridgeRail * 1)) * m);
+      const typedTile = Math.round((COSTS.rail + Math.round(COSTS.bridgeRail * typeMult)) * m);
+      expected += typedTile - plain;
+    }
+    expect(typed.cost - base.cost).toBe(expected); // 5 tiles = 2 heads + 3 deck (x 29..33)
+    expect(expected).toBeGreaterThan(0);
   });
 
   test('tiles store bridgeType on heads and deck; demolish clears it', () => {

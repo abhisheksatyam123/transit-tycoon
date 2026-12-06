@@ -1,8 +1,7 @@
-/** N8 save/load robustness: boot autosave guard, unknown packed formats, Moscow detection, parseState checks. */
+/** N8 save/load robustness: boot autosave guard, unknown packed formats, parseState checks. */
 import { test, expect, describe, beforeEach, afterAll } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { parseState, serializeState } from '../js/simulation/save.js';
-import { isMoscowSave } from '../js/simulation/scenarios/moscowRegistry.js';
 import { saveToSlot, readSlot, slotPresence } from '../js/ui/storage.js';
 import {
   lockAutosaveSlot, unlockAutosaveSlot, autosaveSlotLocked, resetAutosaveGuard,
@@ -45,23 +44,11 @@ describe('unknown packed sub-formats are rejected with a clear error', () => {
   });
 });
 
-describe('Moscow detection tolerates re-formatted JSON', () => {
-  test('compact saves still match', () => {
-    expect(isMoscowSave('{"scenario":"moscow","tick":1}')).toBe(true);
-    expect(isMoscowSave({ scenario: 'moscow' })).toBe(true);
-  });
-
-  test('whitespace around the colon matches', () => {
-    expect(isMoscowSave('{\n  "scenario" : "moscow",\n  "tick": 1\n}')).toBe(true);
-    expect(isMoscowSave('{"scenario"\t:\t"moscow"}')).toBe(true);
-    expect(isMoscowSave('{"scenario":\n "moscow"}')).toBe(true);
-  });
-
-  test('other scenarios do not match', () => {
-    expect(isMoscowSave('{"scenario":"arctic"}')).toBe(false);
-    expect(isMoscowSave({ scenario: 'arctic' })).toBe(false);
-    expect(isMoscowSave('{}')).toBe(false);
-    expect(isMoscowSave(null)).toBe(false);
+describe('saves of removed city scenarios', () => {
+  test('parseState rejects a save whose scenario was removed', () => {
+    const st = smallState();
+    st.scenario = 'removed_city';
+    expect(() => parseState(JSON.stringify(st))).toThrow(/city scenarios/);
   });
 });
 

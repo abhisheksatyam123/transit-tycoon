@@ -6,3 +6,4 @@ tools/lm3d/.blocked.json
 scratchpad/
 dist/
 .host/
+tasks/

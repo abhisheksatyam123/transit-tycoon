@@ -66,10 +66,6 @@ const RECREATION_WEIGHTS = {
   civic_park: 1.0,
 };
 
-const LANDMARK_RECREATION_IDS = new Set(['gorky_park', 'vdnkh', 'luzhniki']);
-const LANDMARK_EDUCATION_IDS = new Set(['msu']);
-const LANDMARK_SERVICE_RADIUS = 24;
-
 /**
  * Compute map-size scale factor for service coverage radii.
  * Standard maps (`<= 128`) use `1`; larger maps scale proportionally up to `3.5`.
@@ -129,26 +125,6 @@ function collectServiceProviders(completedBuildings, state) {
     }
     if (RECREATION_WEIGHTS[id]) {
       recreation.push({ cx, cy, radius, weight: RECREATION_WEIGHTS[id], buildingId: id });
-    }
-  }
-
-  const landmarks = Array.isArray(state?.scenarioMeta?.landmarks)
-    ? state.scenarioMeta.landmarks
-    : [];
-  for (let i = 0; i < landmarks.length; i++) {
-    const lm = landmarks[i];
-    if (!lm || typeof lm.x !== 'number' || typeof lm.y !== 'number') continue;
-    const w = lm.w || 1;
-    const h = lm.h || 1;
-    const cx = lm.x + (w - 1) / 2;
-    const cy = lm.y + (h - 1) / 2;
-    const radius = LANDMARK_SERVICE_RADIUS * radiusScale;
-
-    if (lm.park || LANDMARK_RECREATION_IDS.has(lm.id)) {
-      recreation.push({ cx, cy, radius, weight: 1.0, landmarkId: lm.id || 'park' });
-    }
-    if (LANDMARK_EDUCATION_IDS.has(lm.id)) {
-      education.push({ cx, cy, radius, weight: 1.0, landmarkId: lm.id });
     }
   }
 

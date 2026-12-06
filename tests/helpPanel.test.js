@@ -76,7 +76,7 @@ describe('getting-started hint', () => {
 });
 
 describe('scenario Goals no longer auto-opens', () => {
-  test('a Moscow first start shows one hint toast, not the Goals window', () => {
+  test('a scenario first start shows one hint toast, not the Goals window', () => {
     const st = mockStorage();
     Object.defineProperty(globalThis, 'localStorage', { value: st, configurable: true });
     const toasts = [];
@@ -85,7 +85,7 @@ describe('scenario Goals no longer auto-opens', () => {
       wm: { open() { throw new Error('Goals window must not auto-open'); } },
       open() { throw new Error('Goals window must not auto-open'); },
     };
-    const game = { state: { scenario: 'moscow' } };
+    const game = { state: { scenario: 'custom' } };
     maybeOpenGoals(app, game);
     expect(toasts).toEqual([['Goals: press O to see your objective', 'info']]);
     expect(st.map.get(GOALS_DISMISSED_KEY)).toBe('1');

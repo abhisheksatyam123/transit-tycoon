@@ -3,7 +3,7 @@ import {
   treeScene, treeSceneSvg, treeSvgReady, treeStyle, setTreeStyle, vectorTreeSprite,
   drawVectorTrees, clearTreeSprites, treeKindFor, forestPlan,
   TREE_W, TREE_H, TREE_AX, TREE_AY, LEAF,
-} from '../js/renderer/svg/treeSvg.js';
+} from '../js/renderer/svg/infrastructure/treeSvg.js';
 import { treeSlots } from '../js/renderer/pack/trees.js';
 import { setSpriteLod } from '../js/renderer/sprites/canvas.js';
 

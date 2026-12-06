@@ -31,10 +31,12 @@ export function createAirportTool(app, typeId = 'city') {
     helidepot: `Helidepot (${t.w}×${t.h}, from ${t.introYear}): helicopters only, with a hangar.`,
     helistation: `Helistation (${t.w}×${t.h}, from ${t.introYear}): helicopters only, two helipads and a hangar.`,
   };
+  let levelGround = false; // L toggles: level the footprint to one height first (levelFootprint.js)
   return createPlacementTool(app, {
     id, label: t.name, catchment: t.catchment,
-    hint: () => hints[typeId],
-    command: (g, x, y, opts) => g.buildAirport(x, y, { ...(opts || {}), type: typeId }),
+    hint: () => hints[typeId] + ` L: level ground ${levelGround ? 'ON' : 'off'}.`,
+    key: (e) => { if (e.key === 'l' || e.key === 'L') { levelGround = !levelGround; return true; } return false; },
+    command: (g, x, y, opts) => g.buildAirport(x, y, { ...(opts || {}), type: typeId, ...(levelGround ? { levelGround: true } : {}) }),
     footprint: (x, y) => {
       const out = [];
       for (let j = 0; j < t.h; j++) for (let i = 0; i < t.w; i++) out.push({ x: x + i, y: y + j });

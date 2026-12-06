@@ -68,7 +68,7 @@ export const DEFAULT_SETTINGS = {
   inflationAdjustsMaxLoan: false,
   /** per-vehicle-type income and expenditure history (opt-in; off = unchanged). On: the finance window shows this year vs last year revenue by vehicle type. Read-only; no effect on money or the ledger. */
   financeByVehicleType: false,
-  /** cargo payment rate in percent of the OpenLoco formula (Moscow scenario uses less: busy prebuilt network) */
+  /** cargo payment rate in percent of the OpenLoco formula */
   cargoPaymentPercent: 100,
   /** OpenTTD difficulty.vehicle_costs: percent scale on vehicle purchase prices and monthly running costs (prices.js vehiclePrice, loco/vehicle.js monthlyRunningCost). 100 = unchanged. */
   vehicleCostPercent: 100,
@@ -221,8 +221,8 @@ export const DEFAULT_SETTINGS = {
   disasters: false,
   /** plane crashes on landing (OpenTTD plane_crashes): 'off' | 'reduced' | 'normal'. Off by default. */
   planeCrashes: 'off',
-  /** level crossings (OpenTTD barriers): a crossing is barred while a train is on or about to enter it; road vehicles and cars wait. Off by default. */
-  levelCrossings: false,
+  /** level crossings (OpenTTD barriers): a crossing is barred while a train is on or about to enter it; road vehicles and cars wait. On by default. */
+  levelCrossings: true,
   /** train vs road vehicle collisions at level crossings (OpenTTD train_cmd.cpp): a road vehicle on the crossing when a train enters it is destroyed. Off by default. */
   vehicleCollisions: false,
   /** station rating penalty when a train crashes (OpenTTD train_cmd.cpp ~3360: ModifyStationRatingAround -160, radius 30): the crashed train's company's stations within 30 tiles lose 160 rating points. Needs vehicleCollisions. Off by default. */

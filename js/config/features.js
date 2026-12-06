@@ -2,27 +2,32 @@
  * Project feature flags: whole systems that are switched off while the game is rebuilt around a smaller,
  * realistic core (public transport first), then turned back on one at a time.
  *
- * These are code-level flags, not per-game settings: they apply to every game (random worlds, every
- * scenario, every play style). Flip a value to `true` to bring a system back.
+ * These are code-level flags, not per-game settings: they apply to every game (every play style). Flip a value to `true` to bring a system back.
  *
- * - metro: prebuilt metro networks (Moscow) and the metro window / minimap lens.
+ * - metro: the metro window / minimap lens.
  * - trams: tram track, tram stops and tram vehicles.
- * - moscowFullMap: the whole baked Moscow map (45.7 x 66.3 km). While off, Moscow is cropped to the core
- *   square MOSCOW_CORE around the Kremlin (js/simulation/scenarios/moscowCrop.js).
+ * - steepLand (default on): neighbouring tiles may differ by 2 levels (double-height slopes); steep tiles refuse track,
+ *   roads, stations and depots (simulation/steep.js). Off: the classic 1-level terraform rule.
+ * - viaducts (default on): straight elevated decks built at a chosen height (simulation/viaduct.js). Off: refused.
+ * - blueprints (default on): copy/paste track/road/station/signal layouts (simulation/blueprint.js).
+ * - waterLevels (default on): raise/lower enclosed lake water levels (simulation/cmdWater.js).
  * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
  *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
  *   it never refuses; ratings still move (penalties, monthly drift, town actions).
  *
- * Tests run with every feature on (tests/setup/allFeatures.js, preloaded by bunfig.toml) so the systems
- * keep their coverage; tests/features.test.js checks the shipped (focus) defaults.
+ * Tests run with every feature on except steepLand (tests/setup/allFeatures.js, preloaded by bunfig.toml) so the systems
+ * keep their coverage while terraform tests keep the 1-level baseline; tests/features.test.js checks the shipped defaults.
  */
 
-/** Shipped defaults (focus mode). Frozen; use setFeatures() in tests and tools. */
+/** Shipped defaults (focus mode, plus steepLand, viaducts, waterLevels and blueprints). Frozen; use setFeatures() in tests and tools. */
 export const DEFAULT_FEATURES = Object.freeze({
   metro: false,
   trams: false,
-  moscowFullMap: false,
   townAuthorityRefusal: false,
+  blueprints: true,
+  steepLand: true,
+  viaducts: true,
+  waterLevels: true,
 });
 
 /** Settings owned by a feature: forced false while the feature is off. Empty: no setting depends on a flag now. */

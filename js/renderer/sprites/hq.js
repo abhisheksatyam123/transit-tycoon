@@ -1,12 +1,28 @@
 /**
  * Company headquarters sprite (T31): a 2x2 office block in the company colours that grows one storey per level
- * (levels 0..4). Procedural, same box/poly helpers as the depot and landmark sprites; cached per level.
+ * (levels 0..4). Procedural, same box/poly helpers as the depot sprites; cached per level.
  */
-import { footprintSprite } from './landmarks.js';
+import { makeSprite } from './canvas.js';
+import { HALF_W, HALF_H } from '../iso.js';
 import { box, poly } from './shapes.js';
 import { COMPANY } from '../palette.js';
 
 const cache = new Map();
+
+/**
+ * Sprite sized for a w x h tile footprint: anchored on the footprint centre, `tall` px of headroom above it.
+ * @param {number} w
+ * @param {number} h
+ * @param {number} tall
+ * @param {(ctx:CanvasRenderingContext2D)=>void} draw
+ */
+function footprintSprite(w, h, tall, draw) {
+  const ext = ((w + h) / 2) * HALF_H + 8; // half vertical extent of the footprint diamond
+  const W = (w + h) * HALF_W + 24;
+  const ay = tall + ext + 8;
+  const H = ay + ext + 8;
+  return makeSprite(W, H, W / 2, ay, draw);
+}
 
 /**
  * @param {number} level 0..4 (clamped)

@@ -6,6 +6,7 @@ import { saveToSlot, readSlot, slotPresence, slotMeta, deleteSlot, exportToFile,
 import { unlockAutosaveSlot } from '../autosaveGuard.js';
 import { date, money } from '../format.js';
 import { AUTOSAVE_SLOTS, autosaveLabel } from '../autosavePrefs.js';
+import { runWithLoading } from '../loading.js';
 import { confirmDiscardGame, confirmOverwriteSlot } from '../discardGuard.js';
 
 const SLOTS = ['1', '2', '3'];
@@ -123,7 +124,8 @@ export function openLoad(app) {
       body.appendChild(el('div.btn-row', null, el('button.btn', { type: 'button', text: 'Import JSON file…', onclick: async () => {
         if (!confirmDiscardGame(app.game)) return;
         const text = await importFromFile();
-        if (text && await app.loadFromString(text)) win.close();
+        if (text == null) return; // picker cancelled: stay silent
+        if (await runWithLoading('Loading save…', () => app.loadFromString(text))) win.close();
       } })));
     },
   });

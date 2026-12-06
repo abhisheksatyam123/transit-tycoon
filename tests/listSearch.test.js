@@ -5,19 +5,19 @@ import { sortStations } from '../js/ui/windows/stationList.js';
 import { sortVehicles } from '../js/ui/windows/vehicleList.js';
 
 const TOWNS = [
-  { id: 1, name: 'Moscow' },
-  { id: 2, name: 'Москва' },
+  { id: 1, name: 'Lisbon' },
+  { id: 2, name: 'Лиссабон' },
   { id: 3, name: 'Saint Petersburg' },
   { id: 4, name: 'Kazan' },
 ];
 
 describe('matchesName', () => {
   test('case-insensitive substring; empty query matches all', () => {
-    expect(matchesName('Moscow', 'MOSC')).toBe(true);
-    expect(matchesName('Moscow', 'cow')).toBe(true);
-    expect(matchesName('Moscow', 'kaz')).toBe(false);
-    expect(matchesName('Moscow', '')).toBe(true);
-    expect(matchesName('Moscow', '   ')).toBe(true);
+    expect(matchesName('Lisbon', 'LISB')).toBe(true);
+    expect(matchesName('Lisbon', 'bon')).toBe(true);
+    expect(matchesName('Lisbon', 'xyz')).toBe(false);
+    expect(matchesName('Lisbon', '')).toBe(true);
+    expect(matchesName('Lisbon', '   ')).toBe(true);
     expect(matchesName(undefined, '')).toBe(true);
     expect(matchesName(undefined, 'x')).toBe(false);
   });
@@ -25,10 +25,10 @@ describe('matchesName', () => {
     expect(matchesName('Saint Petersburg', '  saint  ')).toBe(true);
   });
   test('unicode: Cyrillic names match Cyrillic queries case-insensitively', () => {
-    expect(matchesName('Москва', 'МОСК')).toBe(true);
-    expect(matchesName('Москва', 'москва')).toBe(true);
-    expect(matchesName('Moscow', 'москва')).toBe(false);
-    expect(matchesName('Москва', 'Moscow')).toBe(false);
+    expect(matchesName('Лиссабон', 'ЛИСС')).toBe(true);
+    expect(matchesName('Лиссабон', 'лиссабон')).toBe(true);
+    expect(matchesName('Lisbon', 'лиссабон')).toBe(false);
+    expect(matchesName('Лиссабон', 'Lisbon')).toBe(false);
   });
 });
 
@@ -38,10 +38,10 @@ describe('filterByName', () => {
     expect(same).toBe(TOWNS);
     expect(filterByName(TOWNS, 'S', (t) => t.name).map((t) => t.id)).toEqual([1, 3]);
   });
-  test('Moscow: Latin and Cyrillic names are found separately', () => {
+  test('Lisbon: Latin and Cyrillic names are found separately', () => {
     const nameOf = (t) => t.name;
-    expect(filterByName(TOWNS, 'moscow', nameOf).map((t) => t.id)).toEqual([1]);
-    expect(filterByName(TOWNS, 'мос', nameOf).map((t) => t.id)).toEqual([2]);
+    expect(filterByName(TOWNS, 'lisbon', nameOf).map((t) => t.id)).toEqual([1]);
+    expect(filterByName(TOWNS, 'лис', nameOf).map((t) => t.id)).toEqual([2]);
   });
   test('does not mutate the input', () => {
     const copy = TOWNS.slice();
@@ -57,7 +57,7 @@ describe('station name search', () => {
   const S = [
     { id: 1, name: 'Central', kinds: { rail: true }, cargo: {}, rating: {} },
     { id: 2, name: 'central bus', kinds: { bus: true }, cargo: {}, rating: {} },
-    { id: 3, name: 'Москва Центр', kinds: { rail: true }, cargo: {}, rating: {} },
+    { id: 3, name: 'Лиссабон Центр', kinds: { rail: true }, cargo: {}, rating: {} },
   ];
   test('query combines with facility filter', () => {
     expect(sortStations(S, { query: 'CENTR' }).map((s) => s.id).sort()).toEqual([1, 2]);

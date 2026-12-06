@@ -7,6 +7,10 @@
 import { tileToScreen, HALF_W, HALF_H, TILE_H } from '../iso.js';
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { drawStyledBuilding } from './buildingStyles.js';
+import { blit } from '../sprites/canvas.js';
+import { getUtilitiesServicesSprite } from '../svg/buildings/utilitiesServicesSvg.js';
+import { getCultureHospitalitySprite } from '../svg/buildings/cultureHospitalitySvg.js';
+import { getTechEduSprite } from '../svg/buildings/techEduSvg.js';
 
 /** Building catalog (static import; the bundler resolves it, unlike a runtime-built import path). */
 const catalogById = CITY_BUILDING_BY_ID;
@@ -30,6 +34,11 @@ const CATEGORY_PALETTES = {
   civic: { wall: '#e2dcd0', roof: '#5b7c8d', accent: '#3b82f6' },
   industrial: { wall: '#b87a5e', roof: '#52525b', accent: '#f59e0b' },
   park: { wall: '#4f9d4a', roof: '#3f8340', accent: '#d6cfc2' },
+  utilities: { wall: '#cbd5e1', roof: '#1e3a5f', accent: '#38bdf8' },
+  services: { wall: '#d6c7b8', roof: '#7f1d1d', accent: '#3b82f6' },
+  culture: { wall: '#f1f5f9', roof: '#334155', accent: '#f59e0b' },
+  hospitality: { wall: '#f5e6d3', roof: '#9a3412', accent: '#fbbf24' },
+  tech_edu: { wall: '#e2e8f0', roof: '#1e293b', accent: '#06b6d4' },
 };
 
 /**
@@ -503,9 +512,17 @@ function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor)
 }
 
 /** Stage 3 (floors > 0): Isometric 3D extruded building with shaded facades, parapet, and window grid. */
-function drawCompleteBuilding(ctx, ox, oy, meta, elev, tick = 0) {
+function drawCompleteBuilding(ctx, ox, oy, meta, elev, tick = 0, b = null) {
   if (meta.style) {
     const fp = projectFootprint(ox, oy, meta.w, meta.h, elev, 0.06);
+    const newCatId = b && (b.buildingId || b.specId || b.id);
+    const catSpr = newCatId && (getUtilitiesServicesSprite(newCatId) || getCultureHospitalitySprite(newCatId) || getTechEduSprite(newCatId));
+    if (catSpr) {
+      const cx = (fp.N.x + fp.S.x) / 2;
+      const cy = (fp.N.y + fp.S.y) / 2;
+      blit(ctx, catSpr, cx, cy);
+      return true;
+    }
     if (drawStyledBuilding(ctx, [fp.N, fp.E, fp.S, fp.W], meta, { tick, baseH: elev })) return;
   }
   // Sidewalk / lot base pad
@@ -619,7 +636,7 @@ export function drawCityBuildings(ctx, game, heights, range) {
       const meta = resolveCityBuildingMeta(b, catalog);
       // Viewport intersection check against unpadded range
       if (ox + meta.w - 1 < r.x0 || ox > r.x1 || oy + meta.h - 1 < r.y0 || oy > r.y1) continue;
-      anchors.push({ ox, oy, meta, tile });
+      anchors.push({ ox, oy, meta, tile, b });
     }
   }
 
@@ -640,7 +657,7 @@ export function drawCityBuildings(ctx, game, heights, range) {
 
   ctx.save();
   for (const item of anchors) {
-    const { ox, oy, meta } = item;
+    const { ox, oy, meta, b } = item;
     const elev = hAt(ox, oy);
     if (meta.stage === 0) {
       drawStageExcavation(ctx, ox, oy, meta, elev);
@@ -651,7 +668,7 @@ export function drawCityBuildings(ctx, game, heights, range) {
     } else if (meta.floors === 0) {
       drawCompletePark(ctx, ox, oy, meta, elev);
     } else {
-      drawCompleteBuilding(ctx, ox, oy, meta, elev, tick);
+      drawCompleteBuilding(ctx, ox, oy, meta, elev, tick, b);
     }
   }
   ctx.restore();

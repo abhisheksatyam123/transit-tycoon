@@ -10,7 +10,7 @@ import { orient } from './iso3d.js';
 import { setCargoColorMap } from './cargoColors.js';
 import { drawBus, drawTrolley, drawTruck } from './buses.js';
 import { drawTram } from './trams.js';
-import { vectorVehicleSprite } from '../svg/vehicleSvg.js';
+import { vectorVehicleSprite } from '../svg/vehicles/vehicleSvg.js';
 import { drawEngine, drawMetroCar, drawWagon, ENGINE_FAMILY } from './trains.js';
 
 const cache = new SpriteCache();
@@ -35,7 +35,7 @@ function hash2(str, n) {
 }
 
 /**
- * Rail vehicle on the Moscow metro: has a metroLine or livery and is a train.
+ * Rail vehicle on the metro: has a metroLine or livery and is a train.
  * @param {any} info
  */
 function isMetro(info) {

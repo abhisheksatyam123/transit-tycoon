@@ -1,0 +1,210 @@
+/* ---- Floating 1-Click Map Lenses Dock (js/ui/lensDock.js) ---- */
+
+#lens-dock {
+  position: absolute;
+  right: 10px;
+  bottom: 184px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 146px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(10, 15, 26, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--font, 'Inter', system-ui, -apple-system, sans-serif);
+}
+
+#lens-dock.collapsed {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ld-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: flex-end;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.86);
+  color: var(--muted, #94a3b8);
+  font: 600 10.5px/1 var(--font, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease;
+}
+
+.ld-toggle:hover {
+  background: rgba(30, 43, 68, 0.96);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+
+#lens-dock.collapsed .ld-toggle {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.ld-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#lens-dock.collapsed .ld-list {
+  display: none;
+}
+
+.ld-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(20, 29, 47, 0.82);
+  color: #cbd5e1;
+  font: 500 11.5px/1 var(--font, system-ui, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.13s ease, border-color 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.ld-btn:hover {
+  background: rgba(30, 43, 68, 0.96);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #f8fafc;
+}
+
+.ld-btn:active {
+  transform: translateY(1px);
+}
+
+.ld-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.ld-label {
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ld-key {
+  font: 600 9.5px/1 var(--mono, ui-monospace, monospace);
+  color: #94a3b8;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.6);
+  flex-shrink: 0;
+}
+
+/* Active per-lens highlights (cyan / amber) */
+.ld-btn.active {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ld-btn.active .ld-key {
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ld-lens-traffic.active {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.32) 0%, rgba(217, 119, 6, 0.44) 100%);
+  border-color: rgba(251, 191, 36, 0.78);
+  box-shadow: inset 0 -2px 0 #fbbf24, 0 0 12px rgba(245, 158, 11, 0.25);
+}
+
+.ld-lens-links.active {
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.32) 0%, rgba(2, 132, 199, 0.46) 100%);
+  border-color: rgba(56, 189, 248, 0.8);
+  box-shadow: inset 0 -2px 0 #38bdf8, 0 0 12px rgba(56, 189, 248, 0.25);
+}
+
+.ld-lens-metro.active {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.28) 0%, rgba(37, 99, 235, 0.46) 100%);
+  border-color: rgba(96, 165, 250, 0.8);
+  box-shadow: inset 0 -2px 0 #60a5fa, 0 0 12px rgba(59, 130, 246, 0.25);
+}
+
+.ld-lens-env.active {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.28) 0%, rgba(180, 83, 9, 0.44) 100%);
+  border-color: rgba(251, 191, 36, 0.75);
+  box-shadow: inset 0 -2px 0 #f59e0b, 0 0 12px rgba(245, 158, 11, 0.22);
+}
+
+/* Medium screens: minimap is shorter (77px canvas), keep dock cleanly above it */
+@media (max-width: 900px) and (min-width: 641px) {
+  #lens-dock {
+    right: 10px;
+    bottom: 150px;
+    width: 136px;
+  }
+}
+
+/* Small phones: tuck right above compact minimap and below #city-hud */
+@media (max-width: 640px) {
+  #lens-dock {
+    right: 6px;
+    bottom: 122px;
+    width: 124px;
+    padding: 4px;
+  }
+  .ld-btn {
+    height: 23px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+  .ld-key {
+    display: none;
+  }
+}
+
+/* Landscape phones / short screens: minimap hidden, dock hugs bottom-right */
+@media (max-height: 500px) {
+  #lens-dock {
+    right: 8px;
+    bottom: 8px;
+  }
+}
+
+/* High contrast accessibility mode */
+html.hc #lens-dock {
+  background: #000000;
+  border-color: #ffffff;
+}
+html.hc .ld-btn.active {
+  background: #0284c7;
+  border-color: #ffffff;
+  color: #ffffff;
+}

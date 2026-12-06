@@ -226,46 +226,6 @@ describe('Map-scaled service radii & scenario landmark coverage', () => {
     expect(largeRes.recreation).toBeGreaterThan(0);
     expect(largeRes.overall).toBeGreaterThan(smallRes.overall);
   });
-
-  test('scenario landmarks (gorky_park, vdnkh, luzhniki, msu) boost Recreation and Education coverage', () => {
-    const towns = [
-      { id: 1, name: 'Yakimanka', x: 239, y: 268, houses: [{ x: 239, y: 268 }] },
-      { id: 2, name: 'Ostankino', x: 262, y: 205, houses: [{ x: 262, y: 205 }] },
-      { id: 3, name: 'Ramenki', x: 194, y: 345, houses: [{ x: 194, y: 345 }] },
-    ];
-
-    const baseState = {
-      map: { width: 457, height: 663 },
-      towns,
-      cityBuildings: [],
-      scenarioMeta: { landmarks: [{ id: 'kremlin', x: 249, y: 263, w: 4, h: 4 }] },
-    };
-    const baseRes = computeCityHappiness(baseState);
-    expect(baseRes.recreation).toBe(0);
-    expect(baseRes.education).toBe(0);
-
-    const landmarkState = {
-      map: { width: 457, height: 663 },
-      towns,
-      cityBuildings: [],
-      scenarioMeta: {
-        landmarks: [
-          { id: 'gorky_park', x: 239, y: 288, w: 3, h: 4, park: true },
-          { id: 'vdnkh', x: 262, y: 181, w: 2, h: 2 },
-          { id: 'luzhniki', x: 209, y: 303, w: 2, h: 2 },
-          { id: 'msu', x: 194, y: 317, w: 2, h: 2 },
-        ],
-      },
-    };
-    const landmarkRes = computeCityHappiness(landmarkState);
-
-    expect(landmarkRes.recreation).toBeGreaterThan(baseRes.recreation);
-    expect(landmarkRes.education).toBeGreaterThan(baseRes.education);
-    expect(landmarkRes.overall).toBeGreaterThan(baseRes.overall);
-    expect(landmarkRes.townScores[0].recreation).toBeGreaterThan(0);
-    expect(landmarkRes.townScores[1].recreation).toBeGreaterThan(0);
-    expect(landmarkRes.townScores[2].education).toBeGreaterThan(0);
-  });
 });
 
 describe('Tech-tree building gating', () => {

@@ -95,7 +95,7 @@ export function setupInput(app, canvas, shortcuts) {
     if (!t) return;
     leftDown = true;
     downWithTool = !!app.tool;
-    if (app.tool) app.tool.down({ ...t, ctrl: !!(e.ctrlKey || e.metaKey) });
+    if (app.tool) app.tool.down({ ...t, ctrl: !!(e.ctrlKey || e.metaKey), sy: p.y });
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -121,6 +121,7 @@ export function setupInput(app, canvas, shortcuts) {
       return;
     }
     hover(p, !!(e.ctrlKey || e.metaKey));
+    if (leftDown && app.tool && app.tool.drag) app.tool.drag(p); // vertical-drag tools (terraform brush)
   });
 
   const release = (e) => {

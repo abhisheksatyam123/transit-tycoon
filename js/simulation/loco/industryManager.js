@@ -26,8 +26,6 @@ const FIND_RANDOM_NEW_INDUSTRY_ATTEMPTS = 250;
 const DIST_NEAR_TOWN_MAX = 18; // 576/32
 const DIST_AWAY_TOWN_MIN = 24; // 768/32
 const TREES_NEAR_MIN = 25;
-/** New industries stay this far (tiles) from the Moscow scenario centre. */
-const MOSCOW_EXCLUDE_FRACTION = 0.12; // of the map's shorter side (~ the 30-tile (200 m) Kremlin zone)
 
 /** IndustryManager::tick: only the farm tile loop lives here in OpenLoco (not simulated). */
 export function tick(_game) {}
@@ -96,11 +94,6 @@ function nearestTownOf(state, x, y) {
   return best ? { town: best, dist: bd } : null;
 }
 
-function inMoscowCentre(state, x, y) {
-  const f = state.scenario === 'moscow' && state.scenarioMeta && state.scenarioMeta.focus;
-  return !!f && Math.hypot(x - f.x, y - f.y) < MOSCOW_EXCLUDE_FRACTION * Math.min(state.map.width, state.map.height);
-}
-
 /** findRandomNewIndustryLocation: random top-left tile passing the type's placement rules, or null. */
 function findRandomNewIndustryLocation(game, type) {
   const { state, rng } = game, m = state.map;
@@ -108,7 +101,6 @@ function findRandomNewIndustryLocation(game, type) {
     const x = rng.int(2, m.width - type.w - 3), y = rng.int(2, m.height - type.h - 3);
     if (isTooCloseToNearbyIndustries(state, x, y)) continue;
     if (type.builtInClusters && isOutwithCluster(state, type, x, y)) continue;
-    if (inMoscowCentre(state, x, y)) continue;
     if (type.placement === 'nearTown' || type.placement === 'awayTown') {
       const near = nearestTownOf(state, x, y);
       if (!near) continue;

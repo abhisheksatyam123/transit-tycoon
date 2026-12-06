@@ -13,7 +13,7 @@ function hasRunningGame(game) {
 }
 
 /**
- * Ask before replacing the running game (load, new game, scenario editor, Moscow).
+ * Ask before replacing the running game (load, new game, scenario editor).
  * @param {any} game app.game
  * @param {(msg: string) => boolean} [ask] confirm function (injectable for tests)
  * @returns {boolean} true to go ahead

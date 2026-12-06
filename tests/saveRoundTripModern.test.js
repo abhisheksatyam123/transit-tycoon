@@ -6,10 +6,7 @@
  *  - supplyFreight (bridgedStations, totalLoadedToRail, totalDeliveredFromRail)
  *  - research (points, activeTechId, unlocked)
  *  - trafficSignals, laneControl (roadLanes, turnRules), and zoning (tile.zone, hasZones)
- *  - scenarioMeta (freightRail, roundabouts, riverFerries / river, focus, landmarks)
- *  - Moscow scenario round-trip (miniMoscow + full Moscow) with post-reload stepping and zero lost vehicles
  */
-import '../js/simulation/scenarios/moscowData.js';
 import { test, expect, describe } from 'bun:test';
 import { Game } from '../js/simulation/game.js';
 import { serializeState, serializeStateAsync, parseState } from '../js/simulation/save.js';
@@ -18,8 +15,6 @@ import { TURN_LEFT, TURN_STRAIGHT } from '../js/simulation/laneControl.js';
 import { onStationSupplyDelivery, syncSupplyStations } from '../js/simulation/supplyFreightBridge.js';
 import { tickSupplyChain } from '../js/simulation/supplyChain.js';
 import { tickResearch } from '../js/simulation/techTree.js';
-import { buildScenario } from '../js/simulation/scenarios/index.js';
-import { miniMoscow } from './fixtures/miniMoscow.js';
 
 /** Create a clean, flat 48x48 grass world with a starter town so placements are deterministic. */
 function makeCleanFlatGame(seed = 2026) {
@@ -127,15 +122,6 @@ function buildPopulatedModernGame(seed = 2026) {
   expect(rTick.ticked).toBe(true);
   expect(s.research.points).toBeGreaterThan(0);
 
-  // Scenario metadata covering Moscow-style modern fields
-  s.scenarioMeta = {
-    freightRail: { ok: true, stations: [freightStation.id], depotId: null, vehicleId: null, trackTiles: 8, failedTrackTiles: 0 },
-    roundabouts: [{ cx: 14, cy: 16, size: 3 }],
-    riverFerries: [{ id: 'ferry_1', docks: [{ x: 4, y: 4 }, { x: 12, y: 4 }] }],
-    focus: { x: 16, y: 16 },
-    landmarks: [{ id: 'kremlin', x: 16, y: 16 }],
-  };
-
   return game;
 }
 
@@ -191,8 +177,6 @@ describe('modern save/load round-trip (classic and packed)', () => {
     expect(after.hasZones).toBe(true);
     expect(reloaded.getZoneSummary()).toEqual(game.getZoneSummary());
 
-    // 6. scenarioMeta
-    expect(after.scenarioMeta).toEqual(before.scenarioMeta);
 
     // Step 24 ticks post-reload without errors and verify deterministic parity
     for (let i = 0; i < 24; i++) {
@@ -222,59 +206,6 @@ describe('modern save/load round-trip (classic and packed)', () => {
     expect(back.research.points).toBe(10);
     expect(back.research.unlocked).toEqual(['industrial_metallurgy']);
   });
-});
-
-describe('Moscow scenario modern save/load round-trip', () => {
-  test('miniMoscow round-trips all modern systems and steps 24 ticks with zero lost vehicles', () => {
-    const game = Game.create({ seed: 7, width: 40, height: 40 });
-    buildScenario('moscow', game, miniMoscow());
-    game.state.scenario = 'moscow';
-
-    // Advance 30 ticks so daily supply/research cycles execute
-    for (let i = 0; i < 30; i++) game.step();
-
-    const json = game.serialize();
-    const raw = JSON.parse(json);
-    expect(raw.map.tiles.format).toBe('tiles-rle-v1');
-
-    const reloaded = Game.deserialize(json);
-    expect(reloaded.state.cityBuildings).toEqual(game.state.cityBuildings);
-    expect(reloaded.state.supplyChain).toEqual(game.state.supplyChain);
-    expect(reloaded.state.supplyFreight).toEqual(game.state.supplyFreight);
-    expect(reloaded.state.research).toEqual(game.state.research);
-    expect(reloaded.state.hasZones).toBe(true);
-    expect(reloaded.state.scenarioMeta).toEqual(game.state.scenarioMeta);
-
-    for (let i = 0; i < 24; i++) {
-      game.step();
-      reloaded.step();
-    }
-    const lost = reloaded.state.vehicles.filter((v) => v.state === 'lost');
-    expect(lost.length).toBe(0);
-    expect(reloaded.state.vehicles.length).toBeGreaterThan(0);
-    expect(reloaded.serialize()).toBe(game.serialize());
-  });
-
-  test('full Moscow scenario round-trips cleanly and steps 24 ticks with zero lost vehicles', () => {
-    const game = Game.create({ scenario: 'moscow', seed: 1 });
-    for (let i = 0; i < 24; i++) game.step();
-
-    const json = game.serialize();
-    const reloaded = Game.deserialize(json);
-
-    expect(reloaded.state.cityBuildings.length).toBe(game.state.cityBuildings.length);
-    expect(reloaded.state.cityBuildings).toEqual(game.state.cityBuildings);
-    expect(reloaded.state.supplyChain).toEqual(game.state.supplyChain);
-    expect(reloaded.state.supplyFreight).toEqual(game.state.supplyFreight);
-    expect(reloaded.state.research).toEqual(game.state.research);
-    expect(reloaded.state.hasZones).toBe(game.state.hasZones);
-    expect(reloaded.state.scenarioMeta).toEqual(game.state.scenarioMeta);
-
-    for (let i = 0; i < 24; i++) reloaded.step();
-    const lost = reloaded.state.vehicles.filter((v) => v.state === 'lost');
-    expect(lost.length).toBe(0);
-    expect(reloaded.state.vehicles.length).toBeGreaterThan(0);
-  }, 30000);
 });
 
 describe('Round 20-21 save/load hardening (analyticsHistory, cityEvents, headwayHoldTicks)', () => {
@@ -416,7 +347,7 @@ describe('Round 20-21 save/load hardening (analyticsHistory, cityEvents, headway
     expect(game.startVehicle(b2.vehicle.id).ok).toBe(true);
 
     // Advance a few ticks so both buses are running on the line, then auto-space
-    for (let i = 0; i < 8; i++) game.step();
+    for (let i = 0; i < 300; i++) game.step(); // X2b: the second bus leaves the depot only when the exit is free
     const spacing = game.autoSpaceLine([b1.vehicle.id, b2.vehicle.id]);
     expect(spacing.ok).toBe(true);
 

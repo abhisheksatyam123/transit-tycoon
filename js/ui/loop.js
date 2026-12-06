@@ -1,53 +1,140 @@
 import { saveHeld } from '../simulation/saveHold.js';
 /**
- * Fixed-step game loop: requestAnimationFrame drives rendering; the simulation advances in
- * fixed ticks (BASE_TPS at 1x, multiplied by speed), capped per frame to avoid spirals.
+ * Fixed-step game loop: requestAnimationFrame drives input/rendering first using real elapsed time,
+ * then advances simulation ticks within a per-frame wall-clock budget to prevent UI stalls and spirals.
  */
 
 /** OpenLoco runs 40 logic updates per second at normal speed (OpenLoco.cpp tickWait, 40 FPS). */
-const BASE_TPS = 40;
-const MAX_STEPS_PER_FRAME = 40;
+export const BASE_TPS = 40;
+export const MAX_STEPS_PER_FRAME = 40;
+export const MAX_SIM_DT = 0.25;
+export const MAX_INPUT_DT = 1.0;
+export const DEFAULT_MAX_SIM_MS = 18;
 
 /**
  * Start the loop.
- * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onError?:(e:any)=>void}} o
- * @returns {{stop:()=>void, stats:{fps:number, tps:number}}}
+ * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onError?:(e:any)=>void, onFrameError?:(e:any)=>void, maxSimMs?:number, maxStepsPerFrame?:number, now?:()=>number, raf?:(fn:FrameRequestCallback)=>any}} o
+ * @returns {{stop:()=>void, stats:{fps:number, tps:number, targetTps:number, behind:boolean, behindPct:number, simMsAvg:number, frameMsAvg:number, simBudgetCapped:boolean, droppedTicks:number}}}
  */
 export function startLoop(o) {
+  const nowFn = typeof o.now === 'function' ? o.now : () => performance.now();
+  const rafFn = typeof o.raf === 'function' ? o.raf : (fn) => requestAnimationFrame(fn);
+  const maxSimMs = Number.isFinite(o.maxSimMs) && o.maxSimMs > 0 ? o.maxSimMs : DEFAULT_MAX_SIM_MS;
+  const maxSteps = Number.isFinite(o.maxStepsPerFrame) && o.maxStepsPerFrame > 0
+    ? Math.floor(o.maxStepsPerFrame)
+    : MAX_STEPS_PER_FRAME;
+
   let acc = 0;
-  let last = performance.now();
+  let last = nowFn();
   let running = true;
   let frames = 0, ticks = 0, statT = last;
-  const stats = { fps: 0, tps: 0 };
+  let simMsTotal = 0, frameMsTotal = 0, cappedFrames = 0, dropped = 0;
+  const stats = {
+    fps: 0,
+    tps: 0,
+    targetTps: 0,
+    behind: false,
+    behindPct: 100,
+    simMsAvg: 0,
+    frameMsAvg: 0,
+    simBudgetCapped: false,
+    droppedTicks: 0,
+  };
   let errored = false;
+  const frameErrors = new Set();
 
-  const tick = (now) => {
+  const tick = (rafNow) => {
     if (!running) return;
-    const dt = Math.min(0.25, (now - last) / 1000);
-    last = now;
+    const frameStart = nowFn();
+    const tClock = Number.isFinite(rafNow) ? rafNow : frameStart;
+    const rawDt = Math.max(0, (tClock - last) / 1000);
+    last = tClock;
+
+    // Input/camera always advance by real elapsed time (clamped only against multi-second tab switches)
+    const inputDt = Math.min(MAX_INPUT_DT, rawDt);
+    const simDt = Math.min(MAX_SIM_DT, rawDt);
+
+    // 1. Input + camera + render run FIRST so camera panning never waits on a sim burst
+    try { o.frame(inputDt, tClock); } catch (err) {
+      // a render error must never stop the loop (the map would freeze): report it once per message, keep going
+      const msg = String(err && err.message || err);
+      if (!frameErrors.has(msg)) { frameErrors.add(msg); console.error('frame error', err); if (o.onFrameError) o.onFrameError(err); }
+    }
+
+    // 2. Simulation catch-up runs within the per-frame time budget
     const speed = saveHeld() ? 0 : o.getSpeed(); // a sliced save is reading the state: no ticks (SV)
+    let simElapsed = 0;
     if (speed > 0) {
-      acc += dt * BASE_TPS * speed;
+      const targetTps = Math.round(BASE_TPS * speed);
+      stats.targetTps = targetTps;
+      acc += simDt * BASE_TPS * speed;
       let steps = Math.floor(acc);
-      if (steps > MAX_STEPS_PER_FRAME) { steps = MAX_STEPS_PER_FRAME; acc = 0; } else acc -= steps;
+      if (steps > maxSteps) {
+        dropped += steps - maxSteps;
+        steps = maxSteps;
+        acc = 0;
+      } else {
+        acc -= steps;
+      }
       const game = o.getGame();
+      const simStart = nowFn();
+      let executed = 0;
+      let budgetCapped = false;
       try {
-        for (let i = 0; i < steps; i++) game.step();
-        ticks += steps;
+        while (executed < steps) {
+          game.step();
+          executed++;
+          ticks++;
+          if (executed < steps && (nowFn() - simStart) >= maxSimMs) {
+            budgetCapped = true;
+            dropped += steps - executed;
+            acc = Math.min(acc, 1); // prevent backlog spiral while keeping sub-tick remainder
+            break;
+          }
+        }
       } catch (err) {
         if (!errored && o.onError) o.onError(err);
         errored = true;
       }
-    } else acc = 0;
-    o.frame(dt, now);
-    frames++;
-    if (now - statT >= 1000) {
-      stats.fps = Math.round((frames * 1000) / (now - statT));
-      stats.tps = Math.round((ticks * 1000) / (now - statT));
-      frames = 0; ticks = 0; statT = now;
+      simElapsed = nowFn() - simStart;
+      simMsTotal += simElapsed;
+      if (budgetCapped) {
+        cappedFrames++;
+        stats.simBudgetCapped = true;
+        stats.behind = true;
+      }
+    } else {
+      acc = 0;
+      stats.targetTps = 0;
+      stats.behind = false;
+      stats.behindPct = 100;
+      stats.simBudgetCapped = false;
     }
-    requestAnimationFrame(tick);
+
+    stats.droppedTicks = dropped; // live (per stats window) so the indicator reacts at once
+    frameMsTotal += nowFn() - frameStart;
+    frames++;
+    if (tClock - statT >= 1000) {
+      const el = tClock - statT;
+      stats.fps = Math.round((frames * 1000) / el);
+      stats.tps = Math.round((ticks * 1000) / el);
+      stats.targetTps = speed > 0 ? Math.round(BASE_TPS * speed) : 0;
+      stats.simMsAvg = frames > 0 ? +(simMsTotal / frames).toFixed(1) : 0;
+      stats.frameMsAvg = frames > 0 ? +(frameMsTotal / frames).toFixed(1) : 0;
+      stats.droppedTicks = dropped;
+      stats.simBudgetCapped = cappedFrames > 0;
+      stats.behind = speed > 0 && stats.targetTps > 0 && (cappedFrames > 0 || stats.tps < stats.targetTps * 0.85);
+      stats.behindPct = stats.targetTps > 0 ? Math.min(100, Math.round((stats.tps / stats.targetTps) * 100)) : 100;
+      frames = 0;
+      ticks = 0;
+      simMsTotal = 0;
+      frameMsTotal = 0;
+      cappedFrames = 0;
+      dropped = 0;
+      statT = tClock;
+    }
+    rafFn(tick);
   };
-  requestAnimationFrame(tick);
+  rafFn(tick);
   return { stop: () => { running = false; }, stats };
 }

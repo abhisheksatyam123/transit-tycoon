@@ -3,10 +3,7 @@
  * Supports browser Web Workers (`self.onmessage` / `self.postMessage`) and
  * Node `worker_threads` (`parentPort`) seamlessly.
  */
-import {
-  computeEnvironmentBand,
-  evaluateTownEnvBatch,
-} from './simKernels.js';
+import { computeEnvironmentBand, evaluateTownEnvBatch } from './simKernels.js';
 
 function nowMs() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -15,7 +12,13 @@ function nowMs() {
 }
 
 /** Execute a single worker message and return `{ response, transfer }`. */
+/** Epoch ms (shared clock between threads: timeOrigin differs per thread, epoch does not). */
+function epochMs() {
+  return typeof performance !== 'undefined' && performance.timeOrigin ? performance.timeOrigin + performance.now() : Date.now();
+}
+
 function handleMessage(msg) {
+  const recvAt = epochMs();
   const { id, task, payload } = msg || {};
   const t0 = nowMs();
   try {
@@ -52,7 +55,7 @@ function handleMessage(msg) {
 
     const durationMs = nowMs() - t0;
     return {
-      response: { id, ok: true, result, durationMs },
+      response: { id, ok: true, result, durationMs, recvAt, doneAt: epochMs() },
       transfer,
     };
   } catch (err) {

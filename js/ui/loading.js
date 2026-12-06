@@ -52,7 +52,8 @@ export function runWithLoading(text, fn) {
  * @returns {string}
  */
 export function buildingLabel(id) {
-  return id ? `Building ${scenarioTitle(id)}…` : 'Generating world…';
+  if (id && String(id).startsWith('stress_')) return 'Building stress world…';
+  return id && id !== 'random' ? `Building ${scenarioTitle(id)}…` : 'Generating world…';
 }
 
 /**
@@ -61,7 +62,5 @@ export function buildingLabel(id) {
  * @returns {string}
  */
 export function scenarioTitle(id) {
-  const known = { metropolis: 'Metropolis', moscow: 'Moscow', tokyo: 'Tokyo Bay Metropolis', mumbai: 'Mumbai Suburban & Harbor', london: 'London Thames & Crossrail' };
-  if (known[id]) return known[id];
   return String(id).charAt(0).toUpperCase() + String(id).slice(1);
 }

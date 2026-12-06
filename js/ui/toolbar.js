@@ -7,7 +7,7 @@ import { toggleBottlenecks } from '../renderer/layers/bottlenecks.js';
  */
 import { getSetting } from '../simulation/settings.js';
 import { calendarYearOf } from '../simulation/calendarClock.js';
-import { hotkeyTitle, currentOverrides, effectiveKeys, onHotkeysChanged, keyLabel } from './hotkeys.js';
+import { hotkeyTitle, currentOverrides, effectiveKeys, onHotkeysChanged, keyLabel, bindGlobalUndoHotkey, performUndoBuild } from './hotkeys.js';
 import { el } from './dom.js';
 import { openTitleMenu } from './titleMenu.js';
 import { icon } from './icons.js';
@@ -20,6 +20,7 @@ import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
 import { recordGameEnd } from './highscore.js';
 import { syncEditorBanner } from './windows/scenarioEditor.js';
 import { featureItemShown } from './featureUi.js';
+import { featureOn } from '../config/features.js';
 
 /** "Available from <year>" when an airport tool's type is not introduced in `year`, else null. */
 function airportLocked(toolId, year) {
@@ -65,6 +66,7 @@ export const TOOL_BUTTONS = [
   ['hq', 'Company HQ', 'hq', ''],
   ['objects', 'Objects', 'objects', ''],
   ['oneWay', 'One-way road', 'oneWay', ''],
+  ['blueprint', 'Blueprint (copy / paste track)', 'query', ''],
   ['tram', 'Tram track', 'tram', ''],
   ['highway', 'Highway Upgrade', 'highway', ''],
   ['addLane', 'Add Road Lane (+1)', 'laneAdd', ''],
@@ -72,6 +74,7 @@ export const TOOL_BUTTONS = [
   ['roundaboutMini', 'Mini Roundabout (2x2)', 'roundaboutSmall', ''],
   ['roundabout', 'Roundabout (3x3)', 'roundabout', ''],
   ['roundaboutGrand', 'Grand Roundabout (5x5)', 'roundabout', ''],
+  ['roundaboutSpiral', 'Spiral Roundabout (5x5)', 'roundabout', ''],
   ['interchange', 'Interchange (5x5)', 'interchange', ''],
   ['cloverleaf', 'Cloverleaf (7x7)', 'cloverleaf', ''],
   ['trumpet', 'Trumpet T-Interchange (5x5)', 'trumpet', ''],
@@ -84,6 +87,9 @@ export const TOOL_BUTTONS = [
   ['buoy', 'Buoy', 'buoy', ''],
   ['canal', 'Canal', 'canal', ''],
   ['lock', 'Lock', 'lock', ''],
+  ['waterRaise', 'Raise water', 'canal', ''],
+  ['waterLower', 'Lower water', 'canal', ''],
+  ['viaduct', 'Viaduct', 'interchange', ''],
 ];
 
 /** Window buttons: [windowName, label, icon, shortcut]. */
@@ -109,6 +115,10 @@ const WINDOW_BUTTONS = [
   ['simWorkers', 'Workers', 'graphs', ''],
   ['cityAnalytics', 'Analytics', 'graphs', ''],
   ['construction', 'Construction', 'terraform', ''],
+  ['roadBuilder', 'Road Builder', 'road', ''],
+  ['railBuilder', 'Rail Builder', 'rail', ''],
+  ['routeWizard', 'New Route', 'vehicles', ''],
+  ['buildingCatalog', 'City Buildings', 'towns', ''],
   ['metro', 'Metro', 'metro', 'U'],
   ['issues', 'Issues', 'issues', 'G'],
   ['settings', 'Settings', 'settings', ''],
@@ -123,6 +133,8 @@ const WINDOW_BUTTONS = [
 export const TOP_TOOLS = ['demolish', 'query'];
 /** D9: opt-in terminal stop tools; shown only when setting terminalRoadStops is on. */
 const TERMINAL_TOOLS = ['busTerminal', 'truckTerminal'];
+/** H2/A1: water level tools; shown only when feature waterLevels is on. */
+const WATER_LEVEL_TOOLS = ['waterRaise', 'waterLower'];
 /** Items hidden in Republic mode (state economy: no zoning, town founding, or subsidies). */
 const REPUBLIC_HIDDEN_ITEMS = ['zone', 'foundTown', 'win:subsidies'];
 /**
@@ -131,6 +143,9 @@ const REPUBLIC_HIDDEN_ITEMS = ['zone', 'foundTown', 'win:subsidies'];
  */
 export function toolShownForSettings(state, id) {
   if (!featureItemShown(id)) return false; // tram / metro items while their feature flag is off
+  if (WATER_LEVEL_TOOLS.includes(id) && !featureOn('waterLevels')) return false;
+  if (id === 'viaduct' && !featureOn('viaducts')) return false;
+  if (id === 'blueprint' && !featureOn('blueprints')) return false;
   if (TERMINAL_TOOLS.includes(id) && getSetting(state, 'terminalRoadStops') !== true) return false;
   if (REPUBLIC_HIDDEN_ITEMS.includes(id) && getSetting(state, 'republicMode') === true) return false;
   return true;
@@ -149,17 +164,17 @@ const TOP_WINDOWS = ['vehicles', 'finances', 'issues', 'settings', 'save', 'load
  */
 export const TOOL_SECTIONS = {
   rail: [
-    ['Track', ['rail', 'signal', 'electrify', 'waypoint']],
-    ['Stations & depots', ['station', 'railDepot']],
+    ['Track', ['rail', 'signal', 'electrify', 'waypoint', 'win:railBuilder']],
+    ['Stations & depots', ['station', 'railDepot', 'win:routeWizard']],
   ],
   road: [
-    ['Roads', ['road', 'tram', 'oneWay', 'highway', 'addLane', 'removeLane']],
-    ['Stops & depots', ['busStop', 'truckStop', 'tramStop', 'busTerminal', 'truckTerminal', 'roadDepot', 'roadWaypoint']],
-    ['Junctions', ['roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector']],
+    ['Roads', ['road', 'viaduct', 'tram', 'oneWay', 'blueprint', 'highway', 'addLane', 'removeLane', 'win:roadBuilder']],
+    ['Stops & depots', ['busStop', 'truckStop', 'tramStop', 'busTerminal', 'truckTerminal', 'roadDepot', 'roadWaypoint', 'win:routeWizard']],
+    ['Junctions', ['roundaboutMini', 'roundabout', 'roundaboutGrand', 'roundaboutSpiral', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector']],
   ],
   water: [
     ['Ports', ['dock', 'shipDepot', 'buoy']],
-    ['Waterways', ['canal', 'lock']],
+    ['Waterways', ['canal', 'lock', 'waterRaise', 'waterLower']],
   ],
   air: [
     ['Airports', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport']],
@@ -167,7 +182,7 @@ export const TOOL_SECTIONS = {
   ],
   landscape: [
     ['Land', ['terraform', 'plant', 'objects', 'sign']],
-    ['Towns & industry', ['cityBuilding', 'zone', 'foundTown', 'fundIndustry', 'hq']],
+    ['Towns & industry', ['cityBuilding', 'win:buildingCatalog', 'zone', 'foundTown', 'fundIndustry', 'hq']],
   ],
 };
 const flatSections = (gid) => TOOL_SECTIONS[gid].flatMap((sec) => sec[1]);
@@ -300,7 +315,7 @@ export function createToolbar(root, app) {
     badge.classList.toggle('err', !!(sum && sum.error));
     badge.classList.toggle('warn', !!(sum && !sum.error && sum.warn));
   };
-  setInterval(updateBadge, 3000);
+  setInterval(updateBadge, 3000)?.unref?.();
   /** Open the result dialog when the objective changes from active to won/lost while playing. */
   const seen = new WeakMap();
   setInterval(() => {
@@ -308,8 +323,8 @@ export function createToolbar(root, app) {
     if (!o) return;
     if (!seen.has(o)) { seen.set(o, o.status); return; }
     if (seen.get(o) === 'active' && o.status !== 'active') { seen.set(o, o.status); recordGameEnd(app.game.state, o.status); app.open('objective'); }
-  }, 1000);
-  setTimeout(updateBadge, 500);
+  }, 1000)?.unref?.();
+  setTimeout(updateBadge, 500)?.unref?.();
   const toggleSound = () => {
     unlockAudio();
     setMuted(!isMuted());
@@ -388,7 +403,7 @@ export function createToolbar(root, app) {
     p.style.top = top / k + 'px';
   };
   for (const [gid, label, gicon, members0] of TOOL_GROUPS) {
-    const members = members0.filter((m) => featureItemShown(m) && (m.startsWith('win:') || m.startsWith('toggle:') || toolInfo.has(m) || SHOT_ITEMS[m]));
+    const members = members0.filter((m) => featureItemShown(m) && (!WATER_LEVEL_TOOLS.includes(m) || featureOn('waterLevels')) && (m !== 'viaduct' || featureOn('viaducts')) && (m !== 'blueprint' || featureOn('blueprints')) && (m.startsWith('win:') || m.startsWith('toggle:') || toolInfo.has(m) || SHOT_ITEMS[m]));
     if (!members.length) continue;
     const items = [];
     const toolIds = [];
@@ -549,17 +564,51 @@ export function createToolbar(root, app) {
   root.appendChild(el('div.tb-brand', null, el('span.tb-name', { text: 'Transit Tycoon' })));
   root.appendChild(el('div.tb-group', { 'aria-label': 'Speed' }, speedBtns));
   root.appendChild(sep());
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Build tools' }, cat(groupBtn('rail'), groupBtn('road'), groupBtn('water'), groupBtn('air'), groupBtn('landscape'), toolBtns)));
+  const undoBadge = el('span.tb-badge.tb-undo-badge', { 'aria-hidden': 'true' });
+  const undoBtn = /** @type {HTMLButtonElement} */ (el('button.tb-btn.hud-btn.tb-undo-btn', {
+    type: 'button',
+    title: 'Undo last build (Ctrl+Z)',
+    'aria-label': 'Undo last build',
+    onclick: () => {
+      const res = performUndoBuild(app);
+      play(res && res.ok ? 'click' : 'error');
+      refresh();
+    },
+  }, el('span.tb-undo-icon', { 'aria-hidden': 'true', text: '↩' }), el('span.tb-label', { text: 'Undo' }), undoBadge));
+  undoBtn.dataset.action = 'undo';
+  const syncUndo = () => {
+    const count = app.game?.state?.undoStack?.length || 0;
+    undoBtn.disabled = count === 0;
+    undoBtn.setAttribute('aria-disabled', String(count === 0));
+    undoBadge.textContent = count > 0 ? String(count) : '';
+    undoBadge.hidden = count === 0;
+    undoBtn.title = count > 0 ? `Undo last build (${count}) (Ctrl+Z)` : 'Undo last build (Ctrl+Z)';
+  };
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Build tools' }, cat(groupBtn('rail'), groupBtn('road'), groupBtn('water'), groupBtn('air'), groupBtn('landscape'), toolBtns, undoBtn)));
   root.appendChild(sep());
   const cmdBtn = el('button.tb-btn.hud-btn.tb-cmd-btn', {
     type: 'button',
-    text: 'Ctrl+K',
-    title: 'Open Command Palette (Ctrl+K)',
-    'aria-label': 'Open Command Palette (Ctrl+K)',
+    title: 'Quick Search (Ctrl+K)',
+    'aria-label': 'Quick Search (Ctrl+K)',
     style: { fontFamily: 'var(--mono)', fontSize: '11px', fontWeight: '700', padding: '0 8px', letterSpacing: '0.02em', flexShrink: '0' },
-    onclick: () => { play('click'); app.commandPalette?.toggle?.(); },
+    onclick: () => {
+      play('click');
+      if (typeof app.openCommandPalette === 'function') app.openCommandPalette();
+      else if (typeof app.commandPalette?.toggle === 'function') app.commandPalette.toggle();
+      else if (typeof app.commandPalette?.open === 'function') app.commandPalette.open();
+      else if (typeof window !== 'undefined' && typeof KeyboardEvent === 'function') {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true }));
+      }
+    },
+  }, icon('query'), el('span.tb-label', { text: 'Ctrl+K' }));
+  cmdBtn.dataset.action = 'commandPalette';
+  const routeWizardBtn = tbButton('vehicles', 'New Route', 'Quick Route Wizard — create a bus or train line in 1 flow', () => {
+    play('click');
+    app.open('routeWizard');
   });
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+  routeWizardBtn.classList.add('tb-route-btn');
+  routeWizardBtn.dataset.action = 'routeWizard';
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
   // ---- compact screens (phones / short landscape): two drawer buttons replace the long tool row ----
   // "Build" and "Windows" open bottom-sheet grids built from the *same* buttons (moved, not cloned, so
@@ -640,13 +689,13 @@ export function createToolbar(root, app) {
     buildDrawer.items.push(...g.items);
   }
   const buildToolsGrid = drawerSection(buildDrawer.panel, 'General');
-  planDrawer(buildToolsGrid, toolBtns);
-  buildDrawer.items.push(...toolBtns);
+  planDrawer(buildToolsGrid, [...toolBtns, undoBtn]);
+  buildDrawer.items.push(...toolBtns, undoBtn);
   const winDrawer = makeDrawer('windows', 'Windows', 'settings');
   winDrawer.panel.classList.add('tb-drawer-win');
   const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
-  planDrawer(winToolsGrid, winBtns);
-  winDrawer.items.push(...winBtns);
+  planDrawer(winToolsGrid, [routeWizardBtn, ...winBtns]);
+  winDrawer.items.push(routeWizardBtn, ...winBtns);
   for (const gid of ['lists', 'stats', 'shots']) {
     const g = groupById(gid);
     if (!g || !g.items.length) continue;
@@ -721,6 +770,7 @@ export function createToolbar(root, app) {
   /** Tool id last announced (undefined until the first refresh, so startup is silent). */
   let lastTool = undefined;
   const refresh = () => {
+    syncUndo();
     applyAirAvailability();
     applyEditorMode();
     for (const b of speedBtns) { const on = Number(b.dataset.speed) === app.speed; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
@@ -748,7 +798,7 @@ export function createToolbar(root, app) {
     }
   };
   refresh();
-  setInterval(applyAirAvailability, 1000); // cheap; picks up the year change within a second
+  setInterval(() => { applyAirAvailability(); syncUndo(); }, 1000)?.unref?.(); // cheap; picks up year & undo stack changes within a second
   const refit = () => { fitToolbar(root); scrollHint(root); };
   refit();
   // compact layout (Build/Windows drawers) for phones and short landscape screens
@@ -759,7 +809,8 @@ export function createToolbar(root, app) {
   if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(root);
   else window.addEventListener('resize', refit);
   retitle();
-  return { refresh, toggleSound };
+  bindGlobalUndoHotkey(app);
+  return { refresh, update: refresh, toggleSound };
 }
 
 /** Density levels tried in order until every button fits (CSS: #toolbar.tb-fit-N). */

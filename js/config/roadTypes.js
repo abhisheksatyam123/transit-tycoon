@@ -4,7 +4,7 @@
  * avenue and a 6-lane boulevard read differently at a glance.
  *
  * Simulation lane count lives on the tile: `tile.roadLanes` (1..6, see simulation/laneControl.js).
- * Tiles without `roadLanes` fall back to a visual default (highway 4, Moscow avenue classes 6/6/4, else 2).
+ * Tiles without `roadLanes` fall back to a visual default (highway 4, avenue classes 6/6/4, else 2).
  */
 
 /** Lane width in tile units (one tile = 1.0). */
@@ -21,14 +21,16 @@ export const MAX_ROAD_LANES = 6;
  *  - category: 'urban' | 'arterial' | 'highway' (junction rules in a later phase)
  *  - median: 'none' | 'paint' | 'planted' | 'barrier'; sidewalk: town kerbs/sidewalks
  *  - speed: km/h shown on the card; costPerTile: extra cost per tile over a plain street (shown on the card)
+ *  - steep: OpenLoco 'steep slopes' trait (RoadTraitFlags::steepSlope): the piece builder offers +-2 level slopes only when true
+ *    (street/oneway/avenue yes; boulevard and highway no: wide / fast carriageways keep gentle grades)
  *  - key: single-key shortcut inside the Road Builder; desc: card tooltip
  */
 export const ROAD_TYPES = Object.freeze([
-  Object.freeze({ id: 'street', name: 'Street', key: '1', lanes: 2, lanesFwd: 1, lanesBack: 1, highway: false, category: 'urban', median: 'none', sidewalk: true, speed: 50, costPerTile: 0, desc: '2 lanes, kerbs and sidewalks in towns' }),
-  Object.freeze({ id: 'oneway', name: 'One-way street', key: '2', lanes: 2, lanesFwd: 2, lanesBack: 0, highway: false, category: 'urban', median: 'none', sidewalk: true, speed: 50, costPerTile: 0, desc: '2 lanes, one direction (the way you drag)' }),
-  Object.freeze({ id: 'avenue', name: 'Avenue', key: '3', lanes: 4, lanesFwd: 2, lanesBack: 2, highway: false, category: 'arterial', median: 'paint', sidewalk: true, speed: 60, costPerTile: 90, desc: '4 lanes, double centre line' }),
-  Object.freeze({ id: 'boulevard', name: 'Boulevard', key: '4', lanes: 6, lanesFwd: 3, lanesBack: 3, highway: false, category: 'arterial', median: 'planted', sidewalk: true, speed: 60, costPerTile: 180, desc: '6 lanes with a planted median' }),
-  Object.freeze({ id: 'highway', name: 'Highway', key: '5', lanes: 4, lanesFwd: 2, lanesBack: 2, highway: true, category: 'highway', median: 'barrier', sidewalk: false, speed: 100, costPerTile: 90, desc: '4-lane expressway (highway speed)' }),
+  Object.freeze({ id: 'street', steep: true, name: 'Street', key: '1', lanes: 2, lanesFwd: 1, lanesBack: 1, highway: false, category: 'urban', median: 'none', sidewalk: true, speed: 50, costPerTile: 0, desc: '2 lanes, kerbs and sidewalks in towns' }),
+  Object.freeze({ id: 'oneway', steep: true, name: 'One-way street', key: '2', lanes: 2, lanesFwd: 2, lanesBack: 0, highway: false, category: 'urban', median: 'none', sidewalk: true, speed: 50, costPerTile: 0, desc: '2 lanes, one direction (the way you drag)' }),
+  Object.freeze({ id: 'avenue', steep: true, name: 'Avenue', key: '3', lanes: 4, lanesFwd: 2, lanesBack: 2, highway: false, category: 'arterial', median: 'paint', sidewalk: true, speed: 60, costPerTile: 90, desc: '4 lanes, double centre line' }),
+  Object.freeze({ id: 'boulevard', steep: false, name: 'Boulevard', key: '4', lanes: 6, lanesFwd: 3, lanesBack: 3, highway: false, category: 'arterial', median: 'planted', sidewalk: true, speed: 60, costPerTile: 180, desc: '6 lanes with a planted median' }),
+  Object.freeze({ id: 'highway', steep: false, name: 'Highway', key: '5', lanes: 4, lanesFwd: 2, lanesBack: 2, highway: true, category: 'highway', median: 'barrier', sidewalk: false, speed: 100, costPerTile: 90, desc: '4-lane expressway (highway speed)' }),
 ]);
 export const ROAD_TYPE_IDS = ROAD_TYPES.map((t) => t.id);
 /** @param {string} id @returns {typeof ROAD_TYPES[number]|undefined} */
@@ -37,7 +39,7 @@ export function roadType(id) { return ROAD_TYPES.find((t) => t.id === id); }
 /**
  * Road type of a tile: the stored `tile.roadType` when valid, else derived from the legacy fields
  * (highway -> 'highway'; one-way -> 'oneway'; lanes >= 6 -> 'boulevard'; >= 4 -> 'avenue'; else 'street').
- * Old saves and Moscow keep working without a migration. Returns null for a tile without road.
+ * Old saves keep working without a migration. Returns null for a tile without road.
  * @param {any} t
  * @returns {string|null}
  */
@@ -50,7 +52,7 @@ export function roadTypeOf(t) {
   return l >= 6 ? 'boulevard' : l >= 4 ? 'avenue' : 'street';
 }
 
-/** Visual default lanes for Moscow-style avenue classes (tile.avenue: 1 motorway, 2 primary, 3 secondary). */
+/** Visual default lanes for avenue classes (tile.avenue: 1 motorway, 2 primary, 3 secondary). */
 const AVENUE_LANES = [2, 6, 6, 4];
 
 /**
@@ -74,4 +76,9 @@ export function visualLanes(t) {
 export function carriageHalfWidth(lanes) {
   const l = Math.max(MIN_ROAD_LANES, Math.min(MAX_ROAD_LANES, lanes | 0 || 2));
   return 0.04 + LANE_W * l;
+}
+
+/** True when a road tile carries town sidewalks/kerbs & arterial medians (town roads, avenues, boulevards). */
+export function isPavedRoad(t) {
+  return !!t && ((t.avenue | 0) > 0 || t.owner === 'town' || t.roadType === 'avenue' || t.roadType === 'boulevard' || (!(t.highway === 1 || t.roadHighway) && visualLanes(t) >= 4));
 }

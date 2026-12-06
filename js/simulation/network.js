@@ -34,17 +34,65 @@ function dirFromDelta(dx, dy) {
   return undefined;
 }
 
+function groundH(t) {
+  return t.terrain === 'water' ? 0 : (t.height | 0);
+}
+
+/**
+ * Grade-separated edge check between adjacent tiles `a` and `b` along `bit` (a -> b) on `layer`.
+ * Prevents ground-only edges from falsely connecting to elevated-only `overBits` edges (and vice-versa).
+ * Optional `elevLayer`: undefined/'any' checks both levels, 'ground' checks ground-to-ground only,
+ * 'elevated'/'overpass' checks elevated-to-elevated only.
+ * @returns {'ground'|'elevated'|null}
+ */
+function edgeLevel(a, b, layer, bit, elevLayer) {
+  const opp = OPPOSITE[bit];
+  const aOver = a.overBridge === layer ? (a.overBits | 0) : 0;
+  const bOver = b.overBridge === layer ? (b.overBits | 0) : 0;
+  const aDeck = (a.bridgeDeck !== undefined || !!a.bridgeRamp) && (!a.overBridge || a.overBridge === layer);
+  const bDeck = (b.bridgeDeck !== undefined || !!b.bridgeRamp) && (!b.overBridge || b.overBridge === layer);
+
+  if (!elevLayer || elevLayer === 'ground') {
+    if ((a[layer] & bit) !== 0 && (b[layer] & opp) !== 0) {
+      const aFlatDeck = aDeck && !a.bridgeRamp && !aOver;
+      const bFlatDeck = bDeck && !b.bridgeRamp && !bOver;
+      const aOk = !aFlatDeck || (bFlatDeck ? a.bridgeDeck === b.bridgeDeck : a.bridgeDeck === groundH(b));
+      const bOk = !bFlatDeck || (aFlatDeck ? a.bridgeDeck === b.bridgeDeck : b.bridgeDeck === groundH(a));
+      if (aOk && bOk) return 'ground';
+    }
+  }
+
+  if (!elevLayer || elevLayer === 'elevated' || elevLayer === 'overpass') {
+    if (aOver || bOver || aDeck || bDeck) {
+      const aElevBit = aOver
+        ? (aOver & bit) !== 0
+        : ((aDeck || (b.bridgeDeck !== undefined && groundH(a) === b.bridgeDeck)) && (a[layer] & bit) !== 0);
+      const bElevBit = bOver
+        ? (bOver & opp) !== 0
+        : ((bDeck || (a.bridgeDeck !== undefined && groundH(b) === a.bridgeDeck)) && (b[layer] & opp) !== 0);
+      if (aElevBit && bElevBit) return 'elevated';
+    }
+  }
+
+  return null;
+}
+
 /**
  * True if tiles A and B (adjacent) are connected on layer ('rail'|'road').
+ * Optional `elevLayer` ('ground' | 'elevated' | 'overpass') restricts to a specific grade level.
  */
-export function connected(map, layer, ax, ay, bx, by) {
+export function connected(map, layer, ax, ay, bx, by, elevLayer) {
   if (!inBounds(map, ax, ay) || !inBounds(map, bx, by)) return false;
   const d = dirFromDelta(bx - ax, by - ay);
   if (!d) return false;
   const a = map.tiles[ay * map.width + ax], b = map.tiles[by * map.width + bx];
-  if ((a[layer] & d.bit) === 0 || (b[layer] & OPPOSITE[d.bit]) === 0) return false;
+  const level = edgeLevel(a, b, layer, d.bit, elevLayer);
+  if (!level) return false;
   // one-way roads (T42): a road link is usable only in the tile's travel direction (rail unaffected)
-  return layer !== 'road' || (oneWayAllows(a, d.dx, d.dy) && oneWayAllows(b, d.dx, d.dy));
+  if (layer !== 'road') return true;
+  const aOk = (level === 'elevated' && a.overBridge === 'road' && (a.overBits | 0)) ? true : oneWayAllows(a, d.dx, d.dy);
+  const bOk = (level === 'elevated' && b.overBridge === 'road' && (b.overBits | 0)) ? true : oneWayAllows(b, d.dx, d.dy);
+  return aOk && bOk;
 }
 
 /**
@@ -70,24 +118,26 @@ export function pruneOneWay(t) {
 /** Rail connectivity between adjacent tiles. */
 
 /** Road connectivity between adjacent tiles. */
-export function roadConnected(map, ax, ay, bx, by) {
-  return connected(map, 'road', ax, ay, bx, by);
+export function roadConnected(map, ax, ay, bx, by, elevLayer) {
+  return connected(map, 'road', ax, ay, bx, by, elevLayer);
 }
 
 /**
  * Connected neighbours of (x,y) on a layer.
+ * Optional `elevLayer` ('ground' | 'elevated' | 'overpass') restricts to a specific grade level.
  * @returns {{x:number,y:number,bit:number}[]}
  */
-export function connectedNeighbours(map, layer, x, y) {
+export function connectedNeighbours(map, layer, x, y, elevLayer) {
   const out = [];
   const t = map.tiles[y * map.width + x];
-  const bits = t[layer];
+  const bits = t[layer] | (t.overBridge === layer ? (t.overBits | 0) : 0);
   if (!bits) return out;
   for (const d of DIRS) {
     if (!(bits & d.bit)) continue;
     const nx = x + d.dx, ny = y + d.dy;
     if (!inBounds(map, nx, ny)) continue;
-    if (map.tiles[ny * map.width + nx][layer] & OPPOSITE[d.bit]) out.push({ x: nx, y: ny, bit: d.bit });
+    const nt = map.tiles[ny * map.width + nx];
+    if (edgeLevel(t, nt, layer, d.bit, elevLayer)) out.push({ x: nx, y: ny, bit: d.bit });
   }
   return out;
 }

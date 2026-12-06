@@ -54,7 +54,7 @@ describe('save curveLimit round-trip', () => {
 
   test('(a2) packed scenario save path also restores Infinity', () => {
     const g = straightTrain();
-    g.state.scenario = 'test-packed'; // same packing switch as real-map saves
+    g.state.scenario = 'random'; // a set scenario id switches to the packed format
     const json = g.serialize();
     expect(json.includes('tiles-rle-v1')).toBe(true);
     expect(Game.deserialize(json).state.vehicles[0].curveLimit).toBe(Infinity);

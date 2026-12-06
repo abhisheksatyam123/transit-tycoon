@@ -1,6 +1,6 @@
 /**
  * Rail vehicle bodies: locomotives per model family and wagons per cargo type,
- * plus the Moscow metro car (dark blue, white stripe, line-colour band).
+ * plus the metro car (dark blue, white stripe, line-colour band).
  */
 import { obox, shadow, wheels, lamp } from './iso3d.js';
 import { cargoColor } from './cargoColors.js';
@@ -9,7 +9,31 @@ import { shade } from '../palette.js';
 const GLASS = '#1e2a38';
 const BOGIE = '#262626';
 /** Engine families keyed by model id. */
-export const ENGINE_FAMILY = { eng_puffer: 'steam_small', eng_comet: 'steam_big', eng_thunder: 'diesel', eng_arrow: 'electric', eng_bolt: 'hst' };
+export const ENGINE_FAMILY = {
+  eng_puffer: 'steam_small',
+  eng_ploddy_choo: 'steam_small',
+  eng_powernaut_choo: 'steam_small',
+  eng_mighty_choo: 'steam_small',
+  eng_comet: 'steam_big',
+  eng_thunder: 'diesel',
+  eng_twin_thunder: 'diesel',
+  eng_powernaut_diesel: 'diesel',
+  eng_ploddy_diesel: 'diesel',
+  eng_arrow: 'electric',
+  eng_volt: 'electric',
+  eng_spark: 'electric',
+  eng_heavy_freight: 'electric',
+  eng_metro_emu: 'electric',
+  eng_bolt: 'hst',
+  eng_shinkansen: 'hst',
+  eng_mono_x2001: 'hst',
+  eng_mono_z99: 'hst',
+  eng_mono_z1: 'hst',
+  eng_maglev_lev1: 'hst',
+  eng_maglev_lev2: 'hst',
+  eng_maglev_lev3: 'hst',
+  eng_maglev_x: 'hst',
+};
 
 /** Chassis and bogies common to all rail vehicles (L half length, W half width). */
 function chassis(ctx, axis, L, W, col) {
@@ -22,8 +46,8 @@ function chassis(ctx, axis, L, W, col) {
     obox(ctx, axis, a + 0.035, a + 0.055, -W - 0.014, W + 0.014, 0, 1.8, '#0a0a0a');
   }
   // coupler area
-  obox(ctx, axis, -L - 0.008, -L + 0.008, -0.02, 0.02, 1.2, 2.2, '#374151');
-  obox(ctx, axis, L - 0.008, L + 0.008, -0.02, 0.02, 1.2, 2.2, '#374151');
+  obox(ctx, axis, -L - 0.015, -L + 0.006, -0.02, 0.02, 1.2, 2.2, '#374151');
+  obox(ctx, axis, L - 0.006, L + 0.015, -0.02, 0.02, 1.2, 2.2, '#374151');
   void col;
 }
 
@@ -39,7 +63,7 @@ function windowBand(ctx, axis, L, W, z0, z1, color) {
  * @param {number} variant 0..n livery variant
  */
 export function drawEngine(ctx, axis, s, family, variant) {
-  const L = 0.27, W = 0.078;
+  const L = 0.23, W = 0.076;
   chassis(ctx, axis, L, W, '#222');
   const frontEnd = s > 0 ? L : -L;
   if (family === 'steam_small') {
@@ -114,7 +138,7 @@ export function drawEngine(ctx, axis, s, family, variant) {
  * @param {string} line '#RRGGBB' line colour or null
  */
 export function drawMetroCar(ctx, axis, s, line, isEngine) {
-  const L = 0.29, W = 0.068;
+  const L = 0.23, W = 0.068;
   chassis(ctx, axis, L, W, '#222');
   const body = '#1e3a8a';
   const stripe = line && /^#[0-9a-fA-F]{6}$/.test(line) ? line : '#dc2626';
@@ -145,7 +169,7 @@ export function drawMetroCar(ctx, axis, s, line, isEngine) {
  * @param {number} fill 0..1
  */
 export function drawWagon(ctx, axis, s, cargo, fill) {
-  const L = 0.265, W = 0.076;
+  const L = 0.225, W = 0.074;
   chassis(ctx, axis, L, W, '#222');
   if (cargo === 'PASS') {
     obox(ctx, axis, -L, L, -W, W, 2.6, 10.4, '#166534', '#14532d');

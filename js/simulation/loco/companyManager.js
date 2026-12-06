@@ -10,7 +10,6 @@
  * every monthly manager ran): company.pendingLedger holds the month being closed. The goal month counters themselves
  * roll in the date tick (gameLoop tickDate) right after the month-end evaluation, so the next month starts empty.
  */
-import { evaluateGoals } from '../goals.js';
 import { evaluateRandomGoals } from '../randomGoals.js';
 import { updateHQ } from '../cmdHQ.js';
 import { notify } from '../news.js';
@@ -38,13 +37,11 @@ export function tick(game) {
   const ended = c.pendingLedger;
   c.pendingLedger = null;
   closeLedgerMonth(game.state, ended);
-  evaluateGoals(game.ctx);
 }
 
 /** CompanyManager::updateDaily -> Company::updateDaily -> updateDailyPlayer (challenge progress) + loan autorepay. */
 export function updateDaily(game) {
   const c = ensureCompany(game.state.company);
-  if (game.state.goals) evaluateGoals(game.ctx);
   if (game.state.rgoals) evaluateRandomGoals(game.ctx);
   // Company::updateLoanAutorepay (only when the player enabled it)
   if (c.autopayLoan && c.loan > 0 && c.money > 0) {

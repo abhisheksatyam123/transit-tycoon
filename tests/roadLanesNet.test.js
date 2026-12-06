@@ -3,6 +3,9 @@
 import { test, expect, describe } from 'bun:test';
 import { getNet, invalidateNet } from '../js/renderer/net/index.js';
 import { visualLanes } from '../js/config/roadTypes.js';
+import { roadLaneOffset } from '../js/config/roadSide.js';
+import { flatGame } from './helpers.js';
+import { roadDirCapacity } from '../js/simulation/blocking.js';
 
 const N = 1, E = 2, S = 4, W = 8; // tile.road bits
 
@@ -112,5 +115,46 @@ describe('road lanes -> net nodes and edge lanes', () => {
     const net = getNet(map, 'road');
     expect(net.nodes[idx(3)]).toBe(0);
     expect(net.covered[idx(3)]).toBe(1);
+  });
+});
+
+describe('multi-lane parallel vehicle stacking', () => {
+  test('4-lane avenue stacks 4 vehicles in parallel (2 per direction) and 6-lane boulevard stacks 6 (3 per direction)', () => {
+    for (const [roadType, lanes, perDir] of [['avenue', 4, 2], ['boulevard', 6, 3]]) {
+      const g = flatGame();
+      expect(g.buildRoad(5, 20, 12, 20, { roadType }).ok).toBe(true);
+      expect(roadDirCapacity(g.tile(8, 20))).toBe(perDir);
+      const mkBus = (id, tx, path, hist) => ({
+        id, kind: 'road', roadType: 'truck', state: 'running', ownerId: null, modelId: 'trk_goods',
+        tx, ty: 20, path, pathIndex: 1, progress: 0.99, speed: 0.06, maxSpeed: 0.064,
+        history: hist, orders: [], orderIndex: 0, capacity: 18, load: { amount: 0 },
+      });
+      for (let k = 0; k < perDir; k++) {
+        g.state.vehicles.push(mkBus(
+          k * 2 + 1, 9,
+          [{ x: 10, y: 20 }, { x: 9, y: 20 }, { x: 8, y: 20 }, { x: 7, y: 20 }, { x: 6, y: 20 }],
+          [{ x: 9, y: 20 }, { x: 10, y: 20 }]
+        ));
+        g.state.vehicles.push(mkBus(
+          k * 2 + 2, 7,
+          [{ x: 6, y: 20 }, { x: 7, y: 20 }, { x: 8, y: 20 }, { x: 9, y: 20 }, { x: 10, y: 20 }],
+          [{ x: 7, y: 20 }, { x: 6, y: 20 }]
+        ));
+      }
+      g.step();
+      // Every vehicle must advance into tile (8,20): perDir Westbound + perDir Eastbound = 4 or 6 parallel!
+      const onTile = g.state.vehicles.filter((v) => v.tx === 8 && v.ty === 20);
+      expect(onTile.length).toBe(lanes);
+      const wbLanes = onTile.filter((v) => v.path[2].x === 8 && v.path[1].x === 9).map((v) => v.lane).sort();
+      const ebLanes = onTile.filter((v) => v.path[2].x === 8 && v.path[1].x === 7).map((v) => v.lane).sort();
+      const expectedSlots = Array.from({ length: perDir }, (_, i) => i);
+      expect(wbLanes).toEqual(expectedSlots);
+      expect(ebLanes).toEqual(expectedSlots);
+      // Verify lateral lane offsets are strictly monotonic across slots
+      const offsets = expectedSlots.map((slot) => roadLaneOffset(g.tile(8, 20), { laneSlot: slot, sideSign: 1 }));
+      for (let i = 1; i < offsets.length; i++) {
+        expect(offsets[i]).toBeLessThan(offsets[i - 1]);
+      }
+    }
   });
 });

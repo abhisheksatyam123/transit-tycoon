@@ -5,16 +5,12 @@
  */
 import { el } from './dom.js';
 import { loadSlotData } from './storage.js';
-import { runWithLoading, buildingLabel } from './loading.js';
 import { openNewGame } from './windows/newGame.js';
 import { openScenarioSetup } from './windows/scenarioEditor.js';
-import { createGameFast } from './scenarioSnapshot.js';
-import { confirmDiscardGame } from './discardGuard.js';
-import { maybeOpenGoals } from './goalsAutoOpen.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
+import { confirmDiscardGame } from './discardGuard.js';
 
 const TITLE_VERSION = '0.1.0';
-const MOSCOW_REQUEST = Object.freeze({ scenario: 'moscow', seed: 1 });
 
 /** @type {null | { close: () => void }} */
 let current = null;
@@ -74,21 +70,13 @@ export function openTitleMenu(app, opts = {}) {
   }
   rows.push(btn('New game', 'Choose seed, map size and towns', replacing(() => openNewGame(app)), hadAutosave ? '' : ' primary'));
   rows.push(btn('Scenario editor', 'Build a map from scratch: terrain, towns, industries; set the start year and Play', replacing(() => openScenarioSetup(app))));
-  for (const sc of SCENARIOS) {
-    if (sc.id === 'random') continue;
-    const req = sc.id === 'moscow' ? MOSCOW_REQUEST : { ...sc.defaults, scenario: sc.id, seed: 1 };
-    const label = sc.id === 'moscow' ? 'Moscow scenario' : sc.name;
-    const hint = sc.id === 'moscow' ? 'Real-OSM Moscow with staged goals' : sc.description;
-    const start = (r) => replacing(async () => {
-      const game = await runWithLoading(buildingLabel(sc.id), () => createGameFast(r, app.GameClass));
-      app.setGame(game);
-      app.announceScenario(game);
-      maybeOpenGoals(app, game);
-    });
-    rows.push(btn(label, hint, start(req)));
+  const stressRow = el('div.tm-stress', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0' }, el('span.tm-btn-hint', { text: 'Stress test:' }));
+  for (const sc of SCENARIOS.filter((c) => c.stress)) {
+    stressRow.appendChild(el('button.btn.sm', { type: 'button', title: sc.description, 'data-scenario': sc.id, text: sc.stress.size + ' / ' + sc.stress.vehicles, onclick: replacing(() => app.newGame({ scenario: sc.id })) }));
   }
+  rows.push(stressRow);
   rows.push(btn('Load game', 'Load a saved game', then(() => app.open('load'))));
-  rows.push(btn('Hall of fame', 'Top 10 finished games per scenario (this browser)', then(() => app.open('hallOfFame'))));
+  rows.push(btn('Hall of fame', 'Top 10 finished games (this browser)', then(() => app.open('hallOfFame'))));
   rows.push(btn('Settings', 'Game options and interface', then(() => app.open('settings'))));
   rows.push(btn('Keyboard shortcuts', 'View and change the keys', then(() => app.open('hotkeys'))));
   rows.push(btn('How to play', 'Controls and a short tutorial', then(() => app.open('help'))));

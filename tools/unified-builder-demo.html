@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Transit Tycoon — Unified Road & Rail Builder Demo</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: rgba(15, 23, 42, 0.96);
+    --card: rgba(30, 41, 59, 0.72);
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
+  .layout { position: relative; height: 100vh; width: 100vw; overflow: hidden; }
+
+  .stage { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at 48% 35%, #1e293b 0%, #09101d 100%); cursor: crosshair; touch-action: none; }
+  svg#world { width: 100%; height: 100%; display: block; }
+
+  .hud-top {
+    position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px;
+    font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); pointer-events: none;
+  }
+  .badge { padding: 3px 8px; border-radius: 6px; font-weight: 600; background: #1e293b; border: 1px solid #475569; }
+  .badge.ok { border-color: #16a34a; color: #86efac; }
+  .badge.info { border-color: #0284c7; color: #7dd3fc; }
+  .badge.err { border-color: #dc2626; color: #fca5a5; }
+
+  .hud-sim {
+    position: absolute; bottom: 14px; left: 14px; display: flex; gap: 6px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  .hud-sim button { padding: 5px 10px; font-size: 12px; }
+
+  /* Single Unified Road & Rail Builder Panel */
+  .panel {
+    position: absolute; top: 12px; right: 12px; width: 320px; max-height: calc(100vh - 24px);
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55); backdrop-filter: blur(8px);
+    display: flex; flex-direction: column; overflow: hidden; transition: width 0.16s ease, box-shadow 0.16s ease;
+    z-index: 20;
+  }
+  .panel.minimized { width: 230px; max-height: none; }
+  .panel.minimized .panel-body,
+  .panel.minimized .info-bar,
+  .panel.minimized .keys-bar { display: none; }
+  .panel-head-right { display: flex; align-items: center; gap: 6px; }
+  .min-btn {
+    padding: 3px 8px; font-size: 13px; line-height: 1; border-radius: 6px;
+    background: #1e293b; border: 1px solid #475569; color: #e2e8f0; cursor: pointer;
+  }
+  .min-btn:hover { border-color: var(--accent); background: #26354d; }
+  .panel-head {
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-head h1 { margin: 0; font-size: 15px; font-weight: 700; }
+  .panel-head span { font-size: 11px; color: var(--accent); font-weight: 600; }
+  .panel-body { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+  .sec { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .sec-head {
+    display: flex; align-items: center; gap: 7px; margin-bottom: 8px;
+    font-size: 12px; font-weight: 700; color: #f1f5f9;
+  }
+  .step-num {
+    width: 18px; height: 18px; border-radius: 50%; background: #0369a1; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+  }
+  .sub-label { font-size: 11px; color: var(--muted); margin: 8px 0 5px; font-weight: 600; display: flex; justify-content: space-between; }
+
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .g5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+
+  button {
+    background: #1e293b; color: var(--text); border: 1px solid #475569; border-radius: 7px;
+    padding: 7px 6px; font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.12s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); background: #26354d; }
+  button.active { background: #0369a1; border-color: #38bdf8; color: #fff; box-shadow: 0 0 0 1px rgba(56,189,248,0.35); }
+  button.primary { background: #15803d; border-color: #22c55e; color: #fff; padding: 9px; font-size: 12.5px; }
+  button.primary:hover:not(:disabled) { background: #16a34a; }
+  button.danger { background: #7f1d1d; border-color: #ef4444; color: #fee2e2; }
+  button.danger.active { background: #b91c1c; border-color: #fca5a5; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .hidden { display: none !important; }
+
+  .info-bar {
+    padding: 9px 12px; border-top: 1px solid var(--border); font-size: 12px; font-weight: 600;
+    background: #0f172a; display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .info-bar.ok .dot { background: var(--ok); }
+  .info-bar.bad .dot { background: var(--err); }
+  .keys-bar {
+    padding: 6px 12px 9px; font-size: 10.5px; color: var(--muted); background: #0b1220;
+    border-top: 1px solid #1e293b; line-height: 1.4;
+  }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="stage" id="stage">
+    <svg id="world" viewBox="-640 -25 1280 740"></svg>
+    <div class="hud-top">
+      <span class="badge info" id="hudMode">Drag-to-Build: Straight (L)</span>
+      <span class="badge ok" id="hudMoney">$250,000</span>
+      <span class="badge" id="hudElev">Elev 1</span>
+    </div>
+    <div class="hud-sim">
+      <button id="btnPlay" class="active">⏸ Pause</button>
+      <button class="spd" data-sp="0.5">0.5×</button>
+      <button class="spd active" data-sp="1">1×</button>
+      <button class="spd" data-sp="2">2×</button>
+      <button id="btnPreset">✨ Load Mixed Demo</button>
+      <button id="btnClear">🗑️ Clear</button>
+    </div>
+  </div>
+
+  <!-- ONE Unified Road & Rail Builder Panel -->
+  <aside class="panel">
+    <div class="panel-head">
+      <div>
+        <h1>Unified Builder</h1>
+        <span id="panelSub">1 Tool · 1 Mechanic</span>
+      </div>
+      <div class="panel-head-right">
+        <button id="btnMin" class="min-btn" title="Minimize / Expand Builder (M)">—</button>
+      </div>
+    </div>
+
+    <div class="panel-body">
+      <!-- Mode bar -->
+      <div class="sec">
+        <div class="g3">
+          <button id="mRoad" class="active">🛣️ Road</button>
+          <button id="mRail">🚆 Rail</button>
+          <button id="mDemo" class="danger">🚜 Bulldoze</button>
+        </div>
+      </div>
+
+      <!-- Step 1: Type -->
+      <div class="sec" id="secType">
+        <div class="sec-head"><span class="step-num">1</span><span id="typeTitle">Road Type</span></div>
+        <div class="g3" id="roadTypes">
+          <button class="rtype" data-rt="street">Street 2L</button>
+          <button class="rtype active" data-rt="avenue">Avenue 4L</button>
+          <button class="rtype" data-rt="highway">Highway 6L</button>
+        </div>
+        <div class="g3 hidden" id="railTypes">
+          <button class="ktype active" data-kt="rail">Standard</button>
+          <button class="ktype" data-kt="electric">Electric</button>
+          <button class="ktype" data-kt="monorail">Monorail</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Unified Draw (Drag for Straight/Diag, RCT for Curves & Curved Bridges) -->
+      <div class="sec" id="secDraw">
+        <div class="sec-head"><span class="step-num">2</span><span>Draw Shape (C cycles)</span></div>
+        <div class="g3">
+          <button class="shape active" data-sh="L" title="Drag across map for straight / L-shaped paths">📏 Straight (L)<br><small>Drag</small></button>
+          <button class="shape" data-sh="diag" title="Drag across map for 45° diagonal paths">📐 Diagonal<br><small>Drag</small></button>
+          <button class="shape" data-sh="curve" title="RCT piece-by-piece curves, curved bridges & sloped ramps">🌀 Curve / Bridge<br><small>RCT</small></button>
+        </div>
+
+        <!-- Shown when Straight / Diagonal (Drag) is active -->
+        <div id="dragHintBox" class="hint">
+          <strong>Drag-to-Build:</strong> Click and drag across any ground tiles to lay straight or diagonal paths instantly.
+        </div>
+
+        <!-- Shown INSIDE Step 2 ONLY when Curve (RCT) is active -->
+        <div id="rctBox" class="hidden">
+          <div class="sub-label"><span>Curve / Bridge Piece</span><span>← ↑ →</span></div>
+          <div class="g5" style="margin-bottom:5px">
+            <button class="piece" data-p="left_wide" title="Wide 90° Left (R=3)">↶3</button>
+            <button class="piece" data-p="left_med" title="Med 90° Left (R=2)">↶2</button>
+            <button class="piece" data-p="straight" title="Straight / Ramp">↑</button>
+            <button class="piece active" data-p="right_med" title="Med 90° Right (R=2)">↷2</button>
+            <button class="piece" data-p="right_wide" title="Wide 90° Right (R=3)">↷3</button>
+          </div>
+          <div class="g4" style="margin-bottom:4px">
+            <button class="piece" data-p="left_tight" title="Tight 90° Left (R=1)">↰ Tight L</button>
+            <button class="piece" data-p="right_tight" title="Tight 90° Right (R=1)">↱ Tight R</button>
+            <button class="piece" data-p="s_left" title="S-Bend Left">⤣ S-L</button>
+            <button class="piece" data-p="s_right" title="S-Bend Right">⤤ S-R</button>
+          </div>
+
+          <div class="sub-label"><span>Slope / Elevation</span><span>Q Up · F Flat · E Down</span></div>
+          <div class="g3" style="margin-bottom:8px">
+            <button class="slope" data-s="-1">↘ Down −1</button>
+            <button class="slope active" data-s="0">→ Level 0</button>
+            <button class="slope" data-s="1">↗ Up +1</button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <button id="btnBuild" class="primary">🔨 Build Piece (Enter / Space)</button>
+            <div class="g2">
+              <button id="btnUndo" class="danger">⌫ Undo (0)</button>
+              <button id="btnRot">↻ Rotate (R)</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Bridge Style -->
+      <div class="sec" id="secBridge">
+        <div class="sec-head"><span class="step-num">3</span><span>Bridge Style (when elevated)</span></div>
+        <div class="g3">
+          <button class="bstyle active" data-bs="concrete">Concrete</button>
+          <button class="bstyle" data-bs="steel">Steel Girder</button>
+          <button class="bstyle" data-bs="arch">Stone Arch</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-bar ok" id="infoBar">
+      <span class="dot"></span>
+      <span id="infoText">Drag on the map to build a Straight (L) Avenue</span>
+    </div>
+    <div class="keys-bar">
+      <strong>Keys:</strong> M minimize · C shape · R rotate · Q/F/E slope · ←/↑/→ piece · Enter build · Backspace undo
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const HALF_W = 28, HALF_H = 14, HEIGHT_STEP = 15;
+  const W = 20, H = 20;
+  const DIRS = [
+    { bit: 1, dx: 0, dy: -1, name: 'N' },
+    { bit: 2, dx: 1, dy: 0,  name: 'E' },
+    { bit: 4, dx: 0, dy: 1,  name: 'S' },
+    { bit: 8, dx: -1, dy: 0, name: 'W' },
+  ];
+  const iso = (fx, fy, z = 0) => [(fx - fy) * HALF_W, (fx + fy) * HALF_H - z * HEIGHT_STEP + 75];
+
+  // === Map ===
+  const tiles = [];
+  function resetMap() {
+    tiles.length = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const isRiver = x >= 8 && x <= 10;
+        tiles.push({
+          x, y,
+          terrain: isRiver ? 'water' : 'grass',
+          height: isRiver ? 0 : 1,
+          groundHighway: (!isRiver && x === 14 && y >= 2 && y <= 17),
+        });
+      }
+    }
+  }
+  const tileAt = (x, y) => (x >= 0 && y >= 0 && x < W && y < H) ? tiles[y * W + x] : null;
+
+  // === State (1 Unified Tool) ===
+  let mode = 'road';        // 'road' | 'rail' | 'demolish'
+  let roadType = 'avenue';  // 'street' | 'avenue' | 'highway'
+  let railType = 'rail';    // 'rail' | 'electric' | 'monorail'
+  let shape = 'L';          // 'L' | 'diag' | 'curve'
+  let bridgeStyle = 'concrete';
+  let money = 250000;
+
+  // Drag state (for Straight L & Diagonal)
+  let dragStart = null;
+  let hoverTile = null;
+
+  // RCT state (for Curve & Curved Bridges)
+  let rctCursor = null;     // { x, y, dir, elev }
+  let rctPiece = 'right_med';
+  let rctSlope = 0;
+
+  // Built segments (both drag-built and RCT-built live in one unified list!)
+  let segments = [];        // { id, kind:'drag'|'rct', layer, roadType, railType, bridgeStyle, pts:[{x,y,z}], tiles:[{x,y}], isBridge, cost, prevCursor? }
+  let nextSegId = 1;
+
+  // Live traffic
+  let playing = true;
+  let speed = 1;
+  let simTime = 0;
+
+  // === Geometry: Drag paths (L & Diagonal) ===
+  function linePathL(x0, y0, x1, y1) {
+    const out = [];
+    const sx = x1 >= x0 ? 1 : -1, sy = y1 >= y0 ? 1 : -1;
+    for (let x = x0; x !== x1 + sx; x += sx) out.push({ x, y: y0 });
+    for (let y = y0 + sy; y !== y1 + sy; y += sy) out.push({ x: x1, y });
+    return out;
+  }
+
+  function diagPath(x0, y0, x1, y1) {
+    const ax = Math.abs(x1 - x0), ay = Math.abs(y1 - y0);
+    const sx = x1 >= x0 ? 1 : -1, sy = y1 >= y0 ? 1 : -1;
+    const k = Math.min(ax, ay), xFirst = ax >= ay;
+    const out = [{ x: x0, y: y0 }];
+    let x = x0, y = y0;
+    for (let i = 0; i < 2 * k; i++) {
+      if ((i % 2 === 0) === xFirst) x += sx; else y += sy;
+      out.push({ x, y });
+    }
+    while (x !== x1) { x += sx; out.push({ x, y }); }
+    while (y !== y1) { y += sy; out.push({ x, y }); }
+    return out;
+  }
+
+  function validateDrag(a, b) {
+    const path = shape === 'diag' ? diagPath(a.x, a.y, b.x, b.y) : linePathL(a.x, a.y, b.x, b.y);
+    for (const p of path) {
+      const t = tileAt(p.x, p.y);
+      if (!t) return { ok: false, error: 'Out of bounds', path, pts: [] };
+      if (t.terrain === 'water') {
+        const badPts = buildDragPts(a, b, shape, path);
+        return { ok: false, error: 'Water! Switch to Curve (RCT) + Slope Up to bridge across river', path, pts: badPts };
+      }
+    }
+    const pts = buildDragPts(a, b, shape, path);
+    const cost = path.length * (mode === 'rail' ? 600 : roadType === 'highway' ? 850 : roadType === 'avenue' ? 500 : 300);
+    return { ok: true, path, pts, cost, isBridge: false };
+  }
+
+  function buildDragPts(a, b, sh, path) {
+    const zOf = (x, y) => { const t = tileAt(Math.round(x), Math.round(y)); return t ? t.height : 1; };
+    const pts = [];
+    if (a.x === b.x && a.y === b.y) {
+      const z = zOf(a.x, a.y);
+      return [{ x: a.x - 0.35, y: a.y, z }, { x: a.x + 0.35, y: a.y, z }];
+    }
+    if (sh === 'diag') {
+      // True smooth 45-degree octilinear diagonal (matches net/fit.js smoothPath — zero staircase zig-zag!)
+      const ax = Math.abs(b.x - a.x), ay = Math.abs(b.y - a.y);
+      const sx = b.x >= a.x ? 1 : -1, sy = b.y >= a.y ? 1 : -1;
+      const k = Math.min(ax, ay);
+      const mx = a.x + sx * k, my = a.y + sy * k;
+      if (k > 0) {
+        const steps = Math.max(4, k * 4);
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = a.x + (mx - a.x) * u, y = a.y + (my - a.y) * u;
+          pts.push({ x, y, z: zOf(x, y) });
+        }
+      } else {
+        pts.push({ x: a.x, y: a.y, z: zOf(a.x, a.y) });
+      }
+      if (mx !== b.x || my !== b.y) {
+        const rem = Math.max(Math.abs(b.x - mx), Math.abs(b.y - my));
+        const steps = Math.max(2, rem * 2);
+        for (let i = 1; i <= steps; i++) {
+          const u = i / steps;
+          const x = mx + (b.x - mx) * u, y = my + (b.y - my) * u;
+          pts.push({ x, y, z: zOf(x, y) });
+        }
+      }
+      return pts;
+    }
+    // Straight / L-shape: clean straight legs
+    for (const p of path) pts.push({ x: p.x, y: p.y, z: zOf(p.x, p.y) });
+    return pts;
+  }
+
+  // === Geometry: RCT Curve / Curved Bridge / Ramp Pieces ===
+  const PIECES = {
+    straight:    { turn: 0,  radius: 0, allowsSlope: true },
+    left_tight:  { turn: -1, radius: 1, allowsSlope: false },
+    right_tight: { turn: 1,  radius: 1, allowsSlope: false },
+    left_med:    { turn: -1, radius: 2, allowsSlope: false },
+    right_med:   { turn: 1,  radius: 2, allowsSlope: false },
+    left_wide:   { turn: -1, radius: 3, allowsSlope: false },
+    right_wide:  { turn: 1,  radius: 3, allowsSlope: false },
+    s_left:      { turn: -1, radius: 0, sBend: true, allowsSlope: false },
+    s_right:     { turn: 1,  radius: 0, sBend: true, allowsSlope: false },
+  };
+
+  function sampleRctPiece(cursor, pieceId, slope) {
+    const def = PIECES[pieceId];
+    const dir = (cursor.dir + 4) % 4;
+    const F = DIRS[dir];
+    const dz = def.allowsSlope ? slope : 0;
+    const e0 = cursor.elev, e1 = e0 + dz;
+
+    if (pieceId === 'straight') {
+      const x0 = cursor.x - 0.5 * F.dx, y0 = cursor.y - 0.5 * F.dy;
+      const x1 = cursor.x + 0.5 * F.dx, y1 = cursor.y + 0.5 * F.dy;
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        pts.push({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, z: e0 + (e1 - e0) * t });
+      }
+      return { pts, tiles: [{ x: cursor.x, y: cursor.y }], nextCursor: { x: cursor.x + F.dx, y: cursor.y + F.dy, dir, elev: e1 } };
+    }
+
+    const exitDir = (dir + def.turn + 4) % 4;
+    const S = DIRS[exitDir];
+
+    if (def.sBend) {
+      // Smooth cubic Bezier S-bend shifting 1 tile laterally over 2 forward tiles
+      const p0 = { x: cursor.x - 0.5 * F.dx, y: cursor.y - 0.5 * F.dy };
+      const p3 = { x: cursor.x + 1.5 * F.dx + S.dx, y: cursor.y + 1.5 * F.dy + S.dy };
+      const p1 = { x: p0.x + 1.0 * F.dx, y: p0.y + 1.0 * F.dy };
+      const p2 = { x: p3.x - 1.0 * F.dx, y: p3.y - 1.0 * F.dy };
+      const pts = [], seen = new Set(), cov = [];
+      for (let i = 0; i <= 18; i++) {
+        const t = i / 18, mt = 1 - t;
+        const x = mt*mt*mt*p0.x + 3*mt*mt*t*p1.x + 3*mt*t*t*p2.x + t*t*t*p3.x;
+        const y = mt*mt*mt*p0.y + 3*mt*mt*t*p1.y + 3*mt*t*t*p2.y + t*t*t*p3.y;
+        pts.push({ x, y, z: e0 });
+        const tx = Math.round(x), ty = Math.round(y), key = `${tx},${ty}`;
+        if (!seen.has(key)) { seen.add(key); cov.push({ x: tx, y: ty }); }
+      }
+      return { pts, tiles: cov, nextCursor: { x: cursor.x + 2 * F.dx + S.dx, y: cursor.y + 2 * F.dy + S.dy, dir, elev: e0 } };
+    }
+
+    const R = def.radius, Rarc = R - 0.5;
+    const cx = cursor.x - 0.5 * F.dx + Rarc * S.dx;
+    const cy = cursor.y - 0.5 * F.dy + Rarc * S.dy;
+    const N = R * 12, pts = [], seen = new Set(), cov = [];
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * (Math.PI / 2);
+      const px = cx - Math.cos(a) * Rarc * S.dx + Math.sin(a) * Rarc * F.dx;
+      const py = cy - Math.cos(a) * Rarc * S.dy + Math.sin(a) * Rarc * F.dy;
+      pts.push({ x: px, y: py, z: e0 });
+      const tx = Math.round(px), ty = Math.round(py), key = `${tx},${ty}`;
+      if (!seen.has(key)) { seen.add(key); cov.push({ x: tx, y: ty }); }
+    }
+    const endX = cursor.x + (R - 1) * F.dx + (R - 1) * S.dx;
+    const endY = cursor.y + (R - 1) * F.dy + (R - 1) * S.dy;
+    return { pts, tiles: cov, nextCursor: { x: endX + S.dx, y: endY + S.dy, dir: exitDir, elev: e0 } };
+  }
+
+  function validateRct(cursor, pieceId, slope) {
+    const geom = sampleRctPiece(cursor, pieceId, slope);
+    const minE = Math.min(cursor.elev, geom.nextCursor.elev);
+    const maxE = Math.max(cursor.elev, geom.nextCursor.elev);
+    if (minE < 0) return { ok: false, error: 'Below sea level', geom };
+    let isBridge = false, overHighway = false;
+    for (const ct of geom.tiles) {
+      const t = tileAt(ct.x, ct.y);
+      if (!t) return { ok: false, error: 'Out of map bounds', geom };
+      if (t.terrain === 'water' && minE < 1) return { ok: false, error: 'Slope Up (+1) first to bridge river', geom };
+      if (minE < t.height) return { ok: false, error: 'Clips terrain (Slope Up first)', geom };
+      if (maxE - t.height > 6) return { ok: false, error: 'Max height (+6) reached', geom };
+      if (maxE > t.height || t.terrain === 'water') isBridge = true;
+      if (t.groundHighway && minE <= t.height) return { ok: false, error: 'Needs Elev ≥ 2 to overpass ground highway', geom };
+      if (t.groundHighway && minE > t.height) overHighway = true;
+    }
+    const cost = geom.tiles.length * (isBridge ? 1150 : 500);
+    return { ok: true, isBridge, overHighway, cost, geom };
+  }
+
+  // === Actions ===
+  function buildRctPiece() {
+    if (!rctCursor) return;
+    const v = validateRct(rctCursor, rctPiece, rctSlope);
+    if (!v.ok) return;
+    money -= v.cost;
+    segments.push({
+      id: nextSegId++, kind: 'rct', layer: mode, roadType, railType, bridgeStyle,
+      pts: v.geom.pts, tiles: v.geom.tiles, isBridge: v.isBridge, cost: v.cost,
+      prevCursor: { ...rctCursor }, elev: rctCursor.elev,
+    });
+    rctCursor = { ...v.geom.nextCursor };
+    const nt = tileAt(rctCursor.x, rctCursor.y);
+    if (rctSlope === -1 && nt && rctCursor.elev <= nt.height) rctSlope = 0;
+    syncUI(); render();
+  }
+
+  function undoRctPiece() {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (segments[i].kind === 'rct') {
+        const [removed] = segments.splice(i, 1);
+        money += removed.cost;
+        rctCursor = { ...removed.prevCursor };
+        syncUI(); render();
+        return;
+      }
+    }
+  }
+
+  function demolishAt(x, y) {
+    // Non-destructive overpass demolish: removes highest-elevation segment touching (x,y) first!
+    let bestIdx = -1, bestZ = -Infinity;
+    segments.forEach((seg, idx) => {
+      if (seg.tiles.some((t) => t.x === x && t.y === y)) {
+        const z = seg.isBridge ? (seg.elev || 2) : 1;
+        if (z > bestZ) { bestZ = z; bestIdx = idx; }
+      }
+    });
+    if (bestIdx >= 0) {
+      segments.splice(bestIdx, 1);
+      syncUI(); render();
+    }
+  }
+
+  function loadMixedDemo() {
+    resetMap();
+    segments = [];
+    money = 250000;
+    mode = 'road'; roadType = 'avenue'; bridgeStyle = 'concrete';
+
+    // 1. Drag-built Straight ground approach (3,12) -> (6,12)
+    shape = 'L';
+    const d1 = validateDrag({ x: 3, y: 12 }, { x: 5, y: 12 });
+    if (d1.ok) {
+      segments.push({ id: nextSegId++, kind: 'drag', layer: 'road', roadType: 'avenue', railType, bridgeStyle, pts: d1.pts, tiles: d1.path, isBridge: false, cost: d1.cost, elev: 1 });
+      money -= d1.cost;
+    }
+
+    // 2. RCT Curve & Curved Bridge sequence across river + over ground highway at x=14
+    shape = 'curve';
+    rctCursor = { x: 6, y: 12, dir: 1, elev: 1 };
+    const seq = [
+      ['straight', 1],    // ramp up to elev 2
+      ['straight', 0],    // bank x=7
+      ['straight', 0],    // river x=8
+      ['left_med', 0],    // curved bridge over river!
+      ['right_med', 0],   // sweeping S-curve back East over river
+      ['straight', 0],    // x=13
+      ['straight', 0],    // overpass over ground highway x=14!
+      ['right_wide', 0],  // wide R=3 curved viaduct turning South
+      ['straight', -1],   // ramp down to ground
+    ];
+    for (const [p, s] of seq) {
+      rctPiece = p; rctSlope = s;
+      buildRctPiece();
+    }
+    rctPiece = 'straight'; rctSlope = 0;
+    shape = 'L'; // Start user on Straight (L) drag so they can try dragging immediately, then click Curve!
+    syncUI(); render();
+  }
+
+  // === SVG Rendering ===
+  const svg = document.getElementById('world');
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs = {}) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+
+  function drawSegment(g, seg, isGhost = false, ghostOk = true) {
+    const pts = seg.pts;
+    if (!pts || pts.length < 2) return;
+
+    if (seg.isBridge) {
+      const pierIdxs = [Math.floor(pts.length * 0.25), Math.floor(pts.length * 0.75)];
+      for (const idx of pierIdxs) {
+        const pt = pts[idx];
+        const t = tileAt(Math.round(pt.x), Math.round(pt.y));
+        const gh = t ? t.height : 0;
+        if (pt.z > gh + 0.15) {
+          const [bx, by] = iso(pt.x, pt.y, gh);
+          const [tx, ty] = iso(pt.x, pt.y, pt.z);
+          const col = isGhost ? (ghostOk ? 'rgba(56,189,248,0.45)' : 'rgba(239,68,68,0.45)')
+            : (seg.bridgeStyle === 'steel' ? '#475569' : seg.bridgeStyle === 'arch' ? '#78716c' : '#94a3b8');
+          g.appendChild(mk('line', { x1: tx, y1: ty + 3, x2: bx, y2: by + 2, stroke: col, 'stroke-width': seg.bridgeStyle === 'arch' ? 7 : 5 }));
+          g.appendChild(mk('ellipse', { cx: bx, cy: by + 2, rx: 5, ry: 2.5, fill: 'rgba(15,23,42,0.45)' }));
+        }
+      }
+    }
+
+    const sp = pts.map((pt) => iso(pt.x, pt.y, pt.z));
+    const dStr = sp.map(([sx, sy], i) => `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`).join(' ');
+    const w = seg.layer === 'rail' ? 11 : seg.roadType === 'highway' ? 22 : seg.roadType === 'avenue' ? 18 : 13;
+
+    if (isGhost) {
+      // 1. Ground footprint diamond highlights underneath the ghost (shows exact occupied tiles + green/red status)
+      if (seg.tiles && seg.tiles.length) {
+        for (const ct of seg.tiles) {
+          const t = tileAt(ct.x, ct.y);
+          const gh = t ? t.height : 0;
+          const [nx, ny] = iso(ct.x - 0.5, ct.y - 0.5, gh);
+          const [ex, ey] = iso(ct.x + 0.5, ct.y - 0.5, gh);
+          const [sx, sy] = iso(ct.x + 0.5, ct.y + 0.5, gh);
+          const [wx, wy] = iso(ct.x - 0.5, ct.y + 0.5, gh);
+          g.appendChild(mk('polygon', {
+            points: `${nx},${ny} ${ex},${ey} ${sx},${sy} ${wx},${wy}`,
+            fill: ghostOk ? 'rgba(34,197,94,0.22)' : 'rgba(239,68,68,0.28)',
+            stroke: ghostOk ? '#4ade80' : '#f87171',
+            'stroke-width': 1.2, 'stroke-dasharray': '3 2',
+          }));
+        }
+      }
+      // 2. Full translucent 3D preview of the actual road/rail/bridge deck, parapets, lanes, or twin rails!
+      const gg = mk('g', { opacity: ghostOk ? '0.68' : '0.58' });
+      if (seg.isBridge) {
+        const underD = sp.map(([sx, sy], i) => `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)},${(sy + 4.5).toFixed(1)}`).join(' ');
+        gg.appendChild(mk('path', {
+          d: underD, fill: 'none',
+          stroke: ghostOk ? (seg.bridgeStyle === 'steel' ? '#1e3a5f' : seg.bridgeStyle === 'arch' ? '#57534e' : '#475569') : '#991b1b',
+          'stroke-width': w + 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }));
+        gg.appendChild(mk('path', {
+          d: dStr, fill: 'none', stroke: ghostOk ? '#e2e8f0' : '#fca5a5',
+          'stroke-width': w + 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }));
+      }
+      if (seg.layer === 'road') {
+        gg.appendChild(mk('path', {
+          d: dStr, fill: 'none', stroke: ghostOk ? '#334155' : '#7f1d1d',
+          'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }));
+        gg.appendChild(mk('path', {
+          d: dStr, fill: 'none', stroke: ghostOk ? (seg.roadType === 'highway' ? '#f8fafc' : '#facc15') : '#fca5a5',
+          'stroke-width': 1.5, 'stroke-dasharray': seg.roadType === 'street' ? '4 4' : '',
+        }));
+      } else {
+        gg.appendChild(mk('path', {
+          d: dStr, fill: 'none', stroke: ghostOk ? (seg.railType === 'monorail' ? '#94a3b8' : '#64748b') : '#7f1d1d',
+          'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }));
+        if (seg.railType !== 'monorail') {
+          gg.appendChild(mk('path', { d: dStr, fill: 'none', stroke: '#451a03', 'stroke-width': 8, 'stroke-dasharray': '2 4' }));
+        }
+        gg.appendChild(mk('path', {
+          d: dStr, fill: 'none', stroke: ghostOk ? (seg.railType === 'electric' ? '#38bdf8' : '#f8fafc') : '#fca5a5',
+          'stroke-width': 2,
+        }));
+      }
+      // Crisp glowing outline tint around the ghost so it's unmistakable as a preview
+      gg.appendChild(mk('path', {
+        d: dStr, fill: 'none', stroke: ghostOk ? '#4ade80' : '#ef4444',
+        'stroke-width': w + 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        opacity: '0.28',
+      }));
+      g.appendChild(gg);
+
+      // 3. Floating callout badge right above the ghost midpoint showing exact cost / elevation / error
+      if (seg.ghostLabel) {
+        const mid = sp[Math.floor(sp.length / 2)];
+        const lbl = seg.ghostLabel;
+        const bw = Math.max(88, lbl.length * 6.6 + 16);
+        const bg = mk('g', { transform: `translate(${mid[0].toFixed(1)},${(mid[1] - 24).toFixed(1)})` });
+        bg.appendChild(mk('rect', {
+          x: -bw / 2, y: -12, width: bw, height: 22, rx: 6,
+          fill: ghostOk ? 'rgba(15,23,42,0.92)' : 'rgba(127,29,29,0.94)',
+          stroke: ghostOk ? '#22c55e' : '#ef4444', 'stroke-width': 1.2,
+        }));
+        const txt = mk('text', {
+          x: 0, y: 3, 'text-anchor': 'middle', fill: ghostOk ? '#bbf7d0' : '#fecaca',
+          'font-size': '11', 'font-weight': '700', 'font-family': 'system-ui, sans-serif',
+        });
+        txt.textContent = lbl;
+        bg.appendChild(txt);
+        g.appendChild(bg);
+      }
+      return;
+    }
+
+    if (seg.isBridge) {
+      const underD = sp.map(([sx, sy], i) => `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)},${(sy + 4.5).toFixed(1)}`).join(' ');
+      g.appendChild(mk('path', {
+        d: underD, fill: 'none', stroke: seg.bridgeStyle === 'steel' ? '#1e3a5f' : seg.bridgeStyle === 'arch' ? '#57534e' : '#475569',
+        'stroke-width': w + 4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      }));
+      g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: '#cbd5e1', 'stroke-width': w + 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    }
+
+    if (seg.layer === 'road') {
+      g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: '#334155', 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: seg.roadType === 'highway' ? '#e2e8f0' : '#facc15', 'stroke-width': 1.4, 'stroke-dasharray': seg.roadType === 'street' ? '4 4' : '' }));
+    } else {
+      g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: seg.railType === 'monorail' ? '#94a3b8' : '#64748b', 'stroke-width': 10, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      if (seg.railType !== 'monorail') {
+        g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: '#451a03', 'stroke-width': 8, 'stroke-dasharray': '2 4' }));
+      }
+      g.appendChild(mk('path', { d: dStr, fill: 'none', stroke: seg.railType === 'electric' ? '#38bdf8' : '#e2e8f0', 'stroke-width': 2 }));
+    }
+  }
+
+  let vehGroup = null;
+
+  function render() {
+    svg.innerHTML = '';
+    const gTerrain = mk('g');
+    const gGround = mk('g', { 'pointer-events': 'none' });
+    const gBridges = mk('g', { 'pointer-events': 'none' });
+    const gGhost = mk('g', { 'pointer-events': 'none' });
+    vehGroup = mk('g', { 'pointer-events': 'none' });
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const t = tileAt(x, y);
+        const chk = (x + y) % 2 === 0;
+        const fill = t.terrain === 'water' ? (chk ? '#0369a1' : '#0284c7') : (chk ? '#3f6212' : '#4d7c0f');
+        const stroke = t.terrain === 'water' ? '#0ea5e9' : '#365314';
+        const [nx, ny] = iso(x - 0.5, y - 0.5, t.height);
+        const [ex, ey] = iso(x + 0.5, y - 0.5, t.height);
+        const [sx, sy] = iso(x + 0.5, y + 0.5, t.height);
+        const [wx, wy] = iso(x - 0.5, y + 0.5, t.height);
+        gTerrain.appendChild(mk('polygon', {
+          points: `${nx},${ny} ${ex},${ey} ${sx},${sy} ${wx},${wy}`,
+          fill, stroke, 'stroke-width': 0.7, 'data-tx': x, 'data-ty': y,
+        }));
+      }
+    }
+
+    // Existing ground highway at x=14 (for testing overpasses & non-destructive demolish!)
+    const [hx0, hy0] = iso(14, 1.5, 1), [hx1, hy1] = iso(14, 17.5, 1);
+    gGround.appendChild(mk('line', { x1: hx0, y1: hy0, x2: hx1, y2: hy1, stroke: '#1e293b', 'stroke-width': 16, 'stroke-linecap': 'round' }));
+    gGround.appendChild(mk('line', { x1: hx0, y1: hy0, x2: hx1, y2: hy1, stroke: '#facc15', 'stroke-width': 1.2, 'stroke-dasharray': '5 4' }));
+
+    // Built segments (ground first, bridges sorted by elevation)
+    const sorted = [...segments].sort((a, b) => (a.isBridge ? (a.elev || 2) : 0) - (b.isBridge ? (b.elev || 2) : 0));
+    for (const seg of sorted) drawSegment(seg.isBridge ? gBridges : gGround, seg, false, true);
+
+    // Ghost preview
+    if (mode === 'demolish' && hoverTile) {
+      const t = tileAt(hoverTile.x, hoverTile.y);
+      const [cx, cy] = iso(hoverTile.x, hoverTile.y, t ? t.height : 1);
+      gGhost.appendChild(mk('circle', { cx, cy, r: 10, fill: 'rgba(239,68,68,0.45)', stroke: '#ef4444', 'stroke-width': 2 }));
+    } else if (mode !== 'demolish' && shape === 'curve') {
+      if (rctCursor) {
+        const v = validateRct(rctCursor, rctPiece, rctSlope);
+        const tag = v.ok
+          ? `${v.overHighway ? 'Overpass ' : v.isBridge ? 'Bridge ' : ''}${rctSlope > 0 ? '↗ ' : rctSlope < 0 ? '↘ ' : ''}Elev ${rctCursor.elev}${rctSlope ? '→' + (rctCursor.elev + rctSlope) : ''} · $${v.cost.toLocaleString()}`
+          : v.error;
+        drawSegment(gGhost, { layer: mode, roadType, railType, bridgeStyle, pts: v.geom.pts, tiles: v.geom.tiles, isBridge: v.isBridge, ghostLabel: tag }, true, v.ok);
+        const F = DIRS[rctCursor.dir];
+        const [cx, cy] = iso(rctCursor.x, rctCursor.y, rctCursor.elev);
+        const [ax, ay] = iso(rctCursor.x + F.dx * 0.45, rctCursor.y + F.dy * 0.45, rctCursor.elev);
+        gGhost.appendChild(mk('circle', { cx, cy, r: 5, fill: v.ok ? '#38bdf8' : '#ef4444', stroke: '#fff', 'stroke-width': 1.5 }));
+        gGhost.appendChild(mk('line', { x1: cx, y1: cy, x2: ax, y2: ay, stroke: '#fff', 'stroke-width': 2.5, 'stroke-linecap': 'round' }));
+      } else if (hoverTile) {
+        // Preview what the first RCT piece will look like right under the hovered tile before even clicking!
+        const t = tileAt(hoverTile.x, hoverTile.y);
+        const previewCur = { x: hoverTile.x, y: hoverTile.y, dir: 1, elev: t && t.terrain === 'water' ? 2 : (t ? t.height : 1) };
+        const v = validateRct(previewCur, rctPiece, rctSlope);
+        drawSegment(gGhost, { layer: mode, roadType, railType, bridgeStyle, pts: v.geom.pts, tiles: v.geom.tiles, isBridge: v.isBridge, ghostLabel: v.ok ? 'Click to place start arrow' : v.error }, true, v.ok);
+      }
+    } else if (mode !== 'demolish' && hoverTile) {
+      const a = dragStart || hoverTile;
+      const v = validateDrag(a, hoverTile);
+      const tag = v.ok ? `${v.path.length} tile${v.path.length > 1 ? 's' : ''} · $${v.cost.toLocaleString()}` : v.error;
+      drawSegment(gGhost, { layer: mode, roadType, railType, bridgeStyle, pts: v.pts, tiles: v.path, isBridge: false, ghostLabel: tag }, true, v.ok);
+    }
+
+    svg.append(gTerrain, gGround, gBridges, vehGroup, gGhost);
+    renderVehicles();
+  }
+
+  function renderVehicles() {
+    if (!vehGroup) return;
+    vehGroup.innerHTML = '';
+    const rctSegs = segments.filter((s) => s.pts.length >= 2);
+    if (!rctSegs.length) return;
+
+    // Concatenate continuous polyline for live vehicle test
+    const pts = [];
+    for (const s of rctSegs) {
+      for (let i = 0; i < s.pts.length; i++) {
+        if (pts.length && i === 0) {
+          const prev = pts[pts.length - 1];
+          if (Math.hypot(prev.x - s.pts[0].x, prev.y - s.pts[0].y) < 0.8) continue;
+        }
+        pts.push({ ...s.pts[i], layer: s.layer });
+      }
+    }
+    let acc = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (i > 0) acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      pts[i].s = acc;
+    }
+    if (acc < 1.2) return;
+
+    const sampleAt = (dist) => {
+      const d = ((dist % acc) + acc) % acc;
+      let lo = 0, hi = pts.length - 1;
+      while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (pts[m].s <= d) lo = m; else hi = m; }
+      const a = pts[lo], b = pts[hi], t = (d - a.s) / Math.max(1e-6, b.s - a.s);
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, ang: Math.atan2(b.y - a.y, b.x - a.x), layer: a.layer };
+    };
+
+    const fleet = [
+      { off: 0, col: '#f59e0b', w: 14, h: 6.5 },
+      { off: 4.5, col: '#38bdf8', w: 9, h: 5.2 },
+      { off: 9.0, col: '#22c55e', w: 14, h: 6.5 },
+    ];
+    for (const v of fleet) {
+      const pose = sampleAt(simTime * 2.1 + v.off);
+      const offN = pose.layer === 'rail' ? 0 : 0.16;
+      const nx = -Math.sin(pose.ang) * offN, ny = Math.cos(pose.ang) * offN;
+      const [sx, sy] = iso(pose.x + nx, pose.y + ny, pose.z);
+      const [sx2, sy2] = iso(pose.x + nx + Math.cos(pose.ang) * 0.25, pose.y + ny + Math.sin(pose.ang) * 0.25, pose.z);
+      const ang = Math.atan2(sy2 - sy, sx2 - sx) * 180 / Math.PI;
+      const g = mk('g', { transform: `translate(${sx.toFixed(1)},${(sy - 2.5).toFixed(1)}) rotate(${ang.toFixed(1)})` });
+      g.appendChild(mk('rect', { x: -v.w / 2, y: -v.h / 2, width: v.w, height: v.h, rx: 2, fill: pose.layer === 'rail' ? '#dc2626' : v.col, stroke: '#0f172a', 'stroke-width': 0.9 }));
+      vehGroup.appendChild(g);
+    }
+  }
+
+  // === UI Sync ===
+  function syncUI() {
+    document.getElementById('mRoad').classList.toggle('active', mode === 'road');
+    document.getElementById('mRail').classList.toggle('active', mode === 'rail');
+    document.getElementById('mDemo').classList.toggle('active', mode === 'demolish');
+
+    document.getElementById('secType').classList.toggle('hidden', mode === 'demolish');
+    document.getElementById('secDraw').classList.toggle('hidden', mode === 'demolish');
+    document.getElementById('secBridge').classList.toggle('hidden', mode === 'demolish');
+
+    document.getElementById('typeTitle').textContent = mode === 'rail' ? 'Rail Track Type' : 'Road Type';
+    document.getElementById('roadTypes').classList.toggle('hidden', mode !== 'road');
+    document.getElementById('railTypes').classList.toggle('hidden', mode !== 'rail');
+    document.querySelectorAll('.rtype').forEach((b) => b.classList.toggle('active', b.dataset.rt === roadType));
+    document.querySelectorAll('.ktype').forEach((b) => b.classList.toggle('active', b.dataset.kt === railType));
+    document.querySelectorAll('.shape').forEach((b) => b.classList.toggle('active', b.dataset.sh === shape));
+    document.querySelectorAll('.bstyle').forEach((b) => b.classList.toggle('active', b.dataset.bs === bridgeStyle));
+
+    const isRct = mode !== 'demolish' && shape === 'curve';
+    document.getElementById('dragHintBox').classList.toggle('hidden', isRct);
+    document.getElementById('rctBox').classList.toggle('hidden', !isRct);
+
+    document.querySelectorAll('.piece').forEach((b) => b.classList.toggle('active', b.dataset.p === rctPiece));
+    document.querySelectorAll('.slope').forEach((b) => b.classList.toggle('active', Number(b.dataset.s) === rctSlope && rctPiece === 'straight'));
+
+    const rctCount = segments.filter((s) => s.kind === 'rct').length;
+    document.getElementById('btnUndo').textContent = `⌫ Undo (${rctCount})`;
+    document.getElementById('btnUndo').disabled = rctCount === 0;
+
+    document.getElementById('hudMoney').textContent = `$${money.toLocaleString()}`;
+    if (panelMin) document.getElementById('panelSub').textContent = mode === 'demolish' ? 'Bulldoze' : shape === 'curve' ? `RCT ${mode.toUpperCase()}` : `Drag ${shape === 'diag' ? 'Diag' : 'Straight'}`;
+    document.getElementById('hudMode').textContent = mode === 'demolish'
+      ? 'Bulldoze Mode (click to remove)'
+      : isRct
+        ? `RCT Piece Mode: ${mode.toUpperCase()} Curves & Bridges`
+        : `Drag-to-Build: ${shape === 'diag' ? 'Diagonal' : 'Straight (L)'}`;
+    document.getElementById('hudElev').textContent = isRct && rctCursor
+      ? `Cursor (${rctCursor.x},${rctCursor.y}) ${DIRS[rctCursor.dir].name} · Elev ${rctCursor.elev}`
+      : 'Ground Elev 1';
+
+    const infoBar = document.getElementById('infoBar');
+    const infoText = document.getElementById('infoText');
+    if (mode === 'demolish') {
+      infoBar.className = 'info-bar bad';
+      infoText.textContent = 'Click any road/rail or overpass deck to demolish (keeps ground highway intact)';
+    } else if (isRct) {
+      if (!rctCursor) {
+        document.getElementById('btnBuild').disabled = true;
+        infoBar.className = 'info-bar ok';
+        infoText.textContent = 'Click any map tile to place the RCT curve/bridge start arrow';
+      } else {
+        const v = validateRct(rctCursor, rctPiece, rctSlope);
+        document.getElementById('btnBuild').disabled = !v.ok;
+        infoBar.className = 'info-bar ' + (v.ok ? 'ok' : 'bad');
+        infoText.textContent = v.ok
+          ? `${v.overHighway ? 'Overpass ✓' : v.isBridge ? 'Curved Bridge ✓' : 'Curve Piece ✓'} · $${v.cost.toLocaleString()} (Enter to build)`
+          : v.error;
+      }
+    } else if (dragStart && hoverTile) {
+      const v = validateDrag(dragStart, hoverTile);
+      infoBar.className = 'info-bar ' + (v.ok ? 'ok' : 'bad');
+      infoText.textContent = v.ok ? `Release to build ${v.path.length} tiles · $${v.cost.toLocaleString()}` : v.error;
+    } else {
+      infoBar.className = 'info-bar ok';
+      infoText.textContent = `Drag on the map to build a ${shape === 'diag' ? 'Diagonal' : 'Straight (L)'} ${mode === 'rail' ? railType : roadType}`;
+    }
+  }
+
+  // === Events ===
+  let panelMin = false;
+  const panelEl = document.querySelector('.panel');
+  const btnMin = document.getElementById('btnMin');
+  const toggleMin = () => {
+    panelMin = !panelMin;
+    panelEl.classList.toggle('minimized', panelMin);
+    btnMin.textContent = panelMin ? '▢' : '—';
+    btnMin.title = panelMin ? 'Expand Unified Builder (M)' : 'Minimize Unified Builder (M)';
+    document.getElementById('panelSub').textContent = panelMin
+      ? (mode === 'demolish' ? 'Bulldoze' : shape === 'curve' ? `RCT ${mode.toUpperCase()}` : `Drag ${shape === 'diag' ? 'Diag' : 'Straight'}`)
+      : '1 Tool · 1 Mechanic';
+  };
+  btnMin.onclick = toggleMin;
+  document.getElementById('mRoad').onclick = () => { mode = 'road'; syncUI(); render(); };
+  document.getElementById('mRail').onclick = () => { mode = 'rail'; syncUI(); render(); };
+  document.getElementById('mDemo').onclick = () => { mode = 'demolish'; syncUI(); render(); };
+  document.querySelectorAll('.rtype').forEach((b) => b.onclick = () => { roadType = b.dataset.rt; syncUI(); render(); });
+  document.querySelectorAll('.ktype').forEach((b) => b.onclick = () => { railType = b.dataset.kt; syncUI(); render(); });
+  document.querySelectorAll('.shape').forEach((b) => b.onclick = () => { shape = b.dataset.sh; dragStart = null; if (shape === 'curve' && !rctCursor) rctCursor = { x: 6, y: 12, dir: 1, elev: 1 }; syncUI(); render(); });
+  document.querySelectorAll('.bstyle').forEach((b) => b.onclick = () => { bridgeStyle = b.dataset.bs; syncUI(); render(); });
+  document.querySelectorAll('.piece').forEach((b) => b.onclick = () => { rctPiece = b.dataset.p; if (rctPiece !== 'straight') rctSlope = 0; syncUI(); render(); });
+  document.querySelectorAll('.slope').forEach((b) => b.onclick = () => { rctSlope = Number(b.dataset.s); if (rctSlope !== 0) rctPiece = 'straight'; syncUI(); render(); });
+  document.getElementById('btnBuild').onclick = buildRctPiece;
+  document.getElementById('btnUndo').onclick = undoRctPiece;
+  document.getElementById('btnRot').onclick = () => { if (rctCursor) { rctCursor.dir = (rctCursor.dir + 1) % 4; syncUI(); render(); } };
+  document.getElementById('btnPreset').onclick = loadMixedDemo;
+  document.getElementById('btnClear').onclick = () => { resetMap(); segments = []; rctCursor = null; dragStart = null; money = 250000; syncUI(); render(); };
+
+  document.getElementById('btnPlay').onclick = (e) => { playing = !playing; e.target.textContent = playing ? '⏸ Pause' : '▶ Play'; e.target.classList.toggle('active', playing); };
+  document.querySelectorAll('.spd').forEach((b) => b.onclick = () => { speed = Number(b.dataset.sp); document.querySelectorAll('.spd').forEach((x) => x.classList.toggle('active', x === b)); });
+
+  const tileFromEvt = (e) => {
+    const tx = e.target && e.target.getAttribute && e.target.getAttribute('data-tx');
+    const ty = e.target && e.target.getAttribute && e.target.getAttribute('data-ty');
+    if (tx !== null && ty !== null && tx !== undefined && ty !== undefined) {
+      return { x: Number(tx), y: Number(ty) };
+    }
+    // Fallback: exact inverse isometric projection from SVG coordinates (assuming ground elev=1)
+    const ctm = svg.getScreenCTM && svg.getScreenCTM();
+    if (!ctm) return null;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const loc = pt.matrixTransform(ctm.inverse());
+    const sx = loc.x;
+    const sy = loc.y - 75 + 1 * HEIGHT_STEP;
+    const fx = (sx / HALF_W + sy / HALF_H) * 0.5;
+    const fy = (sy / HALF_H - sx / HALF_W) * 0.5;
+    const ix = Math.round(fx), iy = Math.round(fy);
+    if (ix < 0 || iy < 0 || ix >= W || iy >= H) return null;
+    return { x: ix, y: iy };
+  };
+
+  svg.addEventListener('pointerdown', (e) => {
+    const pt = tileFromEvt(e);
+    if (!pt) return;
+    if (mode === 'demolish') { demolishAt(pt.x, pt.y); return; }
+    if (shape === 'curve') {
+      if (rctCursor && rctCursor.x === pt.x && rctCursor.y === pt.y) {
+        rctCursor.dir = (rctCursor.dir + 1) % 4;
+      } else {
+        const t = tileAt(pt.x, pt.y);
+        rctCursor = { x: pt.x, y: pt.y, dir: rctCursor ? rctCursor.dir : 1, elev: t && t.terrain === 'water' ? 2 : (t ? t.height : 1) };
+      }
+      syncUI(); render();
+      return;
+    }
+    dragStart = pt;
+    hoverTile = pt;
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    syncUI(); render();
+  });
+
+  svg.addEventListener('pointermove', (e) => {
+    const pt = tileFromEvt(e);
+    if (!pt) return;
+    if (!hoverTile || hoverTile.x !== pt.x || hoverTile.y !== pt.y) {
+      hoverTile = pt;
+      syncUI(); render();
+    }
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!dragStart || !hoverTile || mode === 'demolish' || shape === 'curve') { dragStart = null; return; }
+    const v = validateDrag(dragStart, hoverTile);
+    if (v.ok) {
+      money -= v.cost;
+      segments.push({ id: nextSegId++, kind: 'drag', layer: mode, roadType, railType, bridgeStyle, pts: v.pts, tiles: v.path, isBridge: false, cost: v.cost, elev: 1 });
+    }
+    dragStart = null;
+    syncUI(); render();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'm' || e.key === 'M') { toggleMin(); return; }
+    if (e.key === 'c' || e.key === 'C') {
+      const order = ['L', 'diag', 'curve'];
+      shape = order[(order.indexOf(shape) + 1) % order.length];
+      dragStart = null; syncUI(); render(); return;
+    }
+    if (mode === 'demolish' || shape !== 'curve') return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); buildRctPiece(); }
+    else if (e.key === 'Backspace') { e.preventDefault(); undoRctPiece(); }
+    else if (e.key === 'r' || e.key === 'R') { if (rctCursor) { rctCursor.dir = (rctCursor.dir + 1) % 4; syncUI(); render(); } }
+    else if (e.key === 'ArrowUp') { rctPiece = 'straight'; syncUI(); render(); }
+    else if (e.key === 'ArrowLeft') { rctPiece = 'left_med'; rctSlope = 0; syncUI(); render(); }
+    else if (e.key === 'ArrowRight') { rctPiece = 'right_med'; rctSlope = 0; syncUI(); render(); }
+    else if (e.key === 'q' || e.key === 'Q') { rctPiece = 'straight'; rctSlope = 1; syncUI(); render(); }
+    else if (e.key === 'e' || e.key === 'E') { rctPiece = 'straight'; rctSlope = -1; syncUI(); render(); }
+    else if (e.key === 'f' || e.key === 'F') { rctSlope = 0; syncUI(); render(); }
+  });
+
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (playing) { simTime += dt * speed; renderVehicles(); }
+    requestAnimationFrame(loop);
+  }
+
+  loadMixedDemo();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

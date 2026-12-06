@@ -5,13 +5,14 @@ import { Game } from '../js/simulation/game.js';
 import { computeCityHappiness, setCachedEnvMap } from '../js/simulation/cityServices.js';
 import { computeEnvironmentMap } from '../js/simulation/environment.js';
 
-function createTokyoState(seed = 1) {
-  const game = Game.create({ scenario: 'tokyo', seed });
+function createWorldState(seed = 1) {
+  const game = Game.create({ seed, width: 128, height: 128 });
+  game.state.cityBuildings ??= [];
   return game.state;
 }
 
 test('computeCityHappiness cached result equals forced result', () => {
-  const state = createTokyoState(1);
+  const state = createWorldState(1);
   const first = computeCityHappiness(state);
   const cached = computeCityHappiness(state);
   const forced = computeCityHappiness(state, { force: true });
@@ -21,7 +22,7 @@ test('computeCityHappiness cached result equals forced result', () => {
 });
 
 test('computeCityHappiness cache invalidates on cityBuildings.length change and 24-tick boundary', () => {
-  const state = createTokyoState(2);
+  const state = createWorldState(2);
   state.tick = 10;
 
   const r1 = computeCityHappiness(state);
@@ -58,8 +59,8 @@ test('computeCityHappiness cache invalidates on cityBuildings.length change and 
 });
 
 test('setCachedEnvMap speeds up cold calls without mutating state', () => {
-  const stateCold = createTokyoState(3);
-  const stateWorker = createTokyoState(3);
+  const stateCold = createWorldState(3);
+  const stateWorker = createWorldState(3);
 
   const keysBefore = Object.keys(stateWorker).slice();
   const precomputedEnv = computeEnvironmentMap(stateWorker);
@@ -90,8 +91,8 @@ test('setCachedEnvMap speeds up cold calls without mutating state', () => {
   assert.deepStrictEqual(resStale, computeCityHappiness(stateWorker, { force: true, forceEnv: true }));
 });
 
-test('benchmark: 50 consecutive computeCityHappiness calls on Tokyo (128x128) average < 0.5 ms/call', () => {
-  const state = createTokyoState(1);
+test('benchmark: 50 consecutive computeCityHappiness calls on a 128x128 world average < 0.5 ms/call', () => {
+  const state = createWorldState(1);
   assert.equal(state.map.width, 128);
   assert.equal(state.map.height, 128);
 
@@ -109,6 +110,6 @@ test('benchmark: 50 consecutive computeCityHappiness calls on Tokyo (128x128) av
   }
   const avgMs = Math.min(...avgs);
 
-  console.log(`Tokyo 128x128 benchmark (3x50 consecutive calls): avg=${avgs.map((a) => a.toFixed(4)).join(' / ')} ms/call, best=${avgMs.toFixed(4)}`);
+  console.log(`128x128 benchmark (3x50 consecutive calls): avg=${avgs.map((a) => a.toFixed(4)).join(' / ')} ms/call, best=${avgMs.toFixed(4)}`);
   assert.ok(avgMs < 0.5, `expected best avg < 0.5 ms/call, got ${avgMs.toFixed(4)} ms/call (${avgs.map((a) => a.toFixed(4)).join(' / ')})`);
 });

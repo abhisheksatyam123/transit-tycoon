@@ -68,7 +68,7 @@ export function openNewGame(app) {
   if (app.wm.windows.has('newGame')) app.wm.close('newGame');
   return app.wm.open('newGame', {
     title: 'New Game',
-    width: 320,
+    width: 420,
     build(body, win) {
       const seed = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', value: String(Math.floor(Math.random() * 1e6)) }));
       const size = /** @type {HTMLSelectElement} */ (el('select.input', null,
@@ -104,8 +104,16 @@ export function openNewGame(app) {
       loadScenarios().then((list) => {
         catalogue = list;
         scenario.textContent = '';
-        for (const c of list) scenario.appendChild(el('option', { value: c.id, text: c.name }));
-        scenario.value = list.some((c) => c.id === 'metropolis') ? 'metropolis' : list[0].id;
+        /** @type {Record<string, HTMLElement>} */
+        const groups = {};
+        for (const c of list) {
+          const opt = el('option', { value: c.id, text: c.name });
+          if (c.group) {
+            if (!groups[c.group]) { groups[c.group] = el('optgroup', { label: c.group }); scenario.appendChild(groups[c.group]); }
+            groups[c.group].appendChild(opt);
+          } else scenario.appendChild(opt);
+        }
+        scenario.value = list[0].id;
         showScenario();
       });
       const towns = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1', max: '30', value: '8' }));
@@ -260,19 +268,11 @@ export function openNewGame(app) {
       mgClimate.addEventListener('change', syncCoverage);
       mgSnowCov.addEventListener('change', syncCoverage);
       syncCoverage();
-      body.append(
-        field('Scenario', scenario),
-        desc,
-        field('Play style', style),
-        field('Seed', el('span.inline', null, seed, dice)),
-        field('Map size', size),
-        field('Map height', heightSel),
-        hmField,
-        field('Towns', towns),
-        field('Start year', year),
-        adv);
-      const start = el('button.btn.primary', { type: 'button', text: 'Start new game' });
-      start.addEventListener('click', () => {
+
+      /**
+       * Launch the selected scenario using the canonical New Game flow.
+       */
+      const launchGame = () => {
         const sc = catalogue.find((c) => c.id === scenario.value) || catalogue[0];
         const s = Number(size.value);
         const mapH = heightSel.value === 'same' ? s : Number(heightSel.value); // U7: 'same' keeps the square map
@@ -289,7 +289,7 @@ export function openNewGame(app) {
         const objective = newGameObjective(objType.value, objTarget.value, objYears.value, sc && sc.defaults && sc.defaults.objective);
         if (objective) opts.objective = objective;
         if (Number(maxLoan.value) > 0) opts.maxLoan = Number(maxLoan.value);
-        // Play style (random worlds only: scenarios set up their own systems, and Moscow keeps its day-0 snapshot)
+        // Play style
         savePlayStyle(style.value);
         const settings = !sc || sc.id === 'random' ? playStyleSettings(style.value) : {};
         if (infl.value === 'off') settings.inflation = false;
@@ -305,10 +305,10 @@ export function openNewGame(app) {
         else if (remembered.largeHouses) settings.largeHouses = false;
         if (Number(ai.value) > 0) settings.aiCompanies = Number(ai.value); // gap #25: only when > 0
         else if (remembered.aiCompanies) settings.aiCompanies = 0;
-        if (colourSel.value) opts.companyColour = colourSel.value; // stripped in app.newGame (keeps the Moscow snapshot path)
+        if (colourSel.value) opts.companyColour = colourSel.value; // stripped in app.newGame
         if (Object.keys(settings).length) opts.settings = settings;
         // T34: only non-default map options are passed (see mapgenOptions in game.js)
-        // only when non-default: any extra key makes the default Moscow game skip its day-0 snapshot
+        // only when non-default
         const mgChoice = { terrain: mgTerrain.value, seaLevel: mgSea.value, rivers: mgRivers.value, cliffs: mgCliffs.value, lakes: mgLakes.value, mountainStyle: mgMountain.value, smoothness: mgSmooth.value, variety: Number(mgVariety.value), townDensity: mgTowns.value, townLayout: mgLayout.value, industryDensity: mgInd.value, climate: mgClimate.value, snowLine: Number(mgSnow.value), heightmapRotation: mgHeightmapRot.value, waterBorders: mgBorders.value, snowCoverage: mgSnowCov.value, desertCoverage: mgDesertCov.value, treePlacer: mgTree.value };
         // Remember the dialog choices for the next New Game (browser only, not in the save).
         saveNewGameMapgen(mgChoice);
@@ -321,7 +321,21 @@ export function openNewGame(app) {
         if (hm) opts.heightmap = heightsForMap(hm.grey, hm.w, hm.h, s, mapH, 'none', Number(hmHeight.value), hmAspect.value);
         win.close();
         app.newGame(opts);
-      });
+      };
+
+      body.append(
+        field('Scenario', scenario),
+        desc,
+        field('Play style', style),
+        field('Seed', el('span.inline', null, seed, dice)),
+        field('Map size', size),
+        field('Map height', heightSel),
+        hmField,
+        field('Towns', towns),
+        field('Start year', year),
+        adv);
+      const start = el('button.btn.primary', { type: 'button', text: 'Start new game' });
+      start.addEventListener('click', () => launchGame());
       const row = el('div.btn-row', null, start);
       const meta = slotMeta('autosave');
       if (meta) {

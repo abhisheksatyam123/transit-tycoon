@@ -9,6 +9,8 @@
  */
 import { signalRefusal, buildSignal, removeSignal } from './signals.js';
 import { checkMoney } from './trackRules.js';
+import { connectedNeighbours } from './network.js';
+import { dirBetween } from './constants.js';
 
 /** Clamp a spacing value to the supported range (1..16 tiles); non-numbers give the OTTD default 4. */
 export function clampSignalSpacing(v) {
@@ -77,4 +79,103 @@ function runEach(ctx, targets, fn, opts) {
     if (!r.ok) return { ok: false, error: r.error, cost, tiles: 0 };
   }
   return { ok: true, cost, tiles: targets.length, positions: targets };
+}
+
+/* ---- Auto signals along a whole section (OpenLoco CreateSignalsAuto.cpp) ---- */
+
+const tileAt = (state, x, y) => state.map.tiles[y * state.map.width + x];
+const keyOf = (p) => p.x + ',' + p.y;
+
+/**
+ * Walk one side of a section from `start` through `first`, sharing `seen` with the other side.
+ * Stops before a junction (>2 rail connections), a station/depot/no-rail tile, or a loop revisit; a dead end
+ * is included as the last tile. Curves, bridges and road crossings are walked through (not signalled later).
+ */
+function walkSide(state, start, first, seen) {
+  const out = [];
+  let prev = start;
+  let cur = first;
+  while (cur && !seen.has(keyOf(cur))) {
+    seen.add(keyOf(cur));
+    const t = tileAt(state, cur.x, cur.y);
+    if (!t || !t.rail || t.building) break;
+    const nb = connectedNeighbours(state.map, 'rail', cur.x, cur.y);
+    if (nb.length > 2) break; // junction: never part of the section
+    out.push(cur);
+    if (nb.length < 2) break; // track end
+    const next = nb.find((n) => !(n.x === prev.x && n.y === prev.y));
+    if (!next) break;
+    prev = cur;
+    cur = { x: next.x, y: next.y };
+  }
+  return out;
+}
+
+/**
+ * Ordered tiles of the rail section containing (x,y): walks both ways from the clicked tile until a junction,
+ * station, depot or track end. Returns [] when (x,y) is not plain rail (no rail, station/depot or junction).
+ * The list runs from one end of the section to the other, so its order gives the travel direction.
+ * @param {object} state
+ * @param {number} x @param {number} y
+ * @returns {{x:number,y:number}[]}
+ */
+export function traceRailSection(state, x, y) {
+  if (!state || !state.map) return [];
+  const map = state.map;
+  if (x < 0 || y < 0 || x >= map.width || y >= map.height) return [];
+  const t = tileAt(state, x, y);
+  if (!t || !t.rail || t.building) return [];
+  const nb = connectedNeighbours(map, 'rail', x, y);
+  if (nb.length > 2) return [];
+  const start = { x, y };
+  const seen = new Set([keyOf(start)]);
+  const sideA = nb[0] ? walkSide(state, start, nb[0], seen) : [];
+  const sideB = nb[1] ? walkSide(state, start, nb[1], seen) : [];
+  return [...sideA.reverse(), start, ...sideB];
+}
+
+/**
+ * Plan signals along an ordered section (traceRailSection order). Spacing counts every section tile from the
+ * first one (same rule as planSignalRun); tiles that cannot carry a signal (curves, bridges, crossings) still
+ * count but get none; an existing signal is an anchor. Each position carries the travel direction bit
+ * (dirBetween) so a one-way/path section faces one way throughout.
+ * @returns {{x:number,y:number,dir:number}[]}
+ */
+export function planSectionSignals(state, tiles, spacing = 4) {
+  const every = clampSignalSpacing(spacing);
+  const positions = [];
+  let since = 0;
+  for (let i = 0; i < tiles.length; i++) {
+    const p = tiles[i];
+    const t = tileAt(state, p.x, p.y);
+    if (t && t.signal) { since = 1; continue; }
+    if (signalRefusal(state, p.x, p.y)) { since++; continue; }
+    if (since % every === 0) {
+      // travel direction along the walk: towards the next tile (the last tile uses its predecessor)
+      let dir = 0;
+      if (i + 1 < tiles.length) dir = dirBetween(p.x, p.y, tiles[i + 1].x, tiles[i + 1].y);
+      else if (i > 0) dir = dirBetween(tiles[i - 1].x, tiles[i - 1].y, p.x, p.y);
+      positions.push({ x: p.x, y: p.y, dir });
+    }
+    since++;
+  }
+  return positions;
+}
+
+/**
+ * Auto signals along the whole rail section under (x,y) (Ctrl+click in the signal tool). One action: all
+ * signals are priced first and charged together (runEach); dryRun gives the same cost and count for the
+ * hover preview. opts.remove removes every signal on the section. Plain-track clicks only (see traceRailSection).
+ * @param {{state:object}} ctx
+ * @param {number} x @param {number} y
+ * @param {{spacing?:number, type?:string, dryRun?:boolean, remove?:boolean, owner?:any}} [opts]
+ */
+export function buildSignalSection(ctx, x, y, opts = {}) {
+  const { state } = ctx;
+  const tiles = traceRailSection(state, x, y);
+  if (!tiles.length) return { ok: false, error: 'Click plain track to signal a section' };
+  if (opts.remove) return buildSignalRun(ctx, tiles, opts);
+  const positions = planSectionSignals(state, tiles, opts.spacing);
+  if (!positions.length) return { ok: false, error: 'No signal position on this section' };
+  return runEach(ctx, positions, (p, o) => buildSignal(ctx, p.x, p.y, { ...o, owner: opts.owner, type: opts.type || 'block', dir: p.dir }), opts);
 }

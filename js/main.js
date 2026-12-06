@@ -1,11 +1,13 @@
 import { createCityHud } from './ui/cityHud.js';
+import { createToolActionBar } from './ui/toolActionBar.js';
+import { createLensDock } from './ui/lensDock.js';
 import { isSimCacheDue } from './ui/simCacheDue.js';
 import { createCommandPalette } from './ui/commandPalette.js';
 import { createQuickStartGuide } from './ui/quickStartGuide.js';
-import { setCachedEnvMap } from './simulation/cityServices.js';
 import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/minimapLenses.js';
 import { createCitySoundscape } from './ui/soundscape.js';
 import { createSimWorkerPool } from './workers/simPool.js';
+import { createWorkerOffload } from './simulation/workerOffload.js';
 import { toggleEnvironmentOverlay } from './renderer/layers/environmentOverlay.js';
 import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
 /**
@@ -16,8 +18,12 @@ import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
 import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
 import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged } from './ui/hotkeys.js';
 import { Game } from './simulation/game.js';
+import { SCENARIO_IDS } from './simulation/scenarios/index.js';
+import { runWithLoading, buildingLabel } from './ui/loading.js';
 import { getSetting } from './simulation/settings.js';
 import { Renderer } from './renderer/renderer.js';
+import { recordFrame, addTelemetrySource, reportError } from './telemetry/perf.js';
+import { countVehicles } from './telemetry/vehicleStats.js';
 import { Minimap } from './renderer/minimap.js';
 import { setCargoColors } from './renderer/sprites/vehicles.js';
 import { App } from './ui/app.js';
@@ -34,51 +40,42 @@ import { AUTOSAVE_SLOTS, advanceAutosaveCounter, autosaveIntervalMs, loadAutosav
 import { cargoColorMap } from './ui/cargo.js';
 import { installAudioUnlock, isMuted } from './audio/sfx.js';
 import { TOOL_BUTTONS } from './ui/toolbar.js';
-import { runWithLoading, buildingLabel } from './ui/loading.js';
-import { createGameFast } from './ui/scenarioSnapshot.js';
 import { initPack, togglePack } from './renderer/pack/index.js';
 import { openTitleMenu, titleMenuOpen } from './ui/titleMenu.js';
 import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
-import { maybeOpenGoals } from './ui/goalsAutoOpen.js';
 import { helpDismissed } from './ui/windows/gettingStarted.js';
-import { goalSnapshot } from './simulation/goals.js';
-import { SCENARIOS } from './simulation/scenarios/index.js';
 import { loadPlayStyle, playStyleSettings } from './ui/newGamePrefs.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
 
 /**
- * URL boot: `?scenario=<id>[&seed=N][&variant=transit]` builds that scenario (skips the autosave).
- * `variant` is only added to the request when present, so `?scenario=moscow` keeps the day-0 snapshot.
- * @returns {{scenario:string, seed:number, variant?:string}|null}
+ * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.
+ * @returns {{scenario:string, seed:number}|null}
  */
 function scenarioFromUrl() {
   const q = new URLSearchParams(location.search);
   const scenario = q.get('scenario');
-  if (!scenario) return null;
+  if (!scenario || scenario === 'random' || !SCENARIO_IDS.includes(scenario)) return null;
   const seed = Number(q.get('seed'));
-  const req = { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 };
-  if (q.get('variant') === 'transit') req.variant = 'transit';
-  return req;
+  return { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 0 };
 }
 
 /**
  * Load the autosave if present, otherwise create a random new game
- * (or the URL-requested scenario).
+
  * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
  * player and locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
- * @returns {Promise<{game:any, restored:boolean, scenario:boolean, bootLoadError:Error|null}>}
+ * @returns {Promise<{game:any, restored:boolean, bootLoadError:Error|null}>}
  */
 async function initialGame() {
   const req = scenarioFromUrl();
   if (req) {
-    const sc = SCENARIOS.find((s) => s.id === req.scenario);
-    const game = await runWithLoading(buildingLabel(req.scenario), () =>
-      createGameFast({ ...(sc?.defaults || {}), scenario: req.scenario, seed: req.seed, ...(req.variant ? { variant: req.variant } : {}) }));
-    return { game, restored: false, scenario: true, bootLoadError: null };
+    // ?scenario=stress_l[&seed=N]: build that world (skips the autosave; deterministic for a seed)
+    const game = await runWithLoading(buildingLabel(req.scenario), () => Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) }));
+    return { game, restored: false, bootLoadError: null, scenario: true };
   }
   const clim = new URLSearchParams(location.search).get('climate');
   let bootLoadError = null;
@@ -89,7 +86,7 @@ async function initialGame() {
       if (!logger.warn('boot', 'Autosave is corrupt; starting a new game', bootLoadError)) console.warn('Autosave is corrupt; starting a new game', bootLoadError);
     } else if (slot.status === 'ok') {
       try {
-        return { game: await Game.deserializeAsync(slot.data), restored: true, scenario: false, bootLoadError: null };
+        return { game: await Game.deserializeAsync(slot.data), restored: true, bootLoadError: null };
       } catch (err) {
         bootLoadError = err;
         if (!logger.warn('boot', 'Autosave could not be loaded; starting a new game', err)) console.warn('Autosave could not be loaded; starting a new game', err);
@@ -105,7 +102,7 @@ async function initialGame() {
   // first boot / no autosave: the remembered play style (default 'city' = city systems on, see newGamePrefs.js)
   const settings = playStyleSettings(loadPlayStyle());
   const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
-  return { game: Game.create(opts), restored: false, scenario: false, bootLoadError };
+  return { game: Game.create(opts), restored: false, bootLoadError };
 }
 
 /** Autosave; warns once per session when the browser storage quota is exceeded. */
@@ -223,17 +220,25 @@ async function main() {
   setCargoColors(cargoColorMap());
   installAudioUnlock();
 
-  const { game, restored, scenario, bootLoadError } = await initialGame();
+  const { game, restored, bootLoadError, scenario: fromUrl } = await initialGame();
   window.__game = game;
   const renderer = new Renderer(canvas, game);
   renderer.resize();
   const minimap = new Minimap(/** @type {HTMLCanvasElement} */ ($('minimap')), renderer);
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });
   app.simPool = createSimWorkerPool();
+  addTelemetrySource('simPool', () => app.simPool && app.simPool.getStats()); // worker pool panel data, in telemetry
+  addTelemetrySource('vehicles', () => {
+    const st = app.game && app.game.state;
+    if (!st) return null;
+    const c = countVehicles(st.vehicles);
+    return { ...c, scenario: st.scenario || null, tick: st.tick, date: st.date ? { ...st.date } : null };
+  }); // vehicle census for the server log (one pass, counts only)
+  const workerOffload = createWorkerOffload();
+  app.workerOffload = workerOffload;
   const countCompletedGoals = (st) => {
-    const scenDone = goalSnapshot(st).completed || 0;
     const randDone = st?.randomGoals?.done?.length || 0;
-    return scenDone + randDone;
+    return randDone;
   };
   const supplyMilestoneTier = (st) => {
     const vals = Object.values(st?.supplyChain?.totalProduced || {});
@@ -253,6 +258,8 @@ async function main() {
     supplyTier: supplyMilestoneTier(game.state),
   };
   const cityHud = createCityHud(app, $('viewport'));
+  const toolActionBar = createToolActionBar($('viewport'), app);
+  const lensDock = createLensDock($('viewport'), app);
   app.commandPalette = createCommandPalette(app, document.body);
   app.quickStart = createQuickStartGuide(app, $('viewport'));
   window.addEventListener('keydown', (e) => {
@@ -279,12 +286,20 @@ async function main() {
   wireMinimapToggle($('minimap-wrap'), $('minimap-toggle'));
   app.centerOnInterest();
   initPack(renderer);
-  if (scenario) app.announceScenario(game);
-  if (scenario) maybeOpenGoals(app, game);
 
   applyA11y();
   const toolbar = createToolbar($('toolbar'), app);
   const statusbar = createStatusbar($('statusbar'), app);
+  const simBehindEl = document.createElement('button');
+  simBehindEl.type = 'button';
+  simBehindEl.className = 'sb-mode';
+  simBehindEl.dataset.sb = 'simBehind';
+  simBehindEl.hidden = true;
+  simBehindEl.style.color = '#fbbf24';
+  simBehindEl.style.background = 'rgba(245,158,11,0.16)';
+  simBehindEl.style.borderColor = 'rgba(245,158,11,0.45)';
+  simBehindEl.addEventListener('click', () => app.open('simWorkers'));
+  $('statusbar')?.appendChild(simBehindEl);
   app.ui.refreshToolbar = toolbar.refresh;
   app.ui.updateHint = () => {
     const t = app.tool;
@@ -341,34 +356,27 @@ async function main() {
   const input = setupInput(app, canvas, shortcuts);
 
   let lastWin = 0, lastStatus = 0, lastSel = 0;
-  startLoop({
+  const loop = startLoop({
     getGame: () => app.game,
     getSpeed: () => app.effectiveSpeed(),
+    maxSimMs: 30,
+    onFrameError: (err) => reportError(err, 'frame'), // telemetry: render errors reach the host automatically
     onError: (err) => {
+      reportError(err, 'simulation');
       if (!logger.error('simulation', 'Simulation error', err)) console.error('Simulation error', err);
       app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
     },
     frame(dt, now) {
       input.update(dt);
       app.updateFollow();
-      const envOverlayOn = Boolean(renderer.overlay?.environment);
-      const envInterval = envOverlayOn ? 24 : 48;
-      const envRelevant = envOverlayOn || Boolean(app.game.state.cityBuildings?.length);
-      if (envRelevant && app.simPool && !app.simCache.envBusy && isSimCacheDue(app.game.state.tick, app.simCache.envTick, envInterval)) {
-        app.simCache.envBusy = true;
-        const targetState = app.game.state;
-        const targetTick = targetState.tick;
-        app.simPool.computeEnvironmentParallel(targetState).then((envMap) => {
-          if (envMap) {
-            setCachedEnvMap(targetState, envMap, targetTick);
-            if (renderer.overlay) renderer.overlay.envMap = envMap;
-          }
-          app.simCache.envTick = targetTick;
-        }).catch(() => {}).finally(() => { app.simCache.envBusy = false; });
-      }
+      workerOffload.step(app, renderer, now, isSimCacheDue);
+      const tRender = performance.now();
       renderer.render(dt);
+      recordFrame(renderer.perfFrame, performance.now() - tRender); // frontend telemetry (telemetry/perf.js)
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
+      toolActionBar.update();
+      lensDock.update();
       minimap.draw(now);
       if (now - app.simCache.hudAt >= 250) {
         app.simCache.hudAt = now;
@@ -408,23 +416,36 @@ async function main() {
           }
         }
       }
-      if (now - lastStatus > STATUS_REFRESH_MS) { statusbar.update(); lastStatus = now; }
+      if (now - lastStatus > STATUS_REFRESH_MS) {
+        statusbar.update();
+        const st = loop.stats;
+        const showBehind = Boolean(st.behind && st.targetTps > 0);
+        simBehindEl.hidden = !showBehind;
+        if (showBehind) {
+          simBehindEl.textContent = `Simulation behind: ${st.tps}/${st.targetTps} ticks/s`;
+          simBehindEl.title = `Simulation capped at ${st.simMsAvg} ms/frame to keep UI smooth (${st.behindPct}% of ${st.targetTps} tps target). Click to open Workers monitor.`;
+        }
+        lastStatus = now;
+      }
       if (now - lastWin > WINDOW_REFRESH_MS) { app.wm.updateAll(); lastWin = now; }
       if (now - lastSel > 1000) { app.refreshSelectionCatchment(); lastSel = now; }
     },
   });
+  app.loopStats = loop.stats;
+  window.__loopStats = loop.stats;
+  addTelemetrySource('loop', () => ({ ...loop.stats }));
 
   window.addEventListener('beforeunload', () => { if (!app.game.state.editor && !autosaveSlotLocked()) saveToSlot('autosave', app.game); });
   /** Keep floating windows on-screen after rotation / resize (landscape phones). */
   const clampWindows = () => app.wm.clampAll();
   window.addEventListener('resize', clampWindows);
   window.addEventListener('orientationchange', () => setTimeout(clampWindows, 60));
-  if (scenario) { /* scenario toast shown above */ }
-  else if (restored) {
+  if (restored) {
     // F11: a restored autosave opens the title menu like a plain boot; Continue resumes the running game (no reload)
     if (shouldShowTitle()) openTitleMenu(app, { loaded: true });
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');
   }
+  else if (fromUrl) app.toast('Stress world ready: ' + game.state.vehicles.length + ' vehicles', 'good');
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
   else {
     // First run: a compact getting-started hint instead of the old full-height How-to-play
@@ -435,13 +456,13 @@ async function main() {
 }
 
 /**
- * Title menu on a plain boot. Not with `?scenario=` or `?notitle=1`; under automation (navigator.webdriver)
+ * Title menu on a plain boot. Not with `?notitle=1`; under automation (navigator.webdriver)
  * only with `?title=1`, so existing e2e scripts keep their map + How-to-play boot.
  * @returns {boolean}
  */
 function shouldShowTitle() {
   const q = new URLSearchParams(location.search);
-  if (q.get('scenario') || q.get('notitle') === '1') return false;
+  if (q.get('notitle') === '1') return false;
   if (q.get('title') === '1') return true;
   return !navigator.webdriver;
 }

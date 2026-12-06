@@ -38,11 +38,11 @@ export function computeBarred(state) {
   };
   for (const v of state.vehicles) {
     if (v.kind !== 'train' || v.state === 'depot') continue;
+    mark(v.tx, v.ty);
     const h = v.history;
     if (h) for (let k = 0; k < h.length; k++) mark(h[k].x, h[k].y);
-    else mark(v.tx, v.ty);
     const p = v.path;
-    if (p && v.state === 'running') {
+    if (p && (v.state === 'running' || v.state === 'broken')) {
       for (let k = v.pathIndex + 1; k <= v.pathIndex + 2 && k < p.length; k++) mark(p[k].x, p[k].y);
     }
   }

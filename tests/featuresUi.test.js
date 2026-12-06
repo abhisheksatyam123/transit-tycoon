@@ -3,8 +3,8 @@
  * The suite preloads every flag ON (tests/setup/allFeatures.js); each test here switches flags off and
  * restores all of them to on afterwards.
  */
-import { test, expect, describe, afterEach } from 'bun:test';
-import { setFeatures, DEFAULT_FEATURES } from '../js/config/features.js';
+import { test, expect, describe, beforeAll, afterEach } from 'bun:test';
+import { currentFeatures, setFeatures, DEFAULT_FEATURES } from '../js/config/features.js';
 import { featureItemShown } from '../js/ui/featureUi.js';
 import { TOOL_BUTTONS, TOOL_GROUPS, TOP_TOOLS, toolShownForSettings } from '../js/ui/toolbar.js';
 import { MINIMAP_LENSES, visibleMinimapLenses } from '../js/ui/minimapLenses.js';
@@ -22,7 +22,9 @@ const METRO_IDS = ['metro', 'win:metro', 'toggle:metroOverlay', 'metroOverlay', 
 const CAR_IDS = []; // private-car items were removed with the private-car simulation
 const CAR_SETTINGS = []; // private-car settings were removed
 
-afterEach(() => setFeatures(ALL_ON));
+let saved;
+beforeAll(() => { saved = currentFeatures(); });
+afterEach(() => setFeatures(saved));
 
 describe('featureItemShown', () => {
   test('tram and metro items are hidden while their flag is off', () => {

@@ -2,8 +2,8 @@
  * Terrain heights, OpenTTD vertex model (landscape.cpp: one height per tile = its N corner).
  * Vertex (cx,cy) is the N corner of tile (cx,cy); the E/S/W corners of tile (x,y) are the N corners
  * of tiles (x+1,y), (x+1,y+1), (x,y+1). So tile (x,y) corners are [h(x,y), h(x+1,y), h(x+1,y+1), h(x,y+1)]
- * in screen order [N,E,S,W]. A vertex touching any water tile is at sea level 0, so water stays flat
- * and land next to water gets a shore slope. Out-of-map vertices clamp to the edge tile.
+ * in screen order [N,E,S,W]. A vertex touching any water tile is at its water level (waterH ?? 0),
+ * so water stays flat and land next to water gets a shore slope. Out-of-map vertices clamp to the edge tile.
  * Rendering only; the simulation is untouched.
  *
  * Screen: tile (x,y) top corner N = (x,y) screen top, E = (x+1,y) right, S bottom, W left.
@@ -79,18 +79,23 @@ export class Heights {
     const { W, H, cw, data } = this;
     const tiles = this.map.tiles;
     let water = false;
-    for (let dy = -1; dy <= 0 && !water; dy++) {
+    let waterH = Infinity;
+    for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
         const x = cx + dx, y = cy + dy;
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         const u = tiles[y * W + x];
         if (u.terrain !== 'water') continue;
-        if (!u.river && !u.canal) { water = true; break; } // flowing rivers (tile.river) keep the terrain vertex heights
+        if (!u.river && !u.canal) { // flowing rivers (tile.river) keep the terrain vertex heights
+          water = true;
+          const h = u.waterH ?? 0;
+          if (h < waterH) waterH = h;
+        }
       }
     }
     const t = tiles[clamp(cy, 0, H - 1) * W + clamp(cx, 0, W - 1)];
-    // sea and lakes sit at sea level 0; flowing rivers follow the terrain (drawn as sloped water)
-    data[cy * cw + cx] = water ? 0 : t.height;
+    // sea sits at 0 and lakes sit at waterH; flowing rivers follow the terrain (drawn as sloped water)
+    data[cy * cw + cx] = water ? waterH : t.height;
   }
 
   /**
@@ -144,14 +149,21 @@ export class Heights {
    * @param {number} fy
    * @returns {number} height in levels (>= 0)
    */
-  surfaceH(fx, fy) {
+  surfaceH(fx, fy, layer = null) {
     const x = clamp(Math.floor(fx + 0.5), 0, this.W - 1);
     const y = clamp(Math.floor(fy + 0.5), 0, this.H - 1);
     const t = this.map.tiles[y * this.W + x];
-    if (t && t.bridgeDeck !== undefined) return t.bridgeDeck; // deck height for vehicles on it (also over track)
-    if (t && t.aqueduct && t.aqueduct.role === 'deck') return t.aqueduct.level;
     const u = clamp(fx - x, -0.5, 0.5);
     const v = clamp(fy - y, -0.5, 0.5);
+    const underOverpass = !!(t && t.overBridge && layer && t.overBridge !== layer);
+    if (!underOverpass && t && t.bridgeRamp) {
+      // RCT-style sloped bridge ramp: smoothly interpolate height along travel direction (0=N, 1=E, 2=S, 3=W)
+      const { dir, fromH, toH } = t.bridgeRamp;
+      const frac = dir === 0 ? (0.5 - v) : dir === 1 ? (u + 0.5) : dir === 2 ? (v + 0.5) : (0.5 - u);
+      return fromH + (toH - fromH) * clamp(frac, 0, 1);
+    }
+    if (!underOverpass && t && t.bridgeDeck !== undefined) return t.bridgeDeck; // deck height for vehicles on it (also over track)
+    if (t && t.aqueduct && t.aqueduct.role === 'deck') return t.aqueduct.level;
     const hN = this.cornerH(x, y), hE = this.cornerH(x + 1, y);
     const hS = this.cornerH(x + 1, y + 1), hW = this.cornerH(x, y + 1);
     if (smoothSlopes()) { // bilinear, matching drawSloped's smooth surface (vector ground)

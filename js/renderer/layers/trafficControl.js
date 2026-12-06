@@ -1,12 +1,14 @@
 /**
  * Trafficity visual layer (render-only): draws live red/green traffic-light heads on controlled
- * junctions and landscaped circular islands inside 3x3 roundabouts.
+ * junctions, yellow diagonal-hatched Keep-Clear junction boxes, spiral roundabout lane dividers,
+ * and landscaped circular islands inside 3x3 roundabouts.
  */
 import { tileToScreen, TILE_H } from '../iso.js';
 import { getSignalPhase } from '../../simulation/trafficSignals.js';
 
 /**
- * Draw traffic lights and roundabout center islands within the visible tile range.
+ * Draw traffic lights, keep-clear junction boxes, spiral roundabout dividers,
+ * and roundabout center islands within the visible tile range.
  * @param {CanvasRenderingContext2D} ctx
  * @param {any} game
  * @param {any} heights
@@ -25,10 +27,54 @@ export function drawTrafficControl(ctx, game, heights, range) {
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) {
       const t = map.tiles[y * W + x];
-      if (!t.trafficControl && !t.roundaboutIsland) continue;
+      if (!t.trafficControl && !t.roundaboutIsland && !t.keepClear && !t.spiralRoundabout) continue;
       const h = heights && typeof heights.tileH === 'function' ? heights.tileH(x, y) : (t.height || 0);
       const p = tileToScreen(x, y, h);
       const cx = p.x, cy = p.y + TILE_H / 2;
+
+      if (t.keepClear === 1) {
+        // Crisp yellow diagonal-hatched "Keep Clear" junction box inside the tile diamond
+        const rx = 15, ry = 7.5;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - ry);
+        ctx.lineTo(cx + rx, cy);
+        ctx.lineTo(cx, cy + ry);
+        ctx.lineTo(cx - rx, cy);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (let o = -12; o <= 12; o += 6) {
+          ctx.moveTo(cx - rx + o, cy - ry);
+          ctx.lineTo(cx + rx + o, cy + ry);
+          ctx.moveTo(cx - rx + o, cy + ry);
+          ctx.lineTo(cx + rx + o, cy - ry);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (t.spiralRoundabout === 1) {
+        // Subtle white dashed circular lane-divider arcs for spiral/turbo roundabouts
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248, 250, 252, 0.65)';
+        ctx.lineWidth = 1.25;
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 12, 6, 0, 0.15 * Math.PI, 1.35 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 8, 4, 0, 1.1 * Math.PI, 2.2 * Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (t.roundaboutIsland) {
         // Landscaped rotary center plaza

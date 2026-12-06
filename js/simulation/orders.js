@@ -23,7 +23,6 @@ import { recordTownDelivery } from './townGrowth.js';
 import { onStationSupplyDelivery } from './supplyFreightBridge.js';
 import { vehicleModel } from './vehicles.js';
 import { notify } from './news.js';
-import { noteDelivery } from './goals.js';
 import { noteContractDelivery } from './contracts.js';
 import { subsidyMultiplier } from './subsidies.js';
 import { getCityEventMultipliers } from './cityEvents.js';
@@ -505,7 +504,6 @@ function deliverLoad(ctx, v, st) {
   if (st.ownerId != null) st.delivered = 1; // rival stations only (player stations never use it); OL StationFlags::flag_8 (VehicleHead.cpp:3134): lifts the rival rating override
   const acceptingInd = creditDelivery(state, st, v.cargoId, load.amount);
   noteFirstDelivery(ctx, state, st, v.cargoId, acceptingInd);
-  noteDelivery(state, v.cargoId, load.amount, v.id, v.ownerId);
   noteContractDelivery(ctx, v.cargoId, load.amount, st, v.ownerId);
   const amount = load.amount;
   load.amount = 0;

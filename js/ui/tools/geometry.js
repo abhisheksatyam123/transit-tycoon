@@ -76,3 +76,20 @@ export const DIR_NAMES = { 1: 'N', 2: 'E', 4: 'S', 8: 'W' };
 
 /** Next direction clockwise. */
 export const NEXT_DIR = { 1: 2, 2: 4, 4: 8, 8: 1 };
+
+/**
+ * Square terraform brush of `size` tiles centred on `tile` (even sizes extend one tile further
+ * toward +x/+y), clamped to the map. Returns a rect {x0,y0,x1,y1}.
+ * @param {{x:number,y:number}} tile
+ * @param {number} size 1..8
+ * @param {{width:number,height:number}} map
+ */
+export function brushRect(tile, size, map) {
+  const n = Math.max(1, Math.min(8, Math.floor(size) || 1));
+  const lo = Math.floor((n - 1) / 2);
+  const x0 = tile.x - lo, y0 = tile.y - lo;
+  return {
+    x0: Math.max(0, x0), y0: Math.max(0, y0),
+    x1: Math.min(map.width - 1, x0 + n - 1), y1: Math.min(map.height - 1, y0 + n - 1),
+  };
+}

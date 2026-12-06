@@ -3,6 +3,7 @@ import { flatGame } from './helpers.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
 import { catchmentTiles, STATION_SPREAD } from '../js/simulation/stations.js';
 import { availableStyles, styleAvailable, tileRadius, STATION_STYLES } from '../js/config/stationTypes.js';
+import { getNet, invalidateNet } from '../js/renderer/net/index.js';
 
 describe('station types and spread', () => {
   test('default style is available every year and keeps today radius and cost', () => {
@@ -107,6 +108,27 @@ describe('station types and spread', () => {
       const ids = STATION_STYLES[kind].map((s) => s.id);
       expect(ids[0]).toBe('standard');
       expect(new Set(ids).size).toBe(ids.length);
+    }
+  });
+
+  test('station end tiles auto-connect to adjacent rail and keep straight lead-in away from neighbour platform', () => {
+    const g = flatGame();
+    // Pre-build tracks exiting East from platform rows y=24,25 then curving north
+    expect(g.buildRail(13, 24, 15, 24).ok).toBe(true);
+    expect(g.buildRail(15, 24, 15, 20).ok).toBe(true);
+    expect(g.buildRailStation(10, 24, 'x', 3, { platforms: 2, player: true }).ok).toBe(true);
+    // Station East end at (12,24) must have connected to (13,24)
+    expect(g.tile(12, 24).rail & 2).toBe(2);
+    expect(g.tile(13, 24).rail & 8).toBe(8);
+    // Curved exit spline from (13,24) to (15,20) must keep its platform-side lead inside y in [23.9, 24.1]
+    invalidateNet(g.state.map);
+    const rnet = getNet(g.state.map, 'rail');
+    const edge = rnet.edges.find((e) => e.tiles.some((ti) => ti === 24 * g.state.map.width + 13));
+    expect(edge).toBeTruthy();
+    for (let k = 0; k < edge.pts.length; k += 2) {
+      if (edge.pts[k] < 13.0) {
+        expect(Math.abs(edge.pts[k + 1] - 24)).toBeLessThan(0.15);
+      }
     }
   });
 });

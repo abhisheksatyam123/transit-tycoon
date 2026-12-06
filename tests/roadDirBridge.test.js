@@ -90,13 +90,22 @@ describe('bridge error tiles (badTiles)', () => {
     expect(plan.badTiles).toEqual([{ x: 32, y: 20 }]);
   });
 
-  test('height mismatch: both heads are bad', () => {
+  test('height mismatch of 2 levels: both heads are bad', () => {
+    const g = valley(31, 33, 20, 1, 3);
+    g.tile(34, 20).height = 5;
+    const res = g.buildRail(30, 20, 34, 20, { bridge: true });
+    expect(res.ok).toBe(false);
+    expect(res.error).toMatch(/one height level apart/);
+    expect(res.badTiles).toEqual([{ x: 30, y: 20 }, { x: 34, y: 20 }]);
+  });
+
+  test('height mismatch of 1 level: succeeds and levels the higher head', () => {
     const g = valley(31, 33, 20, 1, 3);
     g.tile(34, 20).height = 4;
     const res = g.buildRail(30, 20, 34, 20, { bridge: true });
-    expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/same height/);
-    expect(res.badTiles).toEqual([{ x: 30, y: 20 }, { x: 34, y: 20 }]);
+    expect(res.ok).toBe(true);
+    expect(g.tile(34, 20).height).toBe(3);
+    expect(g.tile(30, 20).height).toBe(3);
   });
 
   test('too long: tiles beyond the max', () => {

@@ -2,7 +2,7 @@
 // bridge parapets); classic style and the no-SVG fallback keep the pack sprites.
 import { test, expect, describe } from 'bun:test';
 import { roadNodeRoute } from '../js/renderer/layers/transport.js';
-import { svgJunctionSprite, junctionItems, roadBands } from '../js/renderer/svg/roadSvg.js';
+import { svgJunctionSprite, junctionItems, roadBands } from '../js/renderer/svg/infrastructure/roadSvg.js';
 
 const LAND = { road: 6, terrain: 'land' };
 const WATER = { road: 6, terrain: 'water' };

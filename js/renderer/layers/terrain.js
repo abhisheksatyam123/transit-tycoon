@@ -16,7 +16,7 @@ import { tropicActive, drawTropicDesert } from '../pack/tropic.js';
 import { toylandActive, drawToylandGround } from '../pack/toyland.js';
 import { tropicZoneAt } from '../../simulation/climate.js';
 import { drawCanalPack, drawRiverPack, drawRiverBanks, extraActive, RIVER_BANKS, RIVER_INSET } from '../pack/extra.js';
-import { drawVectorGround, groundSvgReady } from '../svg/groundSvg.js';
+import { drawVectorGround, groundSvgReady } from '../svg/infrastructure/groundSvg.js';
 
 /** flat corner heights (river/shore helpers) */
 const flat = (c) => c[0] === c[1] && c[1] === c[2] && c[2] === c[3];
@@ -87,12 +87,14 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
   const k = KIND_INDEX[tile.terrain] ?? 0;
   // canal and lock water (tile.canal) follows the terrain heights too (a lock tile is a slope): procedural water
   const flowing = !!(tile.river || tile.canal);
+  const lakeH = k === 5 && !flowing && typeof tile.waterH === 'number' && tile.waterH > 0 ? tile.waterH : 0;
+  const wc = lakeH ? [lakeH, lakeH, lakeH, lakeH] : c;
   // vector ground style (svg/groundSvg.js): one continuous meadow/water field with corner-interpolated
   // lighting; takes over the whole ground (packs, arctic/tropic/toyland decorations) while active
   if (groundSvgReady()) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
     // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
-    if (drawVectorGround(ctx, map, x, y, sx, sy, c, heights, arcticState.on)) {
+    if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on)) {
       if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock ?? null);
       if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
       return;
@@ -124,7 +126,13 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
     return;
   }
   if (packActive() && k === 5 && !flowing) { // water: OpenGFX flat water tile 4061 (water_land.h SPR_FLAT_WATER_TILE)
-    if (drawOgfxGround(ctx, 'water', hash, sx, sy, c)) return;
+    if (drawOgfxGround(ctx, 'water', hash, sx, sy, wc)) {
+      if (lakeH) {
+        drawShore(ctx, map, x, y, sx, sy, wc);
+        if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
+      }
+      return;
+    }
   } else if (packActive() && k === 5 && tile.river && !tile.canal && !flat(c) && drawRiverSlopeFallback(ctx, sx, sy, c)) {
     // WB: sloped river tile with no rapids sprite: flat diamond in the averaged 4061 colour, so it matches the OGFX water
     if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
@@ -140,7 +148,7 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
     // sloped coast tiles only, which our flat-water vertex model does not produce (pack/water.js unused).
     if (drawOgfxGround(ctx, tile.terrain, hash, sx, sy, c)) { drawCliffWalls(ctx, map, x, y, sx, sy, tile); return; }
   }
-  if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+  if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
   if (k === 5) {
     const f = ((frame >> 3) + (hash & 7)) % WATER_FRAMES;
     const i = f * TERRAIN_VARIANTS + (hash % TERRAIN_VARIANTS);
@@ -158,8 +166,8 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
       } else drawSloped(ctx, water, sx, sy, c); // all-water neighbours: no clip, so no anti-aliased seam
       if (!drawRiverBanks(ctx, map, x, y, sx, sy, c)) drawShore(ctx, map, x, y, sx, sy, c);
     } else {
-      drawSloped(ctx, water, sx, sy, c);
-      drawShore(ctx, map, x, y, sx, sy, c);
+      drawSloped(ctx, water, sx, sy, wc);
+      drawShore(ctx, map, x, y, sx, sy, wc);
     }
     if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock);
   } else {
@@ -180,12 +188,13 @@ function drawCliffWalls(ctx, map, x, y, sx, sy, tile) {
   const W = map.width, H = map.height, t = map.tiles;
   const h = tile.height;
   if (h < CLIFF_WALL_STEP || tile.terrain === 'water') return;
+  const nbrH = (u) => (u.terrain === 'water' && !u.river && !u.canal && typeof u.waterH === 'number' && u.waterH > 0 ? u.waterH : u.height);
   if (y + 1 < H) {
-    const d = h - t[(y + 1) * W + x].height;
+    const d = h - nbrH(t[(y + 1) * W + x]);
     if (d >= CLIFF_WALL_STEP) blit(ctx, cliffFace(tile.terrain, 'sw', d), sx, sy - S * h);
   }
   if (x + 1 < W) {
-    const d = h - t[y * W + x + 1].height;
+    const d = h - nbrH(t[y * W + x + 1]);
     if (d >= CLIFF_WALL_STEP) blit(ctx, cliffFace(tile.terrain, 'se', d), sx, sy - S * h);
   }
 }

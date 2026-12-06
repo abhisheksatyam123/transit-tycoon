@@ -5,7 +5,7 @@ import {
   carScene, busScene, trolleyScene, tramScene, truckScene, vehicleScene, engineScene, metroScene, wagonScene,
   truckBodyFor, semiSectionScene,
   vectorCarSprite, vectorVehicleSprite, vehicleStyle, setVehicleStyle, vehicleSvgReady,
-} from '../js/renderer/svg/vehicleSvg.js';
+} from '../js/renderer/svg/vehicles/vehicleSvg.js';
 import { CAR_TYPES, CAR_PALETTE } from '../js/renderer/sprites/cars.js';
 import { setCargoColorMap } from '../js/renderer/sprites/cargoColors.js';
 import { ALL_VEHICLE_MODELS } from '../js/config/vehicles.js';

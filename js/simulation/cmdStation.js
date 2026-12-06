@@ -10,12 +10,14 @@ import { companyById, stampOwner, ownerMismatch, RIVAL_OWNED } from './owner.js'
 import { straightAxis } from './network.js';
 import { ERR, clearingCost, clearTerrain, coordsOk, checkMoney, canAddBits, objectError } from './trackRules.js';
 import { createStation, adjacentStations, spreadOk, refreshKinds, recomputeAcceptance } from './stations.js';
+import { levelThenBuild } from './levelFootprint.js';
 import { DEFAULT_STYLE, styleAvailable, styleById } from '../config/stationTypes.js';
 import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
 import { featureOn } from '../config/features.js';
+import { steepRefused, STEEP_ERR } from './steep.js';
 import { invalidateBlocks } from './signals.js';
 import { deleteOrdersMatching } from './condOrders.js';
 import { extraEngineCount } from './consistEngines.js';
@@ -94,8 +96,10 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
       tiles.push(axis === 'x' ? { x: x + i, y: y + p } : { x: x + p, y: y + i });
     }
   }
+  if (opts.levelGround) return levelThenBuild(ctx, tiles, opts, (c, o) => buildRailStation(c, x, y, axis, length, o)); // levelFootprint.js
   const last = tiles[tiles.length - 1];
   if (!coordsOk(map, x, y, last.x, last.y)) return { ok: false, error: ERR.bounds };
+  if (steepRefused(map, tiles)) return { ok: false, error: STEEP_ERR };
   const refused = refusalAt(state, x, y, opts.owner ?? null);
   if (refused) return { ok: false, error: refused };
   let cost = 0;
@@ -131,7 +135,23 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     const t = map.tiles[p.y * map.width + p.x];
     clearTerrain(t);
     const idx = i % length;
-    t.rail = (t.rail | stationTileBits(axis, idx, length)) & 0xf;
+    let bits = stationTileBits(axis, idx, length);
+    const [negBit, posBit, dx, dy] = axis === 'x' ? [8, 2, 1, 0] : [1, 4, 0, 1];
+    if (idx === 0) {
+      const nt = getTile(map, p.x - dx, p.y - dy);
+      if (nt && nt.rail && !nt.building && (nt.trk | 0) === trk && ((nt.rail & posBit) || nt.rail === negBit)) {
+        bits |= negBit;
+        nt.rail = (nt.rail | posBit) & 0xf;
+      }
+    }
+    if (idx === length - 1) {
+      const nt = getTile(map, p.x + dx, p.y + dy);
+      if (nt && nt.rail && !nt.building && (nt.trk | 0) === trk && ((nt.rail & negBit) || nt.rail === posBit)) {
+        bits |= posBit;
+        nt.rail = (nt.rail | negBit) & 0xf;
+      }
+    }
+    t.rail = (t.rail | bits) & 0xf;
     if (trk) t.trk = trk; // monorail / maglev platform (lazy field; absent = plain rail)
     delete t.signal; // a signal cannot stay on a station tile
     t.building = { type: 'station', stationId: st.id, kind: 'rail', axis };
@@ -178,10 +198,9 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
   const map = state.map;
   if (kind !== 'bus' && kind !== 'truck' && kind !== 'tram') return { ok: false, error: 'Invalid stop kind' };
-  // Moscow 'transit' variant: no trams
-  if (kind === 'tram' && state.scenarioVariant === 'transit') return { ok: false, error: 'Trams are disabled in this scenario' };
   if (kind === 'tram' && !featureOn('trams')) return { ok: false, error: 'Trams are disabled' };
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
+  if (steepRefused(map, [{ x, y }])) return { ok: false, error: STEEP_ERR };
   const refused = refusalAt(state, x, y, opts.owner ?? null);
   if (refused) return { ok: false, error: refused };
   const t = getTile(map, x, y);
@@ -274,6 +293,7 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   if (kind !== 'rail' && kind !== 'road') return { ok: false, error: 'Invalid depot kind' };
   if (![1, 2, 4, 8].includes(dir)) return { ok: false, error: 'Invalid direction' };
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
+  if (steepRefused(map, [{ x, y }])) return { ok: false, error: STEEP_ERR };
   const t = getTile(map, x, y);
   if (t.terrain === 'water') return { ok: false, error: ERR.water };
   if (objectError(t)) return { ok: false, error: objectError(t) };

@@ -7,6 +7,7 @@
  */
 import { CITY_BUILDING_BY_ID, rotatedFootprint } from '../config/cityBuildings.js';
 import { inBounds, getTile } from './map.js';
+import { levelThenBuild } from './levelFootprint.js';
 import { objectBlocks } from './trackRules.js';
 import { spend } from './economy.js';
 import { constructionTotal } from './prices.js';
@@ -179,7 +180,7 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
     }
   }
 
-  if (!error && minH !== Infinity && (maxH - minH) > 1) {
+  if (!error && minH !== Infinity && (maxH - minH) > 1 && !(opts && opts.levelGround)) {
     error = 'Terrain slope too steep across footprint';
   }
 
@@ -256,6 +257,21 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
  * @returns {{ok:boolean, error?:string, id:number|null, cost:number, tiles:{x:number,y:number}[], building:object|null, suitability:string}}
  */
 export function placeCityBuilding(state, company, buildingId, cx, cy, rot = 0, opts = {}) {
+  if (opts && opts.levelGround) {
+    // level the footprint to one height first (levelFootprint.js), one action: refused -> ground untouched.
+    // opts.dryRun prices it (level + building) without changing anything.
+    const v0 = validateBuildingPlacement(state, buildingId, cx, cy, rot, { ...opts, skipEnv: true });
+    if (!v0.ok) return { ok: false, error: v0.error, id: null, cost: 0, tiles: v0.tiles, building: null, suitability: v0.suitability };
+    const res = levelThenBuild({ state }, v0.tiles, opts, (c, o) => {
+      const co = !company ? company : company === state.company ? c.state.company : ((c.state.companies || []).find((k) => k.id === company.id) || company);
+      return placeCityBuildingCore(c.state, co, buildingId, cx, cy, rot, o);
+    });
+    return res.ok || res.id !== undefined ? res : { ...res, id: null, cost: 0, tiles: v0.tiles, building: null, suitability: v0.suitability };
+  }
+  return placeCityBuildingCore(state, company, buildingId, cx, cy, rot, opts);
+}
+
+function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts = {}) {
   const v = validateBuildingPlacement(state, buildingId, cx, cy, rot, opts);
   if (!v.ok) {
     return {

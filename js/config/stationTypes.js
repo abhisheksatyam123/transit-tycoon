@@ -15,6 +15,7 @@ export const STATION_STYLES = {
     { id: 'standard', name: 'Standard platform', designed: 0, obsolete: null, costFactor: 1, catchBonus: 0, tint: null },
     { id: 'wooden', name: 'Wooden halt', designed: 1900, obsolete: 1960, costFactor: 0.6, catchBonus: 0, tint: '#8a5a2b' },
     { id: 'brick', name: 'Brick station', designed: 1930, obsolete: null, costFactor: 1.2, catchBonus: 0, tint: '#9b3d2e' },
+    { id: 'shed', name: 'Train shed', designed: 1925, obsolete: null, costFactor: 1.5, catchBonus: 1, tint: '#334155' },
     { id: 'modern', name: 'Modern concrete', designed: 1965, obsolete: null, costFactor: 1.8, catchBonus: 1, tint: '#9aa3ad' },
   ],
   bus: [

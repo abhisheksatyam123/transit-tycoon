@@ -6,8 +6,6 @@ import { makeSprite, texRng, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
 import { HOUSE_COLOURS, shade } from '../palette.js';
 import { box, gableRoof, quad, windows, tree } from './shapes.js';
-import { historic, stalinka, khrushchyovka } from './housesMoscow.js';
-import { panel, modern, glass, cottage, industrial, warehouse, mall } from './housesModern.js';
 
 const cache = new SpriteCache();
 const TALL = 110;
@@ -70,29 +68,15 @@ const LEVELS = [
   },
 ];
 
-/** Moscow building styles (index = style id used in cache keys; 0 = none/generic). */
-export const STYLES = ['', 'historic', 'stalinka', 'khrushchyovka', 'panel', 'modern', 'glass', 'cottage', 'industrial', 'warehouse', 'mall'];
-const STYLE_DRAW = [null, historic, stalinka, khrushchyovka, panel, modern, glass, cottage, industrial, warehouse, mall];
-/** Sprite height above the ground for Moscow styles (tall towers and spires). */
-const STYLE_TALL = 150;
-
 /**
  * House sprite.
  * @param {number} level 1..4
  * @param {number} variant
- * @param {string} [style] one of STYLES; absent or unknown = generic level drawing
  * @returns {import('./canvas.js').Sprite}
  */
-export function houseSprite(level, variant, style) {
+export function houseSprite(level, variant) {
   const lv = Math.max(1, Math.min(4, level | 0));
   const v = Math.abs(variant | 0) % 16;
-  const si = STYLES.indexOf(style || '');
-  if (si > 0) {
-    return cache.get(`s:${si * 64 + lv * 16 + v}`, () => makeSprite(TILE_W, TILE_H + STYLE_TALL, HALF_W, HALF_H + STYLE_TALL, (ctx) => {
-      const r = texRng(si * 977 + lv * 101 + v * 7);
-      STYLE_DRAW[si](ctx, lv, v, r);
-    }));
-  }
   return cache.get(`h:${lv}:${v}`, () => makeSprite(TILE_W, TILE_H + TALL, HALF_W, HALF_H + TALL, (ctx) => {
     const r = texRng(lv * 101 + v * 7);
     const colours = HOUSE_COLOURS[v % HOUSE_COLOURS.length];

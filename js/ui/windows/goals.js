@@ -43,7 +43,7 @@ export function openGoals(app) {
         updateObjective();
         const snap = app.game.goals();
         if (!snap.total || !snap.goals.length) {
-          setText(head, 'Goals are set for scenario maps (e.g. Moscow). This is a random world: play freely.');
+          setText(head, 'No goals are set for this map: play freely.');
           clear(list);
           return;
         }

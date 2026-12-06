@@ -1,5 +1,0 @@
-features {"privateCars":false,"metro":false,"trams":false} buildMs 3785
-vehicles 30 {"road":24,"aircraft":3,"ship":2,"train":1}
-metro lines 0 tiles tunnel 0 metro-flag 0 tram 0
-townTraffic false stored false
-after 30 days cars 0 vehicles running 29 money 3688653

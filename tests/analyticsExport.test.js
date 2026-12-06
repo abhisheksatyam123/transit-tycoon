@@ -17,7 +17,7 @@ import { recordCityAnalyticsSample } from '../js/simulation/cityAnalytics.js';
 
 function makePopulatedState() {
   const state = {
-    scenario: 'moscow',
+    scenario: 'custom',
     tick: 240,
     date: { year: 2026, month: 2, day: 15 },
     company: {
@@ -177,7 +177,7 @@ describe('analyticsExport', () => {
 
     // Top-level schema keys
     expect(report.version).toBe(1);
-    expect(report.scenario).toBe('moscow');
+    expect(report.scenario).toBe('custom');
     expect(report.tick).toBe(240);
     expect(report.date).toEqual({ year: 2026, month: 1, day: 1 });
 

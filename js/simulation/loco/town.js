@@ -3,7 +3,7 @@
  * Town::recalculateSize (0x004975E0), Town::adjustCompanyRating.
  *
  * Mapping to the transit-tycoon town record (js/simulation/towns.js), fields added lazily by ensureTown()
- * (old saves / moscow towns lack them):
+ * (old saves lack them):
  *  - history (Uint8 x 240 months, historySize == history.length), historyMinPopulation, size (0..4 TownSize),
  *    buildSpeed (1..4), companyRating (-1000..1000, default 500; one player company => single value).
  *  - OpenLoco's grow() walks a random road and constructs buildings along it (up to 75 steps, kBuildSpeedToGrowthPerTick

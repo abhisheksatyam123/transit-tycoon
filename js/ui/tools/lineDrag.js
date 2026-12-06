@@ -13,6 +13,9 @@ const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: 
 /** Labels of the rail track selector (config/railTypes.js RAIL_SELECTOR). */
 const RAIL_SEL_LABEL = { rail: 'Rail', electric: 'Electric', mono: 'Monorail', maglev: 'Maglev' };
 import { SHAPES, SHAPE_LABEL, routeFor } from '../../simulation/shapes.js';
+import { RCT_PIECES, allowedSlopes } from '../../simulation/rctBuilder.js';
+import { DIRS } from '../../simulation/constants.js';
+import { gridTiles, GRID_MIN_SPACING, GRID_MAX_SPACING, GRID_DEFAULT_SPACING } from '../../simulation/roadGrid.js';
 import { lTiles } from './geometry.js';
 import { isDiagonalDrag, choosePiece } from './autorail.js';
 import { planSummary, ghostLabel } from '../../renderer/layers/buildGhost.js';
@@ -43,6 +46,83 @@ export function createLineTool(app, o) {
   let start = null;
   let lastKey = '';
   let shape = 'L';
+  let gridSpacing = GRID_DEFAULT_SPACING;
+  // Unified mechanic: Straight (L) & Diagonal drag-to-build; Curve uses RCT piece-by-piece (ground curves, curved bridges, ramps)
+  let rctCursor = null; // { x, y, dir, elev }
+  let rctPiece = 'right_med';
+  let rctSlope = 0; // -2..2 (steep only with the road/track `steep` trait)
+  let rctPicked = false; // the user explicitly picked a piece chip (a slope chip then keeps a sloping arc instead of jumping to straight)
+  let rctLevel = false; // 'Level ground' checkbox: cut/fill under a piece that clips terrain (rctBuilder opts.level)
+  const rctHistory = [];
+  const isRctMode = () => (o.layer === 'road' || o.layer === 'rail') && shape === 'curve' && !o.direct?.();
+  const rctOpts = () => {
+    const railSel = railSelOf();
+    const c = bridgeChoice();
+    return {
+      layer: o.layer,
+      slope: rctSlope,
+      level: rctLevel,
+      auto: true, // builder UI: auto tunnel through hills / auto bridge span over valleys (the API default is off)
+      roadType: o.layer === 'road' ? roadTypeCur().id : undefined,
+      bridgeType: c === 'auto' ? 'auto' : c.id,
+      trk: o.layer === 'rail' ? selectorTrack(railSel) : 0,
+      electric: o.layer === 'rail' && railSel === 'electric',
+    };
+  };
+  const rctPlanNow = () => (rctCursor && app.game?.planRctPiece ? app.game.planRctPiece(rctCursor, rctPiece, rctOpts()) : null);
+  const syncRctPreview = () => {
+    if (!app.renderer?.overlay) return;
+    if (!rctCursor) { app.renderer.overlay.preview = null; return; }
+    const pl = rctPlanNow();
+    if (!pl) { app.renderer.overlay.preview = null; return; }
+    const tiles = pl.ok ? pl.tiles.map((pt) => ({ x: pt.x, y: pt.y })) : (pl.badTiles || [{ x: rctCursor.x, y: rctCursor.y }]);
+    const rt = o.layer === 'road' ? roadTypeCur() : null;
+    const plan = pl.ok ? pl.tiles.map((pt) => ({
+      x: pt.x, y: pt.y, op: 'add', kind: o.layer, bits: pt.bits,
+      level: pt.elevated ? 'bridge' : 'ground',
+      ...(pt.elevated ? { deckH: pt.deckH } : {}),
+      ...(pt.ramp ? { ramp: pt.ramp } : {}),
+      ...(rt ? { roadType: rt.id, lanes: rt.lanes, highway: rt.highway } : {}),
+      ...(pl.bridgeType ? { bridgeType: pl.bridgeType } : {}),
+    })) : null;
+    const label = pl.ok
+      ? `${pl.isBridge ? 'Bridge ' : ''}${pl.isRamp ? (rctSlope > 0 ? '↗ ' : '↘ ') : ''}Elev ${rctCursor.elev} (${DIRS[rctCursor.dir].name}) · ${money(pl.cost)}`
+      : (pl.error || 'Not possible');
+    app.renderer.overlay.preview = {
+      tiles, ok: !!pl.ok, cost: pl.ok ? pl.cost : undefined, error: pl.ok ? undefined : pl.error, label,
+      ...(plan ? { plan } : {}),
+      ...(pl.shape ? { shapeGeom: pl.shape } : {}),
+      ...(pl.bridgeType ? { bridgeType: pl.bridgeType } : {}),
+    };
+  };
+  const rctBuildNext = () => {
+    if (!rctCursor || !app.game?.placeRctPiece) return { ok: false, error: 'Click a tile to set the curve start arrow' };
+    const at = { x: rctCursor.x, y: rctCursor.y };
+    const res = app.game.placeRctPiece(rctCursor, rctPiece, rctOpts());
+    if (res.ok) {
+      rctHistory.push(res.undoRecord);
+      rctCursor = { ...res.nextCursor };
+      app.exec?.(res, { x: at.x, y: at.y, sound: o.sound });
+      syncRctPreview();
+      app.ui?.updateHint?.();
+    } else {
+      app.exec?.(res, { x: at.x, y: at.y, sound: o.sound });
+    }
+    return res;
+  };
+  const rctUndoLast = () => {
+    const rec = rctHistory.pop();
+    if (!rec || !app.game?.undoRctPiece) return { ok: false, error: 'Nothing to undo' };
+    const res = app.game.undoRctPiece(rec);
+    if (res.ok) {
+      rctCursor = { ...res.cursor };
+      app.exec?.(res, { x: rctCursor.x, y: rctCursor.y, sound: 'demolish' });
+      syncRctPreview();
+      app.ui?.updateHint?.();
+    }
+    return res;
+  };
+  const shapesForLayer = () => (o.layer === 'road' ? [...SHAPES, 'grid'] : SHAPES);
   // Circle / Curve roads: 'exact' stores the drawn ellipse on the tiles (stays round when roads join later),
   // 'smooth' leaves the shape to the generic fit (old behaviour: re-fitted to every junction)
   let fit = 'exact';
@@ -117,10 +197,11 @@ export function createLineTool(app, o) {
   /** Tool shows a hover ghost (road build/upgrade and demolish; convert-to-tram keeps plain diamonds). */
   const hoverable = () => (o.layer === 'road' && !o.direct?.()) || !!o.ghostRect || !!o.hover;
   /** Re-run the preview for the current drag, or for the hovered tile when not dragging. */
-  const refresh = () => { if (start) preview(start); else if (lastHover) hoverPreview(lastHover); };
+  const refresh = () => { if (isRctMode()) syncRctPreview(); else if (start) preview(start); else if (lastHover) hoverPreview(lastHover); };
   const shapeTiles = (x0, y0, x1, y1) => {
     if (o.direct?.()) return o.tiles(x0, y0, x1, y1); // rectangle modes preview their own tile set
     const sh = effShape(x0, y0, x1, y1);
+    if (o.layer === 'road' && sh === 'grid') return gridTiles(x0, y0, x1, y1, gridSpacing);
     if (sh === 'L') return o.tiles(x0, y0, x1, y1);
     const r = routeFor(sh, x0, y0, x1, y1);
     return r ? r.path : lTiles(x0, y0, x1, y1);
@@ -135,6 +216,10 @@ export function createLineTool(app, o) {
     // shapes only pick preview tiles (o.tiles), so a diagonal drag must not be routed through buildRoadPath.
     if (o.direct?.()) return o.command(g, x0, y0, x1, y1, opts);
     const sh = effShape(x0, y0, x1, y1);
+    if (o.layer === 'road' && sh === 'grid') {
+      if (tunnel || bridge) return { ok: false, error: 'City grids must be on the ground' };
+      return g.buildRoadGrid(x0, y0, x1, y1, { ...opts, ...roadOpts(), spacing: gridSpacing });
+    }
     const r = sh === 'L' ? null : routeFor(sh, x0, y0, x1, y1);
     if (!r) return o.command(g, x0, y0, x1, y1, { ...opts, ...roadOpts(), tunnel, bridge, ...rsel, ...(bridge ? bridgeOpts() : {}) });
     if (tunnel) return { ok: false, error: 'Tunnels must be straight' };
@@ -146,7 +231,7 @@ export function createLineTool(app, o) {
 
   const preview = (end) => {
     if (!start || !end) return;
-    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
+    const key = `${shape},${gridSpacing},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${start.x},${start.y},${end.x},${end.y}`;
     if (key !== lastKey) {
       lastKey = key;
       const res = build(app.game, start.x, start.y, end.x, end.y, { dryRun: true, plan: true, ...pinOpts(start.x, start.y, end.x, end.y), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() });
@@ -167,7 +252,7 @@ export function createLineTool(app, o) {
       ...(lastResult.plan ? { plan: lastResult.plan } : {}),
       ...(lastResult.badTiles ? { badTiles: lastResult.badTiles } : {}),
       ...(lastResult.bridgeType ? { bridgeType: lastResult.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, path: tiles, ...(geom ? { shapeGeom: geom } : {}), ...(Number.isInteger(lastResult.levelH) ? { levelH: lastResult.levelH } : {}) } : {}),
+      ...(road ? { roadType: roadTypeId, upgrade, ...(sh !== 'grid' ? { path: tiles } : {}), ...(geom ? { shapeGeom: geom } : {}), ...(Number.isInteger(lastResult.levelH) ? { levelH: lastResult.levelH } : {}) } : {}),
       ...(rect ? { rect } : {}),
     };
   };
@@ -176,7 +261,7 @@ export function createLineTool(app, o) {
   const hoverPreview = (t) => {
     if (!t || start) return;
     lastHover = t;
-    const key = `${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${dir},${axis},${t.x},${t.y}`;
+    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${dir},${axis},${t.x},${t.y}`;
     if (key !== hoverMemo.key) {
       hoverMemo = { key, res: build(app.game, t.x, t.y, t.x, t.y, { dryRun: true, plan: true, ...pinOpts(t.x, t.y, t.x, t.y), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() }) };
     }
@@ -188,12 +273,17 @@ export function createLineTool(app, o) {
       ? ghostLabel(f.head, money(res.cost || 0))
       : ((res && res.error) || (upgrade && o.layer === 'road' ? 'No road to upgrade' : 'Not possible'));
     const road = o.layer === 'road' && !o.direct?.();
+    const sh = effShape(t.x, t.y, t.x, t.y);
+    const hr = road && sh === 'circle' ? routeFor('circle', t.x, t.y, t.x, t.y) : null;
+    const hTiles = hr ? hr.path : [t];
+    const hGeom = hr ? shapeOf(hr) : null;
+    const hLevel = res && Number.isInteger(res.levelHeight) ? res.levelHeight : null;
     app.renderer.overlay.preview = {
-      tiles: [t], ok, label,
+      tiles: hTiles, ok, label,
       ...(plan ? { plan } : {}),
       ...(f.badTiles ? { badTiles: f.badTiles } : {}),
       ...(f.bridgeType ? { bridgeType: f.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, path: [t] } : {}),
+      ...(road ? { roadType: roadTypeId, upgrade, ...(sh !== 'grid' ? { path: hTiles } : {}), ...(hGeom ? { shapeGeom: hGeom } : {}), ...(hLevel !== null ? { levelH: hLevel } : {}) } : {}),
       ...(o.ghostRect ? { rect: { x0: t.x, y0: t.y, x1: t.x, y1: t.y } } : {}),
     };
   };
@@ -205,7 +295,7 @@ export function createLineTool(app, o) {
       // Two-part hint: a main sentence plus a smaller line of key hints (main.js renders both).
       const main = (typeof o.hint === 'function' ? o.hint() : o.hint);
       const keys = [];
-      if (o.layer) keys.push(`C shape: ${SHAPE_LABEL[shape]}`);
+      if (o.layer) keys.push(`C shape: ${shape === 'grid' ? `Grid (${gridSpacing}t)` : SHAPE_LABEL[shape]}`);
       if (o.layer === 'rail' || o.layer === 'road') {
         keys.push(`U mode: ${railMode === 'tunnel' ? 'Tunnel' : railMode === 'bridge' ? 'Bridge' : 'Surface'}`);
         if (railMode === 'bridge') { const c = bridgeChoice(); keys.push(`K type: ${c === 'auto' ? 'Auto (fastest that fits)' : `${c.name}, ${c.speed} km/h`}`); }
@@ -216,10 +306,25 @@ export function createLineTool(app, o) {
         keys.push(upgrade ? 'Upgrade: drag over road (G = build)' : 'G mode: Build (G = upgrade)');
         keys.push(`V one-way: ${dir === 'reverse' ? 'Reverse' : 'Along drag'} · R piece: ${axis === 'auto' ? 'Auto' : axis.toUpperCase()}`);
       }
+      if (isRctMode()) {
+        keys.push('RCT Curve/Bridge: Click start · Enter build · Backspace undo · ←/↑/→ piece · Q/F/E slope · R rotate');
+      }
       return { main, keys: keys.join(' · ') };
     },
     key(e) {
       if (!o.layer) return false;
+      if (isRctMode()) {
+        const k = e.key;
+        if (k === 'Enter' || k === ' ') { rctBuildNext(); return true; }
+        if (k === 'Backspace') { rctUndoLast(); return true; }
+        if (k === 'r' || k === 'R') { if (rctCursor) { rctCursor.dir = (rctCursor.dir + 1) % 4; syncRctPreview(); app.ui?.updateHint?.(); } return true; }
+        if (k === 'ArrowUp') { rctPiece = 'straight'; syncRctPreview(); return true; }
+        if (k === 'ArrowLeft') { rctPiece = 'left_med'; rctSlope = 0; syncRctPreview(); return true; }
+        if (k === 'ArrowRight') { rctPiece = 'right_med'; rctSlope = 0; syncRctPreview(); return true; }
+        if (k === 'q' || k === 'Q') { rctPiece = 'straight'; rctSlope = 1; syncRctPreview(); return true; }
+        if (k === 'e' || k === 'E') { rctPiece = 'straight'; rctSlope = -1; syncRctPreview(); return true; }
+        if (k === 'f' || k === 'F') { rctSlope = 0; syncRctPreview(); return true; }
+      }
       if ((o.layer === 'rail' || o.layer === 'road') && (e.key === 'u' || e.key === 'U')) {
         railMode = railMode === 'normal' ? 'tunnel' : railMode === 'tunnel' ? 'bridge' : 'normal';
         lastKey = '';
@@ -283,25 +388,74 @@ export function createLineTool(app, o) {
         app.toast?.(upgrade ? 'Road: upgrade mode (drag over existing road)' : 'Road: build mode', 'info');
         return true;
       }
+      if (o.layer === 'road' && shape === 'grid' && (e.key === '[' || e.key === ']')) {
+        gridSpacing = Math.max(GRID_MIN_SPACING, Math.min(GRID_MAX_SPACING, gridSpacing + (e.key === ']' ? 1 : -1)));
+        lastKey = '';
+        refresh();
+        app.ui?.updateHint?.();
+        app.toast?.(`Grid block spacing: ${gridSpacing} tiles`, 'info');
+        return true;
+      }
       if (e.key !== 'c' && e.key !== 'C') return false;
-      shape = SHAPES[(SHAPES.indexOf(shape) + 1) % SHAPES.length];
+      const list = shapesForLayer();
+      shape = list[(list.indexOf(shape) + 1) % list.length];
       lastKey = '';
       refresh();
       app.ui?.updateHint?.();
-      app.toast?.(`Shape: ${SHAPE_LABEL[shape]}`, 'info');
+      app.toast?.(`Shape: ${shape === 'grid' ? `Grid (${gridSpacing}t)` : SHAPE_LABEL[shape]}`, 'info');
       return true;
     },
     down(t) {
+      if (isRctMode()) {
+        if (!t) return;
+        if (rctCursor && rctCursor.x === t.x && rctCursor.y === t.y) {
+          rctCursor.dir = (rctCursor.dir + 1) % 4;
+        } else {
+          const tile = app.game.state.map.tiles[t.y * app.game.state.map.width + t.x];
+          const baseElev = tile && tile.bridgeDeck !== undefined ? Math.round(tile.bridgeDeck) : (tile ? (tile.terrain === 'water' ? 1 : (tile.height | 0)) : 0);
+          rctCursor = { x: t.x, y: t.y, dir: rctCursor ? rctCursor.dir : 1, elev: baseElev };
+        }
+        syncRctPreview();
+        app.ui?.updateHint?.();
+        return;
+      }
       start = { x: t.x, y: t.y };
       lastKey = '';
       preview(t);
     },
     move(t) {
+      if (isRctMode()) {
+        if (rctCursor) syncRctPreview();
+        else if (t && app.renderer?.overlay && app.game?.planRctPiece) {
+          const tile = app.game.state.map.tiles[t.y * app.game.state.map.width + t.x];
+          const baseElev = tile && tile.bridgeDeck !== undefined ? Math.round(tile.bridgeDeck) : (tile ? (tile.terrain === 'water' ? 1 : (tile.height | 0)) : 0);
+          const hoverCur = { x: t.x, y: t.y, dir: 1, elev: baseElev };
+          const pl = app.game.planRctPiece(hoverCur, rctPiece, rctOpts());
+          const rt = o.layer === 'road' ? roadTypeCur() : null;
+          const plan = pl && pl.ok ? pl.tiles.map((pt) => ({
+            x: pt.x, y: pt.y, op: 'add', kind: o.layer, bits: pt.bits,
+            level: pt.elevated ? 'bridge' : 'ground',
+            ...(pt.elevated ? { deckH: pt.deckH } : {}),
+            ...(pt.ramp ? { ramp: pt.ramp } : {}),
+            ...(rt ? { roadType: rt.id, lanes: rt.lanes, highway: rt.highway } : {}),
+            ...(pl.bridgeType ? { bridgeType: pl.bridgeType } : {}),
+          })) : null;
+          app.renderer.overlay.preview = {
+            tiles: pl && pl.ok ? pl.tiles.map((pt) => ({ x: pt.x, y: pt.y })) : [{ x: t.x, y: t.y }],
+            ok: !!(pl && pl.ok),
+            label: pl && pl.ok ? 'Click to place curve/bridge start arrow' : ((pl && pl.error) || 'Click to place start arrow'),
+            ...(plan ? { plan } : {}),
+            ...(pl && pl.shape ? { shapeGeom: pl.shape } : {}),
+          };
+        }
+        return;
+      }
       if (start) preview(t);
       else if (hoverable()) hoverPreview(t);
       else app.renderer.overlay.preview = { tiles: [t], ok: true };
     },
     up(t) {
+      if (isRctMode()) return;
       if (!start) return;
       const s = start;
       start = null;
@@ -326,6 +480,7 @@ export function createLineTool(app, o) {
       return {
         layer: o.layer || null,
         shape,
+        gridSpacing: o.layer === 'road' ? gridSpacing : GRID_DEFAULT_SPACING,
         fit: o.layer === 'road' ? fit : 'smooth',
         ground: o.layer === 'road' ? ground : 'follow',
         railMode,
@@ -338,10 +493,23 @@ export function createLineTool(app, o) {
         dir: o.layer === 'road' ? dir : 'forward',
         axis: o.layer === 'road' ? axis : 'auto',
         bridgeChoices: bridgeInfo(),
+        rctCursor,
+        rctPiece,
+        rctSlope,
+        rctLevel,
+        rctAllowed: allowedSlopes(rctPiece, o.layer, rctOpts()), // slope dz values the piece/type accepts (steep only with the trait)
+        rctSteep: allowedSlopes('straight', o.layer, rctOpts()).includes(2),
+        rctHistoryLen: rctHistory.length,
+        rctPlan: isRctMode() ? rctPlanNow() : null,
+        rctPieces: RCT_PIECES,
       };
     },
     setOption(key, value) {
-      if (key === 'shape' && SHAPES.includes(value)) shape = value;
+      if (key === 'shape' && shapesForLayer().includes(value)) { shape = value; lastKey = ''; }
+      else if (key === 'gridSpacing' && o.layer === 'road') {
+        const n = Number(value);
+        if (Number.isFinite(n)) { gridSpacing = Math.max(GRID_MIN_SPACING, Math.min(GRID_MAX_SPACING, Math.round(n))); lastKey = ''; }
+      }
       else if (key === 'fit' && o.layer === 'road' && (value === 'exact' || value === 'smooth')) { fit = value; lastKey = ''; }
       else if (key === 'ground' && o.layer === 'road' && (value === 'follow' || value === 'level')) { ground = value; lastKey = ''; }
       else if ((key === 'railMode' || key === 'level') && (value === 'normal' || value === 'bridge' || value === 'tunnel')) railMode = value;
@@ -355,6 +523,16 @@ export function createLineTool(app, o) {
         if (Number.isInteger(idx) && idx >= 0) bridgeSel = idx;
       } else if (key === 'dir' && o.layer === 'road' && (value === 'forward' || value === 'reverse')) dir = value;
       else if (key === 'axis' && o.layer === 'road' && (value === 'auto' || value === 'x' || value === 'y')) axis = value;
+      else if (key === 'rctPiece') { rctPiece = value; rctPicked = true; if (value !== 'straight') rctSlope = 0; } // picking a curve resets the grade; pick the slope chip afterwards (curves may slope)
+      else if (key === 'rctLevel') { rctLevel = !!value; syncRctPreview(); }
+      else if (key === 'rctSlope') {
+        rctSlope = value | 0;
+        if (rctSlope !== 0 && (!rctPicked || !allowedSlopes(rctPiece, o.layer, rctOpts()).includes(rctSlope))) rctPiece = 'straight'; // keep an explicitly picked arc; otherwise a straight ramp
+        if (!allowedSlopes(rctPiece, o.layer, rctOpts()).includes(rctSlope)) rctSlope = 0; // steep without the trait
+      }
+      else if (key === 'rctRotate' && rctCursor) { rctCursor.dir = (rctCursor.dir + 1) % 4; }
+      else if (key === 'rctBuild') return rctBuildNext();
+      else if (key === 'rctUndo') return rctUndoLast();
       refresh();
       app.ui?.updateHint?.();
     },

@@ -86,8 +86,7 @@ export function tileRgb(t, mode, industryColors, ext) {
   if (mode === 'vegetation') return vegetationRgb(t);
   if (mode === 'terrain') {
     let rgb;
-    if (b && b.type === 'landmark') rgb = hexToRgb(MINIMAP.landmark);
-    else if (b && b.type === 'station') rgb = hexToRgb(MINIMAP.station);
+    if (b && b.type === 'station') rgb = hexToRgb(MINIMAP.station);
     else if (b && b.type === 'depot') rgb = hexToRgb(MINIMAP.depot);
     else if (b) rgb = hexToRgb(MINIMAP.house);
     else if (t.rail) rgb = hexToRgb(MINIMAP.rail);
@@ -108,7 +107,6 @@ export function tileRgb(t, mode, industryColors, ext) {
   }
   if (mode === 'towns') {
     if (b && b.type === 'house') return hexToRgb(MINIMAP.house);
-    if (b && b.type === 'landmark') return hexToRgb(MINIMAP.landmark);
     if (b) return hexToRgb(MINIMAP.house);
     return shade(hexToRgb(base), 0.4);
   }
@@ -197,7 +195,6 @@ function buildingCode(type) {
     case 'depot': return 2;
     case 'house': return 3;
     case 'industry': return 4;
-    case 'landmark': return 5;
     case 'hq': return 6;
     default: return 7;
   }

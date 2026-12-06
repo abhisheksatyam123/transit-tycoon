@@ -1,5 +1,5 @@
 /**
- * Paved plaza ground for Moscow metro entrance tiles (tunnel + metro station). Replaces the rail
+ * Paved plaza ground for metro entrance tiles (tunnel + metro station). Replaces the rail
  * track and platform: a flat stone pavement with a fine paving-slab grid, drawn under the
  * entrance pavilion (sprites/metro.js). No rail, no platform.
  */

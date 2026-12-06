@@ -3,6 +3,7 @@
  * seamless headless/Node fallback.
  */
 import {
+  packEnvInput,
   extractCompactMap,
   computeEnvironmentBand,
   mergeEnvironmentBands,
@@ -12,6 +13,15 @@ import {
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
+
+/** Epoch ms: comparable with the worker's timestamps (see simWorker.js epochMs). */
+function epochMs() {
+  return typeof performance !== 'undefined' && performance.timeOrigin ? performance.timeOrigin + performance.now() : Date.now();
+}
+
+/** Batches kept for the rolling statistics (panel + telemetry). */
+const RECENT_BATCHES = 20;
+const UTIL_WINDOW_MS = 5000;
 
 function nowMs() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -65,11 +75,18 @@ export class SimWorkerPool {
     this._totalBatchMs = 0;
     this._terminated = false;
     this._slots = [];
+    this._coldStart = null;
+    this._recent = []; // last RECENT_BATCHES batch timing records
+    this._skipped = 0; // environment batches skipped because the map had not changed
+    this._createdAt = nowMs();
+    this._taskDoneAt = [];
+    this._batchesByKind = { env: 0, townEnv: 0 };
 
     this._initSlots(this.workerCount);
   }
 
   _initSlots(count) {
+    this._coldPending = true; // first batch after (re)spawn includes loading the worker scripts
     const canSpawnWorkers =
       this._workerFactory !== null || typeof globalThis.Worker === 'function';
 
@@ -84,6 +101,8 @@ export class SimWorkerPool {
         completed: 0,
         totalMs: 0,
         lastError: null,
+        cachedGraphSig: null,
+        recentSamples: [],
         pending: new Map(),
       };
 
@@ -108,6 +127,8 @@ export class SimWorkerPool {
                 completed: 0,
                 totalMs: 0,
                 lastError: null,
+                cachedGraphSig: null,
+                recentSamples: [],
                 pending: new Map(),
               });
             }
@@ -121,6 +142,23 @@ export class SimWorkerPool {
     }
   }
 
+  _recordSlotCompletion(slot, elapsedMs) {
+    const t = nowMs();
+    slot.completed += 1;
+    slot.totalMs += elapsedMs;
+    slot.recentSamples.push({ at: t, ms: elapsedMs });
+    this._pruneSamples(slot.recentSamples, t);
+    this._totalTasks += 1;
+    this._taskDoneAt.push(t);
+    const cutoff = t - UTIL_WINDOW_MS;
+    while (this._taskDoneAt.length && this._taskDoneAt[0] < cutoff) this._taskDoneAt.shift();
+  }
+
+  _pruneSamples(samples, now) {
+    const cutoff = now - UTIL_WINDOW_MS;
+    while (samples.length && samples[0].at < cutoff) samples.shift();
+  }
+
   _bindWorker(slot, worker) {
     worker.onmessage = (event) => {
       const data = event && event.data !== undefined ? event.data : event;
@@ -130,12 +168,19 @@ export class SimWorkerPool {
       slot.pending.delete(data.id);
       slot.inFlight = Math.max(0, slot.inFlight - 1);
       const elapsed = typeof data.durationMs === 'number' ? data.durationMs : (nowMs() - entry.startMs);
-      slot.completed += 1;
-      slot.totalMs += elapsed;
-      this._totalTasks += 1;
+      this._recordSlotCompletion(slot, elapsed);
+      // timing split: queue+transfer in (sent -> worker starts), compute, reply wait (worker done -> handled here)
+      const handledAt = epochMs();
+      const timing = {
+        inMs: typeof data.recvAt === 'number' ? Math.max(0, data.recvAt - entry.sentAt) : null,
+        computeMs: elapsed,
+        replyWaitMs: typeof data.doneAt === 'number' ? Math.max(0, handledAt - data.doneAt) : null,
+      };
+      slot.lastTiming = timing;
 
       if (data.ok) {
-        entry.resolve(data.result);
+        if (entry.onSuccess) entry.onSuccess(data.result);
+        entry.resolve(entry.withTiming ? { result: data.result, timing } : data.result);
       } else {
         slot.lastError = data.error || 'Worker task failed';
         entry.reject(new Error(slot.lastError));
@@ -194,19 +239,26 @@ export class SimWorkerPool {
    * @param {ArrayBuffer[]} [transfer]
    * @returns {Promise<any>}
    */
-  dispatch(task, payload, transfer = []) {
+  dispatch(task, payload, transfer = [], opts = {}) {
     if (this._terminated || this._slots.length === 0) {
       return Promise.reject(new Error('SimWorkerPool is terminated'));
     }
 
-    const slot = this._pickLeastBusySlot();
+    const slot = opts.slot || this._pickLeastBusySlot();
     const id = this._nextTaskId++;
     const startMs = nowMs();
 
     if (this.mode === 'workers' && slot.worker) {
       slot.inFlight += 1;
       return new Promise((resolve, reject) => {
-        slot.pending.set(id, { resolve, reject, startMs });
+        slot.pending.set(id, {
+          resolve,
+          reject,
+          startMs,
+          sentAt: epochMs(),
+          withTiming: !!opts.withTiming,
+          onSuccess: opts.onSuccess || null,
+        });
         try {
           if (Array.isArray(transfer) && transfer.length > 0) {
             slot.worker.postMessage({ id, task, payload }, transfer);
@@ -229,17 +281,16 @@ export class SimWorkerPool {
         const result = runKernelLocally(task, payload);
         const elapsed = nowMs() - startMs;
         slot.inFlight = Math.max(0, slot.inFlight - 1);
-        slot.completed += 1;
-        slot.totalMs += elapsed;
-        this._totalTasks += 1;
-        return result;
+        this._recordSlotCompletion(slot, elapsed);
+        const timing = { inMs: 0, computeMs: elapsed, replyWaitMs: 0 };
+        slot.lastTiming = timing;
+        if (opts.onSuccess) opts.onSuccess(result);
+        return opts.withTiming ? { result, timing } : result;
       } catch (err) {
         const elapsed = nowMs() - startMs;
         slot.inFlight = Math.max(0, slot.inFlight - 1);
-        slot.completed += 1;
-        slot.totalMs += elapsed;
+        this._recordSlotCompletion(slot, elapsed);
         slot.lastError = err && err.message ? err.message : String(err);
-        this._totalTasks += 1;
         throw err;
       }
     });
@@ -263,31 +314,50 @@ export class SimWorkerPool {
         maxPollution: 0,
       };
     }
-
     const t0 = nowMs();
-    const W = map.width;
-    const H = map.height;
-    const stateSnapshot = extractCompactMap(state);
-    const bandCount = Math.min(this.workerCount, H);
+    const packed = packEnvInput(state);
+    return this.computeEnvironmentPacked(packed, nowMs() - t0);
+  }
+
+  /**
+   * Environment map from a packed input (simKernels.packEnvInput). The packed typed arrays are small
+   * (~7 bytes per tile) and are copied to each worker; each worker unpacks once and computes its band.
+   * Records a timing breakdown per batch (see getStats().recent).
+   * @param {ReturnType<typeof packEnvInput>} packed
+   * @param {number} [prepMs] main-thread time spent packing (for the statistics)
+   */
+  async computeEnvironmentPacked(packed, prepMs = 0) {
+    const W = packed.width, H = packed.height;
+    const t0 = nowMs();
+    const bandCount = Math.max(1, Math.min(this.workerCount, H));
     const baseRows = Math.floor(H / bandCount);
     const remainder = H % bandCount;
-
     const tasks = [];
     let y = 0;
     for (let i = 0; i < bandCount; i++) {
       const rows = baseRows + (i < remainder ? 1 : 0);
-      const y0 = y;
-      const y1 = y + rows - 1;
+      tasks.push(this.dispatch('environment_band', { packed, y0: y, y1: y + rows - 1 }, [], { withTiming: true }));
       y += rows;
-      tasks.push(this.dispatch('environment_band', { stateSnapshot, y0, y1 }));
     }
-
-    const bands = await Promise.all(tasks);
-    const merged = mergeEnvironmentBands(W, H, bands);
-
-    this._batchCount += 1;
-    this._totalBatchMs += nowMs() - t0;
+    const sendMs = nowMs() - t0; // main thread: structured clone of the packed input, once per worker
+    const replies = await Promise.all(tasks);
+    const tMerge = nowMs();
+    const merged = mergeEnvironmentBands(W, H, replies.map((r) => r.result));
+    const mergeMs = nowMs() - tMerge;
+    const wallMs = nowMs() - t0 + prepMs;
+    const max = (k) => replies.reduce((m, r) => Math.max(m, r.timing[k] || 0), 0);
+    this._batchesByKind.env += 1;
+    this._recordBatch({ wallMs, prepMs, sendMs, inMs: max('inMs'), computeMs: max('computeMs'), replyWaitMs: max('replyWaitMs'), mergeMs, tiles: W * H });
     return merged;
+  }
+
+  _resolveNavGraph(stateOrGraph) {
+    if (stateOrGraph && stateOrGraph.road && stateOrGraph.rail && stateOrGraph.width) {
+      return { graph: stateOrGraph, prepMs: 0 };
+    }
+    const t0 = nowMs();
+    const graph = packNavGraph(stateOrGraph);
+    return { graph, prepMs: nowMs() - t0 };
   }
 
   /**
@@ -324,6 +394,7 @@ export class SimWorkerPool {
       }
     }
 
+    this._batchesByKind.townEnv += 1;
     this._batchCount += 1;
     this._totalBatchMs += nowMs() - t0;
     return merged;
@@ -366,26 +437,82 @@ export class SimWorkerPool {
     return this.workerCount;
   }
 
+  /** Record one finished batch: rolling timing window, lifetime totals, cold-start sample. */
+  _recordBatch(rec) {
+    const r = { ...rec, at: Date.now() };
+    if (!this._coldStart) this._coldStart = r;
+    this._recent.push(r);
+    if (this._recent.length > RECENT_BATCHES) this._recent.shift();
+    this._batchCount += 1;
+    this._totalBatchMs += rec.wallMs || 0;
+  }
+
+  /** Count an environment batch that was not needed (map unchanged since the last result). */
+  noteSkippedBatch(checkMs = 0) {
+    this._skipped += 1;
+    this._skippedCheckMs = (this._skippedCheckMs || 0) + (checkMs || 0);
+  }
+
   /**
    * Return pool-wide and per-worker execution statistics.
    * @returns {{mode:string,workerCount:number,totalTasks:number,avgBatchMs:number,workers:Array<{id:number,busy:boolean,completed:number,totalMs:number,avgMs:number,lastError:string|null}>}}
    */
   getStats() {
+    const recent = this._recent;
+    const avg = (k) => (recent.length ? recent.reduce((a, r) => a + (r[k] || 0), 0) / recent.length : 0);
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const now = nowMs();
+    const elapsed = Math.max(1, now - this._createdAt);
+    const cutoff = now - UTIL_WINDOW_MS;
+    while (this._taskDoneAt.length && this._taskDoneAt[0] < cutoff) this._taskDoneAt.shift();
+    const utilWindow = Math.min(elapsed, UTIL_WINDOW_MS);
+    const tasksPerSec = r1((this._taskDoneAt.length * 1000) / Math.max(1, utilWindow));
+
     return {
       mode: this.mode,
       workerCount: this.workerCount,
+      // logical CPU cores reported by the browser (the old panel showed a fixed "/ 8")
+      hardwareConcurrency: typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : null,
       totalTasks: this._totalTasks,
-      avgBatchMs: this._batchCount > 0 ? this._totalBatchMs / this._batchCount : 0,
-      workers: this._slots.map((s) => ({
-        id: s.id,
-        busy: s.inFlight > 0,
-        completed: s.completed,
-        totalMs: s.totalMs,
-        avgMs: s.completed > 0 ? s.totalMs / s.completed : 0,
-        lastError: s.lastError,
-      })),
+      tasksPerSec,
+      batches: this._batchCount,
+      batchesByKind: { ...this._batchesByKind },
+      skippedBatches: this._skipped,
+      // first batch after the workers were (re)created: includes loading the worker scripts
+      startupBatchMs: this._coldStart ? r1(this._coldStart.wallMs) : null,
+      // rolling mean of the last RECENT_BATCHES batches (was: lifetime mean, which never recovered after a stall)
+      avgBatchMs: r1(avg('wallMs')),
+      lifetimeAvgBatchMs: this._batchCount > 0 ? r1(this._totalBatchMs / this._batchCount) : 0,
+      // where a batch's time goes (rolling means, ms):
+      //   prepMs      main thread packs the map            sendMs   main thread copies it to the workers
+      //   inMs        waiting until a worker starts         computeMs slowest worker's band
+      //   replyWaitMs worker finished, main thread busy     mergeMs  main thread joins the bands
+      breakdown: {
+        prepMs: r1(avg('prepMs')), sendMs: r1(avg('sendMs')), inMs: r1(avg('inMs')), computeMs: r1(avg('computeMs')),
+        replyWaitMs: r1(avg('replyWaitMs')), mergeMs: r1(avg('mergeMs')),
+        mainThreadMs: r1(avg('prepMs') + avg('sendMs') + avg('mergeMs')),
+      },
+      recent: recent.slice(-5).map((r) => ({ wallMs: r1(r.wallMs), prepMs: r1(r.prepMs), sendMs: r1(r.sendMs), inMs: r1(r.inMs), computeMs: r1(r.computeMs), replyWaitMs: r1(r.replyWaitMs), at: r.at })),
+      workers: this._slots.map((s) => {
+        this._pruneSamples(s.recentSamples, now);
+        const recentMs = s.recentSamples.reduce((a, x) => a + x.ms, 0);
+        const recentUtil = Math.min(1, recentMs / Math.max(1, utilWindow));
+        const lifeUtil = Math.min(1, s.totalMs / elapsed);
+        return {
+          id: s.id,
+          busy: s.inFlight > 0,
+          completed: s.completed,
+          totalMs: s.totalMs,
+          avgMs: s.completed > 0 ? s.totalMs / s.completed : 0,
+          // share of recent wall time this worker spent computing (0..1)
+          utilisation: Math.max(recentUtil, lifeUtil),
+          lastTiming: s.lastTiming || null,
+          lastError: s.lastError,
+        };
+      }),
     };
   }
+
 
   /**
    * Terminate all active workers and cleanly reject any pending tasks.

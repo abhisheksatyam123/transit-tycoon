@@ -129,3 +129,8 @@
 .rb-info.bad .rb-info-dot { background: #ef4444; }
 .rb-keys { margin-top: 6px; font-size: 10.5px; line-height: 1.4; color: #64748b; }
 .rb-scroll { display: flex; flex-direction: column; max-height: min(62vh, 560px); overflow-y: auto; padding-right: 2px; }
+
+/* Unified RCT Curve & Curved Bridge strip inside Road Builder Step 2 */
+.rb-rct { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.rb-rct .rb-dirs { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 4px; }
+.rb-rct .rb-dirbtn:disabled { opacity: 0.45; cursor: not-allowed; }
