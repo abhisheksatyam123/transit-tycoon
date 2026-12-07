@@ -18,6 +18,10 @@ import { modelAvailable, purchasable } from '../vehicles.js';
 import { findShipPath, shipGoals } from '../shipPath.js';
 import { vehicleFitsAirport } from '../airportTypes.js';
 import { findStation } from '../state.js';
+import { getDepositAt } from '../deposits.js';
+import { NATION_TECH_TREE } from '../../config/nationEras.js';
+import { tickNationResearchDaily } from '../nationProgress.js';
+import { tickNationConstructionDaily, NATION_BUILDING_BY_ID } from '../nationConstruction.js';
 
 /** Binary min-heap of [priority, x, y] entries. */
 class Heap {
@@ -60,6 +64,9 @@ const TYPE = {
  * @returns {{vehicles:number, focus:{x:number,y:number}, stats:object}}
  */
 export function buildStressWorld(game, opts = {}) {
+  if (game.state.scenario === 'stress_nation' || opts.nation) {
+    return buildNationStressWorld(game, opts);
+  }
   if (game.state.scenario === 'stress_xl' || opts.showcase) {
     return buildShowcaseWorld(game, opts);
   }
@@ -1312,4 +1319,190 @@ function buildShowcaseWorld(game, opts = {}) {
   const focus = { x: topTown.x, y: topTown.y };
   game.stressStats = stats; // transient: for tests/diagnostics
   return { vehicles: s.vehicles.length, focus, stats };
+}
+
+/**
+ * Combined Nation/Republic + Multi-Modal Stress Scenario:
+ * 1. Builds multi-modal transit (buses, trucks, trains, ships, aircraft) via buildShowcaseWorld.
+ * 2. Enables Nation/Republic Mode with geological deposits on the same map.
+ * 3. Unlocks Nation technologies through the Modern Industrial era and activates Information-Age research.
+ * 4. Builds a twin parallel signalled rail corridor (opposite one-way signals + light poles).
+ * 5. Places multi-era Nation extractors on real deposits, housing, factories, utilities, and active construction sites.
+ */
+function buildNationStressWorld(game, opts = {}) {
+  const target = opts.vehicles || 1200;
+  const progress = opts.progress || (() => {});
+  const base = buildShowcaseWorld(game, { ...opts, vehicles: target, progress: (f, lbl) => progress(f * 0.75, lbl) });
+
+  const s = game.state;
+  const M = s.map;
+  const W = M.width;
+  const H = M.height;
+  const stats = {
+    ...base.stats,
+    twinRailCorridors: 0,
+    twinRailSignals: 0,
+    nationBuildings: 0,
+    nationExtractors: 0,
+    nationSites: 0,
+    nationTechsUnlocked: 0,
+  };
+
+  progress(0.8, 'Twin parallel rail corridor');
+  // Find a clean straight land corridor for twin parallel signalled rail (track + parallel track)
+  const T = (x, y) => M.tiles[y * W + x];
+  const canTwinTile = (x, y) => {
+    if (x < 4 || y < 4 || x >= W - 4 || y >= H - 4) return false;
+    for (let dy = -1; dy <= 2; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tl = T(x + dx, y + dy);
+        if (!tl || tl.terrain === 'water' || tl.road || tl.rail || tl.tram || tl.building) return false;
+      }
+    }
+    return true;
+  };
+  for (let y = 14; y < H - 14 && stats.twinRailCorridors < 2; y += 11) {
+    let runStart = -1;
+    for (let x = 10; x < W - 10; x++) {
+      if (canTwinTile(x, y)) {
+        if (runStart < 0) runStart = x;
+        if (x - runStart + 1 >= 18) {
+          const path = [];
+          for (let px = runStart; px <= x; px++) path.push({ x: px, y });
+          const res = game.buildTwinRailPath(path, { autoSignals: true });
+          if (res && res.ok) {
+            stats.twinRailCorridors++;
+            stats.twinRailSignals += res.signalsPlaced || 0;
+            break;
+          }
+          runStart = -1;
+        }
+      } else {
+        runStart = -1;
+      }
+    }
+  }
+
+  progress(0.85, 'Republic & deposits');
+  game.startNationMode({ frontier: false, seed: s.seed });
+
+  // Unlock techs sequentially up through Era 4 (semiconductor_fab), leaving Era 5 active
+  const unlockTargetIdx = NATION_TECH_TREE.findIndex((t) => t.id === 'semiconductor_fab');
+  for (let i = 0; i <= unlockTargetIdx; i++) {
+    const tech = NATION_TECH_TREE[i];
+    if (!s.nation.unlocked.includes(tech.id)) {
+      const r = game.startNationResearch(tech.id);
+      if (r.ok) {
+        s.nation.rp = Math.max(s.nation.rp, tech.cost + 1);
+        tickNationResearchDaily(s);
+      }
+    }
+  }
+  game.startNationResearch('computing_networks');
+  stats.nationTechsUnlocked = s.nation.unlocked.length;
+
+  // Seed stockpile so completed buildings and construction have ample initial buffers
+  const stockAdd = {
+    timber: 500, stone: 500, clay: 400, wood: 400, bronze: 250, bricks: 400,
+    coal: 500, iron: 400, steel: 400, concrete: 400, prefab_panels: 250,
+    copper_ore: 250, fuel: 300, electronics: 150, aluminum: 200, food: 600,
+  };
+  for (const [k, v] of Object.entries(stockAdd)) {
+    s.nationStockpile[k] = (s.nationStockpile[k] || 0) + v;
+  }
+
+  // Place completed extractors on matching geological deposits
+  progress(0.9, 'Nation buildings');
+  const extractorPlan = [
+    ['timber_camp', 'timber', 3],
+    ['flint_quarry', 'stone', 3],
+    ['clay_pit', 'clay', 2],
+    ['grain_farm', 'fertile', 2],
+    ['copper_mine', 'copper', 2],
+    ['coal_shaft', 'coal', 3],
+    ['iron_mine', 'iron', 3],
+    ['oil_derrick', 'oil', 2],
+    ['bauxite_mine', 'bauxite', 2],
+  ];
+  const extractorCounts = Object.fromEntries(extractorPlan.map(([id]) => [id, 0]));
+  const wantByDeposit = new Map(extractorPlan.map(([id, dep, maxN]) => [dep, { id, maxN }]));
+
+  for (let y = 4; y < H - 4; y += 2) {
+    for (let x = 4; x < W - 4; x += 2) {
+      const dep = getDepositAt(M, x, y);
+      if (!dep) continue;
+      const entry = wantByDeposit.get(dep.type);
+      if (!entry || extractorCounts[entry.id] >= entry.maxN) continue;
+      const res = game.startNationConstruction(entry.id, x, y);
+      if (res && res.ok) {
+        extractorCounts[entry.id]++;
+        stats.nationExtractors++;
+      }
+    }
+  }
+
+  // Place completed multi-era housing, research, utilities, and factories near map center & towns
+  const completedCatalog = [
+    'elder_circle', 'mudbrick_huts', 'mudbrick_huts', 'water_well',
+    'sawmill', 'brickworks', 'bronze_foundry', 'storage_yard',
+    'masonry_school', 'coal_power_plant', 'water_pump_tower', 'fire_station',
+    'brick_apartments', 'brick_apartments', 'blast_furnace', 'steel_mill',
+    'technical_university', 'construction_office', 'oil_refinery',
+    'prefab_panel_block', 'prefab_panel_block', 'research_institute',
+    'power_substation', 'water_treatment_plant', 'municipal_hospital',
+    'modern_highrise', 'solar_wind_farm',
+  ];
+  const anchors = [
+    ...s.towns.slice(0, 6).map((t) => ({ x: t.x, y: t.y })),
+    { x: W >> 1, y: H >> 1 },
+  ];
+  let anchorIdx = 0;
+  for (const bId of completedCatalog) {
+    if (!NATION_BUILDING_BY_ID[bId]) continue;
+    const a = anchors[anchorIdx % anchors.length];
+    anchorIdx++;
+    let placed = false;
+    for (let rad = 2; rad <= 26 && !placed; rad += 2) {
+      for (let dy = -rad; dy <= rad && !placed; dy += 2) {
+        for (let dx = -rad; dx <= rad && !placed; dx += 2) {
+          if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue;
+          const res = game.startNationConstruction(bId, a.x + dx, a.y + dy);
+          if (res && res.ok) placed = true;
+        }
+      }
+    }
+  }
+
+  // Fast-forward daily construction work so initial Nation infrastructure starts operational
+  tickNationConstructionDaily(s, { workPerDay: 500 });
+  stats.nationBuildings = s.nationBuildings.length;
+
+  // Start active mid-construction sites with partial materials delivered
+  const activeSiteIds = ['prefab_panel_block', 'vehicle_factory', 'concrete_plant', 'consumer_goods_factory', 'electronics_fab'];
+  for (const bId of activeSiteIds) {
+    const a = anchors[anchorIdx % anchors.length];
+    anchorIdx++;
+    let placed = false;
+    for (let rad = 3; rad <= 28 && !placed; rad += 2) {
+      for (let dy = -rad; dy <= rad && !placed; dy += 2) {
+        for (let dx = -rad; dx <= rad && !placed; dx += 2) {
+          if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue;
+          const res = game.startNationConstruction(bId, a.x + dx, a.y + dy, { pullFromStockpile: false });
+          if (res && res.ok && res.site) {
+            for (const [mat, reqQty] of Object.entries(res.site.required)) {
+              const half = Math.max(1, Math.floor(reqQty / 2));
+              s.nationStockpile[mat] = (s.nationStockpile[mat] || 0) + half;
+              game.deliverNationMaterials(res.site.id, mat, half);
+            }
+            placed = true;
+          }
+        }
+      }
+    }
+  }
+  stats.nationSites = s.nationConstructionSites.length;
+
+  progress(1, 'Done');
+  game.stressStats = stats;
+  return { vehicles: s.vehicles.length, focus: base.focus, stats };
 }

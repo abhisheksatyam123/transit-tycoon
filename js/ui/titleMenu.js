@@ -84,7 +84,7 @@ export function openTitleMenu(app, opts = {}) {
   rows.push(btn('Scenario editor', 'Build a map from scratch: terrain, towns, industries; set the start year and Play', replacing(() => openScenarioSetup(app))));
   const stressRow = el('div.tm-stress', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0' }, el('span.tm-btn-hint', { text: 'Stress test:' }));
   for (const sc of SCENARIOS.filter((c) => c.stress)) {
-    stressRow.appendChild(el('button.btn.sm', { type: 'button', title: sc.description, 'data-scenario': sc.id, text: sc.stress.size + ' / ' + sc.stress.vehicles, onclick: replacing(() => app.newGame({ scenario: sc.id })) }));
+    stressRow.appendChild(el('button.btn.sm', { type: 'button', title: sc.description, 'data-scenario': sc.id, text: sc.stress.label || (sc.stress.size + ' / ' + sc.stress.vehicles), onclick: replacing(() => app.newGame({ scenario: sc.id })) }));
   }
   rows.push(stressRow);
   rows.push(btn('Load game', 'Load a saved game', then(() => app.open('load'))));
