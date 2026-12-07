@@ -1,7 +1,8 @@
 /**
  * Particle system with a fixed-size pool (no allocations per frame).
  * Kinds: 0 light smoke (steam/chimney), 1 dark smoke (diesel, industry, breakdown), 2 electric spark
- * (short, falling), 3 ship wake (flat ring, no drift), 4 faint road exhaust (small, light).
+ * (short, falling), 3 ship wake (flat ring, no drift), 4 faint road exhaust (small, light),
+ * 5 brake spark, 6 maglev glow, 7 explosion fireball -> dark smoke.
  */
 
 const MAX = 600;
@@ -10,6 +11,9 @@ export const KIND_DARK = 1;
 export const KIND_SPARK = 2;
 export const KIND_WAKE = 3;
 export const KIND_EXHAUST = 4;
+export const KIND_BRAKE_SPARK = 5;
+export const KIND_MAGLEV_GLOW = 6;
+export const KIND_EXPLOSION = 7;
 
 export class Smoke {
   constructor() {
@@ -41,11 +45,19 @@ export class Smoke {
     this.life[i] = life;
     this.size[i] = size;
     this.kind[i] = kind;
-    if (kind === KIND_SPARK) { // sparks scatter sideways and fall
-      this.vx[i] = (this.rnd() - 0.5) * 30;
-      this.vy[i] = -18 - this.rnd() * 14;
-    } else if (kind === KIND_WAKE) {
+    if (kind === KIND_SPARK) { // pantograph sparks scatter sideways and fall
+      this.vx[i] = (this.rnd() - 0.5) * 34;
+      this.vy[i] = -16 - this.rnd() * 14;
+    } else if (kind === KIND_BRAKE_SPARK) { // wheel/flange braking sparks spray low & outward
+      this.vx[i] = (this.rnd() - 0.5) * 28;
+      this.vy[i] = -10 - this.rnd() * 10;
+    } else if (kind === KIND_WAKE || kind === KIND_MAGLEV_GLOW) {
       this.vx[i] = 0; this.vy[i] = 0;
+    } else if (kind === KIND_EXPLOSION) { // 360-degree radial burst velocity
+      const ang = this.rnd() * Math.PI * 2;
+      const spd = 18 + this.rnd() * 38;
+      this.vx[i] = Math.cos(ang) * spd;
+      this.vy[i] = Math.sin(ang) * spd * 0.75 - 6;
     } else {
       this.vx[i] = 4 + this.rnd() * 4;
       this.vy[i] = -10 - this.rnd() * 6;
@@ -84,10 +96,36 @@ export class Smoke {
         ctx.ellipse(x, y, this.size[i] * (1 + t * 3), this.size[i] * (0.5 + t), 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (k === KIND_SPARK) {
-        ctx.globalAlpha = 1 - t;
-        ctx.fillStyle = t < 0.5 ? '#f5faff' : '#7dd3fc'; // blue-white arc, cooling
+        ctx.globalAlpha = (1 - t) * 0.45;
+        ctx.fillStyle = '#38bdf8'; // soft cyan arc halo
         ctx.beginPath();
-        ctx.arc(x, y, this.size[i] * 1.6, 0, Math.PI * 2);
+        ctx.arc(x, y, this.size[i] * 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = t < 0.5 ? '#f5faff' : '#7dd3fc'; // bright blue-white core
+        ctx.beginPath();
+        ctx.arc(x, y, this.size[i] * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === KIND_BRAKE_SPARK) {
+        ctx.globalAlpha = 1 - t;
+        ctx.fillStyle = t < 0.4 ? '#fef08a' : '#f97316'; // yellow-hot -> amber braking spark
+        ctx.beginPath();
+        ctx.arc(x, y, this.size[i] * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === KIND_MAGLEV_GLOW) {
+        ctx.globalAlpha = 0.42 * (1 - t);
+        ctx.fillStyle = t < 0.5 ? '#38bdf8' : '#a855f7'; // cyan-to-violet maglev field pulse
+        ctx.beginPath();
+        ctx.ellipse(x, y, this.size[i] * (1.2 + t * 2.2), this.size[i] * (0.55 + t * 0.8), 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (k === KIND_EXPLOSION) {
+        ctx.globalAlpha = 0.9 * (1 - t);
+        ctx.fillStyle = t < 0.22 ? '#fef08a'
+          : t < 0.45 ? '#f97316'
+          : t < 0.68 ? '#dc2626'
+          : '#3a3a3a';
+        ctx.beginPath();
+        ctx.arc(x, y, this.size[i] * (1.2 + t * 3.8), 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.globalAlpha = (k === KIND_EXHAUST ? 0.45 : 0.8) * (1 - t);
@@ -97,8 +135,12 @@ export class Smoke {
         ctx.fill();
       }
       this.x[w] = x; this.y[w] = y;
-      this.vx[w] = this.vx[i];
-      this.vy[w] = k === KIND_SPARK ? this.vy[i] + 60 * dt : this.vy[i] * 0.995; // sparks fall under gravity
+      this.vx[w] = k === KIND_EXPLOSION ? this.vx[i] * 0.94 : this.vx[i];
+      this.vy[w] = (k === KIND_SPARK || k === KIND_BRAKE_SPARK)
+        ? this.vy[i] + 62 * dt
+        : k === KIND_EXPLOSION
+          ? this.vy[i] * 0.94 - 6 * dt
+          : this.vy[i] * 0.995; // sparks fall under gravity
       this.age[w] = age; this.life[w] = this.life[i]; this.size[w] = this.size[i]; this.kind[w] = k;
       w++;
     }

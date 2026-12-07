@@ -194,7 +194,7 @@ describe('Republic mode settings & play style', () => {
   });
 
   test('playStyleSettings("republic") returns a fresh copy of REPUBLIC_MODE_SETTINGS', () => {
-    expect(PLAY_STYLES).toEqual(['city', 'classic', 'republic']);
+    expect(PLAY_STYLES).toEqual(['city', 'classic', 'republic', 'nation']);
     expect(DEFAULT_PLAY_STYLE).toBe('city');
 
     const rep = playStyleSettings('republic');

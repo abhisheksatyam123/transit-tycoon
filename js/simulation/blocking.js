@@ -42,10 +42,11 @@ export const DRIVE_THROUGH_TICKS = 20 * TICKS_PER_DAY;
  * behind buses/trams in the same lane and use the bay logic like any road vehicle (roadveh_cmd.cpp:634-701).
  * Default off = no extra map work for trams (today's behaviour).
  */
-export function occupancyLayer(v, state) {
+export function occupancyLayer(v, state, ctx = null) {
   if (v.kind === 'train') return 'rail';
   if (v.kind !== 'road') return null;
   if (v.roadType !== 'tram') return 'road';
+  if ((ctx && ctx.realisticCollide) || getSetting(state, 'realisticCollisions') === true) return 'road';
   return getSetting(state, 'tramQueue') === true ? 'road' : null; // trams: own unindexed layer unless opted in
 }
 
@@ -220,7 +221,7 @@ export function trainInBlock(ctx, v, b) {
 export function syncOccupancy(ctx, v) {
   const occ = ctx.occupancy;
   if (!occ) return;
-  const layer = occupancyLayer(v, ctx.state);
+  const layer = occupancyLayer(v, ctx.state, ctx);
   const old = occ.keys.get(v);
   if (old) {
     for (const k of old) removeFrom(occ[layer], k, v, occ.listPool);
@@ -269,7 +270,7 @@ export function roadDirCapacity(tile) {
  * Returns `{ blocker, freeLane }` where `freeLane` is the lowest/preferred free directional lane
  * slot on multi-lane tiles (`0..cap-1`).
  */
-function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
+export function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
   const tile = ctx.state.map.tiles[y * ctx.state.map.width + x];
   const stop = layer === 'road' && isStopTile(ctx.state, x, y);
   const deg = layer === 'road' && tile ? ROAD_DEG[(tile.road | 0) & 15] : 0;
@@ -285,6 +286,7 @@ function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
   for (const o of list) {
     if (o === v) continue;
     if (!dir) return { blocker: o, freeLane: 0, cap };
+    if (o.state === 'crashed') return { blocker: o, freeLane: 0, cap };
     // a road stop tile is one bay for whoever stops there (entering it, or loading/stopped in it); only two
     // vehicles that both merely drive straight through it pass in opposite lanes without blocking. If an outgoing
     // vehicle `o` is specifically blocked by `v` itself on the approach, allow the opposite-lane swap to clear it.
@@ -415,8 +417,9 @@ export function approachBlocker(ctx, v, layer, x, y, inDir) {
       // held at a red light / closed crossing: it cannot legally enter now, so it does not win the tile
       if (o.blockedBy !== undefined && o.blockedBy < 0) continue;
       const oProg = o.progress || 0;
-      // A vehicle queued at its stop line (not overhanging the target) cannot claim the crossing: without this a
-      // stopped vehicle would hold every perpendicular approach for as long as it waits for its own leader.
+      // A vehicle stopped/blocked on an approach (including one easing back past 0.5) cannot claim the crossing:
+      // without this a stopped vehicle would hold every perpendicular approach for as long as it waits or backs up.
+      if (o.speed === 0 && o.blockedBy !== undefined) continue;
       if (oProg <= 0.5 && (o.speed === 0 || o.blockedBy !== undefined)) continue;
       if (oProg > vProg + 1e-9 || (oProg >= vProg - 1e-9 && o.id < v.id)) return o;
     }

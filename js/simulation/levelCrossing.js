@@ -31,6 +31,7 @@ export function computeBarred(state) {
   if (!levelCrossingsOn(state)) return null;
   const map = state.map, W = map.width, H = map.height, tiles = map.tiles;
   const set = new Set();
+  const realistic = getSetting(state, 'realisticCollisions') === true;
   const mark = (x, y) => {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
     const i = y * W + x;
@@ -43,7 +44,8 @@ export function computeBarred(state) {
     if (h) for (let k = 0; k < h.length; k++) mark(h[k].x, h[k].y);
     const p = v.path;
     if (p && (v.state === 'running' || v.state === 'broken')) {
-      for (let k = v.pathIndex + 1; k <= v.pathIndex + 2 && k < p.length; k++) mark(p[k].x, p[k].y);
+      const lookahead = realistic ? Math.max(2, Math.ceil((v.speed || 0) * 4) + 1) : 2;
+      for (let k = v.pathIndex + 1; k <= v.pathIndex + lookahead && k < p.length; k++) mark(p[k].x, p[k].y);
     }
   }
   return set;

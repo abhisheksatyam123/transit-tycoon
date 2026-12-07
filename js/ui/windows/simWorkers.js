@@ -9,6 +9,7 @@
 import { el, setText, bar, setBar } from '../dom.js';
 import { num } from '../format.js';
 import { kvGrid, heading, listOrEmpty } from './common.js';
+import { getRouteCacheStats } from '../../simulation/routeCache.js';
 
 export const WORKER_THREAD_COUNTS = [1, 2, 4, 6, 8];
 
@@ -57,6 +58,7 @@ function normalizePoolStats(stats) {
         completed,
         avgMs,
         utilisation: typeof w?.utilisation === 'number' ? w.utilisation : null,
+        lastError: w?.lastError ? String(w.lastError) : null,
       };
     })
     : Array.from({ length: activeThreads }, (_, idx) => ({
@@ -122,7 +124,7 @@ export function openSimWorkersWindow(app) {
       const threadHint = el('span.small.muted.mono');
       badgeRow.append(modeBadge, threadHint);
       content.append(badgeRow);
-      content.append(el('div.small.muted', { style: { marginBottom: '8px' }, text: 'Workers compute the environment (noise/pollution) map only, and only while a city-building or environment view needs it. Vehicle simulation (trains, road vehicles, blocking) runs on the main thread; when it cannot keep 40 ticks/s the status bar shows "Simulation behind" while input and rendering stay smooth.' }));
+      content.append(el('div.small.muted', { style: { marginBottom: '8px' }, text: 'Workers compute environment (noise/pollution) maps, parallel town environment reports, and deterministic A* next-order route prefetching for active road/rail fleets. Per-tick vehicle motion & blocking stays deterministic on the main thread.' }));
 
       // Summary KPIs
       const kpi = kvGrid(content, ['Active Threads', 'Total Parallel Tasks', 'Avg Batch Latency']);
@@ -196,7 +198,7 @@ export function openSimWorkersWindow(app) {
       });
       const benchEmpty = el('div.small.muted', { text: 'Click "Run Parallel Benchmark" to measure environment-map throughput.' });
       const benchKpiWrap = el('div', { style: { display: 'none' } });
-      const benchKpi = kvGrid(benchKpiWrap, ['Env Pass', 'Total Time', 'Tiles Processed']);
+      const benchKpi = kvGrid(benchKpiWrap, ['Env Pass', 'Route Pass', 'Total Time', 'Tiles Processed', 'Routes Solved']);
       benchGridWrap.append(benchEmpty, benchKpiWrap);
 
       const applyBenchmarkResult = (result) => {
@@ -213,8 +215,10 @@ export function openSimWorkersWindow(app) {
         benchEmpty.style.display = 'none';
         benchKpiWrap.style.display = '';
         benchKpi['Env Pass'](formatMs(lastBench.envMs));
+        benchKpi['Route Pass'](formatMs(lastBench.routeMs));
         benchKpi['Total Time'](formatMs(lastBench.totalMs));
         benchKpi['Tiles Processed'](num(lastBench.tilesProcessed));
+        benchKpi['Routes Solved'](num(lastBench.routesSolved));
         setText(benchStatus, `Last run: ${formatMs(lastBench.totalMs)}`);
       };
 
@@ -314,7 +318,9 @@ export function openSimWorkersWindow(app) {
 
         kpi3['Tasks / sec'](`${view.tasksPerSec.toFixed(1)} tasks/s`);
         const bk = view.batchesByKind;
-        kpi3['Task Mix'](bk ? `Environment map ${num(bk.env)} · Town env ${num(bk.townEnv || 0)}` : '—');
+        const rc = app.game?.state ? getRouteCacheStats(app.game.state) : null;
+        const rcText = rc && (rc.hits > 0 || rc.size > 0) ? ` · Cache ${num(rc.hits)} hits (${Math.round(rc.hitRate * 100)}%)` : '';
+        kpi3['Task Mix'](bk ? `Env ${num(bk.env)} · Towns ${num(bk.townEnv || 0)} · Routes ${num(bk.routes ?? stats.routeBatches ?? 0)}${rcText}` : '—');
         const ls = app.loopStats || null;
         if (ls && ls.targetTps > 0) {
           kpi3['Sim Loop'](`${ls.tps}/${ls.targetTps} tps (${ls.behind ? 'behind' : 'on-time'}, ${ls.simMsAvg} ms/frame)`);
@@ -351,13 +357,13 @@ export function openSimWorkersWindow(app) {
           ),
           (row, w) => {
             setText(row.children[0], w.label);
-            setText(row.children[1], w.busy ? 'Busy' : 'Idle');
-            row.children[1].style.color = w.busy ? '#38bdf8' : '#94a3b8';
+            setText(row.children[1], w.lastError ? 'Err' : (w.busy ? 'Busy' : 'Idle'));
+            row.children[1].style.color = w.lastError ? '#f87171' : (w.busy ? '#38bdf8' : '#94a3b8');
             setText(row.children[2], num(w.completed));
             setText(row.children[3], formatMs(w.avgMs));
             // Load = share of time spent computing (real utilisation); task-count ratio only for old stats
             const frac = w.utilisation !== null ? Math.min(1, w.utilisation * 10) : (w.busy ? Math.max(0.25, w.completed / maxTasks) : (w.completed / maxTasks));
-            row.title = w.utilisation !== null ? `Computing ${(w.utilisation * 100).toFixed(1)}% of the time (bar scaled x10)` : '';
+            row.title = w.lastError ? `Last error: ${w.lastError}` : (w.utilisation !== null ? `Computing ${(w.utilisation * 100).toFixed(1)}% of the time (bar scaled x10)` : '');
             setBar(row.children[4], frac, w.busy ? '#38bdf8' : '#22c55e');
           },
           'No workers active',

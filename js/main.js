@@ -100,8 +100,13 @@ async function initialGame() {
   const tl = new URLSearchParams(location.search).get('townLayout');
   const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
   // first boot / no autosave: the remembered play style (default 'city' = city systems on, see newGamePrefs.js)
-  const settings = playStyleSettings(loadPlayStyle());
+  const playStyle = loadPlayStyle();
+  const settings = playStyleSettings(playStyle);
   const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
+  if (playStyle === 'nation') {
+    opts.nationMode = true;
+    opts.frontier = true;
+  }
   return { game: Game.create(opts), restored: false, bootLoadError };
 }
 
@@ -427,7 +432,11 @@ async function main() {
         }
         lastStatus = now;
       }
-      if (now - lastWin > WINDOW_REFRESH_MS) { app.wm.updateAll(); lastWin = now; }
+      if (now - lastWin > WINDOW_REFRESH_MS) {
+        if (typeof app.refreshWindows === 'function') app.refreshWindows();
+        else app.wm.updateAll();
+        lastWin = now;
+      }
       if (now - lastSel > 1000) { app.refreshSelectionCatchment(); lastSel = now; }
     },
   });

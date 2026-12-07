@@ -39,6 +39,7 @@ import { clearHouseAt } from './largeHouses.js';
 import { lockParts } from './cmdCanal.js';
 import { aqueductCells } from './aqueduct.js';
 import { demolishCityBuilding } from './cityBuildings.js';
+import { demolishNationStructure } from './nationConstruction.js';
 
 /**
  * Plan player bridges for a line. A bridge is a straight run of water tiles (its deck) between two
@@ -503,6 +504,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
   // an airport is removed as a whole: expand any touched airport tile to its footprint
   const seenAirport = new Set();
   const seenCity = new Set();
+  const seenNation = new Set();
   const cells = [];
   for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) cells.push({ x, y });
   // a player bridge (deck over water + both heads) is removed as a whole
@@ -605,6 +607,14 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
         }
         continue;
       }
+      if (b && (b.type === 'nation' || b.type === 'nation_site')) {
+        const nid = b.id != null ? b.id : `nation:${b.ox ?? x},${b.oy ?? y}`;
+        if (!seenNation.has(nid)) {
+          seenNation.add(nid);
+          jobs.push({ x, y, kind: b.type, nationId: b.id });
+        }
+        continue;
+      }
       if (t.object && !b && OBJECT_TYPES.includes(t.object.type)) { jobs.push({ x, y, kind: 'object' }); continue; } // objects: no refund
       if (t.tram && !t.rail) {
         jobs.push({ x, y, kind: 'tram' });
@@ -686,6 +696,19 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       const res = demolishCityBuilding(state, state.company, j.x, j.y);
       if (res && res.tiles) {
         for (const q of res.tiles) {
+          if (!cells.some((z) => z.x === q.x && z.y === q.y)) cells.push(q);
+        }
+      }
+    } else if (j.kind === 'nation' || j.kind === 'nation_site') {
+      const b = t.building;
+      const ox = b && b.ox != null ? b.ox : j.x;
+      const oy = b && b.oy != null ? b.oy : j.y;
+      const fw = (b && b.fw) || 1;
+      const fh = (b && b.fh) || 1;
+      demolishNationStructure(state, j.nationId ?? (b && b.id) ?? { x: j.x, y: j.y });
+      for (let dy = 0; dy < fh; dy++) {
+        for (let dx = 0; dx < fw; dx++) {
+          const q = { x: ox + dx, y: oy + dy };
           if (!cells.some((z) => z.x === q.x && z.y === q.y)) cells.push(q);
         }
       }

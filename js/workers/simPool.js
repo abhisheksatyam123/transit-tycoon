@@ -8,7 +8,15 @@ import {
   computeEnvironmentBand,
   mergeEnvironmentBands,
   evaluateTownEnvBatch,
+  packNavGraph,
+  solveRouteBatch,
 } from './simKernels.js';
+import {
+  computeDepositBandKernel,
+  computeLogisticsMatchKernel,
+  computeWorkforceCatchmentKernel,
+} from './nationKernels.js';
+import { shouldOffloadBatch } from './workThreshold.js';
 
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -40,6 +48,8 @@ const rawConcurrency =
 /** Default worker count derived safely from hardwareConcurrency, clamped to 2..4 (default 4). */
 export const DEFAULT_WORKER_COUNT = clamp(rawConcurrency || 4, 2, 4);
 
+let _localNavGraph = null;
+
 function runKernelLocally(task, payload) {
   switch (task) {
     case 'ping':
@@ -48,6 +58,17 @@ function runKernelLocally(task, payload) {
       return computeEnvironmentBand(payload);
     case 'town_env_batch':
       return evaluateTownEnvBatch(payload);
+    case 'route_batch': {
+      if (payload && payload.graph) _localNavGraph = payload.graph;
+      const graph = (payload && payload.graph) || _localNavGraph;
+      return solveRouteBatch({ graph, requests: (payload && payload.requests) || [] });
+    }
+    case 'nation_deposit_band':
+      return computeDepositBandKernel(payload);
+    case 'nation_logistics_match':
+      return computeLogisticsMatchKernel(payload);
+    case 'nation_workforce_catchment':
+      return computeWorkforceCatchmentKernel(payload);
     default:
       throw new Error(`Unknown simulation task: ${String(task)}`);
   }
@@ -80,9 +101,17 @@ export class SimWorkerPool {
     this._skipped = 0; // environment batches skipped because the map had not changed
     this._createdAt = nowMs();
     this._taskDoneAt = [];
-    this._batchesByKind = { env: 0, townEnv: 0 };
+    this._batchesByKind = { env: 0, townEnv: 0, routes: 0 };
 
     this._initSlots(this.workerCount);
+  }
+
+  /**
+   * Return true when the pool is not terminated and is running in worker mode.
+   * @returns {boolean}
+   */
+  isReady() {
+    return !this._terminated && this.mode === 'workers';
   }
 
   _initSlots(count) {
@@ -190,11 +219,56 @@ export class SimWorkerPool {
     worker.onerror = (err) => {
       const message = (err && err.message) ? err.message : String(err || 'Worker error');
       slot.lastError = message;
+      // Startup failure in browser (async 404 / CSP / module load error): auto-fallback and replay pending tasks locally
+      if (!this._workerFactory && slot.completed === 0 && this.mode === 'workers') {
+        const replay = [];
+        for (const s of this._slots) {
+          for (const [, entry] of s.pending) replay.push(entry);
+          s.pending.clear();
+          s.inFlight = 0;
+          if (s.worker && typeof s.worker.terminate === 'function') {
+            try { s.worker.terminate(); } catch { /* ignore */ }
+          }
+          s.worker = null;
+          s.cachedGraphSig = null;
+        }
+        this.mode = 'fallback';
+        for (const entry of replay) {
+          Promise.resolve().then(() => {
+            const t0 = nowMs();
+            const result = runKernelLocally(entry.task, entry.payload);
+            const elapsed = nowMs() - t0;
+            this._recordSlotCompletion(slot, elapsed);
+            const timing = { inMs: 0, computeMs: elapsed, replyWaitMs: 0 };
+            slot.lastTiming = timing;
+            if (entry.onSuccess) entry.onSuccess(result);
+            entry.resolve(entry.withTiming ? { result, timing } : result);
+          }).catch((e) => entry.reject(e));
+        }
+        return;
+      }
       for (const [, entry] of slot.pending) {
         entry.reject(new Error(message));
       }
       slot.pending.clear();
       slot.inFlight = 0;
+      slot.cachedGraphSig = null;
+      // Mid-session crash: respawn the worker slot cleanly (up to 2 times)
+      slot.respawns = (slot.respawns || 0) + 1;
+      if (!this._terminated && this.mode === 'workers' && slot.respawns <= 2) {
+        if (slot.worker && typeof slot.worker.terminate === 'function') {
+          try { slot.worker.terminate(); } catch { /* ignore */ }
+        }
+        try {
+          const fresh = this._workerFactory
+            ? this._workerFactory(this._workerUrl, slot.id)
+            : new globalThis.Worker(this._workerUrl, { type: 'module' });
+          this._bindWorker(slot, fresh);
+          slot.worker = fresh;
+        } catch {
+          slot.worker = null;
+        }
+      }
     };
   }
 
@@ -254,6 +328,8 @@ export class SimWorkerPool {
         slot.pending.set(id, {
           resolve,
           reject,
+          task,
+          payload,
           startMs,
           sentAt: epochMs(),
           withTiming: !!opts.withTiming,
@@ -327,9 +403,27 @@ export class SimWorkerPool {
    * @param {number} [prepMs] main-thread time spent packing (for the statistics)
    */
   async computeEnvironmentPacked(packed, prepMs = 0) {
+    if (this._terminated || this._slots.length === 0) {
+      return Promise.reject(new Error('SimWorkerPool is terminated'));
+    }
     const W = packed.width, H = packed.height;
+    const tiles = W * H;
     const t0 = nowMs();
-    const bandCount = Math.max(1, Math.min(this.workerCount, H));
+    const decision = this.isReady()
+      ? shouldOffloadBatch('environment_band', tiles, this.workerCount)
+      : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
+
+    if (!decision.offload) {
+      const result = computeEnvironmentBand({ packed, y0: 0, y1: H - 1 });
+      const merged = mergeEnvironmentBands(W, H, [result]);
+      const computeMs = nowMs() - t0;
+      const wallMs = computeMs + prepMs;
+      this._batchesByKind.env += 1;
+      this._recordBatch({ wallMs, prepMs, sendMs: 0, inMs: 0, computeMs, replyWaitMs: 0, mergeMs: 0, tiles });
+      return merged;
+    }
+
+    const bandCount = Math.max(1, Math.min(decision.effectiveWorkers || this.workerCount, H));
     const baseRows = Math.floor(H / bandCount);
     const remainder = H % bandCount;
     const tasks = [];
@@ -347,7 +441,7 @@ export class SimWorkerPool {
     const wallMs = nowMs() - t0 + prepMs;
     const max = (k) => replies.reduce((m, r) => Math.max(m, r.timing[k] || 0), 0);
     this._batchesByKind.env += 1;
-    this._recordBatch({ wallMs, prepMs, sendMs, inMs: max('inMs'), computeMs: max('computeMs'), replyWaitMs: max('replyWaitMs'), mergeMs, tiles: W * H });
+    this._recordBatch({ wallMs, prepMs, sendMs, inMs: max('inMs'), computeMs: max('computeMs'), replyWaitMs: max('replyWaitMs'), mergeMs, tiles });
     return merged;
   }
 
@@ -358,6 +452,82 @@ export class SimWorkerPool {
     const t0 = nowMs();
     const graph = packNavGraph(stateOrGraph);
     return { graph, prepMs: nowMs() - t0 };
+  }
+
+  /**
+   * Solve a batch of deterministic road/rail/tram A* routes in parallel across workers.
+   * Caches the packed navigation graph per worker slot by signature (`graph.sig`) so
+   * unchanged road/rail networks incur zero graph-cloning overhead.
+   * @param {object} stateOrGraph game state or pre-packed `packNavGraph(state)`
+   * @param {Array<{key:string,start:{x:number,y:number},goals:Array<{x:number,y:number}>,layer:'road'|'rail'|'tram',electric?:boolean,trk?:number}>} requests
+   * @returns {Promise<{sig:number, results:Array<{key:string, path:Array<{x:number,y:number}>|null}>}>}
+   */
+  async computeRoutesParallel(stateOrGraph, requests) {
+    if (!Array.isArray(requests) || requests.length === 0) {
+      return { sig: 0, results: [] };
+    }
+    if (this._terminated || this._slots.length === 0) {
+      return Promise.reject(new Error('SimWorkerPool is terminated'));
+    }
+    const { graph, prepMs } = this._resolveNavGraph(stateOrGraph);
+    if (!graph || !graph.width || !graph.height) {
+      return { sig: 0, results: requests.map((r) => ({ key: r.key, path: null })) };
+    }
+    const t0 = nowMs();
+    const decision = this.isReady()
+      ? shouldOffloadBatch('route_batch', requests.length, this.workerCount)
+      : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
+
+    if (!decision.offload) {
+      const out = solveRouteBatch({ graph, requests });
+      const results = out && Array.isArray(out.results) ? out.results : [];
+      const computeMs = nowMs() - t0;
+      const wallMs = computeMs + prepMs;
+      this._batchesByKind.routes += 1;
+      this._recordBatch({
+        wallMs, prepMs, sendMs: 0,
+        inMs: 0, computeMs, replyWaitMs: 0,
+        mergeMs: 0, tiles: requests.length,
+      });
+      return { sig: graph.sig, results };
+    }
+
+    const chunkCount = Math.max(1, Math.min(decision.effectiveWorkers || this.workerCount, requests.length));
+    const baseSize = Math.floor(requests.length / chunkCount);
+    const remainder = requests.length % chunkCount;
+    const tasks = [];
+    let offset = 0;
+    for (let i = 0; i < chunkCount; i++) {
+      const size = baseSize + (i < remainder ? 1 : 0);
+      const chunk = requests.slice(offset, offset + size);
+      offset += size;
+      const slot = this._slots[i % this._slots.length];
+      const needsGraph = slot.cachedGraphSig !== graph.sig;
+      const payload = needsGraph ? { graph, requests: chunk } : { requests: chunk };
+      tasks.push(
+        this.dispatch('route_batch', payload, [], {
+          slot,
+          withTiming: true,
+          onSuccess: () => { slot.cachedGraphSig = graph.sig; },
+        }),
+      );
+    }
+    const sendMs = nowMs() - t0;
+    const replies = await Promise.all(tasks);
+    const results = [];
+    for (const r of replies) {
+      const list = r && r.result && Array.isArray(r.result.results) ? r.result.results : [];
+      for (const item of list) results.push(item);
+    }
+    const wallMs = nowMs() - t0 + prepMs;
+    const max = (k) => replies.reduce((m, r) => Math.max(m, r.timing[k] || 0), 0);
+    this._batchesByKind.routes += 1;
+    this._recordBatch({
+      wallMs, prepMs, sendMs,
+      inMs: max('inMs'), computeMs: max('computeMs'), replyWaitMs: max('replyWaitMs'),
+      mergeMs: 0, tiles: requests.length,
+    });
+    return { sig: graph.sig, results };
   }
 
   /**
@@ -424,6 +594,56 @@ export class SimWorkerPool {
   }
 
   /**
+   * Run a full parallel benchmark covering both environment-map bands and A* route batches.
+   * @param {object} state
+   */
+  async runFullBenchmark(state) {
+    const map = state && state.map;
+    const W = map && map.width ? map.width : 0;
+    const H = map && map.height ? map.height : 0;
+
+    const tEnv0 = nowMs();
+    await this.computeEnvironmentParallel(state);
+    const envMs = nowMs() - tEnv0;
+
+    // Sample deterministic road/rail endpoints across the map for a real route-batch benchmark
+    const graph = packNavGraph(state);
+    const roadPts = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (graph.road[y * W + x]) roadPts.push({ x, y });
+      }
+    }
+    const reqs = [];
+    if (roadPts.length >= 2) {
+      const count = Math.min(24, Math.max(4, this.workerCount * 4));
+      for (let i = 0; i < count; i++) {
+        const a = roadPts[(i * 17) % roadPts.length];
+        const b = roadPts[(i * 53 + Math.floor(roadPts.length / 2)) % roadPts.length];
+        reqs.push({ key: `bench:${i}`, start: a, goals: [b], layer: 'road' });
+      }
+    }
+    let routeMs = 0;
+    let routesSolved = 0;
+    if (reqs.length > 0) {
+      const tR0 = nowMs();
+      const out = await this.computeRoutesParallel(graph, reqs);
+      routeMs = nowMs() - tR0;
+      routesSolved = out.results.length;
+    }
+
+    return {
+      mode: this.mode,
+      workerCount: this.workerCount,
+      envMs,
+      routeMs,
+      totalMs: envMs + routeMs,
+      tilesProcessed: W * H,
+      routesSolved,
+    };
+  }
+
+  /**
    * Cleanly terminate existing workers and respawn `clamp(newCount, 1, 8)` workers.
    * @param {number} newCount
    * @returns {number}
@@ -476,7 +696,8 @@ export class SimWorkerPool {
       totalTasks: this._totalTasks,
       tasksPerSec,
       batches: this._batchCount,
-      batchesByKind: { ...this._batchesByKind },
+      batchesByKind: this._batchesByKind.routes > 0 ? { ...this._batchesByKind } : { env: this._batchesByKind.env, townEnv: this._batchesByKind.townEnv },
+      routeBatches: this._batchesByKind.routes,
       skippedBatches: this._skipped,
       // first batch after the workers were (re)created: includes loading the worker scripts
       startupBatchMs: this._coldStart ? r1(this._coldStart.wallMs) : null,

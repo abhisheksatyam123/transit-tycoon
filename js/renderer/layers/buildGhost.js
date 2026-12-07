@@ -20,7 +20,7 @@ import { tileDiamond } from './overlays.js';
 import { roadType, roadTypeOf } from '../../config/roadTypes.js';
 import { bridgeType } from '../../config/bridges.js';
 import { drawRoadGhost } from './roadGhost.js';
-import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon, ghostFreeEnds } from './ghostRibbon.js';
+import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon, ghostFreeEnds, splitGhostPath } from './ghostRibbon.js';
 
 /** Ghost opacity of the planned road art (the ground under it stays readable). */
 export const GHOST_ALPHA = 0.55;
@@ -81,7 +81,7 @@ export function planItems(plan, map) {
     if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
     let op = p.op || 'build';
     const layer = p.layer || 'other';
-    let mask = Number.isInteger(p.road) ? p.road & 15 : null;
+    let mask = Number.isInteger(p.road) ? p.road & 15 : (layer === 'rail' && Number.isInteger(p.rail) ? p.rail & 15 : null);
     let rt = typeof p.roadType === 'string' ? p.roadType : null;
     // demolish plans carry the FINAL road mask: a road tile that keeps some road only loses the link to a removed
     // neighbour ("trim"): it is not removed, so it is neither drawn red nor counted
@@ -100,6 +100,7 @@ export function planItems(plan, map) {
       oneWay: p.oneWay | 0, island: !!p.island, rail: p.rail,
       level: p.level === 'bridge' || p.level === 'tunnel' ? p.level : null,
       deckH: Number.isFinite(p.deckH) ? p.deckH : undefined,
+      ramp: p.ramp || null,
     });
   }
   return out;
@@ -231,6 +232,89 @@ function drawArt(ctx, item, heights, fallbackId) {
   return true;
 }
 
+/** Procedural ghost rail track (sleepers + two parallel steel rails) inside one tile. */
+function drawRailGhost(ctx, item, heights, ok, lift = 0, cornersOverride = null) {
+  const m = (Number.isInteger(item.mask) ? item.mask : (Number.isInteger(item.rail) ? item.rail : 0)) & 15;
+  if (!m) return;
+  const c = cornersOverride || (heights ? heights.tileCorners(item.x, item.y) : [0, 0, 0, 0]);
+  const sx0 = (item.x - item.y) * HALF_W, sy0 = (item.x + item.y) * HALF_H;
+  const hc = (c[0] + c[1] + c[2] + c[3]) / 4;
+  const ctr = [sx0, sy0 - hc * HEIGHT_STEP - lift];
+  const edge = {
+    1: [sx0 + HALF_W * 0.5, sy0 - HALF_H * 0.5 - ((c[0] + c[1]) / 2) * HEIGHT_STEP - lift],
+    2: [sx0 + HALF_W * 0.5, sy0 + HALF_H * 0.5 - ((c[1] + c[2]) / 2) * HEIGHT_STEP - lift],
+    4: [sx0 - HALF_W * 0.5, sy0 + HALF_H * 0.5 - ((c[2] + c[3]) / 2) * HEIGHT_STEP - lift],
+    8: [sx0 - HALF_W * 0.5, sy0 - HALF_H * 0.5 - ((c[3] + c[0]) / 2) * HEIGHT_STEP - lift],
+  };
+  const active = [1, 2, 4, 8].filter((b) => m & b);
+  const tracks = [];
+  if (active.length === 2 && m !== 5 && m !== 10) {
+    const p0 = edge[active[0]], p2 = edge[active[1]], pts = [];
+    const N = 6;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N, u = 1 - t;
+      pts.push([u * u * p0[0] + 2 * u * t * ctr[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * ctr[1] + t * t * p2[1]]);
+    }
+    tracks.push(pts);
+  } else if (active.length === 2) {
+    const p0 = edge[active[0]], p1 = edge[active[1]], pts = [];
+    const N = 4;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]);
+    }
+    tracks.push(pts);
+  } else {
+    for (const b of active) {
+      const p1 = edge[b], pts = [];
+      const N = 3;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N;
+        pts.push([ctr[0] + (p1[0] - ctr[0]) * t, ctr[1] + (p1[1] - ctr[1]) * t]);
+      }
+      tracks.push(pts);
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, GHOST_ALPHA + 0.25);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const railOff = 2.4;
+  const sleeperHalf = 4.2;
+  for (const pts of tracks) {
+    const norms = pts.map((_, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      return [-dy / len, dx / len];
+    });
+    // sleepers
+    ctx.strokeStyle = ok ? 'rgba(120,85,55,0.9)' : 'rgba(252,165,165,0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 1; i < pts.length; i += (pts.length > 5 ? 2 : 1)) {
+      if (i === pts.length - 1 && pts.length > 3) continue;
+      const [px, py] = pts[i], [nx, ny] = norms[i];
+      ctx.moveTo(px - nx * sleeperHalf, py - ny * sleeperHalf);
+      ctx.lineTo(px + nx * sleeperHalf, py + ny * sleeperHalf);
+    }
+    ctx.stroke();
+    // two parallel steel rails
+    ctx.strokeStyle = ok ? 'rgba(226,232,240,0.95)' : 'rgba(254,202,202,0.95)';
+    ctx.lineWidth = 1.3;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const rx = pts[i][0] + norms[i][0] * railOff * sgn;
+        const ry = pts[i][1] + norms[i][1] * railOff * sgn;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 /** Edge strokes of the rectangle outline (perimeter tiles only), in the tile-diamond geometry of overlays.js. */
 function drawRectOutline(ctx, map, heights, rect, range) {
   const x0 = Math.max(rect.x0, 0), y0 = Math.max(rect.y0, 0);
@@ -351,24 +435,33 @@ function avgCorner(x, y, heights) {
 function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
   const { x, y } = it;
   const sx = (x - y) * HALF_W, sy0 = (x + y) * HALF_H;
-  const deckSy = sy0 - h * HEIGHT_STEP;
+  const c = it.ramp
+    ? (it.ramp.dir === 0 ? [it.ramp.toH, it.ramp.toH, it.ramp.fromH, it.ramp.fromH]
+      : it.ramp.dir === 1 ? [it.ramp.fromH, it.ramp.toH, it.ramp.toH, it.ramp.fromH]
+      : it.ramp.dir === 2 ? [it.ramp.fromH, it.ramp.fromH, it.ramp.toH, it.ramp.toH]
+      : [it.ramp.toH, it.ramp.fromH, it.ramp.fromH, it.ramp.toH])
+    : [h, h, h, h];
+  const avgH = (c[0] + c[1] + c[2] + c[3]) / 4;
+  const deckSy = sy0 - avgH * HEIGHT_STEP;
   const groundY = sy0 - groundH(map, heights, x, y) * HEIGHT_STEP;
   ctx.save();
   ctx.globalAlpha = GHOST_ALPHA;
-  // pillars: two, as the real deck
+  // pillars: two, as the real deck (omitted on sloped ramp tiles)
   // same geometry as sprites/landBridge.js (pillars always drawn, at least 2px long)
-  const pY0 = deckSy + 2, pY1 = Math.max(pY0 + 2, groundY + 4);
-  ctx.fillStyle = PILLAR_FILL; ctx.strokeStyle = PILLAR_STROKE; ctx.lineWidth = 1;
-  for (const px of [sx - 10, sx + 10]) {
-    ctx.fillRect(px - 2, pY0, 4, pY1 - pY0);
-    ctx.strokeRect(px - 2, pY0, 4, pY1 - pY0);
+  if (!it.ramp) {
+    const pY0 = deckSy + 2, pY1 = Math.max(pY0 + 2, groundY + 4);
+    ctx.fillStyle = PILLAR_FILL; ctx.strokeStyle = PILLAR_STROKE; ctx.lineWidth = 1;
+    for (const px of [sx - 10, sx + 10]) {
+      ctx.fillRect(px - 2, pY0, 4, pY1 - pY0);
+      ctx.strokeRect(px - 2, pY0, 4, pY1 - pY0);
+    }
   }
-  // deck slab at head height
+  // deck slab (flat at head height or sloped along ramp corners)
   ctx.beginPath();
-  ctx.moveTo(sx, deckSy - HALF_H);
-  ctx.lineTo(sx + HALF_W, deckSy);
-  ctx.lineTo(sx, deckSy + HALF_H);
-  ctx.lineTo(sx - HALF_W, deckSy);
+  ctx.moveTo(sx, sy0 - HALF_H - c[0] * HEIGHT_STEP);
+  ctx.lineTo(sx + HALF_W, sy0 - c[1] * HEIGHT_STEP);
+  ctx.lineTo(sx, sy0 + HALF_H - c[2] * HEIGHT_STEP);
+  ctx.lineTo(sx - HALF_W, sy0 - c[3] * HEIGHT_STEP);
   ctx.closePath();
   ctx.fillStyle = ok ? DECK_FILL : REMOVE_FILL;
   ctx.fill();
@@ -376,7 +469,7 @@ function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
-  // road art on the deck (flat at h, like the real deck)
+  // road art on the deck (flat at h or sloped on ramp)
   if (it.layer === 'road' && it.mask && svgCanvasReady()) {
     const style = { ...styleFor(it, pv.roadType), bridge: isWaterTile(map, x, y) };
     const sp = svgJunctionSprite(it.mask, style, makeSprite);
@@ -384,16 +477,18 @@ function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
       ctx.shadowColor = PLAN_GLOW; ctx.shadowBlur = 4;
-      drawSloped(ctx, sp, sx, sy0, [h, h, h, h]);
+      drawSloped(ctx, sp, sx, sy0, c);
       ctx.restore();
     }
     if (it.oneWay) {
       ctx.save();
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2;
-      drawChevron(ctx, it, heights, (h - avgCorner(x, y, heights)) * HEIGHT_STEP);
+      drawChevron(ctx, it, heights, (avgH - avgCorner(x, y, heights)) * HEIGHT_STEP);
       ctx.restore();
     }
+  } else if (it.layer === 'rail' && (it.mask || it.rail)) {
+    drawRailGhost(ctx, it, heights, ok, 0, c);
   }
 }
 
@@ -477,13 +572,26 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
   const pathConnected = Array.isArray(path) && path.length >= 3 && !isStraightPath(path)
     && path.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))
     && path.every((p, idx) => idx === 0 || Math.abs(p.x - path[idx - 1].x) + Math.abs(p.y - path[idx - 1].y) === 1);
-  if (pathConnected && (!ok || items.every((it) => it.op !== 'remove' && !isBridgeItem(it, map) && it.level !== 'tunnel'))) {
-    const loop = isLoopPath(path);
+  if (pathConnected && ok && items.every((it) => it.op !== 'remove' && !isBridgeItem(it, map) && it.level !== 'tunnel')) {
     const lanes = typeFor(pv.roadType).lanes | 0 || 2;
-    for (const p of path) ribbonTiles.add(`${p.x},${p.y}`);
-    // level-ground builds (levelRoad.js) draw the ribbon at the levelled height, as it will be built
-    drawGhostRibbon(ctx, heights, ghostRibbonPoints(path, loop, lanes, ghostFreeEnds(map, path), pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
-    drawn += path.length;
+    const baseEnds = ghostFreeEnds(map, path);
+    const segs = splitGhostPath(path, map);
+    const loop = segs.length === 1 && isLoopPath(path);
+    for (const seg of segs) {
+      if (seg.path.length < 3 || isStraightPath(seg.path)) continue;
+      const segEnds = {
+        start: !seg.junctionStart && baseEnds.start,
+        end: !seg.junctionEnd && baseEnds.end,
+      };
+      for (let k = 0; k < seg.path.length; k++) {
+        if (k === 0 && seg.junctionStart) continue;
+        if (k === seg.path.length - 1 && seg.junctionEnd) continue;
+        ribbonTiles.add(`${seg.path[k].x},${seg.path[k].y}`);
+      }
+      // level-ground builds (levelRoad.js) draw the ribbon at the levelled height, as it will be built
+      drawGhostRibbon(ctx, heights, ghostRibbonPoints(seg.path, loop, lanes, segEnds, pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
+      drawn += seg.path.length;
+    }
   }
   for (const it of items) {
     if (!visible(it)) continue;
@@ -498,7 +606,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
       // removal: road art tinted red, anything else as a red tile
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
-      drawArt(ctx, it, heights, pv.roadType);
+      if (it.layer === 'road') drawArt(ctx, it, heights, pv.roadType);
       ctx.restore();
       tileDiamond(ctx, map, it.x, it.y, REMOVE_FILL, REMOVE_STROKE, 0);
       continue;
@@ -519,7 +627,10 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
       }
     }
     if (it.island) tileDiamond(ctx, map, it.x, it.y, ISLAND_FILL, PLAN_STROKE, 1);
-    else if (it.layer === 'rail') tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
+    else if (it.layer === 'rail') {
+      tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
+      if (it.mask || it.rail) drawRailGhost(ctx, it, heights, ok);
+    }
     else if (it.op === 'level') tileDiamond(ctx, map, it.x, it.y, LEVEL_FILL, LEVEL_STROKE, 1);
     else if (!(it.layer === 'road' && it.mask)) tileDiamond(ctx, map, it.x, it.y, PLAN_FILL, PLAN_STROKE, 1);
     if (it.op === 'upgrade') {

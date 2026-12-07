@@ -11,6 +11,16 @@ import { createTools } from './tools/index.js';
 import { openWindow } from './windows/index.js';
 import { signedMoney, money } from './format.js';
 import { play, playVehicle } from '../audio/sfx.js';
+import { KIND_EXPLOSION, KIND_BRAKE_SPARK, KIND_SPARK, KIND_DARK } from '../renderer/particles.js';
+import { isFxOn, isReduceMotion } from '../renderer/vehicleFx.js';
+import {
+  playEraAdvanceFanfare,
+  playResearchCompleteChime,
+  playNationConstructionSfx,
+} from '../audio/nationSfx.js';
+import { NATION_ERA_BY_ID, NATION_TECH_BY_ID } from '../config/nationEras.js';
+import { getCurrentNationEra } from '../simulation/nationProgress.js';
+import * as nationConstruction from '../simulation/nationConstruction.js';
 import { runWithLoading, buildingLabel } from './loading.js';
 import { checkBankruptcy } from './bankruptcy.js';
 import { openEnginePreviewDialog, closeEnginePreviewDialog, showPendingEnginePreview } from './enginePreviewDialog.js';
@@ -92,6 +102,7 @@ export class App {
     this.ui = { updateHint: () => {}, refreshToolbar: () => {}, onNews: (_n) => {} };
     /** @type {Array<[string, Function]>} */
     this.subs = [];
+    this._lastPlayedNationEventTick = -1;
     this.onMonth = () => {};
     this.subscribe();
     if (typeof window !== 'undefined') window.__app = this;
@@ -121,10 +132,23 @@ export class App {
       const p = this.renderer.tileCenterScreen(e.x, e.y);
       for (let k = 0; k < 14; k++) this.renderer.smoke.emit(p.x, p.y, 4 + (k % 4), k % 2 === 0);
     });
-    on('crash', (e) => { // planeCrash.js: explosion of smoke at the crash tile
-      if (!e || typeof e.x !== 'number' || !this.renderer || !this.renderer.smoke) return;
+    on('crash', (e) => { // planeCrash.js / collisionSim.js: explosion + sparks + smoke + SFX
+      if (!e || typeof e.x !== 'number') return;
+      play(e.severity === 'minor' ? 'crash_minor' : 'crash_major');
+      if (!this.renderer || !this.renderer.smoke || !isFxOn()) return;
       const p = this.renderer.tileCenterScreen(e.x, e.y);
-      for (let k = 0; k < 14; k++) this.renderer.smoke.emit(p.x, p.y, 4 + (k % 4), k % 2 === 0);
+      const smoke = this.renderer.smoke;
+      const isMinor = e.severity === 'minor';
+      if (isReduceMotion()) {
+        for (let k = 0; k < (isMinor ? 3 : 6); k++) smoke.add(p.x, p.y, 3 + (k % 3), KIND_DARK, 1.4);
+        return;
+      }
+      const fireCount = isMinor ? 3 : 10;
+      const sparkCount = isMinor ? 4 : 12;
+      const smokeCount = isMinor ? 4 : 10;
+      for (let k = 0; k < fireCount; k++) smoke.add(p.x, p.y, 2.5 + (k % 3) * 0.8, KIND_EXPLOSION, 0.7 + (k % 3) * 0.15);
+      for (let k = 0; k < sparkCount; k++) smoke.add(p.x, p.y, 1.4 + (k % 2) * 0.5, k % 2 === 0 ? KIND_BRAKE_SPARK : KIND_SPARK, 0.45 + (k % 3) * 0.1);
+      for (let k = 0; k < smokeCount; k++) smoke.add(p.x, p.y, 4 + (k % 4), KIND_DARK, 1.8 + (k % 3) * 0.4);
     });
     on('goal', (g) => {
       play('news');
@@ -149,6 +173,7 @@ export class App {
    */
   setGame(game) {
     this.setTool(null);
+    this.selectedNationBuildingId = null;
     this.wm.closeAll({ includeSticky: true }); // pinned windows too: they would show the previous game's data
     this.unsubscribe();
     this.game = game;
@@ -159,6 +184,7 @@ export class App {
     this.renderer.overlay.selectedVehicleId = null;
     this.followId = null;
     this.selectedStationId = null;
+    this._lastPlayedNationEventTick = -1;
     this.minimap.lastBase = -Infinity;
     window.__game = game;
     if (typeof window !== 'undefined') window.__app = this;
@@ -210,12 +236,14 @@ export class App {
     }
   }
 
-  /** Centre the camera on the largest town, else the map centre. */
+  /** Centre the camera on the largest town, nation startTile, else the map centre. */
   centerOnInterest() {
     const s = this.game.state;
-    const towns = s.towns.slice().sort((a, b) => b.population - a.population);
+    const towns = Array.isArray(s.towns) ? s.towns.slice().sort((a, b) => b.population - a.population) : [];
     if (towns.length) this.centerOn(towns[0].x, towns[0].y);
-    else this.centerOn(s.map.width / 2, s.map.height / 2);
+    else if (s.nation?.startTile && Number.isFinite(s.nation.startTile.x) && Number.isFinite(s.nation.startTile.y)) {
+      this.centerOn(s.nation.startTile.x, s.nation.startTile.y);
+    } else this.centerOn(s.map.width / 2, s.map.height / 2);
   }
 
   /**
@@ -229,6 +257,26 @@ export class App {
   }
 
   /**
+   * Arm a Nation building blueprint for on-map placement.
+   * @param {string|null} buildingId
+   */
+  onSelectNationBuilding(buildingId) {
+    this.selectedNationBuildingId = buildingId || null;
+    const hover = this.renderer?.overlay?.hover || null;
+    if (buildingId) {
+      if (this.tool?.id === 'nationBuilding') {
+        this.tool.selectBuilding?.(buildingId);
+        if (hover) this.tool.move?.(hover);
+        this.ui?.updateHint?.();
+      } else {
+        this.setTool('nationBuilding');
+      }
+    } else if (this.tool?.id === 'nationBuilding') {
+      this.setTool(null);
+    }
+  }
+
+  /**
    * Activate a tool by id (toggles off if already active), a tool object, or null.
    * @param {string|import('./tools/index.js').Tool|null} t
    */
@@ -236,6 +284,7 @@ export class App {
     const next = typeof t === 'string' ? this.tools[t] : t;
     if (this.tool) this.tool.cancel();
     this.tool = next && next !== this.tool ? next : null;
+    if (this.tool && typeof this.tool.activate === 'function') this.tool.activate();
     // Plant trees: the build-trees picker (type + mode) is open while that tool is active (OpenTTD BuildTreesWindow)
     if (this.tool?.id === 'plant') this.open('plantTrees');
     else if (this.wm?.windows?.has('plantTrees')) this.wm.close('plantTrees');
@@ -250,6 +299,7 @@ export class App {
     if (activeId === 'road') {
       closeIfOpen('railBuilder');
       closeIfOpen('buildingCatalog');
+      closeIfOpen('nationBuildPalette');
       let rb = this.wm?.windows?.get('roadBuilder') || null;
       if (!rb) rb = this.open('roadBuilder') || this.wm?.windows?.get('roadBuilder') || null;
       else if (rb.shaded) rb.setShaded?.(false);
@@ -260,6 +310,7 @@ export class App {
     } else if (activeId === 'rail') {
       closeIfOpen('roadBuilder');
       closeIfOpen('buildingCatalog');
+      closeIfOpen('nationBuildPalette');
       let rb = this.wm?.windows?.get('railBuilder') || null;
       if (!rb) rb = this.open('railBuilder') || this.wm?.windows?.get('railBuilder') || null;
       else if (rb.shaded) rb.setShaded?.(false);
@@ -270,6 +321,7 @@ export class App {
     } else if (activeId === 'cityBuilding') {
       closeIfOpen('roadBuilder');
       closeIfOpen('railBuilder');
+      closeIfOpen('nationBuildPalette');
       let bc = this.wm?.windows?.get('buildingCatalog') || null;
       if (!bc) bc = this.open('buildingCatalog') || this.wm?.windows?.get('buildingCatalog') || null;
       else if (bc.shaded) bc.setShaded?.(false);
@@ -277,8 +329,19 @@ export class App {
         this.wm?.anchorWindow?.(bc, 'top-left');
         this.wm?.focus?.(bc);
       }
+    } else if (activeId === 'nationBuilding') {
+      closeIfOpen('roadBuilder');
+      closeIfOpen('railBuilder');
+      closeIfOpen('buildingCatalog');
+      let np = this.wm?.windows?.get('nationBuildPalette') || null;
+      if (!np) np = this.open('nationBuildPalette') || this.wm?.windows?.get('nationBuildPalette') || null;
+      else if (np.shaded) np.setShaded?.(false);
+      if (np) {
+        this.wm?.anchorWindow?.(np, 'top-left');
+        this.wm?.focus?.(np);
+      }
     } else if (activeId === 'query' || activeId === null) {
-      for (const bid of ['roadBuilder', 'railBuilder', 'buildingCatalog']) {
+      for (const bid of ['roadBuilder', 'railBuilder', 'buildingCatalog', 'nationBuildPalette']) {
         const bw = this.wm?.windows?.get(bid);
         if (bw && !bw.shaded) bw.setShaded?.(true);
       }
@@ -403,6 +466,94 @@ export class App {
   }
 
   /**
+   * Hit-test Nation buildings and construction sites covering tile `(x, y)`.
+   * @param {number} x
+   * @param {number} y
+   * @returns {{kind:'building'|'site', item:any, def:any}|null}
+   */
+  findNationStructureAt(x, y) {
+    const state = this.game?.state;
+    if (!state) return null;
+    const checkList = (list, kind) => {
+      if (!Array.isArray(list)) return null;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item) continue;
+        const def = nationConstruction.NATION_BUILDING_BY_ID?.[item.buildingId] || null;
+        const fp = Array.isArray(item.footprint)
+          ? item.footprint
+          : (Array.isArray(def?.footprint) ? def.footprint : [1, 1]);
+        const fw = Math.max(1, fp[0] | 0);
+        const fh = Math.max(1, fp[1] | 0);
+        if (x >= item.x && x < item.x + fw && y >= item.y && y < item.y + fh) {
+          return { kind, item, def };
+        }
+      }
+      return null;
+    };
+    return checkList(state.nationBuildings, 'building')
+      || checkList(state.nationConstructionSites, 'site');
+  }
+
+  /**
+   * Demolish a Nation building or construction site by id, show toast, and refresh UI/map.
+   * Delegates to `nationConstruction.demolishNationStructure(state, id)` when exported.
+   * @param {number|string} id
+   */
+  demolishNationStructure(id) {
+    const state = this.game?.state;
+    if (!state || id == null) {
+      return { ok: false, reason: 'invalid_state', error: 'Missing game state or structure id' };
+    }
+    const preBuilding = Array.isArray(state.nationBuildings)
+      ? state.nationBuildings.find((b) => b && b.id === id)
+      : null;
+    const preSite = !preBuilding && Array.isArray(state.nationConstructionSites)
+      ? state.nationConstructionSites.find((s) => s && s.id === id)
+      : null;
+    const preItem = preBuilding || preSite || null;
+
+    let res;
+    if (typeof nationConstruction.demolishNationStructure === 'function') {
+      res = nationConstruction.demolishNationStructure(state, id);
+    } else {
+      let removed = null;
+      let kind = null;
+      const bList = Array.isArray(state.nationBuildings) ? state.nationBuildings : [];
+      const bi = bList.findIndex((b) => b && b.id === id);
+      if (bi >= 0) {
+        removed = bList.splice(bi, 1)[0];
+        kind = 'nation';
+      } else {
+        const sList = Array.isArray(state.nationConstructionSites) ? state.nationConstructionSites : [];
+        const si = sList.findIndex((s) => s && s.id === id);
+        if (si >= 0) {
+          removed = sList.splice(si, 1)[0];
+          kind = 'nation_site';
+        }
+      }
+      res = removed
+        ? { ok: true, kind, removed }
+        : { ok: false, reason: 'not_found', error: 'Nation structure not found' };
+    }
+
+    if (res && res.ok) {
+      const removed = res.removed || res.building || res.site || preItem || null;
+      const bid = res.buildingId || removed?.buildingId;
+      const name = (bid && nationConstruction.NATION_BUILDING_BY_ID?.[bid]?.name) || bid || 'Nation structure';
+      const isSite = res.kind === 'nation_site' || (!res.kind && Boolean(preSite || res.site));
+      const defaultMsg = isSite ? `Cancelled ${name} site` : `Demolished ${name}`;
+      this.toast(res.message || defaultMsg, 'info');
+      if (this.minimap) this.minimap.lastBase = -Infinity;
+      this.renderer?.invalidateGround?.();
+      this.refreshWindows();
+    } else {
+      this.toast((res && (res.message || res.error)) || 'Could not demolish structure', 'error');
+    }
+    return res;
+  }
+
+  /**
    * Open a named window (see windows/index.js).
    * @param {string} name
    * @param {any} [arg]
@@ -413,7 +564,7 @@ export class App {
   }
 
   /**
-   * Inspect a tile: depots/stations open directly; otherwise the tile info window.
+   * Inspect a tile: depots/stations open directly; Nation buildings/sites and other tiles open tileInfo.
    * @param {number} x
    * @param {number} y
    * @param {boolean} [forceInfo] always open the info window (Query tool)
@@ -429,7 +580,11 @@ export class App {
       if (b.type === 'station') return this.open('station', b.stationId);
       if (b.type === 'industry') return this.open('industry', b.industryId);
     }
-    this.open('tileInfo', { x, y });
+    const nationHit = this.findNationStructureAt(x, y);
+    if (nationHit) {
+      return this.open('tileInfo', { x, y, nationStructure: nationHit });
+    }
+    return this.open('tileInfo', { x, y });
   }
 
   /**
@@ -463,6 +618,120 @@ export class App {
   follow(id) {
     this.followId = id;
     this.renderer.overlay.selectedVehicleId = id;
+  }
+
+  /** Refresh all open windows and trigger Nation Mode audio/toast events if new. */
+  refreshWindows() {
+    this.wm?.updateAll?.();
+    this.checkNationAudioEvents();
+  }
+
+  /**
+   * Play Nation Mode era fanfare, research chime, construction foley, and toasts for
+   * `_lastNationResearchEvent` and any queued entries in `state._nationEvents`.
+   */
+  checkNationAudioEvents() {
+    const state = this.game?.state;
+    if (!state) return;
+
+    const ev = state._lastNationResearchEvent;
+    if (ev && typeof ev.tick === 'number' && ev.tick !== this._lastPlayedNationEventTick) {
+      this._lastPlayedNationEventTick = ev.tick;
+      if (ev.newEra) {
+        const eraIdx = typeof ev.newEra === 'object'
+          ? (ev.newEra.index ?? 1)
+          : (NATION_ERA_BY_ID[ev.newEra]?.index ?? 1);
+        const eraName = typeof ev.newEra === 'object'
+          ? (ev.newEra.name || ev.newEra.id || 'New Era')
+          : (NATION_ERA_BY_ID[ev.newEra]?.name || ev.newEra);
+        playEraAdvanceFanfare(eraIdx);
+        this.toast(`Era Advanced: ${eraName}!`, 'good', false, 6000);
+      } else if (ev.unlockedTech) {
+        playResearchCompleteChime();
+        const techName = ev.unlockedTech.name || NATION_TECH_BY_ID[ev.unlockedTech.id]?.name || ev.unlockedTech.id || 'Technology';
+        this.toast(`Research complete: ${techName}`, 'good', false, 5000);
+      }
+    }
+
+    if (!Array.isArray(state._nationEvents) || state._nationEvents.length === 0) return;
+    const queued = state._nationEvents.splice(0, state._nationEvents.length);
+    for (let i = 0; i < queued.length; i++) {
+      const item = queued[i];
+      if (!item || typeof item !== 'object') continue;
+      const type = item.type || item.kind || '';
+
+      if (type === 'construction_completed' && Array.isArray(item.buildings)) {
+        const fallbackEraId = item.eraId || getCurrentNationEra(state)?.id || 'stone';
+        let playedSfx = false;
+        for (let j = 0; j < item.buildings.length; j++) {
+          const b = item.buildings[j];
+          if (!b || typeof b !== 'object') continue;
+          const def = b.buildingId ? nationConstruction.NATION_BUILDING_BY_ID?.[b.buildingId] : null;
+          const name = b.name || b.buildingName || def?.name || b.buildingId || 'Building';
+          const eraId = b.eraId || def?.eraId || fallbackEraId;
+          if (!playedSfx) {
+            playNationConstructionSfx(eraId);
+            playedSfx = true;
+          }
+          this.toast(`Completed ${name}`, 'good', false, 5000);
+        }
+      } else if (type === 'building_completed' || type === 'construction_complete' || type === 'construction_completed' || type === 'buildingComplete') {
+        const def = item.buildingId ? nationConstruction.NATION_BUILDING_BY_ID?.[item.buildingId] : null;
+        const name = item.name || item.buildingName || def?.name || item.buildingId || 'Building';
+        const eraId = item.eraId || def?.eraId || getCurrentNationEra(state)?.id || 'stone';
+        playNationConstructionSfx(eraId);
+        this.toast(item.message || `Completed ${name}`, 'good', false, 5000);
+      } else if (type === 'power_brownout' || type === 'brownout' || type === 'power_restored' || type === 'power_grid') {
+        const isBrownout =
+          type === 'power_brownout' ||
+          type === 'brownout' ||
+          item.brownout === true ||
+          (typeof item.ratio === 'number' && item.ratio < 1);
+        if (isBrownout) {
+          play('error');
+          const pct = typeof item.ratio === 'number' ? Math.round(item.ratio * 100) : null;
+          this.toast(
+            item.message || (pct != null ? `Power brownout: grid at ${pct}% capacity` : 'Power brownout: demand exceeds generation'),
+            'error',
+            false,
+            6000,
+          );
+        } else {
+          this.toast(item.message || 'Power grid restored to full capacity', 'good', false, 4500);
+        }
+      } else if (type === 'milestones_unlocked' && Array.isArray(item.milestones)) {
+        let playedChime = false;
+        for (let j = 0; j < item.milestones.length; j++) {
+          const m = item.milestones[j];
+          if (!m || typeof m !== 'object') continue;
+          const title = m.title || m.name || m.id || 'Milestone';
+          const rp = typeof m.rpBonus === 'number' && m.rpBonus > 0 ? ` (+${m.rpBonus} RP)` : '';
+          if (!playedChime) {
+            playResearchCompleteChime();
+            playedChime = true;
+          }
+          this.toast(`Milestone: ${title}${rp}`, 'good', false, 5500);
+        }
+      } else if (type === 'chronicle_milestone' || type === 'chronicle' || type === 'milestone' || type === 'milestones_unlocked') {
+        const title = item.title || item.name || item.id || 'Chronicle Milestone';
+        const rp = typeof item.rpBonus === 'number' && item.rpBonus > 0 ? ` (+${item.rpBonus} RP)` : '';
+        playResearchCompleteChime();
+        this.toast(item.message || `Milestone: ${title}${rp}`, 'good', false, 5500);
+      } else if (type === 'era_advance' || type === 'era_advanced') {
+        const eraIdx = typeof item.eraIndex === 'number'
+          ? item.eraIndex
+          : (NATION_ERA_BY_ID[item.eraId]?.index ?? 1);
+        const eraName = item.eraName || item.name || NATION_ERA_BY_ID[item.eraId]?.name || item.eraId || 'New Era';
+        playEraAdvanceFanfare(eraIdx);
+        this.toast(item.message || `Era Advanced: ${eraName}!`, 'good', false, 6000);
+      } else if (type === 'tech_unlocked' || type === 'research_complete') {
+        const techName = item.techName || item.name || NATION_TECH_BY_ID[item.techId]?.name || item.techId || 'Technology';
+        playResearchCompleteChime();
+        this.toast(item.message || `Research complete: ${techName}`, 'good', false, 5000);
+      } else if (item.message) {
+        this.toast(item.message, item.severity === 'error' ? 'error' : item.severity === 'good' ? 'good' : 'info', false, 5000);
+      }
+    }
   }
 
   /** Per-frame camera follow update. */

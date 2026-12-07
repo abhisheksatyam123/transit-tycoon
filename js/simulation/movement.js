@@ -27,6 +27,7 @@ import { isHelicopter, airportTypeId } from './airportTypes.js';
 import { airSlotFree, airTookRunway, holdFlyLeg } from './airportFsa.js';
 import { ftaHeliFor, heliDepartPath, heliAnyFree, ftaGroundFor, ftaBlocked, ftaPartTiles, ftaTileOccupied, ftaRunwayBusy, takeoffViaTerminal, taxiPath, clearGround, setGroundPath, ftaCanLand, ftaParked, ftaClaimed, ftaNextIsTaxi } from './airportGround.js';
 import { trainEnters } from './trainCollision.js'; // vehicleCollisions setting (off by default)
+import { checkRailCollision, checkRoadCollision, applyCollisionImpact, tickCrashedVehicle } from './collisionSim.js';
 import { maybeCrashLanding } from './planeCrash.js'; // planeCrashes setting (off by default)
 import { shipLinkOk, shipSpeedStep, shipStepLen } from './shipPath.js';
 import { shipArrive } from './shipOrders.js';
@@ -39,7 +40,7 @@ import { currentOrder, advanceOrder, arriveAtStation, loadingTick, stopMode, isD
 import { unbunchArrive, unbunchWaits, unbunchDepart } from './unbunch.js';
 import { resolveConditionals } from './condOrders.js';
 import { notify } from './news.js';
-import { BLOCK_TIMEOUT_TICKS, DRIVE_THROUGH_TICKS, occupancyLayer, blockerOn, assignRoadLane, vehiclesOn, trainInBlock, bayInUse, vehicleDir, approachBlocker, sameTileLeader, laneMergeBlocker } from './blocking.js';
+import { BLOCK_TIMEOUT_TICKS, DRIVE_THROUGH_TICKS, occupancyLayer, blockerOn, scanTileOccupancy, assignRoadLane, vehiclesOn, trainInBlock, bayInUse, vehicleDir, approachBlocker, sameTileLeader, laneMergeBlocker } from './blocking.js';
 import { canCrossJunction } from './trafficSignals.js';
 import { articParts } from './articulated.js';
 import { guardedBlock } from './signals.js';
@@ -76,6 +77,8 @@ export function vehicleTick(ctx, v) {
       return;
     case 'stopped':
       return;
+    case 'crashed':
+      return tickCrashedVehicle(ctx, v);
     case 'broken': // OL VehicleHead::updateBreakdown: a broken road/rail/ship crawls on (capped), aircraft and UFO-frozen stay put
       if (--v.breakdownTicks <= 0) { v.breakdownTicks = 0; delete v.breakdownFrozen; v.state = 'running'; return; }
       // breakdownStop (default off, OpenTTD vehicle.cpp:1397-1398): stand still until repaired and never end the
@@ -457,6 +460,15 @@ function move(ctx, v) {
     v.tx = p.x; v.ty = p.y;
     v.history.unshift({ x: p.x, y: p.y });
     if (v.history.length > keep) v.history.length = keep;
+    if (ctx.realisticCollide) {
+      if (layer === 'rail') {
+        const { hit, other, kind } = checkRailCollision(ctx, v, p.x, p.y);
+        if (hit) { v.progress = 0; applyCollisionImpact(ctx, v, other, p.x, p.y, kind); return; }
+      } else if (layer === 'road') {
+        const { hit, other, kind } = checkRoadCollision(ctx, v, p.x, p.y);
+        if (hit) { v.progress = 0; applyCollisionImpact(ctx, v, other, p.x, p.y, kind); return; }
+      }
+    }
     if (ctx.collide && v.kind === 'train') trainEnters(ctx, v, p.x, p.y); // vehicleCollisions: train-train + crossings (trainCollision.js)
     if (v.pathIndex >= v.path.length - 1) { v.progress = 0; onPathEnd(ctx, v); return; }
     if (passStation(ctx, v)) { v.progress = 0; return; } // stop 'all' / 'via' at a station on the way
@@ -495,9 +507,16 @@ function nextBlocker(ctx, v) {
       return null;
     }
     if (v.overtakeId !== undefined) return overtakeBlocker(ctx, v, b.x, b.y, dir); // passing the overtaken vehicle
-    const same = blockerOn(ctx, v, layer, b.x, b.y, dir, outDir);
+    const scan = scanTileOccupancy(ctx, v, layer, b.x, b.y, dir, outDir);
+    const same = scan.blocker;
     if (same && overtakeEnabled(ctx.state) && tryOvertake(ctx, v, same)) return overtakeBlocker(ctx, v, b.x, b.y, dir);
     if (same) return same;
+    // Proactive multi-lane switch: if the next multi-lane tile requires a different free lane, shift into it
+    // before crossing the tile boundary (when that lane is also free on the current multi-lane tile).
+    if (scan.cap > 1 && Number.isInteger(v.lane) && scan.freeLane !== v.lane) {
+      const curScan = scanTileOccupancy(ctx, { ...v, lane: scan.freeLane }, layer, a.x, a.y, dir, dir);
+      if (curScan.cap > 1 && !curScan.blocker && curScan.freeLane === scan.freeLane) v.lane = scan.freeLane;
+    }
     // standing at a path start (leaving a stop bay / depot apron) while the vehicle ahead still has its body
     // on this tile: do not start into it (both heads would share the tile until the leader's progress hits 1)
     const ahead = sameTileLeader(ctx, v, layer, a.x, a.y, dir);
@@ -512,14 +531,18 @@ function nextBlocker(ctx, v) {
     const tb = ctx.state.map.tiles[b.y * W + b.x];
     if (tb) {
       const isJunc = ROAD_DEG[(tb.road | 0) & 15] >= 3;
+      let exitBlocked = false;
       if (c && (isJunc || tb.keepClear === 1)) {
         const d = i + 3 < p.length ? p[i + 3] : null;
         const cOutDir = d ? dirBetween(c.x, c.y, d.x, d.y) : outDir;
         const exitB = blockerOn(ctx, v, layer, c.x, c.y, outDir, cOutDir);
-        if (exitB) return exitB;
+        if (exitB) {
+          if (tb.keepClear === 1) exitBlocked = true;
+          else return exitB;
+        }
       }
       if (tb.trafficControl || tb.keepClear === 1) {
-        const jr = canCrossJunction(ctx.state, a.x, a.y, b.x, b.y, c ? c.x : null, c ? c.y : null, ctx.state.tick, { exitBlocked: false });
+        const jr = canCrossJunction(ctx.state, a.x, a.y, b.x, b.y, c ? c.x : null, c ? c.y : null, ctx.state.tick, { exitBlocked });
         if (!jr.allowed) { heldAtSignal = true; return TRAFFIC_HOLD; }
       }
     }
@@ -597,7 +620,7 @@ function shouldEscapeCycle(ctx, v) {
   const chain = [v];
   let cur = v;
   let found = false;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 32; i++) {
     const next = cur.blockedBy === undefined || cur.blockedBy < 0 ? null : byId.get(cur.blockedBy);
     if (!next || !next.blockedTicks) return false; // chain members only need to be blocked right now (creeping resets their counters)
     if (next === v) { found = true; break; }
@@ -658,7 +681,7 @@ function bayEntryRefused(ctx, v) {
  * excluded both ways so the bay-freeing behaviour (tryFreeBay) is unchanged.
  */
 function shouldDriveThrough(state, v, blocker) {
-  if (v.kind !== 'road' || blocker.state === 'loading' || blocker.state === 'crossing' || blocker.state === 'traffic') return false;
+  if (v.kind !== 'road' || v.state === 'crashed' || blocker.state === 'loading' || blocker.state === 'crossing' || blocker.state === 'traffic' || blocker.state === 'crashed') return false;
   if ((v.blockedTicks || 0) + 1 < DRIVE_THROUGH_TICKS) return false;
   return getSetting(state, 'roadvehDriveThrough') === true;
 }
@@ -718,7 +741,7 @@ function hold(ctx, v, blocker, atSignal = false) {
 
 /** A vehicle queued inside a depot (departPending) leaves as soon as its first step is free. */
 function tryDepart(ctx, v) {
-  if (!v.path || v.path.length < 2 || v.pathIndex !== 0) { delete v.departPending; v.state = 'running'; replan(ctx, v); return; }
+  if (!v.path || v.path.length < 2 || v.pathIndex !== 0 || !linkOk(ctx.state, layerOf(v), v)) { delete v.departPending; v.state = 'running'; replan(ctx, v); return; }
   // one vehicle at a time on the depot's exit: wait while another one is still driving out of this depot tile
   const layer = occupancyLayer(v, ctx.state) || (v.kind === 'train' ? 'rail' : 'road');
   const here = vehiclesOn(ctx, layer, v.tx, v.ty);

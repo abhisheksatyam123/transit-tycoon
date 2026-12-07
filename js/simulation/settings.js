@@ -225,6 +225,8 @@ export const DEFAULT_SETTINGS = {
   levelCrossings: true,
   /** train vs road vehicle collisions at level crossings (OpenTTD train_cmd.cpp): a road vehicle on the crossing when a train enters it is destroyed. Off by default. */
   vehicleCollisions: false,
+  /** Deterministic rail & road collision simulator (collisionSim.js): head-on, junction, rear-end, and crossing impacts. Off = unchanged. */
+  realisticCollisions: false,
   /** station rating penalty when a train crashes (OpenTTD train_cmd.cpp ~3360: ModifyStationRatingAround -160, radius 30): the crashed train's company's stations within 30 tiles lose 160 rating points. Needs vehicleCollisions. Off by default. */
   trainCrashStationRating: false,
   /** train crash passenger deaths (OpenTTD Vehicle::Crash): each crashed consist loses a random 0..passengers (RandomRange(pass+1)) instead of its full load. Needs vehicleCollisions. Off by default (no extra random draws). */

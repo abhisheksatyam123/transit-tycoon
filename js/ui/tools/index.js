@@ -29,6 +29,7 @@ import { createCanalTool, createLockTool } from './canal.js';
 import { createSignTool } from './sign.js';
 import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createSpiralRoundaboutTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './trafficInfra.js';
 import { createCityBuildingTool, createZoneTool } from './cityBuilding.js';
+import { createNationBuildingTool } from './nationBuildingController.js';
 import { createBlueprintTool } from './blueprint.js';
 import { createWaterTool } from './water.js';
 import { createViaductTool } from './viaduct.js';
@@ -107,6 +108,7 @@ export function createTools(app) {
     addLane: createAddLaneTool(app),
     removeLane: createRemoveLaneTool(app),
     cityBuilding: createCityBuildingTool(app),
+    nationBuilding: createNationBuildingTool(app),
     zone: createZoneTool(app, 'R'),
   };
 }

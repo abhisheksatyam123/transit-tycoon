@@ -1,4 +1,4 @@
-/* Command palette (Ctrl+K) — overrides loaded after polish.css.
+/* Command palette (Ctrl+K) — overrides loaded after theme.css.
    DOM: js/ui/commandPalette.js. Backdrop uses inline display (flex/none). */
 
 .cmd-palette-backdrop {
@@ -10,9 +10,7 @@
   justify-content: center;
   padding: 15vh 16px 16px;
   box-sizing: border-box;
-  background: rgba(0, 0, 0, 0.45);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  background: rgba(14, 13, 11, 0.72);
 }
 .cmd-palette-backdrop[hidden] { display: none; }
 
@@ -22,13 +20,12 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 14px;
-  background: rgba(10, 15, 26, 0.9);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 2px 0 rgba(255, 255, 255, 0.04) inset;
-  color: var(--text, #e2e8f0);
+  border-radius: 4px;
+  background: var(--panel, #1c1a17);
+  border: 1px solid var(--btn-border, #464037);
+  border-top: 2px solid var(--accent, #e0a12b);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78), inset 0 1px 0 var(--panel-hi, rgba(243, 237, 224, 0.06));
+  color: var(--ink, #f3ede0);
   font: 13px/1.4 var(--font, system-ui, sans-serif);
   user-select: text;
   -webkit-user-select: text;
@@ -40,7 +37,8 @@
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  background: var(--panel-elev, #23201c);
+  border-bottom: 1px solid var(--panel-border, #3a352e);
 }
 .cmd-palette-input {
   flex: 1 1 auto;
@@ -50,27 +48,27 @@
   margin: 0;
   appearance: none;
   -webkit-appearance: none;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(2, 6, 23, 0.6);
-  color: var(--text, #e2e8f0);
+  border-radius: 3px;
+  border: 1px solid var(--btn-border, #464037);
+  background: var(--bg, #141311);
+  color: var(--ink, #f3ede0);
   font: 500 16px/1.2 var(--font, system-ui, sans-serif);
   outline: none;
   transition: border-color 0.12s, box-shadow 0.12s;
 }
-.cmd-palette-input::placeholder { color: rgba(148, 163, 184, 0.7); }
+.cmd-palette-input::placeholder { color: var(--ink-dim, #7c7468); }
 .cmd-palette-input:focus {
-  border-color: var(--accent, #38bdf8);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
+  border-color: var(--accent, #e0a12b);
+  box-shadow: 0 0 0 2px rgba(224, 161, 43, 0.25);
 }
 .cmd-palette-kbd {
   flex: 0 0 auto;
   padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+  border: 1px solid var(--btn-border, #464037);
   border-bottom-width: 2px;
-  background: rgba(30, 41, 59, 0.8);
-  color: var(--muted, #94a3b8);
+  background: var(--btn, #282520);
+  color: var(--ink-muted, #a69d8f);
   font: 600 11px/1.2 var(--mono, ui-monospace, monospace);
   letter-spacing: 0.06em;
 }
@@ -97,7 +95,7 @@
   margin: 0;
   padding: 9px 12px 9px 14px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -111,22 +109,22 @@
   content: '';
   position: absolute;
   left: 0;
-  top: 8px;
-  bottom: 8px;
+  top: 6px;
+  bottom: 6px;
   width: 3px;
-  border-radius: 2px;
+  border-radius: 1px;
   background: transparent;
 }
 .cmd-palette-item:hover,
 .cmd-palette-item.is-active {
-  background: rgba(56, 189, 248, 0.14);
+  background: rgba(224, 161, 43, 0.14);
 }
 .cmd-palette-item.is-active::before,
 .cmd-palette-item:hover::before {
-  background: var(--accent, #38bdf8);
+  background: var(--accent, #e0a12b);
 }
 .cmd-palette-item:focus-visible {
-  outline: 2px solid var(--accent, #38bdf8);
+  outline: 2px solid var(--accent, #e0a12b);
   outline-offset: -2px;
 }
 
@@ -141,7 +139,7 @@
   display: block;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text, #e2e8f0);
+  color: var(--ink, #f3ede0);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -150,7 +148,7 @@
   display: block;
   font-size: 12px;
   font-weight: 400;
-  color: var(--muted, #94a3b8);
+  color: var(--ink-muted, #a69d8f);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,10 +159,10 @@
   min-width: 66px;
   text-align: center;
   padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  background: rgba(56, 189, 248, 0.1);
-  color: var(--accent, #38bdf8);
+  border-radius: 3px;
+  border: 1px solid rgba(224, 161, 43, 0.42);
+  background: rgba(224, 161, 43, 0.12);
+  color: var(--accent, #e0a12b);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -175,7 +173,7 @@
 .cmd-palette-empty {
   padding: 28px 16px;
   text-align: center;
-  color: var(--muted, #94a3b8);
+  color: var(--ink-muted, #a69d8f);
   font-size: 13px;
 }
 
@@ -186,10 +184,10 @@
   align-items: center;
   gap: 4px 6px;
   padding: 8px 14px;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
-  color: var(--muted, #94a3b8);
+  border-top: 1px solid var(--panel-border, #3a352e);
+  color: var(--ink-muted, #a69d8f);
   font-size: 11px;
-  background: rgba(2, 6, 23, 0.35);
+  background: var(--bg, #141311);
 }
 
 /* mobile: full-width sheet with 8px margins */

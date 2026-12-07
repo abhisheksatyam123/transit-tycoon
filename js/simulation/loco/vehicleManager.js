@@ -23,6 +23,7 @@ export function tick(game) {
   if (ctx.barredNew) for (const i of ctx.barredNew) ctx.emit('levelCrossingClosed', { i });
   // vehicleCollisions (trainCollision.js): train-train and train-road; one setting read per tick
   ctx.collide = getSetting(game.state, 'vehicleCollisions') === true;
+  ctx.realisticCollide = getSetting(game.state, 'realisticCollisions') === true;
   for (const v of game.state.vehicles) {
     if (v.wrecked) continue; // destroyed this tick by a train (removed below)
     vehicleBreakdownTick(v);
@@ -31,6 +32,7 @@ export function tick(game) {
   }
   if (ctx.wrecked) { for (const v of ctx.wrecked) removeVehicle(game.state, v); ctx.wrecked = null; }
   ctx.collide = false;
+  ctx.realisticCollide = false;
   ctx.occupancy = null;
   releaseOccupancy(occ); // nothing reads the index after this point: clear in place for the next tick
   ctx.barredNew = null;

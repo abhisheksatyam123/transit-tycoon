@@ -213,7 +213,7 @@ function smoothLoop(P, opts) {
     line(out, from, corners[(i + 1) % m].p0);
   }
   out[out.length - 2] = out[0]; out[out.length - 1] = out[1]; // exact closure
-  return relaxLoop(out, SMOOTH_W.road);
+  return relaxLoop(out, opts.kind === 'rail' ? SMOOTH_W.rail : SMOOTH_W.road);
 }
 
 /**

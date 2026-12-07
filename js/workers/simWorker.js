@@ -3,7 +3,11 @@
  * Supports browser Web Workers (`self.onmessage` / `self.postMessage`) and
  * Node `worker_threads` (`parentPort`) seamlessly.
  */
-import { computeEnvironmentBand, evaluateTownEnvBatch } from './simKernels.js';
+import { computeEnvironmentBand, evaluateTownEnvBatch, solveRouteBatch } from './simKernels.js';
+import { computeDepositBandKernel, computeLogisticsMatchKernel, computeWorkforceCatchmentKernel } from './nationKernels.js';
+
+/** Per-worker cached navigation graph (avoids re-cloning typed arrays when roads/rails haven't changed). */
+let cachedNavGraph = null;
 
 function nowMs() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -11,12 +15,12 @@ function nowMs() {
     : Date.now();
 }
 
-/** Execute a single worker message and return `{ response, transfer }`. */
 /** Epoch ms (shared clock between threads: timeOrigin differs per thread, epoch does not). */
 function epochMs() {
   return typeof performance !== 'undefined' && performance.timeOrigin ? performance.timeOrigin + performance.now() : Date.now();
 }
 
+/** Execute a single worker message and return `{ response, transfer }`. */
 function handleMessage(msg) {
   const recvAt = epochMs();
   const { id, task, payload } = msg || {};
@@ -48,6 +52,60 @@ function handleMessage(msg) {
       case 'town_env_batch':
         result = evaluateTownEnvBatch(payload);
         break;
+
+      case 'route_batch': {
+        if (payload && payload.graph) {
+          cachedNavGraph = payload.graph;
+        }
+        const graph = (payload && payload.graph) || cachedNavGraph;
+        result = solveRouteBatch({ graph, requests: (payload && payload.requests) || [] });
+        break;
+      }
+
+      case 'nation_deposit_band': {
+        result = computeDepositBandKernel(payload);
+        if (result.depositTypes && result.depositTypes.buffer instanceof ArrayBuffer) {
+          transfer.push(result.depositTypes.buffer);
+        }
+        if (
+          result.richness &&
+          result.richness.buffer instanceof ArrayBuffer &&
+          result.richness.buffer !== result.depositTypes?.buffer
+        ) {
+          transfer.push(result.richness.buffer);
+        }
+        break;
+      }
+
+      case 'nation_logistics_match': {
+        result = computeLogisticsMatchKernel(payload);
+        if (result.assignedSource && result.assignedSource.buffer instanceof ArrayBuffer) {
+          transfer.push(result.assignedSource.buffer);
+        }
+        if (
+          result.distances &&
+          result.distances.buffer instanceof ArrayBuffer &&
+          result.distances.buffer !== result.assignedSource?.buffer
+        ) {
+          transfer.push(result.distances.buffer);
+        }
+        break;
+      }
+
+      case 'nation_workforce_catchment': {
+        result = computeWorkforceCatchmentKernel(payload);
+        if (result.reachableWorkers && result.reachableWorkers.buffer instanceof ArrayBuffer) {
+          transfer.push(result.reachableWorkers.buffer);
+        }
+        if (
+          result.avgCommute &&
+          result.avgCommute.buffer instanceof ArrayBuffer &&
+          result.avgCommute.buffer !== result.reachableWorkers?.buffer
+        ) {
+          transfer.push(result.avgCommute.buffer);
+        }
+        break;
+      }
 
       default:
         throw new Error(`Unknown simulation worker task: ${String(task)}`);

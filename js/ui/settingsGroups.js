@@ -80,6 +80,8 @@ export const SETTING_META = [
   { key: 'extendVehicleLife', group: 'vehicles', label: 'Extend vehicle life', type: 'select', options: [['0', '0 years (default)'], ['5', '+5 years'], ['10', '+10 years'], ['15', '+15 years'], ['20', '+20 years'], ['30', '+30 years']], help: 'OpenTTD vehicle.extend_vehicle_life: extends the maximum operational lifetime of all vehicle models by N years.' },
   { key: 'vehicleCollisions', group: 'vehicles', label: 'Vehicle collisions', type: 'check',
     help: 'Trains that meet head-on (or cross paths) on the same tile both crash, and a train entering a barred level crossing destroys a road vehicle on it; passengers die and the news reports it. Use signals to keep trains apart. Off = trains pass through each other.' },
+  { key: 'realisticCollisions', group: 'vehicles', label: 'Realistic rail & road collisions 💥', type: 'check',
+    help: 'Deterministic rail & road collision simulator: trains (including rival companies) crash on head-on, junction, or rear-end impacts, and road vehicles suffer minor bumps or major crashes at high speed or level crossings. Off = unchanged.' },
   { key: 'trainCrashStationRating', group: 'vehicles', label: 'Train crash lowers station rating', type: 'check',
     help: 'OpenTTD ModifyStationRatingAround(-160, radius 30): after a train crash, stations of the crashed train\'s company within 30 tiles lose 160 rating points (cargo rating, recovers over time). Needs Vehicle collisions. Off = crashes do not affect station ratings (current).' },
   { key: 'trainCrashRandomVictims', group: 'vehicles', label: 'Random train crash deaths', type: 'check',

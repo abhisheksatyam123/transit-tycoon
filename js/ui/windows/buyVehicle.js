@@ -18,6 +18,7 @@ import { engineDisplayName } from '../../simulation/cmdRename.js';
 import { modelTractiveKn } from '../../simulation/vehicleSpec.js';
 import { openRename } from '../rename.js';
 import { BUY_SORTERS, BUY_FILTER_ALL, loadBuySort, saveBuySort, sortModels, cargoFilterOptions, filterModelsByCargo, defaultWagonCount } from '../buyFilter.js';
+import { vehicleIllustrationSvg, cargoIconSvg } from '../illustrations.js';
 
 /**
  * Fill a <select> of models (keeps the current value when that model is still listed).
@@ -117,6 +118,64 @@ export function openBuyVehicle(app, depotId) {
       const statA = el('div.muted.small');
       const statB = el('div.muted.small');
 
+      // Illustrated live vehicle preview card + visual stat bars
+      const previewArt = el('div.ui-veh-art');
+      const previewTitle = el('div.ui-veh-title');
+      const previewBadge = el('span.ui-veh-badge');
+      const previewCargo = el('span.ui-cargo-chip');
+      const mkStatBar = (label) => {
+        const fill = el('div.ui-stat-fill');
+        const val = el('span.ui-stat-val.mono');
+        const row = el('div.ui-stat-row', null, el('span.ui-stat-lbl', { text: label }), el('div.ui-stat-track', null, fill), val);
+        return { row, fill, val };
+      };
+      const barSpeed = mkStatBar('Speed');
+      const barCap = mkStatBar(rail ? 'Power' : 'Capacity');
+      const barRel = mkStatBar('Reliab.');
+      const previewCard = el('div.ui-veh-card', null,
+        previewArt,
+        el('div.ui-veh-meta', null,
+          el('div.ui-veh-head', null, previewTitle, previewBadge),
+          previewCargo,
+          el('div.ui-stat-bars', null, barSpeed.row, barCap.row, barRel.row),
+        ),
+      );
+      body.appendChild(previewCard);
+
+      const updatePreview = (primaryModel, carrierModel, cargoId) => {
+        const m = primaryModel || carrierModel;
+        if (!m) { previewCard.style.display = 'none'; return; }
+        previewCard.style.display = '';
+        if ('innerHTML' in previewArt) previewArt.innerHTML = vehicleIllustrationSvg(m);
+        setText(previewTitle, engineDisplayName(g.state, m));
+        const tag = m.railType === 3 || /maglev/i.test(m.name || '') ? 'Maglev'
+          : m.railType === 2 ? 'Monorail'
+          : m.traction === 'electric' ? 'Electric'
+          : m.kind === 'engine' && /steam/i.test(m.name || '') ? 'Steam'
+          : m.kind === 'engine' ? 'Diesel'
+          : m.kind ? m.kind.charAt(0).toUpperCase() + m.kind.slice(1) : 'Vehicle';
+        setText(previewBadge, tag);
+        if ('innerHTML' in previewCargo) {
+          previewCargo.innerHTML = cargoId ? `${cargoIconSvg(cargoId)}<span>${cargoName(cargoId)}</span>` : '';
+        }
+        const spdPct = Math.min(100, Math.round(((m.speed || 0) / (air ? 900 : rail ? 320 : 140)) * 100));
+        barSpeed.fill.style.width = `${spdPct}%`;
+        setText(barSpeed.val, m.speed ? kmhText(m.speed) : '—');
+        if (rail) {
+          const pwPct = Math.min(100, Math.round(((m.power || 0) / 8000) * 100));
+          barCap.fill.style.width = `${pwPct}%`;
+          setText(barCap.val, m.power ? `${num(m.power)} hp` : '—');
+        } else {
+          const capVal = (carrierModel && carrierModel.capacity) || m.capacity || 0;
+          const capPct = Math.min(100, Math.round((capVal / (ship ? 300 : air ? 250 : 120)) * 100));
+          barCap.fill.style.width = `${capPct}%`;
+          setText(barCap.val, capVal ? num(capVal) : '—');
+        }
+        const relPct = Math.min(100, Math.round((m.reliability || 0) * 100));
+        barRel.fill.style.width = `${relPct}%`;
+        setText(barRel.val, relPct ? `${relPct}%` : '—');
+      };
+
       // cargo filter + sort controls (UI only; the sort is remembered in localStorage, never in the save)
       const filterSel = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Filter by cargo' }));
       filterSel.appendChild(el('option', { value: BUY_FILTER_ALL, text: 'All cargo' }));
@@ -210,11 +269,13 @@ export function openBuyVehicle(app, depotId) {
           const cost = (e ? e.cost : 0) + (w ? w.cost * n : 0);
           setText(total, 'Cost: ' + money(cost));
           setText(platNote, platformNote(g.state, n + 1));
+          updatePreview(e, w, cargoSel.value);
           updateBuy(cost);
         } else {
           const m = byId[roadSel.value];
           setText(statA, stats(m));
           setText(total, 'Cost: ' + money(m ? m.cost : 0));
+          updatePreview(m, m, cargoSel.value);
           updateBuy(m ? m.cost : 0);
         }
       };
@@ -229,6 +290,7 @@ export function openBuyVehicle(app, depotId) {
       if (smart && smart.modelId && roadSel.querySelector(`option[value="${smart.modelId}"]`)) roadSel.value = smart.modelId;
       const onModel = () => { fillCargo(cargoSel, current(), cargosOf(current())); recompute(); paintHide(); };
       for (const s of [engineSel, wagonSel, roadSel, countIn]) if (s) s.addEventListener('input', onModel);
+      cargoSel.addEventListener('change', recompute);
       onModel();
       if (smart && smart.cargo && [...cargoSel.options].some((o) => o.value === smart.cargo)) cargoSel.value = smart.cargo;
       if (rail && !engines.length) setText(total, 'No engines available yet');

@@ -9,6 +9,7 @@ import { openNewGame } from './windows/newGame.js';
 import { openScenarioSetup } from './windows/scenarioEditor.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
 import { confirmDiscardGame } from './discardGuard.js';
+import { titleHeroSvg, svgBox } from './illustrations.js';
 
 const TITLE_VERSION = '0.1.0';
 
@@ -69,6 +70,17 @@ export function openTitleMenu(app, opts = {}) {
     }), ' primary'));
   }
   rows.push(btn('New game', 'Choose seed, map size and towns', replacing(() => openNewGame(app)), hadAutosave ? '' : ' primary'));
+  const nationBtn = btn(
+    'New Nation (Stone Age)',
+    'Start on a blank Stone-Age Frontier map and evolve to the Modern Era',
+    replacing(async () => {
+      const seed = Math.floor(Math.random() * 1e6) || 1;
+      await app.newGame({ nationMode: true, frontier: true, seed, width: 96, height: 96 });
+      app.open('nationHub');
+    }),
+  );
+  nationBtn.style.cssText = 'border-color: var(--accent-border, #c98b1c); background: linear-gradient(180deg, rgba(224, 161, 43, 0.16), var(--panel-elev, #23201c)); color: var(--ink, #f3ede0); border-radius: var(--radius, 4px);';
+  rows.push(nationBtn);
   rows.push(btn('Scenario editor', 'Build a map from scratch: terrain, towns, industries; set the start year and Play', replacing(() => openScenarioSetup(app))));
   const stressRow = el('div.tm-stress', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0' }, el('span.tm-btn-hint', { text: 'Stress test:' }));
   for (const sc of SCENARIOS.filter((c) => c.stress)) {
@@ -81,10 +93,12 @@ export function openTitleMenu(app, opts = {}) {
   rows.push(btn('Keyboard shortcuts', 'View and change the keys', then(() => app.open('hotkeys'))));
   rows.push(btn('How to play', 'Controls and a short tutorial', then(() => app.open('help'))));
 
+  const hero = svgBox('tm-hero', titleHeroSvg());
   const panel = el('div.tm-panel', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Transit Tycoon main menu' },
     el('div.tm-head', null,
       el('span.tm-logo', { text: 'TT' }),
       el('div.tm-title', null, el('h1', { text: 'Transit Tycoon' }), el('p.muted.small', { text: 'Build the network. Move the city.' }))),
+    ...(hero ? [hero] : []),
     el('div.tm-menu', null, rows),
     el('div.tm-foot', null,
       el('button.btn.sm', { type: 'button', text: 'Resume', onclick: () => close(true) }),

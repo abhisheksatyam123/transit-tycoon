@@ -144,23 +144,36 @@ function samples(pts, step) {
 export function drawRails(ctx, mask, ballast, chamfer = false, noStop = false) {
   const paths = trackPaths(mask, chamfer);
   if (chamfer) { ctx.save(); clipTile(ctx); }
-  if (ballast) for (const p of paths) band(ctx, p, 0.24, 0, '#6f6a62');
-  if (ballast) for (const p of paths) band(ctx, p, 0.19, 0.3, '#9b958a');
-  ctx.strokeStyle = '#6b4424';
-  ctx.lineWidth = 2.2;
+  if (ballast) {
+    for (const p of paths) band(ctx, p, 0.26, 0, 'rgba(42, 38, 34, 0.42)');
+    for (const p of paths) band(ctx, p, 0.23, 0.1, '#686259');
+    for (const p of paths) band(ctx, p, 0.20, 0.22, '#847d72');
+    for (const p of paths) band(ctx, p, 0.17, 0.35, '#9f988c');
+    for (const p of paths) band(ctx, p, 0.06, 0.38, 'rgba(48, 44, 38, 0.22)');
+  }
   ctx.lineCap = 'butt';
   for (const p of paths) {
     for (const s of samples(p, 0.11)) {
       const a = P(s.u + s.tv * 0.19, s.v - s.tu * 0.19, 0.6), b = P(s.u - s.tv * 0.19, s.v + s.tu * 0.19, 0.6);
+      ctx.strokeStyle = '#5b3a20'; ctx.lineWidth = 2.3;
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      ctx.strokeStyle = '#7a502d'; ctx.lineWidth = 0.85;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1] - 0.35); ctx.lineTo(b[0], b[1] - 0.35); ctx.stroke();
+      // Iron tie-plates under each rail seat
+      ctx.strokeStyle = '#2c313a'; ctx.lineWidth = 2.5;
+      for (const roff of [-0.1, 0.1]) {
+        const p0 = P(s.u - s.tv * (roff - 0.028), s.v + s.tu * (roff - 0.028), 0.72);
+        const p1 = P(s.u - s.tv * (roff + 0.028), s.v + s.tu * (roff + 0.028), 0.72);
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
     }
   }
   ctx.lineCap = 'round';
   for (const off of [-0.1, 0.1]) {
     for (const p of paths) {
       const l = offsetLine(p, off);
-      ctx.strokeStyle = '#3d3d3d'; ctx.lineWidth = 1.3; strokeLine(ctx, l, 1);
-      ctx.strokeStyle = '#e6eaee'; ctx.lineWidth = 0.7; strokeLine(ctx, l, 1.4);
+      ctx.strokeStyle = '#2b2f36'; ctx.lineWidth = 1.45; strokeLine(ctx, l, 1);
+      ctx.strokeStyle = '#f1f5f9'; ctx.lineWidth = 0.75; strokeLine(ctx, l, 1.45);
     }
   }
   if (chamfer) ctx.restore();
@@ -458,23 +471,70 @@ export function crossingSprite(roadMask, railMask, cls = 3, v = 0, roadArt = nul
     // roadArt: optional road surface painter (origin = tile centre), e.g. the SVG road art (svg/roadSvg.js)
     if (roadArt) roadArt(ctx);
     else drawRoad(ctx, roadMask, false, cls, v & ~(V_BRIDGE | V_BARRED));
-    drawRails(ctx, railMask, false, (v & V_RCHAMFER) !== 0);
+    const railChamfer = (v & V_RCHAMFER) !== 0;
+    for (const rp of trackPaths(railMask, railChamfer)) band(ctx, rp, 0.15, 0.52, '#5a5248');
+    drawRails(ctx, railMask, false, railChamfer);
     const alongU = (railMask & 10) !== 0;
     const posts = alongU ? [[-0.36, -0.36], [0.36, 0.36]] : [[0.36, -0.36], [-0.36, 0.36]];
     const barred = (v & V_BARRED) !== 0;
-    for (const [u, pv] of posts) {
+    for (let pi = 0; pi < posts.length; pi++) {
+      const [u, pv] = posts[pi];
       const [x, y] = P(u, pv, 0);
-      ctx.fillStyle = '#f5f5f5'; ctx.fillRect(x - 0.8, y - 10, 1.6, 10);
-      ctx.fillStyle = '#dc2626'; ctx.fillRect(x - 0.8, y - 7, 1.6, 2); ctx.fillRect(x - 0.8, y - 3, 1.6, 2);
-      ctx.beginPath(); ctx.arc(x, y - 11, 1.6, 0, Math.PI * 2); ctx.fill();
+      // Ground contact shadow
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+      ctx.fillRect(x - 1.5, y - 0.5, 4, 1.8);
+      // Post mast with red/white hazard bands
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(x - 0.9, y - 12, 1.8, 12);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(x - 0.9, y - 7.5, 1.8, 2); ctx.fillRect(x - 0.9, y - 3.5, 1.8, 2);
+      ctx.strokeStyle = '#334155'; ctx.lineWidth = 0.5;
+      ctx.strokeRect(x - 0.9, y - 12, 1.8, 12);
+
+      // Crisp crossbuck X-sign at top of mast
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.moveTo(x - 2.6, y - 14.2); ctx.lineTo(x + 2.6, y - 10.8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 2.6, y - 14.2); ctx.lineTo(x - 2.6, y - 10.8); ctx.stroke();
+      ctx.strokeStyle = '#f8fafc'; ctx.lineWidth = 1.25;
+      ctx.beginPath(); ctx.moveTo(x - 2.5, y - 14.1); ctx.lineTo(x + 2.5, y - 10.9); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 2.5, y - 14.1); ctx.lineTo(x - 2.5, y - 10.9); ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(x - 0.5, y - 13.0, 1, 1);
+
+      // Signal crossarm & alternating twin vermilion warning flashers
+      const armY = y - 9.4;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(x - 3.6, armY - 0.6, 7.2, 1.2);
+      const lamps = [x - 2.3, x + 2.3];
+      for (let li = 0; li < lamps.length; li++) {
+        const lx = lamps[li];
+        const isLit = barred && li === (pi % 2);
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath(); ctx.arc(lx, armY, 1.65, 0, Math.PI * 2); ctx.fill();
+        if (isLit) {
+          ctx.fillStyle = 'rgba(255, 59, 31, 0.42)';
+          ctx.beginPath(); ctx.arc(lx, armY, 3.2, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ff3b1f';
+          ctx.beginPath(); ctx.arc(lx, armY, 1.35, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffd4c8';
+          ctx.beginPath(); ctx.arc(lx - 0.25, armY - 0.25, 0.55, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillStyle = barred ? '#6b1d1d' : '#451a1a';
+          ctx.beginPath(); ctx.arc(lx, armY, 1.15, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
       if (barred) {
         // closed barrier arm: from the post lowered across the road towards the other side (striped)
         const [ex, ey] = P(-u * 0.9, -pv * 0.9, 0);
-        ctx.lineWidth = 1.8; ctx.strokeStyle = '#f5f5f5';
-        ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(ex, ey - 4); ctx.stroke();
-        ctx.setLineDash([3, 3]); ctx.strokeStyle = '#dc2626';
-        ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(ex, ey - 4); ctx.stroke();
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)'; ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(x, y - 6.0); ctx.lineTo(ex, ey - 2.2); ctx.stroke();
+        ctx.lineWidth = 1.8; ctx.strokeStyle = '#f8fafc';
+        ctx.beginPath(); ctx.moveTo(x, y - 7.5); ctx.lineTo(ex, ey - 3.8); ctx.stroke();
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ef4444';
+        ctx.beginPath(); ctx.moveTo(x, y - 7.5); ctx.lineTo(ex, ey - 3.8); ctx.stroke();
         ctx.setLineDash([]);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 1.2, y - 8.2, 2.4, 1.6);
       }
     }
   }));

@@ -3,55 +3,55 @@
 .rb-dim { opacity: 0.5; }
 .rb-ico { display: block; }
 .rb-ico-wrap { display: inline-flex; align-items: center; justify-content: center; color: inherit; }
-.rb-hint { font-size: 10.5px; color: #94a3b8; line-height: 1.35; }
+.rb-hint { font-size: 10.5px; color: var(--ink-muted, #a69d8f); line-height: 1.35; }
 .rb-sec-label, .rb-sub-label, .rb-grp-head {
-  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8;
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted, #a69d8f);
 }
 .rb-mode { margin-bottom: 6px; }
 .rb-mode .rb-sec-label { margin: 0 0 4px 2px; }
 
-/* segmented mode control: blue build, amber upgrade, red bulldoze (matches the build ghost) */
+/* segmented mode control: signal green build/lanes, timetable brass upgrade, signal vermilion bulldoze */
 .rb-seg {
-  display: flex; overflow: hidden; border-radius: 7px;
-  border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(15, 23, 42, 0.7);
+  display: flex; overflow: hidden; border-radius: 4px;
+  border: 1px solid var(--panel-border, #3a352e); background: var(--bg, #141311);
 }
 .rb-seg-btn {
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
-  padding: 6px 4px; background: none; border: 0; border-right: 1px solid rgba(148, 163, 184, 0.18);
-  color: #94a3b8; font-size: 12px; cursor: pointer;
+  padding: 6px 4px; background: none; border: 0; border-right: 1px solid var(--panel-border, #3a352e);
+  color: var(--ink-muted, #a69d8f); font-size: 12px; cursor: pointer;
 }
 .rb-seg-btn:last-child { border-right: 0; }
-.rb-seg-btn:hover { color: #e2e8f0; background: rgba(51, 65, 85, 0.5); }
-.rb-seg-build .rb-ico { color: #38bdf8; }
-.rb-seg-upgrade .rb-ico { color: #f59e0b; }
-.rb-seg-lanes .rb-ico { color: #22c55e; }
-.rb-seg-bulldoze .rb-ico { color: #ef4444; }
-.rb-seg-btn.active { color: #fff; font-weight: 600; }
-.rb-seg-build.active { background: rgba(56, 189, 248, 0.25); box-shadow: inset 0 -2px 0 #38bdf8; }
-.rb-seg-upgrade.active { background: rgba(245, 158, 11, 0.24); box-shadow: inset 0 -2px 0 #f59e0b; }
-.rb-seg-lanes.active { background: rgba(34, 197, 94, 0.22); box-shadow: inset 0 -2px 0 #22c55e; }
-.rb-seg-bulldoze.active { background: rgba(239, 68, 68, 0.24); box-shadow: inset 0 -2px 0 #ef4444; }
+.rb-seg-btn:hover { color: var(--ink, #f3ede0); background: var(--btn, #282520); }
+.rb-seg-build .rb-ico { color: var(--accent, #e0a12b); }
+.rb-seg-upgrade .rb-ico { color: var(--accent-border, #c98b1c); }
+.rb-seg-lanes .rb-ico { color: var(--signal-green, #2e9b63); }
+.rb-seg-bulldoze .rb-ico { color: var(--signal-red, #d94826); }
+.rb-seg-btn.active { color: var(--ink, #f3ede0); font-weight: 600; }
+.rb-seg-build.active { background: rgba(224, 161, 43, 0.22); box-shadow: inset 0 -2px 0 var(--accent, #e0a12b); }
+.rb-seg-upgrade.active { background: rgba(201, 139, 28, 0.24); box-shadow: inset 0 -2px 0 var(--accent-border, #c98b1c); }
+.rb-seg-lanes.active { background: rgba(46, 155, 99, 0.22); box-shadow: inset 0 -2px 0 var(--signal-green, #2e9b63); }
+.rb-seg-bulldoze.active { background: rgba(217, 72, 38, 0.24); box-shadow: inset 0 -2px 0 var(--signal-red, #d94826); }
 
 /* Lanes mode sub-row (+1 / -1 lane) under the mode bar */
 .rb-lanes { margin-top: 6px; }
 .rb-lanes .rb-hint { margin-top: 4px; }
-.rb-lanebtn.active { border-color: #22c55e; background: rgba(34, 197, 94, 0.16); color: #dcfce7; box-shadow: inset 0 -2px 0 #22c55e; }
+.rb-lanebtn.active { border-color: var(--signal-green, #2e9b63); background: rgba(46, 155, 99, 0.2); color: #d6f5e3; box-shadow: inset 0 -2px 0 var(--signal-green, #2e9b63); }
 
 /* collapsible steps */
 .rb-sec {
-  margin-bottom: 6px; border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.18); background: rgba(15, 23, 42, 0.55);
+  margin-bottom: 6px; border-radius: 4px;
+  border: 1px solid var(--panel-border, #3a352e); background: var(--panel-elev, #23201c);
 }
 .rb-sec-head {
   display: flex; align-items: center; gap: 7px; padding: 6px 9px; cursor: pointer; list-style: none;
-  font-size: 12px; font-weight: 600; color: #e2e8f0; user-select: none;
+  font-size: 12px; font-weight: 600; color: var(--ink, #f3ede0); user-select: none;
 }
 .rb-sec-head::-webkit-details-marker { display: none; }
-.rb-sec-head::after { content: '▾'; margin-left: auto; color: #64748b; transition: transform 0.15s; }
+.rb-sec-head::after { content: '▾'; margin-left: auto; color: var(--ink-dim, #7c7468); transition: transform 0.15s; }
 .rb-sec:not([open]) > .rb-sec-head::after { transform: rotate(-90deg); }
 .rb-step {
-  width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(56, 189, 248, 0.2); color: #7dd3fc; font-size: 10.5px;
+  width: 18px; height: 18px; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(224, 161, 43, 0.18); border: 1px solid rgba(224, 161, 43, 0.4); color: var(--accent, #e0a12b); font-size: 10.5px;
 }
 .rb-sec-body { display: flex; flex-direction: column; gap: 6px; padding: 0 9px 8px; }
 
@@ -65,13 +65,13 @@
 .rb-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .rb-chip {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; font-size: 11.5px;
-  background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 6px;
-  color: #cbd5e1; cursor: pointer;
+  background: var(--btn, #282520); border: 1px solid var(--panel-border, #3a352e); border-radius: 3px;
+  color: var(--ink-muted, #a69d8f); cursor: pointer;
 }
 .rb-chip > .rb-ico-wrap { order: -1; }
-.rb-chip:hover { border-color: rgba(56, 189, 248, 0.5); color: #f1f5f9; }
-.rb-chip.active { border-color: #38bdf8; background: rgba(14, 165, 233, 0.25); color: #fff; }
-.rb-chip.active .rb-ico-wrap { color: #7dd3fc; }
+.rb-chip:hover { border-color: var(--accent-border, #c98b1c); color: var(--ink, #f3ede0); background: var(--btn-hover, #332f29); }
+.rb-chip.active { border-color: var(--accent, #e0a12b); background: rgba(224, 161, 43, 0.22); color: var(--ink, #f3ede0); }
+.rb-chip.active .rb-ico-wrap { color: var(--accent, #e0a12b); }
 .rb-chips.rb-axis .rb-chip { flex: 1; justify-content: center; }
 
 /* bridge type cards */
@@ -79,55 +79,56 @@
 .rb-blist { display: flex; flex-direction: column; gap: 3px; max-height: 210px; overflow-y: auto; padding-right: 2px; }
 .rb-bcard {
   display: flex; align-items: center; gap: 8px; text-align: left; padding: 5px 7px; cursor: pointer;
-  border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.2); background: rgba(15, 23, 42, 0.75); color: #cbd5e1;
+  border-radius: 3px; border: 1px solid var(--panel-border, #3a352e); background: var(--bg, #141311); color: var(--ink-muted, #a69d8f);
 }
-.rb-bcard:hover { border-color: rgba(56, 189, 248, 0.5); }
-.rb-bcard.active { border-color: #38bdf8; background: rgba(14, 165, 233, 0.22); color: #fff; }
-.rb-bsilh { flex: 0 0 56px; display: flex; justify-content: center; color: #94a3b8; }
-.rb-bcard.active .rb-bsilh { color: #7dd3fc; }
+.rb-bcard:hover { border-color: var(--accent-border, #c98b1c); background: var(--btn, #282520); }
+.rb-bcard.active { border-color: var(--accent, #e0a12b); background: rgba(224, 161, 43, 0.2); color: var(--ink, #f3ede0); }
+.rb-bsilh { flex: 0 0 56px; display: flex; justify-content: center; color: var(--ink-muted, #a69d8f); }
+.rb-bcard.active .rb-bsilh { color: var(--accent, #e0a12b); }
 .rb-silh { display: block; width: 48px; height: 18px; }
 .rb-btext { display: flex; flex-direction: column; min-width: 0; }
-.rb-bname { font-size: 11.5px; font-weight: 600; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rb-bmeta { font-size: 10.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-bname { font-size: 11.5px; font-weight: 600; color: var(--ink, #f3ede0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-bmeta { font-size: 10.5px; color: var(--ink-muted, #a69d8f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 4 direction: one-way arrows, piece orientation, trumpet compass */
 .rb-sub { display: flex; flex-direction: column; gap: 4px; }
 .rb-dirs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .rb-dirbtn {
-  padding: 8px 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: #e2e8f0;
-  border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.8);
+  padding: 8px 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; color: var(--ink, #f3ede0);
+  border-radius: 3px; border: 1px solid var(--btn-border, #464037); background: var(--btn, #282520);
 }
-.rb-dirbtn:hover { border-color: rgba(250, 204, 21, 0.5); }
-.rb-dirbtn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #fef9c3; box-shadow: inset 0 -2px 0 #facc15; }
+.rb-dirbtn:hover { border-color: var(--accent-border, #c98b1c); background: var(--btn-hover, #332f29); }
+.rb-dirbtn.active { border-color: var(--accent, #e0a12b); background: rgba(224, 161, 43, 0.2); color: #f6e7c8; box-shadow: inset 0 -2px 0 var(--accent, #e0a12b); }
 .rb-compass {
   display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: auto auto auto; gap: 4px;
   grid-template-areas: '. n .' 'w . e' '. s .'; width: 150px; margin: 0 auto;
 }
 .rb-cbtn {
-  padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; color: #cbd5e1;
-  border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.25); background: rgba(30, 41, 59, 0.8);
+  padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--ink-muted, #a69d8f);
+  border-radius: 3px; border: 1px solid var(--btn-border, #464037); background: var(--btn, #282520);
 }
-.rb-cbtn.active { border-color: #facc15; background: rgba(250, 204, 21, 0.16); color: #fef9c3; }
+.rb-cbtn:hover { border-color: var(--accent-border, #c98b1c); color: var(--ink, #f3ede0); }
+.rb-cbtn.active { border-color: var(--accent, #e0a12b); background: rgba(224, 161, 43, 0.2); color: #f6e7c8; }
 
 /* 5 components */
 .rb-comps { display: flex; flex-direction: column; gap: 7px; }
 .rb-grp-head { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
-.rb-grp-head .rb-ico { color: #94a3b8; }
+.rb-grp-head .rb-ico { color: var(--ink-muted, #a69d8f); }
 .rb-comp { font-size: 11px; padding: 3px 7px; }
 
 /* live info strip */
 .rb-info {
   display: flex; align-items: center; gap: 7px; min-height: 18px; margin-top: 2px; padding: 6px 9px;
-  border-radius: 7px; background: rgba(2, 6, 23, 0.78); border: 1px solid rgba(148, 163, 184, 0.2);
-  font-size: 12px; color: #cbd5e1;
+  border-radius: 4px; background: var(--bg, #141311); border: 1px solid var(--panel-border, #3a352e);
+  font-size: 12px; color: var(--ink-muted, #a69d8f);
 }
-.rb-info-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #64748b; }
+.rb-info-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--ink-dim, #7c7468); }
 .rb-info-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rb-info.ok { border-color: rgba(56, 189, 248, 0.5); color: #e0f2fe; }
-.rb-info.ok .rb-info-dot { background: #38bdf8; }
-.rb-info.bad { border-color: rgba(248, 113, 113, 0.6); color: #fecaca; }
-.rb-info.bad .rb-info-dot { background: #ef4444; }
-.rb-keys { margin-top: 6px; font-size: 10.5px; line-height: 1.4; color: #64748b; }
+.rb-info.ok { border-color: var(--signal-green, #2e9b63); color: #d6f5e3; }
+.rb-info.ok .rb-info-dot { background: var(--signal-green, #2e9b63); }
+.rb-info.bad { border-color: var(--signal-red, #d94826); color: #fbd5cc; }
+.rb-info.bad .rb-info-dot { background: var(--signal-red, #d94826); }
+.rb-keys { margin-top: 6px; font-size: 10.5px; line-height: 1.4; color: var(--ink-dim, #7c7468); }
 .rb-scroll { display: flex; flex-direction: column; max-height: min(62vh, 560px); overflow-y: auto; padding-right: 2px; }
 
 /* Unified RCT Curve & Curved Bridge strip inside Road Builder Step 2 */

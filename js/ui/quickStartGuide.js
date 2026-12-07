@@ -8,6 +8,7 @@
  * called opportunistically after a step click). The Ctrl+K palette step is manual only.
  */
 import { el, setText } from './dom.js';
+import { quickStartStepSvg, svgBox } from './illustrations.js';
 
 export const QUICK_START_STORAGE_KEY = 'tt.quickStart.v1';
 
@@ -297,6 +298,7 @@ export function createQuickStartGuide(app, hostEl = null) {
 
   for (const step of QUICK_START_STEPS) {
     const checkEl = el('span.qs-check', { 'aria-hidden': 'true', text: '○' });
+    const thumbEl = svgBox('qs-thumb', quickStartStepSvg(step.id));
     const labelEl = el('span.qs-label', { text: step.label });
     const hintEl = el('span.qs-hint', { text: step.hint });
     const textEl = el('span.qs-text', null, labelEl, hintEl);
@@ -320,6 +322,7 @@ export function createQuickStartGuide(app, hostEl = null) {
         },
       },
       checkEl,
+      ...(thumbEl ? [thumbEl] : []),
       textEl,
     );
     stepRows.set(step.id, { btn, check: checkEl, label: labelEl, hint: hintEl });

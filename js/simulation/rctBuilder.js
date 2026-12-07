@@ -335,6 +335,10 @@ function pieceLevelSpec(state, cursor, pieceId, opts) {
 }
 
 function planRctPieceCore(state, cursor, pieceId, opts = {}) {
+  const pieceDef = RCT_PIECE_BY_ID[pieceId];
+  if (opts && opts.layer === 'rail' && pieceDef && pieceDef.radius === 1) {
+    return { ok: false, error: 'Rail tracks cannot take tight 1-tile 90° turns (use Med or Wide curve)' };
+  }
   const map = state.map;
   const layer = opts.layer === 'rail' ? 'rail' : 'road';
   const other = layer === 'rail' ? 'road' : 'rail';

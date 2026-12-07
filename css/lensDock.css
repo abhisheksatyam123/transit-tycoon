@@ -11,12 +11,11 @@
   gap: 4px;
   width: 146px;
   padding: 5px;
-  border-radius: 12px;
-  background: rgba(10, 15, 26, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-radius: 4px;
+  background: var(--panel, #1c1a17);
+  border: 1px solid var(--panel-border, #3a352e);
+  border-top: 2px solid var(--accent, #e0a12b);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 var(--panel-hi, rgba(243, 237, 224, 0.06));
   pointer-events: auto;
   user-select: none;
   -webkit-user-select: none;
@@ -29,8 +28,6 @@
   background: transparent;
   border: none;
   box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 
 .ld-toggle {
@@ -40,10 +37,10 @@
   align-self: flex-end;
   height: 20px;
   padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.86);
-  color: var(--muted, #94a3b8);
+  border-radius: 3px;
+  border: 1px solid var(--btn-border, #464037);
+  background: var(--btn, #282520);
+  color: var(--ink-muted, #a69d8f);
   font: 600 10.5px/1 var(--font, system-ui, sans-serif);
   letter-spacing: 0.03em;
   cursor: pointer;
@@ -52,13 +49,13 @@
 }
 
 .ld-toggle:hover {
-  background: rgba(30, 43, 68, 0.96);
-  border-color: rgba(56, 189, 248, 0.45);
-  color: #f8fafc;
+  background: var(--btn-hover, #332f29);
+  border-color: var(--accent, #e0a12b);
+  color: var(--ink, #f3ede0);
 }
 
 #lens-dock.collapsed .ld-toggle {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
 }
 
 .ld-list {
@@ -78,10 +75,10 @@
   width: 100%;
   height: 26px;
   padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(20, 29, 47, 0.82);
-  color: #cbd5e1;
+  border-radius: 3px;
+  border: 1px solid var(--panel-border, #3a352e);
+  background: var(--panel-elev, #23201c);
+  color: var(--ink-muted, #a69d8f);
   font: 500 11.5px/1 var(--font, system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
@@ -90,9 +87,9 @@
 }
 
 .ld-btn:hover {
-  background: rgba(30, 43, 68, 0.96);
-  border-color: rgba(56, 189, 248, 0.48);
-  color: #f8fafc;
+  background: var(--btn-hover, #332f29);
+  border-color: var(--accent-border, #c98b1c);
+  color: var(--ink, #f3ede0);
 }
 
 .ld-btn:active {
@@ -119,48 +116,48 @@
 
 .ld-key {
   font: 600 9.5px/1 var(--mono, ui-monospace, monospace);
-  color: #94a3b8;
+  color: var(--ink-muted, #a69d8f);
   padding: 2px 4px;
-  border-radius: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  background: rgba(15, 23, 42, 0.6);
+  border-radius: 3px;
+  border: 1px solid var(--btn-border, #464037);
+  background: var(--bg, #141311);
   flex-shrink: 0;
 }
 
-/* Active per-lens highlights (cyan / amber) */
+/* Active per-lens signal aspects (brass / signal green / signal vermilion) */
 .ld-btn.active {
-  color: #ffffff;
+  color: var(--ink, #f3ede0);
   font-weight: 600;
 }
 
 .ld-btn.active .ld-key {
-  color: #f8fafc;
-  border-color: rgba(255, 255, 255, 0.32);
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink, #f3ede0);
+  border-color: rgba(243, 237, 224, 0.32);
+  background: rgba(20, 19, 17, 0.45);
 }
 
 .ld-lens-traffic.active {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.32) 0%, rgba(217, 119, 6, 0.44) 100%);
-  border-color: rgba(251, 191, 36, 0.78);
-  box-shadow: inset 0 -2px 0 #fbbf24, 0 0 12px rgba(245, 158, 11, 0.25);
+  background: rgba(224, 161, 43, 0.24);
+  border-color: var(--accent, #e0a12b);
+  box-shadow: inset 0 -2px 0 var(--accent, #e0a12b);
 }
 
 .ld-lens-links.active {
-  background: linear-gradient(180deg, rgba(14, 165, 233, 0.32) 0%, rgba(2, 132, 199, 0.46) 100%);
-  border-color: rgba(56, 189, 248, 0.8);
-  box-shadow: inset 0 -2px 0 #38bdf8, 0 0 12px rgba(56, 189, 248, 0.25);
+  background: rgba(46, 155, 99, 0.24);
+  border-color: var(--signal-green, #2e9b63);
+  box-shadow: inset 0 -2px 0 var(--signal-green, #2e9b63);
 }
 
 .ld-lens-metro.active {
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.28) 0%, rgba(37, 99, 235, 0.46) 100%);
-  border-color: rgba(96, 165, 250, 0.8);
-  box-shadow: inset 0 -2px 0 #60a5fa, 0 0 12px rgba(59, 130, 246, 0.25);
+  background: rgba(217, 72, 38, 0.24);
+  border-color: var(--signal-red, #d94826);
+  box-shadow: inset 0 -2px 0 var(--signal-red, #d94826);
 }
 
 .ld-lens-env.active {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.28) 0%, rgba(180, 83, 9, 0.44) 100%);
-  border-color: rgba(251, 191, 36, 0.75);
-  box-shadow: inset 0 -2px 0 #f59e0b, 0 0 12px rgba(245, 158, 11, 0.22);
+  background: rgba(224, 161, 43, 0.2);
+  border-color: var(--accent-border, #c98b1c);
+  box-shadow: inset 0 -2px 0 var(--accent, #e0a12b);
 }
 
 /* Medium screens: minimap is shorter (77px canvas), keep dock cleanly above it */
@@ -204,7 +201,7 @@ html.hc #lens-dock {
   border-color: #ffffff;
 }
 html.hc .ld-btn.active {
-  background: #0284c7;
+  background: #e0a12b;
   border-color: #ffffff;
-  color: #ffffff;
+  color: #141311;
 }

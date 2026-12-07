@@ -1,4 +1,4 @@
-/* hud overrides (loaded after polish.css).
+/* hud overrides (loaded after theme.css).
  * T3: Live City HUD strip moved from top-centre to bottom-centre of #viewport.
  * #viewport ends where #statusbar begins (grid rows in main.css #app), so
  * bottom:10px = 10px above the status bar. Polish's top:* rules are neutralised
@@ -108,7 +108,7 @@
   padding: 3px 7px;
   margin: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 3px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -118,25 +118,25 @@
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .sb-btn:hover {
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.28);
+  background: var(--btn, #282520);
+  border-color: var(--btn-border, #464037);
 }
 .sb-btn:active {
-  background: rgba(56, 189, 248, 0.2);
+  background: var(--btn-hover, #332f29);
 }
 .sb-btn:focus-visible,
 .sb-news:focus-visible,
 .sb-mode:focus-visible {
-  outline: 2px solid var(--accent, #38bdf8);
+  outline: 2px solid var(--accent, #e0a12b);
   outline-offset: 1px;
 }
 .sb-btn.is-paused {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.34);
+  background: rgba(224, 161, 43, 0.14);
+  border-color: rgba(224, 161, 43, 0.45);
 }
 .sb-btn.is-paused:hover {
-  background: rgba(245, 158, 11, 0.2);
-  border-color: rgba(245, 158, 11, 0.52);
+  background: rgba(224, 161, 43, 0.22);
+  border-color: var(--accent, #e0a12b);
 }
 
 .sb-pause-dot {
@@ -150,14 +150,14 @@
   user-select: none;
 }
 .sb-pause-dot.is-running {
-  color: #4ade80;
-  text-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
+  color: var(--signal-green, #2e9b63);
+  text-shadow: none;
 }
 .sb-pause-dot.is-paused {
-  color: #fbbf24;
+  color: var(--accent, #e0a12b);
   font-size: 8.5px;
   letter-spacing: -0.08em;
-  text-shadow: 0 0 6px rgba(251, 191, 36, 0.45);
+  text-shadow: none;
 }
 
 .sb-mode {
@@ -167,11 +167,11 @@
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.42);
-  background: rgba(56, 189, 248, 0.16);
-  color: #bae6fd;
+  padding: 3px 9px;
+  border-radius: 3px;
+  border: 1px solid var(--accent-border, #c98b1c);
+  background: rgba(224, 161, 43, 0.16);
+  color: #f6e7c8;
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -182,22 +182,22 @@
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 .sb-mode:hover {
-  background: rgba(56, 189, 248, 0.26);
-  border-color: rgba(56, 189, 248, 0.65);
-  color: #f0f9ff;
+  background: rgba(224, 161, 43, 0.26);
+  border-color: var(--accent, #e0a12b);
+  color: var(--ink, #f3ede0);
 }
 .sb-mode:active {
-  background: rgba(56, 189, 248, 0.34);
+  background: rgba(224, 161, 43, 0.34);
 }
 .sb-mode.is-inspect {
-  background: rgba(148, 163, 184, 0.1);
-  border-color: rgba(148, 163, 184, 0.26);
-  color: #cbd5e1;
+  background: var(--panel-elev, #23201c);
+  border-color: var(--panel-border, #3a352e);
+  color: var(--ink-muted, #a69d8f);
 }
 .sb-mode.is-inspect:hover {
-  background: rgba(148, 163, 184, 0.2);
-  border-color: rgba(148, 163, 184, 0.45);
-  color: #f1f5f9;
+  background: var(--btn-hover, #332f29);
+  border-color: var(--btn-border, #464037);
+  color: var(--ink, #f3ede0);
 }
 
 @media (max-width: 640px) {

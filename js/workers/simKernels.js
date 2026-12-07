@@ -10,6 +10,8 @@ import { getRoadLaneCount } from '../simulation/laneControl.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getTownEnvironmentReport } from '../simulation/environment.js';
 import { getTechBonuses } from '../simulation/techTree.js';
+import { DIRS, OPPOSITE } from '../simulation/constants.js';
+import { isTypedSignal } from '../simulation/pathSignals.js';
 
 const HEAVY_INDUSTRIES = new Set([
   'coal_mine', 'power_station', 'oil_wells', 'refinery', 'factory',
@@ -318,8 +320,189 @@ export function unpackEnvInput(p) {
  * @param {{stateSnapshot:object,y0:number,y1:number}} payload
  * @returns {{y0:number,y1:number,width:number,noiseSlice:Float32Array,pollutionSlice:Float32Array,maxNoise:number,maxPollution:number}}
  */
+/** Direct packed-array environment band kernel (zero W*H tile-object allocations, bit-exact with computeEnvironmentMap). */
+function computeEnvironmentBandPacked(p, reqY0, reqY1) {
+  const W = p.width, H = p.height;
+  if (!W || !H) {
+    return { y0: 0, y1: -1, width: 0, noiseSlice: new Float32Array(0), pollutionSlice: new Float32Array(0), maxNoise: 0, maxPollution: 0 };
+  }
+  const y0 = Math.max(0, Math.min(H - 1, Math.floor(reqY0 ?? 0)));
+  const y1 = Math.max(y0, Math.min(H - 1, Math.floor(reqY1 ?? (H - 1))));
+  const bandLen = (y1 - y0 + 1) * W;
+  const noiseSlice = new Float32Array(bandLen);
+  const pollutionSlice = new Float32Array(bandLen);
+
+  let industryById = null;
+  if (p.industries && p.industries.length > 0) {
+    industryById = new Map();
+    for (const ind of p.industries) industryById.set(ind.id, ind);
+  }
+  const { noiseMult, pollutionMult } = getTechBonuses(p);
+
+  // Sparse building lookup for the halo rows only
+  const srcY0 = Math.max(0, y0 - DEFAULT_HALO_ROWS);
+  const srcY1 = Math.min(H - 1, y1 + DEFAULT_HALO_ROWS);
+  const bRecs = p.bJson && p.bJson.length > 2 ? JSON.parse(p.bJson) : [];
+  const bMap = bRecs.length ? new Map() : null;
+  if (bMap) {
+    const minIdx = Math.max(0, (y0 - DEFAULT_HALO_ROWS) * W);
+    const maxIdx = Math.min(W * H - 1, (y1 + DEFAULT_HALO_ROWS + 1) * W - 1);
+    for (let k = 0; k < p.bIdx.length; k++) {
+      const bi = p.bIdx[k];
+      if (bi >= minIdx && bi <= maxIdx) bMap.set(bi, bRecs[k]);
+    }
+  }
+
+  const terrain = p.terrain, flags = p.flags, lanesArr = p.lanes;
+
+  // Pass 1: radiate from sources within vertical halo in exact ascending (y, x) order
+  for (let y = srcY0; y <= srcY1; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const idx = row + x;
+      const f = flags[idx];
+      if (f & F_MISSING) continue;
+
+      if (f & F_ROAD) {
+        const ln = lanesArr[idx];
+        const lanes = (ln === ln && ln > 0)
+          ? Math.max(1, Math.min(6, Math.floor(ln)))
+          : ((f & (F_ROADHWY | F_HWY)) ? 4 : 2);
+        const isHighway = !!((f & (F_ROADHWY | F_HWY)) || lanes >= 4);
+        const roadNoiseBase = 8 + lanes * 6 + (isHighway ? 16 : 0);
+        const roadNoise = noiseMult !== 1 ? roadNoiseBase * noiseMult : roadNoiseBase;
+        radiateBand(noiseSlice, W, H, y0, y1, x, y, roadNoise, isHighway ? 4 : 3);
+
+        const roadPollBase = isHighway ? 6 : 0;
+        const roadPoll = pollutionMult !== 1 ? roadPollBase * pollutionMult : roadPollBase;
+        if (roadPoll > 0) radiateBand(pollutionSlice, W, H, y0, y1, x, y, roadPoll, 3);
+      }
+
+      if (f & F_RAIL) {
+        const railNoise = noiseMult !== 1 ? 26 * noiseMult : 26;
+        radiateBand(noiseSlice, W, H, y0, y1, x, y, railNoise, 3);
+      }
+
+      const b = bMap ? bMap.get(idx) : undefined;
+      if ((f & F_AIRPORT) || (b && b.type === 'station' && b.kind === 'airport')) {
+        const airNoise = noiseMult !== 1 ? 60 * noiseMult : 60;
+        const airPoll = pollutionMult !== 1 ? 18 * pollutionMult : 18;
+        radiateBand(noiseSlice, W, H, y0, y1, x, y, airNoise, 5);
+        radiateBand(pollutionSlice, W, H, y0, y1, x, y, airPoll, 4);
+      }
+
+      if (b && b.type === 'industry') {
+        let typeId = b.industryType || b.kind || null;
+        if (!typeId && b.industryId != null && industryById) {
+          const ind = industryById.get(b.industryId);
+          if (ind) typeId = ind.type;
+        }
+        const poll = !typeId ? 42 : CLEAN_INDUSTRIES.has(typeId) ? 0 : LIGHT_INDUSTRIES.has(typeId) ? 10 : HEAVY_INDUSTRIES.has(typeId) ? 46 : 28;
+        if (poll > 0) {
+          const indPoll = pollutionMult !== 1 ? poll * pollutionMult : poll;
+          const indNoise = noiseMult !== 1 ? (poll * 0.35) * noiseMult : poll * 0.35;
+          radiateBand(pollutionSlice, W, H, y0, y1, x, y, indPoll, 5);
+          radiateBand(noiseSlice, W, H, y0, y1, x, y, indNoise, 3);
+        }
+      }
+
+      if (b && b.type === 'city' && b.anchor) {
+        const spec = CITY_BUILDING_BY_ID[b.buildingId];
+        if (spec) {
+          const bw = b.w || spec.w || 1;
+          const bh = b.h || spec.h || 1;
+          const cx = x + Math.floor((bw - 1) / 2);
+          const cy = y + Math.floor((bh - 1) / 2);
+          const extent = Math.max(bw, bh) - 1;
+          if (spec.noiseDelta) {
+            const noiseDelta = (spec.noiseDelta > 0 && noiseMult !== 1) ? spec.noiseDelta * noiseMult : spec.noiseDelta;
+            radiateSignedBand(noiseSlice, W, H, y0, y1, cx, cy, noiseDelta, 3 + extent);
+          }
+          if (spec.pollutionDelta) {
+            const pollDelta = (spec.pollutionDelta > 0 && pollutionMult !== 1) ? spec.pollutionDelta * pollutionMult : spec.pollutionDelta;
+            radiateSignedBand(pollutionSlice, W, H, y0, y1, cx, cy, pollDelta, 4 + extent);
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 2: 8-neighbor vegetative/water damping and clamp [0..100]
+  let maxNoise = 0;
+  let maxPollution = 0;
+  const PARK_FLAGS = F_PARK | F_ISLAND | F_OBJPARK;
+
+  for (let y = y0; y <= y1; y++) {
+    const row = y * W;
+    const localRow = (y - y0) * W;
+    for (let x = 0; x < W; x++) {
+      const idx = row + x;
+      const localIdx = localRow + x;
+      const f = flags[idx];
+      let noiseDamp = 0;
+      let pollDamp = 0;
+
+      if (!(f & F_MISSING)) {
+        const tc = terrain[idx];
+        if (tc === T_FOREST || (f & F_TREES)) {
+          noiseDamp += 0.30;
+          pollDamp += 0.35;
+        } else if (tc === T_WATER) {
+          noiseDamp += 0.22;
+        }
+        const b = bMap ? bMap.get(idx) : undefined;
+        if ((f & PARK_FLAGS) || (b && b.type === 'park')) {
+          noiseDamp += 0.15;
+          pollDamp += 0.35;
+        }
+      }
+
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= H) continue;
+        const nrow = ny * W;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= W) continue;
+          const nidx = nrow + nx;
+          const nf = flags[nidx];
+          if (nf & F_MISSING) continue;
+          const ntc = terrain[nidx];
+          if (ntc === T_FOREST || (nf & F_TREES)) {
+            noiseDamp += 0.05;
+            pollDamp += 0.06;
+          } else if (ntc === T_WATER) {
+            noiseDamp += 0.04;
+          }
+          const nb = bMap ? bMap.get(nidx) : undefined;
+          if ((nf & PARK_FLAGS) || (nb && nb.type === 'park')) {
+            noiseDamp += 0.04;
+            pollDamp += 0.07;
+          }
+        }
+      }
+
+      noiseDamp = Math.min(0.60, noiseDamp);
+      pollDamp = Math.min(0.65, pollDamp);
+
+      const nVal = Math.max(0, Math.min(100, noiseSlice[localIdx] * (1 - noiseDamp)));
+      const pVal = Math.max(0, Math.min(100, pollutionSlice[localIdx] * (1 - pollDamp)));
+      noiseSlice[localIdx] = nVal;
+      pollutionSlice[localIdx] = pVal;
+      if (nVal > maxNoise) maxNoise = nVal;
+      if (pVal > maxPollution) maxPollution = pVal;
+    }
+  }
+
+  return { y0, y1, width: W, noiseSlice, pollutionSlice, maxNoise, maxPollution };
+}
+
 export function computeEnvironmentBand(payload) {
-  const stateSnapshot = payload && payload.packed ? unpackEnvInput(payload.packed) : (payload || {}).stateSnapshot;
+  if (payload && payload.packed) {
+    return computeEnvironmentBandPacked(payload.packed, payload.y0, payload.y1);
+  }
+  const stateSnapshot = (payload || {}).stateSnapshot;
   const map = stateSnapshot && stateSnapshot.map;
   if (!map || !map.width || !map.height) {
     return {
@@ -541,4 +724,239 @@ export function evaluateTownEnvBatch(payload) {
     reports[i] = { townId: town ? town.id : null, report };
   }
   return { reports };
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Compact Navigation Graph & Deterministic A* Route Batch Kernel (for worker route prefetch)
+// ---------------------------------------------------------------------------------------------
+const NF_DEPOT = 1;
+const NF_ELEC = 2;
+const NF_ONEWAY_POS = 4;
+const NF_ONEWAY_NEG = 8;
+const WRONG_WAY_SIGNAL = 5000;
+
+/**
+ * Pack road/rail/tram connectivity, one-way rules, depots, electrification, track types, and
+ * typed signal directions into compact typed arrays with a 32-bit FNV-1a signature.
+ * @param {object} state
+ * @returns {{width:number,height:number,road:Uint8Array,rail:Uint8Array,tram:Uint8Array,flags:Uint8Array,trk:Uint8Array,sigDir:Uint8Array,sig:number}}
+ */
+export function packNavGraph(state) {
+  const map = state && state.map;
+  const W = map && map.width ? map.width : 0;
+  const H = map && map.height ? map.height : 0;
+  const N = W * H;
+  const road = new Uint8Array(N);
+  const rail = new Uint8Array(N);
+  const tram = new Uint8Array(N);
+  const flags = new Uint8Array(N);
+  const trk = new Uint8Array(N);
+  const sigDir = new Uint8Array(N);
+  const tiles = (map && map.tiles) || [];
+  let h = (0x811c9dc5 ^ W ^ (H << 16)) | 0;
+
+  for (let i = 0; i < N; i++) {
+    const t = tiles[i];
+    if (!t) continue;
+    const r = (t.road | 0) & 15;
+    const rl = (t.rail | 0) & 15;
+    const tr = (t.tram | 0) & 15;
+    if (!(r | rl | tr)) continue;
+    road[i] = r;
+    rail[i] = rl;
+    tram[i] = tr;
+    let f = 0;
+    if (t.building && t.building.type === 'depot') f |= NF_DEPOT;
+    if (t.elec) f |= NF_ELEC;
+    if (t.oneWay === 1) f |= NF_ONEWAY_POS;
+    else if (t.oneWay) f |= NF_ONEWAY_NEG;
+    flags[i] = f;
+    const tk = (t.trk | 0) & 15;
+    trk[i] = tk;
+    const sd = (t.signal && isTypedSignal(t.signal) ? (t.signal.dir | 0) : 0) & 15;
+    sigDir[i] = sd;
+    h = Math.imul(h ^ (i * 31 + (r | (rl << 4) | (tr << 8) | (f << 12) | (tk << 16) | (sd << 20))), 16777619);
+  }
+
+  return { width: W, height: H, road, rail, tram, flags, trk, sigDir, sig: h >>> 0 };
+}
+
+class WorkerMinHeap {
+  constructor() { this.items = []; this.keys = []; }
+  get size() { return this.items.length; }
+  push(item, key) {
+    const a = this.items, k = this.keys;
+    let i = a.length;
+    a.push(item); k.push(key);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (k[p] <= key) break;
+      a[i] = a[p]; k[i] = k[p];
+      i = p;
+    }
+    a[i] = item; k[i] = key;
+  }
+  pop() {
+    const a = this.items, k = this.keys;
+    const top = a[0];
+    const lastItem = a.pop(), lastKey = k.pop();
+    const n = a.length;
+    if (n > 0) {
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i, mk = lastKey;
+        if (l < n && k[l] < mk) { m = l; mk = k[l]; }
+        if (r < n && k[r] < mk) { m = r; mk = k[r]; }
+        if (m === i) break;
+        a[i] = a[m]; k[i] = k[m];
+        i = m;
+      }
+      a[i] = lastItem; k[i] = lastKey;
+    }
+    return top;
+  }
+}
+
+let _routeScratch = { n: 0, gen: 0, g: null, came: null, closed: null, seen: null };
+function routeScratchFor(n) {
+  if (_routeScratch.n < n) {
+    _routeScratch = {
+      n, gen: 0,
+      g: new Float64Array(n),
+      came: new Int32Array(n),
+      closed: new Uint32Array(n),
+      seen: new Uint32Array(n),
+    };
+  }
+  if (_routeScratch.gen >= 0xfffffffe) {
+    _routeScratch.closed.fill(0);
+    _routeScratch.seen.fill(0);
+    _routeScratch.gen = 0;
+  }
+  return _routeScratch;
+}
+
+function navOneWayAllows(f, dx, dy) {
+  if (f & NF_ONEWAY_POS) return dx + dy > 0;
+  if (f & NF_ONEWAY_NEG) return dx + dy < 0;
+  return true;
+}
+
+function solveSingleRoute(graph, req) {
+  const { width, height, road, rail, tram, flags, trk, sigDir } = graph;
+  const goals = req && req.goals;
+  const start = req && req.start;
+  if (!width || !height || !start || !goals || !goals.length) return null;
+  const layer = req.layer || 'road';
+  const layerArr = layer === 'rail' ? rail : layer === 'tram' ? tram : road;
+  const n = width * height;
+  const startIdx = start.y * width + start.x;
+  if (startIdx < 0 || startIdx >= n) return null;
+
+  const goalSet = new Set();
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < goals.length; i++) {
+    const g0 = goals[i];
+    if (g0.x < 0 || g0.y < 0 || g0.x >= width || g0.y >= height) continue;
+    goalSet.add(g0.y * width + g0.x);
+    if (g0.x < minX) minX = g0.x;
+    if (g0.x > maxX) maxX = g0.x;
+    if (g0.y < minY) minY = g0.y;
+    if (g0.y > maxY) maxY = g0.y;
+  }
+  if (!goalSet.size) return null;
+  if (goalSet.has(startIdx)) return [{ x: start.x, y: start.y }];
+
+  const sc = routeScratchFor(n);
+  const gen = ++sc.gen;
+  const { g, came, closed, seen } = sc;
+  const heap = new WorkerMinHeap();
+  seen[startIdx] = gen;
+  g[startIdx] = 0;
+  came[startIdx] = -1;
+  const h0 = (start.x < minX ? minX - start.x : start.x > maxX ? start.x - maxX : 0)
+    + (start.y < minY ? minY - start.y : start.y > maxY ? start.y - maxY : 0);
+  heap.push(startIdx, h0);
+
+  const maxNodes = req.maxNodes ?? n;
+  const avoid = req.avoidFirst ? req.avoidFirst.y * width + req.avoidFirst.x : -1;
+  const electric = !!req.electric && layer === 'rail';
+  const trkReq = layer === 'rail' && req.trk !== undefined ? (req.trk | 0) : -1;
+  let expanded = 0;
+
+  while (heap.size > 0) {
+    const cur = heap.pop();
+    if (closed[cur] === gen) continue;
+    if (goalSet.has(cur)) {
+      const rev = [];
+      let k = cur;
+      while (k !== -1) {
+        const x = k % width;
+        rev.push({ x, y: (k - x) / width });
+        k = came[k];
+      }
+      rev.reverse();
+      return rev;
+    }
+    closed[cur] = gen;
+    if (++expanded > maxNodes) break;
+    const cx = cur % width, cy = (cur - cx) / width;
+    const cf = flags[cur];
+    if (cur !== startIdx && (cf & NF_DEPOT)) continue;
+    const bits = layerArr[cur];
+    if (!bits) continue;
+
+    for (let i = 0; i < 4; i++) {
+      const d = DIRS[i];
+      if (!(bits & d.bit)) continue;
+      const nx = cx + d.dx, ny = cy + d.dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const ni = ny * width + nx;
+      if (closed[ni] === gen) continue;
+      if (cur === startIdx && ni === avoid) continue;
+      if (!(layerArr[ni] & OPPOSITE[d.bit])) continue;
+      const nf = flags[ni];
+      if (electric && !(nf & NF_ELEC)) continue;
+      if (trkReq >= 0 && trk[ni] !== trkReq) continue;
+      if (layer === 'road' && ((cf | nf) & (NF_ONEWAY_POS | NF_ONEWAY_NEG))) {
+        if (!(navOneWayAllows(cf, d.dx, d.dy) && navOneWayAllows(nf, d.dx, d.dy))) continue;
+      }
+      const against = layer === 'rail' && sigDir[ni] !== 0 && sigDir[ni] !== d.bit;
+      const prev = came[cur];
+      let step = 1;
+      if (against) step += WRONG_WAY_SIGNAL;
+      if (prev >= 0 && prev !== cur - (ni - cur)) step = 1.2;
+      const ng = g[cur] + step;
+      if (seen[ni] !== gen || ng < g[ni]) {
+        seen[ni] = gen;
+        g[ni] = ng;
+        came[ni] = cur;
+        const hn = (nx < minX ? minX - nx : nx > maxX ? nx - maxX : 0)
+          + (ny < minY ? minY - ny : ny > maxY ? ny - maxY : 0);
+        heap.push(ni, ng + hn);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Solve a batch of deterministic A* routes against a packed navigation graph.
+ * @param {{graph:ReturnType<typeof packNavGraph>, requests:Array<{key:string,start:{x:number,y:number},goals:Array<{x:number,y:number}>,layer:'road'|'rail'|'tram',electric?:boolean,trk?:number,avoidFirst?:{x:number,y:number}}>}} payload
+ * @returns {{sig:number, results:Array<{key:string, path:Array<{x:number,y:number}>|null}>}}
+ */
+export function solveRouteBatch(payload) {
+  const graph = payload && payload.graph;
+  const requests = (payload && Array.isArray(payload.requests)) ? payload.requests : [];
+  if (!graph || !graph.width || !graph.height) {
+    return { sig: 0, results: requests.map((r) => ({ key: r.key, path: null })) };
+  }
+  const results = new Array(requests.length);
+  for (let i = 0; i < requests.length; i++) {
+    const req = requests[i];
+    results[i] = { key: req.key, path: solveSingleRoute(graph, req) };
+  }
+  return { sig: graph.sig >>> 0, results };
 }

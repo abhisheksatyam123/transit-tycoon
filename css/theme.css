@@ -1,177 +1,405 @@
-/* theme overrides (loaded after polish.css): T5 toolbar + chrome polish.
-   Palette: deep navy/slate glass, one vivid accent (teal) + per-group accents
-   (Speed = amber, Build = teal, Windows = sky). Toolbar height is unchanged (min-height 52px). */
+/* Transit Tycoon JS — "Railhead Dispatch" Identity Theme
+ * Tactile railway dispatch console: cast-iron charcoal, drafting cream, signal vermilion,
+ * timetable brass, and crisp physical switch detents. Zero blurry glassmorphism or neon SaaS pills.
+ */
 
 :root {
-  --panel: rgba(9, 14, 26, 0.94);
-  --panel-border: rgba(148, 163, 184, 0.16);
-  --btn: rgba(21, 31, 50, 0.82);
-  --btn-hover: rgba(33, 47, 74, 0.96);
-  --btn-border: rgba(148, 163, 184, 0.18);
-  --accent: #2dd4bf;
-  --accent-border: rgba(45, 212, 191, 0.48);
-  --shadow: 0 14px 36px rgba(2, 6, 14, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --radius: 10px;
-  --g-speed: 251, 191, 36;   /* amber */
-  --g-build: 45, 212, 191;   /* teal */
-  --g-win: 56, 189, 248;     /* sky */
+  --bg: #141311;
+  --panel: #1c1a17;
+  --panel-elev: #23201c;
+  --panel-border: #3a352e;
+  --panel-hi: rgba(243, 237, 224, 0.06);
+  --btn: #282520;
+  --btn-hover: #332f29;
+  --btn-border: #464037;
+  --ink: #f3ede0;
+  --ink-muted: #a69d8f;
+  --ink-dim: #7c7468;
+  --accent: #e0a12b;          /* Timetable Brass */
+  --accent-border: #c98b1c;
+  --signal-red: #d94826;      /* Railway Enamel Vermilion */
+  --signal-green: #2e9b63;    /* Clear Aspect Green */
+  --signal-amber: #e0a12b;    /* Caution Aspect Brass */
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  --radius: 4px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --g-speed: 224, 161, 43;    /* Signal Brass */
+  --g-build: 46, 155, 99;     /* Signal Green */
+  --g-win: 217, 72, 38;       /* Signal Vermilion */
 }
 
-/* ---- toolbar shell ---- */
+/* ---- Cast-Iron Dispatch Toolbar ---- */
 #toolbar {
   gap: 6px;
   padding: 0 10px;
-  background:
-    radial-gradient(120% 180% at 0% 0%, rgba(45, 212, 191, 0.07), transparent 60%),
-    linear-gradient(180deg, rgba(22, 32, 52, 0.97) 0%, rgba(9, 14, 26, 0.95) 100%);
-  border-bottom: 1px solid rgba(45, 212, 191, 0.16);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  background: linear-gradient(180deg, #25221e 0%, #191714 100%) !important;
+  border-bottom: 2px solid #0e0d0b !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), inset 0 -1px 0 #3a352e !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
-/* ---- brand ---- */
-.tb-menu-btn {
-  font: 800 12px var(--mono); color: #04121a; border-radius: var(--radius); padding: 6px 8px;
-  background: linear-gradient(135deg, #5eead4 0%, #2dd4bf 45%, #0ea5e9 100%);
-  box-shadow: 0 4px 14px rgba(45, 212, 191, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  transition: transform 0.14s, box-shadow 0.14s;
+/* ---- Railway Enamel Brand Plaque ---- */
+.tb-menu-btn,
+.tb-logo {
+  font: 800 12px var(--mono, monospace);
+  color: #f9f5eb !important;
+  border-radius: 3px !important;
+  padding: 5px 8px;
+  background: linear-gradient(180deg, #e05330 0%, #b83618 100%) !important;
+  border: 1px solid #f08a6b !important;
+  box-shadow: 0 2px 0 #0e0d0b, inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  letter-spacing: 0.06em;
+  transition: transform 0.1s, filter 0.12s;
 }
-.tb-menu-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(45, 212, 191, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.tb-menu-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.tb-menu-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 0 0 #0e0d0b !important;
+}
 .tb-brand { margin-right: 6px; padding-left: 2px; }
 .tb-name {
-  font-weight: 800; font-size: 13.5px; letter-spacing: 0.2px;
-  background: linear-gradient(90deg, #f8fafc 0%, #99f6e4 55%, #7dd3fc 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: none !important;
+  -webkit-background-clip: initial !important;
+  background-clip: initial !important;
+  color: var(--ink) !important;
 }
 
-/* ---- groups: distinct pills ---- */
+/* ---- Machined Console Groups ---- */
 #toolbar .tb-group {
-  gap: 2px; padding: 3px; border-radius: 12px;
-  background: linear-gradient(180deg, rgba(30, 41, 59, 0.38), rgba(15, 23, 42, 0.5));
-  border: 1px solid rgba(148, 163, 184, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 2px 8px rgba(0, 0, 0, 0.25);
-  --g: 56, 189, 248;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 4px;
+  background: #141311;
+  border: 1px solid #353029;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  --g: var(--g-win);
 }
 #toolbar .tb-group[aria-label="Speed"] { --g: var(--g-speed); }
 #toolbar .tb-group[aria-label="Build tools"] { --g: var(--g-build); }
 #toolbar .tb-group[aria-label="Windows"] { --g: var(--g-win); }
-/* softened separators: groups are already visually separated */
 #toolbar .tb-sep { width: 0; height: 0; margin: 0 -2px; background: none; display: none; }
 
-/* ---- buttons ---- */
+/* ---- Physical Detent Console Switches ---- */
 #toolbar .tb-btn {
-  min-width: 36px; height: 36px; padding: 3px 4px; border-radius: 8px;
-  background: rgba(15, 23, 42, 0.55); border: 1px solid transparent; color: #a5b4c8;
-  transition: transform 0.14s var(--ease-ui, ease), background 0.14s, border-color 0.14s, box-shadow 0.18s, color 0.14s;
+  min-width: 36px;
+  height: 36px;
+  padding: 3px 5px;
+  border-radius: 3px !important;
+  background: linear-gradient(180deg, #2d2924 0%, #221f1b 100%);
+  border: 1px solid #3e3931;
+  border-bottom-color: #141210;
+  color: #c8bfb0;
+  box-shadow: 0 1px 0 #0c0b0a, inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: background 0.1s, border-color 0.1s, color 0.1s, transform 0.08s;
 }
 #toolbar .tb-btn:hover {
-  transform: translateY(-1px); color: #f8fafc;
-  background: rgba(var(--g), 0.14); border-color: rgba(var(--g), 0.38);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transform: none;
+  color: var(--ink);
+  background: linear-gradient(180deg, #38332c 0%, #2a2621 100%);
+  border-color: rgba(var(--g), 0.7);
+  box-shadow: 0 1px 0 #0c0b0a, inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-#toolbar .tb-btn:active { transform: translateY(0); }
+#toolbar .tb-btn:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.5);
+}
 #toolbar .tb-btn.active {
-  color: #fff; border-color: rgba(var(--g), 0.85);
-  background: linear-gradient(180deg, rgba(var(--g), 0.34), rgba(var(--g), 0.16));
-  box-shadow: inset 0 -2px 0 rgb(var(--g)), 0 0 14px rgba(var(--g), 0.38);
+  color: #fffaf0;
+  border-color: rgb(var(--g));
+  background: linear-gradient(180deg, rgba(var(--g), 0.34), rgba(var(--g), 0.18));
+  box-shadow: inset 0 -2px 0 rgb(var(--g)), inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
-#toolbar .tb-btn:focus-visible { outline: 2px solid rgb(var(--g)); outline-offset: 2px; }
-#toolbar .tb-btn.muted { color: #64748b; }
-#toolbar .tb-btn svg { filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4)); }
-#toolbar .tb-label { font-size: 9.5px; font-weight: 600; letter-spacing: 0.02em; }
-#toolbar .tb-cmd-btn {
-  padding: 3px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
-  color: #ccfbf1; border-color: rgba(var(--g-build), 0.45); background: rgba(45, 212, 191, 0.12);
-}
-#toolbar .tb-cmd-btn:hover { background: rgba(45, 212, 191, 0.24); border-color: rgba(var(--g-build), 0.8); }
+#toolbar .tb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#toolbar .tb-btn.muted { color: #756d61; }
+#toolbar .tb-btn svg { filter: none; }
+#toolbar .tb-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; }
 
-/* ---- tighter sizes on narrower screens (mirror polish.css breakpoints, which this file would otherwise override) ---- */
+#toolbar .tb-cmd-btn {
+  padding: 3px 9px;
+  border-radius: 3px !important;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f3ede0;
+  border-color: #6b5324;
+  background: linear-gradient(180deg, #382e1c 0%, #261f13 100%);
+}
+#toolbar .tb-cmd-btn:hover {
+  background: linear-gradient(180deg, #4a3c22 0%, #332917 100%);
+  border-color: var(--accent);
+}
+.tb-count-badge {
+  border-radius: 2px !important;
+  color: #fffaf0 !important;
+  background: #b83618 !important;
+  border: 1px solid #f08a6b !important;
+}
+
+/* ---- Departure-Board City HUD Strip (No Blurry Glass Pill) ---- */
+#city-hud {
+  border-radius: 4px !important;
+  padding: 4px 6px !important;
+  background: #1a1815 !important;
+  border: 1px solid #3f3a32 !important;
+  border-top: 2px solid var(--accent) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.city-pill {
+  border-radius: 3px !important;
+  background: #25221e !important;
+  border: 1px solid #3b362f !important;
+  color: var(--ink) !important;
+  font: 600 11px/1.2 var(--mono, monospace) !important;
+  letter-spacing: 0.02em;
+}
+.city-pill:hover {
+  background: #322d27 !important;
+  border-color: var(--accent) !important;
+  transform: none !important;
+}
+.city-pill .pill-dot { box-shadow: none !important; }
+.city-pill.tone-good { border-color: #2e9b63 !important; color: #d6f5e3 !important; }
+.city-pill.tone-good .pill-dot { background: #2e9b63 !important; }
+.city-pill.tone-info { border-color: #c98b1c !important; color: #f6e7c8 !important; }
+.city-pill.tone-info .pill-dot { background: #e0a12b !important; }
+.city-pill.tone-warn { border-color: #e0a12b !important; color: #fdecc8 !important; }
+.city-pill.tone-bad { border-color: #d94826 !important; color: #fbd5cc !important; }
+
+/* ---- Responsive Toolbar Breakpoints ---- */
 @media (max-width: 1440px) {
-  #toolbar { gap: 6px; padding: 0 8px; }
-  #toolbar .tb-group { padding: 3px; border-radius: 11px; }
+  #toolbar { gap: 5px; padding: 0 8px; }
+  #toolbar .tb-group { padding: 2px; }
   #toolbar .tb-btn { min-width: 34px; height: 34px; padding: 2px 4px; }
 }
 @media (max-width: 1200px) {
   #toolbar { gap: 4px; padding: 0 6px; min-height: 46px; }
-  #toolbar .tb-group { padding: 2px; border-radius: 10px; }
+  #toolbar .tb-group { padding: 2px; }
   #toolbar .tb-btn { min-width: 32px; height: 32px; padding: 2px 3px; }
 }
-/* wrapped (phone) layouts: no group padding, so rows keep the 37px height that fitToolbar assumes */
-/* the fit-2 level (labels hidden) needs 34px buttons to fit the pills at 1400px */
 #toolbar.tb-fit-2 .tb-btn { min-width: 34px; height: 34px; padding: 2px 3px; }
 #toolbar.tb-fit-4 .tb-group, #toolbar.tb-fit-3 .tb-group { padding: 0; background: none; border-color: transparent; box-shadow: none; }
 #toolbar.tb-fit-4 .tb-btn { height: 34px; min-width: 30px; }
 #toolbar.tb-fit-3 .tb-btn { height: 34px; }
 
-/* ---- floating windows ---- */
+/* ---- Solid Machined Dispatch Windows ---- */
 .win {
-  border: 1px solid rgba(148, 163, 184, 0.2); border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(17, 25, 42, 0.97), rgba(9, 13, 24, 0.97));
-  box-shadow: 0 18px 44px rgba(2, 6, 14, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+  border: 1px solid #443e36 !important;
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(243, 237, 224, 0.05) !important;
+  color: #dfd7c8 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
-.win.focused { border-color: rgba(45, 212, 191, 0.4); box-shadow: 0 18px 48px rgba(2, 6, 14, 0.7), 0 0 0 1px rgba(45, 212, 191, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.win.focused {
+  border-color: #7c6742 !important;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(224, 161, 43, 0.25) !important;
+}
 .win-header {
-  position: relative; padding: 7px 7px 7px 12px; min-height: 38px;
-  background: linear-gradient(90deg, rgba(30, 41, 59, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%);
-  border-bottom: 1px solid transparent;
+  position: relative;
+  padding: 7px 8px 7px 12px;
+  min-height: 36px;
+  background: linear-gradient(180deg, #2a2621 0%, #211e1a 100%) !important;
+  border-bottom: 1px solid #3a352e !important;
+  border-left: 3px solid var(--signal-red);
 }
-.win-header::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
-  background: linear-gradient(90deg, rgba(45, 212, 191, 0.7), rgba(56, 189, 248, 0.25) 60%, transparent);
-  opacity: 0.55; transition: opacity 0.2s;
+.win.focused .win-header { border-left-color: var(--accent); }
+.win-header::after { display: none; }
+.win-title {
+  font-weight: 800;
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
 }
-.win.focused .win-header::after { opacity: 1; }
-.win-title { font-weight: 700; font-size: 13px; letter-spacing: 0.1px; color: #f1f5f9; }
-.win-btn, .win-close { border-radius: 7px; transition: background 0.14s, color 0.14s, border-color 0.14s; }
-.win-btn[aria-pressed="true"] { background: rgba(45, 212, 191, 0.2); border-color: rgba(45, 212, 191, 0.6); }
-.win-close:hover { background: rgba(248, 113, 113, 0.28); border-color: rgba(248, 113, 113, 0.5); }
-.win-body { font-size: 12.5px; line-height: 1.45; padding: 10px 12px 12px; scrollbar-width: thin; scrollbar-color: rgba(100, 116, 139, 0.55) transparent; }
-.win-h { color: #7dd3fc; letter-spacing: 0.1em; }
+.win-btn, .win-close {
+  border-radius: 3px !important;
+  background: #2b2722;
+  border: 1px solid #453f36;
+  color: #c8bfb0;
+}
+.win-btn[aria-pressed="true"] {
+  background: rgba(224, 161, 43, 0.22);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.win-close:hover {
+  background: #8f2914;
+  border-color: #d94826;
+  color: #fff;
+}
+.win-body {
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 10px 12px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #4d463c transparent;
+}
+.win-h {
+  color: var(--accent) !important;
+  font-family: var(--mono, monospace);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border-bottom: 1px solid #332e28;
+  padding-bottom: 3px;
+  margin-top: 8px;
+}
 
-/* consistent controls inside windows */
+/* ---- Tactile Window Controls & Inputs ---- */
 .btn {
-  border-radius: 8px; padding: 5px 11px; font-weight: 600; font-size: 12px;
-  background: linear-gradient(180deg, rgba(38, 52, 79, 0.9), rgba(21, 31, 50, 0.9));
-  border-color: rgba(148, 163, 184, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.3);
-  transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.14s, box-shadow 0.14s;
+  border-radius: 3px !important;
+  padding: 5px 11px;
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--ink);
+  background: linear-gradient(180deg, #332f29 0%, #25221d 100%) !important;
+  border: 1px solid #4c463d !important;
+  border-bottom-color: #141210 !important;
+  box-shadow: 0 1px 0 #0c0b0a, inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+  transition: background 0.1s, border-color 0.1s, transform 0.08s;
 }
-.btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 10px rgba(0, 0, 0, 0.3); }
-.btn:active:not(:disabled) { transform: translateY(0); }
+.btn:hover:not(:disabled) {
+  transform: none !important;
+  background: linear-gradient(180deg, #3e3932 0%, #2e2a24 100%) !important;
+  border-color: #786d5c !important;
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45) !important;
+}
 .btn.primary {
-  background: linear-gradient(180deg, rgba(45, 212, 191, 0.34), rgba(13, 148, 136, 0.5));
-  border-color: rgba(45, 212, 191, 0.7); color: #f0fdfa;
+  background: linear-gradient(180deg, #369e68 0%, #247a4d 100%) !important;
+  border-color: #4dc486 !important;
+  border-bottom-color: #144d30 !important;
+  color: #f4fdf7 !important;
 }
-.btn:focus-visible, .win select:focus-visible, .win input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn.primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #3eb376 0%, #2a8c59 100%) !important;
+}
+.btn.danger {
+  background: linear-gradient(180deg, #c73f20 0%, #992c13 100%) !important;
+  border-color: #e66a4c !important;
+  color: #fff5f2 !important;
+}
+.btn:focus-visible, .win select:focus-visible, .win input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .win select, .win .input:not([type='range']), .win input[type='text'], .win input[type='search'], .win input[type='number'] {
-  background: rgba(6, 10, 18, 0.8); color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 7px; padding: 4px 7px; font: inherit; font-size: 12px;
+  background: #131210 !important;
+  color: var(--ink) !important;
+  border: 1px solid #443e36 !important;
+  border-radius: 3px !important;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 12px;
 }
-.win select:hover, .win .input:hover { border-color: rgba(45, 212, 191, 0.4); }
+.win select:hover, .win .input:hover { border-color: var(--accent) !important; }
 
-/* thin rounded scrollbars (webkit) */
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.5); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
-::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.6); background-clip: content-box; }
+/* ---- Illustrated Cards & Title Menu in Railhead Dispatch Palette ---- */
+.tm-panel {
+  border-radius: 5px !important;
+  background: #1c1a17 !important;
+  border: 2px solid #474138 !important;
+  border-top: 3px solid var(--signal-red) !important;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.8) !important;
+  backdrop-filter: none !important;
+}
+.tm-logo {
+  border-radius: 3px !important;
+  background: linear-gradient(180deg, #e05330 0%, #b83618 100%) !important;
+  border: 1px solid #f08a6b !important;
+  color: #fffaf0 !important;
+}
+.tm-hero {
+  border-radius: 4px !important;
+  border: 1px solid #4a4236 !important;
+  box-shadow: inset 0 0 0 1px rgba(224, 161, 43, 0.16) !important;
+}
+.ui-veh-card,
+.ui-veh-banner {
+  border-radius: 4px !important;
+  background: #151411 !important;
+  border: 1px solid #3d372f !important;
+  border-left: 3px solid var(--accent) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45) !important;
+}
+.ui-veh-art {
+  border-radius: 3px !important;
+  border: 1px solid #443e36 !important;
+}
+.ui-veh-title { color: var(--ink) !important; }
+.ui-veh-badge {
+  border-radius: 2px !important;
+  color: #1a150b !important;
+  background: var(--accent) !important;
+  border: 1px solid #f2c057 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.ui-stat-track {
+  border-radius: 2px !important;
+  background: #0f0e0c !important;
+  border: 1px solid #353029 !important;
+}
+.ui-stat-fill {
+  border-radius: 1px !important;
+  background: linear-gradient(90deg, #c98b1c 0%, #e6b34c 100%) !important;
+}
 
-/* ---- status bar ---- */
+/* ---- Quick-Start Guide & Minimap Chrome ---- */
+.qs-guide {
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #443e36 !important;
+  border-top: 2px solid var(--accent) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6) !important;
+  backdrop-filter: none !important;
+}
+.qs-progress-fill {
+  background: var(--signal-green) !important;
+}
+.qs-thumb {
+  border-radius: 3px !important;
+  border-color: #443e36 !important;
+}
+
+/* ---- Status Bar (Railway Timetable Ticker) ---- */
 #statusbar {
-  background: linear-gradient(180deg, rgba(12, 18, 32, 0.96) 0%, rgba(6, 9, 15, 0.98) 100%);
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  background: #161512 !important;
+  border-top: 2px solid #0c0b0a !important;
+  box-shadow: inset 0 1px 0 #353029 !important;
+  color: var(--ink);
 }
-.sb-label { font-size: 9.5px; letter-spacing: 0.1em; color: #64748b; font-weight: 600; }
-.sb-value { font-weight: 600; letter-spacing: 0.01em; }
-.metric-divider { height: 14px; background: rgba(148, 163, 184, 0.12); }
-.sb-news { border-radius: 6px; }
+.sb-label { font-size: 9.5px; letter-spacing: 0.1em; color: #8c8273 !important; font-weight: 700; }
+.sb-value { font-weight: 700; letter-spacing: 0.01em; color: var(--ink); }
+.metric-divider { height: 14px; background: #36312a !important; }
+.sb-news { border-radius: 3px !important; }
+
+/* ---- Scrollbars ---- */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #141311; }
+::-webkit-scrollbar-thumb { background: #474138; border-radius: 2px; border: 1px solid #141311; }
+::-webkit-scrollbar-thumb:hover { background: #635b4f; }
 
 /* high contrast: keep opaque, no decorative pills */
 html.hc #toolbar .tb-group { background: none; border-color: #ffffff; box-shadow: none; }
-html.hc .win-header::after { opacity: 1; }
 
-/* ---- wrapped toolbar (tablet / touch, from toolbar.js fitToolbar) ----
-   polish.css pins tb-fit-4 to nowrap; re-enable the wrap here (later file wins). */
+/* ---- wrapped toolbar (tablet / touch, from toolbar.js fitToolbar) ---- */
 #toolbar.tb-fit-4 {
   flex-wrap: wrap;
   align-content: center;
@@ -181,7 +409,6 @@ html.hc .win-header::after { opacity: 1; }
 }
 
 /* ---- compact toolbar (phones + short screens): Build / Windows drawers ---- */
-/* the drawer triggers exist only for the compact layout */
 #toolbar .tb-drawer-btn { display: none; }
 #toolbar.tb-compact .tb-drawer-btn { display: flex !important; }
 #toolbar.tb-compact {
@@ -198,14 +425,17 @@ html.hc .win-header::after { opacity: 1; }
 #toolbar.tb-compact .tb-drawer-btn { min-width: 44px; }
 #toolbar.tb-compact .tb-drawer-btn .tb-label { display: block; font-size: 9px; }
 
-/* drawer panel: bottom-sheet grid of the same buttons (no cloned state) */
 .tb-drawer {
   gap: 8px;
   padding: 8px;
   width: min(460px, calc(100vw - 12px));
   max-height: min(70vh, 560px);
   overflow-y: auto;
-  border-radius: 12px;
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #4a4339 !important;
+  backdrop-filter: none !important;
+  z-index: 60;
   scrollbar-width: thin;
 }
 .tb-drawer-sec { display: flex; flex-direction: column; gap: 4px; }
@@ -214,7 +444,7 @@ html.hc .win-header::after { opacity: 1; }
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #7dd3fc;
+  color: var(--accent);
   padding: 1px 2px 0;
 }
 .tb-drawer-grid {
@@ -230,9 +460,9 @@ html.hc .win-header::after { opacity: 1; }
   flex-direction: row;
   justify-content: flex-start;
   gap: 6px;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 3px;
+  background: #25221e;
+  border: 1px solid #3f3a32;
 }
 .tb-drawer .tb-btn .tb-label {
   display: inline;
@@ -251,9 +481,9 @@ html.hc .win-header::after { opacity: 1; }
   padding: 5px 7px;
   font-size: 11px;
   white-space: normal;
-  border-radius: 8px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 3px;
+  background: #25221e;
+  border: 1px solid #3f3a32;
 }
 .tb-drawer .tb-fly-label { flex: 1 1 auto; line-height: 1.2; }
 .tb-drawer .tb-fly-item kbd { display: none; }
@@ -264,7 +494,7 @@ html.hc .win-header::after { opacity: 1; }
   align-items: center;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  border-top: 1px solid #3a352e;
 }
 .tb-drawer-foot .tb-btn { width: auto; flex: 0 0 auto; }
 .tb-drawer-foot .tb-cmd-btn { height: 44px; padding: 0 12px; }
@@ -279,15 +509,10 @@ html.hc .win-header::after { opacity: 1; }
     width: auto;
     max-height: min(64vh, 540px);
   }
-}
-
-/* phone/short screens: window sheets must stop above the status bar (windows.css uses 100dvh) */
-@media (max-width: 640px), (max-height: 500px) {
   #windows .win { max-height: calc(100% - 12px); }
   #windows .win-body { overscroll-behavior: contain; }
 }
 
-/* wrapped tablets: 40px targets (touch tables below push this to 44px) */
 @media (max-width: 1100px) and (min-width: 641px) {
   #toolbar.tb-fit-4 .tb-btn { min-width: 40px; height: 40px; }
   #toolbar.tb-fit-4 .tb-menu-btn { min-width: 40px; min-height: 40px; padding: 0; }
@@ -302,5 +527,71 @@ html.hc .win-header::after { opacity: 1; }
   #windows .win-btn, #windows .win-close { width: 40px; height: 40px; }
 }
 
-/* lead: drawer sheet must be opaque (Quick Start text showed through on phones) */
-.tb-drawer { background: #0d1626 !important; backdrop-filter: none; z-index: 60; }
+/* ---- Railhead Dispatch Overrides: No Glassmorphism, No Neon Cyan ---- */
+.btn.active {
+  background: linear-gradient(180deg, rgba(224, 161, 43, 0.34) 0%, rgba(168, 114, 22, 0.45) 100%) !important;
+  border-color: var(--accent, #e0a12b) !important;
+  color: #fffaf0 !important;
+  box-shadow: inset 0 -2px 0 var(--accent, #e0a12b), inset 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+.tb-fly-item.active {
+  background: rgba(224, 161, 43, 0.22) !important;
+  border-color: var(--accent, #e0a12b) !important;
+  color: #fffaf0 !important;
+}
+.tb-fly-item:hover svg,
+.tb-fly-item.active svg {
+  color: var(--accent, #e0a12b) !important;
+}
+#minimap-wrap {
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #3a352e !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.68) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+#tool-hint {
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #3a352e !important;
+  border-top: 2px solid var(--accent, #e0a12b) !important;
+  color: var(--ink, #f3ede0) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.toast {
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #3a352e !important;
+  border-left-width: 3px !important;
+  color: var(--ink, #f3ede0) !important;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.toast.info {
+  border-color: #3a352e !important;
+  border-left-color: var(--accent, #e0a12b) !important;
+  color: #f3ede0 !important;
+}
+.cmd-palette-backdrop {
+  background: rgba(12, 11, 10, 0.72) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.cmd-palette {
+  border-radius: 4px !important;
+  background: #1c1a17 !important;
+  border: 1px solid #3a352e !important;
+  border-top: 2px solid var(--accent, #e0a12b) !important;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.8) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.tm-overlay {
+  background: rgba(12, 11, 10, 0.74) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

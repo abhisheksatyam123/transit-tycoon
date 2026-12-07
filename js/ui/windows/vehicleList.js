@@ -16,6 +16,7 @@ import { wagonList } from '../../simulation/consist.js';
 import { cargoName } from '../cargo.js';
 import { bucketVehicles, sortBuckets, groupStatistics, groupKindLabel, GROUP_BY, BUCKET_SORTS } from '../vehicleGroupRows.js';
 import { vehicleStatusInfo } from '../vehicleStatus.js';
+import { vehicleIllustrationSvg } from '../illustrations.js';
 
 /** Human label + css class for a vehicle state. */
 export const STATE_LABEL = {
@@ -378,7 +379,12 @@ export function openVehicleList(app) {
           return;
         }
         const v = item.v;
-        setText(c[0], v.name);
+        const vModel = MODEL_BY_ID[v.modelId];
+        if (vModel && 'innerHTML' in c[0]) {
+          c[0].innerHTML = `<span class="ui-vlist-name"><span class="ui-vlist-thumb">${vehicleIllustrationSvg(vModel)}</span><span>${String(v.name || '').replace(/</g, '&lt;')}</span></span>`;
+        } else {
+          setText(c[0], v.name);
+        }
         const status = vehicleStatusInfo(v, app.game.state); // U2: plain-language text, tone drives the colour class
         setText(c[1], status.text);
         c[1].className = 'state st-' + status.tone;
@@ -391,7 +397,24 @@ export function openVehicleList(app) {
         c[4].classList.toggle('neg', hasVehicleTimetable(v) && (Number(v.lateDays) || 0) > 0);
       };
       const list = el('div.list.scroll.table');
-      body.append(summary, groupControls, livery, gStats, controls, head, list);
+      const buyVehBtn = el('button.btn.sm.primary', {
+        type: 'button',
+        text: '+ Buy Vehicle',
+        title: 'Buy a new train, bus, truck, ship, or aircraft at a depot',
+        onclick: () => {
+          const depots = (app.game?.state?.depots || []).filter((d) => d && d.ownerId == null);
+          const wantKind = state.filter === 'train' ? 'rail' : state.filter === 'aircraft' ? 'air' : state.filter === 'ship' ? 'ship' : state.filter === 'road' ? 'road' : null;
+          const match = (wantKind && depots.find((d) => d.kind === wantKind)) || depots[0] || null;
+          if (match) {
+            app.open('buy', match.id);
+          } else {
+            app.setTool?.(wantKind === 'rail' ? 'railDepot' : 'roadDepot');
+            app.toast?.('Place a depot first to buy vehicles', 'info');
+          }
+        },
+      });
+      const topRow = el('div.btn-row', { style: { justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' } }, summary, buyVehBtn);
+      body.append(topRow, groupControls, livery, gStats, controls, head, list);
       const refresh = () => {
         const grouped = state.by !== 'none';
         sortOptions(grouped);

@@ -183,6 +183,36 @@ function noise(dur, freq, vol, delay = 0) {
   src.start(t);
 }
 
+/** Bandpass-filtered noise burst for metallic brake hiss, rail clack, and electric arcs. */
+function bandNoise(dur, freq, q, vol, delay = 0) {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime + delay;
+  const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'bandpass';
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(vol, t);
+  src.connect(f).connect(g).connect(master);
+  src.start(t);
+}
+
+const departSteam = () => {
+  // Two-tone brass steam whistle + rhythmic cylinder chuff release
+  tone('triangle', 587, 580, 0.26, 0.11);
+  tone('sine', 740, 732, 0.26, 0.09);
+  noise(0.07, 650, 0.28, 0.14);
+  tone('triangle', 92, 72, 0.07, 0.18, 0.14);
+  noise(0.06, 700, 0.24, 0.27);
+  tone('triangle', 98, 76, 0.07, 0.16, 0.27);
+};
+
 /** @type {Record<string, ()=>void>} */
 const SOUNDS = {
   click: () => tone('square', 900, 700, 0.04, 0.08),
@@ -191,12 +221,78 @@ const SOUNDS = {
   income: () => { tone('sine', 1320, 1320, 0.08, 0.18); tone('sine', 1760, 1760, 0.12, 0.16, 0.07); },
   error: () => { tone('square', 220, 180, 0.12, 0.15); tone('square', 160, 140, 0.16, 0.15, 0.12); },
   horn: () => { tone('sawtooth', 330, 320, 0.35, 0.12); tone('sawtooth', 415, 405, 0.35, 0.1); },
-  depart_train: () => { noise(0.05, 500, 0.35); tone('triangle', 90, 70, 0.07, 0.22); noise(0.05, 500, 0.3, 0.12); tone('triangle', 95, 75, 0.07, 0.2, 0.14); },
+  depart_train: departSteam,
+  depart_steam: departSteam,
+  depart_diesel: () => {
+    // Low diesel prime-mover throttle rev + dual-tone air horn
+    tone('sawtooth', 58, 92, 0.32, 0.14);
+    noise(0.22, 340, 0.18);
+    tone('sawtooth', 311, 306, 0.24, 0.08, 0.05);
+    tone('sawtooth', 392, 386, 0.24, 0.07, 0.05);
+  },
+  depart_electric: () => {
+    // Rising traction inverter harmonic whine + pantograph contact click
+    bandNoise(0.025, 2600, 4, 0.12);
+    tone('sine', 190, 460, 0.34, 0.09, 0.02);
+    tone('triangle', 380, 920, 0.30, 0.05, 0.02);
+  },
+  depart_maglev: () => {
+    // Clean electromagnetic levitation glide shimmer
+    tone('sine', 260, 520, 0.32, 0.07);
+    tone('sine', 520, 1040, 0.28, 0.04, 0.03);
+  },
+  rail_clack: () => {
+    // Rhythmic twin-axle rail-joint clack-clack
+    bandNoise(0.028, 1250, 2.2, 0.14);
+    tone('triangle', 145, 95, 0.028, 0.08);
+    bandNoise(0.028, 1350, 2.2, 0.12, 0.075);
+    tone('triangle', 155, 100, 0.028, 0.07, 0.075);
+  },
+  rail_brake: () => {
+    // Pneumatic air-brake release + subtle wheel-flange squeal
+    bandNoise(0.24, 2400, 2.5, 0.09);
+    tone('sine', 2150, 1850, 0.18, 0.025, 0.02);
+  },
+  electric_arc: () => {
+    // Crisp pantograph high-voltage arc crackle
+    bandNoise(0.045, 4200, 3.0, 0.11);
+  },
   depart_road: () => { tone('sawtooth', 70, 60, 0.18, 0.1); noise(0.12, 300, 0.12); },
   ding: () => { tone('sine', 1568, 1568, 0.4, 0.12); tone('sine', 2093, 2093, 0.5, 0.08, 0.04); },
-  crossing: () => { tone('square', 1000, 1000, 0.1, 0.08); tone('square', 1000, 1000, 0.1, 0.08, 0.16); tone('square', 1000, 1000, 0.1, 0.08, 0.32); },
+  crossing: () => {
+    // Metallic dual-harmonic railway crossing bell (ding-ding-ding)
+    for (let k = 0; k < 3; k++) {
+      const d = k * 0.22;
+      tone('sine', 1180, 1175, 0.18, 0.09, d);
+      tone('triangle', 2360, 2340, 0.12, 0.045, d);
+    }
+  },
   news: () => { tone('sine', 660, 660, 0.1, 0.15); tone('sine', 880, 880, 0.1, 0.15, 0.11); tone('sine', 990, 990, 0.16, 0.15, 0.22); },
+  crash_major: () => {
+    // Low sawtooth impact boom + noise rumble + metallic debris crunch
+    tone('sawtooth', 110, 32, 0.45, 0.24);
+    noise(0.5, 420, 0.65);
+    bandNoise(0.28, 1850, 1.8, 0.22, 0.04);
+    tone('triangle', 160, 48, 0.25, 0.14, 0.06);
+  },
+  crash_minor: () => {
+    // Short triangle thud + light metallic scrape
+    tone('triangle', 150, 65, 0.14, 0.18);
+    bandNoise(0.12, 1600, 2.2, 0.12, 0.02);
+  },
 };
+
+/** List of all registered synthesized sound names. */
+export const SOUND_NAMES = Object.freeze(Object.keys(SOUNDS));
+
+/** Resolve the traction-specific departure sound name for a train model. */
+export function trainDepartureSound(model) {
+  if (!model) return 'depart_train';
+  if (model.railType === 3 || model.traction === 'maglev' || /maglev/i.test(model.name || '')) return 'depart_maglev';
+  if (model.traction === 'electric') return 'depart_electric';
+  if (/Steam/i.test(model.name || '')) return 'depart_steam';
+  return 'depart_diesel';
+}
 
 /**
  * Play a named sound effect (rate-limited per sound to avoid stacking).

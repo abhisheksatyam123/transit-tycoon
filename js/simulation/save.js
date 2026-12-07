@@ -3,6 +3,7 @@
  */
 import { SAVE_VERSION } from './constants.js';
 import { SCENARIO_IDS } from './scenarios/index.js';
+import { NATION_BUILDING_BY_ID } from './nationConstruction.js';
 
 /** Yield to the caller every this many tiles / cars (the driver decides whether to yield to the event loop). */
 const TILE_CHUNK = 1024;
@@ -258,7 +259,12 @@ function unpackStations(stations) {
  * @returns {Generator<void, void, void>}
  */
 function* serializeStateSteps(state, sink) {
-  const { traffic: _legacyTraffic, ...saved } = state; // never written: state.traffic was removed with private cars
+  // Strip legacy state.traffic and transient _* keys (_nationLogisticsCache, _nationCatchmentCache, _lastNationResearchEvent, _nationEvents)
+  const saved = {};
+  for (const k of Object.keys(state)) {
+    if (k === 'traffic' || (k.startsWith('_') && k !== '_cityBuildingSeq')) continue;
+    saved[k] = state[k];
+  }
   if (!saved.scenario) { sink.write(JSON.stringify(saved)); return; }
   const tiles = Array.isArray(saved.map.tiles) ? yield* packTilesSteps(saved.map.tiles) : saved.map.tiles;
   yield;
@@ -510,6 +516,163 @@ function migrate(state) {
       history: Array.isArray(ce.history) ? ce.history.slice(-20) : [],
       nextCheckTick: Number.isFinite(ce.nextCheckTick) ? ce.nextCheckTick : 0,
     };
+  }
+  // Harden Nation Mode state only when present (keeps classic/baseline saves byte-identical).
+  const hasNation = Boolean(
+    (state.nation && typeof state.nation === 'object') ||
+    Array.isArray(state.nationBuildings) ||
+    Array.isArray(state.nationConstructionSites) ||
+    Array.isArray(state.nationConvoys)
+  );
+  if (hasNation) {
+    for (const k of Object.keys(state)) {
+      if (k.startsWith('_') && k !== '_cityBuildingSeq') delete state[k];
+    }
+    if (!state.nationPower || typeof state.nationPower !== 'object') {
+      state.nationPower = { generatedMW: 0, demandMW: 0, ratio: 1 };
+    } else {
+      if (typeof state.nationPower.generatedMW !== 'number' || !Number.isFinite(state.nationPower.generatedMW)) {
+        state.nationPower.generatedMW = 0;
+      }
+      if (typeof state.nationPower.demandMW !== 'number' || !Number.isFinite(state.nationPower.demandMW)) {
+        state.nationPower.demandMW = 0;
+      }
+      if (typeof state.nationPower.ratio !== 'number' || !Number.isFinite(state.nationPower.ratio)) {
+        state.nationPower.ratio = 1;
+      }
+    }
+    const defaultNationServices = {
+      waterSupply: 0,
+      waterDemand: 0,
+      waterRatio: 1,
+      sewageCapacity: 0,
+      sewageRatio: 1,
+      heatingCapacity: 0,
+      heatingRatio: 1,
+      healthCapacity: 0,
+      healthRatio: 1,
+      fireCoverage: 0,
+      marketCoverage: 0,
+      storageCap: 500,
+      fuelStationActive: false,
+      customsExportPerDay: 0,
+    };
+    if (!state.nationServices || typeof state.nationServices !== 'object' || Array.isArray(state.nationServices)) {
+      state.nationServices = { ...defaultNationServices };
+    } else {
+      const ratioKeys = ['waterRatio', 'sewageRatio', 'heatingRatio', 'healthRatio'];
+      const nonNegKeys = [
+        'waterSupply',
+        'waterDemand',
+        'sewageCapacity',
+        'heatingCapacity',
+        'healthCapacity',
+        'fireCoverage',
+        'marketCoverage',
+        'customsExportPerDay',
+      ];
+      for (let i = 0; i < ratioKeys.length; i++) {
+        const k = ratioKeys[i];
+        const v = state.nationServices[k];
+        state.nationServices[k] = typeof v === 'number' && Number.isFinite(v)
+          ? Math.max(0, Math.min(1, v))
+          : 1;
+      }
+      for (let i = 0; i < nonNegKeys.length; i++) {
+        const k = nonNegKeys[i];
+        const v = state.nationServices[k];
+        state.nationServices[k] = typeof v === 'number' && Number.isFinite(v)
+          ? Math.max(0, v)
+          : 0;
+      }
+      const rawCap = state.nationServices.storageCap;
+      state.nationServices.storageCap = typeof rawCap === 'number' && Number.isFinite(rawCap)
+        ? Math.max(500, rawCap)
+        : 500;
+      state.nationServices.fuelStationActive = Boolean(state.nationServices.fuelStationActive);
+    }
+    if (!Array.isArray(state.nationBuildings)) state.nationBuildings = [];
+    if (!Array.isArray(state.nationConstructionSites)) state.nationConstructionSites = [];
+    if (!Array.isArray(state.nationConvoys)) state.nationConvoys = [];
+
+    const parseIdNum = (id) => {
+      if (typeof id === 'number' && Number.isFinite(id)) return Math.floor(id);
+      if (typeof id === 'string') {
+        const m = /(\d+)$/.exec(id);
+        if (m) return parseInt(m[1], 10);
+      }
+      return 0;
+    };
+
+    let maxNbId = 0;
+    for (let i = 0; i < state.nationBuildings.length; i++) {
+      const b = state.nationBuildings[i];
+      if (b) maxNbId = Math.max(maxNbId, parseIdNum(b.id));
+    }
+    for (let i = 0; i < state.nationConstructionSites.length; i++) {
+      const s = state.nationConstructionSites[i];
+      if (s) maxNbId = Math.max(maxNbId, parseIdNum(s.id));
+    }
+    const curNextNb = typeof state.nextNationBuildingId === 'number' && Number.isFinite(state.nextNationBuildingId)
+      ? Math.floor(state.nextNationBuildingId)
+      : 1;
+    state.nextNationBuildingId = Math.max(1, curNextNb, maxNbId + 1);
+
+    let maxNcId = 0;
+    for (let i = 0; i < state.nationConvoys.length; i++) {
+      const c = state.nationConvoys[i];
+      if (c) maxNcId = Math.max(maxNcId, parseIdNum(c.id));
+    }
+    const curNextNc = typeof state.nextNationConvoyId === 'number' && Number.isFinite(state.nextNationConvoyId)
+      ? Math.floor(state.nextNationConvoyId)
+      : 1;
+    state.nextNationConvoyId = Math.max(1, curNextNc, maxNcId + 1);
+
+    const map = state.map;
+    if (map && Array.isArray(map.tiles)) {
+      const restoreFootprint = (item, type) => {
+        if (!item || !Number.isInteger(item.x) || !Number.isInteger(item.y)) return;
+        const def = item.buildingId ? NATION_BUILDING_BY_ID[item.buildingId] : null;
+        const fp = Array.isArray(item.footprint) && item.footprint.length >= 2
+          ? item.footprint
+          : (def && Array.isArray(def.footprint) ? def.footprint : [1, 1]);
+        const fw = Math.max(1, fp[0] | 0);
+        const fh = Math.max(1, fp[1] | 0);
+        for (let dy = 0; dy < fh; dy++) {
+          for (let dx = 0; dx < fw; dx++) {
+            const tx = item.x + dx;
+            const ty = item.y + dy;
+            if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) continue;
+            const tile = map.tiles[ty * map.width + tx];
+            const canUpgradeSite =
+              type === 'nation' &&
+              tile &&
+              tile.building &&
+              tile.building.type === 'nation_site' &&
+              tile.building.id === item.id;
+            if (tile && (!tile.building || canUpgradeSite)) {
+              tile.building = {
+                type,
+                id: item.id,
+                buildingId: item.buildingId,
+                ox: item.x,
+                oy: item.y,
+                dx,
+                dy,
+                fw,
+                fh,
+              };
+            }
+          }
+        }
+      };
+      for (let i = 0; i < state.nationBuildings.length; i++) {
+        restoreFootprint(state.nationBuildings[i], 'nation');
+      }
+      for (let i = 0; i < state.nationConstructionSites.length; i++) {
+        restoreFootprint(state.nationConstructionSites[i], 'nation_site');
+      }
+    }
   }
   if (!state.hasZones) {
     for (let i = 0; i < state.map.tiles.length; i++) {

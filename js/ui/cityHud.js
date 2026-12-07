@@ -1,13 +1,19 @@
 /**
  * Floating Live City HUD Strip (UI-only; never mutates simulation state).
  * Shows real-time Time & Weather, Citizen Happiness %, Active Research,
- * Supply Chain status, and Worker Threads at a glance.
+ * Supply Chain status, Worker Threads, and Nation Mode KPI pills at a glance.
  */
 import { el, setText } from './dom.js';
 import { toggleDayNight } from '../renderer/layers/atmosphere.js';
 import { TICKS_PER_DAY } from '../simulation/constants.js';
 import { rciLabel } from '../simulation/cityDemand.js';
 import { getSetting } from '../simulation/settings.js';
+import {
+  isNationMode,
+  getCurrentNationEra,
+  computeDailyNationRp,
+} from '../simulation/nationProgress.js';
+import { NATION_TECH_BY_ID } from '../config/nationEras.js';
 
 const WEATHER_ICONS = {
   clear: '☀',
@@ -23,6 +29,8 @@ const PHASE_ICONS = {
   dusk: '🌇',
   night: '🌙',
 };
+
+const VERMILION_BROWNOUT = '#d94826';
 
 function formatClock(hour) {
   const h24 = ((Math.floor(hour || 8) % 24) + 24) % 24;
@@ -77,7 +85,11 @@ export function createCityHud(app, hostEl = null) {
     }
   });
   const pHappy = makePill('Citizen Happiness (click to build clinics, schools and parks)', () => {
-    openWin('construction', { tab: 'city', bldgCat: 'civic' });
+    if (isNationMode(app?.game?.state)) {
+      openWin('nationHub', 'economy');
+    } else {
+      openWin('construction', { tab: 'city', bldgCat: 'civic' });
+    }
   });
   const pResearch = makePill('Active Research & Education (click to open Tech Tree)', () => {
     openWin('supplyChain', 'research');
@@ -91,6 +103,12 @@ export function createCityHud(app, hostEl = null) {
   const pWorkers = makePill('Parallel Worker Threads (click to open Workers)', () => {
     openWin('simWorkers');
   });
+  const pNationEra = makePill('Nation Era & Research Points (click to open Nation Hub)', () => {
+    openWin('nationHub', 'eras');
+  });
+  const pNationPower = makePill('Nation Power Grid (click to open Nation Hub)', () => {
+    openWin('nationHub', 'economy');
+  });
   const pEvent = makePill('Active City Event', () => {
     const ev = app?.game?.getActiveCityEvent?.();
     if (ev) {
@@ -100,6 +118,7 @@ export function createCityHud(app, hostEl = null) {
   });
   pEvent.btn.style.display = 'none';
   let eventMounted = false;
+  let nationMounted = false;
 
   root.append(pClock.btn, pHappy.btn, pDemand.btn, pResearch.btn, pSupply.btn, pWorkers.btn);
   const host = hostEl || (typeof document !== 'undefined' ? document.getElementById('viewport') : null);
@@ -109,6 +128,8 @@ export function createCityHud(app, hostEl = null) {
     const g = app && app.game;
     if (!g || !g.state) return;
 
+    const nationActive = isNationMode(g.state);
+
     // 1. Time & Weather
     const tod = typeof g.getTimeOfDay === 'function' ? g.getTimeOfDay() : { hour: 8, phase: 'day' };
     const wx = typeof g.getWeatherState === 'function' ? g.getWeatherState() : { kind: 'clear' };
@@ -116,8 +137,22 @@ export function createCityHud(app, hostEl = null) {
     setText(pClock.lbl, `${icon} ${formatClock(tod.hour)} · ${wx.kind}`);
     setTone(pClock.btn, tod.phase === 'night' ? 'info' : wx.kind === 'rain' || wx.kind === 'snow' ? 'warn' : 'info');
 
-    // 2. Citizen Happiness
-    if (typeof g.computeCityHappiness === 'function') {
+    // 2. Citizen / Nation Happiness
+    if (nationActive) {
+      const np = g.state.nationPop && typeof g.state.nationPop === 'object' ? g.state.nationPop : null;
+      const happy = np && typeof np.happiness === 'number' && Number.isFinite(np.happiness)
+        ? Math.round(np.happiness)
+        : 50;
+      const popTotal = np && typeof np.total === 'number' && Number.isFinite(np.total)
+        ? Math.round(np.total)
+        : 0;
+      setText(pHappy.lbl, popTotal > 0 ? `Happy ${happy}% · Pop ${popTotal}` : `Happy ${happy}%`);
+      setTone(pHappy.btn, happy >= 75 ? 'good' : happy >= 55 ? 'info' : happy >= 40 ? 'warn' : 'bad');
+      setTitle(
+        pHappy.btn,
+        `Nation Happiness ${happy}%${popTotal > 0 ? ` (${popTotal} citizens)` : ''}. Improve housing, food, and civic services in Nation Mode. Click to open Nation Command Hub.`,
+      );
+    } else if (typeof g.computeCityHappiness === 'function') {
       const h = g.computeCityHappiness();
       setText(pHappy.lbl, `Happy ${h.overall}% · ${h.rating}`);
       setTone(pHappy.btn, h.overall >= 75 ? 'good' : h.overall >= 55 ? 'info' : h.overall >= 40 ? 'warn' : 'bad');
@@ -130,14 +165,73 @@ export function createCityHud(app, hostEl = null) {
       setTitle(pHappy.btn, `Citizen happiness${parts ? ` (${parts})` : ''}. Raise it with clinics, schools and parks near houses, clean air and free-flowing roads.${taxes}${growth} Click to build services (Construction Hub > Civic).`);
     }
 
+    // Nation Mode KPI pills (Era & RP, Power Grid MW + %)
+    if (nationActive) {
+      if (!nationMounted) {
+        root.append(pNationEra.btn, pNationPower.btn);
+        nationMounted = true;
+      }
+
+      const era = getCurrentNationEra(g.state);
+      const eraName = era && era.name ? era.name : 'Stone Age';
+      const nation = g.state.nation && typeof g.state.nation === 'object' ? g.state.nation : {};
+      const rp = Math.floor(typeof nation.rp === 'number' && Number.isFinite(nation.rp) ? nation.rp : 0);
+      const dailyRp = Math.round(computeDailyNationRp(g.state));
+      const activeTech = nation.activeTechId ? NATION_TECH_BY_ID[nation.activeTechId] : null;
+      if (activeTech) {
+        const cost = Math.max(1, Number(activeTech.rpCost ?? activeTech.cost) || 1);
+        const pct = Math.min(100, Math.round((rp / cost) * 100));
+        setText(pNationEra.lbl, `${eraName} · ${activeTech.name} ${pct}%`);
+        setTone(pNationEra.btn, 'info');
+        setTitle(
+          pNationEra.btn,
+          `${eraName}: researching ${activeTech.name} (${rp}/${cost} RP, +${dailyRp}/d). Click to open Nation Command Hub.`,
+        );
+      } else {
+        setText(pNationEra.lbl, `${eraName} · ${rp} RP (+${dailyRp}/d)`);
+        setTone(pNationEra.btn, 'good');
+        setTitle(
+          pNationEra.btn,
+          `${eraName}: ${rp} Research Points (+${dailyRp}/day). Click to open Nation Command Hub.`,
+        );
+      }
+
+      const rawPower = g.state.nationPower && typeof g.state.nationPower === 'object' ? g.state.nationPower : null;
+      const genMW = rawPower && Number.isFinite(rawPower.generatedMW) ? Math.round(rawPower.generatedMW * 10) / 10 : 0;
+      const demMW = rawPower && Number.isFinite(rawPower.demandMW) ? Math.round(rawPower.demandMW * 10) / 10 : 0;
+      const ratio = rawPower && Number.isFinite(rawPower.ratio)
+        ? rawPower.ratio
+        : (demMW > 0 ? Math.min(1, genMW / demMW) : 1);
+      const pct = Math.round(ratio * 100);
+      const isBrownout = demMW > 0 && ratio < 1;
+
+      setText(
+        pNationPower.lbl,
+        isBrownout ? `⚡ ${genMW}/${demMW} MW (${pct}%) BROWNOUT` : `⚡ ${genMW}/${demMW} MW (${pct}%)`,
+      );
+      setTone(pNationPower.btn, isBrownout ? 'bad' : (genMW > 0 || demMW > 0 ? 'good' : 'info'));
+      pNationPower.btn.style.borderColor = isBrownout ? VERMILION_BROWNOUT : '';
+      pNationPower.btn.style.color = isBrownout ? VERMILION_BROWNOUT : '';
+      setTitle(
+        pNationPower.btn,
+        isBrownout
+          ? `Power Grid BROWNOUT: ${genMW} MW generated vs ${demMW} MW demand (${pct}%). Build more power plants! Click to open Nation Command Hub.`
+          : `Power Grid: ${genMW} MW generated / ${demMW} MW demand (${pct}%). Click to open Nation Command Hub.`,
+      );
+    } else if (nationMounted) {
+      root.removeChild(pNationEra.btn);
+      root.removeChild(pNationPower.btn);
+      nationMounted = false;
+    }
+
     // R&D and Supply only run once the player has placed a city building (Game.step): hide them until then
-    const cityLayer = Array.isArray(g.state.cityBuildings) && g.state.cityBuildings.length > 0;
+    const cityLayer = !nationActive && Array.isArray(g.state.cityBuildings) && g.state.cityBuildings.length > 0;
     pResearch.btn.style.display = cityLayer ? '' : 'none';
     pSupply.btn.style.display = cityLayer ? '' : 'none';
 
     // R/C/I demand (opt-in rciDemand): shown once the player has zones or city buildings (hidden in republicMode)
     const republic = getSetting(g.state, 'republicMode') === true;
-    const demandOn = !republic && !!(g.state.settings && g.state.settings.rciDemand) && (g.state.hasZones || cityLayer);
+    const demandOn = !nationActive && !republic && !!(g.state.settings && g.state.settings.rciDemand) && (g.state.hasZones || cityLayer);
     pDemand.btn.style.display = demandOn ? '' : 'none';
     if (demandOn && typeof g.getRciDemand === 'function') {
       const d = g.getRciDemand();
@@ -148,7 +242,7 @@ export function createCityHud(app, hostEl = null) {
     }
 
     // 3. Research & Tech Tree
-    if (typeof g.getResearchSnapshot === 'function') {
+    if (!nationActive && typeof g.getResearchSnapshot === 'function') {
       const rs = g.getResearchSnapshot();
       const active = rs.activeTechId && rs.techs ? rs.techs.find((t) => t.id === rs.activeTechId) : null;
       if (active) {
@@ -162,7 +256,7 @@ export function createCityHud(app, hostEl = null) {
     }
 
     // 4. Supply Chain
-    if (typeof g.getSupplyChainSnapshot === 'function') {
+    if (!nationActive && typeof g.getSupplyChainSnapshot === 'function') {
       const sc = g.getSupplyChainSnapshot();
       const shortN = sc.shortages ? sc.shortages.length : 0;
       if (shortN > 0) {

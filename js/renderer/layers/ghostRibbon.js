@@ -4,12 +4,49 @@
  * ghostRibbonPoints() is pure (tile space); drawGhostRibbon() paints it in the iso world space.
  */
 import { smoothPath } from '../net/fit.js';
-import { ellipseRun, ellipseLoop } from '../net/shapeFit.js';
+import { ellipseRun, ellipseLoop, SHAPE_MIN_RUN } from '../net/shapeFit.js';
 import { carriageHalfWidth, visualLanes } from '../../config/roadTypes.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W (same order as net/index.js)
+const BIT = [1, 2, 4, 8];
 const FREE_BOTH = Object.freeze({ start: true, end: true });
+
+/**
+ * Split a 4-connected tile path at intermediate junction/crossing tiles on `map` (existing road with deg !== 2,
+ * surface rail crossing, or building) so ghost ribbons don't draw straight across intersections.
+ * @param {{x:number,y:number}[]} path
+ * @param {any} [map]
+ * @returns {{path:{x:number,y:number}[], junctionStart:boolean, junctionEnd:boolean}[]}
+ */
+export function splitGhostPath(path, map = null) {
+  if (!Array.isArray(path) || path.length < 3 || !map || !map.tiles) {
+    return [{ path: Array.isArray(path) ? path : [], junctionStart: false, junctionEnd: false }];
+  }
+  const out = [];
+  let startIdx = 0;
+  for (let k = 1; k < path.length - 1; k++) {
+    const p = path[k], prev = path[k - 1], next = path[k + 1];
+    if (p.x < 0 || p.y < 0 || p.x >= map.width || p.y >= map.height) continue;
+    const t = map.tiles[p.y * map.width + p.x];
+    if (!t) continue;
+    const dIn = DX.findIndex((v, i) => v === prev.x - p.x && DY[i] === prev.y - p.y);
+    const dOut = DX.findIndex((v, i) => v === next.x - p.x && DY[i] === next.y - p.y);
+    const pathMask = (dIn >= 0 ? BIT[dIn] : 0) | (dOut >= 0 ? BIT[dOut] : 0);
+    const crossing = (t.rail | 0) !== 0 && !t.tunnel;
+    let deg = 2;
+    if (t.road | 0) {
+      const m = (t.road | 0) | pathMask;
+      deg = (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1);
+    }
+    if (crossing || deg !== 2 || t.building) {
+      out.push({ path: path.slice(startIdx, k + 1), junctionStart: startIdx > 0, junctionEnd: true });
+      startIdx = k;
+    }
+  }
+  out.push({ path: path.slice(startIdx), junctionStart: startIdx > 0, junctionEnd: false });
+  return out;
+}
 
 /**
  * Which ends of a drag path stay free dead ends once built: the end tile has no existing road neighbour
@@ -59,15 +96,21 @@ export function isLoopPath(path) {
  * @param {number[]|null} [geom] stored-shape ellipse [cx, cy, a, b] (shapes.js routeFor geom) when the drag keeps it exact
  * @returns {number[]} flat points; a loop's last point equals its first
  */
-export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOTH, geom = null) {
-  const n = path.length;
-  // Circle / Curve drawn with "Keep exact shape": the ghost is the exact ellipse the built road will follow
-  // (net/shapeFit.js); an end that joins an existing road bends to that tile's centre like the built junction
-  if (Array.isArray(geom) && geom.length === 4 && n >= 3) {
-    const C = path.map((p) => [p.x, p.y]);
-    if (loop) return ellipseLoop(geom, C);
-    return ellipseRun(geom, C, null, null);
+export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOTH, geom = null, map = null) {
+  if (map && !loop && Array.isArray(path) && path.length >= 3) {
+    const segs = splitGhostPath(path, map);
+    if (segs.length > 1) {
+      const out = [];
+      for (const seg of segs) {
+        if (seg.path.length < 2) continue;
+        const segEnds = { start: !seg.junctionStart && !!ends.start, end: !seg.junctionEnd && !!ends.end };
+        const pts = ghostRibbonPoints(seg.path, false, lanes, segEnds, geom, null);
+        for (let i = 0; i < pts.length; i++) out.push(pts[i]);
+      }
+      return out;
+    }
   }
+  const n = path.length;
   const raw = [], steps = [];
   const stepCount = loop ? n : n - 1;
   for (let k = 0; k < stepCount; k++) {
@@ -79,6 +122,19 @@ export function ghostRibbonPoints(path, loop = false, lanes = 2, ends = FREE_BOT
     raw.push(a.x + DX[d] * 0.5, a.y + DY[d] * 0.5);
   }
   const fs = !loop && !!ends.start && n >= 3, fe = !loop && !!ends.end && n >= 3;
+  // Circle / Curve drawn with "Keep exact shape": the ghost is the exact ellipse the built road will follow
+  // (net/shapeFit.js); only when the interior run has >= SHAPE_MIN_RUN tiles, and joined ends pin boundary midpoints
+  if (Array.isArray(geom) && geom.length === 4 && n >= 3) {
+    if (loop) return ellipseLoop(geom, path.map((p) => [p.x, p.y]));
+    const i0 = fs ? 0 : 1, i1 = fe ? n - 1 : n - 2;
+    if (i1 - i0 + 1 >= SHAPE_MIN_RUN) {
+      const guide = path.slice(i0, i1 + 1).map((p) => [p.x, p.y]);
+      const from = fs ? null : [raw[0], raw[1]];
+      const to = fe ? null : [raw[raw.length - 2], raw[raw.length - 1]];
+      const S = ellipseRun(geom, guide, from, to);
+      return [...(fs ? [] : [path[0].x, path[0].y]), ...S, ...(fe ? [] : [path[n - 1].x, path[n - 1].y])];
+    }
+  }
   const S = smoothPath(raw, { kind: 'road', loop, steps, cls: 0, lanes, freeStart: fs, freeEnd: fe });
   if (loop) return S;
   // open path: the smoothed line runs boundary to boundary; a joined end adds its tile centre so the end tile is

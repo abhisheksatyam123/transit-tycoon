@@ -117,6 +117,8 @@ export function openNewGame(app) {
         showScenario();
       });
       const towns = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1', max: '30', value: '8' }));
+      const townsNote = el('small.muted', { text: '' });
+      const townsField = el('label.field', null, el('span.field-label', { text: 'Towns' }), towns, townsNote);
       const year = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1920', max: '2050', value: '1950' }));
       const dice = el('button.btn.sm', { type: 'button', text: '🎲', title: 'Random seed', onclick: () => { seed.value = String(Math.floor(Math.random() * 1e6)); } });
       const objType = /** @type {HTMLSelectElement} */ (el('select.input', null,
@@ -145,10 +147,11 @@ export function openNewGame(app) {
         el('option', { value: 'default', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
       // Play style: 'city' turns on environment, events, contracts and happiness-driven growth
       const style = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Play style',
-        title: 'City sim: noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster. Classic: transport only. Republic: state economy without rivals, subsidies, or autonomous town growth.' },
+        title: 'City sim: noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster. Classic: transport only. Republic: state economy without rivals, subsidies, or autonomous town growth. Nation Builder: frontier Stone-Age start with 0 pre-built towns/industries and era-gated progression.' },
         el('option', { value: 'city', text: 'City sim (recommended)' }),
         el('option', { value: 'classic', text: 'Classic transport' }),
-        el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' })));
+        el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' }),
+        el('option', { value: 'nation', text: 'Nation Builder (Stone → Modern)' })));
       style.value = loadPlayStyle();
       const largeHouses = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox', checked: !!remembered.largeHouses, 'aria-label': 'Large houses' }));
       // Initial values follow the remembered Settings-window choices (carried over on start)
@@ -269,10 +272,24 @@ export function openNewGame(app) {
       mgSnowCov.addEventListener('change', syncCoverage);
       syncCoverage();
 
+      const syncPlayStyle = () => {
+        const isNation = style.value === 'nation';
+        towns.disabled = isNation;
+        towns.title = isNation
+          ? 'Nation Builder starts on an unsettled frontier (0 towns and industries — Stone Age start).'
+          : '';
+        townsNote.textContent = isNation
+          ? 'Frontier mode clears towns & industries for a Stone-Age start.'
+          : '';
+        townsNote.style.display = isNation ? '' : 'none';
+      };
+      style.addEventListener('change', syncPlayStyle);
+      syncPlayStyle();
+
       /**
        * Launch the selected scenario using the canonical New Game flow.
        */
-      const launchGame = () => {
+      const launchGame = async () => {
         const sc = catalogue.find((c) => c.id === scenario.value) || catalogue[0];
         const s = Number(size.value);
         const mapH = heightSel.value === 'same' ? s : Number(heightSel.value); // U7: 'same' keeps the square map
@@ -290,8 +307,13 @@ export function openNewGame(app) {
         if (objective) opts.objective = objective;
         if (Number(maxLoan.value) > 0) opts.maxLoan = Number(maxLoan.value);
         // Play style
+        const isNation = style.value === 'nation';
         savePlayStyle(style.value);
-        const settings = !sc || sc.id === 'random' ? playStyleSettings(style.value) : {};
+        if (isNation) {
+          opts.nationMode = true;
+          opts.frontier = true;
+        }
+        const settings = isNation ? {} : (!sc || sc.id === 'random' ? playStyleSettings(style.value) : {});
         if (infl.value === 'off') settings.inflation = false;
         if (Number(pay.value) > 0) settings.cargoPaymentPercent = Number(pay.value);
         if (brk.value !== 'default') settings.breakdowns = brk.value;
@@ -320,7 +342,13 @@ export function openNewGame(app) {
         // heightmap: sized to the chosen map (only when an image was picked, so default games are unchanged)
         if (hm) opts.heightmap = heightsForMap(hm.grey, hm.w, hm.h, s, mapH, 'none', Number(hmHeight.value), hmAspect.value);
         win.close();
-        app.newGame(opts);
+        await app.newGame(opts);
+        if (isNation) {
+          if (typeof app.game?.startNationMode === 'function' && !app.game?.state?.nation?.enabled) {
+            app.game.startNationMode({ frontier: true, seed: opts.seed });
+          }
+          app.open('nationHub');
+        }
       };
 
       body.append(
@@ -331,7 +359,7 @@ export function openNewGame(app) {
         field('Map size', size),
         field('Map height', heightSel),
         hmField,
-        field('Towns', towns),
+        townsField,
         field('Start year', year),
         adv);
       const start = el('button.btn.primary', { type: 'button', text: 'Start new game' });

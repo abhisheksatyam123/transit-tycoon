@@ -23,6 +23,7 @@ import { industriesMonthStart } from './cargo.js';
 import { catchmentTiles, recomputeAllAcceptance } from './stations.js';
 import { getVehicleSegments } from './vehicles.js';
 import { buildLine, demolish, convertRoad } from './cmdTrack.js';
+import { buildTwinRailPath as buildTwinRailPathCmd, offsetParallelPath } from './parallelRail.js';
 import { planAutoTunnel as planAutoTunnelCmd } from './cmdTrack.js';
 import { convertRail } from './cmdElectrify.js';
 import { buildSignal, removeSignal, convertSignal } from './signals.js';
@@ -82,6 +83,12 @@ import { autoSpaceLine as autoSpaceLineCmd, getAllLineHeadways as getAllLineHead
 import { recordCityAnalyticsSample as recordCityAnalyticsSampleOf, getCityAnalyticsHistory as getCityAnalyticsHistoryOf } from './cityAnalytics.js';
 import { tickCityEvents, triggerCityEvent as triggerCityEventCmd, getActiveCityEvent as getActiveCityEventOf, getCityEventMultipliers as getCityEventMultipliersOf } from './cityEvents.js';
 import { tickResearch, selectResearch as selectResearchCmd, unlockTech as unlockTechCmd, isTechUnlocked as isTechUnlockedOf, getTechBonuses as getTechBonusesOf, getResearchSnapshot as getResearchSnapshotOf } from './techTree.js';
+import { isNationMode, initNationProgress, getCurrentNationEra, startNationResearch as startNationResearchCmd, tickNationResearchDaily } from './nationProgress.js';
+import { generateDeposits, createFrontierNationMap, getDepositStats as getDepositStatsOf } from './deposits.js';
+import { initNationConstruction, startNationConstruction as startNationConstructionCmd, deliverMaterialsToSite as deliverMaterialsToSiteCmd, tickNationConstructionDaily, NATION_BUILDING_BY_ID } from './nationConstruction.js';
+import { initNationPopulation, tickNationCitizensDaily } from './nationCitizens.js';
+import { initNationLogistics, tickNationLogisticsDaily, getLogisticsSummary } from './nationLogistics.js';
+import { initNationChronicle, evaluateNationChronicle } from './nationChronicle.js';
 import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness as computeCityHappinessOf, getBuildingInspection as getBuildingInspectionOf, isBuildingUnlocked as isBuildingUnlockedOf } from './cityServices.js';
 import { getTimeOfDay as getTimeOfDayOf, getWeatherState as getWeatherStateOf } from './atmosphere.js';
@@ -222,8 +229,14 @@ export class Game {
     repairTownRoads(state);
     industriesMonthStart(state, game.rng);
     recomputeAllAcceptance(state);
-    notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
+    if (!o.nationMode) {
+      notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
+    }
     applyOptions(game, o);
+    if (o.nationMode) {
+      game.startNationMode({ frontier: opts.frontier !== false, seed: o.seed });
+      notify(game.ctx, `Stone Age Frontier: ${state.company.name} begins with raw timber, stone, and clay. Build extractors, shelter, and an Elder Circle to advance through the eras.`, 'good', undefined, undefined, 'general');
+    }
     if (st0) {
       state.scenario = sc0.id;
       const res = buildStressWorld(game, { size: st0.size, vehicles: st0.vehicles, progress: o.progress });
@@ -277,7 +290,60 @@ export class Game {
 
   /** Advance the simulation by one tick (OpenLoco GameScene::tick, see loco/gameLoop.js). */
   step() {
+    const prevDay = this.state.date ? this.state.date.day : undefined;
     locoTick(this);
+    if (isNationMode(this.state) && this.state.date && this.state.date.day !== prevDay) {
+      const prevPowerRatio = (this.state.nationPower && typeof this.state.nationPower.ratio === 'number')
+        ? this.state.nationPower.ratio
+        : 1;
+      tickNationCitizensDaily(this.state, NATION_BUILDING_BY_ID);
+      const hub = this.state.nation && this.state.nation.startTile;
+      const logisticsOpts = hub && Number.isFinite(hub.x) && Number.isFinite(hub.y)
+        ? { hubX: hub.x, hubY: hub.y }
+        : undefined;
+      tickNationLogisticsDaily(this.state, logisticsOpts);
+      const constructionResult = tickNationConstructionDaily(this.state, {
+        staffingByBuildingId: this.state.nationPop?.staffingByBuildingId,
+        pullFromStockpile: false,
+      });
+      const nationRes = tickNationResearchDaily(this.state);
+      if (nationRes && (nationRes.unlockedTech || nationRes.newEra)) {
+        this.state._lastNationResearchEvent = {
+          unlockedTech: nationRes.unlockedTech || null,
+          newEra: nationRes.newEra ? getCurrentNationEra(this.state) : null,
+          tick: this.state.tick,
+        };
+      }
+      const newMilestones = evaluateNationChronicle(this.state);
+      const pushNationEvent = (ev) => {
+        if (!Array.isArray(this.state._nationEvents)) this.state._nationEvents = [];
+        this.state._nationEvents.push(ev);
+      };
+      if (constructionResult && Array.isArray(constructionResult.completed) && constructionResult.completed.length > 0) {
+        pushNationEvent({
+          type: 'construction_completed',
+          buildings: constructionResult.completed.map((b) => ({ id: b.id, buildingId: b.buildingId, x: b.x, y: b.y })),
+          tick: this.state.tick,
+        });
+      }
+      const curPower = this.state.nationPower;
+      if (curPower && curPower.demandMW > 0 && curPower.ratio < 1 && prevPowerRatio >= 1) {
+        pushNationEvent({
+          type: 'power_brownout',
+          generatedMW: curPower.generatedMW,
+          demandMW: curPower.demandMW,
+          ratio: curPower.ratio,
+          tick: this.state.tick,
+        });
+      }
+      if (Array.isArray(newMilestones) && newMilestones.length > 0) {
+        pushNationEvent({
+          type: 'milestones_unlocked',
+          milestones: newMilestones.map((m) => ({ id: m.id, title: m.title, rpBonus: m.rpBonus })),
+          tick: this.state.tick,
+        });
+      }
+    }
     if (this.state.cityBuildings && this.state.cityBuildings.length) {
       tickCityBuildingConstruction(this.state);
       tickResearch(this.state);
@@ -362,6 +428,13 @@ export class Game {
   /** Build along an explicit 4-connected tile path (opts.loop = closed ring); see shapes.js. */
   buildRailPath(path, opts) {
     return this._withUndo('Build Rail Path', Array.isArray(path) ? path : [], opts, () => withPathArea(buildLine(this.ctx, 'rail', 0, 0, 0, 0, { ...(opts || {}), path }), path));
+  }
+  /** Build two parallel rail tracks with opposite one-way signals along a 4-connected path. */
+  buildTwinRailPath(path, opts = {}) {
+    const pathA = Array.isArray(path) ? path : [];
+    const pathB = offsetParallelPath(pathA, opts?.side ?? 1);
+    const coords = [...pathA, ...pathB];
+    return this._withUndo('Build Twin Rail Path', coords, opts, () => withPathArea(buildTwinRailPathCmd(this.ctx, pathA, opts), coords));
   }
   /** Build a road along a shape path. opts: { highway?: boolean } */
   buildRoadPath(path, opts) {
@@ -725,6 +798,43 @@ export class Game {
   getSupplyChainSnapshot() { return getSupplyChainSnapshotOf(this.state); }
   consumeBuildingMaterials(steelNeed, concreteNeed) { return consumeBuildingMaterialsCmd(this.state, steelNeed, concreteNeed); }
   getResearchSnapshot() { return getResearchSnapshotOf(this.state); }
+  /** Enable Stone-Age Nation Mode (optionally resetting to a blank raw-resource frontier map). */
+  startNationMode(opts = {}) {
+    const seed = opts.seed ?? this.state.seed ?? 1;
+    let frontier = null;
+    if (opts.frontier) {
+      frontier = createFrontierNationMap(this.state.map, seed);
+      this.state.towns = [];
+      this.state.industries = [];
+      this.state.cityBuildings = [];
+    } else {
+      generateDeposits(this.state.map, seed);
+    }
+    const nation = initNationProgress(this.state);
+    if (frontier && frontier.startTile) {
+      nation.startTile = { x: frontier.startTile.x, y: frontier.startTile.y };
+    } else if (!nation.startTile) {
+      const firstTown = Array.isArray(this.state.towns) && this.state.towns.length > 0 ? this.state.towns[0] : null;
+      if (firstTown && Number.isFinite(firstTown.x) && Number.isFinite(firstTown.y)) {
+        nation.startTile = { x: Math.floor(firstTown.x), y: Math.floor(firstTown.y) };
+      } else if (this.state.map && Number.isFinite(this.state.map.width) && Number.isFinite(this.state.map.height)) {
+        nation.startTile = {
+          x: Math.floor(this.state.map.width / 2),
+          y: Math.floor(this.state.map.height / 2),
+        };
+      }
+    }
+    initNationConstruction(this.state);
+    initNationPopulation(this.state);
+    initNationLogistics(this.state);
+    initNationChronicle(this.state);
+    return { ok: true, nation, frontier };
+  }
+  startNationResearch(techId) { return startNationResearchCmd(this.state, techId); }
+  startNationConstruction(buildingId, x, y, opts = {}) { return startNationConstructionCmd(this.state, buildingId, x, y, opts); }
+  deliverNationMaterials(siteId, resourceId, qty) { return deliverMaterialsToSiteCmd(this.state, siteId, resourceId, qty); }
+  getNationLogisticsSummary() { return getLogisticsSummary(this.state); }
+  getDepositStats() { return getDepositStatsOf(this.state.map); }
   selectResearch(techId) { return selectResearchCmd(this.state, techId); }
   unlockTech(techId, opts) { return unlockTechCmd(this.state, techId, opts); }
   isTechUnlocked(techId) { return isTechUnlockedOf(this.state, techId); }

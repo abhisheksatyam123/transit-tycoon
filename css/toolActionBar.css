@@ -17,12 +17,11 @@
   overflow-x: auto;
   scrollbar-width: none;
   padding: 5px 8px;
-  border-radius: 999px;
-  background: rgba(10, 15, 26, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border-radius: 4px;
+  background: var(--panel, #1c1a17);
+  border: 1px solid var(--btn-border, #464037);
+  border-top: 2px solid var(--accent, #e0a12b);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.68), inset 0 1px 0 var(--panel-hi, rgba(243, 237, 224, 0.06));
   pointer-events: auto;
   user-select: none;
   -webkit-user-select: none;
@@ -41,22 +40,22 @@
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 3px 8px;
+  border-radius: 3px;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #e0f2fe;
-  background: rgba(56, 189, 248, 0.18);
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #f6e7c8;
+  background: rgba(224, 161, 43, 0.18);
+  border: 1px solid var(--accent-border, #c98b1c);
   white-space: nowrap;
 }
 
 .tab-badge-rail {
-  color: #fef3c7;
-  background: rgba(250, 204, 21, 0.16);
-  border-color: rgba(250, 204, 21, 0.42);
+  color: #f6e7c8;
+  background: rgba(224, 161, 43, 0.2);
+  border-color: var(--accent, #e0a12b);
 }
 
 .tab-badge-building {
@@ -65,21 +64,21 @@
   max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #e0e7ff;
-  background: rgba(99, 102, 241, 0.2);
-  border-color: rgba(129, 140, 248, 0.46);
+  color: #fbd5cc;
+  background: rgba(217, 72, 38, 0.18);
+  border-color: rgba(217, 72, 38, 0.52);
 }
 
 .tab-badge-zone {
-  color: #dcfce7;
-  background: rgba(34, 197, 94, 0.16);
-  border-color: rgba(74, 222, 128, 0.42);
+  color: #d6f5e3;
+  background: rgba(46, 155, 99, 0.18);
+  border-color: rgba(46, 155, 99, 0.52);
 }
 
 .tab-sep {
   width: 1px;
   height: 18px;
-  background: rgba(148, 163, 184, 0.2);
+  background: var(--panel-border, #3a352e);
   flex-shrink: 0;
 }
 
@@ -90,13 +89,13 @@
   gap: 3px;
 }
 
-/* Segmented pill groups (Shape, Level, Building Cycle, Zone) */
+/* Segmented switch groups (Shape, Level, Building Cycle, Zone) */
 .tab-seg {
   gap: 0;
   overflow: hidden;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(15, 23, 42, 0.72);
+  border-radius: 3px;
+  border: 1px solid var(--panel-border, #3a352e);
+  background: var(--bg, #141311);
 }
 
 .tab-btn {
@@ -106,10 +105,10 @@
   flex-shrink: 0;
   height: 26px;
   padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(20, 29, 47, 0.82);
-  color: #cbd5e1;
+  border-radius: 3px;
+  border: 1px solid var(--btn-border, #464037);
+  background: var(--btn, #282520);
+  color: var(--ink-muted, #a69d8f);
   font: 500 11.5px/1 var(--font, system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
@@ -118,9 +117,9 @@
 }
 
 .tab-btn:hover {
-  background: rgba(30, 43, 68, 0.96);
-  border-color: rgba(56, 189, 248, 0.5);
-  color: #f8fafc;
+  background: var(--btn-hover, #332f29);
+  border-color: var(--accent-border, #c98b1c);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-btn:active {
@@ -129,7 +128,7 @@
 
 .tab-seg-btn {
   border: 0;
-  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  border-right: 1px solid var(--panel-border, #3a352e);
   border-radius: 0;
   background: transparent;
   padding: 0 10px;
@@ -140,125 +139,125 @@
 }
 
 .tab-seg-btn:hover {
-  background: rgba(51, 65, 85, 0.55);
-  color: #f8fafc;
+  background: var(--btn-hover, #332f29);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-seg-btn.active {
-  background: linear-gradient(180deg, rgba(14, 165, 233, 0.32) 0%, rgba(2, 132, 199, 0.44) 100%);
-  color: #ffffff;
+  background: rgba(224, 161, 43, 0.24);
+  color: var(--ink, #f3ede0);
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 #38bdf8;
+  box-shadow: inset 0 -2px 0 var(--accent, #e0a12b);
 }
 
 /* City Building compact cycle + rotate buttons */
 .tab-cycle-btn {
   padding: 0 8px;
   font-size: 10.5px;
-  color: #c7d2fe;
+  color: var(--ink-muted, #a69d8f);
 }
 
 .tab-cycle-btn:hover {
-  background: rgba(99, 102, 241, 0.28);
-  color: #ffffff;
+  background: rgba(224, 161, 43, 0.2);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-rotate-btn {
-  border-color: rgba(129, 140, 248, 0.38);
-  background: rgba(99, 102, 241, 0.14);
-  color: #e0e7ff;
+  border-color: var(--accent-border, #c98b1c);
+  background: rgba(224, 161, 43, 0.14);
+  color: #f6e7c8;
   font-weight: 600;
 }
 
 .tab-rotate-btn:hover {
-  border-color: #818cf8;
-  background: rgba(99, 102, 241, 0.28);
-  color: #ffffff;
+  border-color: var(--accent, #e0a12b);
+  background: rgba(224, 161, 43, 0.26);
+  color: var(--ink, #f3ede0);
 }
 
-/* Zone segmented pill color accents (R green, C blue, I amber, Clear muted) */
+/* Zone segmented accents (R signal green, C signal vermilion, I timetable brass, Clear muted) */
 .tab-zone-R {
-  color: #86efac;
+  color: #9be0b9;
 }
 
 .tab-zone-R:hover {
-  background: rgba(34, 197, 94, 0.18);
-  color: #dcfce7;
+  background: rgba(46, 155, 99, 0.18);
+  color: #d6f5e3;
 }
 
 .tab-zone-R.active {
-  background: linear-gradient(180deg, rgba(34, 197, 94, 0.3) 0%, rgba(22, 163, 74, 0.44) 100%);
-  color: #ffffff;
-  box-shadow: inset 0 -2px 0 #4ade80;
+  background: rgba(46, 155, 99, 0.26);
+  color: var(--ink, #f3ede0);
+  box-shadow: inset 0 -2px 0 var(--signal-green, #2e9b63);
 }
 
 .tab-zone-C {
-  color: #93c5fd;
+  color: #f3a693;
 }
 
 .tab-zone-C:hover {
-  background: rgba(59, 130, 246, 0.18);
-  color: #dbeafe;
+  background: rgba(217, 72, 38, 0.18);
+  color: #fbd5cc;
 }
 
 .tab-zone-C.active {
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.32) 0%, rgba(37, 99, 235, 0.46) 100%);
-  color: #ffffff;
-  box-shadow: inset 0 -2px 0 #60a5fa;
+  background: rgba(217, 72, 38, 0.26);
+  color: var(--ink, #f3ede0);
+  box-shadow: inset 0 -2px 0 var(--signal-red, #d94826);
 }
 
 .tab-zone-I {
-  color: #fcd34d;
+  color: #f2c977;
 }
 
 .tab-zone-I:hover {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fef3c7;
+  background: rgba(224, 161, 43, 0.18);
+  color: #f6e7c8;
 }
 
 .tab-zone-I.active {
-  background: linear-gradient(180deg, rgba(245, 158, 11, 0.3) 0%, rgba(217, 119, 6, 0.44) 100%);
-  color: #ffffff;
-  box-shadow: inset 0 -2px 0 #fbbf24;
+  background: rgba(224, 161, 43, 0.26);
+  color: var(--ink, #f3ede0);
+  box-shadow: inset 0 -2px 0 var(--accent, #e0a12b);
 }
 
 .tab-zone-clear {
-  color: #94a3b8;
+  color: var(--ink-muted, #a69d8f);
 }
 
 .tab-zone-clear:hover {
-  background: rgba(148, 163, 184, 0.16);
-  color: #e2e8f0;
+  background: var(--btn-hover, #332f29);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-zone-clear.active {
-  background: linear-gradient(180deg, rgba(148, 163, 184, 0.24) 0%, rgba(100, 116, 139, 0.38) 100%);
-  color: #f8fafc;
-  box-shadow: inset 0 -2px 0 #94a3b8;
+  background: var(--btn-hover, #332f29);
+  color: var(--ink, #f3ede0);
+  box-shadow: inset 0 -2px 0 var(--ink-muted, #a69d8f);
 }
 
-/* Inline RCT Curve buttons (gold accent matching Road Builder) */
+/* Inline RCT Curve buttons (timetable brass accent matching Road Builder) */
 .tab-rct {
   gap: 4px;
 }
 
 .tab-rct-btn {
-  border-color: rgba(250, 204, 21, 0.34);
-  background: rgba(250, 204, 21, 0.12);
-  color: #fef08a;
+  border-color: rgba(224, 161, 43, 0.45);
+  background: rgba(224, 161, 43, 0.14);
+  color: #f6e7c8;
   font-weight: 600;
   padding: 0 8px;
 }
 
 .tab-rct-btn:hover {
-  border-color: #facc15;
-  background: rgba(250, 204, 21, 0.24);
-  color: #fefce8;
+  border-color: var(--accent, #e0a12b);
+  background: rgba(224, 161, 43, 0.26);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-rct-build {
-  border-color: rgba(250, 204, 21, 0.55);
-  background: rgba(250, 204, 21, 0.2);
+  border-color: var(--accent, #e0a12b);
+  background: rgba(224, 161, 43, 0.22);
 }
 
 .tab-actions {
@@ -266,30 +265,30 @@
 }
 
 .tab-panel-btn {
-  border-color: rgba(56, 189, 248, 0.34);
-  color: #bae6fd;
+  border-color: var(--btn-border, #464037);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-undo-btn {
-  border-color: rgba(251, 191, 36, 0.38);
-  color: #fde68a;
+  border-color: rgba(224, 161, 43, 0.45);
+  color: #f6e7c8;
 }
 
 .tab-undo-btn:hover {
-  border-color: #fbbf24;
-  background: rgba(251, 191, 36, 0.18);
-  color: #fef9c3;
+  border-color: var(--accent, #e0a12b);
+  background: rgba(224, 161, 43, 0.2);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-done-btn {
-  border-color: rgba(148, 163, 184, 0.3);
-  color: #e2e8f0;
+  border-color: var(--btn-border, #464037);
+  color: var(--ink, #f3ede0);
 }
 
 .tab-done-btn:hover {
-  border-color: rgba(248, 113, 113, 0.55);
-  background: rgba(239, 68, 68, 0.2);
-  color: #fecaca;
+  border-color: var(--signal-red, #d94826);
+  background: rgba(217, 72, 38, 0.22);
+  color: #fbd5cc;
 }
 
 /* Medium screens: stay clear of #minimap-wrap on the right and wrap cleanly */
@@ -303,7 +302,7 @@
     max-width: none;
     flex-wrap: wrap;
     overflow-x: visible;
-    border-radius: 14px;
+    border-radius: 4px;
   }
 }
 
@@ -316,7 +315,7 @@
     overflow-x: visible;
     padding: 4px 6px;
     gap: 4px;
-    border-radius: 14px;
+    border-radius: 4px;
   }
   .tab-btn {
     height: 24px;
@@ -334,18 +333,22 @@ html.hc #tool-action-bar {
   border-color: #ffffff;
 }
 html.hc .tab-seg-btn.active {
-  background: #0284c7;
-  color: #ffffff;
+  background: #e0a12b;
+  color: #141311;
 }
 html.hc .tab-zone-R.active {
-  background: #15803d;
+  background: #2e9b63;
+  color: #ffffff;
 }
 html.hc .tab-zone-C.active {
-  background: #1d4ed8;
+  background: #d94826;
+  color: #ffffff;
 }
 html.hc .tab-zone-I.active {
-  background: #b45309;
+  background: #c98b1c;
+  color: #141311;
 }
 html.hc .tab-zone-clear.active {
-  background: #475569;
+  background: #464037;
+  color: #ffffff;
 }

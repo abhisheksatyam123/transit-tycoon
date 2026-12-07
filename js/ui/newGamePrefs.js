@@ -178,14 +178,14 @@ export function carryOverNewGameSettings(opts, remembered) {
   return { ...opts, settings };
 }
 
-/** Browser key of the remembered play style ('city' | 'classic' | 'republic'). */
+/** Browser key of the remembered play style ('city' | 'classic' | 'republic' | 'nation'). */
 export const PLAY_STYLE_KEY = 'tt.playStyle';
-/** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS). */
-export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic']);
+/** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS), 'nation' = Nation Builder frontier mode. */
+export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic', 'nation']);
 /** Play style used when none is remembered. */
 export const DEFAULT_PLAY_STYLE = 'city';
 
-/** @returns {'city'|'classic'|'republic'} the remembered play style, or the default */
+/** @returns {'city'|'classic'|'republic'|'nation'} the remembered play style, or the default */
 export function loadPlayStyle() {
   try {
     const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(PLAY_STYLE_KEY);
@@ -212,6 +212,7 @@ export function savePlayStyle(style) {
  */
 export function playStyleSettings(style) {
   if (style === 'classic') return {};
+  if (style === 'nation') return {};
   if (style === 'republic') return { ...REPUBLIC_MODE_SETTINGS };
   return { ...CITY_MODE_SETTINGS };
 }

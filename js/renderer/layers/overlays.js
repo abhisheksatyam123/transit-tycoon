@@ -23,6 +23,8 @@ import { OVERLAY } from '../palette.js';
  * @property {{x:number,y:number}[]|null} catchment
  * @property {{x:number,y:number}[]|null} selection
  * @property {number|null} selectedVehicleId
+ * @property {boolean} colorGradeEnabled
+ * @property {number|null} timeOfDayOverride
  */
 
 /**
@@ -30,7 +32,15 @@ import { OVERLAY } from '../palette.js';
  * @returns {OverlayState}
  */
 export function createOverlayState() {
-  return { hover: null, preview: null, catchment: null, selection: null, selectedVehicleId: null };
+  return {
+    hover: null,
+    preview: null,
+    catchment: null,
+    selection: null,
+    selectedVehicleId: null,
+    colorGradeEnabled: true,
+    timeOfDayOverride: null,
+  };
 }
 
 /**

@@ -40,6 +40,9 @@ import { openSupplyChainWindow } from './supplyChain.js';
 import { openTrade } from './trade.js';
 import { openBudget } from './budget.js';
 import { openSimWorkersWindow } from './simWorkers.js';
+import { openNationHub } from './nationHub.js';
+import { openNationBuildPalette } from './nationBuildPalette.js';
+import { openLightingStudio } from './lightingStudio.js';
 import { openCityAnalyticsWindow } from './cityAnalytics.js';
 import { openConstructionManager } from './constructionManager.js';
 import { openRoadBuilder } from './roadBuilder.js';
@@ -98,6 +101,9 @@ const REGISTRY = {
   trade: openTrade, // R12 customs (Trade window)
   budget: openBudget, // R13 state budget (Budget window)
   simWorkers: openSimWorkersWindow,
+  nationHub: openNationHub,
+  nationBuildPalette: openNationBuildPalette,
+  lightingStudio: openLightingStudio,
   cityAnalytics: openCityAnalyticsWindow,
   construction: openConstructionManager,
   roadBuilder: openRoadBuilder,

@@ -18,6 +18,7 @@ import { budgetHappinessDelta } from './stateBudget.js';
 
 /** Non-mutating WeakMap caches keyed by `state` (preserves byte-identical saves & hashes). */
 const _workerEnvCache = new WeakMap();
+const _workerTownEnvCache = new WeakMap();
 const _happinessCache = new WeakMap();
 
 /**
@@ -31,9 +32,30 @@ export function setCachedEnvMap(state, envMap, tick = state?.tick ?? 0) {
   if (!state || typeof state !== 'object') return;
   if (!envMap) {
     _workerEnvCache.delete(state);
+    _workerTownEnvCache.delete(state);
     return;
   }
   _workerEnvCache.set(state, { tick: Number.isFinite(tick) ? tick : 0, envMap });
+}
+
+/**
+ * Store parallel worker-evaluated town environment reports for `state` without mutating `state`.
+ *
+ * @param {object} state
+ * @param {Array<{townId:any, report:{avgNoise:number, avgPollution:number, growthMultiplier:number}}>|null} reports
+ * @param {number} [tick]
+ */
+export function setCachedTownEnvReports(state, reports, tick = state?.tick ?? 0) {
+  if (!state || typeof state !== 'object') return;
+  if (!Array.isArray(reports) || !reports.length) {
+    _workerTownEnvCache.delete(state);
+    return;
+  }
+  const byId = new Map();
+  for (const item of reports) {
+    if (item && item.townId != null && item.report) byId.set(item.townId, item.report);
+  }
+  _workerTownEnvCache.set(state, { tick: Number.isFinite(tick) ? tick : 0, byId });
 }
 
 /** Overall-happiness weight of the public-services component (R8); the rest shrinks proportionally. */
@@ -352,7 +374,11 @@ export function computeCityHappiness(state, opts = {}) {
     const tEdu = clamp100(Math.round(tEduCov * 0.70 + eduLevel * 0.30));
     const tRec = averageCoverageForPoints(samplePoints, providers.recreation);
 
-    const envReport = getTownEnvironmentReport(state, town, envMap);
+    const townEnvEntry = _workerTownEnvCache.get(state);
+    const cachedTownEnv = townEnvEntry && town.id != null && Math.abs((state.tick || 0) - townEnvEntry.tick) <= 64
+      ? townEnvEntry.byId.get(town.id)
+      : null;
+    const envReport = cachedTownEnv || getTownEnvironmentReport(state, town, envMap);
     const stress = envReport.avgNoise * 0.45 + envReport.avgPollution * 0.55;
     const tEnv = clamp100(Math.round(100 - stress));
 

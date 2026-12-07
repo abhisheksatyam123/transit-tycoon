@@ -10,9 +10,9 @@ import { packActive } from './pack/state.js';
  * on the diagonal, then vehicle segments in that diagonal bucket, then static objects.
  * Reads game.state only; never mutates it.
  */
-import { HALF_W, HALF_H, HEIGHT_STEP, pickTileQuad } from './iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP, pickTileQuad, tileToScreen } from './iso.js';
 import { Camera } from './camera.js';
-import { drawObject, drawSegment, resolveRoadSegmentPose } from './layers/objects.js';
+import { drawObject, drawSegment, resolveRoadSegmentPose, syncNationOccupancy } from './layers/objects.js';
 import { drawAircraftLayer, pruneAir } from './layers/air.js';
 import { groundedAirOffset } from './layers/airGround.js';
 import { drawDisasters } from './layers/disasters.js'; // disasters setting (procedural sprites)
@@ -24,6 +24,15 @@ import { drawTrafficControl } from './layers/trafficControl.js';
 import { drawConstructionSites } from './layers/construction.js';
 import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawAtmosphereOverlay } from './layers/atmosphere.js';
+import { drawDepositsOverlay } from './layers/depositsOverlay.js';
+import { drawNationPlacementOverlay } from './layers/nationBuildingsLayer.js';
+import { NATION_BUILDING_BY_ID } from '../simulation/nationConstruction.js';
+import { EARLY_ERA_BUILDING_IDS, drawEarlyConstructionSite } from './nationArtEarly.js';
+import { drawModernConstructionSite } from './nationArtModern.js';
+import { createNationSpriteCache } from './nationSpriteCache.js';
+import { createNationSpatialIndex, getNationLodTier, drawStrategicLodBuilding } from './nationSpatialLod.js';
+import { hourFromTick, sampleTimeOfDayGrade, getBuildingEmissiveProfile } from './timeOfDayGrade.js';
+import { drawWarmEmissivePools, drawTimeOfDayColorGrade } from './layers/colorGradePass.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
 import { drawPreviewGhost } from './layers/buildGhost.js';
 import { createOverlayState, drawOverlays, drawUnderlays, tileDiamond, drawLabel, FloatingTexts } from './layers/overlays.js';
@@ -54,12 +63,25 @@ import { setPoseMap, poseConsist } from './net/pose.js';
 import { SEGMENT_SPACING } from '../simulation/constants.js';
 import { setOverlayHeights } from './layers/overlays.js';
 import { drawSignalPost, signalPostSide, signalPostSideSign } from './layers/signals.js';
-import { drawCatenary, drawTramWires } from './layers/catenary.js';
+import { drawParallelLightPole } from './layers/lightPoles.js';
+import { drawCatenary, drawCurvedRailCatenary, drawTramWires } from './layers/catenary.js';
 import { drawOneWayArrow } from './layers/oneway.js';
 import { drawTunnelPortal } from './layers/transport.js';
 import { drawLabels } from './layers/labels.js';
 import { loadTransparency, tileTransparency, catenaryAlpha, classAlpha } from './transparency.js';
 import { drawLinkOverlay } from './layers/linkOverlay.js';
+
+const EARLY_NATION_ID_SET = new Set(EARLY_ERA_BUILDING_IDS);
+
+function resolveNationFootprint(buildingId, entity) {
+  const fp =
+    (entity && Array.isArray(entity.footprint) && entity.footprint.length >= 2 ? entity.footprint : null) ||
+    (buildingId && NATION_BUILDING_BY_ID[buildingId]?.footprint) ||
+    null;
+  const fw = fp && Number.isFinite(fp[0]) && fp[0] > 0 ? fp[0] : 1;
+  const fh = fp && Number.isFinite(fp[1]) && fp[1] > 0 ? fp[1] : 1;
+  return [fw, fh];
+}
 
 export class Renderer {
   /**
@@ -110,6 +132,12 @@ export class Renderer {
     this._airSeen = new Set();
     /** @type {any[]} aircraft segments (drawn after the map pass) */
     this.airSegs = [];
+    /** cached nation building/site tile occupancy for skipping trees/outcrops */
+    this._nationOcc = { key: '', tiles: new Set() };
+    this._nationSpriteCache = createNationSpriteCache();
+    this._nationSpatialIndex = createNationSpatialIndex();
+    this._nationBuckets = new Map();
+    this._nationExtraFront = new Set();
     this.setGame(game);
     // debug handle for e2e tests (same role as window.__game)
     if (typeof window !== 'undefined' && !opts.secondary) window.__renderer = this;
@@ -139,6 +167,10 @@ export class Renderer {
     this.camera.setMap(m.width, m.height);
     this._indLen = -1;
     this._indArr = null;
+    if (this._nationOcc) { this._nationOcc.key = ''; this._nationOcc.tiles.clear(); }
+    this._nationSpatialIndex = createNationSpatialIndex();
+    if (this._nationBuckets) this._nationBuckets.clear();
+    if (this._nationExtraFront) this._nationExtraFront.clear();
     this.buckets = [];
     this.heights = this._sharedHeights || new Heights(m);
     setOverlayHeights(this.heights);
@@ -408,6 +440,7 @@ export class Renderer {
     this.ground.draw(ctx, range, z, (this.frame & 31) === 0, 6, r);
     ph.ground = performance.now() - Tm; Tm = performance.now();
     drawUnderlays(ctx, map, this.overlay);
+    if (this.overlay.deposits) drawDepositsOverlay(ctx, map, range, this.heights, this.overlay.depositsFilter || null, cam.zoom);
     // one shared water test for the whole frame (was a new closure per object tile); reads its tile from wx/wy
     let wx = 0, wy = 0;
     const fieldAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && map.tiles[ny * W + nx].field !== undefined; };
@@ -424,6 +457,7 @@ export class Renderer {
     const ca = catenaryAlpha(tr); // OpenTTD TO_CATENARY (UI only): overhead wires fade together
     // TY: toyland industry ground is the lowest layer: draw it for every visible industry tile first, so the
     // buildings of the object pass below are never painted over by the ground of a later diagonal (OTTD)
+    if (ca > 0) drawCurvedRailCatenary(ctx, map, range, this.heights, r, ca);
     toylandState.groundDone = false;
     if (toylandState.on) {
       for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
@@ -445,20 +479,74 @@ export class Renderer {
     ph.overlays = performance.now() - Tm; Tm = performance.now(); // underlays, city buildings, living city
     // static objects from cached chunks (objectCache.js); vehicle-adjacent chunks stay in the loop below.
     // Transparency toggles and toyland keep the live path (per-tile alpha / ground-first pass).
+    const nationOcc = syncNationOccupancy(state, map, this._nationOcc);
+    const nationOccupiedAt = nationOcc.tiles.size ? (tx, ty) => nationOcc.tiles.has(ty * W + tx) : null;
+    const dMin = range.x0 + range.y0;
+    const dMax = range.x1 + range.y1;
+    const nationBuckets = this._nationBuckets;
+    nationBuckets.clear();
+    const nationExtraFront = this._nationExtraFront;
+    nationExtraFront.clear();
+    const nationForeground = [];
+    const nationBuildings = state.nationBuildings;
+    const nationSites = state.nationConstructionSites;
+    const hasNationEntities =
+      (Array.isArray(nationBuildings) && nationBuildings.length > 0) ||
+      (Array.isArray(nationSites) && nationSites.length > 0);
+    const nationLod = hasNationEntities ? getNationLodTier(Number.isFinite(cam.zoom) ? cam.zoom : 1) : 'high';
+    const nationTick = Number(state.tick) || 0;
+    if (hasNationEntities) {
+      const H = map.height;
+      const FRONT_R = 3;
+      this._nationSpatialIndex.syncIfChanged(nationBuildings, nationSites, state.nationVersion);
+      const visibleNation = this._nationSpatialIndex.queryRange(range.x0 - 4, range.x1 + 4, range.y0 - 4, range.y1 + 4);
+      for (let i = 0; i < visibleNation.length; i++) {
+        const it = visibleNation[i];
+        const obj = it.entity;
+        const bid = obj.buildingId || obj.id || '';
+        const [fw, fh] = resolveNationFootprint(bid, obj);
+        const frontD = (it.x + fw - 1) + (it.y + fh - 1);
+        const entry = { it, obj, bid, fw, fh, frontD };
+        if (frontD > dMax) {
+          nationForeground.push(entry);
+        } else {
+          const bucketD = Math.max(dMin, frontD);
+          let arr = nationBuckets.get(bucketD);
+          if (!arr) {
+            arr = [];
+            nationBuckets.set(bucketD, arr);
+          }
+          arr.push(entry);
+        }
+        const bx = it.x | 0;
+        const by = it.y | 0;
+        for (let dy = 0; dy <= fh - 1 + FRONT_R; dy++) {
+          const ty = by + dy;
+          if (ty < 0 || ty >= H) continue;
+          for (let dx = 0; dx <= fw - 1 + FRONT_R; dx++) {
+            if (dx < fw && dy < fh) continue;
+            const tx = bx + dx;
+            if (tx < 0 || tx >= W) continue;
+            nationExtraFront.add(ty * W + tx);
+          }
+        }
+      }
+    }
     const objCache = this.objCache;
     objCache.bind(map);
+    if (nationOcc.changed) objCache.releaseAll();
     if (!tr && !toylandState.on) {
       objCache.draw(ctx, range, z, {
         view: r,
         key: `${arcticState.on}|${tropicState.on}|${packActive()}|${vectorHouseActive()}`,
-        buckets: this.buckets, smokeOn: (this.frame & 7) === 0, frame: this.frame,
+        buckets: this.buckets, extraFront: nationExtraFront.size ? nationExtraFront : null, smokeOn: (this.frame & 7) === 0, frame: this.frame,
         drawTile: (c, x, y) => {
           const tile = tiles[y * W + x];
           const lb = tile.building;
-          if (!(lb || tile.object || tile.terrain === 'forest' || tile.field !== undefined)) return null;
+          if (!(lb || tile.object || tile.terrain === 'forest' || tile.field !== undefined || tile.deposit || (tile.trees | 0) > 0)) return null;
           const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
           wx = x; wy = y;
-          const piece = drawObject(c, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt);
+          const piece = drawObject(c, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt, nationOccupiedAt);
           return piece && SMOKE[piece] ? { piece, sx, sy } : null; // only pieces that emit smoke (as the live loop)
         },
         emit: (sx, sy, piece) => {
@@ -474,7 +562,39 @@ export class Renderer {
     const skip = this.debugSkip || null; // perf experiments only: { vehicles, objLive } (set from the console)
     // per-frame telemetry for frontend/perf.js (paint counts from the cached chunk draws)
     this.perfFrame = { screenPx: this.canvas.width * this.canvas.height, zoom: cam.zoom, ground: this.ground.perf ? { ...this.ground.perf, pending: this.ground.pending } : null, obj: objCache.perf || null };
-    for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
+    const todHour = this.overlay.timeOfDayOverride != null ? this.overlay.timeOfDayOverride : hourFromTick(this.game?.state?.tick || 0);
+    const todGrade = sampleTimeOfDayGrade(todHour);
+    this.colorGrade = todGrade;
+    const colorGradeOn = this.overlay.colorGradeEnabled !== false;
+    const segEmissiveStrength = colorGradeOn ? (todGrade.emissiveStrength || 0) : 0;
+    const drawNationEntry = ({ it, obj, bid, fw, fh }) => {
+      const cx = it.x + (fw - 1) * 0.5;
+      const cy = it.y + (fh - 1) * 0.5;
+      const h = typeof this.heights.surfaceH === 'function'
+        ? this.heights.surfaceH(cx, cy)
+        : this.heights.centerH(
+          Math.max(0, Math.min(W - 1, Math.round(cx))),
+          Math.max(0, Math.min(map.height - 1, Math.round(cy))),
+        );
+      const p = tileToScreen(cx, cy, h);
+      const drawOpts = { footprint: [fw, fh] };
+      const isSite = Boolean(it.isSite || it.kind === 'site');
+      if (nationLod === 'strategic') {
+        drawStrategicLodBuilding(ctx, p.x, p.y, it.category, isSite, drawOpts);
+      } else if (isSite) {
+        const prog = Number(obj.progress) || 0;
+        const siteTick = nationLod === 'high' ? nationTick : 0;
+        if (EARLY_NATION_ID_SET.has(bid)) {
+          drawEarlyConstructionSite(ctx, p.x, p.y, prog, siteTick, drawOpts);
+        } else {
+          drawModernConstructionSite(ctx, p.x, p.y, prog, siteTick, drawOpts);
+        }
+      } else {
+        const animTick = nationLod === 'high' ? nationTick : 0;
+        this._nationSpriteCache.drawCachedBuilding(ctx, bid, p.x, p.y, animTick, drawOpts);
+      }
+    };
+    for (let d = dMin; d <= dMax; d++) {
       const xa = Math.max(range.x0, d - range.y1), xb = Math.min(range.x1, d - range.y0);
       // OpenGFX bridge decks: back (deck + pillars) under the vehicles of this diagonal (OTTD DrawBridgeMiddle)
       if (packActive()) for (let x = xa; x <= xb; x++) {
@@ -498,10 +618,19 @@ export class Renderer {
           if (p.x < r.x0 || p.x > r.x1 || p.y < r.y0 || p.y > r.y1 + 140) continue;
           if (skip && skip.vehicles) continue;
           lc.segs++;
+          s._emissiveStrength = segEmissiveStrength;
           drawSegment(ctx, s, p.x, p.y, s._vid === selV);
           const scr = cam.worldToScreen(p.x, p.y - 6);
           this.pushSegScreen(scr.x, scr.y, s._vid);
           this.vfx.segment(this.smoke, s, p.x, p.y, smokeOn);
+        }
+      }
+      // Nation buildings & construction sites whose front-most diagonal lands on `d`
+      // Drawn after vehicles on `d` (occluding vehicles behind the building) and before same-diagonal static objects
+      const nbBucket = nationBuckets.get(d);
+      if (nbBucket) {
+        for (let i = 0; i < nbBucket.length; i++) {
+          drawNationEntry(nbBucket[i]);
         }
       }
       // static objects
@@ -512,13 +641,13 @@ export class Renderer {
         wx = x; wy = y;
         const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
         lc.tiles++;
-        if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 160 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined)) {
+        if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 160 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined || tile.deposit || (tile.trees | 0) > 0)) {
           // transparency toggles (UI only): hidden trees skip the draw, faded objects use globalAlpha; tr null = unchanged
           const ta = tr ? tileTransparency(tile, tr) : 1;
           let piece = null;
           if (ta !== 0 && !objCache.isCached(x, y)) { // cached tiles were drawn by the pre-pass (smoke too)
             if (ta !== 1) ctx.globalAlpha = ta;
-            if (!(skip && skip.objLive)) { lc.objLive++; piece = drawObject(ctx, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt); }
+            if (!(skip && skip.objLive)) { lc.objLive++; piece = drawObject(ctx, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt, nationOccupiedAt); }
             if (ta !== 1) ctx.globalAlpha = 1;
           }
           if (piece && smokeOn && SMOKE[piece] && ((x * 7 + y * 3 + (this.frame >> 3)) % 3 === 0)) {
@@ -539,7 +668,7 @@ export class Renderer {
         }
         if (tile.aqueduct && tile.aqueduct.role === 'deck' && sy >= r.y0 - 100 && sy <= r.y1 + 100 && !(sx < r.x0 - 64 || sx > r.x1 + 64)) drawAqueductDeck(ctx, tile, sx, sy, this.heights, x, y);
         if (tile.tunnelPortal && sy >= r.y0 - 60 && sy <= r.y1 + 60 && !(sx < r.x0 - 64 || sx > r.x1 + 64)) drawTunnelPortal(ctx, tile, sx, (x + y) * HALF_H, this.heights.tileCorners(x, y), map, x, y);
-        if (tile.elec && tile.rail && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) drawCatenary(ctx, tile, x + 1 < W ? map.tiles[y * W + x + 1] : null, y + 1 < map.height ? map.tiles[(y + 1) * W + x] : null, sx, sy, ca);
+        if (tile.elec && tile.rail && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) drawCatenary(ctx, tile, x + 1 < W ? map.tiles[y * W + x + 1] : null, y + 1 < map.height ? map.tiles[(y + 1) * W + x] : null, sx, sy, ca, map, x, y, this.heights);
         if (tile.tram && !tile.rail && (!tile.building || (tile.building.type === 'station' && tile.building.kind === 'tram')) && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) drawTramWires(ctx, tile, sx, sy, this.heights.tileCorners(x, y), ca);
         if (tile.signal && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) {
           const fa = classAlpha(tr, 'signs'); // signs toggle (UI only): fade the signal post; hidden = 0
@@ -547,13 +676,40 @@ export class Renderer {
           drawSignalPost(ctx, sx, sy, !!(state.resv && state.resv[y * W + x] !== undefined), typeof tile.signal === 'object' ? tile.signal.type : 'block', typeof tile.signal === 'object' ? tile.signal.dir : 0, signalPostSideSign.value);
           if (fa !== 1) ctx.globalAlpha = 1;
         }
+        if ((tile.road || tile.rail || tile.overBridge) && !tile.building && sy >= r.y0 - 40 && sy <= r.y1 + 40 && !(sx < r.x0 || sx > r.x1)) {
+          drawParallelLightPole(ctx, tile, map, x, y, sx, sy, this.heights, segEmissiveStrength);
+        }
+      }
+    }
+    // Foreground Nation buildings whose front-most diagonal extends past `dMax`
+    if (nationForeground.length) {
+      if (nationForeground.length > 1) {
+        nationForeground.sort((a, b) => a.frontD - b.frontD);
+      }
+      for (let i = 0; i < nationForeground.length; i++) {
+        drawNationEntry(nationForeground[i]);
       }
     }
 
     toylandState.groundDone = false;
     ph.loop = performance.now() - Tm; Tm = performance.now(); // per-diagonal vehicles + live objects
     if (this.showMetro) drawMetroOverlay(ctx, this, range);
-    // aircraft: above the whole map pass (shadow on the ground, body lifted by altitude)
+    if (this.game.state.disasters) drawDisasters(ctx, this.game.state, (x, y) => this.tileCenterScreen(x, y), this.frame); // disasters setting: nothing when idle
+    this.smoke.draw(ctx, dt);
+    // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
+    drawBubbles(ctx, toylandState.on ? toylandState.pack : null, dt);
+    if (!colorGradeOn) {
+      drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr, dpr: this.dpr });
+    }
+    if (colorGradeOn) {
+      // Apply split-tone atmospheric grade to the world scene BEFORE additive warm emissive pools
+      // so the night multiply pass does not crush/muddy localized light pools.
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      drawTimeOfDayColorGrade(ctx, todGrade, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr });
+      ctx.setTransform(z, 0, 0, z, (cam.viewW / 2 - cam.x * cam.zoom) * this.dpr, (cam.viewH / 2 - cam.y * cam.zoom) * this.dpr);
+      drawWarmEmissivePools(ctx, this.game?.state, this.heights, range, todGrade, getBuildingEmissiveProfile, this.game?.state?.tick || 0, { metroOverlay: !!this.showMetro });
+    }
+    // aircraft: above the map pass and ground emissive pools (shadow on the ground, body lifted by altitude)
     if (this.airSegs.length) {
       const seen = this._airSeen;
       seen.clear();
@@ -566,16 +722,10 @@ export class Renderer {
         this.pushSegScreen(scr.x, scr.y, s._vid);
       }
     }
-
-    if (this.game.state.disasters) drawDisasters(ctx, this.game.state, (x, y) => this.tileCenterScreen(x, y), this.frame); // disasters setting: nothing when idle
-    this.smoke.draw(ctx, dt);
-    // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
-    drawBubbles(ctx, toylandState.on ? toylandState.pack : null, dt);
-    // Build/remove preview: exact plan tiles when the dry run carries `plan` (layers/buildGhost.js); otherwise the
-    // road drag ghost (layers/roadGhost.js); other tools keep the tile diamonds.
+    // Build/remove preview & nation placement ghost: drawn after ground emissive pools so pools don't bleed over ghosts
     const ghostOn = !!this.overlay.preview && drawPreviewGhost(ctx, map, this.heights, this.overlay.preview, range);
+    if (this.overlay.nationPreview) drawNationPlacementOverlay(ctx, this.overlay.nationPreview, this.heights, map, this.game?.state?.tick || 0);
     drawOverlays(ctx, map, ghostOn ? { ...this.overlay, preview: null } : this.overlay);
-    drawAtmosphereOverlay(ctx, this.game, this.heights, range, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr, dpr: this.dpr });
     // screen-space labels and floating texts: last, always above vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.showLinks) drawLinkOverlay(ctx, this, cam);

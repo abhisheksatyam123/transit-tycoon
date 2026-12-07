@@ -2,6 +2,7 @@
  * Vehicle routing: goal tiles for orders/depots, path planning incl. train reversal.
  */
 import { findPath } from './pathfinder.js';
+import { getCachedRoute } from './routeCache.js';
 import { findStation, manhattan } from './state.js';
 import { DIRS, OPPOSITE, dirBetween } from './constants.js';
 import { airLine, isRunwayCentre } from './aircraft.js';
@@ -228,7 +229,17 @@ export function trainTrack(v) {
 
 export function findVehiclePath(state, v, goals) {
   if (v.kind === 'ship') return findShipPath(state.map, { x: v.tx, y: v.ty }, goals, { turnCost: getSetting(state, 'shipTurnCost'), diagonal: getSetting(state, 'shipDiagonal') });
-  if (v.kind !== 'aircraft') return findPath(state.map, { x: v.tx, y: v.ty }, goals, layerOf(v), { electric: needsElectric(v, state), trk: trainTrack(v), pathCosts: getSetting(state, 'pathCosts'), state, vehicle: v });
+  if (v.kind !== 'aircraft') {
+    const layer = layerOf(v);
+    const electric = needsElectric(v, state);
+    const trk = trainTrack(v);
+    const pathCosts = getSetting(state, 'pathCosts');
+    if ((!pathCosts || layer !== 'rail') && !(v.forceProceed && layer === 'rail')) {
+      const cached = getCachedRoute(state, layer, { x: v.tx, y: v.ty }, goals, { electric, trk });
+      if (cached) return cached;
+    }
+    return findPath(state.map, { x: v.tx, y: v.ty }, goals, layer, { electric, trk, pathCosts, state, vehicle: v });
+  }
   if (!goals.length) return null;
   let best = goals[0];
   for (const g of goals) if (manhattan(v.tx, v.ty, g.x, g.y) < manhattan(v.tx, v.ty, best.x, best.y)) best = g;

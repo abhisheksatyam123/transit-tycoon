@@ -29,6 +29,7 @@ import { vehicleSpecs, consistRows } from '../../simulation/vehicleSpec.js';
 import { monthlyRunningCost } from '../../simulation/loco/vehicle.js';
 import { vehicleModel } from '../../simulation/vehicles.js';
 import { play } from '../../audio/sfx.js';
+import { vehicleIllustrationSvg, cargoIconSvg } from '../illustrations.js';
 
 /**
  * Age text; core stores `age` in days.
@@ -57,6 +58,18 @@ export function openVehicleDetail(app, id) {
     onClose: () => { if (app.renderer.overlay.selectedVehicleId === id && app.followId !== id) app.renderer.overlay.selectedVehicleId = null; },
     build(body, win) {
       app.renderer.overlay.selectedVehicleId = id;
+      // Illustrated vehicle portrait banner at top of Vehicle Detail
+      const initV = app.findVehicle(id);
+      const initModel = initV ? vehicleModel(initV) : null;
+      const vArt = el('div.ui-veh-art');
+      if (initModel && 'innerHTML' in vArt) vArt.innerHTML = vehicleIllustrationSvg(initModel);
+      const vModelName = el('div.ui-veh-title', { text: initModel ? initModel.name : (initV ? initV.name : 'Vehicle') });
+      const vCargoChip = el('div.ui-cargo-chip');
+      if (initV && initV.cargoId && 'innerHTML' in vCargoChip) {
+        vCargoChip.innerHTML = `${cargoIconSvg(initV.cargoId)}<span>${cargoName(initV.cargoId)}</span>`;
+      }
+      const vBanner = el('div.ui-veh-banner', null, vArt, el('div.ui-veh-meta', null, vModelName, vCargoChip));
+      body.appendChild(vBanner);
       const set = kvGrid(body, ['State', 'Speed', 'Cargo', 'Load', 'Reliability', 'Age', 'Profit this year', 'Profit last year', 'Transfer credits', 'Value', 'Next order', 'Platform', 'Altitude', 'Service interval', 'Last service', 'Timetable']);
       // U2: the State value cell gets a tone class (kvGrid exposes its value cells)
       const stateCell = set.cells.State;

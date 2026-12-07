@@ -71,6 +71,10 @@ const PATHS = {
   issues: '<path d="M12 3L2 20h20zM12 9v5M12 17v.01"/>',
   soundOn: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
   soundOff: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/>',
+  building: '<path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-6h6v6M9 11h6"/>',
+  view: '<path d="M3 17h18M6 17a6 6 0 0112 0M12 4v3M5.6 7.6l2.1 2.1M18.4 7.6l-2.1 2.1M2 20h20"/>',
+  nation: '<path d="M4 21V4M4 5h12l-2 4 2 4H4"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
 };
 
 /**

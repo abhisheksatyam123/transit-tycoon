@@ -103,9 +103,11 @@ export function openRailBuilder(app) {
     build(body) {
       const railActive = () => app.tool?.id === 'rail';
       const railTool = () => app.tools?.rail ?? app.rail ?? null;
+      const ensureRailOpts = () => (app.railOpts ||= {});
       const railOpts = () => {
         const t = railActive() ? app.tool : railTool();
-        return t && typeof t.getOptions === 'function' ? t.getOptions() : {};
+        const base = t && typeof t.getOptions === 'function' ? t.getOptions() : {};
+        return { ...base, ...(app.railOpts || {}) };
       };
       const currentYear = () => app.game?.state?.date?.year ?? 2050;
       const isTrackAvail = (id) => trackTypeAvailable(selectorTrack(id), currentYear());
@@ -163,7 +165,54 @@ export function openRailBuilder(app) {
         'shape',
         (s) => pick('shape', s),
       );
-      const rctPieceChips = chipRow(RCT_PIECES.map((p) => [p.id, p.short, '', p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
+      let update = () => {};
+      const setTwinOpt = (key, value) => {
+        const ro = ensureRailOpts();
+        ro[key] = value;
+        pick(key, value);
+        update();
+        app.tool?.move?.();
+      };
+      const twinModeChips = chipRow(
+        [
+          ['single', 'Single Track', '', 'Lay a single rail track'],
+          ['twin', 'Twin Parallel (2-Way Signals)', '', 'Lay two parallel tracks with opposite one-way signals'],
+        ],
+        'twinTrack',
+        (id) => setTwinOpt('twinTrack', id === 'twin'),
+        'rb-axis',
+      );
+      const autoSigCb = el('input', {
+        type: 'checkbox',
+        checked: true,
+        dataset: { autoSignals: '1' },
+        onchange: () => setTwinOpt('autoSignals', autoSigCb.checked),
+      });
+      const autoSigRow = el('label.rb-hint', {
+        title: 'Automatically place opposite one-way block signals along both parallel tracks',
+      }, autoSigCb, ' Auto-signals');
+      const twinSideChips = chipRow(
+        [
+          ['1', 'Left', '', 'Offset companion track to the left of the drag'],
+          ['-1', 'Right', '', 'Offset companion track to the right of the drag'],
+        ],
+        'twinSide',
+        (id) => setTwinOpt('twinSide', Number(id)),
+        'rb-axis',
+      );
+      const twinOptsRow = el('div.rb-sub.rb-twin-opts', {},
+        autoSigRow,
+        el('div.rb-sub-label', { text: 'Offset Side' }),
+        twinSideChips.row,
+      );
+      const twinBox = el('div.rb-sub.rb-twin', {},
+        el('div.rb-sub-label', { text: 'Track Layout' }),
+        twinModeChips.row,
+        twinOptsRow,
+      );
+
+      const railRctPieces = RCT_PIECES.filter((p) => p.radius !== 1);
+      const rctPieceChips = chipRow(railRctPieces.map((p) => [p.id, p.short, '', p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
       const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), `${sl.short} ${sl.id}`, '', sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
       const rctBuildBtn = el('button.rb-dirbtn', { type: 'button', text: 'Build Piece (Enter)', title: 'Stamp previewed curve/bridge piece and advance', onclick: () => pick('rctBuild', true) });
       const rctUndoBtn = el('button.rb-dirbtn', { type: 'button', text: '⌫ Undo', title: 'Delete last piece and step back (Backspace)', onclick: () => pick('rctUndo', true) });
@@ -179,6 +228,7 @@ export function openRailBuilder(app) {
         rctLevelRow,
         rctCostEl,
         el('div.rb-dirs', {}, rctBuildBtn, rctUndoBtn, rctRotBtn),
+        el('div.rb-hint', { text: 'Click map to place anchor · R rotate · Enter/Space build piece' }),
       );
 
       // Step 3 — Level: Ground, Tunnel, Bridge + Bridge Type cards
@@ -249,13 +299,14 @@ export function openRailBuilder(app) {
         el('summary.rb-sec-head', {}, el('span.rb-step', { text: num }), el('span.rb-sec-title', { text: title })),
         el('div.rb-sec-body', {}, ...children));
 
+      const levelSec = section('3', 'Level', [levels.row, bridgeBox]);
       const steps = [
         section('1', 'Track Type', [trackGrid, el('div.rb-hint', { text: '; cycles available track types' })]),
-        section('2', 'Draw', [shapes.row, rctBox]),
-        section('3', 'Level', [levels.row, bridgeBox]),
+        section('2', 'Draw', [shapes.row, twinBox, rctBox]),
+        levelSec,
         section('4', 'Rail Components', [compChips]),
       ];
-      const dimmable = [trackGrid, shapes.row, rctBox, levels.row, bridgeBox];
+      const dimmable = [trackGrid, shapes.row, twinBox, rctBox, levels.row, bridgeBox];
 
       const info = el('span.rb-info-text', { text: 'Hover the map to preview' });
       const infoBar = el('div.rb-info', {}, el('span.rb-info-dot'), info);
@@ -271,7 +322,7 @@ export function openRailBuilder(app) {
         for (const [id, b] of map) b.classList.toggle('active', id === activeId);
       };
 
-      return () => {
+      update = () => {
         const tool = app.tool;
         const onRail = railActive();
         const ro = railOpts();
@@ -290,9 +341,18 @@ export function openRailBuilder(app) {
         setActive(trackBtns, ro.railSel || 'rail');
 
         // Step 2: shape + inline RCT piece strip
+        const isCurve = ro.shape === 'curve';
         setActive(shapes.map, ro.shape || 'L');
-        rctBox.classList.toggle('rb-hidden', ro.shape !== 'curve');
-        if (ro.shape === 'curve') {
+        twinBox.classList.toggle('rb-hidden', isCurve);
+        if (!isCurve) {
+          const twinOn = !!ro.twinTrack;
+          setActive(twinModeChips.map, twinOn ? 'twin' : 'single');
+          twinOptsRow.classList.toggle('rb-hidden', !twinOn);
+          autoSigCb.checked = ro.autoSignals !== false;
+          setActive(twinSideChips.map, (ro.twinSide ?? 1) < 0 ? '-1' : '1');
+        }
+        rctBox.classList.toggle('rb-hidden', !isCurve);
+        if (isCurve) {
           setActive(rctPieceChips.map, ro.rctPiece || 'right_med');
           const slopeOk = (ro.rctAllowed || [0]).includes(ro.rctSlope || 0) ? (ro.rctSlope || 0) : 0;
           setActive(rctSlopeChips.map, String(slopeOk));
@@ -311,8 +371,10 @@ export function openRailBuilder(app) {
 
         // Step 3: level + bridge type cards
         setActive(levels.map, ro.railMode || 'normal');
+        levels.row.classList.toggle('rb-hidden', isCurve);
         const railMode = ro.railMode;
         bridgeBox.classList.toggle('rb-hidden', railMode !== 'bridge');
+        levelSec.classList.toggle('rb-hidden', isCurve && railMode !== 'bridge');
         if (railMode === 'bridge') {
           const choices = Array.isArray(ro.bridgeChoices) ? ro.bridgeChoices : [];
           renderBridges(choices);
@@ -341,6 +403,7 @@ export function openRailBuilder(app) {
           infoBar.className = 'rb-info';
         }
       };
+      return update;
     },
   });
 }

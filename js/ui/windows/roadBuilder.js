@@ -240,6 +240,7 @@ export function openRoadBuilder(app) {
         rctLevelRow,
         rctCostEl,
         el('div.rb-dirs', {}, rctBuildBtn, rctUndoBtn, rctRotBtn),
+        el('div.rb-hint', { text: 'Click map to place anchor · R rotate · Enter/Space build piece' }),
       );
 
       // 3 Level: ground / tunnel / bridge, then bridge type cards while Bridge is chosen
@@ -341,11 +342,13 @@ export function openRoadBuilder(app) {
       const section = (num, title, children, open = true) => el('details.rb-sec', { open },
         el('summary.rb-sec-head', {}, el('span.rb-step', { text: num }), el('span.rb-sec-title', { text: title })),
         el('div.rb-sec-body', {}, ...children));
+      const levelSec = section('3', 'Level', [levels.row, bridgeBox]);
+      const dirSec = section('4', 'Direction', [oneWayBox, axisBox, trumpetBox]);
       const roadSteps = [
         section('1', 'Road type', [cardGrid, el('div.rb-hint', { text: 'Tab / Shift+Tab (or H) cycles types' })]),
         section('2', 'Draw', [shapes.row, gridBox, rctBox, fitBox, groundBox]),
-        section('3', 'Level', [levels.row, bridgeBox]),
-        section('4', 'Direction', [oneWayBox, axisBox, trumpetBox]),
+        levelSec,
+        dirSec,
       ];
       const dimmable = [cardGrid, shapes.row, gridBox, rctBox, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
       const info = el('span.rb-info-text', { text: 'Hover the map to preview' });
@@ -375,9 +378,10 @@ export function openRoadBuilder(app) {
         setActive(cardBtns, ro.roadType);
         setActive(shapes.map, ro.shape);
         setActive(gridSpacingChips.map, String(ro.gridSpacing || 4));
+        const isCurve = ro.shape === 'curve';
         gridBox.classList.toggle('rb-hidden', ro.shape !== 'grid');
-        rctBox.classList.toggle('rb-hidden', ro.shape !== 'curve');
-        if (ro.shape === 'curve') {
+        rctBox.classList.toggle('rb-hidden', !isCurve);
+        if (isCurve) {
           setActive(rctPieceChips.map, ro.rctPiece || 'right_med');
           const slopeOk = (ro.rctAllowed || [0]).includes(ro.rctSlope || 0) ? (ro.rctSlope || 0) : 0;
           setActive(rctSlopeChips.map, String(slopeOk));
@@ -398,20 +402,24 @@ export function openRoadBuilder(app) {
         setActive(groundChips.map, ro.ground || 'follow');
         groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle');
         setActive(levels.map, ro.railMode);
+        levels.row.classList.toggle('rb-hidden', isCurve);
         const railMode = ro.railMode;
         bridgeBox.classList.toggle('rb-hidden', railMode !== 'bridge');
+        levelSec.classList.toggle('rb-hidden', isCurve && railMode !== 'bridge');
         if (railMode === 'bridge') {
           const choices = Array.isArray(ro.bridgeChoices) ? ro.bridgeChoices : [];
           renderBridges(choices);
           for (const [i, b] of bridgeBtns) b.classList.toggle('active', i === (Number(ro.bridgeSel) || 0) % Math.max(1, choices.length));
         }
-        // one-way direction only matters for the one-way type; piece orientation applies to every road type
+        // one-way direction only matters for the one-way type; piece orientation applies to every road type (non-RCT only)
         const rt = ROAD_TYPES.find((t) => t.id === ro.roadType);
         const oneWay = !!rt && rt.lanesBack === 0;
-        oneWayBox.classList.toggle('rb-hidden', !oneWay);
+        oneWayBox.classList.toggle('rb-hidden', !oneWay || isCurve);
         setActive(dirMap, ro.dir || 'forward');
+        axisBox.classList.toggle('rb-hidden', isCurve);
         setActive(axisChips.map, ro.axis || 'auto');
         trumpetBox.classList.toggle('rb-hidden', !onTrumpet);
+        dirSec.classList.toggle('rb-hidden', isCurve && !onTrumpet);
         const td = onTrumpet && typeof tool.getOptions === 'function' ? tool.getOptions().dir : null;
         setActive(compassBtns, td);
         const onLanes = LANE_TOOLS.includes(tool?.id);

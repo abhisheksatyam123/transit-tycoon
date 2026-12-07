@@ -21,6 +21,8 @@ import { formatMoney } from './currency.js';
 import { bridgeType as bridgeTypeOf } from '../config/bridges.js';
 import { nearestTown } from './state.js';
 import { formatDate } from './date.js';
+import { NATION_BUILDING_BY_ID } from './nationConstruction.js';
+import { DEPOSIT_BY_ID } from './deposits.js';
 
 const KIND_ALIASES = { train: ['engine'], engine: ['engine'], wagon: ['wagon'], road: ['bus', 'truck', 'tram'], bus: ['bus'], truck: ['truck'], aircraft: ['aircraft'], air: ['aircraft'], ship: ['ship'] };
 
@@ -72,6 +74,28 @@ function trackName(tile) {
  * class, airport/dock, clear cost, local authority, height and acceptance.
  * @returns {{tile:object, town?:object, industry?:object, station?:object, depot?:object, lines:string[]}}
  */
+/** Hit-test `state.nationBuildings` and `state.nationConstructionSites` across `[fw, fh]`. */
+function findNationStructureAt(state, x, y) {
+  const matchIn = (list, kind) => {
+    if (!Array.isArray(list)) return null;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item || !Number.isInteger(item.x) || !Number.isInteger(item.y)) continue;
+      const def = item.buildingId ? (NATION_BUILDING_BY_ID[item.buildingId] || null) : null;
+      const fp = Array.isArray(item.footprint) && item.footprint.length >= 2
+        ? item.footprint
+        : (def && Array.isArray(def.footprint) ? def.footprint : [1, 1]);
+      const fw = Math.max(1, fp[0] | 0);
+      const fh = Math.max(1, fp[1] | 0);
+      if (x >= item.x && x < item.x + fw && y >= item.y && y < item.y + fh) {
+        return { item, def, kind };
+      }
+    }
+    return null;
+  };
+  return matchIn(state.nationBuildings, 'nation') || matchIn(state.nationConstructionSites, 'nation_site');
+}
+
 export function tileInfo(state, x, y, clear = null) {
   const tile = state.map.tiles[y * state.map.width + x];
   const out = { tile, lines: [] };
@@ -106,6 +130,94 @@ export function tileInfo(state, x, y, clear = null) {
     out.depot = findDepot(state, b.depotId);
     L.push(`${b.kind === 'rail' ? 'Rail' : 'Road'} depot`);
     if (out.depot && out.depot.builtDate) L.push(`Built: ${formatDate(out.depot.builtDate)}`);
+  }
+  const nationHit = findNationStructureAt(state, x, y);
+  if (nationHit) {
+    const { item, def, kind } = nationHit;
+    out.nationStructure = { id: item.id, kind, buildingId: item.buildingId };
+    const name = def ? def.name : item.buildingId;
+    const era = item.eraId || (def && def.eraId) || 'stone';
+    if (kind === 'nation_site') {
+      L.push(`${name} — Construction Site (Era: ${era})`);
+      const pct = Math.round((Number(item.progress) || 0) * 100);
+      L.push(`Progress: ${pct}% (${item.status || 'awaiting_materials'})`);
+      if (item.required && typeof item.required === 'object') {
+        const mats = Object.entries(item.required)
+          .map(([k, req]) => `${k}: ${item.delivered && item.delivered[k] != null ? item.delivered[k] : 0}/${req}`);
+        if (mats.length) L.push(`Delivered: ${mats.join(', ')}`);
+      }
+    } else {
+      L.push(`${name} (Era: ${era})`);
+      if (def && def.workers > 0) {
+        const staffRec = state.nationPop && state.nationPop.staffingByBuildingId
+          ? state.nationPop.staffingByBuildingId[item.id]
+          : null;
+        if (staffRec) {
+          L.push(`Staffing: ${staffRec.assignedWorkers}/${staffRec.requiredWorkers} (${Math.round((staffRec.staffingRatio || 0) * 100)}%, ${staffRec.educationTier || def.educationTier})`);
+        } else {
+          L.push(`Staffing: 0/${def.workers} (${def.educationTier})`);
+        }
+      } else if (def && def.residents > 0) {
+        L.push(`Housing: ${def.residents} residents`);
+      }
+      if (def && typeof def.powerMW === 'number' && def.powerMW !== 0) {
+        L.push(def.powerMW > 0 ? `Power: +${def.powerMW} MW` : `Power: ${def.powerMW} MW`);
+      }
+      const inEntries = def && def.consumes ? Object.entries(def.consumes).filter(([, v]) => v > 0) : [];
+      const outEntries = def && def.produces ? Object.entries(def.produces).filter(([, v]) => v > 0) : [];
+      if (outEntries.length) {
+        const inStr = inEntries.length ? inEntries.map(([k, v]) => `${v} ${k}`).join(', ') : 'none';
+        const outStr = outEntries.map(([k, v]) => `${v} ${k}`).join(', ');
+        L.push(`Recipe: ${inStr} -> ${outStr}/day`);
+      } else if (inEntries.length) {
+        const inStr = inEntries.map(([k, v]) => `${v} ${k}`).join(', ');
+        L.push(`Consumes: ${inStr}/day`);
+      }
+      if (def && def.waterSupply > 0) {
+        L.push(`Water: +${def.waterSupply} capacity`);
+      }
+      if (def && def.sewageCapacity > 0) {
+        L.push(`Sewage: +${def.sewageCapacity} capacity`);
+      }
+      if (def && def.heatingCapacity > 0) {
+        L.push(`Heating: +${def.heatingCapacity} capacity`);
+      }
+      if (def && def.healthCapacity > 0) {
+        L.push(`Health: +${def.healthCapacity} capacity`);
+      }
+      if (def && def.fireCoverage > 0) {
+        L.push(`Fire coverage: ${def.fireCoverage} citizens`);
+      }
+      if (def && def.marketCoverage > 0) {
+        L.push(`Market coverage: ${def.marketCoverage} citizens`);
+      }
+      if (def && (def.convoyBonus > 0 || def.capacityBonus > 0)) {
+        L.push(`Logistics: +${def.convoyBonus || 0} convoys, +${Math.round((def.capacityBonus || 0) * 100)}% capacity`);
+      }
+      if (def && def.storageBonus > 0) {
+        L.push(`Storage cap: +${def.storageBonus} units`);
+      }
+      if (def && def.fuelSupply > 0) {
+        L.push(`Fuel Depot: ${def.fuelSupply} supply (+${Math.round((def.convoySpeedBonus || 0) * 100)}% convoy speed)`);
+      }
+      if (def && def.customsActive) {
+        L.push(`Customs: auto-export surplus (up to ${formatMoney(def.tradeValuePerDay || 0)}/day)`);
+      }
+      if (def && def.researchPerDay > 0) {
+        const effRp = typeof item.effectiveResearchPerDay === 'number' ? item.effectiveResearchPerDay : def.researchPerDay;
+        L.push(`Research: ${effRp}/${def.researchPerDay} RP/day`);
+      }
+    }
+  }
+  if (tile.deposit && tile.deposit.type) {
+    const depSpec = DEPOSIT_BY_ID[tile.deposit.type];
+    const depName = depSpec ? depSpec.name : tile.deposit.type;
+    const rawRich = tile.deposit.richness;
+    const richPct = typeof rawRich === 'number' && Number.isFinite(rawRich)
+      ? Math.round(rawRich > 1 ? rawRich : rawRich * 100)
+      : 100;
+    out.deposit = tile.deposit;
+    L.push(`Deposit: ${depName} (${richPct}% richness)`);
   }
   // typed player bridge (config/bridges.js): default bridges (no bridgeType) show nothing extra
   if (tile.bridgeType !== undefined) {

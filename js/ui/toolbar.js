@@ -118,7 +118,10 @@ const WINDOW_BUTTONS = [
   ['roadBuilder', 'Road Builder', 'road', ''],
   ['railBuilder', 'Rail Builder', 'rail', ''],
   ['routeWizard', 'New Route', 'vehicles', ''],
-  ['buildingCatalog', 'City Buildings', 'towns', ''],
+  ['nationHub', 'Nation', 'goals', ''],
+  ['nationBuildPalette', 'Blueprints', 'building', ''],
+  ['lightingStudio', 'Atmosphere', 'view', ''],
+  ['buildingCatalog', 'Buildings', 'towns', ''],
   ['metro', 'Metro', 'metro', 'U'],
   ['issues', 'Issues', 'issues', 'G'],
   ['settings', 'Settings', 'settings', ''],
@@ -155,7 +158,7 @@ export function terminalToolShown(state, id) {
   return toolShownForSettings(state, id);
 }
 /** Windows shown as top-level buttons; the rest live in flyout groups. */
-const TOP_WINDOWS = ['vehicles', 'finances', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
+export const TOP_WINDOWS = ['nationHub', 'nationBuildPalette', 'lightingStudio', 'buildingCatalog', 'vehicles', 'finances', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
 
 /**
  * Sections of the mode groups: [heading, member ids]. The flyout shows one column per section;
@@ -297,16 +300,33 @@ export function createToolbar(root, app) {
   });
   const winBtns = TOP_WINDOWS.map((name) => {
     const [, label, ic, key] = /** @type {any} */ (winInfo.get(name));
-    const b = tbButton(ic, label, key ? `${label} (${key})` : label, () => app.open(name));
+    const onClick = name === 'buildingCatalog'
+      ? () => {
+        play('click');
+        if (typeof app.setTool === 'function') app.setTool('cityBuilding');
+        else app.open('buildingCatalog');
+      }
+      : () => app.open(name);
+    const b = tbButton(ic, label, key ? `${label} (${key})` : label, onClick);
     b.dataset.win = name;
     if (key) titled.push([b, label, 'win:' + name]);
     return b;
   });
+  const vehBtn = winBtns.find((b) => b.dataset.win === 'vehicles');
+  const vehBadge = el('span.tb-count-badge', { title: 'Active vehicles' });
+  if (vehBtn) vehBtn.appendChild(vehBadge);
   const issuesBtn = winBtns.find((b) => b.dataset.win === 'issues');
   const badge = el('span.tb-badge', { title: 'Errors + warnings' });
   if (issuesBtn) issuesBtn.appendChild(badge);
   /** Update the Issues badge from the cached diagnostics (at most every 3 s). */
   const updateBadge = () => {
+    if (vehBtn) {
+      const vn = Array.isArray(app.game?.state?.vehicles)
+        ? app.game.state.vehicles.filter((v) => v && v.ownerId == null).length
+        : 0;
+      vehBadge.textContent = vn > 0 ? String(vn) : '';
+      vehBadge.style.display = vn > 0 ? '' : 'none';
+    }
     if (!issuesBtn) return;
     const r = scanIssues(app.game);
     const sum = r.summary;
