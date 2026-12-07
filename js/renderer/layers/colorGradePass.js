@@ -16,7 +16,8 @@ import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 import { drawParallelLightPolePools } from './lightPoles.js';
 
 const HEADLAMP_RGB = [242, 212, 146];
-const TAILLIGHT_RGB = [239, 68, 68];
+const HOUSE_LIGHT_RGB = [246, 196, 112];
+const STATION_LIGHT_RGB = [250, 214, 136];
 const GROUND_VEHICLE_KINDS = new Set(['train', 'road', 'bus', 'truck', 'tram', 'trolley']);
 
 /** Most recent `emissiveStrength` observed from time-of-day grading (null if unset). */
@@ -171,14 +172,17 @@ function resolveVehicleHeading(v) {
 }
 
 function drawRadialLightPool(ctx, cx, cy, radius, rgb, alpha) {
-  const r = Math.max(2, Number(radius) || 0);
+  // Expand envelope with multi-stop falloff so night light diffuses softly across surrounding tiles
+  const r = Math.max(2, Number(radius) || 0) * 1.75;
   const a = clamp01(alpha);
   if (a <= 0.001) return false;
 
   if (typeof ctx.createRadialGradient === 'function') {
-    const grad = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
-    grad.addColorStop(0, rgbaCss(rgb, a));
-    grad.addColorStop(0.45, rgbaCss(rgb, a * 0.42));
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    grad.addColorStop(0, rgbaCss(rgb, a * 0.92));
+    grad.addColorStop(0.22, rgbaCss(rgb, a * 0.54));
+    grad.addColorStop(0.50, rgbaCss(rgb, a * 0.22));
+    grad.addColorStop(0.78, rgbaCss(rgb, a * 0.06));
     grad.addColorStop(1, rgbaCss(rgb, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -313,22 +317,16 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
           const ux = isoX / isoLen;
           const uy = isoY / isoLen;
           const isTrain = v.kind === 'train';
-          const fwdOffset = isTrain ? 14 : 10;
-          const rearOffset = isTrain ? 10 : 7;
-          const fwdRadius = isTrain ? 16 : 12;
-          const fwdAlpha = clamp01(emissiveStrength * (isTrain ? 0.65 : 0.52));
-          const rearRadius = isTrain ? 6 : 4.5;
-          const isBraking = (Number(v.speed) || 0) <= 0.01 || Boolean(v.braking) || v.blockedBy != null;
-          const rearAlpha = clamp01(emissiveStrength * (isBraking ? 0.38 : 0.22));
+          const fwdOffset = isTrain ? 13 : 9;
+          const fwdRadius = isTrain ? 13 : 9;
+          const fwdAlpha = clamp01(emissiveStrength * (isTrain ? 0.36 : 0.26));
 
-          const drewFwd = drawRadialLightPool(ctx, p.x + ux * fwdOffset, p.y - 2 + uy * fwdOffset, fwdRadius, HEADLAMP_RGB, fwdAlpha);
-          const drewRear = drawRadialLightPool(ctx, p.x - ux * rearOffset, p.y - 2 - uy * rearOffset, rearRadius, TAILLIGHT_RGB, rearAlpha);
-          if (drewFwd || drewRear) {
+          if (drawRadialLightPool(ctx, p.x + ux * fwdOffset, p.y - 2 + uy * fwdOffset, fwdRadius, HEADLAMP_RGB, fwdAlpha)) {
             poolsDrawn++;
           }
         } else {
-          const radius = v.kind === 'train' ? 14 : 10;
-          const alpha = clamp01(emissiveStrength * (v.kind === 'train' ? 0.62 : 0.48));
+          const radius = v.kind === 'train' ? 12 : 9;
+          const alpha = clamp01(emissiveStrength * (v.kind === 'train' ? 0.38 : 0.28));
           if (drawRadialLightPool(ctx, p.x, p.y - 2, radius, HEADLAMP_RGB, alpha)) {
             poolsDrawn++;
           }
@@ -338,6 +336,51 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
 
     // 3. Parallel road & rail light poles inside visible range
     poolsDrawn += drawParallelLightPolePools(ctx, map, heights, { x0: bounds.x0, x1: bounds.x1, y0: bounds.y0, y1: bounds.y1, pad: 2 }, emissiveStrength, drawRadialLightPool);
+
+    // 4. Town houses, completed city buildings, stations & depots inside visible range
+    const mapW = Number(map.width) || 0;
+    const mapH = Number(map.height) || 0;
+    const mapTiles = Array.isArray(map.tiles) ? map.tiles : null;
+    if (mapTiles && mapW > 0 && mapH > 0) {
+      const tx0 = Math.max(0, Math.floor(bounds.x0) - 2);
+      const tx1 = Math.min(mapW - 1, Math.ceil(bounds.x1) + 2);
+      const ty0 = Math.max(0, Math.floor(bounds.y0) - 2);
+      const ty1 = Math.min(mapH - 1, Math.ceil(bounds.y1) + 2);
+      for (let y = ty0; y <= ty1; y++) {
+        const row = y * mapW;
+        for (let x = tx0; x <= tx1; x++) {
+          const tile = mapTiles[row + x];
+          const b = tile && tile.building;
+          if (!b) continue;
+          if (b.type === 'house') {
+            const seed = numericSeed(null, x, y);
+            if ((seed & 3) === 0) continue; // natural lit-window variety (~75%)
+            const h = heightAt(heights, map, x, y);
+            const p = tileToScreen(x, y, h);
+            const alpha = clamp01(emissiveStrength * (0.34 + 0.04 * Math.sin(safeTick * 0.11 + seed)));
+            if (drawRadialLightPool(ctx, p.x, p.y - 6, 18, HOUSE_LIGHT_RGB, alpha)) poolsDrawn++;
+          } else if (b.type === 'city' && b.anchor !== false && b.category !== 'park') {
+            if (b.stage !== undefined && b.stage !== 3 && b.stage !== 'complete') continue;
+            const bw = Math.max(1, Math.round(Number(b.w) || 1));
+            const bh = Math.max(1, Math.round(Number(b.h) || 1));
+            const cx = (b.originX !== undefined ? b.originX : x) + (bw - 1) * 0.5;
+            const cy = (b.originY !== undefined ? b.originY : y) + (bh - 1) * 0.5;
+            const h = heightAt(heights, map, cx, cy);
+            const p = tileToScreen(cx, cy, h);
+            const radius = 22 + Math.min(18, (bw + bh) * 3);
+            if (drawRadialLightPool(ctx, p.x, p.y - 8, radius, HOUSE_LIGHT_RGB, clamp01(emissiveStrength * 0.42))) {
+              poolsDrawn++;
+            }
+          } else if (b.type === 'station' || b.type === 'depot') {
+            const h = heightAt(heights, map, x, y);
+            const p = tileToScreen(x, y, h);
+            if (drawRadialLightPool(ctx, p.x, p.y - 5, 20, STATION_LIGHT_RGB, clamp01(emissiveStrength * 0.40))) {
+              poolsDrawn++;
+            }
+          }
+        }
+      }
+    }
   } finally {
     ctx.restore();
   }
@@ -410,8 +453,8 @@ export function drawTimeOfDayColorGrade(ctx, grade, viewport) {
       const dy = Math.sin(keyAngleRad) * halfSpan;
       const keyGrad = ctx.createLinearGradient(cx - dx, cy - dy, cx + dx, cy + dy);
       keyGrad.addColorStop(0, rgbaCss(keyLightRgb, keyAlpha));
-      keyGrad.addColorStop(0.55, rgbaCss(keyLightRgb, keyAlpha * 0.32));
-      keyGrad.addColorStop(1, rgbaCss(keyLightRgb, 0));
+      keyGrad.addColorStop(0.5, rgbaCss(keyLightRgb, keyAlpha * 0.62));
+      keyGrad.addColorStop(1, rgbaCss(keyLightRgb, keyAlpha * 0.22));
       ctx.fillStyle = keyGrad;
     } else {
       ctx.fillStyle = rgbaCss(keyLightRgb, keyAlpha * 0.5);

@@ -562,7 +562,9 @@ export class Renderer {
     const skip = this.debugSkip || null; // perf experiments only: { vehicles, objLive } (set from the console)
     // per-frame telemetry for frontend/perf.js (paint counts from the cached chunk draws)
     this.perfFrame = { screenPx: this.canvas.width * this.canvas.height, zoom: cam.zoom, ground: this.ground.perf ? { ...this.ground.perf, pending: this.ground.pending } : null, obj: objCache.perf || null };
-    const todHour = this.overlay.timeOfDayOverride != null ? this.overlay.timeOfDayOverride : hourFromTick(this.game?.state?.tick || 0);
+    const todHour = this.overlay.timeOfDayOverride != null
+      ? this.overlay.timeOfDayOverride
+      : (hourFromTick(this.game?.state?.tick || 0, 4800) + 8.5) % 24;
     const todGrade = sampleTimeOfDayGrade(todHour);
     this.colorGrade = todGrade;
     const colorGradeOn = this.overlay.colorGradeEnabled !== false;

@@ -119,14 +119,16 @@ function drawNightBuildingLights(ctx, map, heights, range, darkness) {
   }
 }
 
-/** Draw screen-space dawn/dusk amber wash and cool indigo night tint. */
+/** Draw screen-space sunrise orange, sunset red-pink, and cool indigo night tint. */
 function drawAmbientLightingTint(ctx, tod, vpW, vpH) {
   if (tod.phase === 'dawn' || tod.phase === 'dusk') {
     const center = tod.phase === 'dawn' ? 6.25 : 18.75;
     const dist = Math.abs(tod.hour - center) / 1.25;
     const warmStrength = Math.max(0, 1 - dist);
-    const amberAlpha = +(0.05 + warmStrength * 0.11).toFixed(4);
-    ctx.fillStyle = `rgba(255, 162, 72, ${amberAlpha})`;
+    const alpha = +(0.08 + warmStrength * 0.14).toFixed(4);
+    ctx.fillStyle = tod.phase === 'dawn'
+      ? `rgba(255, 146, 52, ${alpha})`
+      : `rgba(244, 88, 124, ${alpha})`;
     ctx.fillRect(0, 0, vpW, vpH);
   }
 

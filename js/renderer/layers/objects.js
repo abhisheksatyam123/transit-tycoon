@@ -713,25 +713,29 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     const ux = isoX / len, uy = isoY / len;
     lightBasis = { ux, uy, nx: -uy, ny: ux };
 
-    // Pure code-generated forward headlight cone (iso-projected along heading)
-    if (seg._run && speed > 0) {
+    // Soft fading forward headlight beam (dusk/night only, iso-projected along heading)
+    if (seg._run && speed > 0 && emissive !== null && emissive > 0.15) {
       const isRail = seg.part === 'loco' || seg.part === 'railcar';
       const isLoco = seg.part === 'loco';
-      const coneAlpha = emissive !== null
-        ? (isLoco ? 0.06 + 0.18 * emissive : 0.20 * emissive)
-        : (isLoco ? 0.22 : 0.18);
+      const coneAlpha = isLoco ? 0.22 * emissive : 0.18 * emissive;
       if (coneAlpha > 0.01) {
-        const ox = sx + ux * (isRail ? 10 : 7);
-        const oy = sy + uy * (isRail ? 10 : 7) - (isRail ? 3 : 2);
-        const reach = isRail ? 22 : 16;
-        const spread = isRail ? 6.5 : 5.0;
+        const ox = sx + ux * (isRail ? 9 : 6);
+        const oy = sy + uy * (isRail ? 9 : 6) - (isRail ? 3 : 2);
+        const reach = isRail ? 20 : 14;
+        const spread = isRail ? 5.5 : 4.2;
         const ex = ox + ux * reach, ey = oy + uy * reach;
         const isMaglev = isLoco && v.modelId && /maglev/i.test(v.modelId);
-        const alphaStr = coneAlpha.toFixed(3);
+        const rgbStr = isMaglev ? '56, 189, 248' : '255, 240, 196';
         ctx.save();
-        ctx.fillStyle = isMaglev
-          ? `rgba(56, 189, 248, ${alphaStr})`
-          : `rgba(254, 243, 199, ${alphaStr})`;
+        if (typeof ctx.createLinearGradient === 'function') {
+          const grad = ctx.createLinearGradient(ox, oy, ex, ey);
+          grad.addColorStop(0, `rgba(${rgbStr}, ${coneAlpha.toFixed(3)})`);
+          grad.addColorStop(0.55, `rgba(${rgbStr}, ${(coneAlpha * 0.35).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = `rgba(${rgbStr}, ${(coneAlpha * 0.55).toFixed(3)})`;
+        }
         ctx.beginPath();
         ctx.moveTo(ox, oy);
         ctx.lineTo(ex + lightBasis.nx * spread, ey + lightBasis.ny * spread);
@@ -739,7 +743,7 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
         ctx.closePath();
         ctx.fill();
         if (isMaglev) {
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.28)';
+          ctx.fillStyle = `rgba(56, 189, 248, ${(0.22 * emissive).toFixed(3)})`;
           ctx.beginPath();
           ctx.ellipse(sx, sy + 1, 12, 5, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -749,31 +753,25 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     }
   }
   if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
-  // Crisp rear red taillights & brighter brake lights when stopped/braking
+  // Subtle micro brake lights tucked at the rear bumper only when braking/stopped at night
   if (lightBasis && seg._info && (seg._run || seg._info.state === 'running' || seg._info.state === 'loading')) {
     const v = seg._info;
     const speed = Number(v.speed) || 0;
     const isBraking = speed <= 0.01 || Boolean(v.braking) || v.blockedBy != null || decelerating;
-    if (isBraking || emissive === null || emissive > 0.05) {
+    if (isBraking && emissive !== null && emissive > 0.25) {
       const isRail = seg.part === 'loco' || seg.part === 'railcar';
-      const rearDist = isRail ? 10 : 7;
-      const sep = isRail ? 2.4 : 2.0;
+      const rearDist = isRail ? 7 : 5;
+      const sep = isRail ? 2.0 : 1.7;
       const rx = sx - lightBasis.ux * rearDist;
-      const ry = sy - lightBasis.uy * rearDist - 2;
-      const glowAlpha = isBraking ? 0.72 : (emissive === null ? 0.35 : 0.42 * Math.max(0.25, emissive));
-      const glowR = isBraking ? 3.2 : 2.1;
-      const coreR = isBraking ? 1.5 : 1.0;
+      const ry = sy - lightBasis.uy * rearDist - 1.5;
+      const alpha = Math.min(0.45, 0.45 * emissive);
       ctx.save();
+      ctx.fillStyle = `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
       for (const side of [-1, 1]) {
         const lx = rx + lightBasis.nx * sep * side;
         const ly = ry + lightBasis.ny * sep * side;
-        ctx.fillStyle = `rgba(239, 68, 68, ${glowAlpha.toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(lx, ly, glowR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = isBraking ? '#ff4d4d' : '#ef4444';
-        ctx.beginPath();
-        ctx.arc(lx, ly, coreR, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 1.0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
