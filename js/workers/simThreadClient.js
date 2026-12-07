@@ -96,6 +96,8 @@ export function createSimThreadClient(opts = {}) {
   let latestSnapshot = null;
   /** @type {object | null} */
   let latestRawSnapshot = null;
+  /** @type {{ segments: Float32Array, segmentCount: number } | null} */
+  let latestSegments = null;
 
   let totalFrames = 0;
   let lastStepMs = 0;
@@ -241,6 +243,17 @@ export function createSimThreadClient(opts = {}) {
     return { snapshot, unpackMs, snapBytes };
   }
 
+  function cacheSegments(response) {
+    if (response && response.segments instanceof Float32Array) {
+      latestSegments = {
+        segments: response.segments,
+        segmentCount: Number(response.segmentCount) || 0,
+      };
+      return latestSegments;
+    }
+    return null;
+  }
+
   async function init(initOpts = {}) {
     terminated = false;
     rejectAllPending(new Error('Simulation thread client re-initializing'));
@@ -263,13 +276,19 @@ export function createSimThreadClient(opts = {}) {
     return { snapshot, rawSnapshot, mode };
   }
 
-  async function step(ticks = 1) {
+  async function step(ticks = 1, stepOpts = null) {
     if (!initialized && !terminated) {
       throw new Error('Simulation client is not initialized; call init() first');
     }
-    const { response, postMs } = await sendRequest('step', { ticks });
+    const req = { ticks };
+    if (stepOpts && stepOpts.includeSegments) {
+      req.includeSegments = true;
+      if (stepOpts.cull) req.cull = stepOpts.cull;
+    }
+    const { response, postMs } = await sendRequest('step', req);
     const rawSnapshot = response.snapshot;
     const { snapshot, unpackMs, snapBytes } = cacheAndUnpack(rawSnapshot);
+    const segs = cacheSegments(response);
 
     const stepMs = typeof response.stepMs === 'number' ? response.stepMs : 0;
     const mainBlockMs = postMs + unpackMs;
@@ -278,9 +297,17 @@ export function createSimThreadClient(opts = {}) {
     lastStepMs = stepMs;
     lastMainBlockMs = mainBlockMs;
     totalMainBlockMs += mainBlockMs;
-    lastSnapBytes = snapBytes;
+    lastSnapBytes = snapBytes + (segs ? segs.segments.byteLength : 0);
 
-    return { snapshot, stepMs, mainBlockMs, snapBytes };
+    return {
+      snapshot,
+      segments: segs ? segs.segments : null,
+      segmentCount: segs ? segs.segmentCount : 0,
+      money: response.money,
+      stepMs,
+      mainBlockMs,
+      snapBytes: lastSnapBytes,
+    };
   }
 
   async function sendCommand(name, args = []) {
@@ -295,14 +322,45 @@ export function createSimThreadClient(opts = {}) {
     return { result: response.result, snapshot };
   }
 
-  async function getSnapshot() {
+  async function getSnapshot(snapOpts = null) {
     if (!initialized && !terminated) {
       throw new Error('Simulation client is not initialized; call init() first');
     }
-    const { response } = await sendRequest('get_snapshot', {});
+    const req = {};
+    if (snapOpts && snapOpts.includeSegments) {
+      req.includeSegments = true;
+      if (snapOpts.cull) req.cull = snapOpts.cull;
+    }
+    const { response } = await sendRequest('get_snapshot', req);
     const rawSnapshot = response.snapshot;
     const { snapshot } = cacheAndUnpack(rawSnapshot);
+    cacheSegments(response);
     return snapshot;
+  }
+
+  function getLatestSegments() {
+    return latestSegments;
+  }
+
+  async function serialize() {
+    if (!initialized && !terminated) {
+      throw new Error('Simulation client is not initialized; call init() first');
+    }
+    const { response } = await sendRequest('serialize', {});
+    return response.json;
+  }
+
+  async function load(json) {
+    terminated = false;
+    rejectAllPending(new Error('Simulation thread client loading save'));
+    if (!worker && !syncHandler) {
+      setupTransport();
+    }
+    const { response } = await sendRequest('load', { json });
+    const rawSnapshot = response.snapshot;
+    const { snapshot } = cacheAndUnpack(rawSnapshot);
+    initialized = true;
+    return { snapshot, rawSnapshot, mode };
   }
 
   function getMetrics() {
@@ -338,6 +396,7 @@ export function createSimThreadClient(opts = {}) {
 
     latestSnapshot = null;
     latestRawSnapshot = null;
+    latestSegments = null;
   }
 
   return {
@@ -345,6 +404,9 @@ export function createSimThreadClient(opts = {}) {
     step,
     sendCommand,
     getSnapshot,
+    getLatestSegments,
+    serialize,
+    load,
     getMetrics,
     terminate,
   };

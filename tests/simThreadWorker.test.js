@@ -274,4 +274,53 @@ describe('createSimThreadHandler persistent worker host', () => {
     expect(badCmd.ok).toBe(false);
     expect(badCmd.error).toContain('Unsupported simulation command');
   });
+
+  test('executes allowlisted Game build/undo commands and supports serialize / load round-trip', () => {
+    const handler = createSimThreadHandler();
+    const initRes = handler.handleMessage({
+      id: 1,
+      type: 'init',
+      payload: { seed: 9, width: 32, height: 32 },
+    });
+    expect(initRes.ok).toBe(true);
+
+    const g = handler.getGame();
+    // Ensure a clear grass stretch for a road build command
+    for (let x = 10; x <= 14; x++) {
+      const t = g.state.map.tiles[10 * 32 + x];
+      t.terrain = 'grass';
+      t.height = 1;
+      t.road = 0;
+      t.rail = 0;
+      t.building = null;
+      t.trees = 0;
+    }
+
+    const buildRes = handler.handleMessage({
+      id: 2,
+      type: 'cmd',
+      payload: { name: 'buildRoad', args: [10, 10, 14, 10] },
+    });
+    expect(buildRes.ok).toBe(true);
+    expect(buildRes.result.ok).toBe(true);
+    expect(g.state.map.tiles[10 * 32 + 12].road).toBeGreaterThan(0);
+
+    const serRes = handler.handleMessage({ id: 3, type: 'serialize', payload: {} });
+    expect(serRes.ok).toBe(true);
+    expect(typeof serRes.json).toBe('string');
+
+    const undoRes = handler.handleMessage({
+      id: 4,
+      type: 'cmd',
+      payload: { name: 'undoLastBuild', args: [] },
+    });
+    expect(undoRes.ok).toBe(true);
+    expect(undoRes.result.ok).toBe(true);
+    expect(g.state.map.tiles[10 * 32 + 12].road).toBe(0);
+
+    // Reload from serialized snapshot restores the built road inside the worker
+    const loadRes = handler.handleMessage({ id: 5, type: 'load', payload: { json: serRes.json } });
+    expect(loadRes.ok).toBe(true);
+    expect(handler.getGame().state.map.tiles[10 * 32 + 12].road).toBeGreaterThan(0);
+  });
 });

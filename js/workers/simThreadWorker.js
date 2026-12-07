@@ -12,10 +12,28 @@
  * Safe to import in normal Node/browser main-thread contexts without side effects.
  */
 import { Game } from '../simulation/game.js';
-import { packRenderSnapshot } from './simSnapshot.js';
+import { packRenderSnapshot, packSegmentSnapshot } from './simSnapshot.js';
 
 const MAX_STEP_TICKS = 60;
 const MIN_STEP_TICKS = 1;
+
+/** Allowlisted public `Game` mutation/build/order commands runnable inside the Sim Worker. */
+const ALLOWED_GAME_COMMANDS = new Set([
+  'buildRail', 'buildRailPath', 'buildTwinRailPath',
+  'buildRoad', 'buildRoadPath', 'buildRoadGrid',
+  'buildTunnel', 'buildRoadTunnel', 'buildRoadBridge', 'buildLandBridge', 'buildViaduct', 'buildTram',
+  'placeRctPiece', 'undoRctPiece', 'pasteBlueprint',
+  'demolish', 'convertRail', 'convertRoad',
+  'buildSignal', 'buildSignalRun', 'buildSignalSection', 'toggleOneWay', 'cycleSignalType', 'flipSignal', 'removeSignal', 'convertSignal',
+  'terraform', 'water', 'foundTown', 'fundIndustry', 'buildHQ', 'buildObject',
+  'buildRailStation', 'buildRoadStop', 'buildDepot', 'buildAirport', 'buildDock', 'buildShipDepot',
+  'buyVehicle', 'startVehicle', 'stopVehicle', 'sellVehicle', 'setOrders', 'modifyOrder', 'skipToOrder', 'sendToDepot',
+  'placeCityBuilding', 'demolishCityBuilding', 'paintZoneRect', 'undoLastBuild',
+  'upgradeHighway', 'buildRoundabout', 'buildInterchange', 'buildRoundaboutSized', 'buildSpiralRoundabout',
+  'buildCloverleafInterchange', 'buildTrumpetInterchange', 'adjustRoadLanes', 'addRoadLane', 'removeRoadLane',
+  'setIntersectionControl', 'configureTrafficLight', 'syncTrafficLightCorridor', 'setKeepClear', 'setTurnRestriction',
+  'selectResearch', 'unlockTech', 'autoSpaceLine', 'autoSpaceAllBunchedLines',
+]);
 
 function nowMs() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -100,9 +118,29 @@ export function createSimThreadHandler() {
         activeGame.state.speed = speed;
         return { ok: true, speed };
       }
-      default:
+      default: {
+        if (ALLOWED_GAME_COMMANDS.has(cmdName) && typeof activeGame[cmdName] === 'function') {
+          return activeGame[cmdName](...(args || []));
+        }
         throw new Error(`Unsupported simulation command: ${String(cmdName)}`);
+      }
     }
+  }
+
+  function buildSnapshotReply(activeGame, reqPayload) {
+    const { snapshot, transfer } = packRenderSnapshot(activeGame.state);
+    const money = activeGame.state?.company?.money;
+    if (reqPayload && reqPayload.includeSegments) {
+      const seg = packSegmentSnapshot(activeGame, reqPayload.cull || null);
+      return {
+        snapshot,
+        segments: seg.segments,
+        segmentCount: seg.segmentCount,
+        money,
+        transfer: [...transfer, ...seg.transfer],
+      };
+    }
+    return { snapshot, money, transfer };
   }
 
   function handleMessage(msg) {
@@ -145,20 +183,32 @@ export function createSimThreadHandler() {
             activeGame.step();
           }
           const stepMs = nowMs() - t0;
-          const { snapshot, transfer } = packRenderSnapshot(activeGame.state);
-          return { id, ok: true, snapshot, transfer, stepMs };
+          return { id, ok: true, stepMs, ...buildSnapshotReply(activeGame, payload) };
         }
 
         case 'cmd': {
           const activeGame = requireGame();
           const result = dispatchCommand(activeGame, payload);
-          const { snapshot, transfer } = packRenderSnapshot(activeGame.state);
-          return { id, ok: true, result, snapshot, transfer };
+          return { id, ok: true, result, ...buildSnapshotReply(activeGame, payload) };
         }
 
         case 'get_snapshot': {
           const activeGame = requireGame();
-          const { snapshot, transfer } = packRenderSnapshot(activeGame.state);
+          return { id, ok: true, ...buildSnapshotReply(activeGame, payload) };
+        }
+
+        case 'serialize': {
+          const activeGame = requireGame();
+          return { id, ok: true, json: activeGame.serialize(), transfer: [] };
+        }
+
+        case 'load': {
+          const rawJson = payload && (payload.json !== undefined ? payload.json : payload.state);
+          if (rawJson === undefined || rawJson === null) {
+            throw new Error('Missing save payload for load');
+          }
+          game = Game.deserialize(rawJson);
+          const { snapshot, transfer } = packRenderSnapshot(game.state);
           return { id, ok: true, snapshot, transfer };
         }
 

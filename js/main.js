@@ -231,7 +231,7 @@ async function main() {
   renderer.resize();
   const minimap = new Minimap(/** @type {HTMLCanvasElement} */ ($('minimap')), renderer);
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });
-  app.simPool = createSimWorkerPool();
+  app.simPool = createSimWorkerPool({ workerCount: 2 });
   addTelemetrySource('simPool', () => app.simPool && app.simPool.getStats()); // worker pool panel data, in telemetry
   addTelemetrySource('vehicles', () => {
     const st = app.game && app.game.state;

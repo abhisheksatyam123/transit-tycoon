@@ -337,3 +337,153 @@ export function unpackRenderSnapshot(snapshot) {
     hud,
   };
 }
+
+/** Float32Array stride per render segment: [vid, partCode, x, y, dir, angOrNaN, fill, flags]. */
+export const SNAPSHOT_SEGMENT_STRIDE = 8;
+
+export const SEGMENT_PART_TO_CODE = Object.freeze({
+  loco: 1,
+  wagon: 2,
+  bus: 3,
+  truck: 4,
+  trolley: 5,
+  tram: 6,
+  ship: 7,
+  aircraft: 8,
+  railcar: 9,
+});
+
+export const CODE_TO_SEGMENT_PART = Object.freeze({
+  1: 'loco',
+  2: 'wagon',
+  3: 'bus',
+  4: 'truck',
+  5: 'trolley',
+  6: 'tram',
+  7: 'ship',
+  8: 'aircraft',
+  9: 'railcar',
+});
+
+/**
+ * Pack visible vehicle render segments from a live `Game` into a flat `Float32Array`
+ * for zero-copy transfer to the render thread.
+ *
+ * @param {object} game `Game` instance exposing `state` and `getVehicleSegments(v)`
+ * @param {{x0:number,x1:number,y0:number,y1:number}|null} [cullBounds=null]
+ * @returns {{ segments: Float32Array, segmentCount: number, transfer: ArrayBuffer[] }}
+ */
+export function packSegmentSnapshot(game, cullBounds = null) {
+  const s = game && game.state;
+  const list = s && Array.isArray(s.vehicles) ? s.vehicles : [];
+  if (!list.length || typeof game.getVehicleSegments !== 'function') {
+    const empty = new Float32Array(0);
+    return { segments: empty, segmentCount: 0, transfer: [empty.buffer] };
+  }
+
+  let cap = Math.max(64, list.length * 2);
+  let buf = new Float32Array(cap * SNAPSHOT_SEGMENT_STRIDE);
+  let count = 0;
+
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (!v || v.state === 'depot') continue;
+    if (
+      cullBounds &&
+      v.kind !== 'aircraft' &&
+      (v.tx < cullBounds.x0 || v.tx > cullBounds.x1 || v.ty < cullBounds.y0 || v.ty > cullBounds.y1)
+    ) {
+      continue;
+    }
+
+    let segs;
+    try {
+      segs = game.getVehicleSegments(v);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(segs) || !segs.length) continue;
+
+    const vid = parseNumericId(v.id, i);
+    const runningBit = v.state === 'running' ? 1 : 0;
+
+    for (let j = 0; j < segs.length; j++) {
+      const seg = segs[j];
+      if (!seg) continue;
+      if (count >= cap) {
+        cap *= 2;
+        const grown = new Float32Array(cap * SNAPSHOT_SEGMENT_STRIDE);
+        grown.set(buf);
+        buf = grown;
+      }
+
+      const base = count * SNAPSHOT_SEGMENT_STRIDE;
+      const hasAng = typeof seg.ang === 'number' && Number.isFinite(seg.ang);
+      const loadedBit = seg.loaded ? 2 : 0;
+      const hasAngBit = hasAng ? 4 : 0;
+      const articVal = seg.artic ? (Math.trunc(seg.artic) & 0x0f) : 0;
+      const isArticBit = seg.artic ? 8 : 0;
+      const flags = runningBit | loadedBit | hasAngBit | isArticBit | (articVal << 4);
+      const fill = seg.fill !== undefined ? toFiniteNumber(seg.fill, 0) : (seg.loaded ? 1 : 0);
+
+      buf[base + 0] = vid;
+      buf[base + 1] = SEGMENT_PART_TO_CODE[seg.part] || 0;
+      buf[base + 2] = toFiniteNumber(seg.x, 0);
+      buf[base + 3] = toFiniteNumber(seg.y, 0);
+      buf[base + 4] = encodeDirection(seg.dir);
+      buf[base + 5] = hasAng ? seg.ang : (seg.part === 'aircraft' ? toFiniteNumber(seg.alt, toFiniteNumber(v.alt, 0)) : Number.NaN);
+      buf[base + 6] = fill;
+      buf[base + 7] = flags;
+      count++;
+    }
+  }
+
+  const segments = count === cap ? buf : buf.slice(0, count * SNAPSHOT_SEGMENT_STRIDE);
+  return {
+    segments,
+    segmentCount: count,
+    transfer: [segments.buffer],
+  };
+}
+
+/**
+ * Unpack a flat segment `Float32Array` back into lightweight render segment objects.
+ *
+ * @param {Float32Array} segments
+ * @param {number} [segmentCount]
+ * @returns {Array<object>}
+ */
+export function unpackSegmentSnapshot(segments, segmentCount) {
+  if (!segments || typeof segments.length !== 'number') return [];
+  const total = Number.isInteger(segmentCount)
+    ? Math.min(segmentCount, Math.floor(segments.length / SNAPSHOT_SEGMENT_STRIDE))
+    : Math.floor(segments.length / SNAPSHOT_SEGMENT_STRIDE);
+  const out = new Array(total);
+  for (let i = 0; i < total; i++) {
+    const base = i * SNAPSHOT_SEGMENT_STRIDE;
+    const partCode = Math.trunc(segments[base + 1]);
+    const part = CODE_TO_SEGMENT_PART[partCode] || 'unknown';
+    const flags = Math.trunc(segments[base + 7]);
+    const running = (flags & 1) !== 0;
+    const loaded = (flags & 2) !== 0;
+    const hasAng = (flags & 4) !== 0;
+    const isArtic = (flags & 8) !== 0;
+    const artic = isArtic ? ((flags >> 4) & 0x0f) : 0;
+    const val5 = segments[base + 5];
+    out[i] = {
+      vid: Math.trunc(segments[base + 0]),
+      part,
+      partCode,
+      x: segments[base + 2],
+      y: segments[base + 3],
+      dir: Math.trunc(segments[base + 4]),
+      ang: hasAng ? val5 : undefined,
+      alt: part === 'aircraft' && !hasAng && Number.isFinite(val5) ? val5 : undefined,
+      fill: segments[base + 6],
+      loaded,
+      running,
+      artic,
+    };
+  }
+  return out;
+}
