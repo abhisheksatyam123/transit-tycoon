@@ -646,6 +646,8 @@ export function resolveRoadSegmentPose(map, seg) {
 }
 
 export function drawSegment(ctx, seg, sx, sy, selected) {
+  const origSeg = seg;
+  origSeg._headlight = null;
   const fill = seg.fill !== undefined ? seg.fill : seg.loaded ? 1 : 0;
   const map = getPoseMap();
   const kind = seg.part === 'loco' || seg.part === 'wagon' ? 'rail' : 'road';
@@ -712,44 +714,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     const len = Math.hypot(isoX, isoY) || 1;
     const ux = isoX / len, uy = isoY / len;
     lightBasis = { ux, uy, nx: -uy, ny: ux };
-
-    // Soft fading forward headlight beam (dusk/night only, iso-projected along heading)
-    if (seg._run && speed > 0 && emissive !== null && emissive > 0.15) {
-      const isRail = seg.part === 'loco' || seg.part === 'railcar';
-      const isLoco = seg.part === 'loco';
-      const coneAlpha = isLoco ? 0.22 * emissive : 0.18 * emissive;
-      if (coneAlpha > 0.01) {
-        const ox = sx + ux * (isRail ? 9 : 6);
-        const oy = sy + uy * (isRail ? 9 : 6) - (isRail ? 3 : 2);
-        const reach = isRail ? 20 : 14;
-        const spread = isRail ? 5.5 : 4.2;
-        const ex = ox + ux * reach, ey = oy + uy * reach;
-        const isMaglev = isLoco && v.modelId && /maglev/i.test(v.modelId);
-        const rgbStr = isMaglev ? '56, 189, 248' : '255, 240, 196';
-        ctx.save();
-        if (typeof ctx.createLinearGradient === 'function') {
-          const grad = ctx.createLinearGradient(ox, oy, ex, ey);
-          grad.addColorStop(0, `rgba(${rgbStr}, ${coneAlpha.toFixed(3)})`);
-          grad.addColorStop(0.55, `rgba(${rgbStr}, ${(coneAlpha * 0.35).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${rgbStr}, 0)`);
-          ctx.fillStyle = grad;
-        } else {
-          ctx.fillStyle = `rgba(${rgbStr}, ${(coneAlpha * 0.55).toFixed(3)})`;
-        }
-        ctx.beginPath();
-        ctx.moveTo(ox, oy);
-        ctx.lineTo(ex + lightBasis.nx * spread, ey + lightBasis.ny * spread);
-        ctx.lineTo(ex - lightBasis.nx * spread, ey - lightBasis.ny * spread);
-        ctx.closePath();
-        ctx.fill();
-        if (isMaglev) {
-          ctx.fillStyle = `rgba(56, 189, 248, ${(0.22 * emissive).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.ellipse(sx, sy + 1, 12, 5, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
+    if (origSeg._run && speed > 0) {
+      const isTrain = seg.part === 'loco' || seg.part === 'railcar';
+      const isMaglev = seg.part === 'loco' && Boolean(v.modelId && /maglev/i.test(v.modelId));
+      origSeg._headlight = { sx, sy, ux, uy, isTrain, isMaglev };
     }
   }
   if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
@@ -758,20 +726,20 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     const v = seg._info;
     const speed = Number(v.speed) || 0;
     const isBraking = speed <= 0.01 || Boolean(v.braking) || v.blockedBy != null || decelerating;
-    if (isBraking && emissive !== null && emissive > 0.25) {
+    if (isBraking && emissive !== null && emissive > 0.35) {
       const isRail = seg.part === 'loco' || seg.part === 'railcar';
       const rearDist = isRail ? 7 : 5;
       const sep = isRail ? 2.0 : 1.7;
       const rx = sx - lightBasis.ux * rearDist;
       const ry = sy - lightBasis.uy * rearDist - 1.5;
-      const alpha = Math.min(0.45, 0.45 * emissive);
+      const alpha = Math.min(0.35, 0.35 * emissive);
       ctx.save();
       ctx.fillStyle = `rgba(239, 68, 68, ${alpha.toFixed(3)})`;
       for (const side of [-1, 1]) {
         const lx = rx + lightBasis.nx * sep * side;
         const ly = ry + lightBasis.ny * sep * side;
         ctx.beginPath();
-        ctx.arc(lx, ly, 1.0, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 0.9, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();

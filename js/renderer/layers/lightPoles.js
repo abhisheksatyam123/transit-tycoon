@@ -382,8 +382,8 @@ export function drawParallelLightPolePools(ctx, map, heights, range, emissiveStr
   const y0 = Math.max(0, Math.floor(Number.isFinite(ry0) ? ry0 : 0) - pad);
   const y1 = Math.min(H - 1, Math.ceil(Number.isFinite(ry1) ? ry1 : H - 1) + pad);
 
-  const haloAlpha = clamp01(strength * 0.56);
-  const spillAlpha = clamp01(strength * 0.34);
+  const haloAlpha = clamp01(strength * 0.28);
+  const spillAlpha = clamp01(strength * 0.16);
   let poolsDrawn = 0;
 
   for (let y = y0; y <= y1; y++) {

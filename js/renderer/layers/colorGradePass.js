@@ -16,6 +16,7 @@ import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 import { drawParallelLightPolePools } from './lightPoles.js';
 
 const HEADLAMP_RGB = [242, 212, 146];
+const MAGLEV_BEAM_RGB = [125, 211, 252];
 const HOUSE_LIGHT_RGB = [246, 196, 112];
 const STATION_LIGHT_RGB = [250, 214, 136];
 const GROUND_VEHICLE_KINDS = new Set(['train', 'road', 'bus', 'truck', 'tram', 'trolley']);
@@ -172,17 +173,16 @@ function resolveVehicleHeading(v) {
 }
 
 function drawRadialLightPool(ctx, cx, cy, radius, rgb, alpha) {
-  // Expand envelope with multi-stop falloff so night light diffuses softly across surrounding tiles
-  const r = Math.max(2, Number(radius) || 0) * 1.75;
+  // Subtle diffused bloom: soft falloff so overlapping night lights never blow out to white
+  const r = Math.max(2, Number(radius) || 0) * 1.25;
   const a = clamp01(alpha);
   if (a <= 0.001) return false;
 
   if (typeof ctx.createRadialGradient === 'function') {
     const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    grad.addColorStop(0, rgbaCss(rgb, a * 0.92));
-    grad.addColorStop(0.22, rgbaCss(rgb, a * 0.54));
-    grad.addColorStop(0.50, rgbaCss(rgb, a * 0.22));
-    grad.addColorStop(0.78, rgbaCss(rgb, a * 0.06));
+    grad.addColorStop(0, rgbaCss(rgb, a * 0.38));
+    grad.addColorStop(0.28, rgbaCss(rgb, a * 0.20));
+    grad.addColorStop(0.60, rgbaCss(rgb, a * 0.07));
     grad.addColorStop(1, rgbaCss(rgb, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -193,14 +193,60 @@ function drawRadialLightPool(ctx, cx, cy, radius, rgb, alpha) {
 
   // Fallback for minimal mock contexts without createRadialGradient:
   // two layered translucent arcs (outer halo + warm core).
-  ctx.fillStyle = rgbaCss(rgb, a * 0.35);
+  ctx.fillStyle = rgbaCss(rgb, a * 0.18);
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = rgbaCss(rgb, a * 0.72);
+  ctx.fillStyle = rgbaCss(rgb, a * 0.34);
   ctx.beginPath();
   ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2);
+  ctx.fill();
+  return true;
+}
+
+/**
+ * Project a subtle, feathered headlight cone from the front of a vehicle onto the road or track.
+ */
+function drawHeadlightConePool(ctx, sx, sy, ux, uy, isTrain, rgb, alpha) {
+  const a = clamp01(alpha);
+  if (a <= 0.001) return false;
+
+  const nx = -uy;
+  const ny = ux;
+  const fwdStart = isTrain ? 8 : 5.5;
+  const reach = isTrain ? 34 : 24;
+  const w0 = isTrain ? 2.2 : 1.5;
+  const w1 = isTrain ? 10.5 : 7.2;
+
+  const ox = sx + ux * fwdStart;
+  const oy = sy - 1.5 + uy * fwdStart;
+  const ex = ox + ux * reach;
+  const ey = oy + uy * reach;
+  const tipX = ox + ux * (reach * 1.12);
+  const tipY = oy + uy * (reach * 1.12);
+
+  if (typeof ctx.createLinearGradient === 'function') {
+    const grad = ctx.createLinearGradient(ox, oy, tipX, tipY);
+    grad.addColorStop(0, rgbaCss(rgb, a * 0.56));
+    grad.addColorStop(0.35, rgbaCss(rgb, a * 0.28));
+    grad.addColorStop(0.72, rgbaCss(rgb, a * 0.09));
+    grad.addColorStop(1, rgbaCss(rgb, 0));
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = rgbaCss(rgb, a * 0.24);
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(ox + nx * w0, oy + ny * w0);
+  ctx.lineTo(ex + nx * w1, ey + ny * w1);
+  if (typeof ctx.quadraticCurveTo === 'function') {
+    ctx.quadraticCurveTo(tipX, tipY, ex - nx * w1, ey - ny * w1);
+  } else {
+    ctx.lineTo(ex - nx * w1, ey - ny * w1);
+  }
+  ctx.lineTo(ox - nx * w0, oy - ny * w0);
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.fill();
   return true;
 }
@@ -218,6 +264,15 @@ function drawRadialLightPool(ctx, cx, cy, radius, rgb, alpha) {
  * @param {number} [tick=0]
  * @returns {{poolsDrawn:number}}
  */
+export function nightEmissiveFactor(hour) {
+  if (hour === undefined || hour === null || !Number.isFinite(Number(hour))) return 1;
+  const h = ((Number(hour) % 24) + 24) % 24;
+  if (h >= 5.5 && h <= 18.5) return 0;
+  if (h > 4.5 && h < 5.5) return 5.5 - h;
+  if (h > 18.5 && h < 19.5) return h - 18.5;
+  return 1;
+}
+
 export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmissiveProfileFn, tick = 0, opts = null) {
   if (grade && grade.emissiveStrength !== undefined && Number.isFinite(Number(grade.emissiveStrength))) {
     lastEmissiveStrength = clamp01(grade.emissiveStrength);
@@ -226,7 +281,11 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
     return { poolsDrawn: 0 };
   }
 
-  const emissiveStrength = clamp01(grade.emissiveStrength);
+  const nightFactor = nightEmissiveFactor(grade.hour);
+  const emissiveStrength = clamp01(Number(grade.emissiveStrength) * nightFactor);
+  if (!(emissiveStrength > 0.05)) {
+    return { poolsDrawn: 0 };
+  }
   const map = state.map;
   const bounds = resolveRange(range, map);
   const safeTick = Number.isFinite(Number(tick)) ? Number(tick) : 0;
@@ -269,9 +328,9 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
         const flickerAmp = Number.isFinite(Number(profile.flicker)) ? Number(profile.flicker) : 0;
         const seed = numericSeed(b.id, bx, by);
         const flickerMult = 1 + Math.sin(safeTick * 0.23 + seed) * flickerAmp;
-        const alpha = clamp01(emissiveStrength * Number(profile.intensity) * flickerMult);
+        const alpha = clamp01(emissiveStrength * Number(profile.intensity) * flickerMult * 0.42);
         const spanScale = 1 + ((fw + fh) * 0.5 - 1) * 0.25;
-        const radius = Number(profile.radius) * spanScale;
+        const radius = Number(profile.radius) * spanScale * 0.85;
 
         if (drawRadialLightPool(ctx, p.x, p.y - 6, radius, profile.colorRgb, alpha)) {
           poolsDrawn++;
@@ -279,56 +338,69 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
       }
     }
 
-    // 2. Active running trains and road vehicles inside visible range (±2 tile culling padding)
-    const vehicles = state.vehicles;
-    if (Array.isArray(vehicles)) {
-      const vPadX0 = bounds.x0 - 2;
-      const vPadX1 = bounds.x1 + 2;
-      const vPadY0 = bounds.y0 - 2;
-      const vPadY1 = bounds.y1 + 2;
-      const mapW = Number(map.width) || 0;
-      const mapH = Number(map.height) || 0;
-      const mapTiles = Array.isArray(map.tiles) ? map.tiles : null;
-      const metroOverlay = Boolean(opts && opts.metroOverlay);
-      for (let i = 0; i < vehicles.length; i++) {
-        const v = vehicles[i];
-        if (!isRunningGroundVehicle(v)) continue;
-        const vx = Number.isFinite(Number(v.x)) ? Number(v.x) : Number(v.tx);
-        const vy = Number.isFinite(Number(v.y)) ? Number(v.y) : Number(v.ty);
-        if (!Number.isFinite(vx) || !Number.isFinite(vy)) continue;
-        if (vx < vPadX0 || vx > vPadX1 || vy < vPadY0 || vy > vPadY1) continue;
-        if (mapTiles && mapW > 0 && mapH > 0) {
-          const tx = Math.round(vx);
-          const ty = Math.round(vy);
-          if (tx >= 0 && ty >= 0 && tx < mapW && ty < mapH) {
-            const tile = mapTiles[ty * mapW + tx];
-            if (tile && tile.tunnel && !(metroOverlay && v.metroLine)) continue;
-          }
+    // 2. Active running trains and road vehicles inside visible range (headlight cones onto road/track)
+    const leadSegments = opts && Array.isArray(opts.leadSegments) ? opts.leadSegments : null;
+    if (leadSegments) {
+      for (let i = 0; i < leadSegments.length; i++) {
+        const ls = leadSegments[i];
+        if (!ls) continue;
+        const beamRgb = ls.isMaglev ? MAGLEV_BEAM_RGB : HEADLAMP_RGB;
+        const coneAlpha = clamp01(emissiveStrength * (ls.isTrain ? 0.52 : 0.40));
+        if (drawHeadlightConePool(ctx, ls.sx, ls.sy, ls.ux, ls.uy, ls.isTrain, beamRgb, coneAlpha)) {
+          poolsDrawn++;
         }
-
-        const layer = v.kind === 'train' ? 'rail' : (v.kind ? 'road' : null);
-        const h = heightAt(heights, map, vx, vy, layer);
-        const p = tileToScreen(vx, vy, h);
-        const heading = resolveVehicleHeading(v);
-        if (heading) {
-          const isoX = (heading.fx - heading.fy) * HALF_W;
-          const isoY = (heading.fx + heading.fy) * HALF_H;
-          const isoLen = Math.hypot(isoX, isoY) || 1;
-          const ux = isoX / isoLen;
-          const uy = isoY / isoLen;
-          const isTrain = v.kind === 'train';
-          const fwdOffset = isTrain ? 13 : 9;
-          const fwdRadius = isTrain ? 13 : 9;
-          const fwdAlpha = clamp01(emissiveStrength * (isTrain ? 0.36 : 0.26));
-
-          if (drawRadialLightPool(ctx, p.x + ux * fwdOffset, p.y - 2 + uy * fwdOffset, fwdRadius, HEADLAMP_RGB, fwdAlpha)) {
-            poolsDrawn++;
+      }
+    } else {
+      const vehicles = state.vehicles;
+      if (Array.isArray(vehicles)) {
+        const vPadX0 = bounds.x0 - 2;
+        const vPadX1 = bounds.x1 + 2;
+        const vPadY0 = bounds.y0 - 2;
+        const vPadY1 = bounds.y1 + 2;
+        const mapW = Number(map.width) || 0;
+        const mapH = Number(map.height) || 0;
+        const mapTiles = Array.isArray(map.tiles) ? map.tiles : null;
+        const metroOverlay = Boolean(opts && opts.metroOverlay);
+        for (let i = 0; i < vehicles.length; i++) {
+          const v = vehicles[i];
+          if (!isRunningGroundVehicle(v)) continue;
+          const vx = Number.isFinite(Number(v.x)) ? Number(v.x) : Number(v.tx);
+          const vy = Number.isFinite(Number(v.y)) ? Number(v.y) : Number(v.ty);
+          if (!Number.isFinite(vx) || !Number.isFinite(vy)) continue;
+          if (vx < vPadX0 || vx > vPadX1 || vy < vPadY0 || vy > vPadY1) continue;
+          if (mapTiles && mapW > 0 && mapH > 0) {
+            const tx = Math.round(vx);
+            const ty = Math.round(vy);
+            if (tx >= 0 && ty >= 0 && tx < mapW && ty < mapH) {
+              const tile = mapTiles[ty * mapW + tx];
+              if (tile && tile.tunnel && !(metroOverlay && v.metroLine)) continue;
+            }
           }
-        } else {
-          const radius = v.kind === 'train' ? 12 : 9;
-          const alpha = clamp01(emissiveStrength * (v.kind === 'train' ? 0.38 : 0.28));
-          if (drawRadialLightPool(ctx, p.x, p.y - 2, radius, HEADLAMP_RGB, alpha)) {
-            poolsDrawn++;
+
+          const layer = v.kind === 'train' ? 'rail' : (v.kind ? 'road' : null);
+          const h = heightAt(heights, map, vx, vy, layer);
+          const p = tileToScreen(vx, vy, h);
+          const heading = resolveVehicleHeading(v);
+          if (heading) {
+            const isoX = (heading.fx - heading.fy) * HALF_W;
+            const isoY = (heading.fx + heading.fy) * HALF_H;
+            const isoLen = Math.hypot(isoX, isoY) || 1;
+            const ux = isoX / isoLen;
+            const uy = isoY / isoLen;
+            const isTrain = v.kind === 'train';
+            const isMaglev = isTrain && v.modelId && /maglev/i.test(v.modelId);
+            const beamRgb = isMaglev ? MAGLEV_BEAM_RGB : HEADLAMP_RGB;
+            const coneAlpha = clamp01(emissiveStrength * (isTrain ? 0.52 : 0.40));
+
+            if (drawHeadlightConePool(ctx, p.x, p.y, ux, uy, isTrain, beamRgb, coneAlpha)) {
+              poolsDrawn++;
+            }
+          } else {
+            const radius = v.kind === 'train' ? 11 : 8;
+            const alpha = clamp01(emissiveStrength * (v.kind === 'train' ? 0.32 : 0.24));
+            if (drawRadialLightPool(ctx, p.x, p.y - 2, radius, HEADLAMP_RGB, alpha)) {
+              poolsDrawn++;
+            }
           }
         }
       }
@@ -354,11 +426,11 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
           if (!b) continue;
           if (b.type === 'house') {
             const seed = numericSeed(null, x, y);
-            if ((seed & 3) === 0) continue; // natural lit-window variety (~75%)
+            if ((seed % 3) !== 0) continue; // subtle neighborhood light variety (~33%)
             const h = heightAt(heights, map, x, y);
             const p = tileToScreen(x, y, h);
-            const alpha = clamp01(emissiveStrength * (0.34 + 0.04 * Math.sin(safeTick * 0.11 + seed)));
-            if (drawRadialLightPool(ctx, p.x, p.y - 6, 18, HOUSE_LIGHT_RGB, alpha)) poolsDrawn++;
+            const alpha = clamp01(emissiveStrength * (0.14 + 0.02 * Math.sin(safeTick * 0.11 + seed)));
+            if (drawRadialLightPool(ctx, p.x, p.y - 6, 13, HOUSE_LIGHT_RGB, alpha)) poolsDrawn++;
           } else if (b.type === 'city' && b.anchor !== false && b.category !== 'park') {
             if (b.stage !== undefined && b.stage !== 3 && b.stage !== 'complete') continue;
             const bw = Math.max(1, Math.round(Number(b.w) || 1));
@@ -367,14 +439,14 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
             const cy = (b.originY !== undefined ? b.originY : y) + (bh - 1) * 0.5;
             const h = heightAt(heights, map, cx, cy);
             const p = tileToScreen(cx, cy, h);
-            const radius = 22 + Math.min(18, (bw + bh) * 3);
-            if (drawRadialLightPool(ctx, p.x, p.y - 8, radius, HOUSE_LIGHT_RGB, clamp01(emissiveStrength * 0.42))) {
+            const radius = 16 + Math.min(12, (bw + bh) * 2);
+            if (drawRadialLightPool(ctx, p.x, p.y - 8, radius, HOUSE_LIGHT_RGB, clamp01(emissiveStrength * 0.18))) {
               poolsDrawn++;
             }
           } else if (b.type === 'station' || b.type === 'depot') {
             const h = heightAt(heights, map, x, y);
             const p = tileToScreen(x, y, h);
-            if (drawRadialLightPool(ctx, p.x, p.y - 5, 20, STATION_LIGHT_RGB, clamp01(emissiveStrength * 0.40))) {
+            if (drawRadialLightPool(ctx, p.x, p.y - 5, 15, STATION_LIGHT_RGB, clamp01(emissiveStrength * 0.20))) {
               poolsDrawn++;
             }
           }

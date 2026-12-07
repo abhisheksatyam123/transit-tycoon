@@ -2,7 +2,9 @@ import { describe, test, expect } from 'bun:test';
 import {
   drawWarmEmissivePools,
   drawTimeOfDayColorGrade,
+  nightEmissiveFactor,
 } from '../js/renderer/layers/colorGradePass.js';
+import { sampleTimeOfDayGrade } from '../js/renderer/timeOfDayGrade.js';
 
 /**
  * Lightweight recording Canvas 2D mock context.
@@ -40,6 +42,18 @@ function createRecordingCtx({ withGradients = true } = {}) {
     },
     beginPath() {
       ops.push({ op: 'beginPath' });
+    },
+    moveTo(x, y) {
+      ops.push({ op: 'moveTo', x, y });
+    },
+    lineTo(x, y) {
+      ops.push({ op: 'lineTo', x, y });
+    },
+    quadraticCurveTo(cpx, cpy, x, y) {
+      ops.push({ op: 'quadraticCurveTo', cpx, cpy, x, y });
+    },
+    closePath() {
+      ops.push({ op: 'closePath' });
     },
     arc(x, y, r, s, e) {
       ops.push({ op: 'arc', x, y, r, s, e, gco: this.globalCompositeOperation, fillStyle: this.fillStyle });
@@ -240,5 +254,52 @@ describe('drawWarmEmissivePools', () => {
 
     expect(stopA).toBe(stopB);
     expect(stopA).not.toBe(stopC);
+  });
+
+  test('emits pools only at night (zero pools during dawn, morning, midday, and golden hour sunset)', () => {
+    const state = makeState();
+    const range = { x0: 0, x1: 12, y0: 0, y1: 12 };
+
+    for (const hour of [5.5, 9.0, 13.0, 17.5, 18.5]) {
+      expect(nightEmissiveFactor(hour)).toBe(0);
+      const ctx = createRecordingCtx({ withGradients: true });
+      const grade = sampleTimeOfDayGrade(hour);
+      const res = drawWarmEmissivePools(ctx, state, null, range, grade, mockProfileFn, 10);
+      expect(res.poolsDrawn).toBe(0);
+    }
+
+    for (const hour of [20.0, 0.0, 2.0]) {
+      expect(nightEmissiveFactor(hour)).toBe(1);
+      const ctx = createRecordingCtx({ withGradients: true });
+      const grade = sampleTimeOfDayGrade(hour);
+      const res = drawWarmEmissivePools(ctx, state, null, range, grade, mockProfileFn, 10);
+      expect(res.poolsDrawn).toBeGreaterThan(0);
+    }
+  });
+
+  test('draws directional linear-gradient headlight cones onto road/track from leadSegments at night', () => {
+    const state = {
+      map: { width: 16, height: 16, tiles: new Array(256).fill({ height: 0 }) },
+      nationBuildings: [],
+      vehicles: [],
+    };
+    const range = { x0: 0, x1: 15, y0: 0, y1: 15 };
+    const ctx = createRecordingCtx({ withGradients: true });
+    const res = drawWarmEmissivePools(ctx, state, null, range, NIGHT_GRADE, mockProfileFn, 10, {
+      leadSegments: [
+        { sx: 100, sy: 100, ux: 0.89, uy: 0.45, isTrain: false, isMaglev: false },
+        { sx: 160, sy: 120, ux: -0.89, uy: 0.45, isTrain: true, isMaglev: false },
+      ],
+    });
+
+    expect(res).toEqual({ poolsDrawn: 2 });
+    const fills = ctx.ops.filter((o) => o.op === 'fill');
+    expect(fills.length).toBe(2);
+    for (const f of fills) {
+      expect(f.gco).toBe('lighter');
+      expect(f.fillStyle.type).toBe('linear');
+    }
+    expect(ctx.ops.filter((o) => o.op === 'moveTo').length).toBe(2);
+    expect(ctx.ops.filter((o) => o.op === 'arc').length).toBe(0);
   });
 });

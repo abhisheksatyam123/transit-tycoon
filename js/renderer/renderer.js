@@ -32,7 +32,7 @@ import { drawModernConstructionSite } from './nationArtModern.js';
 import { createNationSpriteCache } from './nationSpriteCache.js';
 import { createNationSpatialIndex, getNationLodTier, drawStrategicLodBuilding } from './nationSpatialLod.js';
 import { hourFromTick, sampleTimeOfDayGrade, getBuildingEmissiveProfile } from './timeOfDayGrade.js';
-import { drawWarmEmissivePools, drawTimeOfDayColorGrade } from './layers/colorGradePass.js';
+import { drawWarmEmissivePools, drawTimeOfDayColorGrade, nightEmissiveFactor } from './layers/colorGradePass.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
 import { drawPreviewGhost } from './layers/buildGhost.js';
 import { createOverlayState, drawOverlays, drawUnderlays, tileDiamond, drawLabel, FloatingTexts } from './layers/overlays.js';
@@ -488,6 +488,8 @@ export class Renderer {
     const nationExtraFront = this._nationExtraFront;
     nationExtraFront.clear();
     const nationForeground = [];
+    const headlightSegs = this._headlightSegs || (this._headlightSegs = []);
+    headlightSegs.length = 0;
     const nationBuildings = state.nationBuildings;
     const nationSites = state.nationConstructionSites;
     const hasNationEntities =
@@ -568,7 +570,7 @@ export class Renderer {
     const todGrade = sampleTimeOfDayGrade(todHour);
     this.colorGrade = todGrade;
     const colorGradeOn = this.overlay.colorGradeEnabled !== false;
-    const segEmissiveStrength = colorGradeOn ? (todGrade.emissiveStrength || 0) : 0;
+    const segEmissiveStrength = colorGradeOn ? ((todGrade.emissiveStrength || 0) * nightEmissiveFactor(todHour)) : 0;
     const drawNationEntry = ({ it, obj, bid, fw, fh }) => {
       const cx = it.x + (fw - 1) * 0.5;
       const cy = it.y + (fh - 1) * 0.5;
@@ -622,6 +624,7 @@ export class Renderer {
           lc.segs++;
           s._emissiveStrength = segEmissiveStrength;
           drawSegment(ctx, s, p.x, p.y, s._vid === selV);
+          if (s._headlight) headlightSegs.push(s._headlight);
           const scr = cam.worldToScreen(p.x, p.y - 6);
           this.pushSegScreen(scr.x, scr.y, s._vid);
           this.vfx.segment(this.smoke, s, p.x, p.y, smokeOn);
@@ -709,7 +712,7 @@ export class Renderer {
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       drawTimeOfDayColorGrade(ctx, todGrade, { width: this.canvas.width / this.dpr, height: this.canvas.height / this.dpr });
       ctx.setTransform(z, 0, 0, z, (cam.viewW / 2 - cam.x * cam.zoom) * this.dpr, (cam.viewH / 2 - cam.y * cam.zoom) * this.dpr);
-      drawWarmEmissivePools(ctx, this.game?.state, this.heights, range, todGrade, getBuildingEmissiveProfile, this.game?.state?.tick || 0, { metroOverlay: !!this.showMetro });
+      drawWarmEmissivePools(ctx, this.game?.state, this.heights, range, todGrade, getBuildingEmissiveProfile, this.game?.state?.tick || 0, { metroOverlay: !!this.showMetro, leadSegments: headlightSegs });
     }
     // aircraft: above the map pass and ground emissive pools (shadow on the ground, body lifted by altitude)
     if (this.airSegs.length) {
