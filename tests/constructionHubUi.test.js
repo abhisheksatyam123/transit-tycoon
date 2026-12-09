@@ -87,5 +87,5 @@ describe('construction hub talks to the active tool', () => {
     expect(spot).not.toBeNull();
     tool.down(spot);
     expect(g.state.cityBuildings.at(-1).buildingId).toBe('clinic');
-  });
+  }, 20000); // ~1 s alone; dynamic UI import + placement scan exceeds the 5 s default under full-suite load
 });

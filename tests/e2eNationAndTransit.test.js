@@ -339,7 +339,7 @@ describe('E2E Multi-System Integration: Nation Mode, Twin Rail, Collisions, & 24
       10,
     );
     expect(nightColor.applied).toBe(true);
-    expect(nightColor.layers).toBe(4);
+    expect(nightColor.layers).toBe(5); // 4 split-tone + nocturnal lunar sheen (bf331fe)
     expect(nightPools.poolsDrawn).toBeGreaterThan(0);
     expect(nightCtx.saveCount).toBe(nightCtx.restoreCount);
   });

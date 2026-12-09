@@ -12,7 +12,7 @@ import { listModels } from '../js/simulation/queries.js';
 import { purchasable } from '../js/simulation/vehicles.js';
 
 /** Minimal state stub sufficient for listModels() era and optIn checks. */
-function makeState(year, { tramTrack = false } = {}) {
+function makeState(year, { tramTrack = false, trk = 0 } = {}) {
   return {
     date: { year, month: 1, day: 1 },
     inflation: { prices: 1, revenue: 1 },
@@ -23,7 +23,7 @@ function makeState(year, { tramTrack = false } = {}) {
       width: 2,
       height: 2,
       tiles: [
-        { tram: tramTrack ? 5 : 0 },
+        { tram: tramTrack ? 5 : 0, trk },
         {},
         {},
         {},
@@ -76,7 +76,12 @@ describe('Round 29 Track A — expanded player vehicle catalog', () => {
         assert.equal(m.capacity, 0, `${m.id} engine capacity is 0`);
         assert.ok(m.power > 0, `${m.id} engine power > 0`);
         assert.ok(m.weight > 0, `${m.id} engine weight > 0`);
-        assert.equal(m.railType, undefined, `${m.id} does not alter railType model count`);
+        // 9b90aef: monorail/maglev engines carry the track type they need (railType 2/3); others carry none
+        if (m.optIn === 'mono' || m.optIn === 'maglev') {
+          assert.ok([2, 3].includes(m.railType), `${m.id} railType is monorail(2) or maglev(3)`);
+        } else {
+          assert.equal(m.railType, undefined, `${m.id} has no railType`);
+        }
       } else {
         assert.ok(m.capacity > 0, `${m.id} capacity > 0`);
         assert.ok(Array.isArray(m.cargos) && m.cargos.length > 0, `${m.id} has cargos array`);
@@ -156,9 +161,13 @@ describe('Round 29 Track A — expanded player vehicle catalog', () => {
     assert.ok(!engines1995.has('eng_maglev_x'), 'eng_maglev_x not available before 2024');
 
     const engines2025 = new Set(listModels(makeState(2025), 'engine').map((m) => m.id));
-    for (const id of ['eng_shinkansen', 'eng_heavy_freight', 'eng_maglev_x']) {
+    for (const id of ['eng_shinkansen', 'eng_heavy_freight']) {
       assert.ok(engines2025.has(id), `2025 rail depot includes ${id}`);
     }
+    // eng_maglev_x is optIn 'maglev' (9b90aef): only listed once maglev track (trk 3) exists on the map
+    assert.ok(!engines2025.has('eng_maglev_x'), 'eng_maglev_x hidden without maglev track');
+    const engines2025Maglev = new Set(listModels(makeState(2025, { trk: 3 }), 'engine').map((m) => m.id));
+    assert.ok(engines2025Maglev.has('eng_maglev_x'), '2025 rail depot includes eng_maglev_x with maglev track');
 
     // Ships in 2000
     const ships2000 = new Set(listModels(makeState(2000), 'ship').map((m) => m.id));

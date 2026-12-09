@@ -98,7 +98,16 @@ describe('H1 pillars under elevated deck tiles (straight pack path, curve/fallba
     try { return fn(); } finally { packState.pack = prev; }
   }
   const deck = (h, extra = {}) => ({ rail: 10, bridgeDeck: h, playerBridge: 1, ...extra });
-  const piers = (ctx) => ctx.calls.filter((c) => c[0] === 'rect');
+  // drawPillarColumn (f37dfb0) paints each column as ~9 rects (contact shadow, cap, shaft, footing, plinth).
+  // The shaft body is the only tall (h > 1) rect of width pw = 4.4 (the 0.65px stripe is excluded), one per column.
+  const piers = (ctx) => ctx.calls.filter((c) => c[0] === 'rect' && Math.abs(c[3] - 4.4) < 1e-9 && c[4] > 1);
+  // Full vertical extent of the column owning `shaft` (rects whose centre is within 3px of the shaft centre).
+  // top = cap top (deck underside); bottom = lowest footing/contact rect (ground, within 2.5px).
+  const columnExtent = (ctx, shaft) => {
+    const cx = shaft[1] + shaft[3] / 2;
+    const rs = ctx.calls.filter((c) => c[0] === 'rect' && Math.abs(c[1] + c[3] / 2 - cx) <= 3);
+    return { cx, top: Math.min(...rs.map((c) => c[2])), bottom: Math.max(...rs.map((c) => c[2] + c[4])) };
+  };
 
   test('pillarColumn: top at deck underside, bottom == ground y at its (ox, oy)', () => {
     const sx = 100, sy = 100;
@@ -123,11 +132,13 @@ describe('H1 pillars under elevated deck tiles (straight pack path, curve/fallba
         expect(drawDeckBack(ctx, deck(1, { rail: mask }), 100, 100, [0, 0, 0, 0])).toBe(true);
         const r = piers(ctx);
         expect(r.length).toBe(2);
-        r.forEach(([, x, y, , h], i) => {
+        r.forEach((shaft, i) => {
           const [ox, oy] = expected[i];
-          expect(x + 1.5).toBeCloseTo(100 + ox, 9);
-          expect(y).toBeCloseTo(100 + oy - HEIGHT_STEP, 9); // deck underside
-          expect(y + h).toBeCloseTo(100 + oy, 9); // ground y at its (ox, oy)
+          const e = columnExtent(ctx, shaft);
+          expect(e.cx).toBeCloseTo(100 + ox, 9);
+          expect(e.top).toBeCloseTo(100 + oy - HEIGHT_STEP, 9); // deck underside
+          expect(e.bottom).toBeGreaterThanOrEqual(100 + oy); // reaches ground y at its (ox, oy)
+          expect(e.bottom - (100 + oy)).toBeLessThanOrEqual(2.5); // footing/contact overhang only
         });
       }
     });
@@ -144,15 +155,20 @@ describe('H1 pillars under elevated deck tiles (straight pack path, curve/fallba
       const gNW = groundHAt(corners, 0, 0.75) * HEIGHT_STEP;
       const gSE = groundHAt(corners, 1, 0.75) * HEIGHT_STEP;
       expect(gSE).toBeLessThan(gNW);
-      expect(r[0][2] + r[0][4]).toBeCloseTo(100 - 4 - gNW, 9);
-      expect(r[1][2] + r[1][4]).toBeCloseTo(100 + 12 - gSE, 9);
+      const eNW = columnExtent(ctx, r[0]);
+      const eSE = columnExtent(ctx, r[1]);
+      expect(eNW.bottom - (100 - 4 - gNW)).toBeGreaterThanOrEqual(0);
+      expect(eNW.bottom - (100 - 4 - gNW)).toBeLessThanOrEqual(2.5);
+      expect(eSE.bottom - (100 + 12 - gSE)).toBeGreaterThanOrEqual(0);
+      expect(eSE.bottom - (100 + 12 - gSE)).toBeLessThanOrEqual(2.5);
     });
   });
   test('a deck two levels above ground emits taller piers than one level', () => {
     withPack(() => {
       const a = recorder(); drawDeckBack(a, deck(1), 100, 100, [0, 0, 0, 0]);
       const b = recorder(); drawDeckBack(b, deck(2), 100, 100, [0, 0, 0, 0]);
-      expect(piers(b)[0][4]).toBeGreaterThan(piers(a)[0][4]);
+      const hA = columnExtent(a, piers(a)[0]); const hB = columnExtent(b, piers(b)[0]);
+      expect(hB.bottom - hB.top).toBeGreaterThan(hA.bottom - hA.top);
     });
   });
   test('draw order: every column is painted before the deck surface, and its top is at deck underside', () => {
@@ -163,13 +179,13 @@ describe('H1 pillars under elevated deck tiles (straight pack path, curve/fallba
         const ctx = recorder();
         drawDeckBack(ctx, deck(h), sx, sy, [0, 0, 0, 0]);
         const trackIdx = ctx.calls.findIndex((c) => c[0] === 'img' && c[1] === 0); // track sprite (2494 -> src x 0)
-        const cols = ctx.calls.map((c, i) => [c, i]).filter(([c]) => c[0] === 'rect');
+        const shafts = piers(ctx);
         expect(trackIdx).toBeGreaterThanOrEqual(0);
-        expect(cols.length).toBe(2);
-        cols.forEach(([c, i], idx) => {
+        expect(shafts.length).toBe(2);
+        shafts.forEach((shaft, idx) => {
+          const i = ctx.calls.indexOf(shaft);
           expect(i).toBeLessThan(trackIdx); // painted before the deck surface
-          const [, , y] = c;
-          expect(y).toBeCloseTo(sy + oyAt[idx] - h * HEIGHT_STEP, 9);
+          expect(columnExtent(ctx, shaft).top).toBeCloseTo(sy + oyAt[idx] - h * HEIGHT_STEP, 9);
         });
       }
     });

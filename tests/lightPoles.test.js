@@ -415,9 +415,11 @@ describe('drawParallelLightPole & drawParallelLightPolePools', () => {
         return true;
       },
     );
-    expect(pools).toBe(4);
-    expect(emitted.filter((e) => e.radius === 10).length).toBe(2);
-    expect(emitted.filter((e) => e.radius === 17).length).toBe(2);
+    // Per lantern arm: halo (r 11.5) + ground spill (r 22) + asphalt core (r 9, strength > 0.2) = 3 pools; 2 arms on a median pole.
+    expect(pools).toBe(6);
+    expect(emitted.filter((e) => e.radius === 11.5).length).toBe(2);
+    expect(emitted.filter((e) => e.radius === 22).length).toBe(2);
+    expect(emitted.filter((e) => e.radius === 9).length).toBe(2);
   });
 
   test('drawParallelLightPolePools emits warm halos and ground spill pools when emissiveStrength > 0.05', () => {
@@ -426,7 +428,7 @@ describe('drawParallelLightPole & drawParallelLightPolePools', () => {
       setTile(map, x, 4, { rail: AXIS_BITS.x });
       setTile(map, x, 5, { rail: AXIS_BITS.x });
     }
-    // Visible poles: (2,4), (4,4) on north shoulder; (3,5), (5,5) on south shoulder -> 4 poles -> 8 pools
+    // Visible poles: (2,4), (4,4) on north shoulder; (3,5), (5,5) on south shoulder -> 4 poles x 3 pools = 12
     const ctx = createRecordingCtx();
     const emitted = [];
     const mockDrawRadial = (c, cx, cy, radius, rgb, alpha) => {
@@ -437,9 +439,10 @@ describe('drawParallelLightPole & drawParallelLightPolePools', () => {
     expect(drawParallelLightPolePools(ctx, map, null, { x0: 0, x1: 9, y0: 0, y1: 9 }, 0.02, mockDrawRadial)).toBe(0);
 
     const count = drawParallelLightPolePools(ctx, map, null, { x0: 0, x1: 9, y0: 0, y1: 9 }, 0.9, mockDrawRadial);
-    expect(count).toBe(8);
-    expect(emitted.filter((e) => e.radius === 10 && e.rgb[0] === 245 && e.rgb[1] === 212 && e.rgb[2] === 162).length).toBe(4);
-    expect(emitted.filter((e) => e.radius === 17 && e.rgb[0] === 224 && e.rgb[1] === 161 && e.rgb[2] === 43).length).toBe(4);
+    expect(count).toBe(12);
+    expect(emitted.filter((e) => e.radius === 11.5 && e.rgb[0] === 245 && e.rgb[1] === 212 && e.rgb[2] === 162).length).toBe(4);
+    expect(emitted.filter((e) => e.radius === 22 && e.rgb[0] === 224 && e.rgb[1] === 161 && e.rgb[2] === 43).length).toBe(4);
+    expect(emitted.filter((e) => e.radius === 9 && e.rgb[0] === 255 && e.rgb[1] === 232 && e.rgb[2] === 180).length).toBe(4);
   });
 
   test('colorGradePass drawWarmEmissivePools includes parallel light pole pools with lighter blending', () => {
@@ -452,12 +455,12 @@ describe('drawParallelLightPole & drawParallelLightPolePools', () => {
     const ctx = createRecordingCtx();
 
     const res = drawWarmEmissivePools(ctx, state, null, { x0: 0, x1: 9, y0: 0, y1: 9 }, { emissiveStrength: 1.0 }, null, 0);
-    // (2,4) and (3,5) -> 2 poles * 2 pools = 4 pools
-    expect(res).toEqual({ poolsDrawn: 4 });
+    // (2,4) and (3,5) -> 2 poles * 3 pools (halo, spill, core) = 6 pools
+    expect(res).toEqual({ poolsDrawn: 6 });
     expect(ctx.saveCount).toBe(1);
     expect(ctx.restoreCount).toBe(1);
     const fills = ctx.ops.filter((o) => o.op === 'fill');
-    expect(fills.length).toBe(4);
+    expect(fills.length).toBe(6);
     for (const f of fills) {
       expect(f.gco).toBe('lighter');
     }

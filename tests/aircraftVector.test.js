@@ -14,6 +14,7 @@ function stubCanvas() {
     beginPath() {}, closePath() {},
     moveTo(x, y) { pts.push([x, y]); }, lineTo(x, y) { pts.push([x, y]); },
     fill() { fills++; }, stroke() { strokes++; },
+    fillRect(x, y, w, h) { fills++; pts.push([x, y], [x + w, y + h]); },
   };
   return { width: 0, height: 0, getContext: () => ctx };
 }

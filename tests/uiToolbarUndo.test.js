@@ -242,7 +242,8 @@ function makeMockApp() {
   const undoBtn = findAll(root, (n) => n.tagName === 'BUTTON' && n.dataset.action === 'undo')[0];
   assert.ok(undoBtn, 'Toolbar should render a top-level Undo button');
   assert.ok(undoBtn.textContent.includes('Undo'), 'Undo button should display Undo label');
-  assert.ok(undoBtn.textContent.includes('↩'), 'Undo button should include ↩ symbol');
+  // The undo icon is an inline SVG (toolbar.js makeUndoSvg), not a text glyph.
+  assert.ok(findAll(undoBtn, (n) => String(n.tagName).toLowerCase() === 'svg')[0], 'Undo button should include an SVG undo icon');
   const badge = findAll(undoBtn, (n) => n.classList.contains('tb-undo-badge'))[0];
   assert.ok(badge, 'Undo button should include a count badge');
 

@@ -352,7 +352,8 @@ describe('Wave 24 Supply Chains & Cargo Transfer Core', () => {
     expect(st.accepts.IORE).toBe(true);
 
     const res = onStationSupplyDelivery(state, st, 'IORE', 10);
-    expect(res.credited).toBeGreaterThan(0);
+    expect(res.credited).toBe(true); // boolean contract (supplyFreightBridge.js onStationSupplyDelivery)
+    expect(res.amount).toBeGreaterThan(0);
     expect(mill.storage?.iron_ore).toBeGreaterThan(0);
   });
 

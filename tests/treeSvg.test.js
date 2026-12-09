@@ -2,12 +2,13 @@ import { test, expect, describe } from 'bun:test';
 import {
   treeScene, treeSceneSvg, treeSvgReady, treeStyle, setTreeStyle, vectorTreeSprite,
   drawVectorTrees, clearTreeSprites, treeKindFor, forestPlan,
-  TREE_W, TREE_H, TREE_AX, TREE_AY, LEAF,
+  TREE_W, TREE_H, TREE_AX, TREE_AY, LEAF, SEASON_LEAF,
 } from '../js/renderer/svg/infrastructure/treeSvg.js';
 import { treeSlots } from '../js/renderer/pack/trees.js';
 import { setSpriteLod } from '../js/renderer/sprites/canvas.js';
 
-const KINDS = ['broadleaf', 'conifer', 'palm', 'cactus', 'toy'];
+// All kinds treeSvg renders (birch/poplar added with the temperate species table, TEMPERATE_KINDS).
+const KINDS = ['broadleaf', 'conifer', 'birch', 'poplar', 'palm', 'cactus', 'toy'];
 
 describe('SVG tree art', () => {
   test('scene generation is deterministic per kind/variant/snow', () => {
@@ -48,7 +49,9 @@ describe('SVG tree art', () => {
     expect(plain.length).toBe(0);
     expect(snow.length).toBeGreaterThanOrEqual(3);
     const fills = treeScene('broadleaf', 0).items.map((i) => i.fill).filter(Boolean);
-    expect(LEAF.some((c) => fills.includes(c))).toBe(true);
+    // Temperate broadleaf uses the seasonal green palettes (SEASON_LEAF) with the base LEAF family as the fallback.
+    const greenFamily = [...LEAF, ...Object.values(SEASON_LEAF).flat()];
+    expect(greenFamily.some((c) => fills.includes(c))).toBe(true);
   });
 
   test('standalone SVG export has sprite-space viewBox and paths', () => {

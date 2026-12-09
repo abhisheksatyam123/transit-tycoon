@@ -65,7 +65,8 @@ describe('supplyIndustrySvg: valid SVG output & geometry', () => {
       for (const it of scene.items) {
         expect(typeof it.d).toBe('string');
         expect(it.d.startsWith('M')).toBe(true);
-        expect(it.d.endsWith('Z') || /L/.test(it.d)).toBe(true);
+        // closed polygon, line segment, or curve segment (small rivet/smoke marks are open quadratic strokes)
+        expect(it.d.endsWith('Z') || /[LQCAHV]/.test(it.d)).toBe(true);
         expect(it.fill || it.stroke).toBeTruthy();
         expect(it.d).not.toMatch(/NaN|Infinity|undefined/);
         if (it.m) expect(it.m.every(Number.isFinite)).toBe(true);

@@ -127,24 +127,27 @@ function mockProfileFn(bid) {
 }
 
 describe('drawTimeOfDayColorGrade', () => {
-  test('applies all 4 split-tone layers with multiply/soft-light blend modes (no source-over haze) and balanced save/restore', () => {
+  test('applies 4 split-tone layers + nocturnal lunar sheen (5 at emissive 1.0) with multiply/soft-light blend modes (no source-over haze) and balanced save/restore', () => {
     const ctx = createRecordingCtx({ withGradients: true });
     const res = drawTimeOfDayColorGrade(ctx, NIGHT_GRADE, { width: 1280, height: 720 });
 
-    expect(res).toEqual({ applied: true, layers: 4 });
+    // Night (emissive > 0.45, not overcast, not horizon) adds the Wave 38 lunar rim-light sheen layer (bf331fe).
+    expect(res).toEqual({ applied: true, layers: 5 });
     expect(ctx.saveCount).toBe(1);
     expect(ctx.restoreCount).toBe(1);
     expect(ctx.globalCompositeOperation).toBe('source-over');
     expect(ctx.globalAlpha).toBe(1);
 
     const rects = ctx.ops.filter((o) => o.op === 'fillRect');
-    expect(rects.length).toBe(4);
+    expect(rects.length).toBe(5);
     expect(rects[0].gco).toBe('multiply');
     expect(rects[1].gco).toBe('soft-light');
     expect(rects[1].fillStyle.type).toBe('linear');
     expect(rects[2].gco).toBe('soft-light');
-    expect(rects[3].gco).toBe('multiply');
-    expect(rects[3].fillStyle.type).toBe('radial');
+    expect(rects[2].fillStyle.type).toBe('linear'); // lunar rim-light sheen
+    expect(rects[3].gco).toBe('soft-light'); // neutral wash
+    expect(rects[4].gco).toBe('multiply');
+    expect(rects[4].fillStyle.type).toBe('radial');
 
     // Never use milky source-over washes that lift dark asphalt into grey/purple
     for (const r of rects) {
@@ -297,14 +300,14 @@ describe('drawWarmEmissivePools', () => {
       ],
     });
 
-    expect(res).toEqual({ poolsDrawn: 2 });
+    // Per segment: one directional cone (linear gradient) + one rear tail-light radial pool.
+    expect(res).toEqual({ poolsDrawn: 4 });
     const fills = ctx.ops.filter((o) => o.op === 'fill');
-    expect(fills.length).toBe(2);
-    for (const f of fills) {
+    const cones = fills.filter((f) => f.fillStyle.type === 'linear');
+    expect(cones.length).toBe(2);
+    for (const f of cones) {
       expect(f.gco).toBe('lighter');
-      expect(f.fillStyle.type).toBe('linear');
     }
     expect(ctx.ops.filter((o) => o.op === 'moveTo').length).toBe(2);
-    expect(ctx.ops.filter((o) => o.op === 'arc').length).toBe(0);
   });
 });

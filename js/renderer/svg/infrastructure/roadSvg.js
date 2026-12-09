@@ -539,6 +539,8 @@ export function svgCanvasReady() {
 
 /** Scratch layer: a scene is composited onto the target in one drawImage (its own clip pass stays local). */
 let scratch = null, sctx = null;
+/** Drop the cached junction sprites and the scratch layer (tests). */
+export function clearRoadSprites() { junctionSprites.clear(); scratch = null; sctx = null; }
 
 /**
  * Render a tile scene into a sprite context (origin = tile centre, logical world px), via Path2D.

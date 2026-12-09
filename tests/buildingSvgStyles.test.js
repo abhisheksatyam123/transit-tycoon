@@ -10,7 +10,12 @@ function points(scene, skipMatrices = true) {
   const out = [];
   for (const it of scene.items) {
     if (skipMatrices && it.m) continue;
-    for (const m of it.d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)) out.push([Number(m[1]), Number(m[2])]);
+    // arc ('A') parameters are rx ry rot large sweep x y: only the endpoint is a coordinate
+    for (const cmd of it.d.matchAll(/([MLQCAZ])([^MLQCAZ]*)/g)) {
+      const nums = (cmd[2].match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      const step = cmd[1] === 'A' ? 7 : 2;
+      for (let k = 0; k + step <= nums.length; k += step) out.push([nums[k + step - 2], nums[k + step - 1]]);
+    }
   }
   return out;
 }

@@ -133,7 +133,8 @@ describe('map name signs (label collision culling)', () => {
     const drawn = renderer.labelHits.map((h) => `${h.kind}:${h.id}`);
     expect(drawn).toEqual(['town:10', 'station:1', 'station:3']);
     expect(ctx.rects.length).toBe(3);
-    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'S1', 'S3']);
+    // Town name and population chip are separate texts; each station plaque starts with its mode-pip badge 'S' (e67f3fa).
+    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA', '100', 'S', 'S1', 'S', 'S3']);
     // No two drawn boxes are closer than the 3 px collision margin.
     for (let i = 0; i < renderer.labelHits.length; i++) {
       for (let j = i + 1; j < renderer.labelHits.length; j++) {
@@ -184,13 +185,13 @@ describe('map name signs (label collision culling)', () => {
     });
     expect(renderer.labelHits.length).toBe(3);
     expect(ctx.rects.length).toBe(renderer.labelHits.length);
-    expect(ctx.texts.length).toBe(renderer.labelHits.length);
     for (let i = 0; i < renderer.labelHits.length; i++) {
       const hit = renderer.labelHits[i];
       const rect = ctx.rects[i];
       expect({ x: hit.x, y: hit.y, w: hit.w, h: hit.h }).toEqual({ x: rect.x, y: rect.y, w: rect.w, h: rect.h });
       expect(labelAt(renderer.labelHits, hit.x + hit.w / 2, hit.y + hit.h / 2)).toEqual({ kind: hit.kind, id: hit.id });
     }
-    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'S1', 'NOTE']);
+    // town: name + population chip; station: mode-pip badge + name; sign: text (e67f3fa).
+    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA', '100', 'S', 'S1', 'NOTE']);
   });
 });

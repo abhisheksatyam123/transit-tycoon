@@ -563,8 +563,16 @@ describe('Wave 19A Track 2 — MultiCoreSimWorkerPool Fixed-Horizon & Fallback P
 
   test('headless Node sync-fallback mode and horizon=0 Classic Mode work cleanly', () => {
     // No workerFactory & typeof Worker === 'undefined' in Node -> automatic sync-fallback mode
-    const headlessPool = createSimWorkerPool({ enabled: true, horizon: 10 });
-    expect(headlessPool.getTelemetry().mode).toBe('sync-fallback');
+    // Bun exposes a global Worker constructor, so hide it to emulate headless Node for this check
+    const savedWorker = globalThis.Worker;
+    let headlessPool;
+    try {
+      delete globalThis.Worker;
+      headlessPool = createSimWorkerPool({ enabled: true, horizon: 10 });
+      expect(headlessPool.getTelemetry().mode).toBe('sync-fallback');
+    } finally {
+      if (savedWorker !== undefined) globalThis.Worker = savedWorker;
+    }
 
     const j = headlessPool.scheduleJob({
       role: ROLE_ECON,

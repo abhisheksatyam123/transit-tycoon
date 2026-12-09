@@ -76,6 +76,10 @@ function makeMockCtx(width = 800, height = 600) {
       strokes.push(this.strokeStyle);
       ops.push('stroke');
     },
+    // Transform / ellipse helpers used by drawValleyMist's radial-gradient path (no-op recorders).
+    translate(x, y) { ops.push(['translate', x, y]); },
+    scale(x, y) { ops.push(['scale', x, y]); },
+    ellipse(x, y, rx, ry) { ops.push(['ellipse', x, y, rx, ry]); },
   };
 }
 
@@ -306,9 +310,12 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     const ctx = makeMockCtx(800, 600);
     drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
 
-    // Golden window dots & headlight lamps drawn via arc()
-    const goldenArcs = ctx.arcs.filter((a) => a.fillStyle.includes('255, 228, 132'));
+    // Golden window dots: batched house/city halos drawn via arc() (rgba 255,196,78) and their
+    // cores drawn as fillRect (rgba 255,228,132). Rewritten in e67f3fa from per-dot arcs to color buckets.
+    const goldenArcs = ctx.arcs.filter((a) => a.fillStyle.includes('255, 196, 78'));
     expect(goldenArcs.length).toBeGreaterThan(0);
+    const goldenCores = ctx.rects.filter((r) => r.fillStyle.includes('255, 228, 132'));
+    expect(goldenCores.length).toBeGreaterThan(0);
 
     // Private-car headlight cones were removed with the car simulation
     const headlightCones = ctx.fills.filter((f) => f.includes('255, 242, 184'));
@@ -353,7 +360,8 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     drawAtmosphereOverlay(ctx2, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: false, weather: true });
 
     expect(ctx1.strokes.length).toBeGreaterThan(0);
-    expect(ctx1.strokes[0]).toContain('186, 218, 255');
+    // Midground rain layer colour (rewritten in e67f3fa: rgba(176, 210, 248) at 0.72x base alpha).
+    expect(ctx1.strokes[0]).toContain('176, 210, 248');
     expect(ctx1.ops).toEqual(ctx2.ops); // deterministic
   });
 
@@ -394,8 +402,9 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     for (const r of ctx.rects) {
       if (typeof r.fillStyle === 'string') expect(alphaOf(r.fillStyle)).toBeLessThan(1);
     }
-    const mist = ctx.gradients[0];
-    expect(mist.kind).toBe('createLinearGradient');
+    // Locate the fog mist gradient itself (a radial vignette may be recorded before it).
+    const mist = ctx.gradients.find((g) => g.kind === 'createLinearGradient');
+    expect(mist).toBeDefined();
     expect(mist.stops.length).toBeGreaterThanOrEqual(5);
     expect(mist.stops[0][0]).toBe(0);
     expect(mist.stops[mist.stops.length - 1][0]).toBe(1);

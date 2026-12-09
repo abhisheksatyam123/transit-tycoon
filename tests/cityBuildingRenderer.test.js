@@ -183,7 +183,9 @@ describe('cityBuildings renderer layer', () => {
 
     // Park draws grass turf, pathways, central fountain arcs, and tree canopies
     expect(ctx.fills).toContain('#4f9d4a');
-    expect(ctx.fills).toContain('#4caf50');
+    // canopy palette of drawParkTree (cityBuildings.js) after the e67f3fa landscaped-park rewrite (old '#4caf50' turf is gone)
+    const canopy = ['#2f7033', '#3f8c43', '#5bb95e', '#7cd175'];
+    expect(ctx.fills.some((f) => canopy.includes(f))).toBe(true);
     const arcCount = ctx.ops.filter((op) => Array.isArray(op) && op[0] === 'arc').length;
     expect(arcCount).toBeGreaterThanOrEqual(6);
   });

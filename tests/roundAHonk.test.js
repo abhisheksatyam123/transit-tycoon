@@ -87,18 +87,19 @@ const allButtons = (node, out = []) => {
 /** SHA-256 of the raw state, the same measure tools/world-hash.js pins (plus the RNG state is in state.rng). */
 const stateHash = (state) => new Bun.CryptoHasher('sha256').update(JSON.stringify(state)).digest('hex');
 
+const sfxReal = await import('../js/audio/sfx.js');
+
 describe('honk button (OpenTTD vehicle_gui honk)', () => {
   const restoreDom = installFakeDom();
 
   // Mock the sfx module before the window module (and therefore its `play` import) is loaded.
   const played = [];
+  // Only `play` is replaced; the other exports stay real. bun's mock.module is process-wide and not undone by
+  // mock.restore(), so a stub without isMuted/setMuted would leak into later files (e.g. sfxVolume.test.js).
   mock.module('../js/audio/sfx.js', () => ({
+    ...sfxReal,
     play: (name) => { played.push(name); },
     playVehicle: () => {},
-    unlockAudio: () => {},
-    installAudioUnlock: () => {},
-    isMuted: () => false,
-    setMuted: () => {},
   }));
 
   afterAll(() => {

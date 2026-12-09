@@ -26,6 +26,16 @@ let noiseBuf = null;
 /** Track per-trigger spatial buses so their GainNode/StereoPannerNode disconnect once all sources end. */
 const spatialBusCleanups = new WeakMap();
 
+/** Test hook: forget the shared AudioContext, master gain, noise buffer, rate-limit timestamps and voice count. */
+export function resetAudioForTests() {
+  ctx = null;
+  master = null;
+  noiseBufCtx = null;
+  noiseBuf = null;
+  for (const k of Object.keys(lastPlayed)) delete lastPlayed[k];
+  activeVoices.clear();
+}
+
 /** Return the shared AudioContext (or null before unlock). */
 export function getAudioContext() {
   return ctx;

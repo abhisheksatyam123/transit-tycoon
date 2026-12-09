@@ -269,6 +269,8 @@ function drawCar(ctx, name, col, axis, s) {
 
 /** @type {Map<number, any>} */
 const cache = new Map();
+/** Drop the cached car sprites (tests / palette change). */
+export function clearCarSprites() { cache.clear(); }
 const DIRIDX = { 1: 0, 2: 1, 4: 2, 8: 3 };
 
 /**

@@ -164,9 +164,19 @@ describe('vector ground backend', () => {
       tiles[1 * W].terrain = 'grass'; // land west of the centre -> shore bands are drawn
       const ctx = mockCtx();
       expect(drawVectorGround(ctx, { width: W, height: H, tiles }, 1, 1, 0, 0, [0, 0, 0, 0], null)).toBe(true);
-      expect(ctx.calls.fills).toBe(1); // flat deep-water fill
-      expect(ctx.calls.strokes).toBe(4); // shallow2 + shallow shore bands, foam glow + foam line
-      expect(ctx.calls.gradients).toBe(0); // no per-tile gradients / checker on open water
+      // shore tile: bathymetry (e67f3fa waterCornerDepth) varies near land -> base fill + 2 corner-gradient triangles
+      expect(ctx.calls.fills).toBe(3);
+      expect(ctx.calls.gradients).toBe(2);
+      expect(ctx.calls.strokes).toBe(5); // shallow2 + shallow shore bands, shoal tint stroke (deterministic), foam glow + foam line
+
+      // open water far from any land: one flat deep-water fill, no gradients, no shore bands
+      const openTiles = [];
+      for (let i = 0; i < 7 * 7; i++) openTiles.push({ terrain: 'water', height: 0 });
+      const open = mockCtx();
+      expect(drawVectorGround(open, { width: 7, height: 7, tiles: openTiles }, 3, 3, 0, 0, [0, 0, 0, 0], null)).toBe(true);
+      expect(open.calls.fills).toBe(1); // flat deep-water fill
+      expect(open.calls.gradients).toBe(0); // no per-tile gradients / checker on open water
+      expect(open.calls.strokes).toBe(0);
     } finally {
       setGroundStyle('vector');
       if (savedP === undefined) delete globalThis.Path2D; else globalThis.Path2D = savedP;

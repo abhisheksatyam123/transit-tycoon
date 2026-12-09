@@ -25,6 +25,8 @@ function fakeCtx() {
     arc() { calls.push(['arc', this.globalAlpha]); },
     stroke() { calls.push(['stroke', this.globalAlpha]); },
     fill() { calls.push(['fill', this.globalAlpha]); },
+    fillRect() { calls.push(['fillRect', this.globalAlpha]); }, // tram pole plinth (catenary.js drawTramWires)
+    strokeRect() { calls.push(['strokeRect', this.globalAlpha]); },
     closePath() { calls.push(['closePath', this.globalAlpha]); },
   };
   return { ctx, calls };
@@ -123,7 +125,8 @@ describe('catenary transparency', () => {
   test('on: drawTramWires strokes at the catenary alpha; off: unchanged', () => {
     const on = fakeCtx();
     drawTramWires(on.ctx, { tram: 3 }, 0, 0, [0, 0, 0, 0], catenaryAlpha({ catenary: true }));
-    expect(strokeAlphas(on.calls).length).toBe(2);
+    // tram pole + wire casing + wire core (catenary.js drawTramWires)
+    expect(strokeAlphas(on.calls).length).toBe(3);
     expect(strokeAlphas(on.calls).every((a) => a === TRANSPARENT_ALPHA)).toBe(true);
     const off = fakeCtx();
     drawTramWires(off.ctx, { tram: 3 }, 0, 0, [0, 0, 0, 0], catenaryAlpha({}));
