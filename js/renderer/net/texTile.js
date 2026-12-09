@@ -10,7 +10,7 @@ import { packState } from '../pack/state.js';
 import { roadSprite } from '../pack/road.js';
 import { getNet } from './index.js';
 import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
-import { modernRoads, shadeRoad } from './roadStyle.js';
+import { modernRoads, shadeRoad, roadSurfaceOf } from './roadStyle.js';
 import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 import { railRibbonItems } from '../svg/infrastructure/railSvg.js';
 
@@ -74,9 +74,10 @@ function procHwy() {
   procCache.set('roadH', r);
   return r;
 }
-function procSprite(kind, paved, hwy) {
+function procSprite(kind, paved, hwy, surface = 'asphalt') {
   if (kind === 'road' && hwy) return procHwy();
-  const key = kind + (paved ? 'p' : 'g');
+  const surf = kind === 'road' && surface !== 'asphalt' ? surface : 'asphalt';
+  const key = kind + (paved ? 'p' : 'g') + (surf === 'asphalt' ? '' : '.' + surf);
   if (procCache.has(key)) return procCache.get(key);
   const w = 64, h = 31, d = new Uint8ClampedArray(w * h * 4);
   let seed = 12345;
@@ -86,7 +87,18 @@ function procSprite(kind, paved, hwy) {
     const uu = (a + b) / 2, vv = (b - a) / 2, au = Math.abs(uu);
     let c = [70, 140, 52];
     const g = (rnd() - 0.5) * 5;
-    if (kind === 'road') {
+    if (surf === 'dirt') { // packed earth with two wheel ruts, grassy verge
+      if (au < 0.25) c = Math.abs(au - 0.0625) < 0.022 ? [104 + g * 0.5, 80 + g * 0.5, 50] : [139 + g * 2, 111 + g * 2, 71 + g * 2];
+      else if (au < 0.29) c = [112, 108, 66];
+    } else if (surf === 'cobble') { // grey-beige setts with staggered joints
+      if (au < 0.25) {
+        const row = Math.floor((uu + 0.5) * 8);
+        const jv = ((vv + 0.5 + (row & 1 ? 0.0625 : 0)) * 8) % 1, ju = ((uu + 0.5) * 8) % 1;
+        const joint = (jv < 0.09 || ju < 0.09 || ju > 0.91);
+        c = joint ? [96 + g * 0.5, 92 + g * 0.5, 84] : [140 + g * 2, 134 + g * 2, 122 + g * 2];
+      } else if (au < 0.29 && paved) c = [168, 162, 150];
+      else if (au < 0.29) c = [112, 108, 66];
+    } else if (kind === 'road') {
       let f = ((vv + 0.5) * 4) % 1; if (f < 0) f += 1;
       if (au < 0.25) c = au < 0.022 && f < 0.5 ? [236, 236, 228] : [62 + g, 65 + g, 70 + g];
       else if (au < 0.29) c = [188, 186, 178];
@@ -136,6 +148,7 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
   const t = map.tiles[i];
   const bits = kind === 'rail' ? (t.tunnel ? 0 : t.rail | 0) : (t.road | 0);
   if (bits && !net.covered[i]) return false; // node tile: keeps its own sprite
+  const surf = kind === 'road' ? roadSurfaceOf(t) : 'asphalt'; // this tile's surface (dirt/cobble/asphalt)
   let any = false;
   const ef_ = new Map(); // per-edge paved/hwy flags (constant within one paint call)
   // per-span bounding boxes (tile units): a span whose box is > BBOX_M away from the pixel has every
@@ -200,18 +213,18 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
         if (onWaterM) { // bridge deck: plain carriageway between dark parapets, water beyond
           if (adm > 0.4) continue;
           if (adm > 0.32) { const sh = adm > 0.37 ? 52 : 92; out[o] = sh; out[o + 1] = sh; out[o + 2] = sh + 4; out[o + 3] = 255; any = true; continue; }
-          if (!shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, lanes, aa, px, py }) || out[o + 3] < 255) {
+          if (!shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, lanes, aa, px, py, surface: surf }) || out[o + 3] < 255) {
             out[o] = 96; out[o + 1] = 90; out[o + 2] = 84; out[o + 3] = 255;
           }
           any = true;
           continue;
         }
-        if (shadeRoad(out, o, bd, bt, { paved, cls: be.cls | 0, hwy, lanes, aa, px, py })) any = true;
+        if (shadeRoad(out, o, bd, bt, { paved, cls: be.cls | 0, hwy, lanes, aa, px, py, surface: surf })) any = true;
         continue;
       }
       // highway tiles sample the procedural highway strip even in OpenGFX mode (no matching pack sprite)
   const src = hwy ? procHwy()
-    : (ogfx ? spritePixels(kind === 'rail' ? RAIL_X : roadSprite(5, paved)) : procSprite(kind, paved));
+    : (ogfx && surf === 'asphalt' ? spritePixels(kind === 'rail' ? RAIL_X : roadSprite(5, paved)) : procSprite(kind, paved, false, surf));
       if (!src) continue;
       let d = bd;
       const ad = Math.abs(d);
@@ -226,7 +239,7 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
       }
       if (kind === 'road' && hwy && ad > 0.52 && !onWater) { any = true; continue; }
       // local-road centre dashes are kept mid-tile only: near tile corners they wrapped into rings
-      if (kind === 'road' && !hwy && ad < 0.03) {
+      if (kind === 'road' && !hwy && surf === 'asphalt' && ad < 0.03) {
         let tq = bt % 1; if (tq < 0) tq += 1;
         if (tq < 0.2 || tq > 0.8) {
           const o = (py * W + px) * 4;
@@ -297,7 +310,7 @@ export function netTileSprite(map, x, y, ogfx = true) {
   const key = ((y * map.width + x) * 2 + (ogfx ? 1 : 0)) * 2 + (modernRoads() ? 1 : 0);
   // tile fields paint() reads directly; they can change without a net rebuild (owner, terrain from sim)
   const t = map.tiles[y * map.width + x];
-  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain + ',' + (t.roadLanes | 0);
+  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain + ',' + (t.roadLanes | 0) + ',' + roadSurfaceOf(t);
   // isPaved/isHwy read the attributes of the edge's first tile: every edge listed for this tile
   for (const kind of ['road', 'rail']) {
     const list = getNet(map, kind).byTile[y * map.width + x];

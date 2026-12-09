@@ -1070,6 +1070,8 @@ const TRUCK_MODELS = {
   trk_container_semi: { body: 'container', L: 0.188 }, trk_ev_courier: { body: 'van' },
   trk_artic: { body: 'semi' },
   trk_robo_hauler: { body: 'robo_hauler', L: 0.165, W: 0.045, axles: 3 },
+  // animal carts (ANIMAL_MODELS draws its own cart; bodies here are for truckBodyFor)
+  pack_mule: { body: 'box' }, bullock_cart: { body: 'bulk' }, ox_wagon: { body: 'covered' },
 };
 
 /** Body for a cargo when the model has no fixed body. */
@@ -1354,6 +1356,88 @@ function hash2(str, n) {
 }
 
 /**
+ * Animal road vehicles (Nation Mode, before motor vehicles). kind: 'cart' (two-wheel cart pulled by
+ * a pair of oxen), 'wagon' (four-wheel ox wagon with canvas cover), 'coach' (horse-drawn coach),
+ * 'pack' (single mule with side packs, no cart). Animals stand in front of the load (+f = travel dir).
+ */
+const ANIMAL_MODELS = {
+  pack_mule: { kind: 'pack' },
+  bullock_cart: { kind: 'cart' },
+  horse_cart: { kind: 'coach' },
+  ox_wagon: { kind: 'wagon' },
+};
+
+/** Quadruped (ox, mule) beside the shafts: legs, barrel, neck, head, optional horns / mane. */
+function roadBeast(R, fc, fCar, col, o = {}) {
+  const dark = o.dark || '#3b2a1a', edge = dark;
+  const leg = (df, b) => roadBoxB(R, fc + df - 0.004, fc + df + 0.004, b - 0.004, b + 0.004, 0, 2.8, shade(col, 0.8), { edge: dark });
+  leg(-0.046, -0.011); leg(0.046, -0.011);
+  if (!o.noShafts) roadBar(R, [fCar, -0.026, 2.4], [fc + 0.03, -0.026, 3.4], 0.4, '#3f3f46');
+  roadBoxB(R, fc - 0.064, fc + 0.058, -0.02, 0.02, 2.6, 5.0, col, { edge });
+  roadBoxB(R, fc - 0.07, fc - 0.062, -0.004, 0.004, 2.4, 4.4, dark);
+  roadPrism(R, fc + 0.036, fc + 0.07, 0.014, 4.0, fc + 0.06, fc + 0.084, 0.011, 6.6, col, { edge });
+  roadBoxB(R, fc + 0.036, fc + 0.06, -0.004, 0.004, 4.6, 6.8, dark);
+  roadPrism(R, fc + 0.06, fc + 0.084, 0.011, 5.8, fc + 0.064, fc + 0.11, 0.008, 6.9, col, { edge });
+  if (o.horns) {
+    for (const s of [-1, 1]) roadBar(R, [fc + 0.08, s * 0.012, 7.0], [fc + 0.07, s * 0.024, 8.4], 0.3, '#f3ead2');
+  }
+  if (o.mane) roadBoxB(R, fc + 0.02, fc + 0.05, -0.003, 0.003, 4.7, 6.2, dark);
+  leg(-0.046, 0.011); leg(0.046, 0.011);
+  if (!o.noShafts) roadBar(R, [fCar, 0.026, 2.4], [fc + 0.03, 0.026, 3.4], 0.4, '#3f3f46');
+}
+
+/** Two-wheel cart bed (bed f -0.13..-0.01), load block by fill, 4 or 2 wheels. */
+function roadAnimalCart(R, W, cargo, fill, wheelFs, r, canopy) {
+  const bedCol = '#8b6a3e';
+  roadShadow(R, -0.13, 0.0, W);
+  roadWheels(R, wheelFs, W, r, 'far');
+  roadBoxB(R, -0.13, -0.01, -W, W, r * 0.85, r * 1.0, bedCol, { edge: '#4a3520' });
+  if (fill > 0) roadBoxB(R, -0.125, -0.015, -W * 0.85, W * 0.85, r * 1.0, r * 1.0 + fill * 5, cargoColor(cargo), { edge: '#2a1d10' });
+  if (canopy) {
+    roadBoxB(R, -0.125, -0.015, -W * 0.85, W * 0.85, r, r + 6, '#ece4cc', { edge: '#8a7f63' });
+    roadBoxB(R, -0.13, -0.01, -W * 0.82, W * 0.82, r + 6, r + 6.6, '#d8cfb4', { edge: '#8a7f63' });
+  }
+  roadWheels(R, wheelFs, W, r, 'near', null);
+}
+
+/** Animal vehicle scene (cardinal). */
+function animalScene(dir, mid, cargo, fill, hv, liv) {
+  const spec = ANIMAL_MODELS[mid] || ANIMAL_MODELS.bullock_cart;
+  const items = [];
+  const R = roadCtx(items, dir);
+  const W = 0.044;
+  const q = Math.max(0, Math.min(1, fill || 0));
+  const oxCol = hv % 2 ? '#f1ece0' : '#8a5a2b';
+  const hasHorse = spec.kind === 'coach';
+  if (spec.kind === 'pack') {
+    const col = '#9b8a76';
+    roadShadow(R, -0.09, 0.09, 0.03);
+    roadBeast(R, 0.0, 0.0, col, { mane: true, dark: '#4a3b2c', noShafts: true });
+    for (const [b0, b1] of [[0.018, 0.04], [-0.04, -0.018]]) {
+      roadBoxB(R, -0.045, 0.02, b0, b1, 4.4, 6.4, '#7c4a2a', { edge: '#3b2212' });
+    }
+    if (q > 0) roadBoxB(R, -0.04, 0.015, -0.02, 0.02, 6.4, 6.4 + q * 3, cargoColor(cargo), { edge: '#2a1d10' });
+  } else if (spec.kind === 'coach') {
+    const body = liv && liv[0] === '#' ? liv : '#7c3f2a';
+    roadShadow(R, -0.14, 0.0, W);
+    roadWheels(R, [-0.1], W, 8, 'far');
+    roadBoxB(R, -0.14, -0.005, -W, W, 6.0, 9.0, body, { edge: shade(body, 0.5) });
+    roadBoxB(R, -0.15, -0.01, -W * 0.92, W * 0.92, 9.0, 10.4, '#4a2a1a', { edge: '#2a170c' });
+    roadSide(R, -0.13, -0.02, W + 0.0012, 6.8, 8.4, GLASS, null);
+    roadWheels(R, [-0.1], W, 8, 'near', null);
+  } else {
+    const wheelFs = spec.kind === 'wagon' ? [-0.1, -0.03] : [-0.075];
+    roadAnimalCart(R, W, cargo, q, wheelFs, spec.kind === 'wagon' ? 7 : 7.5, spec.kind === 'wagon');
+  }
+  if (hasHorse) {
+    roadHorse(R, 0.1, 0.0);
+  } else if (spec.kind === 'cart' || spec.kind === 'wagon') {
+    roadBeast(R, 0.1, 0.0, oxCol, { horns: true, dark: '#3b2a1a' });
+  }
+  return { kind: spec.kind === 'coach' ? 'bus' : 'truck', dir: normDir(dir), w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
+}
+
+/**
  * Scene for one player vehicle segment (bus / trolley / tram / truck / loco / wagon), or null for
  * parts drawn elsewhere (ships, aircraft).
  * @param {'loco'|'wagon'|'bus'|'truck'} part
@@ -1378,6 +1462,11 @@ export function vehicleScene(part, dir, cargo, fill, info, gc, sec, angleRad) {
     : info && info.livery && info.livery[0] === '#' ? info.livery
       : gc || (info && info.ownerId == null ? playerVehicleColour() || undefined : undefined);
   const q = Math.round(Math.max(0, Math.min(1, fill || 0)) * 4) / 4;
+  if (ANIMAL_MODELS[mid] && (part === 'bus' || part === 'truck')) {
+    // Animal road vehicles: cardinal drawing; diagonal headings reuse the nearest cardinal items.
+    const sc = animalScene(dd, mid, cargo, q, hv, liv);
+    return useRot ? { ...sc, bin, ang: binToAngle(bin) } : sc;
+  }
   if (!useRot) {
     if (part === 'loco' || part === 'wagon') {
       if (isMetro(info)) return metroScene(dd, liv, part === 'loco');

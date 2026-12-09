@@ -11,6 +11,8 @@ import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { RAIL_TYPES, selectorTrack, trackTypeAvailable, railBuildCost } from '../../config/railTypes.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
+import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
+import { isNationMode } from '../../simulation/nationProgress.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { bridgeFamily, bridgeSpanText } from './roadBuilder.js';
@@ -113,11 +115,11 @@ export function openRailBuilder(app) {
       const currentYear = () => app.game?.state?.date?.year ?? 2050;
       const trackTechReq = (id) => {
         const key = id === 'electric' ? 'electric_rail' : id === 'mono' ? 'monorail' : id === 'maglev' ? 'maglev_rail' : null;
-        return key ? getTransportTechRequirement(key) : null;
+        return key ? getProgressionRequirement(app.game?.state, key) : null;
       };
       const isTrackAvail = (id) => {
         const state = app.game?.state;
-        if (state && isTechDrivenAges(state)) {
+        if (state && isProgressionGated(state)) {
           return isTrackTypeUnlocked(state, selectorTrack(id), id === 'electric');
         }
         return trackTypeAvailable(selectorTrack(id), currentYear());
@@ -153,7 +155,7 @@ export function openRailBuilder(app) {
         const sub = el('span.build-card-desc', { text: `+${money(cost)}/tile` });
         const initState = app.game?.state;
         const initReq = trackTechReq(opt.id);
-        const initSuffix = initState && isTechDrivenAges(initState)
+        const initSuffix = initState && isProgressionGated(initState)
           ? (initReq ? ` (Requires: ${initReq.name})` : '')
           : (def?.introYear ? ` (from ${def.introYear})` : '');
         const b = el('button.build-card.rb-card', {
@@ -346,7 +348,7 @@ export function openRailBuilder(app) {
 
         // Step 1: track type availability + active highlight
         const state = app.game?.state;
-        const techAges = !!(state && isTechDrivenAges(state));
+        const techAges = !!(state && isProgressionGated(state));
         for (const [id, b] of trackBtns) {
           const avail = techAges
             ? isTrackTypeUnlocked(state, selectorTrack(id), id === 'electric')

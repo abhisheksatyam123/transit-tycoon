@@ -3,7 +3,8 @@ import { planTerraform } from './cmdTerraform.js';
 import { tropicZonesReset } from './climate.js';
 import { unionArea } from './levelRoad.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked } from './techTree.js';
+import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
+import { isNationMode } from './nationProgress.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';
 /**
@@ -15,6 +16,7 @@ import { constructionTotal } from './prices.js';
 import { getRoadLaneCount, LANE_ADD_COST } from './laneControl.js';
 import { MIN_ROAD_LANES, MAX_ROAD_LANES, roadType as roadTypeById } from '../config/roadTypes.js';
 import { upgradeRoadLine, oneWayDirs, roadTypeLanes } from './roadTypeBuild.js';
+import { bestRoadSurface, roadSurfaceCostMult, roadSurfaceOf, surfaceRank } from './roadSurface.js';
 import { COSTS } from '../config/costs.js';
 import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '../config/railTypes.js';
 import { linePath, pruneOneWay } from './network.js';
@@ -53,18 +55,28 @@ import { demolishNationStructure } from './nationConstruction.js';
  * @returns {{ok:true,deck:Set<number>}|{ok:false,error:string}}
  */
 
+/** Error text for a locked track type; names the Nation tech in Nation Mode. */
+function trackLockMessage(state, trk, electric) {
+  if (isNationMode(state)) {
+    const key = (trk | 0) === 3 ? 'maglev_rail' : (trk | 0) === 2 ? 'monorail' : (electric || (trk | 0) === 1) ? 'electric_rail' : 'steam_rail';
+    const req = getProgressionRequirement(state, key);
+    if (req) return 'Requires research: ' + req.name;
+  }
+  return `${RAIL_TYPES[trk].name} track not yet available`;
+}
+
 /**
  * Check transport infrastructure tech-tree gating when `techTreeGating` is enabled.
  * Keeps starter steam rail and basic dirt/street roads unlocked at start.
  * @returns {null|{ok:false,error:string,reason:string}}
  */
 function checkTrackTech(state, layer, opts = {}, typed = null) {
-  if (getSetting(state, 'techTreeGating') !== true && !isTechDrivenAges(state)) return null;
+  if (!isProgressionGated(state)) return null;
   const gate = (key, fallbackKey = null) => {
-    const resolved = getTransportTechRequirement(key) ? key : fallbackKey;
+    const resolved = getProgressionRequirement(state, key) ? key : fallbackKey;
     if (!resolved) return null;
     if (isTransportUnlocked(state, resolved)) return null;
-    const req = getTransportTechRequirement(resolved);
+    const req = getProgressionRequirement(state, resolved);
     const techName = (req && req.name) ? req.name : resolved;
     const msg = `Requires research: ${techName}`;
     return { ok: false, error: msg, reason: msg };
@@ -74,6 +86,7 @@ function checkTrackTech(state, layer, opts = {}, typed = null) {
     if (railType === 3) return gate('maglev_rail');
     if (railType === 2) return gate('monorail');
     if (opts.electric === true || railType === 1) return gate('electric_rail');
+    if (railType === 0) return gate('steam_rail');
     return null;
   }
   if (layer === 'road') {
@@ -297,7 +310,7 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   if (techErr) return techErr;
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
-  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
+  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: trackLockMessage(state, trk, !!opts.electric) };
   const pts = linePath(x0, y0, x1, y1);
   const allowCross = crossingTunnelsAllowed(state);
   const plan = planTunnel(map, pts, layer, getSetting(state, 'maxTunnelLength'), { ...opts, crossingTunnels: allowCross });
@@ -538,7 +551,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   // carry tile.trk; existing track of another type on the line is converted (OpenTTD CmdConvertRail).
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
-  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
+  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: trackLockMessage(state, trk, !!opts.electric) };
   const want = new Map(); // tile index -> bits to add
   const add = (x, y, bits) => {
     const i = y * map.width + x;
@@ -609,6 +622,10 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   let typedCost = 0;
   const dirOf = typed && typed.lanesBack === 0 ? oneWayDirs(pts, map.width, opts.oneWayDir === 'reverse') : null; // opts.oneWayDir 'reverse': against the drag
   const trkBase = trk ? railBuildCost(trk) : base;
+  // Nation Mode road surface (roadSurface.js): new/upgraded road tiles take the best surface researched, scaled build cost.
+  const nationRoad = layer === 'road' && isNationMode(state);
+  const surfBest = nationRoad ? bestRoadSurface(state) : null;
+  const surfMult = nationRoad ? roadSurfaceCostMult(surfBest) : 1;
   for (const [i, bits] of want) {
     const t = map.tiles[i];
     if (layer === 'rail' && t.rail !== 0 && (t.owner === 'company' || t.owner === 'rival') && tileOwnerId(t) !== caller) {
@@ -618,14 +635,15 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     if (typed) {
       // never downgrades: an existing road tile takes the type only when the type is wider
       const takes = onLine.has(i) && (!t.road || typed.lanes > roadTypeLanes(t));
-      if (!fresh && !takes) continue;
+      const surfUpT = nationRoad && onLine.has(i) && !!t.road && surfaceRank(surfBest) > surfaceRank(roadSurfaceOf(t));
+      if (!fresh && !takes && !surfUpT) continue;
       changed++;
-      if (takes) { typedSet.set(i, true); typedCost += constructionTotal(state, typed.costPerTile); }
+      if (takes) { typedSet.set(i, true); typedCost += constructionTotal(state, typed.costPerTile) * surfMult; }
       if (onLine.has(i)) {
         if (fresh) {
           if (plan.deck.has(i)) { cost += COSTS.bridgeRoad; bridgeRaw += COSTS.bridgeRoad; }
-          else cost += trkBase;
-        }
+          else cost += trkBase * surfMult;
+        } else if (surfUpT && !takes) cost += trkBase * surfMult;
         if (!plan.deck.has(i)) cost += clearingCost(t);
       }
       continue;
@@ -637,7 +655,8 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     if (lanesReq && onLine.has(i) && (!t.road || laneUp)) laneSet.set(i, lanesReq); // fresh tiles always take the type's lanes
     // track of another type on this line: converted in place (OpenTTD CmdConvertRail, rail.h RailConvertCost)
     const conv = layer === 'rail' && onLine.has(i) && !!t.rail && (t.trk | 0) !== trk && !plan.deck.has(i);
-    if (!fresh && !upgrade && !conv && !laneUp) continue;
+    const surfUp = nationRoad && onLine.has(i) && !!t.road && surfaceRank(surfBest) > surfaceRank(roadSurfaceOf(t));
+    if (!fresh && !upgrade && !conv && !laneUp && !surfUp) continue;
     changed++;
     const laneRaw = laneUp ? LANE_ADD_COST * (lanesReq - laneOld) : 0;
     const elecRaw = onLine.has(i) && opts.electric && layer === 'rail' && !t.elec ? COSTS.electrify : 0;
@@ -651,7 +670,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       continue;
     }
     if (conv) { cost += railConvertCost(trk) + elecRaw; continue; }
-    if (onLine.has(i)) cost += (fresh ? trkBase : 0) + (isHwy ? base * Math.max(0, 2 - (fresh ? 1 : 0)) : 0) + clearingCost(t) + laneRaw;
+    if (onLine.has(i)) cost += ((fresh || surfUp) ? trkBase * surfMult : 0) + (isHwy ? base * Math.max(0, 2 - (fresh ? 1 : 0)) : 0) + clearingCost(t) + laneRaw;
     if (elecRaw) cost += elecRaw; // rail selector "electric": catenary too
   }
   const levelTiles = plan.levels ? plan.levels.length : 0;
@@ -729,12 +748,16 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       if (!(t.road | 0)) { if (shapeOk) t.rshape = opts.shape.slice(); else delete t.rshape; }
       else if (shapeOk && !t.rshape) t.rshape = opts.shape.slice();
     }
+    const surfPrev = layer === 'road' ? roadSurfaceOf(t) : null; // before the bits: null = no road yet
     t[layer] |= bits;
     if (layer === 'rail' && onLine.has(i)) {
       if (trk) t.trk = trk; else if (t.trk) delete t.trk; // lazy track type (absent = plain rail)
       if (opts.electric) t.elec = 1;
     }
     if (isHwy) t.highway = 1;
+    if (nationRoad && onLine.has(i) && !plan.deck.has(i)) {
+      if (surfPrev === null || surfaceRank(surfBest) > surfaceRank(surfPrev)) t.roadSurface = surfBest;
+    }
     if (typedSet.has(i)) {
       t.roadType = typed.id;
       t.roadLanes = typed.lanes;

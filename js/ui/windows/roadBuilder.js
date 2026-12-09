@@ -11,6 +11,8 @@ import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isRoadTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
+import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
+import { isNationMode } from '../../simulation/nationProgress.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { featureItemShown } from '../featureUi.js';
@@ -198,7 +200,7 @@ export function openRoadBuilder(app) {
       };
 
       // 1 Road type: cards with the enlarged cross-section (lane arrows on one-way types)
-      const roadTechReq = (rid) => getTransportTechRequirement(`road_${rid}`) || getTransportTechRequirement(rid);
+      const roadTechReq = (rid) => getProgressionRequirement(app.game?.state, `road_${rid}`) || getProgressionRequirement(app.game?.state, rid);
       const cardBtns = new Map();
       const cardMeta = new Map();
       const cardGrid = el('div.rb-cards');
@@ -209,7 +211,7 @@ export function openRoadBuilder(app) {
           dataset: { roadType: t.id },
           onclick: () => {
             const state = app.game?.state;
-            if (state && isTechDrivenAges(state) && !isRoadTypeUnlocked(state, t.id)) return;
+            if (state && isProgressionGated(state) && !isRoadTypeUnlocked(state, t.id)) return;
             pick('roadType', t.id);
           },
         },
@@ -385,7 +387,7 @@ export function openRoadBuilder(app) {
         const onTrumpet = tool?.id === 'trumpet';
         const ro = roadOpts();
         const state = app.game?.state;
-        const techAges = !!(state && isTechDrivenAges(state));
+        const techAges = !!(state && isProgressionGated(state));
         for (const [rid, b] of cardBtns) {
           const avail = !techAges || isRoadTypeUnlocked(state, rid);
           b.disabled = !avail;

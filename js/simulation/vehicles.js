@@ -35,6 +35,7 @@ const TOYLAND_REPLACED_KINDS = new Set(['bus', 'engine']);
  */
 export function modelAvailable(state, model, ownerId = null) {
   if (model && model.kind === 'tram' && !featureOn('trams')) return false; // trams switched off (features.js)
+  if (model && model.nationOnly && !(state && state.nation && state.nation.enabled)) return false; // animal carts etc.: Nation Mode only
   if (previewBlocks(state, model, ownerId)) return false; // engine preview (enginePreview setting): exclusive to another company
   // TY5: temperate buses and steam/diesel locos are hidden in toyland games once a toyland model of the same kind is
   // purchasable (OpenTTD toyland engines); until then they stay the buyable fallback

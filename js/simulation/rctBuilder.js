@@ -32,7 +32,10 @@ import {
   isBridgeTypeUnlocked,
   autoBridgeTypeForState,
   getTransportTechRequirement,
+  getProgressionRequirement,
+  isProgressionGated,
 } from './techTree.js';
+import { isNationMode } from './nationProgress.js';
 import { getSetting } from './settings.js';
 
 /** Maximum elevation levels above terrain or water for an elevated viaduct/bridge. */
@@ -371,8 +374,8 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
     btype = opts.bridgeType === 'auto' ? autoBridgeTypeForState(state, geom.steps.length + 2) : lookupBridgeType(opts.bridgeType);
     if (!btype) return { ok: false, error: 'Unknown bridge type' };
     if (!isBridgeTypeUnlocked(state, btype)) {
-      if (isTechDrivenAges(state)) {
-        const req = getTransportTechRequirement(btype.id);
+      if (isTechDrivenAges(state) || isNationMode(state)) {
+        const req = getProgressionRequirement(state, btype.id);
         const msg = req ? `Requires research: ${req.name}` : `${btype.name} bridge not yet available`;
         return { ok: false, error: msg, reason: msg };
       }
@@ -384,9 +387,9 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
   // Rail track type validation
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (layer === 'rail' && !isTrackTypeUnlocked(state, trk, !!opts.electric)) {
-    if (isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true) {
-      const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail';
-      const req = getTransportTechRequirement(key);
+    if (isProgressionGated(state)) {
+      const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : (trk === 0 && !opts.electric && isNationMode(state)) ? 'steam_rail' : 'electric_rail';
+      const req = getProgressionRequirement(state, key);
       const msg = req ? `Requires research: ${req.name}` : 'Track type not yet available';
       return { ok: false, error: msg, reason: msg };
     }
@@ -397,7 +400,7 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
   if (layer === 'road') {
     const roadId = rType ? rType.id : (opts.highway ? 'highway' : (opts.lanes >= 6 ? 'boulevard' : opts.lanes >= 4 ? 'avenue' : 'street'));
     if (!isRoadTypeUnlocked(state, roadId)) {
-      const req = getTransportTechRequirement(`road_${roadId}`) || getTransportTechRequirement(roadId);
+      const req = getProgressionRequirement(state, `road_${roadId}`) || getProgressionRequirement(state, roadId);
       const msg = `Requires research: ${req ? req.name : roadId}`;
       return { ok: false, error: msg, reason: msg };
     }

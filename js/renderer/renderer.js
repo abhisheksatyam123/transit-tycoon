@@ -28,7 +28,7 @@ import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawAtmosphereOverlay } from './layers/atmosphere.js';
 import { drawWaterLife } from './layers/waterLife.js';
 import { drawStationLife, drawSidewalkPedestrians, drawCurbsideParkedCars } from './layers/streetLife.js';
-import { drawDepositsOverlay } from './layers/depositsOverlay.js';
+import { drawDepositsOverlay, depositRevealEra, isDepositRevealed } from './layers/depositsOverlay.js';
 import { drawNationPlacementOverlay } from './layers/nationBuildingsLayer.js';
 import { NATION_BUILDING_BY_ID } from '../simulation/nationConstruction.js';
 import { EARLY_ERA_BUILDING_IDS, drawEarlyConstructionSite } from './nationArtEarly.js';
@@ -562,6 +562,7 @@ export class Renderer {
     setOverlayHeights(this.heights); // module-level: another renderer may have set its own
     const W = map.width;
     const tiles = map.tiles;
+    const revealEra = depositRevealEra(state); // T5: Nation deposits show from their era on
     const z = cam.zoom * this.dpr;
     const todHour = this.overlay.timeOfDayOverride != null
       ? this.overlay.timeOfDayOverride
@@ -615,7 +616,7 @@ export class Renderer {
     drawWaterLife(ctx, map, this.heights, range, this.animFrame, todGrade, reduceMotion, activeWeather?.kind);
     ph.ground = performance.now() - Tm; Tm = performance.now();
     drawUnderlays(ctx, map, this.overlay);
-    if (this.overlay.deposits) drawDepositsOverlay(ctx, map, range, this.heights, this.overlay.depositsFilter || null, cam.zoom);
+    if (this.overlay.deposits) drawDepositsOverlay(ctx, map, range, this.heights, this.overlay.depositsFilter || null, cam.zoom, revealEra);
     // one shared water test for the whole frame (was a new closure per object tile); reads its tile from wx/wy
     let wx = 0, wy = 0;
     const fieldAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && map.tiles[ny * W + nx].field !== undefined; };
@@ -732,7 +733,7 @@ export class Renderer {
         drawTile: (c, x, y) => {
           const tile = tiles[y * W + x];
           const lb = tile.building;
-          if (!(lb || tile.object || tile.terrain === 'forest' || tile.field !== undefined || tile.deposit || (tile.trees | 0) > 0)) return null;
+          if (!(lb || tile.object || tile.terrain === 'forest' || tile.field !== undefined || isDepositRevealed(tile.deposit, revealEra) || (tile.trees | 0) > 0)) return null;
           const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
           wx = x; wy = y;
           const piece = drawObject(c, tile, x, y, sx, sy, this.industryLookup, waterAt, fieldAt, nationOccupiedAt);
@@ -858,7 +859,7 @@ export class Renderer {
         wx = x; wy = y;
         const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
         lc.tiles++;
-        if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 340 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined || tile.deposit || (tile.trees | 0) > 0)) {
+        if (!(sx < r.x0 || sx > r.x1) && sy >= r.y0 - 20 && sy <= r.y1 + 340 && (tile.building || tile.object || tile.terrain === 'forest' || tile.field !== undefined || isDepositRevealed(tile.deposit, revealEra) || (tile.trees | 0) > 0)) {
           // transparency toggles (UI only): hidden trees skip the draw, faded objects use globalAlpha; tr null = unchanged
           const ta = tr ? tileTransparency(tile, tr) : 1;
           let piece = null;

@@ -73,6 +73,24 @@ const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
  * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number, bridge?:boolean}} s
  * @returns {{h:number, c:string, dash?:number[], phase?:number, mark?:boolean, walk?:boolean, joints?:boolean, median?:boolean, role:string}[]}
  */
+/** Dirt (packed earth with wheel ruts, grassy verge) and cobble (stone setts, kerb on town roads) bands: no markings. */
+function unsurfacedBands(s) {
+  const A = carriageHalfWidth(lanesOf(s));
+  if (s.surface === 'dirt') {
+    return [
+      { h: Math.min(0.5, A + 0.07), c: '#6f7046', role: 'verge' },
+      { h: A, c: '#8b6f47', role: 'dirt' },
+      { h: A * 0.25 + 0.035, c: '#68502f', role: 'rut' },
+      { h: A * 0.25 - 0.035, c: '#8b6f47', role: 'dirt' },
+    ];
+  }
+  const kerb = !!s.paved;
+  return [
+    { h: Math.min(0.5, A + (kerb ? 0.045 : 0.03)), c: kerb ? '#a8a294' : '#8c8679', role: kerb ? 'kerb' : 'edge' },
+    { h: A, c: '#8c8679', role: 'cobble' },
+  ];
+}
+
 export function roadBands(s) {
   if (s.bridge) {
     // bridge deck over water/overpass: dark parapet outer wall, expansion-joint ticks, concrete coping
@@ -88,6 +106,7 @@ export function roadBands(s) {
       ...inner,
     ];
   }
+  if (!s.hwy && (s.surface === 'dirt' || s.surface === 'cobble')) return unsurfacedBands(s);
   const C = COLORS;
   const n = lanesOf(s);
   const A = carriageHalfWidth(n);
@@ -305,7 +324,8 @@ export function junctionItems(mask, s, opts = {}) {
   }
   const c = U / 2, R = U / 2 + 4;
   const node = arms.length > 2;
-  const plaza = s.paved && node;
+  const unsurf = s.surface === 'dirt' || s.surface === 'cobble';
+  const plaza = s.paved && node && !unsurf;
   const r = s.hwy ? 0.06 : 0.12; // kerb corner fillet radius (tile units)
   // per arm: its own lane count, bands and carriageway edge (asphalt band half width)
   const per = arms.map((a) => {
@@ -484,6 +504,9 @@ export function junctionItems(mask, s, opts = {}) {
     items.push({ d: zd, stroke: '#32363d', w: 0.132 * U, cap: 'butt' });
     items.push({ d: zd, stroke: COLORS.white, w: 0.125 * U, cap: 'butt', dash: [0.032 * U, 0.03 * U], off: 0 });
   }
+  if (unsurf) { // dirt/cobble junctions carry no painted lines, zebras or stop bars
+    return items.filter((it) => it.stroke !== COLORS.white && it.stroke !== COLORS.yellow && it.stroke !== '#32363d' && it.stroke !== '#ececec');
+  }
   return items;
 }
 
@@ -570,7 +593,7 @@ const junctionSprites = new Map();
  * @param {(w:number,h:number,ax:number,ay:number,draw:(ctx:CanvasRenderingContext2D)=>void)=>any} makeSprite
  * @returns {any|null}
  */
-const styleCode = (s) => `${(s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0)}.${lanesOf(s)}`;
+const styleCode = (s) => `${(s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0)}.${lanesOf(s)}${s.surface === 'dirt' ? 'd' : s.surface === 'cobble' ? 'c' : ''}`;
 
 /**
  * Arm stubs for junction arms whose neighbouring road has another style (e.g. an avenue with sidewalks

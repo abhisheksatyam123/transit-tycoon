@@ -10,7 +10,7 @@ import { tileAcceptance, waitingAmount } from './stations.js';
 import { vehiclePrice, runningCost } from './prices.js';
 import { purchasable } from './vehicles.js';
 import { getSetting } from './settings.js';
-import { isTechDrivenAges } from './techTree.js';
+import { isTechDrivenAges, isVehicleUnlocked } from './techTree.js';
 import { industryType } from './industries.js';
 import { RAIL_TYPES } from '../config/railTypes.js';
 import { styleById } from '../config/stationTypes.js';
@@ -39,7 +39,11 @@ export function listModels(state, kind, ownerId = null) {
   const techDriven = isTechDrivenAges(state);
   const neverExpire = techDriven ? true : getSetting(state, 'neverExpireVehicles');
   // copies carrying the inflation-adjusted price / yearly running cost (what buying now would charge)
-  return ALL_VEHICLE_MODELS.filter((m) => kinds.includes(m.kind) && (techDriven || purchasable(m, state.date.year, neverExpire)) && modelAvailable(state, m, ownerId))
+  // Nation Mode: availability comes from Nation research (isVehicleUnlocked), not the calendar year
+  const nation = !!(state.nation && state.nation.enabled);
+  return ALL_VEHICLE_MODELS.filter((m) => kinds.includes(m.kind)
+    && (nation ? isVehicleUnlocked(state, m, undefined, ownerId ?? undefined) : (techDriven || purchasable(m, state.date.year, neverExpire)))
+    && modelAvailable(state, m, ownerId))
     .map((m) => ({ ...m, cost: vehiclePrice(state, m), running: runningCost(state, m.running) }));
 }
 

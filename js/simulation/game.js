@@ -260,7 +260,8 @@ export class Game {
     // town generator numbers (larger_towns, initial_city_size): stored only when non-default
     for (const k of ['largerTowns', 'initialCitySize', 'townMinDistance']) if (o.settings && o.settings[k] !== undefined && o.settings[k] !== DEFAULT_SETTINGS[k]) setSetting(state, k, o.settings[k]);
     // T34 map generator options: stored only when non-default so default saves are unchanged
-    const mg = mapgenOptions(o.mapgen);
+    // Nation Mode frontier: flowing rivers + few lakes by default (explicit rivers/lakes choices still win; 'flowing' gives 3-6x the river tiles of 'few')
+    const mg = mapgenOptions(o.nationMode ? { ...o.mapgen, rivers: o.mapgen?.rivers ?? 'flowing', lakes: o.mapgen?.lakes ?? 'few' } : o.mapgen);
     if (Object.keys(mg).length) state.mapgen = mg;
     // The New Game town-layout choice is mirrored into the townLayout setting so the Settings window
     // shows what this map was generated with. The generator itself still reads state.mapgen only.

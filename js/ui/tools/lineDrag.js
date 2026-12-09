@@ -10,6 +10,8 @@ import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridg
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import { ROAD_TYPES, roadType as roadTypeOf } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
+import { isProgressionGated } from '../../simulation/techTree.js';
+import { isNationMode } from '../../simulation/nationProgress.js';
 
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */
 const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
@@ -221,7 +223,7 @@ export function createLineTool(app, o) {
   let upgrade = false;
   const cycleRoadType = (dir) => {
     const state = app.game?.state;
-    const techAges = !!(state && isTechDrivenAges(state));
+    const techAges = !!(state && isProgressionGated(state));
     let idx = ROAD_TYPES.findIndex((t) => t.id === roadTypeId);
     for (let k = 0; k < ROAD_TYPES.length; k++) {
       idx = (idx + dir + ROAD_TYPES.length) % ROAD_TYPES.length;
@@ -241,7 +243,7 @@ export function createLineTool(app, o) {
   let bridgeSel = 0;
   const bridgeChoices = () => {
     const state = app.game.state;
-    const list = isTechDrivenAges(state)
+    const list = isProgressionGated(state)
       ? BRIDGE_TYPES.filter((bt) => isBridgeTypeUnlocked(state, bt))
       : bridgeTypesAvailable(state.date.year);
     return ['auto', ...list];
@@ -540,7 +542,7 @@ export function createLineTool(app, o) {
       if (o.layer === 'rail' && e.key === ';') {
         // OpenTTD: a track type is offered only after its intro year (or tech unlock in Tech-Driven Ages mode)
         const state = app.game.state;
-        const techAges = isTechDrivenAges(state);
+        const techAges = isProgressionGated(state);
         let railSel = railSelOf();
         for (let k = 0; k < RAIL_SELECTOR.length; k++) {
           railSel = RAIL_SELECTOR[(RAIL_SELECTOR.indexOf(railSel) + 1) % RAIL_SELECTOR.length];

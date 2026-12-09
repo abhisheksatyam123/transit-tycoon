@@ -39,6 +39,8 @@ import {
   isTechUnlocked,
   getTransportTechRequirement,
 } from '../../simulation/techTree.js';
+import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
+import { isNationMode } from '../../simulation/nationProgress.js';
 import { localCompanyId } from '../localCompany.js';
 import { AIRPORT_TOOL_TYPE } from '../tools/airport.js';
 import { AIRPORT_TYPES } from '../../simulation/airportTypes.js';
@@ -522,7 +524,7 @@ export function openConstructionManager(app, arg) {
 
         const curTool = app.tool;
         const curToolId = curTool?.id || null;
-        const techAges = isTechDrivenAges(state);
+        const techAges = isProgressionGated(state);
         for (const [, entry] of toolCards) {
           const { card, item } = entry;
           const id = item.id;
@@ -537,9 +539,9 @@ export function openConstructionManager(app, arg) {
               card.disabled = !unlocked;
               card.classList.toggle('is-locked', !unlocked);
               if (!unlocked) {
-                const req = getTransportTechRequirement(`airport_${airType}`)
-                  || getTransportTechRequirement(airType)
-                  || getTransportTechRequirement('airport');
+                const req = getProgressionRequirement(state, `airport_${airType}`)
+                  || getProgressionRequirement(state, airType)
+                  || getProgressionRequirement(state, 'airport');
                 card.title = req ? `Requires: ${req.name}` : 'Tech locked';
               } else {
                 const spec = AIRPORT_TYPES[airType];
@@ -562,7 +564,7 @@ export function openConstructionManager(app, arg) {
           b.classList.toggle('active', !!(opts && opts.layer === 'road' && opts.roadType === rid));
           const rt = ROAD_TYPES.find((r) => r.id === rid);
           if (!avail) {
-            const req = getTransportTechRequirement(`road_${rid}`) || getTransportTechRequirement(rid);
+            const req = getProgressionRequirement(state, `road_${rid}`) || getProgressionRequirement(state, rid);
             b.title = req ? `${rt ? `${rt.desc} · ` : ''}Requires: ${req.name}` : 'Tech locked';
           } else if (rt) {
             b.title = rt.desc;
@@ -581,7 +583,7 @@ export function openConstructionManager(app, arg) {
           if (!avail) {
             if (techAges) {
               const key = tier === 'electric' ? 'electric_rail' : tier === 'mono' ? 'monorail' : tier === 'maglev' ? 'maglev_rail' : null;
-              const req = key ? getTransportTechRequirement(key) : null;
+              const req = key ? getProgressionRequirement(state, key) : null;
               b.title = req ? `Requires: ${req.name}` : 'Tech locked';
             } else {
               const def = RAIL_TYPES[trkId];
@@ -673,7 +675,7 @@ export function openConstructionManager(app, arg) {
             }
             const btnRow = row.children[6];
             const localId = localCompanyId(app);
-            const techGatingOn = getSetting(state, 'techTreeGating') === true || getSetting(state, 'techDrivenAges') === true;
+            const techGatingOn = getSetting(state, 'techTreeGating') === true || getSetting(state, 'techDrivenAges') === true || isNationMode(state);
             OFFICE_MACHINERY_BUTTONS.forEach(([vType, baseLabel], idx) => {
               const btn = btnRow.children[idx];
               if (!btn) return;

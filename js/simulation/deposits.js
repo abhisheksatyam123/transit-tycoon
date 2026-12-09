@@ -278,7 +278,10 @@ function scoreDepositCandidate(seedInt, x, y, terrain, height, nearWater, typeId
  * @param {number|string} [seed=1]
  * @returns {object} map
  */
-export function generateDeposits(map, seed = 1) {
+export function generateDeposits(map, seed = 1, opts = null) {
+  // opts.frontier (Nation frontier map): fewer, smaller clusters; later-era types (eraMin >= 2) get one
+  // small cluster that prefers hills and sits away from the map centre (where the start tile goes).
+  const frontier = !!(opts && opts.frontier);
   if (!map || !Array.isArray(map.tiles)) return map;
   const W = map.width | 0;
   const H = map.height | 0;
@@ -324,9 +327,16 @@ export function generateDeposits(map, seed = 1) {
     const typeId = dep.id;
     const salt = TYPE_SALTS[typeId];
     const isBio = typeId === 'timber' || typeId === 'fertile';
-    const minR = isBio ? 3 : 2;
-    const maxR = isBio ? 4 : 3;
-    const clusterCount = isLargeMap && isBio ? baseClusters + 1 : baseClusters;
+    const late = frontier && dep.eraMin >= 2;
+    // frontier: smaller clusters (timber/fertile 2-3, stone-age others 2-3, later era 1-2)
+    const minR = late ? 1 : frontier ? 2 : isBio ? 3 : 2;
+    const maxR = late ? 2 : frontier ? 3 : isBio ? 4 : 3;
+    let clusterCount = isLargeMap && isBio ? baseClusters + 1 : baseClusters;
+    if (frontier) {
+      if (late) clusterCount = Math.max(1, Math.round(baseClusters / 3));
+      else if (typeId === 'timber') clusterCount = Math.max(2, baseClusters - 1);
+      else clusterCount = Math.max(1, baseClusters - 2);
+    }
 
     for (let c = 0; c < clusterCount; c++) {
       let bestCand = null;
@@ -346,6 +356,11 @@ export function generateDeposits(map, seed = 1) {
         );
 
         if (cand.tile.deposit) s -= 140;
+
+        if (late) {
+          if (cand.height >= 3) s += 25;
+          if (Math.abs(cand.x - (W - 1) / 2) < W / 4 && Math.abs(cand.y - (H - 1) / 2) < H / 4) s -= 40;
+        }
 
         let minCenterDist = Infinity;
         for (let p = 0; p < placedCenters.length; p++) {
@@ -610,8 +625,7 @@ export function createFrontierNationMap(map, seed = 1) {
     t.road = 0;
     t.rail = 0;
     t.owner = null;
-    if (t.terrain === 'forest') t.terrain = 'grass';
-    if ('trees' in t) t.trees = 0;
+    // natural forest is kept (Nation frontier should look like untouched nature)
     if ('zone' in t) t.zone = null;
     if ('townId' in t) t.townId = null;
     if ('roadType' in t) t.roadType = null;
@@ -625,7 +639,7 @@ export function createFrontierNationMap(map, seed = 1) {
   if (Array.isArray(map.industries)) map.industries.length = 0;
 
   // Populate geological deposits deterministically.
-  generateDeposits(map, seed);
+  generateDeposits(map, seed, { frontier: true });
 
   // Collect timber & stone deposit positions.
   const timberPts = [];
@@ -680,8 +694,49 @@ export function createFrontierNationMap(map, seed = 1) {
     pickBestStart(false, false, false) ||
     { x: Math.floor(W / 2), y: Math.floor(H / 2) };
 
+  // Guarantee a starter cluster of each Stone Age resource near the start (deterministic, land only).
+  for (const type of ['timber', 'stone', 'clay', 'fertile']) {
+    let near = false;
+    for (let y = Math.max(0, startTile.y - 10); y <= Math.min(H - 1, startTile.y + 10) && !near; y++) {
+      for (let x = Math.max(0, startTile.x - 10); x <= Math.min(W - 1, startTile.x + 10); x++) {
+        const d = tiles[y * W + x]?.deposit;
+        if (d && d.type === type && Math.abs(x - startTile.x) + Math.abs(y - startTile.y) <= 10) { near = true; break; }
+      }
+    }
+    if (near) continue;
+    stampStarterCluster(map, startTile, type);
+  }
+
   const stats = getDepositStats(map);
   return { ok: true, startTile, stats };
+}
+
+/** Stamp a small (diamond radius 1) deposit cluster of `type` on the land tile nearest to (sx, sy); timber sits on forest. */
+function stampStarterCluster(map, start, type) {
+  const W = map.width, H = map.height, tiles = map.tiles;
+  let best = null, bestD = Infinity;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = tiles[y * W + x];
+      if (!t || t.terrain === 'water' || t.deposit) continue;
+      if (type === 'timber' ? t.terrain !== 'forest' && t.terrain !== 'grass' : t.terrain !== 'grass' && t.terrain !== 'rock') continue;
+      const d = Math.abs(x - start.x) + Math.abs(y - start.y);
+      if (d < bestD) { bestD = d; best = { x, y }; }
+    }
+  }
+  if (!best) return;
+  const richness = 60;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (Math.abs(dx) + Math.abs(dy) > 1) continue;
+      const nx = best.x + dx, ny = best.y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const t = tiles[ny * W + nx];
+      if (!t || t.terrain === 'water' || t.deposit) continue;
+      t.deposit = { type, richness };
+      if (type === 'timber') { t.terrain = 'forest'; t.trees = Math.max(2, Math.round(richness / 25)); }
+    }
+  }
 }
 
 /**

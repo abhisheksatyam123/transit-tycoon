@@ -6,6 +6,26 @@
  */
 import { tileToScreen, HALF_W, HALF_H, TILE_H } from '../iso.js';
 import { DEPOSIT_BY_ID } from '../../simulation/deposits.js';
+import { getCurrentNationEra } from '../../simulation/nationProgress.js';
+
+/**
+ * Nation Mode era gating for deposits (T5): the current era index, or null outside Nation Mode (show all).
+ * @param {object} state
+ * @returns {number|null}
+ */
+export function depositRevealEra(state) {
+  if (!state || !state.nation || !state.nation.enabled) return null;
+  const era = getCurrentNationEra(state);
+  return era && Number.isFinite(era.index) ? era.index : 0;
+}
+
+/** True when a deposit's era (DEPOSIT_TYPES eraMin) is already reached; null era = everything shown. */
+export function isDepositRevealed(dep, eraIndex) {
+  if (!dep) return false;
+  if (eraIndex === null || eraIndex === undefined) return true;
+  const spec = DEPOSIT_BY_ID[dep.type];
+  return !spec || (spec.eraMin | 0) <= eraIndex;
+}
 
 /** Short 1-2 character badge glyphs for each deposit type. */
 const DEPOSIT_BADGES = {
@@ -43,8 +63,10 @@ function traceDiamond(ctx, cx, cy, scale = 1) {
  * @param {{centerH?:(x:number,y:number)=>number,tileH?:(x:number,y:number)=>number}|((x:number,y:number)=>number)|null} [heights]
  * @param {string|null} [filterType=null] optional deposit type id to filter by
  * @param {number|null} [zoom=null] optional camera zoom (skips badges when < 0.55)
+ * @param {number|null} [eraIndex=null] Nation era index: deposits of later eras are hidden, the next era's
+ *   deposits are drawn as faint prospects (no badge). null = show all (classic games).
  */
-export function drawDepositsOverlay(ctx, map, range, heights, filterType = null, zoom = null) {
+export function drawDepositsOverlay(ctx, map, range, heights, filterType = null, zoom = null, eraIndex = null) {
   if (!ctx || !map || !Array.isArray(map.tiles)) return;
 
   const W = map.width | 0;
@@ -92,10 +114,12 @@ export function drawDepositsOverlay(ctx, map, range, heights, filterType = null,
 
       const spec = DEPOSIT_BY_ID[dep.type];
       if (!spec) continue;
+      const prospect = eraIndex !== null && eraIndex !== undefined && (spec.eraMin | 0) === eraIndex + 1;
+      if (!isDepositRevealed(dep, eraIndex) && !prospect) continue;
 
       const c = tileToScreen(x, y, hAt(x, y));
       const richness = Number.isFinite(dep.richness) ? dep.richness : 50;
-      const fillAlpha = Math.max(0.2, Math.min(0.5, 0.2 + (richness / 100) * 0.28));
+      const fillAlpha = prospect ? 0.12 : Math.max(0.2, Math.min(0.5, 0.2 + (richness / 100) * 0.28));
 
       // Translucent isometric diamond highlight
       ctx.globalAlpha = fillAlpha;
@@ -104,13 +128,13 @@ export function drawDepositsOverlay(ctx, map, range, heights, filterType = null,
       ctx.fill();
 
       // Crisp diamond outline
-      ctx.globalAlpha = 0.88;
+      ctx.globalAlpha = prospect ? 0.35 : 0.88;
       ctx.lineWidth = 1.4;
       traceDiamond(ctx, c.x, c.y, 0.90);
       ctx.strokeStyle = spec.color;
       ctx.stroke();
 
-      if (badges) {
+      if (badges && !prospect) {
         badges.push({
           x: c.x,
           y: c.y,

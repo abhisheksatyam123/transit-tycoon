@@ -18,6 +18,7 @@ import { curveSpeedLimitKmh, roadCurveTargetTiles, tramCurveTargetTiles, realist
 import { realisticRoadSpeedStep, roadAccelerationCapTiles, roadCardinalStep, roadReversing } from './loco/roadRealistic.js';
 import { KMH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
 import { bridgeType } from '../config/bridges.js';
+import { roadSurfaceSpeedCap } from './roadSurface.js';
 import { roadType, roadTypeOf } from '../config/roadTypes.js';
 import { getCityEventMultipliers } from './cityEvents.js';
 import { isArctic, snowLineOf } from './climate.js';
@@ -418,6 +419,12 @@ function move(ctx, v) {
           if (bs) { const c = bs.speed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
         }
       }
+    }
+    // Road surface (roadSurface.js): dirt/cobble tiles cap road vehicles; no field (asphalt/classic) = no cap.
+    if (v.kind === 'road') {
+      const st = state.map.tiles[v.ty * state.map.width + v.tx];
+      const sCap = st && st.roadSurface !== undefined ? roadSurfaceSpeedCap(st) : Infinity;
+      if (sCap !== Infinity) { const c = sCap * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
     }
     if (v.state === 'broken') { const c = v.maxSpeed / 4; if (c < maxTiles) maxTiles = c; } // OL Vehicle1.cpp:190: maxSpeed/4 while broken
     const fuelLimp = fuelEnabled(state) && getSetting(state, 'republicMode') === true && vehicleFuelRatio(state, v.id) <= 0;

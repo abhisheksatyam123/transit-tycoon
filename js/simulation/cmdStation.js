@@ -16,7 +16,7 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked } from './techTree.js';
+import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';
 import { steepRefused, STEEP_ERR } from './steep.js';
@@ -30,12 +30,12 @@ import { extraEngineCount } from './consistEngines.js';
  * @returns {null|{ok:false,error:string,reason:string}}
  */
 function checkRailTech(state, opts = {}, extraElec = false, extraTrk = 0) {
-  if (getSetting(state, 'techTreeGating') !== true && !isTechDrivenAges(state)) return null;
+  if (!isProgressionGated(state)) return null;
   const gate = (key, fallbackKey = null) => {
-    const resolved = getTransportTechRequirement(key) ? key : fallbackKey;
+    const resolved = getProgressionRequirement(state, key) ? key : fallbackKey;
     if (!resolved) return null;
     if (isTransportUnlocked(state, resolved)) return null;
-    const req = getTransportTechRequirement(resolved);
+    const req = getProgressionRequirement(state, resolved);
     const techName = (req && req.name) ? req.name : resolved;
     const msg = `Requires research: ${techName}`;
     return { ok: false, error: msg, reason: msg };

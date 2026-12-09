@@ -252,13 +252,13 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state
   if (route) {
     const paved = isPavedRoad(tile);
     // water node: bridge-style parapets (roadSvg bands, own cache key); land: SVG art, pixel shader fallback
-    const st = { paved, cls: tile.avenue | 0, hwy: tile.highway === 1, lanes: visualLanes(tile), ...(route === 'water' ? { bridge: true } : null) };
+    const st = { paved, cls: tile.avenue | 0, hwy: tile.highway === 1, lanes: visualLanes(tile), surface: tile.roadSurface, ...(route === 'water' ? { bridge: true } : null) };
     // SVG-authored vector art (svg/roadSvg.js); per-pixel shader fallback without Path2D
     // neighbour road style per connected arm: sidewalks of a paved road entering an unpaved junction, and the
     // per-arm carriageway width (min of own and neighbour lanes; roadSvg.svgJunctionSprite)
     const arms = map ? junctionArms(map, x, y, r) : null;
     const sp = svgJunctionSprite(r, st, makeSprite, arms, junctionT0(map, x, y, r))
-      || (route === 'land' && !diag ? junctionSprite(r, paved, tile.avenue | 0, makeSprite) : null);
+      || (route === 'land' && !diag ? junctionSprite(r, paved, tile.avenue | 0, makeSprite, undefined, tile.roadSurface) : null);
     if (sp) { drawSloped(ctx, sp, sx, sy, c); return; }
   }
   // modern road style: level crossings get the SVG road surface under the (procedural) rails + barriers

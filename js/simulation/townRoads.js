@@ -6,6 +6,7 @@ import { linkTiles } from './network.js';
 import { labelComponents, labelComponentsAll } from './diagIssue.js';
 import { TOWN_CORE_RADIUS } from './diagChecksMap.js';
 import { getSetting } from './settings.js';
+import { stampTownRoadSurface } from './roadSurface.js';
 
 const ROAD_COST = 0.4;
 
@@ -219,6 +220,7 @@ export function layRoadPath(state, path) {
     if (!t.road && !t.owner) t.owner = 'town';
     if (k > 0) linkTiles(map, 'road', path[k - 1].x, path[k - 1].y, p.x, p.y);
   }
+  stampTownRoadSurface(state, path);
 }
 
 /** Road tile indices of a town's core. */

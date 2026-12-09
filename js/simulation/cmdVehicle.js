@@ -8,7 +8,8 @@ import { spend, earn } from './economy.js';
 import { checkMoney } from './trackRules.js';
 import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue } from './vehicles.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isVehicleUnlocked } from './techTree.js';
+import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement } from './techTree.js';
+import { isNationMode } from './nationProgress.js';
 import { listCapacity } from './consist.js';
 import { allocId } from './state.js';
 import { normaliseOrders, setOrderField, isDepotOrder, noteDepotDeparture, orderIdentity } from './orders.js';
@@ -51,7 +52,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   if (spec && MODEL_BY_ID[spec.modelId] && !modelAvailable(state, MODEL_BY_ID[spec.modelId], opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
   const techLockError = (model) => {
     if (!model || isTransportUnlocked(state, model)) return null;
-    const req = getTransportTechRequirement(model);
+    const req = getProgressionRequirement(state, model);
     const msg = `Requires research: ${req ? req.name : model.id}`;
     return { ok: false, error: msg, reason: msg };
   };
@@ -721,7 +722,7 @@ function consistWagonFor(v, year, neverExpire = false, state = null) {
   if (!wagon && v.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(v.cargoId));
   if (!wagon) wagon = MODEL_BY_ID.wag_coach;
   if (!wagon || wagon.kind !== 'wagon') return null;
-  if (state && isTechDrivenAges(state)) {
+  if (state && (isTechDrivenAges(state) || isNationMode(state))) {
     if (!isVehicleUnlocked(state, wagon, neverExpire)) return null;
   } else {
     if (wagon.introYear > year || !purchasable(wagon, year, neverExpire)) return null;
@@ -860,9 +861,9 @@ export function addEngine(ctx, id, modelId, opts = {}) {
   const model = MODEL_BY_ID[modelId];
   if (!model || model.kind !== 'engine') return { ok: false, error: 'Unknown engine model' };
   if (isMultihead(model)) return { ok: false, error: `${model.name} is a whole train engine, not an extra engine` };
-  if (isTechDrivenAges(state)) {
+  if (isTechDrivenAges(state) || isNationMode(state)) {
     if (!isVehicleUnlocked(state, model, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
-      const req = getTransportTechRequirement(model);
+      const req = getProgressionRequirement(state, model);
       const msg = req ? `Requires research: ${req.name}` : `${model.name} is not available`;
       return { ok: false, error: msg, reason: msg };
     }
@@ -974,9 +975,9 @@ export function addWagonModel(ctx, id, modelId, opts = {}) {
   const { v } = c;
   const wagon = MODEL_BY_ID[modelId];
   if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
-  if (isTechDrivenAges(state)) {
+  if (isTechDrivenAges(state) || isNationMode(state)) {
     if (!isVehicleUnlocked(state, wagon, getSetting(state, 'neverExpireVehicles'))) {
-      const req = getTransportTechRequirement(wagon);
+      const req = getProgressionRequirement(state, wagon);
       const msg = req ? `Requires research: ${req.name}` : 'Wagon not yet available';
       return { ok: false, error: msg, reason: msg };
     }

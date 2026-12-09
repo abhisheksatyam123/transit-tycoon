@@ -209,7 +209,20 @@ export const AI_ROBOTICS_VEHICLE_MODELS = [
   { id: 'air_evtol_taxi', name: 'Autonomous Passenger eVTOL', kind: 'aircraft', helicopter: true, shape: 'evtol', introYear: 2042, speed: 460, capacity: 56, cost: 240000, running: 16500, reliability: 0.99, cargo: 'PASS', cargos: ['PASS', 'MAIL'], tech: 'aerial_smart_mobility', electric: true, autonomous: true, news: false },
 ];
 
-export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS, ...AI_ROBOTICS_VEHICLE_MODELS];
+/**
+ * Animal road vehicles (Nation Mode only, `animal: true`): Stone/Bronze Age carts on dirt roads before any
+ * motor vehicle. nationTech is the Nation tech id required in Nation Mode (config/nationEras.js). Cargos are
+ * existing ids: WOOD (timber), STON (stone), GRAI (grain), BMAT (bricks), GOOD/FOOD (general/food).
+ * Clay has no cargo id (clay_pit output is not carried by vehicles).
+ */
+export const ANIMAL_VEHICLE_MODELS = [
+  { id: 'pack_mule', name: 'Pack Mule', kind: 'truck', nationOnly: true, animal: true, nationTech: 'foraging_stone', introYear: 0, speed: 6, capacity: 2, cost: 150, running: 40, reliability: 0.9, cargos: ['GOOD', 'FOOD'], news: false },
+  { id: 'bullock_cart', name: 'Bullock Cart', kind: 'truck', nationOnly: true, animal: true, nationTech: 'foraging_stone', introYear: 0, speed: 8, capacity: 6, cost: 400, running: 60, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI'], news: false },
+  { id: 'horse_cart', name: 'Horse Cart', kind: 'bus', nationOnly: true, animal: true, nationTech: 'bronze_smelting', introYear: 0, speed: 14, capacity: 8, cost: 900, running: 90, reliability: 0.9, cargos: ['PASS'], news: false },
+  { id: 'ox_wagon', name: 'Ox Wagon', kind: 'truck', nationOnly: true, animal: true, nationTech: 'masonry_roads', introYear: 0, speed: 10, capacity: 12, cost: 1200, running: 110, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'BMAT'], news: false },
+];
+
+export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS, ...AI_ROBOTICS_VEHICLE_MODELS, ...ANIMAL_VEHICLE_MODELS];
 
 /** Lookup by id. */
 export const MODEL_BY_ID = Object.fromEntries(ALL_VEHICLE_MODELS.map((m) => [m.id, m]));

@@ -9,6 +9,7 @@ import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { getNet } from './index.js';
 import { netActive } from './state.js';
 import { drawRoadSpan } from './drawRoad.js';
+import { roadSurfaceOf } from './roadStyle.js';
 import { drawRailSpan } from './drawRail.js';
 import { packActive } from '../pack/state.js';
 import { netTileSprite, netTexReady } from './texTile.js';
@@ -97,7 +98,7 @@ export function drawNetTile(ctx, map, x, y, sx, sy, heights) {
   if (kind === 'road') {
         const tile = map.tiles[i];
         const paved = (tile.avenue | 0) > 0 || tile.owner === 'town';
-        drawRoadSpan(ctx, e, i0, buf, n, paved, e.cls | 0, ogfx, tile.highway === 1);
+        drawRoadSpan(ctx, e, i0, buf, n, paved, e.cls | 0, ogfx, tile.highway === 1, roadSurfaceOf(tile));
       } else {
         drawRailSpan(ctx, e, i0, buf, n, ogfx);
       }

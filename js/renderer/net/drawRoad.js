@@ -80,12 +80,23 @@ function dashes(ctx, len, i0, S, n, colour, lw) {
  * @param {number} cls road class (tile.avenue|0)
  * @param {boolean} ogfx OpenGFX palette (else procedural palette)
  * @param {boolean} [hwy] highway tile: full-tile 4-lane carriageway with a grass median + dashed lane lines
+ * @param {string} [surface] 'dirt' (brown earth, no pavement/lines) | 'cobble' (grey stone, no lines) | 'asphalt'
  */
-export function drawRoadSpan(ctx, e, i0, S, n, paved, cls, ogfx, hwy) {
+export function drawRoadSpan(ctx, e, i0, S, n, paved, cls, ogfx, hwy, surface) {
   if (n < 2) return;
   const w = (WIDTH[cls] || WIDTH[0]) * PX;
   ctx.lineCap = 'butt';
   ctx.lineJoin = 'round';
+  if (surface === 'dirt') { // packed earth: grassy-brown verge, brown carriageway, no kerbs or lines
+    strokePoly(ctx, S, n, '#6f7046', w + 3);
+    strokePoly(ctx, S, n, '#8b6f47', w);
+    return;
+  }
+  if (surface === 'cobble') { // stone setts: grey-beige carriageway with a kerb edge, no lines
+    strokePoly(ctx, S, n, '#a39c8e', w + 2.4);
+    strokePoly(ctx, S, n, '#8c8679', w);
+    return;
+  }
   if (paved) strokePoly(ctx, S, n, ogfx ? '#9c9c9c' : '#aaa59b', w + 7);
   else strokePoly(ctx, S, n, ogfx ? '#4f6b35' : '#5c7a42', w + 3);
   strokePoly(ctx, S, n, '#6e6e6e', w + 1.6); // kerb line both sides

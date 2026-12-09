@@ -17,7 +17,8 @@ const cache = new SpriteCache();
 const SIZE = 56;
 
 /** Truck body per model id. */
-const TRUCK_BODY = { trk_tanker: 'tank', trk_bulk: 'bulk', trk_log: 'logs', trk_goods: 'box', trk_mail: 'box', trk_steel: 'flat', trk_cattle: 'cattle', trk_heavy: 'flat', trk_armoured: 'box' };
+const TRUCK_BODY = { trk_tanker: 'tank', trk_bulk: 'bulk', trk_log: 'logs', trk_goods: 'box', trk_mail: 'box', trk_steel: 'flat', trk_cattle: 'cattle', trk_heavy: 'flat', trk_armoured: 'box', pack_mule: 'cattle', bullock_cart: 'cattle', ox_wagon: 'cattle' };
+// horse_cart (kind bus) falls to the city bus canvas sprite: canvas fallback only, SVG draws the real one.
 const CAB_COLORS = ['#1e6fd9', '#f2c230', '#b91c1c', '#e5e7eb', '#166534'];
 const BUS_VARIANT = { bus_city: 0, bus_express: 1, bus_modern: 2, bus_artic: 2 };
 

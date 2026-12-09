@@ -16,7 +16,7 @@ import { findStation } from './state.js';
 import { clearHouseAt } from './largeHouses.js';
 import { levelThenBuild } from './levelFootprint.js';
 import { getSetting } from './settings.js';
-import { isAirportTypeUnlocked, getTransportTechRequirement, isTechDrivenAges } from './techTree.js';
+import { isAirportTypeUnlocked, getTransportTechRequirement, getProgressionRequirement, isProgressionGated } from './techTree.js';
 
 /**
  * Build an airport with its top-left footprint corner at (x,y). opts.type: airport type id (default city).
@@ -30,8 +30,8 @@ export function buildAirport(ctx, x, y, opts = {}) {
   const typeId = opts.type && AIRPORT_TYPES[opts.type] ? opts.type : DEFAULT_AIRPORT_TYPE;
   const type = airportType(typeId);
   if (!isAirportTypeUnlocked(state, typeId, opts.owner)) {
-    if (isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true) {
-      const req = getTransportTechRequirement(typeId) || getTransportTechRequirement('airport');
+    if (isProgressionGated(state)) {
+      const req = getProgressionRequirement(state, typeId) || getProgressionRequirement(state, 'airport');
       const techName = (req && req.name) ? req.name : 'Aviation';
       const msg = `Requires research: ${techName}`;
       return { ok: false, error: msg, reason: msg };

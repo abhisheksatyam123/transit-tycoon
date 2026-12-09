@@ -12,6 +12,7 @@ import { packState } from './state.js';
 import { HALF_H } from '../iso.js';
 import { playerVehicleColour } from '../palette.js';
 import { TOYLAND_VEH_ART, TOYLAND_VEH_KEY, toylandVehicleSpriteId } from './toyland_vehicles.js';
+import { MODEL_BY_ID } from '../../config/vehicles.js';
 
 /** Engine sprite base per rail image index (table/train_sprites.h _engine_sprite_base). */
 const RAIL_BASE = [
@@ -358,6 +359,7 @@ export function drawPackSegment(ctx, seg, sx, sy, fill) {
   const kind = PART_KIND[seg.part] || 'truck';
   const info = seg._info || {};
   if (info.roadType === 'tram') return false; // no OpenGFX tram sprites: procedural trams (sprites/trams.js)
+  if (info.modelId && MODEL_BY_ID[info.modelId] && MODEL_BY_ID[info.modelId].animal) return false; // animal carts: no OpenGFX sprite (ROAD_IMG would fall back to a bus), procedural SVG instead
   const colour = vehicleColour((info.ownerId == null && info.colour) || info.livery || seg._gc || (info.ownerId == null ? playerVehicleColour() : null) || undefined, info.id | 0);
   const dir = seg.ang !== undefined ? dirFromAng(seg.ang) : dirFromBit(seg.dir);
   return drawPackVehicle(ctx, kind, info.modelId || '', dir, sx, sy, {
