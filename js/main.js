@@ -24,7 +24,7 @@ import { Game } from './simulation/game.js';
 import { SCENARIO_IDS } from './simulation/scenarios/index.js';
 import { runWithLoading, buildingLabel } from './ui/loading.js';
 import { getSetting } from './simulation/settings.js';
-import { Renderer } from './renderer/renderer.js';
+import { createRenderer } from './renderer/createRenderer.js';
 import { recordFrame, addTelemetrySource, reportError } from './telemetry/perf.js';
 import { countVehicles } from './telemetry/vehicleStats.js';
 import { Minimap } from './renderer/minimap.js';
@@ -235,7 +235,7 @@ async function main() {
 
   const { game, restored, bootLoadError, scenario: fromUrl } = await initialGame();
   window.__game = game;
-  const renderer = new Renderer(canvas, game);
+  const renderer = await createRenderer(canvas, game);
   renderer.resize();
   const minimap = new Minimap(/** @type {HTMLCanvasElement} */ ($('minimap')), renderer);
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });

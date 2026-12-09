@@ -7,3 +7,4 @@ scratchpad/
 dist/
 .host/
 tasks/
+dist-vite/

@@ -463,3 +463,13 @@ Render fixed scenes to PNG with Playwright Chromium, so visual changes can be ch
 - Determinism: fixed seeds per scene, simulation paused (`app.setSpeed(0)`), time of day pinned to noon (`renderer.overlay.timeOfDayOverride = 12`), fixed zoom, 1600x1000 viewport at DPR 1. Each scene runs in a fresh browser context, so no autosave is loaded.
 - Hooks used: `window.__app`, `window.__renderer` and `window.__game` (set in `js/main.js`, debug only). Scene builders call the real `Game` API inside the page.
 - Dev deps: `playwright`, `pngjs`, `pixelmatch`.
+
+## Renderers (canvas / gpu)
+`js/main.js` builds the renderer through `js/renderer/createRenderer.js`. Preference `canvas` (default) | `gpu`: URL `?renderer=gpu` first, then `localStorage['tt.renderer']`; absent = the unchanged Canvas 2D `Renderer`. `gpu` dynamically imports `js/gpu/GpuRenderer.ts` (TypeScript, three.js `three/webgpu` WebGPURenderer, auto-fallback WebGL2; reports `backend`). The plain Bun server cannot serve `.ts` (octet-stream), so there the import fails and the factory logs a warning and falls back to canvas. P0 `GpuRenderer` is a stub: it extends the canvas `Renderer` (everything delegated, game fully playable) and clears its own canvas (behind the 2D one) to a sky colour.
+The seam used by UI/input/tools is typed in `js/renderer/api.d.ts` (`RendererApi`); the member names are listed in `js/renderer/apiMembers.js` and `tests/rendererApi.test.js` fails if the canvas Renderer drifts from them. `bun run typecheck` (`tsc --noEmit`) checks `js/gpu/**` + `api.d.ts` only.
+
+## Vite dev
+`bun server.js` (port 5173: static + multiplayer `/ws`, `/api/rooms/*`, `/telemetry`) stays the production-like server. For TS/gpu work run `bunx vite --port 5174` (`bun run dev:vite`); `vite.config.ts` proxies `/ws`, `/api`, `/telemetry` to the Bun server (`TT_BUN_URL`, default http://localhost:5173). `bun run build:vite` writes `dist-vite/` (hashed chunks in `vite-assets/`, the game's runtime `assets/opengfx` copied as-is); `dist/` / `tools/build-web.js` are unchanged. Preview: `bunx vite preview --outDir dist-vite`.
+
+## Benchmark
+`bun tools/bench-render.js [--renderer canvas|gpu] [--url http://localhost:5174/] [--json out.json] [--frames 300] [--big] [--scene id,..] [--soft]`. Scenes: classic seed 3 256x256 at zoom 0.5/1/2 (paused), `stress_m` (192x192, ~3800 vehicles, sim running); `--big` adds `stress_l` (slow create, ~1 min). Real frame time = rAF timestamp deltas of the game's own loop (p50/p90/p99, fps) plus `render()` CPU time. Headless rAF is vsync-capped at 60 fps, so use tails and CPU time to compare. Chromium launches with WebGPU/Vulkan flags (real iGPU); `--soft` = default SwiftShader. Baseline: `tasks/2026-12-10-architecture-upgrades/artifacts/bench-baseline.md`.
