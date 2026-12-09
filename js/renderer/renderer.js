@@ -3,6 +3,8 @@ import { shipPassable } from '../simulation/shipPath.js';
 import { drawLandBridgeBack, drawLandBridgeFront, drawLandBridgeDeck } from './sprites/landBridge.js';
 import { drawAqueductDeck } from './sprites/aqueduct.js';
 import { drawDeckBack, drawDeckFront } from './pack/bridgeDeck.js';
+import { drawBridgeVectorBack, drawBridgeVectorFront } from './sprites/bridgeVector.js';
+import { modernRoads } from './net/roadStyle.js';
 import { packActive } from './pack/state.js';
 /**
  * Renderer: draws the visible part of the map each frame in painter's order.
@@ -798,7 +800,10 @@ export class Renderer {
           if (dsx < r.x0 - 64 || dsx > r.x1 + 64) continue;
           const dsy = d * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
           if (dsy < r.y0 - 100 || dsy > r.y1 + 100) continue;
-          if (packActive() && !t.bridgeRamp) {
+          if (modernRoads()) {
+            lc.decks++;
+            drawBridgeVectorBack(ctx, t, dsx, dsy, this.heights, map, x, y);
+          } else if (packActive() && !t.bridgeRamp) {
             drawDeckBack(ctx, t, dsx, d * HALF_H, this.heights.tileCorners(x, y));
           } else {
             lc.decks++;
@@ -879,7 +884,10 @@ export class Renderer {
           const fb = classAlpha(tr, 'bridges'); // transparency toggle (UI only; hidden = 0)
           if (fb !== 0) {
             if (fb !== 1) ctx.globalAlpha = fb;
-            if (!packActive() || tile.bridgeRamp) {
+            if (modernRoads()) {
+              lc.decks++;
+              drawBridgeVectorFront(ctx, tile, sx, sy, this.heights, map, x, y);
+            } else if (!packActive() || tile.bridgeRamp) {
               drawLandBridgeFront(ctx, tile, sx, sy, this.heights, map, x, y);
             } else if (!drawDeckFront(ctx, tile, sx, (x + y) * HALF_H)) {
               lc.decks++;
