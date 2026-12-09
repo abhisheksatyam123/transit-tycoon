@@ -24,6 +24,7 @@ import { getSetting } from './settings.js';
 import { companyById } from './owner.js';
 import { notify } from './news.js';
 import { dayNumber } from './date.js';
+import { isTechDrivenAges, isTransportUnlocked } from './techTree.js';
 
 const PREVIEW_WAIT_DAYS = 20; // OpenTTD engine.cpp preview_wait = 20 days
 export const EXCLUSIVE_DAYS = 365; // one year of exclusive use
@@ -152,7 +153,7 @@ function ensureState(state) {
   if (state.enginePreview) return state.enginePreview;
   // turning the setting on mid-game: models already introduced stay public (no retro offers)
   const models = {};
-  for (const m of ALL_VEHICLE_MODELS) if (previewable(m) && m.introYear <= state.date.year) models[m.id] = { status: 'public', offer: null, holder: null, asked: [], wait: 0 };
+  for (const m of ALL_VEHICLE_MODELS) if (previewable(m) && m.introYear <= state.date.year && isTransportUnlocked(state, m)) models[m.id] = { status: 'public', offer: null, holder: null, asked: [], wait: 0 };
   state.enginePreview = { models };
   return state.enginePreview;
 }
@@ -164,6 +165,7 @@ function ensureState(state) {
  */
 export function answerEnginePreview(ctx, modelId, accept) {
   const { state } = ctx;
+  if (state.activeCompanyId != null) return { ok: false, error: 'Engine preview offers are host-only' };
   const model = ALL_VEHICLE_MODELS.find((m) => m.id === modelId);
   const rec = model && state.enginePreview && state.enginePreview.models[modelId];
   if (!rec || rec.status !== 'offer' || rec.offer !== 'p') return { ok: false, error: 'No engine preview offer for this model' };
@@ -179,12 +181,12 @@ export function answerEnginePreview(ctx, modelId, accept) {
  */
 export function updateDaily(game) {
   const state = game.state;
-  if (!getSetting(state, 'enginePreview')) return;
+  if (!getSetting(state, 'enginePreview') || isTechDrivenAges(state)) return;
   const ctx = game.ctx;
   const year = state.date.year;
   const st = ensureState(state);
   for (const m of ALL_VEHICLE_MODELS) {
-    if (!previewable(m) || st.models[m.id] || m.introYear > year) continue;
+    if (!previewable(m) || st.models[m.id] || m.introYear > year || !isTransportUnlocked(state, m)) continue;
     st.models[m.id] = { status: 'offer', offer: null, holder: null, asked: [], wait: 0 };
     offerNext(ctx, m, st.models[m.id]);
   }

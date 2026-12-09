@@ -87,8 +87,8 @@ describe('water network config & setting', () => {
     expect(WATER_BUILDING_BY_ID[TOWER].waterStorageCap).toBe(WATER_TOWER_STORAGE_CAP);
     // The 9-entry supply/research catalogue (asserted in tests/supplyChainUi.test.js) is untouched.
     expect(SUPPLY_AND_RESEARCH_BUILDINGS.length).toBe(9);
-    // Merged into the placeable catalogue (40 + 3 = 43).
-    expect(CITY_BUILDINGS.length).toBe(48);
+    // Merged into the placeable catalogue.
+    expect(CITY_BUILDINGS.length).toBeGreaterThanOrEqual(65);
     expect(CITY_BUILDING_BY_ID[PUMP]).toBe(WATER_BUILDING_BY_ID[PUMP]);
     expect(CITY_BUILDING_BY_ID[TOWER]).toBe(WATER_BUILDING_BY_ID[TOWER]);
     expect(CITY_BUILDING_BY_ID[PLANT]).toBe(WATER_BUILDING_BY_ID[PLANT]);

@@ -103,14 +103,19 @@ function drawCar(ctx, name, col, axis, s) {
     const [c0, c1] = sp.cab;
     const [a0, a1] = span(c0, c1);
     obox(ctx, axis, a0, a1, -W * sp.cw, W * sp.cw, sp.h, sp.ch, GLASS, col);
-    // roof
-    obox(ctx, axis, a0 + 0.008, a1 - 0.008, -W * (sp.cw - 0.05), W * (sp.cw - 0.05), sp.ch - 0.4, sp.ch, trim);
+    // windshield specular accent + roof specular highlight
+    const [ws0, ws1] = span(c1 - 0.14, c1 - 0.02);
+    obox(ctx, axis, ws0, ws1, -W * (sp.cw * 0.72), W * (sp.cw * 0.72), sp.ch - 1.1, sp.ch - 0.35, '#93c5fd', '#bae6fd');
+    // roof + specular rim
+    obox(ctx, axis, a0 + 0.008, a1 - 0.008, -W * (sp.cw - 0.05), W * (sp.cw - 0.05), sp.ch - 0.4, sp.ch, trim, shade(col, 1.28));
     // A/B pillar hint
     const mid = (a0 + a1) / 2;
     obox(ctx, axis, mid - 0.006, mid + 0.006, -W * sp.cw - 0.002, W * sp.cw + 0.002, sp.h, sp.ch - 0.2, col);
   }
-  // front grille / bumper
+  // front grille / bumper + metallic bumper highlights
   obox(ctx, axis, s > 0 ? L - 0.012 : -L - 0.004, s > 0 ? L + 0.004 : -L + 0.012, -W * 0.55, W * 0.55, 2.3, 3.4, '#374151');
+  obox(ctx, axis, s > 0 ? L - 0.006 : -L - 0.005, s > 0 ? L + 0.005 : -L + 0.006, -W * 0.85, W * 0.85, 1.9, 2.35, '#cbd5e1', '#e2e8f0');
+  obox(ctx, axis, s > 0 ? -L - 0.004 : L - 0.005, s > 0 ? -L + 0.005 : L + 0.004, -W * 0.82, W * 0.82, 1.85, 2.25, '#94a3b8');
 
   if (name === 'minibus') {
     obox(ctx, axis, -L * 0.9, L * 0.35, -W - 0.003, W + 0.003, sp.h * 0.42, sp.h - 0.8, GLASS);
@@ -129,10 +134,14 @@ function drawCar(ctx, name, col, axis, s) {
     obox(ctx, axis, -L, L, -W, W, sp.h - 0.5, sp.h, shade(col, 1.06));
   }
   if (name === 'truck') {
-    // cargo box behind the cab
+    // cargo box behind the cab + vertical corrugation ribs
     const [b0, b1] = span(-1, 0.42);
     obox(ctx, axis, b0, b1, -W, W, 3.2, 11.5, '#e7e5e4', '#f5f5f4');
     obox(ctx, axis, b0 + 0.01, b1 - 0.01, -W - 0.003, W + 0.003, 5.5, 8.5, '#64748b');
+    for (const rf of [-0.78, -0.48, -0.18, 0.12]) {
+      const [r0, r1] = span(rf - 0.014, rf + 0.014);
+      obox(ctx, axis, r0, r1, -W - 0.004, W + 0.004, 3.5, 11.2, '#cbd5e1');
+    }
     obox(ctx, axis, b0, b1, -W * 0.96, W * 0.96, 11.5, 12.1, '#d4d4d8');
     // mudflaps / rear
     obox(ctx, axis, s > 0 ? b0 - 0.006 : b1 - 0.002, s > 0 ? b0 + 0.002 : b1 + 0.006, -W * 0.35, W * 0.35, 1.2, 3.2, '#27272a');
@@ -214,10 +223,14 @@ function drawCar(ctx, name, col, axis, s) {
     obox(ctx, axis, eb0, eb1, W * 0.16, W * 0.78, sp.ch + 1.2, sp.ch + 2.4, '#ef4444', '#f87171');
   }
   if (name === 'box_truck') {
-    // tall white/light-tinted commercial cargo box behind cab
+    // tall white/light-tinted commercial cargo box behind cab + vertical corrugation ribs
     const [b0, b1] = span(-1.0, 0.44);
     obox(ctx, axis, b0, b1, -W * 1.02, W * 1.02, 3.3, 12.2, '#f1f5f9', '#ffffff');
     obox(ctx, axis, b0 + 0.012, b1 - 0.012, -W * 1.02 - 0.003, W * 1.02 + 0.003, 6.2, 8.6, '#3b82f6');
+    for (const rf of [-0.80, -0.50, -0.20, 0.10]) {
+      const [r0, r1] = span(rf - 0.014, rf + 0.014);
+      obox(ctx, axis, r0, r1, -W * 1.02 - 0.004, W * 1.02 + 0.004, 3.6, 11.9, '#cbd5e1');
+    }
     obox(ctx, axis, b0, b1, -W * 0.98, W * 0.98, 12.2, 12.7, '#cbd5e1', '#e2e8f0');
     const [mf0, mf1] = span(-1.02, -0.96);
     obox(ctx, axis, mf0, mf1, -W * 0.45, W * 0.45, 1.2, 3.3, '#27272a');
@@ -228,10 +241,13 @@ function drawCar(ctx, name, col, axis, s) {
     obox(ctx, axis, b0 + 0.01, b1 - 0.01, -W * 0.72, W * 0.72, 3.2, 4.4, '#334155');
     obox(ctx, axis, b0, b1, -W * 0.94, W * 0.94, 4.4, 9.2, '#cbd5e1', '#e2e8f0');
     obox(ctx, axis, b0 + 0.008, b1 - 0.008, -W * 0.70, W * 0.70, 9.2, 10.9, '#e2e8f0', '#f8fafc');
+    // circumferential tank bands + top hatches + dorsal sheen
+    obox(ctx, axis, b0 + 0.012, b1 - 0.012, -W * 0.24, W * 0.24, 10.7, 11.0, '#ffffff', '#ffffff');
     for (const frac of [-0.62, -0.25, 0.12]) {
       const [r0, r1] = span(frac - 0.025, frac + 0.025);
-      obox(ctx, axis, r0, r1, -W * 0.96, W * 0.96, 4.4, 9.4, '#64748b');
-      obox(ctx, axis, r0, r1, -W * 0.34, W * 0.34, 10.9, 11.7, '#94a3b8', '#cbd5e1');
+      obox(ctx, axis, r0, r1, -W * 0.96, W * 0.96, 4.4, 9.4, '#475569');
+      obox(ctx, axis, r0, r1, -W * 0.72, W * 0.72, 9.2, 11.05, '#475569', '#64748b');
+      obox(ctx, axis, r0, r1, -W * 0.34, W * 0.34, 11.05, 11.8, '#94a3b8', '#cbd5e1');
     }
   }
   if (name === 'city_shuttle') {

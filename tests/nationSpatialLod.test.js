@@ -7,6 +7,7 @@ import { describe, test, expect } from 'bun:test';
 import {
   CHUNK_SIZE,
   LOD_CATEGORY_COLORS,
+  LOD_CATEGORY_SHADES,
   getNationLodTier,
   createNationSpatialIndex,
   drawStrategicLodBuilding,
@@ -278,12 +279,15 @@ describe('drawStrategicLodBuilding', () => {
 
       const beginPaths = ctx.calls.filter((c) => c.op === 'beginPath').length;
       const fills = ctx.calls.filter((c) => c.op === 'fill');
-      expect(beginPaths).toBe(1);
-      expect(fills.length).toBe(1);
-      expect(fills[0].fillStyle).toBe(expectedColor);
+      expect(beginPaths).toBe(4);
+      expect(fills.length).toBe(3);
+      const shades = LOD_CATEGORY_SHADES[category];
+      expect(fills[0].fillStyle).toBe(shades.top);
+      expect(fills[1].fillStyle).toBe(shades.left);
+      expect(fills[2].fillStyle).toBe(shades.right);
 
-      // Ultra-minimal draw call budget (single 6-vertex extruded diamond path)
-      expect(ctx.calls.length).toBeLessThanOrEqual(12);
+      // Compact draw call budget (3-face NW-lit isometric prism + outline)
+      expect(ctx.calls.length).toBeLessThanOrEqual(36);
     }
   });
 
@@ -295,7 +299,7 @@ describe('drawStrategicLodBuilding', () => {
     expect(ctx.globalAlpha).toBe(1);
     const fillCall = ctx.calls.find((c) => c.op === 'fill');
     expect(fillCall).toBeDefined();
-    expect(fillCall.fillStyle).toBe(LOD_CATEGORY_COLORS.site);
+    expect(fillCall.fillStyle).toBe(LOD_CATEGORY_SHADES.site.top);
     expect(fillCall.globalAlpha).toBeLessThan(1);
   });
 
@@ -304,7 +308,7 @@ describe('drawStrategicLodBuilding', () => {
       const ctx = createMockCtx();
       drawStrategicLodBuilding(ctx, 200, 150, 'industry', false, { footprint });
       expect(ctx.getDepth()).toBe(0);
-      expect(ctx.calls.length).toBeLessThanOrEqual(12);
+      expect(ctx.calls.length).toBeLessThanOrEqual(36);
       const xs = ctx.calls
         .filter((c) => c.op === 'moveTo' || c.op === 'lineTo')
         .map((c) => c.args[0]);

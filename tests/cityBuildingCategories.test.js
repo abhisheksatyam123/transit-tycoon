@@ -87,7 +87,11 @@ console.log('Running cityBuildingCategories tests...');
 
 check('TILE_UNIT_METERS remains 16 and no duplicate IDs exist in CITY_BUILDINGS', () => {
   assert.equal(TILE_UNIT_METERS, 16);
-  assert.equal(CITY_BUILDINGS.length, 65, 'expected 48 existing + 17 net-new buildings');
+  assert.equal(
+    CITY_BUILDINGS.length,
+    89,
+    'expected 48 existing + 17 net-new + 1 construction_office + 4 typed storage + 8 secondary production + 4 Age VI + 2 Wave 17 + 3 Wave 18 + 2 Wave 20 buildings',
+  );
 
   const ids = CITY_BUILDINGS.map((b) => b.id);
   const uniqueIds = new Set(ids);

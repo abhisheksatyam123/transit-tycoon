@@ -2,10 +2,14 @@
  * Factory for drag-to-build tools (rail, road, demolish). Shows a live dry-run preview
  * (green/red + estimated cost) while dragging; commits on release.
  */
-import { money } from '../format.js';
-import { bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/bridges.js';
+import { costText } from '../editorCost.js';
+import { refusalLabel, NOT_ENOUGH_MONEY } from './refusal.js';
+import { checkMoney } from '../../simulation/trackRules.js';
+import { companyById } from '../../simulation/owner.js';
+import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/bridges.js';
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import { ROAD_TYPES, roadType as roadTypeOf } from '../../config/roadTypes.js';
+import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
 
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */
 const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
@@ -15,6 +19,7 @@ const RAIL_SEL_LABEL = { rail: 'Rail', electric: 'Electric', mono: 'Monorail', m
 import { SHAPES, SHAPE_LABEL, routeFor } from '../../simulation/shapes.js';
 import { RCT_PIECES, allowedSlopes } from '../../simulation/rctBuilder.js';
 import { DIRS } from '../../simulation/constants.js';
+import { MAX_BRIDGE_LENGTH } from '../../simulation/trackRules.js';
 import { gridTiles, GRID_MIN_SPACING, GRID_MAX_SPACING, GRID_DEFAULT_SPACING } from '../../simulation/roadGrid.js';
 import { lTiles } from './geometry.js';
 import { isDiagonalDrag, choosePiece } from './autorail.js';
@@ -29,7 +34,7 @@ import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/iso.js';
  * @property {(game:any, x0:number,y0:number,x1:number,y1:number, opts?:any)=>any} command
  * @property {()=>boolean} [direct] when true, command() handles the drag itself (no shape path / buildRoadPath)
  * @property {(x0:number,y0:number,x1:number,y1:number)=>{x:number,y:number}[]} tiles
- * @property {'build'|'demolish'} sound
+ * @property {string|(()=>string)} sound
  * @property {'rail'|'road'} [layer] when set, enables shape modes (L/Diagonal/Curve/Circle, C cycles)
  * @property {boolean} [hover] show the hover ghost (one-tile dry run) for a tool without a road layer
  * @property {(res:any, plan:any[]|null)=>string} [summary] label head from a successful dry run (default planSummary)
@@ -54,7 +59,8 @@ export function createLineTool(app, o) {
   let rctPicked = false; // the user explicitly picked a piece chip (a slope chip then keeps a sloping arc instead of jumping to straight)
   let rctLevel = false; // 'Level ground' checkbox: cut/fill under a piece that clips terrain (rctBuilder opts.level)
   const rctHistory = [];
-  const isRctMode = () => (o.layer === 'road' || o.layer === 'rail') && shape === 'curve' && !o.direct?.();
+  const resolveSound = () => (typeof o.sound === 'function' ? o.sound() : o.sound);
+  const isRctMode = () => (o.layer === 'road' || o.layer === 'rail') && shape === 'curve' && !o.direct?.() && typeof app.game?.planRctPiece === 'function';
   const rctOpts = () => {
     const railSel = railSelOf();
     const c = bridgeChoice();
@@ -69,6 +75,35 @@ export function createLineTool(app, o) {
       electric: o.layer === 'rail' && railSel === 'electric',
     };
   };
+  const activeCompany = () => {
+    const st = app.game && app.game.state;
+    if (!st) return null;
+    return companyById(st, null) || st.company || null;
+  };
+  const econStamp = () => {
+    const st = app.game && app.game.state;
+    if (!st) return '';
+    const c = activeCompany();
+    const f = st.economy && Array.isArray(st.economy.factors) ? st.economy.factors[0] : 1;
+    const pct = st.settings && st.settings.constructionCostPercent !== undefined ? st.settings.constructionCostPercent : 100;
+    return `${st.editor ? 1 : 0},${c ? Math.floor(c.money) : 0},${f},${pct}`;
+  };
+  const unaffordableLabel = (err, runDry) => {
+    if (err !== NOT_ENOUGH_MONEY) return err;
+    const c = activeCompany();
+    if (!c) return err;
+    const saved = c.money;
+    let price = null;
+    try {
+      c.money = Infinity;
+      const probe = runDry();
+      if (probe && probe.ok && Number.isFinite(probe.cost)) price = probe.cost;
+    } finally {
+      c.money = saved;
+    }
+    return refusalLabel(err, price, saved);
+  };
+  const fmtCost = (n) => costText(app.game, n);
   const rctPlanNow = () => (rctCursor && app.game?.planRctPiece ? app.game.planRctPiece(rctCursor, rctPiece, rctOpts()) : null);
   const rctPreviewData = (pl) => {
     const rt = o.layer === 'road' ? roadTypeCur() : null;
@@ -120,12 +155,17 @@ export function createLineTool(app, o) {
     if (!rctCursor) { app.renderer.overlay.preview = null; return; }
     const pl = rctPlanNow();
     if (!pl) { app.renderer.overlay.preview = null; return; }
+    const st = app.game && app.game.state;
+    const comp = activeCompany();
+    const moneyErr = pl.ok && st && comp ? checkMoney(st, pl.cost || 0, comp) : null;
+    const effOk = !!(pl.ok && !moneyErr);
+    const effError = !pl.ok ? (pl.error || 'Not possible') : (moneyErr ? moneyErr.error : undefined);
     const tiles = pl.ok ? pl.tiles.map((pt) => ({ x: pt.x, y: pt.y })) : (pl.badTiles || [{ x: rctCursor.x, y: rctCursor.y }]);
-    const label = pl.ok
-      ? `${pl.isBridge ? 'Bridge ' : ''}${pl.isRamp ? (rctSlope > 0 ? '↗ ' : '↘ ') : ''}Elev ${rctCursor.elev} (${DIRS[rctCursor.dir].name}) · ${money(pl.cost)}`
-      : (pl.error || 'Not possible');
+    const label = effOk
+      ? `${pl.isBridge ? 'Bridge ' : ''}${pl.isRamp ? (rctSlope > 0 ? '↗ ' : '↘ ') : ''}Elev ${rctCursor.elev} (${DIRS[rctCursor.dir].name}) · ${fmtCost(pl.cost)}`
+      : (moneyErr ? refusalLabel(moneyErr.error, pl.cost || 0, comp.money) : effError);
     app.renderer.overlay.preview = {
-      tiles, ok: !!pl.ok, cost: pl.ok ? pl.cost : undefined, error: pl.ok ? undefined : pl.error, label,
+      tiles, ok: effOk, cost: pl.ok ? pl.cost : undefined, error: effError, label,
       ...rctPreviewData(pl),
     };
   };
@@ -136,11 +176,11 @@ export function createLineTool(app, o) {
     if (res.ok) {
       rctHistory.push(res.undoRecord);
       rctCursor = { ...res.nextCursor };
-      app.exec?.(res, { x: at.x, y: at.y, sound: o.sound });
+      app.exec?.(res, { x: at.x, y: at.y, sound: resolveSound() });
       syncRctPreview();
       app.ui?.updateHint?.();
     } else {
-      app.exec?.(res, { x: at.x, y: at.y, sound: o.sound });
+      app.exec?.(res, { x: at.x, y: at.y, sound: resolveSound() });
     }
     return res;
   };
@@ -180,8 +220,14 @@ export function createLineTool(app, o) {
   // road only: G toggles upgrade mode (drag over an existing road converts it to the selected type)
   let upgrade = false;
   const cycleRoadType = (dir) => {
-    const idx = ROAD_TYPES.findIndex((t) => t.id === roadTypeId);
-    roadTypeId = ROAD_TYPES[(idx + dir + ROAD_TYPES.length) % ROAD_TYPES.length].id;
+    const state = app.game?.state;
+    const techAges = !!(state && isTechDrivenAges(state));
+    let idx = ROAD_TYPES.findIndex((t) => t.id === roadTypeId);
+    for (let k = 0; k < ROAD_TYPES.length; k++) {
+      idx = (idx + dir + ROAD_TYPES.length) % ROAD_TYPES.length;
+      if (!techAges || isRoadTypeUnlocked(state, ROAD_TYPES[idx].id)) break;
+    }
+    roadTypeId = ROAD_TYPES[idx].id;
     const t = roadTypeCur();
     lastKey = '';
     refresh();
@@ -193,7 +239,13 @@ export function createLineTool(app, o) {
   const railSelOf = () => app.railSelector || 'rail';
   // Bridge mode (U): the bridge type picked with K (0 = auto: fastest type that fits the span; then each type available this year)
   let bridgeSel = 0;
-  const bridgeChoices = () => ['auto', ...bridgeTypesAvailable(app.game.state.date.year)];
+  const bridgeChoices = () => {
+    const state = app.game.state;
+    const list = isTechDrivenAges(state)
+      ? BRIDGE_TYPES.filter((bt) => isBridgeTypeUnlocked(state, bt))
+      : bridgeTypesAvailable(state.date.year);
+    return ['auto', ...list];
+  };
   const bridgeChoice = () => { const c = bridgeChoices(); return c[bridgeSel % c.length]; };
   // Road direction (V): 'reverse' flips one-way travel against the drag (sim: oneWayDir). Axis (R): piece orientation of
   // single-tile road clicks: 'auto' (from the cursor) | 'x' | 'y'.
@@ -221,6 +273,59 @@ export function createLineTool(app, o) {
     const summary = o.summary && res && res.ok ? o.summary(res, plan) : plan ? planSummary(plan) : '';
     const head = bt ? [summary, `${bt.name} bridge`].filter(Boolean).join(' · ') : summary;
     return { badTiles: res && res.badTiles, bridgeType: res && res.bridgeType ? res.bridgeType : null, head };
+  };
+  /** Cost text for the drag preview pill: itemized when bridge + earthworks/leveling costs are present. */
+  const costLabel = (res) => {
+    const total = res && Number.isFinite(res.cost) ? res.cost : 0;
+    const ew = res && Number.isFinite(res.earthworksCost) ? res.earthworksCost : 0;
+    const br = res && Number.isFinite(res.bridgeCost) ? res.bridgeCost : 0;
+    const hasLevel = ew > 0 || (res && ((Array.isArray(res.levelTiles) && res.levelTiles.length > 0) || (Number.isFinite(res.levelTiles) && res.levelTiles > 0)));
+    if (app.game && app.game.state && app.game.state.editor) return 'free';
+    if (br > 0 && hasLevel) {
+      if (ew > 0) {
+        return Math.abs((br + ew) - total) < 0.5
+          ? `Bridge ${fmtCost(br)} + Level ${fmtCost(ew)} = ${fmtCost(total)}`
+          : `Bridge ${fmtCost(br)} + Level ${fmtCost(ew)} · ${fmtCost(total)}`;
+      }
+      return `Bridge ${fmtCost(br)} + Level · ${fmtCost(total)}`;
+    }
+    if (ew > 0 && total > ew) return `Build ${fmtCost(total - ew)} + Level ${fmtCost(ew)} = ${fmtCost(total)}`;
+    if (ew > 0) return `Level ${fmtCost(ew)}`;
+    return fmtCost(total);
+  };
+  /**
+   * Smart far-shore snapping: when dragging from land onto water (in Bridge mode or straight Ground mode with
+   * autoBridge), raycast forward along the snapped cardinal axis up to MAX_BRIDGE_LENGTH tiles to find the
+   * nearest valid land abutment on the far shore. Moving onto land past the far shore uses the cursor tile normally.
+   */
+  const snapFarShore = (s, e) => {
+    if (!s || !e || (s.x === e.x && s.y === e.y)) return e;
+    if (o.layer !== 'road' && o.layer !== 'rail') return e;
+    if (o.direct?.() || (o.layer === 'road' && upgrade)) return e;
+    if (railMode !== 'bridge' && !(railMode === 'normal' && shape === 'L')) return e;
+    const map = app.game?.state?.map;
+    if (!map || !map.tiles) return e;
+    const W = map.width, H = map.height;
+    if (s.x < 0 || s.y < 0 || s.x >= W || s.y >= H) return e;
+    if (e.x < 0 || e.y < 0 || e.x >= W || e.y >= H) return e;
+    const startTile = map.tiles[s.y * W + s.x];
+    const endTile = map.tiles[e.y * W + e.x];
+    if (!startTile || startTile.terrain === 'water') return e;
+    if (!endTile || endTile.terrain !== 'water') return e;
+    const dx = e.x - s.x, dy = e.y - s.y;
+    const alongX = Math.abs(dx) >= Math.abs(dy);
+    const stepX = alongX ? Math.sign(dx) : 0;
+    const stepY = alongX ? 0 : Math.sign(dy);
+    const curDist = Math.max(1, alongX ? Math.abs(dx) : Math.abs(dy));
+    const maxDist = MAX_BRIDGE_LENGTH - 1;
+    for (let d = curDist; d <= maxDist; d++) {
+      const tx = s.x + stepX * d;
+      const ty = s.y + stepY * d;
+      if (tx < 0 || ty < 0 || tx >= W || ty >= H) break;
+      const tile = map.tiles[ty * W + tx];
+      if (tile && tile.terrain !== 'water') return { ...e, x: tx, y: ty };
+    }
+    return e;
   };
   // OTTD autorail (always on for rail, like OTTD's rail tool): diagonal drags lay the staircase, single clicks pick X/Y from the cursor
   const autoOn = () => o.layer === 'rail';
@@ -269,6 +374,8 @@ export function createLineTool(app, o) {
       return g.buildRoadGrid(x0, y0, x1, y1, { ...opts, ...roadOpts(), spacing: gridSpacing });
     }
     const r = sh === 'L' ? null : (sh === 'circle' && o.layer === 'rail' ? routeFor('circle', x0, y0, x0 + Math.max(3, Math.abs(x1 - x0), Math.abs(y1 - y0)), y0) : routeFor(sh, x0, y0, x1, y1));
+    const isStraight = (x0 === x1 || y0 === y1) && (x0 !== x1 || y0 !== y1);
+    const autoBridge = !r && !tunnel && !bridge && isStraight && (o.layer === 'road' || o.layer === 'rail') && !(o.layer === 'road' && upgrade);
     if (isTwinOn()) {
       const tiles = r ? r.path : o.tiles(x0, y0, x1, y1);
       if (tiles.length >= 2 && typeof g.buildTwinRailPath === 'function') {
@@ -281,13 +388,14 @@ export function createLineTool(app, o) {
           ...(r && r.loop ? { loop: r.loop } : {}),
           tunnel,
           bridge,
-          ...(bridge ? bridgeOpts() : {}),
+          ...(autoBridge ? { autoBridge: true } : {}),
+          ...(bridge || autoBridge ? bridgeOpts() : {}),
           side: ro.twinSide ?? 1,
           autoSignals: ro.autoSignals !== false,
         });
       }
     }
-    if (!r) return o.command(g, x0, y0, x1, y1, { ...opts, ...roadOpts(), tunnel, bridge, ...rsel, ...(bridge ? bridgeOpts() : {}) });
+    if (!r) return o.command(g, x0, y0, x1, y1, { ...opts, ...roadOpts(), tunnel, bridge, ...(autoBridge ? { autoBridge: true } : {}), ...rsel, ...(bridge || autoBridge ? bridgeOpts() : {}) });
     if (tunnel) return { ok: false, error: 'Tunnels must be straight' };
     if (bridge) return { ok: false, error: 'Bridges must be straight' };
     const fn = o.layer === 'rail' ? g.buildRailPath : g.buildRoadPath;
@@ -297,14 +405,16 @@ export function createLineTool(app, o) {
 
   const preview = (end) => {
     if (!start || !end) return;
-    const sh = effShape(start.x, start.y, end.x, end.y);
-    const railAxis = start.x === end.x && start.y === end.y && sh === 'L' ? autorailAxis(end) : null;
+    const effEnd = snapFarShore(start, end);
+    const sh = effShape(start.x, start.y, effEnd.x, effEnd.y);
+    const railAxis = start.x === effEnd.x && start.y === effEnd.y && sh === 'L' ? autorailAxis(effEnd) : null;
     const ro = railOptsObj();
     const twinKey = isTwinOn() ? `,twin,${ro.twinSide ?? 1},${ro.autoSignals !== false ? 1 : 0}` : '';
-    const key = `${shape},${gridSpacing},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''}${twinKey},${start.x},${start.y},${end.x},${end.y}`;
+    const key = `${shape},${gridSpacing},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''}${twinKey},${econStamp()},${start.x},${start.y},${effEnd.x},${effEnd.y}`;
     if (key !== lastKey) {
       lastKey = key;
-      const res = build(app.game, start.x, start.y, end.x, end.y, { dryRun: true, plan: true, ...pinOpts(start.x, start.y, end.x, end.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() });
+      const dryOpts = { dryRun: true, plan: true, ...pinOpts(start.x, start.y, effEnd.x, effEnd.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() };
+      const res = build(app.game, start.x, start.y, effEnd.x, effEnd.y, dryOpts);
       const plan = res && Array.isArray(res.plan) ? res.plan : null;
       const f = resultFields(res, plan);
       const twinBad = isTwinOn() && res && !res.ok && Array.isArray(res.badTiles) ? res.badTiles : null;
@@ -312,18 +422,22 @@ export function createLineTool(app, o) {
         ? [...(f.badTiles || []), ...twinBad].filter((pt, idx, arr) => arr.findIndex((q) => q.x === pt.x && q.y === pt.y) === idx)
         : f.badTiles;
       const twinPathB = isTwinOn() && res && !res.ok && Array.isArray(res.pathB) ? res.pathB : null;
+      const errLabel = res && !res.ok
+        ? unaffordableLabel(res.error || 'Not possible', () => build(app.game, start.x, start.y, effEnd.x, effEnd.y, { ...dryOpts, plan: false }))
+        : 'Not possible';
       lastResult = res && res.ok
-        ? { ok: true, label: ghostLabel(f.head, money(res.cost || 0)), plan, badTiles: f.badTiles, bridgeType: f.bridgeType, levelH: Number.isInteger(res.levelHeight) ? res.levelHeight : null }
-        : { ok: false, label: (res && res.error) || 'Not possible', plan, badTiles: mergedBad, pathB: twinPathB, bridgeType: f.bridgeType };
+        ? { ok: true, label: ghostLabel(f.head, costLabel(res)), plan, badTiles: f.badTiles, bridgeType: f.bridgeType, levelH: Number.isInteger(res.levelHeight) ? res.levelHeight : null }
+        : { ok: false, error: res && res.error ? res.error : undefined, label: errLabel, plan, badTiles: mergedBad, pathB: twinPathB, bridgeType: f.bridgeType };
     }
-    const baseTiles = shapeTiles(start.x, start.y, end.x, end.y);
+    const baseTiles = shapeTiles(start.x, start.y, effEnd.x, effEnd.y);
     const tiles = !lastResult.ok && lastResult.pathB ? [...baseTiles, ...lastResult.pathB] : baseTiles;
-    const geom = !o.direct?.() && sh !== 'L' ? shapeOf(routeFor(sh, start.x, start.y, end.x, end.y)) : null;
+    const geom = !o.direct?.() && sh !== 'L' ? shapeOf(routeFor(sh, start.x, start.y, effEnd.x, effEnd.y)) : null;
     // road ghost data (T7 renderer draws the real road-type width along `path`); convert mode stays plain
     const road = o.layer === 'road' && !o.direct?.();
-    const rect = o.ghostRect ? rectOf(start, end) : null;
+    const rect = o.ghostRect ? rectOf(start, effEnd) : null;
     app.renderer.overlay.preview = {
       tiles, ok: lastResult.ok, label: lastResult.label,
+      ...(!lastResult.ok && lastResult.error ? { error: lastResult.error } : {}),
       ...(lastResult.plan ? { plan: lastResult.plan } : {}),
       ...(lastResult.badTiles ? { badTiles: lastResult.badTiles } : {}),
       ...(lastResult.bridgeType ? { bridgeType: lastResult.bridgeType } : {}),
@@ -338,17 +452,20 @@ export function createLineTool(app, o) {
     lastHover = t;
     const sh = effShape(t.x, t.y, t.x, t.y);
     const railAxis = sh === 'L' ? autorailAxis(t) : null;
-    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${dir},${axis},${railAxis || ''},${t.x},${t.y}`;
+    const dryOpts = { dryRun: true, plan: true, ...pinOpts(t.x, t.y, t.x, t.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() };
+    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''},${econStamp()},${t.x},${t.y}`;
     if (key !== hoverMemo.key) {
-      hoverMemo = { key, res: build(app.game, t.x, t.y, t.x, t.y, { dryRun: true, plan: true, ...pinOpts(t.x, t.y, t.x, t.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() }) };
+      hoverMemo = { key, res: build(app.game, t.x, t.y, t.x, t.y, dryOpts) };
     }
     const res = hoverMemo.res;
     const ok = !!(res && res.ok);
     const plan = res && Array.isArray(res.plan) ? res.plan : null;
     const f = resultFields(res, plan);
     const label = ok
-      ? ghostLabel(f.head, money(res.cost || 0))
-      : ((res && res.error) || (upgrade && o.layer === 'road' ? 'No road to upgrade' : 'Not possible'));
+      ? ghostLabel(f.head, costLabel(res))
+      : (res && res.error === NOT_ENOUGH_MONEY
+        ? unaffordableLabel(res.error, () => build(app.game, t.x, t.y, t.x, t.y, { ...dryOpts, plan: false }))
+        : ((res && res.error) || (upgrade && o.layer === 'road' ? 'No road to upgrade' : 'Not possible')));
     const road = o.layer === 'road' && !o.direct?.();
     const hr = road && sh === 'circle' ? routeFor('circle', t.x, t.y, t.x, t.y) : null;
     const hTiles = hr ? hr.path : [t];
@@ -421,11 +538,16 @@ export function createLineTool(app, o) {
         return true;
       }
       if (o.layer === 'rail' && e.key === ';') {
-        // OpenTTD: a track type is offered only after its intro year; skip the ones not yet introduced
+        // OpenTTD: a track type is offered only after its intro year (or tech unlock in Tech-Driven Ages mode)
+        const state = app.game.state;
+        const techAges = isTechDrivenAges(state);
         let railSel = railSelOf();
         for (let k = 0; k < RAIL_SELECTOR.length; k++) {
           railSel = RAIL_SELECTOR[(RAIL_SELECTOR.indexOf(railSel) + 1) % RAIL_SELECTOR.length];
-          if (trackTypeAvailable(selectorTrack(railSel), app.game.state.date.year)) break;
+          const avail = techAges
+            ? isTrackTypeUnlocked(state, selectorTrack(railSel), railSel === 'electric')
+            : trackTypeAvailable(selectorTrack(railSel), state.date.year);
+          if (avail) break;
         }
         app.railSelector = railSel;
         lastKey = '';
@@ -508,10 +630,17 @@ export function createLineTool(app, o) {
           const baseElev = tile && tile.bridgeDeck !== undefined ? Math.round(tile.bridgeDeck) : (tile ? (tile.terrain === 'water' ? 1 : (tile.height | 0)) : 0);
           const hoverCur = { x: t.x, y: t.y, dir: 1, elev: baseElev };
           const pl = app.game.planRctPiece(hoverCur, rctPiece, rctOpts());
+          const st = app.game && app.game.state;
+          const comp = activeCompany();
+          const moneyErr = pl && pl.ok && st && comp ? checkMoney(st, pl.cost || 0, comp) : null;
+          const effOk = !!(pl && pl.ok && !moneyErr);
           app.renderer.overlay.preview = {
             tiles: pl && pl.ok ? pl.tiles.map((pt) => ({ x: pt.x, y: pt.y })) : [{ x: t.x, y: t.y }],
-            ok: !!(pl && pl.ok),
-            label: pl && pl.ok ? 'Click to place curve/bridge start arrow' : ((pl && pl.error) || 'Click to place start arrow'),
+            ok: effOk,
+            ...(moneyErr ? { error: moneyErr.error } : {}),
+            label: effOk
+              ? `Click to place curve/bridge start arrow · ${fmtCost(pl.cost || 0)}`
+              : (moneyErr ? refusalLabel(moneyErr.error, pl.cost || 0, comp.money) : ((pl && pl.error) || 'Click to place start arrow')),
             ...(pl ? rctPreviewData(pl) : {}),
           };
         }
@@ -528,18 +657,19 @@ export function createLineTool(app, o) {
       start = null;
       lastKey = '';
       app.renderer.overlay.preview = null;
+      const effEnd = snapFarShore(s, t);
       // single-tile autorail click: pick the X/Y piece from the cursor's place inside the tile
       let opts = {};
-      if (autoOn() && s.x === t.x && s.y === t.y && shape === 'L' && t.sx !== undefined) {
-        const w = app.renderer.camera.screenToWorld(t.sx, t.sy);
+      if (autoOn() && s.x === effEnd.x && s.y === effEnd.y && shape === 'L' && effEnd.sx !== undefined) {
+        const w = app.renderer.camera.screenToWorld(effEnd.sx, effEnd.sy);
         // the tile's surface sits h*HEIGHT_STEP above the flat projection: shift the point back down by that
-        const h = app.renderer.heights?.centerH?.(t.x, t.y) ?? 0;
+        const h = app.renderer.heights?.centerH?.(effEnd.x, effEnd.y) ?? 0;
         const f = screenToTileFloat(w.x, w.y + Math.max(0, h) * HEIGHT_STEP);
-        opts = { axis: choosePiece(f.x - t.x + 0.5, f.y - t.y + 0.5) };
-      } else opts = pinOpts(s.x, s.y, t.x, t.y);
-      const res = build(app.game, s.x, s.y, t.x, t.y, opts);
-      const area = (res && res.area) || { x0: Math.min(s.x, t.x), y0: Math.min(s.y, t.y), x1: Math.max(s.x, t.x), y1: Math.max(s.y, t.y) };
-      app.exec(res, { x: t.x, y: t.y, sound: o.sound, area });
+        opts = { axis: choosePiece(f.x - effEnd.x + 0.5, f.y - effEnd.y + 0.5) };
+      } else opts = pinOpts(s.x, s.y, effEnd.x, effEnd.y);
+      const res = build(app.game, s.x, s.y, effEnd.x, effEnd.y, opts);
+      const area = (res && res.area) || { x0: Math.min(s.x, effEnd.x), y0: Math.min(s.y, effEnd.y), x1: Math.max(s.x, effEnd.x), y1: Math.max(s.y, effEnd.y) };
+      app.exec(res, { x: effEnd.x, y: effEnd.y, sound: resolveSound(), area });
       // the tile is now changed: re-show what the next click would do (memo cleared, so the dry run is fresh)
       if (hoverable()) { hoverMemo = { key: '', res: null }; hoverPreview(t); }
     },
@@ -622,7 +752,13 @@ export function createLineTool(app, o) {
       start = null;
       lastKey = '';
       lastHover = null;
-      app.renderer.overlay.preview = null;
+      lastResult = { ok: false, label: '', plan: null };
+      hoverMemo = { key: '', res: null };
+      rctCursor = null;
+      if (app.renderer?.overlay) app.renderer.overlay.preview = null;
+    },
+    leave() {
+      this.cancel();
     },
   };
 }

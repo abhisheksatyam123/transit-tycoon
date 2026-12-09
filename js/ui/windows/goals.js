@@ -51,17 +51,36 @@ export function openGoals(app) {
           const rk = JSON.stringify(snap.goals.map((g) => [g.done, g.active, Math.round(g.v), g.t]));
           if (rk === sig) return;
           sig = rk;
-          setText(head, `${snap.completed} of ${snap.total} steps complete. Goal completions are announced in the news.`);
+          const isDirectives = Boolean(snap.goals[0].directiveCode);
+          setText(
+            head,
+            isDirectives
+              ? `${snap.completed} of ${snap.total} Five-Year Plan directives complete. Completions are announced in State Dispatches.`
+              : `${snap.completed} of ${snap.total} steps complete. Goal completions are announced in the news.`,
+          );
           clear(list);
           for (const g of snap.goals) {
             const fmt = (n) => (g.unit === '$' ? money(n) : Math.round(Math.min(n, g.t)).toLocaleString('en-US'));
             const pct = g.done ? 100 : Math.min(100, Math.round((g.v / g.t) * 100));
             const prog = g.done ? 'Complete' : `${fmt(g.v)} / ${fmt(g.t)}${g.unit && g.unit !== '$' ? ' ' + g.unit : ''}`;
-            list.appendChild(el('div.goal-row' + (g.done ? '.done' : g.active ? '.active' : '.locked'), null,
-              el('div.goal-head', null, el('b', { text: (g.done ? '✔ ' : '') + g.title })),
+            const headNodes = [];
+            if (g.directiveCode) {
+              headNodes.push(el('span.badge.mono.goal-directive', {
+                text: g.directiveCode,
+                style: 'margin-right:6px;',
+              }));
+            }
+            headNodes.push(el('b', { text: (g.done ? '✔ ' : '') + g.title }));
+            const rowNodes = [el('div.goal-head', null, ...headNodes)];
+            if (g.briefing) {
+              rowNodes.push(el('div.small.goal-briefing', { text: g.briefing, style: 'margin:2px 0 4px 0;' }));
+            }
+            rowNodes.push(
               el('div.muted.small', { text: g.hint }),
               el('div.bar', null, el('div.bar-fill', { style: { width: pct + '%' } })),
-              el('div.small.mono', { text: g.done ? 'Done' : g.active ? prog : 'Locked until the previous step is done' })));
+              el('div.small.mono', { text: g.done ? 'Done' : g.active ? prog : 'Locked until the previous step is done' }),
+            );
+            list.appendChild(el('div.goal-row' + (g.done ? '.done' : g.active ? '.active' : '.locked'), null, ...rowNodes));
           }
           return;
         }

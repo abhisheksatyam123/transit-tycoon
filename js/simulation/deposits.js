@@ -22,7 +22,7 @@ export const DEPOSIT_TYPES = [
     color: '#78716c',
     eraMin: 0,
     resourceId: 'stone',
-    extractors: ['stone_quarry', 'flint_quarry'],
+    extractors: ['stone_quarry', 'flint_quarry', 'gravel_quarry'],
   },
   {
     id: 'clay',
@@ -70,7 +70,7 @@ export const DEPOSIT_TYPES = [
     color: '#1e293b',
     eraMin: 3,
     resourceId: 'oil',
-    extractors: ['oil_derrick', 'oil_well'],
+    extractors: ['oil_derrick', 'oil_well', 'oil_pumpjack'],
   },
   {
     id: 'bauxite',
@@ -682,4 +682,97 @@ export function createFrontierNationMap(map, seed = 1) {
 
   const stats = getDepositStats(map);
   return { ok: true, startTile, stats };
+}
+
+/**
+ * Return true when natural resource deposits are unlimited for this state or options object.
+ * Natural deposits are unlimited by default and ALWAYS unlimited in Republic Mode
+ * (`state.settings.republicMode === true`) — production is gated by tech, workers, utilities,
+ * vehicles, and storage rather than mines running dry. Finite depletion is strictly opt-in
+ * via `{ infiniteDeposits: false }` when Republic Mode is off.
+ *
+ * @param {object|null} [stateOrOpts=null]
+ * @returns {boolean}
+ */
+export function isDepositUnlimited(stateOrOpts = null) {
+  if (!stateOrOpts || typeof stateOrOpts !== 'object') return true;
+  const settings = stateOrOpts.settings && typeof stateOrOpts.settings === 'object'
+    ? stateOrOpts.settings
+    : stateOrOpts;
+  if (settings.republicMode === true) return true;
+  if (settings.infiniteDeposits === false) return false;
+  return true;
+}
+
+/**
+ * Extract `amount` units from the geological deposit at `(x, y)`.
+ * - When deposits are unlimited (default & always in Republic Mode), the deposit's `richness`
+ *   is never reduced and the deposit never depletes.
+ * - When finite depletion is explicitly opted in (`infiniteDeposits: false` and `republicMode` off),
+ *   reduces `tile.deposit.richness` and clears `tile.deposit` once it reaches 0.
+ *
+ * @param {{width:number,height:number,tiles:object[]}} map
+ * @param {number} x
+ * @param {number} y
+ * @param {number} [amount=1]
+ * @param {object|null} [stateOrOpts=null]
+ * @returns {{ok:boolean, type:string|null, extracted:number, richness:number, unlimited:boolean, depleted:boolean}}
+ */
+export function extractFromDeposit(map, x, y, amount = 1, stateOrOpts = null) {
+  const unlimited = isDepositUnlimited(stateOrOpts);
+  const dep = getDepositAt(map, x, y);
+  const req = typeof amount === 'number' && Number.isFinite(amount) && amount > 0 ? amount : 0;
+  if (!dep || req <= 0) {
+    return {
+      ok: false,
+      type: dep ? dep.type : null,
+      extracted: 0,
+      richness: dep ? dep.richness : 0,
+      unlimited,
+      depleted: !dep || dep.richness <= 0,
+    };
+  }
+
+  if (unlimited) {
+    return {
+      ok: true,
+      type: dep.type,
+      extracted: req,
+      richness: dep.richness,
+      unlimited: true,
+      depleted: false,
+    };
+  }
+
+  const taken = Math.min(dep.richness, req);
+  dep.richness = Math.max(0, dep.richness - taken);
+  const depleted = dep.richness <= 0;
+  if (depleted) {
+    map.tiles[y * map.width + x].deposit = null;
+  }
+  return {
+    ok: taken > 0,
+    type: dep.type,
+    extracted: taken,
+    richness: dep.richness,
+    unlimited: false,
+    depleted,
+  };
+}
+
+/**
+ * Return true when no active deposit remains at `(x, y)`.
+ * Unlimited deposits (including all deposits in Republic Mode) never report depleted while present.
+ *
+ * @param {{width:number,height:number,tiles:object[]}} map
+ * @param {number} x
+ * @param {number} y
+ * @param {object|null} [stateOrOpts=null]
+ * @returns {boolean}
+ */
+export function isDepositDepleted(map, x, y, stateOrOpts = null) {
+  const dep = getDepositAt(map, x, y);
+  if (!dep) return true;
+  if (isDepositUnlimited(stateOrOpts)) return false;
+  return !(dep.richness > 0);
 }

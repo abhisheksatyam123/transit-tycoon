@@ -41,15 +41,29 @@ const LEGACY_MAP = {
   packaged_food: 'FOOD',
   vehicles: 'GOOD',
   consumer_goods: 'GOOD',
+  gravel: 'STON',
+  wood: 'WOOD',
+  boards: 'WOOD',
+  bricks: 'BMAT',
+  cement: 'BMAT',
+  crude_oil: 'OIL',
+  bitumen: 'OIL',
+  asphalt: 'BMAT',
+  chemicals: 'GOOD',
+  clothes: 'GOOD',
+  robotics: 'GOOD',
 };
 const LEGACY_REVERSE = {
   IORE: ['iron_ore', 'bauxite'],
   COAL: ['coal'],
   GRAI: ['crops'],
   STEL: ['steel', 'aluminum'],
-  BMAT: ['concrete'],
+  BMAT: ['concrete', 'bricks', 'cement', 'asphalt'],
   FOOD: ['packaged_food'],
-  GOOD: ['consumer_goods', 'electronics', 'vehicles'],
+  GOOD: ['consumer_goods', 'electronics', 'vehicles', 'clothes', 'chemicals', 'robotics'],
+  STON: ['gravel'],
+  WOOD: ['wood', 'boards'],
+  OIL: ['crude_oil', 'bitumen'],
 };
 
 function makeBuilding(id, buildingId, originX, originY, stage = 3, storage = null) {
@@ -302,7 +316,7 @@ describe('ship docks and airports join the bridge only with physicalResources on
     expect(air.resourceId).toBe('electronics');
     expect(carFactory.storage.electronics).toBe(2);
     expect(carFactory.storage.steel).toBeUndefined();
-    expect(AIR_FREIGHT_RESOURCES).toEqual(['electronics']);
+    expect(AIR_FREIGHT_RESOURCES).toEqual(['electronics', 'robotics']);
   });
 
   test('on: an airport near a bulk-only producer is not counted as bridged', () => {
@@ -366,6 +380,6 @@ describe('vehicle refit coverage for the new cargo ids', () => {
       .filter((id) => carriers(id).length === 0).sort();
     // Water, sewage and fuel are hauled by goods vans (refit.js SUPPLY_CARGO_EXTRAS.GOOD), so only
     // the original six are still without a static carrier in the vehicle catalogue.
-    expect(missing).toEqual(['ALUM', 'BAUX', 'CGDS', 'CONC', 'ELEC', 'VEHI']);
+    expect(missing).toEqual(['ALUM', 'ASPH', 'BAUX', 'BITU', 'BORD', 'BRCK', 'CGDS', 'CHEM', 'CLTH', 'CMNT', 'CONC', 'ELEC', 'GRVL', 'ROBO', 'VEHI']);
   });
 });

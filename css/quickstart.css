@@ -3,10 +3,11 @@
 
 .qs-guide {
   position: absolute;
-  left: auto;
-  right: 14px;
-  bottom: 190px; /* clears the minimap (≈181px tall stack incl. margin) */
-  z-index: 8; /* above canvas + minimap, below #windows (10), toolbar (20), palette */
+  top: 10px;
+  left: 14px;
+  right: auto;
+  bottom: auto; /* docked top-left so right rail stays exclusively for #lens-dock & #minimap-wrap */
+  z-index: 8; /* above canvas + minimap, below #windows (30), toolbar (20), palette */
   box-sizing: border-box;
   width: 260px;
   max-width: calc(100% - 28px);
@@ -19,10 +20,31 @@
   border: 1px solid var(--panel-border, #3a352e);
   border-top: 2px solid var(--accent, #e0a12b);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), inset 0 1px 0 var(--panel-hi, rgba(243, 237, 224, 0.06));
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
   color: var(--ink, #f3ede0);
   font: 12px/1.35 var(--font, system-ui, sans-serif);
   overflow: hidden;
   pointer-events: auto;
+}
+.qs-guide:not(.is-collapsed)::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 22px;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(28, 26, 23, 0.94) 100%);
+}
+html.hc .qs-guide {
+  background: #000000;
+  border-color: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.hc .qs-guide:not(.is-collapsed)::after {
+  background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.94) 100%);
 }
 .qs-guide[hidden],
 .qs-guide.is-dismissed {
@@ -142,6 +164,7 @@
   min-width: 0;
   border-radius: 1px;
   background: var(--signal-green, #2e9b63);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: width 0.35s ease;
 }
 .qs-guide.is-complete .qs-progress-fill {
@@ -151,9 +174,29 @@
 /* body + steps */
 .qs-body {
   padding: 8px;
+  padding-bottom: 18px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-color: #464037 transparent;
+  scrollbar-width: thin;
+}
+.qs-body::-webkit-scrollbar {
+  width: 5px;
+}
+.qs-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.qs-body::-webkit-scrollbar-thumb {
+  background: #464037;
+  border-radius: 999px;
+}
+/* Wave 39 Railhead Dispatch v2 scroll-fade refinement */
+.qs-guide:not(.is-collapsed)::after {
+  height: 30px;
+}
+.qs-body {
+  padding-bottom: 24px;
 }
 .qs-guide.is-collapsed .qs-body {
   display: none !important;
@@ -174,8 +217,8 @@
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 7px;
+  padding: 5px 8px;
   border: 1px solid var(--panel-border, #3a352e);
   border-radius: 3px;
   background: var(--panel-elev, #23201c);
@@ -222,9 +265,13 @@
   gap: 1px;
 }
 .qs-hint {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 11.5px;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ink-muted, #a69d8f);
   overflow-wrap: anywhere;
 }
@@ -246,15 +293,42 @@
   text-decoration-color: var(--ink-dim, #7c7468);
 }
 
-/* mobile: compact card, sits above the bottom bars */
-@media (max-width: 700px) {
+/* touch screens: 40px header controls and 44px step rows */
+@media (pointer: coarse) {
+  .qs-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+    border-radius: 3px;
+  }
+  .qs-header {
+    padding: 6px 8px 6px 12px;
+  }
+  .qs-step {
+    min-height: 44px;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+}
+
+/* phones: compact top-left card (expanded card is capped above the bottom HUD) */
+@media (max-width: 640px) {
   .qs-guide {
-    width: calc(100vw - 24px);
+    top: 8px;
+    left: 8px;
+    right: auto;
+    bottom: auto;
+    width: calc(100vw - 16px);
     max-width: none;
-    left: auto;
-    right: 12px;
-    bottom: 76px; /* above the minimap (≈54px) and the bottom-centre HUD */
+    max-height: calc(100% - 206px);
     border-radius: 4px;
+  }
+  .qs-guide.is-collapsed {
+    width: auto;
+    max-width: calc(100vw - 16px);
+  }
+  .qs-guide.is-collapsed .qs-progress {
+    margin-bottom: 7px;
   }
   .qs-header {
     padding: 7px 8px 6px 10px;
@@ -278,51 +352,12 @@
   }
 }
 
-/* touch screens: 40px header controls and 44px step rows */
-@media (pointer: coarse) {
-  .qs-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 16px;
-    border-radius: 3px;
-  }
-  .qs-header {
-    padding: 6px 8px 6px 12px;
-  }
-  .qs-step {
-    min-height: 44px;
-    padding: 7px 9px;
-    font-size: 12px;
-  }
-}
-
-/* phones: start as a top-right badge (expanded card is capped above the bottom HUD) */
-@media (max-width: 640px) {
-  .qs-guide {
-    top: 8px;
-    left: auto;
-    right: 8px;
-    bottom: auto;
-    width: calc(100vw - 16px);
-    max-width: none;
-    max-height: calc(100% - 206px);
-    border-radius: 4px;
-  }
-  .qs-guide.is-collapsed {
-    width: auto;
-    max-width: calc(100vw - 16px);
-  }
-  .qs-guide.is-collapsed .qs-progress {
-    margin-bottom: 7px;
-  }
-}
-
-/* landscape phones / short screens: minimap is hidden, so anchor under the toolbar on the right */
+/* landscape phones / short screens: anchor under the toolbar on the left */
 @media (max-height: 500px) {
   .qs-guide {
     top: 8px;
-    left: auto;
-    right: 8px;
+    left: 8px;
+    right: auto;
     bottom: auto;
     width: min(300px, 46vw);
     max-height: calc(100% - 16px);

@@ -13,7 +13,7 @@ export const CROSSING_HOLD = Object.freeze({ id: -1, state: 'crossing' });
 
 /** Level crossing tile: road and rail together, not grade separated, not in a tunnel. */
 export function isLevelCrossing(t) {
-  return !!t && !!t.road && !!t.rail && !t.gradeSep && !t.tunnel;
+  return !!t && !!t.road && !!t.rail && !t.gradeSep && !t.tunnel && !t.overBridge && t.bridgeDeck === undefined;
 }
 
 /** True when the level crossing setting is on for this state. */

@@ -355,7 +355,7 @@ describe('nationChronicle deterministic historical milestones', () => {
       { id: 'b5', buildingId: 'research_institute', category: 'research', stage: 3 }
     );
     state.nationPop.total = 155;
-    state.nation.era = 'modern_industrial';
+    state.nation.era = 'information_age';
     const batch3 = evaluateNationChronicle(state);
     expect(batch3.map((e) => e.id)).toEqual([
       'first_school',

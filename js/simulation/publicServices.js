@@ -36,6 +36,11 @@
  * Monthly events are deterministic: the fire roll for a building is a hash of
  * (state.seed, 'publicServices:fire', year, month, building id) — the same draws for the same
  * save, with no RNG stream to advance (save/load stays byte-identical).
+ *
+ * Wave 18 (Republic Mode): a failed fire roll sets `b.onFire = true` and
+ * `b.fireTicksRemaining = 4 * TICKS_PER_DAY`. If a dispatched firetruck reaches the building before
+ * the timer expires it extinguishes the fire with no damage; otherwise `tickActiveFires` converts
+ * it to `b.damaged = true` and charges `REPAIR_COST_RATE`.
  */
 import {
   EDUCATION_CAPACITY,
@@ -48,16 +53,21 @@ import {
   SERVICE_RADIUS,
 } from '../config/serviceBuildings.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { TICKS_PER_DAY } from './constants.js';
 import { getSetting } from './settings.js';
 import { staffingRatio, workforceEnabled } from './workforce.js';
 import { hashSeed } from './rng.js';
 import { manhattan } from './state.js';
+import { buildCityBuildingIndex, queryRadius } from './spatialIndex.js';
 
 /** Monthly chance of a fire in a building with zero fire coverage (half coverage -> half of it). */
 export const FIRE_CHANCE_PER_MONTH = 0.02;
 
 /** Share of the building's build cost the company pays to repair a fire (the 2..5% band, 3%). */
 export const REPAIR_COST_RATE = 0.03;
+
+/** Republic Mode active fire burn duration before converting to structural damage. */
+export const FIRE_DURATION_TICKS = 4 * TICKS_PER_DAY;
 
 /** Happiness points lost at 100% uncovered crime; scales linearly with the uncovered share. */
 export const POLICE_CRIME_PENALTY_MAX = 6;
@@ -68,11 +78,22 @@ export const SERVICE_COVERED_THRESHOLD = 0.5;
 /** Production multiplier of a fire-damaged building until a fire station covers it again. */
 export const DAMAGED_OUTPUT_RATIO = 0.5;
 
+/** Wave 17 Track 17A — Additional civic provider capacities for police_hq and clinic. */
+export const POLICE_HQ_ID = 'police_hq';
+export const POLICE_HQ_CAPACITY = 240;
+export const CLINIC_ID = 'clinic';
+export const CLINIC_CAPACITY = 60;
+
+const PROVIDER_CAPACITY_OVERRIDES = Object.freeze({
+  [POLICE_HQ_ID]: POLICE_HQ_CAPACITY,
+  [CLINIC_ID]: CLINIC_CAPACITY,
+});
+
 /** Providers per service (health/education reuse the existing catalogue buildings). */
 const SERVICE_DEFS = [
-  { key: 'police', capacity: POLICE_CAPACITY, providerIds: [POLICE_STATION_ID] },
+  { key: 'police', capacity: POLICE_CAPACITY, providerIds: [POLICE_STATION_ID, POLICE_HQ_ID] },
   { key: 'fire', capacity: FIRE_CAPACITY, providerIds: [FIRE_STATION_ID] },
-  { key: 'health', capacity: HEALTH_CAPACITY, providerIds: ['hospital'] },
+  { key: 'health', capacity: HEALTH_CAPACITY, providerIds: ['hospital', CLINIC_ID] },
   { key: 'education', capacity: EDUCATION_CAPACITY, providerIds: ['school', 'university'] },
 ];
 
@@ -136,7 +157,7 @@ function idOf(record) {
 
 /** Effective capacity of one provider: its service capacity x staffed share when workforce is on. */
 function providerCapacity(spec, def, state, buildingId) {
-  const override = spec && spec.serviceCapacity;
+  const override = (spec && spec.serviceCapacity) || (spec && PROVIDER_CAPACITY_OVERRIDES[spec.id]);
   let capacity = Number.isFinite(override) && override > 0 ? override : def.capacity;
   if (capacity > 0 && workforceEnabled(state)) capacity *= clamp01(staffingRatio(state, buildingId));
   return capacity;
@@ -178,60 +199,69 @@ function collectConsumers(state) {
   return out;
 }
 
-/** Manhattan distance from a consumer to its nearest provider within SERVICE_RADIUS (Infinity if none). */
-function nearestProviderDistance(consumer, providers) {
-  if (consumer.x === null || consumer.y === null) return Infinity;
-  let best = Infinity;
-  for (let i = 0; i < providers.length; i++) {
-    const d = manhattan(consumer.x, consumer.y, providers[i].x, providers[i].y);
-    if (d <= SERVICE_RADIUS && d < best) best = d;
-  }
-  return best;
-}
-
 /**
- * Take up to `need` points from the nearest provider that still has capacity, repeats until the
- * building is satisfied or no provider in reach has capacity. Returns the number of points served.
+ * Take up to `need` points from pre-sorted nearby providers (`(distance, id, order)` ascending).
+ * Returns the number of points served.
  */
-function takeFromNearest(consumer, providers, need) {
+function takeFromSortedNearby(nearby, need) {
   const want = need;
-  while (need > 0) {
-    let best = null;
-    let bestDist = Infinity;
-    for (let i = 0; i < providers.length; i++) {
-      const p = providers[i];
-      if (!(p.remaining > 0)) continue;
-      const d = manhattan(consumer.x, consumer.y, p.x, p.y);
-      if (d > SERVICE_RADIUS) continue;
-      if (
-        best === null ||
-        d < bestDist ||
-        (d === bestDist && (p.id < best.id || (p.id === best.id && p.order < best.order)))
-      ) {
-        best = p;
-        bestDist = d;
-      }
-    }
-    if (!best) break;
-    const take = Math.min(need, best.remaining);
-    best.remaining -= take;
+  for (let i = 0; i < nearby.length && need > 0; i++) {
+    const p = nearby[i].p;
+    if (!(p.remaining > 0)) continue;
+    const take = Math.min(need, p.remaining);
+    p.remaining -= take;
     need -= take;
   }
   return want - need;
 }
 
 /**
- * Greedy nearest-first assignment for one service: nearest consumers take points first and consume
- * provider `remaining`, so when capacity runs out the farthest consumers get nothing.
+ * Greedy nearest-first assignment for one service using the 16x16 chunk spatial index:
+ * each provider queries nearby buildings within SERVICE_RADIUS (Euclidean <= Manhattan, so zero
+ * false negatives), then exact Manhattan filtering + deterministic `(distance, id, order)` sorting
+ * guarantees bit-identical results without an O(consumers * providers) linear scan.
+ *
  * @returns {{providers:object[], covered:number[], coveredPoints:number, demand:number, ratio:number,
  *            ratios:Object<number,number>}}
  */
-function assignService(consumers, providers, needsKey) {
+function assignService(consumers, providers, needsKey, buildingIdx, consumerById, unindexedConsumers) {
   const entries = [];
   const ratios = {};
   let demand = 0;
   let coveredPoints = 0;
   const covered = [];
+
+  const nearbyByConsumer = providers.length > 0 ? new Map() : null;
+  if (providers.length > 0) {
+    for (let pi = 0; pi < providers.length; pi++) {
+      const p = providers[pi];
+      const candidateIds = queryRadius(buildingIdx, p.x, p.y, SERVICE_RADIUS);
+      for (let ci = 0; ci < candidateIds.length; ci++) {
+        const c = consumerById.get(candidateIds[ci]);
+        if (!c || !c.needs[needsKey] || c.x === null || c.y === null) continue;
+        const d = manhattan(c.x, c.y, p.x, p.y);
+        if (d > SERVICE_RADIUS) continue;
+        let list = nearbyByConsumer.get(c);
+        if (!list) {
+          list = [];
+          nearbyByConsumer.set(c, list);
+        }
+        list.push({ p, d });
+      }
+      for (let ui = 0; ui < unindexedConsumers.length; ui++) {
+        const c = unindexedConsumers[ui];
+        if (!c.needs[needsKey] || c.x === null || c.y === null) continue;
+        const d = manhattan(c.x, c.y, p.x, p.y);
+        if (d > SERVICE_RADIUS) continue;
+        let list = nearbyByConsumer.get(c);
+        if (!list) {
+          list = [];
+          nearbyByConsumer.set(c, list);
+        }
+        list.push({ p, d });
+      }
+    }
+  }
 
   for (let i = 0; i < consumers.length; i++) {
     const c = consumers[i];
@@ -241,7 +271,15 @@ function assignService(consumers, providers, needsKey) {
       ratios[c.id] = 0;
       continue;
     }
-    entries.push({ c, d: nearestProviderDistance(c, providers) });
+    const nearby = nearbyByConsumer.get(c) || null;
+    if (nearby && nearby.length > 0) {
+      if (nearby.length > 1) {
+        nearby.sort((a, b) => (a.d - b.d) || (a.p.id - b.p.id) || (a.p.order - b.p.order));
+      }
+      entries.push({ c, d: nearby[0].d, nearby });
+    } else {
+      entries.push({ c, d: Infinity, nearby: null });
+    }
   }
 
   if (providers.length > 0) {
@@ -252,7 +290,7 @@ function assignService(consumers, providers, needsKey) {
         ratios[e.c.id] = 0;
         continue;
       }
-      const got = takeFromNearest(e.c, providers, e.c.points);
+      const got = takeFromSortedNearby(e.nearby, e.c.points);
       ratios[e.c.id] = e.c.points > 0 ? got / e.c.points : 0;
       coveredPoints += got;
       if (got > 0) covered.push(e.c.id);
@@ -285,6 +323,17 @@ export function recomputePublicServices(state) {
 
   const prev = state.publicServices && typeof state.publicServices === 'object' ? state.publicServices : null;
   const consumers = collectConsumers(state);
+  const buildingIdx = buildCityBuildingIndex(state);
+  const consumerById = new Map();
+  const unindexedConsumers = [];
+  for (let i = 0; i < consumers.length; i++) {
+    const c = consumers[i];
+    if (c.id !== Infinity && buildingIdx.entities.has(c.id) && !consumerById.has(c.id)) {
+      consumerById.set(c.id, c);
+    } else {
+      unindexedConsumers.push(c);
+    }
+  }
   const record = {
     byBuilding: {},
     score: 100,
@@ -298,7 +347,7 @@ export function recomputePublicServices(state) {
   for (let d = 0; d < SERVICE_DEFS.length; d++) {
     const def = SERVICE_DEFS[d];
     const providers = collectProviders(state, def);
-    const assigned = assignService(consumers, providers, def.key);
+    const assigned = assignService(consumers, providers, def.key, buildingIdx, consumerById, unindexedConsumers);
     ratiosByKey[def.key] = assigned.ratios;
     record[def.key] = {
       providers: assigned.providers,
@@ -401,10 +450,32 @@ export function townServiceScore(state, town) {
   const y = town && typeof town.y === 'number' ? town.y : null;
   if (x === null || y === null) return cityServiceScore(state);
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
-  let sum = 0;
-  let n = 0;
+  const idx = buildCityBuildingIndex(state);
+  const byId = new Map();
+  const unindexed = [];
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
+    if (!b) continue;
+    if (b.id != null && idx.entities.has(b.id) && !byId.has(b.id)) {
+      byId.set(b.id, b);
+    } else {
+      unindexed.push(b);
+    }
+  }
+  const nearbyIds = queryRadius(idx, x, y, SERVICE_RADIUS);
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < nearbyIds.length; i++) {
+    const b = byId.get(nearbyIds[i]);
+    const entry = b && rec.byBuilding[b.id];
+    if (!entry || !Number.isFinite(entry.score)) continue;
+    const o = originOf(b);
+    if (!o || manhattan(x, y, o.x, o.y) > SERVICE_RADIUS) continue;
+    sum += entry.score;
+    n++;
+  }
+  for (let i = 0; i < unindexed.length; i++) {
+    const b = unindexed[i];
     const entry = b && rec.byBuilding[b.id];
     if (!entry || !Number.isFinite(entry.score)) continue;
     const o = originOf(b);
@@ -413,6 +484,46 @@ export function townServiceScore(state, town) {
     n++;
   }
   return n > 0 ? Math.round(sum / n) : cityServiceScore(state);
+}
+
+/**
+ * Wave 18 (Republic Mode): advance active `onFire` timers by `deltaTicks`.
+ * Any fire not extinguished by a dispatched firetruck before `fireTicksRemaining` reaches `0`
+ * converts to structural damage (`b.damaged = true`) and charges `REPAIR_COST_RATE`.
+ * Pure no-op returning 0 outside Republic Mode.
+ *
+ * @param {object} state game state
+ * @param {number} [deltaTicks=1]
+ * @returns {number} number of fires that converted to damage
+ */
+export function tickActiveFires(state, deltaTicks = 1) {
+  if (!state || getSetting(state, 'republicMode') !== true) return 0;
+  const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+  const step = Number.isFinite(deltaTicks) && deltaTicks > 0 ? deltaTicks : 1;
+  const events = state.publicServices && state.publicServices.events ? state.publicServices.events : null;
+  let burnedDown = 0;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.onFire !== true) continue;
+    const rem = (Number.isFinite(b.fireTicksRemaining) ? b.fireTicksRemaining : 0) - step;
+    if (rem > 0) {
+      b.fireTicksRemaining = rem;
+      continue;
+    }
+    b.onFire = false;
+    b.fireTicksRemaining = 0;
+    b.damaged = true;
+    const cost = Math.max(1, Math.round((Number(b.cost) || 0) * REPAIR_COST_RATE));
+    const company = state.company;
+    if (company && Number.isFinite(company.money)) company.money -= cost;
+    if (events) {
+      events.repairCost = (events.repairCost || 0) + cost;
+      events.lastRepairCost = (events.lastRepairCost || 0) + cost;
+    }
+    burnedDown++;
+  }
+  return burnedDown;
 }
 
 /**
@@ -441,6 +552,7 @@ export function tickPublicServices(state) {
   events.repairsThisMonth = 0;
   events.lastRepairCost = 0;
 
+  const republic = getSetting(state, 'republicMode') === true;
   const seed = state.seed != null ? state.seed : 0;
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
   for (let i = 0; i < buildings.length; i++) {
@@ -463,20 +575,28 @@ export function tickPublicServices(state) {
       }
       continue; // one fire per building until it is repaired
     }
+    if (republic && b.onFire === true) continue; // already burning: firetruck response pending
     if (!(entry.fire < SERVICE_COVERED_THRESHOLD)) continue;
     // No coverage -> FIRE_CHANCE_PER_MONTH; half coverage -> half of it; fuller cover -> no roll.
     const chance = FIRE_CHANCE_PER_MONTH * ((SERVICE_COVERED_THRESHOLD - entry.fire) / SERVICE_COVERED_THRESHOLD);
     if (!(chance > 0)) continue;
     const draw = hashSeed(`${seed}:publicServices:fire:${year}:${month}:${b.id}`) / 4294967296;
     if (!(draw < chance)) continue;
-    const cost = Math.max(1, Math.round((Number(b.cost) || 0) * REPAIR_COST_RATE));
-    b.damaged = true;
-    const company = state.company;
-    if (company && Number.isFinite(company.money)) company.money -= cost;
-    events.fires += 1;
-    events.firesThisMonth += 1;
-    events.repairCost += cost;
-    events.lastRepairCost += cost;
+    if (republic) {
+      b.onFire = true;
+      b.fireTicksRemaining = FIRE_DURATION_TICKS;
+      events.fires += 1;
+      events.firesThisMonth += 1;
+    } else {
+      const cost = Math.max(1, Math.round((Number(b.cost) || 0) * REPAIR_COST_RATE));
+      b.damaged = true;
+      const company = state.company;
+      if (company && Number.isFinite(company.money)) company.money -= cost;
+      events.fires += 1;
+      events.firesThisMonth += 1;
+      events.repairCost += cost;
+      events.lastRepairCost += cost;
+    }
   }
 
   rec.monthKey = monthKey;

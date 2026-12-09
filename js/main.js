@@ -7,6 +7,8 @@ import { createQuickStartGuide } from './ui/quickStartGuide.js';
 import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/minimapLenses.js';
 import { createCitySoundscape } from './ui/soundscape.js';
 import { createSimWorkerPool } from './workers/simPool.js';
+import { createSimWorkerPool as createMultiCoreWorkerPool } from './workers/simWorkerPool.js';
+import { attachSimWorkerPool, tickMultiCoreWorkers } from './simulation/tick.js';
 import { createWorkerOffload } from './simulation/workerOffload.js';
 import { toggleEnvironmentOverlay } from './renderer/layers/environmentOverlay.js';
 import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
@@ -16,7 +18,7 @@ import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
  * `window.__ttLog` (file logger handle; see docs/logger.md).
  */
 import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
-import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged } from './ui/hotkeys.js';
+import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged, performUndoBuild } from './ui/hotkeys.js';
 import { Game } from './simulation/game.js';
 import { SCENARIO_IDS } from './simulation/scenarios/index.js';
 import { runWithLoading, buildingLabel } from './ui/loading.js';
@@ -38,15 +40,19 @@ import { saveToSlotAsync, saveToSlot, readSlot, slotMeta } from './ui/storage.js
 import { lockAutosaveSlot, autosaveSlotLocked } from './ui/autosaveGuard.js';
 import { AUTOSAVE_SLOTS, advanceAutosaveCounter, autosaveIntervalMs, loadAutosavePrefs, pickAutosaveSlot } from './ui/autosavePrefs.js';
 import { cargoColorMap } from './ui/cargo.js';
-import { installAudioUnlock, isMuted } from './audio/sfx.js';
+import { installAudioUnlock, isMuted, getAudioContext } from './audio/sfx.js';
+import { setAudioCamera } from './audio/spatial.js';
 import { TOOL_BUTTONS } from './ui/toolbar.js';
 import { initPack, togglePack } from './renderer/pack/index.js';
 import { openTitleMenu, titleMenuOpen } from './ui/titleMenu.js';
+import { isEraDispatchModalOpen } from './ui/windows/eraDispatchModal.js';
 import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
 import { helpDismissed } from './ui/windows/gettingStarted.js';
 import { loadPlayStyle, playStyleSettings } from './ui/newGamePrefs.js';
+import { createMultiplayerController, createMpHud } from './ui/mpHud.js';
+import { getRoomCodeFromUrl } from './net/protocol.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
@@ -131,7 +137,7 @@ let lastAutosaveMs = Date.now();
  * @param {any} app
  */
 function autosave(app) {
-  if (autosaveBusy || !app.game || app.game.state.editor || modalOpen()) return;
+  if (autosaveBusy || !app.game || app.game.state.editor || app.isMultiplayerGuest?.() || modalOpen()) return;
   autosaveBusy = true;
   const metas = AUTOSAVE_SLOTS.map((slot) => { const m = slotMeta(slot); return m ? { slot, savedAt: m.savedAt } : null; });
   const slot = pickAutosaveSlot(metas);
@@ -150,17 +156,18 @@ function autosave(app) {
 
 /** Continue slot ('autosave'): written on pause / hidden tab; not periodic. Skipped in the editor. */
 function saveContinue(app) {
-  if (autosaveBusy || !app.game || app.game.state.editor || !dirty || autosaveSlotLocked()) return;
+  if (autosaveBusy || !app.game || app.game.state.editor || app.isMultiplayerGuest?.() || !dirty || autosaveSlotLocked()) return;
   dirty = false;
+  autosaveBusy = true;
   saveToSlotAsync('autosave', app.game).then((r) => {
     // the pause/hidden-tab save failed: keep the dirty flag so a later save is attempted
     if (r && r.ok === false) dirty = true;
-  }, () => { dirty = true; });
+  }, () => { dirty = true; }).finally(() => { autosaveBusy = false; });
 }
 
 /** A dialog or the title menu is open: no timed save now. */
 function modalOpen() {
-  return titleMenuOpen() || !!document.querySelector('.tm-overlay, section.prompt');
+  return titleMenuOpen() || isEraDispatchModalOpen() || !!document.querySelector('.tm-overlay, section.prompt');
 }
 
 /** Run fn in browser idle time (its own task, not in the frame that ran the monthly game logic). */
@@ -233,6 +240,14 @@ async function main() {
   const app = new App({ game, renderer, minimap, windowsEl: $('windows'), toastsEl: $('toasts'), GameClass: Game });
   app.simPool = createSimWorkerPool({ workerCount: 2 });
   addTelemetrySource('simPool', () => app.simPool && app.simPool.getStats()); // worker pool panel data, in telemetry
+  const initHorizon = game.state?.settings?.asyncWorkerHorizon ?? 0;
+  try {
+    app.simWorkerPool = createMultiCoreWorkerPool({ enabled: true, horizon: initHorizon });
+  } catch {
+    app.simWorkerPool = createMultiCoreWorkerPool({ enabled: true, horizon: initHorizon, workerFactory: null });
+  }
+  attachSimWorkerPool(game.state, app.simWorkerPool);
+  addTelemetrySource('simWorkerPool', () => app.simWorkerPool && app.simWorkerPool.getTelemetry());
   addTelemetrySource('vehicles', () => {
     const st = app.game && app.game.state;
     if (!st) return null;
@@ -242,7 +257,7 @@ async function main() {
   const workerOffload = createWorkerOffload();
   app.workerOffload = workerOffload;
   const countCompletedGoals = (st) => {
-    const randDone = st?.randomGoals?.done?.length || 0;
+    const randDone = st?.rgoals?.done?.length || 0;
     return randDone;
   };
   const supplyMilestoneTier = (st) => {
@@ -262,13 +277,19 @@ async function main() {
     completedGoals: countCompletedGoals(game.state),
     supplyTier: supplyMilestoneTier(game.state),
   };
+  const mp = createMultiplayerController(app);
+  app.mp = mp;
+  const mpHud = createMpHud(app, $('viewport'));
+  app.mpHud = mpHud;
   const cityHud = createCityHud(app, $('viewport'));
   const toolActionBar = createToolActionBar($('viewport'), app);
   const lensDock = createLensDock($('viewport'), app);
+  app.lensDock = lensDock;
   app.commandPalette = createCommandPalette(app, document.body);
   app.quickStart = createQuickStartGuide(app, $('viewport'));
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+      if (titleMenuOpen() || isEraDispatchModalOpen() || document.querySelector('.prompt-backdrop')) return;
       e.preventDefault();
       app.commandPalette.toggle();
     }
@@ -280,7 +301,7 @@ async function main() {
     return hit;
   };
   mountMinimapLensBar($('minimap-wrap'), minimap, app);
-  app.soundscape = createCitySoundscape();
+  app.soundscape = createCitySoundscape({ audioCtx: getAudioContext() });
   const unlockSoundscape = () => app.soundscape.unlock();
   window.addEventListener('pointerdown', unlockSoundscape, { once: true });
   window.addEventListener('keydown', unlockSoundscape, { once: true });
@@ -327,8 +348,20 @@ async function main() {
   app.ui.onNews = () => statusbar.flashNews();
   app.onMonth = () => onMonthAutosave(app);
   // save when the player leaves the tab or pauses (no gameplay to interrupt), if anything happened since
+  const origSetGame = app.setGame.bind(app);
+  app.setGame = (nextGame) => {
+    if (app.simWorkerPool && typeof app.simWorkerPool.reset === 'function') {
+      app.simWorkerPool.reset();
+    }
+    origSetGame(nextGame);
+    if (app.simWorkerPool && nextGame && nextGame.state) {
+      const nextHorizon = nextGame.state.settings?.asyncWorkerHorizon ?? 0;
+      app.simWorkerPool.setConfig({ horizon: nextHorizon });
+      attachSimWorkerPool(nextGame.state, app.simWorkerPool);
+    }
+  };
   const setSpeed = app.setSpeed.bind(app);
-  app.setSpeed = (v) => { setSpeed(v); if (v === 0 && dirty) whenIdle(() => saveContinue(app)); };
+  app.setSpeed = (v, opts) => { setSpeed(v, opts); if (v === 0 && dirty && !app.isMultiplayerGuest?.()) whenIdle(() => saveContinue(app)); };
   document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) saveContinue(app); });
 
   // Global shortcuts come from the hotkey table (js/ui/hotkeys.js); overrides from 'tt.hotkeys'.
@@ -341,7 +374,7 @@ async function main() {
     linkOverlay: () => { toggleLinkOverlay(app.renderer); app.ui.refreshToolbar(); },
     bottlenecks: () => { toggleBottlenecks(app.renderer); app.ui.refreshToolbar(); },
     environmentOverlay: () => { const m = toggleEnvironmentOverlay(app.renderer); app.toast(`Environment overlay: ${m || 'off'}`, 'info'); app.ui.refreshToolbar(); },
-    undoBuild: () => { const res = app.game.undoLastBuild(); app.toast(res.ok ? `Undid ${res.label}` : (res.error || 'Nothing to undo'), res.ok ? 'good' : 'warn'); },
+    undoBuild: () => performUndoBuild(app),
     graphics: () => togglePack(renderer),
     sound: () => toolbar.toggleSound(),
     screenshot: () => screenshotCanvas(renderer).then((name) => app.toast(`Saved ${name}`, 'good'), (e) => app.toast('Screenshot failed: ' + (e && e.message ? e.message : e), 'error')),
@@ -364,6 +397,9 @@ async function main() {
   const loop = startLoop({
     getGame: () => app.game,
     getSpeed: () => app.effectiveSpeed(),
+    onBeforeStep: (tick) => mp.onBeforeStep(tick),
+    onAfterStep: (state) => tickMultiCoreWorkers(state, app.simWorkerPool),
+    getMaxTick: () => mp.getMaxTick(),
     maxSimMs: 30,
     onFrameError: (err) => reportError(err, 'frame'), // telemetry: render errors reach the host automatically
     onError: (err) => {
@@ -375,8 +411,9 @@ async function main() {
       input.update(dt);
       app.updateFollow();
       workerOffload.step(app, renderer, now, isSimCacheDue);
+      setAudioCamera(renderer.camera);
       const tRender = performance.now();
-      renderer.render(dt);
+      renderer.render(dt, { paused: app.effectiveSpeed() === 0 });
       recordFrame(renderer.perfFrame, performance.now() - tRender); // frontend telemetry (telemetry/perf.js)
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
@@ -386,6 +423,7 @@ async function main() {
       if (now - app.simCache.hudAt >= 250) {
         app.simCache.hudAt = now;
         cityHud.update();
+        mpHud.update();
         app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({
@@ -393,6 +431,8 @@ async function main() {
             timeOfDay: app.game.getTimeOfDay(),
             zoom: renderer.camera.zoom,
             muted: isMuted(),
+            state: app.game.state,
+            camera: renderer.camera,
           });
           const curTechs = app.game.state.research?.unlocked?.length || 0;
           if (curTechs > app.simCache.unlockedTechs) app.soundscape.playChime('tech_unlock');
@@ -412,7 +452,7 @@ async function main() {
       // OpenTTD gui.autosave_interval: real-time periodic save to 'autosave' slot (game setting)
       {
         const iv = autosaveIntervalMs(getSetting(app.game && app.game.state, 'autosaveInterval'));
-        if (iv > 0 && !autosaveBusy && app.game && !app.game.state.editor && !autosaveSlotLocked() && !modalOpen()) {
+        if (iv > 0 && !autosaveBusy && app.game && !app.game.state.editor && !app.isMultiplayerGuest?.() && !autosaveSlotLocked() && !modalOpen()) {
           const nowMs = Date.now();
           if (nowMs - lastAutosaveMs >= iv) {
             lastAutosaveMs = nowMs;
@@ -444,12 +484,15 @@ async function main() {
   window.__loopStats = loop.stats;
   addTelemetrySource('loop', () => ({ ...loop.stats }));
 
-  window.addEventListener('beforeunload', () => { if (!app.game.state.editor && !autosaveSlotLocked()) saveToSlot('autosave', app.game); });
+  window.addEventListener('beforeunload', () => { if (!app.game.state.editor && !app.isMultiplayerGuest?.() && !autosaveSlotLocked()) saveToSlot('autosave', app.game); });
   /** Keep floating windows on-screen after rotation / resize (landscape phones). */
   const clampWindows = () => app.wm.clampAll();
   window.addEventListener('resize', clampWindows);
   window.addEventListener('orientationchange', () => setTimeout(clampWindows, 60));
-  if (restored) {
+  const urlRoomCode = typeof getRoomCodeFromUrl === 'function' ? getRoomCodeFromUrl() : new URLSearchParams(location.search).get('room');
+  if (urlRoomCode) {
+    app.open('mpLobby', { roomCode: urlRoomCode });
+  } else if (restored) {
     // F11: a restored autosave opens the title menu like a plain boot; Continue resumes the running game (no reload)
     if (shouldShowTitle()) openTitleMenu(app, { loaded: true });
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');

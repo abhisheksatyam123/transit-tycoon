@@ -24,7 +24,7 @@
  * untouched baseline games completely unchanged.
  */
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
-import { needsEnabled, shopAcceptsResource, SHOP_RESOURCES, findShopNear, creditShop } from './citizenNeeds.js';
+import { needsEnabled, shopAcceptsResource, shopResourcesForState, findShopNear, creditShop } from './citizenNeeds.js';
 import {
   ensureSupplyChain,
   MAX_STOCKPILE,
@@ -33,9 +33,9 @@ import {
   physicalResourcesEnabled,
   recomputeStockpileAggregate,
 } from './supplyChain.js';
-import { LOGISTICS_BUILDING_BY_ID, WAREHOUSE_CAP } from '../config/supplyBuildings.js';
+import { isStorageBuilding, canStoreResource, freeStorageRoom } from './storage.js';
 import {
-  SITE_RESOURCES,
+  EXTENDED_SITE_RESOURCES,
   creditSite,
   findSiteNear,
   materialConstructionEnabled,
@@ -43,17 +43,16 @@ import {
 } from './constructionSites.js';
 import { distributionEnabled } from './distribution.js';
 import { fuelEnabled, creditDepotFuel } from './fuel.js';
-import { FUEL_DEPOT_ID } from '../config/fuelBuildings.js';
-import { addWaiting } from './stations.js';
+import { FUEL_DEPOT_ID, GAS_STATION_ID, FUEL_BUILDING_BY_ID } from '../config/fuelBuildings.js';
+import { REPAIR_WORKSHOP_ID, SERVICE_BUILDING_BY_ID } from '../config/serviceBuildings.js';
+import { addWaiting, registerBridgedAcceptanceHook } from './stations.js';
+import { recordCommuterDelivery } from './workforce.js';
 
 /** Manhattan tile radius from a city building anchor to a bridged station (rail/truck, or dock/airport when on). */
 export const BRIDGE_RADIUS = 6;
 
 /** Maximum waiting cargo units pushed onto a bridged station per cargo type. */
 export const MAX_BRIDGE_WAITING = 240;
-
-/** City building id of a storage warehouse (js/config/supplyBuildings.js LOGISTICS_BUILDINGS). */
-const WAREHOUSE_ID = 'warehouse';
 
 /**
  * Mapping from supply-chain resource IDs (`js/config/supplyChain.js`)
@@ -71,6 +70,18 @@ export const SUPPLY_TO_CARGO_MAP = Object.freeze({
   packaged_food: 'FOOD',
   vehicles: 'GOOD',
   consumer_goods: 'GOOD',
+  // Wave 4 Track B: secondary resources mapped to classic freight cargos
+  gravel: 'STON',
+  wood: 'WOOD',
+  boards: 'WOOD',
+  bricks: 'BMAT',
+  cement: 'BMAT',
+  crude_oil: 'OIL',
+  bitumen: 'OIL',
+  asphalt: 'BMAT',
+  chemicals: 'GOOD',
+  clothes: 'GOOD',
+  robotics: 'GOOD',
 });
 
 /**
@@ -83,9 +94,12 @@ export const CARGO_TO_SUPPLY_MAP = Object.freeze({
   COAL: Object.freeze(['coal']),
   GRAI: Object.freeze(['crops']),
   STEL: Object.freeze(['steel', 'aluminum']),
-  BMAT: Object.freeze(['concrete']),
+  BMAT: Object.freeze(['concrete', 'bricks', 'cement', 'asphalt']),
   FOOD: Object.freeze(['packaged_food']),
-  GOOD: Object.freeze(['consumer_goods', 'electronics', 'vehicles']),
+  GOOD: Object.freeze(['consumer_goods', 'electronics', 'vehicles', 'clothes', 'chemicals', 'robotics']),
+  STON: Object.freeze(['gravel']),
+  WOOD: Object.freeze(['wood', 'boards']),
+  OIL: Object.freeze(['crude_oil', 'bitumen']),
 });
 
 /**
@@ -109,6 +123,18 @@ export const SUPPLY_TO_CARGO_MAP_EXACT = Object.freeze({
   water: 'WATR',
   sewage: 'SWGE',
   fuel: 'FUEL',
+  // Wave 4 Track B: exact 1-to-1 cargo IDs for all 10 secondary resources
+  gravel: 'GRVL',
+  wood: 'WOOD',
+  boards: 'BORD',
+  bricks: 'BRCK',
+  cement: 'CMNT',
+  crude_oil: 'OIL',
+  bitumen: 'BITU',
+  asphalt: 'ASPH',
+  chemicals: 'CHEM',
+  clothes: 'CLTH',
+  robotics: 'ROBO',
 });
 
 /** One-to-one reverse of `SUPPLY_TO_CARGO_MAP_EXACT` (a single candidate resource per cargo). */
@@ -127,13 +153,24 @@ export const CARGO_TO_SUPPLY_MAP_EXACT = Object.freeze({
   WATR: Object.freeze(['water']),
   SWGE: Object.freeze(['sewage']),
   FUEL: Object.freeze(['fuel']),
+  GRVL: Object.freeze(['gravel']),
+  WOOD: Object.freeze(['wood']),
+  BORD: Object.freeze(['boards']),
+  BRCK: Object.freeze(['bricks']),
+  CMNT: Object.freeze(['cement']),
+  OIL: Object.freeze(['crude_oil']),
+  BITU: Object.freeze(['bitumen']),
+  ASPH: Object.freeze(['asphalt']),
+  CHEM: Object.freeze(['chemicals']),
+  CLTH: Object.freeze(['clothes']),
+  ROBO: Object.freeze(['robotics']),
 });
 
 /**
  * Supply resources an airport may bridge. Aircraft carry only light, high-value goods, so airports
  * are limited to electronics (`ELEC`); bulk resources stay on rail, road and ship.
  */
-export const AIR_FREIGHT_RESOURCES = Object.freeze(['electronics']);
+export const AIR_FREIGHT_RESOURCES = Object.freeze(['electronics', 'robotics']);
 
 /** The resource -> cargo map in force for this state (exact only with `physicalResources` on). */
 export function supplyCargoMap(state) {
@@ -336,13 +373,6 @@ function findNearestToStation(station, radius, kinds, findAt) {
   return best;
 }
 
-/** Per-resource storage cap of a warehouse (`spec.storageCap`, WAREHOUSE_CAP by default). */
-function warehouseCap(building) {
-  const spec = LOGISTICS_BUILDING_BY_ID[building.buildingId];
-  const cap = spec && Number.isFinite(spec.storageCap) ? spec.storageCap : WAREHOUSE_CAP;
-  return cap > 0 ? cap : WAREHOUSE_CAP;
-}
-
 /** Stored quantity of `resId` in a warehouse's own storage (0 when absent). */
 function warehouseStored(building, resId) {
   const s = building && building.storage;
@@ -372,22 +402,94 @@ function warehouseStored(building, resId) {
  * @param {number} [radius] Manhattan radius in tiles
  * @returns {object|null} the depot building record
  */
+/** True when `b` is a completed or placed fuel refuel station (`fuel_depot` or `gas_station`). */
+function isFuelRefuelBuilding(b) {
+  return Boolean(b && (b.buildingId === FUEL_DEPOT_ID || b.buildingId === GAS_STATION_ID));
+}
+
+/** Return the accepted parts buffer map (`{ steel: 60, electronics: 40 }`) for a `repair_workshop`, or null. */
+function repairWorkshopAccepts(b) {
+  if (!b || b.buildingId !== REPAIR_WORKSHOP_ID) return null;
+  const spec = SERVICE_BUILDING_BY_ID[REPAIR_WORKSHOP_ID];
+  return (spec && spec.accepts && typeof spec.accepts === 'object') ? spec.accepts : null;
+}
+
 export function findFuelDepotNear(state, x, y, radius = BRIDGE_RADIUS) {
   const buildings = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
   let best = null;
   let bestD = Infinity;
+  let bestId = Infinity;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (!b || b.stage !== 3 || b.buildingId !== FUEL_DEPOT_ID) continue;
-    const cap = b.storageCap || 0;
+    if (!b || b.stage !== 3 || !isFuelRefuelBuilding(b)) continue;
+    const spec = FUEL_BUILDING_BY_ID[b.buildingId];
+    const cap = b.storageCap || (spec && spec.storageCap) || 0;
     const stored = b.storage && typeof b.storage.fuel === 'number' ? b.storage.fuel : 0;
     if (cap > 0 && stored >= cap) continue;
-    const d = Math.abs(b.x - x) + Math.abs(b.y - y);
-    if (d > radius || d >= bestD) continue;
-    bestD = d;
-    best = b;
+    const anchor = buildingAnchor(b);
+    if (!anchor) continue;
+    const d = Math.abs(anchor.x - x) + Math.abs(anchor.y - y);
+    if (!Number.isFinite(d) || d > radius) continue;
+    const id = typeof b.id === 'number' ? b.id : Infinity;
+    if (d < bestD || (d === bestD && id < bestId)) {
+      bestD = d;
+      bestId = id;
+      best = b;
+    }
   }
   return best;
+}
+
+/**
+ * Nearest completed `repair_workshop` with free room for `resId` (`steel` or `electronics`),
+ * within `radius` Manhattan tiles of `(x, y)` using `buildingAnchor(b)`.
+ */
+export function findRepairWorkshopNear(state, x, y, resId, radius = BRIDGE_RADIUS) {
+  const buildings = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+  if (!buildings.length || !resId) return null;
+  let best = null;
+  let bestD = Infinity;
+  let bestId = Infinity;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.stage !== 3 || b.buildingId !== REPAIR_WORKSHOP_ID) continue;
+    const accepts = repairWorkshopAccepts(b);
+    const resCap = accepts && Number.isFinite(accepts[resId]) ? accepts[resId] : 0;
+    if (!(resCap > 0)) continue;
+    const stored = b.storage && typeof b.storage[resId] === 'number' ? b.storage[resId] : 0;
+    if (stored >= resCap) continue;
+    if (!(freeStorageRoom(b, resId, state) > 0)) continue;
+    const anchor = buildingAnchor(b);
+    if (!anchor) continue;
+    const d = Math.abs(anchor.x - x) + Math.abs(anchor.y - y);
+    if (!Number.isFinite(d) || d > radius) continue;
+    const id = typeof b.id === 'number' ? b.id : Infinity;
+    if (d < bestD || (d === bestD && id < bestId)) {
+      bestD = d;
+      bestId = id;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/** Credit up to `qty` units of an accepted repair part (`steel` / `electronics`) into a `repair_workshop`. */
+export function creditRepairWorkshop(state, building, resId, qty) {
+  const add = Number(qty);
+  if (!building || !resId || !Number.isFinite(add) || add <= 0) return 0;
+  const accepts = repairWorkshopAccepts(building);
+  const resCap = accepts && Number.isFinite(accepts[resId]) ? accepts[resId] : 0;
+  if (!(resCap > 0)) return 0;
+  const prev = building.storage && typeof building.storage[resId] === 'number' && building.storage[resId] > 0
+    ? building.storage[resId]
+    : 0;
+  const resRoom = Math.max(0, resCap - prev);
+  const totalRoom = freeStorageRoom(building, resId, state);
+  const got = Math.min(resRoom, totalRoom, add);
+  if (!(got > 0)) return 0;
+  if (!building.storage || typeof building.storage !== 'object') building.storage = {};
+  building.storage[resId] = prev + got;
+  return got;
 }
 
 export function findWarehouseNear(state, x, y, resId, radius = Infinity) {
@@ -401,8 +503,9 @@ export function findWarehouseNear(state, x, y, resId, radius = Infinity) {
   let bestOrder = Infinity;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    if (!b || b.stage !== 3 || b.buildingId !== WAREHOUSE_ID) continue;
-    if (warehouseStored(b, resId) >= warehouseCap(b)) continue;
+    if (!b || b.stage !== 3 || !isStorageBuilding(b, state)) continue;
+    if (!canStoreResource(b, resId, state)) continue;
+    if (!(freeStorageRoom(b, resId, state) > 0)) continue;
     const id = typeof b.id === 'number' ? b.id : Infinity;
     if (!hasPoint) {
       if (id < bestId || (id === bestId && i < bestOrder)) {
@@ -435,17 +538,18 @@ export function findWarehouseNear(state, x, y, resId, radius = Infinity) {
  * @param {number} qty units offered
  * @returns {number} units accepted
  */
-export function creditWarehouseStorage(building, resId, qty) {
+export function creditWarehouseStorage(building, resId, qty, state = null) {
   if (!building || !resId) return 0;
   const add = Number(qty);
   if (!Number.isFinite(add) || add <= 0) return 0;
+  if (!canStoreResource(building, resId, state)) return 0;
+  const room = freeStorageRoom(building, resId, state);
+  if (!(room > 0)) return 0;
+  const got = Math.min(room, add);
   const prev = warehouseStored(building, resId);
-  const cap = warehouseCap(building);
-  if (prev >= cap) return 0;
-  const next = Math.min(cap, prev + add);
   if (!building.storage || typeof building.storage !== 'object') building.storage = {};
-  building.storage[resId] = next;
-  return next - prev;
+  building.storage[resId] = prev + got;
+  return got;
 }
 
 /**
@@ -568,7 +672,7 @@ export function syncSupplyStations(state, opts = null) {
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
         if (!b) continue;
-        const isWarehouse = warehousesOn && b.stage === 3 && b.buildingId === WAREHOUSE_ID;
+        const isWarehouse = warehousesOn && b.stage === 3 && isStorageBuilding(b, state);
         const isSite = sitesOn && b.stage !== 3 && !!b.site;
         if (!isWarehouse && !isSite) continue;
         const anchor = buildingAnchor(b);
@@ -583,18 +687,29 @@ export function syncSupplyStations(state, opts = null) {
         let usesStation = false;
 
         if (isWarehouse) {
-          // A warehouse can store every supply resource, up to its own cap (checked on delivery).
+          // A storage building accepts only resources compatible with its storage class.
           const resKeys = Object.keys(toCargo);
           for (let k = 0; k < resKeys.length; k++) {
             const resId = resKeys[k];
+            if (!canStoreResource(b, resId, state)) continue;
             if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
             st.accepts[toCargo[resId]] = true;
             usesStation = true;
           }
         } else {
-          // Only the resources the site still needs, in the fixed SITE_RESOURCES order.
-          for (let k = 0; k < SITE_RESOURCES.length; k++) {
-            const resId = SITE_RESOURCES[k];
+          // Only the resources the site still needs, ordered by EXTENDED_SITE_RESOURCES (plus any extra required keys).
+          const required = b.site && b.site.required ? b.site.required : {};
+          const reqKeys = Object.keys(required);
+          const ordered = [];
+          for (let k = 0; k < EXTENDED_SITE_RESOURCES.length; k++) {
+            const resId = EXTENDED_SITE_RESOURCES[k];
+            if (Object.prototype.hasOwnProperty.call(required, resId)) ordered.push(resId);
+          }
+          for (let k = 0; k < reqKeys.length; k++) {
+            if (!EXTENDED_SITE_RESOURCES.includes(reqKeys[k])) ordered.push(reqKeys[k]);
+          }
+          for (let k = 0; k < ordered.length; k++) {
+            const resId = ordered[k];
             if (!siteAcceptsResource(state, b, resId)) continue;
             if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
             const cargoId = toCargo[resId];
@@ -609,16 +724,16 @@ export function syncSupplyStations(state, opts = null) {
     }
   }
 
-  // R11 fuelSupply: a station near a finished fuel depot accepts FUEL so tankers can unload into it.
-  // Depots are delivery targets without a recipe (see fuel.js creditDepotFuel), like warehouses.
+  // R11 + Wave 18 fuelSupply: a station near a finished fuel depot or gas station accepts FUEL so tankers can unload into it.
+  // Depots and gas stations are delivery targets without a recipe (see fuel.js creditDepotFuel), like warehouses.
   if (useStorage && fuelEnabled(state)) {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (!b || b.stage !== 3 || b.buildingId !== FUEL_DEPOT_ID) continue;
+      if (!b || b.stage !== 3 || !isFuelRefuelBuilding(b)) continue;
       const anchor = buildingAnchor(b);
       if (!anchor) continue;
       const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
-      if (!entry) continue;
+      if (!entry || entry.mode === 'air') continue;
       const cargoId = toCargo.fuel;
       if (!cargoId) continue;
       const st = entry.st;
@@ -628,12 +743,13 @@ export function syncSupplyStations(state, opts = null) {
     }
   }
 
-  // Shops (citizenNeeds): a station near a shop accepts the shop's two resources so trucks can unload.
-  if (useStorage && needsEnabled(state)) {
+  // Wave 18/19 repair_workshop: a station near a finished repair workshop accepts its repair parts (steel, electronics).
+  if (useStorage) {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (!b || b.stage !== 3) continue;
-      if (!SHOP_RESOURCES.some((r) => shopAcceptsResource(state, b, r))) continue;
+      if (!b || b.stage !== 3 || b.buildingId !== REPAIR_WORKSHOP_ID) continue;
+      const accepts = repairWorkshopAccepts(b);
+      if (!accepts) continue;
       const anchor = buildingAnchor(b);
       if (!anchor) continue;
       const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
@@ -642,8 +758,37 @@ export function syncSupplyStations(state, opts = null) {
       const air = entry.mode === 'air';
       if (!st.accepts || typeof st.accepts !== 'object') st.accepts = {};
       let used = false;
-      for (let k = 0; k < SHOP_RESOURCES.length; k++) {
-        const resId = SHOP_RESOURCES[k];
+      const partKeys = Object.keys(accepts);
+      for (let k = 0; k < partKeys.length; k++) {
+        const resId = partKeys[k];
+        if (!(accepts[resId] > 0)) continue;
+        if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+        const cargoId = toCargo[resId];
+        if (!cargoId) continue;
+        st.accepts[cargoId] = true;
+        used = true;
+      }
+      if (used) bridgedSet.add(st.id != null ? st.id : `idx:${entry.order}`);
+    }
+  }
+
+  // Shops (citizenNeeds): a station near a shop accepts the shop's active resources so trucks can unload.
+  if (useStorage && needsEnabled(state)) {
+    const shopRes = shopResourcesForState(state);
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.stage !== 3) continue;
+      if (!shopRes.some((r) => shopAcceptsResource(state, b, r))) continue;
+      const anchor = buildingAnchor(b);
+      if (!anchor) continue;
+      const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
+      if (!entry) continue;
+      const st = entry.st;
+      const air = entry.mode === 'air';
+      if (!st.accepts || typeof st.accepts !== 'object') st.accepts = {};
+      let used = false;
+      for (let k = 0; k < shopRes.length; k++) {
+        const resId = shopRes[k];
         if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
         const cargoId = toCargo[resId];
         if (!cargoId) continue;
@@ -680,7 +825,124 @@ export function syncSupplyStations(state, opts = null) {
  *
  * @returns {{resId:string, building:object}|null}
  */
-function findDeliveryConsumer(state, station, candidates) {
+/**
+ * Reapply bridged supply-chain cargo acceptances for a single station `st` without pushing cargo.
+ * Called by `stations.js:recomputeAcceptance` so catchment recomputes never wipe bridged acceptances
+ * or trigger spurious acceptance-change alerts.
+ */
+export function applyBridgedAcceptance(state, st) {
+  if (!state || !st) return;
+  const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+  if (buildings.length === 0) return;
+  const useStorage = physicalResourcesEnabled(state);
+  const mode = bridgeStationMode(st, useStorage);
+  if (!mode) return;
+
+  const stations = Array.isArray(state.stations) ? state.stations : [];
+  const freightStations = [];
+  let hasTarget = false;
+  for (let i = 0; i < stations.length; i++) {
+    const s = stations[i];
+    const m = bridgeStationMode(s, useStorage);
+    if (m) {
+      freightStations.push({ st: s, order: i, mode: m, kinds: bridgeTileKinds(m) });
+      if (s === st) hasTarget = true;
+    }
+  }
+  if (!hasTarget) {
+    freightStations.push({ st, order: stations.length, mode, kinds: bridgeTileKinds(mode) });
+  }
+
+  const toCargo = useStorage ? SUPPLY_TO_CARGO_MAP_EXACT : SUPPLY_TO_CARGO_MAP;
+  const air = mode === 'air';
+  if (!st.accepts || typeof st.accepts !== 'object') st.accepts = {};
+
+  const sitesOn = useStorage && materialConstructionEnabled(state);
+  const warehousesOn = useStorage && distributionEnabled(state);
+  const fuelOn = useStorage && fuelEnabled(state);
+  const shopsOn = useStorage && needsEnabled(state);
+  const shopRes = shopsOn ? shopResourcesForState(state) : null;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b) continue;
+    const anchor = buildingAnchor(b);
+    if (!anchor) continue;
+
+    if (b.stage === 3) {
+      const recipe = BUILDING_RECIPES[b.buildingId];
+      if (recipe && recipe.inputs) {
+        const entry = nearestFreightEntry(freightStations, anchor);
+        if (entry && entry.st === st) {
+          for (const resId of Object.keys(recipe.inputs)) {
+            if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+            const cargoId = toCargo[resId];
+            if (cargoId) st.accepts[cargoId] = true;
+          }
+        }
+      }
+
+      if (warehousesOn && isStorageBuilding(b, state)) {
+        const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
+        if (entry && entry.st === st) {
+          for (const resId of Object.keys(toCargo)) {
+            if (!canStoreResource(b, resId, state)) continue;
+            if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+            st.accepts[toCargo[resId]] = true;
+          }
+        }
+      }
+
+      if (fuelOn && isFuelRefuelBuilding(b)) {
+        const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
+        if (entry && entry.st === st && !air && toCargo.fuel) {
+          st.accepts[toCargo.fuel] = true;
+        }
+      }
+
+      if (useStorage && b.buildingId === REPAIR_WORKSHOP_ID) {
+        const accepts = repairWorkshopAccepts(b);
+        if (accepts) {
+          const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
+          if (entry && entry.st === st) {
+            for (const resId of Object.keys(accepts)) {
+              if (!(accepts[resId] > 0)) continue;
+              if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+              const cargoId = toCargo[resId];
+              if (cargoId) st.accepts[cargoId] = true;
+            }
+          }
+        }
+      }
+
+      if (shopsOn && shopRes && shopRes.some((r) => shopAcceptsResource(state, b, r))) {
+        const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS);
+        if (entry && entry.st === st) {
+          for (const resId of shopRes) {
+            if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+            const cargoId = toCargo[resId];
+            if (cargoId) st.accepts[cargoId] = true;
+          }
+        }
+      }
+    } else if (sitesOn && b.site) {
+      const entry = nearestFreightEntry(freightStations, anchor, BRIDGE_RADIUS + 3);
+      if (entry && entry.st === st) {
+        const required = b.site.required || {};
+        for (const resId of Object.keys(required)) {
+          if (!siteAcceptsResource(state, b, resId)) continue;
+          if (air && !AIR_FREIGHT_RESOURCES.includes(resId)) continue;
+          const cargoId = toCargo[resId];
+          if (cargoId) st.accepts[cargoId] = true;
+        }
+      }
+    }
+  }
+}
+
+registerBridgedAcceptanceHook(applyBridgedAcceptance);
+
+function findDeliveryConsumer(state, station, candidates, kinds = null) {
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
   if (buildings.length === 0) return null;
   let bestMatch = null;
@@ -692,7 +954,7 @@ function findDeliveryConsumer(state, station, candidates) {
     const anchor = buildingAnchor(b);
     if (!anchor) continue;
 
-    const dist = stationManhattanDist(station, anchor.x, anchor.y);
+    const dist = stationManhattanDist(station, anchor.x, anchor.y, kinds);
     if (dist > BRIDGE_RADIUS) continue;
 
     for (let c = 0; c < candidates.length; c++) {
@@ -740,6 +1002,21 @@ function findDeliveryConsumer(state, station, candidates) {
 export function onStationSupplyDelivery(state, station, cargoId, amount) {
   const empty = { credited: false, resourceId: null, amount: 0, stockpile: 0 };
   if (!state || !station || !cargoId || typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+    return empty;
+  }
+
+  // Physical passenger commuting: unloading PASS at any player station (bus, tram, rail, dock, air)
+  // populates the delivered commuter pool for workplaces in catchment when `workforce` is enabled.
+  if (cargoId === 'PASS') {
+    const commuter = recordCommuterDelivery(state, station, amount);
+    if (commuter.delivered > 0) {
+      return {
+        credited: true,
+        resourceId: 'workers',
+        amount: commuter.delivered,
+        stockpile: commuter.delivered,
+      };
+    }
     return empty;
   }
   const physical = physicalResourcesEnabled(state);
@@ -793,7 +1070,7 @@ export function onStationSupplyDelivery(state, station, cargoId, amount) {
 
   // 2. Recipe consumers (long-standing behaviour).
   if (left > 0) {
-    const consumer = findDeliveryConsumer(state, station, candidates);
+    const consumer = findDeliveryConsumer(state, station, candidates, kinds);
     if (consumer) {
       found = true;
       if (physical) {
@@ -814,11 +1091,12 @@ export function onStationSupplyDelivery(state, station, cargoId, amount) {
     }
   }
 
-  // 2b. Shops (citizenNeeds): food and goods go into the shop's own storage before any warehouse.
+  // 2b. Shops (citizenNeeds): food, goods (and clothes in Republic Mode) go into the shop's own storage.
   if (physical && left > 0 && needsEnabled(state)) {
+    const shopRes = shopResourcesForState(state);
     for (let c = 0; c < candidates.length && left > 0; c++) {
       const resId = candidates[c];
-      if (!SHOP_RESOURCES.includes(resId)) continue;
+      if (!shopRes.includes(resId)) continue;
       const shop = findNearestToStation(station, BRIDGE_RADIUS, kinds,
         (x, y) => findShopNear(state, x, y, resId, BRIDGE_RADIUS));
       if (!shop) continue;
@@ -828,7 +1106,7 @@ export function onStationSupplyDelivery(state, station, cargoId, amount) {
     }
   }
 
-  // 2c. Fuel depots (fuelSupply): fuel goes into a depot's own 300-unit storage, before warehouses.
+  // 2c. Fuel depots & gas stations (fuelSupply): fuel goes into the station's own storage, before warehouses.
   if (physical && left > 0 && fuelEnabled(state)) {
     for (let c = 0; c < candidates.length && left > 0; c++) {
       const resId = candidates[c];
@@ -839,6 +1117,19 @@ export function onStationSupplyDelivery(state, station, cargoId, amount) {
       found = true;
       const got = creditDepotFuel(state, depot, left);
       take(resId, got, depot.storage ? (depot.storage[resId] || 0) : 0);
+    }
+  }
+
+  // 2d. Repair workshops: steel and electronics go into a workshop's own parts buffer, before warehouses.
+  if (physical && left > 0) {
+    for (let c = 0; c < candidates.length && left > 0; c++) {
+      const resId = candidates[c];
+      const workshop = findNearestToStation(station, BRIDGE_RADIUS, kinds,
+        (x, y) => findRepairWorkshopNear(state, x, y, resId, BRIDGE_RADIUS));
+      if (!workshop) continue;
+      found = true;
+      const got = creditRepairWorkshop(state, workshop, resId, left);
+      take(resId, got, workshop.storage ? (workshop.storage[resId] || 0) : 0);
     }
   }
 
@@ -854,7 +1145,7 @@ export function onStationSupplyDelivery(state, station, cargoId, amount) {
       );
       if (!warehouse) continue;
       found = true;
-      const got = creditWarehouseStorage(warehouse, resId, left);
+      const got = creditWarehouseStorage(warehouse, resId, left, state);
       take(resId, got, warehouseStored(warehouse, resId));
     }
   }

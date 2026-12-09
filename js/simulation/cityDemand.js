@@ -13,6 +13,7 @@
 import { getSetting } from './settings.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getTaxRate, TAX_RATE_NEUTRAL } from './cityBudget.js';
+import { townHousePopulation } from './towns.js';
 
 export const WORKER_SHARE = 0.6;
 export const SHOPS_PER_RESIDENT = 0.25;
@@ -51,7 +52,7 @@ export function computeRciDemand(state, opts = {}) {
     else jobsOther += spec.jobs || 0;
   }
   let townPop = 0;
-  for (const t of (state && state.towns) || []) townPop += (t && t.population) || 0;
+  for (const t of (state && state.towns) || []) townPop += townHousePopulation(state, t);
 
   const happiness = Number.isFinite(opts.happiness) ? opts.happiness : 50;
   let tax = 0;

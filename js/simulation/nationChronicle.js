@@ -250,7 +250,7 @@ export const NATION_MILESTONES = Object.freeze([
     title: 'Modern Information Era',
     summary: 'The nation entered the Modern/Information Age, embracing high-tech industry and rapid transit.',
     rpBonus: 80,
-    check: (_state, ctx) => ctx.eraRank >= 4,
+    check: (_state, ctx) => ctx.eraRank >= 5,
   }),
 ]);
 

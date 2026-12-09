@@ -33,6 +33,8 @@ import { createNationBuildingTool } from './nationBuildingController.js';
 import { createBlueprintTool } from './blueprint.js';
 import { createWaterTool } from './water.js';
 import { createViaductTool } from './viaduct.js';
+import { createUtilityLinkTool } from './utilityLink.js';
+import { createConduitTool } from './conduit.js';
 
 /**
  * @typedef {Object} Tool
@@ -80,6 +82,7 @@ export function createTools(app) {
     intlAirport: createAirportTool(app, 'international'),
     helidepot: createAirportTool(app, 'helidepot'),
     helistation: createAirportTool(app, 'helistation'),
+    vertiport: createAirportTool(app, 'vertiport'),
     terraform: createTerraformTool(app),
     plant: createPlantTool(app),
     waterRaise: createWaterTool(app, 'raise'),
@@ -110,5 +113,7 @@ export function createTools(app) {
     cityBuilding: createCityBuildingTool(app),
     nationBuilding: createNationBuildingTool(app),
     zone: createZoneTool(app, 'R'),
+    utility_link: createUtilityLinkTool(app),
+    conduit: createConduitTool(app),
   };
 }

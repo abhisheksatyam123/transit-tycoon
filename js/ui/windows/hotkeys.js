@@ -30,7 +30,7 @@ export function openHotkeys(app) {
       let overrides = { ...currentOverrides() };
 
       const status = el('p.muted.small', { role: 'status', 'aria-live': 'polite' });
-      const conflict = el('div.hk-conflict');
+      const conflict = el('div.hk-conflict', { role: 'alert', 'aria-live': 'assertive', tabindex: '-1' });
       conflict.hidden = true;
       const search = /** @type {HTMLInputElement} */ (el('input.input', { type: 'search', placeholder: 'Search shortcuts', 'aria-label': 'Search shortcuts' }));
       const table = el('div.hk-table');
@@ -86,13 +86,29 @@ export function openHotkeys(app) {
       };
       const showConflict = () => {
         const p = pending;
+        const restoreCellFocus = () => {
+          const row = rows.find((r) => r.id === p.id);
+          if (row && row.cell && typeof row.cell.focus === 'function') row.cell.focus();
+        };
+        const swapBtn = el('button.btn', {
+          type: 'button',
+          text: 'Swap',
+          title: 'Give the old key of this action to the other action',
+          onclick: () => { commit(p.id, p.key, true); restoreCellFocus(); },
+        });
+        const cancelBtn = el('button.btn', {
+          type: 'button',
+          text: 'Cancel',
+          onclick: () => { pending = null; conflict.hidden = true; status.textContent = 'Cancelled.'; restoreCellFocus(); },
+        });
         conflict.replaceChildren(
           el('span', { text: `${keyLabel(p.key)} is already used by "${actionLabel(p.other)}". ` }),
-          el('button.btn', { type: 'button', text: 'Swap', title: 'Give the old key of this action to the other action', onclick: () => commit(p.id, p.key, true) }),
-          el('button.btn', { type: 'button', text: 'Cancel', onclick: () => { pending = null; conflict.hidden = true; status.textContent = 'Cancelled.'; } }),
+          swapBtn,
+          cancelBtn,
         );
         conflict.hidden = false;
         status.textContent = '';
+        if (typeof swapBtn.focus === 'function') swapBtn.focus();
       };
 
       for (const a of HOTKEY_ACTIONS) {

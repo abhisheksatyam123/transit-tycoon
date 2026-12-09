@@ -48,16 +48,16 @@ describe('map name signs (labels)', () => {
   });
 
   test('prefs default ON and persist per toggle', () => {
-    expect(loadLabelPrefs()).toEqual({ towns: true, stations: true });
+    expect(loadLabelPrefs()).toEqual({ towns: true, stations: true, signs: true });
     setLabelPref('stations', false);
-    expect(loadLabelPrefs()).toEqual({ towns: true, stations: false });
+    expect(loadLabelPrefs()).toEqual({ towns: true, stations: false, signs: true });
     resetLabelPrefsCache();
     const store = new Map();
     globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
     setLabelPref('towns', false);
-    expect(JSON.parse(store.get(LABEL_KEY))).toEqual({ towns: false, stations: true });
+    expect(JSON.parse(store.get(LABEL_KEY))).toEqual({ towns: false, stations: true, signs: true });
     resetLabelPrefsCache();
-    expect(loadLabelPrefs()).toEqual({ towns: false, stations: true });
+    expect(loadLabelPrefs()).toEqual({ towns: false, stations: true, signs: true });
     globalThis.localStorage = undefined;
   });
 });
@@ -144,29 +144,30 @@ describe('map name signs (label collision culling)', () => {
     expect(labelAt(renderer.labelHits, 405, 197)).toBe(null);
   });
 
-  test('towns and map signs outrank stations when boxes collide', () => {
+  test('towns and stations outrank map signs when boxes collide', () => {
     const { renderer } = drawFixture({
       company: { name: 'me' },
       towns: [{ id: 10, name: 'TownA', population: 100, x: 300, y: 250 }],
       signs: [
         { id: 30, text: 'TOWN', x: 300, y: 250 },  // collides with the town -> skipped
-        { id: 31, text: 'SIGN', x: 600, y: 400 },
+        { id: 31, text: 'SIGN', x: 600, y: 400 },  // collides with station S21 -> skipped
       ],
       stations: [
         { id: 20, name: 'S20', x: 300, y: 250 },   // collides with the town -> skipped
-        { id: 21, name: 'S21', x: 600, y: 400 },   // collides with the sign -> skipped
+        { id: 21, name: 'S21', x: 600, y: 400 },   // outranks sign 31 -> drawn
         { id: 22, name: 'S22', x: 760, y: 540 },   // free -> drawn
       ],
     });
-    expect(renderer.labelHits.map((h) => `${h.kind}:${h.id}`)).toEqual(['town:10', 'sign:31', 'station:22']);
+    expect(renderer.labelHits.map((h) => `${h.kind}:${h.id}`)).toEqual(['town:10', 'station:21', 'station:22']);
 
     const drawnIds = new Set(renderer.labelHits.map((h) => h.id));
     expect(drawnIds.has(30)).toBe(false);
+    expect(drawnIds.has(31)).toBe(false);
     expect(drawnIds.has(20)).toBe(false);
-    expect(drawnIds.has(21)).toBe(false);
+    expect(drawnIds.has(21)).toBe(true);
 
     expect(labelAt(renderer.labelHits, 300, 235)).toEqual({ kind: 'town', id: 10 });
-    expect(labelAt(renderer.labelHits, 600, 385)).toEqual({ kind: 'sign', id: 31 });
+    expect(labelAt(renderer.labelHits, 600, 385)).toEqual({ kind: 'station', id: 21 });
     expect(labelAt(renderer.labelHits, 760, 525)).toEqual({ kind: 'station', id: 22 });
   });
 
@@ -190,6 +191,6 @@ describe('map name signs (label collision culling)', () => {
       expect({ x: hit.x, y: hit.y, w: hit.w, h: hit.h }).toEqual({ x: rect.x, y: rect.y, w: rect.w, h: rect.h });
       expect(labelAt(renderer.labelHits, hit.x + hit.w / 2, hit.y + hit.h / 2)).toEqual({ kind: hit.kind, id: hit.id });
     }
-    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'NOTE', 'S1']);
+    expect(ctx.texts.map((t) => t.text)).toEqual(['TownA (100)', 'S1', 'NOTE']);
   });
 });

@@ -30,6 +30,8 @@ import { monthlyRunningCost } from '../../simulation/loco/vehicle.js';
 import { vehicleModel } from '../../simulation/vehicles.js';
 import { play } from '../../audio/sfx.js';
 import { vehicleIllustrationSvg, cargoIconSvg } from '../illustrations.js';
+import { isLocalOwner } from '../localCompany.js';
+import { fuelActive, vehicleUsesLiquidFuel, vehicleFuelRatio } from '../../simulation/fuel.js';
 
 /**
  * Age text; core stores `age` in days.
@@ -70,16 +72,145 @@ export function openVehicleDetail(app, id) {
       }
       const vBanner = el('div.ui-veh-banner', null, vArt, el('div.ui-veh-meta', null, vModelName, vCargoChip));
       body.appendChild(vBanner);
-      const set = kvGrid(body, ['State', 'Speed', 'Cargo', 'Load', 'Reliability', 'Age', 'Profit this year', 'Profit last year', 'Transfer credits', 'Value', 'Next order', 'Platform', 'Altitude', 'Service interval', 'Last service', 'Timetable']);
+      const loadVal = el('span.ui-meter-val.mono', { text: '0%' });
+      const loadBar = bar(0);
+      const loadMeter = el('div.ui-meter', null,
+        el('div.ui-meter-head', null, el('span.ui-meter-label', { text: 'Load' }), loadVal),
+        loadBar);
+      const relVal = el('span.ui-meter-val.mono', { text: '0%' });
+      const relBar = bar(0, '#22c55e');
+      const relMeter = el('div.ui-meter', null,
+        el('div.ui-meter-head', null, el('span.ui-meter-label', { text: 'Reliability' }), relVal),
+        relBar);
+      const fuelVal = el('span.ui-meter-val.mono', { text: '100%' });
+      const fuelBar = bar(1, '#f59e0b');
+      const fuelMeter = el('div.ui-meter', null,
+        el('div.ui-meter-head', null, el('span.ui-meter-label', { text: 'Fuel' }), fuelVal),
+        fuelBar);
+      fuelMeter.hidden = true;
+      fuelMeter.style.display = 'none';
+      const meterStrip = el('div.ui-meter-strip', null, loadMeter, relMeter, fuelMeter);
+      body.appendChild(meterStrip);
+      const set = kvGrid(body, ['State', 'Speed', 'Cargo', 'Load', 'Fuel', 'Reliability', 'Age', 'Profit this year', 'Profit last year', 'Transfer credits', 'Value', 'Next order', 'Platform', 'Altitude', 'Service interval', 'Last service', 'Timetable']);
       // U2: the State value cell gets a tone class (kvGrid exposes its value cells)
       const stateCell = set.cells.State;
-      const loadBar = bar(0);
-      body.appendChild(loadBar);
+      const fuelCell = set.cells.Fuel;
+      const fuelLabelCell = fuelCell ? fuelCell.previousElementSibling : null;
+      if (fuelLabelCell) fuelLabelCell.style.display = 'none';
+      if (fuelCell) fuelCell.style.display = 'none';
       // OpenTTD VehicleDetailsWindow extra lines: only fields TT stores or derives from its models (vehicleSpec.js)
       const specSet = kvGrid(body, ['Running cost (monthly)', 'Max. age', 'Weight', 'Power', 'Tractive effort', 'Breakdowns (total)']);
       const consistBox = el('div.consist-list');
       body.appendChild(consistBox);
       let consistSig = '';
+      let cargoChipSig = initV && initV.cargoId ? `${initV.cargoId}|` : '';
+      let modelArtSig = initModel ? initModel.id : '';
+      const updateReadouts = (v) => {
+        win.setTitle(v.name || 'Vehicle');
+        const model = vehicleModel(v);
+        if (model && model.id !== modelArtSig) {
+          modelArtSig = model.id;
+          if ('innerHTML' in vArt) vArt.innerHTML = vehicleIllustrationSvg(model);
+          setText(vModelName, model.name);
+        }
+        const chipCargoId = v.cargoId || (v.consist && v.consist[0] && v.consist[0].cargoId) || '';
+        const chipSig = `${chipCargoId}|${v.consist ? cargoSlices(v).map((c) => c.cargoId).join(',') : ''}`;
+        if (chipSig !== cargoChipSig) {
+          cargoChipSig = chipSig;
+          if ('innerHTML' in vCargoChip) {
+            if (v.consist) {
+              const slices = cargoSlices(v);
+              vCargoChip.innerHTML = slices.length
+                ? `${cargoIconSvg(slices[0].cargoId)}<span>${slices.map((c) => cargoName(c.cargoId)).join(' + ')}</span>`
+                : '';
+            } else {
+              vCargoChip.innerHTML = chipCargoId ? `${cargoIconSvg(chipCargoId)}<span>${cargoName(chipCargoId)}</span>` : '';
+            }
+          }
+        }
+        const status = vehicleStatusInfo(v, g().state); // U2: plain-language status (destination, reason, progress)
+        set['State'](status.text);
+        stateCell.className = 'kv-value mono state st-' + status.tone;
+        stateCell.title = status.detail || '';
+        // wagonSpeedLimits (off by default): show the effective consist cap when a wagon limits the train.
+        const capTiles = v.kind === 'train' ? consistMaxSpeedTiles(g().state, v) : v.maxSpeed;
+        const limLabel = v.engines && v.engines.length ? ' (engine limit)' : ' (wagon limit)';
+        set['Speed'](`${speed(v.speed, v.kind)} / ${speed(capTiles, v.kind)}${capTiles < v.maxSpeed ? limLabel : ''}`);
+        const co = currentOrder(v);
+        const platWarn = platformWarning(g().state, v, co ? findStation(g().state, co.stationId) : null);
+        set['Platform'](platWarn || '');
+        set['Altitude'](v.kind !== 'aircraft' ? '—' : (v.alt || 0) > 0.01 ? (v.alt >= 0.99 ? `${Math.round(v.alt * 100)}% · cruising` : `${Math.round(v.alt * 100)}% · climbing / descending`) : 'on the ground');
+        set['Cargo'](`${v.consist ? cargoSlices(v).map((c) => cargoName(c.cargoId)).join(' + ') : cargoName(v.cargoId)}${v.kind === 'train' ? `${v.engines && v.engines.length ? ` · ${v.engines.length + 1} engine(s)` : ''} · ${v.wagons} wagon(s)` : ''}`);
+        const amt = v.load ? v.load.amount || 0 : 0;
+        set['Load'](`${num(amt)} / ${num(v.capacity)}`);
+        if (v.consist) { // mixed consist: one line per cargo carried (with its share of the capacity)
+          const lines = cargoSlices(v).map((c) => `${cargoName(c.cargoId)} ${num((v.loads && v.loads[c.cargoId] && v.loads[c.cargoId].amount) || 0)} / ${num(c.capacity)}`);
+          set['Load'](`${num(amt)} / ${num(v.capacity)} · ${lines.join(' · ')}`);
+        }
+        const loadRatio = v.capacity ? amt / v.capacity : 0;
+        setBar(loadBar, loadRatio, cargoColor(v.cargoId));
+        setText(loadVal, `${Math.round(Math.max(0, Math.min(1, loadRatio)) * 100)}%`);
+        const showFuel = fuelActive(g().state) && vehicleUsesLiquidFuel(v);
+        if (fuelLabelCell) fuelLabelCell.style.display = showFuel ? '' : 'none';
+        if (fuelCell) fuelCell.style.display = showFuel ? '' : 'none';
+        fuelMeter.hidden = !showFuel;
+        fuelMeter.style.display = showFuel ? '' : 'none';
+        if (showFuel) {
+          const fuelRatio = vehicleFuelRatio(g().state, v.id);
+          const fuelPct = Math.round(fuelRatio * 100);
+          set['Fuel'](`${fuelPct}%${fuelPct <= 0 ? ' · empty' : fuelPct <= 25 ? ' · low' : ''}`);
+          setText(fuelVal, `${fuelPct}%`);
+          setBar(fuelBar, fuelRatio, fuelRatio <= 0.25 ? '#ef4444' : '#f59e0b');
+        }
+        const relPct = Math.round((v.reliability || 0) * (v.reliability <= 1 ? 100 : 1));
+        const relColor = relPct >= 75 ? '#22c55e' : relPct >= 45 ? '#f59e0b' : '#ef4444';
+        set['Reliability'](relPct + '%');
+        setText(relVal, relPct + '%');
+        setBar(relBar, relPct / 100, relColor);
+        const specs = vehicleSpecs(v, model);
+        specSet['Running cost (monthly)'](money(monthlyRunningCost(v, g().state)));
+        specSet['Max. age'](v.maxAge ? `${Math.round(effectiveMaxAge(g().state, v) / 365)} years` : '—');
+        specSet['Weight'](`${num(specs.weightLoaded)} t loaded · ${num(specs.weightEmpty)} t empty`);
+        specSet['Power'](specs.power ? `${num(specs.power)} hp` : '—');
+        specSet['Tractive effort'](specs.tractiveKn != null ? `${specs.tractiveKn} kN` : '—');
+        specSet['Breakdowns (total)'](String(v.breakdowns || 0));
+        if (v.kind === 'train') {
+          const rows = consistRows(v);
+          const sig = rows.map((r) => r.name + ':' + (r.cargoId || '') + ':' + r.capacity).join('|');
+          if (sig !== consistSig) {
+            consistSig = sig;
+            consistBox.replaceChildren(el('div.muted.small', { text: 'Consist' }), ...rows.map((r, i) => el('div.small.mono', {
+              text: i === 0 ? `${r.name} (engine)` : `${i}. ${r.name} · ${r.cargoId ? cargoName(r.cargoId) : 'empty'} · ${num(r.capacity)} cap`,
+            })));
+          }
+          consistBox.hidden = false;
+        } else { consistBox.hidden = true; consistSig = ''; }
+        set['Age'](ageText(v.age));
+        set['Profit this year'](money(v.profitThisYear));
+        set['Profit last year'](money(v.profitLastYear));
+        const ptyCell = set.cells && set.cells['Profit this year'];
+        const plyCell = set.cells && set.cells['Profit last year'];
+        if (ptyCell) {
+          ptyCell.classList.toggle('pos', (v.profitThisYear || 0) > 0);
+          ptyCell.classList.toggle('neg', (v.profitThisYear || 0) < 0);
+        }
+        if (plyCell) {
+          plyCell.classList.toggle('pos', (v.profitLastYear || 0) > 0);
+          plyCell.classList.toggle('neg', (v.profitLastYear || 0) < 0);
+        }
+        set['Transfer credits'](transferCreditsText(v));
+        set['Value'](money(v.value));
+        const o = v.orders && v.orders.length ? v.orders[v.orderIndex % v.orders.length] : null;
+        const depotOrd = isDepotOrder(o);
+        const st = o && !depotOrd && o.cond == null ? app.findStation(o.stationId) : null;
+        const nextDep = depotOrd && o.depotId != null ? app.game.state.depots.find((d) => d.id === o.depotId) : null;
+        set['Next order'](o && o.cond != null ? condText(o.cond) : st ? `${st.name}${orderFlagText(o)}` : depotOrd ? (o.depot === 'nearest' ? `Nearest depot${orderFlagText(o)}` : `${nextDep ? depotDisplayName(nextDep) : 'Depot at (removed)'}${orderFlagText(o)}`) : 'No orders');
+        set['Timetable'](!hasTimetableOrders(v) ? 'No timetable'
+          : !v.lateDays ? 'On time' : v.lateDays > 0 ? `${v.lateDays} day${v.lateDays === 1 ? '' : 's'} late` : `${-v.lateDays} day${v.lateDays === -1 ? '' : 's'} early`);
+        set['Service interval'](v.serviceIntervalDays ? `every ${v.serviceIntervalDays} days` : 'Off');
+        set['Last service'](v.serviceIntervalDays && v.lastServiceDay != null
+          ? formatDate(dateFromDayNumber(v.lastServiceDay)) + (v.serviceDue || v.serviceTrip ? ' · due' : '') : '—');
+      };
       const startStop = el('button.btn', { type: 'button' });
       startStop.addEventListener('click', () => {
         const v = app.findVehicle(id);
@@ -110,19 +241,22 @@ export function openVehicleDetail(app, id) {
       // gap #25: a rival's vehicle is read-only (owner line, no action buttons), but still refreshes so
       // it closes when the rival's fleet changes instead of showing a stale window forever.
       const rv = app.findVehicle(id);
-      if (rv && rv.ownerId != null) {
+      if (rv && !isLocalOwner(app, rv)) {
         const ownerNote = el('div.muted');
         const paintOwner = () => {
           const v = app.findVehicle(id);
-          const rival = v && (app.game.state.rivals || []).find((r) => r.id === v.ownerId);
-          setText(ownerNote, `Owned by ${rival ? rival.name : 'a rival company'}. Orders and sales are not available.`);
+          const owner = v
+            ? (v.ownerId == null ? app.game.state.company : (app.game.state.rivals || []).find((r) => r.id === v.ownerId))
+            : null;
+          setText(ownerNote, `Owned by ${owner ? owner.name : 'a rival company'}. Orders and sales are not available.`);
         };
         paintOwner();
+        updateReadouts(rv);
         body.appendChild(ownerNote);
         return () => {
           const v = app.findVehicle(id);
           if (!v) { win.close(); return; }
-          win.setTitle(v.name || 'Vehicle');
+          updateReadouts(v);
           paintOwner();
         };
       }
@@ -163,9 +297,21 @@ export function openVehicleDetail(app, id) {
       const refitBtn = el('button.btn.sm', { type: 'button', text: 'Refit' });
       const refitNote = el('span.muted.small');
       const v0 = app.findVehicle(id);
-      const cargos = v0 ? refitCargos(v0, g().state) || [] : [];
-      for (const c of cargos) refitSel.appendChild(el('option', { value: c, text: cargoName(c) }));
-      refitSel.disabled = cargos.length < 2;
+      let refitOptsSig = '';
+      const syncRefitOptions = (v) => {
+        const curCargos = v ? refitCargos(v, g().state) || [] : [];
+        const sig = curCargos.join('|');
+        if (sig !== refitOptsSig) {
+          refitOptsSig = sig;
+          const prev = refitSel.value;
+          refitSel.replaceChildren(...curCargos.map((c) => el('option', { value: c, text: cargoName(c) })));
+          if (curCargos.includes(prev)) refitSel.value = prev;
+          else if (v && curCargos.includes(v.cargoId)) refitSel.value = v.cargoId;
+          refitSel.disabled = curCargos.length < 2;
+        }
+        return curCargos;
+      };
+      syncRefitOptions(v0);
       refitBtn.addEventListener('click', () => {
         const cargo = refitSel.value;
         if (cargo) app.exec(g().refitVehicle(id, cargo), { sound: 'click' });
@@ -192,53 +338,8 @@ export function openVehicleDetail(app, id) {
       return () => {
         const v = app.findVehicle(id);
         if (!v) { win.close(); return; }
-        win.setTitle(v.name);
         paintUpdate(v);
-        const status = vehicleStatusInfo(v, g().state); // U2: plain-language status (destination, reason, progress)
-        set['State'](status.text);
-        stateCell.className = 'kv-value mono state st-' + status.tone;
-        stateCell.title = status.detail || '';
-        // wagonSpeedLimits (off by default): show the effective consist cap when a wagon limits the train.
-        const capTiles = v.kind === 'train' ? consistMaxSpeedTiles(g().state, v) : v.maxSpeed;
-        const limLabel = v.engines && v.engines.length ? ' (engine limit)' : ' (wagon limit)';
-        set['Speed'](`${speed(v.speed, v.kind)} / ${speed(capTiles, v.kind)}${capTiles < v.maxSpeed ? limLabel : ''}`);
-        const co = currentOrder(v);
-        const platWarn = platformWarning(g().state, v, co ? findStation(g().state, co.stationId) : null);
-        set['Platform'](platWarn || '');
-        set['Altitude'](v.kind !== 'aircraft' ? '—' : (v.alt || 0) > 0.01 ? (v.alt >= 0.99 ? `${Math.round(v.alt * 100)}% · cruising` : `${Math.round(v.alt * 100)}% · climbing / descending`) : 'on the ground');
-        set['Cargo'](`${v.consist ? cargoSlices(v).map((c) => cargoName(c.cargoId)).join(' + ') : cargoName(v.cargoId)}${v.kind === 'train' ? `${v.engines && v.engines.length ? ` · ${v.engines.length + 1} engine(s)` : ''} · ${v.wagons} wagon(s)` : ''}`);
-        const amt = v.load ? v.load.amount || 0 : 0;
-        set['Load'](`${num(amt)} / ${num(v.capacity)}`);
-        if (v.consist) { // mixed consist: one line per cargo carried (with its share of the capacity)
-          const lines = cargoSlices(v).map((c) => `${cargoName(c.cargoId)} ${num((v.loads && v.loads[c.cargoId] && v.loads[c.cargoId].amount) || 0)} / ${num(c.capacity)}`);
-          set['Load'](`${num(amt)} / ${num(v.capacity)} · ${lines.join(' · ')}`);
-        }
-        setBar(loadBar, v.capacity ? amt / v.capacity : 0, cargoColor(v.cargoId));
-        set['Reliability'](Math.round((v.reliability || 0) * (v.reliability <= 1 ? 100 : 1)) + '%');
-        const model = vehicleModel(v);
-        const specs = vehicleSpecs(v, model);
-        specSet['Running cost (monthly)'](money(monthlyRunningCost(v, g().state)));
-        specSet['Max. age'](v.maxAge ? `${Math.round(effectiveMaxAge(g().state, v) / 365)} years` : '—');
-        specSet['Weight'](`${num(specs.weightLoaded)} t loaded · ${num(specs.weightEmpty)} t empty`);
-        specSet['Power'](specs.power ? `${num(specs.power)} hp` : '—');
-        specSet['Tractive effort'](specs.tractiveKn != null ? `${specs.tractiveKn} kN` : '—');
-        specSet['Breakdowns (total)'](String(v.breakdowns || 0));
-        if (v.kind === 'train') {
-          const rows = consistRows(v);
-          const sig = rows.map((r) => r.name + ':' + (r.cargoId || '') + ':' + r.capacity).join('|');
-          if (sig !== consistSig) {
-            consistSig = sig;
-            consistBox.replaceChildren(el('div.muted.small', { text: 'Consist' }), ...rows.map((r, i) => el('div.small.mono', {
-              text: i === 0 ? `${r.name} (engine)` : `${i}. ${r.name} · ${r.cargoId ? cargoName(r.cargoId) : 'empty'} · ${num(r.capacity)} cap`,
-            })));
-          }
-          consistBox.hidden = false;
-        } else { consistBox.hidden = true; consistSig = ''; }
-        set['Age'](ageText(v.age));
-        set['Profit this year'](money(v.profitThisYear));
-        set['Profit last year'](money(v.profitLastYear));
-        set['Transfer credits'](transferCreditsText(v));
-        set['Value'](money(v.value));
+        updateReadouts(v);
         // per-type groups (strictGroupKind on): only groups of this vehicle's kind (a mixed legacy group too)
         const strict = getSetting(app.game.state, 'strictGroupKind') === true;
         const groups = groupList(app.game.state).filter((x) => !strict || x.kind == null || x.kind === v.kind || x.id === v.groupId);
@@ -249,32 +350,25 @@ export function openVehicleDetail(app, id) {
             ...groups.map((x) => el('option', { value: String(x.id), text: x.name })));
         }
         groupSel.value = v.groupId != null && groups.some((x) => x.id === v.groupId) ? String(v.groupId) : 'none';
-        const o = v.orders && v.orders.length ? v.orders[v.orderIndex % v.orders.length] : null;
-        const depotOrd = isDepotOrder(o);
-        const st = o && !depotOrd && o.cond == null ? app.findStation(o.stationId) : null;
-        const nextDep = depotOrd && o.depotId != null ? app.game.state.depots.find((d) => d.id === o.depotId) : null;
-        set['Next order'](o && o.cond != null ? condText(o.cond) : st ? `${st.name}${orderFlagText(o)}` : depotOrd ? (o.depot === 'nearest' ? `Nearest depot${orderFlagText(o)}` : `${nextDep ? depotDisplayName(nextDep) : 'Depot at (removed)'}${orderFlagText(o)}`) : 'No orders');
-        win.setTitle(v.name || 'Vehicle');
         ignoreSigBtn.hidden = v.kind !== 'train';
         reverseBtn.hidden = v.kind !== 'train' && v.kind !== 'road';
         setText(reverseBtn, v.kind === 'road' ? 'Turn around' : 'Reverse');
         reverseBtn.title = v.kind === 'road' ? 'Turn around and re-plan to the current order (road vehicles; refused on one-way roads, in stops or depots)' : 'Turn the train around and re-plan to its current order (trains only)';
         setText(startStop, v.state === 'stopped' || v.state === 'depot' ? 'Start' : 'Stop');
         followBtn.classList.toggle('active', app.followId === id);
-        set['Timetable'](!hasTimetableOrders(v) ? 'No timetable'
-          : v.lateDays == null ? 'On time' : v.lateDays > 0 ? `${v.lateDays} day${v.lateDays === 1 ? '' : 's'} late` : `${-v.lateDays} day${v.lateDays === -1 ? '' : 's'} early`);
         clearBackupBtn.hidden = !(v.depotId != null && g().state.orderBackups && g().state.orderBackups[v.depotId] != null);
-        set['Service interval'](v.serviceIntervalDays ? `every ${v.serviceIntervalDays} days` : 'Off');
-        set['Last service'](v.serviceIntervalDays && v.lastServiceDay != null
-          ? formatDate(dateFromDayNumber(v.lastServiceDay)) + (v.serviceDue || v.serviceTrip ? ' · due' : '') : '—');
         setText(svcLabel, v.serviceIntervalDays ? 'Service interval' : 'Service: off');
+        const curCargos = syncRefitOptions(v);
         const inDepot = v.state === 'depot';
         const loaded = (v.load ? v.load.amount || 0 : 0) > 0;
         const partial = getSetting(g().state, 'partialRefit') === true;
         // follow the vehicle's cargo only when it changes; keep a pending choice the user made meanwhile
         if (refitSel.dataset.cargo !== v.cargoId) { refitSel.dataset.cargo = v.cargoId; refitSel.value = v.cargoId; }
-        refitBtn.disabled = !inDepot || (loaded && !partial) || refitSel.disabled || refitSel.value === v.cargoId;
-        setText(refitNote, !cargos.length ? '' : !inDepot ? 'Depot only' : loaded && !partial ? 'Unload first' : '');
+        const alreadyCarries = v.consist && v.consist.length
+          ? v.consist.every((w) => w.cargoId === refitSel.value)
+          : refitSel.value === v.cargoId;
+        refitBtn.disabled = !inDepot || (loaded && !partial) || refitSel.disabled || !refitSel.value || alreadyCarries;
+        setText(refitNote, !curCargos.length ? '' : !inDepot ? 'Depot only' : loaded && !partial ? 'Unload first' : '');
       };
     },
   });

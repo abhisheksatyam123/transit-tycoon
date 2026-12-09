@@ -27,8 +27,9 @@ function linkLegend() {
   let box = document.getElementById('linkLegend');
   if (box) return box;
   box = el('div', { id: 'linkLegend', role: 'region', 'aria-label': 'Link graph legend', style: {
-    position: 'fixed', zIndex: '40', background: 'rgba(10,15,26,0.92)', color: '#e2e8f0',
-    border: '1px solid #334155', borderRadius: '6px', padding: '8px 10px', fontSize: '12px',
+    position: 'fixed', zIndex: '8', background: 'var(--panel, rgba(28, 26, 23, 0.94))', color: 'var(--ink, #f3ede0)',
+    border: '1px solid var(--border-strong, #464037)', borderRadius: 'var(--radius-md, 6px)',
+    boxShadow: 'var(--shadow, 0 10px 26px rgba(0, 0, 0, 0.65))', padding: '8px 10px', fontSize: '12px',
     minWidth: '170px', display: 'none' } });
   document.body.appendChild(box);
   return box;
@@ -84,12 +85,12 @@ export function syncLinkLegend(renderer, state = renderer.game && renderer.game.
         return el('label', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, cb,
           (CARGO_BY_ID[id] && CARGO_BY_ID[id].name) || id);
       }),
-      el('div', { style: { marginTop: '6px', fontSize: '11px', color: '#94a3b8' }, text: 'Usage (capacity used)' }),
+      el('div', { style: { marginTop: '6px', fontSize: '11px', color: 'var(--ink-muted, #a69d8f)' }, text: 'Usage (capacity used)' }),
       el('div', { style: { height: '8px', borderRadius: '3px', marginTop: '3px', background:
         `linear-gradient(to right, ${LINK_COLOURS.map(([t, c]) => `rgb(${c.join(',')}) ${Math.round(t * 100)}%`).join(', ')})` } }),
-      el('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#94a3b8' } },
+      el('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--ink-muted, #a69d8f)' } },
         el('span', { text: '0%' }), el('span', { text: '50%' }), el('span', { text: '100%' })),
-      el('div', { style: { marginTop: '4px', fontSize: '10px', color: '#94a3b8' }, text: 'Width = capacity' }));
+      el('div', { style: { marginTop: '4px', fontSize: '10px', color: 'var(--ink-muted, #a69d8f)' }, text: 'Width = capacity' }));
   }
   placeLinkLegend(box);
 }

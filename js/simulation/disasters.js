@@ -212,7 +212,7 @@ function tickBigUfo(ctx, u, d) {
       return;
     }
     const rng = createRng(state, 'rngState');
-    const trains = (state.vehicles || []).filter((v) => v.kind === 'train' && v.ownerId == null && v.state !== 'depot');
+    const trains = (state.vehicles || []).filter((v) => v.kind === 'train' && v.state !== 'depot');
     if (!trains.length) { d.bigUfo = null; return; } // no targetable train: the UFO leaves (line 615-619)
     const target = trains[rng.int(0, trains.length - 1)];
     u.targetId = target.id; u.state = 1; u.age = 0;
@@ -379,6 +379,11 @@ function tickUfo(ctx, u, d) {
     u.targetId = target.id; u.age = 0;
     return;
   }
+  if (u.state === 2) {
+    u.age++;
+    if (u.age > UFO_DESTROY_AGE) d.ufo = null; // OpenTTD line 412
+    return;
+  }
   // state 1: home in on the target (lines 368-420)
   const target = (state.vehicles || []).find((v) => v.id === u.targetId);
   if (!target) { d.ufo = null; return; }
@@ -396,8 +401,8 @@ function tickUfo(ctx, u, d) {
   notify(ctx, `Road vehicle destroyed in 'UFO' collision!`, 'bad', Math.floor(p.x), Math.floor(p.y), 'accident');
   removeVehicle(state, target);
   if (ctx.emit) ctx.emit('disaster', { kind: 'ufo', x: Math.floor(p.x), y: Math.floor(p.y), victims });
-  u.age++;
-  if (u.age > UFO_DESTROY_AGE) d.ufo = null; // OpenTTD line 412
+  u.state = 2;
+  u.age = 0;
 }
 
 /**

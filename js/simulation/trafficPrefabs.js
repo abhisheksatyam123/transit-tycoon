@@ -8,7 +8,9 @@ import { inBounds } from './map.js';
 import { ERR, objectBlocks } from './trackRules.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
-import { infiniteMoney } from './settings.js';
+import { getSetting, infiniteMoney } from './settings.js';
+import { TECH_BY_ID } from '../config/techTree.js';
+import { isTechDrivenAges, isTechUnlocked } from './techTree.js';
 
 const ROUNDABOUT_COSTS = {
   2: 600,
@@ -23,6 +25,14 @@ const CLOVERLEAF_COST = 6400;
 const TRUMPET_COST = 4200;
 
 const VALID_STEM_DIRS = ['N', 'E', 'S', 'W'];
+
+/** Check tech gate for road prefabs when `techTreeGating` or `techDrivenAges` is enabled. */
+function techGateError(state, techId) {
+  if (!getSetting(state, 'techTreeGating') && !isTechDrivenAges(state)) return null;
+  if (isTechUnlocked(state, techId)) return null;
+  const tech = TECH_BY_ID[techId];
+  return `Requires ${tech ? tech.name : techId} research`;
+}
 
 /** Connect two orthogonally adjacent road tiles bidirectionally. */
 function linkRoad(map, x0, y0, x1, y1) {
@@ -286,6 +296,8 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
   }
 
   // size === 5: 5x5 grand 4-lane highway roundabout with 3x3 landscaped center & cardinal approach stubs
+  const techErr = techGateError(state, 'urban_planning');
+  if (techErr) return { ok: false, error: techErr };
   const x0 = cx - 2, y0 = cy - 2, x1 = cx + 2, y1 = cy + 2;
   const err = validateRect(map, x0, y0, x1, y1, 'roundabout');
   if (err) return { ok: false, error: err };
@@ -461,6 +473,8 @@ export function buildSpiralRoundabout(state, company, cx, cy) {
 export function buildCloverleafInterchange(state, company, cx, cy) {
   const map = state && state.map;
   if (!map) return { ok: false, error: 'Invalid state' };
+  const techErr = techGateError(state, 'smart_traffic_control');
+  if (techErr) return { ok: false, error: techErr };
   const err = validateRect(map, cx - 3, cy - 3, cx + 3, cy + 3, 'cloverleaf interchange');
   if (err) return { ok: false, error: err };
 

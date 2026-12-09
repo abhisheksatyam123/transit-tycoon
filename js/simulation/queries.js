@@ -10,6 +10,7 @@ import { tileAcceptance, waitingAmount } from './stations.js';
 import { vehiclePrice, runningCost } from './prices.js';
 import { purchasable } from './vehicles.js';
 import { getSetting } from './settings.js';
+import { isTechDrivenAges } from './techTree.js';
 import { industryType } from './industries.js';
 import { RAIL_TYPES } from '../config/railTypes.js';
 import { styleById } from '../config/stationTypes.js';
@@ -23,6 +24,7 @@ import { nearestTown } from './state.js';
 import { formatDate } from './date.js';
 import { NATION_BUILDING_BY_ID } from './nationConstruction.js';
 import { DEPOSIT_BY_ID } from './deposits.js';
+import * as pathSignals from './pathSignals.js';
 
 const KIND_ALIASES = { train: ['engine'], engine: ['engine'], wagon: ['wagon'], road: ['bus', 'truck', 'tram'], bus: ['bus'], truck: ['truck'], aircraft: ['aircraft'], air: ['aircraft'], ship: ['ship'] };
 
@@ -34,8 +36,10 @@ const KIND_ALIASES = { train: ['engine'], engine: ['engine'], wagon: ['wagon'], 
  */
 export function listModels(state, kind, ownerId = null) {
   const kinds = KIND_ALIASES[kind] || [kind];
+  const techDriven = isTechDrivenAges(state);
+  const neverExpire = techDriven ? true : getSetting(state, 'neverExpireVehicles');
   // copies carrying the inflation-adjusted price / yearly running cost (what buying now would charge)
-  return ALL_VEHICLE_MODELS.filter((m) => kinds.includes(m.kind) && purchasable(m, state.date.year, getSetting(state, 'neverExpireVehicles')) && modelAvailable(state, m, ownerId))
+  return ALL_VEHICLE_MODELS.filter((m) => kinds.includes(m.kind) && (techDriven || purchasable(m, state.date.year, neverExpire)) && modelAvailable(state, m, ownerId))
     .map((m) => ({ ...m, cost: vehiclePrice(state, m), running: runningCost(state, m.running) }));
 }
 
@@ -45,6 +49,17 @@ export function listModels(state, kind, ownerId = null) {
 export function stationsNear(state, x, y, radius) {
   return state.stations.filter((st) => st.tiles.some((t) => Math.max(Math.abs(t.x - x), Math.abs(t.y - y)) <= radius));
 }
+
+/** Display labels for rail signal kinds and pass directions. */
+const SIGNAL_KIND_NAME = {
+  block: 'Block (two-way)',
+  oneway: 'One-way block',
+  path: 'Path',
+  entry: 'Entry pre-signal',
+  exit: 'Exit pre-signal',
+  combo: 'Combo pre-signal',
+};
+const SIGNAL_DIR_NAME = { 0: 'two-way', 1: 'N', 2: 'E', 4: 'S', 8: 'W' };
 
 /** Names for avenue classes (tile.avenue). */
 const AVENUE_NAME = { 1: 'motorway', 2: 'primary', 3: 'secondary' };
@@ -232,11 +247,62 @@ export function tileInfo(state, x, y, clear = null) {
     L.push(`Rail: ${describeBits(tile.rail)} — ${trackName(tile)}${tile.elec ? ', electrified' : ''}`);
     L.push(`Rail owner: ${oname || 'None'}`);
   }
+  if (tile.signal) {
+    const sigKind = typeof tile.signal === 'object' ? (tile.signal.type || 'block') : 'block';
+    const sigDir = typeof tile.signal === 'object' ? (tile.signal.dir || 0) : 0;
+    const dirLabel = SIGNAL_DIR_NAME[sigDir] || 'two-way';
+    const key = y * state.map.width + x;
+    const aspect = typeof pathSignals.signalAspect === 'function'
+      ? pathSignals.signalAspect(state, x, y)
+      : (state.resv && state.resv[key] !== undefined ? 'red' : 'green');
+    const resvId = state.resv && state.resv[key] !== undefined ? state.resv[key] : null;
+    let resvOwner = null;
+    if (resvId != null) {
+      const veh = Array.isArray(state.vehicles) ? state.vehicles.find((v) => v.id === resvId) : null;
+      if (veh) resvOwner = { id: veh.id, name: veh.name || `Vehicle #${veh.id}` };
+      else if (!Array.isArray(state.vehicles)) resvOwner = { id: resvId, name: `Vehicle #${resvId}` };
+    }
+    out.signal = {
+      kind: sigKind,
+      dir: sigDir,
+      direction: dirLabel,
+      aspect,
+      reservedBy: resvOwner ? resvOwner.id : null,
+      reservedByName: resvOwner ? resvOwner.name : null,
+    };
+    L.push(`Signal: ${SIGNAL_KIND_NAME[sigKind] || sigKind} (${dirLabel}) — ${aspect}`);
+    if (resvOwner) L.push(`Reserved by: ${resvOwner.name}`);
+  }
   if (tile.road) {
     L.push(`Road: ${describeBits(tile.road)}${own === 'town' ? ' (town)' : ''}`);
     L.push(`Road owner: ${oname || 'None'}`);
   }
   if (tile.tram) L.push(`Tram track: ${describeBits(tile.tram)}`);
+  if (state && state.factoryConduits && Array.isArray(state.factoryConduits.links) && state.factoryConduits.links.length > 0) {
+    const matchedConduits = state.factoryConduits.links.filter(
+      (l) => l && Array.isArray(l.tiles) && l.tiles.some((pt) => pt && pt.x === x && pt.y === y),
+    );
+    if (matchedConduits.length > 0) {
+      out.factoryConduits = matchedConduits;
+      for (const l of matchedConduits) {
+        const kindLabel = l.kind === 'pipeline' ? 'Pipeline' : 'Conveyor';
+        const resLabel = l.lastResId || 'idle';
+        L.push(`Factory conduit (${kindLabel}): ${resLabel} (${Math.round(l.lastMoved || 0)}/${l.throughput || 0})`);
+      }
+    }
+  }
+  if (state && state.utilityLinks && Array.isArray(state.utilityLinks.links) && state.utilityLinks.links.length > 0) {
+    const matchedUtilityLinks = state.utilityLinks.links.filter(
+      (l) => l && Array.isArray(l.tiles) && l.tiles.some((pt) => pt && pt.x === x && pt.y === y),
+    );
+    if (matchedUtilityLinks.length > 0) {
+      out.utilityLinks = matchedUtilityLinks;
+      for (const l of matchedUtilityLinks) {
+        const kindLabel = String(l.kind || 'utility').replace(/_/g, ' ');
+        L.push(`Utility corridor: ${kindLabel}`);
+      }
+    }
+  }
   if (oname && !tile.rail && !tile.road) L.push(`Owner: ${oname}`);
   if (clear && (tile.building || tile.rail || tile.road || tile.tram)) {
     // structures: the bulldozer's own dry-run cost (OTTD LandInfoWindow "Cost to clear", N/A when it cannot)

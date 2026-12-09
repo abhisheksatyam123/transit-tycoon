@@ -6,6 +6,7 @@ import { inBounds } from './map.js';
 import { ERR } from './trackRules.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
+import { tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { visualLanes } from '../config/roadTypes.js';
 
 export const MIN_LANES = 1;
@@ -96,10 +97,12 @@ export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
   if (!state || !state.map) return { ok: false, error: ERR.bounds };
   if (delta !== 1 && delta !== -1) return { ok: false, error: 'Lane change must be +1 or -1' };
   const map = state.map;
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
   const seen = new Set();
   const targets = [];
   let roads = 0;
   let inside = 0;
+  let sawRival = false;
   for (const c of coords || []) {
     if (!c || !inBounds(map, c.x, c.y)) continue;
     inside++;
@@ -108,6 +111,11 @@ export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
     seen.add(i);
     const tile = map.tiles[i];
     if (!tile || !tile.road) continue;
+    const tOwner = tileOwnerId(tile);
+    if ((tile.owner === 'rival' && tile.rivalId == null && callerOwner == null) || (tOwner !== undefined && tOwner !== callerOwner)) {
+      sawRival = true;
+      continue;
+    }
     roads++;
     const cur = editBaseLanes(tile);
     const next = cur + delta;
@@ -115,7 +123,7 @@ export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
     targets.push({ tile, next });
   }
   if (!inside) return { ok: false, error: ERR.bounds };
-  if (!roads) return { ok: false, error: 'No road on tile' };
+  if (!roads) return { ok: false, error: sawRival ? RIVAL_OWNED : 'No road on tile' };
   if (!targets.length) return { ok: false, error: delta > 0 ? 'Maximum road lanes reached' : 'Minimum road lanes reached' };
   const cost = constructionTotal(state, targets.length * (delta > 0 ? LANE_ADD_COST : LANE_REMOVE_COST));
   const comp = company || state.company;
@@ -137,8 +145,8 @@ export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
  * @param {number} y
  * @returns {{ok:true,lanes:number,cost:number}|{ok:false,error:string}}
  */
-export function addRoadLane(state, company, x, y) {
-  return adjustRoadLanes(state, company, [{ x, y }], 1);
+export function addRoadLane(state, company, x, y, opts = {}) {
+  return adjustRoadLanes(state, company, [{ x, y }], 1, opts);
 }
 
 /**
@@ -150,8 +158,8 @@ export function addRoadLane(state, company, x, y) {
  * @param {number} y
  * @returns {{ok:true,lanes:number,cost:number}|{ok:false,error:string}}
  */
-export function removeRoadLane(state, company, x, y) {
-  return adjustRoadLanes(state, company, [{ x, y }], -1);
+export function removeRoadLane(state, company, x, y, opts = {}) {
+  return adjustRoadLanes(state, company, [{ x, y }], -1, opts);
 }
 
 /**
@@ -164,13 +172,18 @@ export function removeRoadLane(state, company, x, y) {
  * @param {number} allowedMask bitmask of TURN_LEFT | TURN_STRAIGHT | TURN_RIGHT
  * @returns {{ok:true,approachDir:string,allowedMask:number}|{ok:false,error:string}}
  */
-export function setTurnRestriction(state, x, y, approachDir, allowedMask) {
+export function setTurnRestriction(state, x, y, approachDir, allowedMask, opts = {}) {
   if (!state || !state.map || !inBounds(state.map, x, y)) {
     return { ok: false, error: ERR.bounds };
   }
   const tile = state.map.tiles[y * state.map.width + x];
   if (!tile || !tile.road) {
     return { ok: false, error: 'No road on tile' };
+  }
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const tOwner = tileOwnerId(tile);
+  if ((tile.owner === 'rival' && tile.rivalId == null && callerOwner == null) || (tOwner !== undefined && tOwner !== callerOwner)) {
+    return { ok: false, error: RIVAL_OWNED };
   }
   const dir = normalizeDir(approachDir);
   if (!dir) {

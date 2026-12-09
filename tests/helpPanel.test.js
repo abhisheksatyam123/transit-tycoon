@@ -1,11 +1,10 @@
 /**
- * First-run help hint: persistence key, compact step actions, and the Goals auto-open removal.
+ * First-run help hint: persistence key and compact step actions.
  */
-import { describe, test, expect, afterEach } from 'bun:test';
+import { describe, test, expect } from 'bun:test';
 import {
   HELP_DISMISSED_KEY, helpDismissed, dismissHelp, gettingStartedSteps, gettingStartedControls, isCompactScreen,
 } from '../js/ui/windows/gettingStarted.js';
-import { GOALS_DISMISSED_KEY, maybeOpenGoals } from '../js/ui/goalsAutoOpen.js';
 import { effectiveKeys } from '../js/ui/hotkeys.js';
 
 function mockStorage() {
@@ -16,12 +15,6 @@ function mockStorage() {
     setItem(k, v) { map.set(k, String(v)); },
   };
 }
-
-const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-afterEach(() => {
-  if (original) Object.defineProperty(globalThis, 'localStorage', original);
-  else delete globalThis.localStorage;
-});
 
 describe('getting-started hint', () => {
   test('uses the documented persistence key and round-trips dismissal', () => {
@@ -72,32 +65,5 @@ describe('getting-started hint', () => {
     expect(isCompactScreen(mq(false))).toBe(false);
     expect(isCompactScreen(undefined)).toBe(false);
     expect(isCompactScreen(() => { throw new Error('blocked'); })).toBe(false);
-  });
-});
-
-describe('scenario Goals no longer auto-opens', () => {
-  test('a scenario first start shows one hint toast, not the Goals window', () => {
-    const st = mockStorage();
-    Object.defineProperty(globalThis, 'localStorage', { value: st, configurable: true });
-    const toasts = [];
-    const app = {
-      toast(text, kind) { toasts.push([text, kind]); },
-      wm: { open() { throw new Error('Goals window must not auto-open'); } },
-      open() { throw new Error('Goals window must not auto-open'); },
-    };
-    const game = { state: { scenario: 'custom' } };
-    maybeOpenGoals(app, game);
-    expect(toasts).toEqual([['Goals: press O to see your objective', 'info']]);
-    expect(st.map.get(GOALS_DISMISSED_KEY)).toBe('1');
-    maybeOpenGoals(app, game); // already shown once: no repeat
-    expect(toasts.length).toBe(1);
-  });
-
-  test('random games and later loads show nothing', () => {
-    const st = mockStorage();
-    Object.defineProperty(globalThis, 'localStorage', { value: st, configurable: true });
-    const toasts = [];
-    maybeOpenGoals({ toast: (t) => toasts.push(t) }, { state: { scenario: 'random' } });
-    expect(toasts).toEqual([]);
   });
 });

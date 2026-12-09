@@ -185,10 +185,10 @@ export const MODERN_FLEET_MODELS = [
   { id: 'tram_metro_lrt', name: 'Modern Metro-Tram LRT', kind: 'tram', optIn: 'tram', introYear: 2008, speed: 90, capacity: 124, cost: 21000, running: 2100, reliability: 0.93, cargos: ['PASS'], news: false },
   { id: 'tram_highcap', name: 'Ultra-Capacity City Light Rail', kind: 'tram', optIn: 'tram', introYear: 2020, speed: 98, capacity: 160, cost: 29500, running: 2600, reliability: 0.95, cargos: ['PASS'], news: false },
   // --- engines / trains (4) ---
-  { id: 'eng_metro_emu', name: 'Urban Metro EMU', kind: 'engine', weight: 60, introYear: 1972, obsoleteYear: 2015, speed: 112, capacity: 0, cost: 19000, running: 4100, reliability: 0.91, power: 2200, news: false },
-  { id: 'eng_shinkansen', name: 'Shinkansen Bullet Express', kind: 'engine', weight: 68, introYear: 1985, speed: 260, capacity: 0, cost: 54000, running: 9600, reliability: 0.94, power: 6200, news: false },
-  { id: 'eng_heavy_freight', name: 'Twin-Unit Freight Electric', kind: 'engine', weight: 95, introYear: 1992, speed: 135, capacity: 0, cost: 44000, running: 7800, reliability: 0.92, power: 5400, news: false },
-  { id: 'eng_maglev_x', name: 'Hyper-Maglev Express', kind: 'engine', weight: 72, introYear: 2024, speed: 340, capacity: 0, cost: 88000, running: 13500, reliability: 0.96, power: 9000, news: false },
+  { id: 'eng_metro_emu', name: 'Urban Metro EMU', kind: 'engine', weight: 60, traction: 'electric', introYear: 1972, obsoleteYear: 2015, speed: 112, capacity: 0, cost: 19000, running: 4100, reliability: 0.91, power: 2200, news: false },
+  { id: 'eng_shinkansen', name: 'Shinkansen Bullet Express', kind: 'engine', weight: 68, traction: 'electric', introYear: 1985, speed: 260, capacity: 0, cost: 54000, running: 9600, reliability: 0.94, power: 6200, news: false },
+  { id: 'eng_heavy_freight', name: 'Twin-Unit Freight Electric', kind: 'engine', weight: 95, traction: 'electric', introYear: 1992, speed: 135, capacity: 0, cost: 44000, running: 7800, reliability: 0.92, power: 5400, news: false },
+  { id: 'eng_maglev_x', name: 'Hyper-Maglev Express', kind: 'engine', weight: 72, traction: 'maglev', railType: 3, optIn: 'maglev', introYear: 2024, speed: 340, capacity: 0, cost: 88000, running: 13500, reliability: 0.96, power: 9000, news: false },
   // --- ships (2) ---
   { id: 'ship_hydrofoil', name: 'High-Speed Hydrofoil Ferry', kind: 'ship', introYear: 1982, speed: 68, capacity: 110, cost: 22000, running: 1900, reliability: 0.89, cargos: ['PASS'], news: false },
   { id: 'ship_panamax', name: 'Panamax Container Vessel', kind: 'ship', introYear: 1994, speed: 44, capacity: 420, cost: 48000, running: 3600, reliability: 0.92, cargos: ['GOOD'], news: false },
@@ -197,7 +197,19 @@ export const MODERN_FLEET_MODELS = [
   { id: 'air_widebody_ng', name: 'Next-Gen Composite Widebody', kind: 'aircraft', shape: 'widebody', introYear: 2015, speed: 940, capacity: 340, cost: 580000, running: 64000, reliability: 0.96, cargos: ['PASS', 'MAIL'], news: false },
 ];
 
-export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS];
+/**
+ * Wave 11 Track 11A: Age VI AI & Robotics autonomous fleet models (5 models).
+ * Kept out of VEHICLE_MODELS so legacy base catalog length and default news streams remain unchanged.
+ */
+export const AI_ROBOTICS_VEHICLE_MODELS = [
+  { id: 'bus_robo_pod', name: 'Autonomous Transit Pod', kind: 'bus', introYear: 2035, speed: 110, capacity: 64, cost: 22000, running: 850, reliability: 0.98, cargo: 'PASS', cargos: ['PASS'], tech: 'neural_compute_grid', electric: true, autonomous: true, news: false },
+  { id: 'trk_robo_hauler', name: 'Autonomous Freight Hauler', kind: 'truck', introYear: 2035, speed: 115, capacity: 48, cost: 24000, running: 950, reliability: 0.98, hullClass: 'packaged', cargos: ['GOOD', 'FOOD', 'MAIL'], tech: 'neural_compute_grid', electric: true, autonomous: true, news: false },
+  { id: 'eng_ai_maglev', name: 'Neural Hyper-Maglev', kind: 'engine', weight: 64, traction: 'maglev', railType: 3, optIn: 'maglev', introYear: 2038, speed: 420, capacity: 0, cost: 115000, running: 9200, reliability: 0.99, power: 12000, tech: 'neural_compute_grid', electric: true, autonomous: true, news: false },
+  { id: 'air_cargo_drone', name: 'Heavy Autonomous Cargo Drone', kind: 'aircraft', helicopter: true, shape: 'drone', introYear: 2040, speed: 380, capacity: 40, cost: 165000, running: 12000, reliability: 0.98, cargos: ['GOOD', 'MAIL', 'FOOD', 'PASS'], tech: 'aerial_smart_mobility', electric: true, autonomous: true, news: false },
+  { id: 'air_evtol_taxi', name: 'Autonomous Passenger eVTOL', kind: 'aircraft', helicopter: true, shape: 'evtol', introYear: 2042, speed: 460, capacity: 56, cost: 240000, running: 16500, reliability: 0.99, cargo: 'PASS', cargos: ['PASS', 'MAIL'], tech: 'aerial_smart_mobility', electric: true, autonomous: true, news: false },
+];
+
+export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS, ...AI_ROBOTICS_VEHICLE_MODELS];
 
 /** Lookup by id. */
 export const MODEL_BY_ID = Object.fromEntries(ALL_VEHICLE_MODELS.map((m) => [m.id, m]));

@@ -9,6 +9,8 @@
  */
 import { getSetting } from './settings.js';
 import { isArctic, isToyland, isTropic, snowDensity, snowLineOf } from './climate.js';
+import { isTechDrivenAges, getCurrentTechAge } from './techTree.js';
+import { tileHasSpecialInfra } from './towns.js';
 
 /**
  * Multi-tile groups (OpenTTD _original_house_specs; ids and climates come from the OpenTTD spec, not from
@@ -25,6 +27,17 @@ export const LARGE_GROUPS = [
   { id: 66, size: '1x2', w: 2, h: 1, minYear: 1972, climates: ['arctic-below'], parts: [[0, 0], [1, 0]] },
   { id: 68, size: '1x2', w: 2, h: 1, minYear: 1972, climates: ['arctic-above'], parts: [[0, 0], [1, 0]] },
 ];
+
+/** Map a large-house group's `minYear` to a tech-driven age index (0..5). */
+export function minAgeForLargeGroup(g) {
+  const m = g && typeof g.minYear === 'number' ? g.minYear : 0;
+  if (m <= 1930) return 0;
+  if (m <= 1952) return 1;
+  if (m <= 1968) return 2;
+  if (m <= 1985) return 3;
+  if (m < 2035) return 4;
+  return 5;
+}
 
 /** Chance that a successful 1x1 house attempt tries a multi-tile house instead. */
 const LARGE_HOUSE_CHANCE = 0.2;
@@ -90,7 +103,9 @@ export function placeLargeHouse(state, rng, town, x, y, level, year) {
   const site = map.tiles[y * map.width + x];
   if (!site) return false;
   const tag = largeClimateTag(state, site.height);
-  const options = LARGE_GROUPS.filter((g) => g.minYear <= year && g.climates.includes(tag));
+  const techAges = isTechDrivenAges(state);
+  const ageIndex = techAges ? getCurrentTechAge(state).index : 0;
+  const options = LARGE_GROUPS.filter((g) => (techAges ? minAgeForLargeGroup(g) <= ageIndex : g.minYear <= year) && g.climates.includes(tag));
   if (!options.length) return false;
   const g = options[rng.int(0, options.length - 1)];
   // anchor choices: the footprint must cover (x, y)
@@ -104,7 +119,7 @@ export function placeLargeHouse(state, rng, town, x, y, level, year) {
     const px = ax + dx, py = ay + dy;
     if (px < 0 || py < 0 || px >= map.width || py >= map.height) return false;
     const t = map.tiles[py * map.width + px];
-    if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object) return false;
+    if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object || tileHasSpecialInfra(t)) return false;
     if (t.height !== at.height) return false;
     if (t.owner && t.owner !== 'town') return false;
     tiles.push({ t, px, py });

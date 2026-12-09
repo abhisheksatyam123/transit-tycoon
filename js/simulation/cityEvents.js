@@ -1,13 +1,19 @@
 /**
- * Dynamic City Events Engine (Round 21 Track A).
+ * Dynamic City Events Engine (Round 21 Track A + Wave 19B Era Gating).
  *
  * Pure deterministic simulation module — no DOM, no Math.random, no UI/renderer/worker imports.
  * Manages temporary city-wide events (festivals, expos, blizzards, booms, stadium nights)
  * that apply bounded multipliers to passenger demand, freight payouts, road speeds, and
  * factory output.
+ *
+ * Wave 19B: adds `minAgeIndex`, `maxAgeIndex`, and `republicOnly` metadata + period-authentic
+ * events (`PERIOD_CITY_EVENTS`) active only when `techDrivenAges` or `republicMode` is enabled,
+ * keeping Classic Mode RNG sequence and `CITY_EVENT_CATALOG.length === 5` untouched.
  */
 import { TICKS_PER_DAY } from './constants.js';
 import { pushNews } from './news.js';
+import { getSetting } from './settings.js';
+import { getCurrentTechAge } from './techTree.js';
 
 /** Ticks between event rolls: one game month (30 days of TICKS_PER_DAY). */
 export const CITY_EVENT_CHECK_INTERVAL = 30 * TICKS_PER_DAY;
@@ -24,7 +30,7 @@ const NEUTRAL_MULTIPLIERS = Object.freeze({
   factoryOutputMul: 1.0,
 });
 
-function defineEvent(id, name, icon, description, durationTicks, multipliers) {
+function defineEvent(id, name, icon, description, durationTicks, multipliers, meta = {}) {
   const frozenMul = Object.freeze({
     passengerDemandMul: multipliers.passengerDemandMul,
     freightPayoutMul: multipliers.freightPayoutMul,
@@ -37,6 +43,9 @@ function defineEvent(id, name, icon, description, durationTicks, multipliers) {
     icon,
     description,
     durationTicks,
+    minAgeIndex: Number.isFinite(meta.minAgeIndex) ? meta.minAgeIndex : 0,
+    maxAgeIndex: Number.isFinite(meta.maxAgeIndex) ? meta.maxAgeIndex : 5,
+    republicOnly: Boolean(meta.republicOnly),
     passengerDemandMul: frozenMul.passengerDemandMul,
     freightPayoutMul: frozenMul.freightPayoutMul,
     roadSpeedMul: frozenMul.roadSpeedMul,
@@ -60,7 +69,8 @@ export const CITY_EVENT_CATALOG = Object.freeze([
     '💻',
     'Global delegates pack the convention center, lifting passenger travel, freight rates, and industrial output.',
     10 * TICKS_PER_DAY,
-    { passengerDemandMul: 1.3, freightPayoutMul: 1.15, roadSpeedMul: 0.95, factoryOutputMul: 1.25 }
+    { passengerDemandMul: 1.3, freightPayoutMul: 1.15, roadSpeedMul: 0.95, factoryOutputMul: 1.25 },
+    { minAgeIndex: 3 }
   ),
   defineEvent(
     'heavy_blizzard',
@@ -88,7 +98,82 @@ export const CITY_EVENT_CATALOG = Object.freeze([
   ),
 ]);
 
-const CATALOG_BY_ID = new Map(CITY_EVENT_CATALOG.map((ev) => [ev.id, ev]));
+/** Period-authentic and Republic-specific events enabled when `techDrivenAges` or `republicMode` is active. */
+export const PERIOD_CITY_EVENTS = Object.freeze([
+  defineEvent(
+    'steam_fair',
+    'Regional Steam & Rail Exhibition',
+    '🚂',
+    'Crowds gather at the main depot to inspect new locomotives, boosting passenger ridership and coal freight payouts.',
+    6 * TICKS_PER_DAY,
+    { passengerDemandMul: 1.3, freightPayoutMul: 1.15, roadSpeedMul: 1.0, factoryOutputMul: 1.05 },
+    { minAgeIndex: 0, maxAgeIndex: 1 }
+  ),
+  defineEvent(
+    'industrial_trade_fair',
+    'Heavy Industry Trade Fair',
+    '🏭',
+    'Engineers and delegates tour the steelworks and mills, lifting industrial output and bulk freight rates.',
+    8 * TICKS_PER_DAY,
+    { passengerDemandMul: 1.15, freightPayoutMul: 1.25, roadSpeedMul: 0.96, factoryOutputMul: 1.2 },
+    { minAgeIndex: 1, maxAgeIndex: 3 }
+  ),
+  defineEvent(
+    'five_year_jubilee',
+    'Five-Year Plan Labor Jubilee',
+    '🚩',
+    'Statewide civic parades and shock-worker shifts lift factory output and urban transit ridership.',
+    7 * TICKS_PER_DAY,
+    { passengerDemandMul: 1.25, freightPayoutMul: 1.1, roadSpeedMul: 0.95, factoryOutputMul: 1.25 },
+    { minAgeIndex: 0, maxAgeIndex: 5, republicOnly: true }
+  ),
+  defineEvent(
+    'autumn_harvest_drive',
+    'State Harvest Mobilization',
+    '🌾',
+    'Collective farms and rail yards prioritize grain and food shipments, raising freight payouts across the Republic.',
+    10 * TICKS_PER_DAY,
+    { passengerDemandMul: 1.0, freightPayoutMul: 1.25, roadSpeedMul: 0.94, factoryOutputMul: 1.15 },
+    { minAgeIndex: 0, maxAgeIndex: 4, republicOnly: true }
+  ),
+]);
+
+const CATALOG_BY_ID = new Map([...CITY_EVENT_CATALOG, ...PERIOD_CITY_EVENTS].map((ev) => [ev.id, ev]));
+
+/**
+ * Return the eligible city events for `state` at its current date, climate, and tech age.
+ * When neither `techDrivenAges` nor `republicMode` is active, uses the exact Classic 5-event pool.
+ */
+export function getEligibleCityEvents(state, opts = {}) {
+  const month = Number.isFinite(opts.month)
+    ? opts.month
+    : (state?.date && Number.isFinite(state.date.month) ? state.date.month : 0);
+  const climate = state?.mapgen && state.mapgen.climate;
+  const winter = opts.winter !== undefined
+    ? Boolean(opts.winter)
+    : (BLIZZARD_MONTHS.includes(month) && climate !== 'tropic' && climate !== 'toyland');
+
+  const isRepublic = getSetting(state, 'republicMode') === true;
+  const useEraGating = isRepublic || getSetting(state, 'techDrivenAges') === true;
+
+  if (!useEraGating) {
+    return winter
+      ? CITY_EVENT_CATALOG
+      : CITY_EVENT_CATALOG.filter((ev) => ev.id !== 'heavy_blizzard');
+  }
+
+  const ageIndex = Number.isFinite(opts.ageIndex)
+    ? opts.ageIndex
+    : (getCurrentTechAge(state)?.index ?? 0);
+
+  const pool = [...CITY_EVENT_CATALOG, ...PERIOD_CITY_EVENTS];
+  return pool.filter((ev) => {
+    if (!winter && ev.id === 'heavy_blizzard') return false;
+    if (ev.republicOnly && !isRepublic) return false;
+    if (ageIndex < ev.minAgeIndex || ageIndex > ev.maxAgeIndex) return false;
+    return true;
+  });
+}
 
 /**
  * Pure 32-bit integer hash of (seed, tick) with no floating-point or Math.random usage.
@@ -210,21 +295,17 @@ export function tickCityEvents(state, opts = {}) {
     bucket.nextCheckTick = tick + CITY_EVENT_CHECK_INTERVAL;
     const h = hashSeedTick(state.seed, tick);
     if ((h >>> 8) % 100 >= CITY_EVENT_CHANCE_PERCENT) return null; // a quiet month
-    // blizzards only in winter (and never in desert or toyland climates); avoid repeating the previous event
-    const month = state.date && Number.isFinite(state.date.month) ? state.date.month : 0;
-    const climate = state.mapgen && state.mapgen.climate;
-    const winter = BLIZZARD_MONTHS.includes(month) && climate !== 'tropic' && climate !== 'toyland';
     const lastId = bucket.history.length > 0 ? bucket.history[bucket.history.length - 1]?.id : null;
-    const baseEligible = winter
-      ? CITY_EVENT_CATALOG
-      : CITY_EVENT_CATALOG.filter((ev) => ev.id !== 'heavy_blizzard');
+    const baseEligible = getEligibleCityEvents(state);
+    if (baseEligible.length === 0) return null;
     const withoutLast = lastId ? baseEligible.filter((ev) => ev.id !== lastId) : baseEligible;
     const eligible = withoutLast.length > 0 ? withoutLast : baseEligible;
     const chosen = eligible[h % eligible.length];
     const res = triggerCityEvent(state, chosen.id, { startTick: tick });
     if (res.event && state.date && state.news) {
       const days = Math.max(1, Math.round((res.event.endTick - res.event.startTick) / TICKS_PER_DAY));
-      pushNews(state, `${res.event.icon} ${res.event.name} (${days} days): ${res.event.description}`, 'info', undefined, undefined, 'general');
+      const cat = chosen.republicOnly ? 'republic' : 'general';
+      pushNews(state, `${res.event.icon} ${res.event.name} (${days} days): ${res.event.description}`, 'info', undefined, undefined, cat);
     }
     return res.event;
   }

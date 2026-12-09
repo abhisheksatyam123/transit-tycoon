@@ -7,7 +7,7 @@ import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { TECH_TREE } from '../config/techTree.js';
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
-import { isTechUnlocked } from './techTree.js';
+import { isTechDrivenAges, isTechUnlocked } from './techTree.js';
 import { computeEnvironmentMap, getTownEnvironmentReport } from './environment.js';
 import { inBounds, getTile } from './map.js';
 import { taxHappinessDelta, townServed } from './cityBudget.js';
@@ -30,12 +30,23 @@ const _happinessCache = new WeakMap();
  */
 export function setCachedEnvMap(state, envMap, tick = state?.tick ?? 0) {
   if (!state || typeof state !== 'object') return;
+  _workerTownEnvCache.delete(state);
   if (!envMap) {
     _workerEnvCache.delete(state);
-    _workerTownEnvCache.delete(state);
     return;
   }
   _workerEnvCache.set(state, { tick: Number.isFinite(tick) ? tick : 0, envMap });
+}
+
+/**
+ * Invalidate all cached worker environment maps, town environment reports, and happiness entries for `state`.
+ * @param {object} state game state
+ */
+export function invalidateEnvCache(state) {
+  if (!state || typeof state !== 'object') return;
+  _workerEnvCache.delete(state);
+  _workerTownEnvCache.delete(state);
+  _happinessCache.delete(state);
 }
 
 /**
@@ -61,7 +72,7 @@ export function setCachedTownEnvReports(state, reports, tick = state?.tick ?? 0)
 /** Overall-happiness weight of the public-services component (R8); the rest shrinks proportionally. */
 export const SERVICES_HAPPINESS_WEIGHT = 0.12;
 
-/** Service coverage radii (in tiles) for civic & education buildings. */
+/** Service coverage radii (in tiles) for civic, education & culture buildings. */
 export const SERVICE_RADII = {
   clinic: 8,
   hospital: 16,
@@ -70,6 +81,10 @@ export const SERVICE_RADII = {
   tech_campus: 20,
   pocket_park: 6,
   civic_park: 12,
+  cinema_plaza: 12,
+  art_museum: 16,
+  concert_hall: 18,
+  stadium: 22,
 };
 
 const HEALTH_WEIGHTS = {
@@ -86,6 +101,10 @@ const EDUCATION_WEIGHTS = {
 const RECREATION_WEIGHTS = {
   pocket_park: 0.65,
   civic_park: 1.0,
+  cinema_plaza: 0.85,
+  art_museum: 0.95,
+  concert_hall: 1.0,
+  stadium: 1.0,
 };
 
 /**
@@ -236,11 +255,11 @@ export function getBuildingTechRequirement(buildingId) {
  * @param {string} buildingId
  * @returns {boolean}
  */
-export function isBuildingUnlocked(state, buildingId) {
-  if (!getSetting(state, 'techTreeGating')) return true;
+export function isBuildingUnlocked(state, buildingId, companyId = undefined) {
+  if (!getSetting(state, 'techTreeGating') && !isTechDrivenAges(state)) return true;
   const req = getBuildingTechRequirement(buildingId);
   if (!req) return true;
-  return isTechUnlocked(state, req.id);
+  return isTechUnlocked(state, req.id, companyId);
 }
 
 /**

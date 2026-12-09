@@ -8,6 +8,7 @@ import { el, clear } from '../dom.js';
 import { money } from '../format.js';
 import { getSetting } from '../../simulation/settings.js';
 import { countInfrastructure, infrastructureMaintenance } from '../../simulation/infrastructure.js';
+import { localCompanyId } from '../localCompany.js';
 
 /**
  * Piece counts and cost for the player company (pure, testable). `sea` is always 0: TT has no canal /
@@ -16,12 +17,47 @@ import { countInfrastructure, infrastructureMaintenance } from '../../simulation
  * @returns {{rail:number, road:number, signals:number, stations:number, air:number, sea:number,
  *   monthly:number, maintenanceOff:boolean}}
  */
-export function infrastructureSummary(state) {
-  const c = countInfrastructure(state);
+export function infrastructureSummary(state, ownerId = null) {
   const on = !!getSetting(state, 'infraMaintenance');
+  if (ownerId == null) {
+    const c = countInfrastructure(state);
+    return {
+      rail: c.rail, road: c.road, signals: c.signals, stations: c.stations, air: c.airports, sea: 0,
+      monthly: on ? infrastructureMaintenance(state) : 0,
+      maintenanceOff: !on,
+    };
+  }
+  const popcount4 = (v) => (v & 1) + ((v >> 1) & 1) + ((v >> 2) & 1) + ((v >> 3) & 1);
+  let rail = 0, road = 0, signals = 0, stations = 0;
+  const airportIds = new Set();
+  const stOwner = new Map();
+  for (const st of state.stations || []) if ((st.ownerId ?? null) === ownerId) stOwner.set(st.id, true);
+  for (const t of (state.map && state.map.tiles) || []) {
+    const b = t.building;
+    if (b && b.type === 'station') {
+      if (!stOwner.has(b.stationId)) continue;
+      if (b.kind === 'airport') airportIds.add(b.stationId);
+      else stations++;
+      continue;
+    }
+    if (t.owner !== 'rival' || t.rivalId !== ownerId) continue;
+    if (t.rail) rail += popcount4(t.rail);
+    if (t.road) road += popcount4(t.road);
+    if (t.signal) signals++;
+  }
+  const airports = airportIds.size;
+  const isqrt = (n) => Math.floor(Math.sqrt(n));
+  let monthly = 0;
+  if (on) {
+    monthly += Math.floor((10 * 8 * rail * (1 + isqrt(rail))) / 2048);
+    monthly += Math.floor((10 * 15 * signals * (1 + isqrt(signals))) / 256);
+    monthly += Math.floor((10 * 16 * road * (1 + isqrt(road))) / 4096);
+    monthly += Math.floor((100 * stations * (1 + isqrt(stations))) / 128);
+    monthly += Math.floor((5000 * 8 * airports) / 8);
+  }
   return {
-    rail: c.rail, road: c.road, signals: c.signals, stations: c.stations, air: c.airports, sea: 0,
-    monthly: on ? infrastructureMaintenance(state) : 0,
+    rail, road, signals, stations, air: airports, sea: 0,
+    monthly,
     maintenanceOff: !on,
   };
 }
@@ -29,10 +65,11 @@ export function infrastructureSummary(state) {
 /**
  * Rows as shown in the window: {id, label, value, text, note?}. `text` is the exact rendered line.
  * @param {any} state
+ * @param {string|number|null} [ownerId]
  * @returns {{id:string, label:string, value:number, text:string, note?:string}[]}
  */
-export function infrastructureRows(state) {
-  const s = infrastructureSummary(state);
+export function infrastructureRows(state, ownerId = null) {
+  const s = infrastructureSummary(state, ownerId);
   const rows = [
     { id: 'rail', label: 'Rail pieces', value: s.rail },
     { id: 'road', label: 'Road pieces', value: s.road },
@@ -57,7 +94,7 @@ export function openCompanyInfrastructure(app) {
       body.appendChild(el('p.small.muted', { text: 'Read-only: owned pieces and their monthly maintenance (OpenTTD Company infrastructure).' }));
       let sig = '';
       return () => {
-        const rows = infrastructureRows(app.game.state);
+        const rows = infrastructureRows(app.game.state, localCompanyId(app));
         const s = JSON.stringify(rows);
         if (s === sig) return;
         sig = s;

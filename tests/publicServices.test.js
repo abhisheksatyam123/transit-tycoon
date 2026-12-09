@@ -93,9 +93,9 @@ function tickMonths(state, months, startYear = 2026) {
 }
 
 describe('R8 public services: config & setting', () => {
-  test('two service buildings with unique ids and the full catalogue schema', () => {
-    expect(SERVICE_BUILDINGS.length).toBe(2);
-    expect(new Set(SERVICE_BUILDINGS.map((b) => b.id)).size).toBe(2);
+  test('service buildings with unique ids and the full catalogue schema', () => {
+    expect(SERVICE_BUILDINGS.length).toBe(4);
+    expect(new Set(SERVICE_BUILDINGS.map((b) => b.id)).size).toBe(4);
     expect(SERVICE_BUILDING_BY_ID[POLICE_STATION_ID]).toBe(SERVICE_BUILDINGS[0]);
     expect(SERVICE_BUILDING_BY_ID[FIRE_STATION_ID]).toBe(SERVICE_BUILDINGS[1]);
     // health/education reuse the existing catalogue buildings, no duplicates here
@@ -108,12 +108,12 @@ describe('R8 public services: config & setting', () => {
       'noiseDelta', 'pollutionDelta', 'requiresRoadAccess', 'maxNoiseTolerance', 'buildTicks',
       'visualScale', 'floors', 'colors', 'style'];
     for (const spec of SERVICE_BUILDINGS) {
-      expect(spec.category).toBe('civic');
+      expect(spec.category).toBe(spec.id === 'repair_workshop' ? 'industrial' : 'civic');
       expect(spec.w).toBe(2);
       expect(spec.h).toBe(2);
       expect(spec.rotatable).toBe(false);
       expect(spec.requiresRoadAccess).toBe(true);
-      expect(spec.jobs).toBe(30);
+      expect(spec.jobs).toBe(spec.id === 'technical_services_office' ? 24 : (spec.id === 'repair_workshop' ? 16 : 30));
       expect(spec.colors.wall && spec.colors.roof && spec.colors.accent).toBeTruthy();
       expect(spec.style).toBe(spec.id);
       for (const key of required) expect(spec[key]).toBeDefined();

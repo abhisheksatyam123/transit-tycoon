@@ -1,5 +1,5 @@
 /**
- * Getting started: the small first-run hint window.
+ * Getting started: the small first-run hint window (mode-aware for Classic, Republic, and Nation).
  *
  * This is deliberately a short reference, not a tutorial: the Quick Start card
  * (js/ui/quickStartGuide.js) already tracks the step-by-step first route. Each row
@@ -8,6 +8,7 @@
  */
 import { el } from '../dom.js';
 import { effectiveKeys, currentOverrides, keyLabel } from '../hotkeys.js';
+import { getSetting } from '../../simulation/settings.js';
 
 /** Set to '1' when the player chooses "Don't show again" on the getting-started hint. */
 export const HELP_DISMISSED_KEY = 'tt.helpDismissed';
@@ -37,9 +38,75 @@ export function dismissHelp(storage = globalThis.localStorage) {
 /**
  * Short first-run rows. `action` is optional: when it exists the row gets a "Show me" button.
  * Keys are resolved at call time so they follow the player's bindings.
+ * Branches on `republicMode` and `nationMode` when `state` is supplied; defaults to Classic steps.
  * @param {any} hk effectiveKeys(currentOverrides())
+ * @param {object|null} [state]
  */
-export function gettingStartedSteps(hk) {
+export function gettingStartedSteps(hk, state = null) {
+  if (state && state.nation && state.nation.enabled) {
+    return [
+      {
+        id: 'nation_hub',
+        title: 'Open the Nation Hub',
+        hint: 'Track raw timber, stone, and clay stockpiles, citizen needs, and your current Era progress.',
+        action: (app) => app.open('nationHub'),
+      },
+      {
+        id: 'nation_extractors',
+        title: 'Build Starter Extractors & Shelter',
+        hint: 'Open the Nation Build Palette to place a Lumber Camp, Quarry, and starter housing near your frontier hub.',
+        action: (app) => app.open('nationBuildPalette'),
+      },
+      {
+        id: 'nation_elder',
+        title: 'Raise an Elder Circle & Begin Research',
+        hint: 'Researching early technologies unlocks agriculture, metallurgy, roads, and higher eras.',
+        action: (app) => app.open('nationHub'),
+      },
+      {
+        id: 'nation_roads',
+        title: `Connect stockpiles (${kl(hk, 'tool:road')})`,
+        hint: 'Lay starter tracks and roads so logistics haulers deliver materials to active construction sites.',
+        action: (app) => app.setTool('road'),
+      },
+    ];
+  }
+
+  if (state && getSetting(state, 'republicMode') === true) {
+    return [
+      {
+        id: 'rep_customs',
+        title: `Connect Border Customs (${kl(hk, 'tool:road')})`,
+        hint: 'Run 2-lane starter streets from East and West Border Customs — they are your lifeline for imports and foreign exchange.',
+        action: (app) => app.setTool('road'),
+      },
+      {
+        id: 'rep_office',
+        title: 'Commission a Construction Office',
+        hint: 'Place your first Construction Office (auto-completes with starter Excavator & Crane) so brigades can raise new facilities.',
+        action: (app) => app.open('buildingCatalog'),
+      },
+      {
+        id: 'rep_utilities',
+        title: 'Secure Power, Water & Heating before Frost',
+        hint: 'Place starter housing with a Power Plant, Water Pump, and Heating Plant so citizens survive their first winter.',
+        action: (app) => app.setTool('cityBuilding'),
+      },
+      {
+        id: 'rep_trade',
+        title: 'Open Trade & State Budget',
+        hint: 'Balance local currency and Western hard currency via border exports, and watch hard-currency debt closely.',
+        action: (app) => app.open('trade'),
+      },
+      {
+        id: 'rep_plan',
+        title: `Review Five-Year Plan Directives (${kl(hk, 'win:goals')})`,
+        hint: 'Follow State Planning directives and research Tech Tree milestones to advance from Age I through Age VI.',
+        action: (app) => app.open('goals'),
+      },
+    ];
+  }
+
   return [
     {
       id: 'industries',
@@ -110,8 +177,17 @@ export function isCompactScreen(mq = globalThis.window?.matchMedia) {
  * @param {import('../app.js').App} app
  */
 export function openGettingStarted(app) {
+  const state = app?.game?.state || null;
+  const isNation = Boolean(state && state.nation && state.nation.enabled);
+  const isRepublic = Boolean(state && getSetting(state, 'republicMode') === true);
+  const leadText = isNation
+    ? 'Chief Founder briefing: carve a civilization out of raw wilderness from the Stone Age to the Modern Era.'
+    : isRepublic
+      ? 'Chief Planner briefing: secure border customs, utilities, and heating before winter arrives.'
+      : 'A short tour. The Quick Start card (bottom right) tracks your first route automatically.';
+
   const win = app.wm.open('gettingStarted', {
-    title: 'Getting started',
+    title: isNation ? 'Frontier Briefing' : isRepublic ? 'Chief Planner Briefing' : 'Getting started',
     width: 360,
     className: 'getting-started',
     build(body) {
@@ -119,10 +195,10 @@ export function openGettingStarted(app) {
       const closePanel = () => app.wm.close('gettingStarted');
       const fullHelp = () => { closePanel(); app.open('help'); };
 
-      body.appendChild(el('p.gs-lead', { text: 'A short tour. The Quick Start card (bottom right) tracks your first route automatically.' }));
+      body.appendChild(el('p.gs-lead', { text: leadText }));
 
       const steps = el('ol.gs-steps');
-      for (const step of gettingStartedSteps(hk)) {
+      for (const step of gettingStartedSteps(hk, state)) {
         const run = () => {
           closePanel();
           step.action(app);

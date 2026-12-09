@@ -5,6 +5,7 @@ import { el, setText } from '../dom.js';
 import { listOrEmpty } from './common.js';
 import { CARGO_BY_ID } from '../../config/cargos.js';
 import { endpointName, endpointPos } from '../../simulation/subsidies.js';
+import { companyById } from '../../simulation/owner.js';
 
 /**
  * @param {import('../app.js').App} app
@@ -31,7 +32,9 @@ export function openSubsidies(app) {
             row.title = 'Double-click: center view on the source';
             row.ondblclick = () => { const p = endpointPos(state, s.src); if (p) app.centerOn(p.x, p.y); };
             setText(row.children[0], `${c ? c.name : s.cargoId}: ${endpointName(state, s.src)} → ${endpointName(state, s.dst)}`);
-            setText(row.children[1], r.awarded ? `x${s.multiplier} · ${r.months} mo` : `offer · ${r.months} mo`);
+            const awardee = r.awarded && s.companyId != null ? companyById(state, s.companyId) : null;
+            const awardPrefix = awardee && awardee.name ? `${awardee.name} · ` : '';
+            setText(row.children[1], r.awarded ? `${awardPrefix}x${s.multiplier} · ${r.months} mo` : `offer · ${r.months} mo`);
           });
       };
     },

@@ -9,6 +9,10 @@
  * v.runningCost (yearly, summed over the engine and wagons). Breakdown duration (5 days) is run by movement.js
  * via v.state='broken' / v.breakdownTicks. Servicing: entering a depot (movement.enterDepot) restores reliability;
  * the breakdown timer is re-armed here the next day (v.timeoutToBreakdown == null).
+ *
+ * Wave 18 (Republic Mode): accumulates daily `v.wear` (0..100%), triggers `v.serviceDue = true` at
+ * `WEAR_SERVICE_THRESHOLD` (60), and scales reliability loss by `(1 + (v.wear || 0) / 100)`.
+ * Classic Mode remains 100% unchanged and never allocates `v.wear`.
  */
 import { TICKS_PER_DAY } from '../constants.js';
 import { VEHICLE_MODELS } from '../../config/vehicles.js';
@@ -19,6 +23,8 @@ import { getSetting } from '../settings.js';
 import { COST_INDEX, normalisedFactor } from './economy.js';
 import { dayNumber } from '../date.js';
 import { autorenewVehicle } from '../autorenew.js';
+import { isTechDrivenAges, getTechBonuses } from '../techTree.js';
+import { isArctic, snowLineOf } from '../climate.js';
 
 export const RELIABILITY_SCALE = 25600; // 100% * 256
 export const RELIABILITY_LOSS_PER_DAY = 4; // kReliabilityLossPerDay
@@ -30,6 +36,9 @@ const BREAKDOWN_DAYS = 5; // car.front->breakdownTimeout = 5
 export const SHIP_BREAKDOWN_BOOST = Math.round((0x6666 * RELIABILITY_SCALE) / 65536); // 10240
 const NO_BREAKDOWN_TIMEOUT = 0xffff;
 const PROFIT_HISTORY = 4; // OpenLoco veh2->profit[4]
+
+/** Wave 18 (Republic Mode): wear percentage (0..100) at which `v.serviceDue = true` triggers. */
+export const WEAR_SERVICE_THRESHOLD = 60;
 
 /**
  * Reliability-decay obsolete year of a model (OpenLoco VehicleObject::obsolete): successor intro + 5, else never.
@@ -60,6 +69,7 @@ export function armBreakdownTimer(v, rng, state) {
     f -= f >> 2;
     f += randVal;
     if (state && getSetting(state, 'breakdowns') === 'reduced') f *= 2;
+    if (vehicleModel(v)?.autonomous === true) f *= 2;
     v.timeoutToBreakdown = Math.max(4, f);
   }
 }
@@ -71,12 +81,26 @@ export function armBreakdownTimer(v, rng, state) {
  * Years past max age are whole 365-day years (TT has no leap years).
  */
 export function dailyReliabilityLoss(v, obsolete, state) {
-  const base = obsolete ? RELIABILITY_LOSS_PER_DAY_OBSOLETE : RELIABILITY_LOSS_PER_DAY;
-  if (!state || !getSetting(state, 'ageDecayOttd')) return base / RELIABILITY_SCALE;
-  const past = v.age - v.maxAge;
-  if (!(past >= 0)) return base / RELIABILITY_SCALE;
-  const doublings = Math.min(4, Math.floor(past / 365)) + 1; // 1..5 doublings = x2..x32
-  return (base * 2 ** doublings) / RELIABILITY_SCALE;
+  const auto = vehicleModel(v)?.autonomous === true;
+  const effObsolete = auto ? false : obsolete;
+  const base = effObsolete ? RELIABILITY_LOSS_PER_DAY_OBSOLETE : RELIABILITY_LOSS_PER_DAY;
+  let loss;
+  if (!state || !getSetting(state, 'ageDecayOttd')) {
+    loss = base / RELIABILITY_SCALE;
+  } else {
+    const past = v.age - v.maxAge;
+    if (!(past >= 0)) {
+      loss = base / RELIABILITY_SCALE;
+    } else {
+      const doublings = Math.min(4, Math.floor(past / 365)) + 1; // 1..5 doublings = x2..x32
+      loss = (base * 2 ** doublings) / RELIABILITY_SCALE;
+    }
+  }
+  if (auto) loss *= 0.5;
+  if (state && getSetting(state, 'republicMode') === true && v && v.wear > 0) {
+    loss *= (1 + (v.wear || 0) / 100);
+  }
+  return loss;
 }
 
 /** VehicleHead::updateDaily (reliability / breakdown part) + transit-tycoon ageing. */
@@ -96,24 +120,45 @@ export function vehicleDaily(ctx, v, rng, year) {
   if (v.serviceIntervalDays && !v.serviceDue && !v.serviceTrip && ctx && ctx.state && !skipService
       && dayNumber(ctx.state.date) - (v.lastServiceDay ?? 0) >= v.serviceIntervalDays) v.serviceDue = true;
   if (v.age === v.maxAge) notify(ctx, `${v.name} is getting old and should be replaced.`, 'bad', v.tx, v.ty, 'advice');
+
+  const state = ctx && ctx.state;
+  const obsolete = !(vehicleModel(v)?.autonomous === true) && !(state && isTechDrivenAges(state)) && obsoleteYear(vehicleModel(v)) <= year;
+
+  // Wave 18 (Republic Mode): daily vehicle wear accumulation (0..100%) & automatic serviceDue trigger.
+  if (state && getSetting(state, 'republicMode') === true) {
+    let wearDelta = 0.35;
+    if (obsolete || (v.maxAge > 0 && v.age >= v.maxAge)) wearDelta += 0.25;
+    if (v.kind === 'road' && state.map && state.map.tiles && Number.isInteger(v.tx) && Number.isInteger(v.ty)) {
+      const idx = v.ty * state.map.width + v.tx;
+      const curTile = idx >= 0 && idx < state.map.tiles.length ? state.map.tiles[idx] : null;
+      const cleared = curTile && typeof curTile.snowClearedUntil === 'number' && curTile.snowClearedUntil > state.tick;
+      if (curTile && !cleared && (curTile.terrain === 'snow' || (isArctic(state) && (curTile.height | 0) >= snowLineOf(state)))) {
+        wearDelta += 0.15;
+      }
+    }
+    v.wear = Math.min(100, Math.round(((v.wear || 0) + wearDelta) * 1000) / 1000);
+    if (v.wear >= WEAR_SERVICE_THRESHOLD && !v.serviceDue && !v.serviceTrip && !skipService) {
+      v.serviceDue = true;
+    }
+  }
+
   if (v.reliability === 0) return;
   // breakdowns setting: 'none' = never; 'reduced' = timer doubled (armBreakdownTimer); 'normal' = unchanged
-  if (ctx && ctx.state && getSetting(ctx.state, 'breakdowns') === 'none') {
+  if (state && getSetting(state, 'breakdowns') === 'none') {
     v.timeoutToBreakdown = null;
     v.breakdownPending = false;
-    v.reliability = Math.max(v.reliability - dailyReliabilityLoss(v, obsoleteYear(vehicleModel(v)) <= year, ctx && ctx.state), MIN_RELIABILITY / RELIABILITY_SCALE);
+    v.reliability = Math.max(v.reliability - dailyReliabilityLoss(v, obsolete, state), MIN_RELIABILITY / RELIABILITY_SCALE);
     return;
   }
-  if (v.timeoutToBreakdown == null) armBreakdownTimer(v, rng, ctx && ctx.state);
+  if (v.timeoutToBreakdown == null) armBreakdownTimer(v, rng, state);
   if (v.state !== 'broken' && v.timeoutToBreakdown !== NO_BREAKDOWN_TIMEOUT) {
     v.timeoutToBreakdown = Math.max(0, v.timeoutToBreakdown - 1);
     if (v.timeoutToBreakdown === 0) {
-      armBreakdownTimer(v, rng, ctx && ctx.state);
+      armBreakdownTimer(v, rng, state);
       v.breakdownPending = true;
     }
   }
-  const obsolete = obsoleteYear(vehicleModel(v)) <= year;
-  const loss = dailyReliabilityLoss(v, obsolete, ctx && ctx.state);
+  const loss = dailyReliabilityLoss(v, obsolete, state);
   v.reliability = Math.max(v.reliability - loss, MIN_RELIABILITY / RELIABILITY_SCALE);
 }
 
@@ -135,11 +180,23 @@ export function monthlyRunningCost(v, state) {
   // getInflationAdjustedCost(runCostFactor, runCostIndex, 10) = trunc(factor * normalisedMultiplier / 2^10), summed.
   // TT keeps one yearly figure per consist, so the monthly share is the yearly amount / 12, inflated and truncated
   // once (integer math, no separate rounding step before inflation).
-  if (!state) return Math.trunc(v.runningCost / 12);
-  const cost = Math.trunc((v.runningCost * normalisedFactor(state, COST_INDEX.running)) / (12 * 1024));
-  // vehicleCostPercent (OpenTTD difficulty.vehicle_costs); 100 leaves the amount untouched.
-  const p = getSetting(state, 'vehicleCostPercent');
-  return p === 100 ? cost : Math.round(cost * p / 100);
+  let cost;
+  if (!state) {
+    cost = Math.trunc(v.runningCost / 12);
+  } else {
+    cost = Math.trunc((v.runningCost * normalisedFactor(state, COST_INDEX.running)) / (12 * 1024));
+    // vehicleCostPercent (OpenTTD difficulty.vehicle_costs); 100 leaves the amount untouched.
+    const p = getSetting(state, 'vehicleCostPercent');
+    if (p !== 100) cost = Math.round(cost * p / 100);
+  }
+  if (vehicleModel(v)?.autonomous === true) {
+    cost = Math.round(cost * 0.8);
+  }
+  if (state && (state.settings?.techDrivenAges || state.settings?.techTreeGating)) {
+    const mult = getTechBonuses(state, v.ownerId ?? null).runningCostMult;
+    if (mult !== 1) cost = Math.round(cost * mult);
+  }
+  return cost;
 }
 
 /** VehicleHead::updateMonthly. @returns {number} running cost charged */

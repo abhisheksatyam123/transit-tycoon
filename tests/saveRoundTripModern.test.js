@@ -14,7 +14,7 @@ import { setSetting } from '../js/simulation/settings.js';
 import { TURN_LEFT, TURN_STRAIGHT } from '../js/simulation/laneControl.js';
 import { onStationSupplyDelivery, syncSupplyStations } from '../js/simulation/supplyFreightBridge.js';
 import { tickSupplyChain } from '../js/simulation/supplyChain.js';
-import { tickResearch } from '../js/simulation/techTree.js';
+import { RESEARCH_CYCLE_TICKS, tickResearch } from '../js/simulation/techTree.js';
 
 /** Create a clean, flat 48x48 grass world with a starter town so placements are deterministic. */
 function makeCleanFlatGame(seed = 2026) {
@@ -117,7 +117,7 @@ function buildPopulatedModernGame(seed = 2026) {
   expect(s.supplyFreight.totalDeliveredFromRail).toBe(12);
 
   // Research cycle: accumulate points from university + town bootstrap
-  s.tick = 24;
+  s.tick = RESEARCH_CYCLE_TICKS;
   const rTick = tickResearch(s);
   expect(rTick.ticked).toBe(true);
   expect(s.research.points).toBeGreaterThan(0);

@@ -5,6 +5,7 @@ import { MODEL_BY_ID, ALL_VEHICLE_MODELS } from '../config/vehicles.js';
 import { effectiveCargos } from './refit.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { getSetting } from './settings.js';
+import { isTechDrivenAges, isVehicleUnlocked, getTransportTechRequirement } from './techTree.js';
 import { featureOn } from '../config/features.js';
 import { isTropic, isToyland } from './climate.js';
 import { KMH_TO_TILES_PER_TICK, AIR_KMH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
@@ -95,8 +96,17 @@ function classOf(model) {
 export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagons = MAX_WAGONS, maxTrainLength = null, maxEngines = 0, state = null) {
   const model = MODEL_BY_ID[spec && spec.modelId];
   if (!model || model.kind === 'wagon') return { ok: false, error: 'Unknown vehicle model' };
-  if (model.introYear > year) return { ok: false, error: 'Model not yet available' };
-  if (!purchasable(model, year, neverExpire)) return { ok: false, error: 'Model is obsolete' };
+  const techDriven = !!state && isTechDrivenAges(state);
+  if (techDriven) {
+    if (!isVehicleUnlocked(state, model, neverExpire)) {
+      const req = getTransportTechRequirement(model);
+      const msg = req ? `Requires research: ${req.name}` : 'Model not yet available';
+      return { ok: false, error: msg, reason: msg };
+    }
+  } else {
+    if (model.introYear > year) return { ok: false, error: 'Model not yet available' };
+    if (!purchasable(model, year, neverExpire)) return { ok: false, error: 'Model is obsolete' };
+  }
   const isTrain = model.kind === 'engine';
   const depotFor = isTrain ? 'rail' : model.kind === 'aircraft' ? 'air' : model.kind === 'ship' ? 'ship' : 'road';
   // trams are bought in road depots (depotFor 'road'); the depot must touch tram track (checked in cmdVehicle)
@@ -114,8 +124,16 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
       for (const id of spec.engines) {
         const em = MODEL_BY_ID[id];
         if (!em || em.kind !== 'engine') return { ok: false, error: 'Unknown engine model' };
-        if (em.introYear > year) return { ok: false, error: `${em.name} is not yet available` };
-        if (!purchasable(em, year, neverExpire)) return { ok: false, error: `${em.name} is obsolete` };
+        if (techDriven) {
+          if (!isVehicleUnlocked(state, em, neverExpire)) {
+            const req = getTransportTechRequirement(em);
+            const msg = req ? `Requires research: ${req.name}` : `${em.name} is not yet available`;
+            return { ok: false, error: msg, reason: msg };
+          }
+        } else {
+          if (em.introYear > year) return { ok: false, error: `${em.name} is not yet available` };
+          if (!purchasable(em, year, neverExpire)) return { ok: false, error: `${em.name} is obsolete` };
+        }
         engines.push(em.id);
         cost += em.cost;
         running += em.running;
@@ -136,8 +154,16 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
       if (!wagon && spec.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(spec.cargoId));
       if (!wagon && !spec.wagonModelId) wagon = MODEL_BY_ID.wag_coach;
       if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
-      if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
-      if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
+      if (techDriven) {
+        if (!isVehicleUnlocked(state, wagon, neverExpire)) {
+          const req = getTransportTechRequirement(wagon);
+          const msg = req ? `Requires research: ${req.name}` : 'Wagon not yet available';
+          return { ok: false, error: msg, reason: msg };
+        }
+      } else {
+        if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
+        if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
+      }
       cargoId = spec.cargoId || wagon.cargos[0];
       if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
       wagonModelId = wagon.id;
@@ -163,8 +189,16 @@ function resolveMixed(model, list, year, cost, running, neverExpire = false, max
   for (const w of list) {
     const wagon = MODEL_BY_ID[w && w.modelId];
     if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
-    if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
-    if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
+    if (state && isTechDrivenAges(state)) {
+      if (!isVehicleUnlocked(state, wagon, neverExpire)) {
+        const req = getTransportTechRequirement(wagon);
+        const msg = req ? `Requires research: ${req.name}` : 'Wagon not yet available';
+        return { ok: false, error: msg, reason: msg };
+      }
+    } else {
+      if (wagon.introYear > year) return { ok: false, error: 'Wagon not yet available' };
+      if (!purchasable(wagon, year, neverExpire)) return { ok: false, error: 'Wagon is obsolete' };
+    }
     const cargoId = (w.cargoId) || wagon.cargos[0];
     if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
     consist.push({ modelId: wagon.id, cargoId });
@@ -195,9 +229,10 @@ export function refundValue(cost) {
  * no separate design year, so introYear stands in for `designed`. Computed in OL's 16-bit units (percent*256),
  * then mapped back to the 0..1 fraction. Only the purchase copy is reduced; baseReliability is unchanged.
  */
-function newVehicleReliability(model, year) {
+export function newVehicleReliability(model, year, state = null) {
   let r16 = Math.round((model.reliability || 0) * 25600);
-  if (model.introYear != null && model.introYear + 2 > year) {
+  const skipIntroPenalty = typeof state === 'boolean' ? state : isTechDrivenAges(state);
+  if (!skipIntroPenalty && model.introYear != null && model.introYear + 2 > year) {
     r16 -= Math.floor(r16 / 8);
     r16 -= Math.floor(r16 / 8);
   }
@@ -236,7 +271,7 @@ export function createVehicle(state, depot, template, cost) {
     history: [{ x: depot.x, y: depot.y }], flipped: false,
     orders: [], orderIndex: 0, depotId: depot.id, goingToDepot: null,
     age: 0, maxAge: (model.kind === 'engine' ? 25 : 15) * 365,
-    reliability: newVehicleReliability(model, state.date.year), baseReliability: model.reliability, breakdownTicks: 0,
+    reliability: newVehicleReliability(model, state.date.year, state), baseReliability: model.reliability, breakdownTicks: 0,
     profitThisYear: 0, profitLastYear: 0, value: refundValue(cost), loadingTicks: 0,
     runningCost: template.running, lostSince: null, retryTick: 0,
     ...(model.kind === 'aircraft' ? { alt: 0 } : {}),

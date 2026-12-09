@@ -144,15 +144,19 @@ function resolveFootprint(opts, buildingId) {
   return def;
 }
 
-/** Draw a proportional multi-tile isometric plinth diamond for `[fw, fh]` footprints. */
+/** Draw a proportional multi-tile 3D stepped isometric foundation plinth for `[fw, fh]` footprints. */
 function drawFootprintPlinth(ctx, sx, sy, fw, fh, s, buildingId) {
   if (fw <= 1 && fh <= 1) return;
   const isStone = buildingId === 'flint_quarry' || buildingId === 'masonry_school' || buildingId === 'stone_granary' || buildingId === 'storage_yard';
   const isClay = buildingId === 'clay_pit' || buildingId === 'brickworks' || buildingId === 'water_pump_tower' || buildingId === 'bakery_food_factory';
-  const padColor = isStone ? PALETTE.stoneDark : isClay ? PALETTE.clayDark : PALETTE.earthDark;
+  const topCol = isStone ? PALETTE.stone : isClay ? PALETTE.clay : PALETTE.earth;
+  const leftCol = isStone ? PALETTE.stoneDark : isClay ? PALETTE.clayDark : PALETTE.earthDark;
+  const rightCol = isStone ? PALETTE.stoneDeep : isClay ? PALETTE.clayDeep : PALETTE.earthPit;
   const w = fw * 29 * s;
   const d = fh * 29 * s;
-  drawGroundPad(ctx, sx, sy, w, d, padColor, 0.78);
+  drawContactShadow(ctx, sx, sy + 1.1 * s, w + 3.2 * s, d + 3.2 * s, 0.22);
+  drawIsoBox(ctx, sx, sy + 1.2 * s, w, d, 1.8 * s, topCol, leftCol, rightCol, PALETTE.charcoal);
+  drawIsoDiamond(ctx, sx, sy - 0.6 * s, w - 2.6 * s, d - 2.6 * s, null, leftCol, 0.55 * s);
 }
 
 /** Clamp a numeric value to `[lo, hi]`. */
@@ -362,8 +366,29 @@ function drawIsoGableRoof(
     0.85,
   );
 
-  // Ridge beam highlight
-  drawLine(ctx, rNWx, rNWy, rESx, rESy, PALETTE.charcoal, 1.1);
+  // Pitched roof course lines & subtle rafter texture along sunlit slope
+  ctx.save();
+  ctx.globalAlpha = 0.28;
+  for (let i = 1; i <= 3; i++) {
+    const t = i / 4;
+    const lx0 = wX + (rNWx - wX) * t;
+    const ly0 = wY + (rNWy - wY) * t;
+    const lx1 = sX + (rESx - sX) * t;
+    const ly1 = sY + (rESy - sY) * t;
+    drawLine(ctx, lx0, ly0, lx1, ly1, strokeColor || PALETTE.charcoal, 0.6);
+  }
+  // Subtle under-eave shadow line along front eave
+  ctx.globalAlpha = 0.32;
+  drawLine(ctx, wX, wY + 1.1, sX, sY + 1.1, PALETTE.charcoal, 1.15);
+  ctx.restore();
+
+  // Gable bargeboard trim along front rake
+  drawLine(ctx, sX, sY, rESx, rESy, PALETTE.timberDark, 1.15);
+  drawLine(ctx, eX, eY, rESx, rESy, PALETTE.timberDark, 1.15);
+
+  // Raised ridge cap beam with sunlit highlight
+  drawLine(ctx, rNWx, rNWy, rESx, rESy, PALETTE.charcoal, 1.45);
+  drawLine(ctx, rNWx, rNWy - 0.6, rESx, rESy - 0.6, PALETTE.thatchLight, 0.65);
 }
 
 /** Draw an isometric vertical cylinder (e.g. silo, round hut, kiln stack). */
@@ -396,6 +421,21 @@ function drawIsoCylinder(
   ctx.closePath();
   ctx.fillStyle = shadeColor;
   ctx.fill();
+
+  // Sunlit left-front highlight strip for cylindrical volume
+  if (h >= 3.5 && rx >= 2.2) {
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 0.64, cy + ry * 0.62);
+    ctx.lineTo(cx - rx * 0.34, cy + ry * 0.86);
+    ctx.lineTo(cx - rx * 0.34, cy - h + ry * 0.86);
+    ctx.lineTo(cx - rx * 0.64, cy - h + ry * 0.62);
+    ctx.closePath();
+    ctx.fillStyle = topColor;
+    ctx.fill();
+    ctx.restore();
+  }
 
   if (strokeColor) {
     ctx.beginPath();
@@ -454,6 +494,21 @@ function drawIsoConeRoof(
   ctx.fillStyle = shadeColor;
   ctx.fill();
 
+  // Concentric shingle/thatch course arcs for pitched depth
+  if (peakH >= 4.0 && rx >= 3.2) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    for (const frac of [0.38, 0.68]) {
+      const cyRing = py + (by - py) * frac;
+      ctx.beginPath();
+      ctx.ellipse(cx, cyRing, rx * frac, ry * frac, 0, 0.12, Math.PI - 0.12);
+      ctx.strokeStyle = strokeColor || PALETTE.charcoal;
+      ctx.lineWidth = 0.65;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   if (strokeColor) {
     ctx.beginPath();
     ctx.moveTo(cx - rx, by);
@@ -463,14 +518,190 @@ function drawIsoConeRoof(
     ctx.lineWidth = 0.85;
     ctx.stroke();
   }
+
+  // Crisp apex finial cap
+  ctx.beginPath();
+  ctx.arc(cx, py, Math.max(0.7, Math.min(1.5, rx * 0.16)), 0, TWO_PI);
+  ctx.fillStyle = PALETTE.timberDark;
+  ctx.fill();
 }
 
-/** Draw a ground contact shadow diamond. */
+/** Draw a soft dark contact shadow diamond beneath a structure. */
+function drawContactShadow(ctx, cx, cy, w, d, alpha = 0.22) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  drawIsoDiamond(ctx, cx, cy, w, d, PALETTE.charcoal, null);
+  ctx.restore();
+}
+
+/** Draw a ground contact pad diamond with subtle outer shadow halo and inner bevel. */
 function drawGroundPad(ctx, cx, cy, w, d, color = PALETTE.earth, alpha = 0.72) {
+  drawContactShadow(ctx, cx, cy + 0.8, w + 2.4, d + 2.4, Math.min(0.24, alpha * 0.28));
   ctx.save();
   ctx.globalAlpha = alpha;
   drawIsoDiamond(ctx, cx, cy, w, d, color, PALETTE.earthDark, 0.75);
+  ctx.globalAlpha = alpha * 0.35;
+  drawIsoDiamond(ctx, cx, cy - 0.3, w * 0.88, d * 0.88, null, PALETTE.stoneLight, 0.55);
   ctx.restore();
+}
+
+/** Compute the 4 base corners of an isometric box matching drawIsoBox(cx, cy, w, d). */
+function isoBoxCorners(cx, cy, w, d) {
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  return {
+    n: [cx + (-hw + hd), cy + (-hw - hd) * 0.5],
+    e: [cx + (hw + hd), cy + (hw - hd) * 0.5],
+    s: [cx + (hw - hd), cy + (hw + hd) * 0.5],
+    w: [cx + (-hw - hd), cy + (-hw + hd) * 0.5],
+  };
+}
+
+/** Draw subtle horizontal masonry/brick/timber course lines on both visible walls of a box. */
+function drawWallCourses(ctx, cx, cy, w, d, h, rows, color = PALETTE.charcoal, alpha = 0.22) {
+  const c = isoBoxCorners(cx, cy, w, d);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  for (let i = 1; i < rows; i++) {
+    const z = (h * i) / rows;
+    drawLine(ctx, c.w[0], c.w[1] - z, c.s[0], c.s[1] - z, color, 0.6);
+    drawLine(ctx, c.s[0], c.s[1] - z, c.e[0], c.e[1] - z, color, 0.6);
+  }
+  ctx.restore();
+}
+
+/** Draw half-timber corner posts, mid-studs, and horizontal belt trim on a box. */
+function drawTimberFrame(ctx, cx, cy, w, d, h, s, color = PALETTE.timberDark) {
+  const c = isoBoxCorners(cx, cy, w, d);
+  const lw = 1.15 * s;
+  // Corner posts (W, S, E)
+  drawLine(ctx, c.w[0], c.w[1], c.w[0], c.w[1] - h, color, lw);
+  drawLine(ctx, c.s[0], c.s[1], c.s[0], c.s[1] - h, color, lw);
+  drawLine(ctx, c.e[0], c.e[1], c.e[0], c.e[1] - h, color, lw);
+  // Mid-wall timber posts
+  const mSWx = (c.w[0] + c.s[0]) * 0.5;
+  const mSWy = (c.w[1] + c.s[1]) * 0.5;
+  const mSEx = (c.s[0] + c.e[0]) * 0.5;
+  const mSEy = (c.s[1] + c.e[1]) * 0.5;
+  drawLine(ctx, mSWx, mSWy, mSWx, mSWy - h, color, 0.85 * s);
+  drawLine(ctx, mSEx, mSEy, mSEx, mSEy - h, color, 0.85 * s);
+  // Horizontal belt beam at mid-height and top plate
+  drawLine(ctx, c.w[0], c.w[1] - h * 0.52, c.s[0], c.s[1] - h * 0.52, color, 0.8 * s);
+  drawLine(ctx, c.s[0], c.s[1] - h * 0.52, c.e[0], c.e[1] - h * 0.52, color, 0.8 * s);
+}
+
+/**
+ * Draw a true isometric recessed window aligned to the SW ('left') or SE ('right') facade,
+ * complete with dark reveal, mullions, projecting sill, and lintel.
+ */
+function drawRecessedWindow(ctx, cx, cy, w, d, h, face, fracAlong, zFrac, winFracW, winH, s, opts = {}) {
+  const c = isoBoxCorners(cx, cy, w, d);
+  const p0 = face === 'left' ? c.w : c.s;
+  const p1 = face === 'left' ? c.s : c.e;
+  const t0 = clamp(fracAlong - winFracW * 0.5, 0.06, 0.94);
+  const t1 = clamp(fracAlong + winFracW * 0.5, 0.06, 0.94);
+  const zb = h * zFrac;
+  const zt = zb + winH;
+  const ax = p0[0] + (p1[0] - p0[0]) * t0;
+  const ay = p0[1] + (p1[1] - p0[1]) * t0;
+  const bx = p0[0] + (p1[0] - p0[0]) * t1;
+  const by = p0[1] + (p1[1] - p0[1]) * t1;
+
+  const paneColor = opts.lit ? PALETTE.emberYellow : (opts.paneColor || PALETTE.charcoalMid);
+  const frameColor = opts.frameColor || PALETTE.stoneLight;
+  const sillColor = opts.sillColor || PALETTE.stoneLight;
+
+  // Recessed outer reveal & glazed pane
+  drawPoly(
+    ctx,
+    [
+      [ax, ay - zb],
+      [bx, by - zb],
+      [bx, by - zt],
+      [ax, ay - zt],
+    ],
+    paneColor,
+    PALETTE.charcoal,
+    0.65 * s,
+  );
+  // Subtle recessed top shadow inside reveal
+  drawLine(ctx, ax, ay - zt + 0.5 * s, bx, by - zt + 0.5 * s, PALETTE.charcoal, 0.8 * s);
+  // Cross mullions (vertical & horizontal bars)
+  const mx = (ax + bx) * 0.5;
+  const my = (ay + by) * 0.5;
+  const zm = (zb + zt) * 0.5;
+  drawLine(ctx, mx, my - zb, mx, my - zt, frameColor, 0.55 * s);
+  drawLine(ctx, ax, ay - zm, bx, by - zm, frameColor, 0.55 * s);
+  // Projecting stone/timber sill & lintel
+  drawLine(ctx, ax - 0.4 * s, ay - zb + 0.5 * s, bx + 0.4 * s, by - zb + 0.5 * s, sillColor, 1.15 * s);
+  drawLine(ctx, ax - 0.3 * s, ay - zt - 0.4 * s, bx + 0.3 * s, by - zt - 0.4 * s, PALETTE.timberDark, 0.85 * s);
+}
+
+/**
+ * Draw an isometric framed doorway with projecting stone entrance steps
+ * and an optional pitched timber/thatch entrance canopy.
+ */
+function drawEntranceDoor(ctx, cx, cy, w, d, face, fracAlong, doorFracW, doorH, s, opts = {}) {
+  const c = isoBoxCorners(cx, cy, w, d);
+  const p0 = face === 'left' ? c.w : c.s;
+  const p1 = face === 'left' ? c.s : c.e;
+  const t0 = clamp(fracAlong - doorFracW * 0.5, 0.08, 0.92);
+  const t1 = clamp(fracAlong + doorFracW * 0.5, 0.08, 0.92);
+  const ax = p0[0] + (p1[0] - p0[0]) * t0;
+  const ay = p0[1] + (p1[1] - p0[1]) * t0;
+  const bx = p0[0] + (p1[0] - p0[0]) * t1;
+  const by = p0[1] + (p1[1] - p0[1]) * t1;
+
+  // Outward normal direction in screen space for steps & canopy
+  const outX = face === 'left' ? -2.2 * s : 2.2 * s;
+  const outY = 1.1 * s;
+
+  // Stone entrance step projecting in front of doorway
+  drawPoly(
+    ctx,
+    [
+      [ax, ay],
+      [bx, by],
+      [bx + outX, by + outY],
+      [ax + outX, ay + outY],
+    ],
+    PALETTE.stoneLight,
+    PALETTE.charcoal,
+    0.6 * s,
+  );
+  // Recessed dark timber door panel + lintel frame
+  drawPoly(
+    ctx,
+    [
+      [ax, ay],
+      [bx, by],
+      [bx, by - doorH],
+      [ax, ay - doorH],
+    ],
+    opts.doorColor || PALETTE.timberDark,
+    PALETTE.charcoal,
+    0.75 * s,
+  );
+  // Center vertical door plank seam & brass latch dot
+  const mx = (ax + bx) * 0.5;
+  const my = (ay + by) * 0.5;
+  drawLine(ctx, mx, my, mx, my - doorH, PALETTE.charcoal, 0.55 * s);
+  // Optional pitched entrance canopy
+  if (opts.canopy) {
+    const canColor = opts.canopyColor || PALETTE.thatch;
+    drawPoly(
+      ctx,
+      [
+        [ax - 0.5 * s, ay - doorH - 0.6 * s],
+        [bx + 0.5 * s, by - doorH - 0.6 * s],
+        [bx + 0.5 * s + outX * 1.15, by - doorH + outY * 1.25],
+        [ax - 0.5 * s + outX * 1.15, ay - doorH + outY * 1.25],
+      ],
+      canColor,
+      PALETTE.charcoal,
+      0.7 * s,
+    );
+  }
 }
 
 /** Draw a rotating spoked timber windlass wheel centered at `(wx, wy)`. */
@@ -557,7 +788,8 @@ function drawTimberCamp(ctx, sx, sy, _tick, s) {
     }
   }
 
-  // Timber A-frame lean-to shelter (back-right)
+  // Timber A-frame lean-to shelter (back-right) with contact shadow & timber framing
+  drawContactShadow(ctx, sx + 4 * s, sy - 2.2 * s, 14.5 * s, 11.5 * s, 0.22);
   drawIsoBox(
     ctx,
     sx + 4 * s,
@@ -570,6 +802,8 @@ function drawTimberCamp(ctx, sx, sy, _tick, s) {
     PALETTE.timberDark,
     PALETTE.charcoal,
   );
+  drawTimberFrame(ctx, sx + 4 * s, sy - 3 * s, 13 * s, 10 * s, 7.5 * s, s, PALETTE.timberDark);
+  drawEntranceDoor(ctx, sx + 4 * s, sy - 3 * s, 13 * s, 10 * s, 'left', 0.52, 0.26, 4.8 * s, s, { doorColor: PALETTE.charcoal });
   drawIsoGableRoof(
     ctx,
     sx + 4 * s,
@@ -760,6 +994,8 @@ function drawMudbrickHuts(ctx, sx, sy, _tick, s) {
     PALETTE.clayDark,
     PALETTE.charcoal,
   );
+  drawWallCourses(ctx, sx - 4 * s, sy - 4 * s, 11 * s, 10 * s, 8.5 * s, 4, PALETTE.clayDeep, 0.25);
+  drawRecessedWindow(ctx, sx - 4 * s, sy - 4 * s, 11 * s, 10 * s, 8.5 * s, 'left', 0.48, 0.42, 0.24, 2.4 * s, s, { frameColor: PALETTE.timberDark, sillColor: PALETTE.clayLight });
   // Roof timber beams sticking out
   drawLine(ctx, sx - 10 * s, sy - 11.5 * s, sx - 8 * s, sy - 10.5 * s, PALETTE.timberDark, 1.2 * s);
   drawLine(ctx, sx - 7.5 * s, sy - 10.2 * s, sx - 5.5 * s, sy - 9.2 * s, PALETTE.timberDark, 1.2 * s);
@@ -1020,7 +1256,8 @@ function drawBronzeFoundry(ctx, sx, sy, tick, s) {
   // Broad 2x1 courtyard foundation pad
   drawGroundPad(ctx, sx, sy, 36 * s, 26 * s, PALETTE.earthDark, 0.82);
 
-  // Main stone-and-mudbrick foundry hall
+  // Main stone-and-mudbrick foundry hall with plinth, masonry courses & recessed windows
+  drawContactShadow(ctx, sx - 3 * s, sy - 0.2 * s, 24 * s, 16 * s, 0.24);
   drawIsoBox(
     ctx,
     sx - 3 * s,
@@ -1033,6 +1270,11 @@ function drawBronzeFoundry(ctx, sx, sy, tick, s) {
     PALETTE.clayDark,
     PALETTE.charcoal,
   );
+  drawWallCourses(ctx, sx - 3 * s, sy - 1 * s, 22 * s, 14 * s, 10 * s, 4, PALETTE.clayDeep, 0.25);
+  drawTimberFrame(ctx, sx - 3 * s, sy - 1 * s, 22 * s, 14 * s, 10 * s, s, PALETTE.timberDark);
+  drawRecessedWindow(ctx, sx - 3 * s, sy - 1 * s, 22 * s, 14 * s, 10 * s, 'left', 0.28, 0.45, 0.16, 3.0 * s, s, { lit: true, sillColor: PALETTE.stoneLight });
+  drawRecessedWindow(ctx, sx - 3 * s, sy - 1 * s, 22 * s, 14 * s, 10 * s, 'left', 0.74, 0.45, 0.16, 3.0 * s, s, { lit: true, sillColor: PALETTE.stoneLight });
+  drawEntranceDoor(ctx, sx - 3 * s, sy - 1 * s, 22 * s, 14 * s, 'left', 0.5, 0.16, 5.2 * s, s, { canopy: true, canopyColor: PALETTE.timberLight });
   drawIsoGableRoof(
     ctx,
     sx - 3 * s,
@@ -1387,16 +1629,13 @@ function drawMasonrySchool(ctx, sx, sy, _tick, s) {
     PALETTE.charcoal,
   );
 
-  // Arched recessed windows along SW facade
-  for (let i = 0; i < 3; i++) {
-    const wx = sx - (10.5 - i * 4.2) * s;
-    const wy = sy + (0.2 + i * 2.1) * s - 5.5 * s;
-    ctx.fillStyle = PALETTE.charcoal;
-    ctx.fillRect(wx, wy, 2.0 * s, 3.6 * s);
-    ctx.strokeStyle = PALETTE.stoneLight;
-    ctx.lineWidth = 0.6 * s;
-    ctx.strokeRect(wx, wy, 2.0 * s, 3.6 * s);
+  // Dressed-stone masonry courses & true isometric recessed mullioned windows
+  drawWallCourses(ctx, sx - 3 * s, sy - 2 * s, 22 * s, 14 * s, 13 * s, 5, PALETTE.stoneDeep, 0.24);
+  for (const frac of [0.22, 0.5, 0.78]) {
+    drawRecessedWindow(ctx, sx - 3 * s, sy - 2 * s, 22 * s, 14 * s, 13 * s, 'left', frac, 0.54, 0.14, 3.8 * s, s, { paneColor: PALETTE.charcoalMid, frameColor: PALETTE.stoneLight, sillColor: PALETTE.stoneLight });
   }
+  drawEntranceDoor(ctx, sx - 3 * s, sy - 2 * s, 22 * s, 14 * s, 'left', 0.5, 0.16, 5.2 * s, s, { canopy: true, canopyColor: PALETTE.clayDark });
+  drawRecessedWindow(ctx, sx - 3 * s, sy - 2 * s, 22 * s, 14 * s, 13 * s, 'right', 0.5, 0.52, 0.22, 3.6 * s, s, { paneColor: PALETTE.charcoalMid, frameColor: PALETTE.stoneLight, sillColor: PALETTE.stoneLight });
 
   // Cloister annex wing (right)
   drawIsoBox(
@@ -1450,7 +1689,8 @@ function drawGrainFarm(ctx, sx, sy, tick, s) {
     );
   }
 
-  // Timber barn (back-left)
+  // Timber barn (back-left) with contact shadow, half-timber frame & recessed loft window
+  drawContactShadow(ctx, sx - 6 * s, sy - 3.8 * s, 13.5 * s, 10.5 * s, 0.22);
   drawIsoBox(
     ctx,
     sx - 6 * s,
@@ -1463,6 +1703,8 @@ function drawGrainFarm(ctx, sx, sy, tick, s) {
     PALETTE.clayDark,
     PALETTE.charcoal,
   );
+  drawTimberFrame(ctx, sx - 6 * s, sy - 4.5 * s, 12 * s, 9 * s, 7.5 * s, s, PALETTE.timberDark);
+  drawRecessedWindow(ctx, sx - 6 * s, sy - 4.5 * s, 12 * s, 9 * s, 7.5 * s, 'left', 0.76, 0.45, 0.2, 2.3 * s, s, { paneColor: PALETTE.charcoalMid, sillColor: PALETTE.timberLight });
   drawIsoGableRoof(
     ctx,
     sx - 6 * s,
@@ -1568,7 +1810,8 @@ function drawSawmill(ctx, sx, sy, tick, s) {
     0.8 * s,
   );
 
-  // Main timber sawmill shed
+  // Main timber sawmill shed with contact shadow, framing, windows & canopy
+  drawContactShadow(ctx, sx - 2 * s, sy - 1.2 * s, 18.5 * s, 13.5 * s, 0.24);
   drawIsoBox(
     ctx,
     sx - 2 * s,
@@ -1581,6 +1824,9 @@ function drawSawmill(ctx, sx, sy, tick, s) {
     PALETTE.timberDark,
     PALETTE.charcoal,
   );
+  drawTimberFrame(ctx, sx - 2 * s, sy - 2 * s, 17 * s, 12 * s, 9 * s, s, PALETTE.timberDark);
+  drawRecessedWindow(ctx, sx - 2 * s, sy - 2 * s, 17 * s, 12 * s, 9 * s, 'left', 0.26, 0.46, 0.18, 2.8 * s, s, { lit: true, sillColor: PALETTE.timberCut });
+  drawEntranceDoor(ctx, sx - 2 * s, sy - 2 * s, 17 * s, 12 * s, 'left', 0.64, 0.22, 5.2 * s, s, { canopy: true, canopyColor: PALETTE.thatch });
   drawIsoGableRoof(
     ctx,
     sx - 2 * s,
@@ -1621,7 +1867,8 @@ function drawSawmill(ctx, sx, sy, tick, s) {
 function drawBrickworks(ctx, sx, sy, tick, s) {
   drawGroundPad(ctx, sx, sy, 32 * s, 26 * s, PALETTE.clayDark, 0.8);
 
-  // Drying shed (back-left)
+  // Drying shed (back-left) with timber framing & pitched thatch roof
+  drawContactShadow(ctx, sx - 8 * s, sy - 2.8 * s, 12.2 * s, 10.2 * s, 0.22);
   drawIsoBox(
     ctx,
     sx - 8 * s,
@@ -1634,6 +1881,8 @@ function drawBrickworks(ctx, sx, sy, tick, s) {
     PALETTE.timberDark,
     PALETTE.charcoal,
   );
+  drawTimberFrame(ctx, sx - 8 * s, sy - 3.5 * s, 11 * s, 9 * s, 6.5 * s, s, PALETTE.timberDark);
+  drawIsoGableRoof(ctx, sx - 8 * s, sy - 3.5 * s, 12.4 * s, 10.4 * s, 6.5 * s, 4.2 * s, PALETTE.thatch, PALETTE.timberDark, PALETTE.charcoal);
 
   // Beehive brick kiln dome (center-right)
   const kx = sx + 5 * s;

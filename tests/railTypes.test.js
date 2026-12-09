@@ -132,7 +132,7 @@ describe('models', () => {
     expect(MODEL_BY_ID.eng_mono_x2001.railType).toBe(2);
     expect(MODEL_BY_ID.eng_maglev_lev1.railType).toBe(3);
     expect(MODEL_BY_ID.wag_mono_pass.kind).toBe('wagon');
-    expect(ALL_VEHICLE_MODELS.filter((m) => m.railType).length).toBe(11);
+    expect(ALL_VEHICLE_MODELS.filter((m) => m.railType).length).toBe(13);
   });
 
   test('gated: offered only once a tile of that track type exists', () => {

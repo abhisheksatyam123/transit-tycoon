@@ -5,39 +5,25 @@
  */
 import { el, setText } from '../dom.js';
 import { listOrEmpty } from './common.js';
-import { createAddOrderTool, appendOrder, appendDepotOrder, insertOrder, insertDepotOrder } from '../tools/addOrder.js';
-import { stopKindOk, stopKindFor } from '../../simulation/routing.js';
-import { hasTimetable } from '../../simulation/orders.js';
+import { createAddOrderTool, appendOrder, appendDepotOrder, insertOrder, insertDepotOrder, stationUsableBy } from '../tools/addOrder.js';
+import { hasTimetable, isDepotOrder, distinctOrderStations } from '../../simulation/orders.js';
 import { isCond } from '../../simulation/condOrders.js';
 import { timetableComplete, roundTicks, timetableEstimatesOn, timetableLatenessConditionalOn } from '../../simulation/ttSchedule.js';
 import { timetableSubDayOn, ttFormatTime } from '../../simulation/ttTimeUnits.js';
 import { TICKS_PER_DAY } from '../../simulation/constants.js';
 import { sharers } from '../../simulation/sharedOrders.js';
 import { createStopCard, updateStopCard, createCondCard, updateCondCard, depotKindOk, speedFactor, autoRefitShown } from './ordersCard.js';
+import { isLocalOwner } from '../localCompany.js';
 
-export { autoRefitShown };
-
-/**
- * Whether a station is a valid order stop for this vehicle, including rail/road waypoints
- * (trains order rail waypoints, bus/truck road vehicles order road waypoints; both become go-via orders).
- * Mirrors normaliseOrders so the picker only lists stops setOrders accepts.
- */
-export function stationUsableBy(v, st) {
-  const k = st.kinds || {};
-  if (['rail', 'bus', 'truck', 'airport', 'ship'].some((x) => k[x] && stopKindOk(v, x))) return true;
-  const tiles = st.tiles || [];
-  if (!tiles.length) return false;
-  const kind = stopKindFor(v);
-  if (kind === 'rail') return tiles.every((t) => t.kind === 'waypoint' && !t.road);
-  if (kind === 'bus' || kind === 'truck') return tiles.every((t) => t.kind === 'waypoint' && !!t.road);
-  return false;
-}
+export { autoRefitShown, stationUsableBy };
 
 /**
  * @param {import('../app.js').App} app
  * @param {number} id vehicle id
  */
 export function openOrders(app, id) {
+  const initV = app.findVehicle(id);
+  if (initV && !isLocalOwner(app, initV)) return null;
   return app.wm.open('orders:' + id, {
     title: 'Orders',
     width: 400,
@@ -50,10 +36,11 @@ export function openOrders(app, id) {
       const vehicle = () => app.findVehicle(id);
       /** Ctrl+click applies a clear to every order of the list (OpenTTD bulk variants). */
       const bulkIdx = (e, i) => (e && e.ctrlKey ? 'all' : i);
+      const cloneOrder = (o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o });
       const edit = (fn) => {
         const v = app.findVehicle(id);
         if (!v) return;
-        const orders = v.orders.map((o) => ({ ...o }));
+        const orders = v.orders.map(cloneOrder);
         fn(orders);
         app.exec(app.game.setOrders(id, orders), { quiet: true, sound: 'click' });
       };
@@ -61,13 +48,13 @@ export function openOrders(app, id) {
       const editList = (fn) => {
         const v = app.findVehicle(id);
         if (!v) return;
-        app.exec(app.game.setOrders(id, fn(v.orders.map((o) => ({ ...o })))), { quiet: true, sound: 'click' });
+        app.exec(app.game.setOrders(id, fn(v.orders.map(cloneOrder))), { quiet: true, sound: 'click' });
       };
       /** Edit one conditional entry (orders[i].cond) in place on a copy; the list is re-validated by setOrders. */
       const condEdit = (i, fn) => {
         const v = app.findVehicle(id);
         if (!v || !v.orders[i] || !isCond(v.orders[i])) return;
-        const orders = v.orders.map((o) => ({ ...o }));
+        const orders = v.orders.map(cloneOrder);
         orders[i] = { cond: { ...orders[i].cond } };
         fn(orders[i].cond);
         app.exec(app.game.setOrders(id, orders), { quiet: true, sound: 'click' });
@@ -95,7 +82,7 @@ export function openOrders(app, id) {
       const condBtn = el('button.btn.sm', { type: 'button', text: '+ Add conditional', title: 'Append a conditional order: jump to an order if a condition holds, else continue', onclick: () => {
         const v = app.findVehicle(id);
         if (!v) return;
-        const orders = v.orders.map((o) => ({ ...o }));
+        const orders = v.orders.map(cloneOrder);
         orders.push({ cond: { v: 'load', cmp: '<', val: 50, to: 0 } });
         app.exec(app.game.setOrders(id, orders), { quiet: true, sound: 'click' });
       } });
@@ -132,10 +119,10 @@ export function openOrders(app, id) {
       const pickRow = el('div.orders-picker', null, pickSel, pickBtn, insertBtn);
       pickRow.hidden = true;
       /** Depots this vehicle can be sent to (same kind, company's own; aircraft use the airport checks). */
-      const depotsFor = (v) => app.game.state.depots.filter((d) => d.ownerId == null && depotKindOk(v, d));
+      const depotsFor = (v) => app.game.state.depots.filter((d) => isLocalOwner(app, d) && depotKindOk(v, d));
       let pickSig = '';
       const fillPicker = (v) => {
-        const sts = app.game.state.stations.filter((st) => st.ownerId == null && stationUsableBy(v, st));
+        const sts = app.game.state.stations.filter((st) => isLocalOwner(app, st) && stationUsableBy(v, st));
         const deps = depotsFor(v);
         const sig = sts.map((st) => st.id + ':' + st.name).join('|') + '#' + deps.map((d) => d.id).join(',');
         if (sig === pickSig) return;
@@ -143,7 +130,9 @@ export function openOrders(app, id) {
         pickSel.replaceChildren(el('option', { value: '', text: sts.length || deps.length ? 'Choose a station or depot…' : 'No station this vehicle can use' }),
           ...sts.map((st) => el('option', { value: String(st.id), text: st.name })),
           ...deps.map((d) => el('option', { value: 'd:' + d.id, text: `Go to depot at ${d.x},${d.y}` })));
-        pickBtn.disabled = !sts.length && !deps.length;
+        const noTargets = !sts.length && !deps.length;
+        pickBtn.disabled = noTargets;
+        insertBtn.disabled = noTargets;
       };
 
       // ---- More panel: copy / share, timetable, start date, backup ---------------------------
@@ -206,26 +195,33 @@ export function openOrders(app, id) {
 
       body.append(toolbar, pickRow, morePanel, needs2, list, sharedRow, totalLabel, lateLine, hint);
 
+      if (initV && initV.state === 'depot' && (!Array.isArray(initV.orders) || initV.orders.length === 0)) {
+        if (typeof app.setTool === 'function') app.setTool(createAddOrderTool(app, id));
+      }
+
       return () => {
         const v = app.findVehicle(id);
         if (!v) { win.close(); return; }
         win.setTitle(`Orders — ${v.name}`);
-        needs2.hidden = new Set(v.orders.map((o) => o.stationId)).size >= 2;
+        needs2.hidden = distinctOrderStations(v) >= 2;
         const adding = !!app.tool && app.tool.id === 'addOrder';
         fillPicker(v);
         addStopBtn.classList.toggle('active', adding);
         addStopBtn.setAttribute('aria-expanded', String(adding));
         setText(addStopBtn, adding ? 'Click a station… (Esc)' : '+ Add stop');
-        pickRow.hidden = !adding;
+        pickRow.hidden = !adding && v.orders.length >= 2;
         setText(hint, adding ? 'Click a station on the map or pick one from the picker row. Esc cancels.' : 'Stops are visited in list order. "Full load" waits until full.');
         startBtn.hidden = !(v.state === 'depot' || v.state === 'stopped');
+        const readyToStart = v.state === 'depot' && v.orders.length >= 2;
+        startBtn.classList.toggle('primary', readyToStart);
+        addStopBtn.classList.toggle('primary', !readyToStart);
         clearBackupBtn.hidden = !(v.depotId != null && app.game.state.orderBackups && app.game.state.orderBackups[v.depotId] != null);
         const n = sharers(app.game.state, v).length;
         sharedRow.hidden = !n;
         setText(sharedLabel, n ? `Shared with ${n} other vehicle${n === 1 ? '' : 's'}` : '');
         setText(autofillBtn, v.autofill ? (v.autofillPreserve ? 'Autofill: on (keeping waits)' : 'Autofill: on (recording)') : 'Autofill timetable');
         autofillBtn.classList.toggle('active', !!v.autofill);
-        resetBtn.hidden = v.lateDays == null;
+        resetBtn.hidden = v.lateDays == null && !v.lateTicks;
         const st = app.game.state;
         const tc = timetableComplete(v);
         const roundDays = Math.round(roundTicks(v.orders, timetableLatenessConditionalOn(st)) / TICKS_PER_DAY);
@@ -238,7 +234,15 @@ export function openOrders(app, id) {
         const late = v.lateDays;
         setText(lateLine, !v.orders.some(hasTimetable) ? '' : late == null ? 'This vehicle is on time' : late > 0 ? `This vehicle is running ${late} day${late === 1 ? '' : 's'} late` : `This vehicle is running ${-late} day${late === -1 ? '' : 's'} early`);
         const estOn = timetableEstimatesOn(st);
-        const items = v.orders.map((o, i) => ({ o, i, key: i + ':' + o.stationId + (estOn ? `:${o.estWaitDays ?? ''}:${o.estTravelDays ?? ''}` : '') }));
+        const items = v.orders.map((o, i) => {
+          const est = estOn ? `:${o.estWaitDays ?? ''}:${o.estTravelDays ?? ''}` : '';
+          const key = isCond(o)
+            ? `cond:${i}${est}`
+            : isDepotOrder(o)
+              ? `depot:${i}:${o.depot === 'nearest' ? 'nearest' : o.depotId}${est}`
+              : `stop:${i}:${o.stationId}${est}`;
+          return { o, i, key };
+        });
         listOrEmpty(list, items, (it) => it.key,
           (it) => (isCond(it.o) ? createCondCard(ctx, it) : createStopCard(ctx, it)),
           (row, it) => (isCond(it.o) ? updateCondCard(row, it, ctx) : updateStopCard(row, it, ctx)),

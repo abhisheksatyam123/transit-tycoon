@@ -12,16 +12,45 @@ import { money } from '../format.js';
 import { heading, listOrEmpty } from './common.js';
 import { featureItemShown } from '../featureUi.js';
 import { getSetting, setSetting } from '../../simulation/settings.js';
-import { listConstructionJobs } from '../../simulation/constructionManager.js';
-import { CONSTRUCTION_VEHICLES, CONSTRUCTION_JOB_PROFILES } from '../../config/constructionVehicles.js';
+import {
+  listConstructionJobs,
+  listConstructionOffices,
+  assignMachineryToOffice,
+  setOfficeSourceConfig,
+  CONSTRUCTION_OFFICE_MAX_MACHINERY,
+} from '../../simulation/constructionManager.js';
+import { activeTripsForOffice } from '../../simulation/dispatchTrips.js';
+import {
+  CONSTRUCTION_VEHICLES,
+  CO_DISPATCH_VEHICLES,
+  ROBOTIC_CONSTRUCTION_VEHICLES,
+  CONSTRUCTION_JOB_PROFILES,
+} from '../../config/constructionVehicles.js';
+import { SUPPLY_RESOURCE_BY_ID } from '../../config/supplyChain.js';
 import { toggleBottlenecks } from '../../renderer/layers/bottlenecks.js';
 import { toggleEnvironmentOverlay } from '../../renderer/layers/environmentOverlay.js';
 import { toggleDayNight, toggleWeather } from '../../renderer/layers/atmosphere.js';
-import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
+import { RAIL_TYPES, RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
+import {
+  isTechDrivenAges,
+  isTrackTypeUnlocked,
+  isRoadTypeUnlocked,
+  isAirportTypeUnlocked,
+  isTechUnlocked,
+  getTransportTechRequirement,
+} from '../../simulation/techTree.js';
+import { localCompanyId } from '../localCompany.js';
+import { AIRPORT_TOOL_TYPE } from '../tools/airport.js';
+import { AIRPORT_TYPES } from '../../simulation/airportTypes.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
 import { CITY_BUILDINGS } from '../../config/cityBuildings.js';
 import { SERVICE_UPKEEP_PERCENT } from '../../simulation/serviceUpkeep.js';
+import {
+  RAIL_CONSTRUCTION_MAX_UNITS,
+  RAIL_CONSTRUCTION_VEHICLES,
+} from '../../config/railConstructionBuildings.js';
+import { assignTracklayerToOffice } from '../../simulation/railConstruction.js';
 
 /**
  * Tabbed tool palette definitions (exported so tests can verify every toolId exists in createTools).
@@ -64,12 +93,15 @@ export const CONSTRUCTION_HUB_TABS = [
       { id: 'station', label: 'Rail Station', desc: 'Multi-platform passenger or freight station' },
       { id: 'railDepot', label: 'Rail Depot', desc: 'Buy locomotives and wagons' },
       { id: 'waypoint', label: 'Rail Waypoint', desc: 'Route express & freight trains separately' },
+      { id: 'cityBuilding', buildingId: 'rail_construction_office', label: 'Rail Construction Office (3x2)', desc: 'Place an RCO to dispatch EDK-300 tracklayers & catenary cars' },
     ],
   },
   {
     id: 'city', label: 'City & Civic',
     tools: [
       { id: 'cityBuilding', label: 'Scaled City Building (1x1..3x3)', desc: 'Place tile-scaled homes, shops, parks, hospitals & towers (R rotates)' },
+      { id: 'utility_link', label: 'Utility Corridor (Pipe / Line)', desc: 'Drag power lines, water pipes & heating pipes between utility buildings (C cycles)' },
+      { id: 'conduit', label: 'Factory Conduit (Belt / Pipe)', desc: 'Connect nearby factories with bulk conveyor belts or fluid pipelines' },
       { id: 'zone', label: 'Zone R/C/I District', desc: 'Drag-paint Residential, Commercial & Industrial zones (C cycles). Zones develop next to roads while R/C/I demand is positive.' },
       { id: 'foundTown', label: 'Found Town', desc: 'Establish a new town on the map' },
       { id: 'fundIndustry', label: 'Fund Industry', desc: 'Build a new primary or secondary industry' },
@@ -97,13 +129,96 @@ export const CONSTRUCTION_HUB_TABS = [
       { id: 'heliport', label: 'Heliport', desc: 'Compact rooftop/urban helipad' },
       { id: 'helidepot', label: 'Helidepot', desc: 'Helicopter service & purchase depot' },
       { id: 'helistation', label: 'Helistation', desc: 'Multi-pad urban helicopter station' },
+      { id: 'vertiport', label: 'eVTOL Vertiport', desc: 'Age VI autonomous drone & eVTOL hub' },
     ],
   },
   { id: 'crews', label: 'Active Crews' },
 ];
 
-const CREW_FILTERS = [['all', 'All'], ['road', 'Roads'], ['rail', 'Rail'], ['bridge', 'Bridges'], ['flyover', 'Flyovers'], ['tunnel', 'Tunnels']];
+export const CREW_FILTERS = [['all', 'All'], ['road', 'Roads'], ['rail', 'Rail'], ['catenary', 'Catenary'], ['station', 'Stations'], ['bridge', 'Bridges'], ['viaduct', 'Viaducts'], ['flyover', 'Flyovers'], ['tunnel', 'Tunnels']];
+export const JOB_KIND_LABELS = {
+  station: 'Station',
+  catenary: 'Catenary',
+  viaduct: 'Viaduct',
+};
 const ELEVATION_MODES = [['normal', 'Ground'], ['bridge', 'Bridge / Flyover'], ['tunnel', 'Tunnel']];
+export const STALL_REASON_LABELS = {
+  out_of_materials: 'Out of materials',
+  out_of_workers: 'Out of workers',
+  out_of_machinery: 'Out of machinery',
+  out_of_workers_or_machinery: 'Waiting for workers/machinery',
+  no_construction_office_in_range: 'No construction office in range',
+  no_rail_connection_to_rco: 'No rail connection to Rail Construction Office',
+  no_tracklayer_available: 'No tracklayer available',
+  no_catenary_car_available: 'No catenary car available',
+  waiting_labor: 'Waiting for construction labor',
+};
+export const ALL_CONSTRUCTION_VEHICLES = {
+  ...CONSTRUCTION_VEHICLES,
+  ...CO_DISPATCH_VEHICLES,
+  ...ROBOTIC_CONSTRUCTION_VEHICLES,
+};
+export const OFFICE_MACHINERY_BUTTONS = [
+  ['dumper', '+Dump Truck'],
+  ['concrete_mixer', '+Concrete Mixer'],
+  ['bulldozer', '+Bulldozer'],
+  ['worker_bus', '+Crew Bus'],
+  ['excavator', '+Excavator'],
+  ['crane', '+Crane'],
+  ['paver', '+Paver'],
+  ['roller', '+Roller'],
+  ['track_layer', '+Track Layer'],
+  ['robo_paver', '+Robo Paver'],
+  ['robo_crane', '+Robo Crane'],
+  ['robo_assembler', '+Robo Assembler'],
+];
+export const BLDG_CATS = [
+  ['all', 'All'],
+  ['residential', 'Homes'],
+  ['commercial', 'Shops'],
+  ['industrial', 'Industry'],
+  ['utilities', 'Utilities'],
+  ['agriculture', 'Farms'],
+  ['education', 'Edu & R&D'],
+  ['office', 'Office'],
+  ['civic', 'Civic'],
+];
+
+function formatOfficeMaterialStock(stock) {
+  if (!stock || typeof stock !== 'object') return 'Empty';
+  const parts = [];
+  for (const [resId, qty] of Object.entries(stock)) {
+    if (!(qty > 0)) continue;
+    const spec = SUPPLY_RESOURCE_BY_ID[resId];
+    const label = (spec && spec.name) || resId;
+    parts.push(`${label} ${Math.round(qty)}`);
+  }
+  return parts.length ? parts.join(', ') : 'Empty';
+}
+
+function formatOfficeSourceStatus(office) {
+  const cfg = office && office.sourceConfig && typeof office.sourceConfig === 'object' ? office.sourceConfig : null;
+  const auto = !cfg || cfg.autoSource !== false;
+  const customs = !cfg || cfg.allowCustomsImport !== false;
+  if (!auto) return 'Source: Manual stock only';
+  return customs ? 'Source: Auto (Local + Customs)' : 'Source: Auto (Local only)';
+}
+
+function formatOfficeTrips(trips) {
+  if (!Array.isArray(trips) || trips.length === 0) return 'Trips: 0';
+  const items = trips.slice(0, 3).map((t) => {
+    const vName = ALL_CONSTRUCTION_VEHICLES[t.vehicleType]?.name || t.vehicleType || 'truck';
+    const cargo = t.resId ? `${t.resId}×${Math.round(t.loadedQty || t.qty || 0)}` : (t.workers > 0 ? `crew×${t.workers}` : t.role || 'dispatch');
+    return `${vName} [${t.phase || 'en_route'}: ${cargo}]`;
+  });
+  const suffix = trips.length > 3 ? ` +${trips.length - 3} more` : '';
+  return `Trips (${trips.length}): ${items.join(' · ')}${suffix}`;
+}
+function formatStallReason(reason) {
+  if (!reason) return '';
+  return STALL_REASON_LABELS[reason]
+    || String(reason).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 /**
  * @param {import('../app.js').App} app
@@ -119,11 +234,18 @@ export function openConstructionManager(app, arg) {
       let searchQuery = '';
 
       // Top mode & traffic management bar
-      const modeRow = el('div.btn-row', { style: { marginTop: '0', marginBottom: '4px' } });
+      const modeRow = el('div.btn-row.cm-mode-row');
       const cbStaged = el('input', { type: 'checkbox' });
-      const stagedLbl = el('label.small', { title: 'Drag-building roads & rail deploys animated construction crews over time' }, cbStaged, ' Staged crews');
+      const stagedLbl = el('label.small.cm-staged-lbl', { title: 'Drag-building roads & rail deploys animated construction crews over time' }, cbStaged, ' Staged crews');
       cbStaged.addEventListener('change', () => {
-        setSetting(app.game.state, 'stagedConstruction', cbStaged.checked);
+        const g = app.game;
+        if (getSetting(g.state, 'realisticConstruction') === true || getSetting(g.state, 'noInstantConstruction') === true) {
+          cbStaged.checked = true;
+          cbStaged.disabled = true;
+          return;
+        }
+        if (typeof g.setSetting === 'function') g.setSetting('stagedConstruction', cbStaged.checked);
+        else setSetting(g.state, 'stagedConstruction', cbStaged.checked);
         app.toast?.(`Construction mode: ${cbStaged.checked ? 'Staged crews (animated)' : 'Instant build'}`, 'info');
       });
       const btnLens = el('button.btn.sm', {
@@ -163,7 +285,7 @@ export function openConstructionManager(app, arg) {
         type: 'button', text: 'Weather',
         onclick: () => { const on = toggleWeather(app.renderer); app.toast?.(`Dynamic weather: ${on ? 'ON' : 'OFF'}`, 'info'); },
       });
-      const happyBadge = el('span.small', { style: { marginLeft: '4px', fontWeight: '600' }, text: '' });
+      const happyBadge = el('span.small.cm-happy-badge', { text: '' });
       const btnWorkersWin = el('button.btn.sm', {
         type: 'button', text: 'Workers',
         onclick: () => (app.open ?? app.openWindow)?.('simWorkers'),
@@ -171,7 +293,7 @@ export function openConstructionManager(app, arg) {
       modeRow.append(stagedLbl, btnMetro, btnLens, btnEnv, btnDayNight, btnWeather, btnUndo, btnSupplyWin, btnWorkersWin, happyBadge);
 
       // Category tab bar
-      const tabRow = el('div.btn-row', { style: { marginTop: '0', marginBottom: '4px' } });
+      const tabRow = el('div.btn-row.cm-tab-row');
       const tabBtns = new Map();
       for (const tab of CONSTRUCTION_HUB_TABS) {
         const b = el('button.btn.sm', { type: 'button', text: tab.label, onclick: () => { activeTab = tab.id; renderTabVisibility(); } });
@@ -232,25 +354,17 @@ export function openConstructionManager(app, arg) {
         railTierBtns.set(tier, b);
         railTierGroup.append(b);
       });
-      const bldgGroup = el('div.build-opts-group', { style: { flexWrap: 'wrap' } }, el('span.build-opts-label', { text: 'Lot:' }));
+      const bldgGroup = el('div.build-opts-group.cm-bldg-group', null, el('span.build-opts-label', { text: 'Lot:' }));
       let bldgCat = arg && typeof arg.bldgCat === 'string' ? arg.bldgCat : 'all';
-      const BLDG_CATS = [
-        ['all', 'All'],
-        ['residential', 'Homes'],
-        ['commercial', 'Shops'],
-        ['industrial', 'Industry'],
-        ['agriculture', 'Farms'],
-        ['education', 'Edu & R&D'],
-        ['office', 'Office'],
-        ['civic', 'Civic'],
-      ];
+      // Uses exported BLDG_CATS (including utilities/heating_plant)
       const catBtns = new Map();
       const bldgBtns = new Map();
       const applyBldgCat = () => {
         for (const [cid, cb] of catBtns) cb.classList.toggle('active', cid === bldgCat);
         for (const spec of CITY_BUILDINGS) {
           const btn = bldgBtns.get(spec.id);
-          if (btn) btn.style.display = (bldgCat === 'all' || spec.category === bldgCat) ? '' : 'none';
+          const matches = bldgCat === 'all' || spec.category === bldgCat || (bldgCat === 'education' && spec.category === 'tech_edu');
+          if (btn) btn.style.display = matches ? '' : 'none';
         }
       };
       for (const [cid, lbl] of BLDG_CATS) {
@@ -311,19 +425,24 @@ export function openConstructionManager(app, arg) {
           items = (tab?.tools || []).filter((item) => featureItemShown(item.id));
         }
         for (const item of items) {
+          const cardKey = item.buildingId ? `${item.id}:${item.buildingId}` : item.id;
           const card = el('button.build-card', {
             type: 'button', title: item.desc,
-            onclick: () => { app.setTool(item.id); app.ui?.refreshToolbar?.(); },
+            onclick: () => {
+              app.setTool(item.id);
+              if (item.buildingId) app.tool?.setBuilding?.(item.buildingId);
+              app.ui?.refreshToolbar?.();
+            },
           }, el('span.build-card-title', { text: item.label }), el('span.build-card-desc', { text: item.desc }));
-          toolCards.set(item.id, card);
+          toolCards.set(cardKey, { card, item });
           toolPanel.append(card);
         }
       };
 
       // Active Crews panel
       const crewsPanel = el('div');
-      const summary = el('div.small.muted', { style: { marginBottom: '6px' } });
-      const filterRow = el('div.btn-row', { style: { marginBottom: '6px' } });
+      const summary = el('div.small.muted.cm-summary');
+      const filterRow = el('div.btn-row.cm-filter-row');
       const filterBtns = new Map();
       for (const [id, label] of CREW_FILTERS) {
         const b = el('button.btn.sm', { type: 'button', text: label, onclick: () => { crewFilter = id; updateCrewFilterUI(); } });
@@ -335,8 +454,20 @@ export function openConstructionManager(app, arg) {
       };
       updateCrewFilterUI();
       const jobList = el('div.list.scroll');
-      const crewInfo = el('div.small.muted', { style: { marginTop: '6px' } });
-      crewsPanel.append(summary, filterRow, heading('Active & paused jobs'), jobList, crewInfo);
+      const officeList = el('div.list.scroll');
+      const railOfficeList = el('div.list.scroll');
+      const crewInfo = el('div.small.muted.cm-crew-info');
+      crewsPanel.append(
+        summary,
+        filterRow,
+        heading('Active & paused jobs'),
+        jobList,
+        heading('Construction Offices'),
+        officeList,
+        heading('Rail Construction Offices'),
+        railOfficeList,
+        crewInfo,
+      );
 
       const renderTabVisibility = () => {
         for (const [id, b] of tabBtns) b.classList.toggle('active', id === activeTab);
@@ -351,7 +482,7 @@ export function openConstructionManager(app, arg) {
           for (const [bid, btn] of bldgBtns) {
             btn.classList.toggle('active', curB === bid);
             const unlocked = typeof app.game?.isBuildingUnlocked === 'function' ? app.game.isBuildingUnlocked(bid) : true;
-            btn.style.opacity = unlocked ? '' : '0.5';
+            btn.classList.toggle('is-locked', !unlocked);
           }
         }
         optsBar.style.display = showOpts ? '' : 'none';
@@ -368,7 +499,13 @@ export function openConstructionManager(app, arg) {
 
       return () => {
         const state = app.game.state;
-        cbStaged.checked = !!getSetting(state, 'stagedConstruction');
+        const realisticLocked = getSetting(state, 'realisticConstruction') === true
+          || getSetting(state, 'noInstantConstruction') === true;
+        cbStaged.checked = realisticLocked || !!getSetting(state, 'stagedConstruction');
+        cbStaged.disabled = realisticLocked;
+        stagedLbl.title = realisticLocked
+          ? 'Locked ON in Realistic Mode (all infrastructure requires staged construction crews)'
+          : 'Drag-building roads & rail deploys animated construction crews over time';
         btnLens.classList.toggle('active', !!(app.renderer?.overlay?.bottlenecks));
         btnMetro.classList.toggle('active', !!(app.renderer?.showMetro));
         btnEnv.classList.toggle('active', !!(app.renderer?.overlay?.environment));
@@ -385,26 +522,85 @@ export function openConstructionManager(app, arg) {
 
         const curTool = app.tool;
         const curToolId = curTool?.id || null;
-        for (const [id, card] of toolCards) card.classList.toggle('active', id === curToolId);
+        const techAges = isTechDrivenAges(state);
+        for (const [, entry] of toolCards) {
+          const { card, item } = entry;
+          const id = item.id;
+          const isActive = item.buildingId
+            ? (curToolId === id && curTool?.getBuilding?.() === item.buildingId)
+            : (id === curToolId);
+          card.classList.toggle('active', isActive);
+          const airType = AIRPORT_TOOL_TYPE[id];
+          if (airType) {
+            if (techAges) {
+              const unlocked = isAirportTypeUnlocked(state, airType);
+              card.disabled = !unlocked;
+              card.classList.toggle('is-locked', !unlocked);
+              if (!unlocked) {
+                const req = getTransportTechRequirement(`airport_${airType}`)
+                  || getTransportTechRequirement(airType)
+                  || getTransportTechRequirement('airport');
+                card.title = req ? `Requires: ${req.name}` : 'Tech locked';
+              } else {
+                const spec = AIRPORT_TYPES[airType];
+                card.title = spec ? spec.name : '';
+              }
+            } else {
+              card.disabled = false;
+              card.classList.remove('is-locked');
+            }
+          }
+        }
 
         // Sync contextual road/rail build options bar with active lineDrag tool
         const opts = curTool && typeof curTool.getOptions === 'function' ? curTool.getOptions() : null;
         for (const [m, b] of elevBtns) b.classList.toggle('active', !!(opts && opts.railMode === m));
         for (const [sh, b] of shapeBtns) b.classList.toggle('active', !!(opts && opts.shape === sh));
-        for (const [rid, b] of roadTypeBtns) b.classList.toggle('active', !!(opts && opts.layer === 'road' && opts.roadType === rid));
+        for (const [rid, b] of roadTypeBtns) {
+          const avail = !techAges || isRoadTypeUnlocked(state, rid);
+          b.disabled = !avail;
+          b.classList.toggle('active', !!(opts && opts.layer === 'road' && opts.roadType === rid));
+          const rt = ROAD_TYPES.find((r) => r.id === rid);
+          if (!avail) {
+            const req = getTransportTechRequirement(`road_${rid}`) || getTransportTechRequirement(rid);
+            b.title = req ? `${rt ? `${rt.desc} · ` : ''}Requires: ${req.name}` : 'Tech locked';
+          } else if (rt) {
+            b.title = rt.desc;
+          }
+        }
         const year = state.date?.year || 1950;
         RAIL_SELECTOR.forEach((tier) => {
           const b = railTierBtns.get(tier);
           if (!b) return;
-          const avail = trackTypeAvailable(selectorTrack(tier), year, state);
+          const trkId = selectorTrack(tier);
+          const avail = techAges
+            ? isTrackTypeUnlocked(state, trkId, tier === 'electric')
+            : trackTypeAvailable(trkId, year);
           b.disabled = !avail;
           b.classList.toggle('active', !!(opts && opts.layer === 'rail' && opts.railSel === tier));
+          if (!avail) {
+            if (techAges) {
+              const key = tier === 'electric' ? 'electric_rail' : tier === 'mono' ? 'monorail' : tier === 'maglev' ? 'maglev_rail' : null;
+              const req = key ? getTransportTechRequirement(key) : null;
+              b.title = req ? `Requires: ${req.name}` : 'Tech locked';
+            } else {
+              const def = RAIL_TYPES[trkId];
+              b.title = def?.introYear ? `Available ${def.introYear}` : '';
+            }
+          } else {
+            b.title = RAIL_LABELS[tier] || tier;
+          }
         });
 
         if (activeTab !== 'crews') return;
         setText(summary, `Active: ${jobs.length} · Completed: ${completed} · Canceled: ${canceled}`);
-        const visible = crewFilter === 'all' ? jobs : jobs.filter((j) => j.kind === crewFilter);
+        const visible = crewFilter === 'all'
+          ? jobs
+          : crewFilter === 'rail'
+            ? jobs.filter((j) => j.kind === 'rail' || j.kind === 'catenary')
+            : jobs.filter((j) => j.kind === crewFilter);
 
+        const noInstant = getSetting(state, 'noInstantConstruction') === true;
         listOrEmpty(jobList, visible, (j) => `cj${j.id}`,
           () => el('div.list-row', null,
             el('span.name'),
@@ -412,19 +608,140 @@ export function openConstructionManager(app, arg) {
             el('button.btn.sm', { type: 'button', text: 'Go' }),
             el('button.btn.sm', { type: 'button', text: 'Pause' }),
             el('button.btn.sm', { type: 'button', text: 'Rush' }),
-            el('button.btn.sm', { type: 'button', text: 'Cancel' })),
+            el('button.btn.sm', { type: 'button', text: 'Cancel' }),
+            el('span.badge.small.cm-stall-badge.is-hidden')),
           (row, j) => {
             const pct = Math.round((j.progress || 0) * 100);
-            const crewNames = (j.workers || []).map((w) => CONSTRUCTION_VEHICLES[w.vehicleType]?.name || w.vehicleType).join(', ');
-            row.title = `Crew: ${crewNames} · Phase: ${j.phase}`;
-            setText(row.children[0], `[${CONSTRUCTION_JOB_PROFILES[j.kind]?.label || j.kind}] ${j.label} · ${j.phase}`);
+            const crewNames = (j.workers || []).map((w) => ALL_CONSTRUCTION_VEHICLES[w.vehicleType]?.name || w.vehicleType).join(', ');
+            const stallText = j.stallReason ? formatStallReason(j.stallReason) : '';
+            row.title = stallText
+              ? `Crew: ${crewNames} · Phase: ${j.phase} · Stalled: ${stallText}`
+              : `Crew: ${crewNames} · Phase: ${j.phase}`;
+            setText(row.children[0], `[${CONSTRUCTION_JOB_PROFILES[j.kind]?.label || JOB_KIND_LABELS[j.kind] || j.kind}] ${j.label} · ${j.phase}`);
             setText(row.children[1], `${pct}% · ${money(j.cost || 0)}`);
             row.children[2].onclick = () => app.centerOn(Math.round((j.x0 + j.x1) / 2), Math.round((j.y0 + j.y1) / 2));
             setText(row.children[3], j.status === 'paused' ? 'Resume' : 'Pause');
             row.children[3].onclick = () => app.exec(j.status === 'paused' ? app.game.resumeConstructionJob(j.id) : app.game.pauseConstructionJob(j.id));
-            row.children[4].onclick = () => app.exec(app.game.rushConstructionJob(j.id));
+            row.children[4].disabled = noInstant;
+            row.children[4].title = noInstant ? 'Disabled in Realistic Mode' : '';
+            row.children[4].onclick = noInstant ? null : () => app.exec(app.game.rushConstructionJob(j.id));
             row.children[5].onclick = () => app.exec(app.game.cancelConstructionJob(j.id));
+            const stallBadge = row.children[6];
+            stallBadge.classList.toggle('is-hidden', !stallText);
+            setText(stallBadge, stallText ? `Stalled: ${stallText}` : '');
           }, 'No active construction jobs (enable Staged crews above and drag road/rail)');
+
+        const offices = typeof app.game?.listConstructionOffices === 'function'
+          ? app.game.listConstructionOffices()
+          : listConstructionOffices(state);
+        listOrEmpty(officeList, offices, (o) => `co${o.id}`,
+          () => el('div.list-row.cm-office-card', null,
+            el('span.name'),
+            el('span.mono.num'),
+            el('button.btn.sm', { type: 'button', text: 'Go' }),
+            el('div.small.mono.cm-office-meta'),
+            el('div.small.mono.cm-office-trips'),
+            el('div.btn-row.cm-source-row', null,
+              el('button.btn.sm.cm-source-btn', { type: 'button', text: 'Auto-Source' })),
+            el('div.btn-row.cm-mach-row', null,
+              ...OFFICE_MACHINERY_BUTTONS.map(([vType, label]) =>
+                el(`button.btn.sm.cm-mach-btn${ROBOTIC_CONSTRUCTION_VEHICLES[vType] ? '.cm-robo-btn' : ''}`, { type: 'button', text: label, 'data-machinery': vType })))),
+          (row, o) => {
+            const vehs = Array.isArray(o.vehicles) ? o.vehicles : [];
+            const vehNames = vehs.map((v) => ALL_CONSTRUCTION_VEHICLES[v.vehicleType]?.name || v.vehicleType).join(', ');
+            const full = vehs.length >= CONSTRUCTION_OFFICE_MAX_MACHINERY;
+            const trips = activeTripsForOffice(state, 'co', o.id);
+            row.title = vehNames ? `Assigned machinery: ${vehNames}` : 'No machinery assigned yet';
+            setText(row.children[0], `${o.name || `Construction Office #${o.id}`} (${o.x}, ${o.y})`);
+            setText(row.children[1], `Range ${o.range ?? 0}t · Workers ${o.workersAvailable ?? 0}/${o.workerCapacity ?? 0} · Mach ${vehs.length}/${CONSTRUCTION_OFFICE_MAX_MACHINERY}`);
+            row.children[2].onclick = () => app.centerOn(o.x, o.y);
+            setText(row.children[3], `Stock: ${formatOfficeMaterialStock(o.materialStock)} · ${formatOfficeSourceStatus(o)}`);
+            setText(row.children[4], formatOfficeTrips(trips));
+            const srcBtn = row.children[5]?.children?.[0];
+            if (srcBtn) {
+              const cfg = o.sourceConfig && typeof o.sourceConfig === 'object' ? o.sourceConfig : { autoSource: true, allowCustomsImport: true };
+              setText(srcBtn, cfg.autoSource === false ? 'Enable Auto-Fetch' : (cfg.allowCustomsImport === false ? 'Allow Customs' : 'Local Only'));
+              srcBtn.onclick = () => {
+                const nextCfg = cfg.autoSource === false
+                  ? { autoSource: true, allowCustomsImport: true }
+                  : (cfg.allowCustomsImport === false
+                    ? { autoSource: true, allowCustomsImport: true }
+                    : { autoSource: true, allowCustomsImport: false });
+                const res = setOfficeSourceConfig(state, o.id, nextCfg);
+                if (typeof app.exec === 'function') app.exec(res, { sound: 'click' });
+              };
+            }
+            const btnRow = row.children[6];
+            const localId = localCompanyId(app);
+            const techGatingOn = getSetting(state, 'techTreeGating') === true || getSetting(state, 'techDrivenAges') === true;
+            OFFICE_MACHINERY_BUTTONS.forEach(([vType, baseLabel], idx) => {
+              const btn = btnRow.children[idx];
+              if (!btn) return;
+              const spec = ALL_CONSTRUCTION_VEHICLES[vType];
+              const techReq = spec?.techRequired || null;
+              const techLocked = !!(techGatingOn && techReq && !isTechUnlocked(state, techReq, localId));
+              setText(btn, spec && spec.cost ? `${baseLabel} (${money(spec.cost)})` : baseLabel);
+              btn.disabled = techLocked || full;
+              btn.classList.toggle('is-locked', techLocked);
+              btn.title = techLocked
+                ? 'Requires: Autonomous Industrial Robotics'
+                : full
+                  ? `Office at max machinery capacity (${CONSTRUCTION_OFFICE_MAX_MACHINERY})`
+                  : `Assign ${spec ? spec.name : vType}${spec && spec.cost ? ` (${money(spec.cost)})` : ''} to ${o.name || `Construction Office #${o.id}`}`;
+              btn.onclick = (techLocked || full) ? null : () => {
+                const res = typeof app.game?.assignMachineryToOffice === 'function'
+                  ? app.game.assignMachineryToOffice(o.id, vType)
+                  : assignMachineryToOffice(state, o.id, vType);
+                if (typeof app.exec === 'function') app.exec(res, { sound: 'click' });
+              };
+            });
+          }, 'No construction offices registered');
+
+        const railOffices = Array.isArray(state.construction?.railOffices) ? state.construction.railOffices : [];
+        const allTracklayers = Array.isArray(state.construction?.tracklayers) ? state.construction.tracklayers : [];
+        listOrEmpty(railOfficeList, railOffices, (o) => `rco${o.id}`,
+          () => el('div.list-row.cm-rco-card', null,
+            el('span.name'),
+            el('span.mono.num'),
+            el('button.btn.sm', { type: 'button', text: 'Go' }),
+            el('div.small.mono.cm-rco-units'),
+            el('div.btn-row.cm-rco-btn-row', null,
+              el('button.btn.sm.cm-rco-edk', { type: 'button', text: '+Tracklayer' }),
+              el('button.btn.sm.cm-rco-cat', { type: 'button', text: '+Catenary Car' }))),
+          (row, o) => {
+            const units = allTracklayers.filter((u) => u && u.officeId === o.id);
+            const edkCount = units.filter((u) => u.vehicleType === 'tracklayer_edk').length;
+            const catCount = units.filter((u) => u.vehicleType === 'catenary_car').length;
+            const full = units.length >= RAIL_CONSTRUCTION_MAX_UNITS;
+            setText(row.children[0], `${o.name || `Rail Construction Office #${o.id}`} (${o.x}, ${o.y})`);
+            setText(row.children[1], `Range ${o.railRange ?? 48}t · Units ${units.length}/${RAIL_CONSTRUCTION_MAX_UNITS} (EDK ${edkCount} · Cat ${catCount})`);
+            row.children[2].onclick = () => app.centerOn(o.x, o.y);
+            const unitSummary = units.length
+              ? units.map((u) => `${RAIL_CONSTRUCTION_VEHICLES[u.vehicleType]?.name || u.vehicleType} [${u.status || 'idle'}]`).join(' · ')
+              : 'No units assigned';
+            setText(row.children[3], unitSummary);
+            const btnRow = row.children[4];
+            const assignUnit = (vType) => {
+              const res = typeof app.game?.assignTracklayerToOffice === 'function'
+                ? app.game.assignTracklayerToOffice(o.id, vType)
+                : assignTracklayerToOffice(state, o.id, vType);
+              if (typeof app.exec === 'function') app.exec(res, { sound: 'click' });
+            };
+            const edkBtn = btnRow.children[0];
+            const catBtn = btnRow.children[1];
+            const edkCost = RAIL_CONSTRUCTION_VEHICLES.tracklayer_edk?.cost;
+            const catCost = RAIL_CONSTRUCTION_VEHICLES.catenary_car?.cost;
+            if (edkBtn) {
+              setText(edkBtn, edkCost ? `+Tracklayer (${money(edkCost)})` : '+Tracklayer');
+              edkBtn.disabled = full;
+              edkBtn.onclick = full ? null : () => assignUnit('tracklayer_edk');
+            }
+            if (catBtn) {
+              setText(catBtn, catCost ? `+Catenary Car (${money(catCost)})` : '+Catenary Car');
+              catBtn.disabled = full;
+              catBtn.onclick = full ? null : () => assignUnit('catenary_car');
+            }
+          }, 'No rail construction offices registered');
 
         const activeCrew = visible.reduce((a, j) => a + (j.workers ? j.workers.length : 0), 0);
         setText(crewInfo, `Deployed construction vehicles: ${activeCrew} (pavers, rollers, cranes, pile drivers, track layers, tampers, excavators)`);

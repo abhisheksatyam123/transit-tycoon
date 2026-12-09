@@ -15,12 +15,13 @@ import {
   clearTechEduSprites,
 } from '../js/renderer/svg/buildings/techEduSvg.js';
 
-const EXPECTED_IDS = ['university', 'science_lab', 'data_center', 'observatory'];
+const EXPECTED_IDS = ['university', 'science_lab', 'data_center', 'observatory', 'ai_data_center'];
 const EXPECTED_FOOTPRINTS = {
   university: [3, 2],
   science_lab: [2, 2],
   data_center: [2, 2],
   observatory: [2, 2],
+  ai_data_center: [2, 2],
 };
 const RASTER_PATTERNS = [/<image\b/i, /<img\b/i, /data:image/i, /\.png\b/i, /\.jpe?g\b/i, /\.webp\b/i, /base64/i];
 

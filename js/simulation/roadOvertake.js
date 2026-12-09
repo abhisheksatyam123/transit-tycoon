@@ -32,10 +32,11 @@ export function overtakeEnabled(state) {
   return getSetting(state, 'roadOvertaking') === true;
 }
 
-/** Plain straight road tile on the given axis: no station/depot, crossing, bridge, tunnel or one-way. */
+/** Plain straight road tile on the given axis: no station/depot, crossing, bridge, tunnel, one-way, or traffic control. */
 function plainRoadTile(t, axis) {
   return !!t && !!t.road && !t.rail && !t.building && !t.overBridge && t.bridgeDeck === undefined
-    && !t.playerBridge && !t.playerTunnel && !t.oneWay && straightAxis(t.road) === axis;
+    && !t.playerBridge && !t.playerTunnel && !t.oneWay && !t.trafficControl && t.keepClear !== 1
+    && straightAxis(t.road) === axis;
 }
 
 /** Vehicle ahead on the same way that blocks v at tile (x,y) while v is overtaking (skips the overtaken one). */
@@ -99,10 +100,19 @@ function clearOvertake(v) {
 export function overtakeTick(ctx, v) {
   const state = ctx.state;
   if (!overtakeEnabled(state)) { clearOvertake(v); return; }
-  const t = state.map.tiles[v.ty * state.map.width + v.tx];
-  if (t && t.building && t.building.type === 'station') { clearOvertake(v); return; }
+  const W = state.map.width, tiles = state.map.tiles;
+  const t = tiles[v.ty * W + v.tx];
+  if (!t || (t.building && t.building.type === 'station')) { clearOvertake(v); return; }
+  const axis = t.road ? straightAxis(t.road) : null;
+  if (!axis || !plainRoadTile(t, axis)) { clearOvertake(v); return; }
+  const path = v.path, i = v.pathIndex;
+  if (path && i + 1 < path.length) {
+    const nxt = path[i + 1];
+    const nt = tiles[nxt.y * W + nxt.x];
+    if (!plainRoadTile(nt, axis)) { clearOvertake(v); return; }
+  }
   v.overtakeCtr = (v.overtakeCtr || 0) + 1;
-  if (v.overtakeCtr >= OVERTAKE_TIMEOUT_TICKS && t && t.road && straightAxis(t.road) !== null) clearOvertake(v);
+  if (v.overtakeCtr >= OVERTAKE_TIMEOUT_TICKS) clearOvertake(v);
 }
 
 /** OpenTTD RoadVehicle::UpdateSpeed: overtaking acceleration 512 vs 256 (roadveh_cmd.cpp:751). */

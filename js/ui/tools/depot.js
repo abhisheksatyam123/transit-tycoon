@@ -106,5 +106,8 @@ export function createDepotTool(app, kind) {
       return false;
     },
   });
+  const baseCancel = tool.cancel;
+  tool.cancel = () => { auto = 0; baseCancel(); };
+  tool.leave = () => tool.cancel();
   return tool;
 }

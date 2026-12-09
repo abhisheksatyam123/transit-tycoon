@@ -133,7 +133,7 @@ export function createStopCard(ctx, it) {
   const stopAtSel = el('select.input', { title: 'Stop location on the platform', 'aria-label': 'Stop location', onchange: (e) => ctx.app.exec(ctx.app.game.modifyOrder(ctx.id, it.i, { stopLocation: e.target.value }), { quiet: true, sound: 'click' }) },
     ...STOP_AT_OPTIONS.map(([val, label]) => el('option', { value: val, text: label })));
   const stopAtField = field('Stop location', stopAtSel);
-  const hasStopAt = v && v.kind === 'train' && !it.o.depotId;
+  const hasStopAt = v && v.kind === 'train' && !isDepotOrder(it.o);
   if (hasStopAt) timingKids.push(stopAtField);
   let speedIn = null;
   let speedUnitEl = null;

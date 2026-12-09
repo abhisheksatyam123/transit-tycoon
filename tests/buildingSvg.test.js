@@ -62,7 +62,7 @@ describe('SVG town-house art', () => {
   test('standalone SVG export has sprite-space viewBox and paths', () => {
     const svg = houseSceneSvg(houseScene(2, 1));
     expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"')).toBe(true);
-    expect(svg).toContain('viewBox="-32 -126 64 142"');
+    expect(svg).toContain('viewBox="-32 -148 64 164"');
     expect(svg).toContain('transform="matrix(');
     expect((svg.match(/<path /g) || []).length).toBeGreaterThan(15);
     expect(svg.endsWith('</svg>')).toBe(true);

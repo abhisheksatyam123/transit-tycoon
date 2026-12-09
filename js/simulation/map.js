@@ -5,6 +5,7 @@ import { DIRS } from './constants.js';
 import { DEFAULT_SNOW_LINE } from './climate.js';
 import { rotateGrid } from './heightmap.js';
 import { hashSeed, makeRng } from './rng.js';
+import { invalidateBlocks } from './signals.js';
 
 /**
  * Terrain snow starts this many levels above the snow line setting (mapgen snowLine, default 5 = the
@@ -114,7 +115,7 @@ const SEA_LEVELS = { none: 0, low: 0.1, medium: 0.18, high: 0.3 };
 /** Height scale per terrain type (OpenTTD terrain_type): flat maps stay at 0..2, mountainous uses the full range. */
 const TERRAIN_SCALE = { flat: 0.3, hilly: 0.7, normal: 1, mountainous: 1 };
 /** Elevation fbm lattice per smoothness setting (base cell, octaves); 'normal' is the historic default. */
-const SMOOTHNESS = { smooth: [32, 3], normal: [24, 4], rough: [16, 5] };
+const SMOOTHNESS = { verySmooth: [40, 2], smooth: [32, 3], normal: [24, 4], rough: [16, 5], veryRough: [12, 6] };
 /** Number of rivers to aim for (attempts are capped in carveRivers). */
 const RIVER_COUNTS = { none: 0, few: 2, many: 6 };
 /** Rivers carved by rivers: 'flowing' (OpenTTD-style rivers on slopes, see carveFlowingRivers). */
@@ -862,6 +863,7 @@ export function clearArea(state, x0, y0, x1, y1, terrain = 'grass') {
       }
     }
   }
+  invalidateBlocks(state);
   for (const town of state.towns) {
     town.houses = town.houses.filter((h) => h.x < xa || h.x > xb || h.y < ya || h.y > yb);
   }

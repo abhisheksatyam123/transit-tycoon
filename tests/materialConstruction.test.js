@@ -20,6 +20,11 @@ import {
   findSiteNear,
   drawSiteFromStorages,
   IMPORT_PRICE,
+  SITE_PHASES,
+  NO_INSTANT_IMPORT_REASON,
+  creditSiteLabor,
+  sitePhaseForFraction,
+  syncSitePhase,
 } from '../js/simulation/constructionSites.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
 import { openCityBuildingInspector } from '../js/ui/windows/buildingInspector.js';
@@ -85,6 +90,10 @@ describe('material construction: setting & requirements', () => {
     expect(b.site).toEqual({
       required: { steel: 24, concrete: 24 },
       delivered: { steel: 0, concrete: 0 },
+      phase: 'groundworks',
+      laborRequired: 40,
+      laborDelivered: 0,
+      machineryEfficiency: 0,
     });
     expect(b.speedMultiplier).toBe(1);
     expect(b.materialsUsed).toBe(false);
@@ -250,7 +259,14 @@ describe('material construction: saves & determinism', () => {
     creditSite(g.state, b, 'steel', 6);
     const loaded = parseState(serializeState(g.state));
     const rec = loaded.cityBuildings.find((x) => x && x.id === b.id);
-    expect(rec.site).toEqual({ required: { steel: 24, concrete: 24 }, delivered: { steel: 6, concrete: 0 } });
+    expect(rec.site).toEqual({
+      required: { steel: 24, concrete: 24 },
+      delivered: { steel: 6, concrete: 0 },
+      phase: 'groundworks',
+      laborRequired: 40,
+      laborDelivered: 0,
+      machineryEfficiency: 0,
+    });
   });
 
   test('deterministic: two identical runs serialise identically', () => {
@@ -415,5 +431,101 @@ describe('material construction: building inspector', () => {
     expect(body.textContent).not.toContain('Steel 0/24');
     const buyBtn = body.findAll((n) => n.tagName === 'BUTTON' && n.textContent.includes('Buy imports'))[0];
     expect(buyBtn.style.display).toBe('none');
+  });
+});
+
+describe('Stage 5: phased physical construction & Republic Mode enforcement', () => {
+  test('explicit phases progress deterministically: groundworks -> structure -> finishing -> complete', () => {
+    expect(SITE_PHASES).toEqual(['groundworks', 'structure', 'finishing', 'complete']);
+    expect(sitePhaseForFraction(0)).toBe('groundworks');
+    expect(sitePhaseForFraction(0.34)).toBe('groundworks');
+    expect(sitePhaseForFraction(0.35)).toBe('structure');
+    expect(sitePhaseForFraction(0.69)).toBe('structure');
+    expect(sitePhaseForFraction(0.70)).toBe('finishing');
+    expect(sitePhaseForFraction(0.99)).toBe('finishing');
+    expect(sitePhaseForFraction(1)).toBe('complete');
+
+    const g = setup();
+    const b = place(g, OFFICE, 14, 20); // steel 24, concrete 24
+    expect(b.site.phase).toBe('groundworks');
+
+    // 25% materials -> still groundworks
+    creditSite(g.state, b, 'steel', 6);
+    creditSite(g.state, b, 'concrete', 6);
+    expect(b.site.phase).toBe('groundworks');
+
+    // 50% materials -> structure
+    creditSite(g.state, b, 'steel', 6);
+    creditSite(g.state, b, 'concrete', 6);
+    expect(b.site.phase).toBe('structure');
+
+    // 75% materials -> finishing
+    creditSite(g.state, b, 'steel', 6);
+    creditSite(g.state, b, 'concrete', 6);
+    expect(b.site.phase).toBe('finishing');
+
+    // 100% materials -> complete
+    creditSite(g.state, b, 'steel', 6);
+    creditSite(g.state, b, 'concrete', 6);
+    expect(b.site.phase).toBe('complete');
+  });
+
+  test('Republic Mode with noInstantConstruction requires BOTH materials AND labor/machinery to finish', () => {
+    const g = setup({ material: true, physical: true });
+    setSetting(g.state, 'republicMode', true);
+    setSetting(g.state, 'noInstantConstruction', true);
+
+    const b = place(g, OFFICE, 14, 20);
+    // Drop 100% of materials, 0 labor/machinery
+    creditSite(g.state, b, 'steel', 24);
+    creditSite(g.state, b, 'concrete', 24);
+    expect(b.site.requireLabor).toBe(true);
+    expect(siteProgressAllowance(b, g.state)).toBe(0);
+    expect(b.site.phase).toBe('groundworks');
+    expect(b.site.stallReason).toBe('out_of_workers_or_machinery');
+
+    // Many ticks with 0 workers/machinery cannot advance or complete the site
+    tick(g, 200);
+    expect(b.progress).toBe(0);
+    expect(b.stage).toBe(0);
+
+    // Supply 50% labor -> phase advances to structure, progress caps at 50%
+    const halfLabor = b.site.laborRequired / 2;
+    expect(creditSiteLabor(g.state, b, halfLabor, 1.0)).toBe(halfLabor);
+    expect(b.site.phase).toBe('structure');
+    expect(siteProgressAllowance(b, g.state)).toBe(0.5);
+    tick(g, 200);
+    expect(b.progress).toBe(50);
+    expect(b.stage).toBeLessThan(3);
+
+    // Supply 75% labor -> phase advances to finishing
+    creditSiteLabor(g.state, b, b.site.laborRequired * 0.25, 1.0);
+    expect(b.site.phase).toBe('finishing');
+
+    // Supply remaining labor -> allowance reaches 1, phase complete, building reaches stage 3
+    creditSiteLabor(g.state, b, b.site.laborRequired * 0.25, 1.0);
+    expect(b.site.phase).toBe('complete');
+    expect(siteProgressAllowance(b, g.state)).toBe(1);
+    tick(g, 200);
+    expect(b.progress).toBe(100);
+    expect(b.stage).toBe(3);
+    syncSitePhase(b, g.state);
+    expect(b.site.stallReason).toBeNull();
+  });
+
+  test('buyImportsForSite is blocked when state.settings.noInstantConstruction === true', () => {
+    const g = setup({ material: true, physical: true });
+    setSetting(g.state, 'republicMode', true);
+    setSetting(g.state, 'noInstantConstruction', true);
+
+    const b = place(g, OFFICE, 14, 20);
+    const moneyBefore = g.state.company.money;
+    const res = buyImportsForSite(g.state, b);
+
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe(NO_INSTANT_IMPORT_REASON);
+    expect(res.reason).toBe('Instant material import disabled in Realistic Mode; haul materials from Customs or domestic industry');
+    expect(g.state.company.money).toBe(moneyBefore);
+    expect(b.site.delivered).toEqual({ steel: 0, concrete: 0 });
   });
 });

@@ -266,9 +266,9 @@ describe('terrain.js cliff walls against raised lakes (F1)', () => {
       const hs = new Heights(map);
       const nwRim = mock2dContext();
       drawGround(nwRim.ctx, map, 4, 5, 100, 200, 0, hs.tileCorners(4, 5), hs);
-      // Only the tile top blit/transform should run, no extra cliffFace drawImage
+      // Tile top blit + Wave 20 1-level coastal embankment (no multi-level cliff wall)
       const draws = nwRim.ops.filter((o) => o[0] === 'drawImage');
-      expect(draws.length).toBe(1);
+      expect(draws.length).toBe(2);
     });
   });
 });

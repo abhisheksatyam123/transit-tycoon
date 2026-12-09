@@ -8,17 +8,18 @@ import { drawOgfxField } from '../pack/fields.js';
 import { treeCluster } from '../sprites/terrain.js';
 import { styleById } from '../../config/stationTypes.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
-import { airportObject } from '../sprites/airport.js';
+import { airportObject, drawAirportAnimOverlay } from '../sprites/airport.js';
 import { airportTypeId } from '../../simulation/airportTypes.js';
 import { hqSprite } from '../sprites/hq.js';
 import { vehicleSprite } from '../sprites/vehicles.js';
+import { drawConstructionVehicle } from '../sprites/construction.js';
 import { playerVehicleColour } from '../palette.js';
 import { waypointSprite, roadWaypointSprite } from '../sprites/waypoint.js';
 import { shipDockSprite, buoySprite, shipDepotSprite, shipSegmentSprite } from '../sprites/ships.js';
 import { vectorShipSprite, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../svg/vehicles/shipSvg.js';
 import { drawPackSegment } from '../pack/vehicles.js';
 import { drawPackShipSegment, drawPackDock, drawPackShipDepot, drawPackBuoy } from '../pack/ships.js';
-import { getPoseMap, smoothPose, angleFromBit, poseCovered } from '../net/pose.js';
+import { getPoseMap, smoothPose, angleFromBit, poseCovered, poseAtArc, curvatureAtArc } from '../net/pose.js';
 import { HALF_W, HALF_H } from '../iso.js';
 import { roadLaneOffset, roadSideSign } from '../../config/roadSide.js';
 import { OVERTAKE_TIMEOUT_TICKS } from '../../simulation/roadOvertake.js';
@@ -26,8 +27,56 @@ import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 
 /** Ticks to ease the overtaking lane shift in and out (render only). */
 const OVERTAKE_EASE_TICKS = 4;
+/** Render-only per-map lateral offset smoothing state: WeakMap<map, Map<key, {k, x, y}>>. */
+const roadLateralCache = new WeakMap();
+/** Exponential smoothing factor per rendered frame (~12-16 frames to glide across a lane). */
+const LANE_EASE_ALPHA = 0.18;
+/** Snap threshold (tiles) once within sub-pixel distance of target lane offset. */
+const LANE_EASE_EPS = 0.002;
+/** Distance jump (tiles) treated as teleport/respawn -> snap lateral offset immediately. */
+const LANE_TELEPORT_DIST = 1.5;
 const HEADLIGHT_PARTS = new Set(['loco', 'railcar', 'bus', 'truck', 'tram', 'trolley']);
 const lastVehicleSpeeds = new Map();
+
+/**
+ * Smoothly ease a road vehicle's base lateral lane offset over ~12-16 frames (render-only).
+ * Resets immediately if the vehicle teleports, respawns, or moves to a new map.
+ */
+function smoothRoadLaneOffset(map, seg, px, py, targetBaseK) {
+  const v = seg._info;
+  if (!map || !v || v.id === undefined || v.id === null) return { k: targetBaseK, deltaK: 0 };
+  let byVeh = roadLateralCache.get(map);
+  if (!byVeh) {
+    byVeh = new Map();
+    roadLateralCache.set(map, byVeh);
+  }
+  if (byVeh.size > 2000) byVeh.clear();
+  const key = (v.id * 16) + ((seg.artic | 0) & 15);
+  const prev = byVeh.get(key);
+  if (!prev) {
+    byVeh.set(key, { k: targetBaseK, x: px, y: py });
+    return { k: targetBaseK, deltaK: 0 };
+  }
+  const moved = Math.hypot(px - prev.x, py - prev.y);
+  if (!Number.isFinite(moved) || moved > LANE_TELEPORT_DIST) {
+    prev.k = targetBaseK;
+    prev.x = px;
+    prev.y = py;
+    return { k: targetBaseK, deltaK: 0 };
+  }
+  const diff = targetBaseK - prev.k;
+  const nextK = Math.abs(diff) <= LANE_EASE_EPS ? targetBaseK : prev.k + diff * LANE_EASE_ALPHA;
+  const deltaK = nextK - prev.k;
+  prev.k = nextK;
+  prev.x = px;
+  prev.y = py;
+  return { k: nextK, deltaK };
+}
+
+/** Clear cached render-only lateral lane easing state for `map`. */
+export function resetRoadPoseCache(map) {
+  if (map) roadLateralCache.delete(map);
+}
 import { blit, tileHash } from '../sprites/canvas.js';
 import { packActive } from '../pack/state.js';
 import { drawOgfxBuilding } from '../pack/objects.js';
@@ -39,15 +88,19 @@ import { tropicState } from '../pack/tropic.js';
 import { toylandState } from '../pack/toyland.js';
 import { drawOgfxTrees } from '../pack/trees.js';
 import { drawVectorTrees } from '../svg/infrastructure/treeSvg.js';
+import { getWinterBlend, normalizeWinterBlend, groundSvgReady } from '../svg/infrastructure/groundSvg.js';
 import { vectorVehicleSprite } from '../svg/vehicles/vehicleSvg.js';
 import { vectorIndustryTile } from '../svg/buildings/industrySvg.js';
 import { vectorToylandIndustryTile } from '../svg/buildings/toylandIndustrySvg.js';
-import { vectorRailStationSprite, vectorStopSprite } from '../svg/infrastructure/stationSvg.js';
+import { vectorRailStationSprite, vectorStopSprite, vectorDepotSprite } from '../svg/infrastructure/stationSvg.js';
 import { drawObjectTile } from '../pack/objects2.js';
 import { getLastEmissiveStrength } from './colorGradePass.js';
+import { computeTrainMotion, drawLocomotiveAnimOverlay, drawRailContactShadow } from '../trainAnim.js';
+import { computeShipMotion, drawShipAnimOverlay } from '../shipAnim.js';
+import { isReduceMotion, getLastFxFrame } from '../vehicleFx.js';
 
 /** Array memos for the hottest sprites (avoid string keys per tile per frame). */
-const houses = new Array(5 * 16);
+const houses = new Array(6 * 16);
 
 /** Roof colour of a non-default station style (null for the default, so its sprites are unchanged). */
 function stationTint(b) {
@@ -94,7 +147,61 @@ function industryMemo(style, piece, variant) {
  * @param {number} sx
  * @param {number} sy
  */
-function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
+/**
+ * Paint a tight feathered disturbed-soil & talus scree apron (1.15–1.35x base + 5–7 mineral
+ * gravel chips) beneath an outcrop, plus a leeward SE snow-drift tail (#e8f1f8) when snowy.
+ */
+function drawDepositApronAndDrift(ctx, px, py, rx, ry, hi, isSnowy, chipCol) {
+  const apronScale = 1.15 + ((hi >>> 13) & 3) * 0.065; // 1.15 .. 1.345
+  const hasEllipse = typeof ctx.ellipse === 'function';
+  const hasArc = typeof ctx.arc === 'function';
+
+  // Feathered disturbed-soil apron
+  ctx.globalAlpha = isSnowy ? 0.24 : 0.34;
+  ctx.fillStyle = isSnowy ? '#5c6674' : '#4a3c2c';
+  if (hasEllipse) {
+    ctx.beginPath();
+    ctx.ellipse(px, py + 0.8, rx * apronScale, ry * apronScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (typeof ctx.fillRect === 'function') {
+    ctx.fillRect(px - rx * apronScale, py + 0.8 - ry * apronScale, rx * apronScale * 2, ry * apronScale * 2);
+  }
+
+  // 5-7 deterministic mineral gravel chips scattered around the talus apron
+  const chipCount = 5 + ((hi >>> 15) % 3); // 5, 6, or 7
+  ctx.globalAlpha = 0.72;
+  ctx.fillStyle = chipCol;
+  for (let c = 0; c < chipCount; c++) {
+    const hc = (hi + c * 2654435761) >>> 0;
+    const ang = ((hc & 63) / 64) * Math.PI * 2;
+    const dist = 0.82 + ((hc >>> 6) & 7) * 0.065;
+    const cx = px + Math.cos(ang) * rx * dist;
+    const cy = py + 0.8 + Math.sin(ang) * ry * dist;
+    const cr = 0.65 + ((hc >>> 10) & 3) * 0.22;
+    if (hasArc) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (typeof ctx.fillRect === 'function') {
+      ctx.fillRect(cx - cr, cy - cr, cr * 2, cr * 2);
+    }
+  }
+
+  // Leeward SE snow-drift tail when snowy
+  if (isSnowy) {
+    ctx.globalAlpha = 0.78;
+    ctx.fillStyle = '#e8f1f8';
+    if (hasEllipse) {
+      ctx.beginPath();
+      ctx.ellipse(px + rx * 0.52, py + ry * 0.42 + 0.6, rx * 0.68, ry * 0.38, 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (typeof ctx.fillRect === 'function') {
+      ctx.fillRect(px + rx * 0.15, py + ry * 0.2, rx * 0.9, ry * 0.5);
+    }
+  }
+}
+
+export function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
   const dep = tile.deposit;
   if (!dep || !dep.type || dep.type === 'timber') return;
 
@@ -106,30 +213,69 @@ function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
 
   ctx.save();
 
+  const wb = arcticState.on ? 0 : normalizeWinterBlend(getWinterBlend());
+  const isSnowyOutcrop = wb >= 0.45 || tile.terrain === 'snow';
+
   if (dep.type === 'oil') {
-    for (let i = 0; i < count; i++) {
+    // 1-2 organic seepage stains with feathered dark-earth halo, smaller matte bitumen core, muted sheen
+    const seepCount = clamped >= 60 ? 2 : 1;
+    for (let i = 0; i < seepCount; i++) {
       const hi = (h0 + i * 7919) >>> 0;
-      const ox = ((hi & 31) - 15) * 0.85;
-      const oy = (((hi >> 5) & 15) - 7) * 0.65;
-      const rx = (4.2 + ((hi >> 9) & 3) * 0.9) * scale;
-      const ry = rx * 0.52;
+      const ox = ((hi & 31) - 15) * 0.65;
+      const oy = (((hi >> 5) & 15) - 7) * 0.50;
+      const rx = (3.6 + ((hi >> 9) & 3) * 0.75) * scale;
+      const ry = rx * 0.50;
       const px = sx + ox;
       const py = sy + oy;
+      const rot = (((hi >> 12) & 7) - 3) * 0.08;
 
-      ctx.globalAlpha = 0.88;
-      ctx.fillStyle = '#0f172a';
+      drawDepositApronAndDrift(ctx, px, py, rx, ry, hi, isSnowyOutcrop, '#44403c');
+      // Feathered dark-earth outer halo
+      ctx.globalAlpha = 0.30;
+      ctx.fillStyle = '#362c22';
       ctx.beginPath();
-      ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py, rx * 1.48, ry * 1.48, rot, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 0.9;
+      // Inner damp earth stain
+      ctx.globalAlpha = 0.44;
+      ctx.fillStyle = '#26211c';
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx * 1.14, ry * 1.14, rot, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Smaller matte bitumen core
+      ctx.globalAlpha = 0.76;
+      ctx.fillStyle = '#1b2028';
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx * 0.72, ry * 0.72, rot, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Muted sheen highlight
+      ctx.globalAlpha = 0.34;
+      ctx.fillStyle = '#5c7280';
+      ctx.beginPath();
+      ctx.ellipse(px - rx * 0.18, py - ry * 0.18, rx * 0.30, ry * 0.18, rot - 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Survey stake on high-richness (>= 75) oil tiles
+    if (clamped >= 75) {
+      const stx = sx + 6.5;
+      const sty = sy - 1.5;
+      ctx.globalAlpha = 0.92;
+      ctx.strokeStyle = '#6f5236';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(stx, sty);
+      ctx.lineTo(stx, sty - 7.5);
       ctx.stroke();
 
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle = '#d9532f';
       ctx.beginPath();
-      ctx.ellipse(px - rx * 0.25, py - ry * 0.25, rx * 0.38, ry * 0.28, 0, 0, Math.PI * 2);
+      ctx.moveTo(stx, sty - 7.5);
+      ctx.lineTo(stx + 4.2, sty - 6.3);
+      ctx.lineTo(stx, sty - 5.0);
+      ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
@@ -145,6 +291,8 @@ function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
       const h = (2.8 + ((hi >> 11) & 1) * 0.9) * scale;
       const px = sx + ox;
       const py = sy + oy;
+
+      drawDepositApronAndDrift(ctx, px, py, w, h * 0.58, hi, isSnowyOutcrop, '#9a3412');
 
       ctx.globalAlpha = 0.28;
       ctx.fillStyle = '#000000';
@@ -183,6 +331,8 @@ function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
       const rx = (3.5 + ((hi >> 9) & 3) * 0.6) * scale;
       const px = sx + ox;
       const py = sy + oy;
+
+      drawDepositApronAndDrift(ctx, px, py, rx, rx * 0.5, hi, isSnowyOutcrop, '#854d0e');
 
       ctx.globalAlpha = 0.45;
       ctx.fillStyle = '#713f12';
@@ -258,6 +408,9 @@ function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
     const px = sx + ox;
     const py = sy + oy;
 
+    // Disturbed-soil & talus scree apron + optional SE snow-drift tail
+    drawDepositApronAndDrift(ctx, px, py, r * 1.05, r * 0.52, hi, isSnowyOutcrop, topColor);
+
     // Ground shadow
     ctx.globalAlpha = 0.26;
     ctx.fillStyle = '#000000';
@@ -299,6 +452,20 @@ function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
     ctx.lineTo(px + r * 0.2, py - h * 0.72);
     ctx.lineTo(px + r * 0.52, py - h * 0.15);
     ctx.stroke();
+
+    // Snow-cap facet on mineral outcrops in winter or on snow terrain
+    if (isSnowyOutcrop) {
+      ctx.fillStyle = tile.terrain === 'snow'
+        ? 'rgba(238, 246, 252, 0.88)'
+        : `rgba(238, 246, 252, ${wb >= 0.85 ? 0.82 : 0.64})`;
+      ctx.beginPath();
+      ctx.moveTo(px - r * 0.55, py - h);
+      ctx.lineTo(px + r * 0.35, py - h * 1.1);
+      ctx.lineTo(px + r * 0.62, py - h * 0.64);
+      ctx.lineTo(px - r * 0.05, py - h * 0.54);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   ctx.restore();
@@ -389,6 +556,195 @@ export function syncNationOccupancy(state, map, cache = null) {
   return { key: out.key, tiles: out.tiles, changed: true };
 }
 
+
+/**
+ * Deterministic forest-floor undergrowth & dappled canopy shadow base drawn before trees.
+ * Renders soft multi-lobe canopy shadows and fern/moss/leaf-litter flecks (or snow-drifted floor when winterBlend > 0).
+ */
+export function drawForestFloorUndergrowth(ctx, tile, x, y, sx, sy, hash, winterBlend = 0) {
+  if (!ctx) return;
+  const wb = Number.isFinite(Number(winterBlend)) ? Math.max(0, Math.min(1, Number(winterBlend))) : 0;
+  const snowy = wb > 0 || (arcticState.on && tile && tile.height >= arcticState.line - 1);
+  const hasMoveTo = typeof ctx.moveTo === 'function';
+
+  ctx.save();
+  try {
+    // Soft multi-lobe dappled canopy shadow
+    ctx.fillStyle = snowy ? 'rgba(54, 78, 108, 0.16)' : 'rgba(18, 34, 16, 0.18)';
+    ctx.beginPath();
+    const lobes = [
+      [-6, -1, 7.2],
+      [5, 0, 6.8],
+      [0, 3, 6.2],
+    ];
+    for (let i = 0; i < lobes.length; i++) {
+      const lx = sx + lobes[i][0] + (((hash >>> (i * 3)) % 5) - 2);
+      const ly = sy + lobes[i][1] + (((hash >>> (i * 3 + 1)) % 3) - 1);
+      const lr = lobes[i][2];
+      if (hasMoveTo) ctx.moveTo(lx + lr, ly);
+      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    if (snowy) {
+      // Snow-drifted forest floor patches
+      const snowAlpha = +(0.32 + wb * 0.34).toFixed(3);
+      ctx.fillStyle = `rgba(226, 238, 250, ${snowAlpha})`;
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const fx = sx + (((hash >>> (k * 4 + 2)) % 22) - 11);
+        const fy = sy + (((hash >>> (k * 4 + 5)) % 10) - 5);
+        const fr = 2.6 + ((hash >>> (k + 1)) % 3) * 0.6;
+        if (hasMoveTo) ctx.moveTo(fx + fr, fy);
+        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    } else {
+      // Moss patches on damp forest floor
+      ctx.fillStyle = 'rgba(62, 112, 38, 0.46)';
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const fx = sx + (((hash >>> (k * 4 + 1)) % 24) - 12);
+        const fy = sy + (((hash >>> (k * 4 + 3)) % 12) - 6);
+        const fr = 1.8 + ((hash >>> k) % 2) * 0.6;
+        if (hasMoveTo) ctx.moveTo(fx + fr, fy);
+        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      // Clustered fern-frond strokes radiating from small floor tufts
+      if (hasMoveTo && typeof ctx.lineTo === 'function') {
+        ctx.strokeStyle = 'rgba(74, 132, 46, 0.56)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        for (let k = 0; k < 2; k++) {
+          const tx = sx + (((hash >>> (k * 6 + 2)) % 20) - 10);
+          const ty = sy + (((hash >>> (k * 6 + 4)) % 10) - 5);
+          for (let f = -1; f <= 1; f++) {
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(tx + f * 2.4, ty - 2.2 + Math.abs(f) * 0.5);
+          }
+        }
+        ctx.stroke();
+      }
+
+      // Warm fallen leaf-litter flecks
+      ctx.fillStyle = 'rgba(138, 96, 52, 0.48)';
+      ctx.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const lx = sx + (((hash >>> (k * 5 + 7)) % 22) - 11);
+        const ly = sy + (((hash >>> (k * 5 + 9)) % 10) - 5);
+        const lr = 0.9 + (k % 2) * 0.35;
+        if (hasMoveTo) ctx.moveTo(lx + lr, ly);
+        ctx.arc(lx, ly, lr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
+
+    // Subtle deterministic mossy fallen log or cut stump on ~12% of forest tiles (3 / 25 = 12%)
+    if (((hash >>> 12) % 25) < 3) {
+      const ox = sx + (((hash >>> 17) % 15) - 7);
+      const oy = sy + (((hash >>> 21) % 7) - 3);
+      const isLog = (hash & 1) === 0;
+      const hasLineTo = hasMoveTo && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function';
+      if (isLog) {
+        // SE cast shadow under fallen log
+        if (hasLineTo) {
+          ctx.strokeStyle = snowy ? 'rgba(42, 62, 88, 0.22)' : 'rgba(14, 24, 12, 0.26)';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(ox - 3.0 + 1.4, oy + 0.8 + 1.1);
+          ctx.lineTo(ox + 3.4 + 1.4, oy - 1.2 + 1.1);
+          ctx.stroke();
+
+          // Bark cylinder
+          ctx.strokeStyle = '#5c4028';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(ox - 3.0, oy + 0.8);
+          ctx.lineTo(ox + 3.4, oy - 1.2);
+          ctx.stroke();
+
+          // Upper bark highlight
+          ctx.strokeStyle = snowy ? '#e8f1f8' : '#7c5a3a';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(ox - 2.6, oy + 0.2);
+          ctx.lineTo(ox + 2.8, oy - 1.7);
+          ctx.stroke();
+        }
+        // Cut end-grain + moss tuft
+        ctx.fillStyle = '#9e7b56';
+        ctx.beginPath();
+        ctx.arc(ox + 3.4, oy - 1.2, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+        if (!snowy) {
+          ctx.fillStyle = '#4a7c32';
+          ctx.beginPath();
+          ctx.arc(ox - 0.4, oy - 0.5, 1.15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Cut stump with SE cast shadow
+        if (typeof ctx.ellipse === 'function') {
+          ctx.fillStyle = snowy ? 'rgba(42, 62, 88, 0.22)' : 'rgba(14, 24, 12, 0.26)';
+          ctx.beginPath();
+          ctx.ellipse(ox + 1.5, oy + 1.1, 2.6, 1.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#5c4028';
+        ctx.beginPath();
+        ctx.arc(ox, oy + 0.3, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = snowy ? '#e8f1f8' : '#b59268';
+        ctx.beginPath();
+        ctx.arc(ox, oy - 0.5, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (!snowy) {
+          ctx.fillStyle = '#4a7c32';
+          ctx.beginPath();
+          ctx.arc(ox - 1.2, oy + 0.4, 0.85, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
+/**
+ * Subtle winter frost-cap tinting hugging upper canopy silhouettes when winterBlend > 0.
+ */
+export function drawWinterFrostCap(ctx, sx, sy, hash, winterBlend) {
+  if (!ctx || !(winterBlend > 0)) return;
+  const wb = Math.max(0, Math.min(1, Number(winterBlend)));
+  const hasMoveTo = typeof ctx.moveTo === 'function';
+  ctx.save();
+  try {
+    ctx.fillStyle = `rgba(238, 246, 254, ${+(wb * 0.34).toFixed(3)})`;
+    ctx.beginPath();
+    // Overlapping upper-crown frost lobes hugging the canopy top silhouette
+    const caps = [
+      { dx: -4.2, dy: -11.5, r: 3.1 },
+      { dx: 0.2, dy: -13.8, r: 3.8 },
+      { dx: 4.4, dy: -11.8, r: 2.9 },
+    ];
+    for (let k = 0; k < caps.length; k++) {
+      const c = caps[k];
+      const cx = sx + c.dx + (((hash >>> (k * 3 + 2)) % 3) - 1);
+      const cy = sy + c.dy + (((hash >>> (k * 3 + 4)) % 3) - 1);
+      const r = c.r + ((hash >>> k) % 2) * 0.5;
+      if (hasMoveTo) ctx.moveTo(cx + r, cy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  } finally {
+    ctx.restore();
+  }
+}
+
 export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField, nationOccupiedAt) {
   const b = tile.building;
   // vector house art (svg/buildingSvg.js): ordinary 1x1 town houses
@@ -396,7 +752,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
   // Toyland keeps its own art; arctic / tropic tint the shared vector scene builders.
   const climate = toylandState.on ? null : arcticState.on ? 'arctic' : tropicState.on ? 'tropic' : null;
   if (b && b.type === 'house' && !toylandState.on && vectorHouseActive()) {
-    const lv = Math.max(1, Math.min(4, b.level | 0));
+    const lv = Math.max(1, Math.min(5, b.level | 0));
     const v = Math.abs((b.variant ?? tileHash(x, y)) | 0) % 16;
     const snowy = climate === 'arctic' && tile.height >= arcticState.line - 1;
     if (b.size) {
@@ -418,7 +774,9 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     const ind = industryById(b.industryId);
     if (ind) {
       const dx = x - ind.x, dy = y - ind.y;
-      const r = vectorIndustryTile(ind.typeId, dx, dy, ind.w || 1, (b.industryId | 0) + dx + dy);
+      const variant = (b.industryId | 0) + dx + dy;
+      const r = (toylandState.on && vectorToylandIndustryTile(ind.typeId, dx, dy, ind.w || 1, variant))
+        || vectorIndustryTile(ind.typeId, dx, dy, ind.w || 1, variant);
       if (r) { blit(ctx, r.sprite, sx, sy); return r.piece; }
     }
   }
@@ -431,7 +789,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     if (nationOccupied) return null;
     if (tile.object) { drawObjectTile(ctx, tile.object, x, y, sx, sy); return null; } // cmdObject.js objects
     if (tile.field !== undefined && !tile.rail && !tile.road) { // T29 farm field (opt-in farmFields)
-      if (packActive() && fieldIsField && drawOgfxField(ctx, x, y, sx, sy, fieldIsField)) return null; // T-IA OpenGFX field + fences
+      if ((groundSvgReady() || packActive()) && fieldIsField && drawOgfxField(ctx, x, y, sx, sy, fieldIsField)) return null;
       blit(ctx, fieldSprite(x + y), sx, sy);
       return null;
     }
@@ -439,18 +797,24 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       drawDepositOutcrop(ctx, tile, x, y, sx, sy);
     }
     if ((tile.terrain === 'forest' || (tile.trees | 0) > 0) && !tile.rail && !tile.road && !tile.building) {
+      const th = tileHash(x, y);
+      const wb = arcticState.on ? 0 : normalizeWinterBlend(getWinterBlend());
+      drawForestFloorUndergrowth(ctx, tile, x, y, sx, sy, th, wb);
       // tile.tree (lazy, planted with a chosen type) replaces only the species pick; absent = the original hash pick
       // vector trees (svg/treeSvg.js, default ON): same hash -> same slot layout/count, crisp SVG look
-      if (drawVectorTrees(ctx, x, y, tileHash(x, y), sx, sy, tile.tree)) return null;
-      if (packActive() && drawOgfxTrees(ctx, x, y, tileHash(x, y), sx, sy, tile.tree)) return null;
-      const i = (tileHash(x, y) % 6) * 2 + (tile.height >= 6 ? 1 : 0);
-      blit(ctx, trees[i] || (trees[i] = treeCluster(i >> 1, (i & 1) === 1)), sx, sy);
+      if (!drawVectorTrees(ctx, x, y, th, sx, sy, tile.tree)) {
+        if (!(packActive() && drawOgfxTrees(ctx, x, y, th, sx, sy, tile.tree))) {
+          const i = (th % 6) * 2 + (tile.height >= 6 ? 1 : 0);
+          blit(ctx, trees[i] || (trees[i] = treeCluster(i >> 1, (i & 1) === 1)), sx, sy);
+        }
+        if (wb > 0) drawWinterFrostCap(ctx, sx, sy, th, wb);
+      }
     }
     return null;
   }
   switch (b.type) {
     case 'house':
-      const lv = Math.max(1, Math.min(4, b.level | 0));
+      const lv = Math.max(1, Math.min(5, b.level | 0));
       const v = Math.abs((b.variant ?? tileHash(x, y)) | 0) % 16;
       const i = lv * 16 + v;
       blit(ctx, houses[i] || (houses[i] = houseSprite(lv, v)), sx, sy);
@@ -485,7 +849,16 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
         blit(ctx, buoySprite(), sx, sy); return null;
       }
       if (b.kind === 'airport') {
-        if (b.part === 'terminal' || b.part === 'tower' || b.part === 'hangar') blit(ctx, airportObject(b.part, (x + y) | 0), sx, sy);
+        if (b.part === 'terminal' || b.part === 'tower' || b.part === 'hangar') {
+          const isVerti = airportTypeId(b) === 'vertiport';
+          const objPart = isVerti && b.part === 'terminal' ? 'verti_terminal'
+            : isVerti && b.part === 'hangar' ? 'verti_hangar'
+              : b.part;
+          blit(ctx, airportObject(objPart, (x + y) | 0), sx, sy);
+        }
+        if (b.part === 'tower' || b.part === 'helipad' || b.part === 'vertipad') {
+          drawAirportAnimOverlay(ctx, sx, sy, b.part, getLastFxFrame(), getLastEmissiveStrength() ?? 0);
+        }
         return null;
       }
       if (b.kind === 'rail' && b.metro && tile.tunnel) {
@@ -503,15 +876,25 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       if ((b.dx | 0) === 1 && (b.dy | 0) === 1) blit(ctx, hqSprite(b.level | 0), sx, sy - HALF_H);
       return null;
     case 'depot':
-      if (b.kind === 'air') { if (airportTypeId(b) !== 'heliport') blit(ctx, airportObject('hangar', (x + y) | 0), sx, sy); return null; }
+      if (b.kind === 'air') {
+        const at = airportTypeId(b);
+        if (at !== 'heliport') blit(ctx, airportObject(at === 'vertiport' ? 'verti_hangar' : 'hangar', (x + y) | 0), sx, sy);
+        return null;
+      }
       if (b.kind === 'ship') {
         const vdp = vectorShipDepotSprite(b.dir || 4);
         if (vdp) { blit(ctx, vdp, sx, sy); return null; }
         if (packActive() && drawPackShipDepot(ctx, b.dir || 4, sx, sy, waterAt)) return null;
         blit(ctx, shipDepotSprite(), sx, sy); return null;
       }
-      blit(ctx, depotSprite(b.kind === 'road' ? 'road' : 'rail', b.dir || 4), sx, sy);
-      return null;
+      {
+        const dKind = b.kind === 'road' ? 'road' : 'rail';
+        const dDir = b.dir || 4;
+        const vdp = vectorDepotSprite(dKind, dDir);
+        if (vdp) { blit(ctx, vdp, sx, sy); return null; }
+        blit(ctx, depotSprite(dKind, dDir), sx, sy);
+        return null;
+      }
     default:
       return null;
   }
@@ -586,10 +969,16 @@ export function resolveRoadSegmentPose(map, seg) {
     ? Math.min(1, ctr / OVERTAKE_EASE_TICKS, rem / OVERTAKE_EASE_TICKS)
     : 0;
   const laneSlot = v && Number.isInteger(v.lane) ? v.lane : 0;
+  const baseOpt = { overtakeFrac: 0, sideSign: roadSideSign.value, laneSlot };
   const lOpt = { overtakeFrac: otFrac, sideSign: roadSideSign.value, laneSlot };
 
   const turn = junctionTurnPose(map, seg, lOpt, isTram);
   if (turn) {
+    if (!isTram && map && seg.x !== undefined) {
+      const tx = Math.round(turn.rx), ty = Math.round(turn.ry);
+      const tile = tx >= 0 && ty >= 0 && tx < map.width && ty < map.height ? map.tiles[ty * map.width + tx] : null;
+      smoothRoadLaneOffset(map, seg, seg.x, seg.y, roadLaneOffset(tile, baseOpt));
+    }
     seg._rx = turn.rx;
     seg._ry = turn.ry;
     seg._dx = turn.rx - seg.x;
@@ -602,7 +991,7 @@ export function resolveRoadSegmentPose(map, seg) {
   let px = seg.x, py = seg.y;
   const bitAng = angleFromBit(seg.dir);
   let ang = seg.ang !== undefined ? seg.ang : bitAng;
-  if (map && seg.x !== undefined && poseCovered(map, 'road', seg.x, seg.y)) {
+  if (!seg._posed && map && seg.x !== undefined && poseCovered(map, 'road', seg.x, seg.y)) {
     const p = smoothPose(map, 'road', seg.x, seg.y, ang);
     if (p) {
       const w = p.w !== undefined ? p.w : 1;
@@ -618,7 +1007,7 @@ export function resolveRoadSegmentPose(map, seg) {
   const ty = py !== undefined ? Math.round(py) : -1;
   const W = map ? map.width : 0, H = map ? map.height : 0;
   const tile = map && tx >= 0 && ty >= 0 && tx < W && ty < H ? map.tiles[ty * W + tx] : null;
-  let k = isTram ? 0 : roadLaneOffset(tile, lOpt);
+  let targetBaseK = isTram ? 0 : roadLaneOffset(tile, baseOpt);
   if (!isTram && tile && map) {
     // Smoothly interpolate lateral offset across differing adjacent road widths (e.g., 4-lane avenue <-> 2-lane junction)
     const cx = Math.cos(ang), sy = Math.sin(ang);
@@ -629,10 +1018,24 @@ export function resolveRoadSegmentPose(map, seg) {
       if ((nx !== tx || ny !== ty) && nx >= 0 && ny >= 0 && nx < W && ny < H) {
         const nt = map.tiles[ny * W + nx];
         if (nt && nt.road) {
-          const k2 = roadLaneOffset(nt, lOpt);
-          if (Math.abs(k2 - k) > 1e-4) k += (k2 - k) * Math.min(0.5, (Math.abs(sAlong) - 0.30) * 2.5);
+          const k2 = roadLaneOffset(nt, baseOpt);
+          if (Math.abs(k2 - targetBaseK) > 1e-4) targetBaseK += (k2 - targetBaseK) * Math.min(0.5, (Math.abs(sAlong) - 0.30) * 2.5);
         }
       }
+    }
+  }
+  let k = 0;
+  if (!isTram) {
+    const smoothed = smoothRoadLaneOffset(map, seg, px, py, targetBaseK);
+    const smoothBaseK = smoothed.k;
+    if (otFrac > 0) {
+      const passK = roadLaneOffset(tile, { overtakeFrac: 1, sideSign: roadSideSign.value, laneSlot });
+      k = smoothBaseK + (passK - smoothBaseK) * otFrac;
+    } else {
+      k = smoothBaseK;
+    }
+    if (v && (v.speed || 0) > 0.005 && Math.abs(smoothed.deltaK) > 0.0015) {
+      ang += Math.max(-0.18, Math.min(0.18, smoothed.deltaK * 3.0));
     }
   }
   const ldx = -Math.sin(ang) * k, ldy = Math.cos(ang) * k;
@@ -645,20 +1048,270 @@ export function resolveRoadSegmentPose(map, seg) {
   return seg;
 }
 
+/**
+ * Draw a crisp procedural colored service truck for active technicalServices trips.
+ * Roles: snowplow (amber + front blade), garbage (green compactor), firetruck (red + flashing lightbar),
+ * water_tanker / sewage_tanker (sky-blue tank).
+ */
+function drawServiceTripSprite(ctx, sx, sy, trip, frame) {
+  const role = (trip && trip.role) || 'snowplow';
+  const dir = (trip && trip.dir) || 4;
+  const flip = dir === 8 || dir === 1;
+  const reduceMotion = isReduceMotion();
+  const flash = reduceMotion ? true : (((Math.floor((frame || 0) / 6)) & 1) === 0);
+
+  ctx.save();
+  ctx.translate(sx, sy);
+  if (flip) ctx.scale(-1, 1);
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.beginPath();
+  ctx.ellipse(0, 3, 10.5, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Chassis & wheels
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(-8, -1, 16, 3.2);
+  ctx.beginPath();
+  ctx.arc(-5.5, 1.8, 2.1, 0, Math.PI * 2);
+  ctx.arc(5.5, 1.8, 2.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#94a3b8';
+  ctx.beginPath();
+  ctx.arc(-5.5, 1.8, 0.8, 0, Math.PI * 2);
+  ctx.arc(5.5, 1.8, 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (role === 'snowplow') {
+    // Amber municipal plow truck + angled front plow blade
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(-8.5, -7.5, 10.5, 6.5);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(1.5, -10.5, 6, 9.5);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(3.2, -9.2, 3.5, 3.2);
+    // Front angled plow blade
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(8, -6.5);
+    ctx.lineTo(12.2, -4.5);
+    ctx.lineTo(11.6, 2.2);
+    ctx.lineTo(7.8, 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(11.4, 2.2);
+    ctx.lineTo(12.6, 2.2);
+    ctx.stroke();
+    // Amber strobe beacon (steady static indicator under reduceMotion)
+    ctx.fillStyle = reduceMotion ? '#f59e0b' : (flash ? '#fef08a' : '#b45309');
+    ctx.beginPath();
+    ctx.arc(4.2, -11.8, reduceMotion ? 1.7 : (flash ? 2.1 : 1.4), 0, Math.PI * 2);
+    ctx.fill();
+  } else if (role === 'garbage') {
+    // Green municipal compactor truck
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(-9.5, -9.5, 11.5, 8.5);
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(-9.5, -6, 11.5, 2);
+    ctx.strokeStyle = '#dcfce7';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-8.5, -7.5);
+    ctx.lineTo(1, -7.5);
+    ctx.stroke();
+    // Cab
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(2, -10, 5.8, 9);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(2, -4.5, 5.8, 3.5);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(3.6, -8.8, 3.4, 3.2);
+  } else if (role === 'firetruck') {
+    // Red fire engine with white stripe, rooftop ladder, and flashing red/blue lightbar
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-9.5, -8.5, 17.5, 7.5);
+    ctx.fillRect(1.5, -10.5, 6.5, 9.5);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-9.5, -4.8, 17.5, 1.6);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(3.5, -9.2, 3.8, 3.2);
+    // Silver rooftop ladder
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-8.5, -9.8);
+    ctx.lineTo(1.2, -9.8);
+    ctx.stroke();
+    // Flashing red/blue lightbar (steady static lightbar under reduceMotion)
+    ctx.fillStyle = reduceMotion ? '#ef4444' : (flash ? '#ef4444' : '#38bdf8');
+    ctx.fillRect(2.6, -12.3, 2.2, 1.8);
+    ctx.fillStyle = reduceMotion ? '#38bdf8' : (flash ? '#38bdf8' : '#ef4444');
+    ctx.fillRect(4.8, -12.3, 2.2, 1.8);
+    if (!reduceMotion) {
+      if (flash) {
+        ctx.strokeStyle = 'rgba(239,68,68,0.65)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(3.7, -11.4, 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(56,189,248,0.65)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(5.9, -11.4, 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  } else if (role === 'water_tanker' || role === 'sewage_tanker') {
+    // Sky-blue cylindrical water/sewage tanker
+    const isSewage = role === 'sewage_tanker';
+    ctx.fillStyle = isSewage ? '#0284c7' : '#38bdf8';
+    ctx.strokeStyle = '#0369a1';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.ellipse(-3.8, -6.2, 6.2, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Tank bands & top hatch
+    ctx.strokeStyle = isSewage ? '#cbd5e1' : '#e0f2fe';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-6, -9.6); ctx.lineTo(-6, -2.8);
+    ctx.moveTo(-1.8, -9.6); ctx.lineTo(-1.8, -2.8);
+    ctx.stroke();
+    ctx.fillStyle = '#0369a1';
+    ctx.fillRect(-5, -10.8, 2.4, 1.4);
+    // Cab
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(2.2, -10, 5.5, 9);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(3.7, -8.8, 3.2, 3.2);
+  } else {
+    // Generic municipal service truck fallback
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-8, -8, 15.5, 7);
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(3.2, -7.2, 3.2, 2.8);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw a high-contrast dark-backed dual-stroke selection halo under a selected vehicle or ship.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} sx
+ * @param {number} sy
+ * @param {number} [rx=14]
+ * @param {number} [ry=7]
+ */
+export function drawSelectionHalo(ctx, sx, sy, rx = 14, ry = 7) {
+  if (!ctx) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(sx, sy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20, 19, 17, 0.82)';
+  ctx.lineWidth = 3.8;
+  ctx.stroke();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Compute calm deterministic road-vehicle kinetic offsets (render-only, deterministic, no RNG).
+ * Zeroed completely when `reduceMotion` is true.
+ *   - Subtle ICE idle thrum (±0.16px, skipped for EVs and trams).
+ *   - 0.35px forward nose-dip during deceleration.
+ *
+ * @param {any} v vehicle state
+ * @param {any} seg segment record
+ * @param {number} frame render frame counter
+ * @param {boolean} decelerating
+ * @param {boolean} [reduceMotion=false]
+ * @returns {{dx:number, dy:number, thrumDy:number, dipDy:number, isEvOrTram:boolean}}
+ */
+export function computeRoadVehicleMotion(v, seg, frame, decelerating = false, reduceMotion = false) {
+  const part = seg && seg.part;
+  const modelId = String((v && v.modelId) || '');
+  const isEvOrTram = Boolean(
+    part === 'tram'
+    || part === 'trolley'
+    || (v && (v.roadType === 'tram' || v.electric || v.traction === 'electric'))
+    || /(ev|elec|e_bus|e_truck|trolley|hyper|autonomous|cyber|drone)|e_bus|e_truck|electric|ev_/i.test(modelId)
+  );
+  if (reduceMotion) {
+    return { dx: 0, dy: 0, thrumDy: 0, dipDy: 0, isEvOrTram };
+  }
+  const f = Number.isFinite(Number(frame)) ? Number(frame) : 0;
+  const vid = Number(v && v.id) || 0;
+  const broken = Boolean(v && v.state === 'broken');
+  const thrumDy = (isEvOrTram || broken) ? 0 : Math.sin(f * 0.95 + vid * 2.1) * 0.16;
+  const dipDy = decelerating ? 0.35 : 0;
+  return { dx: 0, dy: thrumDy + dipDy, thrumDy, dipDy, isEvOrTram };
+}
+
 export function drawSegment(ctx, seg, sx, sy, selected) {
   const origSeg = seg;
   origSeg._headlight = null;
   const fill = seg.fill !== undefined ? seg.fill : seg.loaded ? 1 : 0;
   const map = getPoseMap();
+  if (seg._dispatchConstruction) {
+    if (!seg._lposed && map && seg.x !== undefined) resolveRoadSegmentPose(map, seg);
+    if (seg._dx !== undefined && seg._dy !== undefined) {
+      sx += (seg._dx - seg._dy) * HALF_W;
+      sy += (seg._dx + seg._dy) * HALF_H;
+    }
+    drawConstructionVehicle(ctx, sx, sy, seg._dispatchConstruction);
+    return;
+  }
+  if (seg._serviceTrip) {
+    if (!seg._lposed && map && seg.x !== undefined) resolveRoadSegmentPose(map, seg);
+    if (seg._dx !== undefined && seg._dy !== undefined) {
+      sx += (seg._dx - seg._dy) * HALF_W;
+      sy += (seg._dx + seg._dy) * HALF_H;
+    }
+    const frame = seg._frame !== undefined ? seg._frame : getLastFxFrame();
+    drawServiceTripSprite(ctx, sx, sy, seg._serviceTrip, frame);
+    return;
+  }
   const kind = seg.part === 'loco' || seg.part === 'wagon' ? 'rail' : 'road';
   if (seg.part === 'ship') { // ships: vector art, else OpenGFX ship sprites when the pack is active, else procedural hull
+    const frame = seg._frame !== undefined ? seg._frame : getLastFxFrame();
+    const rawEm = seg._emissiveStrength !== undefined ? Number(seg._emissiveStrength) : getLastEmissiveStrength();
+    const shipEmissive = (rawEm !== null && Number.isFinite(rawEm)) ? Math.max(0, Math.min(1, rawEm)) : 0;
+    const shipMotion = computeShipMotion(seg._info, seg, frame, isReduceMotion());
+    drawShipAnimOverlay(ctx, sx, sy, seg, shipMotion, frame, shipEmissive, 'under');
+    if (selected) drawSelectionHalo(ctx, sx, sy, 18, 9);
     // player ships: group/type colour (seg._gc) else the chosen company colour (palette.js); rivals keep the hull colours
     const shipCol = seg._gc || (seg._info && seg._info.ownerId == null ? playerVehicleColour() || undefined : undefined);
     const vsh = vectorShipSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol, seg.ang);
-    if (vsh) { blit(ctx, vsh, sx, sy); return; }
-    if (packActive() && drawPackShipSegment(ctx, seg, sx, sy)) return;
-    const ms = shipSegmentSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
-    blit(ctx, ms, sx, sy);
+    const drawHull = (hx, hy) => {
+      if (vsh) { blit(ctx, vsh, hx, hy); return; }
+      if (packActive() && drawPackShipSegment(ctx, seg, hx, hy)) return;
+      const ms = shipSegmentSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
+      blit(ctx, ms, hx, hy);
+    };
+    if (shipMotion.heaveDy !== 0 || shipMotion.rollRad !== 0) {
+      ctx.save();
+      ctx.translate(sx, sy + shipMotion.heaveDy);
+      if (shipMotion.rollRad) ctx.rotate(shipMotion.rollRad);
+      drawHull(0, 0);
+      ctx.restore();
+    } else {
+      drawHull(sx, sy);
+    }
+    drawShipAnimOverlay(ctx, sx, sy + shipMotion.heaveDy, seg, shipMotion, frame, shipEmissive, 'over');
     return;
   }
   if (seg.part === 'bus' || seg.part === 'truck' || seg.part === 'trolley') {
@@ -672,7 +1325,13 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     if (p) {
       const dx = p.x - seg.x, dy = p.y - seg.y;
       sx += (dx - dy) * HALF_W; sy += (dx + dy) * HALF_H;
-      seg = { ...seg, ang: p.angle };
+      let curv = seg._curv || 0;
+      if (kind === 'rail' && p.edge >= 0) {
+        const probe = poseAtArc(map, kind, p.edge, p.s, 1);
+        const fSign = probe && Math.cos(p.angle - probe.angle) < 0 ? -1 : 1;
+        curv = curvatureAtArc(map, kind, p.edge, p.s, fSign);
+      }
+      seg = { ...seg, ang: p.angle, _curv: curv };
     }
   }
   // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
@@ -680,11 +1339,7 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
   const vs = vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic, seg.ang);
   const s = vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
   if (selected) {
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(sx, sy, 14, 7, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    drawSelectionHalo(ctx, sx, sy, 14, 7);
   }
   const isVehicleLightPart = HEADLIGHT_PARTS.has(seg.part) && (!seg.artic || seg.artic === 0);
   let lightBasis = null;
@@ -720,7 +1375,93 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
       origSeg._headlight = { sx, sy, ux, uy, isTrain, isMaglev };
     }
   }
-  if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
+
+  const isRailSeg = seg.part === 'loco' || seg.part === 'wagon' || seg.part === 'railcar';
+  const isRoadAnimSeg = seg.part === 'bus' || seg.part === 'truck' || seg.part === 'tram' || seg.part === 'trolley';
+  const frame = seg._frame !== undefined ? seg._frame : getLastFxFrame();
+  const rm = isReduceMotion();
+  const trainMotion = isRailSeg && seg._info
+    ? computeTrainMotion(seg._info, seg, frame, rm)
+    : null;
+  const roadMotion = isRoadAnimSeg && seg._info
+    ? computeRoadVehicleMotion(seg._info, seg, frame, decelerating, rm)
+    : null;
+  const mx = trainMotion ? trainMotion.dx : (roadMotion ? roadMotion.dx : 0);
+  const my = trainMotion ? (trainMotion.dy + trainMotion.hoverDy) : (roadMotion ? roadMotion.dy : 0);
+  const bankRad = trainMotion ? trainMotion.bankRad : 0;
+
+  // Grounded SE-offset contact shadow on rail/maglev BEFORE vertical hover/sway translation
+  if (isRailSeg) {
+    drawRailContactShadow(ctx, sx, sy, seg, trainMotion);
+  }
+
+  if (origSeg._headlight && trainMotion) {
+    origSeg._headlight.sx = sx + mx;
+    origSeg._headlight.sy = sy + my;
+    origSeg._headlight.isMaglev = trainMotion.isMaglev;
+    origSeg._headlight.traction = trainMotion.traction;
+  }
+
+  if (mx !== 0 || my !== 0 || bankRad !== 0) {
+    ctx.save();
+    ctx.translate(sx + mx, sy + my);
+    if (bankRad) ctx.rotate(bankRad);
+    if (vs || !(packActive() && drawPackSegment(ctx, seg, 0, 0, fill))) blit(ctx, s, 0, 0);
+    ctx.restore();
+  } else {
+    if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
+  }
+
+  // Calm 1.25 Hz warm-amber (#f59e0b) boarding blinkers (loading) & dual-side hazard flashers (broken)
+  if (
+    lightBasis
+    && seg._info
+    && (seg.part === 'bus' || seg.part === 'truck' || seg.part === 'tram')
+    && (!seg.artic || seg.artic === 0)
+  ) {
+    const v = seg._info;
+    const isBoarding = v.state === 'loading';
+    const isBroken = v.state === 'broken';
+    if (isBoarding || isBroken) {
+      // 1.25 Hz at 60 fps = 48-frame period (24 frames on, 24 frames off); steady under reduceMotion
+      const blinkOn = rm ? true : (((Math.floor(frame / 24)) & 1) === 0);
+      if (blinkOn) {
+        const curbSide = roadSideSign.value >= 0 ? 1 : -1;
+        const sides = isBroken ? [-1, 1] : [curbSide];
+        const foreDist = 4.8;
+        const rearDist = -4.6;
+        const sep = 2.0;
+        ctx.save();
+        ctx.fillStyle = '#f59e0b';
+        for (const side of sides) {
+          for (const along of [foreDist, rearDist]) {
+            const bx = sx + mx + lightBasis.ux * along + lightBasis.nx * sep * side;
+            const by = sy + my + lightBasis.uy * along + lightBasis.ny * sep * side - 1.4;
+            if (typeof ctx.arc === 'function') {
+              ctx.beginPath();
+              ctx.arc(bx, by, 1.15, 0, Math.PI * 2);
+              ctx.fill();
+            } else if (typeof ctx.fillRect === 'function') {
+              ctx.fillRect(bx - 1.15, by - 1.15, 2.3, 2.3);
+            }
+          }
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  if (trainMotion && (seg.part === 'loco' || seg.part === 'railcar') && (!seg.artic || seg.artic === 0)) {
+    let elecActive = false;
+    if (map && seg.x !== undefined && seg.y !== undefined) {
+      const tx = Math.round(seg.x), ty = Math.round(seg.y);
+      if (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) {
+        const t = map.tiles[ty * map.width + tx];
+        elecActive = Boolean(t && t.elec);
+      }
+    }
+    drawLocomotiveAnimOverlay(ctx, sx + mx, sy + my, seg, trainMotion, frame, elecActive, isReduceMotion());
+  }
   // Subtle micro brake lights tucked at the rear bumper only when braking/stopped at night
   if (lightBasis && seg._info && (seg._run || seg._info.state === 'running' || seg._info.state === 'loading')) {
     const v = seg._info;

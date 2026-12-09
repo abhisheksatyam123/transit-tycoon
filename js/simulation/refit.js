@@ -3,6 +3,11 @@
  * depotOrderVisit). OpenTTD refit, simplified: the vehicle must be empty and carry one cargo.
  * `partialRefit` (opt-in, default off) lifts the empty-only rule for the player command and refit depot orders:
  * OpenTTD vehicle_cmd.cpp:476-477 keeps same-cargo load up to the new capacity and drops load on a cargo change.
+ *
+ * Stage 4 (Republic Mode / `strictCargoClasses`): enforces physical cargo-class hull specialization so
+ * box vans cannot haul liquids or heavy vehicles, tankers haul liquids, bulk/hopper/dumper hulls haul
+ * aggregates, flatbeds/timber/heavy hulls haul heavy/construction cargos, mixers/bulk hulls haul concrete,
+ * and passenger hulls carry only passengers. Classic mode (`republicMode: false`) remains 100% unchanged.
  */
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { vehiclePrice } from './prices.js';
@@ -16,31 +21,238 @@ export const REFIT_COST_FRACTION = 0.1;
 
 /**
  * Supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS) a freight vehicle of a static cargo class also
- * carries while the `physicalResources` setting is on. Keyed by the static cargo that defines the class:
- * bulk hoppers (COAL / IORE) take bauxite and concrete, flat/steel wagons take aluminium, and goods vans
- * take electronics, vehicles, consumer goods and the liquid utility cargos (water, sewage, fuel). The
- * vehicle catalogue stays unchanged; the extras are derived here so classic games and saves are untouched.
+ * carries while the `physicalResources` setting is on (classic / non-republic mode). Keyed by the static
+ * cargo that defines the class: bulk hoppers (COAL / IORE) take bauxite and concrete, flat/steel wagons
+ * take aluminium, and goods vans take electronics, vehicles, consumer goods and the liquid utility cargos
+ * (water, sewage, fuel). The vehicle catalogue stays unchanged; the extras are derived here so classic games
+ * and saves are untouched.
  */
 export const SUPPLY_CARGO_EXTRAS = Object.freeze({
-  IORE: Object.freeze(['BAUX', 'CONC']),
-  COAL: Object.freeze(['BAUX', 'CONC']),
-  STEL: Object.freeze(['ALUM']),
-  GOOD: Object.freeze(['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']),
+  IORE: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  COAL: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  STON: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  OIL: Object.freeze(['FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']),
+  STEL: Object.freeze(['ALUM', 'BORD', 'BRCK']),
+  WOOD: Object.freeze(['ALUM', 'BORD', 'BRCK']),
+  BMAT: Object.freeze(['CONC', 'BORD', 'BRCK', 'CMNT']),
+  GOOD: Object.freeze(['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']),
 });
 
 /**
- * A copy of `cargos` with the supply-only cargos its classes add (deduplicated, base order first, then
- * extras in a deterministic per-class order). Returns `cargos` itself when there is nothing to add, so a
- * list without a mapped class keeps its exact array identity.
- * @param {string[]} cargos static model cargo ids
- * @returns {string[]}
+ * Physical cargo-class hull specialization table (enforced when `republicMode` or `strictCargoClasses` is on):
+ *  - bulk: COAL, IORE, GRVL, BXT, BAUX, SAND, GRAI, STON, MAIZE, COPPER_ORE -> bulk/dumper/hopper hulls
+ *  - liquid: OIL, OIL_, FUEL, WATR, WATER, SWGE, CHEM, COLA, PLASTIC -> tanker hulls
+ *  - heavy: STEL, ALUM, WOOD, BRCK, PREF, BMAT, VEHI -> flatbed/open/timber/heavy hulls
+ *  - concrete: CONC -> mixer or bulk hulls
+ *  - packaged: FOOD, GOOD, CLTH, ELEC, CGDS, MAIL, PAPR, FRUIT, RUBBER, VALU, DIAMONDS -> covered/box/reefer/van hulls
+ *  - passenger: PASS -> passenger bus/coach/tram/train hulls
  */
-export function supplyCargoExtras(cargos) {
+export const CARGO_HULL_CLASS = Object.freeze({
+  // Bulk / aggregate
+  COAL: 'bulk',
+  IORE: 'bulk',
+  GRVL: 'bulk',
+  CMNT: 'bulk',
+  BXT: 'bulk',
+  BAUX: 'bulk',
+  SAND: 'bulk',
+  GRAI: 'bulk',
+  STON: 'bulk',
+  MAIZE: 'bulk',
+  COPPER_ORE: 'bulk',
+  // Liquid
+  OIL: 'liquid',
+  OIL_: 'liquid',
+  FUEL: 'liquid',
+  BITU: 'liquid',
+  ASPH: 'liquid',
+  WATR: 'liquid',
+  WATER: 'liquid',
+  SWGE: 'liquid',
+  CHEM: 'liquid',
+  COLA: 'liquid',
+  PLASTIC: 'liquid',
+  // Heavy / construction
+  STEL: 'heavy',
+  ALUM: 'heavy',
+  WOOD: 'heavy',
+  BORD: 'heavy',
+  BRCK: 'heavy',
+  PREF: 'heavy',
+  BMAT: 'heavy',
+  VEHI: 'heavy',
+  // Concrete
+  CONC: 'concrete',
+  // Packaged / consumer
+  FOOD: 'packaged',
+  GOOD: 'packaged',
+  CLTH: 'packaged',
+  ELEC: 'packaged',
+  ROBO: 'packaged',
+  CGDS: 'packaged',
+  MAIL: 'packaged',
+  PAPR: 'packaged',
+  FRUIT: 'packaged',
+  RUBBER: 'packaged',
+  VALU: 'packaged',
+  DIAMONDS: 'packaged',
+  // Passengers
+  PASS: 'passenger',
+});
+
+/**
+ * Strict hull-matched supply-only extras used when `republicMode` or `strictCargoClasses` is active:
+ * tankers take liquid utilities (FUEL, WATR, SWGE), flatbeds/timber take ALUM and VEHI, bulk/mixers
+ * take BAUX/CONC, and covered/box vans take only packaged consumer/electronics cargos (ELEC, CGDS).
+ */
+export const STRICT_SUPPLY_CARGO_EXTRAS = Object.freeze({
+  IORE: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  COAL: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  STON: Object.freeze(['BAUX', 'CONC', 'GRVL', 'CMNT']),
+  OIL: Object.freeze(['FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']),
+  OIL_: Object.freeze(['FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']),
+  WATER: Object.freeze(['FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']),
+  STEL: Object.freeze(['ALUM', 'VEHI', 'BORD', 'BRCK']),
+  WOOD: Object.freeze(['ALUM', 'VEHI', 'BORD', 'BRCK']),
+  BMAT: Object.freeze(['CONC', 'BORD', 'BRCK']),
+  GOOD: Object.freeze(['ELEC', 'CGDS', 'CLTH', 'ROBO']),
+  FOOD: Object.freeze(['ELEC', 'CGDS', 'CLTH', 'ROBO']),
+});
+
+/** True when strict physical cargo-class hull matching is active for this game state. */
+export function strictCargoClassesEnabled(state) {
+  if (!state) return false;
+  if (getSetting(state, 'republicMode') === true) return true;
+  return getSetting(state, 'strictCargoClasses') === true;
+}
+
+/**
+ * Determine the set of physical hull classes a vehicle/wagon model provides.
+ * Deterministic and pure; uses explicit `model.hullClasses` / `model.hullClass` if present,
+ * otherwise infers from model kind, id, name, and static base cargos.
+ *
+ * @param {object|string|null} model vehicle/wagon model object or model id
+ * @returns {Set<string>} set of hull classes ('bulk'|'liquid'|'heavy'|'mixer'|'packaged'|'passenger')
+ */
+export function modelHullClasses(model) {
+  const m = typeof model === 'string' ? MODEL_BY_ID[model] : model;
+  const classes = new Set();
+  if (!m || m.kind === 'engine') return classes;
+
+  if (Array.isArray(m.hullClasses) && m.hullClasses.length > 0) {
+    for (const c of m.hullClasses) if (typeof c === 'string') classes.add(c);
+    return classes;
+  }
+  if (typeof m.hullClass === 'string' && m.hullClass) {
+    classes.add(m.hullClass);
+    return classes;
+  }
+
+  const id = String(m.id || '').toLowerCase();
+  const name = String(m.name || '').toLowerCase();
+  const cargos = Array.isArray(m.cargos) ? m.cargos : [];
+
+  // Passenger hulls (buses, trams, coaches, ferries, airliners)
+  if (
+    m.kind === 'bus' ||
+    m.kind === 'tram' ||
+    cargos.includes('PASS') ||
+    /(?:coach|ferry|hydrofoil|_pass$)/.test(id) ||
+    /(?:coach|ferry|passenger|tram|omnibus|\bbus\b)/.test(name)
+  ) {
+    classes.add('passenger');
+  }
+
+  // Concrete mixer hulls
+  if (/(?:mixer|concrete)/.test(id) || /(?:mixer|concrete)/.test(name)) {
+    classes.add('mixer');
+  }
+
+  // Tanker (liquid) hulls
+  if (
+    /(?:tank|water|cola|plastic)/.test(id) ||
+    /(?:tanker|tank wagon)/.test(name) ||
+    cargos.some((c) => CARGO_HULL_CLASS[c] === 'liquid')
+  ) {
+    classes.add('liquid');
+  }
+
+  // Bulk / dumper / hopper hulls
+  const BULK_TRIGGERS = new Set(['COAL', 'IORE', 'GRVL', 'CMNT', 'BXT', 'BAUX', 'SAND', 'STON', 'COPPER_ORE']);
+  if (
+    /(?:hopper|bulk|dumper|tipper|stone|coal|copper|mining)/.test(id) ||
+    /(?:hopper|bulk|dumper|tipper)/.test(name) ||
+    cargos.some((c) => BULK_TRIGGERS.has(c))
+  ) {
+    classes.add('bulk');
+  }
+
+  // Heavy / construction / flatbed / open / timber hulls (exclude mining dumpers whose name starts with "Heavy")
+  const HEAVY_TRIGGERS = new Set(['STEL', 'WOOD', 'BORD', 'ALUM', 'BRCK', 'PREF', 'VEHI']);
+  if (
+    /(?:flat|open|timber|_log$|_steel|trk_heavy)/.test(id) ||
+    /(?:flatbed|flat wagon|timber|steel hauler|heavy hauler|log truck)/.test(name) ||
+    cargos.some((c) => HEAVY_TRIGGERS.has(c))
+  ) {
+    classes.add('heavy');
+  }
+
+  // Covered / box / reefer / van / container hulls
+  if (
+    /(?:box|van|reefer|covered|goods|mail|courier|container|crate|food|panamax|_cargo$)/.test(id) ||
+    /(?:box van|reefer|covered|goods|mail|courier|container|food|cargo ship)/.test(name) ||
+    m.kind === 'aircraft' ||
+    cargos.some((c) => CARGO_HULL_CLASS[c] === 'packaged')
+  ) {
+    classes.add('packaged');
+  }
+
+  // Fallback for any custom/synthetic model whose cargos map cleanly in CARGO_HULL_CLASS
+  if (classes.size === 0) {
+    for (const c of cargos) {
+      const cls = CARGO_HULL_CLASS[c];
+      if (cls === 'concrete') classes.add('mixer');
+      else if (cls) classes.add(cls);
+    }
+  }
+
+  return classes;
+}
+
+/**
+ * Check whether a vehicle/wagon model can carry `cargoId`.
+ * - When `strict` is true (Republic Mode / `strictCargoClasses`): enforces physical cargo-class hull matching
+ *   via `CARGO_HULL_CLASS` and `modelHullClasses`.
+ * - When `strict` is false (classic mode): allows static model cargos plus `SUPPLY_CARGO_EXTRAS`.
+ *
+ * @param {object|string|null} model vehicle/wagon model object or model id
+ * @param {string} cargoId cargo id (e.g. 'COAL', 'FUEL', 'CONC')
+ * @param {boolean} [strict=false] enforce physical hull class matching
+ * @returns {boolean}
+ */
+export function vehicleCanCarryCargo(model, cargoId, strict = false) {
+  const m = typeof model === 'string' ? MODEL_BY_ID[model] : model;
+  if (!m || !cargoId || m.kind === 'engine') return false;
+  const base = Array.isArray(m.cargos) ? m.cargos : [];
+  if (!strict) {
+    return supplyCargoExtras(base).includes(cargoId);
+  }
+  const reqClass = CARGO_HULL_CLASS[cargoId];
+  if (!reqClass) return base.includes(cargoId);
+  const hulls = modelHullClasses(m);
+  if (reqClass === 'concrete') {
+    return hulls.has('mixer') || hulls.has('bulk');
+  }
+  return hulls.has(reqClass);
+}
+
+/** Append supply-only extras from `table` to `cargos` deterministically, preserving identity when unchanged. */
+function appendExtras(cargos, table) {
   if (!Array.isArray(cargos)) return cargos;
   const out = cargos.slice();
   const seen = new Set(out);
   for (const c of cargos) {
-    const extra = SUPPLY_CARGO_EXTRAS[c];
+    const extra = table[c];
     if (!extra) continue;
     for (const e of extra) {
       if (seen.has(e)) continue;
@@ -52,31 +264,49 @@ export function supplyCargoExtras(cargos) {
 }
 
 /**
+ * A copy of `cargos` with the supply-only cargos its classes add (deduplicated, base order first, then
+ * extras in a deterministic per-class order). Returns `cargos` itself when there is nothing to add, so a
+ * list without a mapped class keeps its exact array identity.
+ * @param {string[]} cargos static model cargo ids
+ * @returns {string[]}
+ */
+export function supplyCargoExtras(cargos) {
+  return appendExtras(cargos, SUPPLY_CARGO_EXTRAS);
+}
+
+/**
  * Cargo list a model/vehicle effectively supports. With `state` given and the `physicalResources` setting
- * on, the supply-only cargos of its classes are appended (supplyCargoExtras); otherwise the static list is
- * returned unchanged (same array object), so setting-off games, saves and UI lists are byte-identical.
+ * on (or `republicMode` / `strictCargoClasses`), the supply-only cargos of its classes are appended;
+ * in strict mode only hull-matched extras are added (`STRICT_SUPPLY_CARGO_EXTRAS`). Otherwise the static
+ * list is returned unchanged (same array object), so setting-off games, saves and UI lists are byte-identical.
  * @param {string[]} cargos
  * @param {object|null} state
  * @returns {string[]}
  */
 export function effectiveCargos(cargos, state = null) {
-  if (!cargos || !state || !getSetting(state, 'physicalResources')) return cargos;
-  return supplyCargoExtras(cargos);
+  if (!cargos || !state) return cargos;
+  const strict = strictCargoClassesEnabled(state);
+  const phys = !!getSetting(state, 'physicalResources');
+  if (!phys && !strict) return cargos;
+  return strict ? appendExtras(cargos, STRICT_SUPPLY_CARGO_EXTRAS) : supplyCargoExtras(cargos);
 }
 
 /**
  * Cargo a vehicle may be refitted to: a road vehicle / aircraft model's `cargos`, or a train's wagon model's
  * `cargos` (all wagons of a train carry one cargo). Null when the vehicle has no cargo model. With `state`
- * and `physicalResources` on, the supply-only cargos of the model's classes are included.
+ * and `physicalResources` on, the supply-only cargos of the model's classes are included. Under `republicMode`
+ * or `strictCargoClasses`, the result is filtered to cargos physically compatible with the carrier's hull.
  */
 export function refitCargos(v, state = null) {
   const m = MODEL_BY_ID[v.modelId];
   if (!m) return null;
-  if (m.kind === 'engine') {
-    const w = v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null;
-    return w ? effectiveCargos(w.cargos, state) : [];
-  }
-  return effectiveCargos(m.cargos || [], state);
+  const carrier = m.kind === 'engine'
+    ? (v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null)
+    : m;
+  if (!carrier) return [];
+  const raw = effectiveCargos(carrier.cargos || [], state);
+  if (!strictCargoClassesEnabled(state)) return raw;
+  return raw.filter((cid) => vehicleCanCarryCargo(carrier, cid, true));
 }
 
 /**
@@ -130,6 +360,13 @@ export function refitCore(ctx, v, cargoId, opts = {}) {
   const supported = refitCargos(v, state);
   if (!model || !supported) return { ok: false, error: 'Vehicle cannot be refitted' };
   if (!supported.length) return { ok: false, error: 'Vehicle has no cargo to refit' };
+  const strict = strictCargoClassesEnabled(state);
+  const carrier = model.kind === 'engine'
+    ? (v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null)
+    : model;
+  if (strict && carrier && !vehicleCanCarryCargo(carrier, cargoId, true)) {
+    return { ok: false, error: `Cannot carry ${cargoId}: incompatible hull class` };
+  }
   if (!supported.includes(cargoId)) return { ok: false, error: `Cannot carry ${cargoId}` };
   const partial = opts.partial === true;
   const sameCargo = cargoId === v.cargoId;

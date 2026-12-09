@@ -1,3 +1,4 @@
+import { isEditor } from '../scenarioEditor.js';
 /**
  * Industry record logic. Ported from OpenLoco (MIT), src/World/Industry.cpp
  * (Industry::updateDaily, updateMonthly, isMonthlyProduction{Up,Down,Closing}, updateProducedCargoStats)
@@ -420,6 +421,7 @@ export function pushIndustryHistory(ind, prod, date) {
  * Clamps each target to 0..255. dryRun only validates. By default also updates dailyProduction immediately.
  */
 export function setIndustryProduction(ctx, id, targets, opts = {}) {
+  if (!isEditor(ctx.state)) return { ok: false, error: 'Scenario Editor only' };
   const ind = (ctx.state.industries || []).find((i) => i.id === id);
   if (!ind) return { ok: false, error: 'Unknown industry' };
   const p0 = Math.max(0, Math.min(255, Math.round(Number(targets && targets[0]) || 0)));

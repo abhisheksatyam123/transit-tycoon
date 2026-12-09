@@ -133,7 +133,19 @@ describe('Command Palette (Ctrl+K)', () => {
 
     // 2. Minimap Lenses
     const lensTitles = items.filter((it) => it.category === 'Lens').map((it) => it.title);
-    expect(lensTitles).toEqual(['Map', 'Metro', 'Zones', 'Env']);
+    expect(lensTitles).toEqual([
+      'Map',
+      'Metro',
+      'Zones',
+      'Env',
+      'Util',
+      'Power Grid Lens (Alt+1)',
+      'Water & Sewage Lens (Alt+2)',
+      'Storage Backpressure Lens (Alt+3)',
+      'Workforce Lens (Alt+4)',
+      'Resource Deposits Lens (Alt+5)',
+      'Heating Lens (Alt+6)',
+    ]);
 
     // 3. All CITY_BUILDINGS
     const bldgItems = items.filter((it) => it.category === 'Building');

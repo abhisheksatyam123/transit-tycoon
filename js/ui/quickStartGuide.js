@@ -2,15 +2,49 @@
  * Interactive Quick-Start Onboarding Checklist (pure UI helper).
  * Never mutates simulation state directly except via `app` UI actions.
  *
- * The checklist is a real beginner path for a transport tycoon: lay track, build a stop,
- * build a depot, buy a vehicle, give it orders, earn the first income. Completion is
- * auto-detected from game state (polled by `refresh()` from the main render loop, or
- * called opportunistically after a step click). The Ctrl+K palette step is manual only.
+ * Classic Mode uses the OpenTTD / City Sim transport onboarding path (8 steps).
+ * Republic Mode (`republicMode === true`) branches to a crisp 5-step Realistic Republic
+ * Day-1 Checklist (Border Customs roads, Construction Office, starter housing + utilities,
+ * Deposits Lens & Trade, and City Issues / Utility Lenses).
  */
 import { el, setText } from './dom.js';
 import { quickStartStepSvg, svgBox } from './illustrations.js';
+import { getSetting } from '../simulation/settings.js';
 
 export const QUICK_START_STORAGE_KEY = 'tt.quickStart.v1';
+export const REPUBLIC_QUICK_START_STORAGE_KEY = 'tt.quickStart.republic.v1';
+export const NATION_QUICK_START_STORAGE_KEY = 'tt.quickStart.nation.v1';
+
+const DEPOSIT_EXTRACTOR_IDS = new Set([
+  'iron_mine',
+  'bauxite_mine',
+  'coal_mine',
+  'grain_farm',
+  'gravel_quarry',
+  'oil_pumpjack',
+  'logging_camp',
+]);
+
+const POWER_PLANT_IDS = new Set([
+  'coal_power_plant',
+  'gas_power_plant',
+  'solar_plant',
+  'wind_turbine',
+  'power_plant',
+]);
+
+const WATER_SOURCE_IDS = new Set([
+  'water_pump',
+  'water_tower',
+  'water_well',
+  'sewage_plant',
+]);
+
+const HEATING_PLANT_IDS = new Set([
+  'heating_plant',
+  'district_heating_plant',
+  'heat_exchanger',
+]);
 
 /** True when `st` is a waypoint record (no station role), mirroring simulation/cmdRename.js. */
 function isWaypointRecord(st) {
@@ -66,8 +100,58 @@ function hasPlayerCivicBuilding(state) {
   return list.some((b) => b && b.category === 'civic' && b.cost !== 0);
 }
 
+/** Collect all cityBuildings from state.cityBuildings. */
+function cityBuildingsOf(state) {
+  return state && Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+}
+
+/** True when any city building matches the predicate or ID set. */
+function hasCityBuildingId(state, idSet) {
+  return cityBuildingsOf(state).some((b) => b && idSet.has(b.buildingId));
+}
+
+/** True when Republic starter essentials (housing + power + water + heating) are completed (stage === 3). */
+function hasRepublicStarterUtilities(state) {
+  const list = cityBuildingsOf(state);
+  let hasHousing = false;
+  let hasPower = false;
+  let hasWater = false;
+  let hasHeat = false;
+  for (const b of list) {
+    if (!b || b.stage !== 3) continue;
+    const id = b.buildingId || '';
+    if (b.category === 'residential' || /cottage|apartment|housing|panel_block|tenement/i.test(id)) hasHousing = true;
+    if (POWER_PLANT_IDS.has(id)) hasPower = true;
+    if (WATER_SOURCE_IDS.has(id)) hasWater = true;
+    if (HEATING_PLANT_IDS.has(id)) hasHeat = true;
+  }
+  return hasHousing && hasPower && hasWater && hasHeat;
+}
+
+/** True when Nation Mode is active on the game state. */
+export function isNationQuickStart(game) {
+  return Boolean(game?.state?.nation?.enabled);
+}
+
+/** True when Republic Mode is active on the game state (and not Nation Mode). */
+export function isRepublicQuickStart(game) {
+  return !isNationQuickStart(game) && getSetting(game?.state, 'republicMode') === true;
+}
+
+function nationBuildingsOf(state) {
+  return state && Array.isArray(state.nationBuildings) ? state.nationBuildings : [];
+}
+
+function hasNationBuildingMatching(state, re) {
+  return nationBuildingsOf(state).some((b) => {
+    if (!b) return false;
+    const id = String(b.buildingId || b.type || b.defId || '');
+    return re.test(id) || re.test(String(b.category || ''));
+  });
+}
+
 /**
- * Ordered beginner onboarding steps.
+ * Ordered beginner onboarding steps (Classic Mode).
  * `detect(game)` returns true when the game state already satisfies the step.
  * A step without `detect` (or with `manual: true`) is completed by clicking it.
  * @type {ReadonlyArray<{id:string, label:string, hint:string, manual?:boolean,
@@ -170,7 +254,173 @@ export const QUICK_START_STEPS = Object.freeze([
   }),
 ]);
 
-export const VALID_STEP_IDS = new Set(QUICK_START_STEPS.map((s) => s.id));
+/**
+ * Realistic Republic Day-1 Checklist (shown when `republicMode` is active).
+ * @type {ReadonlyArray<{id:string, label:string, hint:string, svgId?:string, manual?:boolean,
+ *   action:(app:any)=>void, detect?:(game:any)=>boolean}>}
+ */
+export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
+  Object.freeze({
+    id: 'rep_connect_customs',
+    svgId: 'build_track',
+    label: 'Connect East/West Border Customs',
+    hint: 'Chief Planner order: lay 2-lane starter streets from Border Customs — your lifeline for imports and foreign exchange (starter streets build instantly).',
+    action(app) {
+      app?.setTool?.('road');
+    },
+    detect(game) {
+      return hasPlayerTrack(game?.state);
+    },
+  }),
+  Object.freeze({
+    id: 'rep_construction_office',
+    svgId: 'build_depot',
+    label: 'Place your first Construction Office',
+    hint: 'Chief Planner order: commission your brigade hub (auto-completes with starter Excavator & Crane) so citizens can raise every facility.',
+    action(app) {
+      if (app?.tools?.cityBuilding?.setBuilding) {
+        app.tools.cityBuilding.setBuilding('construction_office');
+        app.setTool?.('cityBuilding');
+      } else if (typeof app?.open === 'function') {
+        app.open('buildingCatalog');
+      } else {
+        app?.setTool?.('cityBuilding');
+      }
+    },
+    detect(game) {
+      return hasCityBuildingId(game?.state, new Set(['construction_office']));
+    },
+  }),
+  Object.freeze({
+    id: 'rep_starter_utilities',
+    svgId: 'build_civic',
+    label: 'Build Starter Housing + Power + Water + Heating',
+    hint: 'Chief Planner order: place Starter Housing, Power Plant, Water Pump, and Heating Plant before November frost hits.',
+    action(app) {
+      if (typeof app?.setTool === 'function') app.setTool('cityBuilding');
+      else app?.open?.('buildingCatalog');
+    },
+    detect(game) {
+      return hasRepublicStarterUtilities(game?.state);
+    },
+  }),
+  Object.freeze({
+    id: 'rep_deposits_trade',
+    svgId: 'first_income',
+    label: 'Open Deposits Lens & Set Up Customs Trade',
+    hint: 'Chief Planner order: inspect Deposits Lens (Alt+5) to site Mines, Logging, or Farms and launch border export lines for hard currency.',
+    action(app) {
+      if (app?.renderer) {
+        if (!app.renderer.overlay) app.renderer.overlay = {};
+        app.renderer.overlay.deposits = true;
+      }
+      app?.lensDock?.sync?.();
+      app?.lensDock?.update?.();
+      if (typeof app?.open === 'function') app.open('trade');
+    },
+    detect(game) {
+      return hasCityBuildingId(game?.state, DEPOSIT_EXTRACTOR_IDS) || hasOrderedVehicle(game?.state);
+    },
+  }),
+  Object.freeze({
+    id: 'rep_watch_issues',
+    svgId: 'open_palette',
+    label: 'Watch City Issues & Utility Lenses',
+    hint: 'Chief Planner order: monitor City Issues (G) and Utility Lenses (Alt+1..6) to catch heating deficits, gridlock, and material stalls early.',
+    manual: true,
+    action(app) {
+      app?.open?.('issues');
+    },
+  }),
+]);
+
+/**
+ * Nation Builder Frontier Checklist (shown when `state.nation.enabled === true`).
+ * @type {ReadonlyArray<{id:string, label:string, hint:string, svgId?:string, manual?:boolean,
+ *   action:(app:any)=>void, detect?:(game:any)=>boolean}>}
+ */
+export const NATION_QUICK_START_STEPS = Object.freeze([
+  Object.freeze({
+    id: 'nat_deposits',
+    svgId: 'first_income',
+    label: 'Inspect Resource Deposits (Alt+5)',
+    hint: 'Toggle the Deposits Lens (Alt+5) to locate timber, stone, clay, and ore seams before placing camps.',
+    manual: true,
+    action(app) {
+      if (app?.renderer) {
+        if (!app.renderer.overlay) app.renderer.overlay = {};
+        app.renderer.overlay.deposits = true;
+      }
+      app?.lensDock?.sync?.();
+      app?.lensDock?.update?.();
+    },
+  }),
+  Object.freeze({
+    id: 'nat_extractor',
+    svgId: 'build_track',
+    label: 'Build your first Resource Extractor',
+    hint: 'Place a Timber Camp, Flint Quarry, or Clay Pit to start harvesting raw materials.',
+    action(app) {
+      if (typeof app?.open === 'function') app.open('nationHub');
+      else app?.setTool?.('nationBuild');
+    },
+    detect(game) {
+      return hasNationBuildingMatching(game?.state, /timber_camp|flint_quarry|clay_pit|mine|quarry|derrick|extractor|extraction/i);
+    },
+  }),
+  Object.freeze({
+    id: 'nat_housing',
+    svgId: 'build_civic',
+    label: 'Shelter your Citizens',
+    hint: 'Construct Mudbrick Huts or Housing so your frontier settlement can attract workers.',
+    action(app) {
+      if (typeof app?.open === 'function') app.open('nationHub');
+      else app?.setTool?.('nationBuild');
+    },
+    detect(game) {
+      return hasNationBuildingMatching(game?.state, /mudbrick_huts|housing|apartments|cottage|residential|huts/i);
+    },
+  }),
+  Object.freeze({
+    id: 'nat_research',
+    svgId: 'build_depot',
+    label: 'Establish Research (Elder Circle)',
+    hint: 'Build an Elder Circle or Research Facility to generate Research Points and unlock the Bronze & Iron Age.',
+    action(app) {
+      if (typeof app?.open === 'function') app.open('nationHub');
+    },
+    detect(game) {
+      return hasNationBuildingMatching(game?.state, /elder_circle|elder_hut|scribe_hall|school|university|research/i)
+        || (Array.isArray(game?.state?.nation?.unlocked) && game.state.nation.unlocked.length > 1);
+    },
+  }),
+  Object.freeze({
+    id: 'nat_hub',
+    svgId: 'open_palette',
+    label: 'Open Nation Command Hub',
+    hint: 'Track era progression, national stockpiles, and historical Chronicle milestones in the Nation Hub.',
+    manual: true,
+    action(app) {
+      app?.open?.('nationHub');
+    },
+  }),
+]);
+
+export const VALID_STEP_IDS = new Set([
+  ...QUICK_START_STEPS.map((s) => s.id),
+  ...REPUBLIC_QUICK_START_STEPS.map((s) => s.id),
+  ...NATION_QUICK_START_STEPS.map((s) => s.id),
+]);
+
+/**
+ * Return the active checklist steps for the current game mode.
+ * @param {any} game
+ */
+export function getQuickStartSteps(game) {
+  if (isNationQuickStart(game)) return NATION_QUICK_START_STEPS;
+  if (isRepublicQuickStart(game)) return REPUBLIC_QUICK_START_STEPS;
+  return QUICK_START_STEPS;
+}
 
 /**
  * Return the ids of all steps whose game-state detector currently passes.
@@ -178,8 +428,9 @@ export const VALID_STEP_IDS = new Set(QUICK_START_STEPS.map((s) => s.id));
  * @returns {string[]}
  */
 export function detectCompletedSteps(game) {
+  const steps = getQuickStartSteps(game);
   const out = [];
-  for (const step of QUICK_START_STEPS) {
+  for (const step of steps) {
     if (typeof step.detect !== 'function') continue;
     try {
       if (step.detect(game)) out.push(step.id);
@@ -190,17 +441,17 @@ export function detectCompletedSteps(game) {
   return out;
 }
 
-function readPersistedState() {
+function readPersistedState(storageKey, validIds) {
   try {
     const ls = typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
     if (!ls || typeof ls.getItem !== 'function') {
       return { completed: [], dismissed: false };
     }
-    const raw = ls.getItem(QUICK_START_STORAGE_KEY);
+    const raw = ls.getItem(storageKey);
     if (!raw) return { completed: [], dismissed: false };
     const parsed = JSON.parse(raw);
     const completed = Array.isArray(parsed?.completed)
-      ? Array.from(new Set(parsed.completed.filter((id) => typeof id === 'string' && VALID_STEP_IDS.has(id))))
+      ? Array.from(new Set(parsed.completed.filter((id) => typeof id === 'string' && validIds.has(id))))
       : [];
     const dismissed = Boolean(parsed?.dismissed);
     return { completed, dismissed };
@@ -209,12 +460,12 @@ function readPersistedState() {
   }
 }
 
-function writePersistedState(completedSet, dismissed) {
+function writePersistedState(storageKey, completedSet, dismissed) {
   try {
     const ls = typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
     if (!ls || typeof ls.setItem !== 'function') return;
     ls.setItem(
-      QUICK_START_STORAGE_KEY,
+      storageKey,
       JSON.stringify({
         completed: Array.from(completedSet),
         dismissed: Boolean(dismissed),
@@ -239,22 +490,58 @@ function writePersistedState(completedSet, dismissed) {
  *   destroy: () => void,
  * }}
  */
+function modeConfigFor(game) {
+  if (isNationQuickStart(game)) {
+    return {
+      mode: 'nation',
+      steps: NATION_QUICK_START_STEPS,
+      storageKey: NATION_QUICK_START_STORAGE_KEY,
+      title: 'Nation Start',
+      ariaLabel: 'Nation Frontier Checklist',
+      doneBadge: 'Nation Start ✓',
+    };
+  }
+  if (isRepublicQuickStart(game)) {
+    return {
+      mode: 'republic',
+      steps: REPUBLIC_QUICK_START_STEPS,
+      storageKey: REPUBLIC_QUICK_START_STORAGE_KEY,
+      title: 'Republic Day-1',
+      ariaLabel: 'Republic Day-1 Checklist',
+      doneBadge: 'Republic Day-1 ✓',
+    };
+  }
+  return {
+    mode: 'classic',
+    steps: QUICK_START_STEPS,
+    storageKey: QUICK_START_STORAGE_KEY,
+    title: 'Quick Start',
+    ariaLabel: 'Quick-Start Guide',
+    doneBadge: 'Quick Start ✓',
+  };
+}
+
 export function createQuickStartGuide(app, hostEl = null) {
-  const initial = readPersistedState();
+  let cfg = modeConfigFor(app?.game);
+  let activeMode = cfg.mode;
+  let activeSteps = cfg.steps;
+  let activeKey = cfg.storageKey;
+  let activeValidIds = new Set(activeSteps.map((s) => s.id));
+
+  const initial = readPersistedState(activeKey, activeValidIds);
   /** @type {Set<string>} */
   const completedSet = new Set(initial.completed);
   let dismissed = initial.dismissed;
-  // Phones: the expanded 7-step card would cover most of the map, so start as a compact
-  // "Quick Start 0/7" pill (tap to expand). Desktop/tablet keep the card open.
+  // Phones: the expanded card would cover most of the map, so start as a compact pill (tap to expand).
   const smallScreen = typeof globalThis.matchMedia === 'function'
     && globalThis.matchMedia('(max-width: 640px)').matches;
-  let collapsed = completedSet.size === QUICK_START_STEPS.length
-    || (smallScreen && completedSet.size < QUICK_START_STEPS.length);
+  let collapsed = completedSet.size === activeSteps.length
+    || (smallScreen && completedSet.size < activeSteps.length);
   let lastDetectAt = 0;
   const DETECT_INTERVAL_MS = 400;
 
-  const badgeEl = el('span.qs-badge.mono', { text: `0 / ${QUICK_START_STEPS.length}` });
-  const titleEl = el('span.qs-title', { text: 'Quick Start' });
+  const badgeEl = el('span.qs-badge.mono', { text: `0 / ${activeSteps.length}` });
+  const titleEl = el('span.qs-title', { text: cfg.title });
   const titleRow = el('div.qs-title-row', null, titleEl, badgeEl);
 
   const toggleBtn = el('button.qs-btn.qs-toggle', {
@@ -286,7 +573,7 @@ export function createQuickStartGuide(app, hostEl = null) {
     {
       role: 'progressbar',
       'aria-valuemin': '0',
-      'aria-valuemax': String(QUICK_START_STEPS.length),
+      'aria-valuemax': String(activeSteps.length),
       'aria-valuenow': '0',
     },
     progressFillEl,
@@ -296,59 +583,90 @@ export function createQuickStartGuide(app, hostEl = null) {
   const stepRows = new Map();
   const listEl = el('div.qs-list', { role: 'list' });
 
-  for (const step of QUICK_START_STEPS) {
-    const checkEl = el('span.qs-check', { 'aria-hidden': 'true', text: '○' });
-    const thumbEl = svgBox('qs-thumb', quickStartStepSvg(step.id));
-    const labelEl = el('span.qs-label', { text: step.label });
-    const hintEl = el('span.qs-hint', { text: step.hint });
-    const textEl = el('span.qs-text', null, labelEl, hintEl);
-    const btn = el(
-      'button.qs-step',
-      {
-        type: 'button',
-        role: 'listitem',
-        dataset: { stepId: step.id },
-        'aria-pressed': 'false',
-        onclick: () => {
-          try {
-            step.action(app);
-          } catch {
-            // Keep UI responsive even if an optional app hook throws.
-          }
-          if (step.manual) markStep(step.id);
-          // Detectors run on the next tick anyway; update immediately so a click that does
-          // complete the goal (e.g. a window that mutates state) shows up right away.
-          refresh(true);
+  function buildStepRows() {
+    stepRows.clear();
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    for (const step of activeSteps) {
+      const checkEl = el('span.qs-check', { 'aria-hidden': 'true', text: '○' });
+      const thumbEl = svgBox('qs-thumb', quickStartStepSvg(step.svgId || step.id));
+      const labelEl = el('span.qs-label', { text: step.label });
+      const hintEl = el('span.qs-hint', { text: step.hint });
+      const textEl = el('span.qs-text', null, labelEl, hintEl);
+      const btn = el(
+        'button.qs-step',
+        {
+          type: 'button',
+          role: 'listitem',
+          dataset: { stepId: step.id },
+          'aria-pressed': 'false',
+          onclick: () => {
+            try {
+              step.action(app);
+            } catch {
+              // Keep UI responsive even if an optional app hook throws.
+            }
+            if (step.manual) markStep(step.id);
+            // Detectors run on the next tick anyway; update immediately so a click that does
+            // complete the goal (e.g. a window that mutates state) shows up right away.
+            refresh(true);
+          },
         },
-      },
-      checkEl,
-      ...(thumbEl ? [thumbEl] : []),
-      textEl,
-    );
-    stepRows.set(step.id, { btn, check: checkEl, label: labelEl, hint: hintEl });
-    listEl.appendChild(btn);
+        checkEl,
+        ...(thumbEl ? [thumbEl] : []),
+        textEl,
+      );
+      stepRows.set(step.id, { btn, check: checkEl, label: labelEl, hint: hintEl });
+      listEl.appendChild(btn);
+    }
+    if (typeof progressBarEl.setAttribute === 'function') {
+      progressBarEl.setAttribute('aria-valuemax', String(activeSteps.length));
+    }
   }
+
+  buildStepRows();
 
   const bodyEl = el('div.qs-body', null, listEl);
   const root = el(
     'div.qs-guide',
     {
       role: 'region',
-      'aria-label': 'Quick-Start Guide',
+      'aria-label': cfg.ariaLabel,
     },
     headerEl,
     progressBarEl,
     bodyEl,
   );
 
+  function syncModeIfChanged() {
+    const nextCfg = modeConfigFor(app?.game);
+    if (nextCfg.mode === activeMode) return false;
+    cfg = nextCfg;
+    activeMode = cfg.mode;
+    activeSteps = cfg.steps;
+    activeKey = cfg.storageKey;
+    activeValidIds = new Set(activeSteps.map((s) => s.id));
+    const saved = readPersistedState(activeKey, activeValidIds);
+    completedSet.clear();
+    for (const id of saved.completed) completedSet.add(id);
+    dismissed = saved.dismissed;
+    collapsed = completedSet.size === activeSteps.length
+      || (smallScreen && completedSet.size < activeSteps.length);
+    setText(titleEl, cfg.title);
+    if (typeof root.setAttribute === 'function') {
+      root.setAttribute('aria-label', cfg.ariaLabel);
+    }
+    buildStepRows();
+    return true;
+  }
+
   function render() {
-    const total = QUICK_START_STEPS.length;
+    const total = activeSteps.length;
     const count = completedSet.size;
     const isComplete = total > 0 && count === total;
     const pct = total > 0 ? Math.round((count / total) * 100) : 0;
 
     titleEl.style.display = isComplete ? 'none' : '';
-    setText(badgeEl, isComplete ? 'Quick Start ✓' : `${count} / ${total}`);
+    setText(badgeEl, isComplete ? cfg.doneBadge : `${count} / ${total}`);
     progressFillEl.style.width = `${pct}%`;
     if (typeof progressBarEl.setAttribute === 'function') {
       progressBarEl.setAttribute('aria-valuenow', String(count));
@@ -366,7 +684,7 @@ export function createQuickStartGuide(app, hostEl = null) {
       toggleBtn.setAttribute('title', collapsed ? 'Expand quick-start checklist' : 'Collapse quick-start checklist');
     }
 
-    for (const step of QUICK_START_STEPS) {
+    for (const step of activeSteps) {
       const row = stepRows.get(step.id);
       if (!row) continue;
       const done = completedSet.has(step.id);
@@ -379,13 +697,13 @@ export function createQuickStartGuide(app, hostEl = null) {
   }
 
   function markStep(id) {
-    if (!VALID_STEP_IDS.has(id)) return false;
+    if (!activeValidIds.has(id)) return false;
     if (!completedSet.has(id)) {
       completedSet.add(id);
-      if (completedSet.size === QUICK_START_STEPS.length) {
+      if (completedSet.size === activeSteps.length) {
         collapsed = true;
       }
-      writePersistedState(completedSet, dismissed);
+      writePersistedState(activeKey, completedSet, dismissed);
       render();
     }
     return true;
@@ -399,27 +717,28 @@ export function createQuickStartGuide(app, hostEl = null) {
   function refresh(force = false) {
     const game = app?.game;
     if (!game || !game.state) return;
+    const modeChanged = syncModeIfChanged();
     const now = Date.now();
-    if (!force && now - lastDetectAt < DETECT_INTERVAL_MS) return;
+    if (!force && !modeChanged && now - lastDetectAt < DETECT_INTERVAL_MS) return;
     lastDetectAt = now;
     const detected = detectCompletedSteps(game);
     let added = false;
     for (const id of detected) {
-      if (!completedSet.has(id)) {
+      if (activeValidIds.has(id) && !completedSet.has(id)) {
         completedSet.add(id);
         added = true;
       }
     }
-    if (added) {
-      if (completedSet.size === QUICK_START_STEPS.length) collapsed = true;
-      writePersistedState(completedSet, dismissed);
+    if (added || modeChanged) {
+      if (completedSet.size === activeSteps.length) collapsed = true;
+      if (added) writePersistedState(activeKey, completedSet, dismissed);
       render();
     }
   }
 
   function dismiss() {
     dismissed = true;
-    writePersistedState(completedSet, dismissed);
+    writePersistedState(activeKey, completedSet, dismissed);
     render();
   }
 
@@ -427,12 +746,12 @@ export function createQuickStartGuide(app, hostEl = null) {
     completedSet.clear();
     dismissed = false;
     collapsed = false;
-    writePersistedState(completedSet, dismissed);
+    writePersistedState(activeKey, completedSet, dismissed);
     render();
   }
 
   function getProgress() {
-    const total = QUICK_START_STEPS.length;
+    const total = activeSteps.length;
     const count = completedSet.size;
     return {
       completed: Array.from(completedSet),

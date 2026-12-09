@@ -151,17 +151,32 @@ function resolveFootprint(opts, buildingId) {
   return def;
 }
 
-/** Draw a full `[fw, fh]` isometric industrial/modern foundation plinth. */
+/** Draw a full `[fw, fh]` isometric industrial/modern foundation plinth with crisp curb trim. */
 function drawFootprintPlinth(ctx, sx, sy, s, fw, fh) {
   if (fw <= 1 && fh <= 1) return;
   const halfU = fw * 15;
   const halfV = fh * 15;
-  drawGroundShadow(ctx, sx, sy, s, -halfU, -halfV, halfU * 2, halfV * 2, 0.8);
+  drawGroundShadow(ctx, sx, sy, s, -halfU, -halfV, halfU * 2, halfV * 2, 1.4);
   drawIsoBox(ctx, sx, sy, s, -halfU, -halfV, halfU * 2, halfV * 2, 0, 2.4, {
     top: PALETTE.concreteDark,
     left: PALETTE.weatheredSteelDark,
     right: PALETTE.castIronLight,
   });
+  // Inset architectural apron expansion-joint border
+  const inset = 1.6;
+  const pt = (u, v) => isoPt(sx, sy, u, v, 2.45, s);
+  drawPoly(
+    ctx,
+    [
+      pt(-halfU + inset, -halfV + inset),
+      pt(halfU - inset, -halfV + inset),
+      pt(halfU - inset, halfV - inset),
+      pt(-halfU + inset, halfV - inset),
+    ],
+    null,
+    PALETTE.concreteLight,
+    0.55 * s,
+  );
 }
 
 /**
@@ -283,6 +298,21 @@ function drawIsoCylinder(ctx, sx, sy, s, cu, cv, r, z0, dz, bodyColor, shadeColo
   ctx.closePath();
   ctx.fillStyle = shadeColor;
   ctx.fill();
+
+  // Sunlit left-front cylindrical specular highlight band
+  if (dz >= 4 && r >= 2.2) {
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.beginPath();
+    ctx.moveTo(top.x - rx * 0.62, top.y + ry * 0.64);
+    ctx.lineTo(bot.x - rx * 0.62, bot.y + ry * 0.64);
+    ctx.lineTo(bot.x - rx * 0.32, bot.y + ry * 0.88);
+    ctx.lineTo(top.x - rx * 0.32, top.y + ry * 0.88);
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.warmCream;
+    ctx.fill();
+    ctx.restore();
+  }
 
   if (stroke) {
     ctx.beginPath();
@@ -473,14 +503,28 @@ function drawWindowGrid(ctx, sx, sy, s, face, u0, v0, du, dv, z0, dz, cols, rows
         const stepU = du / cols;
         const ua = u0 + c * stepU + stepU * padH;
         const ub = u0 + (c + 1) * stepU - stepU * padH;
+        const um = (ua + ub) * 0.5;
         const vv = v0 + dv + 0.05;
-        drawPoly(ctx, [p(ua, vv, zb), p(ub, vv, zb), p(ub, vv, zt), p(ua, vv, zt)], fill, null);
+        drawPoly(ctx, [p(ua, vv, zb), p(ub, vv, zb), p(ub, vv, zt), p(ua, vv, zt)], fill, PALETTE.castIron, 0.45 * s);
+        // Recessed lintel shadow & projecting bottom sill
+        drawLine(ctx, p(ua, vv, zt - 0.25), p(ub, vv, zt - 0.25), PALETTE.castIron, 0.65 * s);
+        drawLine(ctx, p(ua - 0.15, vv, zb - 0.2), p(ub + 0.15, vv, zb - 0.2), PALETTE.concreteLight, 0.85 * s);
+        if (stepZ >= 3.4) {
+          drawLine(ctx, p(um, vv, zb), p(um, vv, zt), PALETTE.weatheredSteelDark, 0.45 * s);
+        }
       } else {
         const stepV = dv / cols;
         const va = v0 + c * stepV + stepV * padH;
         const vb = v0 + (c + 1) * stepV - stepV * padH;
+        const vm = (va + vb) * 0.5;
         const uu = u0 + du + 0.05;
-        drawPoly(ctx, [p(uu, va, zb), p(uu, vb, zb), p(uu, vb, zt), p(uu, va, zt)], fill, null);
+        drawPoly(ctx, [p(uu, va, zb), p(uu, vb, zb), p(uu, vb, zt), p(uu, va, zt)], fill, PALETTE.castIron, 0.45 * s);
+        // Recessed lintel shadow & projecting bottom sill
+        drawLine(ctx, p(uu, va, zt - 0.25), p(uu, vb, zt - 0.25), PALETTE.castIron, 0.65 * s);
+        drawLine(ctx, p(uu, va - 0.15, zb - 0.2), p(uu, vb + 0.15, zb - 0.2), PALETTE.concreteDark, 0.85 * s);
+        if (stepZ >= 3.4) {
+          drawLine(ctx, p(uu, vm, zb), p(uu, vm, zt), PALETTE.castIronLight, 0.45 * s);
+        }
       }
     }
   }
@@ -532,6 +576,146 @@ function drawTelemetryDish(ctx, sx, sy, s, cu, cv, zBase, tick, dishRadius = 5.2
   ctx.arc(hornTip.x, hornTip.y, 1.3 * s, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.signalGreen;
   ctx.fill();
+}
+
+/** Draw a modern recessed lobby doorway with entrance steps and cantilevered canopy. */
+function drawEntranceCanopy(ctx, sx, sy, s, face, u0, v0, du, dv, z0, span, doorH, canopyColor = PALETTE.weatheredSteel) {
+  const p = (u, v, z) => isoPt(sx, sy, u, v, z, s);
+  if (face === 'left') {
+    const um = u0 + du * 0.5;
+    const ua = um - span * 0.5;
+    const ub = um + span * 0.5;
+    const vv = v0 + dv;
+    // Projecting entrance steps
+    drawIsoBox(ctx, sx, sy, s, ua - 0.8, vv, span + 1.6, 2.4, z0, 0.7, {
+      top: PALETTE.concreteLight,
+      left: PALETTE.concretePrefab,
+      right: PALETTE.concreteDark,
+    });
+    // Recessed dark glazed lobby portal
+    drawPoly(ctx, [p(ua, vv + 0.08, z0 + 0.7), p(ub, vv + 0.08, z0 + 0.7), p(ub, vv + 0.08, z0 + doorH), p(ua, vv + 0.08, z0 + doorH)], PALETTE.glassSlateDark, PALETTE.castIron, 0.7 * s);
+    drawLine(ctx, p(um, vv + 0.1, z0 + 0.7), p(um, vv + 0.1, z0 + doorH), PALETTE.warmCream, 0.65 * s);
+    // Cantilevered canopy slab
+    drawIsoBox(ctx, sx, sy, s, ua - 1.2, vv, span + 2.4, 3.2, z0 + doorH, 1.0, {
+      top: PALETTE.weatheredSteelLight,
+      left: canopyColor,
+      right: PALETTE.weatheredSteelDark,
+    });
+  } else {
+    const vm = v0 + dv * 0.5;
+    const va = vm - span * 0.5;
+    const vb = vm + span * 0.5;
+    const uu = u0 + du;
+    drawIsoBox(ctx, sx, sy, s, uu, va - 0.8, 2.4, span + 1.6, z0, 0.7, {
+      top: PALETTE.concreteLight,
+      left: PALETTE.concretePrefab,
+      right: PALETTE.concreteDark,
+    });
+    drawPoly(ctx, [p(uu + 0.08, va, z0 + 0.7), p(uu + 0.08, vb, z0 + 0.7), p(uu + 0.08, vb, z0 + doorH), p(uu + 0.08, va, z0 + doorH)], PALETTE.glassSlateDark, PALETTE.castIron, 0.7 * s);
+    drawLine(ctx, p(uu + 0.1, vm, z0 + 0.7), p(uu + 0.1, vm, z0 + doorH), PALETTE.warmCream, 0.65 * s);
+    drawIsoBox(ctx, sx, sy, s, uu, va - 1.2, 3.2, span + 2.4, z0 + doorH, 1.0, {
+      top: PALETTE.weatheredSteelLight,
+      left: canopyColor,
+      right: PALETTE.weatheredSteelDark,
+    });
+  }
+}
+
+/** Draw a detailed rooftop mechanical HVAC chiller unit with louvered vents and fan grilles. */
+function drawRooftopHVAC(ctx, sx, sy, s, u, v, z, du = 7, dv = 5.5, dz = 3.2) {
+  const p = (uu, vv, zz) => isoPt(sx, sy, uu, vv, zz, s);
+  drawIsoBox(ctx, sx, sy, s, u, v, du, dv, z, dz, {
+    top: PALETTE.weatheredSteelLight,
+    left: PALETTE.weatheredSteel,
+    right: PALETTE.weatheredSteelDark,
+  });
+  // Louvered intake grille lines on front face
+  for (let i = 1; i <= 2; i++) {
+    const zz = z + (dz * i) / 3;
+    drawLine(ctx, p(u + 0.8, v + dv + 0.06, zz), p(u + du - 0.8, v + dv + 0.06, zz), PALETTE.castIron, 0.55 * s);
+  }
+  // Twin rooftop exhaust fan rings
+  for (const frac of [0.3, 0.7]) {
+    const fc = p(u + du * frac, v + dv * 0.5, z + dz + 0.08);
+    ctx.beginPath();
+    ctx.ellipse(fc.x, fc.y, Math.min(du, dv) * 0.24 * s, Math.min(du, dv) * 0.12 * s, 0, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.castIronLight;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.castIron;
+    ctx.lineWidth = 0.55 * s;
+    ctx.stroke();
+  }
+}
+
+/** Draw a tilted photovoltaic rooftop solar panel array with aluminum frames and cell grid lines. */
+function drawRooftopSolarArray(ctx, sx, sy, s, u0, v0, z, cols = 3, rows = 2, pw = 4.2, pd = 3.2) {
+  const p = (u, v, zz) => isoPt(sx, sy, u, v, zz, s);
+  const gapU = 1.0;
+  const gapV = 1.2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const ua = u0 + c * (pw + gapU);
+      const va = v0 + r * (pd + gapV);
+      const tiltZ = 1.4;
+      // Support rack leg
+      drawLine(ctx, p(ua + pw * 0.5, va, z), p(ua + pw * 0.5, va, z + tiltZ), PALETTE.weatheredSteelDark, 0.7 * s);
+      // Angled dark slate-blue PV panel
+      drawPoly(
+        ctx,
+        [p(ua, va, z + tiltZ), p(ua + pw, va, z + tiltZ), p(ua + pw, va + pd, z + 0.3), p(ua, va + pd, z + 0.3)],
+        PALETTE.glassSlateDark,
+        PALETTE.concreteLight,
+        0.6 * s,
+      );
+      // Cell grid divider line
+      drawLine(ctx, p(ua + pw * 0.5, va, z + tiltZ), p(ua + pw * 0.5, va + pd, z + 0.3), PALETTE.glassSlateLight, 0.45 * s);
+    }
+  }
+}
+
+/** Draw a vertical stack of projecting isometric balconies with guardrails on a facade. */
+function drawBalconyStack(ctx, sx, sy, s, face, uStart, vStart, span, zStart, floors, floorStep, depth = 2.2) {
+  const p = (u, v, z) => isoPt(sx, sy, u, v, z, s);
+  for (let f = 0; f < floors; f++) {
+    const zb = zStart + f * floorStep;
+    if (face === 'left') {
+      // Concrete balcony slab
+      drawIsoBox(ctx, sx, sy, s, uStart, vStart, span, depth, zb, 0.75, {
+        top: PALETTE.concreteLight,
+        left: PALETTE.concretePrefab,
+        right: PALETTE.concreteDark,
+      });
+      // Translucent glass/steel guardrail
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      drawPoly(
+        ctx,
+        [p(uStart, vStart + depth, zb + 0.75), p(uStart + span, vStart + depth, zb + 0.75), p(uStart + span, vStart + depth, zb + 2.3), p(uStart, vStart + depth, zb + 2.3)],
+        PALETTE.glassSlateLight,
+        PALETTE.castIron,
+        0.5 * s,
+      );
+      ctx.restore();
+      drawLine(ctx, p(uStart, vStart + depth, zb + 2.3), p(uStart + span, vStart + depth, zb + 2.3), PALETTE.warmCream, 0.6 * s);
+    } else {
+      drawIsoBox(ctx, sx, sy, s, uStart, vStart, depth, span, zb, 0.75, {
+        top: PALETTE.concreteLight,
+        left: PALETTE.concretePrefab,
+        right: PALETTE.concreteDark,
+      });
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      drawPoly(
+        ctx,
+        [p(uStart + depth, vStart, zb + 0.75), p(uStart + depth, vStart + span, zb + 0.75), p(uStart + depth, vStart + span, zb + 2.3), p(uStart + depth, vStart, zb + 2.3)],
+        PALETTE.glassSlate,
+        PALETTE.castIron,
+        0.5 * s,
+      );
+      ctx.restore();
+      drawLine(ctx, p(uStart + depth, vStart, zb + 2.3), p(uStart + depth, vStart + span, zb + 2.3), PALETTE.concreteLight, 0.6 * s);
+    }
+  }
 }
 
 // ============================================================================
@@ -625,9 +809,11 @@ function drawBrickApartments(ctx, sx, sy, tick, s) {
     right: PALETTE.castIron,
   });
 
-  // Lit & unlit tenement window grids
-  drawWindowGrid(ctx, sx, sy, s, 'left', -18, -10, 36, 20, 4.5, 20, 6, 4, tick, 11);
+  // Lit & unlit tenement window grids + recessed entrance canopy & steps
+  drawWindowGrid(ctx, sx, sy, s, 'left', -18, -10, 36, 20, 6.2, 18.3, 6, 3, tick, 11);
   drawWindowGrid(ctx, sx, sy, s, 'right', -19, -9, 38, 18, 4.5, 20, 3, 4, tick, 23);
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -19, -10, 38, 20, 2.5, 6.5, 4.6, PALETTE.redBrickDark);
+  drawRooftopHVAC(ctx, sx, sy, s, -3, -3, 28.6, 5.5, 4.2, 2.4);
 
   // Twin rooftop brick chimneys with gentle coal-hearth smoke
   drawIsoBox(ctx, sx, sy, s, -12, -4, 4, 4, 28.5, 5.5, {
@@ -693,6 +879,9 @@ function drawTechnicalUniversity(ctx, sx, sy, tick, s) {
   drawIsoCylinder(ctx, sx, sy, s, -11, -11, 7.2, 18.5, 6.5, PALETTE.warmCream, PALETTE.concreteDark, PALETTE.concreteLight);
   drawIsoDome(ctx, sx, sy, s, -11, -11, 7.2, 25, 11, PALETTE.glassSlate, PALETTE.glassSlateLight, PALETTE.timetableBrass);
 
+  // Grand campus entrance canopy facing quad + rooftop HVAC
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -8, -20, 28, 12, 2.5, 7.2, 5.2, PALETTE.glassSlate);
+  drawRooftopHVAC(ctx, sx, sy, s, 1, -17, 19.6, 6.5, 5.0, 2.6);
   // Rotating brass anemometer / telemetry dish on observatory flank
   drawTelemetryDish(ctx, sx, sy, s, 12, -14, 19.6, tick, 4.0);
 }
@@ -955,8 +1144,16 @@ function drawPrefabPanelBlock(ctx, sx, sy, tick, s) {
   }
 
   // Lit apartment window grids
-  drawWindowGrid(ctx, sx, sy, s, 'left', -17, -13, 34, 21, 4.2, 29, 6, 5, tick, 31);
+  drawWindowGrid(ctx, sx, sy, s, 'left', -17, -13, 34, 21, 6.2, 27, 6, 4, tick, 31);
   drawWindowGrid(ctx, sx, sy, s, 'right', -18, -12, 36, 19, 4.2, 29, 3, 5, tick, 47);
+
+  // Projecting precast concrete balcony stacks & ground-floor entrance canopy
+  drawBalconyStack(ctx, sx, sy, s, 'left', -14, 8, 8.5, 8.8, 4, 6.6, 2.1);
+  drawBalconyStack(ctx, sx, sy, s, 'left', 5.5, 8, 8.5, 8.8, 4, 6.6, 2.1);
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -18, -13, 36, 21, 2.2, 7.5, 4.8, PALETTE.weatheredSteel);
+
+  // Rooftop HVAC chiller alongside elevator penthouse & aerial mast
+  drawRooftopHVAC(ctx, sx, sy, s, 8, -9, 35.2, 6.8, 5.2, 2.8);
 
   // Rooftop elevator penthouse & aerial mast
   drawIsoBox(ctx, sx, sy, s, -6, -7, 12, 10, 35.2, 4.8, {
@@ -1011,6 +1208,9 @@ function drawResearchInstitute(ctx, sx, sy, tick, s) {
   drawIsoCylinder(ctx, sx, sy, s, -9, -10, 6.2, 19.4, 3.2, PALETTE.glassSlate, PALETTE.glassSlateDark, PALETTE.warmCream);
   drawIsoDome(ctx, sx, sy, s, -9, -10, 6.2, 22.6, 8.5, PALETTE.warmCream, PALETTE.concreteLight, PALETTE.glassSlate);
 
+  // Cantilevered glass entrance canopy & rooftop photovoltaic solar array
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -19, -19, 38, 17, 2.4, 8.0, 4.8, PALETTE.glassSlate);
+  drawRooftopSolarArray(ctx, sx, sy, s, 6, 1, 15.4, 2, 3, 4.8, 3.6);
   // Rotating rooftop radar/telemetry dish (tick * 0.08)
   drawTelemetryDish(ctx, sx, sy, s, 11, -10, 19.4, tick, 5.4);
 }
@@ -1149,13 +1349,16 @@ function drawModernHighrise(ctx, sx, sy, tick, s) {
     right: PALETTE.signalGreenDark,
   }, null);
 
-  // Secondary lower glass wing
+  // Secondary lower glass wing with sky-balconies & rooftop solar/HVAC
   drawIsoBox(ctx, sx, sy, s, -17, -15, 16, 23, 3.5, 31, {
     top: PALETTE.weatheredSteelLight,
     left: PALETTE.glassSlate,
     right: PALETTE.glassSlateDark,
   });
   drawWindowGrid(ctx, sx, sy, s, 'left', -16, -15, 14, 23, 6, 26, 3, 6, tick, 97);
+  drawBalconyStack(ctx, sx, sy, s, 'left', -14.5, 8, 11, 11.5, 4, 5.8, 1.9);
+  drawRooftopSolarArray(ctx, sx, sy, s, -15.5, -12, 34.5, 2, 2, 5.2, 4.2);
+  drawRooftopHVAC(ctx, sx, sy, s, -14.5, -1, 34.5, 7.5, 6.0, 2.8);
 
   // Main tall curtain-wall residential skyscraper
   drawIsoBox(ctx, sx, sy, s, -5, -16, 21, 24, 3.5, 48, {
@@ -1180,9 +1383,10 @@ function drawModernHighrise(ctx, sx, sy, tick, s) {
   );
   ctx.restore();
 
-  // Lit apartment window grids on main tower
-  drawWindowGrid(ctx, sx, sy, s, 'left', -4, -16, 19, 24, 6, 43, 4, 8, tick, 101);
+  // Lit apartment window grids on main tower + grand podium lobby canopy
+  drawWindowGrid(ctx, sx, sy, s, 'left', -4, -16, 19, 24, 9.5, 39.5, 4, 7, tick, 101);
   drawWindowGrid(ctx, sx, sy, s, 'right', -5, -15, 21, 22, 6, 43, 4, 8, tick, 109);
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -5, -16, 21, 24, 3.5, 9.0, 5.4, PALETTE.glassSlate);
 
   // Crown mechanical penthouse & spire
   drawIsoBox(ctx, sx, sy, s, -1, -11, 13, 14, 51.5, 5, {
@@ -1515,17 +1719,11 @@ function drawElectronicsFab(ctx, sx, sy, tick, s) {
   });
   drawWindowGrid(ctx, sx, sy, s, 'left', -20, -20, 40, 36, 6.5, 8.5, 6, 1, tick, 211);
 
-  // Rooftop HVAC chiller units
-  drawIsoBox(ctx, sx, sy, s, -16, -12, 12, 10, 17.9, 4.5, {
-    top: PALETTE.weatheredSteelLight,
-    left: PALETTE.weatheredSteel,
-    right: PALETTE.weatheredSteelDark,
-  });
-  drawIsoBox(ctx, sx, sy, s, -16, 2, 12, 10, 17.9, 4.5, {
-    top: PALETTE.weatheredSteelLight,
-    left: PALETTE.weatheredSteel,
-    right: PALETTE.weatheredSteelDark,
-  });
+  // Detailed rooftop HVAC chiller units, cleanroom solar array & entrance canopy
+  drawEntranceCanopy(ctx, sx, sy, s, 'left', -22, -20, 44, 36, 2.9, 9.5, 4.8, PALETTE.glassSlate);
+  drawRooftopHVAC(ctx, sx, sy, s, -16, -12, 17.9, 12, 9.5, 4.2);
+  drawRooftopHVAC(ctx, sx, sy, s, -16, 2, 12, 9.5, 4.2);
+  drawRooftopSolarArray(ctx, sx, sy, s, -1, 1, 17.9, 2, 2, 5.0, 4.0);
 
   // Animated rotating telemetry dish on rooftop
   drawTelemetryDish(ctx, sx, sy, s, 12, -8, 17.9, tick, 5.2);
@@ -1934,12 +2132,9 @@ function drawMunicipalHospital(ctx, sx, sy, tick, s) {
     right: PALETTE.warmCreamShade,
   });
   drawLine(ctx, p(2.4, 9.6, 4.6), p(12.6, 9.6, 4.6), PALETTE.furnaceVermilion, 1.3 * s);
-  // Subtle rooftop mechanical penthouse
-  drawIsoBox(ctx, sx, sy, s, 10, -18, 8, 8, 23.4, 3.6, {
-    top: PALETTE.weatheredSteelLight,
-    left: PALETTE.concretePrefab,
-    right: PALETTE.concreteDark,
-  });
+  // Detailed rooftop mechanical HVAC penthouse & clinical wing solar panels
+  drawRooftopHVAC(ctx, sx, sy, s, 10, -18, 23.4, 8, 8, 3.6);
+  drawRooftopSolarArray(ctx, sx, sy, s, -21, -1, 18.4, 2, 2, 5.2, 4.4);
 }
 
 /** Bauxite Mine ([2,2], ANIMATED: reddish-ochre terraced open-pit excavation, conveyor belt & ore crusher hopper with animated belt/dust) */

@@ -37,6 +37,14 @@ export function findSign(state, id) {
   return list.find((s) => s.id === id) || null;
 }
 
+function callerOwnerId(ctx, opts) {
+  return ctx?.companyId ?? opts?.ownerId ?? opts?.owner ?? null;
+}
+
+function ownsSign(ctx, sign, opts) {
+  return (sign.ownerId ?? null) === callerOwnerId(ctx, opts);
+}
+
 /**
  * Place a sign on an in-map tile (one sign per tile: placing on a tile that already has one edits it).
  * @returns {{ok:true,sign:object,cost:number}|{ok:false,error:string}}
@@ -55,6 +63,8 @@ export function placeSign(ctx, x, y, raw, opts = {}) {
   if (opts.dryRun) return { ok: true, cost: 0, sign: null };
   state.signs ??= [];
   const sign = { id: allocId(state), x, y, text: r.text };
+  const ownerId = callerOwnerId(ctx, opts);
+  if (ownerId != null) sign.ownerId = ownerId;
   state.signs.push(sign);
   return { ok: true, cost: 0, sign };
 }
@@ -67,6 +77,7 @@ export function editSign(ctx, id, raw, opts = {}) {
   const { state } = ctx;
   const sign = findSign(state, id);
   if (!sign) return { ok: false, error: 'Unknown sign' };
+  if (!ownsSign(ctx, sign, opts)) return { ok: false, error: 'Owned by another company' };
   const r = validateSignText(raw);
   if (!r.ok) return r;
   if (!r.text) return deleteSign(ctx, id, opts);
@@ -80,6 +91,7 @@ export function deleteSign(ctx, id, opts = {}) {
   const { state } = ctx;
   const sign = findSign(state, id);
   if (!sign) return { ok: false, error: 'Unknown sign' };
+  if (!ownsSign(ctx, sign, opts)) return { ok: false, error: 'Owned by another company' };
   if (opts.dryRun) return { ok: true, cost: 0, sign: null };
   state.signs = state.signs.filter((s) => s !== sign);
   if (!state.signs.length) delete state.signs;
@@ -100,6 +112,7 @@ export function moveSign(ctx, id, x, y, opts = {}) {
   const { state } = ctx;
   const sign = findSign(state, id);
   if (!sign) return { ok: false, error: 'Unknown sign' };
+  if (!ownsSign(ctx, sign, opts)) return { ok: false, error: 'Owned by another company' };
   const m = state.map;
   if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= m.width || y >= m.height) {
     return { ok: false, error: 'Site is outside the map' };

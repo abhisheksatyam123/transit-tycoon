@@ -7,6 +7,10 @@
  * Uses a WeakMap keyed by `state` so save files and world-hash state stay untouched.
  */
 import { connected, oneWayAllows } from './network.js';
+import { dirBetween } from './constants.js';
+import { isTypedSignal } from './pathSignals.js';
+import { tileOwnerId } from './owner.js';
+import { isTurnAllowed } from './laneControl.js';
 
 const MAX_CACHE_ENTRIES = 512;
 
@@ -16,7 +20,7 @@ const _routeCache = new WeakMap();
 function ensureBucket(state) {
   let b = _routeCache.get(state);
   if (!b) {
-    b = { sig: 0, map: new Map(), hits: 0, misses: 0 };
+    b = { sig: 0, sigTick: -Infinity, map: new Map(), hits: 0, misses: 0 };
     _routeCache.set(state, b);
   }
   return b;
@@ -48,26 +52,39 @@ export function routeCacheKey(layer, start, goals, opts = {}) {
 export function setCachedRoute(state, navSig, key, path, tick = state?.tick ?? 0) {
   if (!state || typeof state !== 'object' || !key) return;
   const b = ensureBucket(state);
+  const t = Number.isFinite(tick) ? tick : 0;
   if (b.sig !== navSig) {
+    // Reject stale worker commits from an older navigation graph signature
+    if (b.sig !== 0 && t < b.sigTick) return;
     b.map.clear();
     b.sig = navSig;
+    b.sigTick = t;
+  } else {
+    const existing = b.map.get(key);
+    if (existing && existing.tick > t) return;
+    if (t > b.sigTick) b.sigTick = t;
   }
   if (b.map.size >= MAX_CACHE_ENTRIES && !b.map.has(key)) {
     const oldest = b.map.keys().next().value;
     if (oldest !== undefined) b.map.delete(oldest);
   }
-  b.map.set(key, { path: path ? path.map((p) => ({ x: p.x, y: p.y })) : null, tick });
+  b.map.set(key, { path: path ? path.map((p) => ({ x: p.x, y: p.y })) : null, tick: t });
 }
 
 /**
  * Invalidate cached routes if `navSig` differs from the stored signature.
  */
-export function syncRouteCacheSig(state, navSig) {
+export function syncRouteCacheSig(state, navSig, tick = state?.tick ?? 0) {
   if (!state || typeof state !== 'object') return;
   const b = ensureBucket(state);
+  const t = Number.isFinite(tick) ? tick : 0;
   if (b.sig !== navSig) {
+    if (b.sig !== 0 && t < b.sigTick) return;
     b.map.clear();
     b.sig = navSig;
+    b.sigTick = t;
+  } else if (t > b.sigTick) {
+    b.sigTick = t;
   }
 }
 
@@ -86,6 +103,7 @@ function pathStillValid(map, layer, path, opts) {
   const W = map.width, H = map.height, tiles = map.tiles;
   const electric = !!opts.electric && layer === 'rail';
   const trkReq = layer === 'rail' && opts.trk !== undefined ? (opts.trk | 0) : -1;
+  const vehOwner = opts.vehicle ? (opts.vehicle.ownerId ?? null) : (opts.owner !== undefined ? (opts.owner ?? null) : undefined);
   for (let i = 0; i < path.length - 1; i++) {
     const a = path[i], b = path[i + 1];
     if (a.x < 0 || a.y < 0 || a.x >= W || a.y >= H) return false;
@@ -93,10 +111,18 @@ function pathStillValid(map, layer, path, opts) {
     if (!connected(map, layer, a.x, a.y, b.x, b.y)) return false;
     const ta = tiles[a.y * W + a.x], tb = tiles[b.y * W + b.x];
     if (i > 0 && ta && ta.building && ta.building.type === 'depot') return false;
+    if (layer === 'rail' && vehOwner !== undefined && tb && tb.rail && (tb.owner === 'company' || tb.owner === 'rival') && tileOwnerId(tb) !== vehOwner) return false;
     if (electric && (!tb || !tb.elec)) return false;
     if (trkReq >= 0 && ((tb && tb.trk) | 0) !== trkReq) return false;
+    if (layer === 'rail' && tb && isTypedSignal(tb.signal) && tb.signal.dir !== dirBetween(a.x, a.y, b.x, b.y)) return false;
     if (layer === 'road' && ((ta && ta.oneWay) || (tb && tb.oneWay))) {
       if (!(oneWayAllows(ta, b.x - a.x, b.y - a.y) && oneWayAllows(tb, b.x - a.x, b.y - a.y))) return false;
+    }
+    if (layer === 'road' && ta && ta.turnRules && i > 0) {
+      const prev = path[i - 1];
+      const fromDir = dirBetween(a.x, a.y, prev.x, prev.y);
+      const toDir = dirBetween(a.x, a.y, b.x, b.y);
+      if (fromDir && toDir && !isTurnAllowed(ta, fromDir, toDir)) return false;
     }
   }
   return true;
@@ -136,9 +162,4 @@ export function getRouteCacheStats(state) {
     misses: b.misses,
     hitRate: total > 0 ? b.hits / total : 0,
   };
-}
-
-/** Clear all cached routes for `state`. */
-export function clearRouteCache(state) {
-  if (state && typeof state === 'object') _routeCache.delete(state);
 }

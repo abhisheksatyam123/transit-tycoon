@@ -6,7 +6,7 @@ import { constructionTotal } from './prices.js';
 import { COSTS } from '../config/costs.js';
 import { getTile, inBounds } from './map.js';
 import { spend } from './economy.js';
-import { companyById, stampOwner, ownerMismatch, RIVAL_OWNED } from './owner.js';
+import { companyById, stampOwner, ownerMismatch, RIVAL_OWNED, tileOwnerId, stampTileOwner, isHumanOwner } from './owner.js';
 import { straightAxis } from './network.js';
 import { ERR, clearingCost, clearTerrain, coordsOk, checkMoney, canAddBits, objectError } from './trackRules.js';
 import { createStation, adjacentStations, spreadOk, refreshKinds, recomputeAcceptance } from './stations.js';
@@ -16,11 +16,36 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
+import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked } from './techTree.js';
+import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';
 import { steepRefused, STEEP_ERR } from './steep.js';
 import { invalidateBlocks } from './signals.js';
 import { deleteOrdersMatching } from './condOrders.js';
 import { extraEngineCount } from './consistEngines.js';
+
+/**
+ * Check rail station / depot tech-tree gating when `techTreeGating` is enabled.
+ * Starter plain rail stations and depots remain unlocked at start.
+ * @returns {null|{ok:false,error:string,reason:string}}
+ */
+function checkRailTech(state, opts = {}, extraElec = false, extraTrk = 0) {
+  if (getSetting(state, 'techTreeGating') !== true && !isTechDrivenAges(state)) return null;
+  const gate = (key, fallbackKey = null) => {
+    const resolved = getTransportTechRequirement(key) ? key : fallbackKey;
+    if (!resolved) return null;
+    if (isTransportUnlocked(state, resolved)) return null;
+    const req = getTransportTechRequirement(resolved);
+    const techName = (req && req.name) ? req.name : resolved;
+    const msg = `Requires research: ${techName}`;
+    return { ok: false, error: msg, reason: msg };
+  };
+  const railType = opts.railType != null ? (opts.railType | 0) : ((opts.trk | 0) || (extraTrk | 0));
+  if (railType === 3) return gate('maglev', 'maglev_rail');
+  if (railType === 2) return gate('monorail', 'monorail');
+  if (opts.electric === true || railType === 1 || extraElec) return gate('elrail', 'electric_rail');
+  return null;
+}
 
 /** Player station spread limit (settings.stationSpread; default = STATION_SPREAD). */
 export function spreadLimit(state) {
@@ -89,7 +114,10 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   if (style && !styleAvailable('rail', style, state.date.year)) return { ok: false, error: 'Station style not available' };
   const factor = style ? styleById('rail', style).costFactor : 1;
   // track type of the platforms (config/railTypes.js): plain by default; monorail/maglev stations carry tile.trk
+  const techErr = checkRailTech(state, opts);
+  if (techErr) return techErr;
   const trk = opts.trk | 0;
+  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: 'Track type not yet available' };
   const tiles = [];
   for (let p = 0; p < platforms; p++) {
     for (let i = 0; i < length; i++) {
@@ -110,6 +138,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     if (t.building) return { ok: false, error: ERR[t.building.type] || 'Tile occupied' };
     if (t.road) return { ok: false, error: ERR.track };
     if (t.rail) {
+      if ((t.owner === 'company' || t.owner === 'rival') && tileOwnerId(t) !== (opts.owner ?? null)) return { ok: false, error: RIVAL_OWNED };
       const have = straightAxis(t.rail);
       if (have === null) return { ok: false, error: ERR.railCurve };
       if (have !== axis) return { ok: false, error: ERR.railAxis };
@@ -129,6 +158,21 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   const existing = join || adjacentStations(state, tiles).find((st) => !ownerMismatch(st, opts)) || null;
   if (opts.player && existing && !spreadOk(existing, tiles, spreadLimit(state))) return { ok: false, error: 'Station too spread out' };
   if (opts.dryRun) return { ok: true, cost, stationId: existing ? existing.id : null };
+  if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true) && !opts.instant && isHumanOwner(state, opts.owner ?? null)) {
+    const q = queueConstructionJob(ctx, {
+      kind: 'station',
+      layer: 'rail',
+      x0: x, y0: y,
+      x1: last.x, y1: last.y,
+      axis,
+      length,
+      tiles,
+      opts: { ...opts, staged: false, instant: false },
+      requireMaterials: true,
+    });
+    if (!q.ok) return q;
+    return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, stationId: null };
+  }
   const st = existing || stampOwner(state, createStation(state, x, y), opts.owner ?? null);
   invalidateBlocks(ctx.state);
   tiles.forEach((p, i) => {
@@ -156,7 +200,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     delete t.signal; // a signal cannot stay on a station tile
     t.building = { type: 'station', stationId: st.id, kind: 'rail', axis };
     if (style) t.building.style = style;
-    t.owner = 'company';
+    stampTileOwner(t, opts.owner ?? null);
     const rec = { x: p.x, y: p.y, kind: 'rail' };
     if (style) rec.style = style;
     st.tiles.push(rec);
@@ -260,7 +304,7 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   }
   t.building = { type: 'station', stationId: st.id, kind, axis };
   if (style) t.building.style = style;
-  if (!t.owner) t.owner = 'company';
+  if (!t.owner) stampTileOwner(t, opts.owner ?? null);
   st.tiles.push(style ? { x, y, kind, style } : { x, y, kind });
   refreshKinds(st);
   recomputeAcceptance(state, st);
@@ -301,6 +345,12 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   if (t.rail || t.road) return { ok: false, error: ERR.track };
   // OpenTTD: a drive-through stop cannot be entered from its side, so an exit facing one is unusable
   if (exitFacesStopSide(map, x, y, kind, dir)) return { ok: false, error: STOP_SIDE_ERR };
+  if (kind === 'rail') {
+    const ed = DIRS.find((q) => q.bit === dir);
+    const ent = ed && inBounds(map, x + ed.dx, y + ed.dy) ? map.tiles[(y + ed.dy) * map.width + x + ed.dx] : null;
+    const depTechErr = checkRailTech(state, opts, !!(ent && ent.elec), (ent && ent.trk) | 0);
+    if (depTechErr) return depTechErr;
+  }
   let cost = (kind === 'rail' ? COSTS.depotRail : COSTS.depotRoad) + clearingCost(t);
   cost = constructionTotal(state, cost);
   const money = checkMoney(state, cost, companyById(state, opts.owner ?? null));
@@ -309,7 +359,7 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   const id = allocId(state);
   clearTerrain(t);
   t.building = { type: 'depot', depotId: id, kind, dir };
-  t.owner = 'company';
+  stampTileOwner(t, opts.owner ?? null);
   t[kind] = dir;
   const d = DIRS.find((q) => q.bit === dir);
   if (inBounds(map, x + d.dx, y + d.dy)) {
@@ -382,3 +432,5 @@ export function moveStationSign(ctx, id, x, y, opts = {}) {
   else st.signTile = { x, y };
   return { ok: true, cost: 0, x, y };
 }
+
+registerConstructionExecutors({ buildRailStation, buildRoadStop, buildDepot });

@@ -30,20 +30,27 @@ describe('player rail valley bridges (B1)', () => {
     expect(planLandBridge(map, notStraight).ok).toBe(false);
     expect(planLandBridge(map, notStraight).error).toMatch(/straight/i);
 
-    // heads two levels apart: refused
+    // heads two levels apart: Wave 16 auto-levels abutments to a common deck height
     g.tile(30, 20).height = 3;
     g.tile(34, 20).height = 5;
     const pts = [ { x: 30, y: 20 }, { x: 31, y: 20 }, { x: 32, y: 20 }, { x: 33, y: 20 }, { x: 34, y: 20 } ];
-    expect(planLandBridge(map, pts).ok).toBe(false);
-    expect(planLandBridge(map, pts).error).toMatch(/one height level apart/i);
+    const diff2Plan = planLandBridge(map, pts, 'rail', 12, g.state);
+    expect(diff2Plan.ok).toBe(true);
+    expect(diff2Plan.levels.length).toBeGreaterThan(0);
+    expect(diff2Plan.height).toBeGreaterThanOrEqual(3);
 
     // reset heads to equal
     g.tile(34, 20).height = 3;
 
-    // deck tile not lower
+    // deck tile at head height: Wave 16 auto-raises both heads to clear it; at height cap it is refused
     g.tile(32, 20).height = 3;
-    expect(planLandBridge(map, pts).ok).toBe(false);
-    expect(planLandBridge(map, pts).error).toMatch(/higher than the valley/i);
+    const raisedPlan = planLandBridge(map, pts, 'rail', 12, g.state);
+    expect(raisedPlan.ok).toBe(true);
+    expect(raisedPlan.height).toBeGreaterThanOrEqual(4);
+    g.tile(32, 20).height = 7;
+    const capPlan = planLandBridge(map, pts, 'rail', 12, g.state);
+    expect(capPlan.ok).toBe(false);
+    expect(capPlan.error).toMatch(/height limit/i);
     g.tile(32, 20).height = 1;
 
     // deck tile occupied by track
@@ -211,16 +218,29 @@ describe('player rail valley bridges (B1)', () => {
     expect(g.tile(34, 20).height).toBe(3);
   });
 
-  test('higher head that cannot be levelled (shore beside it) is refused with a clear message', () => {
+  test('shore beside higher head auto-levels safely, while protected buildings still block levelling', () => {
+    // Wave 16: shore-safe terraforming allows grading shore-adjacent heads while keeping shore >= waterH + 1
     const g = valley(31, 33, 20, 1, 3);
     g.tile(34, 20).height = 4;
-    g.tile(35, 20).terrain = 'water'; // shore next to the higher head: its ground cannot change
+    g.tile(35, 20).terrain = 'water'; // water at height 3 beside east head (height 4)
     const dry = g.buildLandBridge(30, 20, 34, 20, { dryRun: true });
-    expect(dry.ok).toBe(false);
-    expect(dry.error).toMatch(/Cannot level the higher bridge head/i);
+    expect(dry.ok).toBe(true);
+    expect(dry.earthworksCost).toBeGreaterThan(0);
     const r = g.buildLandBridge(30, 20, 34, 20);
-    expect(r.ok).toBe(false);
-    expect(g.tile(34, 20).height).toBe(4);
+    expect(r.ok).toBe(true);
+    expect(g.tile(30, 20).height).toBe(g.tile(34, 20).height);
+    expect(g.tile(34, 20).height).toBeGreaterThanOrEqual(4); // remains >= waterH (3) + 1
+
+    // Truly blocked case: protected non-clearable buildings adjacent to both heads prevent any common deck height
+    const gb = valley(31, 33, 20, 1, 3);
+    gb.tile(34, 20).height = 5;
+    for (const [bx, by] of [[29, 20], [30, 19], [30, 21], [35, 20], [34, 19], [34, 21]]) {
+      gb.tile(bx, by).building = { type: 'station', stationId: 1 };
+    }
+    const blocked = gb.buildLandBridge(30, 20, 34, 20);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toMatch(/Cannot level|building|steep|clear/i);
+    expect(gb.tile(34, 20).height).toBe(5);
   });
 
   test('higher deck costs more than a 1-level-deep deck', () => {

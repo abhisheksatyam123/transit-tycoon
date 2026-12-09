@@ -13,20 +13,28 @@ import { openTitleMenu } from './titleMenu.js';
 import { icon } from './icons.js';
 import { toggleLinkOverlay, syncLinkLegend } from './linkLegend.js';
 import { scanIssues } from './diagCache.js';
-import { isMuted, setMuted, play, unlockAudio } from '../audio/sfx.js';
+import { isMuted, setMuted, play, unlockAudio, getAudioContext } from '../audio/sfx.js';
 import { AIRPORT_TOOL_TYPE } from './tools/airport.js';
 import { AIRPORT_TYPES } from '../simulation/airportTypes.js';
+import { isTechDrivenAges, isAirportTypeUnlocked, getTransportTechRequirement } from '../simulation/techTree.js';
 import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
-import { recordGameEnd } from './highscore.js';
 import { syncEditorBanner } from './windows/scenarioEditor.js';
 import { featureItemShown } from './featureUi.js';
 import { featureOn } from '../config/features.js';
 
-/** "Available from <year>" when an airport tool's type is not introduced in `year`, else null. */
-function airportLocked(toolId, year) {
+/** "Available from <year>" (or "Requires: <tech>" in Tech-Driven Ages mode) when an airport tool's type is locked, else null. */
+function airportLocked(toolId, year, state = null) {
   const type = AIRPORT_TOOL_TYPE[toolId];
   const t = type && AIRPORT_TYPES[type];
-  if (!t || !t.introYear || year >= t.introYear) return null;
+  if (!t) return null;
+  if (state && isTechDrivenAges(state)) {
+    if (isAirportTypeUnlocked(state, type)) return null;
+    const req = getTransportTechRequirement(`airport_${type}`)
+      || getTransportTechRequirement(type)
+      || getTransportTechRequirement('airport');
+    return req ? `${t.name} locked — Requires: ${req.name}` : `${t.name} locked by Tech Tree`;
+  }
+  if (!t.introYear || year >= t.introYear) return null;
   return `${t.name} not yet available: available from ${t.introYear}`;
 }
 import { screenshotCanvas, giantScreenshot, screenshotCanvasAtZoom, SHOT_ZOOMS } from './screenshot.js';
@@ -59,6 +67,7 @@ export const TOOL_BUTTONS = [
   ['intlAirport', 'International airport', 'airport', ''],
   ['helidepot', 'Helidepot', 'helidepot', ''],
   ['helistation', 'Helistation', 'heliport', ''],
+  ['vertiport', 'eVTOL Vertiport', 'heliport', ''],
   ['terraform', 'Terraform', 'terraform', 'Z'],
   ['plant', 'Plant trees', 'plant', 'Y'],
   ['foundTown', 'Found town', 'foundTown', ''],
@@ -90,12 +99,16 @@ export const TOOL_BUTTONS = [
   ['waterRaise', 'Raise water', 'canal', ''],
   ['waterLower', 'Lower water', 'canal', ''],
   ['viaduct', 'Viaduct', 'interchange', ''],
+  ['utility_link', 'Utility Corridor', 'utility_link', '&'],
+  ['conduit', 'Factory Conduit', 'conduit', '^'],
 ];
 
 /** Window buttons: [windowName, label, icon, shortcut]. */
 const WINDOW_BUTTONS = [
   ['vehicles', 'Vehicles', 'vehicles', 'V'],
   ['finances', 'Finances', 'finances', 'F'],
+  ['trade', 'Customs & Trade', 'trade', 'X'],
+  ['budget', 'State Budget', 'budget', '$'],
   ['towns', 'Towns', 'towns', 'T'],
   ['stations', 'Stations', 'stations', 'B'],
   ['depots', 'Depots', 'depots', ''],
@@ -111,8 +124,8 @@ const WINDOW_BUTTONS = [
   ['extraViewport', 'Extra viewport', 'extra', ''],
   ['subsidies', 'Subsidies', 'subsidies', ''],
   ['contracts', 'Contracts', 'subsidies', ''],
-  ['supplyChain', 'Supply & Tech', 'graphs', ''],
-  ['simWorkers', 'Workers', 'graphs', ''],
+  ['supplyChain', 'Supply & Tech', 'graphs', '#'],
+  ['simWorkers', 'Workers', 'graphs', '%'],
   ['cityAnalytics', 'Analytics', 'graphs', ''],
   ['construction', 'Construction', 'terraform', ''],
   ['roadBuilder', 'Road Builder', 'road', ''],
@@ -140,6 +153,8 @@ const TERMINAL_TOOLS = ['busTerminal', 'truckTerminal'];
 const WATER_LEVEL_TOOLS = ['waterRaise', 'waterLower'];
 /** Items hidden in Republic mode (state economy: no zoning, town founding, or subsidies). */
 const REPUBLIC_HIDDEN_ITEMS = ['zone', 'foundTown', 'win:subsidies'];
+/** Direct HUD entries surfaced only when Republic Mode or Border Customs is active. */
+const REPUBLIC_ONLY_ITEMS = ['win:trade', 'win:budget'];
 /**
  * True when a toolbar tool or window entry may be shown under the current game settings:
  * terminal tools need terminalRoadStops on; republic mode hides zoning, town founding, and subsidies.
@@ -151,6 +166,9 @@ export function toolShownForSettings(state, id) {
   if (id === 'blueprint' && !featureOn('blueprints')) return false;
   if (TERMINAL_TOOLS.includes(id) && getSetting(state, 'terminalRoadStops') !== true) return false;
   if (REPUBLIC_HIDDEN_ITEMS.includes(id) && getSetting(state, 'republicMode') === true) return false;
+  if (REPUBLIC_ONLY_ITEMS.includes(id)) {
+    return getSetting(state, 'republicMode') === true || getSetting(state, 'customs') === true;
+  }
   return true;
 }
 /** Back-compat alias for callers importing terminalToolShown. */
@@ -158,7 +176,7 @@ export function terminalToolShown(state, id) {
   return toolShownForSettings(state, id);
 }
 /** Windows shown as top-level buttons; the rest live in flyout groups. */
-export const TOP_WINDOWS = ['nationHub', 'nationBuildPalette', 'lightingStudio', 'buildingCatalog', 'vehicles', 'finances', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
+export const TOP_WINDOWS = ['nationHub', 'nationBuildPalette', 'lightingStudio', 'buildingCatalog', 'vehicles', 'finances', 'trade', 'budget', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
 
 /**
  * Sections of the mode groups: [heading, member ids]. The flyout shows one column per section;
@@ -181,11 +199,12 @@ export const TOOL_SECTIONS = {
   ],
   air: [
     ['Airports', ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport']],
-    ['Helicopters', ['heliport', 'helistation', 'helidepot']],
+    ['Helicopters', ['heliport', 'helistation', 'helidepot', 'vertiport']],
   ],
   landscape: [
     ['Land', ['terraform', 'plant', 'objects', 'sign']],
     ['Towns & industry', ['cityBuilding', 'win:buildingCatalog', 'zone', 'foundTown', 'fundIndustry', 'hq']],
+    ['Utilities & conduits', ['utility_link', 'conduit']],
   ],
 };
 const flatSections = (gid) => TOOL_SECTIONS[gid].flatMap((sec) => sec[1]);
@@ -336,37 +355,53 @@ export function createToolbar(root, app) {
     badge.classList.toggle('warn', !!(sum && !sum.error && sum.warn));
   };
   setInterval(updateBadge, 3000)?.unref?.();
-  /** Open the result dialog when the objective changes from active to won/lost while playing. */
-  const seen = new WeakMap();
-  setInterval(() => {
-    const o = app.game && app.game.state.objective;
-    if (!o) return;
-    if (!seen.has(o)) { seen.set(o, o.status); return; }
-    if (seen.get(o) === 'active' && o.status !== 'active') { seen.set(o, o.status); recordGameEnd(app.game.state, o.status); app.open('objective'); }
-  }, 1000)?.unref?.();
   setTimeout(updateBadge, 500)?.unref?.();
+  const readAmbientVol = () => {
+    try {
+      const saved = localStorage.getItem('tt.ambientVol');
+      if (saved !== null && saved !== '') {
+        const parsed = Number(saved);
+        if (Number.isFinite(parsed)) return Math.max(0, Math.min(100, Math.round(parsed)));
+      }
+    } catch { /* ignore */ }
+    return 75;
+  };
+  const syncSoundControls = () => {
+    const m = isMuted();
+    if (sound.classList.contains('muted') !== m) {
+      sound.replaceChild(icon(m ? 'soundOff' : 'soundOn'), sound.firstChild);
+      sound.classList.toggle('muted', m);
+      sound.setAttribute('aria-pressed', String(!m));
+    }
+    if (typeof document === 'undefined' || document.activeElement !== volSlider) {
+      const curVol = readAmbientVol();
+      if (volSlider.value !== String(curVol)) volSlider.value = String(curVol);
+    }
+  };
   const toggleSound = () => {
-    unlockAudio();
-    setMuted(!isMuted());
-    app.soundscape?.setMuted(isMuted());
-    sound.replaceChild(icon(isMuted() ? 'soundOff' : 'soundOn'), sound.firstChild);
-    sound.classList.toggle('muted', isMuted());
-    sound.setAttribute('aria-pressed', String(!isMuted()));
-    play('click');
+    const unlockPromise = unlockAudio();
+    const nextMuted = !isMuted();
+    setMuted(nextMuted);
+    if (!nextMuted) app.soundscape?.unlock();
+    app.soundscape?.setMuted(nextMuted);
+    sound.replaceChild(icon(nextMuted ? 'soundOff' : 'soundOn'), sound.firstChild);
+    sound.classList.toggle('muted', nextMuted);
+    sound.setAttribute('aria-pressed', String(!nextMuted));
+    if (!nextMuted) {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state !== 'running' && unlockPromise && typeof unlockPromise.then === 'function') {
+        unlockPromise.then(() => { if (!isMuted()) play('click'); }).catch(() => {});
+      } else {
+        play('click');
+      }
+    }
   };
   const sound = tbButton(isMuted() ? 'soundOff' : 'soundOn', 'Sound', 'Toggle sound (M)', () => toggleSound());
   titled.push([sound, 'Toggle sound', 'sound']);
   sound.classList.toggle('muted', isMuted());
   sound.setAttribute('aria-pressed', String(!isMuted())); // pressed = sound on
 
-  let ambientVol = 75;
-  try {
-    const saved = localStorage.getItem('tt.ambientVol');
-    if (saved !== null && saved !== '') {
-      const parsed = Number(saved);
-      if (Number.isFinite(parsed)) ambientVol = Math.max(0, Math.min(100, Math.round(parsed)));
-    }
-  } catch { /* ignore */ }
+  const ambientVol = readAmbientVol();
   app.soundscape?.setVolume(ambientVol / 100);
   const volSlider = /** @type {HTMLInputElement} */ (el('input.tb-vol-slider', {
     type: 'range',
@@ -376,7 +411,7 @@ export function createToolbar(root, app) {
     title: 'Ambient Soundscape Volume',
     'aria-label': 'Ambient Soundscape Volume',
     oninput: (e) => {
-      const val = Math.max(0, Math.min(100, Number(/** @type {HTMLInputElement} */ (e.target).value)));
+      const val = Math.max(0, Math.min(100, Math.round(Number(/** @type {HTMLInputElement} */ (e.target).value))));
       app.soundscape?.setVolume(val / 100);
       try { localStorage.setItem('tt.ambientVol', String(val)); } catch { /* ignore */ }
     },
@@ -484,7 +519,7 @@ export function createToolbar(root, app) {
       const [, tl, ti, tk] = /** @type {any} */ (toolInfo.get(m));
       toolIds.push(m);
       const b = flyItem(ti, tl, tk, () => {
-        const late = airportLocked(m, calendarYearOf(app.game.state));
+        const late = airportLocked(m, calendarYearOf(app.game.state), app.game.state);
         if (late) { closeFlyouts(); play('error'); app.toast(late, 'error', true); return; }
         closeFlyouts(); play('click'); app.setTool(m);
       }, 'menuitemradio');
@@ -584,6 +619,23 @@ export function createToolbar(root, app) {
   root.appendChild(el('div.tb-brand', null, el('span.tb-name', { text: 'Transit Tycoon' })));
   root.appendChild(el('div.tb-group', { 'aria-label': 'Speed' }, speedBtns));
   root.appendChild(sep());
+  const makeUndoSvg = () => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = typeof document.createElementNS === 'function'
+      ? document.createElementNS(NS, 'svg')
+      : el('svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>';
+    return svg;
+  };
   const undoBadge = el('span.tb-badge.tb-undo-badge', { 'aria-hidden': 'true' });
   const undoBtn = /** @type {HTMLButtonElement} */ (el('button.tb-btn.hud-btn.tb-undo-btn', {
     type: 'button',
@@ -594,7 +646,7 @@ export function createToolbar(root, app) {
       play(res && res.ok ? 'click' : 'error');
       refresh();
     },
-  }, el('span.tb-undo-icon', { 'aria-hidden': 'true', text: '↩' }), el('span.tb-label', { text: 'Undo' }), undoBadge));
+  }, makeUndoSvg(), el('span.tb-label', { text: 'Undo' }), undoBadge));
   undoBtn.dataset.action = 'undo';
   const syncUndo = () => {
     const count = app.game?.state?.undoStack?.length || 0;
@@ -610,7 +662,6 @@ export function createToolbar(root, app) {
     type: 'button',
     title: 'Quick Search (Ctrl+K)',
     'aria-label': 'Quick Search (Ctrl+K)',
-    style: { fontFamily: 'var(--mono)', fontSize: '11px', fontWeight: '700', padding: '0 8px', letterSpacing: '0.02em', flexShrink: '0' },
     onclick: () => {
       play('click');
       if (typeof app.openCommandPalette === 'function') app.openCommandPalette();
@@ -774,13 +825,13 @@ export function createToolbar(root, app) {
     }
     for (const b of toolBtns) b.style.display = allowed(b) ? '' : 'none';
     for (const b of winBtns) b.style.display = allowed(b) ? '' : 'none';
-    syncEditorBanner(app.game);
+    syncEditorBanner(app.game, app);
   };
   const applyAirAvailability = () => {
     const year = calendarYearOf(app.game.state);
     for (const g of groups) for (const b of g.items) {
       const tid = b.dataset.tool;
-      const late = tid ? airportLocked(tid, year) : null;
+      const late = tid ? airportLocked(tid, year, app.game.state) : null;
       b.classList.toggle('tb-locked', !!late);
       b.setAttribute('aria-disabled', late ? 'true' : 'false');
       if (late) b.title = late;
@@ -791,6 +842,7 @@ export function createToolbar(root, app) {
   let lastTool = undefined;
   const refresh = () => {
     syncUndo();
+    syncSoundControls();
     applyAirAvailability();
     applyEditorMode();
     for (const b of speedBtns) { const on = Number(b.dataset.speed) === app.speed; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }

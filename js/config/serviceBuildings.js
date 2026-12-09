@@ -1,9 +1,10 @@
 /**
- * R8 Public services: police and fire stations.
+ * R8 Public services: police and fire stations, plus Wave 18 Technical Services Office
+ * and Parts-Based Repair Workshop.
  *
  * The health and education providers already exist in the catalogue (`hospital` in
  * js/config/cityBuildings.js, `school` there and `university` in js/config/supplyBuildings.js),
- * so this file only adds the two missing civic buildings. Same pattern as R9/R10: a separate
+ * so this file adds the civic & technical service buildings. Same pattern as R9/R10: a separate
  * export merged with `...SERVICE_BUILDINGS` in js/config/cityBuildings.js, so the existing
  * catalogue tests that count entries stay readable (the lead owns that merge).
  *
@@ -33,7 +34,13 @@ export const POLICE_STATION_ID = 'police_station';
 /** Building id of the 2x2 fire station. */
 export const FIRE_STATION_ID = 'fire_station';
 
-/** R8 service buildings (same CITY_BUILDINGS schema as the R9/R10 buildings). */
+/** Building id of the 2x2 technical services office (Wave 18). */
+export const TECHNICAL_SERVICES_OFFICE_ID = 'technical_services_office';
+
+/** Building id of the 2x2 parts-based repair workshop (Wave 18). */
+export const REPAIR_WORKSHOP_ID = 'repair_workshop';
+
+/** R8 + Wave 18 service buildings (same CITY_BUILDINGS schema as the R9/R10 buildings). */
 export const SERVICE_BUILDINGS = [
   {
     id: POLICE_STATION_ID,
@@ -74,6 +81,52 @@ export const SERVICE_BUILDINGS = [
     floors: 1,
     colors: { wall: '#fca5a5', roof: '#7f1d1d', accent: '#ef4444' },
     style: 'fire_station',
+  },
+  {
+    id: TECHNICAL_SERVICES_OFFICE_ID,
+    name: 'Technical Services Office',
+    category: 'civic',
+    w: 2,
+    h: 2,
+    rotatable: false,
+    cost: 24000,
+    pop: 0,
+    jobs: 24,
+    noiseDelta: 8,
+    pollutionDelta: 4,
+    requiresRoadAccess: true,
+    maxNoiseTolerance: 85,
+    buildTicks: 48,
+    visualScale: 1.05,
+    floors: 2,
+    colors: { wall: '#cbd5e1', roof: '#334155', accent: '#f59e0b' },
+    style: 'technical_services_office',
+    serviceRadius: 20,
+    fleetSlots: 6,
+  },
+  {
+    id: REPAIR_WORKSHOP_ID,
+    name: 'Repair Workshop',
+    category: 'industrial',
+    w: 2,
+    h: 2,
+    rotatable: false,
+    cost: 18500,
+    pop: 0,
+    jobs: 16,
+    noiseDelta: 14,
+    pollutionDelta: 10,
+    requiresRoadAccess: true,
+    maxNoiseTolerance: 95,
+    buildTicks: 44,
+    visualScale: 1.0,
+    floors: 1,
+    colors: { wall: '#d6d3d1', roof: '#44403c', accent: '#ea580c' },
+    style: 'repair_workshop',
+    industryKind: 'logistics',
+    storageCap: 100,
+    accepts: { steel: 60, electronics: 40 },
+    repairRadius: 16,
   },
 ];
 

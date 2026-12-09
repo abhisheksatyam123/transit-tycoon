@@ -6,6 +6,7 @@
  * draws from the game rng (determinism): towns are picked by population, then id.
  */
 import { listModels } from './queries.js';
+import { vehiclePrice, constructionTotal } from './prices.js';
 import { buildAirport } from './cmdAirport.js';
 import { buyVehicle, setOrders, startVehicle } from './cmdVehicle.js';
 import { manhattan, findStation } from './state.js';
@@ -53,7 +54,7 @@ export function airPlaneModel(state, typeId = 'small', ownerId = null) {
 export function airRouteBudget(state, airportCost, typeId = 'small', ownerId = null) {
   const plane = airPlaneModel(state, typeId, ownerId);
   if (!plane) return Infinity;
-  return 2 * (airportCost + plane.cost);
+  return 2 * (constructionTotal(state, airportCost) + vehiclePrice(state, plane));
 }
 
 /** Air routes a rival already has. */
@@ -135,7 +136,7 @@ export function buildAirRoute(ctx, r) {
   if (!aDry.ok) return false;
   const bDry = buildAirport(ctx, pick.b.x, pick.b.y, { type: typeId, owner: r.id, dryRun: true });
   if (!bDry.ok) return false;
-  if (r.money < aDry.cost + bDry.cost) return false;
+  if (r.money < aDry.cost + bDry.cost + vehiclePrice(state, plane)) return false;
   const layout = airportType(typeId).layout;
   const tiles = [...layout.map((p) => ({ x: pick.a.x + p.dx, y: pick.a.y + p.dy })),
     ...layout.map((p) => ({ x: pick.b.x + p.dx, y: pick.b.y + p.dy }))];
@@ -187,8 +188,15 @@ export function addAirPlanes(ctx, r) {
     if (onRoute.length >= AIR_MAX_PLANES) continue;
     if (waitingAtAir(state, route.a) + waitingAtAir(state, route.b) < 30) continue;
     if (onRoute.some((v) => v.state === 'lost')) continue;
-    const plane = airPlaneModel(state, route.apType || 'small', r.id);
-    if (!plane || r.money < plane.cost * 2) continue;
+    let apType = route.apType;
+    if (!apType) {
+      const stA = findStation(state, route.a);
+      const apTile = stA && stA.tiles && stA.tiles.find((p) => p.kind === 'airport');
+      const b = apTile ? getTile(state.map, apTile.x, apTile.y)?.building : null;
+      apType = b && b.kind === 'airport' ? airportTypeId(b) : 'small';
+    }
+    const plane = airPlaneModel(state, apType, r.id);
+    if (!plane || r.money < vehiclePrice(state, plane) * 2) continue;
     addAirPlane(ctx, r, route, plane);
     return;
   }

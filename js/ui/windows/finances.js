@@ -2,7 +2,7 @@
  * Finances window: monthly ledger by type over the last 12 months, loan controls.
  */
 import { el, setText, clear } from '../dom.js';
-import { money, monthName } from '../format.js';
+import { money, num, monthName } from '../format.js';
 import { kvGrid } from './common.js';
 import { openRename } from '../rename.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
@@ -11,9 +11,11 @@ import { getTaxRate, taxBase, monthlyTaxIncome, taxHappinessDelta, TAX_RATE_MIN,
 import { maxLoanCap, REVENUE_KINDS } from '../../simulation/economy.js';
 import { generalAmount } from '../../simulation/prices.js';
 import { stateBudgetEnabled, budgetSummary } from '../../simulation/stateBudget.js';
+import { localCompany } from '../localCompany.js';
 
 const LOAN_STEP = 10000;
-const TYPE_LABEL = { construction: 'Construction', vehicles: 'New vehicles', running: 'Running costs', income: 'Income', interest: 'Loan interest', property: 'Property upkeep', infrastructure: 'Infrastructure maintenance', services: 'Services upkeep', taxes: 'City taxes', commerce: 'City commerce', contracts: 'Contracts', wages: 'State wages', retail: 'Retail sales', utilities: 'Utility upkeep' };
+const hardMoney = (n) => `${num(n)} HC`;
+const TYPE_LABEL = { construction: 'Construction', vehicles: 'New vehicles', running: 'Running costs', income: 'Income', interest: 'Loan interest', property: 'Property upkeep', infrastructure: 'Infrastructure maintenance', services: 'Services upkeep', taxes: 'City taxes', commerce: 'City commerce', contracts: 'Contracts', contractPenalties: 'Contract penalties', customsImports: 'Customs imports', wages: 'State wages', retail: 'Retail sales', utilities: 'Utility upkeep' };
 /** Ledger types stored as money earned (positive = revenue); every other type is stored as a positive cost. */
 export const INCOME_TYPES = new Set(['income', 'taxes', 'commerce', 'contracts', 'retail']);
 const KIND_LABEL = { train: 'Train', tram: 'Tram', bus: 'Bus', truck: 'Truck', ship: 'Ship', aircraft: 'Aircraft' };
@@ -172,8 +174,8 @@ export function openFinances(app) {
       body.appendChild(el('div.btn-row', null,
         el('button.btn', { type: 'button', text: `Borrow ${money(LOAN_STEP)}`, onclick: () => app.exec(app.game.borrow(LOAN_STEP), { sound: 'income' }) }),
         el('button.btn', { type: 'button', text: `Repay ${money(LOAN_STEP)}`, onclick: () => app.exec(app.game.repay(LOAN_STEP), { sound: 'click' }) }),
-        el('button.btn', { type: 'button', text: 'Max borrow', onclick: () => app.exec(app.game.borrow(maxBorrowAmount(app.game.state.company, maxLoanCap(app.game.state, app.game.state.company))), { sound: 'income' }) }),
-        el('button.btn', { type: 'button', text: 'Max repay', onclick: () => app.exec(app.game.repay(maxRepayAmount(app.game.state.company)), { sound: 'click' }) }),
+        el('button.btn', { type: 'button', text: 'Max borrow', onclick: () => { const c = localCompany(app); app.exec(app.game.borrow(maxBorrowAmount(c, maxLoanCap(app.game.state, c))), { sound: 'income' }); } }),
+        el('button.btn', { type: 'button', text: 'Max repay', onclick: () => { const c = localCompany(app); app.exec(app.game.repay(maxRepayAmount(c)), { sound: 'click' }); } }),
         el('button.btn', { type: 'button', text: 'Rename company…', onclick: () => openRename(app, 'company') }),
         el('button.btn', { type: 'button', title: 'Owned infrastructure and its monthly maintenance (OpenTTD Infrastructure button)', text: 'Infrastructure', onclick: () => openCompanyInfrastructure(app) })));
       const autoBox = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
@@ -182,7 +184,7 @@ export function openFinances(app) {
       // city tax rate (opt-in cityTaxes, on in the City sim play style): hidden while the setting is off
       const taxSel = /** @type {HTMLSelectElement} */ (el('select', { 'aria-label': 'City tax rate' }));
       for (let r = TAX_RATE_MIN; r <= TAX_RATE_MAX; r++) taxSel.appendChild(el('option', { value: String(r), text: `${r}%${r === TAX_RATE_NEUTRAL ? ' (neutral)' : r > TAX_HEAVY_ABOVE ? ' (heavy)' : ''}` }));
-      taxSel.addEventListener('change', () => { setSetting(app.game.state, 'cityTaxRate', Number(taxSel.value)); sig = ''; refreshTax(); });
+      taxSel.addEventListener('change', () => { const g = app.game; const v = Number(taxSel.value); if (g.setSetting) g.setSetting('cityTaxRate', v); else setSetting(g.state, 'cityTaxRate', v); sig = ''; refreshTax(); });
       const taxInfo = el('span.small.muted');
       const taxRow = el('div.btn-row.tax-row', null, el('label.small', { title: 'Monthly tax on towns you serve (one of your stations near the centre) and on city buildings. Above 6% towns get unhappier, below 6% happier. Above 12% the penalty doubles and half of each extra percent is evaded.' }, 'City tax ', taxSel), taxInfo);
       body.appendChild(taxRow);
@@ -205,7 +207,7 @@ export function openFinances(app) {
         const sum = budgetSummary(st);
         if (!sum) return;
         const moved = sum.thisMonth ? sum.thisMonth.cashNet : 0;
-        setText(budgetInfo, sum.bankrupt ? 'The state is bankrupt' : `This month moves ${money(moved)} · treasury ${money(sum.balance.local)} · hard ${money(sum.balance.hard)}${sum.warnings.length ? ` · ${sum.warnings.length} warning${sum.warnings.length === 1 ? '' : 's'}` : ''}`);
+        setText(budgetInfo, sum.bankrupt ? 'The state is bankrupt' : `This month moves ${money(moved)} · treasury ${money(sum.balance.local)} · hard ${hardMoney(sum.balance.hard)}${sum.warnings.length ? ` · ${sum.warnings.length} warning${sum.warnings.length === 1 ? '' : 's'}` : ''}`);
       };
       const refreshTax = () => {
         const st = app.game.state;
@@ -259,7 +261,7 @@ export function openFinances(app) {
       };
       const refresh = () => {
         for (const k of Object.keys(tabBtns)) tabBtns[k].classList.toggle('active', k === period);
-        const c = app.game.state.company;
+        const c = localCompany(app);
         win.setTitle(c.name ? `Finances · ${c.name}` : 'Finances');
         set['Bank balance'](money(c.money));
         set['Loan'](money(c.loan));
@@ -271,10 +273,12 @@ export function openFinances(app) {
         refreshBudget();
         autoBox.checked = !!c.autopayLoan;
         let cols;
+        const ledger = c.ledger || { history: [], current: { income: 0, expenses: 0, byType: {} } };
+        const ledgerCurrent = ledger.current || { income: 0, expenses: 0, byType: {} };
         if (period === 'quarterly') {
           // history has only completed months; append the in-progress month so the current quarter is included
           const date = app.game.state.date;
-          const entries = [...(c.ledger.history || []), { ...c.ledger.current, year: date.year, month: date.month, current: true }];
+          const entries = [...(ledger.history || []), { ...ledgerCurrent, year: date.year, month: date.month, current: true }];
           const quarters = groupQuarters(entries).slice(-QUARTER_COLUMNS);
           cols = quarters.map((q) => ({
             label: `Q${q.quarter} ${String(q.year).slice(2)}${q.partial ? '*' : ''}`,
@@ -284,8 +288,8 @@ export function openFinances(app) {
         } else if (period === 'yearly') {
           cols = yearColumns(c.expenditures, app.game.state.date.year);
         } else {
-          const hist = (c.ledger.history || []).slice(-11);
-          cols = [...hist.map((h) => ({ label: `${monthName(h.month)} ${String(h.year).slice(2)}`, h })), { label: 'This month', h: c.ledger.current }];
+          const hist = (ledger.history || []).slice(-11);
+          cols = [...hist.map((h) => ({ label: `${monthName(h.month)} ${String(h.year).slice(2)}`, h })), { label: 'This month', h: ledgerCurrent }];
         }
         const s = period + '|' + JSON.stringify(cols.map((x) => [x.label, x.h.income, x.h.expenses, x.h.byType, x.h.byKind]));
         if (s === sig) return;
@@ -297,7 +301,7 @@ export function openFinances(app) {
         table.appendChild(el('tr', null, el('th', { text: '' }), cols.map((col) => el('th', { text: col.label, title: col.title }))));
         for (const t of types) {
           // infrastructure maintenance row only once a month was charged (setting on): default games keep their table
-          if ((t === 'infrastructure' || t === 'services' || t === 'taxes' || t === 'commerce' || t === 'contracts' || t === 'wages' || t === 'retail' || t === 'utilities') && cols.every((col) => !(col.h.byType || {})[t])) continue;
+          if ((t === 'infrastructure' || t === 'services' || t === 'taxes' || t === 'commerce' || t === 'contracts' || t === 'contractPenalties' || t === 'customsImports' || t === 'wages' || t === 'retail' || t === 'utilities') && cols.every((col) => !(col.h.byType || {})[t])) continue;
           table.appendChild(el('tr', null, el('td.lbl', { text: TYPE_LABEL[t] || t }),
             cols.map((col) => {
               const v = (col.h.byType || {})[t] || 0;

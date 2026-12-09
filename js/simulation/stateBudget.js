@@ -24,6 +24,7 @@ import { cityBudgetLines } from './cityBudget.js';
 import { SERVICE_UPKEEP_PERCENT } from './serviceUpkeep.js';
 import { maxLoanCap, monthlyLoanInterest, spend, earn } from './economy.js';
 import { inflateCost, COST_INDEX } from './loco/economy.js';
+import { customsEnabled, ensureCustoms } from './customs.js';
 
 /** Monthly wage per staffed worker (city-building jobs are the workforce). */
 export const WAGE_PER_WORKER_MONTH = 12;
@@ -92,18 +93,28 @@ export function ensureStateBudget(state) {
  * Staffed workers: `state.workforce.byBuilding` sums `staffed` when the `workforce` setting is on; otherwise the
  * completed buildings' jobs at WAGE_OCCUPANCY_DEFAULT (workforce.js:84 is the same `spec.jobs` source).
  */
-export function staffedWorkers(state) {
+export function staffedWorkers(state, companyId = null) {
+  const cid = companyId ?? null;
   if (getSetting(state, 'workforce')) {
     const byBuilding = state.workforce && state.workforce.byBuilding;
     if (byBuilding && typeof byBuilding === 'object') {
+      const ownerById = new Map();
+      for (const b of state.cityBuildings || []) {
+        if (b && b.id != null) ownerById.set(String(b.id), b.ownerId ?? null);
+      }
       let sum = 0;
-      for (const id of Object.keys(byBuilding).sort()) sum += Number(byBuilding[id] && byBuilding[id].staffed) || 0;
+      for (const id of Object.keys(byBuilding).sort()) {
+        const bOwner = ownerById.has(id) ? ownerById.get(id) : null;
+        if (bOwner !== cid) continue;
+        sum += Number(byBuilding[id] && byBuilding[id].staffed) || 0;
+      }
       return Math.max(0, sum);
     }
   }
   let jobs = 0;
   for (const b of state.cityBuildings || []) {
     if (!b || b.stage !== 3) continue;
+    if ((b.ownerId ?? null) !== cid) continue;
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
     jobs += (spec && Number(spec.jobs)) || 0;
   }
@@ -111,8 +122,8 @@ export function staffedWorkers(state) {
 }
 
 /** Wages line: staffed workers x WAGE_PER_WORKER_MONTH. */
-export function budgetWages(state) {
-  return Math.round(staffedWorkers(state) * WAGE_PER_WORKER_MONTH);
+export function budgetWages(state, companyId = null) {
+  return Math.round(staffedWorkers(state, companyId) * WAGE_PER_WORKER_MONTH);
 }
 
 /** Retail line: citizens' monthly shop purchases valued at the resource `unitValue` x RETAIL_MARGIN. */
@@ -130,10 +141,12 @@ export function budgetRetail(state) {
 }
 
 /** Utilities line: completed power-grid / water-network buildings at SERVICE_UPKEEP_PERCENT of build cost. */
-export function budgetUtilities(state) {
+export function budgetUtilities(state, companyId = null) {
+  const cid = companyId ?? null;
   let total = 0;
   for (const b of state.cityBuildings || []) {
     if (!b || b.stage !== 3) continue;
+    if ((b.ownerId ?? null) !== cid) continue;
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
     if (!spec || !UTILITY_INDUSTRY_KINDS.includes(spec.industryKind)) continue;
     const price = Number.isFinite(b.cost) ? b.cost : Number(spec.cost) || 0;
@@ -250,11 +263,11 @@ export function budgetMonth(state) {
 
   // ---- ledger lines (cityBudgetLines owns the city's taxes-in / upkeep-out numbers)
   const city = cityBudgetLines(state);
-  const wages = budgetWages(state);
+  const wages = budgetWages(state, null);
   const retail = budgetRetail(state);
   const taxes = inflateCost(state, COST_INDEX.general, city.taxes); // same scaling as companyManager.js:103
   const upkeep = inflateCost(state, COST_INDEX.property, city.upkeep); // companyManager.js:101
-  const utilities = inflateCost(state, COST_INDEX.property, budgetUtilities(state));
+  const utilities = inflateCost(state, COST_INDEX.property, budgetUtilities(state, null));
   const interest = budgetInterest(state, c.loan);
   const trade = budgetTrade(state);
   const otherIn = 0; // hooks for future state plans (R13 contracts)
@@ -267,21 +280,85 @@ export function budgetMonth(state) {
   // (income was already credited, so subtract it; expense was already charged, so add it back).
   const settled = trade + taxes + upkeep + interest;
   const cashNet = net - trade - taxes + upkeep + interest;
+  // Competitive MP parity: split retail share by owned completed commercial shops when human rivals are active.
+  const humanRivals = (state.rivals || []).filter((r) => r && r.isHuman && !r.bankrupt && typeof r.money === 'number');
+  let hostRetail = retail;
+  const rivalRetailById = new Map();
+  if (humanRivals.length > 0 && retail > 0) {
+    const shopCounts = new Map();
+    let totalShops = 0;
+    for (const b of state.cityBuildings || []) {
+      if (!b || b.stage !== 3) continue;
+      const spec = CITY_BUILDING_BY_ID[b.buildingId];
+      if (!spec || spec.category !== 'commercial') continue;
+      const owner = b.ownerId ?? null;
+      if (owner !== null && !humanRivals.some((r) => r.id === owner)) continue;
+      shopCounts.set(owner, (shopCounts.get(owner) || 0) + 1);
+      totalShops++;
+    }
+    if (totalShops > 0) {
+      hostRetail = Math.round((retail * (shopCounts.get(null) || 0)) / totalShops);
+      for (const r of humanRivals) {
+        rivalRetailById.set(r.id, Math.round((retail * (shopCounts.get(r.id) || 0)) / totalShops));
+      }
+    } else {
+      const equalShare = Math.round(retail / (1 + humanRivals.length));
+      hostRetail = equalShare;
+      for (const r of humanRivals) rivalRetailById.set(r.id, equalShare);
+    }
+  }
+  const hostCashNet = cashNet - retail + hostRetail;
+
   // Book the un-settled lines through the company ledger so Finances shows them (State wages / Retail sales /
-  // Utility upkeep rows); a bare {money} fixture without a ledger just moves the cash. Total move = cashNet.
+  // Utility upkeep rows); a bare {money} fixture without a ledger just moves the cash. Total move = hostCashNet.
   if (c.ledger && c.ledger.current) {
-    if (retail) earn(c, retail, 'retail');
+    if (hostRetail) earn(c, hostRetail, 'retail');
     if (wages) spend(c, 'wages', wages);
     if (utilities) spend(c, 'utilities', utilities);
-  } else if (cashNet) {
-    c.money += cashNet;
+  } else if (hostCashNet) {
+    c.money += hostCashNet;
+  }
+  // Competitive MP parity: credit each human rival's retail share alongside their own city buildings' wages & utilities.
+  for (const r of humanRivals) {
+    const rRetail = rivalRetailById.get(r.id) || 0;
+    const rWages = budgetWages(state, r.id);
+    const rUtils = inflateCost(state, COST_INDEX.property, budgetUtilities(state, r.id));
+    if (r.ledger && r.ledger.current) {
+      if (rRetail) earn(r, rRetail, 'retail');
+      if (rWages) spend(r, 'wages', rWages);
+      if (rUtils) spend(r, 'utilities', rUtils);
+    } else {
+      const rNet = rRetail - rWages - rUtils;
+      if (rNet) r.money += rNet;
+    }
   }
 
+  const useRepublic = getSetting(state, 'republicMode') === true;
   const h = customsHard(state);
-  const hardDebt = Number(sb.hardDebt) || 0;
-  const hardNet = h.income - h.expense;
+  let hardDebt = Number(sb.hardDebt) || 0;
+  let hardPurse = h.balance;
+  let hardInterest = 0;
+  if (hardDebt > 0) {
+    hardInterest = budgetInterest(state, hardDebt);
+    if (hardInterest > 0) {
+      const cu = state.customs && typeof state.customs === 'object' ? state.customs : null;
+      const purse = cu && Number.isFinite(cu.hardCurrency) ? Math.max(0, cu.hardCurrency) : 0;
+      const paidFromPurse = Math.min(purse, hardInterest);
+      const capitalized = hardInterest - paidFromPurse;
+      if (cu && paidFromPurse > 0) {
+        cu.hardCurrency = purse - paidFromPurse;
+        hardPurse = cu.hardCurrency;
+      }
+      if (capitalized > 0) {
+        sb.hardDebt = hardDebt + capitalized;
+        hardDebt = sb.hardDebt;
+      }
+    }
+  }
+  const hardExpense = h.expense + hardInterest;
+  const hardNet = h.income - hardExpense;
   // Net hard position: the customs purse minus what the state owes abroad.
-  const hardBalance = (h.balance !== null ? h.balance : 0) - hardDebt;
+  const hardBalance = (hardPurse !== null ? hardPurse : 0) - hardDebt;
 
   const record = {
     year: state.date && Number.isFinite(state.date.year) ? state.date.year : 0,
@@ -292,7 +369,9 @@ export function budgetMonth(state) {
     cashNet,
     settled: { trade, taxes, upkeep, interest },
     balance: { local: c.money, hard: hardBalance },
-    hard: { income: h.income, expense: h.expense, net: hardNet },
+    hard: (useRepublic || hardInterest > 0)
+      ? { income: h.income, expense: hardExpense, interest: hardInterest, net: hardNet }
+      : { income: h.income, expense: h.expense, net: hardNet },
   };
   sb.monthKey = monthKey;
 
@@ -318,7 +397,7 @@ export function budgetMonth(state) {
       sb.hardBankrupt = true;
       sb.hardBankruptMonth = monthKey;
     }
-  } else if (hardDebt <= 0) {
+  } else if (hardDebt <= HARD_CURRENCY_DEBT_LIMIT) {
     sb.hardBankrupt = false;
   }
   refreshHappinessPenalty(sb);
@@ -346,12 +425,30 @@ export function borrow(state, amount = BUDGET_LOAN_STEP, currency = 'local') {
   const amt = Math.round(Number(amount));
   if (!Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Invalid amount' };
   if (currency === 'hard') {
+    if (state.activeCompanyId != null) {
+      if (!customsEnabled(state) && !(state.customs && typeof state.customs === 'object')) {
+        return { ok: false, error: 'Customs is off: no hard-currency account' };
+      }
+      const curDebt = Math.max(0, Number(c.hardDebt) || 0);
+      if (curDebt + amt > HARD_CURRENCY_DEBT_LIMIT) {
+        return { ok: false, error: 'Maximum hard-currency loan reached' };
+      }
+      c.hardDebt = curDebt + amt;
+      c.hardCurrency = (Number(c.hardCurrency) || 0) + amt;
+      return { ok: true, cost: 0, amount: amt, currency: 'hard', hardDebt: c.hardDebt };
+    }
     // Hard-currency loans land in the customs purse (the only place hard currency is spent: imports).
-    const cu = state.customs;
+    const cu = (state.customs && typeof state.customs === 'object')
+      ? state.customs
+      : (customsEnabled(state) ? ensureCustoms(state) : null);
     if (!cu || typeof cu !== 'object') return { ok: false, error: 'Customs is off: no hard-currency account' };
     const sb = ensureStateBudget(state);
     if (!sb) return { ok: false, error: 'No state budget' };
-    sb.hardDebt = (Number(sb.hardDebt) || 0) + amt;
+    const curDebt = Math.max(0, Number(sb.hardDebt) || 0);
+    if (curDebt + amt > HARD_CURRENCY_DEBT_LIMIT) {
+      return { ok: false, error: 'Maximum hard-currency loan reached' };
+    }
+    sb.hardDebt = curDebt + amt;
     cu.hardCurrency = (Number(cu.hardCurrency) || 0) + amt;
     return { ok: true, cost: 0, amount: amt, currency: 'hard', hardDebt: sb.hardDebt };
   }
@@ -373,6 +470,15 @@ export function repayBudgetLoan(state, amount, currency = 'local') {
   const amt = Math.round(Number(amount));
   if (!Number.isFinite(amt) || amt <= 0) return { ok: false, error: 'Invalid amount' };
   if (currency === 'hard') {
+    if (state.activeCompanyId != null) {
+      const purse = Math.max(0, Number(c.hardCurrency) || 0);
+      const debt = Math.max(0, Number(c.hardDebt) || 0);
+      const pay = Math.min(amt, debt, purse);
+      if (pay <= 0) return { ok: false, error: debt <= 0 ? 'No hard-currency debt to repay' : 'Not enough hard currency' };
+      c.hardDebt = debt - pay;
+      c.hardCurrency = purse - pay;
+      return { ok: true, cost: 0, amount: pay, currency: 'hard', hardDebt: c.hardDebt };
+    }
     const sb = ensureStateBudget(state);
     if (!sb) return { ok: false, error: 'No state budget' };
     const cu = state.customs && typeof state.customs === 'object' ? state.customs : null;
@@ -425,7 +531,8 @@ export function budgetSummary(state) {
   const money = Number.isFinite(c.money) ? c.money : 0;
   const h = customsHard(state);
   const hardDebt = Number(sb.hardDebt) || 0;
-  const hardBalance = h.balance !== null ? h.balance : h.income - h.expense - hardDebt;
+  const hardPurse = h.balance !== null ? h.balance : 0;
+  const hardBalance = (h.balance !== null ? h.balance : h.income - h.expense) - hardDebt;
   return {
     enabled: true,
     year: state.date && Number.isFinite(state.date.year) ? state.date.year : 0,
@@ -434,6 +541,8 @@ export function budgetSummary(state) {
     history: history.slice(-12),
     chart: history.slice(-12).map((e) => ({ year: e.year, month: e.month, net: e.net, cashNet: e.cashNet })),
     balance: { local: money, hard: hardBalance },
+    hardPurse,
+    hardBalance,
     hardDebt,
     debt: { loan, maxLoan: maxLoanCap(state, c), hard: hardDebt, hardLimit: HARD_CURRENCY_DEBT_LIMIT },
     settled: ALREADY_SETTLED,

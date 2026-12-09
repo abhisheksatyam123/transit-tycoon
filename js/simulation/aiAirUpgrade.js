@@ -147,7 +147,7 @@ function upgradeAirport(ctx, r, st, route, origin, curId, typeId, isFirst, chk =
   const oldDepotIds = oldDepots.map((d) => d.id);
   for (const p of oldTiles) {
     const t = getTile(map, p.x, p.y);
-    if (t && t.building && t.building.stationId === st.id) { t.building = null; t.owner = null; }
+    if (t && t.building && t.building.stationId === st.id) { t.building = null; t.owner = null; delete t.rivalId; }
   }
   st.tiles = st.tiles.filter((p) => !oldSet.has(key(p.x, p.y)));
   for (const id of oldDepotIds) removeDepot(ctx, id);
@@ -176,6 +176,7 @@ function upgradeAirport(ctx, r, st, route, origin, curId, typeId, isFirst, chk =
     }
     t.building = building;
     t.owner = 'rival';
+    t.rivalId = r.id;
     st.tiles.push({ x: p.x, y: p.y, kind: 'airport' });
   }
   refreshKinds(st);
@@ -188,7 +189,7 @@ function upgradeAirport(ctx, r, st, route, origin, curId, typeId, isFirst, chk =
     r.depots.push(newDepot.id);
     for (const v of state.vehicles) if (oldDepotIds.includes(v.depotId)) v.depotId = newDepot.id;
   }
-  if (tagged) route.apType = typeId; else delete route.apType;
+  if (typeId !== 'small') route.apType = typeId; else delete route.apType;
   pushNews(state, `${r.name} upgraded ${st.name} to a ${type.name}.`, 'info', origin.x, origin.y, 'company');
   return true;
 }

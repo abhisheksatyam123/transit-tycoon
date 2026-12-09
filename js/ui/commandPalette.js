@@ -3,9 +3,11 @@
  * Never mutates simulation state directly; all actions delegate to existing `app` hooks.
  */
 import { el, clear } from './dom.js';
+import { nextFocusIndex } from './modal.js';
 import { money } from './format.js';
 import { CITY_BUILDINGS } from '../config/cityBuildings.js';
 import { visibleMinimapLenses, MINIMAP_LENS_LABELS } from './minimapLenses.js';
+import { toggleUtilityOverlay } from '../renderer/layers/utilityOverlays.js';
 import { buildAnalyticsCsv, buildAnalyticsJsonReport, downloadTextFile } from './analyticsExport.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
 
@@ -28,6 +30,15 @@ const LENS_KEYWORDS = {
   zones: ['minimap', 'lens', 'zones', 'zoning', 'residential', 'commercial', 'industrial'],
   environment: ['minimap', 'lens', 'env', 'environment', 'noise', 'pollution', 'ecology'],
 };
+
+const UTILITY_LENS_ENTRIES = [
+  { id: 'power', title: 'Power Grid Lens (Alt+1)', subtitle: 'Toggle power coverage, plants & blackouts overlay', keywords: ['lens', 'overlay', 'utility', 'power', 'electric', 'grid', 'blackout', 'alt+1'] },
+  { id: 'water', title: 'Water & Sewage Lens (Alt+2)', subtitle: 'Toggle water supply, dry sites & sewage overlay', keywords: ['lens', 'overlay', 'utility', 'water', 'sewage', 'pipe', 'plumbing', 'alt+2'] },
+  { id: 'storage', title: 'Storage Backpressure Lens (Alt+3)', subtitle: 'Toggle storage fill levels & full silos overlay', keywords: ['lens', 'overlay', 'utility', 'storage', 'backpressure', 'warehouse', 'silo', 'alt+3'] },
+  { id: 'workforce', title: 'Workforce Lens (Alt+4)', subtitle: 'Toggle workforce & commuter staffing coverage overlay', keywords: ['lens', 'overlay', 'utility', 'workforce', 'workers', 'staffing', 'jobs', 'alt+4'] },
+  { id: 'deposits', title: 'Resource Deposits Lens (Alt+5)', subtitle: 'Toggle geological deposits (ore, coal, oil, gravel, timber) overlay', keywords: ['lens', 'overlay', 'utility', 'deposits', 'resources', 'ore', 'coal', 'oil', 'geology', 'alt+5'] },
+  { id: 'heating', title: 'Heating Lens (Alt+6)', subtitle: 'Toggle district heating coverage & winter thermal overlay', keywords: ['lens', 'overlay', 'utility', 'heating', 'heat', 'thermal', 'winter', 'boiler', 'alt+6'] },
+];
 
 /**
  * Open a named window via `app.open` (or `app.openWindow` fallback), and unshade if already open.
@@ -108,6 +119,17 @@ export function collectCommandPaletteItems(app) {
       subtitle: w.subtitle,
       keywords: w.keywords.slice(),
       run: () => openAppWindow(app, w.id),
+    });
+  }
+
+  if (app?.game?.isEditor?.()) {
+    items.push({
+      id: 'window:scenarioEditor',
+      category: 'Window',
+      title: 'Scenario Editor',
+      subtitle: 'Open the Scenario Editor window (Terrain, Cities & Industry, Publish)',
+      keywords: ['window', 'scenario', 'editor', 'terrain', 'towns', 'industries', 'publish', 'map'],
+      run: () => openAppWindow(app, 'scenarioEditor'),
     });
   }
 
@@ -199,6 +221,30 @@ export function collectCommandPaletteItems(app) {
         openAppWindow(app, 'buildingCatalog');
       },
     },
+    {
+      id: 'tool:utility_link',
+      category: 'Tool',
+      title: 'Utility Corridor',
+      subtitle: 'Drag power lines, water pipes & heating pipes (X cycles, R removes)',
+      keywords: ['tool', 'build', 'utility', 'corridor', 'power', 'line', 'pylon', 'water', 'pipe', 'heating', 'thermal', 'utility_link'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'utility_link') {
+          app.setTool('utility_link');
+        }
+      },
+    },
+    {
+      id: 'tool:conduit',
+      category: 'Tool',
+      title: 'Factory Conduit',
+      subtitle: 'Connect factories with bulk conveyor belts or fluid pipelines (X cycles, R removes)',
+      keywords: ['tool', 'build', 'conduit', 'factory', 'conveyor', 'belt', 'pipeline', 'pipe', 'transfer', 'cargo'],
+      run: () => {
+        if (typeof app?.setTool === 'function' && app?.tool?.id !== 'conduit') {
+          app.setTool('conduit');
+        }
+      },
+    },
   );
 
   // 2. Minimap Lenses
@@ -225,6 +271,27 @@ export function collectCommandPaletteItems(app) {
         if (typeof app.onMinimapLensChange === 'function') {
           app.onMinimapLensChange(lensId);
         }
+      },
+    });
+  }
+
+  // 2b. Utility Lenses (Alt+1..Alt+6)
+  for (let i = 0; i < UTILITY_LENS_ENTRIES.length; i++) {
+    const u = UTILITY_LENS_ENTRIES[i];
+    items.push({
+      id: `utilityLens:${u.id}`,
+      category: 'Lens',
+      title: u.title,
+      subtitle: u.subtitle,
+      keywords: u.keywords.slice(),
+      run: () => {
+        if (!app?.renderer) return;
+        if (u.id === 'deposits') {
+          if (!app.renderer.overlay) app.renderer.overlay = {};
+          app.renderer.overlay.deposits = !app.renderer.overlay.deposits;
+        }
+        toggleUtilityOverlay(app.renderer, u.id);
+        app.lensDock?.sync?.();
       },
     });
   }
@@ -408,7 +475,7 @@ export function collectCommandPaletteItems(app) {
         }
         if (typeof app?.newGame === 'function') {
           app?.toast?.(`Switching to ${sc.name}...`, 'info');
-          const res = app.newGame({ ...(sc.defaults || {}), scenario: sc.id, seed: 1 });
+          const res = app.newGame({ ...(sc.defaults || {}), scenario: sc.id, seed: sc.defaults?.seed ?? 1 });
           if (res && typeof res.catch === 'function') {
             res.catch((err) => {
               app?.toast?.(err?.message || `Failed to launch ${sc.name}`, 'warn');
@@ -545,6 +612,8 @@ export function createCommandPalette(app, hostEl = null) {
   let activeIndex = 0;
   /** @type {HTMLElement[]} */
   let rowEls = [];
+  /** @type {HTMLElement|null} */
+  let prevFocus = null;
 
   const input = /** @type {HTMLInputElement} */ (el('input.cmd-palette-input', {
     type: 'text',
@@ -624,27 +693,81 @@ export function createCommandPalette(app, hostEl = null) {
     renderResults();
   }
 
+  const handledEvents = new WeakSet();
+
   function onKeyDown(e) {
     if (!opened || !e) return;
+    if (typeof e === 'object' && handledEvents.has(e)) return;
     const key = e.key;
     if (key === 'ArrowDown') {
+      if (typeof e === 'object') handledEvents.add(e);
       e.preventDefault?.();
+      e.stopPropagation?.();
       if (visibleItems.length > 0) {
         activeIndex = (activeIndex + 1) % visibleItems.length;
         updateActiveRow();
       }
     } else if (key === 'ArrowUp') {
+      if (typeof e === 'object') handledEvents.add(e);
       e.preventDefault?.();
+      e.stopPropagation?.();
       if (visibleItems.length > 0) {
         activeIndex = (activeIndex - 1 + visibleItems.length) % visibleItems.length;
         updateActiveRow();
       }
     } else if (key === 'Enter') {
+      if (typeof e === 'object') handledEvents.add(e);
       e.preventDefault?.();
+      e.stopPropagation?.();
       executeIndex(activeIndex);
-    } else if (key === 'Escape') {
+    } else if (key === 'Tab') {
+      if (typeof e === 'object') handledEvents.add(e);
       e.preventDefault?.();
+      e.stopPropagation?.();
+      const focusables = [input, ...rowEls];
+      const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+      const curIdx = focusables.indexOf(/** @type {any} */ (activeEl));
+      const nextIdx = nextFocusIndex(focusables.length, curIdx, !!e.shiftKey);
+      const nextEl = focusables[nextIdx];
+      if (nextEl && typeof nextEl.focus === 'function') nextEl.focus({ preventScroll: true });
+      if (nextIdx > 0) {
+        activeIndex = nextIdx - 1;
+        updateActiveRow();
+      }
+    } else if (key === 'Escape') {
+      if (typeof e === 'object') handledEvents.add(e);
+      e.preventDefault?.();
+      e.stopPropagation?.();
       close();
+    } else if ((e.ctrlKey || e.metaKey) && String(key || '').toLowerCase() === 'k') {
+      if (typeof e === 'object') handledEvents.add(e);
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      close();
+    } else {
+      if (typeof e === 'object') handledEvents.add(e);
+      e.stopPropagation?.();
+    }
+  }
+
+  function onWindowKeyDown(e) {
+    if (!opened || !e) return;
+    if (typeof e === 'object' && handledEvents.has(e)) return;
+    if (e.key === 'Escape') {
+      if (typeof e === 'object') handledEvents.add(e);
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      close();
+    } else if (e.key === 'Tab') {
+      onKeyDown(e);
+    }
+  }
+
+  function onFocusIn(e) {
+    if (!opened || !e) return;
+    const target = e.target;
+    if (panel && typeof panel.contains === 'function' && target && !panel.contains(target)) {
+      if (typeof input.focus === 'function') input.focus({ preventScroll: true });
     }
   }
 
@@ -653,8 +776,15 @@ export function createCommandPalette(app, hostEl = null) {
   }
 
   input.addEventListener?.('input', onInput);
+  panel.addEventListener?.('keydown', onKeyDown, true);
   input.addEventListener?.('keydown', onKeyDown);
   backdrop.addEventListener?.('click', onBackdropClick);
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('focusin', onFocusIn, true);
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('keydown', onWindowKeyDown, true);
+  }
 
   const host = hostEl || (typeof document !== 'undefined' ? document.body : null);
   if (host) {
@@ -663,6 +793,9 @@ export function createCommandPalette(app, hostEl = null) {
   }
 
   function open(initialQuery = '') {
+    if (!opened) {
+      prevFocus = typeof document !== 'undefined' ? /** @type {HTMLElement|null} */ (document.activeElement) : null;
+    }
     opened = true;
     app?.quickStart?.markStep?.('open_palette');
     allItems = collectCommandPaletteItems(app);
@@ -672,7 +805,7 @@ export function createCommandPalette(app, hostEl = null) {
     backdrop.classList?.add?.('is-open');
     backdrop.setAttribute?.('aria-hidden', 'false');
     renderResults();
-    if (typeof input.focus === 'function') input.focus();
+    if (typeof input.focus === 'function') input.focus({ preventScroll: true });
   }
 
   function close() {
@@ -681,6 +814,11 @@ export function createCommandPalette(app, hostEl = null) {
     if (backdrop.style) backdrop.style.display = 'none';
     backdrop.classList?.remove?.('is-open');
     backdrop.setAttribute?.('aria-hidden', 'true');
+    const restore = prevFocus;
+    prevFocus = null;
+    if (restore && restore.isConnected && typeof restore.focus === 'function') {
+      restore.focus({ preventScroll: true });
+    }
   }
 
   function toggle() {
@@ -696,8 +834,15 @@ export function createCommandPalette(app, hostEl = null) {
   function destroy() {
     close();
     input.removeEventListener?.('input', onInput);
+    panel.removeEventListener?.('keydown', onKeyDown, true);
     input.removeEventListener?.('keydown', onKeyDown);
     backdrop.removeEventListener?.('click', onBackdropClick);
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('focusin', onFocusIn, true);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('keydown', onWindowKeyDown, true);
+    }
     if (backdrop.parentNode && typeof backdrop.parentNode.removeChild === 'function') {
       backdrop.parentNode.removeChild(backdrop);
     }

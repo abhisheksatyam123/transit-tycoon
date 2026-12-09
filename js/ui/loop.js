@@ -13,8 +13,8 @@ export const DEFAULT_MAX_SIM_MS = 18;
 
 /**
  * Start the loop.
- * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onError?:(e:any)=>void, onFrameError?:(e:any)=>void, maxSimMs?:number, maxStepsPerFrame?:number, now?:()=>number, raf?:(fn:FrameRequestCallback)=>any}} o
- * @returns {{stop:()=>void, stats:{fps:number, tps:number, targetTps:number, behind:boolean, behindPct:number, simMsAvg:number, frameMsAvg:number, simBudgetCapped:boolean, droppedTicks:number}}}
+ * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onBeforeStep?:(tick:number)=>void, onAfterStep?:(state:any, tick:number)=>void, getMaxTick?:()=>number|null|undefined, onError?:(e:any)=>void, onFrameError?:(e:any)=>void, maxSimMs?:number, maxStepsPerFrame?:number, now?:()=>number, raf?:(fn:FrameRequestCallback)=>any}} o
+ * @returns {{stop:()=>void, stats:{fps:number, tps:number, targetTps:number, behind:boolean, behindPct:number, simMsAvg:number, frameMsAvg:number, lastSimMs:number, ticksPerFrame:number, simBudgetCapped:boolean, droppedTicks:number}}}
  */
 export function startLoop(o) {
   const nowFn = typeof o.now === 'function' ? o.now : () => performance.now();
@@ -23,6 +23,9 @@ export function startLoop(o) {
   const maxSteps = Number.isFinite(o.maxStepsPerFrame) && o.maxStepsPerFrame > 0
     ? Math.floor(o.maxStepsPerFrame)
     : MAX_STEPS_PER_FRAME;
+  const onBeforeStep = typeof o.onBeforeStep === 'function' ? o.onBeforeStep : null;
+  const onAfterStep = typeof o.onAfterStep === 'function' ? o.onAfterStep : null;
+  const getMaxTick = typeof o.getMaxTick === 'function' ? o.getMaxTick : null;
 
   let acc = 0;
   let last = nowFn();
@@ -37,6 +40,8 @@ export function startLoop(o) {
     behindPct: 100,
     simMsAvg: 0,
     frameMsAvg: 0,
+    lastSimMs: 0,
+    ticksPerFrame: 0,
     simBudgetCapped: false,
     droppedTicks: 0,
   };
@@ -82,7 +87,17 @@ export function startLoop(o) {
       let budgetCapped = false;
       try {
         while (executed < steps) {
+          const curTick = game && game.state ? (game.state.tick || 0) : 0;
+          if (getMaxTick) {
+            const maxTick = getMaxTick();
+            if (Number.isFinite(maxTick) && curTick >= maxTick) {
+              acc = 0;
+              break;
+            }
+          }
+          if (onBeforeStep) onBeforeStep(curTick);
           game.step();
+          if (onAfterStep && game && game.state) onAfterStep(game.state, game.state.tick || 0);
           executed++;
           ticks++;
           if (executed < steps && (nowFn() - simStart) >= maxSimMs) {
@@ -98,6 +113,8 @@ export function startLoop(o) {
       }
       simElapsed = nowFn() - simStart;
       simMsTotal += simElapsed;
+      stats.lastSimMs = +simElapsed.toFixed(2);
+      stats.ticksPerFrame = executed;
       if (budgetCapped) {
         cappedFrames++;
         stats.simBudgetCapped = true;
@@ -106,6 +123,8 @@ export function startLoop(o) {
     } else {
       acc = 0;
       stats.targetTps = 0;
+      stats.lastSimMs = 0;
+      stats.ticksPerFrame = 0;
       stats.behind = false;
       stats.behindPct = 100;
       stats.simBudgetCapped = false;

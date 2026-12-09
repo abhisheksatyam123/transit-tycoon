@@ -3,6 +3,7 @@ import { flatGame } from './helpers.js';
 import { unlockTech, getTechBonuses, ensureResearchState } from '../js/simulation/techTree.js';
 import { computeEnvironmentMap } from '../js/simulation/environment.js';
 import { placeCityBuilding, tickCityBuildingConstruction } from '../js/simulation/cityBuildings.js';
+import { setSetting } from '../js/simulation/settings.js';
 import { createSimWorkerPool } from '../js/workers/simPool.js';
 import { extractCompactMap } from '../js/workers/simKernels.js';
 
@@ -192,5 +193,57 @@ describe('wired tech bonuses: noiseMult, pollutionMult, buildSpeedMult', () => {
     expect(pTech.building.progress).toBe(100);
     expect(pBase.building.stage).toBe(2);
     expect(pBase.building.progress).toBe(85);
+  });
+});
+
+describe('wired tech gating: buyVehicle & cityBuildings enforcement', () => {
+  test('buyVehicle blocks locked transport models when techTreeGating is true and succeeds once unlocked', () => {
+    const g = flatGame(77);
+    const s = g.state;
+    s.date.year = 1970; // both eng_thunder (1958) and trk_heavy (1965) are past introYear
+    expect(g.buildRoad(10, 22, 20, 22).ok).toBe(true);
+    const dep = g.buildDepot(12, 23, 'road', 1);
+    expect(dep.ok).toBe(true);
+
+    setSetting(s, 'techTreeGating', true);
+
+    // Starter truck is unlocked immediately
+    const starterDry = g.buyVehicle(dep.depotId, { modelId: 'trk_bulk' }, { dryRun: true });
+    expect(starterDry.ok).toBe(true);
+
+    // Locked Heavy Hauler (trk_heavy) is refused on both dryRun and real purchase
+    const lockedDry = g.buyVehicle(dep.depotId, { modelId: 'trk_heavy' }, { dryRun: true });
+    expect(lockedDry.ok).toBe(false);
+    expect(lockedDry.reason).toBe('Requires research: Automotive Engineering');
+    expect(lockedDry.error).toBe('Requires research: Automotive Engineering');
+
+    const lockedBuy = g.buyVehicle(dep.depotId, { modelId: 'trk_heavy' });
+    expect(lockedBuy.ok).toBe(false);
+    expect(lockedBuy.reason).toBe('Requires research: Automotive Engineering');
+    expect(s.vehicles.length).toBe(0);
+
+    // Unlock automotive_engineering -> purchase succeeds
+    expect(unlockTech(s, 'automotive_engineering', { free: true }).ok).toBe(true);
+    const unlockedDry = g.buyVehicle(dep.depotId, { modelId: 'trk_heavy' }, { dryRun: true });
+    expect(unlockedDry.ok).toBe(true);
+    const unlockedBuy = g.buyVehicle(dep.depotId, { modelId: 'trk_heavy' });
+    expect(unlockedBuy.ok).toBe(true);
+    expect(s.vehicles.length).toBe(1);
+    expect(unlockedBuy.vehicle.modelId).toBe('trk_heavy');
+  });
+
+  test('placeCityBuilding enforces isBuildingUnlocked when techTreeGating is true', () => {
+    const g = flatGame(78);
+    const s = g.state;
+    expect(g.buildRoad(10, 22, 24, 22).ok).toBe(true);
+    setSetting(s, 'techTreeGating', true);
+
+    const blocked = placeCityBuilding(s, s.company, 'steel_mill', 12, 20, 0, { free: true });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toBe('Requires research: Industrial Metallurgy');
+
+    expect(unlockTech(s, 'industrial_metallurgy', { free: true }).ok).toBe(true);
+    const allowed = placeCityBuilding(s, s.company, 'steel_mill', 12, 20, 0, { free: true });
+    expect(allowed.ok).toBe(true);
   });
 });

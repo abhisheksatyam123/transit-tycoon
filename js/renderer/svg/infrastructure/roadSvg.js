@@ -17,7 +17,7 @@
  * When Path2D is unavailable (bun tests), callers fall back to the per-pixel shader (net/roadStyle.js).
  */
 import { HALF_W, HALF_H } from '../../iso.js';
-import { LANE_W, MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../../config/roadTypes.js';
+import { MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../../config/roadTypes.js';
 
 /** SVG units per tile edge. */
 export const U = 128;
@@ -57,8 +57,6 @@ export function lanesOf(s) {
   return (s.cls | 0) > 0 ? ((s.cls | 0) === 3 ? 4 : 6) : 2;
 }
 
-/** Lane width across the carriage (two LANE_W: one lane spans a full 0.13 tile band). */
-const LANE = 2 * LANE_W;
 /** Sort bands widest first (stable): every band then overdraws only what lies inside it. */
 const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
 
@@ -68,54 +66,86 @@ const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
  * sidewalk band; median: planted median band (skipped at junction boxes); role: stable key used to match
  * bands of arms with different lane counts.
  *
- * Lanes (style.lanes, see lanesOf): the carriage half width is A = carriageHalfWidth(lanes) and the lanes
- * fill the carriage between 0.04 margins, so lane boundaries sit at offsets (k - n/2) * 0.13 from the centre.
- * Internal boundaries carry dashed white dividers (1 lane: none; 2: centre dash; 3: dividers, no centre; 4-5:
- * double yellow centre; 6: planted median at the centre).
+ * Lanes (style.lanes, see lanesOf): the carriage half width is A = carriageHalfWidth(lanes) and dashed
+ * white dividers split [medianHalf .. outerEdge] into equal-width lanes synchronized with config/roadSide.js
+ * (1 lane: none; 2: centre dash; 3: dividers at +-outerEdge/3; 4-5: double yellow centre + 1 divider/side;
+ * 6: planted median at the centre + 2 dividers/side).
  * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number, bridge?:boolean}} s
  * @returns {{h:number, c:string, dash?:number[], phase?:number, mark?:boolean, walk?:boolean, joints?:boolean, median?:boolean, role:string}[]}
  */
 export function roadBands(s) {
   if (s.bridge) {
-    // bridge deck over water: exactly the land road's bands (so pieces drawn by water and land tiles match
-    // edge to edge), with a dark parapet + light rim just outside the outermost band
+    // bridge deck over water/overpass: dark parapet outer wall, expansion-joint ticks, concrete coping
+    // highlight, inner parapet shadow, then the land road's bands
     const inner = roadBands({ paved: s.paved, cls: s.cls, hwy: s.hwy, lanes: s.lanes });
     const o = inner[0].h;
-    return [{ h: o + 0.03, c: '#2f3237', role: 'parapet' }, { h: o + 0.012, c: '#8a8d93', role: 'rim' }, ...inner];
+    return [
+      { h: o + 0.034, c: '#2f3237', role: 'parapet' },
+      { h: o + 0.028, c: '#484c52', dash: [0.012, 0.238], phase: 0, joints: true, role: 'parapet-joint' },
+      { h: o + 0.025, c: '#9a9ea4', role: 'parapet-coping' },
+      { h: o + 0.018, c: '#c4c7cc', role: 'rim' },
+      { h: o + 0.008, c: '#35383e', role: 'parapet-shadow' },
+      ...inner,
+    ];
   }
   const C = COLORS;
   const n = lanesOf(s);
   const A = carriageHalfWidth(n);
   const out = [];
-  // dashed white dividers / centre marks between lanes; `skip` drops boundaries closer than skip to centre
-  const laneMarks = (skip) => {
-    for (let k = 1; k < n; k++) {
-      const o = (k - n / 2) * LANE;
-      if (Math.abs(o) < 1e-9) continue;
-      if (Math.abs(o) < skip) continue;
-      out.push({ h: Math.abs(o) + 0.007, c: C.white, dash: [0.25, 0.25], phase: 0, mark: true, role: 'mark' });
-      out.push({ h: Math.abs(o) - 0.007, c: C.asphalt, mark: true, role: 'mark' });
+  const pushDivider = (o) => {
+    out.push({ h: o + 0.007, c: C.white, dash: [0.25, 0.25], phase: 0, mark: true, role: 'mark' });
+    out.push({ h: o - 0.007, c: C.asphalt, mark: true, role: 'mark' });
+  };
+  // Equal-division dashed white dividers across [medianHalf .. outerEdge], matching config/roadSide.js
+  const laneMarks = (medianHalf, outerEdge) => {
+    if (n === 3) {
+      pushDivider(outerEdge / 3);
+    } else if (n === 4 || n === 5) {
+      pushDivider(medianHalf + (outerEdge - medianHalf) / 2);
+    } else if (n >= 6) {
+      const span = outerEdge - medianHalf;
+      pushDivider(medianHalf + span / 3);
+      pushDivider(medianHalf + (2 * span) / 3);
     }
   };
   if (s.hwy) {
-    const O = Math.min(0.5, A + 0.10);
+    const O = Math.min(0.5, A + 0.09);
+    const outerEdge = O - 0.026;
+    const medianHalf = 0.068;
     out.push({ h: O, c: C.asphalt, role: 'asphalt' });
-    out.push({ h: O - 0.026, c: C.white, mark: true, role: 'mark' }, { h: O - 0.044, c: C.asphalt, mark: true, role: 'mark' });
-    laneMarks(0.1);
-    out.push({ h: 0.085, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.058, c: C.median, median: true, role: 'median-green' });
+    out.push({ h: O - 0.055, c: '#353a42', role: 'wear' }, { h: medianHalf + 0.035, c: C.asphalt, role: 'wear-inner' });
+    out.push({ h: O - 0.06, c: '#454b54', dash: [0.016, 0.094], phase: 0.02, joints: true, role: 'grain' });
+    out.push({ h: outerEdge, c: C.white, mark: true, role: 'mark' }, { h: O - 0.044, c: C.asphalt, mark: true, role: 'mark' });
+    laneMarks(medianHalf, outerEdge);
+    out.push({ h: medianHalf, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.044, c: C.median, median: true, role: 'median-green' });
     return widestFirst(out);
   }
   if (s.paved) {
     const W = Math.min(0.5, A + 0.034 + 0.12); // sidewalk outer edge (grass verge hides ground seams)
+    out.push({ h: Math.min(0.5, W + 0.008), c: '#7c7870', role: 'walk-edge' });
     out.push({ h: W, c: C.walk, walk: true, role: 'walk' });
+    out.push({ h: W - 0.018, c: '#b7b1a5', dash: [0.11, 0.14], phase: 0.06, joints: true, role: 'walk-var' });
     out.push({ h: W, c: C.joint, dash: [0.008, 0.117], phase: 0, joints: true, role: 'joint' });
-    out.push({ h: A + 0.034, c: C.kerb, role: 'kerb' }, { h: A, c: C.gutter, role: 'gutter' }, { h: A - 0.012, c: C.asphalt, role: 'asphalt' });
+    out.push(
+      { h: A + 0.034, c: C.kerb, role: 'kerb' },
+      { h: A + 0.027, c: '#ece8df', role: 'kerb-hi' },
+      { h: A + 0.004, c: '#282b31', role: 'gutter-ao' },
+      { h: A, c: C.gutter, role: 'gutter' },
+      { h: A - 0.012, c: C.asphalt, role: 'asphalt' },
+      { h: Math.max(0.05, A * 0.74), c: '#363b43', role: 'wear' },
+      { h: Math.max(0.03, A * 0.34), c: C.asphalt, role: 'wear-inner' },
+      { h: Math.max(0.04, A - 0.035), c: '#454b54', dash: [0.014, 0.096], phase: 0.03, joints: true, role: 'grain' }
+    );
   } else {
     out.push({ h: A + 0.045, c: C.shoulder, role: 'shoulder' }, { h: A, c: C.asphalt, role: 'asphalt' });
+    out.push({ h: Math.max(0.05, A * 0.72), c: '#363b43', role: 'wear' }, { h: Math.max(0.03, A * 0.32), c: C.asphalt, role: 'wear-inner' });
+    out.push({ h: Math.max(0.04, A - 0.04), c: '#454b54', dash: [0.014, 0.106], phase: 0.04, joints: true, role: 'grain' });
     out.push({ h: A - 0.018, c: C.white, mark: true, role: 'mark' }, { h: A - 0.030, c: C.asphalt, mark: true, role: 'mark' });
   }
-  laneMarks(0);
-  if (n === 2) out.push({ h: 0.009, c: C.white, dash: [0.4, 0.6], phase: 0.3, mark: true, role: 'mark' });
+  const outerEdge = Math.max(0.06, A - 0.012);
+  const medianHalf = n >= 6 ? 0.038 : n >= 4 ? 0.024 : n === 2 ? 0.008 : 0;
+  laneMarks(medianHalf, outerEdge);
+  if (n === 2) out.push({ h: 0.008, c: C.white, dash: [0.4, 0.6], phase: 0.3, mark: true, role: 'mark' });
   if (n === 4 || n === 5) {
     // Crisp double yellow divider framed by dark centre asphalt so both stripes read at 1x zoom
     out.push(
@@ -124,7 +154,7 @@ export function roadBands(s) {
       { h: 0.005, c: C.asphalt, mark: true, role: 'mark' }
     );
   }
-  if (n >= 6) out.push({ h: 0.05, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.035, c: C.median, median: true, role: 'median-green' });
+  if (n >= 6) out.push({ h: 0.038, c: C.kerb, median: true, role: 'median-kerb' }, { h: 0.024, c: C.median, median: true, role: 'median-green' });
   return widestFirst(out);
 }
 
@@ -290,9 +320,24 @@ export function junctionItems(mask, s, opts = {}) {
     const i0 = (0.5 - W) * U, i1 = U - i0, rr = 0.06 * U;
     items.push({ d: `M${i0 + rr} ${i0}H${i1 - rr}A${rr} ${rr} 0 0 1 ${i1} ${i0 + rr}V${i1 - rr}A${rr} ${rr} 0 0 1 ${i1 - rr} ${i1}`
       + `H${i0 + rr}A${rr} ${rr} 0 0 1 ${i0} ${i1 - rr}V${i0 + rr}A${rr} ${rr} 0 0 1 ${i0 + rr} ${i0}Z`, fill: COLORS.walk });
+    // weathered sidewalk paver tone variation + expansion-joint micro-marks
+    const step = U / 8;
+    let pvA = '', pvB = '';
+    for (let gy = 0; gy < 8; gy++) {
+      for (let gx = 0; gx < 8; gx++) {
+        const px0 = gx * step, py0 = gy * step;
+        if (px0 < i0 || px0 + step > i1 || py0 < i0 || py0 + step > i1) continue;
+        const h = ((gx * 73856093) ^ (gy * 19349663)) >>> 0;
+        if ((h % 5) === 0) pvA += `M${f1(px0 + 0.5)} ${f1(py0 + 0.5)}h${f1(step - 1)}v${f1(step - 1)}h${f1(-(step - 1))}Z`;
+        else if ((h % 5) === 2) pvB += `M${f1(px0 + 0.5)} ${f1(py0 + 0.5)}h${f1(step - 1)}v${f1(step - 1)}h${f1(-(step - 1))}Z`;
+      }
+    }
+    if (pvA) items.push({ d: pvA, fill: '#b5afa3' });
+    if (pvB) items.push({ d: pvB, fill: '#c6c0b5' });
     let g = '';
     for (let k = 1; k < 8; k++) { const v = (k * U) / 8; g += `M${v} ${i0}V${i1}M${i0} ${v}H${i1}`; }
     items.push({ d: g, stroke: COLORS.joint, w: 0.9, cap: 'butt' });
+    items.push({ d: `M${f1(i0 + 4)} ${f1(i0 + 4)}L${f1(i0 + 11)} ${f1(i0 + 9)}M${f1(i1 - 5)} ${f1(i1 - 4)}L${f1(i1 - 12)} ${f1(i1 - 8)}`, stroke: '#958f83', w: 0.7, cap: 'butt' });
   }
   // fillet of one perpendicular arm pair for one band role (concentric with the carriageway corner)
   const fillet = (a1, p1, a2, p2, role) => {
@@ -332,6 +377,29 @@ export function junctionItems(mask, s, opts = {}) {
   }
   if (opts.noMarks) return items;
   // markings
+  if (arms.length === 1 && s.paved && !s.hwy) {
+    const [, ax, ay] = arms[0];
+    const nx = -ay, ny = ax;
+    const A = per[0].A;
+    // Stone kerb turning collar around the closed end of a paved dead-end stub
+    const kr = (A + 0.024) * U;
+    const collarD = `M${f1(c + nx * kr)} ${f1(c + ny * kr)}A${f1(kr)} ${f1(kr)} 0 0 1 ${f1(c - nx * kr)} ${f1(c - ny * kr)}`;
+    items.push({ d: collarD, stroke: COLORS.kerb, w: 0.036 * U, cap: 'round' });
+    items.push({ d: collarD, stroke: '#ece8df', w: 0.016 * U, cap: 'round' });
+    // Twin red/white reflective end-of-road bollards
+    const bd = (A + 0.055) * U;
+    const brOut = 0.018 * U;
+    const brIn = 0.009 * U;
+    let bolRed = '', bolWhite = '';
+    for (const sg of [-1, 1]) {
+      const bx = c - ax * bd + nx * sg * 0.08 * U;
+      const by = c - ay * bd + ny * sg * 0.08 * U;
+      bolRed += `M${f1(bx - brOut)} ${f1(by)}A${f1(brOut)} ${f1(brOut)} 0 1 0 ${f1(bx + brOut)} ${f1(by)}A${f1(brOut)} ${f1(brOut)} 0 1 0 ${f1(bx - brOut)} ${f1(by)}Z`;
+      bolWhite += `M${f1(bx - brIn)} ${f1(by)}A${f1(brIn)} ${f1(brIn)} 0 1 0 ${f1(bx + brIn)} ${f1(by)}A${f1(brIn)} ${f1(brIn)} 0 1 0 ${f1(bx - brIn)} ${f1(by)}Z`;
+    }
+    items.push({ d: bolRed, fill: '#ef4444' });
+    items.push({ d: bolWhite, fill: '#f8fafc' });
+  }
   if (!node && !s.hwy && per[0].L >= 4 && s.paved) {
     // dead end, 4+ lanes: solid double yellow centre from the edge toward the turning area
     let md = '';
@@ -340,14 +408,81 @@ export function junctionItems(mask, s, opts = {}) {
     items.push({ d: md, stroke: COLORS.asphalt, w: 0.018 * U, cap: 'butt' });
   }
   if (s.paved && node && !s.hwy) {
-    // zebra crossing across each arm, sized by that arm's carriageway
+    // subtle intersection center wear diamond
+    const wr = 0.13 * U;
+    items.push({
+      d: `M${f1(c)} ${f1(c - wr)}L${f1(c + wr)} ${f1(c)}L${f1(c)} ${f1(c + wr)}L${f1(c - wr)} ${f1(c)}Z`,
+      fill: '#353a42',
+    });
+    // deterministic cast-iron manhole cover (#2a2e35 fill + #4e545e ring)
+    const mx = c + 0.06 * U;
+    const my = c - 0.04 * U;
+    const mr = 0.026 * U;
+    const mhD = `M${f1(mx - mr)} ${f1(my)}A${f1(mr)} ${f1(mr)} 0 1 0 ${f1(mx + mr)} ${f1(my)}A${f1(mr)} ${f1(mr)} 0 1 0 ${f1(mx - mr)} ${f1(my)}Z`;
+    items.push({ d: mhD, fill: '#2a2e35' });
+    items.push({ d: mhD, stroke: '#4e545e', w: 0.008 * U, cap: 'butt' });
+    // corner storm-drain gutter grates (#262a30 with 2 hairline grate bars)
+    let grateFill = '';
+    let grateBars = '';
+    const gw = 0.015 * U;
+    const gh = 0.011 * U;
+    for (let i = 0; i < per.length; i++) {
+      for (let j = 0; j < per.length; j++) {
+        const a1 = per[i].a, a2 = per[j].a;
+        if (a1[1] * a2[1] + a1[2] * a2[2] !== 0 || a1[0] >= a2[0]) continue;
+        const gx = c + (a1[1] * (per[j].A + 0.006) + a2[1] * (per[i].A + 0.006)) * U;
+        const gy = c + (a1[2] * (per[j].A + 0.006) + a2[2] * (per[i].A + 0.006)) * U;
+        grateFill += `M${f1(gx - gw)} ${f1(gy - gh)}H${f1(gx + gw)}V${f1(gy + gh)}H${f1(gx - gw)}Z`;
+        grateBars += `M${f1(gx - gw * 0.45)} ${f1(gy - gh)}V${f1(gy + gh)}M${f1(gx + gw * 0.45)} ${f1(gy - gh)}V${f1(gy + gh)}`;
+      }
+    }
+    if (grateFill) {
+      items.push({ d: grateFill, fill: '#262a30' });
+      items.push({ d: grateBars, stroke: '#525864', w: 0.0045 * U, cap: 'butt' });
+    }
+    // extend 4+ lane avenue double-yellow centerlines up to the stop bar (0.31 * U)
+    let md = '';
+    let chevD = '';
+    for (const p of per) {
+      if (p.L < 4) continue;
+      const [, ax, ay] = p.a;
+      const nx = -ay, ny = ax;
+      md += 'M' + f1(c + ax * R) + ' ' + f1(c + ay * R) + 'L' + f1(c + ax * (0.31 * U)) + ' ' + f1(c + ay * (0.31 * U));
+      // subtle white straight-ahead lane chevrons on approach side of stop bars
+      const tip = 0.225 * U;
+      const tail = 0.275 * U;
+      const wing = 0.024 * U;
+      for (const sg of [-1, 1]) {
+        const lo = sg * (p.A * 0.52) * U;
+        const tx = c + ax * tip + nx * lo;
+        const ty = c + ay * tip + ny * lo;
+        const b1x = c + ax * tail + nx * (lo - wing);
+        const b1y = c + ay * tail + ny * (lo - wing);
+        const b2x = c + ax * tail + nx * (lo + wing);
+        const b2y = c + ay * tail + ny * (lo + wing);
+        chevD += `M${f1(b1x)} ${f1(b1y)}L${f1(tx)} ${f1(ty)}L${f1(b2x)} ${f1(b2y)}`;
+      }
+    }
+    if (md) {
+      items.push({ d: md, stroke: COLORS.yellow, w: 0.048 * U, cap: 'butt' });
+      items.push({ d: md, stroke: COLORS.asphalt, w: 0.018 * U, cap: 'butt' });
+    }
+    if (chevD) {
+      items.push({ d: chevD, stroke: COLORS.white, w: 0.011 * U, cap: 'butt' });
+    }
+    // solid white stop bars behind each zebra crossing (sc = 0.315 * U) + crisp zebra crossings (zc = 0.39 * U) with #32363d backing band
+    let sd = '';
     let zd = '';
     for (const p of per) {
       const [, ax, ay] = p.a, nx = -ay, ny = ax, Z = p.A - 0.035;
-      const zc = 0.405 * U;
+      const sc = 0.315 * U;
+      const zc = 0.39 * U;
+      sd += 'M' + f1(c + ax * sc - nx * Z * U) + ' ' + f1(c + ay * sc - ny * Z * U) + 'L' + f1(c + ax * sc + nx * Z * U) + ' ' + f1(c + ay * sc + ny * Z * U);
       zd += 'M' + f1(c + ax * zc - nx * Z * U) + ' ' + f1(c + ay * zc - ny * Z * U) + 'L' + f1(c + ax * zc + nx * Z * U) + ' ' + f1(c + ay * zc + ny * Z * U);
     }
-    items.push({ d: zd, stroke: COLORS.white, w: 0.11 * U, cap: 'butt', dash: [0.032 * U, 0.03 * U], off: 0 });
+    items.push({ d: sd, stroke: COLORS.white, w: 0.022 * U, cap: 'butt' });
+    items.push({ d: zd, stroke: '#32363d', w: 0.132 * U, cap: 'butt' });
+    items.push({ d: zd, stroke: COLORS.white, w: 0.125 * U, cap: 'butt', dash: [0.032 * U, 0.03 * U], off: 0 });
   }
   return items;
 }
@@ -375,17 +510,9 @@ export function itemsToSvg(items) {
 }
 
 /** Whether the synchronous Path2D backend is available (browser). */
-let svgOn = true;
 export function svgCanvasReady() {
-  return svgOn && typeof Path2D !== 'undefined';
+  return typeof Path2D !== 'undefined';
 }
-
-/**
- * Enable/disable the SVG road art (A/B and perf comparison against the pixel shader); callers must
- * invalidate the ground cache.
- * @param {boolean} on
- */
-export function setSvgRoads(on) { svgOn = !!on; junctionSprites.clear(); }
 
 /** Scratch layer: a scene is composited onto the target in one drawImage (its own clip pass stays local). */
 let scratch = null, sctx = null;
@@ -431,13 +558,6 @@ export function drawItems(ctx, items) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(scratch, 0, 0);
   ctx.restore();
-}
-
-/** Stable cache key of a scene. */
-export function itemsKey(items) {
-  let k = '';
-  for (const it of items) k += it.d + '|' + (it.off || 0) + ';';
-  return k;
 }
 
 /** Junction sprite cache: finite set (16 masks x style). */
@@ -520,6 +640,28 @@ export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = un
 export function svgCrossingRoadArt(mask, s) {
   if (!svgCanvasReady()) return null;
   const items = junctionItems(mask & 15, s, { noMarks: true });
+  if (items.length) {
+    const c = U / 2;
+    const A = carriageHalfWidth(lanesOf(s));
+    const Z = Math.max(0.05, A - 0.025);
+    const stopOff = 0.22 * U;
+    const tickEnd = 0.36 * U;
+    let sd = '';
+    let yd = '';
+    for (const [bit, ax, ay] of ARMS) {
+      if (!(mask & bit)) continue;
+      const nx = -ay, ny = ax;
+      sd += 'M' + f1(c + ax * stopOff - nx * Z * U) + ' ' + f1(c + ay * stopOff - ny * Z * U)
+        + 'L' + f1(c + ax * stopOff + nx * Z * U) + ' ' + f1(c + ay * stopOff + ny * Z * U);
+      for (const sg of [-1, 1]) {
+        const edge = sg * (Z + 0.012) * U;
+        yd += 'M' + f1(c + ax * stopOff + nx * edge) + ' ' + f1(c + ay * stopOff + ny * edge)
+          + 'L' + f1(c + ax * tickEnd + nx * edge) + ' ' + f1(c + ay * tickEnd + ny * edge);
+      }
+    }
+    if (sd) items.push({ d: sd, stroke: COLORS.white, w: 0.022 * U, cap: 'butt' });
+    if (yd) items.push({ d: yd, stroke: COLORS.yellow, w: 0.018 * U, cap: 'butt' });
+  }
   return items.length ? (ctx) => drawItems(ctx, items) : null;
 }
 
@@ -531,6 +673,6 @@ export function svgCrossingRoadArt(mask, s) {
  */
 export function svgDeckRoadArt(mask, s, t0 = undefined) {
   if (!svgCanvasReady()) return null;
-  const items = junctionItems(mask & 15, s, { t0 });
+  const items = junctionItems(mask & 15, { ...s, bridge: true }, { t0 });
   return items.length ? (ctx) => drawItems(ctx, items) : null;
 }

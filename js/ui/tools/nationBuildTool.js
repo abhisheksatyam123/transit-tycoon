@@ -539,10 +539,11 @@ export function commitNationPlacement(gameOrState, buildingId, tileX, tileY, opt
     };
   }
 
+  const placementOpts = { pullFromStockpile: false, ...(opts && typeof opts === 'object' ? opts : {}) };
   const result =
     typeof gameOrState.startNationConstruction === 'function'
-      ? gameOrState.startNationConstruction(buildingId, tileX, tileY, opts)
-      : startNationConstruction(gameOrState, buildingId, tileX, tileY, opts);
+      ? gameOrState.startNationConstruction(buildingId, tileX, tileY, placementOpts)
+      : startNationConstruction(gameOrState, buildingId, tileX, tileY, placementOpts);
 
   const ok = Boolean(result && result.ok);
   const site = (result && result.site) || null;

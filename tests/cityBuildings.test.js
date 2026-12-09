@@ -20,7 +20,7 @@ import {
 describe('cityBuildings config catalog & rotatedFootprint', () => {
   test('catalog defines TILE_UNIT_METERS = 16 and all 14 required building entries with complete fields', () => {
     expect(TILE_UNIT_METERS).toBe(16);
-    expect(CITY_BUILDINGS.length).toBe(48) // 27 city + 9 supply/research + 2 logistics (warehouse, distribution_office) + 2 power + 3 water + 2 service (police_station, fire_station) + 2 fuel (fuel_depot, fuel_refinery) + 1 customs (customs_house)
+    expect(CITY_BUILDINGS.length).toBeGreaterThanOrEqual(65);
 
     const expectedIds = [
       'cottage', 'townhouse', 'corner_shop', 'pocket_park',

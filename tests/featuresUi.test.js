@@ -80,7 +80,7 @@ describe('toolbar', () => {
 describe('minimap lenses', () => {
   test('the metro lens is removed from the lens bar while off', () => {
     setFeatures(ALL_OFF);
-    expect(visibleMinimapLenses()).toEqual(['default', 'zones', 'environment']);
+    expect(visibleMinimapLenses()).toEqual(['default', 'zones', 'environment', 'utility']);
     expect(MINIMAP_LENSES).toContain('metro'); // the constant is untouched; only the UI list is filtered
   });
 

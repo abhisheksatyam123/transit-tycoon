@@ -10,6 +10,7 @@ import { el } from '../dom.js';
 import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { RAIL_TYPES, selectorTrack, trackTypeAvailable, railBuildCost } from '../../config/railTypes.js';
+import { isTechDrivenAges, isTrackTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { bridgeFamily, bridgeSpanText } from './roadBuilder.js';
@@ -110,7 +111,17 @@ export function openRailBuilder(app) {
         return { ...base, ...(app.railOpts || {}) };
       };
       const currentYear = () => app.game?.state?.date?.year ?? 2050;
-      const isTrackAvail = (id) => trackTypeAvailable(selectorTrack(id), currentYear());
+      const trackTechReq = (id) => {
+        const key = id === 'electric' ? 'electric_rail' : id === 'mono' ? 'monorail' : id === 'maglev' ? 'maglev_rail' : null;
+        return key ? getTransportTechRequirement(key) : null;
+      };
+      const isTrackAvail = (id) => {
+        const state = app.game?.state;
+        if (state && isTechDrivenAges(state)) {
+          return isTrackTypeUnlocked(state, selectorTrack(id), id === 'electric');
+        }
+        return trackTypeAvailable(selectorTrack(id), currentYear());
+      };
 
       /** Select a rail option: switch to the rail tool first, then apply setOption. */
       const pick = (key, value) => {
@@ -140,9 +151,14 @@ export function openRailBuilder(app) {
         const def = RAIL_TYPES[trkId];
         const cost = trackOptionCost(opt.id);
         const sub = el('span.build-card-desc', { text: `+${money(cost)}/tile` });
+        const initState = app.game?.state;
+        const initReq = trackTechReq(opt.id);
+        const initSuffix = initState && isTechDrivenAges(initState)
+          ? (initReq ? ` (Requires: ${initReq.name})` : '')
+          : (def?.introYear ? ` (from ${def.introYear})` : '');
         const b = el('button.build-card.rb-card', {
           type: 'button',
-          title: `${opt.desc} · +${money(cost)}/tile${def?.introYear ? ` (from ${def.introYear})` : ''}`,
+          title: `${opt.desc} · +${money(cost)}/tile${initSuffix}`,
           dataset: { railSel: opt.id },
           onclick: () => {
             if (!isTrackAvail(opt.id)) return;
@@ -155,7 +171,7 @@ export function openRailBuilder(app) {
           sub,
         );
         trackBtns.set(opt.id, b);
-        trackMeta.set(opt.id, { def, sub, cost });
+        trackMeta.set(opt.id, { opt, def, sub, cost });
         trackGrid.append(b);
       }
 
@@ -329,13 +345,28 @@ export function openRailBuilder(app) {
         const year = currentYear();
 
         // Step 1: track type availability + active highlight
+        const state = app.game?.state;
+        const techAges = !!(state && isTechDrivenAges(state));
         for (const [id, b] of trackBtns) {
-          const avail = trackTypeAvailable(selectorTrack(id), year);
+          const avail = techAges
+            ? isTrackTypeUnlocked(state, selectorTrack(id), id === 'electric')
+            : trackTypeAvailable(selectorTrack(id), year);
           b.disabled = !avail;
           b.classList.toggle('rb-dim', !avail);
           const meta = trackMeta.get(id);
           if (meta) {
-            meta.sub.textContent = avail ? `+${money(meta.cost)}/tile` : `Available ${meta.def.introYear}`;
+            if (avail) {
+              meta.sub.textContent = `+${money(meta.cost)}/tile`;
+              b.title = `${meta.opt.desc} · +${money(meta.cost)}/tile`;
+            } else if (techAges) {
+              const req = trackTechReq(id);
+              const reqLabel = req ? `Requires: ${req.name}` : 'Tech locked';
+              meta.sub.textContent = reqLabel;
+              b.title = `${meta.opt.desc} · ${reqLabel}`;
+            } else {
+              meta.sub.textContent = `Available ${meta.def.introYear}`;
+              b.title = `${meta.opt.desc} · +${money(meta.cost)}/tile${meta.def?.introYear ? ` (from ${meta.def.introYear})` : ''}`;
+            }
           }
         }
         setActive(trackBtns, ro.railSel || 'rail');

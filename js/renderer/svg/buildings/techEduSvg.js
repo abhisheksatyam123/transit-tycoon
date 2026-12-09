@@ -30,6 +30,7 @@ export const TECH_EDU_IDS = Object.freeze([
   'science_lab',
   'data_center',
   'observatory',
+  'ai_data_center',
 ]);
 
 /** Frozen metadata catalog for all 4 Tech, Research & Education buildings. */
@@ -65,6 +66,14 @@ export const TECH_EDU_META = Object.freeze({
     w: 2,
     h: 2,
     desc: 'Crisp white hilltop astronomical observatory with ribbed hemispherical dome, dark telescope slit shutter, cylindrical observation drum & starlight stone terrace.',
+  }),
+  ai_data_center: Object.freeze({
+    id: 'ai_data_center',
+    name: 'AI Compute Data Center',
+    category: 'tech_edu',
+    w: 2,
+    h: 2,
+    desc: 'Age VI dark-titanium neural compute facility with vertical cyan/violet optical fins, twin liquid-cooling towers & photonic interconnect spine.',
   }),
 });
 
@@ -111,6 +120,7 @@ const PAL = {
   glass: '#375066',
   glassRight: '#4b6b87',
   glassBright: '#8cc9e0',
+  glassGlint: '#d4f0fa',
   cyanGlass: '#3bb5d4',
   cyanGlow: '#22d3ee',
   cyanCore: '#a5f3fc',
@@ -227,7 +237,23 @@ function faceMats(u0, v0, u1, v1) {
   };
 }
 
-/** Axis-aligned isometric box: left darkest (0.74), right mid (0.88), roof light (1.10). */
+/** Soft ground contact shadow beneath an isometric building volume. */
+function contactShadow(items, u0, v0, u1, v1, z = 0.22, pad = 0.04) {
+  face(items, [
+    u0 - pad * 0.4, v0 + pad * 0.4, z,
+    u1 + pad, v0 + pad * 0.4, z,
+    u1 + pad, v1 + pad * 1.1, z,
+    u0 - pad * 0.4, v1 + pad * 1.1, z,
+  ], 'rgba(20,28,38,0.22)');
+}
+
+/** Deterministic seed from box bounds. */
+function boxSeed(u0, v0, u1, v1, z0, z1) {
+  return ((Math.round(u0 * 997) * 73856093) ^ (Math.round(v0 * 991) * 19349663)
+    ^ (Math.round(u1 * 983) * 83492791) ^ (Math.round((z0 + z1) * 97) * 2654435761)) >>> 0;
+}
+
+/** Axis-aligned isometric box: left darkest (0.74), right mid (0.88), roof light (1.10) + panel/mortar micro-texture. */
 function box(items, u0, v0, u1, v1, z0, z1, color, opts = {}) {
   const edge = opts.edge !== undefined ? opts.edge : shade(color, 0.45);
   const w = opts.w ?? 0.8;
@@ -235,6 +261,22 @@ function box(items, u0, v0, u1, v1, z0, z1, color, opts = {}) {
   face(items, [u1, v0, z0, u1, v1, z0, u1, v1, z1, u1, v0, z1], shade(color, opts.rightK ?? 0.88), edge, w);
   if (opts.top !== false) {
     face(items, [u0, v0, z1, u1, v0, z1, u1, v1, z1, u0, v1, z1], shade(color, opts.topK ?? 1.10), edge, w);
+  }
+  const du = u1 - u0, dv = v1 - v0, dz = z1 - z0;
+  if (opts.texture !== false && du >= 0.18 && dv >= 0.18 && dz >= 6) {
+    const r = texRng(boxSeed(u0, v0, u1, v1, z0, z1));
+    const seamL = shade(color, 0.62);
+    const seamR = shade(color, 0.96);
+    const courses = Math.min(4, Math.max(2, Math.floor(dz / 5)));
+    for (let c = 0; c < courses; c++) {
+      const zz = z0 + 1.5 + (dz - 2.6) * ((c + 0.5) / courses);
+      const tu0 = u0 + du * (0.14 + (c % 2) * 0.22 + r() * 0.18);
+      const tu1 = Math.min(u1 - 0.03, tu0 + Math.min(0.16, du * 0.22));
+      if (tu1 > tu0 + 0.02) line(items, [tu0, v1 + 0.002, zz], [tu1, v1 + 0.002, zz], seamL, 0.38);
+      const tv0 = v0 + dv * (0.14 + ((c + 1) % 2) * 0.22 + r() * 0.18);
+      const tv1 = Math.min(v1 - 0.03, tv0 + Math.min(0.16, dv * 0.22));
+      if (tv1 > tv0 + 0.02) line(items, [u1 + 0.002, tv0, zz], [u1 + 0.002, tv1, zz], seamR, 0.38);
+    }
   }
 }
 
@@ -245,21 +287,47 @@ function band(items, u0, v0, u1, v1, z0, z1, color) {
   face(items, [u1 + 0.005, v0, z0, u1 + 0.005, v1, z0, u1 + 0.005, v1, z1, u1 + 0.005, v0, z1], shade(color, 0.90), e, 0.65);
 }
 
-/** Pitched gable roof with slight eave overhang. */
+/** Alternating corner stone quoins on a masonry building corner (u1, v1). */
+function stoneQuoins(items, u1, v1, z0, z1, steps, color, size = 0.03) {
+  const dz = (z1 - z0) / steps;
+  for (let i = 0; i < steps; i++) {
+    if (i % 2 !== 0) continue;
+    const qa = z0 + i * dz;
+    const qb = qa + dz * 0.86;
+    face(items, [u1 - size, v1 + 0.006, qa, u1, v1 + 0.006, qa, u1, v1 + 0.006, qb, u1 - size, v1 + 0.006, qb], shade(color, 0.82), shade(color, 0.50), 0.45);
+    face(items, [u1 + 0.006, v1 - size, qa, u1 + 0.006, v1, qa, u1 + 0.006, v1, qb, u1 + 0.006, v1 - size, qb], shade(color, 0.96), shade(color, 0.50), 0.45);
+  }
+}
+
+/** Pitched gable roof with eave shadow band, standing-seam ribs, and ridge cap. */
 function gable(items, u0, v0, u1, v1, z, rh, ridge, color, gableColor = null) {
   const o = 0.025;
   const ru0 = u0 - o, ru1 = u1 + o, rv0 = v0 - o, rv1 = v1 + o;
   const e = shade(color, 0.42);
   const gCol = gableColor || shade(color, 0.78);
+  const seamCol = shade(color, 0.68);
+  face(items, [u0, v1, z - 1.1, u1, v1, z - 1.1, u1, v1, z, u0, v1, z], 'rgba(18,22,28,0.20)');
   if (ridge === 'u') {
     const vm = (v0 + v1) / 2;
     face(items, [ru0, rv0, z, ru1, rv0, z, ru1, vm, z + rh, ru0, vm, z + rh], shade(color, 1.12), e, 0.8);
     face(items, [ru0, vm, z + rh, ru1, vm, z + rh, ru1, rv1, z, ru0, rv1, z], shade(color, 0.88), e, 0.8);
+    const ribs = Math.max(2, Math.floor((ru1 - ru0) / 0.16));
+    for (let i = 1; i < ribs; i++) {
+      const uu = ru0 + (ru1 - ru0) * (i / ribs);
+      line(items, [uu, rv1, z + 0.15], [uu, vm, z + rh - 0.1], seamCol, 0.42);
+    }
+    line(items, [ru0, vm, z + rh + 0.2], [ru1, vm, z + rh + 0.2], shade(color, 1.24), 1.1);
     face(items, [u1, v0, z, u1, v1, z, u1, vm, z + rh], gCol, shade(gCol, 0.48), 0.75);
   } else {
     const um = (u0 + u1) / 2;
     face(items, [ru0, rv0, z, um, rv0, z + rh, um, rv1, z + rh, ru0, rv1, z], shade(color, 1.10), e, 0.8);
     face(items, [um, rv0, z + rh, ru1, rv0, z, ru1, rv1, z, um, rv1, z + rh], shade(color, 0.90), e, 0.8);
+    const ribs = Math.max(2, Math.floor((rv1 - rv0) / 0.16));
+    for (let i = 1; i < ribs; i++) {
+      const vv = rv0 + (rv1 - rv0) * (i / ribs);
+      line(items, [ru1, vv, z + 0.15], [um, vv, z + rh - 0.1], seamCol, 0.42);
+    }
+    line(items, [um, rv0, z + rh + 0.2], [um, rv1, z + rh + 0.2], shade(color, 1.24), 1.1);
     face(items, [u0, v1, z, u1, v1, z, um, v1, z + rh], gCol, shade(gCol, 0.48), 0.75);
   }
 }
@@ -284,6 +352,16 @@ function roofDeck(items, u0, v0, u1, v1, z, wallColor, deckColor, parapet = 2.4)
     u1 - inset, v1 - inset, z + 0.1,
     u0 + inset, v1 - inset, z + 0.1,
   ], shade(deckColor, 1.06));
+  if ((u1 - u0) > 0.22 && (v1 - v0) > 0.22) {
+    const r = texRng(boxSeed(u0, v0, u1, v1, z, z));
+    line(items, [(u0 + u1) * 0.5, v0 + inset, z + 0.14], [(u0 + u1) * 0.5, v1 - inset, z + 0.14], shade(deckColor, 0.86), 0.45);
+    for (let i = 0; i < 4; i++) {
+      const su = u0 + inset + (u1 - u0 - inset * 2) * (0.15 + r() * 0.7);
+      const sv = v0 + inset + (v1 - v0 - inset * 2) * (0.15 + r() * 0.7);
+      const pt = P(su, sv, z + 0.16);
+      items.push({ d: circleD(pt[0], pt[1], 0.65), fill: shade(deckColor, i % 2 ? 0.80 : 1.18) });
+    }
+  }
   if (parapet <= 0) return;
   face(items, [u0, v0, z, u1, v0, z, u1, v0, z + parapet * 0.8, u0, v0, z + parapet * 0.8], shade(wallColor, 0.96), e, 0.65);
   face(items, [u0, v0, z, u0, v1, z, u0, v1, z + parapet * 0.8, u0, v0, z + parapet * 0.8], shade(wallColor, 0.84), e, 0.65);
@@ -314,13 +392,19 @@ function cyl(items, u, v, r0, z0, z1, color, r1 = r0, opts = {}) {
   }
 }
 
-/** Rounded-rect window grids on left and/or right faces via affine face matrices. */
+function rectD(x, y, w, h) {
+  return `M${f1(x)} ${f1(y)}h${f1(w)}v${f1(h)}h${f1(-w)}Z`;
+}
+
+/** Recessed reflective window grids with pale stone lintels, projecting sills, head-shadows, mullions, and diagonal sky glints. */
 function windowGrid(items, u0, v0, u1, v1, z0, z1, colsU, colsV, rows, r, opts = {}) {
   const M = faceMats(u0, v0, u1, v1);
   const lit = opts.lit || PAL.litWarm;
   const glassL = opts.glassL || PAL.glass;
   const glassR = opts.glassR || PAL.glassRight;
   const litP = opts.litP ?? 0.22;
+  const sillL = shade(opts.trim || '#e5ded0', 0.88);
+  const sillR = opts.trim || '#e5ded0';
   const usable = Math.max(3, z1 - z0);
   const rowH = usable / Math.max(1, rows);
   const wh = Math.min(opts.wh ?? 3.6, rowH * 0.58);
@@ -337,9 +421,33 @@ function windowGrid(items, u0, v0, u1, v1, z0, z1, colsU, colsV, rows, r, opts =
         const lx = du * (0.09 + 0.82 * t) - wwU / 2;
         const isLit = r() < litP;
         if (opts.trim) {
-          items.push({ d: roundRectD(lx - 0.008, zb - 0.35, wwU + 0.016, wh + 0.7, 0.01, 0.5), fill: opts.trim, m: M.left });
+          items.push({ d: roundRectD(lx - 0.008, zb - 0.40, wwU + 0.016, wh + 0.80, 0.01, 0.5), fill: opts.trim, m: M.left });
+        }
+        if (!opts.curtain) {
+          items.push({ d: rectD(lx - 0.008, zb + wh + 0.05, wwU + 0.016, 0.5), fill: sillL, m: M.left });
+          items.push({ d: rectD(lx - 0.01, zb - 1.0, wwU + 0.02, 0.45), fill: 'rgba(15, 23, 42, 0.24)', m: M.left });
+          items.push({ d: rectD(lx - 0.01, zb - 0.55, wwU + 0.02, 0.55), fill: shade(sillL, 1.04), m: M.left });
         }
         items.push({ d: roundRectD(lx, zb, wwU, wh, 0.01, 0.55), fill: isLit ? lit : glassL, m: M.left });
+        if (!opts.curtain) {
+          items.push({ d: rectD(lx, zb + wh - 0.55, wwU, 0.55), fill: 'rgba(15, 23, 42, 0.42)', m: M.left });
+        }
+        if (!isLit) {
+          items.push({
+            d: `M${f1(lx + wwU * 0.16)} ${f1(zb + wh * 0.78)}L${f1(lx + wwU * 0.82)} ${f1(zb + wh * 0.28)}`,
+            stroke: PAL.glassGlint,
+            w: 0.55,
+            m: M.left,
+          });
+        }
+        if (wh >= 3.4) {
+          items.push({
+            d: `M${f1(lx)} ${f1(zb + wh * 0.52)}L${f1(lx + wwU)} ${f1(zb + wh * 0.52)}`,
+            stroke: opts.trim || shade(glassL, 0.65),
+            w: 0.45,
+            m: M.left,
+          });
+        }
       }
     }
     if (colsV > 0) {
@@ -348,31 +456,61 @@ function windowGrid(items, u0, v0, u1, v1, z0, z1, colsU, colsV, rows, r, opts =
         const rx = dv * (0.09 + 0.82 * t) - wwV / 2;
         const isLit = r() < litP;
         if (opts.trim) {
-          items.push({ d: roundRectD(rx - 0.008, zb - 0.35, wwV + 0.016, wh + 0.7, 0.01, 0.5), fill: opts.trim, m: M.right });
+          items.push({ d: roundRectD(rx - 0.008, zb - 0.40, wwV + 0.016, wh + 0.80, 0.01, 0.5), fill: opts.trim, m: M.right });
+        }
+        if (!opts.curtain) {
+          items.push({ d: rectD(rx - 0.008, zb + wh + 0.05, wwV + 0.016, 0.5), fill: sillR, m: M.right });
+          items.push({ d: rectD(rx - 0.01, zb - 1.0, wwV + 0.02, 0.45), fill: 'rgba(15, 23, 42, 0.24)', m: M.right });
+          items.push({ d: rectD(rx - 0.01, zb - 0.55, wwV + 0.02, 0.55), fill: shade(sillR, 1.04), m: M.right });
         }
         items.push({ d: roundRectD(rx, zb, wwV, wh, 0.01, 0.55), fill: isLit ? lit : glassR, m: M.right });
+        if (!opts.curtain) {
+          items.push({ d: rectD(rx, zb + wh - 0.55, wwV, 0.55), fill: 'rgba(15, 23, 42, 0.42)', m: M.right });
+        }
+        if (!isLit) {
+          items.push({
+            d: `M${f1(rx + wwV * 0.16)} ${f1(zb + wh * 0.78)}L${f1(rx + wwV * 0.82)} ${f1(zb + wh * 0.28)}`,
+            stroke: PAL.glassGlint,
+            w: 0.55,
+            m: M.right,
+          });
+        }
+        if (wh >= 3.4) {
+          items.push({
+            d: `M${f1(rx)} ${f1(zb + wh * 0.52)}L${f1(rx + wwV)} ${f1(zb + wh * 0.52)}`,
+            stroke: opts.trim || shade(glassR, 0.65),
+            w: 0.45,
+            m: M.right,
+          });
+        }
       }
     }
   }
 }
 
-/** Stylized layered isometric tree (deciduous or conifer) with soft ground shadow. */
+/** Ornamental lamp post with glowing globe. */
+function plazaLamp(items, u, v, z, h = 6.5, globeColor = PAL.litWarm) {
+  line(items, [u, v, z], [u, v, z + h], PAL.iron, 1.05);
+  const lp = P(u, v, z + h + 0.4);
+  items.push({ d: circleD(lp[0], lp[1], 2.2), fill: 'rgba(245,207,130,0.26)' });
+  items.push({ d: circleD(lp[0], lp[1], 1.35), fill: globeColor, stroke: PAL.iron, w: 0.45 });
+}
+
+/** Volumetric multi-cluster isometric tree (deciduous or conifer) with bark & shadow tiers. */
 function isoTree(items, u, v, z = 0, scale = 1, conifer = false, r = null) {
   const jitter = r ? (r() - 0.5) * 0.1 : 0;
   const baseGreen = shade(conifer ? '#36683f' : '#4d8a3c', 0.96 + jitter);
   const [tx, ty] = P(u, v, z);
-  items.push({ d: uvEllipseD(u + 0.02, v + 0.02, z + 0.15, 0.10 * scale, 0.08 * scale, 14), fill: 'rgba(30,44,28,0.28)' });
-  line(items, [u, v, z], [u, v, z + 6.5 * scale], '#5e432d', 1.6 * scale);
+  items.push({ d: uvEllipseD(u + 0.02, v + 0.02, z + 0.15, 0.105 * scale, 0.085 * scale, 14), fill: 'rgba(30,44,28,0.28)' });
+  line(items, [u, v, z], [u, v, z + 6.8 * scale], '#5e432d', 1.7 * scale);
+  line(items, [u - 0.008 * scale, v + 0.008 * scale, z + 0.4], [u - 0.008 * scale, v + 0.008 * scale, z + 6.0 * scale], '#3e2b1c', 0.5 * scale);
   if (conifer) {
     for (let i = 0; i < 3; i++) {
       const zz = z + (5.0 + i * 4.0) * scale;
-      const rad = (0.13 - i * 0.03) * scale;
-      items.push({
-        d: uvEllipseD(u, v, zz, rad, rad, 14),
-        fill: shade(baseGreen, 0.90 + i * 0.14),
-        stroke: shade(baseGreen, 0.50),
-        w: 0.6,
-      });
+      const rad = (0.135 - i * 0.03) * scale;
+      const col = shade(baseGreen, 0.88 + i * 0.13);
+      items.push({ d: uvEllipseD(u, v, zz, rad, rad, 14), fill: col, stroke: shade(baseGreen, 0.50), w: 0.6 });
+      items.push({ d: uvEllipseD(u + rad * 0.22, v - rad * 0.22, zz + 0.6 * scale, rad * 0.55, rad * 0.50, 10), fill: shade(col, 1.15) });
     }
     const peak = P(u, v, z + 18.5 * scale);
     const bl = P(u - 0.055 * scale, v + 0.035 * scale, z + 13.5 * scale);
@@ -380,9 +518,13 @@ function isoTree(items, u, v, z = 0, scale = 1, conifer = false, r = null) {
     items.push({ d: polyD([bl, br, peak]), fill: shade(baseGreen, 1.16), stroke: shade(baseGreen, 0.52), w: 0.55 });
   } else {
     const rr = 5.8 * scale;
-    items.push({ d: circleD(tx, ty - 7.0 * scale - rr * 0.45, rr), fill: shade(baseGreen, 0.84), stroke: shade(baseGreen, 0.48), w: 0.75 });
-    items.push({ d: circleD(tx - rr * 0.25, ty - 8.0 * scale - rr * 0.72, rr * 0.72), fill: baseGreen });
-    items.push({ d: circleD(tx + rr * 0.22, ty - 8.6 * scale - rr * 0.85, rr * 0.46), fill: shade(baseGreen, 1.18) });
+    const cy = ty - 7.0 * scale - rr * 0.48;
+    const dark = shade(baseGreen, 0.46);
+    items.push({ d: circleD(tx - rr * 0.44, cy + rr * 0.22, rr * 0.60), fill: shade(baseGreen, 0.70), stroke: dark, w: 0.7 });
+    items.push({ d: circleD(tx + rr * 0.44, cy + rr * 0.16, rr * 0.56), fill: shade(baseGreen, 0.84), stroke: dark, w: 0.7 });
+    items.push({ d: circleD(tx, cy, rr * 0.88), fill: baseGreen, stroke: dark, w: 0.75 });
+    items.push({ d: circleD(tx + rr * 0.22, cy - rr * 0.35, rr * 0.52), fill: shade(baseGreen, 1.14) });
+    items.push({ d: circleD(tx + rr * 0.30, cy - rr * 0.44, rr * 0.30), fill: shade(baseGreen, 1.24) });
   }
 }
 
@@ -410,7 +552,7 @@ function groundPlot(items, fw, fh, fill, borderColor = null) {
 /* ============================================================================================== *
  * 1. UNIVERSITY CAMPUS (`university`, 3x2)
  * Grand collegiate quad campus with red-brick & limestone academic wings, pitched slate roofs,
- * central clocktower hall, arched gate & lush green tree-lined quadrangle.
+ * central clocktower hall with belfry louvers & pinnacles, arched gate & lush quadrangle.
  * ============================================================================================== */
 function buildUniversity(items, r) {
   const { u0, u1, v0, v1 } = groundPlot(items, 3, 2, PAL.paving, shade(PAL.paving, 0.66));
@@ -419,7 +561,6 @@ function buildUniversity(items, r) {
 
   // Lush green collegiate quadrangle lawn & stone cross walkways
   face(items, [U(0.24), V(0.32), 0.25, U(0.76), V(0.32), 0.25, U(0.76), V(0.84), 0.25, U(0.24), V(0.84), 0.25], PAL.lawn, shade(PAL.lawn, 0.65), 0.7);
-  // Central north-south and east-west flagstone quad paths
   face(items, [U(0.46), V(0.30), 0.35, U(0.54), V(0.30), 0.35, U(0.54), V(0.95), 0.35, U(0.46), V(0.95), 0.35], PAL.pavingLight, shade(PAL.paving, 0.74), 0.55);
   face(items, [U(0.22), V(0.54), 0.35, U(0.78), V(0.54), 0.35, U(0.78), V(0.62), 0.35, U(0.22), V(0.62), 0.35], PAL.pavingLight, shade(PAL.paving, 0.74), 0.55);
   // Central circular limestone medallion & bronze collegiate monument plinth
@@ -427,82 +568,99 @@ function buildUniversity(items, r) {
   box(items, U(0.48), V(0.555), U(0.52), V(0.605), 0.5, 4.0, PAL.limestone, { w: 0.6 });
   cyl(items, U(0.50), V(0.58), 0.025, 4.0, 9.5, PAL.copper, 0.015, { w: 0.55 });
 
-  // === NORTH ACADEMIC HALL (Back Wing, u = 0.05..0.95, v = 0.06..0.28) ===
+  // Soft ground contact shadows beneath academic wings
+  contactShadow(items, U(0.05), V(0.06), U(0.95), V(0.28), 0.26, 0.035);
+  contactShadow(items, U(0.05), V(0.26), U(0.23), V(0.82), 0.26, 0.035);
+  contactShadow(items, U(0.77), V(0.26), U(0.95), V(0.78), 0.26, 0.035);
+
+  // === NORTH ACADEMIC HALL (Back Wing) ===
   box(items, U(0.05), V(0.06), U(0.95), V(0.28), 0.3, 25, PAL.redBrick);
   band(items, U(0.048), V(0.058), U(0.952), V(0.282), 0.3, 3.6, PAL.limestone);
+  band(items, U(0.048), V(0.058), U(0.952), V(0.282), 13.4, 14.4, PAL.limestoneLight);
   band(items, U(0.048), V(0.058), U(0.952), V(0.282), 23.0, 25.4, PAL.limestoneLight);
   windowGrid(items, U(0.05), V(0.06), U(0.39), V(0.28), 5.5, 22, 4, 0, 2, r, { trim: PAL.limestoneLight, litP: 0.28 });
   windowGrid(items, U(0.61), V(0.06), U(0.95), V(0.28), 5.5, 22, 4, 2, 2, r, { trim: PAL.limestoneLight, litP: 0.28 });
   gable(items, U(0.05), V(0.06), U(0.95), V(0.28), 25.4, 9.5, 'u', PAL.slate, PAL.limestone);
-  // Slate dormer windows along the North Hall front roof slope
   for (const du of [0.16, 0.29, 0.71, 0.84]) {
     box(items, U(du - 0.025), V(0.20), U(du + 0.025), V(0.27), 26.5, 31.0, PAL.limestone, { w: 0.55 });
+    face(items, [U(du - 0.015), V(0.274), 27.4, U(du + 0.015), V(0.274), 27.4, U(du + 0.015), V(0.274), 30.2, U(du - 0.015), V(0.274), 30.2], PAL.glass);
     gable(items, U(du - 0.028), V(0.20), U(du + 0.028), V(0.27), 31.0, 3.2, 'v', PAL.slate, PAL.limestoneLight);
   }
+  // Brick chimneys on North Hall roof
+  box(items, U(0.09), V(0.11), U(0.13), V(0.16), 31.0, 37.5, PAL.redBrickDeep, { w: 0.55 });
+  box(items, U(0.87), V(0.11), U(0.91), V(0.16), 31.0, 37.5, PAL.redBrickDeep, { w: 0.55 });
 
-  // === WEST ACADEMIC WING (Left Library Hall, u = 0.05..0.23, v = 0.26..0.82) ===
+  // === WEST ACADEMIC WING (Left Library Hall) ===
   box(items, U(0.05), V(0.26), U(0.23), V(0.82), 0.3, 22.5, PAL.redBrick);
+  stoneQuoins(items, U(0.23), V(0.82), 3.6, 20.4, 6, PAL.limestoneLight, 0.026);
   band(items, U(0.048), V(0.26), U(0.232), V(0.822), 0.3, 3.4, PAL.limestone);
   band(items, U(0.048), V(0.26), U(0.232), V(0.822), 20.6, 22.8, PAL.limestoneLight);
   windowGrid(items, U(0.05), V(0.26), U(0.23), V(0.82), 5.0, 19.5, 2, 4, 2, r, { trim: PAL.limestoneLight, litP: 0.25 });
   gable(items, U(0.05), V(0.26), U(0.23), V(0.82), 22.8, 8.5, 'v', PAL.slate, PAL.limestone);
 
-  // === CENTRAL CLOCKTOWER HALL (Hero Focal Spire, u = 0.40..0.60, v = 0.05..0.32) ===
-  // Limestone & red-brick central pavilion
+  // === CENTRAL CLOCKTOWER HALL (Hero Focal Spire) ===
   box(items, U(0.40), V(0.05), U(0.60), V(0.32), 0.3, 33, PAL.limestone);
   band(items, U(0.398), V(0.048), U(0.602), V(0.322), 14.5, 16.5, PAL.limestoneLight);
   band(items, U(0.398), V(0.048), U(0.602), V(0.322), 31.0, 33.4, PAL.limestoneLight);
-  // Grand arched collegiate portal facing the quad
-  face(items, [U(0.46), V(0.324), 1.0, U(0.54), V(0.324), 1.0, U(0.54), V(0.324), 10.5, U(0.50), V(0.324), 13.0, U(0.46), V(0.324), 10.5], PAL.iron, PAL.limestoneLight, 0.8);
-  // Entry stone steps
+  // Grand arched collegiate portal with paneled oak double doors
+  face(items, [U(0.46), V(0.324), 1.0, U(0.54), V(0.324), 1.0, U(0.54), V(0.324), 10.5, U(0.50), V(0.324), 13.0, U(0.46), V(0.324), 10.5], PAL.wood, PAL.limestoneLight, 0.8);
+  line(items, [U(0.50), V(0.326), 1.0], [U(0.50), V(0.326), 10.5], PAL.gold, 0.7);
   box(items, U(0.45), V(0.32), U(0.55), V(0.37), 0.3, 1.8, PAL.limestoneLight, { w: 0.55 });
-  // Tall red-brick & limestone clocktower shaft
+  // Tall red-brick & limestone clocktower shaft with corner quoins
   box(items, U(0.43), V(0.09), U(0.57), V(0.27), 33.4, 62, PAL.redBrick);
+  stoneQuoins(items, U(0.57), V(0.27), 34.0, 59.8, 8, PAL.limestoneLight, 0.024);
   band(items, U(0.425), V(0.085), U(0.575), V(0.275), 48.0, 50.0, PAL.limestone);
   band(items, U(0.422), V(0.082), U(0.578), V(0.278), 60.0, 62.6, PAL.limestoneLight);
-  // Belfry arches below clock faces
+  // Belfry arches with horizontal louvers
   face(items, [U(0.47), V(0.274), 37, U(0.53), V(0.274), 37, U(0.53), V(0.274), 45, U(0.50), V(0.274), 46.8, U(0.47), V(0.274), 45], PAL.slateDark, PAL.limestoneLight, 0.65);
   face(items, [U(0.574), V(0.14), 37, U(0.574), V(0.22), 37, U(0.574), V(0.22), 45, U(0.574), V(0.18), 46.8, U(0.574), V(0.14), 45], PAL.slateDark, PAL.limestoneLight, 0.65);
+  for (const lz of [39.2, 41.4, 43.6]) {
+    line(items, [U(0.472), V(0.276), lz], [U(0.528), V(0.276), lz], PAL.limestone, 0.45);
+    line(items, [U(0.576), V(0.144), lz], [U(0.576), V(0.216), lz], PAL.limestone, 0.45);
+  }
   // Dual illuminated ivory clock faces with gold rims & hands
-  items.push({ d: uEllipseD(U(0.50), V(0.276), 55.2, 0.13, 3.6, 18), fill: PAL.whitePure, stroke: PAL.gold, w: 0.9 });
+  items.push({ d: uEllipseD(U(0.50), V(0.276), 55.2, 0.13, 3.6, 18), fill: PAL.whitePure, stroke: PAL.gold, w: 0.95 });
   line(items, [U(0.50), V(0.279), 55.2], [U(0.50), V(0.279), 57.6], PAL.iron, 0.8);
   line(items, [U(0.50), V(0.279), 55.2], [U(0.535), V(0.279), 55.5], PAL.iron, 0.75);
-  items.push({ d: vEllipseD(U(0.576), V(0.18), 55.2, 0.11, 3.6, 18), fill: PAL.whitePure, stroke: PAL.gold, w: 0.9 });
+  items.push({ d: vEllipseD(U(0.576), V(0.18), 55.2, 0.11, 3.6, 18), fill: PAL.whitePure, stroke: PAL.gold, w: 0.95 });
   line(items, [U(0.579), V(0.18), 55.2], [U(0.579), V(0.18), 57.6], PAL.iron, 0.8);
   line(items, [U(0.579), V(0.18), 55.2], [U(0.579), V(0.21), 55.6], PAL.iron, 0.75);
+  // Corner limestone pinnacles at spire base
+  for (const [pu, pv] of [[U(0.43), V(0.27)], [U(0.57), V(0.27)], [U(0.57), V(0.09)]]) {
+    cyl(items, pu, pv, 0.018, 62.6, 66.8, PAL.limestoneLight, 0.008, { w: 0.5 });
+  }
   // Pyramidal slate clocktower spire, copper cupola & university pennant
   pyramidSpire(items, U(0.42), V(0.08), U(0.58), V(0.28), 62.6, 80, PAL.slate);
   cyl(items, U(0.50), V(0.18), 0.045, 79.0, 84.5, PAL.copper, 0.025, { w: 0.6 });
   line(items, [U(0.50), V(0.18), 84.5], [U(0.50), V(0.18), 91.5], PAL.gold, 1.1);
   face(items, [U(0.50), V(0.18), 90.8, U(0.57), V(0.16), 89.2, U(0.50), V(0.18), 87.6], PAL.crimson, PAL.gold, 0.5);
 
-  // === EAST ACADEMIC WING (Right Lecture Hall, u = 0.77..0.95, v = 0.26..0.78) ===
+  // === EAST ACADEMIC WING (Right Lecture Hall) ===
   box(items, U(0.77), V(0.26), U(0.95), V(0.78), 0.3, 22.5, PAL.redBrick);
+  stoneQuoins(items, U(0.95), V(0.78), 3.6, 20.4, 6, PAL.limestoneLight, 0.026);
   band(items, U(0.768), V(0.26), U(0.952), V(0.782), 0.3, 3.4, PAL.limestone);
   band(items, U(0.768), V(0.26), U(0.952), V(0.782), 20.6, 22.8, PAL.limestoneLight);
   windowGrid(items, U(0.77), V(0.26), U(0.95), V(0.78), 5.0, 19.5, 2, 4, 2, r, { trim: PAL.limestoneLight, litP: 0.25 });
   gable(items, U(0.77), V(0.26), U(0.95), V(0.78), 22.8, 8.5, 'v', PAL.slate, PAL.limestone);
-  // Small copper roof ventilator cupola on East Wing
   cyl(items, U(0.86), V(0.52), 0.06, 30.8, 35.5, PAL.copper, 0.04, { w: 0.6 });
 
-  // === TREE-LINED QUADRANGLE & BENCHES ===
+  // === TREE-LINED QUADRANGLE, LAMPS & BENCHES ===
   parkBench(items, U(0.37), V(0.49), 0.35, 'u');
   parkBench(items, U(0.63), V(0.49), 0.35, 'u');
+  plazaLamp(items, U(0.43), V(0.72), 0.35, 6.2, PAL.litWarm);
+  plazaLamp(items, U(0.57), V(0.72), 0.35, 6.2, PAL.litWarm);
   isoTree(items, U(0.30), V(0.42), 0.25, 0.88, false, r);
   isoTree(items, U(0.70), V(0.42), 0.25, 0.85, false, r);
   isoTree(items, U(0.31), V(0.72), 0.25, 0.90, false, r);
   isoTree(items, U(0.69), V(0.72), 0.25, 0.88, false, r);
 
   // === FRONT ARCHED COLLEGIATE GATE & LOW PERIMETER FENCE ===
-  // Left & right low brick-and-iron perimeter wall flanking the gate
   box(items, U(0.10), V(0.90), U(0.41), V(0.94), 0.2, 3.2, PAL.redBrickDeep, { w: 0.55 });
   box(items, U(0.59), V(0.90), U(0.90), V(0.94), 0.2, 3.2, PAL.redBrickDeep, { w: 0.55 });
   line(items, [U(0.11), V(0.92), 6.0], [U(0.40), V(0.92), 6.0], PAL.iron, 0.95);
   line(items, [U(0.60), V(0.92), 6.0], [U(0.89), V(0.92), 6.0], PAL.iron, 0.95);
-  // Twin limestone & brick gate piers
   box(items, U(0.40), V(0.88), U(0.45), V(0.95), 0.2, 12.5, PAL.limestone, { w: 0.65 });
   box(items, U(0.55), V(0.88), U(0.60), V(0.95), 0.2, 12.5, PAL.limestone, { w: 0.65 });
-  // Arched wrought-iron collegiate gate lintel & crest
   const archPts = [];
   for (let i = 0; i <= 8; i++) {
     const t = i / 8;
@@ -520,7 +678,7 @@ function buildUniversity(items, r) {
 /* ============================================================================================== *
  * 2. SCIENCE & R&D LAB (`science_lab`, 2x2)
  * Futuristic R&D laboratory campus featuring a faceted cyan-glass geodesic biodome,
- * white cleanroom lab wing, rooftop solar panels & landscaped plaza.
+ * white cleanroom lab wing with architectural louver fins, rooftop solar panels & plaza.
  * ============================================================================================== */
 function buildScienceLab(items, r) {
   const { u0, u1, v0, v1 } = groundPlot(items, 2, 2, PAL.pavingLight, shade(PAL.paving, 0.68));
@@ -532,57 +690,64 @@ function buildScienceLab(items, r) {
   face(items, [U(0.08), V(0.76), 0.3, U(0.50), V(0.76), 0.3, U(0.50), V(0.91), 0.3, U(0.08), V(0.91), 0.3], PAL.lawnBright, shade(PAL.lawn, 0.65), 0.65);
   face(items, [U(0.54), V(0.80), 0.3, U(0.90), V(0.80), 0.3, U(0.90), V(0.91), 0.3, U(0.54), V(0.91), 0.3], PAL.water, shade(PAL.water, 0.58), 0.65);
   line(items, [U(0.58), V(0.84), 0.45], [U(0.84), V(0.84), 0.45], PAL.waterLight, 0.9);
+  contactShadow(items, U(0.08), V(0.08), U(0.90), V(0.42), 0.24, 0.04);
+  contactShadow(items, U(0.60), V(0.40), U(0.90), V(0.76), 0.24, 0.035);
 
-  // === WHITE CLEANROOM LAB WING (Back-Left to Back-Right, u = 0.08..0.90, v = 0.08..0.42) ===
+  // === WHITE CLEANROOM LAB WING ===
   box(items, U(0.08), V(0.08), U(0.90), V(0.42), 0.3, 25, PAL.white, { edge: shade(PAL.aluminum, 0.52) });
-  // Recessed cleanroom horizontal cyan-glass ribbon windows
   band(items, U(0.08), V(0.08), U(0.90), V(0.42), 6.0, 11.2, PAL.glass);
   band(items, U(0.08), V(0.08), U(0.90), V(0.42), 15.2, 20.4, PAL.glassRight);
-  // Crisp white aluminum sun-shading louvers / mullion accents
+  // Architectural vertical aluminum brise-soleil louver fins & specular glass glints
+  for (let i = 1; i <= 7; i++) {
+    const lu = lerp(U(0.10), U(0.88), i / 8);
+    line(items, [lu, V(0.426), 5.8], [lu, V(0.426), 21.8], PAL.whitePure, 0.9);
+  }
+  for (let i = 1; i <= 3; i++) {
+    const lv = lerp(V(0.10), V(0.40), i / 4);
+    line(items, [U(0.906), lv, 5.8], [U(0.906), lv, 21.8], PAL.whitePure, 0.9);
+  }
+  line(items, [U(0.14), V(0.427), 19.6], [U(0.28), V(0.427), 16.0], PAL.glassGlint, 0.85);
+  line(items, [U(0.62), V(0.427), 19.6], [U(0.76), V(0.427), 16.0], PAL.glassGlint, 0.85);
   band(items, U(0.075), V(0.075), U(0.905), V(0.425), 11.2, 12.6, PAL.whitePure);
   band(items, U(0.075), V(0.075), U(0.905), V(0.425), 20.4, 21.8, PAL.whitePure);
-  // Glowing cyan laboratory status accent line along upper fascia
   band(items, U(0.078), V(0.078), U(0.902), V(0.422), 23.0, 24.1, PAL.cyanGlow);
-  // Recessed cleanroom roof deck with parapet
   roofDeck(items, U(0.08), V(0.08), U(0.90), V(0.42), 25.0, PAL.white, PAL.aluminum, 2.2);
 
-  // === ROOFTOP SOLAR PANEL ARRAYS (2 rows of 3 tilted photovoltaic panels) ===
+  // === ROOFTOP SOLAR PANEL ARRAYS (2 rows of 3 tilted photovoltaic panels with struts) ===
   for (const pv of [0.16, 0.30]) {
     for (const pu of [0.18, 0.40, 0.62]) {
       const pU0 = U(pu - 0.08), pU1 = U(pu + 0.08);
       const pV0 = V(pv - 0.045), pV1 = V(pv + 0.045);
-      // Tilt slightly south-east toward sunlight
+      line(items, [pU0 + 0.02, pV0, 25.2], [pU0 + 0.02, pV0, 29.0], PAL.anodizedTrim, 0.75);
+      line(items, [pU1 - 0.02, pV0, 25.2], [pU1 - 0.02, pV0, 29.0], PAL.anodizedTrim, 0.75);
       face(items, [pU0, pV0, 29.2, pU1, pV0, 29.2, pU1, pV1, 26.2, pU0, pV1, 26.2], PAL.solar, PAL.solarFrame, 0.75);
-      // Photovoltaic grid cell lines
       const pm = (pU0 + pU1) * 0.5;
       line(items, [pm, pV0, 29.2], [pm, pV1, 26.2], PAL.glassBright, 0.55);
       line(items, [pU0, (pV0 + pV1) * 0.5, 27.7], [pU1, (pV0 + pV1) * 0.5, 27.7], PAL.glassBright, 0.5);
     }
   }
-  // Rooftop cleanroom HEPA filtration box & comms dish
+  // Rooftop cleanroom HEPA filtration box with fan cowl & comms dish
   box(items, U(0.75), V(0.14), U(0.86), V(0.32), 25.2, 30.8, PAL.aluminum, { w: 0.65 });
+  items.push({ d: uvEllipseD(U(0.805), V(0.23), 31.0, 0.045, 0.045, 12), fill: PAL.anodizedDark, stroke: PAL.whitePure, w: 0.45 });
   line(items, [U(0.81), V(0.22), 30.8], [U(0.81), V(0.22), 38.5], PAL.anodizedTrim, 1.1);
   items.push({ d: uvEllipseD(U(0.81), V(0.22), 37.5, 0.08, 0.06, 14), fill: PAL.whitePure, stroke: PAL.anodizedTrim, w: 0.65 });
 
-  // === RIGHT R&D LAB ANNEX & GLASS AIRLOCK ENTRANCE (u = 0.60..0.90, v = 0.40..0.76) ===
+  // === RIGHT R&D LAB ANNEX & GLASS AIRLOCK ENTRANCE ===
   box(items, U(0.60), V(0.40), U(0.90), V(0.76), 0.3, 18.5, PAL.white, { edge: shade(PAL.aluminum, 0.52) });
   windowGrid(items, U(0.60), V(0.40), U(0.90), V(0.76), 3.5, 16.5, 2, 3, 2, r, {
     glassL: PAL.cyanGlass, glassR: PAL.glassBright, lit: PAL.cyanCore, litP: 0.35, trim: PAL.whitePure,
   });
   roofDeck(items, U(0.60), V(0.40), U(0.90), V(0.76), 18.5, PAL.white, PAL.aluminum, 1.8);
-  // Glass skybridge / airlock tunnel connecting cleanroom wing to geodesic biodome
   box(items, U(0.46), V(0.46), U(0.62), V(0.58), 1.5, 11.0, PAL.cyanGlass, { edge: PAL.whitePure, w: 0.7 });
 
-  // === FACETED CYAN-GLASS GEODESIC BIODOME (Front-Left Hero Feature) ===
+  // === FACETED CYAN-GLASS GEODESIC BIODOME ===
   const du = U(0.33);
   const dv = V(0.56);
   const domeR = 0.44;
-  // White circular foundation ring
+  items.push({ d: uvEllipseD(du + 0.03, dv + 0.03, 0.28, domeR * 1.07, domeR * 1.07, 20), fill: 'rgba(20,28,38,0.22)' });
   cyl(items, du, dv, domeR * 1.04, 0.3, 4.2, PAL.white, domeR * 1.02, { w: 0.75 });
-  // Lush interior botanical green core glimpsed inside dome base
   items.push({ d: uvEllipseD(du, dv, 4.6, domeR * 0.74, domeR * 0.74, 18), fill: PAL.lawn, stroke: shade(PAL.lawn, 0.6), w: 0.5 });
 
-  // Geodesic dome built from 3 latitude tiers of triangulated cyan-glass facets
   const rings = [
     { elev: 0.0, r: domeR, z: 4.2, segs: 12 },
     { elev: 0.38, r: domeR * 0.85, z: 15.5, segs: 12 },
@@ -590,7 +755,6 @@ function buildScienceLab(items, r) {
     { elev: 1.0, r: 0.0, z: 30.8, segs: 1 },
   ];
   const strutCol = '#e4f4fa';
-  // Draw back-to-front by angle (-135 deg is back, +45 deg is front)
   const facetList = [];
   for (let bandIdx = 0; bandIdx < 3; bandIdx++) {
     const r0 = rings[bandIdx];
@@ -603,14 +767,12 @@ function buildScienceLab(items, r) {
       const p00 = [du + r0.r * Math.cos(a0), dv + r0.r * Math.sin(a0), r0.z];
       const p10 = [du + r0.r * Math.cos(a1), dv + r0.r * Math.sin(a1), r0.z];
       const depth = (p00[0] + p00[1] + p10[0] + p10[1]) * 0.5 + bandIdx * 0.12;
-      // Directional shading across geodesic facets (sun from upper right)
       const sunK = 0.78 + 0.34 * Math.cos(aMid - 0.35) + bandIdx * 0.08;
       const baseGlass = (i + bandIdx) % 3 === 0 ? PAL.glassBright : PAL.cyanGlass;
       const fill = shade(baseGlass, Math.max(0.68, Math.min(1.24, sunK)));
       if (bandIdx < 2) {
         const p01 = [du + r1.r * Math.cos(a0 + Math.PI / n), dv + r1.r * Math.sin(a0 + Math.PI / n), r1.z];
         const p11 = [du + r1.r * Math.cos(a1 + Math.PI / n), dv + r1.r * Math.sin(a1 + Math.PI / n), r1.z];
-        // Lower triangle & upper inverted triangle for crisp geodesic triangulation
         facetList.push({ depth, flat: [...p00, ...p10, ...p01], fill });
         facetList.push({ depth: depth + 0.04, flat: [...p10, ...p11, ...p01], fill: shade(fill, 1.07) });
       } else {
@@ -623,7 +785,6 @@ function buildScienceLab(items, r) {
   for (const f of facetList) {
     face(items, f.flat, f.fill, strutCol, 0.65);
   }
-  // Glowing cyan apex skylight cap
   const apexPt = P(du, dv, 31.1);
   items.push({ d: circleD(apexPt[0], apexPt[1], 2.0), fill: PAL.cyanCore, stroke: PAL.whitePure, w: 0.6 });
 
@@ -644,12 +805,12 @@ function buildDataCenter(items, r) {
   const U = (t) => lerp(u0, u1, t);
   const V = (t) => lerp(v0, v1, t);
 
-  // Dark asphalt service road & front security apron
+  // Dark asphalt service road & yellow safety hazard striping along generator bay pad
   face(items, [U(0.06), V(0.76), 0.2, U(0.94), V(0.76), 0.2, U(0.94), V(0.94), 0.2, U(0.06), V(0.94), 0.2], PAL.asphalt, shade(PAL.asphalt, 0.65), 0.6);
-  // Yellow safety hazard striping along generator bay pad
   face(items, [U(0.71), V(0.10), 0.25, U(0.94), V(0.10), 0.25, U(0.94), V(0.70), 0.25, U(0.71), V(0.70), 0.25], PAL.pavingDark, PAL.safetyAmber, 0.7);
+  contactShadow(items, U(0.10), V(0.10), U(0.68), V(0.72), 0.24, 0.045);
 
-  // Back perimeter security fence (drawn behind main building in painter's order)
+  // Back perimeter security fence
   for (let i = 0; i <= 6; i++) {
     const t = lerp(0.04, 0.94, i / 6);
     line(items, [U(t), V(0.04), 0.2], [U(t), V(0.04), 6.2], PAL.anodizedTrim, 0.8);
@@ -658,35 +819,38 @@ function buildDataCenter(items, r) {
   line(items, [U(0.04), V(0.04), 5.6], [U(0.94), V(0.04), 5.6], PAL.aluminum, 0.75);
   line(items, [U(0.04), V(0.04), 5.6], [U(0.04), V(0.94), 5.6], PAL.aluminum, 0.75);
 
-  // === BACKUP GENERATOR BAY (Right Flank, u = 0.74..0.91, v = 0.14..0.64) ===
+  // === BACKUP GENERATOR BAY ===
   for (const [gv0, gv1] of [[0.15, 0.36], [0.42, 0.63]]) {
     box(items, U(0.74), V(gv0), U(0.91), V(gv1), 0.4, 11.2, PAL.generatorGrey, { edge: PAL.anodizedDark, w: 0.7 });
-    // Safety amber stripe & intake louvers
     band(items, U(0.738), V(gv0), U(0.912), V(gv1), 1.4, 2.8, PAL.safetyAmber);
     band(items, U(0.738), V(gv0), U(0.912), V(gv1), 6.0, 9.2, PAL.anodizedDark);
-    // Vertical stainless exhaust stack
+    for (let k = 0; k < 3; k++) {
+      const lz = 6.6 + k * 1.0;
+      line(items, [U(0.914), V(gv0 + 0.03), lz], [U(0.914), V(gv1 - 0.03), lz], PAL.aluminum, 0.45);
+    }
     cyl(items, U(0.83), V((gv0 + gv1) * 0.5), 0.032, 11.2, 18.8, PAL.aluminum, 0.028, { w: 0.55 });
   }
 
-  // === MAIN DARK-ANODIZED STEEL DATA CENTER HALL (u = 0.10..0.68, v = 0.10..0.72) ===
+  // === MAIN DARK-ANODIZED STEEL DATA CENTER HALL ===
   box(items, U(0.10), V(0.10), U(0.68), V(0.72), 0.3, 30.5, PAL.anodized, { edge: PAL.anodizedDark, w: 0.85 });
-  // Lower ventilated server-intake plinth band
   band(items, U(0.098), V(0.098), U(0.682), V(0.722), 0.3, 4.2, PAL.anodizedDark);
-  // Brushed aluminum architectural cladding seams along both visible walls
   for (let i = 1; i <= 5; i++) {
     const su = lerp(U(0.10), U(0.68), i / 6);
     const sv = lerp(V(0.10), V(0.72), i / 6);
     line(items, [su, V(0.723), 4.5], [su, V(0.723), 29.8], PAL.anodizedTrim, 0.65);
     line(items, [U(0.683), sv, 4.5], [U(0.683), sv, 29.8], PAL.anodizedTrim, 0.65);
   }
+  // Recessed intake louver grilles along lower plinth
+  for (let i = 0; i < 3; i++) {
+    const lu0 = lerp(U(0.42), U(0.64), i / 3);
+    line(items, [lu0, V(0.725), 1.6], [lu0 + 0.06, V(0.725), 1.6], PAL.anodizedTrim, 0.7);
+    line(items, [lu0, V(0.725), 2.8], [lu0 + 0.06, V(0.725), 2.8], PAL.anodizedTrim, 0.7);
+  }
   // === GLOWING CYAN FIBER-OPTIC STATUS STRIPS ===
-  // Primary upper & mid horizontal luminous cyan status bands wrapping both faces
   band(items, U(0.096), V(0.096), U(0.684), V(0.724), 25.2, 27.0, PAL.cyanGlow);
   band(items, U(0.096), V(0.096), U(0.684), V(0.724), 14.0, 15.2, PAL.cyanGlow);
-  // Bright white-cyan optical core lines inside the upper strip
   line(items, [U(0.10), V(0.728), 26.1], [U(0.68), V(0.728), 26.1], PAL.cyanCore, 1.0);
   line(items, [U(0.688), V(0.10), 26.1], [U(0.688), V(0.72), 26.1], PAL.cyanCore, 1.0);
-  // Vertical fiber-optic server rack status LED columns
   for (let i = 1; i <= 4; i++) {
     const su = lerp(U(0.14), U(0.64), i / 5);
     const sv = lerp(V(0.14), V(0.68), i / 5);
@@ -696,9 +860,10 @@ function buildDataCenter(items, r) {
     line(items, [U(0.686), sv, 16.5], [U(0.686), sv, hRight], PAL.cyanCore, 1.15);
   }
 
-  // Illuminated Glass NOC (Network Operations Center) Entrance Vestibule on front-left wall
+  // Illuminated Glass NOC Entrance Vestibule with diagonal glass glint
   box(items, U(0.16), V(0.71), U(0.38), V(0.78), 0.3, 10.5, PAL.glass, { edge: PAL.aluminum, w: 0.7 });
   face(items, [U(0.18), V(0.784), 1.5, U(0.36), V(0.784), 1.5, U(0.36), V(0.784), 8.8, U(0.18), V(0.784), 8.8], PAL.cyanGlass, PAL.cyanCore, 0.7);
+  line(items, [U(0.20), V(0.786), 8.0], [U(0.32), V(0.786), 2.4], PAL.whitePure, 0.8);
   box(items, U(0.15), V(0.71), U(0.39), V(0.80), 10.2, 11.6, PAL.anodizedTrim, { w: 0.65 });
 
   // Recessed Rooftop Deck & Parapet
@@ -708,28 +873,29 @@ function buildDataCenter(items, r) {
   for (const cu of [0.22, 0.39, 0.56]) {
     for (const cv of [0.26, 0.54]) {
       box(items, U(cu - 0.065), V(cv - 0.085), U(cu + 0.065), V(cv + 0.085), 30.7, 36.2, PAL.aluminum, { edge: PAL.anodizedDark, w: 0.65 });
+      // Side louver lines on chiller housing
+      line(items, [U(cu - 0.05), V(cv + 0.087), 32.5], [U(cu + 0.05), V(cv + 0.087), 32.5], PAL.anodizedTrim, 0.55);
+      line(items, [U(cu - 0.05), V(cv + 0.087), 34.2], [U(cu + 0.05), V(cv + 0.087), 34.2], PAL.anodizedTrim, 0.55);
       // Dark circular HVAC condenser fan shroud on chiller top
       items.push({ d: uvEllipseD(U(cu), V(cv), 36.4, 0.055, 0.055, 14), fill: PAL.anodizedDark, stroke: PAL.anodizedTrim, w: 0.55 });
       line(items, [U(cu - 0.04), V(cv), 36.5], [U(cu + 0.04), V(cv), 36.5], PAL.aluminum, 0.55);
       line(items, [U(cu), V(cv - 0.04), 36.5], [U(cu), V(cv + 0.04), 36.5], PAL.aluminum, 0.55);
     }
   }
-  // Chilled-water header pipes connecting the two chiller rows
+  // Chilled-water header pipes connecting chiller rows
   line(items, [U(0.20), V(0.40), 33.2], [U(0.58), V(0.40), 33.2], PAL.cyanGlass, 1.3);
+  line(items, [U(0.20), V(0.43), 32.2], [U(0.58), V(0.43), 32.2], PAL.aluminum, 1.0);
   // Rooftop high-speed microwave / fiber telemetry mast
   line(items, [U(0.16), V(0.16), 30.7], [U(0.16), V(0.16), 44.0], PAL.aluminum, 1.1);
   const beacon = P(U(0.16), V(0.16), 44.5);
   items.push({ d: circleD(beacon[0], beacon[1], 1.3), fill: PAL.cyanCore, stroke: PAL.cyanGlow, w: 0.5 });
 
   // === FRONT SECURITY FENCE, GUARD KIOSK & BARRIER GATE ===
-  // Front security guard kiosk
   box(items, U(0.74), V(0.78), U(0.88), V(0.90), 0.3, 8.2, PAL.anodized, { edge: PAL.aluminum, w: 0.65 });
   face(items, [U(0.755), V(0.904), 3.4, U(0.865), V(0.904), 3.4, U(0.865), V(0.904), 6.8, U(0.755), V(0.904), 6.8], PAL.cyanGlow);
-  // Striped red/white security barrier arm across entry lane
   line(items, [U(0.50), V(0.88), 3.2], [U(0.74), V(0.88), 3.2], PAL.whitePure, 1.8);
   line(items, [U(0.54), V(0.88), 3.2], [U(0.59), V(0.88), 3.2], PAL.hazardRed, 1.8);
   line(items, [U(0.64), V(0.88), 3.2], [U(0.69), V(0.88), 3.2], PAL.hazardRed, 1.8);
-  // Front-left & right steel security fence posts and rails
   for (let i = 0; i <= 4; i++) {
     const tu = lerp(0.05, 0.48, i / 4);
     line(items, [U(tu), V(0.95), 0.2], [U(tu), V(0.95), 6.0], PAL.anodizedTrim, 0.85);
@@ -753,9 +919,9 @@ function buildObservatory(items, r) {
   const U = (t) => lerp(u0, u1, t);
   const V = (t) => lerp(v0, v1, t);
 
-  // Hilltop stone retaining plinth & elevated starlight stone terrace (z = 0..5.2)
+  // Hilltop stone retaining plinth & elevated starlight stone terrace
+  contactShadow(items, U(0.07), V(0.07), U(0.93), V(0.93), 0.16, 0.04);
   box(items, U(0.07), V(0.07), U(0.93), V(0.93), 0.2, 5.2, PAL.starlightStone, { edge: shade(PAL.starlightStone, 0.50), w: 0.8 });
-  // Lighter starlight flagstone terrace surface
   face(items, [U(0.10), V(0.10), 5.35, U(0.90), V(0.10), 5.35, U(0.90), V(0.90), 5.35, U(0.10), V(0.90), 5.35], PAL.starlightLight, shade(PAL.starlightStone, 0.62), 0.65);
 
   // Inlaid golden celestial meridian ring & star compass on front terrace
@@ -767,36 +933,39 @@ function buildObservatory(items, r) {
   isoTree(items, U(0.10), V(0.12), 5.3, 0.78, true, r);
   isoTree(items, U(0.86), V(0.14), 5.3, 0.76, true, r);
 
-  // === ASTRONOMERS' CONTROL & ARCHIVE ANNEX (Back-Left, u = 0.14..0.46, v = 0.14..0.44) ===
+  // === ASTRONOMERS' CONTROL & ARCHIVE ANNEX ===
   box(items, U(0.14), V(0.14), U(0.46), V(0.44), 5.3, 18.8, PAL.white, { edge: shade(PAL.aluminum, 0.52) });
   windowGrid(items, U(0.14), V(0.14), U(0.46), V(0.44), 8.5, 16.5, 2, 2, 1, r, {
     glassL: PAL.telescopeBlue, glassR: PAL.glass, lit: PAL.litWarm, litP: 0.45, trim: PAL.whitePure,
   });
   roofDeck(items, U(0.14), V(0.14), U(0.46), V(0.44), 18.8, PAL.white, PAL.aluminum, 1.5);
-  // Weather & atmospheric seeing sensor mast on control annex roof
   line(items, [U(0.22), V(0.22), 19.0], [U(0.22), V(0.22), 30.0], PAL.aluminum, 0.95);
   line(items, [U(0.18), V(0.22), 27.5], [U(0.26), V(0.22), 27.5], PAL.aluminum, 0.75);
 
-  // === CYLINDRICAL OBSERVATION DRUM (Centered at u = 0.48, v = 0.48) ===
+  // === CYLINDRICAL OBSERVATION DRUM ===
   const cu = U(0.48);
   const cv = V(0.48);
   const drumR = 0.44;
-  // Stepped stone drum foundation ring
+  items.push({ d: uvEllipseD(cu + 0.03, cv + 0.03, 5.4, drumR * 1.12, drumR * 1.12, 20), fill: 'rgba(20,28,38,0.22)' });
   cyl(items, cu, cv, drumR * 1.07, 5.3, 8.2, PAL.starlightLight, drumR * 1.04, { w: 0.7 });
-  // Crisp white cylindrical observation drum
   cyl(items, cu, cv, drumR, 8.2, 27.2, PAL.whitePure, drumR, { leftK: 0.84, rightK: 0.97, w: 0.75 });
-  // Subtle vertical architectural flutes / ribs around the front drum arc
   for (let deg = -30; deg <= 120; deg += 30) {
     const rad = (deg * Math.PI) / 180;
     const fu = cu + drumR * Math.cos(rad);
     const fv = cv + drumR * Math.sin(rad);
-    line(items, [fu, fv, 8.5], [fu, fv, 26.8], PAL.aluminum, 0.6);
+    line(items, [fu, fv, 8.5], [fu, fv, 26.8], PAL.aluminum, 0.65);
   }
-  // Upper exterior steel observation catwalk gallery ring
+  // Upper exterior steel observation catwalk gallery ring & handrail stanchions
   cyl(items, cu, cv, drumR * 1.11, 24.0, 25.4, PAL.anodizedTrim, drumR * 1.11, { top: false, w: 0.65 });
+  items.push({ d: uvEllipseD(cu, cv, 27.2, drumR * 1.11, drumR * 1.11, 22), fill: 'none', stroke: PAL.anodizedTrim, w: 0.65 });
+  for (let deg = -30; deg <= 120; deg += 30) {
+    const rad = (deg * Math.PI) / 180;
+    line(items, [cu + drumR * 1.10 * Math.cos(rad), cv + drumR * 1.10 * Math.sin(rad), 25.4],
+      [cu + drumR * 1.10 * Math.cos(rad), cv + drumR * 1.10 * Math.sin(rad), 27.2], PAL.anodizedTrim, 0.55);
+  }
   // Dark steel rotating azimuth dome-track collar
   cyl(items, cu, cv, drumR * 1.01, 27.2, 29.8, PAL.anodized, drumR * 0.99, { top: false, w: 0.75 });
-  // Arched astronomers' entry door & observation porthole on drum face
+  // Astronomers' entry door on drum face
   face(items, [
     cu + drumR * 0.56, cv + drumR * 0.74, 8.2,
     cu + drumR * 0.74, cv + drumR * 0.56, 8.2,
@@ -804,7 +973,7 @@ function buildObservatory(items, r) {
     cu + drumR * 0.56, cv + drumR * 0.74, 15.8,
   ], PAL.telescopeBlue, PAL.aluminum, 0.75);
 
-  // === RIBBED HEMISPHERICAL OBSERVATORY DOME (z = 29.8..58.5) ===
+  // === RIBBED HEMISPHERICAL OBSERVATORY DOME ===
   const domeR = drumR * 0.98;
   const domeBaseZ = 29.8;
   const domeH = 28.5;
@@ -827,7 +996,6 @@ function buildObservatory(items, r) {
     });
   }
 
-  // Meridian structural dome ribs arching from azimuth collar to zenith
   for (const deg of [-35, -10, 80, 110]) {
     const rad = (deg * Math.PI) / 180;
     const ribPts = [];
@@ -843,7 +1011,6 @@ function buildObservatory(items, r) {
   }
 
   // === DARK TELESCOPE SLIT SHUTTER & OPTICAL TELESCOPE TUBE ===
-  // Curved dark observing slit arching up the front-right face (angle ~ 22 deg to 48 deg)
   const slitL = [];
   const slitR = [];
   const aLeft = (48 * Math.PI) / 180;
@@ -858,7 +1025,6 @@ function buildObservatory(items, r) {
   const slitPoly = [...slitL, ...slitR.slice().reverse()];
   items.push({ d: polyD(slitPoly), fill: PAL.nightSlit, stroke: PAL.anodizedTrim, w: 0.9 });
 
-  // Twin crisp white raised shutter rail edges framing the dark slit
   let railLD = 'M' + f1(slitL[0][0]) + ' ' + f1(slitL[0][1]);
   let railRD = 'M' + f1(slitR[0][0]) + ' ' + f1(slitR[0][1]);
   for (let s = 1; s < slitL.length; s++) {
@@ -868,7 +1034,6 @@ function buildObservatory(items, r) {
   items.push({ d: railLD, stroke: PAL.whitePure, w: 1.3 });
   items.push({ d: railRD, stroke: PAL.whitePure, w: 1.3 });
 
-  // Optical reflector telescope tube peeking skyward from inside the open slit
   const midRad = (33 * Math.PI) / 180;
   const scopeBase = [cu + domeR * 0.45 * Math.cos(midRad), cv + domeR * 0.45 * Math.sin(midRad), domeBaseZ + 12.5];
   const scopeTip = [cu + domeR * 1.12 * Math.cos(midRad), cv + domeR * 1.12 * Math.sin(midRad), domeBaseZ + 25.5];
@@ -878,26 +1043,89 @@ function buildObservatory(items, r) {
   items.push({ d: circleD(lensPt[0], lensPt[1], 2.1), fill: PAL.cyanGlow, stroke: PAL.gold, w: 0.75 });
 
   // === FRONT STARLIGHT TERRACE STAIRS, BALUSTRADE & VIEWING ELEMENTS ===
-  // Grand terrace stone steps on front-right edge
   box(items, U(0.64), V(0.92), U(0.84), V(0.97), 0.2, 1.8, PAL.starlightLight, { w: 0.55 });
   box(items, U(0.64), V(0.89), U(0.84), V(0.94), 1.8, 3.5, PAL.starlightLight, { w: 0.55 });
-  // Low stone terrace parapet railings on front-left
   box(items, U(0.10), V(0.89), U(0.58), V(0.92), 5.3, 7.6, PAL.white, { w: 0.55 });
-  // Small brass-and-white amateur stargazing telescope tripod on front terrace
   const tu = U(0.76), tv = V(0.70);
   line(items, [tu - 0.03, tv + 0.03, 5.4], [tu, tv, 9.5], PAL.anodized, 0.75);
   line(items, [tu + 0.03, tv - 0.03, 5.4], [tu, tv, 9.5], PAL.anodized, 0.75);
   line(items, [tu - 0.04, tv - 0.01, 9.0], [tu + 0.05, tv + 0.02, 11.4], PAL.gold, 1.3);
-  // Flanking front-left hilltop conifer
   isoTree(items, U(0.15), V(0.82), 5.3, 0.72, true, r);
 }
 
 /** Map of tech_edu building ID -> scene builder function. */
+
+/* ============================================================================================== *
+ * Building 5: AI Compute Data Center (`ai_data_center`, 2x2) — Age VI
+ * Dark titanium server halls, vertical cyan/violet optical fins, rooftop liquid-cooling towers.
+ * ============================================================================================== */
+function buildAiDataCenter(items, r) {
+  const { u0, u1, v0, v1 } = groundPlot(items, 2, 2, '#1e293b', '#06b6d4');
+  const U = (t) => lerp(u0, u1, t);
+  const V = (t) => lerp(v0, v1, t);
+
+  // Dark titanium plinth apron & glowing fiber conduit perimeter
+  face(items, [U(0.05), V(0.05), 0.22, U(0.95), V(0.05), 0.22, U(0.95), V(0.95), 0.22, U(0.05), V(0.95), 0.22], '#141821', '#334155', 0.65);
+  line(items, [U(0.08), V(0.91), 0.28], [U(0.91), V(0.91), 0.28], '#06b6d4', 1.0);
+  line(items, [U(0.91), V(0.08), 0.28], [U(0.91), V(0.91), 0.28], '#8b5cf6', 1.0);
+  contactShadow(items, U(0.10), V(0.10), U(0.86), V(0.84), 0.24, 0.045);
+
+  // Twin dark-titanium neural compute server halls (back wing & front-left wing)
+  box(items, U(0.12), V(0.12), U(0.84), V(0.46), 0.3, 36.0, '#1e293b', { edge: '#0f172a', w: 0.85 });
+  box(items, U(0.12), V(0.50), U(0.68), V(0.82), 0.3, 31.0, '#273244', { edge: '#0f172a', w: 0.85 });
+
+  // Central photonic interconnect bridge linking the twin server halls
+  box(items, U(0.24), V(0.44), U(0.56), V(0.52), 14.0, 26.0, '#334155', { edge: '#06b6d4', w: 0.7 });
+  band(items, U(0.238), V(0.438), U(0.562), V(0.522), 18.0, 20.5, '#06b6d4');
+
+  // Vertical electric-cyan & neural-violet optical fins along both facades
+  for (let i = 0; i < 6; i++) {
+    const fu = lerp(U(0.16), U(0.64), i / 5);
+    const col = i % 2 === 0 ? '#22d3ee' : '#8b5cf6';
+    line(items, [fu, V(0.825), 4.0], [fu, V(0.825), 29.0], col, 1.45);
+    const fu2 = lerp(U(0.18), U(0.80), i / 5);
+    line(items, [fu2, V(0.465), 26.0], [fu2, V(0.465), 34.5], col, 1.1);
+  }
+  for (let i = 0; i < 4; i++) {
+    const fv1 = lerp(V(0.16), V(0.42), i / 3);
+    const fv2 = lerp(V(0.54), V(0.78), i / 3);
+    const col = i % 2 === 0 ? '#06b6d4' : '#a78bfa';
+    line(items, [U(0.845), fv1, 4.0], [U(0.845), fv1, 34.0], col, 1.45);
+    line(items, [U(0.685), fv2, 4.0], [U(0.685), fv2, 29.0], col, 1.35);
+  }
+
+  // Brushed titanium roof trim & horizontal neural crown band
+  band(items, U(0.118), V(0.118), U(0.842), V(0.462), 33.2, 35.0, '#cbd5e1');
+  band(items, U(0.118), V(0.498), U(0.682), V(0.822), 28.4, 30.0, '#cbd5e1');
+
+  // Rooftop liquid-cooling towers (3 cylindrical cryo-chillers with cyan rings)
+  for (let i = 0; i < 3; i++) {
+    const cu = lerp(U(0.24), U(0.72), i / 2);
+    const cv = V(0.29);
+    cyl(items, cu, cv, 0.11, 36.0, 47.5, '#94a3b8', 0.095, { w: 0.65 });
+    items.push({ d: uvEllipseD(cu, cv, 47.6, 0.088, 0.088, 16), fill: '#0f172a', stroke: '#22d3ee', w: 0.8 });
+    items.push({ d: uvEllipseD(cu, cv, 42.0, 0.105, 0.105, 16), fill: 'none', stroke: '#06b6d4', w: 0.7 });
+  }
+
+  // Secondary rooftop quantum radiator array on front hall
+  for (let i = 0; i < 3; i++) {
+    const ru0 = lerp(U(0.18), U(0.52), i / 2);
+    box(items, ru0, V(0.56), ru0 + 0.13, V(0.76), 31.0, 35.5, '#cbd5e1', { edge: '#06b6d4', w: 0.55 });
+  }
+
+  // Front-right autonomous power substation pod with glowing status core
+  box(items, U(0.73), V(0.56), U(0.89), V(0.80), 0.3, 14.5, '#334155', { edge: '#0f172a', w: 0.7 });
+  band(items, U(0.728), V(0.558), U(0.892), V(0.802), 8.5, 10.4, '#8b5cf6');
+  const coreZ = 14.5 + (r() > 0.5 ? 2.5 : 2.0);
+  cyl(items, U(0.81), V(0.68), 0.05, 14.5, coreZ, '#22d3ee', 0.04, { w: 0.5 });
+}
+
 const BUILDERS = Object.freeze({
   university: buildUniversity,
   science_lab: buildScienceLab,
   data_center: buildDataCenter,
   observatory: buildObservatory,
+  ai_data_center: buildAiDataCenter,
 });
 
 /* ============================================================================================== *
@@ -963,10 +1191,14 @@ export function drawTechEduScene(ctx, scene) {
   const paths = new Map();
   let lastM = null;
   ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
   for (const it of scene.items) {
     if (it.m !== lastM) {
       ctx.restore();
       ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       if (it.m) ctx.transform(it.m[0], it.m[1], it.m[2], it.m[3], it.m[4], it.m[5]);
       lastM = it.m;
     }

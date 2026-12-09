@@ -5,7 +5,7 @@
  */
 import { smoothPath } from '../net/fit.js';
 import { ellipseRun, ellipseLoop, SHAPE_MIN_RUN } from '../net/shapeFit.js';
-import { carriageHalfWidth, visualLanes } from '../../config/roadTypes.js';
+import { carriageHalfWidth } from '../../config/roadTypes.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0]; // N E S W (same order as net/index.js)
@@ -215,10 +215,4 @@ export function drawGhostRibbon(ctx, heights, pts, o) {
     path(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
   }
   ctx.restore();
-}
-
-/** Lanes of the first plan tile, for the ribbon width (fallback 2). */
-export function ribbonLanes(tile) {
-  const n = tile ? visualLanes(tile) : 0;
-  return n > 0 ? n : 2;
 }

@@ -21,14 +21,15 @@
  *    here can try a house at every step along up to 75 road tiles).
  */
 import { DIR_BY_BIT, OPPOSITE } from '../constants.js';
-import { layStreet, placeHouse, nextToRoad } from '../towns.js';
+import { layStreet, placeHouse, nextToRoad, tileHasSpecialInfra } from '../towns.js';
 import { placeLargeHouse } from '../largeHouses.js';
-import { erasEnabled, eraHouse, houseAllowedInYear, pickEraHouse } from '../buildingEras.js';
+import { erasEnabled, eraHouse, houseAllowedForState, pickEraHouseForState } from '../buildingEras.js';
 import { roadAllowedHere, nextGrowthAction } from '../townLayout.js';
 import { getSetting } from '../settings.js';
 import { TICKS_PER_DAY } from '../constants.js';
 import { localAuthorityDist } from '../settings.js';
 import { manhattan } from '../state.js';
+import { isTechDrivenAges, getCurrentTechAge } from '../techTree.js';
 
 /** kBuildSpeedToGrowthPerTick */
 const BUILD_SPEED_TO_GROWTH_PER_TICK = [0, 1, 3, 5, 7, 9, 12, 16, 22, 0, 0, 0];
@@ -102,7 +103,7 @@ function buildInitialRoad(game, town) {
   for (const [ox, oy] of SPIRAL) {
     const x = town.x + ox, y = town.y + oy;
     const t = tileAt(map, x, y);
-    if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object) continue;
+    if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object || tileHasSpecialInfra(t)) continue;
     const d = DIR_BY_BIT[BITS[rng.int(0, 3)]];
     if (layStreet(state, [{ x, y }, { x: x + d.dx, y: y + d.dy }]) > 1) {
       return true;
@@ -111,31 +112,52 @@ function buildInitialRoad(game, town) {
   return false;
 }
 
+/**
+ * Maximum residential house level for `town`.
+ * Classic Mode and pre-Age VI towns stay capped at `MAX_LEVEL_BY_SIZE[town.size] ?? 4` (max 4).
+ * Age VI smart-city evolution (`isTechDrivenAges(state)` and `age.index >= 5`) raises the
+ * top-tier cap (baseCap >= 4) from 4 to 5.
+ */
+export function maxHouseLevel(state, town) {
+  const baseCap = MAX_LEVEL_BY_SIZE[town && town.size] ?? 4;
+  if (baseCap >= 4 && isTechDrivenAges(state) && getCurrentTechAge(state).index >= 5) {
+    return 5;
+  }
+  return baseCap;
+}
+
 /** constructBuilding: house (or upgrade) on a random side of the road tile (x, y) heading `dir`. */
 function constructBuilding(game, town, x, y, dir) {
   const { state, rng } = game;
   const { map } = state;
   const sides = [BITS[(BITS.indexOf(dir) + 1) % 4], BITS[(BITS.indexOf(dir) + 3) % 4]];
   const d = DIR_BY_BIT[sides[rng.next() < 0.5 ? 0 : 1]];
-  if (!rng.chance(TT_BUILD_CHANCE)) return;
+  if (!rng.chance(TT_BUILD_CHANCE)) return false;
   const bx = x + d.dx, by = y + d.dy;
   const t = tileAt(map, bx, by);
-  if (!t) return;
-  const cap = MAX_LEVEL_BY_SIZE[town.size] ?? 4;
+  if (!t) return false;
+  const cap = maxHouseLevel(state, town);
   if (t.building) {
-    if (t.building.type === 'house' && t.building.townId === town.id && t.building.level < cap && rng.chance(1 / 32)) {
+    const upgradeChance = cap === 5 ? 1 / 8 : 1 / 32;
+    if (t.building.type === 'house' && t.building.townId === town.id && t.building.level < cap && rng.chance(upgradeChance)) {
       t.building.level++;
+      if (t.building.level === 5 && erasEnabled(state)) {
+        const hid = pickEraHouseForState(state, rng, 5);
+        if (hid !== null) t.building.houseId = hid;
+      }
+      return true;
     }
-    return;
+    return false;
   }
-  if (t.terrain === 'water' || t.road || t.rail) return;
+  if (t.terrain === 'water' || t.road || t.rail || tileHasSpecialInfra(t)) return false;
   const R = 4 + Math.floor(Math.sqrt(town.houses.length) * 1.3);
   const dist = Math.abs(bx - town.x) + Math.abs(by - town.y);
   const centrality = Math.max(0, 1 - dist / (R * 1.5));
-  const level = Math.max(1, Math.min(cap, 1 + Math.floor(centrality * 3 * rng.range(0.6, 1.3))));
+  const scale = cap >= 5 ? 4 : 3;
+  const level = Math.max(1, Math.min(cap, 1 + Math.floor(centrality * scale * rng.range(0.6, 1.3))));
   // largeHouses (opt-in): a 1x2 / 2x2 house may cover this site instead of a 1x1 house
-  if (placeLargeHouse(state, rng, town, bx, by, level, state.date.year)) return;
-  if (!placeHouse(state, rng, town, bx, by, level)) return;
+  if (placeLargeHouse(state, rng, town, bx, by, level, state.date.year)) return true;
+  return !!placeHouse(state, rng, town, bx, by, level);
 }
 
 /** appendToRoadEnd: lay one road tile at (x, y), joined to the tile behind it (direction `dir`). */
@@ -143,7 +165,7 @@ function appendToRoadEnd(game, town, fromX, fromY, x, y, dir, iteration) {
   const { state } = game;
   const { map } = state;
   const t = tileAt(map, x, y);
-  if (!t || t.road || t.building || t.rail || t.object || t.terrain === 'water') return false;
+  if (!t || t.road || t.building || t.rail || t.object || t.terrain === 'water' || tileHasSpecialInfra(t)) return false;
   if (iteration >= 2 && countBuildings(map, x, y, 2) < 2) return false;
   const layout = town.layout || 'better';
   const step = nextGrowthAction(state, game.rng, town, x, y, dir, layout);
@@ -156,7 +178,7 @@ function addRoadJunction(game, town, x, y) {
   const { state, rng } = game;
   const { map } = state;
   const t = tileAt(map, x, y);
-  if (!t || t.rail || t.building || t.highway || t.object || t.owner !== 'town') return false;
+  if (!t || t.rail || t.building || t.highway || t.object || t.owner !== 'town' || tileHasSpecialInfra(t)) return false;
   if (popcount(t.road) > 2) return false;
   if (!rng.chance(0x666 / 65536)) return false;
   const edges = BITS.filter((b) => !(t.road & b));
@@ -165,7 +187,7 @@ function addRoadJunction(game, town, x, y) {
   const d = DIR_BY_BIT[e];
   const nx = x + d.dx, ny = y + d.dy;
   const n = tileAt(map, nx, ny);
-  if (!n || n.road || n.building || n.rail || n.object || n.terrain === 'water') return false;
+  if (!n || n.road || n.building || n.rail || n.object || n.terrain === 'water' || tileHasSpecialInfra(n)) return false;
   const layout = town.layout || 'better';
   if (nextGrowthAction(state, rng, town, nx, ny, e, layout).action === 'stop') return false;
   return layStreet(state, [{ x, y }, { x: nx, y: ny }]) > 1;
@@ -177,17 +199,20 @@ function addRoadJunction(game, town, x, y) {
  */
 function renewObsoleteHouse(state, rng, town) {
   const { map } = state;
-  const year = state.date.year;
   const hs = town.houses;
   if (!hs.length) return;
+  const isAge6 = isTechDrivenAges(state) && getCurrentTechAge(state).index >= 5;
   let start = rng.int(0, hs.length - 1), done = 0;
   for (let k = 0; k < Math.min(hs.length, 16) && done < 4; k++) {
     const h = hs[(start + k) % hs.length];
     const t = map.tiles[h.y * map.width + h.x];
     if (!t || !t.building || t.building.type !== 'house') continue;
     const cur = eraHouse(t.building.houseId);
-    if (cur && houseAllowedInYear(cur, year)) continue;
-    const hid = pickEraHouse(rng, t.building.level, year);
+    const canModernizeToAge6 = isAge6 && t.building.level >= 3 && t.building.houseId !== 101 && t.building.houseId !== 102;
+    if (cur && houseAllowedForState(state, cur) && !canModernizeToAge6) continue;
+    const hid = canModernizeToAge6
+      ? pickEraHouseForState(state, rng, 5)
+      : pickEraHouseForState(state, rng, t.building.level);
     if (hid === null) return;
     t.building.houseId = hid;
     done++;
@@ -211,9 +236,7 @@ export function growTown(game, town, { buildInitialRoadFlag = true, constructBui
     if (closestTown(state, x, y) !== town) break;
     const cur = map.tiles[y * map.width + x];
     if (constructBuildings && !cur.rail && !cur.highway) {
-      const before = town.houses.length;
-      constructBuilding(game, town, x, y, dir);
-      if (town.houses.length !== before) changed = true;
+      if (constructBuilding(game, town, x, y, dir)) changed = true;
     }
     const d = DIR_BY_BIT[dir];
     const nx = x + d.dx, ny = y + d.dy;
@@ -239,8 +262,8 @@ export function growTown(game, town, { buildInitialRoadFlag = true, constructBui
 
 /** OpenTTD town_cmd.cpp _grow_count_values[fund?0:1][min(activeStations,5)] (normal = row 1). */
 const OTTD_GROW_COUNT = [[120, 120, 120, 100, 80, 60], [320, 420, 300, 220, 160, 100]];
-/** OpenTTD reference period (normal, 1 active station) used to scale the per-check growth chance. */
-const OTTD_REF_PERIOD = 420;
+/** Numerator used to invert OpenTTD growth period into per-check probability (shorter period = higher chance). */
+const OTTD_CHANCE_NUMERATOR = 90;
 /** OpenTTD CountActiveStations: time_since_load <= 20 || time_since_unload <= 20 (days). */
 const OTTD_ACTIVE_DAYS = 20;
 
@@ -266,13 +289,23 @@ export function ottdGrowthPeriod(town, n) {
 }
 
 /**
- * 'ottd' growth check (opt-in; the TT path is untouched). No active station: grow with chance 1/12
- * (OpenTTD Chance16(1,12)). Otherwise grow with chance period / OTTD_REF_PERIOD (capped at 1), one growTown
+ * Per-check OpenTTD growth probability for `n` active stations.
+ * Shorter `ottdGrowthPeriod(town, n)` (more active stations, funded town, larger town) yields a higher chance.
+ */
+export function ottdGrowthChance(town, n) {
+  if (n === 0 && !(town && town.fundMonths > 0)) return 1 / 12;
+  const period = ottdGrowthPeriod(town, n);
+  return Math.min(1, OTTD_CHANCE_NUMERATOR / Math.max(1, period));
+}
+
+/**
+ * 'ottd' growth check (opt-in; the TT path is untouched). No active station (unfunded): grow with chance 1/12
+ * (OpenTTD Chance16(1,12)). Otherwise grow with chance OTTD_CHANCE_NUMERATOR / period (capped at 1), one growTown
  * step per check. buildSpeed is not used. Flags as in the TT path.
  */
 function growForTickOttd(game, town, opts) {
   const n = countActiveStations(game.state, town);
-  const chance = n === 0 ? 1 / 12 : Math.min(1, ottdGrowthPeriod(town, n) / OTTD_REF_PERIOD);
+  const chance = ottdGrowthChance(town, n);
   if (!game.rng.chance(chance)) return false;
   const noHouses = opts.placeHouses === false;
   const noRoads = opts.allowTownRoads === false;

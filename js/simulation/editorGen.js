@@ -140,6 +140,8 @@ export function regenerateEditorTerrain(game, opts = {}) {
   state.stations = [];
   state.depots = [];
   state.vehicles = [];
+  if (Array.isArray(state.signs)) state.signs = [];
+  if (Array.isArray(state.constructionSites)) state.constructionSites = [];
   if ('hasZones' in state) delete state.hasZones;
   if (state.subsidies) {
     if (state.subsidies.offers) state.subsidies.offers = [];

@@ -64,16 +64,16 @@ function environmentFillColor(noise, pollution, mode, opacity) {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** Draw a filled isometric diamond at tile (x, y) and height h. */
+/** Draw a filled isometric diamond centered at tile (x, y) and height h. */
 function drawHeatDiamond(ctx, x, y, h, fill) {
   const p = tileToScreen(x, y, h);
   const hw = TILE_W / 2;
   const hh = TILE_H / 2;
   ctx.beginPath();
-  ctx.moveTo(p.x, p.y);
-  ctx.lineTo(p.x + hw, p.y + hh);
-  ctx.lineTo(p.x, p.y + TILE_H);
-  ctx.lineTo(p.x - hw, p.y + hh);
+  ctx.moveTo(p.x, p.y - hh);
+  ctx.lineTo(p.x + hw, p.y);
+  ctx.lineTo(p.x, p.y + hh);
+  ctx.lineTo(p.x - hw, p.y);
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();

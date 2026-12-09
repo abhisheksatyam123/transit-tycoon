@@ -1,7 +1,9 @@
-import { SUPPLY_AND_RESEARCH_BUILDINGS, LOGISTICS_BUILDINGS, POWER_BUILDINGS, WATER_BUILDINGS } from './supplyBuildings.js';
+import { SUPPLY_AND_RESEARCH_BUILDINGS, LOGISTICS_BUILDINGS, POWER_BUILDINGS, WATER_BUILDINGS, AI_ROBOTICS_BUILDINGS } from './supplyBuildings.js';
 import { SERVICE_BUILDINGS } from './serviceBuildings.js';
 import { FUEL_BUILDINGS } from './fuelBuildings.js';
 import { CUSTOMS_BUILDINGS } from './customsBuildings.js';
+import { UTILITY_BUILDINGS } from './utilityBuildings.js';
+import { RAIL_CONSTRUCTION_BUILDINGS } from './railConstructionBuildings.js';
 /**
  * Tile-scaled city building catalog (pure static config — zero simulation or DOM imports).
  * Every building footprint is defined in multiples of the smallest 1x1 tile (`TILE_UNIT_METERS` = 16m).
@@ -923,8 +925,32 @@ export const CITY_BUILDINGS = [
   ...POWER_BUILDINGS,
   ...WATER_BUILDINGS,
   ...SERVICE_BUILDINGS,
+  {
+    id: 'construction_office',
+    name: 'Construction Office',
+    category: 'industrial',
+    w: 2,
+    h: 2,
+    rotatable: false,
+    cost: 16000,
+    pop: 0,
+    jobs: 24,
+    noiseDelta: 12,
+    pollutionDelta: 8,
+    requiresRoadAccess: true,
+    maxNoiseTolerance: 90,
+    buildTicks: 40,
+    visualScale: 1.08,
+    floors: 1,
+    colors: { wall: '#d6d3d1', roof: '#475569', accent: '#f59e0b' },
+    style: 'construction_office',
+    industryKind: 'construction',
+  },
   ...FUEL_BUILDINGS,
   ...CUSTOMS_BUILDINGS,
+  ...AI_ROBOTICS_BUILDINGS,
+  ...UTILITY_BUILDINGS,
+  ...RAIL_CONSTRUCTION_BUILDINGS,
 ];
 
 /** Canonical list of playable city building categories. */
@@ -944,6 +970,11 @@ export const CITY_BUILDING_CATEGORIES = [
 
 /** Lookup map from building id to spec object. */
 export const CITY_BUILDING_BY_ID = Object.fromEntries(CITY_BUILDINGS.map((b) => [b.id, b]));
+
+/** Resolve a city building spec by id (returns null if unknown). */
+export function getCityBuilding(id) {
+  return (id && CITY_BUILDING_BY_ID[id]) || null;
+}
 
 /** Map from category id to array of matching building specs. */
 export const CITY_BUILDINGS_BY_CATEGORY = CITY_BUILDINGS.reduce((acc, b) => {

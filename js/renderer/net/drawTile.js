@@ -31,7 +31,10 @@ export function netDrawsSurface(map, tile, x, y) {
   const road = tile.road | 0, rail = tile.tunnel ? 0 : (tile.rail | 0);
   if (road && rail) return false;
   if (road) return getNet(map, 'road').covered[y * map.width + x] === 1;
-  if (rail) return getNet(map, 'rail').covered[y * map.width + x] === 1;
+  if (rail) {
+    if ((tile.trk | 0) >= 2) return false; // high-speed viaduct (Monorail/Maglev) never renders as ground ballast
+    return getNet(map, 'rail').covered[y * map.width + x] === 1;
+  }
   return false;
 }
 
@@ -48,6 +51,14 @@ export function netDrawsSurface(map, tile, x, y) {
 export function drawNetTile(ctx, map, x, y, sx, sy, heights) {
   if (!netActive()) return;
   const i = y * map.width + x;
+  // High-speed track (Monorail trk=2, Maglev trk=3) is drawn as an elevated viaduct in renderer.js:
+  // never paint plain wooden-sleeper ballast via texTile.js when no road or plain-rail span touches this tile.
+  const rList = getNet(map, 'road').byTile[i];
+  if (!rList) {
+    const railNet = getNet(map, 'rail');
+    const gList = railNet.byTile[i];
+    if (gList && gList.every((sp) => (railNet.edges[sp.e].trk | 0) >= 2)) return;
+  }
   { // straight road/rail texture (OpenGFX, or procedural) bent along the smooth centreline
     const s = netTileSprite(map, x, y, packActive() && netTexReady());
     if (s) drawSloped(ctx, s, sx, sy, heights.tileCorners(x, y));

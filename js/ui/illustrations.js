@@ -112,18 +112,121 @@ export function titleHeroSvg() {
  * @returns {string} inline SVG markup
  */
 export function vehicleIllustrationSvg(model, opts = {}) {
-  const m = model || {};
+  const m = typeof model === 'string' ? { id: model } : (model || {});
   const kind = m.kind || 'bus';
   const name = String(m.name || m.id || '');
   const accent = opts.accent || '#e0a12b';
+  const id = String(m.id || m.vehicleType || '');
+  const isTracklayer = id === 'tracklayer_edk' || m.role === 'rail_tracklayer' || /tracklayer|edk-?300/i.test(name);
+  const isCatenaryCar = id === 'catenary_car' || m.role === 'rail_catenary' || /catenary/i.test(name);
   const isMaglev = m.railType === 3 || m.traction === 'maglev' || /maglev/i.test(name);
+  const isAiMaglev = id === 'eng_ai_maglev' || (/neural/i.test(name) && isMaglev);
   const isMono = m.railType === 2 || m.traction === 'monorail' || /monorail/i.test(name);
   const isElec = m.traction === 'electric';
   const isSteam = kind === 'engine' && /steam/i.test(name);
+  const isRoboPod = id === 'bus_robo_pod' || (kind === 'bus' && (m.autonomous || /robo/i.test(name)));
+  const isRoboHauler = id === 'trk_robo_hauler' || (kind === 'truck' && (m.autonomous || /robo/i.test(name)));
+  const isEvtol = id === 'air_evtol_taxi' || id === 'air_cargo_drone' || m.shape === 'evtol' || m.shape === 'drone' || /evtol|drone/i.test(name);
+  const isMetro = kind === 'metro' || id === 'eng_metro_emu' || Boolean(m.metroLine) || (kind !== 'tram' && /metro/i.test(id + ' ' + name));
+  const isTrolley = m.livery === 'trolley' || /trolley/i.test(id + ' ' + name);
+  const isSemi = id === 'trk_container_semi' || id === 'trk_artic' || m.body === 'semi' || /semi/i.test(id + ' ' + name);
+  const isConstruction = ['track_layer', 'tamper', 'excavator', 'bulldozer', 'paver', 'roller', 'crane', 'robo_paver', 'robo_crane', 'pile_driver'].includes(id)
+    || ['paving', 'rolling', 'hoisting', 'laying_rail', 'tamping', 'excavating', 'piling'].includes(m.anim);
 
   let art = '';
-  if (kind === 'engine') {
-    if (isMaglev || isMono) {
+  if (isTracklayer) {
+    // EDK-300 Tracklayer Crane: heavy rail flatcar, blue/enamel cab, amber lattice crane boom & hoisted track panel
+    art = `
+      <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+      <!-- Flatcar chassis & coupler -->
+      <rect x="14" y="34" width="66" height="6" rx="1.5" fill="#3a332b"/>
+      <rect x="14" y="35.5" width="66" height="2" fill="#e0a12b"/>
+      <!-- Counterweight & operator cab -->
+      <rect x="16" y="21" width="16" height="13" rx="1.5" fill="#4a4238"/>
+      <rect x="32" y="18" width="26" height="16" rx="2" fill="#2563eb" stroke="#93c5fd" stroke-width="0.8"/>
+      <rect x="44" y="21" width="11" height="6.5" rx="1" fill="#181613"/>
+      <circle cx="40" cy="16.5" r="1.8" fill="#e0a12b"/>
+      <!-- Heavy brass/amber crane boom extending forward -->
+      <path d="M52 24L104 12L107 15L58 29Z" fill="#e0a12b" stroke="#6e4414" stroke-width="0.9"/>
+      <path d="M64 23l6-5M76 20l6-5M88 17l6-4" stroke="#181613" stroke-width="1"/>
+      <!-- Hoist cables & prefabricated track panel -->
+      <path d="M98 15v15M104 14v16" stroke="#b8ab97" stroke-width="1"/>
+      <rect x="86" y="30" width="26" height="3.2" rx="0.8" fill="#a69882"/>
+      <g fill="#5c361e"><rect x="88" y="33" width="3" height="2.2"/><rect x="94" y="33" width="3" height="2.2"/><rect x="100" y="33" width="3" height="2.2"/><rect x="106" y="33" width="3" height="2.2"/></g>
+      <!-- Dual rail bogies -->
+      <g fill="#26211c" stroke="#b8ab97" stroke-width="1.2">
+        <circle cx="24" cy="42" r="3.6"/><circle cx="35" cy="42" r="3.6"/><circle cx="61" cy="42" r="3.6"/><circle cx="72" cy="42" r="3.6"/>
+      </g>`;
+  } else if (isCatenaryCar) {
+    // Catenary Wiring Car: amber rail motorcar, scissor-lift insulated roof platform, cable reel & overhead wire
+    art = `
+      <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+      <!-- Overhead catenary contact wire being strung -->
+      <path d="M6 9h112" stroke="#e0a12b" stroke-width="1.1" stroke-dasharray="4 2"/>
+      <!-- Scissor-lift work platform & pantograph alignment frame -->
+      <path d="M48 24l14-9M62 24l-14-9" stroke="#b8ab97" stroke-width="1.3"/>
+      <rect x="42" y="12.5" width="26" height="3" rx="1" fill="#f3ede0" stroke="#4a4238" stroke-width="0.8"/>
+      <path d="M44 12.5V9.5M66 12.5V9.5" stroke="#d94826" stroke-width="1.2"/>
+      <circle cx="55" cy="9" r="1.8" fill="#f6d88b"/>
+      <!-- Rear cable reel drum -->
+      <circle cx="28" cy="24" r="6" fill="#4a4238" stroke="#e0a12b" stroke-width="1.5"/>
+      <circle cx="28" cy="24" r="2.2" fill="#d94826"/>
+      <path d="M31 19L45 12" stroke="#b8ab97" stroke-width="0.9"/>
+      <!-- Motorcar body & cab -->
+      <rect x="18" y="29" width="84" height="11" rx="2" fill="#e0a12b"/>
+      <rect x="18" y="35.5" width="84" height="2.6" fill="#26211c"/>
+      <path d="M74 20h22c4 0 6 3 6 9H74Z" fill="#e0a12b" stroke="#6e4414" stroke-width="0.8"/>
+      <path d="M84 22.5h10l4 4.5H84Z" fill="#181613"/>
+      <rect x="76" y="22.5" width="6" height="4.5" rx="0.8" fill="#181613"/>
+      <circle cx="100" cy="34" r="1.7" fill="#f6d88b"/>
+      <!-- Rail bogies -->
+      <g fill="#26211c" stroke="#b8ab97" stroke-width="1.2">
+        <circle cx="30" cy="42" r="3.6"/><circle cx="42" cy="42" r="3.6"/><circle cx="78" cy="42" r="3.6"/><circle cx="90" cy="42" r="3.6"/>
+      </g>`;
+  } else if (isConstruction) {
+    const isRoboCon = m.autonomous || /^robo_/.test(id);
+    const bodyCol = isRoboCon ? '#06b6d4' : (id === 'track_layer' ? '#2563eb' : '#eab308');
+    const trimCol = isRoboCon ? '#0f172a' : '#1e293b';
+    const isRailCon = id === 'track_layer' || id === 'tamper';
+    art = `
+      <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+      <rect x="20" y="30" width="66" height="10" rx="2" fill="${trimCol}"/>
+      <rect x="24" y="19" width="32" height="13" rx="2" fill="${bodyCol}" stroke="#f3ede0" stroke-width="0.8"/>
+      <rect x="34" y="21.5" width="14" height="6" rx="1" fill="#181613"/>
+      <circle cx="38" cy="17" r="2" fill="${isRoboCon ? '#22d3ee' : '#f97316'}"/>
+      ${id === 'excavator' || id === 'crane' || id === 'robo_crane'
+        ? `<path d="M54 25L86 12L94 26" fill="none" stroke="${bodyCol}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M94 26l6 7-5 2" fill="none" stroke="#b8ab97" stroke-width="1.6"/>`
+        : id === 'bulldozer'
+        ? `<path d="M86 24h8v15h-8z" fill="#94a3b8" stroke="#181613" stroke-width="0.8"/><path d="M94 24l4 15h-4Z" fill="#e0a12b"/>`
+        : `<rect x="56" y="23" width="36" height="9" rx="1.5" fill="${bodyCol}"/><path d="M88 26l14 6" stroke="#b8ab97" stroke-width="2.2" stroke-linecap="round"/>`}
+      ${isRailCon
+        ? `<g fill="#26211c" stroke="#b8ab97" stroke-width="1.2"><circle cx="30" cy="42" r="3.6"/><circle cx="42" cy="42" r="3.6"/><circle cx="68" cy="42" r="3.6"/><circle cx="80" cy="42" r="3.6"/></g>`
+        : `<rect x="22" y="38" width="62" height="5.5" rx="2.7" fill="#181613" stroke="#94a3b8" stroke-width="1"/>`}`;
+  } else if (kind === 'metro' || (kind === 'engine' && isMetro)) {
+    const lineCol = (m.metroLine && /^#[0-9a-fA-F]{6}$/.test(m.metroLine)) ? m.metroLine : '#dc2626';
+    art = `
+      <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+      <rect x="6" y="43" width="112" height="2" fill="#e0a12b" opacity="0.65"/>
+      <path d="M16 19h84c5 0 8 4 9 11v10H16Z" fill="#1e3a8a"/>
+      <rect x="16" y="29" width="93" height="3.2" fill="#f8fafc"/>
+      <rect x="16" y="34.5" width="93" height="2.4" fill="${lineCol}"/>
+      <g fill="#0f172a"><rect x="22" y="22" width="13" height="5.5" rx="1"/><rect x="39" y="22" width="13" height="5.5" rx="1"/><rect x="56" y="22" width="13" height="5.5" rx="1"/><rect x="73" y="22" width="13" height="5.5" rx="1"/><path d="M92 22h11l4 5.5H92Z"/></g>
+      <g fill="#26211c" stroke="#94a3b8" stroke-width="1.2"><circle cx="30" cy="42" r="3.5"/><circle cx="42" cy="42" r="3.5"/><circle cx="84" cy="42" r="3.5"/><circle cx="96" cy="42" r="3.5"/></g>
+      <circle cx="106" cy="33" r="1.8" fill="#fef08a"/>`;
+  } else if (kind === 'engine') {
+    if (isAiMaglev) {
+      art = `
+        <rect x="6" y="44" width="112" height="4" rx="2" fill="#1e293b"/>
+        <rect x="14" y="41" width="96" height="2.4" rx="1.2" fill="#06b6d4" opacity="0.9"/>
+        <rect x="26" y="42.5" width="72" height="1.2" rx="0.6" fill="#8b5cf6" opacity="0.85"/>
+        <path d="M12 23h64c14 0 26 5.5 34 15.5H12Z" fill="#cbd5e1"/>
+        <path d="M12 33h96l2 2.8H12Z" fill="#06b6d4"/>
+        <path d="M12 31.4h94l0.8 1.2H12Z" fill="#8b5cf6"/>
+        <path d="M72 25h18l11 6.5H72Z" fill="#0f172a"/>
+        <g fill="#0f172a"><rect x="20" y="25.5" width="13" height="4.5" rx="1.2"/><rect x="37" y="25.5" width="13" height="4.5" rx="1.2"/><rect x="54" y="25.5" width="13" height="4.5" rx="1.2"/></g>
+        <path d="M24 23h20" stroke="#22d3ee" stroke-width="1.4" stroke-linecap="round"/>
+        <circle cx="106" cy="34.5" r="2.2" fill="#22d3ee"/>`;
+    } else if (isMaglev || isMono) {
       const glow = isMaglev ? '#5a86a8' : '#e0a12b';
       const trim = isMaglev ? '#e0a12b' : '#d94826';
       art = `
@@ -187,15 +290,54 @@ export function vehicleIllustrationSvg(model, opts = {}) {
     }
   } else if (kind === 'wagon') {
     const isPass = (m.cargos || []).includes('PASS');
+    if (isMaglev || isMono || /^wag_(maglev|mono)_/.test(id)) {
+      const glow = isMaglev ? '#06b6d4' : '#e0a12b';
+      const trim = isMaglev ? '#8b5cf6' : '#d94826';
+      art = `
+        <rect x="8" y="44" width="108" height="4" rx="2" fill="#1e293b"/>
+        <rect x="18" y="40.5" width="88" height="2.6" rx="1.2" fill="${glow}" opacity="0.9"/>
+        <rect x="20" y="21" width="84" height="18" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="0.8"/>
+        <rect x="20" y="32" width="84" height="2.8" fill="${glow}"/>
+        <rect x="20" y="30.4" width="84" height="1.2" fill="${trim}"/>
+        ${isPass
+          ? '<g fill="#0f172a"><rect x="27" y="24" width="12" height="5" rx="1"/><rect x="43" y="24" width="12" height="5" rx="1"/><rect x="59" y="24" width="12" height="5" rx="1"/><rect x="75" y="24" width="12" height="5" rx="1"/></g>'
+          : '<rect x="26" y="24" width="72" height="5" rx="1" fill="#475569"/>'}`;
+    } else {
+      art = `
+        <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+        <rect x="22" y="21" width="80" height="19" rx="2.5" fill="${isPass ? '#4d708a' : '#6e6253'}"/>
+        ${isPass
+          ? '<g fill="#f3ede0"><rect x="28" y="25" width="10" height="6" rx="1"/><rect x="42" y="25" width="10" height="6" rx="1"/><rect x="56" y="25" width="10" height="6" rx="1"/><rect x="70" y="25" width="10" height="6" rx="1"/><rect x="84" y="25" width="10" height="6" rx="1"/></g>'
+          : '<path d="M26 21l6-5h60l6 5Z" fill="#3a332b"/><path d="M26 30h72" stroke="#b8ab97" stroke-width="1.2"/>'}
+        <g fill="#3a332b" stroke="#b8ab97" stroke-width="1.2">
+          <circle cx="36" cy="42" r="3.5"/><circle cx="48" cy="42" r="3.5"/><circle cx="76" cy="42" r="3.5"/><circle cx="88" cy="42" r="3.5"/>
+        </g>`;
+    }
+  } else if (isRoboPod) {
+    art = `
+      <path d="M6 46h112" stroke="#334155" stroke-width="2.5"/>
+      <rect x="24" y="18" width="76" height="22" rx="9" fill="#cbd5e1" stroke="#475569" stroke-width="1"/>
+      <rect x="30" y="21.5" width="64" height="9.5" rx="4.5" fill="#0f172a"/>
+      <path d="M36 24h52" stroke="#22d3ee" stroke-width="0.9" opacity="0.65"/>
+      <rect x="26" y="33.5" width="72" height="2.4" rx="1.2" fill="#06b6d4"/>
+      <rect x="38" y="36.2" width="48" height="1.2" rx="0.6" fill="#8b5cf6" opacity="0.85"/>
+      <!-- Rooftop cyan LiDAR dome -->
+      <rect x="54" y="15.5" width="16" height="2.8" rx="1.2" fill="#334155"/>
+      <path d="M57 15.5a5 4.2 0 0 1 10 0Z" fill="#22d3ee"/>
+      <circle cx="62" cy="13.8" r="1.4" fill="#ecfeff"/>
+      <g fill="#1e293b" stroke="#94a3b8" stroke-width="1.4"><circle cx="38" cy="41.5" r="4"/><circle cx="86" cy="41.5" r="4"/></g>
+      <circle cx="96" cy="35" r="1.8" fill="#22d3ee"/>
+      <circle cx="28" cy="35" r="1.5" fill="#8b5cf6"/>`;
+  } else if (isTrolley && (kind === 'bus' || kind === 'trolley')) {
     art = `
       <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
-      <rect x="22" y="21" width="80" height="19" rx="2.5" fill="${isPass ? '#4d708a' : '#6e6253'}"/>
-      ${isPass
-        ? '<g fill="#f3ede0"><rect x="28" y="25" width="10" height="6" rx="1"/><rect x="42" y="25" width="10" height="6" rx="1"/><rect x="56" y="25" width="10" height="6" rx="1"/><rect x="70" y="25" width="10" height="6" rx="1"/><rect x="84" y="25" width="10" height="6" rx="1"/></g>'
-        : '<path d="M26 21l6-5h60l6 5Z" fill="#3a332b"/><path d="M26 30h72" stroke="#b8ab97" stroke-width="1.2"/>'}
-      <g fill="#3a332b" stroke="#b8ab97" stroke-width="1.2">
-        <circle cx="36" cy="42" r="3.5"/><circle cx="48" cy="42" r="3.5"/><circle cx="76" cy="42" r="3.5"/><circle cx="88" cy="42" r="3.5"/>
-      </g>`;
+      <path d="M6 8h112M6 11h112" stroke="#9e907c" stroke-width="0.9" stroke-dasharray="4 2"/>
+      <path d="M44 18L26 9M50 18L32 11" stroke="#cbd5e1" stroke-width="1.3" stroke-linecap="round"/>
+      <rect x="22" y="18" width="80" height="22" rx="4" fill="#2563eb"/>
+      <rect x="22" y="31" width="80" height="3.5" fill="#f3ede0" opacity="0.9"/>
+      <g fill="#181613"><rect x="28" y="22" width="12" height="7" rx="1.2"/><rect x="44" y="22" width="12" height="7" rx="1.2"/><rect x="60" y="22" width="12" height="7" rx="1.2"/><rect x="76" y="22" width="18" height="7" rx="1.2"/></g>
+      <g fill="#26211c" stroke="#d9d0be" stroke-width="1.5"><circle cx="38" cy="41" r="4.5"/><circle cx="84" cy="41" r="4.5"/></g>
+      <circle cx="100" cy="36" r="1.6" fill="#f6d88b"/>`;
   } else if (kind === 'bus' || kind === 'tram') {
     const isTram = kind === 'tram';
     art = `
@@ -217,7 +359,22 @@ export function vehicleIllustrationSvg(model, opts = {}) {
       <rect x="72" y="19" width="12" height="7" rx="1" fill="#2e9b63"/>`;
   } else if (kind === 'aircraft') {
     const isHeli = /heli|chopper|rotor/i.test(name);
-    art = isHeli
+    const isCargoDrone = id === 'air_cargo_drone' || m.shape === 'drone' || /drone/i.test(name);
+    art = isEvtol
+      ? `<!-- Quad shrouded eVTOL / Cargo Drone -->
+         <path d="M18 22h88" stroke="#64748b" stroke-width="2.4" stroke-linecap="round"/>
+         <!-- Left & right shrouded rotor ducts -->
+         <rect x="14" y="17" width="20" height="5.5" rx="2.5" fill="#1e293b" stroke="#06b6d4" stroke-width="1.3"/>
+         <rect x="36" y="18" width="16" height="4.5" rx="2" fill="#1e293b" stroke="#22d3ee" stroke-width="1.1"/>
+         <rect x="72" y="18" width="16" height="4.5" rx="2" fill="#1e293b" stroke="#22d3ee" stroke-width="1.1"/>
+         <rect x="90" y="17" width="20" height="5.5" rx="2.5" fill="#1e293b" stroke="#06b6d4" stroke-width="1.3"/>
+         <path d="M17 19.6h14M38 20.2h12M74 20.2h12M93 19.6h14" stroke="#67e8f9" stroke-width="1.2" opacity="0.8"/>
+         <!-- Underslung titanium pod -->
+         ${isCargoDrone
+           ? '<rect x="38" y="25" width="48" height="15" rx="3" fill="#cbd5e1" stroke="#475569" stroke-width="1"/><rect x="42" y="29" width="40" height="3.2" rx="1" fill="#06b6d4"/><rect x="44" y="34" width="36" height="2.4" rx="1" fill="#8b5cf6" opacity="0.8"/><circle cx="84" cy="31" r="1.8" fill="#22d3ee"/>'
+           : '<path d="M34 32c4-6 14-8 28-8s24 2 28 8c-2 6-12 8-28 8s-26-2-28-8Z" fill="#cbd5e1" stroke="#475569" stroke-width="1"/><path d="M56 26.5h20c5 0 9 2.2 10 5H56Z" fill="#0f172a"/><path d="M38 34h48" stroke="#06b6d4" stroke-width="2" stroke-linecap="round"/><circle cx="88" cy="32" r="1.8" fill="#22d3ee"/>'}
+         <path d="M44 42h36M50 39v3M74 39v3" stroke="#64748b" stroke-width="1.5"/>`
+      : isHeli
       ? `<path d="M24 14h74M61 14v7" stroke="#d9d0be" stroke-width="2" stroke-linecap="round"/>
          <ellipse cx="62" cy="28" rx="22" ry="9" fill="#d94826"/>
          <path d="M62 21c10 0 18 3 19 7H62Z" fill="#181613"/>
@@ -227,6 +384,31 @@ export function vehicleIllustrationSvg(model, opts = {}) {
          <path d="M48 28l-14 11h12l16-11Z" fill="#a69882"/>
          <path d="M26 28h72" stroke="#d94826" stroke-width="2"/>
          <path d="M90 23h8l4 3h-12Z" fill="#181613"/>`;
+  } else if (isRoboHauler) {
+    art = `
+      <path d="M6 46h112" stroke="#334155" stroke-width="2.5"/>
+      <!-- Cabless autonomous drone freight body -->
+      <path d="M16 18h76c8 0 13 4 14 11v11H16Z" fill="#cbd5e1" stroke="#475569" stroke-width="1"/>
+      <rect x="20" y="22" width="66" height="12" rx="2" fill="#1e293b"/>
+      <rect x="22" y="27" width="62" height="2.8" rx="1" fill="#06b6d4"/>
+      <rect x="22" y="31" width="44" height="1.5" rx="0.7" fill="#8b5cf6" opacity="0.85"/>
+      <!-- Cyan nose lightbar + roof LiDAR bar -->
+      <rect x="92" y="26" width="13" height="3.2" rx="1.5" fill="#22d3ee"/>
+      <rect x="86" y="15.5" width="12" height="2.8" rx="1.2" fill="#06b6d4"/>
+      <g fill="#1e293b" stroke="#94a3b8" stroke-width="1.5"><circle cx="30" cy="41.5" r="4.2"/><circle cx="58" cy="41.5" r="4.2"/><circle cx="90" cy="41.5" r="4.2"/></g>`;
+  } else if (isSemi) {
+    art = `
+      <path d="M6 46h112" stroke="#5c5246" stroke-width="2.5"/>
+      <!-- Corrugated intermodal container semi-trailer -->
+      <rect x="12" y="16" width="66" height="22" rx="1.5" fill="#1d4ed8" stroke="#93c5fd" stroke-width="0.8"/>
+      <g stroke="#1e3a8a" stroke-width="1.1"><path d="M22 17v20M32 17v20M42 17v20M52 17v20M62 17v20M72 17v20"/></g>
+      <rect x="14" y="37" width="64" height="3" fill="#334155"/>
+      <!-- Fifth-wheel hitch & tractor unit -->
+      <rect x="74" y="35" width="10" height="3" fill="#1e293b"/>
+      <path d="M80 20h18l8 8v12H80Z" fill="#d94826"/>
+      <path d="M86 23h10l5 5H86Z" fill="#181613"/>
+      <g fill="#26211c" stroke="#d9d0be" stroke-width="1.5"><circle cx="24" cy="41.5" r="4"/><circle cx="35" cy="41.5" r="4"/><circle cx="84" cy="41.5" r="4.2"/><circle cx="99" cy="41.5" r="4.2"/></g>
+      <circle cx="104" cy="36" r="1.6" fill="#f6d88b"/>`;
   } else {
     // Truck / road freight
     art = `
@@ -305,6 +487,123 @@ export function cargoIconSvg(cargoId) {
     inner = '<polygon points="8,2.5 13,7 8,13.5 3,7" fill="#e0a12b" stroke="#f3ede0" stroke-width="0.9"/>';
   }
   return `<svg class="ui-cargo-svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+}
+
+/**
+ * Pure-code SVG building illustration (96x56) in the warm "Railhead Dispatch" palette.
+ * Covers Republic/utility & rail construction buildings (`heat_exchanger`, `rail_construction_office`,
+ * `heating_plant`, `power_substation`, `water_tower`, `water_pumping_station`) with a clean fallback.
+ * @param {string} buildingId
+ * @returns {string} inline SVG markup
+ */
+export function buildingIllustrationSvg(buildingId) {
+  const id = String(buildingId || '');
+  let art = '';
+  switch (id) {
+    case 'heat_exchanger':
+      art = `
+        <path d="M8 48h80" stroke="#4a4238" stroke-width="2"/>
+        <!-- Brick & enamel pump house -->
+        <rect x="14" y="24" width="34" height="23" rx="2" fill="#6e3b26" stroke="#a69882" stroke-width="0.9"/>
+        <path d="M12 24l19-8 19 8Z" fill="#3a332b"/>
+        <rect x="20" y="30" width="8" height="7" rx="1" fill="#f2c66d"/>
+        <rect x="33" y="30" width="9" height="17" rx="1" fill="#26211c"/>
+        <!-- Twin insulated cylindrical heat-exchange drums -->
+        <rect x="52" y="20" width="30" height="9" rx="4.5" fill="#d94826" stroke="#f3ede0" stroke-width="0.9"/>
+        <rect x="52" y="33" width="30" height="9" rx="4.5" fill="#5a86a8" stroke="#f3ede0" stroke-width="0.9"/>
+        <!-- Connecting hot/cold manifold pipes & pressure gauge -->
+        <path d="M48 24.5h4M48 37.5h4M67 29v4M76 29v4" stroke="#e0a12b" stroke-width="2"/>
+        <circle cx="67" cy="14" r="4" fill="#f3ede0" stroke="#e0a12b" stroke-width="1.2"/>
+        <path d="M67 14l2-2" stroke="#d94826" stroke-width="1.2" stroke-linecap="round"/>`;
+      break;
+    case 'rail_construction_office':
+      art = `
+        <path d="M6 48h84" stroke="#5c5246" stroke-width="2.5"/>
+        <!-- Rail spur & stacked sleepers -->
+        <path d="M6 46h84" stroke="#a69882" stroke-width="1" stroke-dasharray="4 3"/>
+        <!-- Twin-bay rail workshop shed -->
+        <rect x="12" y="20" width="48" height="26" rx="1.5" fill="#475569" stroke="#a69882" stroke-width="0.9"/>
+        <path d="M10 20l26-9 26 9Z" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <rect x="17" y="28" width="15" height="18" rx="1" fill="#181613"/>
+        <rect x="38" y="28" width="16" height="18" rx="1" fill="#181613"/>
+        <path d="M17 31h15M38 31h16" stroke="#e0a12b" stroke-width="1.5"/>
+        <!-- Overhead yard gantry crane & rail stack -->
+        <path d="M64 46V16h22v30" fill="none" stroke="#e0a12b" stroke-width="2"/>
+        <path d="M62 19h26" stroke="#d94826" stroke-width="2.2"/>
+        <path d="M75 19v12" stroke="#f3ede0" stroke-width="1.1"/>
+        <rect x="68" y="39" width="14" height="3" rx="0.8" fill="#8c4a1c"/>
+        <rect x="70" y="35.5" width="10" height="3" rx="0.8" fill="#a69882"/>`;
+      break;
+    case 'heating_plant':
+      art = `
+        <path d="M8 48h80" stroke="#4a4238" stroke-width="2"/>
+        <!-- Twin tall smokestacks & warm steam plumes -->
+        <rect x="20" y="10" width="7" height="37" rx="1" fill="#4a4238"/>
+        <rect x="20" y="14" width="7" height="3" fill="#d94826"/>
+        <rect x="32" y="13" width="7" height="34" rx="1" fill="#5c5246"/>
+        <rect x="32" y="17" width="7" height="3" fill="#d94826"/>
+        <circle cx="27" cy="7" r="3.5" fill="#f3ede0" opacity="0.5"/>
+        <circle cx="38" cy="9" r="3" fill="#f3ede0" opacity="0.4"/>
+        <!-- Boiler hall with glowing furnace vents -->
+        <rect x="16" y="25" width="54" height="22" rx="2" fill="#3a332b" stroke="#a69882" stroke-width="0.9"/>
+        <rect x="24" y="31" width="10" height="9" rx="1" fill="#d94826"/>
+        <rect x="38" y="31" width="10" height="9" rx="1" fill="#e0a12b"/>
+        <rect x="52" y="31" width="10" height="9" rx="1" fill="#d94826"/>
+        <!-- Insulated steam header pipe -->
+        <path d="M70 32h14v15" fill="none" stroke="#e0a12b" stroke-width="3" stroke-linecap="round"/>`;
+      break;
+    case 'substation':
+    case 'power_substation':
+      art = `
+        <path d="M8 48h80" stroke="#4a4238" stroke-width="2"/>
+        <!-- Steel lattice portal gantry -->
+        <path d="M16 47V14h64v33M16 20h64" fill="none" stroke="#94a3b8" stroke-width="1.8"/>
+        <!-- Twin transformers with ceramic insulator bushings -->
+        <rect x="24" y="28" width="20" height="19" rx="1.5" fill="#475569" stroke="#cbd5e1" stroke-width="0.9"/>
+        <rect x="52" y="28" width="20" height="19" rx="1.5" fill="#475569" stroke="#cbd5e1" stroke-width="0.9"/>
+        <path d="M29 28v-8M39 28v-8M57 28v-8M67 28v-8" stroke="#f3ede0" stroke-width="2.2" stroke-dasharray="2 1"/>
+        <!-- Copper busbars & lightning bolt emblem -->
+        <path d="M29 20h38" stroke="#e0a12b" stroke-width="1.4"/>
+        <polygon points="49,8 44,17 48,17 46,24 53,14 49,14" fill="#facc15"/>`;
+      break;
+    case 'water_tower':
+      art = `
+        <path d="M12 48h72" stroke="#4a4238" stroke-width="2"/>
+        <!-- Cross-braced steel stilts & central riser standpipe -->
+        <path d="M34 47l6-21M62 47l-6-21M36 41h24M38 34h20M38 44l18-10M58 44l-18-10" stroke="#786b5c" stroke-width="1.6"/>
+        <rect x="46" y="26" width="4" height="21" fill="#5a86a8"/>
+        <!-- Elevated cylindrical tank & conical cap -->
+        <rect x="30" y="13" width="36" height="14" rx="2.5" fill="#dfd6c3" stroke="#4a4238" stroke-width="1"/>
+        <rect x="30" y="18" width="36" height="4" fill="#5a86a8"/>
+        <path d="M28 13l20-7 20 7Z" fill="#d94826"/>
+        <circle cx="48" cy="5.5" r="1.4" fill="#e0a12b"/>`;
+      break;
+    case 'water_pump':
+    case 'water_pumping_station':
+      art = `
+        <!-- Riverside intake water basin -->
+        <rect x="8" y="40" width="80" height="10" rx="2" fill="#263138"/>
+        <path d="M12 45c8 2 14-2 22 0s14-2 22 0 14-2 22 0" fill="none" stroke="#5a86a8" stroke-width="1.6"/>
+        <!-- Brick pumphouse with arched windows -->
+        <rect x="18" y="19" width="44" height="23" rx="2" fill="#8c4a2b" stroke="#dfd6c3" stroke-width="0.9"/>
+        <path d="M16 19l24-8 24 8Z" fill="#3a332b"/>
+        <path d="M24 35v-7a4 4 0 0 1 8 0v7ZM36 35v-7a4 4 0 0 1 8 0v7ZM48 35v-7a4 4 0 0 1 8 0v7Z" fill="#f2c66d"/>
+        <!-- Discharge pipe manifold & valve wheel -->
+        <path d="M62 27h16v14" fill="none" stroke="#5a86a8" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="72" cy="27" r="3.5" fill="none" stroke="#d94826" stroke-width="1.5"/>`;
+      break;
+    default:
+      art = `
+        <path d="M10 48h76" stroke="#4a4238" stroke-width="2"/>
+        <rect x="24" y="18" width="48" height="29" rx="2" fill="#4a4238" stroke="#e0a12b" stroke-width="1"/>
+        <path d="M22 18l26-8 26 8Z" fill="#26211c"/>
+        <g fill="#f2c66d"><rect x="30" y="24" width="8" height="6" rx="1"/><rect x="44" y="24" width="8" height="6" rx="1"/><rect x="58" y="24" width="8" height="6" rx="1"/></g>`;
+      break;
+  }
+  return `<svg class="ui-bldg-svg" data-building="${esc(id)}" viewBox="0 0 96 56" width="96" height="56" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <rect width="96" height="56" rx="8" fill="#181613" fill-opacity="0.82"/>
+  ${art}
+</svg>`;
 }
 
 /**

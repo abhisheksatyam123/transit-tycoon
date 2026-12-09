@@ -15,6 +15,7 @@ import { buildLine } from './cmdTrack.js';
 import { buildRoadStop, buildDepot } from './cmdStation.js';
 import { buyVehicle, setOrders, startVehicle } from './cmdVehicle.js';
 import { listModels } from './queries.js';
+import { vehiclePrice } from './prices.js';
 import { pathOk } from './shapes.js';
 import { pushNews } from './news.js';
 import { beginRivalAttempt, rollbackRivalAttempt } from './rivalAttempt.js';
@@ -207,7 +208,7 @@ function tryFreightRoute(ctx, r, pair) {
   const dSpot = truckDepotSpot(ctx, a, owner, path, [a, b]);
   if (!dSpot) return false;
   // the trucks are part of the opening cost: do not create a route we cannot equip
-  if (r.money < roadDry.cost + aDry.cost + bDry.cost + dSpot.cost + model.cost * FREIGHT_TRUCKS) return false;
+  if (r.money < roadDry.cost + aDry.cost + bDry.cost + dSpot.cost + vehiclePrice(state, model) * FREIGHT_TRUCKS) return false;
   const attempt = beginRivalAttempt(state, r, [...path, a, b, { x: dSpot.x, y: dSpot.y },
     ...DIRS.map((d) => ({ x: dSpot.x + d.dx, y: dSpot.y + d.dy })),
     ...DIRS.map((d) => ({ x: a.x + d.dx, y: a.y + d.dy })),

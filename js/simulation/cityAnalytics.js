@@ -6,6 +6,8 @@
  * capped at MAX_HISTORY_MONTHS) and computes rolling deltas for the City Analytics UI window.
  */
 import { computeCityHappiness } from './cityServices.js';
+import { cityNeedsScore } from './citizenNeeds.js';
+import { isTechDrivenAges, getResearchSnapshot } from './techTree.js';
 
 /** Maximum number of monthly snapshots retained in `state.analyticsHistory`. */
 export const MAX_HISTORY_MONTHS = 60;
@@ -88,7 +90,7 @@ function buildSnapshot(state, tick) {
   const freightDelivered = computeFreightDelivered(state.supplyFreight);
   const population = computePopulation(state.towns);
 
-  return {
+  const snap = {
     tick,
     year,
     month,
@@ -98,6 +100,22 @@ function buildSnapshot(state, tick) {
     freightDelivered,
     population,
   };
+
+  const settings = state.settings && typeof state.settings === 'object' ? state.settings : null;
+  const republicOn = !!(settings && settings.republicMode === true);
+  if (republicOn || (settings && settings.customs === true) || (state.customs && typeof state.customs === 'object')) {
+    snap.hardCurrency = Math.round(finiteOr(state.customs && state.customs.hardCurrency, 0));
+  }
+  if (republicOn || (settings && settings.citizenNeeds === true) || (state.citizenNeeds && typeof state.citizenNeeds === 'object')) {
+    snap.needs = clamp100(Math.round(finiteOr(cityNeedsScore(state), 0)));
+  }
+  if (isTechDrivenAges(state)) {
+    const rs = getResearchSnapshot(state);
+    snap.dailyRp = Math.round(finiteOr(rs && rs.dailyRp, 0));
+    snap.techAgeIndex = Math.trunc(finiteOr(rs && rs.age && rs.age.index, 0));
+  }
+
+  return snap;
 }
 
 /**
@@ -162,6 +180,13 @@ export function getCityAnalyticsHistory(state) {
       deltas[field] = finiteOr(latest[field], 0) - finiteOr(prev[field], 0);
     } else {
       deltas[field] = 0;
+    }
+  }
+  for (const optField of ['hardCurrency', 'needs', 'dailyRp']) {
+    if (latest && latest[optField] !== undefined) {
+      deltas[optField] = prev && prev[optField] !== undefined
+        ? finiteOr(latest[optField], 0) - finiteOr(prev[optField], 0)
+        : 0;
     }
   }
 

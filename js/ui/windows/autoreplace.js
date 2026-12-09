@@ -13,6 +13,7 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
 import { replacementCandidates, isReplaceWhenOld, autoreplaceWhenOldState, keepLengthState } from '../../simulation/autoreplace.js';
 import { wagonList } from '../../simulation/consist.js';
 import { getSetting, setSetting } from '../../simulation/settings.js';
+import { localCompany, localCompanyId } from '../localCompany.js';
 
 /**
  * Vehicle and wagon counts per model for the vehicles in scope (player vehicles; `groupId` null = all of them).
@@ -22,11 +23,12 @@ import { getSetting, setSetting } from '../../simulation/settings.js';
  * @param {number|null} groupId
  * @returns {{engines: Record<string, number>, wagons: Record<string, number>}}
  */
-export function autoreplaceCounts(vehicles, groupId = null) {
+export function autoreplaceCounts(vehicles, groupId = null, ownerId = null) {
   const engines = {};
   const wagons = {};
+  const targetOwner = ownerId ?? null;
   for (const v of vehicles) {
-    if (v.ownerId != null || (groupId != null && v.groupId !== groupId)) continue;
+    if ((v.ownerId ?? null) !== targetOwner || (groupId != null && v.groupId !== groupId)) continue;
     engines[v.modelId] = (engines[v.modelId] || 0) + 1;
     if (v.kind === 'train') for (const w of wagonList(v)) wagons[w.modelId] = (wagons[w.modelId] || 0) + 1;
   }
@@ -88,17 +90,23 @@ export function openAutoreplace(app) {
       const wagonHint = el('div.muted.small', { text: 'Replacing a wagon keeps the wagon count of the train and swaps only its wagon model. A wagon rule alone makes a train eligible; the engine stays.' });
       const wagonListEl = el('div.list.scroll.table');
       body.append(summary, scopeRow, keepRow, heading('Vehicles'), list, wagonHead, wagonHint, wagonListEl);
-      // Scope options: company, then every vehicle group. Rebuilt here (not in refresh) so a selection survives refreshes.
+      // Scope options: company, then every vehicle group (signature-cached so refreshes don't clobber open menus).
+      let scopeSig = null;
+      let keepSelSig = null;
       const refreshScope = () => {
-        const groups = app.game.state.company.groups || [];
+        const groups = (localCompany(app) || app.game.state.company).groups || [];
+        const sig = groups.map((grp) => `${grp.id}:${grp.name}`).join('|');
+        if (sig === scopeSig) return;
+        scopeSig = sig;
         const keep = scope.value;
         scope.replaceChildren(el('option', { value: '', text: 'Company (all vehicles)' }),
           ...groups.map((grp) => el('option', { value: String(grp.id), text: grp.name })));
         scope.value = groups.some((grp) => String(grp.id) === keep) ? keep : '';
       };
       const refresh = () => {
+        refreshScope();
         const g = app.game;
-        const company = g.state.company;
+        const company = localCompany(app) || g.state.company;
         const year = g.state.date.year;
         const gid = scope.value === '' ? null : Number(scope.value);
         // Keep-length control: a plain checkbox at company scope, a tri-state (inherit/on/off) at group scope.
@@ -107,10 +115,14 @@ export function openAutoreplace(app) {
         keepCbLabel.style.display = groupScope ? 'none' : '';
         keepSelLabel.style.display = groupScope ? '' : 'none';
         if (groupScope) {
-          keepSel.replaceChildren(
-            el('option', { value: '', text: `inherit company (${ks.company ? 'on' : 'off'})` }),
-            el('option', { value: 'on', text: 'on' }),
-            el('option', { value: 'off', text: 'off' }));
+          const kSig = ks.company ? '1' : '0';
+          if (kSig !== keepSelSig) {
+            keepSelSig = kSig;
+            keepSel.replaceChildren(
+              el('option', { value: '', text: `inherit company (${ks.company ? 'on' : 'off'})` }),
+              el('option', { value: 'on', text: 'on' }),
+              el('option', { value: 'off', text: 'off' }));
+          }
           keepSel.value = ks.inherited ? '' : (ks.value ? 'on' : 'off');
           keepSel.onchange = () => {
             const value = keepSel.value === '' ? null : keepSel.value === 'on';
@@ -119,9 +131,9 @@ export function openAutoreplace(app) {
           };
         } else {
           keepCb.checked = ks.value;
-          keepCb.onchange = () => { setSetting(g.state, 'renewKeepLength', keepCb.checked); refresh(); };
+          keepCb.onchange = () => { if (typeof g.setSetting === 'function') g.setSetting('renewKeepLength', keepCb.checked); else setSetting(g.state, 'renewKeepLength', keepCb.checked); refresh(); };
         }
-        const { engines: counts, wagons: wagonCounts } = autoreplaceCounts(g.state.vehicles, gid);
+        const { engines: counts, wagons: wagonCounts } = autoreplaceCounts(g.state.vehicles, gid, localCompanyId(app));
         const rules = gid == null ? (company.autoreplace || {})
           : ((company.groupAutoreplace && company.groupAutoreplace[gid]) || {});
         const setRule = (modelId, newModelId) => (gid == null
@@ -153,12 +165,16 @@ export function openAutoreplace(app) {
               row._setRule = setRule;
               const cands = replacementCandidates(m.id, year, getSetting(g.state, 'neverExpireVehicles'));
               sel.onchange = () => {
-                if (sel.value) app.exec(setRule(m.id, sel.value), { sound: 'click' });
+                app.exec(setRule(m.id, sel.value || null), { sound: 'click' });
                 refresh();
               };
               const cur = rules[m.id] || '';
-              sel.replaceChildren(el('option', { value: '', text: '— keep (no rule) —' }),
-                ...cands.map((c2) => el('option', { value: c2.id, text: `${c2.name} (${kmhText(c2.speed)})` })));
+              const selSig = cands.map((c2) => `${c2.id}:${c2.name}:${c2.speed}`).join('|');
+              if (row._selSig !== selSig) {
+                row._selSig = selSig;
+                sel.replaceChildren(el('option', { value: '', text: '— keep (no rule) —' }),
+                  ...cands.map((c2) => el('option', { value: c2.id, text: `${c2.name} (${kmhText(c2.speed)})` })));
+              }
               sel.value = cur;
               const cb = row._cb;
               const wo = row._wo;
@@ -168,10 +184,14 @@ export function openAutoreplace(app) {
               row._woLabel.style.display = groupScope ? '' : 'none';
               if (groupScope) {
                 const st = autoreplaceWhenOldState(g.state, gid, m.id);
-                wo.replaceChildren(
-                  el('option', { value: '', text: `inherit company (${st.company ? 'on' : 'off'})` }),
-                  el('option', { value: 'on', text: 'when old: on' }),
-                  el('option', { value: 'off', text: 'when old: off' }));
+                const woSig = st.company ? '1' : '0';
+                if (row._woSig !== woSig) {
+                  row._woSig = woSig;
+                  wo.replaceChildren(
+                    el('option', { value: '', text: `inherit company (${st.company ? 'on' : 'off'})` }),
+                    el('option', { value: 'on', text: 'when old: on' }),
+                    el('option', { value: 'off', text: 'when old: off' }));
+                }
                 wo.value = st.inherited ? '' : (st.value ? 'on' : 'off');
                 wo.disabled = !cur;
                 wo.onchange = () => {

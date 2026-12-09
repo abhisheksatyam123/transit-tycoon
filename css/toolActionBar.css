@@ -22,6 +22,8 @@
   border: 1px solid var(--btn-border, #464037);
   border-top: 2px solid var(--accent, #e0a12b);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.68), inset 0 1px 0 var(--panel-hi, rgba(243, 237, 224, 0.06));
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
   pointer-events: auto;
   user-select: none;
   -webkit-user-select: none;
@@ -331,6 +333,8 @@
 html.hc #tool-action-bar {
   background: #000000;
   border-color: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 html.hc .tab-seg-btn.active {
   background: #e0a12b;

@@ -600,7 +600,10 @@ export function openNationHub(app, initialTab = 'eras') {
               },
               onclick: () => {
                 if (!state || !available) return;
-                const res = startNationResearch(state, tech.id);
+                const g = app && app.game;
+                const res = g && typeof g.startNationResearch === 'function'
+                  ? g.startNationResearch(tech.id)
+                  : startNationResearch(state, tech.id);
                 if (res && res.ok && app && typeof app.toast === 'function') {
                   app.toast(`Researching ${tech.name}`);
                 }

@@ -12,6 +12,7 @@ import { getNet } from './index.js';
 import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { modernRoads, shadeRoad } from './roadStyle.js';
 import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
+import { railRibbonItems } from '../svg/infrastructure/railSvg.js';
 
 let bxBuf = new Float32Array(64);
 const BBOX_M = 0.55; // > sqrt(0.27): span bbox margin for paint()
@@ -323,19 +324,23 @@ function netTileSprite0(map, x, y, ogfx) {
   const W = modern ? 128 : 64, H = modern ? 64 : 32;
   if (!tmp || tmp.width !== W) { tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; tmpCtx = tmp.getContext('2d'); img = tmpCtx.createImageData(W, H); }
   img.data.fill(0);
-  // modern roads on land: SVG-authored vector ribbons (svg/roadSvg.js); rail (if any) is composited on top
+  // modern roads + vector rail: SVG-authored vector ribbons (roadSvg.js + railSvg.js)
   if (modern && svgCanvasReady()) {
-    const scene = svgRoadScene(map, x, y, map.tiles[i].terrain === 'water');
+    const onWater = map.tiles[i].terrain === 'water';
+    const roadScene = svgRoadScene(map, x, y, onWater);
+    const railScene = svgRailScene(map, x, y, onWater);
+    if (roadScene && railScene) {
+      return svgSpriteFor({ items: [...roadScene.items, ...railScene.items], key: roadScene.key + '||' + railScene.key });
+    }
+    if (roadScene) return svgSpriteFor(roadScene);
+    if (railScene) return svgSpriteFor(railScene);
     const b = paint(img.data, W, H, map, 'rail', x, y, ogfx);
-    if (!scene && !b) return null;
-    if (!b) return svgSpriteFor(scene);
+    if (!b) return null;
     tmpCtx.putImageData(img, 0, 0);
     const sp = makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => {
-      if (scene) drawItems(ctx, scene.items);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(tmp, -TILE_W / 2, -TILE_H / 2, TILE_W, TILE_H);
     });
-    if (scene) sp.seam = SVG_SEAM;
     return sp;
   }
   const a = paint(img.data, W, H, map, 'road', x, y, ogfx);
@@ -350,15 +355,35 @@ function netTileSprite0(map, x, y, ogfx) {
   return sp;
 }
 
-/** Shared SVG ribbon sprites by scene key (straight runs reuse one sprite). Cleared when large. */
+/** Shared SVG ribbon sprites by scene key (straight runs reuse one sprite). Bounded LRU with canvas disposal. */
 const svgSprites = new Map();
-const SVG_SPRITES_MAX = 20000; // per-tile memo holds them anyway; this map only adds sharing
+export const SVG_SPRITES_MAX = 2048;
+
+function disposeTexSprite(sp) {
+  if (!sp) return;
+  if (sp.canvas) { sp.canvas.width = 0; sp.canvas.height = 0; }
+  if (sp.low) { sp.low.width = 0; sp.low.height = 0; }
+}
+
+export function clearTexTileSprites() {
+  for (const sp of svgSprites.values()) disposeTexSprite(sp);
+  svgSprites.clear();
+}
 
 function svgSpriteFor(scene) {
-  let sp = svgSprites.get(scene.key);
-  if (sp) return sp;
-  if (svgSprites.size >= SVG_SPRITES_MAX) svgSprites.clear();
-  sp = makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => drawItems(ctx, scene.items));
+  if (svgSprites.has(scene.key)) {
+    const hit = svgSprites.get(scene.key);
+    svgSprites.delete(scene.key);
+    svgSprites.set(scene.key, hit);
+    return hit;
+  }
+  while (svgSprites.size >= SVG_SPRITES_MAX) {
+    const oldestKey = svgSprites.keys().next().value;
+    const oldest = svgSprites.get(oldestKey);
+    svgSprites.delete(oldestKey);
+    disposeTexSprite(oldest);
+  }
+  const sp = makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => drawItems(ctx, scene.items));
   sp.seam = SVG_SEAM;
   svgSprites.set(scene.key, sp);
   return sp;
@@ -446,8 +471,21 @@ function svgRoadScene(map, x, y, bridge) {
       const P = (s, w) => [(c + ax * s * U + ux * w * U), (c + ay * s * U + uy * w * U)];
       const q = [P(s0, -hw), P(s0, hw), P(s1, hw), P(s1, -hw)];
       items.push({ d: 'M' + q.map((p) => f1(p[0]) + ' ' + f1(p[1])).join('L') + 'Z', fill: '#6b675f' });
-      const h1 = P(0.455, -hw * 0.86), h2 = P(0.455, hw * 0.86);
-      items.push({ d: 'M' + f1(h1[0]) + ' ' + f1(h1[1]) + 'L' + f1(h2[0]) + ' ' + f1(h2[1]), stroke: '#a29c90', w: 2.4, cap: 'butt' });
+      // Ashlar stone joint lines (mortar courses + staggered block joints)
+      let joints = '';
+      for (const sm of [0.435, 0.47]) {
+        const j0 = P(sm, -hw * 0.96), j1 = P(sm, hw * 0.96);
+        joints += 'M' + f1(j0[0]) + ' ' + f1(j0[1]) + 'L' + f1(j1[0]) + ' ' + f1(j1[1]);
+      }
+      for (const wm of [-0.36, -0.12, 0.12, 0.36]) {
+        const j0 = P(s0 + 0.01, wm * hw), j1 = P(s1 - 0.01, wm * hw);
+        joints += 'M' + f1(j0[0]) + ' ' + f1(j0[1]) + 'L' + f1(j1[0]) + ' ' + f1(j1[1]);
+      }
+      items.push({ d: joints, stroke: '#4a4640', w: 1.0, cap: 'butt' });
+      const sEdge0 = P(s0 + 0.008, -hw * 0.92), sEdge1 = P(s0 + 0.008, hw * 0.92);
+      items.push({ d: 'M' + f1(sEdge0[0]) + ' ' + f1(sEdge0[1]) + 'L' + f1(sEdge1[0]) + ' ' + f1(sEdge1[1]), stroke: '#44403a', w: 1.4, cap: 'butt' });
+      const h1 = P(0.455, -hw * 0.90), h2 = P(0.455, hw * 0.90);
+      items.push({ d: 'M' + f1(h1[0]) + ' ' + f1(h1[1]) + 'L' + f1(h2[0]) + ' ' + f1(h2[1]), stroke: '#b9b3a7', w: 2.2, cap: 'butt' });
     }
   }
   let key = '';
@@ -456,6 +494,59 @@ function svgRoadScene(map, x, y, bridge) {
     for (const q of it) items.push(q);
     key += sk + ':';
     for (const q of it) if (q.dash || q === it[0]) key += q.d + '|' + (q.off || 0) + (q.cap === 'round' ? 'r' : '') + ';';
+  }
+  return { items, key };
+}
+
+/**
+ * SVG rail scene of a net tile: tile-local polylines of every rail span touching it.
+ * @returns {{items:object[], key:string}|null}
+ */
+export function svgRailScene(map, x, y, bridge) {
+  const net = getNet(map, 'rail');
+  const i = y * map.width + x;
+  const list = net.byTile[i];
+  if (!list) return null;
+  const t = map.tiles[i];
+  const bits = t.tunnel ? 0 : (t.rail | 0);
+  if (bits && !net.covered[i]) return null;
+  const polys = [];
+  let concrete = false;
+  for (const sp of list) {
+    const e = net.edges[sp.e];
+    if (e.trk) concrete = true;
+    const np = e.pts.length >> 1;
+    const i0 = Math.max(0, sp.i0 - 6), i1 = Math.min(np - 1, sp.i1 + 6);
+    const P = e.pts, raw = [];
+    for (let k = i0; k <= i1; k++) raw.push((P[2 * k] - x + 0.5) * U, (P[2 * k + 1] - y + 0.5) * U);
+    if (raw.length < 4) continue;
+    const q = canonical(raw, e.len[i0]);
+    if ((e.freeA && i0 === 0) || (e.freeB && i1 === np - 1)) q.round = true;
+    polys.push(q);
+  }
+  if (!polys.length) return null;
+  const items = [];
+  if (t.rail && bridge) {
+    const c = U / 2, s0 = 0.40, s1 = 0.50, hw = 0.30;
+    for (const [bit, ax, ay] of ARMS) {
+      if (!(t.rail & bit)) continue;
+      const nx = x + ax, ny = y + ay;
+      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+      const nt = map.tiles[ny * map.width + nx];
+      if (!nt.rail || nt.terrain === 'water') continue;
+      const ux = -ay, uy = ax;
+      const P = (s, w) => [(c + ax * s * U + ux * w * U), (c + ay * s * U + uy * w * U)];
+      const q = [P(s0, -hw), P(s0, hw), P(s1, hw), P(s1, -hw)];
+      items.push({ d: 'M' + q.map((p) => f1(p[0]) + ' ' + f1(p[1])).join('L') + 'Z', fill: '#6b675f' });
+      const j0 = P(0.45, -hw * 0.94), j1 = P(0.45, hw * 0.94);
+      items.push({ d: 'M' + f1(j0[0]) + ' ' + f1(j0[1]) + 'L' + f1(j1[0]) + ' ' + f1(j1[1]), stroke: '#b9b3a7', w: 2.0, cap: 'butt' });
+    }
+  }
+  const railIt = railRibbonItems(polys, { bridge, concrete });
+  for (const q of railIt) items.push(q);
+  let key = 'rail:' + (bridge ? 'b' : 'l') + (concrete ? 'c' : 't') + ':';
+  for (const q of railIt) {
+    if (q.role === 'sleeper' || q.role === 'ballast' || q.role === 'deck') key += q.d + '|' + (q.off || 0) + ';';
   }
   return { items, key };
 }

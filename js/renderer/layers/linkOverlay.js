@@ -11,6 +11,7 @@
  * world, below the station name signs.
  */
 import { cdCargoList } from '../../simulation/cargodist.js';
+import { isReduceMotion } from '../vehicleFx.js';
 
 /** Usage colour stops (OTTD LINK_COLOURS: unused green, half used yellow, full red). */
 export const LINK_COLOURS = [[0, [34, 197, 94]], [0.5, [250, 204, 21]], [1, [239, 68, 68]]];
@@ -99,33 +100,115 @@ export function drawLinkOverlay(ctx, renderer, cam) {
     const c = renderer.tileCenterScreen(st.x, st.y);
     stations.set(st.id, cam.worldToScreen(c.x, c.y));
   }
+  const reduceMotion = isReduceMotion();
+  const chevronSpacing = 44;
+  const chevronSize = 4.5;
+  const phase = reduceMotion ? 0 : ((Date.now() * 0.024) % chevronSpacing);
+  const busyStations = new Set();
+
   ctx.save();
   ctx.lineCap = 'round';
-  // draw the thick lines first, then the dots on top
+  ctx.lineJoin = 'round';
+
+  // Draw two-pass outlined ribbons and directional V-chevrons first, then hub nodes on top
   for (const l of links) {
     const p = stations.get(l.a), q = stations.get(l.b);
     if (!p || !q) continue;
-    // offset the two directions of a pair sideways so they do not sit on one line
+    if (l.usage >= 0.85) {
+      busyStations.add(l.a);
+      busyStations.add(l.b);
+    }
     const dx = q.x - p.x, dy = q.y - p.y;
     const len = Math.hypot(dx, dy) || 1;
-    const off = l.a < l.b ? 2 : -2;
-    const ox = (-dy / len) * off, oy = (dx / len) * off;
+    const w = linkWidth(l.cap);
+    // Dynamic lane separation for bidirectional links along canonical pair normal
+    const off = (l.a < l.b ? 1 : -1) * Math.max(3, w * 0.75 + 1.5);
+    const cdx = l.a < l.b ? dx : -dx;
+    const cdy = l.a < l.b ? dy : -dy;
+    const ox = (-cdy / len) * off, oy = (cdx / len) * off;
+    const x0 = p.x + ox, y0 = p.y + oy;
+    const x1 = q.x + ox, y1 = q.y + oy;
+    const col = linkColour(l.usage);
+
+    // Pass 1: dark obsidian casing (with subtle heat glow when heavily utilized)
     ctx.beginPath();
-    ctx.moveTo(p.x + ox, p.y + oy);
-    ctx.lineTo(q.x + ox, q.y + oy);
-    ctx.strokeStyle = linkColour(l.usage);
-    ctx.lineWidth = linkWidth(l.cap);
-    ctx.globalAlpha = 0.85;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = 'rgba(15, 13, 11, 0.84)';
+    ctx.lineWidth = w + 3.2;
+    ctx.globalAlpha = 1;
+    if (l.usage >= 0.8) {
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 7;
+    } else {
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+    }
     ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-  for (const p of stations.values()) {
+
+    // Pass 2: inner usage-coloured ribbon fill
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#f8fafc';
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w;
+    ctx.globalAlpha = 0.92;
+    ctx.stroke();
+
+    // Directional 4.5px V-chevrons every 44px for links with len >= 28
+    if (len >= 28) {
+      const ux = dx / len, uy = dy / len;
+      const nx = -uy, ny = ux;
+      const drawChevron = (d) => {
+        const tx = x0 + ux * d;
+        const ty = y0 + uy * d;
+        const bx = tx - ux * chevronSize;
+        const by = ty - uy * chevronSize;
+        const wing = chevronSize * 0.72;
+        ctx.moveTo(bx + nx * wing, by + ny * wing);
+        ctx.lineTo(tx, ty);
+        ctx.lineTo(bx - nx * wing, by - ny * wing);
+      };
+      ctx.beginPath();
+      if (reduceMotion) {
+        drawChevron(len * 0.5);
+      } else {
+        let drawn = 0;
+        for (let d = phase; d <= len - 8; d += chevronSpacing) {
+          if (d < 8) continue;
+          drawChevron(d);
+          drawn++;
+        }
+        if (drawn === 0) drawChevron(len * 0.5);
+      }
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#f3ede0';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = 1;
+
+  // Railhead warm-ivory hub nodes with amber outer halo on busy hubs (usage >= 0.85)
+  for (const [id, p] of stations.entries()) {
+    if (busyStations.has(id)) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#e0a12b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#f3ede0';
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#1c1a17';
     ctx.stroke();
   }
   ctx.restore();

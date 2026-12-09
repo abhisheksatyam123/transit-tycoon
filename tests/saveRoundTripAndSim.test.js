@@ -260,4 +260,59 @@ function cleanFlatGame(year = 2025, baseHeight = 1) {
   assert.equal(loaded.tile(53, 20).keepClear, 1);
 }
 
+// =========================================================================
+// (d) Save/Load migrate() hardening for Republic Mode lazy subsystems &
+//     stripping transient v._customsExportedCargo from serialized vehicles
+// =========================================================================
+{
+  const g = cleanFlatGame(1960, 1);
+  // Simulate legacy partial subsystem state missing new fields
+  g.state.customs = { monthKey: 0, prices: { export: {}, import: {} }, hardCurrency: 500 };
+  g.state.construction = { nextId: 2, jobs: [], completed: 0, canceled: 0 };
+  g.state.workforce = { year: 1960, month: 0, totalWorkers: 10, totalJobs: 20, employed: 10, unemployed: 0, byBuilding: {} };
+  g.state.cityBuildings = [
+    {
+      id: 1,
+      buildingId: 'cottage',
+      originX: 10,
+      originY: 10,
+      w: 2,
+      h: 2,
+      stage: 1,
+      progress: 30,
+      site: { required: { steel: 4, concrete: 6 }, delivered: { steel: 2, concrete: 3 } },
+    },
+  ];
+  g.state.vehicles.push({
+    id: 42,
+    modelId: 'eng_puffer',
+    kind: 'train',
+    cargoId: 'COAL',
+    _customsExportedCargo: 'COAL',
+  });
+
+  const json = g.serialize();
+  assert.equal(json.includes('_customsExportedCargo'), false, 'Transient _customsExportedCargo must not leak into serialized JSON');
+  // Live vehicle object was not mutated during serialization
+  assert.equal(g.state.vehicles[0]._customsExportedCargo, 'COAL');
+
+  const loaded = Game.deserialize(json);
+  assert.equal(Object.prototype.hasOwnProperty.call(loaded.state.vehicles[0], '_customsExportedCargo'), false);
+  assert.deepEqual(loaded.state.customs.customsQueue, {
+    cycleKey: -1,
+    usedUnits: 0,
+    capacity: 60,
+    throttledUnits: 0,
+    byStation: {},
+  });
+  assert.deepEqual(loaded.state.construction.offices, []);
+  assert.equal(loaded.state.construction.nextOfficeId, 1);
+  assert.deepEqual(loaded.state.workforce.deliveredByBuilding, {});
+  const site = loaded.state.cityBuildings[0].site;
+  assert.equal(site.phase, 'groundworks');
+  assert.equal(site.laborDelivered, 0);
+  assert.equal(site.laborRequired, 40);
+  assert.equal(site.machineryEfficiency, 0);
+}
+
 console.log('saveRoundTripAndSim.test.js: ALL TESTS PASSED');

@@ -8,11 +8,11 @@ import { TOOL_BUTTONS, TOOL_GROUPS, TOOL_SECTIONS, TOP_TOOLS } from '../js/ui/to
 
 const group = (id) => TOOL_GROUPS.find((g) => g[0] === id);
 const MODE = {
-  rail: ['rail', 'station', 'railDepot', 'signal', 'electrify', 'waypoint'],
-  road: ['road', 'busStop', 'truckStop', 'tramStop', 'roadDepot', 'busTerminal', 'truckTerminal', 'roadWaypoint', 'oneWay', 'blueprint', 'tram', 'highway',
-    'addLane', 'removeLane', 'roundaboutMini', 'roundabout', 'roundaboutGrand', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector'],
-  water: ['dock', 'shipDepot', 'buoy', 'canal', 'lock'],
-  air: ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation'],
+  rail: ['rail', 'station', 'railDepot', 'signal', 'electrify', 'waypoint', 'win:railBuilder', 'win:routeWizard'],
+  road: ['road', 'viaduct', 'busStop', 'truckStop', 'tramStop', 'roadDepot', 'busTerminal', 'truckTerminal', 'roadWaypoint', 'oneWay', 'blueprint', 'tram', 'highway',
+    'addLane', 'removeLane', 'roundaboutMini', 'roundabout', 'roundaboutGrand', 'roundaboutSpiral', 'interchange', 'cloverleaf', 'trumpet', 'trafficLights', 'junctionInspector', 'win:roadBuilder', 'win:routeWizard'],
+  water: ['dock', 'shipDepot', 'buoy', 'canal', 'lock', 'waterRaise', 'waterLower'],
+  air: ['airport', 'smallAirport', 'commuterAirport', 'metroAirport', 'intlAirport', 'heliport', 'helidepot', 'helistation', 'vertiport'],
 };
 
 describe('toolbar mode groups', () => {
@@ -28,6 +28,15 @@ describe('toolbar mode groups', () => {
       expect([g[1], g[2]]).toEqual(want[gid]);
       expect([...g[3]].sort()).toEqual([...tools].sort());
     }
+  });
+
+  test('landscape group includes utility_link and conduit in its flyout sections', () => {
+    const g = group('landscape');
+    expect(g).toBeDefined();
+    expect(g[3]).toContain('utility_link');
+    expect(g[3]).toContain('conduit');
+    expect(TOOL_SECTIONS.landscape.flatMap((s) => s[1])).toContain('utility_link');
+    expect(TOOL_SECTIONS.landscape.flatMap((s) => s[1])).toContain('conduit');
   });
 
   test('every tool button appears exactly once: in TOP_TOOLS or in one group', () => {
@@ -48,7 +57,7 @@ describe('toolbar mode groups', () => {
 
   test('every tool icon exists in the icon set (no silent fallback to the query glyph)', () => {
     const src = readFileSync(new URL('../js/ui/icons.js', import.meta.url), 'utf8');
-    const names = new Set([...src.matchAll(/^ {2}([A-Za-z0-9]+): '/gm)].map((m) => m[1]));
+    const names = new Set([...src.matchAll(/^ {2}([A-Za-z0-9_]+): '/gm)].map((m) => m[1]));
     for (const [id, , ic] of TOOL_BUTTONS) expect(`${id}:${names.has(ic)}`).toBe(`${id}:true`);
     for (const g of TOOL_GROUPS) expect(names.has(g[2])).toBe(true);
   });

@@ -12,6 +12,7 @@ import { findIndustry, findTown, manhattan } from './state.js';
 import { adjustCompanyRating } from './loco/town.js';
 import { formatMoney } from './currency.js';
 import { generalAmount } from './prices.js';
+import { earn, spend } from './economy.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { CARGO_BY_ID } from '../config/cargos.js';
 
@@ -21,7 +22,7 @@ const OFFER_MONTHS = 6;
 const OFFER_CHANCE = 0.65;
 const TOWN_RADIUS = 14;
 const INDUSTRY_RADIUS = 6;
-const TOWN_CARGOS = ['PASS', 'MAIL', 'GOOD', 'FOOD'];
+const TOWN_CARGOS = ['PASS', 'MAIL'];
 
 /** Resolve contract destination entity or null. */
 function targetEntity(state, dst) {
@@ -63,9 +64,8 @@ function nearDst(state, dst, x, y) {
 function completeContract(ctx, c) {
   const { state } = ctx;
   const reward = generalAmount(state, c.reward);
-  state.company.money += reward;
-  state.company.ledger.current.income += reward;
-  state.company.ledger.current.byType.contracts = (state.company.ledger.current.byType.contracts || 0) + reward;
+  if (state.company.ledger && state.company.ledger.current) earn(state.company, reward, 'contracts');
+  else state.company.money += reward;
   state.contracts.completed++;
   if (c.dst && c.dst.type === 'town') { const t = findTown(state, c.dst.id); if (t) adjustCompanyRating(t, 100); }
   notify(ctx, `Contract completed: ${describeContract(state, c)} (+${formatMoney(reward, 'DEFAULT')})`, 'good', 'general');
@@ -76,9 +76,8 @@ function completeContract(ctx, c) {
 function failContract(ctx, c) {
   const { state } = ctx;
   const penalty = generalAmount(state, c.penalty);
-  state.company.money -= penalty;
-  state.company.ledger.current.expenses += penalty;
-  state.company.ledger.current.byType.contracts = (state.company.ledger.current.byType.contracts || 0) - penalty;
+  if (state.company.ledger && state.company.ledger.current) spend(state.company, 'contractPenalties', penalty);
+  else state.company.money -= penalty;
   state.contracts.failed++;
   if (c.dst && c.dst.type === 'town') { const t = findTown(state, c.dst.id); if (t) adjustCompanyRating(t, -50); }
   notify(ctx, `Contract expired: ${describeContract(state, c)} (-${formatMoney(penalty, 'DEFAULT')})`, 'bad', 'general');
@@ -92,6 +91,11 @@ function makeContractOffer(state, rng) {
     (c) => c.kind === kind && c.dst.type === dst.type && c.dst.id === dst.id && c.cargoId === cargoId
   );
 
+  const hasCargoProducer = (cargoId) => {
+    if (TOWN_CARGOS.includes(cargoId)) return (state.towns || []).some((t) => (t.population || 0) > 0);
+    return (state.industries || []).some((p) => (INDUSTRY_BY_ID[p.typeId]?.produces || []).includes(cargoId));
+  };
+
   // Build candidate cargo destinations (industries + towns)
   const candidates = [];
   for (const ind of state.industries || []) {
@@ -99,17 +103,16 @@ function makeContractOffer(state, rng) {
     if (!def) continue;
     for (const cargoId of def.accepts || []) {
       if (!CARGO_BY_ID[cargoId]) continue;
-      // Only offer if at least one producer of this cargo exists on the map
-      const hasProducer = (state.industries || []).some((p) => (INDUSTRY_BY_ID[p.typeId]?.produces || []).includes(cargoId)) || TOWN_CARGOS.includes(cargoId);
-      if (hasProducer && !hasSimilar('cargo', { type: 'industry', id: ind.id }, cargoId)) {
+      // Only offer if at least one active producer of this cargo exists on the map
+      if (hasCargoProducer(cargoId) && !hasSimilar('cargo', { type: 'industry', id: ind.id }, cargoId)) {
         candidates.push({ dst: { type: 'industry', id: ind.id }, cargoId, scale: 1 });
       }
     }
   }
   for (const t of state.towns || []) {
     if (!t.population) continue;
-    for (const cargoId of ['PASS', 'MAIL', 'GOOD']) {
-      if (CARGO_BY_ID[cargoId] && !hasSimilar('cargo', { type: 'town', id: t.id }, cargoId)) {
+    for (const cargoId of ['PASS', 'MAIL', 'GOOD', 'FOOD']) {
+      if (CARGO_BY_ID[cargoId] && hasCargoProducer(cargoId) && !hasSimilar('cargo', { type: 'town', id: t.id }, cargoId)) {
         candidates.push({ dst: { type: 'town', id: t.id }, cargoId, scale: Math.max(1, t.population / 500) });
       }
     }
@@ -139,6 +142,7 @@ function makeContractOffer(state, rng) {
  */
 export function acceptContract(ctx, contractId) {
   const state = ctx.state;
+  if (state.activeCompanyId != null) return { ok: false, error: 'Contracts are host-only' };
   const store = state.contracts;
   if (!store) return { ok: false, error: 'No contracts available' };
   if (store.active.length >= MAX_ACTIVE_CONTRACTS) return { ok: false, error: `Maximum ${MAX_ACTIVE_CONTRACTS} active contracts` };

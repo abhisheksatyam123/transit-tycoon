@@ -25,9 +25,13 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
 export const GROUND_ACCELERATION = 9800;
 /** Tractive effort coefficient 76/256 = 0.30 (table/engines.h:387 RVI default). */
 export const TRACTIVE_EFFORT = 76;
+/** Linear-motor maglev tractive effort coefficient (no wheel-rail adhesion ceiling). */
+export const MAGLEV_TRACTIVE_EFFORT = 160;
 const ROLLING_BASE = 15;            // train.h:309-316, 1e-4 units
+const MAGLEV_ROLLING_BASE = 3;      // magnetic levitation: drastically reduced rolling resistance
 const TRAIN_AIR_DRAG_AREA = 14;     // train.h:272
 const AXLE_PER_TONNE = 10;          // ground_vehicle.cpp:94
+const MAGLEV_AXLE_PER_TONNE = 2;    // magnetic levitation: minimal parasitic drag
 const WATTS_PER_HP = 746;
 export const ENGINE_TONNES = DEFAULT_ENGINE_WEIGHT; // TT engine weight when the model has none (consistEngines.js)
 /** Symbol-keyed cache stamp for the engine list: JSON.stringify ignores symbol keys, so saves are unchanged. */
@@ -171,7 +175,8 @@ export function consistMotion(v, model) {
   const power = totalPower(v, model) * WATTS_PER_HP;
   let tonnes = 0;
   for (let i = 0; i < ids.length; i++) tonnes += engineWeightById(ids[i]);
-  const te = tonnes * GROUND_ACCELERATION * TRACTIVE_EFFORT / 256;
+  const maglev = !!(model && model.traction === 'maglev');
+  const te = tonnes * GROUND_ACCELERATION * (maglev ? MAGLEV_TRACTIVE_EFFORT : TRACTIVE_EFFORT) / 256;
   // OpenTTD train_cmd.cpp:194-199: the consist is limited by the slowest engine (wagons are skipped unless
   // wagon_speed_limits, which consist.js applies separately). One engine = the model's speed as before.
   let maxKmh = model ? model.speed : 100;
@@ -184,9 +189,9 @@ export function consistMotion(v, model) {
   const cachedAir = airDrag + Math.trunc(3 * airDrag * parts / 20);
   c = {
     modelId: v.modelId, engines, wagons, cargo,
-    mass, power, te,
+    mass, power, te, maglev,
     airCoef: TRAIN_AIR_DRAG_AREA * cachedAir / 1000,
-    axle: AXLE_PER_TONNE * mass,
+    axle: (maglev ? MAGLEV_AXLE_PER_TONNE : AXLE_PER_TONNE) * mass,
   };
   c[ENGINE_LIST_STAMP] = ids;
   v.motionCache = c;
@@ -203,7 +208,8 @@ export function realisticTrainSpeedStep(v, model, targetTiles, grade = 0) {
   const targetKmh = targetTiles / KMH_TO_TILES_PER_TICK;
   if (kmh > targetKmh) return landSpeedStep(v, model, targetTiles, 0); // braking: OpenLoco branch
   const c = consistMotion(v, model);
-  const rolling = c.mass * ROLLING_BASE * (512 + kmh) / 512;
+  const rollingBase = c.maglev ? MAGLEV_ROLLING_BASE : ROLLING_BASE;
+  const rolling = c.mass * rollingBase * (512 + kmh) / 512;
   const slope = c.mass * (grade * 10) * 100;
   const resistance = c.axle + rolling + c.airCoef * kmh * kmh + slope;
   let force;

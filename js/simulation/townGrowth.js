@@ -4,9 +4,22 @@
 import { recomputePopulation } from './towns.js';
 import { pushNews } from './news.js';
 import { isArctic, isTropic } from './climate.js';
+import { getSetting } from './settings.js';
+import { getCurrentTechAge } from './techTree.js';
 
 /** Population milestones that trigger news. */
 const MILESTONES = [500, 1000, 2000, 3000, 5000, 8000, 12000];
+
+/** Era-aware town population milestone headline formatter (used only in Republic / Tech-Driven Ages mode). */
+function formatEraTownMilestone(state, town) {
+  const ageIdx = getCurrentTechAge(state)?.index ?? 0;
+  if (ageIdx <= 0) return `${town.name} reaches ${town.population} residents as steam-era railheads draw new workers.`;
+  if (ageIdx === 1) return `Industrial expansion lifts ${town.name} past ${town.population} citizens.`;
+  if (ageIdx === 2) return `Regional avenues and aviation links carry ${town.name} to ${town.population} residents.`;
+  if (ageIdx === 3) return `Electrified transit corridors propel ${town.name} to ${town.population} citizens.`;
+  if (ageIdx === 4) return `Information-Age prosperity expands ${town.name} to ${town.population} residents.`;
+  return `Smart-city infrastructure elevates ${town.name} to ${town.population} citizens.`;
+}
 
 /**
  * Month end statistics roll for a town (growth itself is driven per town tick by loco/town.js,
@@ -28,9 +41,13 @@ export function rollTownStats(state, town) {
   else if (town.waterLastMonth !== undefined) delete town.waterLastMonth;
   const before = town.population;
   recomputePopulation(state, town);
+  const useEraHeadlines = getSetting(state, 'republicMode') === true || getSetting(state, 'techDrivenAges') === true;
   for (const m of MILESTONES) {
     if (before < m && town.population >= m) {
-      pushNews(state, `${town.name} has grown to a population of ${town.population}!`, 'good', town.x, town.y, 'general');
+      const headline = useEraHeadlines
+        ? formatEraTownMilestone(state, town)
+        : `${town.name} has grown to a population of ${town.population}!`;
+      pushNews(state, headline, 'good', town.x, town.y, useEraHeadlines ? 'republic' : 'general');
     }
   }
 }

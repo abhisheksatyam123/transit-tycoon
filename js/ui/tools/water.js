@@ -6,6 +6,7 @@
  */
 import { WATER_MAX_AREA } from '../../simulation/cmdWater.js';
 import { MAX_HEIGHT } from '../../simulation/cmdTerraform.js';
+import { costText } from '../editorCost.js';
 
 /**
  * @param {import('../app.js').App} app
@@ -23,7 +24,18 @@ export function createWaterTool(app, op) {
     id: op === 'raise' ? 'waterRaise' : 'waterLower',
     label,
     hint: label + ': click a tile. Raise floods the basin below the next height (max ' + WATER_MAX_AREA + ' tiles); lower drains lakes above this tile height. Esc cancels.',
-    move() {},
+    move(t) {
+      if (!t || !app.renderer?.overlay || typeof app.game?.water !== 'function') return;
+      const level = levelAt(t);
+      const rect = { x0: t.x, y0: t.y, x1: t.x, y1: t.y };
+      const res = app.game.water(op, level, rect, { dryRun: true });
+      const ok = !!(res && res.ok);
+      app.renderer.overlay.preview = {
+        tiles: [{ x: t.x, y: t.y }],
+        ok,
+        label: ok ? `${costText(app.game, res.cost || 0)} · ${res.tiles || 1} tile${res.tiles === 1 ? '' : 's'}` : ((res && res.error) || 'Not possible'),
+      };
+    },
     down() {},
     up(t) {
       const level = levelAt(t);
@@ -31,6 +43,11 @@ export function createWaterTool(app, op) {
       app.exec(app.game.water(op, level, rect), { x: t.x, y: t.y, sound: 'build' });
       app.ui?.updateHint?.();
     },
-    cancel() {},
+    cancel() {
+      if (app.renderer?.overlay) app.renderer.overlay.preview = null;
+    },
+    leave() {
+      this.cancel();
+    },
   };
 }

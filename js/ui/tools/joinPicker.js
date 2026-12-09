@@ -36,7 +36,11 @@ export function joinChoices(state, kind, tiles) {
  * Small floating list at screen point (x,y). `onPick(id|null)` runs once; null = New station.
  * Escape or a click outside dismisses it without building.
  */
+/** Active picker close callback so re-opening cleans up document capture listeners. */
+let activeClose = null;
+
 export function openJoinPicker(app, { x, y, choices, onPick }) {
+  if (activeClose) activeClose();
   document.querySelectorAll('.join-picker').forEach((n) => n.remove());
   let done = false;
   let armTimer = 0;
@@ -44,31 +48,48 @@ export function openJoinPicker(app, { x, y, choices, onPick }) {
   const close = () => {
     if (done) return;
     done = true;
+    if (activeClose === close) activeClose = null;
     clearTimeout(armTimer);
     root.remove();
     document.removeEventListener('keydown', onKey, true);
     document.removeEventListener('pointerdown', onOutside, true);
   };
+  activeClose = close;
   const pick = (id) => { if (done) return; close(); onPick(id); };
   // Escape cancels only the picker: stopPropagation keeps input.js from also cancelling the station tool or closing a window.
   const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const onOutside = (e) => { if (!root.contains(e.target)) close(); };
-  const btn = (label, id) => el('button.btn', { type: 'button', text: label, onclick: () => pick(id) });
+  const buttons = [];
+  const btn = (label, id) => {
+    const b = el('button.btn', { type: 'button', text: label, onclick: () => pick(id) });
+    buttons.push(b);
+    return b;
+  };
   const root = el('div.join-picker', { role: 'menu', 'aria-label': 'Join station' },
     el('div.muted', { text: 'Join station' }),
     ...choices.map((c) => btn(c.name, c.id)),
     btn('New station', null));
   root.style.position = 'fixed';
-  root.style.left = `${Math.round(x || 0)}px`;
-  root.style.top = `${Math.round(y || 0)}px`;
-  root.style.zIndex = '1000';
+  root.style.zIndex = '70';
   root.style.display = 'flex';
   root.style.flexDirection = 'column';
   root.style.gap = '4px';
   root.style.padding = '6px';
-  root.style.background = 'var(--panel, #1f2937)';
-  root.style.border = '1px solid #4b5563';
+  root.style.background = 'var(--panel, #1c1a17)';
+  root.style.color = 'var(--ink, #f3ede0)';
+  root.style.border = '1px solid var(--border-strong, #464037)';
+  root.style.borderRadius = 'var(--radius-sm, 4px)';
+  root.style.boxShadow = 'var(--shadow, 0 10px 26px rgba(0, 0, 0, 0.65))';
   document.body.appendChild(root);
+  const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024;
+  const vh = (typeof window !== 'undefined' && window.innerHeight) || 768;
+  const w = root.offsetWidth || 180;
+  const h = root.offsetHeight || (36 + (choices.length + 1) * 30);
+  const clampedX = Math.max(8, Math.min(Math.max(8, vw - w - 8), Math.round(x || 0)));
+  const clampedY = Math.max(8, Math.min(Math.max(8, vh - h - 8), Math.round(y || 0)));
+  root.style.left = `${clampedX}px`;
+  root.style.top = `${clampedY}px`;
+  if (buttons[0] && typeof buttons[0].focus === 'function') buttons[0].focus({ preventScroll: true });
   document.addEventListener('keydown', onKey, true);
   armTimer = setTimeout(() => { if (!done) document.addEventListener('pointerdown', onOutside, true); }, 0);
   return { close };

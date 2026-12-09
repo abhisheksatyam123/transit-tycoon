@@ -143,6 +143,7 @@ export class WindowManager {
     const anchor = (pos && pos.anchor) || (spec && spec.anchor) || null;
     const existing = this.windows.get(id);
     if (existing) {
+      if (existing.shaded && typeof existing.setShaded === 'function') existing.setShaded(false);
       if (anchor) this.anchorWindow(existing, anchor);
       else this.clampToViewport(existing);
       this.focus(existing);
@@ -219,6 +220,8 @@ export class WindowManager {
     if (!anchored && !hasExplicitPos) this.cascade++;
     root.style.left = x + 'px';
     root.style.top = y + 'px';
+    // Capture opener before spec.build() potentially focuses a child control inside the window.
+    const opener = typeof document !== 'undefined' ? /** @type {HTMLElement|null} */ (document.activeElement) : null;
     this.windows.set(id, win);
     this.focus(win);
     let upd;
@@ -238,8 +241,10 @@ export class WindowManager {
     }
     this.clampToViewport(win);
     // keyboard/screen-reader users land inside the new dialog; remember the opener to return to on close
-    if (!this.openers.has(id)) this.openers.set(id, /** @type {HTMLElement|null} */ (document.activeElement));
-    root.focus({ preventScroll: true });
+    if (!this.openers.has(id)) this.openers.set(id, opener);
+    if (typeof root.contains !== 'function' || !root.contains(document.activeElement)) {
+      root.focus({ preventScroll: true });
+    }
     return win;
   }
 
@@ -290,9 +295,11 @@ export class WindowManager {
           w.root.classList.toggle('focused', active);
           w.root.classList.toggle('win-active', active);
         }
+        if (typeof top.root.focus === 'function') top.root.focus({ preventScroll: true });
       }
+    } else if (hadFocus && this.windows.size === 0 && opener && opener.isConnected && typeof opener.focus === 'function') {
+      opener.focus({ preventScroll: true });
     }
-    if (hadFocus && opener && opener.isConnected) opener.focus({ preventScroll: true });
     if (win.spec.onClose) win.spec.onClose();
   }
 
@@ -382,25 +389,45 @@ export class WindowManager {
   }
 
   /**
+   * Tear down the window manager: remove the global resize listener and close all windows.
+   */
+  destroy() {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function' && this._onResize) {
+      window.removeEventListener('resize', this._onResize);
+    }
+    this.closeAll({ includeSticky: true });
+  }
+
+  /**
    * Make a window draggable by its header (pointer events, clamped to the container).
    * @param {FloatingWindow} win
    * @param {HTMLElement} handle
    */
   makeDraggable(win, handle) {
     let sx = 0, sy = 0, ox = 0, oy = 0, dragging = false;
+    /** @type {number|null} */
+    let dragPointerId = null;
     handle.addEventListener('pointerdown', (e) => {
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('button')) return;
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      if (dragging) return;
       dragging = true;
+      dragPointerId = typeof e.pointerId === 'number' ? e.pointerId : null;
       sx = e.clientX; sy = e.clientY;
       const styleLeft = parseFloat(win.root.style.left);
       const styleTop = parseFloat(win.root.style.top);
       ox = Number.isFinite(styleLeft) ? styleLeft : (win.root.offsetLeft || 0);
       oy = Number.isFinite(styleTop) ? styleTop : (win.root.offsetTop || 0);
-      handle.setPointerCapture(e.pointerId);
+      try {
+        if (typeof handle.setPointerCapture === 'function' && e.pointerId !== undefined) {
+          handle.setPointerCapture(e.pointerId);
+        }
+      } catch { /* ignore capture errors on synthetic or detached pointers */ }
       e.preventDefault();
     });
     handle.addEventListener('pointermove', (e) => {
       if (!dragging) return;
+      if (dragPointerId !== null && typeof e.pointerId === 'number' && e.pointerId !== dragPointerId) return;
       // .win is CSS-zoomed by the UI scale (a11yPrefs): left/top are in unzoomed px, pointer deltas in screen px
       const k = this._uiScale();
       const { vw, vh } = this._viewportSize();
@@ -409,9 +436,17 @@ export class WindowManager {
       win.root.style.left = Math.max(-(win.root.offsetWidth || win.spec?.width || 320) + 60, Math.min(maxX, ox + (e.clientX - sx) / k)) + 'px';
       win.root.style.top = Math.max(0, Math.min(maxY, oy + (e.clientY - sy) / k)) + 'px';
     });
-    const end = () => {
+    const end = (e) => {
       if (!dragging) return;
+      if (dragPointerId !== null && e && typeof e.pointerId === 'number' && e.pointerId !== dragPointerId) return;
+      const pid = dragPointerId;
       dragging = false;
+      dragPointerId = null;
+      try {
+        if (typeof handle.releasePointerCapture === 'function' && pid !== null) {
+          handle.releasePointerCapture(pid);
+        }
+      } catch { /* ignore release errors when pointer was never captured */ }
       this.clampToViewport(win);
     };
     handle.addEventListener('pointerup', end);

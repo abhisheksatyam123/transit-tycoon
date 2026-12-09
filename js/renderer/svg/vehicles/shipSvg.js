@@ -328,11 +328,56 @@ export function dockScene(water = 'S') {
   const u0 = Math.min(ou0, ou1), u1 = Math.max(ou0, ou1), v0 = Math.min(ov0, ov1), v1 = Math.max(ov0, ov1);
   vbox(items, 'u', u0, u1, v0, v1, 1.6, 8.6, '#e7dcc6', '#efe6d3');
   gable(items, u0 - 0.02, u1 + 0.02, v0 - 0.02, v1 + 0.02, 8.6, 4.2, alongU ? 'u' : 'v', '#1e3a5f');
-  box(0.08, 0.2, -0.36, -0.24, 1.6, 4.2, '#b45309', '#d97706');
-  box(0.24, 0.34, -0.34, -0.24, 1.6, 3.6, '#1d4ed8', '#3b82f6');
-  // small dock crane on the quay edge
-  box(0.3, 0.36, 0.06, 0.12, 1.6, 15, '#ca8a04', '#eab308');
-  box(0.12, 0.42, 0.07, 0.11, 15, 16.2, '#ca8a04', '#eab308');
+  const seg = (a0, b0, z0, a1, b1, z1, stroke, w = 1.0) => {
+    const [u0, v0] = P(a0, b0), [u1, v1] = P(a1, b1);
+    const x0 = Math.round((u0 - v0) * HALF_W * 10) / 10;
+    const y0 = Math.round(((u0 + v0) * HALF_H - z0) * 10) / 10;
+    const x1 = Math.round((u1 - v1) * HALF_W * 10) / 10;
+    const y1 = Math.round(((u1 + v1) * HALF_H - z1) * 10) / 10;
+    items.push({ d: `M${x0} ${y0}L${x1} ${y1}`, stroke, w });
+  };
+
+  // 2x2x2 weathered ISO container stack on the apron
+  const isoCols = ['#b91c1c', '#1d4ed8', '#ca8a04', '#15803d', '#ea580c', '#475569', '#991b1b', '#0369a1'];
+  for (let ix = 0; ix < 2; ix++) {
+    for (let iy = 0; iy < 2; iy++) {
+      for (let iz = 0; iz < 2; iz++) {
+        const ca0 = 0.03 + ix * 0.17, ca1 = ca0 + 0.15;
+        const cb0 = -0.42 + iy * 0.13, cb1 = cb0 + 0.11;
+        const cz0 = 1.6 + iz * 2.4, cz1 = cz0 + 2.3;
+        const c = isoCols[(ix * 4 + iy * 2 + iz) % isoCols.length];
+        box(ca0, ca1, cb0, cb1, cz0, cz1, c, shade(c, 1.12));
+      }
+    }
+  }
+
+  // A-frame STS gantry crane (#ea580c / #facc15 truss legs, machinery house, cantilevered boom, hoist + suspended 20ft container)
+  const ga0 = 0.06, ga1 = 0.38, gb0 = -0.04, gb1 = 0.24, gH = 22.5;
+  for (const ga of [ga0, ga1]) {
+    seg(ga, gb0, 2.6, (ga0 + ga1) * 0.5, (gb0 + gb1) * 0.5, gH, '#ea580c', 1.4);
+    seg(ga, gb1, 2.6, (ga0 + ga1) * 0.5, (gb0 + gb1) * 0.5, gH, '#ea580c', 1.4);
+    seg(ga, gb0, 9.0, ga, gb1, 9.0, '#facc15', 0.9);
+    seg(ga, gb0, 15.5, ga, gb1, 15.5, '#facc15', 0.9);
+  }
+  seg(ga0, gb0, 14.0, ga1, gb1, 14.0, '#ea580c', 0.9);
+  seg(ga0, gb1, 14.0, ga1, gb0, 14.0, '#ea580c', 0.9);
+  // Machinery house on gantry crown
+  box(0.11, 0.33, -0.03, 0.17, gH - 0.5, gH + 3.2, '#ea580c', '#facc15');
+  // Cantilevered boom extending over water + tie-back cables
+  box(0.18, 0.26, -0.14, 0.56, gH - 0.8, gH + 0.6, '#facc15', '#fde047');
+  seg(0.22, 0.07, gH + 5.5, 0.22, -0.14, gH + 0.6, '#94a3b8', 0.7);
+  seg(0.22, 0.07, gH + 5.5, 0.22, 0.55, gH + 0.6, '#94a3b8', 0.7);
+  // Hoist cables + suspended 20ft container over water edge
+  seg(0.18, 0.42, gH - 0.8, 0.18, 0.42, 11.5, '#cbd5e1', 0.65);
+  seg(0.26, 0.42, gH - 0.8, 0.26, 0.42, 11.5, '#cbd5e1', 0.65);
+  box(0.14, 0.30, 0.37, 0.47, 8.8, 11.5, '#dc2626', '#ef4444');
+
+  // Twin quay floodlight masts
+  for (const [fa, fb] of [[-0.42, 0.08], [0.44, -0.38]]) {
+    seg(fa, fb, 1.6, fa, fb, 19.5, '#64748b', 1.1);
+    box(fa - 0.03, fa + 0.03, fb - 0.02, fb + 0.02, 19.2, 20.6, '#fef08a', '#f8fafc');
+  }
+
   return { kind: 'dock', water, ...TILE_BOX, items };
 }
 

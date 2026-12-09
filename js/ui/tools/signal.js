@@ -16,6 +16,19 @@ import { diagPath } from '../../simulation/shapes.js';
 import { getSignalSpacing } from '../signalSpacing.js';
 import { traceRailSection } from '../../simulation/signalRun.js';
 
+/** Ordered list of selectable signal kinds. */
+export const KINDS = Object.freeze([...SIGNAL_KINDS]);
+
+/** Human-readable labels for each signal kind. */
+export const KIND_LABELS = Object.freeze({
+  block: 'block',
+  oneway: 'one-way',
+  path: 'path',
+  entry: 'entry pre-signal',
+  exit: 'exit pre-signal',
+  combo: 'combo pre-signal',
+});
+
 /**
  * Tiles of a signal drag from a to b: straight when aligned, a 45-degree staircase when diagonal, else L-shaped.
  * @param {number} x0 @param {number} y0 @param {number} x1 @param {number} y1
@@ -40,13 +53,29 @@ function positionsArea(res) {
 
 /** @param {import('../app.js').App} app */
 export function createSignalTool(app) {
-  /** Kind used for the next placement (T3c): block (two-way), oneway or path. */
-  let kind = 'block';
-  const names = { block: 'block', oneway: 'one-way', path: 'path', entry: 'entry pre-signal', exit: 'exit pre-signal', combo: 'combo pre-signal' };
+  /** Kind used for the next placement (T3c): block (two-way), oneway, path, or pre-signals. */
+  let kind = KINDS[0];
+  let start = null;
+  let lastKey = '';
+  let ctrlPreview = false; // Ctrl held during the drag: preview removal
+
+  const getKind = () => kind;
+  const setKind = (nextKind) => {
+    if (!KINDS.includes(nextKind)) return false;
+    kind = nextKind;
+    lastKey = '';
+    if (app && app.ui && typeof app.ui.updateHint === 'function') app.ui.updateHint();
+    return true;
+  };
+
   const base = createPlacementTool(app, {
     id: 'signal',
     label: 'Signal',
-    hint: () => 'Click a straight rail tile to place a ' + names[kind] + ' signal (' + money(app.game.buildSignal(0, 0, { dryRun: true }).cost || 0) + '). Drag along track to place one every ' + getSignalSpacing() + ' tiles; Ctrl+drag removes. Key S: next kind (now: ' + names[kind] + '); click a one-way/path signal to reverse it, click again to remove; click a block signal to remove it; Ctrl+click an existing signal to convert it to the selected kind; Ctrl+click plain track signals the whole section (junction, station or track end). Esc cancels.',
+    hint: () => {
+      const label = KIND_LABELS[kind] || kind;
+      const cost = money(app.game.buildSignal(0, 0, { dryRun: true }).cost || 0);
+      return `Signal [${label}] — press Shift+S, Tab, or [ ] to cycle kind (${KINDS.map((k) => KIND_LABELS[k] || k).join(', ')}). Click straight rail to place (${cost}); drag every ${getSignalSpacing()} tiles (Ctrl+drag removes); click one-way/path to flip or remove; Ctrl+click to convert or auto-signal section. Esc cancels.`;
+    },
     command: (game, x, y, opts) => {
       const t = game.state.map.tiles[y * game.state.map.width + x];
       if (!t.signal) return game.buildSignal(x, y, { ...opts, type: kind });
@@ -56,14 +85,23 @@ export function createSignalTool(app) {
     },
     footprint: (x, y) => [{ x, y }],
     key: (e) => {
-      if (e.key !== 's' && e.key !== 'S') return false;
-      kind = SIGNAL_KINDS[(SIGNAL_KINDS.indexOf(kind) + 1) % SIGNAL_KINDS.length];
-      return true;
+      if (!e) return false;
+      const isShiftS = (e.key === 'S' && e.shiftKey !== false) || (e.shiftKey === true && e.key === 's');
+      if (e.key === '[') {
+        kind = KINDS[(KINDS.indexOf(kind) - 1 + KINDS.length) % KINDS.length];
+        lastKey = '';
+        if (app && app.ui && typeof app.ui.updateHint === 'function') app.ui.updateHint();
+        return true;
+      }
+      if (e.key === ']' || e.key === 'Tab' || isShiftS) {
+        kind = KINDS[(KINDS.indexOf(kind) + 1) % KINDS.length];
+        lastKey = '';
+        if (app && app.ui && typeof app.ui.updateHint === 'function') app.ui.updateHint();
+        return true;
+      }
+      return false;
     },
   });
-  let start = null;
-  let lastKey = '';
-  let ctrlPreview = false; // Ctrl held during the drag: preview removal
 
   /** Preview the drag run: tiles + dry-run cost (or refusal). */
   const preview = (end) => {
@@ -92,6 +130,11 @@ export function createSignalTool(app) {
   return {
     id: base.id,
     label: base.label,
+    KINDS,
+    getKind,
+    setKind,
+    get kind() { return kind; },
+    set kind(v) { setKind(v); },
     get hint() { return base.hint; },
     key: base.key,
     move(t) {

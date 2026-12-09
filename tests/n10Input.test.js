@@ -174,6 +174,8 @@ describe('input: cancelled drags and blur', () => {
     setupInput(app, canvas, {});
     canvas.dispatch('pointerdown', { button: 0, clientX: 5, clientY: 5 });
     canvas.dispatch('pointerdown', { button: 2, clientX: 5, clientY: 5 });
+    // Wave 25: stationary right-click cancels on pointerup so right-drag can pan seamlessly
+    canvas.dispatch('pointerup', { button: 2, clientX: 5, clientY: 5 });
     expect(app.tool).toBe(null);
     canvas.dispatch('pointerup', { button: 0, clientX: 5, clientY: 5 });
     expect(calls.open).toBe(0);
@@ -181,14 +183,17 @@ describe('input: cancelled drags and blur', () => {
   });
 
   test('blur mid-pan stops panning and cancels the tool', () => {
-    const tool = { move() {}, down() {}, up() {}, cancel() {} };
+    let canceled = 0;
+    const tool = { move() {}, down() {}, up() {}, cancel() { canceled++; } };
     const { app, calls } = inputApp(tool);
     globalThis.window = new FakeTarget();
     const canvas = new FakeTarget();
     setupInput(app, canvas, {});
     canvas.dispatch('pointerdown', { button: 1, clientX: 10, clientY: 10 });
     globalThis.window.dispatch('blur');
-    expect(app.tool).toBe(null);
+    // Wave 25: blur cancels active drag/ghost via tool.cancel() without unequipping app.tool
+    expect(canceled).toBe(1);
+    expect(app.tool).toBe(tool);
     canvas.dispatch('pointermove', { clientX: 80, clientY: 80 });
     expect(calls.pan).toBe(0);
   });

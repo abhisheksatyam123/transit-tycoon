@@ -24,6 +24,8 @@ export function openExtraViewport(app) {
     title: `Extra viewport ${slot + 1}`,
     width: 360,
     onClose: () => {
+      renderer?.destroy?.();
+      renderer = null;
       unregisterExtra(slot);
       usedSlots.delete(slot);
     },

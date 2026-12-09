@@ -106,9 +106,10 @@ function withMockDom(fn) {
 
 function readKvRows(body) {
   const grid = body.children.find((c) => c.className && c.className.includes('kv-grid'));
+  const cells = grid.children.filter((c) => !(c.className && c.className.includes('btn-row')));
   const rows = [];
-  for (let i = 0; i < grid.children.length; i += 2) {
-    rows.push([grid.children[i].textContent, grid.children[i + 1].textContent]);
+  for (let i = 0; i < cells.length; i += 2) {
+    rows.push([cells[i].textContent, cells[i + 1].textContent]);
   }
   return Object.fromEntries(rows);
 }

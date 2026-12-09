@@ -4,10 +4,14 @@
  * The dialog stays until answered (Escape does nothing). Pure UI: the simulation owns the state.
  */
 import { el } from './dom.js';
+import { trapModalKeys } from './modal.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { pendingPlayerOffer } from '../simulation/enginePreview.js';
 
 const TYPE_WORD = { engine: 'train', bus: 'bus', aircraft: 'aircraft', ship: 'ship', tram: 'tram', truck: 'truck', road: 'truck' };
+
+/** @type {(() => void)|null} */
+let activeCleanup = null;
 
 /**
  * Show the offer for `modelId` unless one is already open.
@@ -18,6 +22,7 @@ export function openEnginePreviewDialog(app, modelId) {
   if (document.querySelector('.engine-preview-backdrop')) return;
   const m = MODEL_BY_ID[modelId];
   if (!m) return;
+  const prevFocus = typeof document !== 'undefined' ? /** @type {HTMLElement|null} */ (document.activeElement) : null;
   const type = TYPE_WORD[m.kind] || 'vehicle';
   const backdrop = el('div.prompt-backdrop.engine-preview-backdrop');
   const yes = el('button.btn.primary', { type: 'button', text: 'Yes' });
@@ -29,20 +34,40 @@ export function openEnginePreviewDialog(app, modelId) {
       el('div.btn-row', null, no, yes)));
   backdrop.appendChild(dialog);
   document.body.appendChild(backdrop);
+
+  let detach = () => {};
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    detach();
+    if (activeCleanup === cleanup) activeCleanup = null;
+    backdrop.remove();
+    if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+      try { prevFocus.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
+  };
+  activeCleanup = cleanup;
+
   const answer = (accept) => {
     const r = app.game.answerEnginePreview(modelId, accept);
-    backdrop.remove();
+    cleanup();
     if (r && r.ok === false && app.toast) app.toast(r.error || 'Not possible', 'error', true);
     if (accept && app.toast) app.toast(`Exclusive use of ${m.name} for one year`, 'good', false, 5000);
     if (app.ui && app.ui.refreshToolbar) app.ui.refreshToolbar();
   };
   yes.addEventListener('click', () => answer(true));
   no.addEventListener('click', () => answer(false));
+  detach = trapModalKeys(backdrop, { focusables: [no, yes], close: () => answer(false) });
   yes.focus();
 }
 
 /** Remove an open offer (timed out or answered elsewhere). */
 export function closeEnginePreviewDialog() {
+  if (activeCleanup) {
+    activeCleanup();
+    return;
+  }
   const old = document.querySelector('.engine-preview-backdrop');
   if (old) old.remove();
 }

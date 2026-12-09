@@ -8,6 +8,7 @@ import { listOrEmpty } from './common.js';
 import { sortDepots, DEPOT_SORTS, makeSortMemo, filterByName } from './listSort.js';
 import { sortControls, nameSearch } from './sortControls.js';
 import { depotDisplayName } from '../../simulation/cmdRename.js';
+import { localCompanyId } from '../localCompany.js';
 
 /** Display labels per depot kind. */
 const DEPOT_KIND_LABELS = { rail: 'Rail', road: 'Road', air: 'Airport hangar', water: 'Ship', ship: 'Ship' };
@@ -17,7 +18,7 @@ const DEPOT_KIND_LABELS = { rail: 'Rail', road: 'Road', air: 'Airport hangar', w
  * @param {any} state
  * @returns {{id:number, kind:string, kindLabel:string, x:number, y:number, town:string, inside:number, total:number}[]}
  */
-export function depotRows(state) {
+export function depotRows(state, ownerId = null) {
   const depots = state.depots || [];
   const vehicles = state.vehicles || [];
   const inside = new Map();
@@ -28,8 +29,9 @@ export function depotRows(state) {
     if (v.state === 'depot') inside.set(v.depotId, (inside.get(v.depotId) || 0) + 1);
   }
   const towns = state.towns || [];
-  // Player depots only: rival depots (ownerId) are not ours to inspect or open (owner.js).
-  return depots.filter((d) => d.ownerId == null).map((d) => {
+  const targetOwner = ownerId ?? null;
+  // Local company depots only: other companies' depots are not ours to inspect or open.
+  return depots.filter((d) => (d.ownerId ?? null) === targetOwner).map((d) => {
     let town = '', bd = Infinity;
     for (const t of towns) {
       const dist = Math.abs(t.x - d.x) + Math.abs(t.y - d.y);
@@ -69,7 +71,7 @@ export function openDepotList(app) {
       const search = nameSearch(state, 'Search depots by name', () => app.wm.updateAll());
       body.append(controls.bar, search, summary, head, list);
       const refresh = () => {
-        const rows = filterByName(memo(depotRows(app.game.state), `${state.sort}:${state.dir}`), state.query, (r) => r.name || '');
+        const rows = filterByName(memo(depotRows(app.game.state, localCompanyId(app)), `${state.sort}:${state.dir}`), state.query, (r) => r.name || '');
         const inside = rows.reduce((s, r) => s + r.inside, 0);
         setText(summary, `${rows.length} depot(s) · ${inside} vehicle(s) inside`);
         listOrEmpty(list, rows, (r) => r.id,

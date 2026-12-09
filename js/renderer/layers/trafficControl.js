@@ -95,9 +95,35 @@ export function drawTrafficControl(ctx, game, heights, range) {
         const sig = getSignalPhase(t, tick);
         const nsGreen = t.trafficControl === 'ns_priority' ? true : t.trafficControl === 'ew_priority' ? false : sig.nsGreen;
         const ewGreen = t.trafficControl === 'ew_priority' ? true : t.trafficControl === 'ns_priority' ? false : sig.ewGreen;
-        // Compact signal post + N/S, E/W, and optional protected left-turn indicator lamps
+        const nsHalo = nsGreen ? 'rgba(34,197,94,0.24)' : 'rgba(239,68,68,0.24)';
+        const ewHalo = ewGreen ? 'rgba(34,197,94,0.24)' : 'rgba(239,68,68,0.24)';
+
+        // Faint 8x4px ground-splash tint on intersection asphalt
+        ctx.fillStyle = (nsGreen || ewGreen) ? 'rgba(34,197,94,0.12)' : 'rgba(239,68,68,0.12)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 4, 2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Compact signal post
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(cx - 1, cy - 12, 2, 10);
+
+        // Soft radial emissive halos (r = 6px) around active traffic signal lamps
+        for (const [lx, ly, haloCol] of [[cx - 3, cy - 11, nsHalo], [cx + 3, cy - 11, ewHalo]]) {
+          if (typeof ctx.createRadialGradient === 'function') {
+            const grad = ctx.createRadialGradient(lx, ly, 0.5, lx, ly, 6);
+            grad.addColorStop(0, haloCol);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+          } else {
+            ctx.fillStyle = haloCol;
+          }
+          ctx.beginPath();
+          ctx.arc(lx, ly, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // N/S, E/W, and optional protected left-turn indicator lamps
         ctx.fillStyle = nsGreen ? '#22c55e' : '#ef4444';
         ctx.beginPath();
         ctx.arc(cx - 3, cy - 11, 2.3, 0, Math.PI * 2);

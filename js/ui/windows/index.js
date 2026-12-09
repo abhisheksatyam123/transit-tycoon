@@ -58,6 +58,9 @@ import { openCompanyInfrastructure } from './companyInfrastructure.js';
 import { openHotkeys } from './hotkeys.js';
 import { openExtraViewport } from './extraViewport.js';
 import { openRouteWizard } from './routeWizard.js';
+import { openMpLobby } from './mpLobby.js';
+import { openMpChat } from './mpChat.js';
+import { openMpScoreboard } from './mpScoreboard.js';
 
 /** @type {Record<string,(app:any,arg?:any)=>any>} */
 const REGISTRY = {
@@ -119,6 +122,9 @@ const REGISTRY = {
   companyInfrastructure: openCompanyInfrastructure,
   extraViewport: openExtraViewport,
   routeWizard: openRouteWizard,
+  mpLobby: openMpLobby,
+  mpChat: openMpChat,
+  mpScoreboard: openMpScoreboard,
 };
 
 /**

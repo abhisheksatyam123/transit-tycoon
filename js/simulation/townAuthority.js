@@ -1,3 +1,4 @@
+import { isEditor } from './scenarioEditor.js';
 /**
  * Town (local authority) rating of the company and authority actions (T8, gap #8).
  *
@@ -22,6 +23,7 @@ import { nearestTown, manhattan } from './state.js';
 import { getSetting, LOCAL_AUTHORITY_DIST, localAuthorityDist } from './settings.js';
 export { LOCAL_AUTHORITY_DIST, localAuthorityDist };
 import { ensureTown, adjustCompanyRating, MIN_COMPANY_RATING, MAX_COMPANY_RATING } from './loco/town.js';
+import { isTownAutoEvolutionBlocked } from './techTree.js';
 
 export const RATING_NEUTRAL = 500;
 /** Below this rating the local authority refuses station building and house / town road demolition. */
@@ -178,11 +180,16 @@ export function actionList(state, town) {
   const giveMoneyOk = rating < RATING_BRIBE_MAXIMUM;
   const blocked = (ok) => unwanted ? false : ok;
   const blockedDetail = (ok, detail) => unwanted ? 'The town will not deal with this company' : detail;
+  const autoEvoBlocked = isTownAutoEvolutionBlocked(state);
+  const fundOk = !autoEvoBlocked && (town.fundMonths || 0) <= 0;
+  const fundDetail = autoEvoBlocked
+    ? 'Unlocks at Information Age'
+    : blockedDetail((town.fundMonths || 0) <= 0, (town.fundMonths || 0) > 0 ? `Active, ${town.fundMonths} more months` : `+growth for ${FUND_MONTHS} months`);
   const list = [
     { id: 'advertise_small', label: 'Small advertising campaign', cost: constructionTotal(state, Math.round(pop * 4), 'property'), hint: '+25 station rating for 3 months', detail: '+25 station rating for 3 months', ok: blocked(rating < MAX_COMPANY_RATING), enabled: blocked(rating < MAX_COMPANY_RATING) },
     { id: 'advertise_medium', label: 'Medium advertising campaign', cost: constructionTotal(state, Math.round(pop * 9), 'property'), hint: '+50 station rating for 6 months', detail: '+50 station rating for 6 months', ok: blocked(rating < MAX_COMPANY_RATING), enabled: blocked(rating < MAX_COMPANY_RATING) },
     { id: 'advertise_large', label: 'Large advertising campaign', cost: constructionTotal(state, Math.round(pop * 18), 'property'), hint: '+75 station rating for 12 months', detail: '+75 station rating for 12 months', ok: blocked(rating < MAX_COMPANY_RATING), enabled: blocked(rating < MAX_COMPANY_RATING) },
-    { id: 'fund', label: 'Fund new buildings', cost: constructionTotal(state, Math.max(COSTS.fundBuildings, Math.round(pop * 40)), 'property'), hint: `+growth for ${FUND_MONTHS} months`, detail: blockedDetail((town.fundMonths || 0) <= 0, (town.fundMonths || 0) > 0 ? `Active, ${town.fundMonths} more months` : `+growth for ${FUND_MONTHS} months`), ok: blocked((town.fundMonths || 0) <= 0), enabled: blocked((town.fundMonths || 0) <= 0) },
+    { id: 'fund', label: 'Fund new buildings', cost: constructionTotal(state, Math.max(COSTS.fundBuildings, Math.round(pop * 40)), 'property'), hint: `+growth for ${FUND_MONTHS} months`, detail: fundDetail, ok: blocked(fundOk), enabled: blocked(fundOk) },
     { id: 'roadworks', label: 'Fund local road reconstruction', cost: constructionTotal(state, Math.max(COSTS.roadRebuild, Math.round(pop * 25)), 'property'), hint: `Repairs town roads, slows cars ${ROAD_WORKS_MONTHS} months`, detail: blockedDetail((town.roadWorksMonths || 0) <= 0, (town.roadWorksMonths || 0) > 0 ? `Active, ${town.roadWorksMonths} more months` : `Repairs town roads, slows cars ${ROAD_WORKS_MONTHS} months`), ok: blocked((town.roadWorksMonths || 0) <= 0), enabled: blocked((town.roadWorksMonths || 0) <= 0) },
     { id: 'rights', label: 'Buy exclusive transport rights', cost: constructionTotal(state, Math.max(EXCLUSIVE_BASE, Math.round(pop * 120)), 'property'), hint: `${EXCLUSIVE_MONTHS} months (no other company in this town)`, detail: blockedDetail((town.exclusiveMonths || 0) <= 0, (town.exclusiveMonths || 0) > 0 ? `Active, ${town.exclusiveMonths} more months` : `${EXCLUSIVE_MONTHS} months (no other company in this town)`), ok: blocked((town.exclusiveMonths || 0) <= 0), enabled: blocked((town.exclusiveMonths || 0) <= 0) },
     { id: 'statue', label: 'Build a statue of the company owner', cost: constructionTotal(state, Math.max((COSTS.buildStatue ?? 45000), Math.round(pop * 60)), 'property'), hint: `Permanent +${STATUE_BONUS} rating`, detail: blockedDetail(!town.statue, town.statue ? 'Already built' : `Permanent +${STATUE_BONUS} rating`), ok: blocked(!town.statue), enabled: blocked(!town.statue) },
@@ -209,6 +216,7 @@ export function doTownAction(ctx, townId, actionId, opts = {}) {
   if (actionId === 'rights' && getSetting(state, 'exclusiveRights') === false) return { ok: false, error: 'Exclusive transport rights are disabled in game settings' };
   // OpenTTD economy.fund_buildings / fund_roads (def true): refused when the setting is off (town_cmd.cpp GetMaskOfTownActions).
   if (actionId === 'fund' && getSetting(state, 'fundBuildings') === false) return { ok: false, error: 'Funding new buildings is disabled in game settings' };
+  if (actionId === 'fund' && isTownAutoEvolutionBlocked(state)) return { ok: false, error: 'Unlocks at Information Age' };
   if (actionId === 'roadworks' && getSetting(state, 'fundRoads') === false) return { ok: false, error: 'Funding road reconstruction is disabled in game settings' };
   // TT opt-in: off (default) = the action is refused outright, matching it being unlisted.
   if (actionId === 'give_money' && getSetting(state, 'localGiveMoney') !== true) return { ok: false, error: 'Donating to the town is disabled in game settings' };
@@ -291,6 +299,7 @@ function ratingKey(companyId) {
  * @returns {{ok:true,cost:0,rating:number}|{ok:false,error:string}}
  */
 function setTownRatingCmd(ctx, townId, companyId, rating, opts = {}) {
+  if (!isEditor(ctx.state)) return { ok: false, error: 'Scenario Editor only' };
   const town = (ctx.state.towns || []).find((t) => t.id === townId);
   if (!town) return { ok: false, error: 'Unknown town' };
   const v = Math.max(MIN_COMPANY_RATING, Math.min(MAX_COMPANY_RATING, Math.round(rating)));

@@ -30,15 +30,8 @@ export const DEFAULT_FEATURES = Object.freeze({
   waterLevels: true,
 });
 
-/** Settings owned by a feature: forced false while the feature is off. Empty: no setting depends on a flag now. */
-export const FEATURE_SETTINGS = Object.freeze({});
-
 /** Live flags (mutable only through setFeatures / resetFeatures). */
 const FEATURES = { ...DEFAULT_FEATURES };
-
-/** setting key -> feature id, for the getSetting() gate */
-const SETTING_FEATURE = new Map();
-for (const [id, keys] of Object.entries(FEATURE_SETTINGS)) for (const k of keys) SETTING_FEATURE.set(k, id);
 
 /** @param {string} id @returns {boolean} true when the feature is switched on */
 export function featureOn(id) {
@@ -58,10 +51,4 @@ export function setFeatures(patch) {
 /** Back to the shipped defaults. */
 export function resetFeatures() {
   Object.assign(FEATURES, DEFAULT_FEATURES);
-}
-
-/** @param {string} key setting key @returns {boolean} true when a switched-off feature owns the setting */
-export function settingDisabledByFeature(key) {
-  const id = SETTING_FEATURE.get(key);
-  return id !== undefined && FEATURES[id] !== true;
 }

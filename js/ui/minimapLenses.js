@@ -5,9 +5,11 @@
  */
 import { el } from './dom.js';
 import { featureItemShown } from './featureUi.js';
+import { tileToMinimapPx, minimapTransform } from '../renderer/minimap.js';
+import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 
 /** Ordered list of supported minimap lens IDs. */
-export const MINIMAP_LENSES = ['default', 'metro', 'zones', 'environment'];
+export const MINIMAP_LENSES = ['default', 'metro', 'zones', 'environment', 'utility'];
 
 /** Lenses the player can pick now: the metro lens waits for its feature flag (featureUi.js). */
 export function visibleMinimapLenses() {
@@ -20,6 +22,18 @@ export const MINIMAP_LENS_LABELS = {
   metro: 'Metro',
   zones: 'Zones',
   environment: 'Env',
+  utility: 'Util',
+};
+
+const UTILITY_LINK_COLORS = {
+  power_line: '#facc15',
+  water_pipe: '#38bdf8',
+  heating_pipe: '#fb923c',
+};
+
+const CONDUIT_LINK_COLORS = {
+  conveyor: '#a855f7',
+  pipeline: '#2dd4bf',
 };
 
 const SHORTAGE_COLOR = '#f59e0b';
@@ -192,10 +206,9 @@ export function hitTestMinimapAlert(state, lens, mx, my, canvasW, canvasH, hitRa
 
   for (let i = 0; i < visibleAlerts.length; i++) {
     const a = visibleAlerts[i];
-    const px = (a.x / W) * canvasW;
-    const py = (a.y / H) * canvasH;
-    const dx = mx - px;
-    const dy = my - py;
+    const pt = tileToMinimapPx(a.x, a.y, W, H, canvasW, canvasH);
+    const dx = mx - pt.x;
+    const dy = my - pt.y;
     const distSq = dx * dx + dy * dy;
     if (distSq <= maxDistSq && distSq < bestDistSq) {
       bestDistSq = distSq;
@@ -212,6 +225,7 @@ function isHighNoiseRoad(tile) {
   return !!(
     tile.highway ||
     (tile.avenue && tile.avenue >= 2) ||
+    (tile.roadLanes && tile.roadLanes >= 4) ||
     (tile.lanes && tile.lanes >= 4)
   );
 }
@@ -221,12 +235,18 @@ function isPollutingFactory(tile) {
   if (!tile) return false;
   if (tile.zone === 'I') return true;
   const b = tile.building;
-  if (b && (b.type === 'industry' || b.category === 'industrial' || b.category === 'industry')) {
-    return true;
+  if (b) {
+    const cat = b.category || (b.buildingId && CITY_BUILDING_BY_ID[b.buildingId]?.category);
+    if (b.type === 'industry' || cat === 'industrial' || cat === 'industry') {
+      return true;
+    }
   }
   const cb = tile.cityBuilding;
-  if (cb && (cb.category === 'industrial' || cb.category === 'industry')) {
-    return true;
+  if (cb) {
+    const cat = cb.category || (cb.buildingId && CITY_BUILDING_BY_ID[cb.buildingId]?.category);
+    if (cat === 'industrial' || cat === 'industry') {
+      return true;
+    }
   }
   return false;
 }
@@ -243,8 +263,9 @@ function isPollutingFactory(tile) {
  * @param {number} canvasH
  */
 function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, canvasH) {
-  const pw = Math.max(1.5, canvasW / W);
-  const ph = Math.max(1.5, canvasH / H);
+  const { s } = minimapTransform(W, H, canvasW, canvasH);
+  const pw = Math.max(1.5, s * 1.4);
+  const ph = Math.max(1.5, s * 0.9);
   const n = Math.min(tiles.length, W * H);
 
   if (activeLens === 'metro') {
@@ -258,8 +279,9 @@ function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, can
       const color = line && typeof line.color === 'string' && line.color ? line.color : '#38bdf8';
       const x = i % W;
       const y = Math.floor(i / W);
+      const pt = tileToMinimapPx(x, y, W, H, canvasW, canvasH);
       targetCtx.fillStyle = color;
-      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, mw, mh);
+      targetCtx.fillRect(pt.x - mw / 2, pt.y - mh / 2, mw, mh);
     }
   } else if (activeLens === 'zones') {
     for (let i = 0; i < n; i++) {
@@ -269,8 +291,9 @@ function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, can
       if (!color) continue;
       const x = i % W;
       const y = Math.floor(i / W);
+      const pt = tileToMinimapPx(x, y, W, H, canvasW, canvasH);
       targetCtx.fillStyle = color;
-      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
+      targetCtx.fillRect(pt.x - pw / 2, pt.y - ph / 2, pw, ph);
     }
   } else if (activeLens === 'environment') {
     for (let i = 0; i < n; i++) {
@@ -281,8 +304,76 @@ function renderLensTiles(targetCtx, state, activeLens, W, H, tiles, canvasW, can
       if (!factory && !noisyRoad) continue;
       const x = i % W;
       const y = Math.floor(i / W);
+      const pt = tileToMinimapPx(x, y, W, H, canvasW, canvasH);
       targetCtx.fillStyle = factory ? 'rgba(168, 85, 247, 0.6)' : 'rgba(245, 158, 11, 0.58)';
-      targetCtx.fillRect((x / W) * canvasW, (y / H) * canvasH, pw, ph);
+      targetCtx.fillRect(pt.x - pw / 2, pt.y - ph / 2, pw, ph);
+    }
+  } else if (activeLens === 'utility') {
+    // Utility & heating buildings
+    for (let i = 0; i < n; i++) {
+      const t = tiles[i];
+      const b = t && t.building;
+      if (!b || !b.buildingId) continue;
+      const spec = CITY_BUILDING_BY_ID[b.buildingId];
+      const cat = b.category || (spec && spec.category);
+      if (cat === 'utilities' || cat === 'utility' || (spec && spec.heatingCapacity > 0)) {
+        const x = i % W;
+        const y = Math.floor(i / W);
+        const pt = tileToMinimapPx(x, y, W, H, canvasW, canvasH);
+        targetCtx.fillStyle = '#2dd4bf';
+        targetCtx.fillRect(pt.x - pw / 2, pt.y - ph / 2, pw, ph);
+      }
+    }
+    // Physical utility corridors (power lines, water pipes, heating pipes)
+    const uLinks = state.utilityLinks && Array.isArray(state.utilityLinks.links) ? state.utilityLinks.links : [];
+    for (let i = 0; i < uLinks.length; i++) {
+      const l = uLinks[i];
+      if (!l) continue;
+      const color = UTILITY_LINK_COLORS[l.kind] || '#38bdf8';
+      const pts = Array.isArray(l.tiles) && l.tiles.length > 0
+        ? l.tiles
+        : (Number.isFinite(l.x0) && Number.isFinite(l.y0) && Number.isFinite(l.x1) && Number.isFinite(l.y1)
+          ? [{ x: l.x0, y: l.y0 }, { x: l.x1, y: l.y1 }]
+          : []);
+      if (pts.length >= 2 && typeof targetCtx.beginPath === 'function' && typeof targetCtx.moveTo === 'function' && typeof targetCtx.lineTo === 'function') {
+        targetCtx.beginPath();
+        const p0 = tileToMinimapPx(pts[0].x, pts[0].y, W, H, canvasW, canvasH);
+        targetCtx.moveTo(p0.x, p0.y);
+        for (let k = 1; k < pts.length; k++) {
+          const pk = tileToMinimapPx(pts[k].x, pts[k].y, W, H, canvasW, canvasH);
+          targetCtx.lineTo(pk.x, pk.y);
+        }
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = 1.5;
+        targetCtx.stroke();
+      } else if (pts.length === 1) {
+        const p0 = tileToMinimapPx(pts[0].x, pts[0].y, W, H, canvasW, canvasH);
+        targetCtx.fillStyle = color;
+        targetCtx.fillRect(p0.x - pw / 2, p0.y - ph / 2, pw, ph);
+      }
+    }
+    // Explicit factory conduits (conveyors, pipelines)
+    const fLinks = state.factoryConduits && Array.isArray(state.factoryConduits.links) ? state.factoryConduits.links : [];
+    for (let i = 0; i < fLinks.length; i++) {
+      const l = fLinks[i];
+      if (!l || !Array.isArray(l.tiles) || l.tiles.length === 0) continue;
+      const color = CONDUIT_LINK_COLORS[l.kind] || '#a855f7';
+      if (l.tiles.length >= 2 && typeof targetCtx.beginPath === 'function' && typeof targetCtx.moveTo === 'function' && typeof targetCtx.lineTo === 'function') {
+        targetCtx.beginPath();
+        const p0 = tileToMinimapPx(l.tiles[0].x, l.tiles[0].y, W, H, canvasW, canvasH);
+        targetCtx.moveTo(p0.x, p0.y);
+        for (let k = 1; k < l.tiles.length; k++) {
+          const pk = tileToMinimapPx(l.tiles[k].x, l.tiles[k].y, W, H, canvasW, canvasH);
+          targetCtx.lineTo(pk.x, pk.y);
+        }
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = 1.5;
+        targetCtx.stroke();
+      } else {
+        const p0 = tileToMinimapPx(l.tiles[0].x, l.tiles[0].y, W, H, canvasW, canvasH);
+        targetCtx.fillStyle = color;
+        targetCtx.fillRect(p0.x - pw / 2, p0.y - ph / 2, pw, ph);
+      }
     }
   }
 }
@@ -368,8 +459,9 @@ export function drawMinimapLensOverlay(ctx, state, lens, canvasW, canvasH, tick 
 
     for (let i = 0; i < visibleAlerts.length; i++) {
       const a = visibleAlerts[i];
-      const cx = ((a.x + 0.5) / W) * canvasW;
-      const cy = ((a.y + 0.5) / H) * canvasH;
+      const pt = tileToMinimapPx(a.x, a.y, W, H, canvasW, canvasH);
+      const cx = pt.x;
+      const cy = pt.y;
 
       ctx.beginPath();
       ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
@@ -431,11 +523,6 @@ export function mountMinimapLensBar(minimapWrap, minimap, app) {
       if (typeof btn.setAttribute === 'function') {
         btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       }
-      if (btn.style) {
-        btn.style.background = isActive ? 'rgba(56, 189, 248, 0.25)' : 'rgba(15, 23, 42, 0.72)';
-        btn.style.color = isActive ? '#e0f2fe' : '#94a3b8';
-        btn.style.borderColor = isActive ? 'rgba(56, 189, 248, 0.75)' : 'rgba(148, 163, 184, 0.25)';
-      }
     }
   }
 
@@ -465,16 +552,6 @@ export function mountMinimapLensBar(minimapWrap, minimap, app) {
       title: `Minimap lens: ${MINIMAP_LENS_LABELS[id]}`,
       dataset: { lens: id },
       onclick: () => setLens(id),
-      style: {
-        flex: '1 1 0',
-        padding: '2px 3px',
-        fontSize: '10px',
-        lineHeight: '1.2',
-        border: '1px solid rgba(148, 163, 184, 0.25)',
-        borderRadius: '3px',
-        cursor: 'pointer',
-        whiteSpace: 'nowrap',
-      },
     }));
     buttons[id] = btn;
     if (typeof bar.appendChild === 'function') bar.appendChild(btn);

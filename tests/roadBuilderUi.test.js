@@ -147,21 +147,21 @@ describe('Road Builder window', () => {
     expect(byText('Bulldoze').classList.contains('active')).toBe(true);
     // every component tool exists in the toolbar registry and the panel lists them all
     const ids = ROAD_COMPONENT_GROUPS.flatMap((g) => g.tools.map(([id]) => id));
-    expect(ids.sort()).toEqual(['busStop', 'cloverleaf', 'interchange', 'junctionInspector', 'oneWay', 'roadDepot', 'roundabout', 'roundaboutGrand', 'roundaboutMini', 'trafficLights', 'trumpet'].sort());
+    expect(ids.sort()).toEqual(['busStop', 'cloverleaf', 'interchange', 'junctionInspector', 'oneWay', 'roadDepot', 'roundabout', 'roundaboutGrand', 'roundaboutMini', 'roundaboutSpiral', 'trafficLights', 'trumpet'].sort());
     const registry = createTools(app);
     for (const id of ids) expect(registry[id]).toBeDefined();
     const trafficBtn = findAll(win.body, (n) => n.dataset?.tool === 'trafficLights')[0];
     expect(trafficBtn).toBeDefined();
     trafficBtn.click();
     expect(app.tool?.id).toBe('trafficLights');
-    expect(ids.length).toBe(11);
+    expect(ids.length).toBe(12);
   });
 
   test('every component button in the panel maps to a registered tool and no tram item is shown', () => {
     const app = makeApp(flatGame());
     const win = openRoadBuilder(app);
     const btns = findAll(win.body, (n) => n.dataset?.tool);
-    expect(btns.length).toBe(11);
+    expect(btns.length).toBe(12);
     const registry = createTools(app);
     for (const b of btns) expect(registry[b.dataset.tool]).toBeDefined();
     expect(btns.some((b) => /tram/i.test(b.dataset.tool))).toBe(false);

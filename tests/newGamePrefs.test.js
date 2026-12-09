@@ -96,4 +96,49 @@ describe('play style (newGamePrefs)', () => {
       globalThis.localStorage = prev;
     }
   });
+
+  test('realistic_republic is in PLAY_STYLES, round-trips through localStorage, and returns a fresh copy of REALISTIC_REPUBLIC_SETTINGS', async () => {
+    const { PLAY_STYLES, loadPlayStyle, savePlayStyle, playStyleSettings, PLAY_STYLE_KEY } = await import('../js/ui/newGamePrefs.js');
+    const { REALISTIC_REPUBLIC_SETTINGS } = await import('../js/simulation/settings.js');
+    const store = new Map();
+    const prev = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+    try {
+      expect(PLAY_STYLES).toContain('realistic_republic');
+      savePlayStyle('realistic_republic');
+      expect(store.get(PLAY_STYLE_KEY)).toBe('realistic_republic');
+      expect(loadPlayStyle()).toBe('realistic_republic');
+      const preset = playStyleSettings('realistic_republic');
+      expect(preset).toEqual({ ...REALISTIC_REPUBLIC_SETTINGS });
+      preset.realisticConstruction = false;
+      expect(REALISTIC_REPUBLIC_SETTINGS.realisticConstruction).toBe(true);
+    } finally {
+      globalThis.localStorage = prev;
+    }
+  });
+
+  test('Republic and Realistic Republic boot with dual-bloc East & West border Customs Houses while Classic stays untouched', async () => {
+    const { Game } = await import('../js/simulation/game.js');
+    const { playStyleSettings } = await import('../js/ui/newGamePrefs.js');
+    const { getSetting } = await import('../js/simulation/settings.js');
+
+    for (const style of ['republic', 'realistic_republic']) {
+      const g = Game.create({ seed: 7, width: 64, height: 64, townCount: 2, industryCount: 2, settings: playStyleSettings(style) });
+      const customs = (g.state.cityBuildings || []).filter((b) => b && b.buildingId === 'customs_house');
+      expect(customs.length).toBe(2);
+      const blocs = customs.map((b) => b.customsBloc).sort();
+      expect(blocs).toEqual(['east', 'west']);
+      for (const b of customs) {
+        expect(b.stage).toBe(3);
+        expect(b.isBorder).toBe(true);
+      }
+      if (style === 'realistic_republic') {
+        expect(getSetting(g.state, 'realisticConstruction')).toBe(true);
+        expect(getSetting(g.state, 'noInstantConstruction')).toBe(true);
+      }
+    }
+
+    const classic = Game.create({ seed: 7, width: 64, height: 64, townCount: 2, industryCount: 2 });
+    expect(classic.state.cityBuildings).toBeUndefined();
+  });
 });

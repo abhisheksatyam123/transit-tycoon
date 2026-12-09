@@ -48,9 +48,7 @@ const rawConcurrency =
 /** Default worker count derived safely from hardwareConcurrency, clamped to 2..4 (default 4). */
 export const DEFAULT_WORKER_COUNT = clamp(rawConcurrency || 4, 2, 4);
 
-let _localNavGraph = null;
-
-function runKernelLocally(task, payload) {
+function runKernelLocally(task, payload, pool) {
   switch (task) {
     case 'ping':
       return { pong: true, ts: Date.now() };
@@ -59,8 +57,8 @@ function runKernelLocally(task, payload) {
     case 'town_env_batch':
       return evaluateTownEnvBatch(payload);
     case 'route_batch': {
-      if (payload && payload.graph) _localNavGraph = payload.graph;
-      const graph = (payload && payload.graph) || _localNavGraph;
+      if (payload && payload.graph && pool) pool._localNavGraph = payload.graph;
+      const graph = (payload && payload.graph) || (pool ? pool._localNavGraph : null);
       return solveRouteBatch({ graph, requests: (payload && payload.requests) || [] });
     }
     case 'nation_deposit_band':
@@ -89,12 +87,14 @@ export class SimWorkerPool {
 
     this.workerCount = clamp(requested, 1, 8);
     this._workerFactory = typeof opts.workerFactory === 'function' ? opts.workerFactory : null;
+    this._adaptiveThreshold = opts.adaptiveThreshold !== undefined ? !!opts.adaptiveThreshold : this._workerFactory === null;
     this._workerUrl = opts.workerUrl || new URL('./simWorker.js', import.meta.url);
     this._nextTaskId = 1;
     this._totalTasks = 0;
     this._batchCount = 0;
     this._totalBatchMs = 0;
     this._terminated = false;
+    this._localNavGraph = null;
     this._slots = [];
     this._coldStart = null;
     this._recent = []; // last RECENT_BATCHES batch timing records
@@ -236,7 +236,7 @@ export class SimWorkerPool {
         for (const entry of replay) {
           Promise.resolve().then(() => {
             const t0 = nowMs();
-            const result = runKernelLocally(entry.task, entry.payload);
+            const result = runKernelLocally(entry.task, entry.payload, this);
             const elapsed = nowMs() - t0;
             this._recordSlotCompletion(slot, elapsed);
             const timing = { inMs: 0, computeMs: elapsed, replyWaitMs: 0 };
@@ -354,7 +354,7 @@ export class SimWorkerPool {
     slot.inFlight += 1;
     return Promise.resolve().then(() => {
       try {
-        const result = runKernelLocally(task, payload);
+        const result = runKernelLocally(task, payload, this);
         const elapsed = nowMs() - startMs;
         slot.inFlight = Math.max(0, slot.inFlight - 1);
         this._recordSlotCompletion(slot, elapsed);
@@ -410,7 +410,9 @@ export class SimWorkerPool {
     const tiles = W * H;
     const t0 = nowMs();
     const decision = this.isReady()
-      ? shouldOffloadBatch('environment_band', tiles, this.workerCount)
+      ? (this._adaptiveThreshold
+        ? shouldOffloadBatch('environment_band', tiles, this.workerCount)
+        : { offload: true, effectiveWorkers: this.workerCount, reason: 'explicit_factory' })
       : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
 
     if (!decision.offload) {
@@ -475,7 +477,9 @@ export class SimWorkerPool {
     }
     const t0 = nowMs();
     const decision = this.isReady()
-      ? shouldOffloadBatch('route_batch', requests.length, this.workerCount)
+      ? (this._adaptiveThreshold
+        ? shouldOffloadBatch('route_batch', requests.length, this.workerCount)
+        : { offload: true, effectiveWorkers: this.workerCount, reason: 'explicit_factory' })
       : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
 
     if (!decision.offload) {
@@ -740,8 +744,16 @@ export class SimWorkerPool {
    */
   terminate() {
     this._terminated = true;
+    this._localNavGraph = null;
     this._teardownSlots(new Error('SimWorkerPool terminated'));
     this._slots = [];
+  }
+
+  /**
+   * Alias for `terminate()` clearing `_localNavGraph` and releasing all worker slots.
+   */
+  destroy() {
+    this.terminate();
   }
 }
 

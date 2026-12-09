@@ -137,5 +137,13 @@ export function setBar(b, frac, color) {
   const fill = /** @type {HTMLElement} */ (b.firstChild);
   const w = Math.max(0, Math.min(1, frac || 0)) * 100 + '%';
   if (fill.style.width !== w) fill.style.width = w;
-  if (color && fill.style.background !== color) fill.style.background = color;
+  if (color) {
+    if (typeof fill.style.setProperty === 'function') {
+      if (fill.style.getPropertyValue?.('--bar-color') !== color) {
+        fill.style.setProperty('--bar-color', color);
+      }
+    } else {
+      fill.style['--bar-color'] = color;
+    }
+  }
 }

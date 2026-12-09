@@ -13,7 +13,20 @@ import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transpo
 import { drawNetTile } from './net/drawTile.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { buildBands, drawChunkBands } from './paintBands.js';
-import { onGroundStyleChange, resetGroundVertexCache } from './svg/infrastructure/groundSvg.js';
+import {
+  onGroundStyleChange,
+  resetGroundVertexCache,
+  getWinterBlend,
+  setWinterBlend,
+  onWinterBlendChange,
+  computeWinterBlend,
+  normalizeWinterBlend,
+  getSeason,
+  setSeason,
+  onSeasonChange,
+  computeSeason,
+  normalizeSeason,
+} from './svg/infrastructure/groundSvg.js';
 
 /**
  * Draw a chunk canvas inside a rectangular clip. Measured in the renderer (draw-bench.log): the same
@@ -108,8 +121,67 @@ export class GroundCache {
     this.map = null;
     /** @type {Map<number, any>} in-progress chunk builds (tile-sliced), keyed by chunk index */
     this.jobs = new Map();
+    /** @type {number|null} Optional per-cache override for discrete winter blend (0 | 0.45 | 0.85); null tracks global tier. */
+    this.winterBlend = null;
+    /** @type {string|null} Optional per-cache override for active season; null tracks global season. */
+    this.season = null;
     // ground art style switch (svg/groundSvg.js: vector/classic): repaint every cached chunk
-    onGroundStyleChange(() => this.invalidate());
+    this._unsubGroundStyle = onGroundStyleChange(() => this.invalidate());
+    // discrete temperate winter snow tier switch (0 | 0.45 | 0.85): repaint cached chunks on transition only
+    this._unsubWinterBlend = onWinterBlendChange(() => this.invalidate());
+    // 4-season palette switch: repaint cached chunks on season transition
+    this._unsubSeason = onSeasonChange(() => this.invalidate());
+  }
+
+  /** Unsubscribe global style/winter/season listeners and release all cached canvases. */
+  dispose() {
+    if (this._unsubGroundStyle) { this._unsubGroundStyle(); this._unsubGroundStyle = null; }
+    if (this._unsubWinterBlend) { this._unsubWinterBlend(); this._unsubWinterBlend = null; }
+    if (this._unsubSeason) { this._unsubSeason(); this._unsubSeason = null; }
+    this.releaseAll();
+  }
+
+  /** Resolve active discrete winter blend tier (0 | 0.45 | 0.85). */
+  activeWinterBlend() {
+    return this.winterBlend !== null && this.winterBlend !== undefined
+      ? this.winterBlend
+      : getWinterBlend();
+  }
+
+  /** Set discrete winter blend tier for this cache (0 | 0.45 | 0.85, or null to track global). */
+  setWinterBlend(v) {
+    const next = (v === null || v === undefined) ? null : normalizeWinterBlend(v);
+    if (this.winterBlend === next) return false;
+    this.winterBlend = next;
+    this.invalidate();
+    return true;
+  }
+
+  /** Resolve active season ('spring' | 'summer' | 'autumn' | 'winter'). */
+  activeSeason() {
+    return this.season !== null && this.season !== undefined
+      ? this.season
+      : getSeason();
+  }
+
+  /** Set active season for this cache (or null to track global). */
+  setSeason(s) {
+    const next = (s === null || s === undefined) ? null : normalizeSeason(s);
+    if (this.season === next) return false;
+    this.season = next;
+    this.invalidate();
+    return true;
+  }
+
+  /** Sync discrete winter blend and 4-season palette from game state (returns 0 | 0.45 | 0.85). */
+  syncWinter(state) {
+    const next = computeWinterBlend(state);
+    this.setWinterBlend(next);
+    setWinterBlend(next);
+    const nextSeason = computeSeason(state);
+    this.setSeason(nextSeason);
+    setSeason(nextSeason);
+    return next;
   }
 
   /** Release every canvas and bind to a map. */
@@ -202,8 +274,8 @@ export class GroundCache {
     const x1 = Math.min(W, (cx + 1) * CHUNK), y1 = Math.min(H, (cy + 1) * CHUNK);
     // chunk tile rect plus a 1-tile halo on every side (clamped): staircase/shore/cliff drawing reads all four
     // neighbours (transport.js isStaircaseCorner reads x+1/y+1), so east/south must be hashed too
-    const hx0 = Math.max(0, cx0 - 1), hy0 = Math.max(0, cy0 - 1);
-    const hx1 = Math.min(W - 1, x1), hy1 = Math.min(H - 1, y1); // x1/y1 are exclusive ends: include the east/south neighbour
+    const hx0 = Math.max(0, cx0 - 2), hy0 = Math.max(0, cy0 - 2);
+    const hx1 = Math.min(W - 1, x1 + 1), hy1 = Math.min(H - 1, y1 + 1); // 2-tile halo for 2-tile land-distance water tint & neighbour edges
     for (let y = hy0; y <= hy1; y++) {
       for (let x = hx0; x <= hx1; x++) {
         const t = m.tiles[y * W + x];
@@ -240,6 +312,10 @@ export class GroundCache {
     for (let yy = cy0; yy <= hyMax; yy++) {
       for (let xx = cx0; xx <= hxMax; xx++) h = (Math.imul(h, 31) + Math.round(hd[yy * cw + xx] * 64)) | 0;
     }
+    const wbTier = Math.round(this.activeWinterBlend() * 100);
+    h = (Math.imul(h, 31) + wbTier * 65537) | 0;
+    const sHash = strHash(String(this.activeSeason() || 'summer'));
+    h = (Math.imul(h, 31) + sHash * 131071) | 0;
     return h;
   }
 
@@ -311,7 +387,7 @@ export class GroundCache {
       const tile = m.tiles[y * m.width + x];
       const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
       const c = this.heights.tileCorners(x, y);
-      drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights);
+      drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights, this.activeWinterBlend());
       drawTransport(ctx, tile, sx, sy, c, m, x, y);
       if (tile.tram) drawTramOverlay(ctx, tile, sx, sy, c);
     }

@@ -1,6 +1,7 @@
 /**
  * Status bar: interactive Date (pause/play toggle with live status dot), Money & Loan (Finances),
- * Company Value (Graphs), latest news ticker (click jumps to its location), and Active Mode pill
+ * Hard Currency (Republic / Customs mode), Company Value (Graphs), latest news ticker
+ * (click jumps to its location), and Active Mode pill
  * (shows current tool + mode; clicks open/unshade the builder or switch back to Inspect).
  */
 import { newsLevel, loadNewsPrefs } from './newsPrefs.js';
@@ -10,10 +11,12 @@ import { newsCategoryOf } from '../simulation/news.js';
 import { localizeMoneyText } from './newsMoney.js';
 import { currentCurrency } from './units.js';
 import { el, setText } from './dom.js';
-import { money, date } from './format.js';
+import { money, date, num } from './format.js';
 import { calculateCompanyValue } from '../simulation/loco/company.js';
+import { companyById } from '../simulation/owner.js';
 import { getSetting } from '../simulation/settings.js';
 import { calendarDateOf } from '../simulation/calendarClock.js';
+import { HARD_CURRENCY_DEBT_LIMIT } from '../simulation/stateBudget.js';
 
 const MODE_LABELS = {
   bridge: 'Bridge',
@@ -69,12 +72,16 @@ function openOrUnshade(app, winId) {
  * @param {any} state
  * @returns {number}
  */
-export function companyValue(state) {
-  const c = state.company;
+export function companyValue(state, localCompanyId = null) {
+  const c = companyById(state, localCompanyId ?? null) || state.company;
   if (!c || typeof c.money !== 'number') return (c && c.companyValue) || 0;
-  const cv = calculateCompanyValue(c, state.vehicles.filter((v) => v.ownerId == null));
+  const ownedVehicles = localCompanyId == null
+    ? state.vehicles.filter((v) => v.ownerId == null)
+    : state.vehicles.filter((v) => v.ownerId === localCompanyId);
+  const cv = calculateCompanyValue(c, ownedVehicles);
   // shares are added before the >= 0 clamp, so a negative company with shares shows its true total
-  return Math.max(0, (cv.rawValue ?? 0) + sharesValue(state));
+  const shares = localCompanyId == null ? sharesValue(state) : 0;
+  return Math.max(0, (cv.rawValue ?? 0) + shares);
 }
 
 /**
@@ -86,9 +93,14 @@ export function createStatusbar(root, app) {
   const pauseDotEl = el('span.sb-pause-dot', { 'aria-hidden': 'true', text: '●' });
   const dateEl = el('span.sb-value.mono');
   const moneyEl = el('span.sb-value.mono');
+  const hardCurrencyEl = el('span.sb-value.mono');
   const loanEl = el('span.sb-value.mono');
   const valueEl = el('span.sb-value.mono');
-  const newsEl = el('button.sb-news', { type: 'button', title: 'Latest news (click to jump to location)' });
+  const newsEl = el('button.sb-news', {
+    type: 'button',
+    title: 'Latest news (click to jump to location)',
+    'aria-label': 'Latest news (none yet — click to open news log)',
+  });
   const modeEl = el('button.sb-mode', {
     type: 'button',
     'data-sb': 'mode',
@@ -127,6 +139,12 @@ export function createStatusbar(root, app) {
     onClick: () => app.open('finances'),
   });
 
+  const hardCurrencyDivider = el('div.metric-divider');
+  const hardCurrencyBtn = makeBtn('hardCurrency', 'Hard', hardCurrencyEl, {
+    title: 'Hard currency balance — click to open Customs & Trade',
+    onClick: () => app.open('trade'),
+  });
+
   const loanBtn = makeBtn('loan', 'Loan', loanEl, {
     cls: 'sb-optional',
     title: 'Current loan — click to open Finances',
@@ -154,6 +172,8 @@ export function createStatusbar(root, app) {
   root.appendChild(dateBtn);
   root.appendChild(el('div.metric-divider'));
   root.appendChild(moneyBtn);
+  root.appendChild(hardCurrencyDivider);
+  root.appendChild(hardCurrencyBtn);
   root.appendChild(el('div.metric-divider'));
   root.appendChild(loanBtn);
   root.appendChild(el('div.metric-divider.sb-optional'));
@@ -189,10 +209,24 @@ export function createStatusbar(root, app) {
       dateBtn.setAttribute('aria-label', dateTip);
     }
 
-    setText(moneyEl, getSetting(s, 'infiniteMoney') === true ? '∞' : money(s.company.money));
-    moneyEl.classList.toggle('neg', s.company.money < 0);
-    setText(loanEl, money(s.company.loan));
-    setText(valueEl, money(companyValue(s)));
+    const co = companyById(s, app.localCompanyId ?? null) || s.company;
+    setText(moneyEl, getSetting(s, 'infiniteMoney') === true ? '∞' : money(co.money));
+    moneyEl.classList.toggle('neg', co.money < 0);
+
+    const showHardCurrency = getSetting(s, 'republicMode') === true
+      || getSetting(s, 'customs') === true
+      || Boolean(s.customs && typeof s.customs.hardCurrency === 'number');
+    hardCurrencyBtn.style.display = showHardCurrency ? '' : 'none';
+    hardCurrencyDivider.style.display = showHardCurrency ? '' : 'none';
+    if (showHardCurrency) {
+      const hc = Math.max(0, Math.round(Number(s.customs?.hardCurrency) || 0));
+      setText(hardCurrencyEl, `${num(hc)} HC`);
+      const hardDebt = Number(s.stateBudget?.hardDebt) || 0;
+      hardCurrencyEl.classList.toggle('neg', Boolean(s.stateBudget?.hardBankrupt) || hardDebt > HARD_CURRENCY_DEBT_LIMIT);
+    }
+
+    setText(loanEl, money(co.loan));
+    setText(valueEl, money(companyValue(s, app.localCompanyId ?? null)));
 
     // Active tool / mode pill
     const tool = app.tool || null;
@@ -200,6 +234,7 @@ export function createStatusbar(root, app) {
     const isInspect = !tool || tool.id === 'query';
     setText(modeEl, modeLabel);
     modeEl.classList.toggle('is-inspect', isInspect);
+    modeEl.setAttribute('data-tool', tool?.id || 'query');
     const modeTip = tool?.id === 'road'
       ? `${modeLabel} — click to open Road Builder`
       : (tool?.id === 'rail'
@@ -223,10 +258,18 @@ export function createStatusbar(root, app) {
       shownNews = latest;
       newsEl.textContent = '';
       if (latest) {
+        const kind = latest.kind || 'info';
+        newsEl.setAttribute('data-kind', kind);
+        newsEl.appendChild(el('span.sb-news-dot', { 'aria-hidden': 'true' }));
         newsEl.appendChild(el('span.sb-news-date.mono', { text: latest.dateStr || '' }));
         const text = localizeMoneyText(latest.text, currentCurrency());
-        newsEl.appendChild(el('span.sb-news-text.' + (latest.kind || 'info'), { text }));
+        newsEl.appendChild(el('span.sb-news-text.' + kind, { text }));
+        newsEl.setAttribute('aria-label', `Latest news: ${latest.dateStr ? latest.dateStr + ': ' : ''}${text}`);
         if (newsSeen) announce(`News: ${latest.dateStr ? latest.dateStr + ': ' : ''}${text}`);
+      } else {
+        if (typeof newsEl.removeAttribute === 'function') newsEl.removeAttribute('data-kind');
+        else newsEl.setAttribute('data-kind', '');
+        newsEl.setAttribute('aria-label', 'Latest news (none yet — click to open news log)');
       }
       newsSeen = true;
     }

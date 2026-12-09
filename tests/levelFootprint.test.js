@@ -92,11 +92,11 @@ describe('rail station levelGround', () => {
 });
 
 describe('city building slope', () => {
-  test('refused on a steep footprint, placed with levelGround', () => {
+  test('refused on a steep footprint, placed with levelGround', async () => {
     const g = hilly();
     const m = g.state.map;
     // cottage 1x1 may be too small to slope; use a 2-tile+ building
-    const { CITY_BUILDINGS } = require('../js/config/cityBuildings.js');
+    const { CITY_BUILDINGS } = await import('../js/config/cityBuildings.js');
     const spec = CITY_BUILDINGS.find((b) => (b.w || 1) * (b.h || 1) >= 4 && b.requiresRoadAccess === false) || CITY_BUILDINGS.find((b) => (b.w || 1) * (b.h || 1) >= 4);
     const x = 30, y = 22;
     const w = spec.w || 1, h = spec.h || 1;

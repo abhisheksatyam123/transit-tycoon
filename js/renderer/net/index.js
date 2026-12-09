@@ -166,6 +166,7 @@ function build(map, kind) {
     const crossing = (t.road | 0) && (t.rail | 0) && (kind === 'rail' || !t.tunnel);
     if (deg !== 2 || t.building || crossing || (kind === 'rail' && t.tunnel)) isNode[i] = 1; // water = bridge: drawn by the net
     else if (kind === 'road' && laneStep(T, W, i, m)) isNode[i] = 1; // lane change: the wider tile hosts the taper
+    else if (kind === 'rail' && trkStep(T, W, i, m)) isNode[i] = 1; // track type transition (plain / monorail / maglev)
   }
   // through junctions (road): a junction on a stored Circle / Curve ring (two of its arms lead to tiles of one shape)
   // stays a graph node, but the ring is drawn on its ellipse straight across the tile and the joining roads run
@@ -255,7 +256,8 @@ function build(map, kind) {
       || (kind === 'road' && shapedPts(raw, steps, walked, start, end, loop, fs, fe, fit))
       || smoothPath(raw, { ...fit, loop, tiles, steps, freeStart: fs, freeEnd: fe });
     if (spurA || spurB) pts = spurPts(pts, start, end, d0, lastD, spurA, spurB, thrG, map, carriageHalfWidth(fit.lanes));
-    const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first));
+    const trk = kind === 'rail' ? (first.trk | 0) : 0;
+    const e = finish(pts, tiles, loop ? -1 : start, loop ? -1 : end, first.avenue | 0, visualLanes(first), trk);
     if (fs) e.freeA = true; // ribbon ends inside tile a (round cap)
     if (fe) e.freeB = true;
     const ei = edges.length;
@@ -385,11 +387,27 @@ function laneStep(T, W, i, m) {
   return false;
 }
 
-function finish(pts, tiles, a, b, cls, lanes) {
+/**
+ * Track type transition at a degree-2 rail tile: true when a connected rail neighbour (bit m, tile i)
+ * has a different `tile.trk` (plain 0 vs Monorail 2 vs Maglev 3), so plain rail and high-speed viaduct
+ * edges never merge into the same curve.
+ */
+function trkStep(T, W, i, m) {
+  const own = T[i].trk | 0;
+  const x = i % W, y = (i / W) | 0;
+  for (let d = 0; d < 4; d++) {
+    if (!(m & BIT[d])) continue;
+    const j = (y + DY[d]) * W + x + DX[d];
+    if ((T[j].trk | 0) !== own) return true;
+  }
+  return false;
+}
+
+function finish(pts, tiles, a, b, cls, lanes, trk = 0) {
   const P = Float32Array.from(pts);
   const len = new Float32Array(P.length / 2);
   for (let k = 1; k < len.length; k++) len[k] = len[k - 1] + Math.hypot(P[2 * k] - P[2 * k - 2], P[2 * k + 1] - P[2 * k - 1]);
-  return { pts: P, len, tiles: Int32Array.from(tiles), a, b, cls, lanes };
+  return { pts: P, len, tiles: Int32Array.from(tiles), a, b, cls, lanes, trk };
 }
 
 function indexEdge(e, ei, byTile, W, H) {

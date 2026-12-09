@@ -8,13 +8,18 @@
 import { BUILDING_RECIPES, SUPPLY_RESOURCE_BY_ID } from '../config/supplyChain.js';
 import { getCityEventMultipliers } from './cityEvents.js';
 import { creditCompany } from './economy.js';
-import { workforceEnabled, recomputeWorkforce, staffingRatio } from './workforce.js';
+import { companyById } from './owner.js';
+import { workforceEnabled, recomputeWorkforce, staffingRatio, hasPoweredAutomationHubNear } from './workforce.js';
 import { publicServicesEnabled, DAMAGED_OUTPUT_RATIO } from './publicServices.js';
 import { getSetting } from './settings.js';
 import { powerGridEnabled, powerRatio, recomputePowerGrid } from './powerGrid.js';
 import { waterEnabled, waterRatio, recomputeWaterNetwork } from './waterNetwork.js';
+import { recomputeHeatingNetwork } from './heatingNetwork.js';
+import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { POWER_BUILDING_BY_ID, WATER_BUILDING_BY_ID } from '../config/supplyBuildings.js';
+import { getTechBonuses } from './techTree.js';
 import { customsEnabled, settleBuildingExport } from './customs.js';
+import { STORAGE_CAP, freeStorageRoom, tickFactoryConnections } from './storage.js';
 
 /** Number of simulation ticks between production cycles (1 game day = 24 ticks). */
 export const SUPPLY_CYCLE_TICKS = 24;
@@ -56,8 +61,13 @@ export function ensureSupplyChain(state) {
   return sc;
 }
 
+/** Round to 3 decimal places to prevent floating-point drift in deterministic quantities. */
+function round3(x) {
+  return Math.round(x * 1000) / 1000;
+}
+
 /** Maximum quantity of any single resource a building can hold when physical resources are on. */
-export const STORAGE_CAP = 100;
+export { STORAGE_CAP };
 
 /** True when Workers & Resources style physical per-building storage is enabled. */
 export function physicalResourcesEnabled(state) {
@@ -85,11 +95,14 @@ export function creditBuildingStorage(state, building, resId, qty) {
   if (!building || !resId) return 0;
   const add = Number(qty);
   if (!Number.isFinite(add) || add <= 0) return 0;
+  const room = freeStorageRoom(building, resId, state);
+  if (!(room > 0)) return 0;
   const storage = ensureBuildingStorage(building);
   const prev = storage[resId] || 0;
-  const next = Math.min(STORAGE_CAP, prev + add);
-  storage[resId] = next;
-  return next - prev;
+  const delta = Math.min(room, round3(add));
+  if (!(delta > 0)) return 0;
+  storage[resId] = round3(prev + delta);
+  return round3(storage[resId] - prev);
 }
 
 /**
@@ -111,7 +124,7 @@ export function recomputeStockpileAggregate(state) {
     for (let k = 0; k < keys.length; k++) {
       const qty = b.storage[keys[k]];
       if (typeof qty !== 'number' || !(qty > 0)) continue;
-      totals[keys[k]] = (totals[keys[k]] || 0) + qty;
+      totals[keys[k]] = round3((totals[keys[k]] || 0) + qty);
     }
   }
   sc.stockpile = totals;
@@ -256,11 +269,12 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
 
   const usePower = powerGridEnabled(state);
   const useWater = waterEnabled(state);
+  const useRepublic = getSetting(state, 'republicMode') === true;
 
   // Keep untouched games (no recipe buildings and no prior supplyChain) completely clean.
   // With the power grid or water network on the network still has to be recomputed (it may have
   // consumers only).
-  if (active.length === 0 && !state.supplyChain && !force && !usePower && !useWater) {
+  if (active.length === 0 && !state.supplyChain && !force && !usePower && !useWater && !useRepublic) {
     return { ran: false, produced: {}, consumed: {}, shortages: [], dailyRevenue: 0 };
   }
 
@@ -271,6 +285,8 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
   if (usePower) recomputePowerGrid(state);
   // R10: the same one-cycle-lag recompute for water (pump/plant lastRan from the previous cycle).
   if (useWater) recomputeWaterNetwork(state);
+  // Wave 20 Track C1: district heating network recompute right after water network in Republic Mode.
+  if (useRepublic) recomputeHeatingNetwork(state);
   sc.dailyIn = {};
   sc.dailyOut = {};
   sc.shortages = [];
@@ -287,6 +303,12 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
   const eventOutputMul = getCityEventMultipliers(state).factoryOutputMul;
   const useWorkforce = workforceEnabled(state);
   const useStorage = physicalResourcesEnabled(state);
+  const rawProdFactor = useRepublic && state.citizenNeeds && typeof state.citizenNeeds.productivityFactor === 'number' && Number.isFinite(state.citizenNeeds.productivityFactor)
+    ? state.citizenNeeds.productivityFactor
+    : 1.0;
+  const citizenProductivityFactor = useRepublic
+    ? Math.max(0.55, Math.min(1.15, rawProdFactor))
+    : 1.0;
   // R12: when customs is on, export revenue is settled at a customs house instead of flat.
   const useCustoms = customsEnabled(state);
   if (useWorkforce && !state.workforce) recomputeWorkforce(state); // first cycle of a game: no month-end yet
@@ -300,31 +322,45 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
     // R10: water buildings (pump, sewage plant) record the same flag for the water recompute.
     const isWaterBuilding = useWater && !!WATER_BUILDING_BY_ID[building.buildingId];
     if (isWaterBuilding) building.lastRan = false;
+    // Wave 20 Track C1: heating_plant & coal_power_plant record lastRan in Republic Mode for heatingNetwork recompute.
+    const isHeatingBuilding = useRepublic && (building.buildingId === 'heating_plant' || building.buildingId === 'coal_power_plant');
+    if (isHeatingBuilding) building.lastRan = false;
+    if ('bottleneck' in building) delete building.bottleneck;
     const inputs = recipe.inputs || {};
     const inputKeys = Object.keys(inputs);
 
-    // Check input availability
+    // Check input availability (supports proportional partial execution when all inputs > 0)
     const missing = [];
     const deficits = {};
+    let minInputRatio = 1;
     for (let k = 0; k < inputKeys.length; k++) {
       const resId = inputKeys[k];
       const needed = inputs[resId];
+      if (!(needed > 0)) continue;
       const available = useStorage
         ? (ensureBuildingStorage(building)[resId] || 0)
         : (sc.stockpile[resId] || 0);
-      if (available < needed) {
+      if (available <= 0) {
         missing.push(resId);
-        deficits[resId] = needed - available;
+        deficits[resId] = needed;
+        minInputRatio = 0;
+      } else if (available < needed) {
+        minInputRatio = Math.min(minInputRatio, available / needed);
       }
     }
 
-    if (missing.length > 0) {
-      sc.shortages.push({
-        buildingId: building.buildingId,
-        id: building.id != null ? building.id : null,
-        missing,
-        deficits,
-      });
+    if (missing.length > 0 || minInputRatio <= 0) {
+      const isHandledSewageSink = building.buildingId === 'sewage_plant'
+        && useWater
+        && (useRepublic || !(building.storage && Object.prototype.hasOwnProperty.call(building.storage, 'sewage')));
+      if (!isHandledSewageSink) {
+        sc.shortages.push({
+          buildingId: building.buildingId,
+          id: building.id != null ? building.id : null,
+          missing,
+          deficits,
+        });
+      }
       continue;
     }
 
@@ -345,9 +381,12 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
 
     // Power grid (opt-in): production ratio = workforce ratio * power ratio. A consumer outside
     // every powered substation produces nothing; a brown-out scales the output.
+    // Cold-start floor (0.25) on coal_mine and water_pump prevents permanent power/coal deadlock.
     if (usePower && !POWER_BUILDING_BY_ID[building.buildingId]) {
       const powerShare = powerRatio(state, building.id);
-      if (powerShare <= 0) {
+      if (building.buildingId === 'coal_mine' || building.buildingId === 'water_pump') {
+        ratio *= Math.max(0.25, powerShare);
+      } else if (powerShare <= 0) {
         sc.shortages.push({
           buildingId: building.buildingId,
           id: building.id != null ? building.id : null,
@@ -356,16 +395,21 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
           reason: 'no power',
         });
         continue;
+      } else {
+        ratio *= powerShare;
       }
-      ratio *= powerShare;
     }
 
     // Water network (opt-in): production ratio = workforce x power x water. A consumer outside
     // every tower radius (or on a network with no running pump) produces nothing; a shortage
     // scales the output. Water buildings themselves are not consumers.
+    // Power generators (e.g. coal_power_plant) are exempt from hard water shutdown so a cold-start
+    // plant can bootstrap at 50% efficiency, power the water pump, and restore full water supply.
     if (useWater && !WATER_BUILDING_BY_ID[building.buildingId]) {
       const waterShare = waterRatio(state, building.id);
-      if (waterShare <= 0) {
+      if (POWER_BUILDING_BY_ID[building.buildingId]) {
+        ratio *= Math.max(0.5, waterShare);
+      } else if (waterShare <= 0) {
         sc.shortages.push({
           buildingId: building.buildingId,
           id: building.id != null ? building.id : null,
@@ -374,71 +418,135 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
           reason: 'no water',
         });
         continue;
+      } else {
+        ratio *= waterShare;
       }
-      ratio *= waterShare;
     }
 
     // R8 public services (opt-in): a building hit by an uncovered fire runs at half rate until a
     // fire station covers it again (publicServices.js clears `damaged` on repair).
     if (publicServicesEnabled(state) && building.damaged === true) ratio *= DAMAGED_OUTPUT_RATIO;
 
+    // Clamp execution ratio to available input share so partial stocks execute proportionally.
+    if (minInputRatio < ratio) ratio = minInputRatio;
+
+    // Deposit-richness scaling for Tier-1 extractors (clamped to 0.2..1.0).
+    if (
+      recipe.tier === 1 &&
+      (recipe.sector === 'mining' || recipe.sector === 'farm') &&
+      typeof building.depositRichness === 'number' &&
+      Number.isFinite(building.depositRichness)
+    ) {
+      ratio *= Math.max(0.2, Math.min(1.0, building.depositRichness / 100));
+    }
+
+    // Wave 17B (Republic Mode): citizen happiness/health productivity factor scales factory output.
+    if (useRepublic && citizenProductivityFactor !== 1) {
+      ratio *= citizenProductivityFactor;
+    }
+
     const outputs = recipe.outputs || {};
     const outputKeys = Object.keys(outputs);
+    const spec = CITY_BUILDING_BY_ID[building.buildingId];
+    const isIndustrialOrLogistics = !!(spec && (spec.category === 'industrial' || spec.industryKind === 'logistics'));
+    const autoBoost = isIndustrialOrLogistics && hasPoweredAutomationHubNear(state, building) ? 0.25 : 0;
+    const buildingBonuses = building.ownerId != null
+      ? getTechBonuses(state, building.ownerId)
+      : (bonuses && (typeof bonuses.miningMult === 'number' || typeof bonuses.factoryMult === 'number' || typeof bonuses.farmMult === 'number')
+        ? bonuses
+        : getTechBonuses(state, null));
+    const mult = resolveMultiplier(recipe, buildingBonuses) + autoBoost;
 
-    // Physical resources: a building whose output store is full does not run at all
-    // (it must not eat inputs it cannot turn into stored goods). Water and power nodes are
-    // flow devices: their rated network output does not depend on a local stock, so a full
-    // buffer must not switch them off (a pump with a full tank still supplies the network).
+    // Output-storage backpressure: a non-flow building whose output store is full pauses
+    // (effective ratio = 0, zero inputs consumed) and records 'storage_full'. If output storage
+    // has partial headroom (< plannedOutput), clamp ratio to headroom / plannedOutput so inputs
+    // and outputs stay balanced and never overflow or discard produced goods. Water and power
+    // nodes are flow devices: their rated network output does not depend on a local stock.
     const flowNode = !!WATER_BUILDING_BY_ID[building.buildingId] || !!POWER_BUILDING_BY_ID[building.buildingId];
-    if (useStorage && !flowNode) {
-      const storage = ensureBuildingStorage(building);
+    const headrooms = {};
+    if (!flowNode && outputKeys.length > 0) {
+      if (useStorage) ensureBuildingStorage(building);
       let full = false;
+      let backpressureScale = 1;
+      let totalPlannedOutput = 0;
+      let sharedHeadroom = Infinity;
       for (let k = 0; k < outputKeys.length; k++) {
-        if ((storage[outputKeys[k]] || 0) >= STORAGE_CAP) { full = true; break; }
+        const resId = outputKeys[k];
+        const headroom = useStorage
+          ? freeStorageRoom(building, resId, state)
+          : Math.max(0, round3(MAX_STOCKPILE - (sc.stockpile[resId] || 0)));
+        headrooms[resId] = headroom;
+        if (headroom < sharedHeadroom) sharedHeadroom = headroom;
+        if (headroom <= 0) {
+          full = true;
+          break;
+        }
+        const baseQty = outputs[resId];
+        const plannedOutput = Math.max(1, Math.round(baseQty * mult * eventOutputMul * ratio));
+        totalPlannedOutput += plannedOutput;
+        if (headroom < plannedOutput) {
+          backpressureScale = Math.min(backpressureScale, headroom / plannedOutput);
+        }
+      }
+      if (!full && useStorage && useRepublic && outputKeys.length > 1 && totalPlannedOutput > sharedHeadroom) {
+        backpressureScale = Math.min(backpressureScale, sharedHeadroom / totalPlannedOutput);
       }
       if (full) {
+        building.bottleneck = 'storage_full';
         sc.shortages.push({
           buildingId: building.buildingId,
           id: building.id != null ? building.id : null,
           missing: [],
           deficits: {},
           reason: 'storage full',
+          bottleneck: 'storage_full',
         });
         continue;
       }
+      if (backpressureScale < 1) {
+        ratio *= backpressureScale;
+      }
     }
 
-    // Consume inputs from the building's own storage (physical resources) or the global stockpile
+    // Consume inputs strictly proportional to the effective execution ratio
     for (let k = 0; k < inputKeys.length; k++) {
       const resId = inputKeys[k];
-      const needed = inputs[resId];
+      const needed = round3(inputs[resId] * ratio);
+      if (!(needed > 0)) continue;
       if (useStorage) {
         const storage = ensureBuildingStorage(building);
-        storage[resId] = Math.max(0, (storage[resId] || 0) - needed);
+        const avail = storage[resId] || 0;
+        const consumed = Math.min(avail, needed);
+        storage[resId] = round3(Math.max(0, avail - consumed));
+        sc.dailyOut[resId] = round3((sc.dailyOut[resId] || 0) + consumed);
       } else {
-        sc.stockpile[resId] = Math.max(0, (sc.stockpile[resId] || 0) - needed);
+        const avail = sc.stockpile[resId] || 0;
+        const consumed = Math.min(avail, needed);
+        sc.stockpile[resId] = round3(Math.max(0, avail - consumed));
+        sc.dailyOut[resId] = round3((sc.dailyOut[resId] || 0) + consumed);
       }
-      sc.dailyOut[resId] = (sc.dailyOut[resId] || 0) + needed;
     }
 
     // Produce scaled outputs (global stockpile capped at MAX_STOCKPILE, or the building's own storage)
-    const mult = resolveMultiplier(recipe, bonuses);
     // R12: the primary output is what a customs house exports; its produced qty is the exported volume.
     const exportResId = outputKeys.length > 0 ? outputKeys[0] : null;
     let exportQty = 0;
     for (let k = 0; k < outputKeys.length; k++) {
       const resId = outputKeys[k];
       const baseQty = outputs[resId];
-      const producedQty = Math.max(1, Math.round(baseQty * mult * eventOutputMul * ratio));
+      let producedQty = Math.max(1, Math.round(baseQty * mult * eventOutputMul * ratio));
+      if (!flowNode && typeof headrooms[resId] === 'number') {
+        producedQty = Math.min(headrooms[resId], producedQty);
+      }
       if (k === 0) exportQty = producedQty;
       if (useStorage) {
         creditBuildingStorage(state, building, resId, producedQty);
       } else {
         const prev = sc.stockpile[resId] || 0;
-        sc.stockpile[resId] = Math.min(MAX_STOCKPILE, prev + producedQty);
+        sc.stockpile[resId] = Math.min(MAX_STOCKPILE, round3(prev + producedQty));
       }
-      sc.dailyIn[resId] = (sc.dailyIn[resId] || 0) + producedQty;
-      sc.totalProduced[resId] = (sc.totalProduced[resId] || 0) + producedQty;
+      sc.dailyIn[resId] = round3((sc.dailyIn[resId] || 0) + producedQty);
+      sc.totalProduced[resId] = round3((sc.totalProduced[resId] || 0) + producedQty);
     }
 
     // Credit export revenue for finished / commercial-export goods. R12: with customs on, goods earn
@@ -452,7 +560,7 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
       } else {
         const rev = Math.round(recipe.exportValue * mult * ratio);
         sc.dailyRevenue += rev;
-        creditCompany(state.company, rev, 'commerce'); // through the ledger (Finances: City commerce)
+        creditCompany(companyById(state, building.ownerId ?? null) || state.company, rev, 'commerce'); // through the ledger (Finances: City commerce)
       }
     }
 
@@ -460,7 +568,15 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
     if (isPowerBuilding) building.lastRan = true;
     // R10: likewise the pump's / plant's rated capacity feeds the next water recompute.
     if (isWaterBuilding) building.lastRan = true;
+    // Wave 20 Track C1: likewise heating_plant's run status feeds the next heatingNetwork recompute.
+    if (isHeatingBuilding) building.lastRan = true;
   }
+
+  if (useRepublic) recomputeHeatingNetwork(state);
+
+  // Direct factory connections (Republic Mode + physical resources): move producer outputs
+  // into edge-adjacent matching-class storage or consuming factories.
+  if (useStorage && useRepublic) tickFactoryConnections(state);
 
   // Keep the aggregate stockpile view (Supply Chain window / HUD) fresh while physical resources are on
   if (useStorage) recomputeStockpileAggregate(state);

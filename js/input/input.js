@@ -12,7 +12,8 @@ import { findSign } from '../simulation/cmdSign.js';
 import { TRANSPARENCY_OPTIONS, TRANSPARENCY_HIDDEN, loadTransparency, setTransparency, setTransparencyValue } from '../renderer/transparency.js';
 import { getSetting } from '../simulation/settings.js';
 import { runFixedShortcut } from './fixedShortcuts.js';
-import { keyFromEvent } from '../ui/hotkeys.js';
+import { keyFromEvent, isEditableTarget } from '../ui/hotkeys.js';
+import { dismissTopToast } from '../ui/toast.js';
 
 
 const PAN_SPEED = 700; // CSS px per second
@@ -31,13 +32,14 @@ export function setupInput(app, canvas, shortcuts) {
     window.addEventListener(t, blockWhileSaving, { capture: true, passive: false });
   }
   const held = new Set();
-  let panning = false, panX = 0, panY = 0, panMoved = 0;
+  let panning = false, rightPan = false, panX = 0, panY = 0, panMoved = 0;
   let leftDown = false;
   // Set at press when a tool owned the drag; if the tool is cancelled mid-drag (Esc, right-click, setGame),
   // the matching release must not fall through to the no-tool click (inspect/open window).
   let downWithTool = false;
   let lastTile = { x: -1, y: -1 };
   let lastCtrl = false;
+  let lastPingAt = 0;
   /** @type {Map<number,{x:number,y:number}>} active touches for pinch zoom */
   const touches = new Map();
   let pinchDist = 0;
@@ -71,22 +73,42 @@ export function setupInput(app, canvas, shortcuts) {
     canvas.focus();
     const p = local(e);
     if (e.pointerType === 'touch') {
+      try { canvas.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
       touches.set(e.pointerId, p);
       if (touches.size === 2) {
         const [a, b] = Array.from(touches.values());
         pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
         if (app.tool && leftDown) app.tool.cancel();
         leftDown = false;
-        panning = true; panX = (a.x + b.x) / 2; panY = (a.y + b.y) / 2;
+        panning = true; rightPan = false; panX = (a.x + b.x) / 2; panY = (a.y + b.y) / 2; panMoved = 0;
         return;
       }
     }
-    // Right click with an active tool cancels the tool (OpenTTD convention); otherwise it pans.
-    if (e.button === 2 && app.tool) { app.setTool(null); e.preventDefault(); return; }
-    canvas.setPointerCapture(e.pointerId);
+    // Alt+Click in active multiplayer sends a quick map ping without firing or cancelling active tools.
+    if (e.button === 0 && e.altKey && !e.ctrlKey && !e.metaKey && app.mp?.isActiveGame?.()) {
+      e.preventDefault();
+      const t = app.renderer.pickTile(p.x, p.y);
+      if (inMap(t)) {
+        const now = Date.now();
+        if (now - lastPingAt >= 500) {
+          lastPingAt = now;
+          app.mp.sendMapPing(t.x, t.y, 'Look here!');
+          play('click');
+        }
+      }
+      return;
+    }
+    if (e.pointerType !== 'touch') {
+      try { canvas.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+    }
+    // Right button: drag pans seamlessly even with an active tool; a stationary right-click (panMoved < 4) cancels the tool on pointerup.
+    if (e.button === 2 && leftDown) {
+      leftDown = false;
+      if (app.tool) app.tool.cancel();
+    }
     const panButton = e.button === 1 || e.button === 2 || (e.pointerType === 'touch' && !app.tool);
     if (panButton) {
-      panning = true; panX = p.x; panY = p.y; panMoved = 0;
+      panning = true; rightPan = e.button === 2; panX = p.x; panY = p.y; panMoved = 0;
       e.preventDefault();
       return;
     }
@@ -106,9 +128,12 @@ export function setupInput(app, canvas, shortcuts) {
         const [a, b] = Array.from(touches.values());
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        const prevDist = pinchDist;
         if (pinchDist > 0) app.renderer.camera.zoomAt(d / pinchDist, cx, cy);
         pinchDist = d;
         app.renderer.camera.pan(panX - cx, panY - cy);
+        panMoved += Math.abs(panX - cx) + Math.abs(panY - cy) + Math.abs(d - prevDist);
+        app.follow(null);
         panX = cx; panY = cy;
         return;
       }
@@ -124,39 +149,68 @@ export function setupInput(app, canvas, shortcuts) {
     if (leftDown && app.tool && app.tool.drag) app.tool.drag(p); // vertical-drag tools (terraform brush)
   });
 
+  const releaseCapture = (pointerId) => {
+    try {
+      if (typeof canvas.hasPointerCapture !== 'function' || canvas.hasPointerCapture(pointerId)) {
+        canvas.releasePointerCapture?.(pointerId);
+      }
+    } catch { /* ignore */ }
+  };
+
   const release = (e) => {
+    releaseCapture(e.pointerId);
     touches.delete(e.pointerId);
     if (touches.size < 2) pinchDist = 0;
-    // fix 9: one finger of a pinch lifted -> re-anchor the pan origin on the remaining finger (no jump)
+    // fix 9: one finger of a pinch lifted -> re-anchor the pan origin on the remaining finger and keep panning active (no jump)
     if (e.pointerType === 'touch' && touches.size === 1) {
       const rem = touches.values().next().value;
       panX = rem.x; panY = rem.y;
-    }
-    const p = local(e);
-    if (panning) {
-      const wasClick = panMoved < 4 && e.pointerType === 'touch' && !app.tool;
-      panning = false;
-      if (wasClick) click(p);
+      panning = true;
       return;
     }
-    if (!leftDown) return;
-    leftDown = false;
-    const pressedWithTool = downWithTool;
-    downWithTool = false;
-    const t = app.renderer.pickTile(p.x, p.y);
-    if (app.tool) {
-      const clamped = clampTile(t);
-      // ctrl and the screen point let a station tool open its distant-join picker (ui/tools/joinPicker.js)
-      app.tool.up({ ...clamped, ctrl: !!(e.ctrlKey || e.metaKey), cx: e.clientX, cy: e.clientY, sx: p.x, sy: p.y });
-      lastTile = { x: -1, y: -1 };
-    } else if (!pressedWithTool) click(p);
+    try {
+      const p = local(e);
+      if (panning) {
+        const wasRightClickCancel = rightPan && panMoved < 4 && !!app.tool;
+        const wasClick = panMoved < 4 && e.pointerType === 'touch' && !app.tool;
+        panning = false;
+        rightPan = false;
+        if (wasRightClickCancel) {
+          app.setTool(null);
+          return;
+        }
+        if (wasClick) click(p);
+        return;
+      }
+      if (!leftDown) return;
+      leftDown = false;
+      const pressedWithTool = downWithTool;
+      downWithTool = false;
+      const t = app.renderer.pickTile(p.x, p.y);
+      if (app.tool) {
+        const clamped = clampTile(t);
+        // ctrl and the screen point let a station tool open its distant-join picker (ui/tools/joinPicker.js)
+        app.tool.up({ ...clamped, ctrl: !!(e.ctrlKey || e.metaKey), cx: e.clientX, cy: e.clientY, sx: p.x, sy: p.y });
+        lastTile = { x: -1, y: -1 };
+      } else if (!pressedWithTool) click(p);
+    } finally {
+      if (e.pointerType === 'touch' && touches.size === 0 && app.renderer?.overlay) {
+        app.renderer.overlay.hover = null;
+      }
+    }
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', (e) => {
+    releaseCapture(e.pointerId);
     touches.delete(e.pointerId);
+    if (touches.size < 2) pinchDist = 0;
     panning = false;
+    rightPan = false;
     leftDown = false;
     downWithTool = false;
+    if (e.pointerType === 'touch' && touches.size === 0 && app.renderer?.overlay) {
+      app.renderer.overlay.hover = null;
+    }
     if (app.tool) app.tool.cancel();
   });
   canvas.addEventListener('pointerleave', () => { if (!leftDown && !panning) app.renderer.overlay.hover = null; });
@@ -186,7 +240,7 @@ export function setupInput(app, canvas, shortcuts) {
 
   window.addEventListener('keydown', (e) => {
     const target = /** @type {HTMLElement} */ (e.target);
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+    if (isEditableTarget(target)) return;
     if (e.ctrlKey && e.altKey && !e.metaKey && e.key.toLowerCase() === 'c') { // hidden cheats window (OpenTTD cheat_gui)
       e.preventDefault(); app.open('cheats'); return;
     }
@@ -219,8 +273,19 @@ export function setupInput(app, canvas, shortcuts) {
     }
     const k = e.key.toLowerCase();
     if (k === 'escape') {
-      if (app.tool) app.setTool(null);
-      else if (!app.wm.closeTop()) app.selectStation(null);
+      const age6Banner = typeof document !== 'undefined' && typeof document.querySelector === 'function'
+        ? document.querySelector('.age6-unlock-banner')
+        : null;
+      if (age6Banner) {
+        if (typeof age6Banner._dismiss === 'function') age6Banner._dismiss();
+        else if (age6Banner.parentNode) age6Banner.parentNode.removeChild(age6Banner);
+      } else if (dismissTopToast(app.toasts)) {
+        // Dismissed active toast before closing windows
+      } else if (app.tool) {
+        app.setTool(null);
+      } else if (!app.wm.closeTop()) {
+        app.selectStation(null);
+      }
       e.preventDefault();
       return;
     }
@@ -254,7 +319,7 @@ export function setupInput(app, canvas, shortcuts) {
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const target = /** @type {HTMLElement} */ (e.target);
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+    if (isEditableTarget(target)) return;
     if (!tabGameFocus(target) || app.tool) return;
     e.preventDefault(); // keeps focus from leaving the game while it is held
     if (app.fastForward !== true) app.setFastForward?.(true);
@@ -267,10 +332,10 @@ export function setupInput(app, canvas, shortcuts) {
     held.clear();
     if (app.fastForward) app.setFastForward?.(false);
     // a window switch mid-drag must not leave a panning/left-down state (or a stale tool preview) behind
-    panning = false; panMoved = 0;
+    panning = false; rightPan = false; panMoved = 0;
     leftDown = false; downWithTool = false;
     touches.clear(); pinchDist = 0;
-    if (app.tool) app.setTool(null);
+    app.tool?.cancel?.();
   });
 
   return {
@@ -281,6 +346,10 @@ export function setupInput(app, canvas, shortcuts) {
       if (held.has('d') || held.has('arrowright')) dx += 1;
       if (held.has('w') || held.has('arrowup')) dy -= 1;
       if (held.has('s') || held.has('arrowdown')) dy += 1;
+      if (dx && dy) {
+        dx *= Math.SQRT1_2;
+        dy *= Math.SQRT1_2;
+      }
       if (dx || dy) app.renderer.camera.pan(dx * PAN_SPEED * dt, dy * PAN_SPEED * dt);
     },
   };

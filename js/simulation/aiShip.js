@@ -15,6 +15,7 @@ import { DIRS, ACCEPT_THRESHOLD } from './constants.js';
 import { buildDock, buildShipDepot, DOCK_RADIUS } from './cmdShip.js';
 import { buyVehicle, setOrders, startVehicle } from './cmdVehicle.js';
 import { listModels } from './queries.js';
+import { vehiclePrice, constructionTotal } from './prices.js';
 import { findShipPath, shipPassable } from './shipPath.js';
 import { getSetting } from './settings.js';
 import { tileAcceptance } from './stations.js';
@@ -49,8 +50,8 @@ export function shipRoutesOf(r) {
 }
 
 /** Cash a rival needs before a ship route: twice the estimated cost (2 docks, a depot, one ship). */
-function shipRouteBudget(ship) {
-  return 2 * (2 * SHIP_COSTS.dock + SHIP_COSTS.depot + ship.cost);
+function shipRouteBudget(state, ship) {
+  return 2 * (constructionTotal(state, 2 * SHIP_COSTS.dock + SHIP_COSTS.depot) + vehiclePrice(state, ship));
 }
 
 function centre(ind) {
@@ -171,7 +172,7 @@ export function buildShipRoute(ctx, r) {
     const { src, dst, cargo } = pair;
     const ship = shipModelFor(state, cargo, r.id);
     if (!ship) continue;
-    if (r.money < shipRouteBudget(ship)) return false;
+    if (r.money < shipRouteBudget(state, ship)) return false;
     tried++;
     const sas = dockSpots(ctx, src, centre(dst), r.id, cargo, false);
     if (!sas.length) continue;
@@ -209,7 +210,7 @@ function buildRouteNow(ctx, r, p) {
   if (!bDry.ok) return false;
   const spot = depotSpot(ctx, sa, owner); // checked before anything is built
   if (!spot) return false;
-  if (r.money < aDry.cost + bDry.cost + spot.cost) return false;
+  if (r.money < aDry.cost + bDry.cost + spot.cost + vehiclePrice(state, ship)) return false;
   const attempt = beginRivalAttempt(state, r, [{ x: sa.x, y: sa.y }, { x: sb.x, y: sb.y }, { x: spot.x, y: spot.y }]);
   const da = buildDock(ctx, sa.x, sa.y, { owner });
   const db = da.ok ? buildDock(ctx, sb.x, sb.y, { owner }) : da;
@@ -233,7 +234,7 @@ function addShip(ctx, r, route, ship) {
   const { state } = ctx;
   const depot = state.depots.find((d) => d.id === route.depot);
   if (!depot) return false;
-  const b = buyVehicle(ctx, depot.id, { modelId: ship.id }, { owner: r.id });
+  const b = buyVehicle(ctx, depot.id, { modelId: ship.id, cargoId: route.cargo }, { owner: r.id });
   if (!b.ok) return false;
   const v = b.vehicle;
   const o = setOrders(ctx, v.id, [{ stationId: route.a, full: true }, { stationId: route.b }], { owner: r.id });
@@ -255,7 +256,7 @@ export function addShips(ctx, r) {
     if (waiting < WAITING_FOR_SHIP) continue;
     if (onRoute.some((v) => v.state === 'lost')) continue;
     const ship = shipModelFor(state, route.cargo, r.id);
-    if (!ship || r.money < ship.cost * 2) continue;
+    if (!ship || r.money < vehiclePrice(state, ship) * 2) continue;
     addShip(ctx, r, route, ship);
     return;
   }

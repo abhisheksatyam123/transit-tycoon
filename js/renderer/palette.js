@@ -4,12 +4,12 @@
 
 /** Terrain base colours (top face). */
 export const TERRAIN = {
-  grass: ['#5f9a3c', '#649f3f', '#5a9338', '#6aa443'],
-  forest: ['#4c7f30', '#4a7a2e', '#4f8432', '#477629'],
+  grass: ['#5f9a3c', '#68a542', '#578f36', '#70ac47'],
+  forest: ['#497d2e', '#45762b', '#508633', '#416f27'],
   desert: ['#d8c27a', '#d3bb72', '#dcc887', '#cfb66c'],
   rock: ['#8a8a82', '#84847c', '#90908a', '#7e7e76'],
-  snow: ['#eef3f7', '#e6edf3', '#f4f7fa', '#e1e9f0'],
-  water: ['#2f6fa8', '#3274ad', '#2c6aa2', '#3579b3'],
+  snow: ['#f6f4ee', '#dce8f4', '#fbfaf6', '#cfdeed'],
+  water: ['#255d96', '#2e7aa8', '#1f4f84', '#3789b5'],
 };
 
 /** Side-face (cliff) colours by terrain: [south-facing, east-facing]. */
@@ -18,8 +18,8 @@ export const FACES = {
   forest: ['#6e5132', '#563f27'],
   desert: ['#b59a5a', '#977f48'],
   rock: ['#6c6c66', '#55554f'],
-  snow: ['#a9b4bf', '#8e99a5'],
-  water: ['#24527d', '#1d4366'],
+  snow: ['#9fb2c7', '#7f95ad'],
+  water: ['#204c7a', '#183c61'],
 };
 
 /** Minimap colours. */
@@ -29,6 +29,7 @@ export const MINIMAP = {
   vehicle: '#ffffff', viewport: '#38bdf8',
   landmark: '#f5c542', avenue: '#f59e0b', avenue2: '#fb923c',
   runway: '#f8fafc', apron: '#a8a29e',
+  utility: '#2dd4bf', rco: '#eab308', cityIndustrial: '#a855f7', viaduct: '#cbd5e1',
 };
 
 /** Fallback cargo colours (core data may supply its own `color`). */
@@ -76,7 +77,7 @@ export const OVERLAY = {
   hover: 'rgba(255,255,255,0.35)', hoverStroke: 'rgba(255,255,255,0.9)',
   valid: 'rgba(34,197,94,0.38)', validStroke: '#22c55e',
   invalid: 'rgba(239,68,68,0.38)', invalidStroke: '#ef4444',
-  catchment: 'rgba(56,189,248,0.30)', catchmentStroke: 'rgba(56,189,248,0.9)',
+  catchment: 'rgba(56, 189, 248, 0.18)', catchmentStroke: 'rgba(56,189,248,0.9)',
   catchmentEdge: 'rgba(240,252,255,0.97)', catchmentEdgeDark: 'rgba(4,14,28,0.9)',
   select: 'rgba(250,204,21,0.3)', selectStroke: '#facc15',
 };

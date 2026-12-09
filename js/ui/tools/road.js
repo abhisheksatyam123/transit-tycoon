@@ -4,6 +4,21 @@ import { getSetting } from '../../simulation/settings.js';
 import { lTiles, rectTiles } from './geometry.js';
 
 /**
+ * Starter 2-lane ground 'street' roads are exempt from staged construction (mirroring cmdTrack.js)
+ * so Day-1 road building is never deadlocked under realisticConstruction / noInstantConstruction.
+ * @param {any} opts
+ * @returns {boolean}
+ */
+function isStarterStreetRoad(opts) {
+  if (!opts) return true;
+  if (opts.bridge || opts.tunnel || opts.highway || opts.paved === true) return false;
+  const rt = opts.roadType;
+  if (rt != null && rt !== 'street') return false;
+  if (opts.lanes !== undefined && Number.isFinite(+opts.lanes) && Math.round(+opts.lanes) > 2) return false;
+  return true;
+}
+
+/**
  * @param {import('../app.js').App} app
  * @returns {import('./index.js').Tool}
  */
@@ -14,9 +29,17 @@ export function createRoadTool(app) {
     hint: () => convertMode
       ? 'Drag a rectangle to convert road to tram track. Mode: [Convert road to tram] (X toggles).'
       : 'Drag to build road. Crossing rail makes a level crossing. Circle: drag from centre. (X converts to tram).',
-    command: (g, x0, y0, x1, y1, opts) => convertMode
-      ? g.convertRoad(x0, y0, x1, y1, { ...opts, to: 'tram' })
-      : (!opts?.dryRun && getSetting(g.state, 'stagedConstruction') ? g.queueConstructionJob({ kind: opts?.bridge ? 'flyover' : opts?.tunnel ? 'tunnel' : 'road', layer: 'road', x0, y0, x1, y1, opts }) : g.buildRoad(x0, y0, x1, y1, opts)),
+    command: (g, x0, y0, x1, y1, opts) => {
+      if (convertMode) return g.convertRoad(x0, y0, x1, y1, { ...opts, to: 'tram' });
+      const isStraightGround = !opts?.bridge && !opts?.tunnel && !opts?.upgrade && (x0 === x1 || y0 === y1) && (x0 !== x1 || y0 !== y1);
+      const roadBuildOpts = isStraightGround && opts?.autoBridge === undefined ? { ...opts, autoBridge: true } : opts;
+      const exemptStarter = isStarterStreetRoad(roadBuildOpts)
+        && (getSetting(g.state, 'realisticConstruction') === true || getSetting(g.state, 'noInstantConstruction') === true);
+      if (!roadBuildOpts?.dryRun && getSetting(g.state, 'stagedConstruction') && !exemptStarter) {
+        return g.queueConstructionJob({ kind: roadBuildOpts?.bridge ? 'flyover' : roadBuildOpts?.tunnel ? 'tunnel' : 'road', layer: 'road', x0, y0, x1, y1, opts: roadBuildOpts });
+      }
+      return g.buildRoad(x0, y0, x1, y1, roadBuildOpts);
+    },
     direct: () => convertMode,
     layer: 'road',
     tiles: (x0, y0, x1, y1) => convertMode ? rectTiles(x0, y0, x1, y1) : lTiles(x0, y0, x1, y1),

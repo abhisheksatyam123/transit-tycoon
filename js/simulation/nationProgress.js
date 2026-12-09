@@ -41,6 +41,18 @@ for (let i = 0; i < NATION_TECH_TREE.length; i++) {
     }
   }
 }
+// Gate Age VI buildings behind Information Age Nation techs so they are never unlocked in Stone Age.
+const AGE6_NATION_BUILDING_GATES = Object.freeze({
+  ai_data_center: 'computing_networks',
+  robotics_factory: 'maglev_propulsion',
+  automation_hub: 'maglev_propulsion',
+  arcology_spire: 'sustainable_future',
+});
+for (const [bId, techId] of Object.entries(AGE6_NATION_BUILDING_GATES)) {
+  if (!BUILDING_TECH_GATE.has(bId)) {
+    BUILDING_TECH_GATE.set(bId, techId);
+  }
+}
 
 /**
  * Returns true if Nation Mode is enabled on `state`.

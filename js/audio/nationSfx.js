@@ -5,6 +5,60 @@
  * injecting a mock/custom `audioCtx` for deterministic headless testing.
  */
 
+import { computeSpatial, getAudioCamera } from './spatial.js';
+import { isMuted, getSfxVolume, getAudioContext, getMasterGain, unlockAudio } from './sfx.js';
+
+/** Global voice cap per AudioContext for nationSfx. */
+export const MAX_NATION_VOICES = 24;
+/** Cached 1-second white-noise AudioBuffer per AudioContext. */
+const noiseBufferCache = new WeakMap();
+/** Track per-trigger spatial buses so GainNode/StereoPannerNode disconnect once all sources end. */
+const spatialBusCleanups = new WeakMap();
+/** Per-context rate-limiting and active voice tracking. */
+const ctxStateMap = new WeakMap();
+
+function getCtxState(ctx) {
+  let st = ctxStateMap.get(ctx);
+  if (!st) {
+    st = { lastPlayed: Object.create(null), voices: new Set() };
+    ctxStateMap.set(ctx, st);
+  }
+  return st;
+}
+
+function getNowMs() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+}
+
+function pruneNationVoices(ctx, now) {
+  const st = getCtxState(ctx);
+  for (const v of st.voices) {
+    if (v.endAt <= now) st.voices.delete(v);
+  }
+  return st;
+}
+
+function trackNationVoice(ctx, src, dur, delay = 0) {
+  if (!ctx || !src) return;
+  const st = getCtxState(ctx);
+  const entry = { endAt: getNowMs() + (Math.max(0, delay) + Math.max(0.015, dur) + 0.08) * 1000 };
+  st.voices.add(entry);
+  const prevEnded = src.onended;
+  src.onended = () => {
+    st.voices.delete(entry);
+    if (typeof prevEnded === 'function') {
+      try { prevEnded(); } catch { /* ignore */ }
+    }
+  };
+}
+
+function resolveDefaultDest(ctx) {
+  const sharedCtx = getAudioContext();
+  const sharedMaster = getMasterGain();
+  if (sharedCtx && ctx === sharedCtx && sharedMaster) return sharedMaster;
+  return ctx ? ctx.destination : null;
+}
+
 /**
  * Acoustic synthesis profiles for all 6 Nation Mode eras.
  * Maps canonical era IDs to carrier frequency, waveform, decay, and harmonic chord notes.
@@ -98,9 +152,17 @@ function resolveEraProfile(eraId = 'stone') {
   return ERA_SOUND_PROFILES.stone;
 }
 
+/** Resolve volume scalar (0..1) respecting global SFX mute & volume controls. */
+function getVolumeScale() {
+  if (isMuted()) return 0;
+  const vol = Number(getSfxVolume());
+  if (!Number.isFinite(vol)) return 1;
+  return Math.max(0, Math.min(1, vol / 100));
+}
+
 /**
- * Resolve a usable AudioContext: uses injected `audioCtx` if valid, otherwise attempts
- * global `AudioContext`/`webkitAudioContext` when `audioCtx == null`.
+ * Resolve a usable AudioContext: uses injected `audioCtx` if valid, otherwise lazily creates
+ * and caches a single global `AudioContext`/`webkitAudioContext` instance when `audioCtx == null`.
  * Returns `null` safely in headless environments.
  *
  * @param {any} audioCtx
@@ -117,23 +179,20 @@ function resolveAudioContext(audioCtx) {
     return null;
   }
 
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const AC = g && (g.AudioContext || g.webkitAudioContext);
-  if (typeof AC !== 'function') return null;
-
-  try {
-    const instance = new AC();
-    if (
-      instance &&
-      typeof instance.createOscillator === 'function' &&
-      typeof instance.createGain === 'function'
-    ) {
-      return instance;
-    }
-    return null;
-  } catch {
-    return null;
+  let shared = getAudioContext();
+  if (!shared || shared.state === 'closed') {
+    unlockAudio();
+    shared = getAudioContext();
   }
+  if (
+    shared &&
+    shared.state !== 'closed' &&
+    typeof shared.createOscillator === 'function' &&
+    typeof shared.createGain === 'function'
+  ) {
+    return shared;
+  }
+  return null;
 }
 
 /** Safely schedule a parameter value at time `t`. */
@@ -144,6 +203,65 @@ function setParamAt(param, value, t) {
   } else if ('value' in param) {
     param.value = value;
   }
+}
+
+/** Ensure a context is running; attempt resume if suspended and return false so nodes are not queued. */
+function isContextRunning(ctx) {
+  if (!ctx) return false;
+  if (typeof ctx.state === 'string' && ctx.state !== 'running') {
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      try {
+        const p = ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch { /* ignore */ }
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Disconnect a per-trigger spatial bus once all sources feeding it have ended. */
+function disconnectSpatialBus(bus) {
+  if (!bus || bus.disconnected) return;
+  bus.disconnected = true;
+  try { if (bus.gain && typeof bus.gain.disconnect === 'function') bus.gain.disconnect(); } catch { /* ignore */ }
+  try { if (bus.panner && typeof bus.panner.disconnect === 'function') bus.panner.disconnect(); } catch { /* ignore */ }
+  if (bus.gain) spatialBusCleanups.delete(bus.gain);
+}
+
+/** Attach an onended cleanup hook for a source feeding a per-trigger spatial bus. */
+function trackSpatialSource(src, out) {
+  const bus = out && spatialBusCleanups.get(out);
+  if (!bus || !src) return;
+  bus.remaining += 1;
+  const prevEnded = src.onended;
+  src.onended = () => {
+    if (typeof prevEnded === 'function') {
+      try { prevEnded(); } catch { /* ignore */ }
+    }
+    bus.remaining -= 1;
+    if (bus.remaining <= 0) disconnectSpatialBus(bus);
+  };
+}
+
+/** Return a cached 1-second deterministic white-noise AudioBuffer for the given AudioContext. */
+function getSharedNoiseBuffer(ctx) {
+  if (!ctx || typeof ctx.createBuffer !== 'function') return null;
+  const cached = noiseBufferCache.get(ctx);
+  if (cached) return cached;
+  const sampleRate = typeof ctx.sampleRate === 'number' && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+  const len = Math.max(1, Math.floor(sampleRate));
+  const buffer = ctx.createBuffer(1, len, sampleRate);
+  if (buffer && typeof buffer.getChannelData === 'function') {
+    const data = buffer.getChannelData(0);
+    let seed = 0x9e3779b9;
+    for (let i = 0; i < len; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      data[i] = (seed / 0xffffffff) * 2 - 1;
+    }
+  }
+  noiseBufferCache.set(ctx, buffer);
+  return buffer;
 }
 
 /** Safely schedule an exponential ramp on an AudioParam. */
@@ -163,7 +281,7 @@ function rampParamExp(param, value, t) {
  * Create and schedule a single oscillator + gain envelope node pair.
  * Returns the number of AudioNodes created (2: oscillator + gain).
  */
-function scheduleTone(ctx, type, f0, f1, dur, vol, delay = 0) {
+function scheduleTone(ctx, type, f0, f1, dur, vol, delay = 0, dest = null) {
   const now = typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime)
     ? ctx.currentTime
     : 0;
@@ -185,10 +303,13 @@ function scheduleTone(ctx, type, f0, f1, dur, vol, delay = 0) {
   rampParamExp(gain.gain, 0.0001, t + safeDur);
 
   osc.connect(gain);
-  if (ctx.destination) {
-    gain.connect(ctx.destination);
+  const out = dest || resolveDefaultDest(ctx);
+  if (out) {
+    gain.connect(out);
   }
 
+  trackNationVoice(ctx, osc, safeDur, delay);
+  trackSpatialSource(osc, out);
   if (typeof osc.start === 'function') osc.start(t);
   if (typeof osc.stop === 'function') osc.stop(t + safeDur + 0.03);
 
@@ -199,7 +320,7 @@ function scheduleTone(ctx, type, f0, f1, dur, vol, delay = 0) {
  * Create a deterministic filtered noise burst when the AudioContext supports audio buffers.
  * Falls back cleanly to 0 nodes on minimal oscillator/gain-only mocks.
  */
-function scheduleNoiseBurst(ctx, dur, filterType, filterFreq, q, vol, delay = 0) {
+function scheduleNoiseBurst(ctx, dur, filterType, filterFreq, q, vol, delay = 0, dest = null) {
   if (
     typeof ctx.createBuffer !== 'function' ||
     typeof ctx.createBufferSource !== 'function'
@@ -211,24 +332,13 @@ function scheduleNoiseBurst(ctx, dur, filterType, filterFreq, q, vol, delay = 0)
     ? ctx.currentTime
     : 0;
   const t = now + Math.max(0, delay);
-  const sampleRate = typeof ctx.sampleRate === 'number' && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
   const safeDur = Math.max(0.015, dur);
-  const len = Math.max(1, Math.min(sampleRate, Math.floor(sampleRate * safeDur)));
-
-  const buffer = ctx.createBuffer(1, len, sampleRate);
-  if (buffer && typeof buffer.getChannelData === 'function') {
-    const data = buffer.getChannelData(0);
-    // Deterministic LCG white noise with linear decay envelope
-    let seed = (Math.floor(filterFreq) * 1664525 + len * 1013904223) >>> 0;
-    for (let i = 0; i < len; i++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const sample = (seed / 0xffffffff) * 2 - 1;
-      data[i] = sample * (1 - i / len);
-    }
-  }
+  const buffer = getSharedNoiseBuffer(ctx);
+  if (!buffer) return 0;
 
   const src = ctx.createBufferSource();
   src.buffer = buffer;
+  if (safeDur > 1) src.loop = true;
 
   const gain = ctx.createGain();
   setParamAt(gain.gain, Math.max(0.001, vol), t);
@@ -250,10 +360,14 @@ function scheduleNoiseBurst(ctx, dur, filterType, filterFreq, q, vol, delay = 0)
     src.connect(gain);
   }
 
-  if (ctx.destination) {
-    gain.connect(ctx.destination);
+  const out = dest || resolveDefaultDest(ctx);
+  if (out) {
+    gain.connect(out);
   }
+  trackNationVoice(ctx, src, safeDur, delay);
+  trackSpatialSource(src, out);
   if (typeof src.start === 'function') src.start(t);
+  if (typeof src.stop === 'function') src.stop(t + safeDur + 0.02);
 
   return nodesCreated;
 }
@@ -269,69 +383,126 @@ function scheduleNoiseBurst(ctx, dur, filterType, filterFreq, q, vol, delay = 0)
  *
  * @param {string} [eraId='stone']
  * @param {AudioContext|null} [audioCtx=null]
+ * @param {{ wx?: number, wy?: number, x?: number, y?: number, h?: number, minGain?: number, margin?: number } | null} [spatial=null]
  * @returns {{ played: boolean, eraId: string, nodesCreated: number }}
  */
-export function playNationConstructionSfx(eraId = 'stone', audioCtx = null) {
+export function playNationConstructionSfx(eraId = 'stone', audioCtx = null, spatial = null) {
   const profile = resolveEraProfile(eraId);
-  const ctx = resolveAudioContext(audioCtx);
-  if (!ctx) {
+  const volScale = getVolumeScale();
+  if (volScale <= 0) {
     return { played: false, eraId: profile.id, nodesCreated: 0 };
   }
 
+  let sp = null;
+  if (spatial && getAudioCamera()) {
+    sp = computeSpatial(spatial);
+    if (!sp.audible) {
+      return { played: false, eraId: profile.id, nodesCreated: 0 };
+    }
+  }
+
+  const ctx = resolveAudioContext(audioCtx);
+  if (!ctx || !isContextRunning(ctx)) {
+    return { played: false, eraId: profile.id, nodesCreated: 0 };
+  }
+
+  const nowMs = getNowMs();
+  const ctxState = pruneNationVoices(ctx, nowMs);
+  if (ctxState.voices.size >= MAX_NATION_VOICES) {
+    return { played: false, eraId: profile.id, nodesCreated: 0 };
+  }
+  if (ctxState.lastPlayed[profile.id] !== undefined && nowMs - ctxState.lastPlayed[profile.id] < 70) {
+    return { played: false, eraId: profile.id, nodesCreated: 0 };
+  }
+  ctxState.lastPlayed[profile.id] = nowMs;
+
+  const rootOut = resolveDefaultDest(ctx);
+  const effectiveVol = rootOut === getMasterGain() ? 1 : volScale;
+
   let nodesCreated = 0;
   try {
+    let dest = null;
+    if (sp) {
+      const busGain = ctx.createGain();
+      const now = typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+      setParamAt(busGain.gain, sp.gain, now);
+      nodesCreated += 1;
+      let panner = null;
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        try {
+          panner = ctx.createStereoPanner();
+          setParamAt(panner.pan, sp.pan, now);
+          busGain.connect(panner);
+          if (rootOut) panner.connect(rootOut);
+          nodesCreated += 1;
+        } catch {
+          panner = null;
+          if (rootOut) busGain.connect(rootOut);
+        }
+      } else if (rootOut) {
+        busGain.connect(rootOut);
+      }
+      spatialBusCleanups.set(busGain, { remaining: 0, gain: busGain, panner, disconnected: false });
+      dest = busGain;
+    }
+
     const base = profile.carrierFreq;
     const decay = profile.decay;
 
     switch (profile.id) {
       case 'stone':
         // Flint strike crack + wooden mallet knock
-        nodesCreated += scheduleTone(ctx, 'triangle', base, base * 0.55, decay, 0.24, 0);
-        nodesCreated += scheduleTone(ctx, 'sine', 1480, 620, 0.045, 0.14, 0.005);
-        nodesCreated += scheduleNoiseBurst(ctx, 0.055, 'bandpass', 2100, 1.8, 0.22, 0);
+        nodesCreated += scheduleTone(ctx, 'triangle', base, base * 0.55, decay, 0.24 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', 1480, 620, 0.045, 0.14 * effectiveVol, 0.005, dest);
+        nodesCreated += scheduleNoiseBurst(ctx, 0.055, 'bandpass', 2100, 1.8, 0.22 * effectiveVol, 0, dest);
         break;
 
       case 'bronze_iron':
         // Metallic anvil strike with inharmonic bell partials
-        nodesCreated += scheduleTone(ctx, 'triangle', base, base * 0.98, decay, 0.2, 0);
-        nodesCreated += scheduleTone(ctx, 'sine', base * 1.5, base * 1.49, decay * 0.85, 0.13, 0);
-        nodesCreated += scheduleTone(ctx, 'sine', base * 2.76, base * 2.72, decay * 0.65, 0.09, 0.004);
-        nodesCreated += scheduleNoiseBurst(ctx, 0.03, 'highpass', 3200, 1.2, 0.14, 0);
+        nodesCreated += scheduleTone(ctx, 'triangle', base, base * 0.98, decay, 0.2 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', base * 1.5, base * 1.49, decay * 0.85, 0.13 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', base * 2.76, base * 2.72, decay * 0.65, 0.09 * effectiveVol, 0.004, dest);
+        nodesCreated += scheduleNoiseBurst(ctx, 0.03, 'highpass', 3200, 1.2, 0.14 * effectiveVol, 0, dest);
         break;
 
       case 'medieval_steam':
         // Heavy timber thud followed by pressurized steam puff
-        nodesCreated += scheduleTone(ctx, 'triangle', base * 0.72, base * 0.34, 0.13, 0.25, 0);
-        nodesCreated += scheduleTone(ctx, 'sawtooth', base, base * 0.7, 0.1, 0.1, 0.015);
-        nodesCreated += scheduleTone(ctx, 'sine', 960, 740, decay * 0.7, 0.05, 0.09);
-        nodesCreated += scheduleNoiseBurst(ctx, 0.16, 'bandpass', 1500, 1.4, 0.19, 0.08);
+        nodesCreated += scheduleTone(ctx, 'triangle', base * 0.72, base * 0.34, 0.13, 0.25 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sawtooth', base, base * 0.7, 0.1, 0.1 * effectiveVol, 0.015, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', 960, 740, decay * 0.7, 0.05 * effectiveVol, 0.09, dest);
+        nodesCreated += scheduleNoiseBurst(ctx, 0.16, 'bandpass', 1500, 1.4, 0.19 * effectiveVol, 0.08, dest);
         break;
 
       case 'industrial':
         // Twin heavy steel rivet impacts + valve steam hiss
-        nodesCreated += scheduleTone(ctx, 'sawtooth', base, base * 0.45, 0.11, 0.22, 0);
-        nodesCreated += scheduleTone(ctx, 'triangle', base * 4.8, base * 3.6, 0.09, 0.11, 0);
-        nodesCreated += scheduleTone(ctx, 'sawtooth', base * 1.08, base * 0.48, 0.11, 0.2, 0.11);
-        nodesCreated += scheduleNoiseBurst(ctx, 0.19, 'bandpass', 2400, 2.0, 0.2, 0.09);
+        nodesCreated += scheduleTone(ctx, 'sawtooth', base, base * 0.45, 0.11, 0.22 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'triangle', base * 4.8, base * 3.6, 0.09, 0.11 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sawtooth', base * 1.08, base * 0.48, 0.11, 0.2 * effectiveVol, 0.11, dest);
+        nodesCreated += scheduleNoiseBurst(ctx, 0.19, 'bandpass', 2400, 2.0, 0.2 * effectiveVol, 0.09, dest);
         break;
 
       case 'electrical_oil':
         // Pneumatic impact wrench pulses + crisp electromagnetic relay click
-        nodesCreated += scheduleTone(ctx, 'square', base, base * 0.68, 0.055, 0.12, 0);
-        nodesCreated += scheduleTone(ctx, 'square', base * 1.05, base * 0.72, 0.055, 0.11, 0.065);
-        nodesCreated += scheduleTone(ctx, 'square', 1860, 1240, 0.03, 0.1, 0.13);
-        nodesCreated += scheduleNoiseBurst(ctx, 0.07, 'bandpass', 3000, 2.4, 0.14, 0.02);
+        nodesCreated += scheduleTone(ctx, 'square', base, base * 0.68, 0.055, 0.12 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'square', base * 1.05, base * 0.72, 0.055, 0.11 * effectiveVol, 0.065, dest);
+        nodesCreated += scheduleTone(ctx, 'square', 1860, 1240, 0.03, 0.1 * effectiveVol, 0.13, dest);
+        nodesCreated += scheduleNoiseBurst(ctx, 0.07, 'bandpass', 3000, 2.4, 0.14 * effectiveVol, 0.02, dest);
         break;
 
       case 'modern':
       default:
         // Smooth hydraulic servo glide + clean precision completion chime
-        nodesCreated += scheduleTone(ctx, 'sine', 310, base, 0.14, 0.12, 0);
-        nodesCreated += scheduleTone(ctx, 'sine', base, base, decay, 0.14, 0.09);
-        nodesCreated += scheduleTone(ctx, 'sine', base * 1.5, base * 1.5, decay * 0.9, 0.09, 0.13);
+        nodesCreated += scheduleTone(ctx, 'sine', 310, base, 0.14, 0.12 * effectiveVol, 0, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', base, base, decay, 0.14 * effectiveVol, 0.09, dest);
+        nodesCreated += scheduleTone(ctx, 'sine', base * 1.5, base * 1.5, decay * 0.9, 0.09 * effectiveVol, 0.13, dest);
         break;
     }
 
+    if (dest) {
+      const bus = spatialBusCleanups.get(dest);
+      if (bus && bus.remaining <= 0) disconnectSpatialBus(bus);
+    }
     return { played: nodesCreated > 0, eraId: profile.id, nodesCreated };
   } catch {
     return { played: false, eraId: profile.id, nodesCreated: 0 };
@@ -351,8 +522,13 @@ export function playEraAdvanceFanfare(eraIndex = 1, audioCtx = null) {
     ? Math.max(0, Math.min(ERA_PROFILE_ORDER.length - 1, Math.floor(numericIdx)))
     : 0;
 
+  const volScale = getVolumeScale();
+  if (volScale <= 0) {
+    return { played: false, eraIndex: clampedIndex, notesPlayed: 0 };
+  }
+
   const ctx = resolveAudioContext(audioCtx);
-  if (!ctx) {
+  if (!ctx || !isContextRunning(ctx)) {
     return { played: false, eraIndex: clampedIndex, notesPlayed: 0 };
   }
 
@@ -363,6 +539,7 @@ export function playEraAdvanceFanfare(eraIndex = 1, audioCtx = null) {
   const pitchScale = 1 + clampedIndex * 0.03;
   const stepSec = Math.max(0.065, 0.105 - clampedIndex * 0.006);
   const brassWave = clampedIndex >= 2 ? 'sawtooth' : 'triangle';
+  const effectiveVol = resolveDefaultDest(ctx) === getMasterGain() ? 1 : volScale;
 
   let notesPlayed = 0;
   try {
@@ -371,7 +548,7 @@ export function playEraAdvanceFanfare(eraIndex = 1, audioCtx = null) {
       const delay = i * stepSec;
       const isFinal = i === notes.length - 1;
       const dur = isFinal ? 0.42 : 0.22;
-      const vol = isFinal ? 0.16 : 0.12;
+      const vol = (isFinal ? 0.16 : 0.12) * effectiveVol;
 
       scheduleTone(ctx, brassWave, freq, freq, dur, vol, delay);
       // Warm harmonic overtone layer for brass fullness
@@ -392,13 +569,19 @@ export function playEraAdvanceFanfare(eraIndex = 1, audioCtx = null) {
  * @returns {{ played: boolean, notesPlayed: number }}
  */
 export function playResearchCompleteChime(audioCtx = null) {
+  const volScale = getVolumeScale();
+  if (volScale <= 0) {
+    return { played: false, notesPlayed: 0 };
+  }
+
   const ctx = resolveAudioContext(audioCtx);
-  if (!ctx) {
+  if (!ctx || !isContextRunning(ctx)) {
     return { played: false, notesPlayed: 0 };
   }
 
   // Bright E-major triad drafting-room bell chime (E5 -> G#5 -> B5)
   const chimeNotes = [659.25, 830.61, 987.77];
+  const effectiveVol = resolveDefaultDest(ctx) === getMasterGain() ? 1 : volScale;
   let notesPlayed = 0;
 
   try {
@@ -407,8 +590,8 @@ export function playResearchCompleteChime(audioCtx = null) {
       const delay = i * 0.085;
       const dur = i === chimeNotes.length - 1 ? 0.34 : 0.18;
 
-      scheduleTone(ctx, 'sine', freq, freq, dur, 0.14, delay);
-      scheduleTone(ctx, 'triangle', freq * 2, freq * 1.995, dur * 0.55, 0.045, delay);
+      scheduleTone(ctx, 'sine', freq, freq, dur, 0.14 * effectiveVol, delay);
+      scheduleTone(ctx, 'triangle', freq * 2, freq * 1.995, dur * 0.55, 0.045 * effectiveVol, delay);
       notesPlayed += 1;
     }
 

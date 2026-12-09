@@ -26,7 +26,7 @@ export function renewalModel(state, v, ownerId = null) {
   const cur = MODEL_BY_ID[v.modelId];
   if (!cur) return null;
   if (v.kind === 'train') return trainRenewalModel(state, cur, ownerId);
-  const kind = v.kind === 'road' ? cur.kind : v.kind === 'aircraft' ? 'aircraft' : null;
+  const kind = v.kind === 'road' ? cur.kind : v.kind === 'aircraft' ? 'aircraft' : v.kind === 'ship' ? 'ship' : null;
   if (!kind || kind === 'engine' || kind === 'wagon') return null;
   let models = listModels(state, kind, ownerId);
   if (v.kind === 'aircraft') {
@@ -61,7 +61,11 @@ export function renewRivalFleet(ctx, r) {
     const target = renewalModel(state, v, r.id);
     if (!target) continue;
     const cost = vehiclePrice(state, target.cost);
-    if (r.money < cost) continue; // cannot pay the price difference yet: try again next month
+    const netCost = Math.max(0, cost - (v.value || 0));
+    if (r.money < netCost) {
+      if (v.state === 'depot') startVehicle(ctx, v.id, { owner: r.id });
+      continue; // cannot pay the price difference yet: try again next month
+    }
     if (v.state === 'depot') {
       const res = replaceVehicle(ctx, v, target.id, 'autorenew', {});
       if (res.ok) continue;

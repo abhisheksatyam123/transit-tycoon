@@ -15,7 +15,10 @@ import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
 import { isEditor, playScenario } from './scenarioEditor.js';
 import { buildHQ, estimateHQ } from './cmdHQ.js';
-import { acceptTakeover } from './aiCompanies.js';
+import { acceptTakeover, createHumanRival } from './aiCompanies.js';
+import { companyById, RIVAL_OWNED } from './owner.js';
+import { executeCommand as executeCommandBus, stateChecksum as stateChecksumOf } from './commandBus.js';
+import { initMpVictory as initMpVictoryState, getMpStandings as getMpStandingsOf, evaluateMpVictory } from './mpVictory.js';
 import { answerEnginePreview } from './enginePreview.js';
 import { tradeShare } from './shares.js';
 import { buildObject, estimateObject } from './cmdObject.js';
@@ -51,9 +54,11 @@ import { placeSign, editSign, deleteSign, moveSign } from './cmdSign.js';
 import { setEngineHidden } from './cmdEngineVisibility.js';
 import { findStation, findVehicle } from './state.js';
 import { notify } from './news.js';
+import { emitFoundingDispatch, tickRepublicDispatches } from './republicDispatches.js';
 import { listModels, stationsNear, tileInfo } from './queries.js';
 import { parseState, serializeState, serializeStateAsync } from './save.js';
-import { randomGoalSnapshot } from './randomGoals.js';
+import { saveHeld } from './saveHold.js';
+import { ensureRandomGoals, randomGoalSnapshot } from './randomGoals.js';
 import { tick as locoTick } from './loco/gameLoop.js';
 import { setSetting, getSetting, DEFAULT_SETTINGS } from './settings.js';
 import { createObjective } from './objective.js';
@@ -74,15 +79,21 @@ import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, adj
 import { computeEnvironmentMap as computeEnvironmentMapOf, getTownEnvironmentReport as getTownEnvironmentReportOf } from './environment.js';
 import { validateBuildingPlacement as validateBuildingPlacementOf, placeCityBuilding as placeCityBuildingCmd, tickCityBuildingConstruction, demolishCityBuilding as demolishCityBuildingCmd } from './cityBuildings.js';
 import { paintZoneRect as paintZoneRectCmd, tickZoning, getZoneSummary as getZoneSummaryOf } from './zoning.js';
-import { tickSupplyChain, getSupplyChainSnapshot as getSupplyChainSnapshotOf, consumeBuildingMaterials as consumeBuildingMaterialsCmd } from './supplyChain.js';
+import { tickSupplyChain, SUPPLY_CYCLE_TICKS, getSupplyChainSnapshot as getSupplyChainSnapshotOf, consumeBuildingMaterials as consumeBuildingMaterialsCmd } from './supplyChain.js';
+import { tickWasteNetwork, wasteEnabled } from './wasteNetwork.js';
 import { syncSupplyStations, getFreightBridgeStats as getFreightBridgeStatsOf } from './supplyFreightBridge.js';
-import { tickDistribution } from './distribution.js';
+import { tickDistribution, setDistributionOfficeRules as setDistributionOfficeRulesCmd } from './distribution.js';
+import { tickTechnicalServices } from './technicalServices.js';
 import { tickFuel } from './fuel.js';
-import { noteBudgetSupplyTick } from './stateBudget.js';
+import { ensureDualBlocCustoms } from './customs.js';
+import { noteBudgetSupplyTick, borrow as budgetBorrowCmd, repayBudgetLoan as budgetRepayCmd } from './stateBudget.js';
 import { autoSpaceLine as autoSpaceLineCmd, getAllLineHeadways as getAllLineHeadwaysOf } from './headwaySpacing.js';
 import { recordCityAnalyticsSample as recordCityAnalyticsSampleOf, getCityAnalyticsHistory as getCityAnalyticsHistoryOf } from './cityAnalytics.js';
 import { tickCityEvents, triggerCityEvent as triggerCityEventCmd, getActiveCityEvent as getActiveCityEventOf, getCityEventMultipliers as getCityEventMultipliersOf } from './cityEvents.js';
-import { tickResearch, selectResearch as selectResearchCmd, unlockTech as unlockTechCmd, isTechUnlocked as isTechUnlockedOf, getTechBonuses as getTechBonusesOf, getResearchSnapshot as getResearchSnapshotOf } from './techTree.js';
+import * as techTreeMod from './techTree.js';
+import { tickResearch, selectResearch as selectResearchCmd, unlockTech as unlockTechCmd, isTechUnlocked as isTechUnlockedOf, getTechBonuses as getTechBonusesOf, getResearchSnapshot as getResearchSnapshotOf, getCurrentTechAge, AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX } from './techTree.js';
+import { TECH_BY_ID } from '../config/techTree.js';
+import { buyImportsForSite as buyImportsForSiteCmd } from './constructionSites.js';
 import { isNationMode, initNationProgress, getCurrentNationEra, startNationResearch as startNationResearchCmd, tickNationResearchDaily } from './nationProgress.js';
 import { generateDeposits, createFrontierNationMap, getDepositStats as getDepositStatsOf } from './deposits.js';
 import { initNationConstruction, startNationConstruction as startNationConstructionCmd, deliverMaterialsToSite as deliverMaterialsToSiteCmd, tickNationConstructionDaily, NATION_BUILDING_BY_ID } from './nationConstruction.js';
@@ -93,7 +104,10 @@ import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness as computeCityHappinessOf, getBuildingInspection as getBuildingInspectionOf, isBuildingUnlocked as isBuildingUnlockedOf } from './cityServices.js';
 import { getTimeOfDay as getTimeOfDayOf, getWeatherState as getWeatherStateOf } from './atmosphere.js';
 import { CITY_BUILDING_BY_ID, rotatedFootprint } from '../config/cityBuildings.js';
-import { queueConstructionJob as queueConstructionJobCmd, pauseConstructionJob as pauseConstructionJobCmd, resumeConstructionJob as resumeConstructionJobCmd, cancelConstructionJob as cancelConstructionJobCmd, rushConstructionJob as rushConstructionJobCmd, listConstructionJobs as listConstructionJobsOf, constructionWorkers as constructionWorkersOf } from './constructionManager.js';
+import { queueConstructionJob as queueConstructionJobCmd, pauseConstructionJob as pauseConstructionJobCmd, resumeConstructionJob as resumeConstructionJobCmd, cancelConstructionJob as cancelConstructionJobCmd, rushConstructionJob as rushConstructionJobCmd, listConstructionJobs as listConstructionJobsOf, constructionWorkers as constructionWorkersOf, registerConstructionOffice as registerConstructionOfficeCmd, assignMachineryToOffice as assignMachineryToOfficeCmd, stockOfficeMaterials as stockOfficeMaterialsCmd, listConstructionOffices as listConstructionOfficesOf } from './constructionManager.js';
+import { placeUtilityLink as placeUtilityLinkCmd, removeUtilityLink as removeUtilityLinkCmd } from './utilityLinks.js';
+import { placeFactoryConduit as placeFactoryConduitCmd, removeFactoryConduit as removeFactoryConduitCmd } from './factoryConduits.js';
+import { registerRailConstructionOffice as registerRailConstructionOfficeCmd, assignTracklayerToOffice as assignTracklayerToOfficeCmd } from './railConstruction.js';
 import { switchCompany as switchCompanyCheat, activeCompanyId as activeCompanyIdOf, moneyCheat, clearDebtCheat, acquireCompanyCheat } from './cheats.js';
 import { setAutoreplace, setAutoreplaceWhenOld, setGroupAutoreplace, clearGroupAutoreplace, setGroupAutoreplaceWhenOld, autoreplaceWhenOldState, setGroupKeepLength, keepLengthState } from './autoreplace.js';
 import { massAutoreplace } from './autorenew.js';
@@ -111,12 +125,32 @@ function applyOptions(game, o) {
   if (o.settings) {
     for (const k of Object.keys(o.settings)) if (k in DEFAULT_SETTINGS) setSetting(st, k, o.settings[k]);
   }
+  if (getSetting(st, 'republicMode') === true || getSetting(st, 'realisticConstruction') === true) {
+    if (st.company && typeof st.company.money === 'number' && st.company.money < 200000) {
+      st.company.money = 200000;
+    }
+  }
+  if (getSetting(st, 'republicMode') === true) {
+    const hasDeposits = !!(st.map && (st.map.deposits || (Array.isArray(st.map.tiles) && st.map.tiles.some((t) => t && t.deposit))));
+    if (st.map && !hasDeposits) generateDeposits(st.map, st.seed || 1);
+    const hasCustoms = Array.isArray(st.cityBuildings) && st.cityBuildings.some((b) => b && b.buildingId === 'customs_house');
+    if (!hasCustoms) ensureDualBlocCustoms(st);
+  }
   let obj = o.objective;
   if (obj === undefined && o.scenario) {
     const sc = SCENARIOS.find((c) => c.id === o.scenario);
     obj = sc && sc.defaults ? sc.defaults.objective : undefined;
   }
   if (obj && obj.type && obj.type !== 'none') st.objective = createObjective(st, obj);
+  if (
+    o.scenario &&
+    !String(o.scenario).startsWith('stress_') &&
+    !o.nationMode &&
+    !(st.nation && st.nation.enabled) &&
+    (getSetting(st, 'techDrivenAges') === true || getSetting(st, 'republicMode') === true)
+  ) {
+    ensureRandomGoals(st);
+  }
 }
 
 /**
@@ -192,7 +226,22 @@ export class Game {
     const sc0 = opts.scenario && opts.scenario !== 'random' ? SCENARIOS.find((c) => c.id === opts.scenario) : null;
     if (opts.scenario && opts.scenario !== 'random' && !sc0) throw new Error('Unknown scenario: ' + opts.scenario);
     const st0 = sc0 && sc0.stress ? sc0.stress : null;
-    const o = { ...MAP_DEFAULTS, ...(st0 ? { seed: st0.seed } : {}), ...opts, ...(st0 ? { width: st0.size, height: st0.size, townCount: Math.max(8, Math.round(st0.size * st0.size / 1200)), industryCount: Math.max(18, Math.round(st0.size * st0.size / 800)) } : {}) };
+    const scDefaults = (!st0 && sc0 && sc0.defaults && typeof sc0.defaults === 'object') ? sc0.defaults : null;
+    const definedOpts = {};
+    for (const k of Object.keys(opts)) if (opts[k] !== undefined) definedOpts[k] = opts[k];
+    const o = {
+      ...MAP_DEFAULTS,
+      ...(scDefaults || {}),
+      ...(st0 ? { seed: st0.seed } : {}),
+      ...definedOpts,
+      ...(st0 ? { width: st0.size, height: st0.size, townCount: Math.max(8, Math.round(st0.size * st0.size / 1200)), industryCount: Math.max(18, Math.round(st0.size * st0.size / 800)) } : {}),
+    };
+    if (scDefaults && (scDefaults.mapgen || definedOpts.mapgen)) {
+      o.mapgen = { ...(scDefaults.mapgen || {}), ...(definedOpts.mapgen || {}) };
+    }
+    if (scDefaults && (scDefaults.settings || definedOpts.settings)) {
+      o.settings = { ...(scDefaults.settings || {}), ...(definedOpts.settings || {}) };
+    }
     if (st0) o.settings = { maxRoadVeh: 100000, maxTrains: 100000, maxAircraft: 100000, maxShips: 100000, ...(opts.settings || {}) };
     const state = {
       version: SAVE_VERSION, seed: o.seed, rngState: hashSeed(o.seed), tick: 0, dayCounter: 0,
@@ -233,9 +282,13 @@ export class Game {
       notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     }
     applyOptions(game, o);
+    if (getSetting(state, 'republicMode') === true) emitFoundingDispatch(game.ctx);
     if (o.nationMode) {
-      game.startNationMode({ frontier: opts.frontier !== false, seed: o.seed });
+      game.startNationMode({ frontier: o.frontier !== false, seed: o.seed });
       notify(game.ctx, `Stone Age Frontier: ${state.company.name} begins with raw timber, stone, and clay. Build extractors, shelter, and an Elder Circle to advance through the eras.`, 'good', undefined, undefined, 'general');
+    }
+    if (sc0 && !st0) {
+      state.scenario = sc0.id;
     }
     if (st0) {
       state.scenario = sc0.id;
@@ -258,13 +311,61 @@ export class Game {
   }
 
   /** @returns {string} */
-  serialize() {
-    return serializeState(this.state);
+  serialize(opts) {
+    return serializeState(this.state, opts);
   }
 
   /** Time-sliced serialize (same string as serialize()); the caller holds the sim (see saveHold.js). */
-  serializeAsync(stats, onChunk) {
-    return serializeStateAsync(this.state, stats, onChunk);
+  serializeAsync(stats, onChunk, opts) {
+    return serializeStateAsync(this.state, stats, onChunk, opts);
+  }
+
+  /** Execute an allowlisted deterministic multiplayer command under optional companyId scope. */
+  executeCommand(cmd, args, meta) {
+    if (saveHeld()) {
+      return { ok: false, error: 'Save in progress — please retry', held: true };
+    }
+    return executeCommandBus(this, cmd, args, meta);
+  }
+
+  /** Create a human-controlled company for competitive multiplayer (`isHuman: true`). */
+  createHumanCompany(name, colour) {
+    const r = createHumanRival(this.state, name, colour);
+    if (r && (getSetting(this.state, 'republicMode') === true || getSetting(this.state, 'realisticConstruction') === true)) {
+      if (typeof r.money === 'number' && r.money < 200000) r.money = 200000;
+    }
+    return r;
+  }
+
+  /** Initialize multiplayer victory conditions on `state.mpVictory`. */
+  initMpVictory(opts) {
+    return initMpVictoryState(this.state, opts);
+  }
+
+  /** Ranked standings across all human companies (Host + human rivals). */
+  getMpStandings() {
+    return getMpStandingsOf(this.state);
+  }
+
+  /** Check multiplayer victory conditions and emit event + banner on win. */
+  _checkMpVictory() {
+    if (!this.state.mpVictory || this.state.mpVictory.winner) return null;
+    const winner = evaluateMpVictory(this.state);
+    if (winner) {
+      this.emit('mpVictory', winner);
+      notify(this.ctx, `Victory! ${winner.name} wins the match (${winner.reason})!`, 'good', undefined, undefined, 'general');
+    }
+    return winner;
+  }
+
+  /** Deterministic 32-bit state checksum for multiplayer desync detection. */
+  stateChecksum() {
+    return stateChecksumOf(this.state);
+  }
+
+  /** Current technology age (Wave 7A hook; delegates to techTree.getCurrentTechAge when present). */
+  getCurrentAge(companyId) {
+    return typeof techTreeMod.getCurrentTechAge === 'function' ? techTreeMod.getCurrentTechAge(this.state, companyId) : null;
   }
 
   /** Goal progress for the UI: scenario objectives, or the random-world tutorial list (created on first call). */
@@ -287,11 +388,16 @@ export class Game {
   /** Subscribe to an event; returns unsubscribe fn. */
   on(event, fn) { return this.events.on(event, fn); }
   off(event, fn) { this.events.off(event, fn); }
+  emit(event, payload) { this.events.emit(event, payload); }
 
   /** Advance the simulation by one tick (OpenLoco GameScene::tick, see loco/gameLoop.js). */
   step() {
     const prevDay = this.state.date ? this.state.date.day : undefined;
+    const prevMonth = this.state.date ? this.state.date.month : undefined;
     locoTick(this);
+    if (this.state.mpVictory && !this.state.mpVictory.winner && this.state.date && this.state.date.month !== prevMonth) {
+      this._checkMpVictory();
+    }
     if (isNationMode(this.state) && this.state.date && this.state.date.day !== prevDay) {
       const prevPowerRatio = (this.state.nationPower && typeof this.state.nationPower.ratio === 'number')
         ? this.state.nationPower.ratio
@@ -308,11 +414,21 @@ export class Game {
       });
       const nationRes = tickNationResearchDaily(this.state);
       if (nationRes && (nationRes.unlockedTech || nationRes.newEra)) {
+        const curEra = nationRes.newEra ? getCurrentNationEra(this.state) : null;
+        const autoTownEvolutionUnlocked = Boolean(
+          nationRes.newEra === 'information_age' &&
+          getSetting(this.state, 'manualTownEvolutionUntilInfoAge') === true,
+        );
         this.state._lastNationResearchEvent = {
           unlockedTech: nationRes.unlockedTech || null,
-          newEra: nationRes.newEra ? getCurrentNationEra(this.state) : null,
+          newEra: curEra,
           tick: this.state.tick,
+          ...(autoTownEvolutionUnlocked ? { autoTownEvolutionUnlocked: true } : {}),
         };
+        if (autoTownEvolutionUnlocked) {
+          this.emit('ageUp', { age: curEra, companyId: null, autoTownEvolutionUnlocked: true });
+          notify(this.ctx, `Entered ${curEra ? curEra.name : 'Information Age'}! Automatic town evolution is now unlocked!`, 'good', undefined, undefined, 'general');
+        }
       }
       const newMilestones = evaluateNationChronicle(this.state);
       const pushNationEvent = (ev) => {
@@ -344,18 +460,46 @@ export class Game {
         });
       }
     }
-    if (this.state.cityBuildings && this.state.cityBuildings.length) {
+    const hasCityBuildings = !!(this.state.cityBuildings && this.state.cityBuildings.length);
+    if (hasCityBuildings) {
       tickCityBuildingConstruction(this.state);
-      tickResearch(this.state);
-      tickSupplyChain(this.state, getTechBonusesOf(this.state));
-      noteBudgetSupplyTick(this.state); // R13 stateBudget (opt-in): month trade line accumulator; no-op when off
+    }
+    if ((hasCityBuildings || getSetting(this.state, 'techDrivenAges') === true) && !isNationMode(this.state)) {
+      const prevAge = getCurrentTechAge(this.state, null);
+      const researchRes = tickResearch(this.state);
+      if (researchRes && researchRes.unlockedTechId) {
+        const nextAge = getCurrentTechAge(this.state, null);
+        this._notifyTechProgress(researchRes.unlockedTechId, TECH_BY_ID[researchRes.unlockedTechId] || null, prevAge, nextAge, null);
+      }
+      if (researchRes && Array.isArray(researchRes.companyUnlocks)) {
+        for (let i = 0; i < researchRes.companyUnlocks.length; i++) {
+          const u = researchRes.companyUnlocks[i];
+          this._notifyTechProgress(u.techId, TECH_BY_ID[u.techId] || null, u.prevAge, u.nextAge, u.companyId);
+        }
+      }
+      if (this.state.mpVictory && !this.state.mpVictory.winner && researchRes && researchRes.ticked) {
+        this._checkMpVictory();
+      }
+    }
+    if (hasCityBuildings) {
+      const supplyResult = tickSupplyChain(this.state, getTechBonusesOf(this.state));
+      if (supplyResult && supplyResult.ran) {
+        noteBudgetSupplyTick(this.state); // R13 stateBudget (opt-in): month trade line accumulator; no-op when off
+        tickWasteNetwork(this.state); // Wave 3 Track B: municipal solid waste & recycling loop; no-op when off
+      } else if (wasteEnabled(this.state) && (this.state.tick || 0) % SUPPLY_CYCLE_TICKS === 0) {
+        tickWasteNetwork(this.state);
+      }
       syncSupplyStations(this.state);
       tickDistribution(this.state);
-      tickFuel(this.state); // R11 fuelSupply (opt-in, self-gated to once a day): burn + refuel; no-op when off
+      tickTechnicalServices(this.state);
       recordCityAnalyticsSampleOf(this.state);
     }
+    tickFuel(this.state); // R11 fuelSupply (opt-in, self-gated to once a day): burn + refuel; no-op when off
     if (this.state.hasZones) tickZoning(this.state);
     tickCityEvents(this.state);
+    if (getSetting(this.state, 'republicMode') === true && this.state.date && this.state.date.day !== prevDay) {
+      tickRepublicDispatches(this.state, (ev, p) => this.emit(ev, p));
+    }
   }
 
   /** Run whole game days: tick until the date has advanced `n` times. */
@@ -368,7 +512,7 @@ export class Game {
 
   // ---- commands ----
   buildRail(x0, y0, x1, y1, opts) {
-    return this._withUndo('Build Rail', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, opts), x0, y0, x1, y1));
+    return this._withUndo('Build Rail', this._lineUndoCoords(x0, y0, x1, y1, opts), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, opts), x0, y0, x1, y1));
   }
   /** Player rail tunnel between two portals on a straight line (see cmdTrack buildTunnel). */
   buildTunnel(x0, y0, x1, y1, opts) {
@@ -380,19 +524,19 @@ export class Game {
   }
   /** Player road valley bridge (straight, same as rail). */
   buildRoadBridge(x0, y0, x1, y1, opts) {
-    return this._withUndo('Build Road Bridge', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
+    return this._withUndo('Build Road Bridge', this._lineUndoCoords(x0, y0, x1, y1, opts, true), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
   }
   /** Player rail valley bridge between two heads on a straight line (see cmdTrack buildLandBridge). */
   buildLandBridge(x0, y0, x1, y1, opts) {
-    return this._withUndo('Build Rail Bridge', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
+    return this._withUndo('Build Rail Bridge', this._lineUndoCoords(x0, y0, x1, y1, opts, true), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
   }
   /** Viaduct: straight elevated deck at 1..4 levels above the highest ground under it (simulation/viaduct.js). */
   buildViaduct(x0, y0, x1, y1, opts) {
-    return this._withUndo('Build Viaduct', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildViaduct(this.state, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
+    return this._withUndo('Build Viaduct', this._lineUndoCoords(x0, y0, x1, y1, opts, true), opts, () => withLineArea(buildViaduct(this.state, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
   }
   buildTram(x0, y0, x1, y1, opts) { return withLineArea(buildLine(this.ctx, 'tram', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
   buildRoad(x0, y0, x1, y1, opts) {
-    return this._withUndo('Build Road', this._lineCoords(x0, y0, x1, y1), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
+    return this._withUndo('Build Road', this._lineUndoCoords(x0, y0, x1, y1, opts), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
   }
   /** Build a multi-block city street grid across [x0..x1] x [y0..y1] (Trafficity-style; roadGrid.js). */
   /** Plan a RollerCoaster-Tycoon-style sequential piece (straight, curved bridge, ramp, overpass). */
@@ -506,7 +650,7 @@ export class Game {
   /** Buy a rival that has a takeover offer (aiCompanies.js). */
   acceptTakeover(rivalId) { return acceptTakeover(this.ctx, rivalId); }
   /** Buy or sell one 25% share of a rival (shares.js; setting 'shares'). */
-  tradeShare(rivalId, action) { return tradeShare(this.ctx, rivalId, action); }
+  tradeShare(rivalId, action, ownerOrOpts) { return tradeShare(this.ctx, rivalId, action, ownerOrOpts ?? (this.state.activeCompanyId ?? null)); }
   /** Placeable object on tile (x,y): type 'transmitter' | 'lighthouse' | 'owned' (cmdObject.js). */
   buildObject(type, x, y, opts) { return buildObject(this.ctx, type, x, y, opts); }
   estimateObject(type, x, y) { return estimateObject(this.state, type, x, y); }
@@ -668,10 +812,16 @@ export class Game {
   setTimetableStart(id, startTick, opts) { return vcmd.setTimetableStart(this.ctx, id, startTick, opts); }
   /** Spread the start dates of the shared-order group evenly over the timetable round (needs a complete timetable). */
   spreadTimetableStart(id, opts) { return vcmd.spreadTimetableStart(this.ctx, id, opts); }
-  borrow(amount) { return borrow(this.state.company, amount, this.state); }
-  repay(amount) { return repay(this.state.company, amount); }
+  borrow(amount, opts) { const c = companyById(this.state, opts?.owner); return c ? borrow(c, amount, this.state) : { ok: false, error: 'Unknown company' }; }
+  repay(amount, opts) { const c = companyById(this.state, opts?.owner); return c ? repay(c, amount) : { ok: false, error: 'Unknown company' }; }
+  /** Update a game setting through the Game command boundary (settings.js). */
+  setSetting(key, value) { setSetting(this.state, key, value); return { ok: true, key, value }; }
+  /** Borrow from the Republic state budget (local or hard currency; stateBudget.js). */
+  budgetBorrow(amount, currency = 'local') { return budgetBorrowCmd(this.state, amount, currency); }
+  /** Repay a Republic state budget loan (local or hard currency; stateBudget.js). */
+  budgetRepay(amount, currency = 'local') { return budgetRepayCmd(this.state, amount, currency); }
   /** Loan autopay (OpenLoco CompanyFlags::autopayLoan, CompanyWindow loan_autopay): on = repay from cash daily (companyManager.updateDaily). Default false (companyDefaults), so the default save and hash are unchanged. */
-  setLoanAutopay(on) { const c = this.state.company; c.autopayLoan = !!on; return { ok: true, cost: 0, autopayLoan: !!on }; }
+  setLoanAutopay(on, opts) { const c = companyById(this.state, opts?.owner); if (!c) return { ok: false, error: 'Unknown company' }; c.autopayLoan = !!on; return { ok: true, cost: 0, autopayLoan: !!on }; }
 
   // ---- queries ----
   tile(x, y) { return getTile(this.state.map, x, y); }
@@ -693,6 +843,40 @@ export class Game {
   rushConstructionJob(jobId) { return rushConstructionJobCmd(this.ctx, jobId); }
   listConstructionJobs() { return listConstructionJobsOf(this.state); }
   constructionWorkers() { return constructionWorkersOf(this.state); }
+  registerConstructionOffice(spec) { return registerConstructionOfficeCmd(this.state, spec); }
+  assignMachineryToOffice(officeId, vehicleType) { return assignMachineryToOfficeCmd(this.state, officeId, vehicleType); }
+  stockOfficeMaterials(officeId, resId, qty) { return stockOfficeMaterialsCmd(this.state, officeId, resId, qty); }
+  listConstructionOffices() { return listConstructionOfficesOf(this.state); }
+  setDistributionOfficeRules(officeId, rules, opts) { return setDistributionOfficeRulesCmd(this.state, officeId, rules, opts); }
+  placeUtilityLink(kind, x0, y0, x1, y1, opts) { return placeUtilityLinkCmd(this.ctx, kind, x0, y0, x1, y1, opts); }
+  removeUtilityLink(x, y, kind, opts) { return removeUtilityLinkCmd(this.ctx, x, y, kind, opts); }
+  placeFactoryConduit(kind, fromId, toId, opts) { return placeFactoryConduitCmd(this.ctx, kind, fromId, toId, opts); }
+  removeFactoryConduit(linkIdOrPos, opts) { return removeFactoryConduitCmd(this.ctx, linkIdOrPos, opts); }
+  registerRailConstructionOffice(buildingOrId) {
+    const list = Array.isArray(this.state.cityBuildings) ? this.state.cityBuildings : [];
+    const callerOwner = this.state.activeCompanyId ?? null;
+    let rec = null;
+    if (typeof buildingOrId === 'number' || typeof buildingOrId === 'string') {
+      rec = list.find((b) => b && b.id === buildingOrId) || null;
+    } else if (buildingOrId && typeof buildingOrId === 'object') {
+      const bid = buildingOrId.id ?? buildingOrId.buildingId;
+      if (bid != null) rec = list.find((b) => b && b.id === bid) || null;
+      if (!rec && typeof buildingOrId.x === 'number' && typeof buildingOrId.y === 'number') {
+        rec = list.find((b) => b && (b.originX ?? b.x) === buildingOrId.x && (b.originY ?? b.y) === buildingOrId.y) || null;
+      }
+    }
+    if (!rec) return { ok: false, error: 'Rail Construction Office building not found' };
+    if ((rec.ownerId ?? null) !== callerOwner) return { ok: false, error: RIVAL_OWNED };
+    return registerRailConstructionOfficeCmd(this.state, {
+      x: typeof rec.originX === 'number' ? rec.originX : rec.x,
+      y: typeof rec.originY === 'number' ? rec.originY : rec.y,
+      w: rec.w,
+      h: rec.h,
+      buildingId: rec.id,
+      ownerId: callerOwner,
+    });
+  }
+  assignTracklayerToOffice(officeId, vehicleType, opts) { return assignTracklayerToOfficeCmd(this.state, officeId, vehicleType, opts); }
 
   _withUndo(label, coords, opts, fn) {
     if (opts && opts.dryRun) return fn();
@@ -705,6 +889,37 @@ export class Game {
   }
   /** Tiles a straight (L-shaped) line build touches: the same route buildLine uses (linePath). */
   _lineCoords(x0, y0, x1, y1) { return linePath(x0, y0, x1, y1); }
+  /**
+   * Snapshot coordinates for line builds that may auto-level bridge banks/abutments.
+   * Pads the line bounding box by ±4 tiles whenever bridge/autoBridge/leveling is possible
+   * so game.undo() restores both the bridge and every auto-leveled shoreline/bank tile.
+   */
+  _lineUndoCoords(x0, y0, x1, y1, opts, alwaysPad = false) {
+    const pts = this._lineCoords(x0, y0, x1, y1);
+    const map = this.state && this.state.map;
+    if (!map || !pts.length) return pts;
+    let needPad = alwaysPad || !!(opts && (opts.bridge || opts.autoBridge || opts.levelGround));
+    if (!needPad && (x0 === x1 || y0 === y1)) {
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (inBounds(map, p.x, p.y) && map.tiles[p.y * map.width + p.x].terrain === 'water') {
+          needPad = true;
+          break;
+        }
+      }
+    }
+    if (!needPad) return pts;
+    const pad = 4;
+    const minX = Math.max(0, Math.min(x0, x1) - pad);
+    const maxX = Math.min(map.width - 1, Math.max(x0, x1) + pad);
+    const minY = Math.max(0, Math.min(y0, y1) - pad);
+    const maxY = Math.min(map.height - 1, Math.max(y0, y1) + pad);
+    const out = [];
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) out.push({ x, y });
+    }
+    return out;
+  }
   _rectCoords(cx, cy, radius) {
     const out = [];
     for (let dy = -radius; dy <= radius; dy++)
@@ -761,14 +976,14 @@ export class Game {
     return this._withUndo(label, coords, opts, () => adjustRoadLanesCmd(this.state, this.state.company, coords, delta, opts || {}));
   }
   addRoadLane(x, y, opts) {
-    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], 1, { dryRun: true });
-    return this._withUndo('Add Road Lane', [{ x, y }], opts, () => addRoadLaneCmd(this.state, this.state.company, x, y));
+    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], 1, { ...opts, dryRun: true });
+    return this._withUndo('Add Road Lane', [{ x, y }], opts, () => addRoadLaneCmd(this.state, this.state.company, x, y, opts || {}));
   }
   removeRoadLane(x, y, opts) {
-    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], -1, { dryRun: true });
-    return this._withUndo('Remove Road Lane', [{ x, y }], opts, () => removeRoadLaneCmd(this.state, this.state.company, x, y));
+    if (opts && opts.dryRun) return adjustRoadLanesCmd(this.state, this.state.company, [{ x, y }], -1, { ...opts, dryRun: true });
+    return this._withUndo('Remove Road Lane', [{ x, y }], opts, () => removeRoadLaneCmd(this.state, this.state.company, x, y, opts || {}));
   }
-  setTurnRestriction(x, y, approachDir, allowedMask) { return setTurnRestrictionCmd(this.state, x, y, approachDir, allowedMask); }
+  setTurnRestriction(x, y, approachDir, allowedMask, opts) { return setTurnRestrictionCmd(this.state, x, y, approachDir, allowedMask, opts || {}); }
   undoLastBuild() { return undoLastBuildCmd(this.state, this.state.company); }
   undo() { return this.undoLastBuild(); }
   getUndoHistory() { return getUndoHistoryOf(this.state); }
@@ -788,6 +1003,31 @@ export class Game {
     );
   }
   demolishCityBuilding(x, y) { return demolishCityBuildingCmd(this.state, this.state.company, x, y); }
+  /** Buy outstanding import materials for a city construction site by building id, {x,y}, or (x,y). */
+  buyImportsForSite(siteIdOrPos, maybeY) {
+    const list = Array.isArray(this.state.cityBuildings) ? this.state.cityBuildings : [];
+    let building = null;
+    if (typeof siteIdOrPos === 'number' && typeof maybeY === 'number') {
+      building = list.find((b) => b && ((b.originX === siteIdOrPos && b.originY === maybeY) || (b.x === siteIdOrPos && b.y === maybeY))) || null;
+    } else if (typeof siteIdOrPos === 'number' || typeof siteIdOrPos === 'string') {
+      building = list.find((b) => b && b.id === siteIdOrPos) || null;
+    } else if (siteIdOrPos && typeof siteIdOrPos === 'object') {
+      if (siteIdOrPos.id !== undefined) {
+        building = list.find((b) => b && b.id === siteIdOrPos.id) || null;
+      }
+      if (!building) {
+        const px = typeof siteIdOrPos.originX === 'number' ? siteIdOrPos.originX : siteIdOrPos.x;
+        const py = typeof siteIdOrPos.originY === 'number' ? siteIdOrPos.originY : siteIdOrPos.y;
+        if (typeof px === 'number' && typeof py === 'number') {
+          building = list.find((b) => b && ((b.originX === px && b.originY === py) || (b.x === px && b.y === py))) || null;
+        }
+      }
+      if (!building && siteIdOrPos.site) {
+        building = siteIdOrPos;
+      }
+    }
+    return buyImportsForSiteCmd(this.state, building);
+  }
   paintZoneRect(x0, y0, x1, y1, zoneType) {
     const res = paintZoneRectCmd(this.state, x0, y0, x1, y1, zoneType);
     if (res && res.ok && res.painted > 0 && zoneType) this.state.hasZones = true;
@@ -797,7 +1037,7 @@ export class Game {
 
   getSupplyChainSnapshot() { return getSupplyChainSnapshotOf(this.state); }
   consumeBuildingMaterials(steelNeed, concreteNeed) { return consumeBuildingMaterialsCmd(this.state, steelNeed, concreteNeed); }
-  getResearchSnapshot() { return getResearchSnapshotOf(this.state); }
+  getResearchSnapshot(companyId) { return getResearchSnapshotOf(this.state, companyId); }
   /** Enable Stone-Age Nation Mode (optionally resetting to a blank raw-resource frontier map). */
   startNationMode(opts = {}) {
     const seed = opts.seed ?? this.state.seed ?? 1;
@@ -836,9 +1076,58 @@ export class Game {
   getNationLogisticsSummary() { return getLogisticsSummary(this.state); }
   getDepositStats() { return getDepositStatsOf(this.state.map); }
   selectResearch(techId) { return selectResearchCmd(this.state, techId); }
-  unlockTech(techId, opts) { return unlockTechCmd(this.state, techId, opts); }
-  isTechUnlocked(techId) { return isTechUnlockedOf(this.state, techId); }
-  getTechBonuses() { return getTechBonusesOf(this.state); }
+  _notifyTechProgress(techId, tech, prevAge, nextAge, companyId = null) {
+    const cid = companyId ?? null;
+    const resolvedTech = tech || TECH_BY_ID[techId] || null;
+    this.emit('techUnlocked', { techId, tech: resolvedTech, age: nextAge, companyId: cid });
+    const unlockedItems = [];
+    if (resolvedTech && Array.isArray(resolvedTech.unlocksTransport)) {
+      unlockedItems.push(...resolvedTech.unlocksTransport);
+    }
+    if (resolvedTech && Array.isArray(resolvedTech.unlocks)) {
+      for (const bid of resolvedTech.unlocks) {
+        const bSpec = CITY_BUILDING_BY_ID[bid];
+        unlockedItems.push(bSpec ? bSpec.name : bid);
+      }
+    }
+    const techLabel = resolvedTech ? resolvedTech.name : techId;
+    const summary = unlockedItems.length
+      ? `Researched ${techLabel}! Unlocked: ${unlockedItems.join(', ')}.`
+      : `Researched ${techLabel}!${resolvedTech && resolvedTech.desc ? ' ' + resolvedTech.desc : ''}`;
+    notify(this.ctx, summary, 'good', undefined, undefined, 'general');
+
+    if (prevAge && nextAge && nextAge.index > prevAge.index) {
+      const autoTownEvolutionUnlocked =
+        getSetting(this.state, 'manualTownEvolutionUntilInfoAge') === true &&
+        prevAge.index < AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX &&
+        nextAge.index >= AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX;
+      const agePayload = autoTownEvolutionUnlocked
+        ? { prevAge, age: nextAge, companyId: cid, autoTownEvolutionUnlocked: true }
+        : { prevAge, age: nextAge, companyId: cid };
+      this.emit('ageUp', agePayload);
+      const ageNews = autoTownEvolutionUnlocked
+        ? `Entered ${nextAge.name}! ${nextAge.desc} Automatic town evolution is now unlocked!`
+        : `Entered ${nextAge.name}! ${nextAge.desc}`;
+      notify(this.ctx, ageNews, 'good', undefined, undefined, 'general');
+    }
+    if (this.state.mpVictory && !this.state.mpVictory.winner) {
+      this._checkMpVictory();
+    }
+  }
+  unlockTech(techId, opts) {
+    const cid = (opts && opts.owner !== undefined)
+      ? (opts.owner ?? null)
+      : (this.state && this.state.activeCompanyId != null ? this.state.activeCompanyId : null);
+    const prevAge = getCurrentTechAge(this.state, cid);
+    const res = unlockTechCmd(this.state, techId, opts, cid);
+    if (res && res.ok) {
+      const nextAge = getCurrentTechAge(this.state, cid);
+      this._notifyTechProgress(res.techId || techId, res.tech || TECH_BY_ID[techId] || null, prevAge, nextAge, cid);
+    }
+    return res;
+  }
+  isTechUnlocked(techId, companyId) { return isTechUnlockedOf(this.state, techId, companyId); }
+  getTechBonuses(companyId) { return getTechBonusesOf(this.state, companyId); }
   computeCityHappiness() { return computeCityHappinessOf(this.state); }
   /** R/C/I demand (-100..100 each, cityDemand.js) at the current citywide happiness. */
   getRciDemand() { return computeRciDemand(this.state, { happiness: computeCityHappinessOf(this.state).overall }); }

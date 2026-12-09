@@ -51,32 +51,40 @@ const offState = () => ({ settings: { physicalResources: false } });
 describe('supply cargo class mapping', () => {
   test('the extras a cargo class adds are fixed and deterministic', () => {
     expect(SUPPLY_CARGO_EXTRAS).toEqual({
-      IORE: ['BAUX', 'CONC'], COAL: ['BAUX', 'CONC'], STEL: ['ALUM'], GOOD: ['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL'],
+      IORE: ['BAUX', 'CONC', 'GRVL', 'CMNT'],
+      COAL: ['BAUX', 'CONC', 'GRVL', 'CMNT'],
+      STON: ['BAUX', 'CONC', 'GRVL', 'CMNT'],
+      OIL: ['FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM'],
+      STEL: ['ALUM', 'BORD', 'BRCK'],
+      WOOD: ['ALUM', 'BORD', 'BRCK'],
+      BMAT: ['CONC', 'BORD', 'BRCK', 'CMNT'],
+      GOOD: ['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO'],
     });
-    expect(supplyCargoExtras(['COAL', 'IORE', 'GRAI'])).toEqual(['COAL', 'IORE', 'GRAI', 'BAUX', 'CONC']);
-    expect(supplyCargoExtras(['GOOD', 'GRAI'])).toEqual(['GOOD', 'GRAI', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']);
-    expect(supplyCargoExtras(['WOOD', 'STEL'])).toEqual(['WOOD', 'STEL', 'ALUM']);
+    expect(supplyCargoExtras(['COAL', 'IORE', 'GRAI'])).toEqual(['COAL', 'IORE', 'GRAI', 'BAUX', 'CONC', 'GRVL', 'CMNT']);
+    expect(supplyCargoExtras(['GOOD', 'GRAI'])).toEqual(['GOOD', 'GRAI', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']);
+    expect(supplyCargoExtras(['WOOD', 'STEL'])).toEqual(['WOOD', 'STEL', 'ALUM', 'BORD', 'BRCK']);
   });
 
   test('extras deduplicate across classes and keep the base order', () => {
-    expect(supplyCargoExtras(['IORE', 'COAL'])).toEqual(['IORE', 'COAL', 'BAUX', 'CONC']);
+    expect(supplyCargoExtras(['IORE', 'COAL'])).toEqual(['IORE', 'COAL', 'BAUX', 'CONC', 'GRVL', 'CMNT']);
     const heavy = MODEL_BY_ID.trk_heavy.cargos.slice();
-    expect(supplyCargoExtras(heavy)).toEqual([...heavy, 'BAUX', 'CONC', 'ALUM']);
+    expect(supplyCargoExtras(heavy)).toEqual([...heavy, 'BAUX', 'CONC', 'GRVL', 'CMNT', 'ALUM', 'BORD', 'BRCK']);
   });
 
   test('a list without a mapped class is returned unchanged (same array object)', () => {
     const pass = MODEL_BY_ID.bus_city.cargos;
     expect(supplyCargoExtras(pass)).toBe(pass);
     expect(effectiveCargos(pass, onState())).toBe(pass);
-    const tanker = MODEL_BY_ID.wag_tanker.cargos;
-    expect(effectiveCargos(tanker, onState())).toBe(tanker);
+    const cattle = MODEL_BY_ID.wag_cattle.cargos;
+    expect(supplyCargoExtras(cattle)).toBe(cattle);
+    expect(effectiveCargos(cattle, onState())).toBe(cattle);
   });
 
   test('effectiveCargos turns the extras on only with a state and the setting on', () => {
     const hopper = MODEL_BY_ID.wag_hopper.cargos;
     expect(effectiveCargos(hopper, null)).toBe(hopper);
     expect(effectiveCargos(hopper, offState())).toBe(hopper);
-    expect(effectiveCargos(hopper, onState())).toEqual([...hopper, 'BAUX', 'CONC']);
+    expect(effectiveCargos(hopper, onState())).toEqual([...hopper, 'BAUX', 'CONC', 'GRVL', 'CMNT']);
     // DEFAULT_SETTINGS has it off
     const g = flatGame(1);
     expect(getSetting(g.state, 'physicalResources')).toBe(false);
@@ -124,18 +132,18 @@ describe('on: freight vehicles carry the supply cargos by class', () => {
     const state = onState();
     const { g, v } = hopperTrain();
     setSetting(g.state, 'physicalResources', true);
-    expect(refitCargos(v, g.state)).toEqual([...MODEL_BY_ID.wag_hopper.cargos, 'BAUX', 'CONC']);
-    // flat/steel -> ALUM; box/goods -> ELEC/VEHI/CGDS
+    expect(refitCargos(v, g.state)).toEqual([...MODEL_BY_ID.wag_hopper.cargos, 'BAUX', 'CONC', 'GRVL', 'CMNT']);
+    // flat/steel -> ALUM/BORD/BRCK; box/goods -> ELEC/VEHI/CGDS/WATR/SWGE/FUEL/CLTH/CHEM
     const flat = { modelId: 'wag_flat', cargoId: 'WOOD' };
     const box = { modelId: 'wag_box', cargoId: 'GOOD' };
-    expect(refitCargos(flat, state)).toEqual([...MODEL_BY_ID.wag_flat.cargos, 'ALUM']);
-    expect(refitCargos(box, state)).toEqual(['GOOD', 'GRAI', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']);
+    expect(refitCargos(flat, state)).toEqual([...MODEL_BY_ID.wag_flat.cargos, 'ALUM', 'BORD', 'BRCK']);
+    expect(refitCargos(box, state)).toEqual(['GOOD', 'GRAI', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']);
     // bulk truck and the goods truck
-    expect(refitCargos({ modelId: 'trk_bulk' }, state)).toEqual([...MODEL_BY_ID.trk_bulk.cargos, 'BAUX', 'CONC']);
-    expect(refitCargos({ modelId: 'trk_goods' }, state)).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']);
-    // the cargo ship (GOOD) takes the light goods and water/sewage, the tanker stays oil-only
-    expect(refitCargos({ modelId: 'ship_cargo' }, state)).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']);
-    expect(refitCargos({ modelId: 'ship_oiltanker' }, state)).toEqual(['OIL']);
+    expect(refitCargos({ modelId: 'trk_bulk' }, state)).toEqual([...MODEL_BY_ID.trk_bulk.cargos, 'BAUX', 'CONC', 'GRVL', 'CMNT']);
+    expect(refitCargos({ modelId: 'trk_goods' }, state)).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']);
+    // the cargo ship (GOOD) takes the light goods and utilities, and the oil tanker takes liquid supply cargos
+    expect(refitCargos({ modelId: 'ship_cargo' }, state)).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']);
+    expect(refitCargos({ modelId: 'ship_oiltanker' }, state)).toEqual(['OIL', 'FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']);
     // buses/aircraft (PASS/MAIL) are untouched
     expect(refitCargos({ modelId: 'bus_city' }, state)).toBe(MODEL_BY_ID.bus_city.cargos);
   });

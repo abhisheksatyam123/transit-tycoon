@@ -265,6 +265,22 @@ export function roadDirCapacity(tile) {
   return 1;
 }
 
+/** Speed threshold (tiles/tick, ~83 km/h) above which non-articulated road vehicles prefer the fast lane. */
+const FAST_LANE_SPEED_THRESHOLD = 0.095;
+
+/**
+ * Preferred cruising lane slot (`0..cap-1`) on multi-lane roads:
+ *  - heavy/slower/articulated vehicles prefer the outer cruising lane (`0`);
+ *  - faster express vehicles or actively overtaking vehicles prefer the inner fast lane (`1`).
+ */
+export function preferredRoadLane(v, cap) {
+  if (cap <= 1 || !v) return 0;
+  if (v.overtakeId !== undefined) return Math.min(1, cap - 1);
+  if (articSpan(v) > 0) return 0;
+  if ((v.maxSpeed || 0) >= FAST_LANE_SPEED_THRESHOLD) return Math.min(1, cap - 1);
+  return 0;
+}
+
 /**
  * Inspect occupancy on tile (x,y) for vehicle `v` moving `dir -> outDir`.
  * Returns `{ blocker, freeLane }` where `freeLane` is the lowest/preferred free directional lane
@@ -275,9 +291,10 @@ export function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
   const stop = layer === 'road' && isStopTile(ctx.state, x, y);
   const deg = layer === 'road' && tile ? ROAD_DEG[(tile.road | 0) & 15] : 0;
   const cap = layer === 'road' && deg <= 2 && !stop && tile && !tile.keepClear ? roadDirCapacity(tile) : 1;
-  const pref = Number.isInteger(v.lane) && v.lane >= 0 && v.lane < cap ? v.lane : 0;
+  const ideal = layer === 'road' && cap > 1 ? preferredRoadLane(v, cap) : 0;
+  const pref = Number.isInteger(v.lane) && v.lane >= 0 && v.lane < cap ? v.lane : ideal;
   const list = vehiclesOn(ctx, layer, x, y);
-  if (!list) return { blocker: null, freeLane: pref, cap };
+  if (!list) return { blocker: null, freeLane: cap > 1 ? ideal : 0, cap };
   const opp = dir ? OPPOSITE[dir] : 0;
   const oppOut = outDir ? OPPOSITE[outDir] : opp;
   let usedMask = 0;
@@ -358,7 +375,18 @@ export function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
     return { blocker: o, freeLane: 0, cap };
   }
   if (cap <= 1) return { blocker: null, freeLane: 0, cap };
+  if (!(usedMask & (1 << ideal))) return { blocker: null, freeLane: ideal, cap };
   if (!(usedMask & (1 << pref))) return { blocker: null, freeLane: pref, cap };
+  // Avoid side-by-side clumps ("elephant races") of identical-speed cruising vehicles in lane 0:
+  // follow cleanly behind a moving, unblocked leader of similar/higher maxSpeed instead of swerving into the fast lane.
+  if (pref === 0 && Number.isInteger(v.lane) && v.lane === 0 && prefBlocker) {
+    const sameSpeedMoving = prefBlocker.state === 'running'
+      && (prefBlocker.speed || 0) > 0.01
+      && prefBlocker.blockedBy === undefined
+      && (prefBlocker.maxSpeed || 0) >= (v.maxSpeed || 0) * 0.95
+      && !(prefBlocker.tx === v.tx && prefBlocker.ty === v.ty);
+    if (sameSpeedMoving) return { blocker: prefBlocker, freeLane: 0, cap };
+  }
   for (let k = 0; k < cap; k++) {
     if (!(usedMask & (1 << k))) return { blocker: null, freeLane: k, cap };
   }

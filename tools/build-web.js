@@ -25,7 +25,14 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(join(OUT, 'js'), { recursive: true });
 
 const result = await Bun.build({
-  entrypoints: [join(ROOT, 'js/main.js'), join(ROOT, 'js/ui/saveWorker.js'), join(ROOT, 'js/workers/simWorker.js'), join(ROOT, 'js/workers/simThreadWorker.js')],
+  entrypoints: [
+    join(ROOT, 'js/main.js'),
+    join(ROOT, 'js/ui/saveWorker.js'),
+    join(ROOT, 'js/workers/simWorker.js'),
+    join(ROOT, 'js/workers/econWorker.js'),
+    join(ROOT, 'js/workers/spatialWorker.js'),
+    join(ROOT, 'js/workers/pathWorker.js'),
+  ],
   outdir: join(OUT, 'js'),
   root: join(ROOT, 'js'),
   target: 'browser',

@@ -70,7 +70,7 @@ function makeOffer(state, rng) {
   const minD = Math.max(8, Math.min(20, Math.round(Math.min(width, height) / 8)));
   const maxD = Math.max(minD + 10, Math.min(120, Math.round(Math.max(width, height) / 2)));
   const sources = [];
-  for (const ind of state.industries) for (const c of INDUSTRY_BY_ID[ind.typeId].produces) sources.push({ type: 'industry', id: ind.id, cargoId: c });
+  for (const ind of state.industries) { const t = INDUSTRY_BY_ID[ind.typeId]; if (!t) continue; for (const c of t.produces) sources.push({ type: 'industry', id: ind.id, cargoId: c }); }
   for (const t of state.towns) if (t.population > 0) sources.push({ type: 'town', id: t.id, cargoId: 'PASS' });
   if (!sources.length) return null;
   const taken = (cargoId, src, dst) => [...state.subsidies?.offers || [], ...state.subsidies?.awarded || []].some((s) =>
@@ -81,7 +81,7 @@ function makeOffer(state, rng) {
     const sEnt = endpoint(state, s);
     const sp = centre(sEnt, s);
     const dsts = [];
-    for (const ind of state.industries) if (INDUSTRY_BY_ID[ind.typeId].accepts.includes(s.cargoId)) dsts.push({ type: 'industry', id: ind.id });
+    for (const ind of state.industries) { const t = INDUSTRY_BY_ID[ind.typeId]; if (t && t.accepts.includes(s.cargoId)) dsts.push({ type: 'industry', id: ind.id }); }
     if (TOWN_CARGOS.includes(s.cargoId)) for (const t of state.towns) if (t.population > 0) dsts.push({ type: 'town', id: t.id });
     const ok = dsts.filter((d) => {
       if (d.type === s.type && d.id === s.id) return false;
@@ -144,12 +144,11 @@ export function subsidyMultiplier(state, cargoId, fromX, fromY, toStation, ctx, 
   if (!sub) return 1;
   // null = the player (state.company has no id); rivals carry the id from ensureRivals().
   const owner = payee && payee.id != null ? payee.id : null;
-  const hit = (s) => (s.companyId ?? null) === owner
-    && s.cargoId === cargoId && near(state, s.src, fromX, fromY) && near(state, s.dst, toStation.x, toStation.y);
-  const active = sub.awarded.find(hit);
+  const matchRoute = (s) => s.cargoId === cargoId && near(state, s.src, fromX, fromY) && near(state, s.dst, toStation.x, toStation.y);
+  const active = sub.awarded.find((s) => (s.companyId ?? null) === owner && matchRoute(s));
   if (active) return active.multiplier;
-  if (owner !== null) return 1; // only the player company is eligible to win an offer (single-player: unchanged)
-  const i = sub.offers.findIndex(hit);
+  if (owner !== null && !(payee && payee.isHuman === true)) return 1; // only human-controlled companies (host or MP human rival) can win an offer
+  const i = sub.offers.findIndex(matchRoute);
   if (i < 0) return 1;
   const [o] = sub.offers.splice(i, 1);
   const multiplier = getSetting(state, 'subsidyMultiplier');
@@ -158,6 +157,7 @@ export function subsidyMultiplier(state, cargoId, fromX, fromY, toStation, ctx, 
   delete award.expiresMonths;
   if (owner !== null) award.companyId = owner; // player awards keep the old shape (owner is implicitly null)
   sub.awarded.push(award);
-  if (ctx) notify(ctx, `Subsidy awarded to ${state.company.name}: ${describe(state, award)} (payments x${award.multiplier} for ${award.remainingMonths} months)`, 'good', 'subsidy');
+  const winnerName = (payee && payee.name) || state.company.name;
+  if (ctx) notify(ctx, `Subsidy awarded to ${winnerName}: ${describe(state, award)} (payments x${award.multiplier} for ${award.remainingMonths} months)`, 'good', 'subsidy');
   return award.multiplier;
 }

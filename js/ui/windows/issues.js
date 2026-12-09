@@ -5,11 +5,13 @@
  */
 import { el, setText, clear } from '../dom.js';
 import { scanIssues } from '../diagCache.js';
+import { openCityBuildingInspector } from './buildingInspector.js';
+import { toggleUtilityOverlay, getUtilityOverlayMode } from '../../renderer/layers/utilityOverlays.js';
 
 const SEVERITIES = ['error', 'warn', 'info'];
 const SEV_LABEL = { error: 'Errors', warn: 'Warnings', info: 'Info' };
 const SEV_COLOR = { error: '#f87171', warn: '#fbbf24', info: '#38bdf8' };
-const CATEGORIES = ['network', 'vehicle', 'station', 'finance', 'town', 'invariant'];
+const CATEGORIES = ['network', 'vehicle', 'station', 'finance', 'town', 'republic', 'invariant'];
 
 /**
  * Centre the camera and highlight the issue tile when coordinates are present.
@@ -20,6 +22,43 @@ function focusTile(app, i) {
   if (typeof i?.x === 'number' && typeof i?.y === 'number') {
     if (app?.renderer?.overlay) app.renderer.overlay.selection = [{ x: i.x, y: i.y }];
     app?.centerOn?.(i.x, i.y);
+  }
+}
+
+/**
+ * Open the city building inspector for a Republic/building issue, resolving coordinates
+ * from the issue or `state.cityBuildings` when needed.
+ * @param {import('../app.js').App} app
+ * @param {any} i issue
+ */
+function openBuildingForIssue(app, i) {
+  let bx = typeof i?.x === 'number' ? i.x : null;
+  let by = typeof i?.y === 'number' ? i.y : null;
+  if ((bx === null || by === null) && typeof i?.buildingId === 'number') {
+    const list = app?.game?.state?.cityBuildings;
+    const b = Array.isArray(list) ? list.find((it) => it && it.id === i.buildingId) : null;
+    if (b) {
+      bx = typeof b.originX === 'number' ? b.originX : (typeof b.x === 'number' ? b.x : null);
+      by = typeof b.originY === 'number' ? b.originY : (typeof b.y === 'number' ? b.y : null);
+    }
+  }
+  if (bx !== null && by !== null && app?.wm && typeof app.wm.open === 'function') {
+    openCityBuildingInspector(app, bx, by);
+  } else if (typeof app?.open === 'function') {
+    app.open('cityBuildingInspector', i?.buildingId);
+  }
+}
+
+/**
+ * Ensure a specific utility overlay mode is active on the renderer.
+ * @param {import('../app.js').App} app
+ * @param {'power'|'water'|'storage'|'workforce'} mode
+ */
+function ensureUtilityOverlay(app, mode) {
+  const r = app?.renderer;
+  if (!r) return;
+  if (getUtilityOverlayMode(r) !== mode) {
+    toggleUtilityOverlay(r, mode);
   }
 }
 
@@ -74,6 +113,87 @@ export function getIssueAction(issue, state = null) {
   const id = String(issue.id || '');
   const msg = String(issue.message || '');
   const text = `${id} ${msg}`;
+
+  // 0. Republic utility, customs, workforce, storage, heating, research & construction issues
+  if (issue.category === 'republic' || /^republic-/i.test(id)) {
+    if (/^republic-blackout\b|\bno power\b|\bblackout\b/i.test(text)) {
+      return {
+        label: 'Power Lens',
+        title: 'Focus building and toggle Power Grid overlay',
+        run(app) {
+          focusTile(app, issue);
+          ensureUtilityOverlay(app, 'power');
+        },
+      };
+    }
+    if (/^republic-(water-dry|sewage-overflow)\b|\bno water\b|\bsewage\b/i.test(text)) {
+      return {
+        label: 'Water Lens',
+        title: 'Focus building and toggle Water & Sewage overlay',
+        run(app) {
+          focusTile(app, issue);
+          ensureUtilityOverlay(app, 'water');
+        },
+      };
+    }
+    if (/^republic-storage-full\b|\bstorage is full\b/i.test(text)) {
+      return {
+        label: 'Storage Lens',
+        title: 'Focus building and toggle Storage overlay',
+        run(app) {
+          focusTile(app, issue);
+          ensureUtilityOverlay(app, 'storage');
+        },
+      };
+    }
+    if (/^republic-no-commuters\b|\bno commuters\b/i.test(text)) {
+      return {
+        label: 'Workforce Lens',
+        title: 'Focus building and toggle Workforce overlay',
+        run(app) {
+          focusTile(app, issue);
+          ensureUtilityOverlay(app, 'workforce');
+        },
+      };
+    }
+    if (/^republic-customs\b|\bcustoms\b/i.test(text)) {
+      return {
+        label: 'Trade',
+        title: 'Focus customs house and open Customs & Trade window',
+        run(app) {
+          focusTile(app, issue);
+          app?.open?.('trade');
+        },
+      };
+    }
+    if (/^republic-research-paused\b|\bresearch paused\b/i.test(text)) {
+      return {
+        label: 'Supply & Tech',
+        title: 'Focus lab and open Supply & Tech window',
+        run(app) {
+          focusTile(app, issue);
+          app?.open?.('supplyChain');
+        },
+      };
+    }
+    if (typeof issue.buildingId === 'number' || typeof issue.x === 'number') {
+      return {
+        label: 'Inspect',
+        title: 'Focus building and open Building Inspector',
+        run(app) {
+          focusTile(app, issue);
+          openBuildingForIssue(app, issue);
+        },
+      };
+    }
+    return {
+      label: 'Budget',
+      title: 'Open State Budget window',
+      run(app) {
+        app?.open?.('budget');
+      },
+    };
+  }
 
   // 1. Electrification / catenary issue
   if (/(\belec|catenary|electric|unelec)/i.test(text)) {
@@ -188,6 +308,7 @@ function focusIssue(app, i) {
   focusTile(app, i);
   if (typeof i.vehicleId === 'number') app.open('vehicle', i.vehicleId);
   else if (typeof i.stationId === 'number') app.open('station', i.stationId);
+  else if (typeof i.buildingId === 'number') openBuildingForIssue(app, i);
   else if (typeof i.townId === 'number') app.open('town', i.townId);
 }
 
@@ -256,7 +377,7 @@ export function openIssues(app) {
         if (!shown.length) { list.append(el('div.empty', { text: issues.length ? 'No issues match this filter' : r.scanning ? 'No issues found so far' : 'No issues found' })); return; }
         const state = app.game?.state || null;
         for (const i of shown.slice(0, 300)) {
-          const clickable = typeof i.x === 'number' || typeof i.vehicleId === 'number' || typeof i.stationId === 'number' || typeof i.townId === 'number';
+          const clickable = typeof i.x === 'number' || typeof i.vehicleId === 'number' || typeof i.stationId === 'number' || typeof i.buildingId === 'number' || typeof i.townId === 'number';
           const n = typeof i.count === 'number' && i.count > 1 ? i.count : 0;
           const action = getIssueAction(i, state);
           const actionBtn = action ? el('button.btn.sm.issue-fix-btn', {

@@ -6,7 +6,8 @@ import { flatGame } from './helpers.js';
 import { placeCityBuilding } from '../js/simulation/cityBuildings.js';
 import { setSetting } from '../js/simulation/settings.js';
 import { tickSupplyChain } from '../js/simulation/supplyChain.js';
-import { recomputeWorkforce, staffingRatio, WALK_RADIUS } from '../js/simulation/workforce.js';
+import { recomputeWorkforce, staffingRatio, WALK_RADIUS, COMMUTER_RETENTION, recordCommuterDelivery } from '../js/simulation/workforce.js';
+import { onStationSupplyDelivery } from '../js/simulation/supplyFreightBridge.js';
 import { WORKER_SHARE } from '../js/simulation/cityDemand.js';
 import { findStation } from '../js/simulation/state.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
@@ -95,7 +96,7 @@ describe('workforce model', () => {
     const stA = findStation(g.state, a.stationId);
     const stB = findStation(g.state, b.stationId);
     // A vehicle whose orders visit both stations (a player vehicle: no ownerId)
-    g.state.vehicles.push({ id: 900001, orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+    g.state.vehicles.push({ id: 900001, cargoId: 'PASS', state: 'running', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
 
     recomputeWorkforce(g.state); // the monthly recompute
     expect(g.state.workforce.byBuilding[far.id].staffed).toBe(11);
@@ -141,5 +142,110 @@ describe('workforce model', () => {
     const loaded = parseState(serializeState(g.state));
     expect(JSON.stringify(loaded.workforce)).toBe(before);
     expect(staffingRatio(loaded, mine.id)).toBe(staffingRatio(g.state, mine.id));
+  });
+
+  test('(8) a coal train or stopped passenger bus does NOT satisfy workplace commuting', () => {
+    const g = setup();
+    place(g, COTTAGE, 15, 21);
+    const far = place(g, MINE, 48, 20);
+    const a = g.buildRoadStop(16, 22, 'bus');
+    const b = g.buildRoadStop(46, 22, 'bus');
+    expect(a.ok && b.ok).toBe(true);
+    const stA = findStation(g.state, a.stationId);
+    const stB = findStation(g.state, b.stationId);
+
+    // Running coal train whose orders visit both stations must NEVER count for commuting
+    g.state.vehicles.push({ id: 900010, cargoId: 'COAL', state: 'running', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+    // Stopped and in-depot passenger buses must NOT count either
+    g.state.vehicles.push({ id: 900011, cargoId: 'PASS', state: 'stopped', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+    g.state.vehicles.push({ id: 900012, cargoId: 'PASS', state: 'depot', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+    // Empty locomotive (no wagons / capacity 0) must NOT count
+    g.state.vehicles.push({ id: 900013, cargoId: null, capacity: 0, state: 'running', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[far.id].staffed).toBe(0);
+    expect(staffingRatio(g.state, far.id)).toBe(0);
+  });
+
+  test('(9) unloading PASS commuters fills deliveredWorkers, boosts staffing, and decays smoothly each shift', () => {
+    const g = setup();
+    const far = place(g, MINE, 48, 20);
+    const b = g.buildRoadStop(46, 22, 'bus');
+    expect(b.ok).toBe(true);
+    const stB = findStation(g.state, b.stationId);
+
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[far.id].staffed).toBe(0);
+
+    // Physically unload 40 PASS commuters at the workplace bus stop
+    const del = onStationSupplyDelivery(g.state, stB, 'PASS', 40);
+    expect(del.credited).toBe(true);
+    expect(del.resourceId).toBe('workers');
+    expect(del.amount).toBe(40);
+    expect(far.deliveredWorkers).toBe(40);
+    expect(g.state.workforce.deliveredByBuilding[far.id]).toBe(40);
+
+    // First shift uses all 40 delivered commuters, then decays smoothly for the next shift
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[far.id].staffed).toBe(40);
+    expect(staffingRatio(g.state, far.id)).toBeCloseTo(40 / 110, 10);
+    const expectedAfterFirst = Math.floor(40 * COMMUTER_RETENTION);
+    expect(far.deliveredWorkers).toBe(expectedAfterFirst);
+    expect(g.state.workforce.deliveredByBuilding[far.id]).toBe(expectedAfterFirst);
+
+    // Next shift without new deliveries drops smoothly
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[far.id].staffed).toBe(expectedAfterFirst);
+    expect(far.deliveredWorkers).toBe(Math.floor(expectedAfterFirst * COMMUTER_RETENTION));
+
+    // After enough shifts with no transit, delivered pool decays all the way to 0
+    for (let i = 0; i < 12; i++) recomputeWorkforce(g.state);
+    expect(far.deliveredWorkers).toBe(0);
+    expect(g.state.workforce.byBuilding[far.id].staffed).toBe(0);
+  });
+
+  test('(10) Republic Mode requires physically delivered commuters for distant workplaces while keeping walking radius', () => {
+    const g = setup();
+    setSetting(g.state, 'republicMode', true);
+    place(g, COTTAGE, 15, 21);          // 11 local workers
+    const nearMine = place(g, MINE, 20, 20); // within WALK_RADIUS (dist 6)
+    const farMine = place(g, MINE, 48, 20);  // far outside WALK_RADIUS
+
+    const a = g.buildRoadStop(16, 22, 'bus');
+    const b = g.buildRoadStop(46, 22, 'bus');
+    expect(a.ok && b.ok).toBe(true);
+    const stA = findStation(g.state, a.stationId);
+    const stB = findStation(g.state, b.stationId);
+
+    // Even a running PASS bus with orders linking both stations does NOT teleport workers in Republic Mode
+    g.state.vehicles.push({ id: 900020, cargoId: 'PASS', state: 'running', orders: [{ stationId: stA.id }, { stationId: stB.id }] });
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[nearMine.id].staffed).toBe(11); // walking radius preserved
+    expect(g.state.workforce.byBuilding[farMine.id].staffed).toBe(0);   // distant workplace needs real deliveries
+
+    // Physically deliver 55 PASS commuters to stB -> farMine gets staffed IMMEDIATELY before month-end recompute
+    const res = recordCommuterDelivery(g.state, stB, 55);
+    expect(res.delivered).toBe(55);
+    expect(g.state.workforce.byBuilding[farMine.id].staffed).toBe(55);
+    expect(staffingRatio(g.state, farMine.id)).toBeCloseTo(55 / 110, 10);
+
+    // Month-end recompute preserves the delivered staffing
+    recomputeWorkforce(g.state);
+    expect(g.state.workforce.byBuilding[farMine.id].staffed).toBe(55);
+    expect(staffingRatio(g.state, farMine.id)).toBeCloseTo(55 / 110, 10);
+  });
+
+  test('(11) recordCommuterDelivery initializes state.workforce.byBuilding immediately when called before first monthly recompute', () => {
+    const g = setup();
+    const far = place(g, MINE, 48, 20);
+    const b = g.buildRoadStop(46, 22, 'bus');
+    expect(b.ok).toBe(true);
+    const stB = findStation(g.state, b.stationId);
+    expect(g.state.workforce).toBeUndefined();
+
+    const res = recordCommuterDelivery(g.state, stB, 33);
+    expect(res.delivered).toBe(33);
+    expect(g.state.workforce.byBuilding[far.id]).toEqual({ jobs: 110, staffed: 33 });
+    expect(staffingRatio(g.state, far.id)).toBeCloseTo(33 / 110, 10);
   });
 });

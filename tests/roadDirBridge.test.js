@@ -90,13 +90,13 @@ describe('bridge error tiles (badTiles)', () => {
     expect(plan.badTiles).toEqual([{ x: 32, y: 20 }]);
   });
 
-  test('height mismatch of 2 levels: both heads are bad', () => {
+  test('height mismatch of 2 levels: smart auto-leveling grades heads to level bridge', () => {
     const g = valley(31, 33, 20, 1, 3);
     g.tile(34, 20).height = 5;
     const res = g.buildRail(30, 20, 34, 20, { bridge: true });
-    expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/one height level apart/);
-    expect(res.badTiles).toEqual([{ x: 30, y: 20 }, { x: 34, y: 20 }]);
+    expect(res.ok).toBe(true);
+    expect(g.tile(30, 20).height).toBe(3);
+    expect(g.tile(34, 20).height).toBe(3);
   });
 
   test('height mismatch of 1 level: succeeds and levels the higher head', () => {
@@ -116,9 +116,9 @@ describe('bridge error tiles (badTiles)', () => {
     expect(plan.badTiles).toEqual([{ x: 33, y: 20 }, { x: 34, y: 20 }]);
   });
 
-  test('valley floor too high: the offending deck tile', () => {
+  test('valley floor at height limit: the offending deck tile is reported in badTiles', () => {
     const g = valley(31, 33, 20, 1, 3);
-    g.tile(32, 20).height = 3;
+    g.tile(32, 20).height = 15;
     const res = g.buildRail(30, 20, 34, 20, { bridge: true });
     expect(res.ok).toBe(false);
     expect(res.badTiles).toEqual([{ x: 32, y: 20 }]);
@@ -137,8 +137,9 @@ describe('bridge error tiles (badTiles)', () => {
     for (let x = 31; x <= 33; x++) k.tile(x, 20).terrain = 'water';
     k.tile(34, 20).height = 4;
     const mism = k.buildRoad(30, 20, 34, 20);
-    expect(mism.ok).toBe(false);
-    expect(mism.badTiles).toEqual([{ x: 30, y: 20 }, { x: 34, y: 20 }]);
+    expect(mism.ok).toBe(true);
+    expect(k.tile(30, 20).height).toBe(4);
+    expect(k.tile(34, 20).height).toBe(4);
   });
 
   test('badTiles survive the dry-run plan path', () => {

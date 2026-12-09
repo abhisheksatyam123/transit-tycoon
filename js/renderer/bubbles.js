@@ -6,6 +6,7 @@
  * (4748) to the large one (4762), then pops.
  */
 import { blitPackFrom } from './pack/draw.js';
+import { isReduceMotion } from './vehicleFx.js';
 
 /** Hard cap on live bubbles (pool size). */
 export const BUBBLE_MAX = 48;
@@ -29,7 +30,7 @@ let count = 0;
  * @param {number} topY tile top corner y
  */
 export function spawnBubble(topX, topY) {
-  if (count >= BUBBLE_MAX) return;
+  if (isReduceMotion() || count >= BUBBLE_MAX) return;
   bx[count] = topX + BUBBLE_DX; by[count] = topY + BUBBLE_DY; age[count] = 0; ph[count] = count * 1.7; count++;
 }
 
@@ -43,8 +44,8 @@ export function clearBubbles() { count = 0; }
  * @param {number} dt seconds since last frame
  */
 export function drawBubbles(ctx, pack, dt) {
-  if (!pack) { count = 0; return; }
-  const d = dt > 0.1 ? 0.1 : dt;
+  if (!pack || isReduceMotion()) { count = 0; return; }
+  const d = dt <= 0 ? 0 : (dt > 0.1 ? 0.1 : dt);
   let w = 0;
   for (let i = 0; i < count; i++) {
     const a = age[i] + d;

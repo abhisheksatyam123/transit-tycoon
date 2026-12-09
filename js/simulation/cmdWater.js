@@ -47,12 +47,6 @@ export function isLake(t) {
   return t.terrain === 'water' && typeof t.waterH === 'number' && t.waterH > 0;
 }
 
-/** Water level of a tile: lake level, sea 0 for water, else the land height. */
-export function waterLevelOf(t) {
-  if (t.terrain !== 'water') return null;
-  return isLake(t) ? t.waterH : 0;
-}
-
 function rectTiles(map, rect) {
   const xa = Math.min(rect.x0, rect.x1), xb = Math.max(rect.x0, rect.x1);
   const ya = Math.min(rect.y0, rect.y1), yb = Math.max(rect.y0, rect.y1);

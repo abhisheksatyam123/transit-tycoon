@@ -32,6 +32,7 @@ import { getSetting } from './settings.js';
 import { computeCityHappiness, getServiceCoverageIndex, educationScoreAt } from './cityServices.js';
 import { WORKER_SHARE } from './cityDemand.js';
 import { manhattan } from './state.js';
+import { townHousePopulation } from './towns.js';
 
 /** Share of a pool that is children / workers / retired when a pool is first seeded. */
 export const CHILDREN_SHARE = 0.2;
@@ -59,6 +60,14 @@ export const UNEMPLOYED_DEPART_ABOVE = 0.25;
 export const UNEMPLOYED_DEPART_WEIGHT = 0.5;
 /** Skilled share a recipe tier requires (tier 1 / civic / power: none). */
 export const SKILLED_SHARE_BY_TIER = Object.freeze({ 1: 0, 2: 0.3, 3: 0.5 });
+
+/** Republic Mode survival mortality & severe escape constants (inactive in Classic Mode). */
+export const REPUBLIC_SEVERE_ESCAPE_BELOW = 30;
+export const REPUBLIC_ESCAPE_MULTIPLIER_MAX = 2.5;
+export const REPUBLIC_HEALTH_MORTALITY_RATE = 0.0005;
+export const REPUBLIC_FREEZE_MORTALITY_RATE = 0.001;
+export const REPUBLIC_POLLUTION_MORTALITY_RATE = 0.0002;
+export const REPUBLIC_POLLUTION_MORTALITY_THRESHOLD = 35;
 
 /** True when population dynamics are enabled for this state. */
 export function populationDynamicsEnabled(state) {
@@ -147,9 +156,20 @@ export function stepCohorts(input, opts = {}) {
   flows.agedToRetired = toRetired;
 
   // -- deaths -----------------------------------------------------------------------------------
-  const dChildren = Math.min(children, Math.floor(children * DEATH_CHILDREN_PER_MONTH));
-  const dWorkers = Math.min(workers, Math.floor(workers * DEATH_WORKERS_PER_MONTH));
-  const dRetired = Math.min(retired, Math.floor(retired * DEATH_RETIRED_PER_MONTH));
+  const extraDeath = opts.extraDeathRate > 0 && Number.isFinite(Number(opts.extraDeathRate))
+    ? Math.min(0.25, Number(opts.extraDeathRate))
+    : 0;
+  let dChildren = Math.min(children, Math.floor(children * (DEATH_CHILDREN_PER_MONTH + extraDeath * 0.6)));
+  let dWorkers = Math.min(workers, Math.floor(workers * (DEATH_WORKERS_PER_MONTH + extraDeath * 0.8)));
+  let dRetired = Math.min(retired, Math.floor(retired * (DEATH_RETIRED_PER_MONTH + extraDeath * 1.4)));
+  if (extraDeath > 0 && (dChildren + dWorkers + dRetired) === 0) {
+    const alive = children + workers + retired;
+    if (alive > 0 && alive * extraDeath >= 0.5) {
+      if (retired > 0) dRetired = 1;
+      else if (workers > 0) dWorkers = 1;
+      else dChildren = 1;
+    }
+  }
   children -= dChildren;
   workers -= dWorkers;
   retired -= dRetired;
@@ -184,7 +204,12 @@ export function stepCohorts(input, opts = {}) {
     if (jobPressure > leave) leave = jobPressure;
   }
   if (leave > 0) {
-    const want = Math.max(1, Math.round(workers * leave * MIGRATION_RATE));
+    let rate = MIGRATION_RATE;
+    if (opts.republicMode && h != null && h < REPUBLIC_SEVERE_ESCAPE_BELOW) {
+      const collapse = (REPUBLIC_SEVERE_ESCAPE_BELOW - h) / REPUBLIC_SEVERE_ESCAPE_BELOW;
+      rate *= 1 + collapse * (REPUBLIC_ESCAPE_MULTIPLIER_MAX - 1);
+    }
+    const want = Math.max(1, Math.round(workers * leave * rate));
     flows.departures = Math.min(workers, want);
     workers -= flows.departures;
   } else if (h != null && h >= HAPPY_AT_OR_ABOVE) {
@@ -318,9 +343,41 @@ function sourceRecord(pool, flows, capacity, happiness, education) {
  * @param {object} state game state
  * @returns {object|null} the new record
  */
+/** Sample local tile pollution (0..100) from state.environment if available. */
+function localPollutionAt(state, x, y) {
+  const env = state && state.environment;
+  if (!env || typeof env !== 'object') return 0;
+  const w = Number(env.width) || (state.map && Number(state.map.width)) || 0;
+  const h = Number(env.height) || (state.map && Number(state.map.height)) || 0;
+  if (!(w > 0) || !(h > 0)) return 0;
+  const tx = Math.max(0, Math.min(w - 1, Math.round(Number(x) || 0)));
+  const ty = Math.max(0, Math.min(h - 1, Math.round(Number(y) || 0)));
+  const idx = ty * w + tx;
+  if (env.pollution && env.pollution.length > idx) {
+    const val = Number(env.pollution[idx]);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }
+  return 0;
+}
+
+/** Republic Mode extra monthly mortality rate from healthPenalty, winter freezing, and local pollution. */
+function republicExtraDeathRate(state, x, y) {
+  const cn = state && state.citizenNeeds;
+  const healthPenalty = cn && Number.isFinite(cn.healthPenalty) && cn.healthPenalty > 0 ? cn.healthPenalty : 0;
+  const winterColdPenalty = cn && Number.isFinite(cn.winterColdPenalty) && cn.winterColdPenalty > 0 ? cn.winterColdPenalty : 0;
+  const healthDeath = healthPenalty * REPUBLIC_HEALTH_MORTALITY_RATE;
+  const freezeDeath = winterColdPenalty >= 10 ? winterColdPenalty * REPUBLIC_FREEZE_MORTALITY_RATE : 0;
+  const poll = localPollutionAt(state, x, y);
+  const pollDeath = poll > REPUBLIC_POLLUTION_MORTALITY_THRESHOLD
+    ? (poll - REPUBLIC_POLLUTION_MORTALITY_THRESHOLD) * REPUBLIC_POLLUTION_MORTALITY_RATE
+    : 0;
+  return healthDeath + freezeDeath + pollDeath;
+}
+
 export function updatePopulation(state) {
   if (!state || !populationDynamicsEnabled(state)) return null;
 
+  const republicMode = getSetting(state, 'republicMode') === true;
   const prev = state.population && typeof state.population === 'object' ? state.population : null;
   const date = state.date && typeof state.date === 'object' ? state.date : {};
   const ctx = contextFor(state);
@@ -349,10 +406,15 @@ export function updatePopulation(state) {
     const pool = before ? { children: before.children, workers: before.workers, retired: before.retired, skilled: before.skilled } : seedCohorts(capacity);
     const happiness = happinessForBuilding(state, b, ctx);
     const education = educationForBuilding(state, b, ctx);
-    const stepped = stepCohorts(clampToCapacity(pool, capacity), {
+    const stepOpts = {
       education, happiness, capacity, jobsOpen: ctx.jobsOpen, unemployment: ctx.unemployment,
       birthCarry: before ? before.birthCarry : 0,
-    });
+    };
+    if (republicMode) {
+      stepOpts.republicMode = true;
+      stepOpts.extraDeathRate = republicExtraDeathRate(state, b.originX, b.originY);
+    }
+    const stepped = stepCohorts(clampToCapacity(pool, capacity), stepOpts);
     record.byBuilding[key] = sourceRecord(stepped, stepped.flows, capacity, happiness, education);
     record.births += stepped.flows.births;
     record.deaths += stepped.flows.deaths;
@@ -368,7 +430,7 @@ export function updatePopulation(state) {
   for (let i = 0; i < towns.length; i++) {
     const t = towns[i];
     if (!t) continue;
-    const capacity = typeof t.population === 'number' ? Math.max(0, Math.floor(t.population)) : 0;
+    const capacity = Math.max(0, Math.floor(townHousePopulation(state, t)));
     if (!(capacity > 0)) continue;
     const key = 't' + t.id;
     const before = previousRecord(prev, 'byTown', key);
@@ -376,10 +438,15 @@ export function updatePopulation(state) {
     const score = ctx.byTown.get(t.id != null ? t.id : 0);
     const happiness = score && Number.isFinite(score.overall) ? score.overall : ctx.overall;
     const education = score && Number.isFinite(score.education) ? score.education : educationScoreAt(state, t.x, t.y, ctx.providers);
-    const stepped = stepCohorts(clampToCapacity(pool, capacity), {
+    const stepOpts = {
       education, happiness, capacity, jobsOpen: ctx.jobsOpen, unemployment: ctx.unemployment,
       birthCarry: before ? before.birthCarry : 0,
-    });
+    };
+    if (republicMode) {
+      stepOpts.republicMode = true;
+      stepOpts.extraDeathRate = republicExtraDeathRate(state, t.x, t.y);
+    }
+    const stepped = stepCohorts(clampToCapacity(pool, capacity), stepOpts);
     record.byTown[key] = sourceRecord(stepped, stepped.flows, capacity, happiness, education);
     record.births += stepped.flows.births;
     record.deaths += stepped.flows.deaths;

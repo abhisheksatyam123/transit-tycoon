@@ -13,11 +13,7 @@
 import { HALF_W, HALF_H } from '../../iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
-import { AIRCRAFT_MODELS } from '../../../config/aircraft.js';
 import { angleToBin, binToAngle } from '../isoAngle.js';
-
-/** Canonical list of all 10 aircraft model IDs from config/aircraft.js. */
-export const AIRCRAFT_SVG_IDS = Object.freeze(AIRCRAFT_MODELS.map((m) => m.id));
 
 /** Sprite logical dimensions & anchor (matches sprites/aircraft.js 120x120 @ 60,60). */
 const SIZE = 120;
@@ -363,6 +359,13 @@ function drawWingEngine(items, F, spec, a, b, z, livery) {
       cap1: ENGINE_CORE,
       w: 0.35,
     });
+    if (!isProp && F.noseNear) {
+      const [ix, iy] = F.proj([a + len * 0.54, b, z]);
+      const rx = Math.max(1.2, r * HALF_W * 0.85);
+      const ry = Math.max(1.0, rz * 0.85);
+      items.push({ d: ellipseD(ix, iy, rx, ry), fill: null, stroke: METAL_BRIGHT, w: 0.65 });
+      items.push({ d: ellipseD(ix, iy, 0.7, 0.6), fill: WHITE_BODY });
+    }
     // Livery accent stripe on modern turbofan cowlings
     if (!isProp && spec.gen >= 3) {
       const sgn = F.nearSide;
@@ -493,6 +496,19 @@ function drawWingSide(items, F, spec, s, livery) {
       [aRootTrail + L * 0.045, bRoot + s * 0.02, zR + thickR + 0.08],
       [aTipTrail + L * 0.025, bTip - s * 0.03, zT + thickT + 0.08],
     ], shade(wingCol, 0.65), 0.38);
+    // Leading-edge metallic strip + flap-track fairings on swept-wing jets
+    if (spec.engineType === 'jet' || spec.sweep >= 0.08) {
+      pushLine(items, F, [
+        [aRootLead, bRoot + s * 0.01, zR + thickR + 0.06],
+        [aTipLead, bTip - s * 0.01, zT + thickT + 0.06],
+      ], '#f1f5f9', 0.78, 0.85);
+      for (const frac of [0.28, 0.54, 0.76]) {
+        const fa = aRootTrail + (aTipTrail - aRootTrail) * frac;
+        const fb = bRoot + (bTip - bRoot) * frac;
+        const fz = zR + (zT - zR) * frac + 0.25;
+        pushLine(items, F, [[fa + L * 0.015, fb, fz], [fa - L * 0.032, fb, fz - 0.15]], METAL_DARK, 1.05);
+      }
+    }
 
     // Wingtip feature: raked tip (B777), sharklet (A320), or canted winglet (SSJ-100)
     if (spec.wingtip === 'raked') {
@@ -653,9 +669,16 @@ function drawFuselage(items, F, spec, livery) {
     [-L * 0.33, bSide * 0.76, stripeZ1 + 0.2],
   ], livery, null);
 
-  // Subtle dorsal metallic highlight on bare-aluminum Gen-1 aircraft
-  if (spec.polished) {
-    pushLine(items, F, [[-L * 0.28, 0, zc + rz * 0.98], [L * 0.32, 0, zc + rz * 0.98]], '#f8fafc', 1.1, 0.65);
+  // Soft dorsal fuselage specular line + cabin door outlines
+  pushLine(items, F, [[-L * 0.28, 0, zc + rz * 0.98], [L * 0.32, 0, zc + rz * 0.98]], '#f8fafc', spec.polished ? 1.1 : 0.85, spec.polished ? 0.65 : 0.42);
+  const doorCol = shade(bodyCol, 0.62);
+  for (const da of [-L * 0.25, L * 0.27]) {
+    pushPoly(items, F, [
+      [da - L * 0.014, bSide, zc - rz * 0.15],
+      [da + L * 0.014, bSide, zc - rz * 0.15],
+      [da + L * 0.014, bSide, zc + rz * 0.56],
+      [da - L * 0.014, bSide, zc + rz * 0.56],
+    ], null, doorCol, 0.42);
   }
 
   // Cabin window row on the camera-facing flank
@@ -987,6 +1010,121 @@ function buildHelicopter(items, F, spec, livery) {
  *  - Gen 3 (1980s–90s Modern & Widebody): ac_il86 (4-engine widebody), ac_a320 (sharklets narrowbody), ac_b777 (oversized twins + raked tips)
  *  - Gen 4 (2010s+ Next-Gen & Helicopters): ac_ssj100 (composite regional winglets), ac_tricario (utility heli), ac_guru_x2 (sleek executive heli)
  */
+/**
+ * Build a deterministic isometric Age VI quad-rotor shrouded eVTOL / autonomous cargo drone.
+ * Features quad cyan-rimmed shrouded ducts on titanium X-arms, underslung passenger/cargo pod,
+ * glowing electric-cyan sensor nose, and neural-violet telemetry trim.
+ */
+function buildEvtol(items, F, spec, livery) {
+  const L = spec.L;
+  const rb = spec.rb;
+  const rz = spec.rz;
+  const zc = spec.zc;
+  const armSpan = spec.armSpan || 0.38;
+  const armFore = spec.armFore || 0.28;
+  const ductR = spec.ductR || 0.13;
+  const isCargo = !!spec.isCargo;
+  const cyan = spec.accentColor || '#06b6d4';
+  const violet = '#8b5cf6';
+  const zArm = zc + rz * 0.55;
+
+  // 1. Soft altitude shadow
+  drawGroundShadow(items, F, armFore + ductR, armSpan + ductR * 0.9, 6.0);
+
+  // Helper to draw a shrouded cyan-rimmed rotor duct at (ra, rbPos)
+  const drawShroud = (ra, rbPos) => {
+    const outer = [];
+    const inner = [];
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      outer.push([ra + Math.cos(ang) * ductR, rbPos + Math.sin(ang) * ductR, zArm + 0.5]);
+      inner.push([ra + Math.cos(ang) * (ductR * 0.72), rbPos + Math.sin(ang) * (ductR * 0.72), zArm + 0.65]);
+    }
+    pushPoly(items, F, outer, '#1e293b', cyan, 0.85);
+    pushPoly(items, F, inner, 'rgba(34,211,238,0.22)', 'rgba(103,232,249,0.55)', 0.45);
+    // Stator vanes inside shrouded duct
+    for (const angOff of [Math.PI * 0.25, Math.PI * 0.75]) {
+      const ca = Math.cos(angOff) * ductR * 0.7;
+      const sa = Math.sin(angOff) * ductR * 0.7;
+      pushLine(items, F, [[ra - ca, rbPos - sa, zArm + 0.6], [ra + ca, rbPos + sa, zArm + 0.6]], '#64748b', 0.45);
+    }
+    pushLine(items, F, [[ra - ductR * 0.65, rbPos, zArm + 0.8], [ra + ductR * 0.65, rbPos, zArm + 0.8]], '#e2e8f0', 0.8);
+    pushLine(items, F, [[ra, rbPos - ductR * 0.65, zArm + 0.8], [ra, rbPos + ductR * 0.65, zArm + 0.8]], '#cbd5e1', 0.7);
+    const [hx, hy] = F.proj([ra, rbPos, zArm + 0.9]);
+    items.push({ d: ellipseD(hx, hy, 1.3, 1.0), fill: '#22d3ee', stroke: '#0f172a', w: 0.35 });
+  };
+
+  // Depth-ordered quad arms + shrouded rotors + central underslung pod
+  const rotors = [
+    { a: -armFore, b: -armSpan },
+    { a: -armFore, b: armSpan },
+    { a: armFore, b: -armSpan },
+    { a: armFore, b: armSpan },
+  ];
+
+  // Draw back rotors first, then central pod, then front rotors by screen Y depth
+  const depthOf = (a, b) => F.proj([a, b, zArm])[1];
+  const podY = F.proj([0, 0, zc])[1];
+  const backRotors = rotors.filter((r) => depthOf(r.a, r.b) < podY);
+  const frontRotors = rotors.filter((r) => depthOf(r.a, r.b) >= podY);
+
+  for (const r of backRotors) {
+    pushLine(items, F, [[0, 0, zArm], [r.a, r.b, zArm]], '#475569', 2.0);
+    pushLine(items, F, [[0, 0, zArm + 0.25], [r.a, r.b, zArm + 0.25]], '#94a3b8', 0.8);
+    drawShroud(r.a, r.b);
+  }
+
+  // Central underslung titanium pod
+  const stations = isCargo
+    ? [
+      { a: -L * 0.36, ring: ellRing(0, zc, rb * 0.86, rz * 0.92, 8), col: '#94a3b8' },
+      { a: -L * 0.26, ring: ellRing(0, zc, rb, rz, 8), col: spec.bodyColor },
+      { a: L * 0.26, ring: ellRing(0, zc, rb, rz, 8), col: spec.bodyColor },
+      { a: L * 0.38, ring: ellRing(0, zc - 0.3, rb * 0.62, rz * 0.65, 8), col: '#1e293b' },
+    ]
+    : [
+      { a: -L * 0.38, ring: ellRing(0, zc + 0.2, rb * 0.55, rz * 0.58, 8), col: spec.bodyColor },
+      { a: -L * 0.12, ring: ellRing(0, zc, rb, rz, 8), col: spec.bodyColor },
+      { a: L * 0.18, ring: ellRing(0, zc - 0.1, rb * 0.94, rz * 0.92, 8), col: spec.bodyColor },
+      { a: L * 0.40, ring: ellRing(0, zc - 0.7, rb * 0.42, rz * 0.44, 8), col: '#0f172a' },
+    ];
+  pushTubeStations(items, F, stations, spec.bodyColor, { cap0: '#334155', cap1: cyan, w: 0.42 });
+  // Pod panel-seam lines
+  for (const pa of [-L * 0.14, L * 0.12]) {
+    pushLine(items, F, [[pa, -rb * 0.88, zc], [pa, 0, zc + rz * 0.96], [pa, rb * 0.88, zc]], '#475569', 0.42, 0.65);
+  }
+
+  // Panoramic cabin visor / cargo bay stripe + neural-violet trim + livery badge
+  const nearS = F.nearSide;
+  if (isCargo) {
+    pushPoly(items, F, [
+      [-L * 0.22, nearS * (rb + 0.004), zc - 0.9],
+      [L * 0.22, nearS * (rb + 0.004), zc - 0.9],
+      [L * 0.22, nearS * (rb + 0.004), zc + 0.7],
+      [-L * 0.22, nearS * (rb + 0.004), zc + 0.7],
+    ], '#1e293b', cyan, 0.4);
+    pushLine(items, F, [[-L * 0.20, nearS * (rb + 0.006), zc - 1.4], [L * 0.20, nearS * (rb + 0.006), zc - 1.4]], violet, 1.1);
+  } else {
+    pushPoly(items, F, [
+      [-L * 0.04, nearS * (rb + 0.004), zc - 0.2],
+      [L * 0.28, nearS * (rb * 0.8 + 0.004), zc - 0.5],
+      [L * 0.24, nearS * (rb * 0.75 + 0.004), zc + 1.5],
+      [-L * 0.04, nearS * (rb * 0.92 + 0.004), zc + 1.6],
+    ], '#0f172a', '#22d3ee', 0.45);
+    pushLine(items, F, [[-L * 0.28, nearS * (rb + 0.005), zc - 0.8], [L * 0.26, nearS * (rb * 0.82 + 0.005), zc - 1.0]], livery, 1.15);
+  }
+
+  // Glowing cyan sensor nose dot
+  const [nx, ny] = F.proj([L * 0.40, 0, zc - 0.5]);
+  items.push({ d: ellipseD(nx, ny, 1.6, 1.2), fill: '#22d3ee', stroke: '#0891b2', w: 0.4 });
+
+  for (const r of frontRotors) {
+    pushLine(items, F, [[0, 0, zArm], [r.a, r.b, zArm]], '#475569', 2.0);
+    pushLine(items, F, [[0, 0, zArm + 0.25], [r.a, r.b, zArm + 0.25]], '#94a3b8', 0.8);
+    drawShroud(r.a, r.b);
+  }
+}
+
 const AIRCRAFT_SPECS = Object.freeze({
   // Gen 1: 1940s-1950s Prop Airliners
   ac_li2: {
@@ -1079,7 +1217,43 @@ const AIRCRAFT_SPECS = Object.freeze({
     L: 0.86, rb: 0.084, rz: 3.8, zc: LIFT + 2.2, rotor: 0.48,
     bodyColor: '#ffffff',
   },
+
+  // Gen 5 (Age VI): Autonomous Cargo Drone & eVTOL Air Taxi
+  air_cargo_drone: {
+    gen: 5, kind: 'evtol', shape: 'drone', isCargo: true,
+    L: 0.72, rb: 0.095, rz: 3.6, zc: LIFT + 2.2, armSpan: 0.38, armFore: 0.28, ductR: 0.135,
+    bodyColor: '#cbd5e1', accentColor: '#06b6d4',
+  },
+  air_evtol_taxi: {
+    gen: 5, kind: 'evtol', shape: 'evtol', isCargo: false,
+    L: 0.78, rb: 0.088, rz: 3.5, zc: LIFT + 2.4, armSpan: 0.40, armFore: 0.30, ductR: 0.13,
+    bodyColor: '#e2e8f0', accentColor: '#22d3ee',
+  },
 });
+
+/** Canonical list of all aircraft, helicopter & Age VI eVTOL/drone model IDs. */
+export const EXTRA_AIRCRAFT_SPECS = Object.freeze({
+  air_turboprop: {
+    gen: 3, kind: 'fixed',
+    L: 0.78, S: 0.86, rb: 0.072, rz: 3.1, zc: LIFT + 3.3,
+    wingLead: 0.12, chordRoot: 0.19, chordTip: 0.095, sweep: 0.05, wingZ: LIFT + 4.8, wingThick: 1.25, dihedral: 0.8,
+    finH: 11.5, tTail: true,
+    bodyColor: '#f8fafc', bellyColor: '#cbd5e1', wingColor: '#e2e8f0',
+    engineMount: 'wing', engineType: 'prop', nEng: 1, engR: 0.028, engRz: 1.4, engLen: 0.14, engFwd: 0.07, propR: 0.09,
+    nWindows: 7,
+  },
+  air_widebody_ng: {
+    gen: 4, kind: 'fixed',
+    L: 1.12, S: 1.10, rb: 0.110, rz: 4.7, zc: LIFT + 4.7,
+    wingLead: 0.16, chordRoot: 0.25, chordTip: 0.095, sweep: 0.22, wingZ: LIFT + 1.6, wingThick: 1.85, dihedral: 1.8,
+    finH: 15.6, wingtip: 'raked',
+    bodyColor: '#ffffff', bellyColor: '#d4dce4', wingColor: '#e2e8f0',
+    engineMount: 'wing', engineType: 'jet', nEng: 1, engR: 0.058, engRz: 2.8, engLen: 0.22, engFwd: 0.088, engColor: '#f8fafc',
+    nWindows: 12,
+  },
+});
+
+export const AIRCRAFT_SVG_IDS = Object.freeze(Object.keys(AIRCRAFT_SPECS));
 
 /**
  * Build a deterministic isometric SVG scene for an aircraft or helicopter.
@@ -1090,15 +1264,18 @@ const AIRCRAFT_SPECS = Object.freeze({
  * @param {number|null} [angleRad=null] optional tile-space heading angle (radians, 16-bin smooth rotation)
  */
 export function aircraftScene(modelId, dirIdx = 2, livery = DEFAULT_LIVERY, angleRad = null) {
-  const known = Object.prototype.hasOwnProperty.call(AIRCRAFT_SPECS, modelId);
-  const resolvedId = known ? modelId : 'ac_a320';
-  const spec = AIRCRAFT_SPECS[resolvedId];
+  const knownMain = Object.prototype.hasOwnProperty.call(AIRCRAFT_SPECS, modelId);
+  const knownExtra = !knownMain && Object.prototype.hasOwnProperty.call(EXTRA_AIRCRAFT_SPECS, modelId);
+  const resolvedId = (knownMain || knownExtra) ? modelId : 'ac_a320';
+  const spec = AIRCRAFT_SPECS[resolvedId] || EXTRA_AIRCRAFT_SPECS[resolvedId];
   const h = normDir(dirIdx);
   const lv = normLivery(livery);
   const F = makeFrame(h, angleRad);
   const items = [];
 
-  if (spec.kind === 'heli') {
+  if (spec.kind === 'evtol') {
+    buildEvtol(items, F, spec, lv);
+  } else if (spec.kind === 'heli') {
     buildHelicopter(items, F, spec, lv);
   } else {
     buildFixedWing(items, F, spec, lv);

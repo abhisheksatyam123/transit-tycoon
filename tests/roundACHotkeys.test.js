@@ -67,7 +67,7 @@ describe('Delete closes all windows', () => {
     expect(runFixedShortcut(app, 'delete', { target: { tagName: 'TEXTAREA' } })).toBe(false);
     expect(runFixedShortcut(app, 'delete', { target: { tagName: 'SELECT' } })).toBe(false);
     expect(app.calls.closedAll).toBe(0);
-    expect(isTypingTarget({ tagName: 'input' })).toBe(false); // tagName is upper-case on elements
+    expect(isTypingTarget({ tagName: 'input' })).toBe(true); // Wave 30: tagName normalized case-insensitively
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * Industry window: production, transported share, stock, accepted cargo.
  */
-import { el, setText } from '../dom.js';
+import { el, setText, bar, setBar } from '../dom.js';
 import { cargoChip } from '../cargo.js';
 import { num } from '../format.js';
 import { heading, listOrEmpty } from './common.js';
@@ -102,12 +102,16 @@ export function openIndustry(app, id) {
         const type = INDUSTRY_BY_ID[ind.typeId] || { produces: [], accepts: [] };
         const produces = type.produces.length ? type.produces : Object.keys(ind.production || {});
         listOrEmpty(prod, produces.map((c) => ({ c })), (r) => r.c,
-          (r) => el('div.cargo-row', null, cargoChip(r.c), el('span.mono.num')),
+          (r) => el('div.cargo-row', null, cargoChip(r.c), el('span.mono.num'), bar(0), el('span.mono.pct')),
           (row, r) => {
+            const [, numEl, barEl, pctEl] = /** @type {any} */ (row.children);
             const made = (ind.producedLastMonth || {})[r.c] || 0;
             const moved = (ind.transportedLastMonth || {})[r.c] || 0;
             const pct = made > 0 ? Math.round((moved / made) * 100) : 0;
-            setText(row.lastChild, `${num(made)} (${pct}% transported)`);
+            const barColor = pct >= 60 ? '#22c55e' : pct >= 30 ? '#f59e0b' : '#ef4444';
+            setText(numEl, num(made));
+            setBar(barEl, pct / 100, barColor);
+            setText(pctEl, `${pct}%`);
           }, 'Produces only from delivered cargo');
         if (!accDone) {
           accDone = true;

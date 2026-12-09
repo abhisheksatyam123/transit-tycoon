@@ -45,13 +45,24 @@ describe('rail/road bridges over existing road or rail', () => {
     expect(under.road & (E | W)).toBe(E | W);
   });
 
-  test('deck over track is refused on the same layer, and a bridge may not clear a tile at or above its deck', () => {
+  test('deck over track is refused on the same layer, and smart bridge auto-levels heads unless terrain hits height limit', () => {
     const g = valleyOver(31, 33, 20);
     g.buildRoad(32, 17, 32, 23);
     g.tile(32, 20).height = 3;
-    const plan = planLandBridge(g.state.map, [{ x: 30, y: 20 }, { x: 31, y: 20 }, { x: 32, y: 20 }, { x: 33, y: 20 }, { x: 34, y: 20 }], 'rail');
-    expect(plan.ok).toBe(false);
-    expect(plan.error).toMatch(/clear the road or track|higher than the valley/i);
+    const pts = [{ x: 30, y: 20 }, { x: 31, y: 20 }, { x: 32, y: 20 }, { x: 33, y: 20 }, { x: 34, y: 20 }];
+    // Smart auto-leveling raises both heads to height 4 to clear the height-3 road
+    const raised = planLandBridge(g.state.map, pts, 'rail');
+    expect(raised.ok).toBe(true);
+    expect(raised.height).toBe(4);
+    // Same-layer track on interior tile is still refused
+    const sameLayer = planLandBridge(g.state.map, pts, 'road');
+    expect(sameLayer.ok).toBe(false);
+    expect(sameLayer.error).toMatch(/blocked by track or road/i);
+    // Terrain at map height limit cannot be cleared
+    g.tile(32, 20).height = 15;
+    const tooHigh = planLandBridge(g.state.map, pts, 'rail');
+    expect(tooHigh.ok).toBe(false);
+    expect(tooHigh.error).toMatch(/height limit/i);
   });
 
   test('ground road under a bridge still gets ground traffic: road path goes through it', () => {

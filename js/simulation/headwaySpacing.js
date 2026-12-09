@@ -1,3 +1,4 @@
+import { ownerMismatch, RIVAL_OWNED } from './owner.js';
 /**
  * Metro & Bus Auto-Headway Spacing (Round 20 Track 3).
  * Pure deterministic simulation module — no DOM, no Math.random, no UI/renderer/worker imports.
@@ -323,6 +324,10 @@ export function autoSpaceLine(state, lineKeyOrVehicleIds, opts = {}) {
   const vehicles = resolveLineVehicles(state, lineKeyOrVehicleIds);
   const vehicleIds = vehicles.map((v) => v.id);
   const before = computeLineHeadway(state, vehicles);
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state && state.activeCompanyId != null ? state.activeCompanyId : null);
+  if (vehicles.some((v) => ownerMismatch(v, { owner: callerOwner }))) {
+    return { ok: false, error: RIVAL_OWNED, spaced: 0, targetGapTicks: 0, vehicleIds, before, after: before };
+  }
 
   if (vehicles.length < 2) {
     return {

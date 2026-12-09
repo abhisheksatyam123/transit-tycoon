@@ -173,10 +173,48 @@ export function poseAtArc(map, kind, edgeIdx, sTarget, forwardSign = 1) {
  * @param {number} [spacing=0.65]
  * @returns {boolean} true if the consist was arc-posed
  */
+
+/** Clamp local curvature heading delta across +-0.25 arc-length (radians). */
+const CURV_SAMPLE_DS = 0.25;
+const CURV_MAX_RAD = 0.12;
+
+/**
+ * Sample local spline curvature (heading delta across +-0.25 arc-length, clamped to [-0.12, 0.12] rad)
+ * at arc position `s` along edge `edgeIdx`.
+ * @param {any} map
+ * @param {'road'|'rail'} kind
+ * @param {number} edgeIdx
+ * @param {number} s
+ * @param {1|-1} [forwardSign=1]
+ * @returns {number}
+ */
+export function curvatureAtArc(map, kind, edgeIdx, s, forwardSign = 1) {
+  if (!map || edgeIdx < 0) return 0;
+  const ahead = poseAtArc(map, kind, edgeIdx, s + forwardSign * CURV_SAMPLE_DS, forwardSign);
+  const behind = poseAtArc(map, kind, edgeIdx, s - forwardSign * CURV_SAMPLE_DS, forwardSign);
+  const a1 = ahead || poseAtArc(map, kind, edgeIdx, s, forwardSign);
+  const a0 = behind || poseAtArc(map, kind, edgeIdx, s, forwardSign);
+  if (!a1 || !a0 || a1 === a0) return 0;
+  let da = a1.angle - a0.angle;
+  while (da > Math.PI) da -= 2 * Math.PI;
+  while (da < -Math.PI) da += 2 * Math.PI;
+  if (!ahead || !behind) da *= 2;
+  return da < -CURV_MAX_RAD ? -CURV_MAX_RAD : da > CURV_MAX_RAD ? CURV_MAX_RAD : da;
+}
+
 export function poseConsist(map, kind, segs, spacing = 0.65) {
   if (!map || !netActive() || !Array.isArray(segs) || segs.length < 2) return false;
   const net = getNet(map, kind);
   if (!net || !net.edges) return false;
+  const stepAt = Array.isArray(spacing)
+    ? (k) => (Number.isFinite(spacing[k]) && spacing[k] > 0 ? spacing[k] : 0.65)
+    : () => spacing;
+  const cumSpacing = (m) => {
+    if (!Array.isArray(spacing)) return m * spacing;
+    let sum = 0;
+    for (let i = 1; i <= m; i++) sum += stepAt(i);
+    return sum;
+  };
 
   // Resolve the head pose (either on a covered edge, or on a node tile using its own position/heading)
   const head = segs[0];
@@ -194,11 +232,13 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
       head.x = hp.x;
       head.y = hp.y;
       head.ang = hp.angle;
+      head._curv = curvatureAtArc(map, kind, curEdge, curS, curSign);
       head._posed = true;
     }
   }
   if (!head._posed) {
     head.ang = angleFromBit(head.dir);
+    head._curv = 0;
     head._posed = true;
     // Head is on a node tile (crossing, junction, station): bridge smoothly onto the first trailing covered edge
     for (let m = 1; m < segs.length; m++) {
@@ -218,7 +258,7 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
       const dx = head.x - e2EntryPt.x, dy = head.y - e2EntryPt.y;
       const dNode = Math.hypot(dx, dy);
       const dot = dx * Math.cos(head.ang) + dy * Math.sin(head.ang);
-      if (dNode <= m * spacing + 0.75 && dot >= -0.15) {
+      if (dNode <= cumSpacing(m) + 0.75 && dot >= -0.15) {
         nodeSpanInfo = {
           fromPt: { x: head.x, y: head.y },
           toPt: e2EntryPt,
@@ -241,13 +281,15 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
     if (!seg) continue;
     let placed = false;
 
+    const step = stepAt(k);
     if (nodeSpanInfo) {
-      const nextDist = nodeSpanInfo.distOnSpan + spacing;
+      const nextDist = nodeSpanInfo.distOnSpan + step;
       if (nextDist < nodeSpanInfo.span && nodeSpanInfo.span > 1e-4) {
         const u = nextDist / nodeSpanInfo.span;
         seg.x = nodeSpanInfo.fromPt.x + (nodeSpanInfo.toPt.x - nodeSpanInfo.fromPt.x) * u;
         seg.y = nodeSpanInfo.fromPt.y + (nodeSpanInfo.toPt.y - nodeSpanInfo.fromPt.y) * u;
         seg.ang = nodeSpanInfo.ang;
+        seg._curv = 0;
         seg._posed = true;
         nodeSpanInfo.distOnSpan = nextDist;
         placed = true;
@@ -262,6 +304,7 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
           seg.x = ap2.x;
           seg.y = ap2.y;
           seg.ang = ap2.angle;
+          seg._curv = curvatureAtArc(map, kind, curEdge, curS, curSign);
           seg._posed = true;
           placed = true;
         }
@@ -273,13 +316,14 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
       const oldEdge = curEdge;
       const E = net.edges[curEdge];
       const total = E && E.len ? E.len[E.len.length - 1] : 0;
-      const nextS = curS - curSign * spacing;
+      const nextS = curS - curSign * step;
       const ap = poseAtArc(map, kind, curEdge, nextS, curSign);
       if (ap) {
         curS = E.a < 0 ? ((nextS % total) + total) % total : nextS;
         seg.x = ap.x;
         seg.y = ap.y;
         seg.ang = ap.angle;
+        seg._curv = curvatureAtArc(map, kind, curEdge, curS, curSign);
         seg._posed = true;
         placed = true;
       } else {
@@ -320,6 +364,7 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
             seg.x = endPt.x + (e2EntryPt.x - endPt.x) * u;
             seg.y = endPt.y + (e2EntryPt.y - endPt.y) * u;
             seg.ang = nodeAng;
+            seg._curv = 0;
             seg._posed = true;
             nodeSpanInfo = {
               fromPt: endPt,
@@ -342,6 +387,7 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
               seg.x = ap2.x;
               seg.y = ap2.y;
               seg.ang = ap2.angle;
+              seg._curv = curvatureAtArc(map, kind, curEdge, curS, curSign);
               seg._posed = true;
               placed = true;
             }
@@ -363,12 +409,14 @@ export function poseConsist(map, kind, segs, spacing = 0.65) {
           seg.x = sp.x;
           seg.y = sp.y;
           seg.ang = sp.angle;
+          seg._curv = curvatureAtArc(map, kind, curEdge, curS, curSign);
           seg._posed = true;
           placed = true;
         }
       }
       if (!placed) {
         seg.ang = angleFromBit(seg.dir);
+        seg._curv = 0;
         seg._posed = true;
       }
     }

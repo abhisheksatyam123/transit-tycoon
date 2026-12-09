@@ -14,7 +14,7 @@ import { COSTS } from '../config/costs.js';
 import { straightAxis, connectedNeighbours } from './network.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
-import { companyById } from './owner.js';
+import { companyById, tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { ERR, checkMoney, coordsOk } from './trackRules.js';
 
 /** Derived block data per map: { blockOf: Int32Array (-1 = signal or no rail), bounded: Set<id>, count }. */
@@ -53,6 +53,10 @@ export function buildSignal(ctx, x, y, opts = {}) {
   const { state } = ctx;
   const err = signalRefusal(state, x, y);
   if (err) return { ok: false, error: err };
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const t = state.map.tiles[y * state.map.width + x];
+  const tileOwner = tileOwnerId(t);
+  if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tileOwner !== undefined && tileOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED };
   const type = opts.type || 'block';
   if (!SIGNAL_KINDS.includes(type)) return { ok: false, error: 'Unknown signal type' };
   const cost = constructionTotal(state, COSTS.signal);
@@ -78,7 +82,9 @@ export function convertSignal(ctx, x, y, type = 'block', opts = {}) {
   if (!coordsOk(state.map, x, y)) return { ok: false, error: ERR.bounds };
   const t = state.map.tiles[y * state.map.width + x];
   if (!t.signal) return { ok: false, error: 'No signal here' };
-  if (t.owner === 'rival') return { ok: false, error: 'Owned by a rival company' };
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const tileOwner = tileOwnerId(t);
+  if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tileOwner !== undefined && tileOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED };
   if (!SIGNAL_KINDS.includes(type)) return { ok: false, error: 'Unknown signal type' };
   const cur = typeof t.signal === 'object' ? t.signal.type : 'block';
   if (cur === type) return { ok: false, error: 'Signal is already ' + type };
@@ -88,6 +94,7 @@ export function convertSignal(ctx, x, y, type = 'block', opts = {}) {
   if (opts.dryRun) return { ok: true, cost, tiles: 1, type };
   const dir = typeof t.signal === 'object' ? t.signal.dir : signalDefaultDir(state, x, y);
   t.signal = type === 'block' ? 1 : { type, dir };
+  clearTileReservation(state, y * state.map.width + x);
   invalidateBlocks(state);
   spend(state.company, 'construction', cost);
   return { ok: true, cost, tiles: 1, type };
@@ -106,11 +113,15 @@ export function removeSignal(ctx, x, y, opts = {}) {
   if (!coordsOk(state.map, x, y)) return { ok: false, error: ERR.bounds };
   const t = state.map.tiles[y * state.map.width + x];
   if (!t.signal) return { ok: false, error: 'No signal here' };
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const tileOwner = tileOwnerId(t);
+  if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tileOwner !== undefined && tileOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED };
   const cost = constructionTotal(state, COSTS.demolishSignal);
   const money = checkMoney(state, cost);
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost, tiles: 1 };
   delete t.signal;
+  clearTileReservation(state, y * state.map.width + x);
   invalidateBlocks(state);
   spend(state.company, 'construction', cost);
   return { ok: true, cost, tiles: 1 };
@@ -179,5 +190,43 @@ export function guardedBlock(state, k) {
   if (!idx) return -1;
   const b = idx.blockOf[k];
   return b >= 0 && idx.bounded.has(b) ? b : -1;
+}
+
+/**
+ * Synchronously purge any path-signal reservation on tile key `k` from `state.resv` and `v.resv`.
+ * Defined here (and re-exported by pathSignals.js) to keep signals.js <-> pathSignals.js acyclic.
+ */
+export function clearTileReservation(state, k) {
+  if (!state) return;
+  const hasStateResv = !!(state.resv && Object.prototype.hasOwnProperty.call(state.resv, k));
+  if (hasStateResv) {
+    delete state.resv[k];
+    let any = false;
+    for (const _ in state.resv) { any = true; break; }
+    if (!any) delete state.resv;
+  }
+  if (!hasStateResv && !state.resv) {
+    // Fast path: if state.resv doesn't exist, still guard against orphan v.resv only if any train holds one
+    const vehs = state.vehicles;
+    if (!Array.isArray(vehs)) return;
+    for (let i = 0; i < vehs.length; i++) {
+      const v = vehs[i];
+      if (v && v.resv && v.resv.includes(k)) {
+        const left = v.resv.filter((rk) => rk !== k);
+        if (left.length) v.resv = left;
+        else delete v.resv;
+      }
+    }
+    return;
+  }
+  if (Array.isArray(state.vehicles)) {
+    for (let i = 0; i < state.vehicles.length; i++) {
+      const v = state.vehicles[i];
+      if (!v || !v.resv || !v.resv.includes(k)) continue;
+      const left = v.resv.filter((rk) => rk !== k);
+      if (left.length) v.resv = left;
+      else delete v.resv;
+    }
+  }
 }
 

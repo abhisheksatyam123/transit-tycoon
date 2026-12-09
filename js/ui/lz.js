@@ -89,6 +89,8 @@ export function compress(str) {
  * @returns {string}
  */
 export function decompress(str) {
+  if (typeof str !== 'string') throw new Error('lz: corrupt stream');
+  if (str.length === 0) return '';
   const n = str.length;
   let pos = 0;
   let acc = 0;
@@ -96,7 +98,11 @@ export function decompress(str) {
   const avail = () => nbits + CHUNK_BITS * (n - pos);
   const read = (w) => {
     while (nbits < w) {
-      acc = acc * 2 ** CHUNK_BITS + (str.charCodeAt(pos++) - CHUNK_OFFSET);
+      const ch = str.charCodeAt(pos++);
+      if (ch < CHUNK_OFFSET || ch >= CHUNK_OFFSET + (1 << CHUNK_BITS)) {
+        throw new Error('lz: corrupt stream');
+      }
+      acc = acc * 2 ** CHUNK_BITS + (ch - CHUNK_OFFSET);
       nbits += CHUNK_BITS;
     }
     const v = Math.floor(acc / 2 ** (nbits - w));
@@ -111,7 +117,12 @@ export function decompress(str) {
   let prev = null; // string of previous code
   while (true) {
     const w = widthFor(index);
-    if (avail() < w) break;
+    if (avail() < w) {
+      if (pos < n || acc !== 0 || out.length === 0) {
+        throw new Error('lz: truncated or corrupt stream');
+      }
+      break;
+    }
     const code = read(w);
     let entry;
     if (code < BASE) entry = String.fromCharCode(code);

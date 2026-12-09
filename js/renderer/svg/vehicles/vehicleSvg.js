@@ -372,26 +372,26 @@ function roadLerpQuad(Q, u, v) {
  * span as fractions of L (rear, front), rf/rr windscreen/back-light rake (tile), wr wheel radius.
  */
 const ROAD_CARS = {
-  hatch: { L: 0.058, W: 0.026, h: 1.9, cab: [-0.86, 0.26], ch: 3.4, rf: 0.022, rr: 0.006, wr: 0.75 },
-  sedan: { L: 0.072, W: 0.027, h: 1.8, cab: [-0.52, 0.28], ch: 3.3, rf: 0.022, rr: 0.017, wr: 0.75 },
-  lada: { L: 0.068, W: 0.027, h: 2.0, cab: [-0.5, 0.3], ch: 3.5, rf: 0.013, rr: 0.01, wr: 0.75, boxy: true },
-  suv: { L: 0.069, W: 0.029, h: 2.3, cab: [-0.88, 0.34], ch: 4.0, rf: 0.02, rr: 0.005, wr: 0.9 },
-  taxi: { L: 0.072, W: 0.027, h: 1.8, cab: [-0.52, 0.28], ch: 3.3, rf: 0.022, rr: 0.017, wr: 0.75 },
-  van: { L: 0.075, W: 0.029, h: 1.8, ch: 4.1, wr: 0.85 },
-  truck: { L: 0.092, W: 0.03, h: 1.7, ch: 4.2, wr: 0.9 },
-  minibus: { L: 0.082, W: 0.029, h: 1.8, ch: 4.4, wr: 0.85 },
-  police: { L: 0.072, W: 0.027, h: 1.8, cab: [-0.52, 0.28], ch: 3.3, rf: 0.022, rr: 0.017, wr: 0.75 },
-  ambulance: { L: 0.08, W: 0.029, h: 1.8, ch: 4.5, wr: 0.85 },
-  coupe: { L: 0.07, W: 0.027, h: 1.7, cab: [-0.46, 0.16], ch: 3.0, rf: 0.026, rr: 0.025, wr: 0.75 },
-  pickup: { L: 0.076, W: 0.029, h: 2.1, cab: [-0.1, 0.42], ch: 3.8, rf: 0.017, rr: 0.003, wr: 0.9 },
-  electric_ev: { L: 0.07, W: 0.027, h: 1.8, cab: [-0.66, 0.42], ch: 3.2, rf: 0.03, rr: 0.022, wr: 0.75 },
-  microcar: { L: 0.044, W: 0.024, h: 1.8, cab: [-0.9, 0.46], ch: 3.4, rf: 0.017, rr: 0.005, wr: 0.65 },
-  limo: { L: 0.102, W: 0.028, h: 1.8, cab: [-0.62, 0.38], ch: 3.3, rf: 0.022, rr: 0.018, wr: 0.75 },
-  suv_luxury: { L: 0.075, W: 0.03, h: 2.4, cab: [-0.86, 0.32], ch: 4.2, rf: 0.022, rr: 0.008, wr: 0.9 },
-  fire_truck: { L: 0.098, W: 0.031, h: 1.7, ch: 4.6, wr: 0.9 },
-  box_truck: { L: 0.094, W: 0.031, h: 1.7, ch: 4.3, wr: 0.9 },
-  tanker_truck: { L: 0.096, W: 0.031, h: 1.7, ch: 4.3, wr: 0.9 },
-  city_shuttle: { L: 0.084, W: 0.029, h: 1.8, ch: 4.4, wr: 0.8 },
+  hatch: { L: 0.078, W: 0.036, h: 1.6, cab: [-0.86, 0.26], ch: 3.0, rf: 0.024, rr: 0.007, wr: 0.72 },
+  sedan: { L: 0.095, W: 0.036, h: 1.6, cab: [-0.52, 0.28], ch: 2.9, rf: 0.025, rr: 0.019, wr: 0.72 },
+  lada: { L: 0.088, W: 0.036, h: 1.7, cab: [-0.5, 0.3], ch: 3.1, rf: 0.015, rr: 0.011, wr: 0.72, boxy: true },
+  suv: { L: 0.094, W: 0.039, h: 2.0, cab: [-0.88, 0.34], ch: 3.5, rf: 0.022, rr: 0.006, wr: 0.85 },
+  taxi: { L: 0.095, W: 0.036, h: 1.6, cab: [-0.52, 0.28], ch: 2.9, rf: 0.025, rr: 0.019, wr: 0.72 },
+  van: { L: 0.102, W: 0.039, h: 1.6, ch: 3.7, wr: 0.82 },
+  truck: { L: 0.128, W: 0.042, h: 1.6, ch: 3.9, wr: 0.86 },
+  minibus: { L: 0.112, W: 0.040, h: 1.6, ch: 3.9, wr: 0.82 },
+  police: { L: 0.095, W: 0.036, h: 1.6, cab: [-0.52, 0.28], ch: 2.9, rf: 0.025, rr: 0.019, wr: 0.72 },
+  ambulance: { L: 0.108, W: 0.040, h: 1.6, ch: 4.0, wr: 0.82 },
+  coupe: { L: 0.092, W: 0.036, h: 1.5, cab: [-0.46, 0.16], ch: 2.7, rf: 0.028, rr: 0.027, wr: 0.72 },
+  pickup: { L: 0.102, W: 0.039, h: 1.8, cab: [-0.1, 0.42], ch: 3.3, rf: 0.02, rr: 0.004, wr: 0.85 },
+  electric_ev: { L: 0.092, W: 0.036, h: 1.6, cab: [-0.66, 0.42], ch: 2.9, rf: 0.032, rr: 0.024, wr: 0.72 },
+  microcar: { L: 0.058, W: 0.031, h: 1.6, cab: [-0.9, 0.46], ch: 3.0, rf: 0.019, rr: 0.006, wr: 0.62 },
+  limo: { L: 0.132, W: 0.037, h: 1.6, cab: [-0.62, 0.38], ch: 2.9, rf: 0.025, rr: 0.02, wr: 0.72 },
+  suv_luxury: { L: 0.100, W: 0.040, h: 2.1, cab: [-0.86, 0.32], ch: 3.7, rf: 0.024, rr: 0.009, wr: 0.85 },
+  fire_truck: { L: 0.132, W: 0.042, h: 1.6, ch: 4.2, wr: 0.86 },
+  box_truck: { L: 0.128, W: 0.042, h: 1.6, ch: 3.9, wr: 0.86 },
+  tanker_truck: { L: 0.130, W: 0.042, h: 1.6, ch: 3.9, wr: 0.86 },
+  city_shuttle: { L: 0.114, W: 0.040, h: 1.6, ch: 3.9, wr: 0.78 },
 };
 
 /** Saloon-type car: lower body, glass greenhouse, roof, pillars, wheels, lamps. */
@@ -405,7 +405,7 @@ function roadSaloon(R, sp, col, name) {
   const nose = sp.boxy ? 0.006 : 0.012, tail = sp.boxy ? 0.004 : 0.008;
   roadPrism(R, -L, L, W, 0.8, -L + tail, L - nose, W, h, col);
   // side rubbing strip
-  roadSide(R, -L + 0.01, L - 0.012, W + 0.0008, 1.55, 1.95, shade(col, 0.62), null);
+  roadSide(R, -L + 0.01, L - 0.012, W + 0.0008, h - 0.35, h - 0.05, shade(col, 0.62), null);
   // greenhouse: glass sides/ends, painted roof
   const c0 = sp.cab[0] * L, c1 = sp.cab[1] * L;
   const gw0 = W * 0.9, gw1 = W * 0.7;
@@ -416,10 +416,10 @@ function roadSaloon(R, sp, col, name) {
   if (name === 'limo') { pill(0.3, 0.35); pill(0.62, 0.67); } else if (name !== 'coupe' && name !== 'microcar') pill(0.5, 0.56);
   roadFace(R, [roadLerpQuad(Q, 0.16, 0.1), roadLerpQuad(Q, 0.25, 0.1), roadLerpQuad(Q, 0.31, 0.88), roadLerpQuad(Q, 0.22, 0.88)], GLASS_TOP, null);
   roadWheels(R, wf, W, wr, 'near', trim);
-  roadLamps(R, L, W, 1.9, 2.6);
+  roadLamps(R, L, W, h - 0.35, h + 0.15);
   // grille on the visible front
-  if (R.vis > 0) roadEnd(R, L + 0.0008, -W * 0.36, W * 0.36, 1.2, 2.0, '#2b3440', null);
-  else roadEnd(R, -L - 0.0008, -W * 0.4, W * 0.4, 1.0, 1.5, '#2b3440', null);
+  if (R.vis > 0) roadEnd(R, L + 0.0008, -W * 0.36, W * 0.36, 1.0, h - 0.05, '#2b3440', null);
+  else roadEnd(R, -L - 0.0008, -W * 0.4, W * 0.4, 0.95, h - 0.2, '#2b3440', null);
 }
 
 /** One-box van/minibus/ambulance/shuttle: short bonnet, tall body with raked windscreen. */
@@ -435,32 +435,32 @@ function roadVan(R, sp, col, name) {
   roadPrism(R, -L, fBot, W, h, -L, fTop, W, ch - 0.5, col, { front: GLASS, edge: shade(col, 0.55) });
   roadPrism(R, -L, fTop, W, ch - 0.5, -L + 0.006, fTop - 0.008, W - 0.006, ch, col);
   const at = (z) => fBot + (fTop - fBot) * (z - h) / (ch - 0.5 - h);
-  const zw0 = h + 0.7, zw1 = ch - 1.0;
+  const zw0 = h + 0.5, zw1 = ch - 0.75;
   // cab side window
   roadFace(R, [[L * 0.34, W + 0.0008, zw0], [at(zw0) - 0.006, W + 0.0008, zw0], [at(zw1) - 0.004, W + 0.0008, zw1], [L * 0.34, W + 0.0008, zw1]], GLASS, shade(col, 0.55));
   if (name === 'minibus' || name === 'city_shuttle') {
     const n = name === 'minibus' ? 4 : 3, a0 = -L + 0.014, a1 = L * 0.28, step = (a1 - a0) / n;
     for (let i = 0; i < n; i++) roadSide(R, a0 + i * step + 0.003, a0 + (i + 1) * step - 0.003, W + 0.0008, zw0, zw1, GLASS, shade(col, 0.55));
   } else if (name === 'ambulance') {
-    roadSide(R, -L + 0.012, L * 0.25, W + 0.0008, zw0 + 0.4, zw1, GLASS, shade(col, 0.55));
+    roadSide(R, -L + 0.012, L * 0.25, W + 0.0008, zw0 + 0.3, zw1, GLASS, shade(col, 0.55));
   } else {
     roadSide(R, -L + 0.012, -L * 0.62, W + 0.0008, zw0, zw1, GLASS, shade(col, 0.55));
   }
   if (name === 'ambulance') {
-    roadSide(R, -L, at(2.4), W + 0.0012, 1.9, 2.8, '#dc2626', null);
-    roadSide(R, -L * 0.5, -L * 0.3, W + 0.0014, 3.9, 5.5, '#dc2626', null);
-    roadSide(R, -L * 0.45 - 0.004, -L * 0.35 + 0.004, W + 0.0016, 4.4, 5.0, '#f8fafc', null);
+    roadSide(R, -L, at(2.1), W + 0.0012, 1.6, 2.25, '#dc2626', null);
+    roadSide(R, -L * 0.5, -L * 0.3, W + 0.0014, 2.55, 3.65, '#dc2626', null);
+    roadSide(R, -L * 0.45 - 0.004, -L * 0.35 + 0.004, W + 0.0016, 2.85, 3.35, '#f8fafc', null);
     // light bar
-    roadBox(R, L * 0.18, L * 0.32, W * 0.7, ch, ch + 0.9, '#ef4444');
-    roadBox(R, -L * 0.98, -L * 0.88, W * 0.6, ch, ch + 0.7, '#3b82f6');
+    roadBox(R, L * 0.18, L * 0.32, W * 0.7, ch, ch + 0.65, '#ef4444');
+    roadBox(R, -L * 0.98, -L * 0.88, W * 0.6, ch, ch + 0.55, '#3b82f6');
   }
   if (name === 'city_shuttle') {
-    roadSide(R, -L, L, W + 0.0012, 1.4, 2.3, '#0d9488', null);
-    roadBox(R, -L * 0.5, L * 0.2, W * 0.62, ch, ch + 1.0, '#e2e8f0', { top: '#f1f5f9' });
+    roadSide(R, -L, L, W + 0.0012, 1.3, 2.0, '#0d9488', null);
+    roadBox(R, -L * 0.5, L * 0.2, W * 0.62, ch, ch + 0.7, '#e2e8f0', { top: '#f1f5f9' });
   }
-  if (name === 'van') roadSide(R, -L * 0.2, -L * 0.17, W + 0.0008, h + 0.2, ch - 0.8, shade(col, 0.62), null);
+  if (name === 'van') roadSide(R, -L * 0.2, -L * 0.17, W + 0.0008, h + 0.2, ch - 0.7, shade(col, 0.62), null);
   roadWheels(R, wf, W, wr, 'near', shade(col, 0.5));
-  roadLamps(R, L, W, 1.8, 2.6);
+  roadLamps(R, L, W, 1.4, 2.1);
   if (R.vis > 0) roadEnd(R, L + 0.0008, -W * 0.36, W * 0.36, 1.1, 2.0, '#2b3440', null);
 }
 
@@ -540,30 +540,30 @@ function roadCarItems(items, name, col, dir) {
     return;
   }
   // trucks
-  const f0 = L * 0.42;
+  const f0 = L - 0.052;
   const bodyF0 = -L + 0.004, bodyF1 = f0 - 0.006;
   let body;
   if (name === 'truck' || name === 'box_truck') {
     const boxCol = name === 'truck' ? '#e7e5e4' : '#f1f5f9';
     body = () => {
-      roadRoundBox(R, bodyF0, bodyF1, W * 1.02, 2.2, 8.2, boxCol, { round: 0.4, inset: 0.004 });
-      roadSide(R, bodyF0 + 0.008, bodyF1 - 0.008, W * 1.02 + 0.001, 4.2, 6.0, name === 'truck' ? '#64748b' : '#3b82f6', null);
-      if (R.vis < 0) roadEnd(R, -L - 0.001 + 0.004, -0.0015, 0.0015, 2.4, 7.8, '#9ca3af', null);
+      roadRoundBox(R, bodyF0, bodyF1, W * 1.02, 2.0, 6.4, boxCol, { round: 0.35, inset: 0.004 });
+      roadSide(R, bodyF0 + 0.008, bodyF1 - 0.008, W * 1.02 + 0.001, 3.5, 5.0, name === 'truck' ? '#64748b' : '#3b82f6', null);
+      if (R.vis < 0) roadEnd(R, -L - 0.001 + 0.004, -0.0015, 0.0015, 2.2, 6.0, '#9ca3af', null);
     };
   } else if (name === 'tanker_truck') {
     body = () => {
-      roadBox(R, bodyF0, bodyF1, W * 0.8, 1.6, 2.6, '#334155');
-      roadTube(R, bodyF0 + 0.004, bodyF1 - 0.004, W * 0.98, 5.0, 2.8, col === CAR_PALETTE[0] || col === CAR_PALETTE[2] ? '#d8dee6' : col, { n: 10 });
-      roadBox(R, (bodyF0 + bodyF1) / 2 - 0.012, (bodyF0 + bodyF1) / 2 + 0.012, W * 0.35, 7.6, 8.4, '#64748b');
+      roadBox(R, bodyF0, bodyF1, W * 0.8, 1.6, 2.4, '#334155');
+      roadTube(R, bodyF0 + 0.004, bodyF1 - 0.004, W * 0.98, 4.4, 2.1, col === CAR_PALETTE[0] || col === CAR_PALETTE[2] ? '#d8dee6' : col, { n: 10 });
+      roadBox(R, (bodyF0 + bodyF1) / 2 - 0.012, (bodyF0 + bodyF1) / 2 + 0.012, W * 0.35, 6.3, 6.9, '#64748b');
     };
   } else {
     // fire truck: red equipment body, white band, ladder on top
     body = () => {
-      roadRoundBox(R, bodyF0, bodyF1, W, 2.0, 6.4, col, { round: 0.4, inset: 0.004 });
-      roadSide(R, bodyF0, bodyF1, W + 0.001, 3.0, 3.7, '#f8fafc', null);
+      roadRoundBox(R, bodyF0, bodyF1, W, 1.9, 5.6, col, { round: 0.35, inset: 0.004 });
+      roadSide(R, bodyF0, bodyF1, W + 0.001, 2.7, 3.3, '#f8fafc', null);
       for (let i = 0; i < 3; i++) {
         const a = bodyF0 + 0.01 + i * (bodyF1 - bodyF0 - 0.014) / 3;
-        roadSide(R, a, a + (bodyF1 - bodyF0 - 0.03) / 3, W + 0.001, 4.1, 5.9, shade(col, 0.72), null);
+        roadSide(R, a, a + (bodyF1 - bodyF0 - 0.03) / 3, W + 0.001, 3.6, 5.1, shade(col, 0.72), null);
       }
     };
   }
@@ -571,15 +571,15 @@ function roadCarItems(items, name, col, dir) {
   roadTruck(R, L, W, f0, sp.ch, cabCol, sp.wr, body);
   if (name === 'fire_truck') {
     // ladder rails + rungs and the cab beacon bar
-    const l0 = -L * 0.98, l1 = L * 0.62, zl = 6.8;
-    roadBox(R, l0, l1, W * 0.55, 6.4, zl, '#9ca3af');
+    const l0 = -L * 0.98, l1 = L * 0.62, zl = 6.0;
+    roadBox(R, l0, l1, W * 0.55, 5.6, zl, '#9ca3af');
     roadTop(R, l0, l1, -W * 0.5, -W * 0.3, zl + 0.01, '#f8fafc', '#94a3b8');
     roadTop(R, l0, l1, W * 0.3, W * 0.5, zl + 0.01, '#f8fafc', '#94a3b8');
     for (let i = 1; i < 8; i++) {
       const a = l0 + (l1 - l0) * i / 8;
       roadTop(R, a - 0.002, a + 0.002, -W * 0.3, W * 0.3, zl + 0.01, '#e2e8f0', null);
     }
-    roadBox(R, L * 0.72, L * 0.86, W * 0.7, sp.ch, sp.ch + 0.8, '#ef4444', { top: '#f87171' });
+    roadBox(R, L * 0.72, L * 0.86, W * 0.7, sp.ch, sp.ch + 0.65, '#ef4444', { top: '#f87171' });
   }
 }
 
@@ -653,7 +653,7 @@ function roadCoachBody(R, f0, f1, W, H, body, stripe, o = {}) {
   if (o.deck2) {
     // upper deck: livery band between the decks, second window row
     const [u0, u1] = o.deck2;
-    if (stripe) roadSide(R, f0 + rb, at(u0 - 0.6), W + 0.0008, zw1 + 0.5, u0 - 0.6, stripe, null);
+    if (stripe) roadSide(R, f0 + rb, at(u0 - 0.25), W + 0.0008, zw1 + 0.25, u0 - 0.25, stripe, null);
     const uf1 = at(u1) - (o.front ? 0.012 : 0.006);
     if (o.band) roadSide(R, wf0, uf1, W + 0.0008, u0, u1, GLASS, edge);
     else roadWindowRow(R, wf0, uf1, W, u0, u1, Math.max(2, Math.round((uf1 - wf0) / 0.05)), edge);
@@ -667,7 +667,7 @@ function roadCoachBody(R, f0, f1, W, H, body, stripe, o = {}) {
   if (o.front && R.vis > 0) {
     const g0 = o.tallFront ? 1.8 : 2.6;
     roadFace(R, [[at(g0) + 0.0008, -W * 0.86, g0], [at(g0) + 0.0008, W * 0.86, g0], [at(zw1 + 0.3) + 0.0008, W * 0.86, zw1 + 0.3], [at(zw1 + 0.3) + 0.0008, -W * 0.86, zw1 + 0.3]], GLASS, edge);
-    const s0 = zw1 + 0.5, s1 = o.deck2 ? o.deck2[0] - 0.3 : H - 0.8;
+    const s0 = zw1 + 0.25, s1 = o.deck2 ? o.deck2[0] - 0.2 : H - 0.7;
     if (s1 > s0 + 0.2) roadFace(R, [[at(s0) + 0.0008, -W * 0.6, s0], [at(s0) + 0.0008, W * 0.6, s0], [at(s1) + 0.0008, W * 0.6, s1], [at(s1) + 0.0008, -W * 0.6, s1]], '#f59e0b', '#7c4a03');
     if (o.deck2) {
       const [u0, u1] = o.deck2;
@@ -756,16 +756,21 @@ function articSpan(k, n, half) {
 /** Roof equipment: AC pod, EV battery packs, hydrogen tanks. */
 function roadBusRoof(R, a0, a1, W, H, roof, accent) {
   if (roof === 'battery') {
-    roadBox(R, a0, a1, W * 0.72, H, H + 1.0, '#cbd5e1', { top: '#e2e8f0' });
-    roadSide(R, a0 + 0.004, a1 - 0.004, W * 0.72 + 0.0008, H + 0.25, H + 0.75, accent || '#0d9488', null);
+    roadBox(R, a0, a1, W * 0.72, H, H + 0.7, '#cbd5e1', { top: '#e2e8f0' });
+    roadSide(R, a0 + 0.004, a1 - 0.004, W * 0.72 + 0.0008, H + 0.15, H + 0.55, accent || '#0d9488', null);
   } else if (roof === 'h2') {
-    roadBox(R, a0, a1, W * 0.78, H, H + 0.5, '#94a3b8');
-    for (const b of [-W * 0.38, W * 0.38]) roadTube(R, a0 + 0.006, a1 - 0.006, W * 0.3, H + 1.4, 1.0, '#e5e7eb', { n: 8, b, cap: '#cbd5e1' });
-    roadSide(R, a0, a1, W * 0.78 + 0.0008, H + 0.05, H + 0.45, accent || '#0284c7', null);
+    roadBox(R, a0, a1, W * 0.78, H, H + 0.4, '#94a3b8');
+    for (const b of [-W * 0.38, W * 0.38]) roadTube(R, a0 + 0.006, a1 - 0.006, W * 0.28, H + 1.1, 0.8, '#e5e7eb', { n: 8, b, cap: '#cbd5e1' });
+    roadSide(R, a0, a1, W * 0.78 + 0.0008, H + 0.05, H + 0.35, accent || '#0284c7', null);
   } else if (roof === 'ac') {
-    roadBox(R, a0, a1, W * 0.62, H, H + 1.0, '#d7dde5', { top: '#eef2f6' });
+    roadBox(R, a0, a1, W * 0.62, H, H + 0.7, '#d7dde5', { top: '#eef2f6' });
+  } else if (roof === 'lidar') {
+    const mid = (a0 + a1) / 2;
+    roadBox(R, a0 + 0.01, a1 - 0.01, W * 0.66, H, H + 0.45, '#1e293b', { top: '#334155' });
+    roadBox(R, mid - 0.024, mid + 0.024, W * 0.38, H + 0.45, H + 1.25, '#06b6d4', { top: '#22d3ee', edge: '#0891b2' });
+    roadSide(R, a0 + 0.012, a1 - 0.012, W * 0.66 + 0.0008, H + 0.1, H + 0.38, '#8b5cf6', null);
   } else if (roof === 'hatch') {
-    roadBox(R, a0, a1, W * 0.56, H, H + 0.9, '#cfd6de');
+    roadBox(R, a0, a1, W * 0.56, H, H + 0.6, '#cfd6de');
   }
 }
 
@@ -788,25 +793,27 @@ const BUS_MODELS = {
   bus_ploddy1: { kind: 'mini', roof: 'hatch' },
   bus_ploddy2: { kind: 'city', roof: 'hatch' },
   bus_ploddy3: { kind: 'dd' },
+  bus_robo_pod: { kind: 'pod', roof: 'lidar', accent: '#06b6d4', L: 0.145 },
 };
 /** Legacy variant index (busScene) -> spec. */
 const BUS_VARIANT_SPEC = [BUS_MODELS.bus_city, BUS_MODELS.bus_express, BUS_MODELS.bus_artic];
 
 /** Body options for roadCoachBody per bus kind. */
 function busBodyOpts(kind, big, L) {
-  if (kind === 'coach') return { rake: 0.01, band: true, zw0: big ? 2.1 : 1.9, zwTop: 0.7 };
-  if (kind === 'modern') return { rake: 0.005, band: true, zw0: 1.8, zwTop: 0.7, tallFront: true, doorCol: '#64748b' };
-  if (kind === 'dd') return { rake: 0.004, zw0: 1.9, zwTop: 4.2, deck2: [4.6, 7.0], doorTop: 3.6 };
-  return { zw0: 1.9, zwTop: 0.75 };
+  if (kind === 'coach') return { rake: 0.01, band: true, zw0: big ? 2.0 : 1.8, zwTop: 0.65 };
+  if (kind === 'modern') return { rake: 0.005, band: true, zw0: 1.7, zwTop: 0.65, tallFront: true, doorCol: '#64748b' };
+  if (kind === 'dd') return { rake: 0.004, zw0: 1.7, zwTop: 3.6, deck2: [4.0, 6.0], doorTop: 3.2 };
+  return { zw0: 1.8, zwTop: 0.7 };
 }
 
 /** Bus dimensions per kind: [L half length, W half width, H height px] sized realistically for multi-lane traffic. */
 function busDims(spec) {
-  if (spec.kind === 'coach') return [spec.big ? 0.12 : 0.114, 0.029, spec.big ? 4.8 : 4.5];
-  if (spec.kind === 'modern') return [spec.L ? Math.min(spec.L, 0.13) : 0.106, 0.029, 4.4];
-  if (spec.kind === 'mini') return [0.085, 0.027, 4.0];
-  if (spec.kind === 'dd') return [0.108, 0.029, 7.7];
-  return [spec.L ? Math.min(spec.L, 0.13) : 0.102, 0.029, 4.3];
+  if (spec.kind === 'pod') return [spec.L || 0.145, 0.044, 4.3];
+  if (spec.kind === 'coach') return [spec.big ? 0.186 : 0.176, 0.044, spec.big ? 4.6 : 4.3];
+  if (spec.kind === 'modern') return [spec.L ? Math.min(spec.L, 0.210) : 0.168, 0.044, 4.2];
+  if (spec.kind === 'mini') return [0.120, 0.040, 3.8];
+  if (spec.kind === 'dd') return [0.168, 0.044, 6.7];
+  return [spec.L ? Math.min(spec.L, 0.210) : 0.162, 0.044, 4.1];
 }
 
 /**
@@ -815,15 +822,40 @@ function busDims(spec) {
  */
 function roadBusItems(R, spec, body, stripe) {
   const [L0, W, H] = busDims(spec);
-  const L = spec.artic ? Math.max(L0 + 0.016, 0.132) : L0;
+  const L = spec.artic ? Math.max(L0 + 0.024, 0.210) : L0;
   const wr = spec.kind === 'mini' ? 0.78 : 0.85;
   const op = busBodyOpts(spec.kind, spec.big, L);
   const st = spec.accent || stripe;
   const wf = spec.artic ? [-L * 0.78, -L * 0.05, L * 0.66] : spec.kind === 'coach' && spec.big ? [-L * 0.7, -L * 0.5, L * 0.66] : [-L * 0.62, L * 0.66];
   roadShadow(R, -L, L, W);
   roadWheels(R, wf, W, wr, 'far');
+  if (spec.kind === 'pod') {
+    // Age VI autonomous robo-shuttle capsule matching illustrations.js: rounded titanium shell,
+    // panoramic dark wrap-around visor, cyan/violet telemetry stripes, company livery trim, LiDAR dome
+    const liv = body || '#06b6d4';
+    roadBox(R, -L * 0.92, L * 0.92, W * 0.86, 1.0, 1.5, '#1e293b', { top: '#334155' });
+    roadRoundBox(R, -L, L, W, 1.5, H, '#cbd5e1', { round: 0.9, inset: 0.012, top: '#e2e8f0' });
+    // Panoramic dark glass wrap-around visor + cyan interior glint
+    roadSide(R, -L * 0.78, L * 0.78, W + 0.001, 2.5, H - 0.55, '#0f172a', '#334155');
+    roadSide(R, -L * 0.66, L * 0.66, W + 0.0014, H - 0.95, H - 0.72, '#22d3ee', null);
+    // Electric-cyan + neural-violet + company livery lower bands
+    roadSide(R, -L * 0.84, L * 0.84, W + 0.0012, 1.95, 2.35, '#06b6d4', null);
+    roadSide(R, -L * 0.58, L * 0.58, W + 0.0014, 1.62, 1.90, liv, null);
+    roadSide(R, -L * 0.42, L * 0.42, W + 0.0016, 1.50, 1.65, '#8b5cf6', null);
+    // Wrap-around front/rear glass & cyan/violet marker bars
+    if (R.vis > 0) {
+      roadEnd(R, L - 0.004, -W * 0.76, W * 0.76, 2.5, H - 0.6, '#0f172a', '#22d3ee');
+      roadEnd(R, L - 0.002, -W * 0.72, W * 0.72, 1.9, 2.35, '#22d3ee', '#0891b2');
+    } else {
+      roadEnd(R, -L + 0.004, -W * 0.76, W * 0.76, 2.5, H - 0.6, '#0f172a', '#334155');
+      roadEnd(R, -L + 0.002, -W * 0.72, W * 0.72, 1.9, 2.35, '#8b5cf6', '#4c1d95');
+    }
+    roadBusRoof(R, -L * 0.34, L * 0.34, W, H, 'lidar', spec.accent);
+    roadWheels(R, wf, W, wr, 'near', '#1f2630');
+    return;
+  }
   if (spec.artic) {
-    const j = 0.016;
+    const j = 0.012;
     roadOrder(R, [
       [-L / 2, () => roadCoachBody(R, -L, -j, W, H, body, st, { ...op, rear: true, doors: [-L * 0.45] })],
       [0, () => roadBellows(R, -j - 0.002, j + 0.002, W, 1.4, H - 0.4)],
@@ -951,7 +983,7 @@ function roadHorse(R, fc, fCar) {
  * part); otherwise the whole tram (spec.n sections over the articulations).
  */
 function roadTramItems(R, spec, body, electric, section) {
-  const W = 0.031, H = Math.min(spec.H || 4.8, 5.4), j = 0.01;
+  const W = 0.046, H = Math.min(spec.H || 4.8, 5.4), j = 0.01;
   const st = spec.style;
   const band = st === 'modern' ? null : '#f3ead2';
   const op = tramBodyOpts(st);
@@ -1027,16 +1059,17 @@ const CONTAINER_COLORS = ['#b45309', '#1d4ed8', '#15803d', '#b91c1c', '#0f766e',
 const TRUCK_MODELS = {
   trk_mail: { body: 'box' }, trk_bulk: { body: 'bulk' }, trk_tanker: { body: 'tank' }, trk_log: { body: 'logs' },
   trk_goods: { body: 'box' }, trk_steel: { body: 'flat' }, trk_cattle: { body: 'cattle' },
-  trk_heavy: { body: 'byCargo', L: 0.106, W: 0.032, axles: 3 }, trk_armoured: { body: 'armoured' },
+  trk_heavy: { body: 'byCargo', L: 0.168, W: 0.045, axles: 3 }, trk_armoured: { body: 'armoured' },
   trk_water: { body: 'tank' }, trk_rubber: { body: 'tank' }, trk_fruit: { body: 'crates' }, trk_maize: { body: 'covered' },
   trk_copper: { body: 'bulk' }, trk_diamonds: { body: 'armoured' }, trk_stone: { body: 'bulk' }, trk_food: { body: 'reefer' },
   trk_sweets: { body: 'box' }, trk_sugar: { body: 'covered' }, trk_toys: { body: 'box' }, trk_batteries: { body: 'crates' },
   trk_candyfloss: { body: 'box' }, trk_toffee: { body: 'covered' }, trk_cola: { body: 'tank' }, trk_bubbles: { body: 'box' },
   trk_plastic: { body: 'tank' }, trk_fizzy: { body: 'crates' },
-  trk_reefer_food: { body: 'reefer', L: 0.102, axles: 3 }, trk_mining_dumper: { body: 'dumper' },
-  trk_steel_flatbed: { body: 'flat', L: 0.114, axles: 3 }, trk_concrete_mixer: { body: 'mixer', L: 0.098, axles: 3 },
-  trk_container_semi: { body: 'container', L: 0.132 }, trk_ev_courier: { body: 'van' },
+  trk_reefer_food: { body: 'reefer', L: 0.162, axles: 3 }, trk_mining_dumper: { body: 'dumper' },
+  trk_steel_flatbed: { body: 'flat', L: 0.176, axles: 3 }, trk_concrete_mixer: { body: 'mixer', L: 0.152, axles: 3 },
+  trk_container_semi: { body: 'container', L: 0.188 }, trk_ev_courier: { body: 'van' },
   trk_artic: { body: 'semi' },
+  trk_robo_hauler: { body: 'robo_hauler', L: 0.165, W: 0.045, axles: 3 },
 };
 
 /** Body for a cargo when the model has no fixed body. */
@@ -1079,67 +1112,67 @@ function truckBody(R, body, cargo, fill, b0, b1, W, opt = {}) {
   switch (body) {
     case 'tank': return () => {
       bed();
-      roadTube(R, b0 + 0.004, b1 - 0.002, W * 0.96, 5.2, 2.6, '#dfe4ea', { n: 10, cap: '#c7ced8' });
-      roadSide(R, b0 + 0.01, b1 - 0.01, W * 0.96 + 0.001, 4.4, 5.2, cargoCol, null);
-      for (const a of [b0 + len * 0.33, b0 + len * 0.66]) roadBox(R, a - 0.01, a + 0.01, W * 0.3, 7.6, 8.3, '#64748b');
-      roadBar(R, [b0 + 0.008, W * 0.5, 7.9], [b1 - 0.008, W * 0.5, 7.9], 0.3, '#94a3b8');
+      roadTube(R, b0 + 0.004, b1 - 0.002, W * 0.96, 4.8, 2.2, '#dfe4ea', { n: 10, cap: '#c7ced8' });
+      roadSide(R, b0 + 0.01, b1 - 0.01, W * 0.96 + 0.001, 4.2, 4.9, cargoCol, null);
+      for (const a of [b0 + len * 0.33, b0 + len * 0.66]) roadBox(R, a - 0.01, a + 0.01, W * 0.3, 6.8, 7.4, '#64748b');
+      roadBar(R, [b0 + 0.008, W * 0.5, 7.1], [b1 - 0.008, W * 0.5, 7.1], 0.3, '#94a3b8');
     };
     case 'bulk': case 'other': return () => {
       // tipper: open box with walls, cargo heap inside when loaded
-      roadBox(R, b0, b1, W, 2.1, 5.8, '#8a8f98', { edge: '#4b5058' });
-      roadTop(R, b0 + 0.005, b1 - 0.005, -W + 0.005, W - 0.005, 5.8, '#3a3f47', null);
-      if (fill > 0) roadPrism(R, b0 + 0.006, b1 - 0.006, W - 0.006, 5.8 - 2.6 * (1 - fill), b0 + 0.02, b1 - 0.02, W * 0.5, 5.8 + 0.8 * fill, cargoCol);
-      ribs(2.1, 5.8, '#6b7079', Math.max(4, Math.round(len / 0.03)));
+      roadBox(R, b0, b1, W, 2.1, 5.4, '#8a8f98', { edge: '#4b5058' });
+      roadTop(R, b0 + 0.005, b1 - 0.005, -W + 0.005, W - 0.005, 5.4, '#3a3f47', null);
+      if (fill > 0) roadPrism(R, b0 + 0.006, b1 - 0.006, W - 0.006, 5.4 - 2.2 * (1 - fill), b0 + 0.02, b1 - 0.02, W * 0.5, 5.4 + 0.8 * fill, cargoCol);
+      ribs(2.1, 5.4, '#6b7079', Math.max(4, Math.round(len / 0.036)));
     };
     case 'covered': return () => {
       // tipper with a tarpaulin roof over hoops; the cargo shows through a gap at the top when loaded
-      roadBox(R, b0, b1, W, 2.1, 4.9, '#8a8f98', { edge: '#4b5058' });
+      roadBox(R, b0, b1, W, 2.1, 4.6, '#8a8f98', { edge: '#4b5058' });
       const tarp = fill > 0 ? '#6b7f4e' : '#7d8b67';
-      roadPrism(R, b0 + 0.002, b1 - 0.002, W, 4.9, b0 + 0.006, b1 - 0.006, W * 0.55, 7.1, tarp, { edge: '#3f4a2c' });
+      roadPrism(R, b0 + 0.002, b1 - 0.002, W, 4.6, b0 + 0.006, b1 - 0.006, W * 0.55, 6.5, tarp, { edge: '#3f4a2c' });
       for (let i = 1; i < 4; i++) {
         const a = b0 + len * i / 4;
-        roadSide(R, a - 0.0015, a + 0.0015, W + 0.0008, 2.4, 4.9, '#4b5058', null);
+        roadSide(R, a - 0.0015, a + 0.0015, W + 0.0008, 2.4, 4.6, '#4b5058', null);
       }
-      roadSide(R, b0 + 0.004, b1 - 0.004, W + 0.0009, 3.2, 3.9, cargoCol, null);
+      roadSide(R, b0 + 0.004, b1 - 0.004, W + 0.0009, 3.1, 3.8, cargoCol, null);
     };
     case 'logs': return () => {
       bed();
-      const ring = [[-W * 0.5, 3.8], [W * 0.5, 3.8], [0, 5.6]];
-      for (const [bb, z] of ring) roadTube(R, b0 + 0.003, b1 - 0.003, W * 0.48, z, 1.0, '#9c6b43', { n: 6, cap: '#e0b886', b: bb });
-      for (const a of [b0 + 0.006, (b0 + b1) / 2, b1 - 0.006]) roadSide(R, a - 0.002, a + 0.002, W + 0.002, 2.1, 6.4, '#3f3f46', null);
+      const ring = [[-W * 0.5, 3.6], [W * 0.5, 3.6], [0, 5.2]];
+      for (const [bb, z] of ring) roadTube(R, b0 + 0.003, b1 - 0.003, W * 0.48, z, 0.9, '#9c6b43', { n: 6, cap: '#e0b886', b: bb });
+      for (const a of [b0 + 0.006, (b0 + b1) / 2, b1 - 0.006]) roadSide(R, a - 0.002, a + 0.002, W + 0.002, 2.1, 5.9, '#3f3f46', null);
     };
     case 'box': return () => {
-      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 8.0, '#f1f5f9', { round: 0.4, inset: 0.004 });
-      roadSide(R, b0 + 0.008, b1 - 0.008, W * 1.02 + 0.001, 3.6, 6.2, cargoCol, null);
+      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 6.8, '#f1f5f9', { round: 0.35, inset: 0.004 });
+      roadSide(R, b0 + 0.008, b1 - 0.008, W * 1.02 + 0.001, 3.4, 5.4, cargoCol, null);
       if (R.vis < 0) {
         // rear doors: centre seam and hinges
-        roadEnd(R, b0 - 0.0008, -0.0006, 0.0006, 2.4, 7.6, '#94a3b8', null);
+        roadEnd(R, b0 - 0.0008, -0.0006, 0.0006, 2.4, 6.4, '#94a3b8', null);
         roadEnd(R, b0 - 0.0008, -W * 0.9, W * 0.9, 2.1, 2.5, '#64748b', null);
       }
     };
     case 'reefer': return () => {
-      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 8.0, '#f8fafc', { round: 0.4, inset: 0.004 });
-      roadSide(R, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.5, 3.0, '#38bdf8', null);
-      roadSide(R, b0 + 0.014, b0 + len * 0.55, W * 1.02 + 0.001, 4.0, 6.4, cargoCol, null);
+      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 6.8, '#f8fafc', { round: 0.35, inset: 0.004 });
+      roadSide(R, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.5, 2.9, '#38bdf8', null);
+      roadSide(R, b0 + 0.014, b0 + len * 0.55, W * 1.02 + 0.001, 3.6, 5.6, cargoCol, null);
       // fridge unit on the front wall, above the cab roof
-      roadBox(R, b1 - 0.002, b1 + 0.007, W * 0.62, 5.4, 7.7, '#94a3b8', { front: '#64748b', edge: '#334155' });
-      for (const z of [5.9, 6.6, 7.2]) roadSide(R, b1 - 0.001, b1 + 0.006, W * 0.62 + 0.0008, z, z + 0.25, '#334155', null);
+      roadBox(R, b1 - 0.002, b1 + 0.007, W * 0.62, 4.6, 6.5, '#94a3b8', { front: '#64748b', edge: '#334155' });
+      for (const z of [5.0, 5.6, 6.1]) roadSide(R, b1 - 0.001, b1 + 0.006, W * 0.62 + 0.0008, z, z + 0.22, '#334155', null);
     };
     case 'crates': return () => {
       bed();
-      for (const a of [b0 + 0.003, b1 - 0.003]) roadBox(R, a - 0.002, a + 0.002, W, 2.7, 4.6, '#52525b');
-      const n = Math.max(3, Math.round(len / 0.032)), step = (len - 0.012) / n;
+      for (const a of [b0 + 0.003, b1 - 0.003]) roadBox(R, a - 0.002, a + 0.002, W, 2.7, 4.4, '#52525b');
+      const n = Math.max(3, Math.round(len / 0.04)), step = (len - 0.012) / n;
       const rows = fill <= 0 ? 0 : fill > 0.6 ? 2 : 1;
       const crates = [];
       for (let i = 0; i < n; i++) {
         const c0 = b0 + 0.006 + i * step + 0.0015, c1 = c0 + step - 0.003;
         for (let r = 0; r < rows; r++) {
           if (r === 1 && i === n - 1 && fill < 0.95) continue;
-          crates.push([(c0 + c1) / 2, () => roadBox(R, c0, c1, W * 0.88, 2.7 + r * 2.1, 2.7 + (r + 1) * 2.1 - 0.1, '#b7864f', { top: '#d4a373', edge: '#6b4a26' })]);
+          crates.push([(c0 + c1) / 2, () => roadBox(R, c0, c1, W * 0.88, 2.7 + r * 1.8, 2.7 + (r + 1) * 1.8 - 0.1, '#b7864f', { top: '#d4a373', edge: '#6b4a26' })]);
         }
       }
       roadOrder(R, crates);
-      if (rows) roadSide(R, b0 + 0.008, b0 + 0.008 + step - 0.004, W * 0.88 + 0.0008, 3.2, 4.2, cargoCol, null);
+      if (rows) roadSide(R, b0 + 0.008, b0 + 0.008 + step - 0.004, W * 0.88 + 0.0008, 3.1, 4.0, cargoCol, null);
     };
     case 'flat': return () => {
       bed();
@@ -1148,44 +1181,44 @@ function truckBody(R, body, cargo, fill, b0, b1, W, opt = {}) {
         const loads = [];
         for (let i = 0; i < n; i++) {
           const a0 = b0 + 0.004 + i * (seg + 0.004);
-          loads.push([a0 + seg / 2, () => roadBox(R, a0, a0 + seg, W * 0.8, 2.7, 2.7 + 1.6 + 1.6 * fill, cargoCol, { top: shade(cargoCol, 1.15) })]);
+          loads.push([a0 + seg / 2, () => roadBox(R, a0, a0 + seg, W * 0.8, 2.7, 2.7 + 1.5 + 1.4 * fill, cargoCol, { top: shade(cargoCol, 1.15) })]);
         }
         roadOrder(R, loads);
       }
-      for (const a of [b0 + 0.004, b1 - 0.004]) roadSide(R, a - 0.002, a + 0.002, W + 0.002, 2.1, 4.4, '#52525b', null);
+      for (const a of [b0 + 0.004, b1 - 0.004]) roadSide(R, a - 0.002, a + 0.002, W + 0.002, 2.1, 4.2, '#52525b', null);
     };
     case 'cattle': return () => {
-      roadRoundBox(R, b0, b1, W, 2.1, 7.2, '#a8a29e', { round: 0.4, inset: 0.004 });
-      for (let i = 0; i < 4; i++) roadSide(R, b0 + 0.006, b1 - 0.006, W + 0.0008, 3.2 + i * 1.0, 3.6 + i * 1.0, '#57534e', null);
+      roadRoundBox(R, b0, b1, W, 2.1, 6.4, '#a8a29e', { round: 0.35, inset: 0.004 });
+      for (let i = 0; i < 4; i++) roadSide(R, b0 + 0.006, b1 - 0.006, W + 0.0008, 3.0 + i * 0.85, 3.35 + i * 0.85, '#57534e', null);
     };
     case 'armoured': return () => {
       const steel = '#4b5563';
-      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 7.4, steel, { round: 0.5, inset: 0.005, edge: '#1f2937' });
-      roadSide(R, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 3.0, 3.5, '#d4a017', null);
-      for (const a of [b0 + len * 0.3, b0 + len * 0.7]) roadSide(R, a - 0.007, a + 0.007, W * 1.02 + 0.001, 5.2, 6.4, GLASS, '#111827');
-      roadBox(R, b0 + len * 0.4, b0 + len * 0.6, W * 0.4, 7.4, 7.9, '#374151');
+      roadRoundBox(R, b0, b1, W * 1.02, 2.1, 6.6, steel, { round: 0.45, inset: 0.005, edge: '#1f2937' });
+      roadSide(R, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.9, 3.4, '#d4a017', null);
+      for (const a of [b0 + len * 0.3, b0 + len * 0.7]) roadSide(R, a - 0.007, a + 0.007, W * 1.02 + 0.001, 4.6, 5.7, GLASS, '#111827');
+      roadBox(R, b0 + len * 0.4, b0 + len * 0.6, W * 0.4, 6.6, 7.0, '#374151');
     };
     case 'container': return () => {
       // semi-trailer: chassis + shipping container with corrugation ribs
       const cc = CONTAINER_COLORS[(opt.hv || 0) % CONTAINER_COLORS.length];
       bed();
       if (fill > 0 || opt.alwaysLoaded) {
-        roadBox(R, b0 + 0.004, b1 - 0.004, W * 0.98, 2.7, 8.2, cc, { edge: shade(cc, 0.5) });
-        ribs(2.9, 8.0, shade(cc, 0.8), Math.max(6, Math.round(len / 0.018)));
-        roadSide(R, b0 + 0.004, b1 - 0.004, W * 0.98 + 0.001, 7.6, 8.0, shade(cc, 0.7), null);
+        roadBox(R, b0 + 0.004, b1 - 0.004, W * 0.98, 2.7, 7.2, cc, { edge: shade(cc, 0.5) });
+        ribs(2.9, 7.0, shade(cc, 0.8), Math.max(6, Math.round(len / 0.022)));
+        roadSide(R, b0 + 0.004, b1 - 0.004, W * 0.98 + 0.001, 6.6, 7.0, shade(cc, 0.7), null);
       }
     };
     case 'mixer': return () => {
       bed();
       // rotating drum tilted up towards the rear, striped
       const mid = b0 + len * 0.45;
-      const r0 = roadRing(0, 6.6, W * 0.55, 2.0), r1 = roadRing(0, 5.6, W * 0.96, 3.0), r2 = roadRing(0, 5.0, W * 0.6, 2.1);
+      const r0 = roadRing(0, 5.9, W * 0.55, 1.7), r1 = roadRing(0, 5.1, W * 0.96, 2.5), r2 = roadRing(0, 4.6, W * 0.6, 1.8);
       const drum = '#e5e7eb', stripe = cargoColor(cargo) === '#9ca3af' ? '#f97316' : cargoColor(cargo);
       roadOrder(R, [
         [(b0 + mid) / 2, () => roadLoft(R, b0 + 0.006, r0, mid, r1, drum, { cap0: '#9ca3af' })],
         [(mid + b1) / 2, () => roadLoft(R, mid, r1, b1 - 0.004, r2, stripe, { cap1: '#9ca3af' })],
       ]);
-      roadBar(R, [b0 + 0.004, W * 0.4, 7.4], [b0 - 0.012, W * 0.4, 5.0], 0.5, '#6b7280');
+      roadBar(R, [b0 + 0.004, W * 0.4, 6.6], [b0 - 0.012, W * 0.4, 4.6], 0.5, '#6b7280');
     };
     default: return () => {
       roadBox(R, b0, b1, W, 2.1, 4.6, '#6b7280');
@@ -1196,52 +1229,79 @@ function truckBody(R, body, cargo, fill, b0, b1, W, opt = {}) {
 
 /** Mining dump truck: huge wheels, V-shaped body over an offset cab with a canopy. */
 function roadDumper(R, cargo, fill, cabCol) {
-  const L = 0.102, W = 0.036, wr = 1.45;
+  const L = 0.138, W = 0.048, wr = 1.35;
   const bodyCol = '#d4a017', cargoCol = cargoColor(cargo);
   const wf = [-L * 0.55, L * 0.58];
   roadShadow(R, -L, L, W);
   roadWheels(R, wf, W, wr, 'far');
-  roadBox(R, -L * 0.8, L * 0.9, W * 0.7, 1.6, 3.2, '#2a2f36');
+  roadBox(R, -L * 0.8, L * 0.9, W * 0.7, 1.4, 2.8, '#2a2f36');
   const cab = () => {
-    roadBoxB(R, L * 0.6, L, W * 0.05, W, 3.2, 8.0, cabCol, { edge: shade(cabCol, 0.5) });
-    roadSide(R, L * 0.68, L * 0.95, W + 0.0008, 5.4, 7.4, GLASS, shade(cabCol, 0.5));
-    if (R.vis > 0) roadEnd(R, L + 0.0008, W * 0.15, W * 0.9, 5.4, 7.4, GLASS, shade(cabCol, 0.5));
-    roadBoxB(R, L * 0.6, L * 0.98, -W * 0.9, W * 0.05, 3.2, 4.6, '#3f3f46');
+    roadBoxB(R, L * 0.6, L, W * 0.05, W, 2.8, 6.8, cabCol, { edge: shade(cabCol, 0.5) });
+    roadSide(R, L * 0.68, L * 0.95, W + 0.0008, 4.6, 6.2, GLASS, shade(cabCol, 0.5));
+    if (R.vis > 0) roadEnd(R, L + 0.0008, W * 0.15, W * 0.9, 4.6, 6.2, GLASS, shade(cabCol, 0.5));
+    roadBoxB(R, L * 0.6, L * 0.98, -W * 0.9, W * 0.05, 2.8, 4.0, '#3f3f46');
   };
   const dump = () => {
-    roadPrism(R, -L + 0.006, L * 0.5, W * 0.62, 3.4, -L - 0.004, L * 0.6, W, 9.2, bodyCol, { edge: '#7a5c0a', top: '#3a3f47' });
-    roadPrism(R, L * 0.5, L * 0.6, W, 9.2, L * 0.5, L + 0.006, W, 9.6, bodyCol, { edge: '#7a5c0a' });
-    if (fill > 0) roadPrism(R, -L + 0.004, L * 0.55, W - 0.006, 9.2 - 3 * (1 - fill), -L + 0.03, L * 0.4, W * 0.5, 9.2 + 1.2 * fill, cargoCol);
+    roadPrism(R, -L + 0.006, L * 0.5, W * 0.62, 3.0, -L - 0.004, L * 0.6, W, 7.6, bodyCol, { edge: '#7a5c0a', top: '#3a3f47' });
+    roadPrism(R, L * 0.5, L * 0.6, W, 7.6, L * 0.5, L + 0.006, W, 8.0, bodyCol, { edge: '#7a5c0a' });
+    if (fill > 0) roadPrism(R, -L + 0.004, L * 0.55, W - 0.006, 7.6 - 2.4 * (1 - fill), -L + 0.03, L * 0.4, W * 0.5, 7.6 + 1.0 * fill, cargoCol);
   };
   roadOrder(R, [[L * 0.8, cab], [-L * 0.1, dump]]);
   roadWheels(R, wf, W, wr, 'near', '#1f2630');
-  roadLamps(R, L, W, 3.4, 4.2, { marker: 0.008 });
+  roadLamps(R, L, W, 3.0, 3.7, { marker: 0.008 });
 }
 
 /** Panel van (courier): low van body in the company colour stripe, plug flap on the near side. */
 function roadCourierVan(R, cabCol) {
-  roadVan(R, { L: 0.082, W: 0.03, h: 1.8, ch: 4.8, wr: 0.85 }, '#f1f5f9', 'van');
-  roadSide(R, -0.075, 0.05, 0.03 + 0.0012, 2.2, 2.9, cabCol, null);
-  roadSide(R, -0.062, -0.052, 0.03 + 0.0014, 3.2, 3.8, '#16a34a', '#14532d');
+  const W = 0.040;
+  roadVan(R, { L: 0.112, W, h: 1.6, ch: 4.2, wr: 0.82 }, '#f1f5f9', 'van');
+  roadSide(R, -0.104, 0.068, W + 0.0012, 1.9, 2.5, cabCol, null);
+  roadSide(R, -0.084, -0.070, W + 0.0014, 2.8, 3.3, '#16a34a', '#14532d');
 }
 
 /** Player truck: cab painted per vehicle, cargo body by model / cargo, load by fill. */
+/** Age VI autonomous cabless drone freight hauler: titanium body, cyan nose lightbar, roof sensor bar. */
+function roadRoboHauler(R, cargo, fill, cabCol, spec = {}) {
+  const L = spec.L || 0.165, W = spec.W || 0.045, wr = 0.88;
+  const wf = [-L * 0.72, -L * 0.36, L * 0.66];
+  const cargoCol = cargoColor(cargo);
+  roadShadow(R, -L, L, W);
+  roadWheels(R, wf, W, wr, 'far');
+  roadBox(R, -L, L, W * 0.88, 1.3, 2.3, '#1e293b', { top: '#334155' });
+  roadRoundBox(R, -L + 0.004, L - 0.004, W, 2.3, 6.2, '#cbd5e1', { round: 0.45, inset: 0.005 });
+  roadSide(R, -L + 0.014, L - 0.018, W + 0.001, 3.2, 4.9, '#1e293b', null);
+  roadSide(R, -L + 0.016, L - 0.020, W + 0.0012, 3.6, 4.3, fill > 0 ? cargoCol : '#06b6d4', null);
+  // Company livery trim band + neural-violet telemetry accent
+  roadSide(R, -L + 0.014, L - 0.014, W + 0.0012, 5.1, 5.7, cabCol || '#06b6d4', null);
+  roadSide(R, -L + 0.024, L - 0.024, W + 0.0012, 2.4, 2.8, '#8b5cf6', null);
+  roadBox(R, L * 0.32, L * 0.62, W * 0.58, 6.2, 6.8, '#0f172a', { top: '#06b6d4' });
+  if (R.vis > 0) {
+    roadEnd(R, L - 0.002, -W * 0.82, W * 0.82, 3.1, 4.0, '#22d3ee', '#0891b2');
+    roadEnd(R, L - 0.002, -W * 0.65, W * 0.65, 4.4, 5.3, '#0f172a', '#334155');
+  } else {
+    roadEnd(R, -L + 0.002, -W * 0.78, W * 0.78, 3.0, 3.8, '#8b5cf6', '#4c1d95');
+  }
+  roadWheels(R, wf, W, wr, 'near', '#1f2630');
+  roadLamps(R, L, W, 2.4, 3.1, { marker: 0.008 });
+}
+
 export function truckScene(dir, body, cargo, fill, cabCol, spec = {}) {
   const items = [];
   const R = roadCtx(items, dir);
   if (body === 'dumper') roadDumper(R, cargo, fill, cabCol);
   else if (body === 'van') roadCourierVan(R, cabCol);
+  else if (body === 'robo_hauler') roadRoboHauler(R, cargo, fill, cabCol, spec);
   else if (body === 'container') {
     // tractor + container semi-trailer in one sprite
-    const L = spec.L || 0.132, W = spec.W || 0.03, f0 = L * 0.56;
+    const L = spec.L || 0.188, W = spec.W || 0.045, f0 = L - 0.060;
     const b0 = -L + 0.004, b1 = f0 - 0.01;
     const draw = truckBody(R, 'container', cargo, fill, b0, b1, W, { hv: spec.hv, alwaysLoaded: true });
-    roadTruck(R, L, W, f0, 4.9, cabCol, 0.9, draw, [-L * 0.82, -L * 0.62, L * 0.28, L * 0.76]);
+    roadTruck(R, L, W, f0, 4.5, cabCol, 0.88, draw, [-L * 0.82, -L * 0.62, L * 0.28, L * 0.76]);
   } else {
-    const L = spec.L || 0.09, W = spec.W || 0.029, f0 = L - Math.min(0.052, L * 0.6);
+    const L = spec.L || 0.142, W = spec.W || 0.044, f0 = L - Math.min(0.056, L * 0.45);
     const b0 = -L + 0.004, b1 = f0 - 0.005;
     const wheelsAt = spec.axles === 3 ? [-L * 0.74, -L * 0.48, L * 0.68] : undefined;
-    roadTruck(R, L, W, f0, 4.7, cabCol, 0.9, truckBody(R, body, cargo, fill, b0, b1, W, spec), wheelsAt);
+    roadTruck(R, L, W, f0, 4.4, cabCol, 0.88, truckBody(R, body, cargo, fill, b0, b1, W, spec), wheelsAt);
   }
   return { kind: 'truck', dir: normDir(dir), w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
 }
@@ -1253,14 +1313,14 @@ export function truckScene(dir, body, cargo, fill, cabCol, spec = {}) {
 export function semiSectionScene(dir, k, n, half, cargo, fill, cabCol) {
   const items = [];
   const R = roadCtx(items, dir);
-  const W = 0.031;
+  const W = 0.045;
   if (k === 0) {
-    const L = half, f0 = L - 0.065;
+    const L = half, f0 = L - 0.062;
     const plate = () => {
       roadBox(R, -L * 0.48, f0 - 0.01, W * 0.62, 1.8, 2.3, '#3f3f46');
       roadBox(R, -L * 0.36, -L * 0.04, W * 0.5, 2.3, 2.6, '#1f2937');
     };
-    roadTruck(R, L, W, f0, 4.9, cabCol, 0.9, plate, [-L * 0.36, -L * 0.04, L * 0.72], { rear: -L * 0.5, rearLamps: false });
+    roadTruck(R, L, W, f0, 4.5, cabCol, 0.88, plate, [-L * 0.36, -L * 0.04, L * 0.72], { rear: -L * 0.5, rearLamps: false });
   } else {
     const b0 = -half + 0.004, b1 = half + 0.1;
     const wf = [-half * 0.72, -half * 0.44];
@@ -1322,7 +1382,7 @@ export function vehicleScene(part, dir, cargo, fill, info, gc, sec, angleRad) {
     if (part === 'loco' || part === 'wagon') {
       if (isMetro(info)) return metroScene(dd, liv, part === 'loco');
       if (part === 'loco') return engineScene(dd, ENGINE_FAMILY[mid] || 'diesel', hv % 2);
-      return wagonScene(dd, cargo, q);
+      return wagonScene(dd, cargo, q, mid);
     }
     const ap = MODEL_BY_ID[mid] && MODEL_BY_ID[mid].parts && MODEL_BY_ID[mid].parts.length > 1 ? MODEL_BY_ID[mid].parts : null;
     const k = ap ? Math.max(0, Math.min(ap.length - 1, sec | 0)) : 0;
@@ -1350,7 +1410,7 @@ export function vehicleScene(part, dir, cargo, fill, info, gc, sec, angleRad) {
       rotEngineItems(items, ENGINE_FAMILY[mid] || 'diesel', hv % 2, ang);
       return { kind: 'loco', dir: dd, bin, ang, w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
     }
-    rotWagonItems(items, cargo, q, ang);
+    rotWagonItems(items, cargo, q, ang, mid);
     return { kind: 'wagon', dir: dd, bin, ang, w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
   }
   const ap = MODEL_BY_ID[mid] && MODEL_BY_ID[mid].parts && MODEL_BY_ID[mid].parts.length > 1 ? MODEL_BY_ID[mid].parts : null;
@@ -1407,10 +1467,11 @@ const ENGINE_FAMILY = {
   eng_mono_x2001: 'hst',
   eng_mono_z99: 'hst',
   eng_mono_z1: 'hst',
-  eng_maglev_lev1: 'hst',
-  eng_maglev_lev2: 'hst',
-  eng_maglev_lev3: 'hst',
-  eng_maglev_x: 'hst',
+  eng_maglev_lev1: 'maglev',
+  eng_maglev_lev2: 'maglev',
+  eng_maglev_lev3: 'maglev',
+  eng_maglev_x: 'maglev',
+  eng_ai_maglev: 'neural_maglev',
 };
 const BOGIE = '#262626';
 
@@ -1560,6 +1621,17 @@ const RAIL_RING = { soft: true, noCaps: true };
 /** Horizontal cylinder along the travel axis (boilers, tanks, logs). */
 function railCyl(items, axis, a0, a1, bc, zc, rb, rz, color, n = 10, opt = { soft: true, edge: shade(color, 0.78) }) {
   railPrism(items, railAlong(axis), a0, a1, railEll(bc, zc, rb, rz, n), color, opt);
+  if (!opt?.noCaps && !opt?.noSheen && rb >= 0.025 && rz >= 1.6 && Math.abs(a1 - a0) >= 0.04) {
+    const zTop = zc + rz * 0.96;
+    const hw = rb * 0.18;
+    const pts = [
+      ...railUV(axis, a0 + 0.004, bc - hw, zTop),
+      ...railUV(axis, a1 - 0.004, bc - hw, zTop),
+      ...railUV(axis, a1 - 0.004, bc + hw, zTop),
+      ...railUV(axis, a0 + 0.004, bc + hw, zTop),
+    ];
+    items.push({ d: projD(pts), fill: 'rgba(255,255,255,0.42)' });
+  }
 }
 
 /** Vertical round post (chimney, dome, fans, pantograph insulators). */
@@ -1784,16 +1856,38 @@ function railDiesel(items, axis, s, L, W, variant) {
         for (const k of [0.25, 0.5, 0.75]) sidePanel(items, axis, g0 + (g1 - g0) * k - 0.002, g0 + (g1 - g0) * k + 0.002, hw + 0.001, 5.8, 8.6, shade(body, 1.25));
       }
       sidePanel(items, axis, h0 + 0.004, h1 - 0.004, hw + 0.002, 4.2, 4.8, stripe);
-      for (const f of [-0.72, -0.36]) railFan(items, axis, A(f), 9.8, 0.042);
-      railPost(items, axis, A(0.12), 0, 0.016, 9.6, 11.2, '#1f2329', 6);
+      // Exhaust soot streak along hood roof behind stack
+      const [s0, s1] = sp(-0.48, 0.14);
+      const sootPts = [
+        ...railUV(axis, s0, -hw * 0.34, 9.84),
+        ...railUV(axis, s1, -hw * 0.26, 9.84),
+        ...railUV(axis, s1, hw * 0.26, 9.84),
+        ...railUV(axis, s0, hw * 0.34, 9.84),
+      ];
+      items.push({ d: projD(sootPts), fill: 'rgba(15,23,42,0.34)' });
+      // Rooftop dynamic-brake fan blister housing
+      const [db0, db1] = sp(-0.22, 0.04);
+      vbox(items, axis, db0, db1, -hw * 0.88, hw * 0.88, 9.8, 10.65, shade(body, 0.88), roof, '#1e293b');
+      railFan(items, axis, A(-0.09), 10.65, 0.036);
+      for (const f of [-0.72, -0.44]) railFan(items, axis, A(f), 9.8, 0.04);
+      railPost(items, axis, A(0.16), 0, 0.016, 9.6, 11.2, '#1f2329', 6);
     }],
     [A(0.58), () => {
       const [c0, c1] = sp(0.38, 0.76);
       vbox(items, axis, c0, c1, -W, W, 3.6, 12.2, body, shade(body, 1.12));
       sidePanel(items, axis, c0 + 0.003, c1 - 0.003, W, 4.2, 4.8, stripe);
+      // Cab side numberboard plaque
+      const [nb0, nb1] = sp(0.45, 0.67);
+      sidePanel(items, axis, nb0, nb1, W + 0.002, 5.4, 6.5, '#111827');
+      sidePanel(items, axis, nb0 + 0.006, nb1 - 0.006, W + 0.003, 5.75, 6.15, '#f8fafc');
       railWin(items, axis, ...sp(0.46, 0.7), W, 8.6, 11.2);
       railEndAt(items, axis, c1, -W * 0.86, -W * 0.06, 8.6, 11.4, GLASS);
       railEndAt(items, axis, c1, W * 0.06, W * 0.86, 8.6, 11.4, GLASS);
+      // Cab front numberboard plaque above windscreens
+      if (s > 0) {
+        railEndAt(items, axis, c1 + 0.001, -W * 0.56, W * 0.56, 11.45, 12.1, '#111827', '#334155');
+        railEndAt(items, axis, c1 + 0.002, -W * 0.42, W * 0.42, 11.65, 11.95, '#f8fafc', '#111827');
+      }
       vbox(items, axis, c0 - 0.006, c1 + 0.006, -W * 1.04, W * 1.04, 12.2, 12.8, roof, shade(roof, 1.25));
       railPost(items, axis, A(0.56), -W * 0.4, 0.008, 12.8, 14.0, '#cbd5e1', 4);
     }],
@@ -1802,7 +1896,14 @@ function railDiesel(items, axis, s, L, W, variant) {
       vbox(items, axis, n0, n1, -W * 0.7, W * 0.7, 3.6, 8.4, body, shade(body, 1.12));
       sidePanel(items, axis, n0 + 0.002, n1 - 0.002, W * 0.7 + 0.001, 4.2, 4.8, stripe);
       if (s > 0) {
-        railEndAt(items, axis, n1, -W * 0.5, W * 0.5, 3.8, 5.2, stripe);
+        // Yellow/black nose warning chevrons
+        railEndAt(items, axis, n1, -W * 0.66, W * 0.66, 3.8, 5.5, '#facc15', '#111827');
+        for (const cb of [-W * 0.5, -W * 0.16, W * 0.18, W * 0.5]) {
+          railEndShape(items, axis, n1 + 0.003, [
+            [cb - W * 0.1, 3.85], [cb + W * 0.04, 3.85],
+            [cb + W * 0.12, 5.45], [cb - W * 0.02, 5.45],
+          ], '#111827', '#111827', 0.2);
+        }
         railEndShape(items, axis, n1 + 0.004, railEll(0, 7.0, 0.02, 0.8, 8), '#fef9c3', '#a16207');
       }
     }],
@@ -1816,9 +1917,14 @@ function railDiesel(items, axis, s, L, W, variant) {
 /** Electric liveries: [body, band, roof]. */
 const RAIL_ELECTRIC = [['#1f6f43', '#f2c230', '#6b7280'], ['#1e4fb8', '#f8fafc', '#6b7280'], ['#8f1d1d', '#f8fafc', '#6b7280']];
 
-/** One single-arm pantograph on the roof at a, raised to the contact wire. */
+/** One single-arm pantograph on the roof at a, with ribbed terracotta ceramic insulators. */
 function railPantograph(items, axis, a, sg, z) {
-  for (const b of [-0.035, 0.035]) railPost(items, axis, a, b, 0.008, z, z + 1.0, '#e5e7eb', 4);
+  for (const b of [-0.035, 0.035]) {
+    railPost(items, axis, a, b, 0.009, z, z + 1.05, '#b45309', 6);
+    for (const rz of [0.28, 0.62, 0.92]) {
+      railPost(items, axis, a, b, 0.013, z + rz - 0.08, z + rz + 0.08, '#c2410c', 6);
+    }
+  }
   vbox(items, axis, a - 0.03, a + 0.03, -0.045, 0.045, z + 1.0, z + 1.4, '#374151', '#4b5563');
   const k = a + sg * 0.045, h = a - sg * 0.012;
   for (const b of [-0.03, 0.03]) {
@@ -1830,7 +1936,7 @@ function railPantograph(items, axis, a, sg, z) {
 
 /**
  * Boxcab electric: full-width body with cab windows at both ends, side doors, louvred machine-room
- * grilles, livery band, roof equipment and two raised single-arm pantographs.
+ * grilles, livery band, roof transformer + HV busbar conduit and two raised single-arm pantographs.
  */
 function railElectric(items, axis, s, L, W, variant) {
   const [body, band, roof] = RAIL_ELECTRIC[variant % RAIL_ELECTRIC.length];
@@ -1855,9 +1961,12 @@ function railElectric(items, axis, s, L, W, variant) {
   railEndAt(items, axis, L, W * 0.08, W * 0.86, 8.4, 11.0, GLASS);
   railEndAt(items, axis, L, -W, W, 4.6, 5.4, band);
   for (const b of [-W * 0.6, W * 0.6]) railEndShape(items, axis, L + 0.004, railEll(b, 6.6, 0.011, 0.55, 6), s > 0 ? '#fef9c3' : '#ef4444', s > 0 ? '#a16207' : '#7f1d1d');
-  // roof: rounded cover, equipment and pantographs
+  // roof: rounded cover, central transformer, orange/red HV busbar conduit & pantographs
   railPrism(items, railAlong(axis), -L, L, railArch(W, 12.2, 0.9, 5), roof);
   vbox(items, axis, -L * 0.22, L * 0.22, -W * 0.5, W * 0.5, 12.9, 13.9, '#4b5563', '#6b7280');
+  // Standoff ceramic insulators + rooftop orange/red HV busbar conduit linking twin pantographs to central transformer
+  for (const sf of [-0.42, 0.42]) railPost(items, axis, sf * L, W * 0.18, 0.007, 13.0, 13.6, '#b45309', 5);
+  vbox(items, axis, -L * 0.6, L * 0.6, W * 0.12, W * 0.24, 13.45, 13.85, '#ea580c', '#fb923c', '#9a3412');
   railPantograph(items, axis, -L * 0.6, -1, 13.0);
   railPantograph(items, axis, L * 0.6, 1, 13.0);
 }
@@ -1923,7 +2032,7 @@ function railHopperSec(L, zTop, zKnee, zBot, k) {
   return [[-L, zTop], [L, zTop], [L, zKnee], [L * k, zBot], [-L * k, zBot], [-L, zKnee]];
 }
 
-/** Cargo heap in an open wagon: a ridge lofted from both ends; height h above the rim zt. */
+/** Cargo heap in an open wagon: ridge lofted from both ends + mineral facet highlights/shadows on crown. */
 function railHeap(items, axis, L, W, zt, h, color) {
   const pt = railAlong(axis);
   const low = [[-W * 0.86, zt], [W * 0.86, zt], [W * 0.5, zt + h * 0.35], [-W * 0.5, zt + h * 0.35]];
@@ -1932,6 +2041,22 @@ function railHeap(items, axis, L, W, zt, h, color) {
   railLoft(items, pt, -L * 0.9, low, -L * 0.45, high, color, opt);
   railPrism(items, pt, -L * 0.45, L * 0.45, high, color, opt);
   railLoft(items, pt, L * 0.45, high, L * 0.9, low, color, opt);
+  // 4 polygonal mineral facet highlights/shadows along the heap crown
+  const facets = [
+    [[-0.42, -0.18, 0.92], [-0.14, -0.24, 1.04], [-0.06, 0.08, 1.02], [-0.36, 0.14, 0.90], shade(color, 1.24)],
+    [[-0.08, 0.02, 1.02], [0.22, -0.20, 1.05], [0.34, 0.12, 0.94], [0.04, 0.24, 0.88], shade(color, 0.64)],
+    [[0.18, -0.16, 1.02], [0.44, -0.12, 0.92], [0.38, 0.16, 0.88], [0.12, 0.14, 0.98], shade(color, 1.20)],
+    [[-0.28, 0.08, 0.90], [0.02, 0.10, 0.96], [-0.04, 0.34, 0.72], [-0.34, 0.30, 0.68], shade(color, 0.60)],
+  ];
+  for (const [p0, p1, p2, p3, fCol] of facets) {
+    const pts = [
+      ...railUV(axis, p0[0] * L, p0[1] * W, zt + h * p0[2]),
+      ...railUV(axis, p1[0] * L, p1[1] * W, zt + h * p1[2]),
+      ...railUV(axis, p2[0] * L, p2[1] * W, zt + h * p2[2]),
+      ...railUV(axis, p3[0] * L, p3[1] * W, zt + h * p3[2]),
+    ];
+    face(items, pts, fCol, shade(color, 0.52), 0.22);
+  }
 }
 
 /** Coach / van body with an arched roof: returns nothing, draws body + roof. */
@@ -1947,6 +2072,106 @@ function railVanBody(items, axis, L, W, z0, z1, body, roof, rh = 1.1) {
  * @param {string} family steam_small | steam_big | diesel | electric | hst
  * @param {number} variant livery variant
  */
+/**
+ * Age VI Neural Maglev power car: brushed titanium needle-nose hull, dark visor glass,
+ * cyan/violet optical side rails, and glowing cyan levitation guideway skirt.
+ */
+function railNeuralMaglev(items, axis, s, L, W) {
+  const sp = (f0, f1) => fspan(s, L, f0, f1);
+  // No steel wheeled bogies: soft hover shadow + sleek magnetic guideway under-skirt
+  softShadow(items, L * 0.96, W * 0.96);
+  vbox(items, axis, -L * 0.94, L * 0.94, -W * 0.84, W * 0.84, 1.0, 2.0, '#1e293b', '#334155', '#0f172a');
+  // Levitation guideway glow skirt
+  vbox(items, axis, -L * 0.94, L * 0.94, -W * 0.88, W * 0.88, 2.0, 2.9, '#06b6d4', '#22d3ee');
+  const [b0, b1] = sp(-1, 0.42);
+  const draw = [];
+  draw.push([s * -0.29 * L, () => {
+    vbox(items, axis, b0, b1, -W, W, 2.9, 10.6, '#cbd5e1', '#e2e8f0');
+    sidePanel(items, axis, b0, b1, W, 3.0, 4.1, '#06b6d4');
+    sidePanel(items, axis, b0, b1, W + 0.001, 4.3, 5.1, '#8b5cf6');
+    sidePanel(items, axis, b0, b1, W + 0.001, 6.4, 8.6, '#0f172a');
+    railPrism(items, railAlong(axis), b0, b1, railArch(W, 10.6, 0.85, 5), '#94a3b8');
+    if (s < 0) railEndAt(items, axis, b1, -W * 0.35, W * 0.35, 3.2, 9.8, '#1e293b');
+  }]);
+  draw.push([s * 0.71 * L, () => {
+    const pt = railAlong(axis);
+    const sec0 = [[-W, 2.9], [W, 2.9], [W, 10.6], [W * 0.56, 11.4], [-W * 0.56, 11.4], [-W, 10.6]];
+    const sec1 = [[-W * 0.42, 2.9], [W * 0.42, 2.9], [W * 0.42, 4.2], [W * 0.22, 5.0], [-W * 0.22, 5.0], [-W * 0.42, 4.2]];
+    if (s > 0) railLoft(items, pt, b1, sec0, L, sec1, '#cbd5e1');
+    else railLoft(items, pt, -L, sec1, b0, sec0, '#cbd5e1');
+    const lerp = (t, p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const along = (t) => (s > 0 ? b1 + (L - b1) * t : b0 + (-L - b0) * t);
+    const ws = [];
+    for (const [t, side] of [[0.14, -1], [0.14, 1], [0.56, 1], [0.56, -1]]) {
+      const p = lerp(t, sec0[side > 0 ? 3 : 4], sec1[side > 0 ? 3 : 4]);
+      ws.push(...railUV(axis, along(t), p[0] * 1.05, p[1] + 0.14));
+    }
+    if (s > 0) face(items, ws, '#0f172a', '#22d3ee', 0.35);
+    if (s > 0) {
+      railEndAt(items, axis, L, -W * 0.42, W * 0.42, 3.0, 4.2, '#06b6d4', '#0891b2');
+      railEndShape(items, axis, L + 0.004, railEll(0, 3.6, 0.018, 0.55, 6), '#22d3ee', '#06b6d4');
+    }
+  }]);
+  railByDepth(draw);
+}
+
+/** Maglev liveries: [primary stripe, secondary accent]. */
+const RAIL_MAGLEV = [['#0284c7', '#38bdf8'], ['#2563eb', '#60a5fa'], ['#0d9488', '#2dd4bf']];
+
+/**
+ * Dedicated bogie-less Maglev power car: aerodynamic lofted nose, hover skirt, subtle cyan
+ * guideway underglow, wraparound dark visor, and dual-tone livery stripe (zero wheeled bogies).
+ */
+function railMaglev(items, axis, s, L, W, variant) {
+  const [stripeA, stripeB] = RAIL_MAGLEV[(variant || 0) % RAIL_MAGLEV.length];
+  const sp = (f0, f1) => fspan(s, L, f0, f1);
+  // Soft hover shadow + bogie-less levitation skirt + subtle cyan guideway underglow
+  softShadow(items, L * 0.96, W * 0.96);
+  vbox(items, axis, -L * 0.95, L * 0.95, -W * 0.86, W * 0.86, 1.3, 2.6, '#1e293b', '#334155', '#0f172a');
+  sidePanel(items, axis, -L * 0.92, L * 0.92, W * 0.87, 1.5, 2.1, '#06b6d4');
+  const [b0, b1] = sp(-1, 0.44);
+  const draw = [];
+  draw.push([s * -0.28 * L, () => {
+    vbox(items, axis, b0, b1, -W, W, 2.6, 10.2, '#f8fafc', '#e2e8f0');
+    // Dual-tone livery stripe
+    sidePanel(items, axis, b0, b1, W + 0.001, 3.0, 4.0, stripeA);
+    sidePanel(items, axis, b0, b1, W + 0.0012, 4.1, 4.65, stripeB);
+    // Streamlined dark window band
+    sidePanel(items, axis, b0 + 0.01, b1 - 0.006, W + 0.0014, 6.2, 8.4, '#0f172a');
+    sidePanel(items, axis, b0 + 0.012, b1 - 0.008, W + 0.0018, 7.9, 8.3, '#bae6fd');
+    railPrism(items, railAlong(axis), b0, b1, railArch(W, 10.2, 0.85, 5), '#cbd5e1');
+    if (s < 0) railEndAt(items, axis, b1, -W * 0.36, W * 0.36, 3.0, 9.6, '#1e293b');
+  }]);
+  draw.push([s * 0.72 * L, () => {
+    const pt = railAlong(axis);
+    const sec0 = [[-W, 2.6], [W, 2.6], [W, 10.2], [W * 0.56, 11.0], [-W * 0.56, 11.0], [-W, 10.2]];
+    const sec1 = [[-W * 0.44, 2.6], [W * 0.44, 2.6], [W * 0.44, 4.2], [W * 0.24, 5.1], [-W * 0.24, 5.1], [-W * 0.44, 4.2]];
+    if (s > 0) railLoft(items, pt, b1, sec0, L, sec1, '#f8fafc');
+    else railLoft(items, pt, -L, sec1, b0, sec0, '#f8fafc');
+    const lerp = (t, p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const along = (t) => (s > 0 ? b1 + (L - b1) * t : b0 + (-L - b0) * t);
+    // Wraparound aerodynamic cockpit visor
+    const ws = [];
+    for (const [t, side] of [[0.14, -1], [0.14, 1], [0.56, 1], [0.56, -1]]) {
+      const p = lerp(t, sec0[side > 0 ? 3 : 4], sec1[side > 0 ? 3 : 4]);
+      ws.push(...railUV(axis, along(t), p[0] * 1.08, p[1] + 0.14));
+    }
+    if (s > 0) face(items, ws, '#0f172a', '#38bdf8', 0.32);
+    // Tapered nose stripe on near flank
+    const fl = [];
+    for (const [t, z0] of [[0.15, 2.9], [0.95, 2.9], [0.95, 3.8], [0.15, 4.4]]) {
+      const p = lerp(t, sec0[2], sec1[2]);
+      fl.push(...railUV(axis, along(t), p[0] + 0.002, z0));
+    }
+    face(items, fl, shade(stripeA, 0.86), shade(stripeA, 0.5), 0.25);
+    if (s > 0) {
+      railEndAt(items, axis, L, -W * 0.42, W * 0.42, 2.9, 4.1, stripeA, '#0f172a');
+      railEndShape(items, axis, L + 0.004, railEll(0, 3.5, 0.018, 0.55, 6), '#e0f2fe', '#0284c7');
+    }
+  }]);
+  railByDepth(draw);
+}
+
 export function engineScene(dir, family, variant) {
   const { axis, s } = orient(normDir(dir));
   const items = [];
@@ -1954,6 +2179,8 @@ export function engineScene(dir, family, variant) {
   if (family === 'steam_small') railSteamTank(items, axis, s, L, W, variant);
   else if (family === 'steam_big') railSteamTender(items, axis, s, L, W, variant);
   else if (family === 'electric') railElectric(items, axis, s, L, W, variant);
+  else if (family === 'maglev') railMaglev(items, axis, s, L, W, variant);
+  else if (family === 'neural_maglev') railNeuralMaglev(items, axis, s, L, W);
   else if (family === 'hst') railHst(items, axis, s, L, W, variant);
   else railDiesel(items, axis, s, L, W, variant);
   return { kind: 'loco', dir: normDir(dir), w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
@@ -2010,18 +2237,69 @@ export function metroScene(dir, line, isEngine) {
  * open hopper with a cargo heap (coal / ore / other bulk). Load follows fill (quarters).
  * @param {number} dir @param {string} cargo @param {number} fill 0..1
  */
-export function wagonScene(dir, cargo, fill) {
+const LIQUID_WAGON_MODELS = new Set(['wag_tanker', 'wag_water', 'wag_cola', 'wag_plastic']);
+const LIQUID_WAGON_CARGOS = new Set(['OIL', 'WATER', 'COLA', 'PLASTIC']);
+const VAN_WAGON_MODELS = new Set([
+  'wag_box', 'wag_crate', 'wag_fruit', 'wag_toys', 'wag_sweets', 'wag_batteries',
+  'wag_fizzy', 'wag_candyfloss', 'wag_toffee', 'wag_bubbles', 'wag_diamonds', 'wag_rubber',
+]);
+const VAN_WAGON_CARGOS = new Set([
+  'GOOD', 'FOOD', 'PAPR', 'FRUIT', 'TOYS', 'SWEETS', 'BATTERIES',
+  'FIZZY_DRINKS', 'CANDYFLOSS', 'TOFFEE', 'BUBBLES', 'DIAMONDS', 'RUBBER',
+]);
+const FLAT_WAGON_CARGOS = new Set(['WOOD', 'STEL']);
+const CONTAINER_WAGON_MODELS = new Set(['wag_container', 'wag_intermodal', 'wag_flat_cont']);
+const CONTAINER_WAGON_CARGOS = new Set(['GOOD', 'FOOD', 'MACH', 'ELEC', 'CONTAINER']);
+const CONSTRUCTION_FLAT_CARGOS = new Set(['BRICKS', 'PREFAB', 'CONCRETE', 'BOARDS', 'LUMBER']);
+
+function wagonTankColor(cargo, modelId) {
+  if (cargo === 'WATER' || modelId === 'wag_water') return '#7dd3fc';
+  if (cargo === 'COLA' || modelId === 'wag_cola') return '#991b1b';
+  if (cargo === 'PLASTIC' || modelId === 'wag_plastic') return '#e2e8f0';
+  return '#d6dce4';
+}
+
+function wagonVanColor(cargo, modelId) {
+  if (cargo === 'GOOD' && (!modelId || modelId === 'wag_box')) return '#a8501f';
+  if (cargo === 'FOOD' || modelId === 'wag_crate') return '#2563eb';
+  if (cargo === 'FRUIT' || modelId === 'wag_fruit') return '#15803d';
+  if (cargo === 'DIAMONDS' || modelId === 'wag_diamonds') return '#475569';
+  const c = cargoColor(cargo);
+  return c && c !== '#9ca3af' ? shade(c, 0.85) : '#a8501f';
+}
+
+export function wagonScene(dir, cargo, fill, modelId = '') {
   const { axis } = orient(normDir(dir));
   const items = [];
   const L = 0.225, W = 0.074;
   const q = Math.max(0, Math.min(1, fill || 0));
-  railChassis(items, axis, L, W);
+  const mid = String(modelId || '');
+  const isMaglev = /^wag_maglev_/.test(mid);
+  const isMono = /^wag_mono_/.test(mid);
+  if (isMaglev) {
+    // Hover-skirted maglev underbody (no steel wheeled bogies)
+    vbox(items, axis, -L * 0.96, L * 0.96, -W * 0.86, W * 0.86, 1.4, 2.8, '#0f172a', '#1e293b');
+    sidePanel(items, axis, -L * 0.92, L * 0.92, W * 0.87, 1.6, 2.2, '#06b6d4');
+  } else if (isMono) {
+    // Straddle-beam monorail skirted underbody (no steel wheeled bogies)
+    vbox(items, axis, -L * 0.96, L * 0.96, -W * 0.92, W * 0.92, 1.2, 2.8, '#262b33', '#3a414c');
+    sidePanel(items, axis, -L * 0.92, L * 0.92, W * 0.93, 1.5, 2.0, '#d97706');
+  } else {
+    railChassis(items, axis, L, W);
+  }
+  const isTanker = LIQUID_WAGON_CARGOS.has(cargo) || LIQUID_WAGON_MODELS.has(mid);
+  const isContainerFlat = CONTAINER_WAGON_MODELS.has(mid)
+    || cargo === 'MACH' || cargo === 'ELEC' || cargo === 'CONTAINER'
+    || ((cargo === 'GOOD' || cargo === 'FOOD') && !VAN_WAGON_MODELS.has(mid));
+  const isConstructionFlat = CONSTRUCTION_FLAT_CARGOS.has(cargo);
+  const isBoxVan = !isContainerFlat && (VAN_WAGON_CARGOS.has(cargo) || VAN_WAGON_MODELS.has(mid));
   if (cargo === 'PASS') {
-    const body = '#1f6f43';
+    const body = isMaglev ? '#cbd5e1' : (isMono ? '#e2e8f0' : '#1f6f43');
+    const stripe = isMaglev ? '#06b6d4' : (isMono ? '#d97706' : '#e8c25a');
     railVanBody(items, axis, L, W, 2.8, 10.4, body, '#545c66', 1.2);
     sidePanel(items, axis, -L, L, W, 2.8, 4.0, shade(body, 0.75));
-    sidePanel(items, axis, -L, L, W + 0.001, 9.0, 9.35, '#e8c25a');
-    sidePanel(items, axis, -L, L, W + 0.001, 4.6, 4.95, '#e8c25a');
+    sidePanel(items, axis, -L, L, W + 0.001, 9.0, 9.35, stripe);
+    sidePanel(items, axis, -L, L, W + 0.001, 4.6, 4.95, stripe);
     for (const a of [-L * 0.93, L * 0.79]) {
       sidePanel(items, axis, a, a + L * 0.14, W + 0.001, 3.2, 9.6, shade(body, 1.12));
       railWin(items, axis, a + L * 0.03, a + L * 0.11, W + 0.002, 7.0, 8.8);
@@ -2029,6 +2307,10 @@ export function wagonScene(dir, cargo, fill) {
     for (let i = 0; i < 6; i++) {
       const a = -L * 0.7 + i * L * 0.25;
       railWin(items, axis, a, a + L * 0.18, W + 0.001, 6.2, 8.6);
+    }
+    // Roof HVAC pods
+    for (const f of [-0.45, 0.45]) {
+      vbox(items, axis, f * L - 0.032, f * L + 0.032, -W * 0.48, W * 0.48, 11.4, 12.1, '#64748b', '#94a3b8', '#334155');
     }
     railGangway(items, axis, L, W, 3.2, 10.0, body);
   } else if (cargo === 'MAIL') {
@@ -2042,16 +2324,92 @@ export function wagonScene(dir, cargo, fill) {
     sidePanel(items, axis, -L * 0.16, -L * 0.06, W + 0.002, 6.4, 6.9, '#f2c230');
     for (const a of [-L * 0.85, -L * 0.62, L * 0.44, L * 0.67]) railWin(items, axis, a, a + L * 0.16, W + 0.001, 7.0, 8.8);
     railGangway(items, axis, L, W, 3.2, 10.0, body);
-  } else if (cargo === 'OIL') {
-    const tank = '#d6dce4';
+  } else if (isTanker) {
+    const tank = wagonTankColor(cargo, mid);
     vbox(items, axis, -L, L, -W * 0.72, W * 0.72, 2.8, 3.6, '#2a2f36', '#3f4650');
     for (const a of [-L * 0.55, L * 0.55]) vbox(items, axis, a - 0.012, a + 0.012, -W * 0.8, W * 0.8, 3.6, 4.6, '#2a2f36', '#3f4650');
     railCyl(items, axis, -L * 0.95, L * 0.95, 0, 7.2, W * 0.86, 3.4, tank, 12);
     for (const a of [-L * 0.55, L * 0.55]) railCyl(items, axis, a - 0.006, a + 0.006, 0, 7.2, W * 0.89, 3.5, '#4b5563', 12, RAIL_RING);
     railEndShape(items, axis, L * 0.95 + 0.002, railEll(0, 7.2, W * 0.3, 1.1, 8), '#e85d04', '#7c2d12');
+    // Top catwalk platform + dome
+    vbox(items, axis, -L * 0.48, L * 0.48, -W * 0.28, W * 0.28, 10.45, 10.8, '#475569', '#94a3b8', '#1e293b');
     railPost(items, axis, 0, 0, 0.04, 10.0, 11.6, '#9aa4b1', 8, 0.034);
-    railBar(items, axis, W * 0.9, -0.02, 4.0, -0.02, 10.0, 0.35, '#475569');
-    railBar(items, axis, W * 0.9, 0.02, 4.0, 0.02, 10.0, 0.35, '#475569');
+    // Side ladder (rails + rungs)
+    railBar(items, axis, W * 0.9, -0.02, 4.0, -0.02, 10.2, 0.35, '#475569');
+    railBar(items, axis, W * 0.9, 0.02, 4.0, 0.02, 10.2, 0.35, '#475569');
+    for (const rz of [5.2, 6.8, 8.4, 9.6]) railBar(items, axis, W * 0.905, -0.02, rz, 0.02, rz, 0.25, '#64748b');
+    // UN/hazard diamond placard on tank flank
+    const hazCol = cargo === 'WATER' ? '#0284c7' : '#ef4444';
+    railSideShape(items, axis, W * 0.89, [
+      [L * 0.26, 7.2], [L * 0.34, 8.2], [L * 0.42, 7.2], [L * 0.34, 6.2],
+    ], hazCol, '#f8fafc', 0.32);
+  } else if (isContainerFlat) {
+    // Dedicated container flatcar (twin 20ft or 40ft corrugated ISO containers)
+    vbox(items, axis, -L, L, -W, W, 2.8, 3.7, '#334155', '#475569', '#0f172a');
+    sidePanel(items, axis, -L, L, W + 0.001, 2.9, 3.4, '#f59e0b');
+    for (const a of [-L * 0.92, 0, L * 0.92]) {
+      vbox(items, axis, a - 0.008, a + 0.008, -W * 0.94, W * 0.94, 3.7, 4.1, '#1e293b', '#334155');
+    }
+    if (q > 0.02) {
+      const twin = (cargo === 'GOOD' || cargo === 'FOOD') && q > 0.5;
+      if (twin) {
+        const c1 = cargo === 'FOOD' ? '#15803d' : '#1d4ed8';
+        const c2 = cargo === 'FOOD' ? '#f59e0b' : '#b91c1c';
+        const boxes = [[-L * 0.93, -0.008, c1], [0.008, L * 0.93, c2]];
+        for (const [a0, a1, cc] of boxes) {
+          vbox(items, axis, a0, a1, -W * 0.92, W * 0.92, 3.8, 10.6, cc, shade(cc, 1.12), shade(cc, 0.48));
+          for (let i = 1; i < 5; i++) {
+            const ra = a0 + (a1 - a0) * (i / 5);
+            sidePanel(items, axis, ra - 0.0025, ra + 0.0025, W * 0.92 + 0.001, 4.0, 10.4, shade(cc, 0.72));
+          }
+          sidePanel(items, axis, a0 + 0.006, a1 - 0.006, W * 0.92 + 0.0015, 9.9, 10.4, shade(cc, 0.65));
+        }
+      } else {
+        const cc = cargo === 'ELEC' ? '#0f766e' : cargo === 'MACH' ? '#1d4ed8' : cargo === 'FOOD' ? '#15803d' : '#b91c1c';
+        vbox(items, axis, -L * 0.92, L * 0.92, -W * 0.92, W * 0.92, 3.8, 10.6, cc, shade(cc, 1.12), shade(cc, 0.48));
+        for (let i = 1; i < 9; i++) {
+          const ra = -L * 0.92 + (L * 1.84) * (i / 9);
+          sidePanel(items, axis, ra - 0.0025, ra + 0.0025, W * 0.92 + 0.001, 4.0, 10.4, shade(cc, 0.72));
+        }
+        sidePanel(items, axis, -L * 0.88, L * 0.88, W * 0.92 + 0.0015, 9.9, 10.4, shade(cc, 0.65));
+      }
+    }
+  } else if (isConstructionFlat) {
+    // Construction flatbed silhouettes: BRICKS pallets, PREFAB/CONCRETE A-frames, BOARDS/LUMBER packs
+    vbox(items, axis, -L, L, -W, W, 2.8, 3.7, '#475569', '#64748b', '#1e293b');
+    for (const a of [-L * 0.95, L * 0.95]) vbox(items, axis, a - 0.008, a + 0.008, -W * 0.9, W * 0.9, 3.7, 7.2, '#334155', '#475569');
+    if (q > 0.02) {
+      if (cargo === 'BRICKS') {
+        const n = Math.max(1, Math.ceil(q * 3 - 1e-9));
+        for (const f of [-0.58, 0, 0.58].slice(0, n)) {
+          const a = f * L;
+          vbox(items, axis, a - 0.044, a + 0.044, -W * 0.82, W * 0.82, 3.7, 4.3, '#a16207', '#ca8a04');
+          vbox(items, axis, a - 0.04, a + 0.04, -W * 0.78, W * 0.78, 4.3, 8.2, '#b91c1c', '#dc2626', '#7f1d1d');
+          sidePanel(items, axis, a - 0.038, a + 0.038, W * 0.78 + 0.001, 5.5, 5.8, '#7f1d1d');
+          sidePanel(items, axis, a - 0.038, a + 0.038, W * 0.78 + 0.001, 6.8, 7.1, '#7f1d1d');
+        }
+      } else if (cargo === 'PREFAB' || cargo === 'CONCRETE') {
+        // Steel A-frame racks holding precast concrete panels
+        for (const f of [-0.52, 0.52]) {
+          vbox(items, axis, f * L - 0.01, f * L + 0.01, -W * 0.42, W * 0.42, 3.7, 9.6, '#475569', '#64748b');
+        }
+        vbox(items, axis, -L * 0.82, L * 0.82, -W * 0.76, -W * 0.14, 3.8, 9.4, '#cbd5e1', '#e2e8f0', '#475569');
+        vbox(items, axis, -L * 0.82, L * 0.82, W * 0.14, W * 0.76, 3.8, 9.4, '#cbd5e1', '#e2e8f0', '#475569');
+        for (const f of [-0.5, 0, 0.5]) {
+          vbox(items, axis, f * L - 0.005, f * L + 0.005, -W * 0.8, W * 0.8, 3.8, 9.6, '#1e293b', '#334155');
+        }
+      } else {
+        // BOARDS / LUMBER strapped timber packs
+        const hTop = 5.4 + 3.4 * q;
+        vbox(items, axis, -L * 0.88, L * 0.88, -W * 0.84, W * 0.84, 3.7, hTop, '#d97706', '#f59e0b', '#78350f');
+        for (let rz = 4.6; rz < hTop - 0.3; rz += 1.0) {
+          sidePanel(items, axis, -L * 0.87, L * 0.87, W * 0.84 + 0.001, rz, rz + 0.25, '#92400e');
+        }
+        for (const f of [-0.58, 0, 0.58]) {
+          vbox(items, axis, f * L - 0.006, f * L + 0.006, -W * 0.88, W * 0.88, 3.7, hTop + 0.25, '#1e293b', '#334155');
+        }
+      }
+    }
   } else if (cargo === 'WOOD') {
     const deck = '#5b4636';
     vbox(items, axis, -L, L, -W, W, 2.8, 3.7, deck, shade(deck, 1.2));
@@ -2066,6 +2424,14 @@ export function wagonScene(dir, cargo, fill) {
       railCyl(items, axis, -L * 0.92, L * 0.92, b, zc, r, rz, c, 7, { soft: true, edge: shade(c, 0.6) });
       railEndShape(items, axis, L * 0.92 + 0.002, railEll(b, zc, r * 0.8, rz * 0.8, 7), '#d9b382', '#7a5230', 0.25);
     }
+    // Dark steel binding chains across loaded logs
+    if (n > 0) {
+      const maxRow = n >= 6 ? 2 : n >= 4 ? 1 : 0;
+      const chainTop = 3.7 + rz * 2 + maxRow * rz * 1.75 + 0.3;
+      for (const f of [-0.56, 0, 0.56]) {
+        vbox(items, axis, f * L - 0.005, f * L + 0.005, -W * 0.94, W * 0.94, 3.7, chainTop, '#1e293b', '#334155', '#0f172a');
+      }
+    }
     for (const a of stakes) vbox(items, axis, a - 0.006, a + 0.006, W - 0.006, W + 0.004, 3.7, 8.6, '#3b2f26', '#57463a');
   } else if (cargo === 'STEL') {
     const deck = '#3f4650';
@@ -2076,7 +2442,12 @@ export function wagonScene(dir, cargo, fill) {
     for (const f of [-0.6, 0, 0.6]) vbox(items, axis, f * L - 0.03, f * L + 0.03, -W * 0.7, W * 0.7, 3.8, 4.4, '#2a2f36', '#4b5563');
     for (const f of [-0.6, 0, 0.6].slice(0, n)) {
       const a = f * L, rz = 2.5, ra = 0.05;
+      // Timber/steel cradle chocks flanking each coil
+      vbox(items, axis, a - ra - 0.008, a - ra + 0.006, -W * 0.74, W * 0.74, 3.8, 4.9, '#78350f', '#92400e', '#451a03');
+      vbox(items, axis, a + ra - 0.006, a + ra + 0.008, -W * 0.74, W * 0.74, 3.8, 4.9, '#78350f', '#92400e', '#451a03');
       railPrism(items, railAcross(axis), -W * 0.72, W * 0.72, railEll(a, 4.2 + rz, ra, rz, 12), c, { soft: true, edge: shade(c, 0.7) });
+      // Dark steel strapping band around coil
+      vbox(items, axis, a - 0.006, a + 0.006, -W * 0.75, W * 0.75, 4.2, 4.2 + rz * 2 + 0.15, '#1e293b', '#334155', '#0f172a');
       railSideShape(items, axis, W * 0.72 + 0.002, railEll(a, 4.2 + rz, ra * 0.4, rz * 0.4, 10), '#2a2f36', '#11151a', 0.25);
       railSideShape(items, axis, W * 0.72 + 0.002, railEll(a, 4.2 + rz, ra * 0.75, rz * 0.75, 12).slice(0, 7), shade(c, 1.15), shade(c, 0.7), 0.2);
     }
@@ -2088,8 +2459,8 @@ export function wagonScene(dir, cargo, fill) {
     for (let i = 0; i < 6; i++) sidePanel(items, axis, -L * 0.96, L * 0.96, W + 0.002, 4.0 + i * 0.98, 4.6 + i * 0.98, shade(body, 1.15));
     for (const f of [-0.96, -0.5, 0, 0.5, 0.92]) sidePanel(items, axis, f * L, f * L + 0.012, W + 0.003, 2.8, 10.2, shade(body, 0.7));
     sidePanel(items, axis, -L * 0.22, L * 0.22, W + 0.003, 9.6, 9.9, '#3f444c');
-  } else if (cargo === 'GOOD') {
-    const body = '#a8501f';
+  } else if (isBoxVan) {
+    const body = (isMaglev || isMono) ? '#cbd5e1' : wagonVanColor(cargo, mid);
     railVanBody(items, axis, L, W, 2.8, 10.6, body, '#9a948a', 0.9);
     for (let i = 0; i < 8; i++) { const a = -L * 0.94 + i * L * 0.268; sidePanel(items, axis, a, a + 0.005, W + 0.001, 2.9, 10.5, shade(body, 0.8)); }
     sidePanel(items, axis, -L * 0.24, L * 0.24, W + 0.002, 3.4, 10.0, shade(body, 0.88));
@@ -2103,7 +2474,7 @@ export function wagonScene(dir, cargo, fill) {
     for (const f of [-0.66, -0.33, 0, 0.33, 0.66]) sidePanel(items, axis, f * L - 0.003, f * L + 0.003, W + 0.001, 5.6, 10.5, shade(body, 0.82));
     for (const f of [-0.5, 0, 0.5]) vbox(items, axis, f * L - 0.022, f * L + 0.022, -W * 0.45, W * 0.45, 10.6, 11.2, '#8f8063', '#b6a57f');
     railBar(items, axis, W + 0.001, -L * 0.98, 9.8, L * 0.98, 9.8, 0.3, '#6b5c41');
-  } else { // open hopper: coal / ore / other bulk; load surface + heap follow fill
+  } else { // open hopper: coal / ore / other bulk; load surface + heap follow fill (threshold q > 0.05)
     const body = cargo === 'IORE' ? '#4f5a68' : '#6b7280';
     railPrism(items, railAcross(axis), -W, W, railHopperSec(L, 8.4, 5.2, 2.8, 0.6), body);
     for (const f of [-0.6, -0.2, 0.2, 0.6]) sidePanel(items, axis, f * L - 0.004, f * L + 0.004, W + 0.001, 5.2, 8.4, shade(body, 0.7));
@@ -2111,7 +2482,7 @@ export function wagonScene(dir, cargo, fill) {
     const c = cargoColor(cargo);
     const rim = [...railUV(axis, -L * 0.93, -W * 0.86, 8.42), ...railUV(axis, L * 0.93, -W * 0.86, 8.42), ...railUV(axis, L * 0.93, W * 0.86, 8.42), ...railUV(axis, -L * 0.93, W * 0.86, 8.42)];
     face(items, rim, q > 0 ? shade(c, 0.9) : '#16191e', q > 0 ? shade(c, 0.6) : '#0b0d10', 0.3);
-    if (q > 0.3) railHeap(items, axis, L * 0.98, W, 8.42, (q - 0.25) * (cargo === 'IORE' ? 2.4 : 3.4), c);
+    if (q > 0.05) railHeap(items, axis, L * 0.98, W, 8.42, Math.max(0.65, (q + 0.05) * (cargo === 'IORE' ? 2.4 : 3.2)), c);
   }
   return { kind: 'wagon', dir: normDir(dir), w: VEH_SIZE, h: VEH_SIZE, ax: VEH_AX, ay: VEH_AY, items };
 }
@@ -2167,46 +2538,46 @@ function rotLamps(items, ang, f0, f1, W, z0, z1, opt = {}) {
 }
 
 /** Rotated 3D isometric town car / supply truck (all 20 CAR_TYPES). */
-function rotCarItems(items, name, col, ang) {
-  const sp = ROAD_CARS[name] || ROAD_CARS.sedan;
+function rotCarItems(items, name, col, ang, spOverride) {
+  const sp = spOverride || ROAD_CARS[name] || ROAD_CARS.sedan;
   const { L, W, h, ch, wr } = sp;
   if (sp.cab) {
     const wf = [-L * 0.64, L * 0.62];
     rotShadow(items, ang, L + 0.016, W + 0.024);
     rotWheels(items, ang, wf, W, wr, 'far');
     rotBox(items, ang, -L, L, -W, W, 0.8, h, col, shade(col, 1.08), shade(col, 0.55), 0.45);
-    rotSidePatch(items, ang, -L + 0.01, L - 0.012, W + 0.001, 1.55, 1.95, shade(col, 0.62));
+    rotSidePatch(items, ang, -L + 0.01, L - 0.012, W + 0.001, h - 0.35, h - 0.05, shade(col, 0.62));
     const c0 = sp.cab[0] * L, c1 = sp.cab[1] * L;
     const gw = W * 0.86;
     rotBox(items, ang, c0, c1, -gw, gw, h, ch, GLASS, col, shade(col, 0.55), 0.45);
-    rotSidePatch(items, ang, c0 + 0.008, c1 - 0.008, gw + 0.001, ch - 0.6, ch - 0.15, GLASS_TOP);
+    rotSidePatch(items, ang, c0 + 0.008, c1 - 0.008, gw + 0.001, ch - 0.5, ch - 0.12, GLASS_TOP);
     if (name === 'pickup') {
       const b0 = -L + 0.008, b1 = c0 - 0.006;
       rotPoly(items, ang, [[b0, -W + 0.006, h + 0.05], [b1, -W + 0.006, h + 0.05], [b1, W - 0.006, h + 0.05], [b0, W - 0.006, h + 0.05]], '#1f2933', shade(col, 0.5), 0.35);
     } else if (name === 'taxi') {
-      rotSidePatch(items, ang, -L * 0.5, L * 0.3, W + 0.0014, 2.0, 2.5, '#111827');
-      rotSidePatch(items, ang, -L * 0.5, L * 0.3, W + 0.0016, 2.0, 2.25, '#f8fafc');
-      rotBox(items, ang, -0.016, 0.016, -W * 0.4, W * 0.4, ch, ch + 1.2, '#facc15', '#fef08a', '#8a6d05', 0.35);
+      rotSidePatch(items, ang, -L * 0.5, L * 0.3, W + 0.0014, 1.25, 1.65, '#111827');
+      rotSidePatch(items, ang, -L * 0.5, L * 0.3, W + 0.0016, 1.25, 1.45, '#f8fafc');
+      rotBox(items, ang, -0.016, 0.016, -W * 0.4, W * 0.4, ch, ch + 0.9, '#facc15', '#fef08a', '#8a6d05', 0.35);
     } else if (name === 'police') {
-      rotSidePatch(items, ang, -L * 0.62, L * 0.4, W + 0.0014, 1.4, 2.6, '#1d4ed8');
-      rotBox(items, ang, -0.02, 0.0, -W * 0.62, W * 0.62, ch, ch + 0.9, '#2563eb', '#60a5fa', '#1e3a8a', 0.35);
-      rotBox(items, ang, 0.0, 0.02, -W * 0.62, W * 0.62, ch, ch + 0.9, '#ef4444', '#f87171', '#7f1d1d', 0.35);
+      rotSidePatch(items, ang, -L * 0.62, L * 0.4, W + 0.0014, 1.1, 1.75, '#1d4ed8');
+      rotBox(items, ang, -0.02, 0.0, -W * 0.62, W * 0.62, ch, ch + 0.7, '#2563eb', '#60a5fa', '#1e3a8a', 0.35);
+      rotBox(items, ang, 0.0, 0.02, -W * 0.62, W * 0.62, ch, ch + 0.7, '#ef4444', '#f87171', '#7f1d1d', 0.35);
     } else if (name === 'electric_ev') {
-      rotSidePatch(items, ang, -L + 0.008, L - 0.01, W + 0.0014, 1.0, 1.4, '#06b6d4');
-      rotEndPatch(items, ang, true, L + 0.0014, -W * 0.8, W * 0.8, 2.3, 2.6, '#67e8f9');
+      rotSidePatch(items, ang, -L + 0.008, L - 0.01, W + 0.0014, 0.95, 1.3, '#06b6d4');
+      rotEndPatch(items, ang, true, L + 0.0014, -W * 0.8, W * 0.8, 1.5, 1.75, '#67e8f9');
     } else if (name === 'microcar') {
-      rotSidePatch(items, ang, -L + 0.006, L - 0.006, W + 0.0014, 1.4, 1.8, '#e2e8f0');
+      rotSidePatch(items, ang, -L + 0.006, L - 0.006, W + 0.0014, 1.15, 1.5, '#e2e8f0');
     } else if (name === 'limo') {
-      rotSidePatch(items, ang, -L + 0.008, L - 0.008, W + 0.0014, h - 0.4, h - 0.2, '#cbd5e1');
+      rotSidePatch(items, ang, -L + 0.008, L - 0.008, W + 0.0014, h - 0.35, h - 0.15, '#cbd5e1');
     } else if (name === 'suv' || name === 'suv_luxury') {
-      rotBox(items, ang, c0 + 0.01, c1 - 0.01, -W * 0.64, W * 0.64, ch, ch + 0.5, name === 'suv' ? '#3b4450' : '#cbd5e1', name === 'suv' ? '#4b5563' : '#e2e8f0', '#1f2937', 0.3);
+      rotBox(items, ang, c0 + 0.01, c1 - 0.01, -W * 0.64, W * 0.64, ch, ch + 0.4, name === 'suv' ? '#3b4450' : '#cbd5e1', name === 'suv' ? '#4b5563' : '#e2e8f0', '#1f2937', 0.3);
     } else if (name === 'coupe') {
-      rotBox(items, ang, -L + 0.002, -L + 0.014, -W * 0.88, W * 0.88, h + 0.4, h + 0.9, '#111827', '#1f2937', '#05080d', 0.3);
+      rotBox(items, ang, -L + 0.002, -L + 0.014, -W * 0.88, W * 0.88, h + 0.35, h + 0.75, '#111827', '#1f2937', '#05080d', 0.3);
     }
     rotWheels(items, ang, wf, W, wr, 'near');
-    rotLamps(items, ang, -L, L, W, 1.9, 2.6);
-    rotEndPatch(items, ang, true, L + 0.0012, -W * 0.36, W * 0.36, 1.2, 2.0, '#2b3440');
-    rotEndPatch(items, ang, false, -L - 0.0012, -W * 0.4, W * 0.4, 1.0, 1.5, '#2b3440');
+    rotLamps(items, ang, -L, L, W, h - 0.35, h + 0.15);
+    rotEndPatch(items, ang, true, L + 0.0012, -W * 0.36, W * 0.36, 1.0, h - 0.05, '#2b3440');
+    rotEndPatch(items, ang, false, -L - 0.0012, -W * 0.4, W * 0.4, 0.95, h - 0.2, '#2b3440');
     return;
   }
   if (name === 'van' || name === 'minibus' || name === 'ambulance' || name === 'city_shuttle') {
@@ -2214,60 +2585,68 @@ function rotCarItems(items, name, col, ang) {
     rotShadow(items, ang, L + 0.016, W + 0.024);
     rotWheels(items, ang, wf, W, wr, 'far');
     rotBox(items, ang, -L, L, -W, W, 0.8, ch, col, shade(col, 1.08), shade(col, 0.55), 0.45);
-    const zw0 = h + 0.7, zw1 = ch - 1.0;
+    const zw0 = h + 0.5, zw1 = ch - 0.75;
     rotEndPatch(items, ang, true, L + 0.001, -W * 0.84, W * 0.84, zw0, zw1 + 0.2, GLASS, shade(col, 0.55));
+    rotEndPatch(items, ang, true, L + 0.0012, -W * 0.64, W * 0.64, zw1 - 0.35, zw1 + 0.05, GLASS_TOP);
     rotSidePatch(items, ang, L * 0.34, L * 0.86, W + 0.001, zw0, zw1, GLASS, shade(col, 0.55));
+    rotSidePatch(items, ang, L * 0.38, L * 0.80, W + 0.0013, zw1 - 0.45, zw1 - 0.1, GLASS_TOP);
     if (name === 'minibus' || name === 'city_shuttle') {
       rotSidePatch(items, ang, -L + 0.014, L * 0.28, W + 0.001, zw0, zw1, GLASS, shade(col, 0.55));
     } else if (name === 'ambulance') {
-      rotSidePatch(items, ang, -L + 0.012, L * 0.25, W + 0.001, zw0 + 0.4, zw1, GLASS, shade(col, 0.55));
-      rotSidePatch(items, ang, -L, L * 0.9, W + 0.0014, 1.9, 2.8, '#dc2626');
-      rotBox(items, ang, L * 0.18, L * 0.32, -W * 0.7, W * 0.7, ch, ch + 0.9, '#ef4444', '#f87171', '#7f1d1d', 0.3);
-      rotBox(items, ang, -L * 0.98, -L * 0.88, -W * 0.6, W * 0.6, ch, ch + 0.7, '#3b82f6', '#60a5fa', '#1e3a8a', 0.3);
+      rotSidePatch(items, ang, -L + 0.012, L * 0.25, W + 0.001, zw0 + 0.3, zw1, GLASS, shade(col, 0.55));
+      rotSidePatch(items, ang, -L, L * 0.9, W + 0.0014, 1.6, 2.25, '#dc2626');
+      rotBox(items, ang, L * 0.18, L * 0.32, -W * 0.7, W * 0.7, ch, ch + 0.65, '#ef4444', '#f87171', '#7f1d1d', 0.3);
+      rotBox(items, ang, -L * 0.98, -L * 0.88, -W * 0.6, W * 0.6, ch, ch + 0.55, '#3b82f6', '#60a5fa', '#1e3a8a', 0.3);
     } else {
       rotSidePatch(items, ang, -L + 0.012, -L * 0.62, W + 0.001, zw0, zw1, GLASS, shade(col, 0.55));
     }
     if (name === 'city_shuttle') {
-      rotSidePatch(items, ang, -L, L, W + 0.0014, 1.4, 2.3, '#0d9488');
-      rotBox(items, ang, -L * 0.5, L * 0.2, -W * 0.62, W * 0.62, ch, ch + 1.0, '#e2e8f0', '#f1f5f9', '#64748b', 0.3);
+      rotSidePatch(items, ang, -L, L, W + 0.0014, 1.3, 2.0, '#0d9488');
+      rotBox(items, ang, -L * 0.5, L * 0.2, -W * 0.62, W * 0.62, ch, ch + 0.7, '#e2e8f0', '#f1f5f9', '#64748b', 0.3);
     }
     rotWheels(items, ang, wf, W, wr, 'near');
-    rotLamps(items, ang, -L, L, W, 1.8, 2.6);
-    rotEndPatch(items, ang, true, L + 0.0012, -W * 0.36, W * 0.36, 1.1, 2.0, '#2b3440');
+    rotLamps(items, ang, -L, L, W, 1.4, 2.1);
+    rotEndPatch(items, ang, true, L + 0.0012, -W * 0.36, W * 0.36, 1.0, 1.75, '#2b3440');
     return;
   }
   // Town & supply trucks (truck, box_truck, tanker_truck, fire_truck)
-  const f0 = L * 0.42;
+  const f0 = L - 0.052;
   const bodyF0 = -L + 0.004, bodyF1 = f0 - 0.006;
   const wf = [-L * 0.68, -L * 0.36, L * 0.66];
   const cabCol = name === 'fire_truck' ? col : name === 'tanker_truck' ? '#e5e7eb' : col;
   rotShadow(items, ang, L + 0.016, W + 0.024);
   rotWheels(items, ang, wf, W, wr, 'far');
-  rotBox(items, ang, bodyF0, L - 0.004, -W * 0.82, W * 0.82, 1.1, 2.1, '#2a2f36', '#3a424d', '#11151a', 0.35);
+  rotBox(items, ang, bodyF0, L - 0.004, -W * 0.82, W * 0.82, 1.1, 2.0, '#2a2f36', '#3a424d', '#11151a', 0.35);
   const drawCab = () => {
     rotBox(items, ang, f0, L, -W, W, 1.3, ch, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.45);
-    const zw0 = ch * 0.5, zw1 = ch - 1.0;
+    const zw0 = ch * 0.5, zw1 = ch - 0.8;
     rotSidePatch(items, ang, f0 + (L - f0) * 0.28, L - 0.006, W + 0.001, zw0, zw1, GLASS, shade(cabCol, 0.5));
+    rotSidePatch(items, ang, f0 + (L - f0) * 0.34, L - 0.01, W + 0.0013, zw1 - 0.45, zw1 - 0.1, GLASS_TOP);
     rotEndPatch(items, ang, true, L + 0.001, -W * 0.86, W * 0.86, zw0, zw1, GLASS, shade(cabCol, 0.5));
-    rotEndPatch(items, ang, true, L + 0.001, -W * 0.5, W * 0.5, 1.5, 2.6, '#2b3440');
+    rotEndPatch(items, ang, true, L + 0.0013, -W * 0.64, W * 0.64, zw1 - 0.4, zw1 - 0.08, GLASS_TOP);
+    rotEndPatch(items, ang, true, L + 0.001, -W * 0.5, W * 0.5, 1.4, 2.3, '#2b3440');
     if (name === 'fire_truck') {
-      rotBox(items, ang, L * 0.72, L * 0.86, -W * 0.7, W * 0.7, ch, ch + 0.8, '#ef4444', '#f87171', '#7f1d1d', 0.3);
+      rotBox(items, ang, L * 0.72, L * 0.86, -W * 0.7, W * 0.7, ch, ch + 0.65, '#ef4444', '#f87171', '#7f1d1d', 0.3);
     }
   };
   const drawBody = () => {
     if (name === 'truck' || name === 'box_truck') {
       const boxCol = name === 'truck' ? '#e7e5e4' : '#f1f5f9';
-      rotBox(items, ang, bodyF0, bodyF1, -W * 1.02, W * 1.02, 2.2, 8.2, boxCol, shade(boxCol, 1.04), shade(boxCol, 0.55), 0.45);
-      rotSidePatch(items, ang, bodyF0 + 0.008, bodyF1 - 0.008, W * 1.02 + 0.001, 4.2, 6.0, name === 'truck' ? '#64748b' : '#3b82f6');
+      rotBox(items, ang, bodyF0, bodyF1, -W * 1.02, W * 1.02, 2.0, 6.4, boxCol, shade(boxCol, 1.04), shade(boxCol, 0.55), 0.45);
+      rotSidePatch(items, ang, bodyF0 + 0.008, bodyF1 - 0.008, W * 1.02 + 0.001, 3.5, 5.0, name === 'truck' ? '#64748b' : '#3b82f6');
     } else if (name === 'tanker_truck') {
       const tCol = col === CAR_PALETTE[0] || col === CAR_PALETTE[2] ? '#d8dee6' : col;
-      rotBox(items, ang, bodyF0, bodyF1, -W * 0.8, W * 0.8, 1.6, 2.6, '#334155', '#475569');
-      rotBox(items, ang, bodyF0 + 0.004, bodyF1 - 0.004, -W * 0.96, W * 0.96, 2.6, 7.6, tCol, shade(tCol, 1.12), shade(tCol, 0.55), 0.45);
-      rotBox(items, ang, (bodyF0 + bodyF1) / 2 - 0.012, (bodyF0 + bodyF1) / 2 + 0.012, -W * 0.35, W * 0.35, 7.6, 8.4, '#64748b', '#94a3b8');
+      rotBox(items, ang, bodyF0, bodyF1, -W * 0.8, W * 0.8, 1.6, 2.4, '#334155', '#475569');
+      rotCyl(items, ang, bodyF0 + 0.004, bodyF1 - 0.004, 0, 4.5, W * 0.94, 2.1, tCol, 10);
+      for (const bf of [0.25, 0.5, 0.75]) {
+        const ba = bodyF0 + (bodyF1 - bodyF0) * bf;
+        rotCyl(items, ang, ba - 0.004, ba + 0.004, 0, 4.5, W * 0.97, 2.18, '#475569', 10, RAIL_RING);
+      }
+      rotBox(items, ang, (bodyF0 + bodyF1) / 2 - 0.012, (bodyF0 + bodyF1) / 2 + 0.012, -W * 0.35, W * 0.35, 6.5, 7.1, '#64748b', '#94a3b8');
     } else {
-      rotBox(items, ang, bodyF0, bodyF1, -W, W, 2.0, 6.4, col, shade(col, 1.08), shade(col, 0.5), 0.45);
-      rotSidePatch(items, ang, bodyF0, bodyF1, W + 0.001, 3.0, 3.7, '#f8fafc');
-      rotBox(items, ang, -L * 0.96, L * 0.55, -W * 0.52, W * 0.52, 6.4, 6.9, '#9ca3af', '#e2e8f0', '#475569', 0.3);
+      rotBox(items, ang, bodyF0, bodyF1, -W, W, 1.9, 5.6, col, shade(col, 1.08), shade(col, 0.5), 0.45);
+      rotSidePatch(items, ang, bodyF0, bodyF1, W + 0.001, 2.7, 3.3, '#f8fafc');
+      rotBox(items, ang, -L * 0.96, L * 0.55, -W * 0.52, W * 0.52, 5.6, 6.0, '#9ca3af', '#e2e8f0', '#475569', 0.3);
     }
   };
   rotOrder(ang, [[(f0 + L) / 2, drawCab], [(bodyF0 + bodyF1) / 2, drawBody]]);
@@ -2285,15 +2664,25 @@ function rotCoachSection(items, ang, a0, a1, W, H, body, stripe, o = {}) {
   const wf0 = a0 + (o.rear ? 0.012 : 0.006), wf1 = a1 - (o.front ? 0.018 : 0.006);
   rotSidePatch(items, ang, wf0, wf1, W + 0.001, zw0, zw1, GLASS, edge);
   rotSidePatch(items, ang, wf0 + 0.004, wf1 - 0.004, W + 0.0013, zw1 - 0.5, zw1 - 0.1, GLASS_TOP);
+  const wSpan = wf1 - wf0;
+  const nPil = Math.max(3, Math.round(wSpan / 0.045));
+  for (let i = 1; i < nPil; i++) {
+    const pa = wf0 + (wSpan * i) / nPil;
+    rotSidePatch(items, ang, pa - 0.003, pa + 0.003, W + 0.0015, zw0, zw1, shade(body, 0.85));
+  }
   if (o.deck2) {
     const [u0, u1] = o.deck2;
-    if (stripe) rotSidePatch(items, ang, a0, a1, W + 0.001, zw1 + 0.5, u0 - 0.6, stripe);
+    if (stripe) rotSidePatch(items, ang, a0, a1, W + 0.001, zw1 + 0.25, u0 - 0.25, stripe);
     rotSidePatch(items, ang, wf0, wf1, W + 0.001, u0, u1, GLASS, edge);
+    for (let i = 1; i < nPil; i++) {
+      const pa = wf0 + (wSpan * i) / nPil;
+      rotSidePatch(items, ang, pa - 0.003, pa + 0.003, W + 0.0015, u0, u1, shade(body, 0.85));
+    }
   }
   if (o.front) {
     const g0 = o.tallFront ? 1.8 : 2.6;
     rotEndPatch(items, ang, true, a1 + 0.001, -W * 0.86, W * 0.86, g0, zw1 + 0.3, GLASS, edge);
-    const s0 = zw1 + 0.45, s1 = o.deck2 ? o.deck2[0] - 0.3 : H - 0.7;
+    const s0 = zw1 + 0.25, s1 = o.deck2 ? o.deck2[0] - 0.2 : H - 0.65;
     if (s1 > s0 + 0.2) rotEndPatch(items, ang, true, a1 + 0.0012, -W * 0.6, W * 0.6, s0, s1, '#f59e0b', '#7c4a03');
     if (o.deck2) rotEndPatch(items, ang, true, a1 + 0.001, -W * 0.86, W * 0.86, o.deck2[0], o.deck2[1], GLASS, edge);
     rotEndPatch(items, ang, true, a1 + 0.001, -W * 0.92, W * 0.92, 0.9, 1.5, '#2a313b');
@@ -2307,15 +2696,20 @@ function rotCoachSection(items, ang, a0, a1, W, H, body, stripe, o = {}) {
 /** Rotated roof equipment for buses. */
 function rotBusRoof(items, ang, a0, a1, W, H, roof, accent) {
   if (roof === 'battery') {
-    rotBox(items, ang, a0, a1, -W * 0.72, W * 0.72, H, H + 1.0, '#cbd5e1', '#e2e8f0', '#475569', 0.35);
-    rotSidePatch(items, ang, a0 + 0.004, a1 - 0.004, W * 0.72 + 0.001, H + 0.25, H + 0.75, accent || '#0d9488');
+    rotBox(items, ang, a0, a1, -W * 0.72, W * 0.72, H, H + 0.7, '#cbd5e1', '#e2e8f0', '#475569', 0.35);
+    rotSidePatch(items, ang, a0 + 0.004, a1 - 0.004, W * 0.72 + 0.001, H + 0.15, H + 0.55, accent || '#0d9488');
   } else if (roof === 'h2') {
-    rotBox(items, ang, a0, a1, -W * 0.78, W * 0.78, H, H + 1.4, '#e5e7eb', '#f8fafc', '#64748b', 0.35);
-    rotSidePatch(items, ang, a0, a1, W * 0.78 + 0.001, H + 0.1, H + 0.5, accent || '#0284c7');
+    rotBox(items, ang, a0, a1, -W * 0.78, W * 0.78, H, H + 1.1, '#e5e7eb', '#f8fafc', '#64748b', 0.35);
+    rotSidePatch(items, ang, a0, a1, W * 0.78 + 0.001, H + 0.08, H + 0.4, accent || '#0284c7');
   } else if (roof === 'ac') {
-    rotBox(items, ang, a0, a1, -W * 0.62, W * 0.62, H, H + 1.0, '#d7dde5', '#eef2f6', '#64748b', 0.35);
+    rotBox(items, ang, a0, a1, -W * 0.62, W * 0.62, H, H + 0.7, '#d7dde5', '#eef2f6', '#64748b', 0.35);
+  } else if (roof === 'lidar') {
+    const mid = (a0 + a1) / 2;
+    rotBox(items, ang, a0 + 0.01, a1 - 0.01, -W * 0.66, W * 0.66, H, H + 0.45, '#1e293b', '#334155', '#0f172a', 0.35);
+    rotBox(items, ang, mid - 0.024, mid + 0.024, -W * 0.38, W * 0.38, H + 0.45, H + 1.25, '#06b6d4', '#22d3ee', '#0891b2', 0.35);
+    rotSidePatch(items, ang, a0 + 0.012, a1 - 0.012, W * 0.66 + 0.001, H + 0.1, H + 0.38, '#8b5cf6');
   } else if (roof === 'hatch') {
-    rotBox(items, ang, a0, a1, -W * 0.56, W * 0.56, H, H + 0.9, '#cfd6de', '#e2e8f0', '#64748b', 0.35);
+    rotBox(items, ang, a0, a1, -W * 0.56, W * 0.56, H, H + 0.6, '#cfd6de', '#e2e8f0', '#64748b', 0.35);
   }
 }
 
@@ -2342,12 +2736,29 @@ function rotBusItems(items, spec, body, stripe, ang, section) {
     rotLamps(items, ang, sp.f0, sp.f1, W, 1.4, 2.0, { in: 0.5, out: 0.86, front: sp.front, rear: sp.rear });
     return;
   }
-  const L = spec.artic ? Math.max(L0 + 0.016, 0.132) : L0;
+  const L = spec.artic ? Math.max(L0 + 0.024, 0.210) : L0;
   const wf = spec.artic ? [-L * 0.78, -L * 0.05, L * 0.66] : spec.kind === 'coach' && spec.big ? [-L * 0.7, -L * 0.5, L * 0.66] : [-L * 0.62, L * 0.66];
   rotShadow(items, ang, L + 0.02, W + 0.025);
   rotWheels(items, ang, wf, W, wr, 'far');
+  if (spec.kind === 'pod') {
+    const liv = body || '#06b6d4';
+    rotBox(items, ang, -L * 0.92, L * 0.92, -W * 0.86, W * 0.86, 1.0, 1.5, '#1e293b', '#334155', '#0f172a', 0.3);
+    rotVanBody(items, ang, -L, L, W, 1.5, H - 0.25, '#cbd5e1', '#e2e8f0', 0.55);
+    rotSidePatch(items, ang, -L * 0.78, L * 0.78, W + 0.001, 2.5, H - 0.55, '#0f172a', '#334155');
+    rotSidePatch(items, ang, -L * 0.66, L * 0.66, W + 0.0014, H - 0.95, H - 0.72, '#22d3ee');
+    rotSidePatch(items, ang, -L * 0.84, L * 0.84, W + 0.0012, 1.95, 2.35, '#06b6d4');
+    rotSidePatch(items, ang, -L * 0.58, L * 0.58, W + 0.0014, 1.62, 1.90, liv);
+    rotSidePatch(items, ang, -L * 0.42, L * 0.42, W + 0.0016, 1.50, 1.65, '#8b5cf6');
+    rotEndPatch(items, ang, true, L - 0.001, -W * 0.76, W * 0.76, 2.5, H - 0.6, '#0f172a', '#22d3ee');
+    rotEndPatch(items, ang, true, L - 0.001, -W * 0.72, W * 0.72, 1.9, 2.35, '#22d3ee', '#0891b2');
+    rotEndPatch(items, ang, false, -L + 0.001, -W * 0.76, W * 0.76, 2.5, H - 0.6, '#0f172a', '#334155');
+    rotEndPatch(items, ang, false, -L + 0.001, -W * 0.72, W * 0.72, 1.9, 2.35, '#8b5cf6', '#4c1d95');
+    rotBusRoof(items, ang, -L * 0.34, L * 0.34, W, H, 'lidar', spec.accent);
+    rotWheels(items, ang, wf, W, wr, 'near');
+    return;
+  }
   if (spec.artic) {
-    const j = 0.016;
+    const j = 0.012;
     rotOrder(ang, [
       [-L / 2, () => {
         rotCoachSection(items, ang, -L, -j, W, H, body, st, { ...op, rear: true });
@@ -2392,7 +2803,7 @@ function rotTramPantograph(items, ang, f, W, H) {
 
 /** Rotated tram (horse / heritage / classic / modern, single or multi-section). */
 function rotTramItems(items, spec, body, electric, ang, section) {
-  const W = 0.031, H = Math.min(spec.H || 4.8, 5.4), j = 0.01;
+  const W = 0.046, H = Math.min(spec.H || 4.8, 5.4), j = 0.01;
   const st = spec.style;
   const band = st === 'modern' ? null : '#f3ead2';
   const op = tramBodyOpts(st);
@@ -2461,75 +2872,135 @@ function rotTruckCargoBody(items, ang, body, cargo, fill, b0, b1, W, opt = {}) {
   switch (body) {
     case 'tank':
       bed();
-      rotBox(items, ang, b0 + 0.004, b1 - 0.002, -W * 0.94, W * 0.94, 2.7, 7.6, '#dfe4ea', '#f1f5f9', '#64748b', 0.4);
-      rotSidePatch(items, ang, b0 + 0.01, b1 - 0.01, W * 0.94 + 0.001, 4.4, 5.4, cargoCol);
-      rotBox(items, ang, b0 + len * 0.35, b0 + len * 0.65, -W * 0.3, W * 0.3, 7.6, 8.3, '#64748b', '#94a3b8');
+      rotCyl(items, ang, b0 + 0.004, b1 - 0.002, 0, 4.8, W * 0.96, 2.2, '#dfe4ea', 10);
+      for (const a of [b0 + len * 0.33, b0 + len * 0.66]) {
+        rotCyl(items, ang, a - 0.004, a + 0.004, 0, 4.8, W * 0.99, 2.28, '#64748b', 10, RAIL_RING);
+      }
+      rotSidePatch(items, ang, b0 + 0.01, b1 - 0.01, W * 0.96 + 0.001, 4.2, 4.9, cargoCol);
+      rotBox(items, ang, b0 + len * 0.35, b0 + len * 0.65, -W * 0.3, W * 0.3, 6.9, 7.4, '#64748b', '#94a3b8');
       break;
-    case 'bulk': case 'other':
-      rotBox(items, ang, b0, b1, -W, W, 2.1, 5.8, '#8a8f98', '#3a3f47', '#4b5058', 0.4);
-      if (fill > 0) {
-        rotBox(items, ang, b0 + 0.008, b1 - 0.008, -W * 0.82, W * 0.82, 5.2, 5.8 + 1.2 * fill, cargoCol, shade(cargoCol, 1.12), shade(cargoCol, 0.6), 0.35);
+    case 'bulk': case 'other': {
+      rotBox(items, ang, b0, b1, -W, W, 2.1, 5.4, '#8a8f98', '#3a3f47', '#4b5058', 0.4);
+      const nRibs = Math.max(4, Math.round(len / 0.036));
+      for (let i = 1; i < nRibs; i++) {
+        const ra = b0 + (len * i) / nRibs;
+        rotSidePatch(items, ang, ra - 0.002, ra + 0.002, W + 0.001, 2.1, 5.4, '#6b7079');
+      }
+      if (fill > 0.05) {
+        const hPeak = 0.65 + 1.25 * fill;
+        const zt = 5.2;
+        const low = [[-W * 0.82, zt], [W * 0.82, zt], [W * 0.42, zt + hPeak * 0.35], [-W * 0.42, zt + hPeak * 0.35]];
+        const high = [[-W * 0.82, zt], [W * 0.82, zt], [W * 0.22, zt + hPeak], [-W * 0.22, zt + hPeak]];
+        const optH = { edge: shade(cargoCol, 0.6), w: 0.26 };
+        const a0 = b0 + 0.008, a1 = b1 - 0.008;
+        const m0 = a0 + (a1 - a0) * 0.28, m1 = a1 - (a1 - a0) * 0.28;
+        rotLoft(items, ang, rotPtAlong, a0, low, m0, high, cargoCol, optH);
+        rotPrism(items, ang, rotPtAlong, m0, m1, high, cargoCol, optH);
+        rotLoft(items, ang, rotPtAlong, m1, high, a1, low, cargoCol, optH);
+        rotPoly(items, ang, [[m0, -W * 0.16, zt + hPeak + 0.05], [m1, -W * 0.16, zt + hPeak + 0.05], [m1, W * 0.18, zt + hPeak + 0.05], [m0, W * 0.18, zt + hPeak + 0.05]], shade(cargoCol, 1.22), null);
       }
       break;
+    }
     case 'covered':
-      rotBox(items, ang, b0, b1, -W, W, 2.1, 4.9, '#8a8f98', '#6b7280', '#4b5058', 0.4);
-      rotBox(items, ang, b0 + 0.003, b1 - 0.003, -W * 0.92, W * 0.92, 4.9, 7.1, fill > 0 ? '#6b7f4e' : '#7d8b67', shade(fill > 0 ? '#6b7f4e' : '#7d8b67', 1.1), '#3f4a2c', 0.4);
-      rotSidePatch(items, ang, b0 + 0.004, b1 - 0.004, W + 0.001, 3.2, 3.9, cargoCol);
+      rotBox(items, ang, b0, b1, -W, W, 2.1, 4.6, '#8a8f98', '#6b7280', '#4b5058', 0.4);
+      rotBox(items, ang, b0 + 0.003, b1 - 0.003, -W * 0.92, W * 0.92, 4.6, 6.5, fill > 0 ? '#6b7f4e' : '#7d8b67', shade(fill > 0 ? '#6b7f4e' : '#7d8b67', 1.1), '#3f4a2c', 0.4);
+      rotSidePatch(items, ang, b0 + 0.004, b1 - 0.004, W + 0.001, 3.1, 3.8, cargoCol);
       break;
-    case 'logs':
+    case 'logs': {
       bed();
-      rotBox(items, ang, b0 + 0.004, b1 - 0.004, -W * 0.88, W * 0.88, 2.7, 5.2, '#9c6b43', '#b88255', '#5a3620', 0.4);
-      rotBox(items, ang, b0 + 0.006, b1 - 0.006, -W * 0.5, W * 0.5, 5.2, 6.4, '#8b5a2b', '#b88255', '#5a3620', 0.35);
+      const logCol = '#8b5a2b';
+      const lr = W * 0.31, lrz = 0.92;
+      const logSpec = [[-0.6, 0], [0, 0], [0.6, 0], [-0.3, 1], [0.3, 1]];
+      for (const [bf, row] of logSpec) {
+        const b = bf * W, zc = 2.7 + lrz + row * lrz * 1.65;
+        rotCyl(items, ang, b0 + 0.004, b1 - 0.004, b, zc, lr, lrz, logCol, 6, { soft: true, noSheen: true, edge: '#5a3620' });
+        rotRailEndShape(items, ang, true, b1 - 0.003, railEll(b, zc, lr * 0.78, lrz * 0.78, 6), '#d9b382', '#7a5230', 0.2);
+        rotRailEndShape(items, ang, false, b0 + 0.003, railEll(b, zc, lr * 0.78, lrz * 0.78, 6), '#d9b382', '#7a5230', 0.2);
+      }
+      for (const f of [0.28, 0.72]) {
+        const sa = b0 + len * f;
+        rotBox(items, ang, sa - 0.003, sa + 0.003, -W * 0.94, W * 0.94, 2.7, 5.75, '#1e293b', '#334155', '#0f172a', 0.24);
+      }
       break;
+    }
     case 'box':
-      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 8.0, '#f1f5f9', '#f8fafc', '#64748b', 0.4);
-      rotSidePatch(items, ang, b0 + 0.008, b1 - 0.008, W * 1.02 + 0.001, 3.6, 6.2, cargoCol);
+      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 6.8, '#f1f5f9', '#f8fafc', '#64748b', 0.4);
+      rotSidePatch(items, ang, b0 + 0.008, b1 - 0.008, W * 1.02 + 0.001, 3.4, 5.4, cargoCol);
       break;
     case 'reefer':
-      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 8.0, '#f8fafc', '#ffffff', '#64748b', 0.4);
-      rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.5, 3.0, '#38bdf8');
-      rotSidePatch(items, ang, b0 + 0.014, b0 + len * 0.55, W * 1.02 + 0.001, 4.0, 6.4, cargoCol);
-      rotBox(items, ang, b1 - 0.002, b1 + 0.008, -W * 0.62, W * 0.62, 5.4, 7.7, '#94a3b8', '#cbd5e1', '#334155', 0.35);
+      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 6.8, '#f8fafc', '#ffffff', '#64748b', 0.4);
+      rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.5, 2.9, '#38bdf8');
+      rotSidePatch(items, ang, b0 + 0.014, b0 + len * 0.55, W * 1.02 + 0.001, 3.6, 5.6, cargoCol);
+      rotBox(items, ang, b1 - 0.002, b1 + 0.008, -W * 0.62, W * 0.62, 4.6, 6.5, '#94a3b8', '#cbd5e1', '#334155', 0.35);
       break;
-    case 'crates':
+    case 'crates': {
       bed();
       if (fill > 0) {
-        const hTop = fill > 0.6 ? 6.8 : 4.8;
-        rotBox(items, ang, b0 + 0.006, b1 - 0.006, -W * 0.88, W * 0.88, 2.7, hTop, '#b7864f', '#d4a373', '#6b4a26', 0.4);
-        rotSidePatch(items, ang, b0 + 0.01, b0 + len * 0.45, W * 0.88 + 0.001, 3.2, 4.2, cargoCol);
+        const hTop = fill > 0.6 ? 6.1 : 4.6;
+        const midA = (b0 + b1) / 2;
+        const crateSlots = [
+          [b0 + 0.005, midA - 0.004, -W * 0.9, -0.003],
+          [b0 + 0.005, midA - 0.004, 0.003, W * 0.9],
+          [midA + 0.004, b1 - 0.005, -W * 0.9, -0.003],
+          [midA + 0.004, b1 - 0.005, 0.003, W * 0.9],
+        ];
+        rotOrder(ang, crateSlots.map(([ca0, ca1, cb0, cb1]) => [
+          (ca0 + ca1) / 2,
+          () => {
+            rotBox(items, ang, ca0, ca1, cb0, cb1, 2.7, hTop, '#b7864f', '#d4a373', '#6b4a26', 0.35);
+            rotSidePatch(items, ang, ca0 + 0.004, ca1 - 0.004, W * 0.9 + 0.001, 3.2, 4.1, cargoCol);
+          },
+        ]));
       }
       break;
-    case 'flat':
+    }
+    case 'flat': {
       bed();
       if (fill > 0) {
-        rotBox(items, ang, b0 + 0.008, b1 - 0.008, -W * 0.8, W * 0.8, 2.7, 2.7 + 1.6 + 1.6 * fill, cargoCol, shade(cargoCol, 1.15), shade(cargoCol, 0.55), 0.4);
+        const hTop = 2.7 + 1.4 + 1.4 * fill;
+        rotBox(items, ang, b0 + 0.008, b1 - 0.008, -W * 0.84, W * 0.84, 2.7, hTop, cargoCol, shade(cargoCol, 1.15), shade(cargoCol, 0.55), 0.38);
+        for (const f of [0.24, 0.5, 0.76]) {
+          const sa = b0 + len * f;
+          rotBox(items, ang, sa - 0.003, sa + 0.003, -W * 0.88, W * 0.88, 2.7, hTop + 0.14, '#1e293b', '#334155', '#0f172a', 0.22);
+        }
       }
       break;
+    }
     case 'cattle':
-      rotBox(items, ang, b0, b1, -W, W, 2.1, 7.2, '#a8a29e', '#d6d3d1', '#57534e', 0.4);
-      for (let i = 0; i < 3; i++) rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W + 0.001, 3.2 + i * 1.2, 3.7 + i * 1.2, '#57534e');
+      rotBox(items, ang, b0, b1, -W, W, 2.1, 6.4, '#a8a29e', '#d6d3d1', '#57534e', 0.4);
+      for (let i = 0; i < 3; i++) rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W + 0.001, 3.0 + i * 1.0, 3.4 + i * 1.0, '#57534e');
       break;
     case 'armoured':
-      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 7.4, '#4b5563', '#6b7280', '#1f2937', 0.4);
-      rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 3.0, 3.5, '#d4a017');
-      rotBox(items, ang, b0 + len * 0.4, b0 + len * 0.6, -W * 0.4, W * 0.4, 7.4, 7.9, '#374151', '#4b5563');
+      rotBox(items, ang, b0, b1, -W * 1.02, W * 1.02, 2.1, 6.6, '#4b5563', '#6b7280', '#1f2937', 0.4);
+      rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 1.02 + 0.001, 2.9, 3.4, '#d4a017');
+      rotBox(items, ang, b0 + len * 0.4, b0 + len * 0.6, -W * 0.4, W * 0.4, 6.6, 7.0, '#374151', '#4b5563');
       break;
     case 'container': {
       const cc = CONTAINER_COLORS[(opt.hv || 0) % CONTAINER_COLORS.length];
       bed();
       if (fill > 0 || opt.alwaysLoaded) {
-        rotBox(items, ang, b0 + 0.004, b1 - 0.004, -W * 0.98, W * 0.98, 2.7, 8.2, cc, shade(cc, 1.08), shade(cc, 0.5), 0.4);
-        rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 0.98 + 0.001, 7.5, 8.0, shade(cc, 0.72));
+        rotBox(items, ang, b0 + 0.004, b1 - 0.004, -W * 0.98, W * 0.98, 2.7, 7.2, cc, shade(cc, 1.08), shade(cc, 0.5), 0.4);
+        const nRibs = Math.max(6, Math.round(len / 0.022));
+        for (let i = 1; i < nRibs; i++) {
+          const ra = b0 + (len * i) / nRibs;
+          rotSidePatch(items, ang, ra - 0.002, ra + 0.002, W * 0.98 + 0.001, 2.9, 7.0, shade(cc, 0.8));
+        }
+        rotSidePatch(items, ang, b0 + 0.006, b1 - 0.006, W * 0.98 + 0.0012, 6.6, 7.0, shade(cc, 0.72));
       }
       break;
     }
     case 'mixer': {
       bed();
-      const mid = b0 + len * 0.45;
       const stripe = cargoCol === '#9ca3af' ? '#f97316' : cargoCol;
+      const aRear = b0 + 0.004, aMid1 = b0 + len * 0.34, aMid2 = b0 + len * 0.64, aFront = b1 - 0.006;
+      const secRear = railEll(0, 5.8, W * 0.56, 1.35, 10);
+      const secWide = railEll(0, 5.2, W * 0.94, 2.15, 10);
+      const secFront = railEll(0, 4.7, W * 0.62, 1.45, 10);
+      const optM = { soft: true, edge: '#475569', w: 0.32 };
       rotOrder(ang, [
-        [(b0 + mid) / 2, () => rotBox(items, ang, b0 + 0.006, mid, -W * 0.9, W * 0.9, 3.2, 8.0, '#e5e7eb', '#f8fafc', '#64748b', 0.4)],
-        [(mid + b1) / 2, () => rotBox(items, ang, mid, b1 - 0.004, -W * 0.85, W * 0.85, 3.0, 7.4, stripe, shade(stripe, 1.1), shade(stripe, 0.55), 0.4)],
+        [(aRear + aMid1) / 2, () => rotLoft(items, ang, rotPtAlong, aRear, secRear, aMid1, secWide, '#e5e7eb', optM)],
+        [(aMid1 + aMid2) / 2, () => rotPrism(items, ang, rotPtAlong, aMid1, aMid2, secWide, stripe, { soft: true, edge: shade(stripe, 0.55), w: 0.32 })],
+        [(aMid2 + aFront) / 2, () => rotLoft(items, ang, rotPtAlong, aMid2, secWide, aFront, secFront, '#e5e7eb', optM)],
       ]);
       break;
     }
@@ -2543,7 +3014,7 @@ function rotTruckCargoBody(items, ang, body, cargo, fill, b0, b1, W, opt = {}) {
 /** Rotated player truck cab + cargo body. */
 function rotTruckItems(items, body, cargo, fill, cabCol, spec, ang) {
   if (body === 'dumper') {
-    const L = 0.102, W = 0.036, wr = 1.45;
+    const L = 0.138, W = 0.048, wr = 1.35;
     const cargoCol = cargoColor(cargo);
     const wf = [-L * 0.55, L * 0.58];
     rotShadow(items, ang, L + 0.016, W + 0.016);
@@ -2551,12 +3022,12 @@ function rotTruckItems(items, body, cargo, fill, cabCol, spec, ang) {
     rotBox(items, ang, -L * 0.8, L * 0.9, -W * 0.7, W * 0.7, 1.2, 2.3, '#2a2f36', '#3a424d');
     rotOrder(ang, [
       [L * 0.8, () => {
-        rotBox(items, ang, L * 0.6, L, -W * 0.9, W, 2.3, 5.4, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.4);
-        rotEndPatch(items, ang, true, L + 0.001, -W * 0.5, W * 0.9, 3.6, 4.9, GLASS, shade(cabCol, 0.5));
+        rotBox(items, ang, L * 0.6, L, -W * 0.9, W, 2.3, 5.6, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.4);
+        rotEndPatch(items, ang, true, L + 0.001, -W * 0.5, W * 0.9, 3.7, 5.0, GLASS, shade(cabCol, 0.5));
       }],
       [-L * 0.1, () => {
-        rotBox(items, ang, -L + 0.004, L * 0.58, -W, W, 2.4, 6.0, '#d4a017', '#3a3f47', '#7a5c0a', 0.4);
-        if (fill > 0) rotBox(items, ang, -L + 0.012, L * 0.5, -W * 0.82, W * 0.82, 5.5, 6.0 + 0.9 * fill, cargoCol, shade(cargoCol, 1.12));
+        rotBox(items, ang, -L + 0.004, L * 0.58, -W, W, 2.4, 6.4, '#d4a017', '#3a3f47', '#7a5c0a', 0.4);
+        if (fill > 0) rotBox(items, ang, -L + 0.012, L * 0.5, -W * 0.82, W * 0.82, 5.8, 6.4 + 0.9 * fill, cargoCol, shade(cargoCol, 1.12));
       }],
     ]);
     rotWheels(items, ang, wf, W, wr, 'near', 0.028);
@@ -2564,21 +3035,42 @@ function rotTruckItems(items, body, cargo, fill, cabCol, spec, ang) {
     return;
   }
   if (body === 'van') {
-    rotCarItems(items, 'van', '#f1f5f9', ang);
-    rotSidePatch(items, ang, -0.072, 0.05, 0.03, 2.2, 2.9, cabCol);
-    rotSidePatch(items, ang, -0.062, -0.048, 0.0305, 3.2, 3.8, '#16a34a');
+    const W = 0.040;
+    rotCarItems(items, 'van', '#f1f5f9', ang, { L: 0.112, W, h: 1.6, ch: 4.2, wr: 0.82 });
+    rotSidePatch(items, ang, -0.104, 0.068, W + 0.0014, 1.9, 2.5, cabCol);
+    rotSidePatch(items, ang, -0.084, -0.070, W + 0.0016, 2.8, 3.3, '#16a34a');
+    return;
+  }
+  if (body === 'robo_hauler') {
+    const L = spec.L || 0.165, W = spec.W || 0.045;
+    const wf = [-L * 0.72, -L * 0.36, L * 0.66];
+    const cargoCol = cargoColor(cargo);
+    rotShadow(items, ang, L + 0.016, W + 0.016);
+    rotWheels(items, ang, wf, W, 0.88, 'far');
+    rotBox(items, ang, -L, L, -W * 0.86, W * 0.86, 1.1, 2.1, '#1e293b', '#334155', '#0f172a', 0.35);
+    rotBox(items, ang, -L + 0.004, L - 0.004, -W, W, 2.1, 6.0, '#cbd5e1', '#e2e8f0', '#475569', 0.4);
+    rotSidePatch(items, ang, -L + 0.014, L - 0.018, W + 0.001, 3.0, 4.8, '#1e293b');
+    rotSidePatch(items, ang, -L + 0.016, L - 0.020, W + 0.0014, 3.4, 4.2, fill > 0 ? cargoCol : '#06b6d4');
+    rotSidePatch(items, ang, -L + 0.014, L - 0.014, W + 0.0014, 5.0, 5.6, cabCol || '#06b6d4');
+    rotSidePatch(items, ang, -L + 0.024, L - 0.024, W + 0.0014, 2.2, 2.7, '#8b5cf6');
+    rotBox(items, ang, L * 0.32, L * 0.62, -W * 0.56, W * 0.56, 6.0, 6.6, '#0f172a', '#06b6d4', '#0891b2', 0.3);
+    rotEndPatch(items, ang, true, L - 0.001, -W * 0.82, W * 0.82, 3.0, 3.9, '#22d3ee', '#0891b2');
+    rotEndPatch(items, ang, true, L - 0.001, -W * 0.64, W * 0.64, 4.3, 5.2, '#0f172a', '#334155');
+    rotEndPatch(items, ang, false, -L + 0.001, -W * 0.78, W * 0.78, 2.9, 3.7, '#8b5cf6', '#4c1d95');
+    rotWheels(items, ang, wf, W, 0.88, 'near');
+    rotLamps(items, ang, -L, L, W, 2.2, 2.9);
     return;
   }
   const isCont = body === 'container';
-  const L = isCont ? (spec.L || 0.132) : (spec.L || 0.09);
-  const W = isCont ? (spec.W || 0.03) : (spec.W || 0.029);
-  const f0 = isCont ? L * 0.56 : L - Math.min(0.052, L * 0.6);
-  const ch = isCont ? 4.9 : 4.7;
+  const L = isCont ? (spec.L || 0.188) : (spec.L || 0.142);
+  const W = isCont ? (spec.W || 0.045) : (spec.W || 0.044);
+  const f0 = isCont ? L - 0.060 : L - Math.min(0.056, L * 0.45);
+  const ch = isCont ? 4.5 : 4.4;
   const b0 = -L + 0.004, b1 = f0 - (isCont ? 0.01 : 0.005);
   const wf = isCont ? [-L * 0.82, -L * 0.62, L * 0.28, L * 0.76]
     : spec.axles === 3 ? [-L * 0.74, -L * 0.48, L * 0.68] : [-L * 0.68, -L * 0.36, L * 0.66];
   rotShadow(items, ang, L + 0.014, W + 0.016);
-  rotWheels(items, ang, wf, W, 0.9, 'far');
+  rotWheels(items, ang, wf, W, 0.88, 'far');
   rotBox(items, ang, b0, L - 0.004, -W * 0.82, W * 0.82, 0.9, 1.6, '#2a2f36', '#3a424d');
   const drawCab = () => {
     rotBox(items, ang, f0, L, -W, W, 1.0, ch, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.45);
@@ -2591,24 +3083,24 @@ function rotTruckItems(items, body, cargo, fill, cabCol, spec, ang) {
     [(f0 + L) / 2, drawCab],
     [(b0 + b1) / 2, () => rotTruckCargoBody(items, ang, body, cargo, fill, b0, b1, W, isCont ? { hv: spec.hv, alwaysLoaded: true } : spec)],
   ]);
-  rotWheels(items, ang, wf, W, 0.9, 'near');
+  rotWheels(items, ang, wf, W, 0.88, 'near');
   rotLamps(items, ang, b0, L, W, 1.4, 2.0);
 }
 
 /** Rotated articulated semi-trailer section (k=0 tractor, k>0 trailer). */
 function rotSemiSectionItems(items, k, n, half, cargo, fill, cabCol, ang) {
-  const W = 0.031;
+  const W = 0.045;
   if (k === 0) {
-    const L = half, f0 = L - 0.065;
+    const L = half, f0 = L - 0.062;
     const wf = [-L * 0.36, -L * 0.04, L * 0.72];
     rotShadow(items, ang, L + 0.012, W + 0.014);
-    rotWheels(items, ang, wf, W, 0.9, 'far');
+    rotWheels(items, ang, wf, W, 0.88, 'far');
     rotBox(items, ang, -L * 0.5, L - 0.004, -W * 0.82, W * 0.82, 0.9, 1.6, '#2a2f36', '#3a424d');
     rotOrder(ang, [
       [(f0 + L) / 2, () => {
-        rotBox(items, ang, f0, L, -W, W, 1.0, 4.9, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.45);
-        rotSidePatch(items, ang, f0 + 0.02, L - 0.005, W + 0.001, 2.6, 4.3, GLASS, shade(cabCol, 0.5));
-        rotEndPatch(items, ang, true, L + 0.001, -W * 0.86, W * 0.86, 2.6, 4.3, GLASS, shade(cabCol, 0.5));
+        rotBox(items, ang, f0, L, -W, W, 1.0, 4.5, cabCol, shade(cabCol, 1.08), shade(cabCol, 0.5), 0.45);
+        rotSidePatch(items, ang, f0 + 0.02, L - 0.005, W + 0.001, 2.3, 3.9, GLASS, shade(cabCol, 0.5));
+        rotEndPatch(items, ang, true, L + 0.001, -W * 0.86, W * 0.86, 2.3, 3.9, GLASS, shade(cabCol, 0.5));
       }],
       [-L * 0.25, () => {
         rotBox(items, ang, -L * 0.48, f0 - 0.01, -W * 0.62, W * 0.62, 1.6, 2.0, '#3f3f46', '#52525b');
@@ -2696,6 +3188,16 @@ function rotPrism(items, ang, pt, t0, t1, sec, color, opt) {
 /** Rotated horizontal cylinder along vehicle axis (boilers, tank cars, logs, buffers). */
 function rotCyl(items, ang, a0, a1, bc, zc, rb, rz, color, n = 10, opt = { soft: true, edge: shade(color, 0.78) }) {
   rotPrism(items, ang, rotPtAlong, a0, a1, railEll(bc, zc, rb, rz, n), color, opt);
+  if (!opt?.noCaps && !opt?.noSheen && rb >= 0.025 && rz >= 1.6 && Math.abs(a1 - a0) >= 0.04) {
+    const zTop = zc + rz * 0.96;
+    const hw = rb * 0.18;
+    rotPoly(items, ang, [
+      [a0 + 0.004, bc - hw, zTop],
+      [a1 - 0.004, bc - hw, zTop],
+      [a1 - 0.004, bc + hw, zTop],
+      [a0 + 0.004, bc + hw, zTop],
+    ], 'rgba(255,255,255,0.42)', null, 0);
+  }
 }
 
 /** Rotated vertical/tapered round post (chimney, dome, roof fan, insulator). */
@@ -2780,8 +3282,12 @@ function rotRailChassis(items, ang, L, W) {
 
 /** Rotated single-arm pantograph on an electric locomotive roof. */
 function rotPantograph(items, ang, a, sg, z) {
-  rotPost(items, ang, a, -0.032, 0.007, z, z + 0.9, '#e5e7eb', 4);
-  rotPost(items, ang, a, 0.032, 0.007, z, z + 0.9, '#e5e7eb', 4);
+  for (const b of [-0.032, 0.032]) {
+    rotPost(items, ang, a, b, 0.006, z, z + 0.95, '#b45309', 5);
+    for (const dz of [0.18, 0.45, 0.72]) {
+      rotPost(items, ang, a, b, 0.010, z + dz, z + dz + 0.14, '#c2410c', 6);
+    }
+  }
   rotBox(items, ang, a - 0.026, a + 0.026, -0.042, 0.042, z + 0.85, z + 1.2, '#374151', '#4b5563', '#111827', 0.3);
   const k = a + sg * 0.04, h = a - sg * 0.01;
   for (const b of [-0.028, 0.028]) {
@@ -2807,6 +3313,12 @@ function rotRailHeap(items, ang, L, W, zt, h, color) {
   rotLoft(items, ang, rotPtAlong, -L * 0.9, low, -L * 0.45, high, color, opt);
   rotPrism(items, ang, rotPtAlong, -L * 0.45, L * 0.45, high, color, opt);
   rotLoft(items, ang, rotPtAlong, L * 0.45, high, L * 0.9, low, color, opt);
+  // Polygonal mineral facets across heap crown
+  const zc = zt + h + 0.05;
+  rotPoly(items, ang, [[-L * 0.36, -W * 0.2, zc], [0, -W * 0.22, zc + 0.14], [L * 0.05, W * 0.06, zc + 0.06], [-L * 0.3, W * 0.12, zc]], shade(color, 1.24), null);
+  rotPoly(items, ang, [[0, -W * 0.2, zc + 0.1], [L * 0.36, -W * 0.16, zc], [L * 0.28, W * 0.16, zc], [0, W * 0.14, zc + 0.04]], shade(color, 0.74), null);
+  rotPoly(items, ang, [[-L * 0.44, W * 0.05, zc - 0.06], [-L * 0.06, W * 0.1, zc + 0.04], [-L * 0.08, W * 0.26, zc - 0.12], [-L * 0.4, W * 0.24, zc - 0.15]], shade(color, 1.16), null);
+  rotPoly(items, ang, [[L * 0.08, -W * 0.04, zc + 0.04], [L * 0.42, -W * 0.02, zc - 0.08], [L * 0.36, W * 0.24, zc - 0.16], [L * 0.06, W * 0.22, zc - 0.08]], shade(color, 0.68), null);
 }
 
 /** Rotated rail locomotives (steam_small, steam_big, diesel, electric, hst) with full 3D geometry. */
@@ -2912,23 +3424,44 @@ function rotEngineItems(items, family, variant, ang) {
         for (let i = 0; i < 4; i++) {
           const g0 = (-0.88 + i * 0.3) * L, g1 = g0 + 0.16 * L;
           rotSidePatch(items, ang, g0, g1, hw + 0.001, 5.6, 8.8, shade(body, 0.62));
+          // Restored slatted louvres
+          for (let lv = 0; lv < 3; lv++) {
+            rotSidePatch(items, ang, g0 + 0.004, g1 - 0.004, hw + 0.0016, 6.0 + lv * 0.9, 6.25 + lv * 0.9, '#1f2937');
+          }
         }
         rotSidePatch(items, ang, -L * 0.92, L * 0.34, hw + 0.0015, 4.2, 4.8, stripe);
-        for (const f of [-0.72, -0.36]) rotRailFan(items, ang, f * L, 9.8, 0.036);
-        rotPost(items, ang, L * 0.12, 0, 0.014, 9.6, 11.2, '#1f2329', 6);
+        // Rooftop dynamic-brake fan blister + exhaust soot streak
+        rotBox(items, ang, -L * 0.24, L * 0.04, -hw * 0.76, hw * 0.76, 9.8, 10.65, shade(body, 0.84), shade(body, 1.05), '#1f2937', 0.32);
+        rotRailFan(items, ang, -L * 0.1, 10.65, 0.028);
+        for (const f of [-0.72, -0.44]) rotRailFan(items, ang, f * L, 9.8, 0.034);
+        rotPoly(items, ang, [[L * 0.08, -hw * 0.38, 9.86], [-L * 0.18, -hw * 0.26, 9.86], [-L * 0.18, hw * 0.26, 9.86], [L * 0.08, hw * 0.38, 9.86]], '#18181b', null);
+        rotPost(items, ang, L * 0.14, 0, 0.014, 9.6, 11.2, '#1f2329', 6);
       }],
       [L * 0.58, () => {
         rotBox(items, ang, L * 0.38, L * 0.76, -W, W, 3.6, 12.2, body, roof, shade(body, 0.5), 0.45);
         rotSidePatch(items, ang, L * 0.4, L * 0.74, W + 0.001, 4.2, 4.8, stripe);
         rotSidePatch(items, ang, L * 0.46, L * 0.7, W + 0.001, 8.6, 11.2, GLASS);
+        // Side numberboard plaque
+        rotSidePatch(items, ang, L * 0.46, L * 0.68, W + 0.0015, 6.2, 7.2, '#111827');
+        rotSidePatch(items, ang, L * 0.49, L * 0.65, W + 0.0018, 6.5, 6.9, '#f8fafc');
         rotEndPatch(items, ang, true, L * 0.76 + 0.001, -W * 0.84, -W * 0.06, 8.6, 11.4, GLASS);
         rotEndPatch(items, ang, true, L * 0.76 + 0.001, W * 0.06, W * 0.84, 8.6, 11.4, GLASS);
+        // Front numberboard plaque
+        rotEndPatch(items, ang, true, L * 0.76 + 0.0016, -W * 0.44, W * 0.44, 11.55, 12.1, '#111827');
+        rotEndPatch(items, ang, true, L * 0.76 + 0.002, -W * 0.32, W * 0.32, 11.72, 11.96, '#f8fafc');
         rotBox(items, ang, L * 0.35, L * 0.79, -W * 1.04, W * 1.04, 12.2, 12.8, roof, shade(roof, 1.25), '#1f2329', 0.35);
+        // Restored cab roof horn
+        rotPost(items, ang, L * 0.58, 0, 0.009, 12.8, 13.5, '#cbd5e1', 4);
+        rotBox(items, ang, L * 0.56, L * 0.67, -0.014, 0.014, 13.3, 13.65, '#94a3b8', '#e2e8f0', '#1f2937', 0.25);
       }],
       [L * 0.88, () => {
         rotBox(items, ang, L * 0.76, L * 0.99, -W * 0.7, W * 0.7, 3.6, 8.4, body, shade(body, 1.12), shade(body, 0.5), 0.45);
         rotSidePatch(items, ang, L * 0.78, L * 0.97, W * 0.7 + 0.001, 4.2, 4.8, stripe);
-        rotEndPatch(items, ang, true, L * 0.99 + 0.001, -W * 0.5, W * 0.5, 3.8, 5.2, stripe);
+        // Yellow/black nose warning chevrons
+        rotEndPatch(items, ang, true, L * 0.99 + 0.001, -W * 0.62, W * 0.62, 3.7, 5.4, '#facc15', '#854d0e');
+        for (const cb of [-0.46, -0.14, 0.18]) {
+          rotEndPatch(items, ang, true, L * 0.99 + 0.0018, cb * W, (cb + 0.16) * W, 3.75, 5.35, '#18181b');
+        }
         rotRailEndShape(items, ang, true, L * 0.99 + 0.003, railEll(0, 7.0, 0.018, 0.75, 8), '#fef9c3', '#a16207');
       }],
     ]);
@@ -2945,9 +3478,18 @@ function rotEngineItems(items, family, variant, ang) {
     rotSidePatch(items, ang, -L, L, W + 0.0012, 4.6, 5.4, band);
     rotSidePatch(items, ang, L * 0.74, L * 0.94, W + 0.0012, 8.6, 10.8, GLASS);
     rotSidePatch(items, ang, -L * 0.94, -L * 0.74, W + 0.0012, 8.6, 10.8, GLASS);
+    // Restored cab side doors
+    for (const da of [-L * 0.66, L * 0.56]) {
+      rotSidePatch(items, ang, da, da + L * 0.1, W + 0.0012, 3.8, 10.6, shade(body, 0.82));
+      rotSidePatch(items, ang, da + L * 0.02, da + L * 0.08, W + 0.0016, 8.4, 10.2, GLASS);
+    }
     for (let i = 0; i < 4; i++) {
       const a = (-0.4 + i * 0.27) * L;
       rotSidePatch(items, ang, a - L * 0.09, a + L * 0.09, W + 0.0012, 7.2, 10.8, '#3b4451');
+      // Restored slatted louvres
+      for (let lv = 0; lv < 3; lv++) {
+        rotSidePatch(items, ang, a - L * 0.075, a + L * 0.075, W + 0.0018, 7.6 + lv * 0.95, 7.85 + lv * 0.95, '#1f2937');
+      }
     }
     rotEndPatch(items, ang, true, L + 0.001, -W * 0.86, -W * 0.08, 8.4, 11.0, GLASS);
     rotEndPatch(items, ang, true, L + 0.001, W * 0.08, W * 0.86, 8.4, 11.0, GLASS);
@@ -2958,12 +3500,81 @@ function rotEngineItems(items, family, variant, ang) {
     rotLamps(items, ang, -L, L, W, 6.0, 7.1, { head: '#fef9c3', tail: '#ef4444' });
     rotPrism(items, ang, rotPtAlong, -L, L, railArch(W, 12.2, 0.9, 5), roof, { soft: true, edge: shade(roof, 0.55) });
     rotBox(items, ang, -L * 0.22, L * 0.22, -W * 0.5, W * 0.5, 12.9, 13.9, '#4b5563', '#6b7280', '#1f2937', 0.3);
+    // Rooftop orange/red HV busbar conduit linking twin pantographs to central transformer
+    for (const sa of [-L * 0.42, L * 0.42]) {
+      rotPost(items, ang, sa, 0, 0.006, 12.9, 13.55, '#b45309', 4);
+    }
+    rotBar(items, ang, [-L * 0.58, 0, 13.6], [L * 0.58, 0, 13.6], 0.55, '#ea580c');
     // Asymmetric single-arm pantographs (both knees point forward) + cab roof horn so 180° headings are distinct
     rotOrder(ang, [
       [-L * 0.6, () => rotPantograph(items, ang, -L * 0.6, 1, 13.0)],
       [L * 0.6, () => rotPantograph(items, ang, L * 0.6, 1, 13.0)],
     ]);
     rotPost(items, ang, L * 0.82, 0, 0.011, 12.8, 13.8, '#e5e7eb', 4);
+    return;
+  }
+  if (family === 'maglev') {
+    const [stripeA, stripeB] = RAIL_MAGLEV[(variant || 0) % RAIL_MAGLEV.length];
+    // Dedicated bogie-less Maglev: hover skirt + cyan guideway underglow + aerodynamic nose
+    rotShadow(items, ang, L * 0.96, W * 0.96);
+    rotBox(items, ang, -L * 0.95, L * 0.92, -W * 0.86, W * 0.86, 1.0, 2.2, '#0f172a', '#1e293b', '#020617', 0.35);
+    rotSidePatch(items, ang, -L * 0.92, L * 0.88, W * 0.87, 1.15, 1.85, '#06b6d4');
+    rotOrder(ang, [
+      [-L * 0.32, () => {
+        rotVanBody(items, ang, -L, L * 0.36, W, 2.2, 10.6, '#f8fafc', '#e2e8f0', 0.9);
+        rotSidePatch(items, ang, -L, L * 0.36, W + 0.001, 2.3, 3.6, '#1e293b');
+        rotSidePatch(items, ang, -L, L * 0.36, W + 0.0012, 3.8, 4.9, stripeA);
+        rotSidePatch(items, ang, -L, L * 0.36, W + 0.0014, 5.0, 5.65, stripeB);
+        rotSidePatch(items, ang, -L * 0.9, L * 0.3, W + 0.0014, 6.6, 8.8, '#0f172a');
+        rotEndPatch(items, ang, false, -L - 0.001, -W * 0.4, W * 0.4, 2.8, 9.8, '#1e293b');
+      }],
+      [L * 0.68, () => {
+        const sec0 = [[-W, 2.2], [W, 2.2], [W, 10.6], [W * 0.56, 11.45], [-W * 0.56, 11.45], [-W, 10.6]];
+        const sec1 = [[-W * 0.42, 2.2], [W * 0.42, 2.2], [W * 0.42, 3.9], [W * 0.2, 4.8], [-W * 0.2, 4.8], [-W * 0.42, 3.9]];
+        rotLoft(items, ang, rotPtAlong, L * 0.36, sec0, L, sec1, '#f8fafc', { edge: '#64748b', w: 0.38 });
+        const lerp = (t, p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+        const along = (t) => L * 0.36 + (L - L * 0.36) * t;
+        const ws = [];
+        for (const [t, side] of [[0.12, -1], [0.12, 1], [0.58, 1], [0.58, -1]]) {
+          const p = lerp(t, sec0[side > 0 ? 3 : 4], sec1[side > 0 ? 3 : 4]);
+          ws.push([along(t), p[0] * 1.05, p[1] + 0.14]);
+        }
+        rotPoly(items, ang, ws, '#0f172a', '#38bdf8', 0.32);
+        rotEndPatch(items, ang, true, L + 0.001, -W * 0.42, W * 0.42, 2.3, 3.9, stripeA, '#0f172a');
+        rotRailEndShape(items, ang, true, L + 0.002, railEll(0, 3.1, 0.018, 0.55, 6), '#e0f2fe', '#0284c7');
+      }],
+    ]);
+    return;
+  }
+  if (family === 'neural_maglev') {
+    // No steel wheeled bogies: soft hover shadow + sleek magnetic guideway under-skirt
+    rotShadow(items, ang, L * 0.96, W * 0.96);
+    rotBox(items, ang, -L * 0.94, L * 0.94, -W * 0.84, W * 0.84, 1.0, 2.0, '#1e293b', '#334155', '#0f172a', 0.35);
+    rotBox(items, ang, -L * 0.94, L * 0.94, -W * 0.88, W * 0.88, 2.0, 2.9, '#06b6d4', '#22d3ee', '#0891b2', 0.35);
+    rotOrder(ang, [
+      [-L * 0.29, () => {
+        rotVanBody(items, ang, -L, L * 0.42, W, 2.9, 10.6, '#cbd5e1', '#94a3b8', 0.85);
+        rotSidePatch(items, ang, -L, L * 0.42, W + 0.001, 3.0, 4.1, '#06b6d4');
+        rotSidePatch(items, ang, -L, L * 0.42, W + 0.0012, 4.3, 5.1, '#8b5cf6');
+        rotSidePatch(items, ang, -L, L * 0.42, W + 0.0014, 6.4, 8.6, '#0f172a');
+        rotEndPatch(items, ang, false, -L - 0.001, -W * 0.35, W * 0.35, 3.2, 9.8, '#1e293b');
+      }],
+      [L * 0.71, () => {
+        const sec0 = [[-W, 2.9], [W, 2.9], [W, 10.6], [W * 0.56, 11.4], [-W * 0.56, 11.4], [-W, 10.6]];
+        const sec1 = [[-W * 0.42, 2.9], [W * 0.42, 2.9], [W * 0.42, 4.2], [W * 0.22, 5.0], [-W * 0.22, 5.0], [-W * 0.42, 4.2]];
+        rotLoft(items, ang, rotPtAlong, L * 0.42, sec0, L, sec1, '#cbd5e1', { edge: '#475569', w: 0.4 });
+        const lerp = (t, p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+        const along = (t) => L * 0.42 + (L - L * 0.42) * t;
+        const ws = [];
+        for (const [t, side] of [[0.14, -1], [0.14, 1], [0.56, 1], [0.56, -1]]) {
+          const p = lerp(t, sec0[side > 0 ? 3 : 4], sec1[side > 0 ? 3 : 4]);
+          ws.push([along(t), p[0] * 1.05, p[1] + 0.14]);
+        }
+        rotPoly(items, ang, ws, '#0f172a', '#22d3ee', 0.35);
+        rotEndPatch(items, ang, true, L + 0.001, -W * 0.42, W * 0.42, 3.0, 4.2, '#06b6d4', '#0891b2');
+        rotRailEndShape(items, ang, true, L + 0.002, railEll(0, 3.6, 0.016, 0.55, 6), '#22d3ee', '#06b6d4');
+      }],
+    ]);
     return;
   }
   // HST power car (lofted wedge nose, arched roof, yellow nose flank)
@@ -3032,17 +3643,49 @@ function rotMetroItems(items, line, isEngine, ang) {
 }
 
 /** Rotated rail wagon (coach, mail, tank, wood, steel, livestock, boxcar, grain, open hopper). */
-function rotWagonItems(items, cargo, fill, ang) {
+function rotWagonItems(items, cargo, fill, ang, modelId = '') {
   const L = 0.225, W = 0.074;
   const q = Math.max(0, Math.min(1, fill || 0));
-  rotRailChassis(items, ang, L, W);
+  const mid = String(modelId || '');
+  const isMaglev = /^wag_maglev_/.test(mid);
+  const isMono = /^wag_mono_/.test(mid);
+  if (isMaglev) {
+    rotBox(items, ang, -L * 0.96, L * 0.96, -W * 0.86, W * 0.86, 1.4, 2.8, '#0f172a', '#1e293b');
+    rotSidePatch(items, ang, -L * 0.92, L * 0.92, W * 0.87, 1.6, 2.2, '#06b6d4');
+  } else if (isMono) {
+    rotBox(items, ang, -L * 0.96, L * 0.96, -W * 0.92, W * 0.92, 1.2, 2.8, '#262b33', '#3a414c');
+    rotSidePatch(items, ang, -L * 0.92, L * 0.92, W * 0.93, 1.5, 2.0, '#d97706');
+  } else {
+    rotRailChassis(items, ang, L, W);
+  }
+  const isTanker = LIQUID_WAGON_CARGOS.has(cargo) || LIQUID_WAGON_MODELS.has(mid);
+  const isContainerFlat = CONTAINER_WAGON_MODELS.has(mid)
+    || cargo === 'MACH' || cargo === 'ELEC' || cargo === 'CONTAINER'
+    || ((cargo === 'GOOD' || cargo === 'FOOD') && !VAN_WAGON_MODELS.has(mid));
+  const isConstructionFlat = CONSTRUCTION_FLAT_CARGOS.has(cargo);
+  const isBoxVan = !isContainerFlat && (VAN_WAGON_CARGOS.has(cargo) || VAN_WAGON_MODELS.has(mid));
   if (cargo === 'PASS') {
-    const body = '#1f6f43';
+    const body = isMaglev ? '#cbd5e1' : (isMono ? '#e2e8f0' : '#1f6f43');
+    const stripe = isMaglev ? '#06b6d4' : (isMono ? '#d97706' : '#e8c25a');
     rotVanBody(items, ang, -L, L, W, 2.8, 10.4, body, '#545c66', 1.2);
     rotSidePatch(items, ang, -L, L, W + 0.001, 2.8, 4.0, shade(body, 0.75));
-    rotSidePatch(items, ang, -L, L, W + 0.0012, 9.0, 9.35, '#e8c25a');
-    rotSidePatch(items, ang, -L, L, W + 0.0012, 4.6, 4.95, '#e8c25a');
-    rotSidePatch(items, ang, -L * 0.88, L * 0.88, W + 0.0012, 6.2, 8.6, GLASS);
+    rotSidePatch(items, ang, -L, L, W + 0.0012, 9.0, 9.35, stripe);
+    rotSidePatch(items, ang, -L, L, W + 0.0012, 4.6, 4.95, stripe);
+    // Vestibule doors at both ends
+    for (const da of [-L * 0.93, L * 0.79]) {
+      rotSidePatch(items, ang, da, da + L * 0.14, W + 0.0013, 3.2, 9.6, shade(body, 1.12));
+      rotSidePatch(items, ang, da + L * 0.03, da + L * 0.11, W + 0.0017, 7.0, 8.8, GLASS);
+    }
+    rotSidePatch(items, ang, -L * 0.72, L * 0.72, W + 0.0012, 6.2, 8.6, GLASS);
+    // 6 vertical window mullions dividing the passenger strip
+    for (let i = 0; i < 6; i++) {
+      const ma = -L * 0.62 + i * L * 0.248;
+      rotSidePatch(items, ang, ma - 0.003, ma + 0.003, W + 0.0018, 6.1, 8.7, shade(body, 0.92));
+    }
+    // Roof HVAC pods
+    for (const f of [-0.45, 0.45]) {
+      rotBox(items, ang, f * L - 0.032, f * L + 0.032, -W * 0.48, W * 0.48, 11.4, 12.1, '#64748b', '#94a3b8', '#334155', 0.3);
+    }
     rotEndPatch(items, ang, true, L + 0.001, -W * 0.42, W * 0.42, 3.2, 10.0, '#22272e');
     rotEndPatch(items, ang, false, -L - 0.001, -W * 0.42, W * 0.42, 3.2, 10.0, '#22272e');
   } else if (cargo === 'MAIL') {
@@ -3055,14 +3698,88 @@ function rotWagonItems(items, cargo, fill, ang) {
     rotSidePatch(items, ang, L * 0.45, L * 0.85, W + 0.0012, 7.0, 8.8, GLASS);
     rotEndPatch(items, ang, true, L + 0.001, -W * 0.42, W * 0.42, 3.2, 10.0, '#22272e');
     rotEndPatch(items, ang, false, -L - 0.001, -W * 0.42, W * 0.42, 3.2, 10.0, '#22272e');
-  } else if (cargo === 'OIL') {
+  } else if (isTanker) {
+    const tank = wagonTankColor(cargo, mid);
     rotBox(items, ang, -L, L, -W * 0.72, W * 0.72, 2.8, 3.6, '#2a2f36', '#3f4650');
     for (const a of [-L * 0.55, L * 0.55]) rotBox(items, ang, a - 0.012, a + 0.012, -W * 0.8, W * 0.8, 3.6, 4.6, '#2a2f36', '#3f4650');
-    rotCyl(items, ang, -L * 0.95, L * 0.95, 0, 7.2, W * 0.86, 3.4, '#d6dce4', 12);
+    rotCyl(items, ang, -L * 0.95, L * 0.95, 0, 7.2, W * 0.86, 3.4, tank, 12);
     for (const a of [-L * 0.55, L * 0.55]) rotCyl(items, ang, a - 0.006, a + 0.006, 0, 7.2, W * 0.89, 3.5, '#4b5563', 12, RAIL_RING);
+    // Top catwalk & side ladder + UN/hazard diamond placard
+    rotBox(items, ang, -L * 0.65, L * 0.65, -W * 0.24, W * 0.24, 10.55, 10.85, '#475569', '#94a3b8', '#1e293b', 0.25);
+    const sgnT = rotNearSign(ang) || 1;
+    for (const da of [-0.014, 0.014]) {
+      rotBar(items, ang, [da, sgnT * (W * 0.89), 3.6], [da, sgnT * (W * 0.89), 10.6], 0.34, '#334155');
+    }
+    for (const rz of [4.8, 6.4, 8.0, 9.6]) {
+      rotBar(items, ang, [-0.014, sgnT * (W * 0.9), rz], [0.014, sgnT * (W * 0.9), rz], 0.26, '#64748b');
+    }
+    rotPoly(items, ang, [
+      [L * 0.28, sgnT * (W * 0.88), 8.2],
+      [L * 0.36, sgnT * (W * 0.88), 7.2],
+      [L * 0.28, sgnT * (W * 0.88), 6.2],
+      [L * 0.20, sgnT * (W * 0.88), 7.2],
+    ], '#f97316', '#fef08a', 0.28);
     rotPost(items, ang, 0, 0, 0.036, 10.0, 11.6, '#9aa4b1', 8, 0.03);
     rotRailEndShape(items, ang, true, L * 0.95 + 0.002, railEll(0, 7.2, W * 0.3, 1.1, 8), '#e85d04', '#7c2d12');
     rotRailEndShape(items, ang, false, -L * 0.95 - 0.002, railEll(0, 7.2, W * 0.3, 1.1, 8), '#e85d04', '#7c2d12');
+  } else if (isContainerFlat) {
+    // Dedicated container flatcar (twin 20ft or single 40ft corrugated ISO container)
+    rotBox(items, ang, -L, L, -W, W, 2.8, 3.8, '#334155', '#475569', '#0f172a', 0.38);
+    rotSidePatch(items, ang, -L, L, W + 0.001, 3.0, 3.5, '#f59e0b');
+    if (q > 0.05) {
+      const twin = cargo === 'GOOD' || cargo === 'FOOD';
+      const cA = cargo === 'FOOD' ? '#2563eb' : (cargo === 'ELEC' ? '#0f766e' : (cargo === 'MACH' ? '#b45309' : '#c2410c'));
+      const cB = cargo === 'FOOD' ? '#0284c7' : '#1d4ed8';
+      const drawIsoBox = (a0, a1, col) => {
+        rotBox(items, ang, a0, a1, -W * 0.94, W * 0.94, 3.8, 10.4, col, shade(col, 1.1), shade(col, 0.55), 0.38);
+        const span = a1 - a0;
+        const ribs = Math.max(4, Math.round(span / 0.032));
+        for (let i = 1; i < ribs; i++) {
+          const ra = a0 + (span * i) / ribs;
+          rotSidePatch(items, ang, ra - 0.002, ra + 0.002, W * 0.94 + 0.0012, 4.1, 10.1, shade(col, 0.76));
+        }
+        rotSidePatch(items, ang, a0 + 0.005, a1 - 0.005, W * 0.94 + 0.0014, 9.7, 10.2, shade(col, 0.68));
+      };
+      if (twin) {
+        rotOrder(ang, [
+          [-L * 0.48, () => drawIsoBox(-L * 0.93, -L * 0.03, cA)],
+          [L * 0.48, () => (q > 0.45 ? drawIsoBox(L * 0.03, L * 0.93, cB) : null)],
+        ]);
+      } else {
+        drawIsoBox(-L * 0.92, L * 0.92, cA);
+      }
+    }
+  } else if (isConstructionFlat) {
+    // Dedicated construction flatbed silhouettes (BRICKS, PREFAB/CONCRETE, BOARDS/LUMBER)
+    const deck = '#52525b';
+    rotBox(items, ang, -L, L, -W, W, 2.8, 3.7, deck, '#71717a', '#18181b', 0.38);
+    if (q > 0.05) {
+      if (cargo === 'BRICKS') {
+        const slots = [-0.62, 0, 0.62].slice(0, Math.max(1, Math.ceil(q * 3)));
+        rotOrder(ang, slots.map((f) => [f * L, () => {
+          const a0 = f * L - 0.048, a1 = f * L + 0.048;
+          rotBox(items, ang, a0, a1, -W * 0.84, W * 0.84, 3.7, 4.1, '#a16207', '#ca8a04', '#713f12', 0.25);
+          rotBox(items, ang, a0 + 0.004, a1 - 0.004, -W * 0.8, W * 0.8, 4.1, 7.6, '#b45309', '#d97706', '#7c2d12', 0.32);
+          rotSidePatch(items, ang, a0 + 0.005, a1 - 0.005, W * 0.8 + 0.0012, 5.6, 5.95, '#1e293b');
+        }]));
+      } else if (cargo === 'PREFAB' || cargo === 'CONCRETE') {
+        rotBox(items, ang, -L * 0.86, L * 0.86, -W * 0.14, W * 0.14, 3.7, 9.6, '#475569', '#64748b', '#1e293b', 0.3);
+        rotBox(items, ang, -L * 0.82, L * 0.82, -W * 0.68, -W * 0.22, 3.8, 9.2, '#cbd5e1', '#e2e8f0', '#64748b', 0.34);
+        rotBox(items, ang, -L * 0.82, L * 0.82, W * 0.22, W * 0.68, 3.8, 9.2, '#cbd5e1', '#e2e8f0', '#64748b', 0.34);
+        for (const f of [-0.55, 0.55]) {
+          rotBox(items, ang, f * L - 0.004, f * L + 0.004, -W * 0.74, W * 0.74, 3.8, 9.4, '#1e293b', '#334155', '#0f172a', 0.22);
+        }
+      } else {
+        // BOARDS / LUMBER strapped timber packs
+        rotBox(items, ang, -L * 0.88, L * 0.88, -W * 0.84, W * 0.84, 3.7, 6.2, '#d4a373', '#e6be9a', '#8c5a2b', 0.35);
+        if (q > 0.45) {
+          rotBox(items, ang, -L * 0.84, L * 0.84, -W * 0.76, W * 0.76, 6.2, 8.4, '#c8925a', '#e6be9a', '#7a4d22', 0.35);
+        }
+        for (const f of [-0.62, 0, 0.62]) {
+          rotBox(items, ang, f * L - 0.004, f * L + 0.004, -W * 0.88, W * 0.88, 3.7, q > 0.45 ? 8.55 : 6.35, '#1e293b', '#334155', '#0f172a', 0.22);
+        }
+      }
+    }
   } else if (cargo === 'WOOD') {
     const deck = '#5b4636';
     rotBox(items, ang, -L, L, -W, W, 2.8, 3.7, deck, shade(deck, 1.2));
@@ -3077,9 +3794,16 @@ function rotWagonItems(items, cargo, fill, ang) {
     const r = W * 0.33, rz = 1.2;
     for (const [bf, row] of logs) {
       const b = bf * W, zc = 3.7 + rz + row * rz * 1.75;
-      rotCyl(items, ang, -L * 0.92, L * 0.92, b, zc, r, rz, c, 7, { soft: true, edge: shade(c, 0.6) });
+      rotCyl(items, ang, -L * 0.92, L * 0.92, b, zc, r, rz, c, 7, { soft: true, noSheen: true, edge: shade(c, 0.6) });
       rotRailEndShape(items, ang, true, L * 0.92 + 0.002, railEll(b, zc, r * 0.8, rz * 0.8, 7), '#d9b382', '#7a5230', 0.22);
       rotRailEndShape(items, ang, false, -L * 0.92 - 0.002, railEll(b, zc, r * 0.8, rz * 0.8, 7), '#d9b382', '#7a5230', 0.22);
+    }
+    // Dark steel binding chains over logs
+    if (n > 0) {
+      const chainTop = n > 5 ? 9.7 : (n > 3 ? 7.8 : 6.2);
+      for (const f of [-0.52, 0.52]) {
+        rotBox(items, ang, f * L - 0.004, f * L + 0.004, -W * 0.94, W * 0.94, 3.7, chainTop, '#1e293b', '#334155', '#0f172a', 0.24);
+      }
     }
     if (sgn !== 0) {
       for (const a of stakes) rotBox(items, ang, a - 0.006, a + 0.006, sgn * W - 0.006, sgn * W + 0.004, 3.7, 8.6, '#3b2f26', '#57463a');
@@ -3092,7 +3816,15 @@ function rotWagonItems(items, cargo, fill, ang) {
     for (const f of [-0.6, 0, 0.6]) rotBox(items, ang, f * L - 0.028, f * L + 0.028, -W * 0.7, W * 0.7, 3.8, 4.4, '#2a2f36', '#4b5563');
     rotOrder(ang, [-0.6, 0, 0.6].slice(0, n).map((f) => [f * L, () => {
       const a = f * L, rz = 2.4, ra = 0.044;
+      // Timber/steel cradle chocks
+      for (const da of [-0.032, 0.032]) {
+        rotBox(items, ang, a + da - 0.008, a + da + 0.008, -W * 0.74, W * 0.74, 3.8, 4.8, '#1e293b', '#334155', '#0f172a', 0.22);
+      }
       rotPrism(items, ang, rotPtAcross, -W * 0.72, W * 0.72, railEll(a, 4.2 + rz, ra, rz, 12), c, { soft: true, edge: shade(c, 0.7) });
+      // Strapping bands across coil
+      for (const bf of [-0.36, 0.36]) {
+        rotPrism(items, ang, rotPtAcross, bf * W - 0.005, bf * W + 0.005, railEll(a, 4.2 + rz, ra * 1.03, rz * 1.03, 12), '#1e293b', { soft: true, edge: '#0f172a', w: 0.2 });
+      }
       rotRailSideShape(items, ang, W * 0.72 + 0.002, railEll(a, 4.2 + rz, ra * 0.4, rz * 0.4, 10), '#2a2f36', '#11151a', 0.25);
     }]));
     for (const a of [-L * 0.95, L * 0.95]) rotBox(items, ang, a - 0.008, a + 0.008, -W * 0.9, W * 0.9, 3.8, 6.4, '#2a2f36', '#4b5563');
@@ -3101,23 +3833,41 @@ function rotWagonItems(items, cargo, fill, ang) {
     rotVanBody(items, ang, -L, L, W, 2.8, 10.2, body, '#d4cfc4', 0.9);
     rotSidePatch(items, ang, -L * 0.94, L * 0.94, W + 0.001, 4.0, 9.6, '#2a1a10');
     for (let i = 0; i < 4; i++) rotSidePatch(items, ang, -L * 0.94, L * 0.94, W + 0.0014, 4.2 + i * 1.35, 4.9 + i * 1.35, shade(body, 1.15));
-  } else if (cargo === 'GOOD') {
-    const body = '#a8501f';
+  } else if (isBoxVan) {
+    const body = (isMaglev || isMono) ? '#cbd5e1' : wagonVanColor(cargo, mid);
     rotVanBody(items, ang, -L, L, W, 2.8, 10.6, body, '#9a948a', 0.9);
-    rotSidePatch(items, ang, -L * 0.24, L * 0.24, W + 0.001, 3.4, 10.0, shade(body, 0.85));
-    rotSidePatch(items, ang, -L * 0.5, L * 0.5, W + 0.0014, 10.0, 10.3, '#3f444c');
-    rotSidePatch(items, ang, -L * 0.5, L * 0.5, W + 0.0014, 3.0, 3.3, '#3f444c');
+    for (let i = 0; i < 8; i++) {
+      const a = -L * 0.94 + i * L * 0.268;
+      rotSidePatch(items, ang, a, a + 0.005, W + 0.001, 2.9, 10.5, shade(body, 0.8));
+    }
+    rotSidePatch(items, ang, -L * 0.24, L * 0.24, W + 0.0012, 3.4, 10.0, shade(body, 0.88));
+    for (const k of [-0.12, 0.12]) {
+      rotSidePatch(items, ang, k * L - 0.003, k * L + 0.003, W + 0.0015, 3.6, 9.8, shade(body, 0.62));
+    }
+    rotSidePatch(items, ang, -L * 0.5, L * 0.5, W + 0.0016, 10.0, 10.3, '#3f444c');
+    rotSidePatch(items, ang, -L * 0.5, L * 0.5, W + 0.0016, 3.0, 3.3, '#3f444c');
   } else if (cargo === 'GRAI') {
     const body = '#d8c08a';
     rotPrism(items, ang, rotPtAcross, -W, W, railHopperSec(L, 10.6, 5.6, 2.8, 0.55), body);
+    // Vertical side-stake ribs for 16-angle parity
+    for (let i = 0; i < 6; i++) {
+      const ra = -L * 0.78 + i * L * 0.312;
+      rotSidePatch(items, ang, ra - 0.004, ra + 0.004, W + 0.0012, 5.6, 10.4, shade(body, 0.76));
+    }
+    rotSidePatch(items, ang, -L, L, W + 0.0014, 10.1, 10.6, shade(body, 1.15));
     for (const f of [-0.5, 0, 0.5]) rotBox(items, ang, f * L - 0.02, f * L + 0.02, -W * 0.45, W * 0.45, 10.6, 11.2, '#8f8063', '#b6a57f');
   } else {
     const body = cargo === 'IORE' ? '#4f5a68' : '#6b7280';
     const c = cargoColor(cargo);
     rotPrism(items, ang, rotPtAcross, -W, W, railHopperSec(L, 8.4, 5.2, 2.8, 0.6), body);
+    // Vertical side-stake ribs for 16-angle parity
+    for (let i = 0; i < 6; i++) {
+      const ra = -L * 0.78 + i * L * 0.312;
+      rotSidePatch(items, ang, ra - 0.004, ra + 0.004, W + 0.0012, 5.2, 8.2, shade(body, 0.72));
+    }
     rotSidePatch(items, ang, -L, L, W + 0.001, 7.8, 8.4, shade(body, 1.2));
     rotPoly(items, ang, [[-L * 0.93, -W * 0.86, 8.42], [L * 0.93, -W * 0.86, 8.42], [L * 0.93, W * 0.86, 8.42], [-L * 0.93, W * 0.86, 8.42]], q > 0 ? shade(c, 0.9) : '#16191e', q > 0 ? shade(c, 0.6) : '#0b0d10', 0.3);
-    if (q > 0.3) rotRailHeap(items, ang, L * 0.96, W, 8.42, (q - 0.25) * (cargo === 'IORE' ? 2.4 : 3.4), c);
+    if (q > 0.05) rotRailHeap(items, ang, L * 0.96, W, 8.42, Math.max(0.7, q * (cargo === 'IORE' ? 2.4 : 3.4)), c);
   }
 }
 
@@ -3144,13 +3894,39 @@ export function vehicleStyle() { return style; }
 export function setVehicleStyle(s) {
   style = s === 'classic' ? 'classic' : 'vector';
   try { localStorage.setItem(KEY, style); } catch { /* private mode */ }
-  carSprites.clear();
-  vehSprites.clear();
+  clearVehicleSprites();
 }
 
-/** Sprite caches, keyed by type/colour/direction/livery and source scale. */
+export const VEH_SPRITE_CACHE_MAX = 512;
+
+/** Bounded LRU sprite caches, keyed strictly by visual state and source scale. */
 const carSprites = new Map();
 const vehSprites = new Map();
+
+function disposeSprite(sp) {
+  if (!sp) return;
+  if (sp.canvas) { sp.canvas.width = 0; sp.canvas.height = 0; }
+  if (sp.low) { sp.low.width = 0; sp.low.height = 0; }
+}
+
+function lruGet(map, key) {
+  if (!map.has(key)) return undefined;
+  const v = map.get(key);
+  map.delete(key);
+  map.set(key, v);
+  return v;
+}
+
+function lruSet(map, key, val, max = VEH_SPRITE_CACHE_MAX) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, val);
+  while (map.size > max) {
+    const oldestKey = map.keys().next().value;
+    const oldest = map.get(oldestKey);
+    map.delete(oldestKey);
+    disposeSprite(oldest);
+  }
+}
 
 /** Draw a scene onto a sprite context (origin = tile centre). Returns false without Path2D. */
 export function drawVehicleScene(ctx, scene) {
@@ -3185,11 +3961,11 @@ export function vectorCarSprite(type, color, dir, angleRad) {
   const bin = angleToBin(resolveHeadingAngle(dd, hasAng ? angleRad : undefined));
   const scale = spriteScale();
   const key = `c:${t}:${c}:${bin}:${scale}`;
-  let sp = carSprites.get(key);
+  let sp = lruGet(carSprites, key);
   if (!sp) {
     const scene = carScene(t, c, dd, hasAng ? angleRad : undefined);
     sp = makeSprite(scene.w, scene.h, scene.ax, scene.ay, (ctx) => drawVehicleScene(ctx, scene), scale);
-    carSprites.set(key, sp);
+    lruSet(carSprites, key, sp, VEH_SPRITE_CACHE_MAX);
   }
   return sp;
 }
@@ -3216,16 +3992,26 @@ export function vectorVehicleSprite(part, dir, cargo, fill, info, gc, sec, angle
   const bin = angleToBin(resolveHeadingAngle(dd, hasAng ? angleRad : undefined));
   const mid = info && info.modelId ? info.modelId : '';
   const mode = info && info.roadType === 'tram' ? 'tram' : info && info.livery === 'trolley' ? 'trolley' : 'bus';
-  const key = `v:${part}:${bin}:${cargo}:${q}:${mid}:${mode}:${info && info.id !== undefined ? info.id : ''}:${gc || ''}:${info && info.colour ? info.colour : ''}:${info && info.livery ? info.livery : ''}:${info && info.metroLine ? info.metroLine : ''}:${info && info.kind ? info.kind : ''}:${sec | 0}:${style === 'vector' ? spriteScale() : 0}`;
-  let sp = vehSprites.get(key);
+  const key = `v:${part}:${bin}:${cargo}:${q}:${mid}:${mode}:${gc || ''}:${info && info.colour ? info.colour : ''}:${info && info.livery ? info.livery : ''}:${info && info.metroLine ? info.metroLine : ''}:${info && info.kind ? info.kind : ''}:${sec | 0}:${style === 'vector' ? spriteScale() : 0}`;
+  let sp = lruGet(vehSprites, key);
   if (!sp) {
     const scene = vehicleScene(part, dd, cargo, q, info, gc, sec, hasAng ? angleRad : undefined);
     if (!scene) return null;
     sp = makeSprite(scene.w, scene.h, scene.ax, scene.ay, (ctx) => drawVehicleScene(ctx, scene), spriteScale());
-    vehSprites.set(key, sp);
+    lruSet(vehSprites, key, sp, VEH_SPRITE_CACHE_MAX);
   }
   return sp;
 }
 
-/** Clear both sprite caches (tests / palette change). */
-export function clearVehicleSprites() { carSprites.clear(); vehSprites.clear(); }
+/** Clear both sprite caches and dispose backing canvases (tests / palette change). */
+export function clearVehicleSprites() {
+  for (const sp of carSprites.values()) disposeSprite(sp);
+  for (const sp of vehSprites.values()) disposeSprite(sp);
+  carSprites.clear();
+  vehSprites.clear();
+}
+
+/** Cache size inspection helper (tests / telemetry). */
+export function vehicleSpriteCacheStats() {
+  return { cars: carSprites.size, vehicles: vehSprites.size, max: VEH_SPRITE_CACHE_MAX };
+}

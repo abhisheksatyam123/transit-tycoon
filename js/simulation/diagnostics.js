@@ -4,6 +4,7 @@
  */
 import { checkTrackBits, checkTownRoads, checkDeadEnds } from './diagChecksMap.js';
 import { checkInvariants, checkVehicles, checkOrderAcceptance, checkStations, checkFinance } from './diagChecksEntities.js';
+import { checkRepublicBottlenecks } from './diagChecksRepublic.js';
 
 /** Severity order used for display. */
 export const SEVERITIES = ['error', 'warn', 'info'];
@@ -11,7 +12,7 @@ export const SEVERITIES = ['error', 'warn', 'info'];
 /**
  * Run all checks over a game.
  * @param {object} game Game instance (needs .state)
- * @returns {{id:string,severity:'error'|'warn'|'info',category:string,message:string,x?:number,y?:number,vehicleId?:number,stationId?:number,townId?:number}[]}
+ * @returns {{id:string,severity:'error'|'warn'|'info',category:string,message:string,x?:number,y?:number,vehicleId?:number,stationId?:number,townId?:number,buildingId?:number}[]}
  */
 export function runDiagnostics(game) {
   const out = [];
@@ -34,13 +35,14 @@ export function diagStages() {
     (g) => checkOrderAcceptance(g.state),
     (g) => checkStations(g.state),
     (g) => checkFinance(g.state),
+    (g) => checkRepublicBottlenecks(g.state),
   ];
 }
 
 /**
  * Issue family key for dedup: strip trailing `:*` aggregation markers.
  * For per-entity issues, group by the base type (before entity/cargo instance suffixes)
- * so same (type,town/station/vehicle) collapse.
+ * so same (type,town/station/vehicle/building) collapse.
  * @param {{id:string}} issue
  * @returns {string}
  */
@@ -62,6 +64,15 @@ export function issueFamily(issue) {
   if (id.startsWith('invariant-tile-station:')) return 'invariant-tile-station';
   if (id.startsWith('invariant-tile-depot:')) return 'invariant-tile-depot';
   if (id.startsWith('invariant-station-tile:')) return 'invariant-station-tile';
+  // Republic root-cause families
+  if (id.startsWith('republic-blackout:')) return 'republic-blackout';
+  if (id.startsWith('republic-water-dry:')) return 'republic-water-dry';
+  if (id.startsWith('republic-sewage-overflow:')) return 'republic-sewage-overflow';
+  if (id.startsWith('republic-storage-full:')) return 'republic-storage-full';
+  if (id.startsWith('republic-no-commuters:')) return 'republic-no-commuters';
+  if (id.startsWith('republic-site-stalled:')) return 'republic-site-stalled';
+  if (id.startsWith('republic-customs-congested:')) return 'republic-customs-congested';
+  if (id.startsWith('republic-research-paused:')) return 'republic-research-paused';
   // road/rail half-link, track-bit-out-of-map have coords in id but family by type
   if (id.startsWith('road-half-link')) return 'road-half-link';
   if (id.startsWith('rail-half-link')) return 'rail-half-link';
@@ -72,7 +83,7 @@ export function issueFamily(issue) {
 }
 
 /**
- * Dedup key: same type/family for the same town or station collapses into one row.
+ * Dedup key: same type/family for the same town, station, vehicle, or building collapses into one row.
  * Entity-less issues (or those with only x,y) keep their full id so distinct locations remain.
  * @param {any} issue
  * @returns {string}
@@ -82,6 +93,7 @@ export function dedupKey(issue) {
   if (issue && typeof issue.townId === 'number') return `${fam}|town:${issue.townId}`;
   if (issue && typeof issue.stationId === 'number') return `${fam}|station:${issue.stationId}`;
   if (issue && typeof issue.vehicleId === 'number') return `${fam}|vehicle:${issue.vehicleId}`;
+  if (issue && typeof issue.buildingId === 'number') return `${fam}|building:${issue.buildingId}`;
   return fam + '|' + String(issue && issue.id || '');
 }
 
@@ -110,6 +122,7 @@ export function dedupIssues(issues) {
       if (prev.vehicleId == null && typeof it.vehicleId === 'number') prev.vehicleId = it.vehicleId;
       if (prev.stationId == null && typeof it.stationId === 'number') prev.stationId = it.stationId;
       if (prev.townId == null && typeof it.townId === 'number') prev.townId = it.townId;
+      if (prev.buildingId == null && typeof it.buildingId === 'number') prev.buildingId = it.buildingId;
     }
   }
   return out;

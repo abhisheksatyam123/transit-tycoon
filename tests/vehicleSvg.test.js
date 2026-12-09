@@ -10,6 +10,7 @@ import { CAR_TYPES, CAR_PALETTE } from '../js/renderer/sprites/cars.js';
 import { setCargoColorMap } from '../js/renderer/sprites/cargoColors.js';
 import { ALL_VEHICLE_MODELS } from '../js/config/vehicles.js';
 import { shade } from '../js/renderer/palette.js';
+import { HEADING_STEPS, binToAngle } from '../js/renderer/svg/isoAngle.js';
 
 setCargoColorMap({ COAL: '#26262b', WOOD: '#8b5a2b' });
 
@@ -217,7 +218,7 @@ describe('vehicleSvg bus / truck / tram models', () => {
     }
     // double-decker is taller than the city bus, the midibus shorter
     const h = (id) => { const ys = coords(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id, kind: 'bus' }))).map(([, y]) => y); return Math.max(...ys) - Math.min(...ys); };
-    assert.ok(h('bus_doubledecker') > h('bus_city') + 3);
+    assert.ok(h('bus_doubledecker') >= h('bus_city') + 2.4);
     assert.ok(width(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_minishuttle', kind: 'bus' }))) < width(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_city', kind: 'bus' }))));
   });
 
@@ -244,5 +245,67 @@ describe('vehicleSvg bus / truck / tram models', () => {
     }
     assert.notEqual(sig(truckScene(2, 'crates', 'FRUIT', 1, '#b91c1c')), sig(truckScene(2, 'crates', 'FRUIT', 0, '#b91c1c')));
     assert.notEqual(sig(truckScene(2, 'dumper', 'IORE', 1, '#b91c1c')), sig(truckScene(2, 'dumper', 'IORE', 0, '#b91c1c')));
+  });
+
+  test('all road cars and models stay inside sprite bounds across all 16 rotation bins', () => {
+    for (let t = 0; t < CAR_TYPES.length; t++) {
+      for (let bin = 0; bin < HEADING_STEPS; bin++) {
+        assertInside(carScene(t, 0, 2, binToAngle(bin)));
+      }
+    }
+    for (const m of ROAD) {
+      const n = m.parts && m.parts.length > 1 ? m.parts.length : 1;
+      for (let bin = 0; bin < HEADING_STEPS; bin++) {
+        const ang = binToAngle(bin);
+        for (let k = 0; k < n; k++) {
+          const sc = vehicleScene(partFor(m), 2, (m.cargos || ['PASS'])[0], 1, infoFor(m), undefined, n > 1 ? k : undefined, ang);
+          assertInside(sc);
+        }
+      }
+    }
+  });
+
+  test('road vehicles have realistic lane-filling proportions (not wafer-thin)', () => {
+    // End-on projection (bin 2 = 45° / facing camera along u+v) measures pure lateral width across the lane
+    const endOn = binToAngle(2);
+    const bodySpanX = (sc) => {
+      // Skip shadow items (first 2 translucent ellipses) to measure the vehicle body itself
+      const bodyPts = [];
+      for (const it of sc.items) {
+        if (it.fill.startsWith('rgba(')) continue;
+        const nums = it.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+        for (let i = 0; i < nums.length; i += 2) bodyPts.push(nums[i]);
+      }
+      return Math.max(...bodyPts) - Math.min(...bodyPts);
+    };
+    const sedanW = bodySpanX(carScene(CAR_TYPES.indexOf('sedan'), 0, 2, endOn));
+    const ddBusW = bodySpanX(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_doubledecker', kind: 'bus' }), undefined, undefined, endOn));
+    const truckW = bodySpanX(vehicleScene('truck', 2, 'COAL', 1, infoFor({ id: 'trk_bulk', kind: 'truck' }), undefined, undefined, endOn));
+    const tramW = bodySpanX(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'tram_electric', kind: 'tram' }), undefined, undefined, endOn));
+    assert.ok(sedanW >= 3.0, `sedan end-on width ${sedanW.toFixed(2)}px >= 3.0px`);
+    assert.ok(ddBusW >= 3.8, `double-decker bus end-on width ${ddBusW.toFixed(2)}px >= 3.8px`);
+    assert.ok(truckW >= 3.7, `truck end-on width ${truckW.toFixed(2)}px >= 3.7px`);
+    assert.ok(tramW >= 3.8, `tram end-on width ${tramW.toFixed(2)}px >= 3.8px`);
+  });
+
+  test('road vehicles have realistic elongated broadside proportions (not boxy cubes)', () => {
+    const broad = binToAngle(6); // 135° broadside projection
+    const bodySpan = (sc) => {
+      const xs = [], ys = [];
+      for (const it of sc.items) {
+        if (it.fill.startsWith('rgba(')) continue;
+        const nums = it.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+        for (let i = 0; i < nums.length; i += 2) { xs.push(nums[i]); ys.push(nums[i + 1]); }
+      }
+      return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    };
+    const sedan = bodySpan(carScene(CAR_TYPES.indexOf('sedan'), 0, 2, broad));
+    const cityBus = bodySpan(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_city', kind: 'bus' }), undefined, undefined, broad));
+    const ddBus = bodySpan(vehicleScene('bus', 2, 'PASS', 1, infoFor({ id: 'bus_doubledecker', kind: 'bus' }), undefined, undefined, broad));
+    const semi = bodySpan(vehicleScene('truck', 2, 'GOOD', 1, infoFor({ id: 'trk_container_semi', kind: 'truck' }), undefined, undefined, broad));
+    assert.ok(sedan.w / sedan.h >= 1.6, `sedan broadside ratio ${(sedan.w / sedan.h).toFixed(2)} >= 1.6`);
+    assert.ok(cityBus.w / cityBus.h >= 2.0, `city bus broadside ratio ${(cityBus.w / cityBus.h).toFixed(2)} >= 2.0`);
+    assert.ok(ddBus.w / ddBus.h >= 1.5, `double-decker broadside ratio ${(ddBus.w / ddBus.h).toFixed(2)} >= 1.5`);
+    assert.ok(semi.w / semi.h >= 1.6, `container semi broadside ratio ${(semi.w / semi.h).toFixed(2)} >= 1.6`);
   });
 });

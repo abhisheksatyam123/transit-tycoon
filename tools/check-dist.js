@@ -22,7 +22,6 @@ const requiredFiles = [
   'js/main.js',
   'js/saveWorker.js',
   'js/simWorker.js',
-  'js/simThreadWorker.js',
   'css/main.css',
   'css/windows.css',
   'assets/opengfx/manifest.json',

@@ -42,11 +42,6 @@ export function runningCost(state, amount) {
   return applyCostPercent(state, 'vehicleCostPercent', inflateCost(state, COST_INDEX.running, amount));
 }
 
-/** Inflated property upkeep amount. */
-export function upkeepCost(state, amount) {
-  return inflateCost(state, COST_INDEX.property, amount);
-}
-
 /**
  * Effective max loan (gap #52). OpenLoco scales maxLoan with inflation
  * (CompanyManager.cpp:1191 ChangeLoan.cpp getInflationAdjustedCost(size,0,8)); TT keeps

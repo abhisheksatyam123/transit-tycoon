@@ -10,7 +10,8 @@ import { HELI_PAD_TYPES } from './airportGround.js';
 import { earn, noteRevenueKind, revenueKindOfModel } from './economy.js';
 import { calculateDeliveredCargoPayment } from './loco/economy.js';
 import { recordDelivery } from './loco/company.js';
-import { companyOf, ownerMismatch, RIVAL_OWNED } from './owner.js';
+import { companyOf, ownerMismatch, RIVAL_OWNED, isHumanOwner } from './owner.js';
+import * as fuelMod from './fuel.js';
 import { CARGO_BY_ID } from '../config/cargos.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { findStation, findDepot, findIndustry, nearestTown } from './state.js';
@@ -21,6 +22,7 @@ import { deliverToIndustry } from './industries.js';
 import { clampCargoAgeOnPickup } from './loco/station.js';
 import { recordTownDelivery } from './townGrowth.js';
 import { onStationSupplyDelivery } from './supplyFreightBridge.js';
+import { isCustomsStation, settleVehicleExport, settleVehicleImport } from './customs.js';
 import { vehicleModel } from './vehicles.js';
 import { notify } from './news.js';
 import { noteContractDelivery } from './contracts.js';
@@ -267,6 +269,15 @@ function inPlatform(v, fn) {
       dests[k] = keep;
     }
   }
+  const feeder = load.feeder || 0;
+  let feederOut = 0;
+  if (feeder && outside > 0 && total > 0) {
+    const feederInside = Math.round((feeder * inside) / total);
+    feederOut = feeder - feederInside;
+    if (feederInside) load.feeder = feederInside;
+    else delete load.feeder;
+  }
+  const from = load.fromStationId;
   load.amount = inside;
   v.capacity = platCapacity(v);
   try { return fn(); } finally {
@@ -279,6 +290,11 @@ function inPlatform(v, fn) {
       for (const k of Object.keys(outDests)) if (outDests[k] > 0) cur[k] = (cur[k] || 0) + outDests[k];
       if (!Object.keys(cur).length) delete load.dests; // keep the lazy invariant: no dests when nothing is destined
     }
+    if (feederOut) {
+      load.feeder = (load.feeder || 0) + feederOut;
+      if (!load.feeder) delete load.feeder;
+    }
+    if (load.amount > 0 && !load.fromStationId) load.fromStationId = from;
   }
 }
 
@@ -311,7 +327,8 @@ function unloadSlice(ctx, v, st) {
   const mode = unloadMode(effectiveOrder(v));
   if (mode === 'none' || !load.amount || !v.cargoId) return 0;
   if (load.dests) return unloadDist(ctx, v, st, mode);
-  const accepted = !!st.accepts[v.cargoId] && load.fromStationId !== st.id;
+  const customsExport = isRepublicCustomsStation(ctx.state, st) && v.cargoId !== 'PASS' && load.fromStationId !== st.id;
+  const accepted = (!!st.accepts[v.cargoId] || customsExport) && load.fromStationId !== st.id;
   if (mode === 'normal' || mode === 'all') {
     if (accepted) return deliverLoad(ctx, v, st);
     if (mode === 'normal') return 0;
@@ -393,7 +410,8 @@ function unloadDist(ctx, v, st, mode) {
   const nxt = vehicleNextStop(v);
   const nxtId = nxt === st.id ? null : nxt;
   const hereKey = String(st.id);
-  const accepted = !!st.accepts[cargo] && load.fromStationId !== st.id;
+  const customsExport = isRepublicCustomsStation(state, st) && cargo !== 'PASS' && load.fromStationId !== st.id;
+  const accepted = (!!st.accepts[cargo] || customsExport) && load.fromStationId !== st.id;
   const dropAll = mode === 'transfer' || mode === 'all';
   let income = 0;
   if (accepted && (mode === 'normal' || mode === 'all')) {
@@ -476,13 +494,88 @@ export function transitDays(state, load) {
  * The credit is virtual: it goes into the vehicle's profit and the packet's feeder share, never into company cash.
  * @returns {number} credit (integer money)
  */
+/**
+ * True when domestic station-to-station deliveries must not print external cash
+ * (Republic / Realistic Mode, or explicit noDomesticCashPrint / domesticZeroPay setting).
+ */
+export function domesticCashPrintDisabled(state) {
+  return (
+    getSetting(state, 'republicMode') === true ||
+    getSetting(state, 'noDomesticCashPrint') === true ||
+    getSetting(state, 'domesticZeroPay') === true
+  );
+}
+
+/**
+ * True when unloading `v` at `st` is a domestic delivery whose OpenTTD cash payout is suppressed.
+ * In Republic / Realistic Mode, physical cargo transfer, stats, ratings and supply-chain credits
+ * still run, while external cash is only earned on freight unloaded at a Customs/export station.
+ */
+/**
+ * True when `st` is a Customs station in Republic Mode (physical vehicle border import/export).
+ */
+function isAdjacentToCustomsHouse(state, st) {
+  const buildings = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
+  const stTiles = Array.isArray(st && st.tiles) && st.tiles.length > 0
+    ? st.tiles
+    : (st && typeof st.x === 'number' && typeof st.y === 'number' ? [{ x: st.x, y: st.y }] : []);
+  if (stTiles.length === 0) return false;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.stage !== 3 || b.buildingId !== 'customs_house') continue;
+    const ox = typeof b.originX === 'number' ? b.originX : (typeof b.x === 'number' ? b.x : null);
+    const oy = typeof b.originY === 'number' ? b.originY : (typeof b.y === 'number' ? b.y : null);
+    if (ox === null || oy === null) continue;
+    const w = typeof b.w === 'number' && b.w > 0 ? b.w : 3;
+    const h = typeof b.h === 'number' && b.h > 0 ? b.h : 2;
+    const maxX = ox + w - 1;
+    const maxY = oy + h - 1;
+    for (let k = 0; k < stTiles.length; k++) {
+      const t = stTiles[k];
+      if (!t || typeof t.x !== 'number' || typeof t.y !== 'number') continue;
+      const dx = t.x < ox ? ox - t.x : (t.x > maxX ? t.x - maxX : 0);
+      const dy = t.y < oy ? oy - t.y : (t.y > maxY ? t.y - maxY : 0);
+      if (dx + dy <= 1) return true;
+    }
+  }
+  return false;
+}
+
+function isDomesticConsumerAtCustomsEdge(state, v, st) {
+  if (!state || !v || !st) return false;
+  if (st.isCustoms === true || st.customs === true) return false;
+  if (!st.accepts || !st.accepts[v.cargoId]) return false;
+  return !isAdjacentToCustomsHouse(state, st);
+}
+
+function isRepublicCustomsStation(state, st) {
+  if (!state || !st) return false;
+  if (getSetting(state, 'republicMode') !== true) return false;
+  return st.isCustoms === true || st.customs === true || isCustomsStation(state, st);
+}
+
+function domesticCashSuppressed(state, v, st) {
+  if (!domesticCashPrintDisabled(state)) return false;
+  if (!st) return true;
+  if (
+    v &&
+    v.cargoId !== 'PASS' &&
+    !isDomesticConsumerAtCustomsEdge(state, v, st) &&
+    (st.isCustoms === true || st.customs === true || isCustomsStation(state, st))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function transferCredit(state, v, st, amount, feederOfAmount) {
+  if (domesticCashSuppressed(state, v, st)) return 0;
   const share = getSetting(state, 'feederPaymentShare');
   const load = v.load;
   const dist = paymentDistance(load.sourceX, load.sourceY, st.x, st.y);
   const days = transitDays(state, load);
   const income = calculateDeliveredCargoPayment(state, v.cargoId, amount, dist, days);
-  return Math.round(((income - feederOfAmount) * share) / 100);
+  return Math.max(0, Math.round(((income - feederOfAmount) * share) / 100));
 }
 
 /** Pay for and deliver the vehicle's cargo to an accepting station (the original unload path). */
@@ -491,13 +584,56 @@ function deliverLoad(ctx, v, st) {
   const load = v.load;
   const dist = paymentDistance(load.sourceX, load.sourceY, st.x, st.y);
   const days = transitDays(state, load);
-  let pay = calculateDeliveredCargoPayment(state, v.cargoId, load.amount, dist, days);
   const payee = companyOf(state, v);
-  const mult = subsidyMultiplier(state, v.cargoId, load.sourceX, load.sourceY, st, ctx, payee);
-  if (mult !== 1) pay = Math.round(pay * mult);
-  if (v.cargoId !== 'PASS') {
-    const eventFreightMul = getCityEventMultipliers(state).freightPayoutMul;
-    if (eventFreightMul !== 1) pay = Math.round(pay * eventFreightMul);
+  if (
+    isRepublicCustomsStation(state, st) &&
+    !isDomesticConsumerAtCustomsEdge(state, v, st) &&
+    v.cargoId !== 'PASS' &&
+    isHumanOwner(state, v.ownerId ?? null)
+  ) {
+    const exp = settleVehicleExport(state, v.cargoId, load.amount, st, v.ownerId ?? null);
+    if (exp.reason === 'bay full') return 0;
+    if (exp.ok && exp.units > 0) {
+      const exportedQty = exp.units;
+      const totalPay = (exp.local || 0) + (exp.hard || 0);
+      recordDelivery(payee, v.cargoId, exportedQty, dist);
+      if (getSetting(state, 'townGrowthModel') === 'ottd') st.lastUnload = state.tick;
+      if (st.ownerId != null) st.delivered = 1;
+      // Exported freight leaves the republic; do not duplicate into nearby domestic warehouses/industries.
+      noteFirstDelivery(ctx, state, st, v.cargoId, null);
+      noteContractDelivery(ctx, v.cargoId, exportedQty, st, v.ownerId);
+      const heldFeeder = load.feeder || 0;
+      const feeder = heldFeeder && exportedQty < load.amount ? Math.round((heldFeeder * exportedQty) / load.amount) : heldFeeder;
+      load.amount -= exportedQty;
+      if (heldFeeder) {
+        load.feeder = heldFeeder - feeder;
+        if (!load.feeder) delete load.feeder;
+      }
+      if (load.amount <= 0) { load.amount = 0; load.fromStationId = null; delete load.feeder; }
+      v._customsExportedCargo = v.cargoId;
+      if (totalPay > 0) {
+        noteRevenueKind(payee, revenueKindOfModel(vehicleModel(v)), totalPay);
+        v.profitThisYear += totalPay - feeder;
+        const payload = { amount: totalPay, x: st.x, y: st.y, vehicleId: v.id, cargoId: v.cargoId, units: exportedQty };
+        if (exp.hard > 0) payload.hardAmount = exp.hard;
+        if (exp.local > 0 && exp.hard > 0) payload.localAmount = exp.local;
+        ctx.emit('income', payload);
+      } else if (feeder) {
+        v.profitThisYear -= feeder;
+      }
+      return totalPay;
+    }
+  }
+  const suppressCash = domesticCashSuppressed(state, v, st);
+  let pay = 0;
+  if (!suppressCash) {
+    pay = calculateDeliveredCargoPayment(state, v.cargoId, load.amount, dist, days);
+    const mult = subsidyMultiplier(state, v.cargoId, load.sourceX, load.sourceY, st, ctx, payee);
+    if (mult !== 1) pay = Math.round(pay * mult);
+    if (v.cargoId !== 'PASS') {
+      const eventFreightMul = getCityEventMultipliers(state).freightPayoutMul;
+      if (eventFreightMul !== 1) pay = Math.round(pay * eventFreightMul);
+    }
   }
   recordDelivery(payee, v.cargoId, load.amount, dist);
   if (getSetting(state, 'townGrowthModel') === 'ottd') st.lastUnload = state.tick; // OTTD time_since_unload (tt: no write)
@@ -520,12 +656,15 @@ function deliverLoad(ctx, v, st) {
     if (payee === state.company) noteRevenueKind(payee, revenueKindOfModel(vehicleModel(v)), pay);
     v.profitThisYear += pay - feeder;
     ctx.emit('income', { amount: pay, x: st.x, y: st.y, vehicleId: v.id, cargoId: v.cargoId, units: amount });
+  } else if (feeder) {
+    v.profitThisYear -= feeder;
   }
   return pay;
 }
 
 /** Hand delivered cargo to an accepting industry or the nearest town. */
 function creditDelivery(state, st, cargoId, amount) {
+  let acceptingInd = null;
   const seen = new Set();
   for (const p of catchmentTiles(state, st)) {
     const b = state.map.tiles[p.y * state.map.width + p.x].building;
@@ -534,10 +673,12 @@ function creditDelivery(state, st, cargoId, amount) {
     const ind = findIndustry(state, b.industryId);
     if (ind && INDUSTRY_BY_ID[ind.typeId].accepts.includes(cargoId)) {
       deliverToIndustry(ind, cargoId, amount);
-      return ind;
+      acceptingInd = ind;
+      break;
     }
   }
   if (state.cityBuildings && state.cityBuildings.length) onStationSupplyDelivery(state, st, cargoId, amount);
+  if (acceptingInd) return acceptingInd;
   const town = nearestTown(state, st.x, st.y);
   if (town) recordTownDelivery(town, cargoId, amount, state);
   return null;
@@ -723,7 +864,31 @@ function loadSlice(ctx, v, st, cyc) {
   const room = v.capacity - v.load.amount;
   if (room <= 0) return 0;
   clampCargoAgeOnPickup(st, v.cargoId, pickupAgeType(v));
-  if (waitingAmount(st, v.cargoId) <= 0) return 0;
+  if (waitingAmount(st, v.cargoId) <= 0) {
+    if (
+      isRepublicCustomsStation(state, st) &&
+      v.cargoId !== 'PASS' &&
+      isHumanOwner(state, v.ownerId ?? null) &&
+      v._customsExportedCargo !== v.cargoId
+    ) {
+      const allowance = cyc ? Math.min(room, cyc.limit) : room;
+      if (allowance <= 0) return 0;
+      const imp = settleVehicleImport(state, v.cargoId, allowance, st, v.ownerId ?? null);
+      if (!imp.ok || !(imp.units > 0)) return 0;
+      if (cyc && imp.units >= allowance) cyc.filled = true;
+      recordCarrier(st, v.cargoId, model ? model.speed : 0, v.age || 0);
+      const l = v.load;
+      const total = l.amount + imp.units;
+      const nowTick = typeof state.tick === 'number' ? state.tick : 0;
+      l.sourceX = Math.round((l.sourceX * l.amount + st.x * imp.units) / total);
+      l.sourceY = Math.round((l.sourceY * l.amount + st.y * imp.units) / total);
+      l.sinceTick = Math.round((l.sinceTick * l.amount + nowTick * imp.units) / total);
+      l.amount = total;
+      l.fromStationId = st.id;
+      return imp.units;
+    }
+    return 0;
+  }
   // cargodist: only parcels whose next hop is the vehicle's next stop (or with no route known)
   const cd = cdApplies(state, v.cargoId);
   if (!cd && getSetting(state, 'improvedLoad') && outrankedAtStation(state, v, st)) { // an earlier arrival is loading this cargo
@@ -771,6 +936,8 @@ export function arriveAtStation(ctx, v, st, intermediate = false) {
   else delete v.intermediate;
   updatePlatFit(state, v, st); // platformLength setting: wagons that fit the platform (absent when all fit)
   if (getSetting(state, 'serviceAtHelipad') && onHelipad(state, v)) servicePerformed(state, v); // order.serviceathelipad
+  if (typeof fuelMod.refuelVehicleNearTile === 'function') fuelMod.refuelVehicleNearTile(state, v, st.x, st.y);
+  if (v._customsExportedCargo !== undefined) delete v._customsExportedCargo;
   if (gradualLoadingOn(state)) v.unloadPending = true; // gradual loading: unloaded in cycles by loadingTick
   else unload(ctx, v, st);
   v.loadingTicks = loadingTicksFor(state, v, st, LOAD_TICKS); // station_length_loading_penalty (off = LOAD_TICKS)
@@ -811,7 +978,7 @@ function recordArrival(ctx, v, order) {
   // estimate-only leg: no timetabled travel, so no lateness or legacy lateDays booking (OpenTTD :554)
   if (!(order.travelDays > 0 || v.autofill)) return;
   if (latenessOn) {
-    bookLateness(v, actualTicks - scheduled * TICKS_PER_DAY, v.orders);
+    bookLateness(v, actualTicks - scheduled * TICKS_PER_DAY, v.orders, timetableLatenessConditionalOn(state));
     return;
   }
   const late = actual - scheduled;
@@ -853,6 +1020,7 @@ export function loadingTick(ctx, v) {
     if (gradualLoadingOn(state)) cyc = loadCargoCycle(ctx, v, st);
     else loadCargo(ctx, v, st);
   }
+  if (typeof fuelMod.refuelVehicleNearTile === 'function') fuelMod.refuelVehicleNearTile(state, v, st.x, st.y);
   // gradual loading: keep cycling while a part filled its allowance or improved load holds it back
   if ((unl && unl.filled) || (cyc && (cyc.filled || cyc.held))) {
     v.loadingTicks = gradualCycleWait(state, v, st);
@@ -885,6 +1053,7 @@ export function loadingTick(ctx, v) {
       return false;
     }
   }
+  if (v._customsExportedCargo !== undefined) delete v._customsExportedCargo;
   if (v.platFit !== undefined) delete v.platFit;
   if (!v.intermediate) recordDeparture(ctx, v, order); // timetable and order advance belong to the order's own stop
   noteDepartureLeg(state, v); // cargodist link graph (no-op when the setting is off)
@@ -1042,6 +1211,8 @@ export function normaliseOrders(state, v, orders, kindOf) {
     if (unload !== 'normal') entry.unload = unload;
     if (o.waitDays > 0) entry.waitDays = o.waitDays;
     if (o.travelDays > 0) entry.travelDays = o.travelDays;
+    if (o.estWaitDays > 0) entry.estWaitDays = o.estWaitDays;
+    if (o.estTravelDays > 0) entry.estTravelDays = o.estTravelDays;
     // station auto-refit (opt-in stationAutoRefit): a stopping order that loads; absent = off
     if (o.refitAuto !== undefined && o.refitAuto !== false) {
       if (o.refitAuto !== true) return { ok: false, error: 'refitAuto must be true or false' };

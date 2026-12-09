@@ -46,6 +46,7 @@ function makeMockCtx(width = 800, height = 600) {
     rects,
     arcs,
     gradients,
+    globalCompositeOperation: 'source-over',
     fillStyle: '',
     strokeStyle: '',
     lineWidth: 1,
@@ -63,7 +64,7 @@ function makeMockCtx(width = 800, height = 600) {
     createLinearGradient(x0, y0, x1, y1) { return makeGradient('createLinearGradient', [x0, y0, x1, y1]); },
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return makeGradient('createRadialGradient', [x0, y0, r0, x1, y1, r1]); },
     fillRect(x, y, w, h) {
-      rects.push({ x, y, w, h, fillStyle: this.fillStyle });
+      rects.push({ x, y, w, h, fillStyle: this.fillStyle, gco: this.globalCompositeOperation });
       fills.push(this.fillStyle);
       ops.push(['fillRect', x, y, w, h]);
     },
@@ -313,11 +314,33 @@ describe('atmosphere renderer: drawAtmosphereOverlay & toggles', () => {
     const headlightCones = ctx.fills.filter((f) => f.includes('255, 242, 184'));
     expect(headlightCones.length).toBe(0);
 
-    // Screen-space cool indigo night tint scaled by darkness * 0.36
+    // Screen-space cool indigo night tint scaled by darkness * 0.36 via multiply
     const indigoRects = ctx.rects.filter((r) => r.fillStyle.includes('14, 22, 58'));
     expect(indigoRects.length).toBe(1);
     expect(indigoRects[0].w).toBe(800);
     expect(indigoRects[0].h).toBe(600);
+    expect(indigoRects[0].gco).toBe('multiply');
+  });
+
+  test('dawn and dusk tints use clean golden-ivory / golden-amber soft-light with no pink/magenta cast', () => {
+    for (const { tick, expectedRgb } of [
+      { tick: 445, expectedRgb: [255, 206, 124] }, // dawn (~06:15)
+      { tick: 215, expectedRgb: [248, 178, 72] },  // dusk (~18:45)
+    ]) {
+      const game = makeMockGame({ tick, seed: 1, month: 6 });
+      const ctx = makeMockCtx(800, 600);
+      drawAtmosphereOverlay(ctx, game, null, { x0: 0, y0: 0, x1: 11, y1: 11 }, { width: 800, height: 600, dayNight: true, weather: false });
+
+      const warmRect = ctx.rects.find((r) => r.gco === 'soft-light');
+      expect(Boolean(warmRect)).toBe(true);
+      const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)/.exec(warmRect.fillStyle);
+      expect(Boolean(m)).toBe(true);
+      const [r, g, b, a] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+      expect([r, g, b]).toEqual(expectedRgb);
+      expect(r).toBeGreaterThan(g);
+      expect(g).toBeGreaterThan(b);
+      expect(a).toBeLessThanOrEqual(0.15);
+    }
   });
 
   test('rain draws deterministic diagonal rain streaks', () => {

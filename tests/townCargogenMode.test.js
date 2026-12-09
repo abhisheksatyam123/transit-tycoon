@@ -66,8 +66,8 @@ describe('bitcount formula and calibration', () => {
     expect(countBits(0xffffffff)).toBe(32);
     expect(countBits(0x80000001)).toBe(2);
     expect(bitcountMask(bitcountRateFor(6))).toBe(0xf); // genmax 4
-    expect(BITCOUNT_PASS_RATE).toEqual([0, 25, 65, 137, 233]);
-    expect(BITCOUNT_MAIL_RATE).toEqual([0, 1, 9, 25, 41]);
+    expect(BITCOUNT_PASS_RATE).toEqual([0, 25, 65, 137, 233, 255]);
+    expect(BITCOUNT_MAIL_RATE).toEqual([0, 1, 9, 25, 41, 73]);
   });
 
   test('amount is CountBits(r & mask), integer, and never above genmax', () => {

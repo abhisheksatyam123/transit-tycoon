@@ -25,6 +25,17 @@ const ZONES = [
   { id: null, key: 'clear', label: 'Clear', title: 'Clear zone (C cycles)', cls: 'tab-zone-clear' },
 ];
 
+const UTILITY_LINK_KINDS = [
+  { id: 'power_line', label: 'Power Line', title: 'Power line corridor (X cycles)' },
+  { id: 'water_pipe', label: 'Water Pipe', title: 'Water pipe corridor (X cycles)' },
+  { id: 'heating_pipe', label: 'Heating Pipe', title: 'District heating pipe corridor (X cycles)' },
+];
+
+const CONDUIT_KINDS = [
+  { id: 'conveyor', label: 'Conveyor', title: 'Bulk conveyor belt (X cycles)' },
+  { id: 'pipeline', label: 'Pipeline', title: 'Fluid pipeline (X cycles)' },
+];
+
 /**
  * Fallback human-readable label from a camelCase tool id (e.g. 'busStop' -> 'Bus Stop').
  * @param {string} id
@@ -649,6 +660,146 @@ export function createToolActionBar(viewportEl, app) {
     el.appendChild(optGrp);
   }
 
+  function setToolKind(tool, kindId) {
+    if (typeof tool.setKind === 'function') tool.setKind(kindId);
+    else if (typeof tool.setOption === 'function') tool.setOption('kind', kindId);
+    else tool.kind = kindId;
+  }
+
+  function setToolRemoveMode(tool, next) {
+    if (typeof tool.setRemoveMode === 'function') tool.setRemoveMode(next);
+    else if (typeof tool.setOption === 'function') tool.setOption('removeMode', next);
+    else tool.removeMode = next;
+  }
+
+  function renderUtilityLink(tool) {
+    const opts = typeof tool.getOptions === 'function' ? (tool.getOptions() || {}) : {};
+    const kind = tool.kind || opts.kind || 'power_line';
+    const removeMode = Boolean(tool.removeMode ?? opts.removeMode);
+
+    const badge = document.createElement('span');
+    badge.className = 'tab-badge tab-badge-utility';
+    badge.textContent = 'Utility Corridor';
+    el.appendChild(badge);
+    el.appendChild(makeSep());
+
+    const kindSeg = makeGroup('Utility type', 'tab-seg');
+    for (const k of UTILITY_LINK_KINDS) {
+      kindSeg.appendChild(makeBtn(k.label, {
+        cls: 'tab-seg-btn',
+        title: k.title,
+        active: kind === k.id,
+        action: `utility:${k.id}`,
+        onClick: () => {
+          setToolKind(tool, k.id);
+          update();
+        },
+      }));
+    }
+    el.appendChild(kindSeg);
+    el.appendChild(makeSep());
+
+    const modeSeg = makeGroup('Mode', 'tab-seg');
+    modeSeg.appendChild(makeBtn('Build', {
+      cls: 'tab-seg-btn',
+      title: 'Build utility corridor (R toggles remove)',
+      active: !removeMode,
+      action: 'utility:mode:build',
+      onClick: () => {
+        setToolRemoveMode(tool, false);
+        update();
+      },
+    }));
+    modeSeg.appendChild(makeBtn('Remove (R)', {
+      cls: 'tab-seg-btn',
+      title: 'Remove utility corridor (R toggles)',
+      active: removeMode,
+      action: 'utility:mode:remove',
+      onClick: () => {
+        setToolRemoveMode(tool, true);
+        update();
+      },
+    }));
+    el.appendChild(modeSeg);
+    el.appendChild(makeSep());
+
+    const actionsGrp = makeGroup('Actions', 'tab-actions');
+    actionsGrp.appendChild(makeBtn('Done (Esc)', {
+      cls: 'tab-done-btn',
+      title: 'Return to Inspect / Query tool (Esc)',
+      action: 'done',
+      onClick: () => {
+        app.setTool?.('query');
+        update();
+      },
+    }));
+    el.appendChild(actionsGrp);
+  }
+
+  function renderConduit(tool) {
+    const opts = typeof tool.getOptions === 'function' ? (tool.getOptions() || {}) : {};
+    const kind = tool.kind || opts.kind || 'conveyor';
+    const removeMode = Boolean(tool.removeMode ?? opts.removeMode);
+
+    const badge = document.createElement('span');
+    badge.className = 'tab-badge tab-badge-conduit';
+    badge.textContent = 'Factory Conduit';
+    el.appendChild(badge);
+    el.appendChild(makeSep());
+
+    const kindSeg = makeGroup('Conduit type', 'tab-seg');
+    for (const k of CONDUIT_KINDS) {
+      kindSeg.appendChild(makeBtn(k.label, {
+        cls: 'tab-seg-btn',
+        title: k.title,
+        active: kind === k.id,
+        action: `conduit:${k.id}`,
+        onClick: () => {
+          setToolKind(tool, k.id);
+          update();
+        },
+      }));
+    }
+    el.appendChild(kindSeg);
+    el.appendChild(makeSep());
+
+    const modeSeg = makeGroup('Mode', 'tab-seg');
+    modeSeg.appendChild(makeBtn('Build', {
+      cls: 'tab-seg-btn',
+      title: 'Build factory conduit (R toggles remove)',
+      active: !removeMode,
+      action: 'conduit:mode:build',
+      onClick: () => {
+        setToolRemoveMode(tool, false);
+        update();
+      },
+    }));
+    modeSeg.appendChild(makeBtn('Remove (R)', {
+      cls: 'tab-seg-btn',
+      title: 'Remove factory conduit (R toggles)',
+      active: removeMode,
+      action: 'conduit:mode:remove',
+      onClick: () => {
+        setToolRemoveMode(tool, true);
+        update();
+      },
+    }));
+    el.appendChild(modeSeg);
+    el.appendChild(makeSep());
+
+    const actionsGrp = makeGroup('Actions', 'tab-actions');
+    actionsGrp.appendChild(makeBtn('Done (Esc)', {
+      cls: 'tab-done-btn',
+      title: 'Return to Inspect / Query tool (Esc)',
+      action: 'done',
+      onClick: () => {
+        app.setTool?.('query');
+        update();
+      },
+    }));
+    el.appendChild(actionsGrp);
+  }
+
   function renderGenericTool(tool, undoCount) {
     const badge = document.createElement('span');
     badge.className = 'tab-badge';
@@ -844,6 +995,32 @@ export function createToolActionBar(viewportEl, app) {
       el.hidden = false;
       clearChildren(el);
       renderRailStation(tool, opts);
+      return;
+    }
+
+    if (tool.id === 'utility_link') {
+      const opts = typeof tool.getOptions === 'function' ? (tool.getOptions() || {}) : {};
+      const kind = tool.kind || opts.kind || 'power_line';
+      const removeMode = Boolean(tool.removeMode ?? opts.removeMode);
+      const sig = `utility_link:${kind}|${removeMode ? 1 : 0}`;
+      if (sig === lastSig) return;
+      lastSig = sig;
+      el.hidden = false;
+      clearChildren(el);
+      renderUtilityLink(tool);
+      return;
+    }
+
+    if (tool.id === 'conduit') {
+      const opts = typeof tool.getOptions === 'function' ? (tool.getOptions() || {}) : {};
+      const kind = tool.kind || opts.kind || 'conveyor';
+      const removeMode = Boolean(tool.removeMode ?? opts.removeMode);
+      const sig = `conduit:${kind}|${removeMode ? 1 : 0}`;
+      if (sig === lastSig) return;
+      lastSig = sig;
+      el.hidden = false;
+      clearChildren(el);
+      renderConduit(tool);
       return;
     }
 

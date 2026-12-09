@@ -29,12 +29,63 @@ export function gradeSepSprite(roadMask, railMask, cls = 3, roadArt = null, artK
   return cache.get(`g:${roadMask}:${railMask}:${cls}:${artKey}`, () => makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 16 + SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + 16, (ctx) => {
     // railway at ground level, same drawing as the plain rail sprite
     drawRails(ctx, railMask, true, false, true);
+    // soft cast shadow across the ground-level track beneath the road span
+    ctx.save();
+    ctx.strokeStyle = 'rgba(12, 18, 28, 0.30)';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const bit of BITS) {
+      if (!(roadMask & bit)) continue;
+      const [eu, ev] = EDGE[bit];
+      const [ex, ey] = P(eu, ev, 0);
+      ctx.moveTo(0, 1.2);
+      ctx.lineTo(ex, ey + 1.2);
+    }
+    ctx.stroke();
+    ctx.restore();
     // road deck: same surface as an ordinary road, raised DECK px with parapets (V_SEP)
     if (roadArt) { roadArt(ctx); return; } // SVG road art: flat deck (no lift) so it joins neighbouring street tiles
+    // subtle abutment shoulder / end-post anchors at road entry/exit edges
+    ctx.save();
+    for (const bit of BITS) {
+      if (!(roadMask & bit)) continue;
+      const [eu, ev] = EDGE[bit];
+      const [ex, ey] = P(eu, ev, 0);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(ex - 2.4, ey - DECK, 4.8, DECK + 1.2);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(ex - 2.4, ey - DECK, 4.8, 1.1);
+    }
+    ctx.restore();
+    // shaded girder soffit and side-fascia rim beneath the lifted road deck
     ctx.save();
     ctx.translate(0, -DECK);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 15.5;
+    ctx.beginPath();
+    for (const bit of BITS) {
+      if (!(roadMask & bit)) continue;
+      const [eu, ev] = EDGE[bit];
+      const [ex, ey] = P(eu, ev, 0);
+      ctx.moveTo(0, 2.4);
+      ctx.lineTo(ex, ey + 2.4);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 15.8;
+    ctx.beginPath();
+    for (const bit of BITS) {
+      if (!(roadMask & bit)) continue;
+      const [eu, ev] = EDGE[bit];
+      const [ex, ey] = P(eu, ev, 0);
+      ctx.moveTo(0, 1.2);
+      ctx.lineTo(ex, ey + 1.2);
+    }
+    ctx.stroke();
     drawRoad(ctx, roadMask, true, cls, V_SEP);
     ctx.restore();
-    // no posts/fences: the deck sits on its parapets, the rail runs straight through beneath it
+    void quad;
   }));
 }

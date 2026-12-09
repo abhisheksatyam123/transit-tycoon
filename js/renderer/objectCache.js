@@ -21,7 +21,8 @@ const MAX_PIXELS = 48 * 1500 * 1100;
 /** Per-frame build budget (ms). The first build of a frame always runs. */
 const BUILD_BUDGET_MS = 10;
 /** Padding (world px) around a chunk's tile diamonds for tall sprites and wide art. */
-const PAD_X = 48, PAD_TOP = 200, PAD_BOTTOM = 24;
+export const PAD_TOP = 340;
+const PAD_X = 48, PAD_BOTTOM = 24;
 /** Re-hash chunk signatures every N frames (cheap insurance for changes that bypass invalidate()). */
 const SIG_EVERY = 32;
 /** Tiles south/east of a vehicle whose objects are redrawn over it (tall sprites reach ~3 tiles). */

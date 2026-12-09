@@ -18,6 +18,7 @@ function townGame() {
     const t = s.map.tiles[y * s.map.width + x];
     t.height = 1; t.rail = 0; t.road = 0; t.building = null; t.owner = null; t.terrain = 'grass';
   }
+  s.editor = true;
   s.company.money = 5_000_000;
   s.towns = [
     { id: 900, name: 'Testville', x: 30, y: 24, population: 100, houses: [], passengersLastMonth: 0,

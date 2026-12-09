@@ -17,6 +17,7 @@
  *    version's cargo rating).
  */
 import { waitingAmount, takeWaiting, recomputeAcceptance } from '../stations.js';
+import { applyBridgedAcceptance } from '../supplyFreightBridge.js';
 import { stationRatingFixed } from '../cheatFlags.js';
 import { notify } from '../news.js';
 import { CARGO_BY_ID } from '../../config/cargos.js';
@@ -191,6 +192,9 @@ export function updateCargo(game, st) {
 export function tickStation(game, st) {
   const before = st.accepts || {};
   recomputeAcceptance(game.state, st);
+  if (game.state && Array.isArray(game.state.cityBuildings) && game.state.cityBuildings.length > 0) {
+    applyBridgedAcceptance(game.state, st);
+  }
   alertCargoAcceptanceChange(game, st, before);
 }
 

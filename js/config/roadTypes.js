@@ -7,7 +7,7 @@
  * Tiles without `roadLanes` fall back to a visual default (highway 4, avenue classes 6/6/4, else 2).
  */
 
-/** Lane width in tile units (one tile = 1.0). */
+/** Nominal half-lane width in tile units (one tile = 1.0; full drivable lane ~0.130 tiles). */
 export const LANE_W = 0.065;
 export const MIN_ROAD_LANES = 1;
 export const MAX_ROAD_LANES = 6;
@@ -68,14 +68,21 @@ export function visualLanes(t) {
 }
 
 /**
- * Carriageway half width (tile units) for a lane count: 1 lane 0.105, 2 0.17, 4 0.30, 6 0.43
- * (a 6-lane paved road still fits kerb + sidewalk inside the tile: 0.43 + 0.034 kerb + sidewalk <= 0.5).
+ * Carriageway half width table (tile units) indexed by lane count (1..6), keeping drivable lane width
+ * consistent (~0.130 tiles/lane) while accounting for centre markings / medians and keeping 6-lane paved
+ * roads within <= 0.50 total half-width (0.440 + 0.034 kerb = 0.474, sidewalk capped at 0.50).
+ */
+const CARRIAGE_HALF = Object.freeze([0, 0.095, 0.150, 0.215, 0.296, 0.368, 0.440]);
+
+/**
+ * Carriageway half width (tile units) for a lane count:
+ * 1: 0.095, 2: 0.150, 3: 0.215, 4: 0.296, 5: 0.368, 6: 0.440.
  * @param {number} lanes
  * @returns {number}
  */
 export function carriageHalfWidth(lanes) {
   const l = Math.max(MIN_ROAD_LANES, Math.min(MAX_ROAD_LANES, lanes | 0 || 2));
-  return 0.04 + LANE_W * l;
+  return CARRIAGE_HALF[l];
 }
 
 /** True when a road tile carries town sidewalks/kerbs & arterial medians (town roads, avenues, boulevards). */

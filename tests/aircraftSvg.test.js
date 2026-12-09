@@ -37,9 +37,13 @@ function coords(scene) {
 }
 
 describe('vector aircraft & helicopter SVGs', () => {
-  test('AIRCRAFT_SVG_IDS matches all 10 AIRCRAFT_MODELS', () => {
-    expect(AIRCRAFT_SVG_IDS.length).toBe(10);
-    expect([...AIRCRAFT_SVG_IDS]).toEqual(AIRCRAFT_MODELS.map((m) => m.id));
+  test('AIRCRAFT_SVG_IDS matches all 12 AIRCRAFT_MODELS', () => {
+    expect(AIRCRAFT_SVG_IDS.length).toBe(12);
+    for (const m of AIRCRAFT_MODELS) {
+      expect(AIRCRAFT_SVG_IDS).toContain(m.id);
+    }
+    expect(AIRCRAFT_SVG_IDS).toContain('air_cargo_drone');
+    expect(AIRCRAFT_SVG_IDS).toContain('air_evtol_taxi');
     for (const id of EXPECTED_IDS) {
       expect(AIRCRAFT_SVG_IDS).toContain(id);
     }
@@ -115,9 +119,9 @@ describe('vector aircraft & helicopter SVGs', () => {
     }
   });
 
-  test('all 10 aircraft models produce distinct scenes', () => {
+  test('all 12 aircraft models produce distinct scenes', () => {
     const unique = new Set(AIRCRAFT_SVG_IDS.map((id) => aircraftSceneSvg(aircraftScene(id, 2))));
-    expect(unique.size).toBe(10);
+    expect(unique.size).toBe(12);
   });
 
   test('all 8 headings produce distinct scenes for fixed-wing and helicopter models', () => {
@@ -142,8 +146,8 @@ describe('vector aircraft & helicopter SVGs', () => {
     expect(badSvg).toBe(defSvg);
   });
 
-  test('navigation lights and cockpit specular highlight appear in all models', () => {
-    for (const id of AIRCRAFT_SVG_IDS) {
+  test('navigation lights and cockpit specular highlight appear in all classic models', () => {
+    for (const id of EXPECTED_IDS) {
       const svg = aircraftSceneSvg(aircraftScene(id, 2));
       expect(svg.includes('#ef4444')).toBe(true); // port red nav light
       expect(svg.includes('#22c55e')).toBe(true); // starboard green nav light

@@ -27,6 +27,7 @@ const BRASS_CAP = '#e0a12b';
 
 const LANTERN_HALO_RGB = [245, 212, 162]; // #f5d4a2
 const GROUND_SPILL_RGB = [224, 161, 43];  // #e0a12b
+const ASPHALT_CORE_RGB = [255, 232, 180]; // warm-white inner asphalt pool
 
 function clamp01(v) {
   const n = Number(v);
@@ -108,10 +109,29 @@ function resolveSurfaceH(heights, tile, px, py, kind) {
   return Number.isFinite(th) ? th : 0;
 }
 
+function hasAdjacentUrbanTile(map, x, y) {
+  const W = map.width | 0;
+  const H = map.height | 0;
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (let i = 0; i < dirs.length; i++) {
+    const nx = x + dirs[i][0];
+    const ny = y + dirs[i][1];
+    if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+    const nb = map.tiles[ny * W + nx];
+    if (!nb) continue;
+    if (nb.station) return true;
+    const b = nb.building;
+    if (b && (b.type === 'city' || b.type === 'house' || b.type === 'station')) return true;
+  }
+  return false;
+}
+
 function computeLampGeometry(placement, foot) {
   const postH = placement.bridge
     ? BRIDGE_POST_HEIGHT
-    : (placement.kind === 'rail' ? RAIL_POST_HEIGHT : ROAD_POST_HEIGHT);
+    : (placement.urban
+      ? ROAD_POST_HEIGHT * 0.9
+      : (placement.kind === 'rail' ? RAIL_POST_HEIGHT : ROAD_POST_HEIGHT));
   const topX = foot.x;
   const topY = foot.y - postH;
 
@@ -155,11 +175,13 @@ function computeLampGeometry(placement, foot) {
   };
 }
 
-function lanternGlobeColor(emissiveStrength) {
+export function lanternGlobeColor(emissiveStrength) {
   const t = clamp01(emissiveStrength);
-  const r = Math.round(245 + (255 - 245) * t);
-  const g = Math.round(212 + (231 - 212) * t);
-  const b = Math.round(162 + (184 - 162) * t);
+  if (t <= 0.08) return 'rgb(206, 216, 224)';
+  const w = (t - 0.08) / 0.92;
+  const r = Math.round(206 + (255 - 206) * w);
+  const g = Math.round(216 + (231 - 216) * w);
+  const b = Math.round(224 + (184 - 224) * w);
   return `rgb(${r}, ${g}, ${b})`;
 }
 
@@ -182,7 +204,20 @@ export function resolveParallelPolePlacement(map, x, y) {
   if (isBlockedTerrainOrStructure(tile)) return null;
 
   const cand = resolvePoleCandidate(tile);
-  if (!cand) return null;
+  if (!cand) {
+    if (tile.road && !tile.rail && !tile.overBridge && !isBridgeDeckTile(tile) && isPavedRoad(tile)) {
+      if (((x + y) & 1) === 0 && hasAdjacentUrbanTile(map, x, y)) {
+        const axis = (tile.road & 5) ? 'y' : 'x';
+        const side = 1;
+        const dirX = axis === 'x' ? 0 : side;
+        const dirY = axis === 'x' ? side : 0;
+        const px = axis === 'x' ? x : x + side * SHOULDER_OFFSET;
+        const py = axis === 'x' ? y + side * SHOULDER_OFFSET : y;
+        return { x, y, px, py, side, kind: 'road', dirX, dirY, urban: true };
+      }
+    }
+    return null;
+  }
   const { kind, axis } = cand;
 
   const dx = axis === 'y' ? 1 : 0;
@@ -214,8 +249,18 @@ export function resolveParallelPolePlacement(map, x, y) {
     return placement;
   }
 
-  // Skip isolated single roads/tracks
-  if (!hasNeg && !hasPos) return null;
+  // Urban single-tile streetlamp fallback on paved roads adjacent to city/house/station tiles
+  if (!hasNeg && !hasPos) {
+    if (kind === 'road' && !isBridgeDeckTile(tile) && ((x + y) & 1) === 0 && hasAdjacentUrbanTile(map, x, y)) {
+      const side = 1;
+      const dirX = axis === 'x' ? 0 : side;
+      const dirY = axis === 'x' ? side : 0;
+      const px = axis === 'x' ? x : x + side * SHOULDER_OFFSET;
+      const py = axis === 'x' ? y + side * SHOULDER_OFFSET : y;
+      return { x, y, px, py, side, kind: 'road', dirX, dirY, urban: true };
+    }
+    return null;
+  }
 
   /** @type {-1|1} */
   const side = hasPos ? -1 : 1;
@@ -273,7 +318,7 @@ export function drawParallelLightPole(ctx, tile, map, x, y, sx, sy, heights, emi
     }
     ctx.fill();
 
-    // 2. Cast-iron charcoal post & plinth
+    // 2. Cast-iron charcoal post, plinth & stepped plinth collar
     ctx.lineCap = 'round';
     ctx.strokeStyle = IRON_CHARCOAL;
     ctx.lineWidth = 3.0;
@@ -282,6 +327,15 @@ export function drawParallelLightPole(ctx, tile, map, x, y, sx, sy, heights, emi
     ctx.lineTo(foot.x, foot.y - 2.4);
     ctx.stroke();
 
+    // Stepped cast-iron plinth collar at foot.y - 2.4
+    ctx.strokeStyle = IRON_RIM;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(foot.x - 1.8, foot.y - 2.4);
+    ctx.lineTo(foot.x + 1.8, foot.y - 2.4);
+    ctx.stroke();
+
+    ctx.strokeStyle = IRON_CHARCOAL;
     ctx.lineWidth = 1.9;
     ctx.beginPath();
     ctx.moveTo(foot.x, foot.y - 1.5);
@@ -311,13 +365,20 @@ export function drawParallelLightPole(ctx, tile, map, x, y, sx, sy, heights, emi
       }
       ctx.stroke();
 
-      // 5. Timetable brass cap
+      // 5. Timetable brass cap + 0.8px finial tip
       ctx.fillStyle = BRASS_CAP;
       ctx.beginPath();
       ctx.arc(arm.lampX, arm.lampY - 1.3, 2.05, Math.PI, 0);
       ctx.fill();
 
-      // 6. Cream lantern globe shifting brighter toward #ffe7b8 as emissiveStrength rises
+      ctx.strokeStyle = BRASS_CAP;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(arm.lampX, arm.lampY - 3.2);
+      ctx.lineTo(arm.lampX, arm.lampY - 4.4);
+      ctx.stroke();
+
+      // 6. Frosted daytime globe warming smoothly toward #ffe7b8 as emissiveStrength rises
       ctx.fillStyle = lanternGlobeColor(e);
       ctx.beginPath();
       ctx.arc(arm.lampX, arm.lampY, 1.8, 0, Math.PI * 2);
@@ -361,7 +422,7 @@ export function drawParallelLightPole(ctx, tile, map, x, y, sx, sy, heights, emi
  * @param {(ctx:CanvasRenderingContext2D,cx:number,cy:number,radius:number,rgb:number[],alpha:number)=>boolean} drawRadialLightPoolFn
  * @returns {number} number of radial light pools emitted
  */
-export function drawParallelLightPolePools(ctx, map, heights, range, emissiveStrength, drawRadialLightPoolFn) {
+export function drawParallelLightPolePools(ctx, map, heights, range, emissiveStrength, drawRadialLightPoolFn, opts = null) {
   const strength = clamp01(emissiveStrength);
   if (!ctx || !map || !Array.isArray(map.tiles) || strength <= 0.05 || typeof drawRadialLightPoolFn !== 'function') {
     return 0;
@@ -382,8 +443,9 @@ export function drawParallelLightPolePools(ctx, map, heights, range, emissiveStr
   const y0 = Math.max(0, Math.floor(Number.isFinite(ry0) ? ry0 : 0) - pad);
   const y1 = Math.min(H - 1, Math.ceil(Number.isFinite(ry1) ? ry1 : H - 1) + pad);
 
-  const haloAlpha = clamp01(strength * 0.28);
-  const spillAlpha = clamp01(strength * 0.16);
+  const haloAlpha = clamp01(strength * 0.36);
+  const spillAlpha = clamp01(strength * 0.28);
+  const coreAlpha = clamp01(strength * 0.16);
   let poolsDrawn = 0;
 
   for (let y = y0; y <= y1; y++) {
@@ -399,12 +461,28 @@ export function drawParallelLightPolePools(ctx, map, heights, range, emissiveStr
       const { arms } = computeLampGeometry(placement, foot);
 
       for (const arm of arms) {
-        if (drawRadialLightPoolFn(ctx, arm.lampX, arm.lampY, 10, LANTERN_HALO_RGB, haloAlpha)) {
+        const spillX = foot.x + (arm.lampX - foot.x) * 0.65;
+        const spillY = foot.y + 1.5;
+        if (drawRadialLightPoolFn(ctx, arm.lampX, arm.lampY, 11.5, LANTERN_HALO_RGB, haloAlpha)) {
           poolsDrawn++;
         }
-        if (drawRadialLightPoolFn(ctx, (foot.x + arm.lampX) * 0.5, foot.y + 1, 17, GROUND_SPILL_RGB, spillAlpha)) {
+        if (drawRadialLightPoolFn(ctx, spillX, spillY, 22, GROUND_SPILL_RGB, spillAlpha)) {
           poolsDrawn++;
         }
+        if (strength > 0.2 && drawRadialLightPoolFn(ctx, spillX, spillY, 9, ASPHALT_CORE_RGB, coreAlpha)) {
+          poolsDrawn++;
+        }
+      }
+      if (opts && opts.rain && strength > 0.25 && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+        const streakAlpha = clamp01(strength * 0.22);
+        ctx.save();
+        ctx.strokeStyle = `rgba(${GROUND_SPILL_RGB[0]}, ${GROUND_SPILL_RGB[1]}, ${GROUND_SPILL_RGB[2]}, ${streakAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(foot.x, foot.y + 1);
+        ctx.lineTo(foot.x, foot.y + 10);
+        ctx.stroke();
+        ctx.restore();
       }
     }
   }

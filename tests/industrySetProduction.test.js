@@ -3,7 +3,7 @@ import { setIndustryProduction } from '../js/simulation/loco/industry.js';
 import { setCheatFlag, cheatFlag } from '../js/simulation/cheats.js';
 import { Game } from '../js/simulation/game.js';
 
-function ctxWith(){ return { state: { industries: [{ id: 1, typeId: 'coal', dailyProductionTarget: [10,20], dailyProduction: [10,20] }] } }; }
+function ctxWith(){ return { state: { editor: true, industries: [{ id: 1, typeId: 'coal', dailyProductionTarget: [10,20], dailyProduction: [10,20] }] } }; }
 
 describe('setIndustryProduction', () => {
   test('sets targets and immediate', () => {

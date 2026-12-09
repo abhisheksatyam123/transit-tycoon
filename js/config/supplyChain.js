@@ -4,10 +4,14 @@
  */
 
 /**
- * Ordered catalog of supply-chain resources across 3 tiers:
+ * Ordered catalog of core supply-chain resources across 3 tiers:
  *   Tier 1: Raw extracted / farmed materials
  *   Tier 2: Refined & intermediate industrial goods
  *   Tier 3: Finished consumer & commercial goods
+ *
+ * Preserves the exact 14 core resource IDs and order expected by classic freight-bridge
+ * and supply-chain tests; Wave 3 secondary materials live in `SECONDARY_SUPPLY_RESOURCES`
+ * and are merged into `ALL_SUPPLY_RESOURCES` and `SUPPLY_RESOURCE_BY_ID`.
  */
 export const SUPPLY_RESOURCES = [
   // Tier 1 — Raw Materials
@@ -38,8 +42,45 @@ export const SUPPLY_RESOURCES = [
   { id: 'fuel', name: 'Fuel', tier: 1, category: 'utility', unitValue: 80, unit: 'kl', color: '#f59e0b' },
 ];
 
-/** Lookup map from resource id to resource spec object. */
-export const SUPPLY_RESOURCE_BY_ID = Object.fromEntries(SUPPLY_RESOURCES.map((r) => [r.id, r]));
+/**
+ * Wave 3 Track C — Expanded W&R:SR secondary construction, petrochemical, and consumer materials.
+ * Kept in a dedicated array so `SUPPLY_RESOURCES` keeps its exact 14-entry contract while
+ * `ALL_SUPPLY_RESOURCES` and `SUPPLY_RESOURCE_BY_ID` expose all 24 resources to the simulation.
+ */
+export const SECONDARY_SUPPLY_RESOURCES = [
+  // Tier 1 — Raw Materials
+  { id: 'gravel', name: 'Gravel', tier: 1, category: 'raw', unitValue: 22, unit: 't', color: '#78716c', icon: '🪨', storageClass: 'aggregate' },
+  { id: 'wood', name: 'Wood', tier: 1, category: 'raw', unitValue: 28, unit: 't', color: '#92400e', icon: '🪵', storageClass: 'open' },
+  { id: 'crude_oil', name: 'Crude Oil', tier: 1, category: 'raw', unitValue: 55, unit: 'kl', color: '#1c1917', icon: '🛢️', storageClass: 'liquid' },
+
+  // Tier 2 — Construction & Chemical Intermediates
+  { id: 'boards', name: 'Boards', tier: 2, category: 'refined', unitValue: 68, unit: 't', color: '#b45309', icon: '🪵', storageClass: 'open' },
+  { id: 'bricks', name: 'Bricks', tier: 2, category: 'refined', unitValue: 75, unit: 't', color: '#b91c1c', icon: '🧱', storageClass: 'open' },
+  { id: 'cement', name: 'Cement', tier: 2, category: 'refined', unitValue: 105, unit: 't', color: '#9ca3af', icon: '🏗️', storageClass: 'silo' },
+  { id: 'bitumen', name: 'Bitumen', tier: 2, category: 'refined', unitValue: 90, unit: 'kl', color: '#27272a', icon: '⚫', storageClass: 'liquid' },
+  { id: 'asphalt', name: 'Asphalt', tier: 2, category: 'refined', unitValue: 125, unit: 't', color: '#3f3f46', icon: '🛣️', storageClass: 'aggregate' },
+  { id: 'chemicals', name: 'Chemicals', tier: 2, category: 'refined', unitValue: 210, unit: 'kl', color: '#10b981', icon: '🧪', storageClass: 'liquid' },
+
+  // Tier 3 — Finished Consumer Goods & Age VI Robotics
+  { id: 'clothes', name: 'Clothes', tier: 3, category: 'finished', unitValue: 320, unit: 'u', color: '#ec4899', icon: '👕', storageClass: 'covered' },
+  { id: 'robotics', name: 'Robotics Units', tier: 3, category: 'finished', unitValue: 920, unit: 'u', color: '#06b6d4', storageClass: 'covered' },
+];
+
+/** Complete ordered catalog of core + Wave 3 secondary supply-chain resources (24 entries). */
+export const ALL_SUPPLY_RESOURCES = [
+  ...SUPPLY_RESOURCES,
+  ...SECONDARY_SUPPLY_RESOURCES,
+];
+
+/** Lookup map from secondary resource id to resource spec object. */
+export const SECONDARY_SUPPLY_RESOURCE_BY_ID = Object.fromEntries(
+  SECONDARY_SUPPLY_RESOURCES.map((r) => [r.id, r]),
+);
+
+/** Lookup map from any resource id (core or secondary) to resource spec object. */
+export const SUPPLY_RESOURCE_BY_ID = Object.fromEntries(
+  ALL_SUPPLY_RESOURCES.map((r) => [r.id, r]),
+);
 
 /**
  * Production recipes keyed by `buildingId`.
@@ -81,8 +122,23 @@ export const BUILDING_RECIPES = {
   // classic OIL -> GOOD cargo chain, so no city building ticks this recipe yet; it is the target the
   // R5 industry bridge (and the city fuel refinery) will feed. Fuel itself is trucked to a fuel depot.
   refinery: { tier: 2, sector: 'factory', inputs: {}, outputs: { fuel: 4 } },
-  // The city fuel refinery: coal-to-liquid, the only bulk energy resource the chain carries today.
-  fuel_refinery: { tier: 2, sector: 'factory', inputs: { coal: 3 }, outputs: { fuel: 4 } },
+  // The city fuel refinery: coal-to-liquid, also yielding bitumen co-product for asphalt paving.
+  fuel_refinery: { tier: 2, sector: 'factory', inputs: { coal: 3 }, outputs: { fuel: 4, bitumen: 2 } },
+
+  // Wave 3 Track C — Expanded W&R:SR Secondary Material Chains
+  gravel_quarry: { tier: 1, sector: 'mining', inputs: {}, outputs: { gravel: 6 } },
+  logging_camp: { tier: 1, sector: 'mining', inputs: {}, outputs: { wood: 4 } },
+  heating_plant: { tier: 1, sector: 'utility', inputs: { coal: 1 }, outputs: {} },
+  oil_pumpjack: { tier: 1, sector: 'mining', inputs: {}, outputs: { crude_oil: 5 } },
+  sawmill_plant: { tier: 2, sector: 'factory', inputs: { wood: 4 }, outputs: { boards: 4 } },
+  brickworks: { tier: 2, sector: 'factory', inputs: { coal: 2 }, outputs: { bricks: 5 } },
+  cement_mill: { tier: 2, sector: 'factory', inputs: { gravel: 4, coal: 2 }, outputs: { cement: 4 } },
+  asphalt_plant: { tier: 2, sector: 'factory', inputs: { gravel: 4, bitumen: 2 }, outputs: { asphalt: 4 } },
+  chemical_plant: { tier: 2, sector: 'factory', inputs: { crude_oil: 3, wood: 2 }, outputs: { chemicals: 3 } },
+  fabric_clothes_factory: { tier: 3, sector: 'factory', inputs: { crops: 3, chemicals: 2 }, outputs: { clothes: 3 }, exportValue: 960 },
+
+  // Wave 11 Track 11B — Age VI Robotics Economy
+  robotics_factory: { tier: 3, sector: 'factory', inputs: { steel: 2, aluminum: 2, electronics: 2 }, outputs: { robotics: 2 }, exportValue: 2600 },
 };
 
 /**

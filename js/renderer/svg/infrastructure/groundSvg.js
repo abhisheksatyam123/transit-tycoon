@@ -73,7 +73,7 @@ export const GROUND_COLORS = {
   // low-contrast so a large open patch has gentle variation instead of light/dark facets.
   rock: { base: '#9c8a62', alt: '#838357', scrub: '#78813f', tuft: '#746442', tuftLit: '#b7a37a', flower: null, light: 0.6, tone: 1.25 },
   // snow is nearly white: keep its relief almost flat so no triangle facets show on big snowfields
-  snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.3, tone: 0.6 },
+  snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.55, tone: 0.6 },
 };
 
 /**
@@ -83,7 +83,7 @@ export const GROUND_COLORS = {
 export const WATER = {
   // slightly greener shallows so the shore sits with the warm meadow instead of reading cyan
   deep: '#2f6fa8', shallow: '#4587ac', shallow2: '#5092b3',
-  foam: 'rgba(240,249,252,0.76)', foamGlow: 'rgba(214,238,248,0.17)',
+  foam: 'rgba(240,249,252,0.32)', foamGlow: 'rgba(214,238,248,0.12)',
 };
 
 /** Value-noise amplitude on the meadow (fraction of brightness, +-). */
@@ -91,7 +91,151 @@ export const TONE = 0.022;
 /** Lambert strength per level of slope (sun from the north-west). */
 export const LIGHT_K = 0.055;
 /** Brightness clamp: slopes stay gentle, never hard light/dark bands. */
-const LIGHT_MIN = 0.94, LIGHT_MAX = 1.055;
+const LIGHT_MIN = 0.90, LIGHT_MAX = 1.095;
+
+/** Temperate winter snow tint target (#dbe7f0) and discrete season blend tiers (0 | 0.45 | 0.85). */
+export const WINTER_SNOW_HEX = '#dbe7f0';
+export const WINTER_FROST_HEX = '#d8e4dc';
+export const TUNDRA_OUTER_HEX = '#7b845c';
+export const TUNDRA_INNER_HEX = '#a8b8b6';
+const WINTER_SNOW_RGB = [0xdb, 0xe7, 0xf0];
+const WINTER_FROST_RGB = [0xd8, 0xe4, 0xdc];
+const TUNDRA_OUTER_RGB = [0x7b, 0x84, 0x5c];
+const TUNDRA_INNER_RGB = [0xa8, 0xb8, 0xb6];
+const AUTUMN_GRASS_RGB = [0x9b, 0xa4, 0x48];
+const SPRING_GRASS_RGB = [0x82, 0xb8, 0x4a];
+const VALID_SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
+let winterBlend = 0;
+let currentSeason = 'summer';
+const winterListeners = new Set();
+const seasonListeners = new Set();
+
+/** Normalize a season string to 'spring' | 'summer' | 'autumn' | 'winter'. */
+export function normalizeSeason(s) {
+  return typeof s === 'string' && VALID_SEASONS.has(s) ? s : 'summer';
+}
+
+/**
+ * Compute discrete temperate season ('spring' | 'summer' | 'autumn' | 'winter') from game state.
+ * @param {any} state
+ * @returns {'spring'|'summer'|'autumn'|'winter'}
+ */
+export function computeSeason(state) {
+  const s = state && state.state ? state.state : state;
+  if (!s || typeof s !== 'object') return 'summer';
+  const climate = s.climate || (s.mapgen && s.mapgen.climate) || null;
+  if (climate === 'tropic' || climate === 'toyland') return 'summer';
+  if (s.activeCityEvent && s.activeCityEvent.id === 'heavy_blizzard') return 'winter';
+  let m = 0;
+  if (s.month !== undefined && s.month !== null) {
+    m = Math.floor(Number(s.month));
+  } else if (s.date && s.date.month !== undefined && s.date.month !== null) {
+    const dm = Math.floor(Number(s.date.month));
+    m = dm === 12 ? 12 : (dm >= 0 && dm <= 11 ? dm + 1 : dm);
+  } else if (typeof s.season === 'string') {
+    return normalizeSeason(s.season);
+  }
+  if (m === 3 || m === 4 || m === 5) return 'spring';
+  if (m === 6 || m === 7 || m === 8) return 'summer';
+  if (m === 9 || m === 10 || m === 11) return 'autumn';
+  if (m === 12 || m === 1 || m === 2) return 'winter';
+  return 'summer';
+}
+
+/** Current active season ('spring' | 'summer' | 'autumn' | 'winter'). */
+export function getSeason() { return currentSeason; }
+
+/** Subscribe to season transitions (for chunk cache invalidation). */
+export function onSeasonChange(fn) {
+  seasonListeners.add(fn);
+  return () => seasonListeners.delete(fn);
+}
+
+/** Update the active season; notifies listeners only on transition. */
+export function setSeason(s) {
+  const next = normalizeSeason(s);
+  if (next === currentSeason) return false;
+  currentSeason = next;
+  resetGroundVertexCache();
+  for (const fn of seasonListeners) fn(currentSeason);
+  return true;
+}
+
+/** Snap any numeric blend to one of the 3 discrete tiers: 0, 0.45, or 0.85. */
+export function normalizeWinterBlend(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (n >= 0.65) return 0.85;
+  if (n >= 0.2) return 0.45;
+  return 0;
+}
+
+/**
+ * Compute discrete temperate winter snow ground tint tier (`0 | 0.45 | 0.85`) from
+ * `state.month` (1..12) / `state.date.month` (0..11 or 12) and `state.activeCityEvent?.id === 'heavy_blizzard'`.
+ * @param {any} state
+ * @returns {0 | 0.45 | 0.85}
+ */
+export function computeWinterBlend(state) {
+  const s = state && state.state ? state.state : state;
+  if (!s || typeof s !== 'object') return 0;
+  const climate = s.climate || (s.mapgen && s.mapgen.climate) || null;
+  if (climate === 'tropic' || climate === 'toyland') return 0;
+  if (s.activeCityEvent && s.activeCityEvent.id === 'heavy_blizzard') return 0.85;
+  let m = 0;
+  if (s.month !== undefined && s.month !== null) {
+    m = Math.floor(Number(s.month));
+  } else if (s.date && s.date.month !== undefined && s.date.month !== null) {
+    const dm = Math.floor(Number(s.date.month));
+    m = dm === 12 ? 12 : (dm >= 0 && dm <= 11 ? dm + 1 : dm);
+  }
+  if (m === 12 || m === 1 || m === 2) return 0.45;
+  return 0;
+}
+
+/** Current discrete temperate winter snow blend (`0 | 0.45 | 0.85`). */
+export function getWinterBlend() { return winterBlend; }
+
+/** Subscribe to discrete winter blend tier transitions (for chunk cache invalidation). */
+export function onWinterBlendChange(fn) {
+  winterListeners.add(fn);
+  return () => winterListeners.delete(fn);
+}
+
+/** Update the active discrete winter blend tier; notifies listeners only on tier transition. */
+export function setWinterBlend(v) {
+  const next = normalizeWinterBlend(v);
+  if (next === winterBlend) return false;
+  winterBlend = next;
+  resetGroundVertexCache();
+  for (const fn of winterListeners) fn(winterBlend);
+  return true;
+}
+
+/**
+ * Apply seasonal grass harmony (spring +8% toward #82b84a, autumn +12% toward #9ba448) and
+ * noise-modulated winter frost pocket blending toward `#dbe7f0` for `grass`, `forest`, and `rock`.
+ */
+export function blendWinterRgb(rgb, kind, blend = winterBlend, noise = 0.5, season = currentSeason, elev = 0) {
+  let out = rgb;
+  const s = normalizeSeason(season);
+  if (kind === 'grass') {
+    if (s === 'autumn') out = mixRgb(out, AUTUMN_GRASS_RGB, 0.12);
+    else if (s === 'spring') out = mixRgb(out, SPRING_GRASS_RGB, 0.08);
+  }
+  const b = normalizeWinterBlend(blend);
+  if (b <= 0 || (kind !== 'grass' && kind !== 'forest' && kind !== 'rock')) return out;
+  const n = Number.isFinite(noise) ? noise : 0.5;
+  const elevFactor = Number.isFinite(elev) ? Math.max(0, Math.min(1, elev / 4)) : 0;
+  // Temperate winter grass: frosty hilltops vs warmer dormant valleys
+  if (kind === 'grass' && b === 0.45) {
+    const frostWeight = Math.max(0, Math.min(1, n * 0.65 + elevFactor * 0.45));
+    const frostAlpha = 0.22 + frostWeight * 0.16; // 0.22..0.38
+    return mixRgb(out, WINTER_FROST_RGB, frostAlpha);
+  }
+  const eff = Math.max(0, Math.min(0.92, b * (0.65 + 0.7 * n + elevFactor * 0.28)));
+  return mixRgb(out, WINTER_SNOW_RGB, eff);
+}
 
 /* --------------------------------------------------------------- colour maths */
 
@@ -168,12 +312,21 @@ export function cornerSlope(hAt, vx, vy) {
  * @returns {[number, number]}
  */
 export function softSlope(hAt, vx, vy) {
-  const blur = (x, y) => {
+  const blur5 = (x, y) => {
     let sum = 0;
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) sum += hAt(x + dx, y + dy);
     return sum / 25;
   };
-  return [(blur(vx + 2, vy) - blur(vx - 2, vy)) / 2, (blur(vx, vy + 2) - blur(vx, vy - 2)) / 2];
+  const blur3 = (x, y) => {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += hAt(x + dx, y + dy);
+    return sum / 9;
+  };
+  const s5x = (blur5(vx + 2, vy) - blur5(vx - 2, vy)) / 2;
+  const s5y = (blur5(vx, vy + 2) - blur5(vx, vy - 2)) / 2;
+  const s3x = (blur3(vx + 1, vy) - blur3(vx - 1, vy));
+  const s3y = (blur3(vx, vy + 1) - blur3(vx, vy - 1));
+  return [s5x * 0.65 + s3x * 0.35, s5y * 0.65 + s3y * 0.35];
 }
 
 /**
@@ -186,7 +339,7 @@ export function softSlope(hAt, vx, vy) {
  */
 export function slopeOfHeights(hs, vx, vy) {
   const d = hs.data, cw = hs.cw, xMax = hs.W, yMax = hs.H;
-  const blur = (x, y) => {
+  const blur5 = (x, y) => {
     let sum = 0;
     for (let dy = -2; dy <= 2; dy++) {
       let yy = y + dy;
@@ -200,7 +353,25 @@ export function slopeOfHeights(hs, vx, vy) {
     }
     return sum / 25;
   };
-  return [(blur(vx + 2, vy) - blur(vx - 2, vy)) / 2, (blur(vx, vy + 2) - blur(vx, vy - 2)) / 2];
+  const blur3 = (x, y) => {
+    let sum = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      let yy = y + dy;
+      yy = yy < 0 ? 0 : yy > yMax ? yMax : yy;
+      const row = yy * cw;
+      for (let dx = -1; dx <= 1; dx++) {
+        let xx = x + dx;
+        xx = xx < 0 ? 0 : xx > xMax ? xMax : xx;
+        sum += d[row + xx];
+      }
+    }
+    return sum / 9;
+  };
+  const s5x = (blur5(vx + 2, vy) - blur5(vx - 2, vy)) / 2;
+  const s5y = (blur5(vx, vy + 2) - blur5(vx, vy - 2)) / 2;
+  const s3x = (blur3(vx + 1, vy) - blur3(vx - 1, vy));
+  const s3y = (blur3(vx, vy + 1) - blur3(vx, vy - 1));
+  return [s5x * 0.65 + s3x * 0.35, s5y * 0.65 + s3y * 0.35];
 }
 
 /** Parse '#rrggbb' -> [r,g,b]. */
@@ -233,9 +404,10 @@ export function kindColors(kind) {
  * @param {number} gy slope (y)
  * @returns {number[]} [r,g,b]
  */
-export function vertexColor(kind, vx, vy, gx, gy) {
+export function vertexColor(kind, vx, vy, gx, gy, blend = winterBlend, season = currentSeason) {
   const pal = kindColors(kind);
-  return paletteColor(pal, meadowNoise(vx, vy), slopeLight(gx, gy));
+  const n = meadowNoise(vx, vy);
+  return blendWinterRgb(paletteColor(pal, n, slopeLight(gx, gy)), kind, blend, n, season);
 }
 
 /**
@@ -281,7 +453,7 @@ export function waterColor(depth) {
  * @type {Map<number, {n:number, light:number}>}
  */
 const vertexCache = new Map();
-let cacheHeights = null, cacheStride = 0;
+let cacheHeights = null, cacheStride = 0, cacheWinter = 0, cacheSeason = 'summer';
 
 /** Palette index of the vector kinds (colours cached per vertex per kind). */
 const KIND_IDX = { grass: 0, forest: 1, desert: 2, rock: 3, snow: 4 };
@@ -291,6 +463,8 @@ export function resetGroundVertexCache() {
   vertexCache.clear();
   cacheHeights = null;
   cacheStride = 0;
+  cacheWinter = winterBlend;
+  cacheSeason = currentSeason;
 }
 
 /**
@@ -300,21 +474,27 @@ export function resetGroundVertexCache() {
  * @param {number} vx
  * @param {number} vy
  * @param {number} stride vertex-grid row stride
+ * @param {number} [blend=winterBlend]
+ * @param {string} [season=currentSeason]
  */
-function vertexToneLight(hs, vx, vy, stride = 0) {
-  if (hs !== cacheHeights || stride !== cacheStride) {
+function vertexToneLight(hs, vx, vy, stride = 0, blend = winterBlend, season = currentSeason) {
+  if (hs !== cacheHeights || stride !== cacheStride || blend !== cacheWinter || season !== cacheSeason) {
     vertexCache.clear();
     cacheHeights = hs;
     cacheStride = stride;
+    cacheWinter = blend;
+    cacheSeason = season;
   }
   const key = stride ? vy * stride + vx : (vy * 4096 + vx);
   let hit = vertexCache.get(key);
   if (hit) return hit;
   let sl = [0, 0];
   if (hs) sl = hs.data && hs.cw ? slopeOfHeights(hs, vx, vy) : softSlope((x, y) => hs.cornerH(x, y), vx, vy);
+  const h = hs && typeof hs.cornerH === 'function' ? hs.cornerH(vx, vy) : 0;
   hit = {
     n: meadowNoise(vx, vy),
     light: slopeLight(sl[0], sl[1]),
+    h: Number.isFinite(h) ? h : 0,
     cols: new Array(5),
     css: new Array(5),
   };
@@ -329,14 +509,93 @@ function vertexToneLight(hs, vx, vy, stride = 0) {
  * @param {{n:number, light:number, cols:number[][]}} tl
  * @returns {number[]} [r,g,b]
  */
-function cachedVertexColor(kind, tl) {
+function cachedVertexColor(kind, tl, blend = winterBlend, season = currentSeason) {
   const idx = KIND_IDX[kind] ?? 0;
   let col = tl.cols[idx];
   if (col) return col;
   const pal = kindColors(kind);
-  col = paletteColor(pal, tl.n, tl.light);
+  col = blendWinterRgb(paletteColor(pal, tl.n, tl.light), kind, blend, tl.n, season, tl.h || 0);
   tl.cols[idx] = col;
   return col;
+}
+
+/**
+ * Average vertex RGB across up to 4 incident land tiles sharing corner vertex (vx, vy),
+ * producing C0-continuous biome border transitions without hard diamond edges.
+ * @param {{width:number,height:number,tiles:any[]}} map
+ * @param {number} vx
+ * @param {number} vy
+ * @param {string} ownKind
+ * @param {{n:number, light:number, cols:number[][]}} tl
+ * @param {number} [effWinter=winterBlend]
+ * @param {boolean} [snowWhite=false]
+ * @param {string} [season=currentSeason]
+ * @returns {number[]}
+ */
+/**
+ * Continuous 2-tile Arctic Frostline tundra ecotone (#7b845c outer -> #a8b8b6 inner),
+ * modulated by deterministic value noise so snow never meets grass along a straight seam.
+ * @param {{width:number,height:number,tiles:any[]}} map
+ * @param {number} vx
+ * @param {number} vy
+ * @param {number[]} baseRgb
+ * @param {number} [light=1]
+ * @returns {number[]}
+ */
+export function arcticFrostlineEcotone(map, vx, vy, baseRgb, light = 1) {
+  const W = map.width, H = map.height, tiles = map.tiles;
+  let minDist = Infinity;
+  const y0 = Math.max(0, vy - 2), y1 = Math.min(H - 1, vy + 1);
+  const x0 = Math.max(0, vx - 2), x1 = Math.min(W - 1, vx + 1);
+  for (let ty = y0; ty <= y1; ty++) {
+    const row = ty * W;
+    for (let tx = x0; tx <= x1; tx++) {
+      const nt = tiles[row + tx];
+      if (!nt || nt.terrain !== 'snow' || isWaterTile(nt)) continue;
+      const dx = vx < tx ? tx - vx : (vx > tx + 1 ? vx - (tx + 1) : 0);
+      const dy = vy < ty ? ty - vy : (vy > ty + 1 ? vy - (ty + 1) : 0);
+      const d = Math.hypot(dx, dy);
+      if (d < minDist) minDist = d;
+    }
+  }
+  if (minDist > 2.25) return baseRgb;
+  const n = valueNoise(vx * 0.31, vy * 0.31, 61);
+  const effD = minDist + (n - 0.5) * 0.85;
+  if (effD >= 2.2) return baseRgb;
+  const t = Math.max(0, Math.min(1, 1 - effD / 2.2));
+  const st = smooth(t);
+  const tundra = mixRgb(TUNDRA_OUTER_RGB, TUNDRA_INNER_RGB, st);
+  const k = 1 + (light - 1) * 0.65;
+  const litTundra = [tundra[0] * k, tundra[1] * k, tundra[2] * k];
+  return mixRgb(baseRgb, litTundra, 0.25 + st * 0.65);
+}
+
+export function cornerBiomeColor(map, vx, vy, ownKind, tl, effWinter = winterBlend, snowWhite = false, season = currentSeason) {
+  const W = map.width, H = map.height, tiles = map.tiles;
+  let r = 0, g = 0, b = 0, cnt = 0, allSame = true, hasNonSnow = false;
+  for (let dy = -1; dy <= 0; dy++) {
+    const ty = vy + dy;
+    if (ty < 0 || ty >= H) continue;
+    const row = ty * W;
+    for (let dx = -1; dx <= 0; dx++) {
+      const tx = vx + dx;
+      if (tx < 0 || tx >= W) continue;
+      const nt = tiles[row + tx];
+      if (!nt || isWaterTile(nt)) continue;
+      let nk = nt.terrain || 'grass';
+      if (nk === 'snow' && !snowWhite) nk = temperateSnowKind(map, tx, ty);
+      if (nk !== 'snow') hasNonSnow = true;
+      if (nk !== ownKind) allSame = false;
+      const c = cachedVertexColor(nk, tl, effWinter, season);
+      r += c[0]; g += c[1]; b += c[2];
+      cnt++;
+    }
+  }
+  const base = (cnt === 0 || allSame) ? cachedVertexColor(ownKind, tl, effWinter, season) : [r / cnt, g / cnt, b / cnt];
+  if (snowWhite && hasNonSnow) {
+    return arcticFrostlineEcotone(map, vx, vy, base, tl ? tl.light : 1);
+  }
+  return base;
 }
 
 /**
@@ -344,12 +603,13 @@ function cachedVertexColor(kind, tl) {
  * stops, so a tile build does no per-colour string formatting in the common case).
  * @param {string} kind
  * @param {{cols:number[][], css:string[]}} tl
+ * @param {number} [blend=winterBlend]
  * @returns {string}
  */
-function cachedVertexCss(kind, tl) {
+function cachedVertexCss(kind, tl, blend = winterBlend) {
   const idx = KIND_IDX[kind] ?? 0;
   let str = tl.css[idx];
-  if (!str) { str = css(cachedVertexColor(kind, tl)); tl.css[idx] = str; }
+  if (!str) { str = css(cachedVertexColor(kind, tl, blend)); tl.css[idx] = str; }
   return str;
 }
 
@@ -424,12 +684,13 @@ function triGradient(ctx, ax, ay, bx, by, cx, cy, ca, cb, cc) {
  *   games snow patches render as town meadow / bare rock instead (see temperateSnowKind)
  * @returns {boolean} false when the vector backend cannot draw (caller keeps the classic path)
  */
-export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = false) {
+export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = false, wb = winterBlend) {
   if (!groundSvgReady() || typeof ctx.createLinearGradient !== 'function') return false;
   const tile = map.tiles[y * map.width + x];
   const water = isWaterTile(tile);
   let kind = water ? 'water' : (tile.terrain || 'grass');
   if (!water && kind === 'snow' && !snowWhite) kind = temperateSnowKind(map, x, y);
+  const effWinter = snowWhite ? 0 : normalizeWinterBlend(wb);
 
   // corner vertex ids (N, E, S, W) in the corner grid; out-of-map vertices clamp inside cornerH
   const vx = [x, x + 1, x + 1, x];
@@ -443,10 +704,11 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
   /** @type {number[][]} corner colours N,E,S,W and their cached tone/light */
   const cols = new Array(4), tl = new Array(4);
   const stride = map.width + 1;
+  const season = currentSeason;
   let lmin = Infinity, lmax = -Infinity;
   for (let i = 0; i < 4; i++) {
-    tl[i] = vertexToneLight(hs, vx[i], vy[i], stride);
-    cols[i] = cachedVertexColor(kind, tl[i]);
+    tl[i] = vertexToneLight(hs, vx[i], vy[i], stride, effWinter, season);
+    cols[i] = cornerBiomeColor(map, vx[i], vy[i], kind, tl[i], effWinter, snowWhite, season);
     if (tl[i].light < lmin) lmin = tl[i].light;
     if (tl[i].light > lmax) lmax = tl[i].light;
   }
@@ -463,33 +725,44 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
     (cols[0][1] + cols[1][1] + cols[2][1] + cols[3][1]) / 4,
     (cols[0][2] + cols[1][2] + cols[2][2] + cols[3][2]) / 4];
 
-  // Flat tiles (the great majority of a map, and nearly all of a city plain) take one solid fill with
-  // the average corner colour: the corner lights differ so little that the shading is invisible, and a
-  // single fill costs a fraction of two triangle gradients. Sloped tiles get the full interpolation.
+  let maxCornerDiff = 0;
+  for (let i = 0; i < 4; i++) {
+    const dr = Math.abs(cols[i][0] - avg[0]);
+    const dg = Math.abs(cols[i][1] - avg[1]);
+    const db = Math.abs(cols[i][2] - avg[2]);
+    if (dr > maxCornerDiff) maxCornerDiff = dr;
+    if (dg > maxCornerDiff) maxCornerDiff = dg;
+    if (db > maxCornerDiff) maxCornerDiff = db;
+  }
+
+  // Flat uniform tiles take one solid fill with the average corner colour. Sloped tiles and
+  // biome-border tiles (where any vertex colour differs from avg by > 2 RGB units) get the full
+  // corner-interpolated triangle gradients so biome edges dissolve organically.
   const pal = kindColors(kind);
   // close-up detail LOD: scale-2 chunk rasters are used above zoom 1.1, where a denser grass grain is
   // wanted; a scale-1 raster (wide views) keeps the sparse, calm tufts. ctx.getTransform is absent in
   // the bun mocks, so tests always take the calm branch.
   const detail = typeof ctx.getTransform === 'function' && Math.abs(ctx.getTransform().a) >= 1.5 ? 2 : 1;
-  if ((lmax - lmin) * Math.abs(pal.light ?? 1) <= 0.012) {
+  if ((lmax - lmin) * Math.abs(pal.light ?? 1) <= 0.012 && maxCornerDiff <= 2) {
     ctx.beginPath();
     ctx.moveTo(N[0], N[1]); ctx.lineTo(E[0], E[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]);
     ctx.closePath();
     ctx.fillStyle = css(avg);
     ctx.fill();
+    drawMicroTexture(ctx, tile, x, y, sx, sy, c, kind, detail, effWinter);
     drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind, detail);
     return true;
   }
 
-  // sloped: a flat underlay (hides the triangle seam / AA gaps) + two corner-colour gradients
+  // sloped or biome-blended: flat underlay (hides triangle seam / AA gaps) + two corner-colour gradients
   ctx.beginPath();
   ctx.moveTo(N[0], N[1]); ctx.lineTo(E[0], E[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]);
   ctx.closePath();
   ctx.fillStyle = css(avg);
   ctx.fill();
 
-  const cN = cachedVertexCss(kind, tl[0]), cE = cachedVertexCss(kind, tl[1]);
-  const cS = cachedVertexCss(kind, tl[2]), cW = cachedVertexCss(kind, tl[3]);
+  const cN = css(cols[0]), cE = css(cols[1]);
+  const cS = css(cols[2]), cW = css(cols[3]);
   // triangle N-E-S: gradient N -> E, S projected between them
   let g = triGradient(ctx, N[0], N[1], E[0], E[1], Sp[0], Sp[1], cN, cE, cS);
   if (g) {
@@ -503,6 +776,7 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
     ctx.beginPath(); ctx.moveTo(N[0], N[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]); ctx.closePath(); ctx.fill();
   }
 
+  drawMicroTexture(ctx, tile, x, y, sx, sy, c, kind, detail, effWinter);
   drawTufts(ctx, tile, x, y, sx, sy, c, cols, kind, detail);
   return true;
 }
@@ -511,6 +785,34 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
  * Water: one clean flat fill plus shallow bands and a foam line drawn along land edges (clipped to the
  * tile), so the shore reads as a gentle depth gradient with no checker and no per-tile fan artefacts.
  */
+/**
+ * Continuous land-distance water depth (0 = shore vertex, 1 = open deep water >= 3 tiles offshore)
+ * sampled at corner vertex (vx, vy) over a 3-tile radius so adjacent water tiles share exact colours.
+ * @param {{width:number,height:number,tiles:any[]}} map
+ * @param {number} vx
+ * @param {number} vy
+ * @returns {number}
+ */
+export function waterCornerDepth(map, vx, vy) {
+  const W = map.width, H = map.height, t = map.tiles;
+  const x0 = Math.max(0, vx - 3), x1 = Math.min(W - 1, vx + 2);
+  const y0 = Math.max(0, vy - 3), y1 = Math.min(H - 1, vy + 2);
+  let minDist = 3;
+  for (let ty = y0; ty <= y1; ty++) {
+    const row = ty * W;
+    for (let tx = x0; tx <= x1; tx++) {
+      const nt = t[row + tx];
+      if (!nt || isWaterTile(nt)) continue;
+      const dx = vx < tx ? tx - vx : (vx > tx + 1 ? vx - (tx + 1) : 0);
+      const dy = vy < ty ? ty - vy : (vy > ty + 1 ? vy - (ty + 1) : 0);
+      const d = Math.hypot(dx, dy);
+      if (d === 0) return 0;
+      if (d < minDist) minDist = d;
+    }
+  }
+  return Math.max(0, Math.min(1, minDist / 3));
+}
+
 function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   void tile;
   const N = [sx, sy - HALF_H - S * c[0]], E = [sx + HALF_W, sy - S * c[1]];
@@ -521,24 +823,78 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   const kx = 1 + 0.8 / HALF_W, ky = 1 + 0.8 / HALF_H;
   const gN = [sx, sy - HALF_H * ky - S * c[0]], gE = [sx + HALF_W * kx, sy - S * c[1]];
   const gS = [sx, sy + HALF_H * ky - S * c[2]], gW = [sx - HALF_W * kx, sy - S * c[3]];
+
+  // Smooth corner-interpolated water bathymetry (0..1 over 3-tile radius)
+  const dN = waterCornerDepth(map, x, y);
+  const dE = waterCornerDepth(map, x + 1, y);
+  const dS = waterCornerDepth(map, x + 1, y + 1);
+  const dW = waterCornerDepth(map, x, y + 1);
+  const colN = waterColor(dN), colE = waterColor(dE), colS = waterColor(dS), colW = waterColor(dW);
+  const avgCol = [
+    (colN[0] + colE[0] + colS[0] + colW[0]) * 0.25,
+    (colN[1] + colE[1] + colS[1] + colW[1]) * 0.25,
+    (colN[2] + colE[2] + colS[2] + colW[2]) * 0.25,
+  ];
+  const depthSpan = Math.max(dN, dE, dS, dW) - Math.min(dN, dE, dS, dW);
+
   ctx.beginPath();
   ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gE[0], gE[1]);
   ctx.lineTo(gS[0], gS[1]); ctx.lineTo(gW[0], gW[1]);
   ctx.closePath();
-  ctx.fillStyle = WATER.deep;
+  ctx.fillStyle = depthSpan <= 0.01 && dN >= 0.99 ? WATER.deep : css(avgCol);
   ctx.fill();
+
+  if (depthSpan > 0.01 && typeof ctx.createLinearGradient === 'function') {
+    const cN = css(colN), cE = css(colE), cS = css(colS), cW = css(colW);
+    let g = triGradient(ctx, gN[0], gN[1], gE[0], gE[1], gS[0], gS[1], cN, cE, cS);
+    if (g) {
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gE[0], gE[1]); ctx.lineTo(gS[0], gS[1]); ctx.closePath(); ctx.fill();
+    }
+    g = triGradient(ctx, gN[0], gN[1], gW[0], gW[1], gS[0], gS[1], cN, cW, cS);
+    if (g) {
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gS[0], gS[1]); ctx.lineTo(gW[0], gW[1]); ctx.closePath(); ctx.fill();
+    }
+  }
 
   const W = map.width, H = map.height, t = map.tiles;
   const land = (nx, ny) => nx >= 0 && ny >= 0 && nx < W && ny < H && !isWaterTile(t[ny * W + nx]);
   const n = land(x, y - 1), e = land(x + 1, y), s = land(x, y + 1), w = land(x - 1, y);
-  if (!(n || e || s || w)) return;
+  const coastal = n || e || s || w;
+  const hasXform = typeof ctx.getTransform === 'function';
 
   ctx.save();
-  // clip the bands to the (grown) tile so they never bleed onto the (already drawn) land or neighbours
+  // clip the bands & texture to the (grown) tile so they never bleed onto neighbouring tiles
   ctx.beginPath();
   ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gE[0], gE[1]); ctx.lineTo(gS[0], gS[1]); ctx.lineTo(gW[0], gW[1]);
   ctx.closePath();
   ctx.clip();
+
+  // deterministic depth-noise modulation dabs (fillRect keeps fill() count at 1 for unit tests)
+  const dn = valueNoise(x * 0.27, y * 0.27, 19);
+  for (let i = 0; i < 4; i++) {
+    const pt = surfPt(sx, sy, c, 0.16 + hash01(x, y, 201 + i) * 0.68, 0.16 + hash01(x, y, 211 + i) * 0.68);
+    ctx.fillStyle = (i + (dn > 0.5 ? 1 : 0)) % 2 === 0 ? 'rgba(26, 78, 130, 0.16)' : 'rgba(68, 138, 178, 0.14)';
+    ctx.fillRect(pt[0] - 4.2, pt[1] - 1.6, 8.4, 3.2);
+  }
+
+  // deterministic open-water & coastal ripple strokes (enabled on real canvas contexts)
+  if (hasXform) {
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(208, 236, 248, 0.18)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const pt = surfPt(sx, sy, c, 0.18 + hash01(x, y, 221 + i) * 0.64, 0.18 + hash01(x, y, 231 + i) * 0.64);
+      const rw = 3.0 + hash01(x, y, 241 + i) * 3.5;
+      ctx.moveTo(pt[0] - rw, pt[1]);
+      ctx.lineTo(pt[0] + rw, pt[1] + (hash01(x, y, 251 + i) - 0.5) * 0.8);
+    }
+    ctx.stroke();
+  }
+
+  if (!coastal) { ctx.restore(); return; }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // Chain consecutive land edges into one polyline: separate segments used to end in round caps that
@@ -546,11 +902,24 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   // those corners into round joins, and neighbouring water tiles agree on the shared vertex.
   const chain = (pts, on) => {
     ctx.beginPath();
-    let drawing = false;
+    if (on[0] && on[1] && on[2] && on[3]) {
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      ctx.lineTo(pts[1][0], pts[1][1]);
+      ctx.lineTo(pts[2][0], pts[2][1]);
+      ctx.lineTo(pts[3][0], pts[3][1]);
+      ctx.closePath();
+      return;
+    }
+    let start = 0;
     for (let i = 0; i < 4; i++) {
+      if (on[i] && !on[(i + 3) % 4]) { start = i; break; }
+    }
+    let drawing = false;
+    for (let k = 0; k < 4; k++) {
+      const i = (start + k) % 4;
       if (!on[i]) { drawing = false; continue; }
       const a = pts[i], b = pts[(i + 1) % 4];
-      if (drawing) ctx.lineTo(a[0], a[1]); else ctx.moveTo(a[0], a[1]);
+      if (!drawing) ctx.moveTo(a[0], a[1]);
       ctx.lineTo(b[0], b[1]);
       drawing = true;
     }
@@ -558,14 +927,176 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   const edgePath = () => chain([N, E, Sp, Wp], [n, e, s, w]);
   edgePath(); ctx.strokeStyle = WATER.shallow2; ctx.lineWidth = 14; ctx.stroke();
   edgePath(); ctx.strokeStyle = WATER.shallow; ctx.lineWidth = 7; ctx.stroke();
+  // subtle noise-modulated submerged sandbar / shoal tint along coastal water tiles (dist === 1)
+  const shoal = valueNoise(x * 0.34, y * 0.34, 73);
+  if (shoal > 0.34) {
+    const shoalAlpha = +(0.09 + (shoal - 0.34) * 0.24).toFixed(3);
+    edgePath();
+    ctx.strokeStyle = `rgba(156, 192, 166, ${shoalAlpha})`;
+    ctx.lineWidth = 10.5;
+    ctx.stroke();
+    for (let i = 0; i < 2; i++) {
+      const sp = surfPt(sx, sy, c, 0.20 + hash01(x, y, 261 + i) * 0.60, 0.20 + hash01(x, y, 271 + i) * 0.60);
+      ctx.fillStyle = `rgba(176, 198, 162, ${+(shoalAlpha * 0.85).toFixed(3)})`;
+      ctx.fillRect(sp[0] - 4.8, sp[1] - 1.8, 9.6, 3.6);
+    }
+  }
   // foam: a soft glow and a crisp light line just inside the water edge
   const inset = 0.945;
   const cy = sy - S * (c[0] + c[1] + c[2] + c[3]) / 4;
   const pt = (px, py) => [sx + (px - sx) * inset, cy + (py - cy) * inset];
   const fN = pt(N[0], N[1]), fE = pt(E[0], E[1]), fS = pt(Sp[0], Sp[1]), fW = pt(Wp[0], Wp[1]);
-  chain([fN, fE, fS, fW], [n, e, s, w]);
-  ctx.strokeStyle = WATER.foamGlow; ctx.lineWidth = 3.4; ctx.stroke();
-  ctx.strokeStyle = WATER.foam; ctx.lineWidth = 1.3; ctx.stroke();
+  if (hasXform) {
+    edgePath(); ctx.strokeStyle = 'rgba(88, 156, 184, 0.24)'; ctx.lineWidth = 19; ctx.stroke();
+  }
+  // Organic broken night-safe foam segments along land edges
+  const fPts = [fN, fE, fS, fW];
+  const fOn = [n, e, s, w];
+  const brokenFoamPath = () => {
+    ctx.beginPath();
+    for (let ei = 0; ei < 4; ei++) {
+      if (!fOn[ei]) continue;
+      const a = fPts[ei], b = fPts[(ei + 1) % 4];
+      const segs = 3;
+      for (let k = 0; k < segs; k++) {
+        const j0 = (hash01(x, y, 281 + ei * 11 + k) - 0.5) * 0.08;
+        const j1 = (hash01(x, y, 293 + ei * 11 + k) - 0.5) * 0.08;
+        const t0 = Math.max(0.02, k / segs + 0.05 + j0);
+        const t1 = Math.min(0.98, (k + 1) / segs - 0.06 + j1);
+        if (t1 <= t0 + 0.04) continue;
+        ctx.moveTo(a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0);
+        ctx.lineTo(a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1);
+      }
+    }
+  };
+  brokenFoamPath();
+  ctx.strokeStyle = WATER.foamGlow; ctx.lineWidth = 2.8; ctx.stroke();
+  brokenFoamPath();
+  ctx.strokeStyle = WATER.foam; ctx.lineWidth = 1.2; ctx.stroke();
+  if (hasXform) {
+    // subtle secondary coastal foam flecks
+    const inset2 = 0.88;
+    const pt2 = (px, py) => [sx + (px - sx) * inset2, cy + (py - cy) * inset2];
+    const sPts = [pt2(N[0], N[1]), pt2(E[0], E[1]), pt2(Sp[0], Sp[1]), pt2(Wp[0], Wp[1])];
+    ctx.beginPath();
+    for (let ei = 0; ei < 4; ei++) {
+      if (!fOn[ei]) continue;
+      const a = sPts[ei], b = sPts[(ei + 1) % 4];
+      const t0 = 0.16 + hash01(x, y, 307 + ei) * 0.16;
+      const t1 = Math.min(0.88, t0 + 0.34);
+      ctx.moveTo(a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0);
+      ctx.lineTo(a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1);
+    }
+    ctx.strokeStyle = 'rgba(232, 246, 252, 0.22)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Deterministic multi-frequency micro-noise / painterly dab pass on flat and sloped land tiles.
+ * Uses fillRect / stroke so base polygon fill() and gradient counts stay untouched.
+ */
+function drawMicroTexture(ctx, tile, x, y, sx, sy, c, kind, detail, wb) {
+  if (tile && (tile.road || tile.rail || tile.building)) return;
+  const near = detail === 2;
+  const grain = valueNoise(x * 0.24, y * 0.24, 41);
+  const count = (kind === 'grass' || kind === 'forest')
+    ? (near ? Math.round(4 + grain * 3) : (grain < 0.34 ? 0 : grain < 0.62 ? 2 : 4))
+    : (near ? Math.round(4 + grain * 3) : Math.round(2 + grain * 3));
+  if (count <= 0) return;
+  ctx.save();
+  if (kind === 'snow' || (wb >= 0.45 && (kind === 'grass' || kind === 'forest' || kind === 'rock'))) {
+    const str = kind === 'snow' ? 1 : wb;
+    for (let i = 0; i < count; i++) {
+      const pt = surfPt(sx, sy, c, 0.14 + hash01(x, y, 301 + i) * 0.72, 0.14 + hash01(x, y, 311 + i) * 0.72);
+      ctx.fillStyle = i % 2 === 0
+        ? `rgba(197, 214, 228, ${+(0.24 * str).toFixed(3)})`
+        : `rgba(244, 248, 252, ${+(0.34 * str).toFixed(3)})`;
+      ctx.fillRect(pt[0] - 1.6, pt[1] - 0.6, 3.2, 1.2);
+    }
+    // Subtle NE-SW wind-carved sastrugi drift ribbons (shadow + leeward tint + sunlit crest)
+    const ribbonCount = near ? 3 : 2;
+    const pts = [];
+    for (let i = 0; i < ribbonCount; i++) {
+      const pt = surfPt(sx, sy, c, 0.18 + hash01(x, y, 321 + i) * 0.64, 0.18 + hash01(x, y, 331 + i) * 0.64);
+      const len = 3.2 + hash01(x, y, 335 + i) * 2.4;
+      pts.push([pt[0], pt[1], len]);
+    }
+    // Leeward shadow stroke
+    ctx.strokeStyle = 'rgba(136,166,204,0.22)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py, len] = pts[i];
+      ctx.moveTo(px - len + 0.5, py + len * 0.42 + 0.9);
+      ctx.lineTo(px + len + 0.5, py - len * 0.42 + 0.9);
+    }
+    ctx.stroke();
+    // Cool sculpted drift body (#c5d6e4)
+    ctx.globalAlpha = +(0.52 * str).toFixed(3);
+    ctx.strokeStyle = '#c5d6e4';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py, len] = pts[i];
+      ctx.moveTo(px - len * 0.9, py + len * 0.38 + 0.4);
+      ctx.lineTo(px + len * 0.9, py - len * 0.38 + 0.4);
+    }
+    ctx.stroke();
+    // Sunlit sastrugi crest highlight (#f4f8fc)
+    ctx.globalAlpha = +(0.68 * str).toFixed(3);
+    ctx.strokeStyle = '#f4f8fc';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py, len] = pts[i];
+      ctx.moveTo(px - len, py + len * 0.42);
+      ctx.lineTo(px + len, py - len * 0.42);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    return;
+  }
+  if (kind === 'desert') {
+    for (let i = 0; i < count; i++) {
+      const pt = surfPt(sx, sy, c, 0.15 + hash01(x, y, 341 + i) * 0.7, 0.15 + hash01(x, y, 351 + i) * 0.7);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(186, 156, 92, 0.22)' : 'rgba(240, 224, 168, 0.24)';
+      ctx.fillRect(pt[0] - 1.4, pt[1] - 0.5, 2.8, 1.0);
+    }
+    ctx.strokeStyle = 'rgba(176, 146, 82, 0.24)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < 2; i++) {
+      const pt = surfPt(sx, sy, c, 0.22 + hash01(x, y, 361 + i) * 0.56, 0.22 + hash01(x, y, 371 + i) * 0.56);
+      ctx.moveTo(pt[0] - 3.2, pt[1]);
+      ctx.lineTo(pt[0] + 3.2, pt[1] - 0.6);
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (kind === 'rock') {
+    for (let i = 0; i < count; i++) {
+      const pt = surfPt(sx, sy, c, 0.14 + hash01(x, y, 381 + i) * 0.72, 0.14 + hash01(x, y, 391 + i) * 0.72);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(184, 168, 134, 0.24)' : i % 3 === 1 ? 'rgba(98, 86, 60, 0.22)' : 'rgba(124, 124, 88, 0.20)';
+      ctx.fillRect(pt[0] - 1.1, pt[1] - 0.7, 2.2, 1.4);
+    }
+    ctx.restore();
+    return;
+  }
+  // grass & forest: warm/cool soil & grass-blade grain + mineral flecks
+  const isForest = kind === 'forest';
+  for (let i = 0; i < count; i++) {
+    const pt = surfPt(sx, sy, c, 0.12 + hash01(x, y, 401 + i) * 0.76, 0.12 + hash01(x, y, 411 + i) * 0.76);
+    const pick = i % 3;
+    ctx.fillStyle = isForest
+      ? (pick === 0 ? 'rgba(54, 88, 34, 0.22)' : pick === 1 ? 'rgba(96, 138, 62, 0.20)' : 'rgba(92, 74, 48, 0.18)')
+      : (pick === 0 ? 'rgba(84, 130, 44, 0.20)' : pick === 1 ? 'rgba(154, 194, 96, 0.20)' : 'rgba(116, 98, 66, 0.16)');
+    ctx.fillRect(pt[0] - 1.3, pt[1] - 0.6, 2.6, 1.2);
+  }
   ctx.restore();
 }
 

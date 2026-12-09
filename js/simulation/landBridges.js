@@ -1,12 +1,12 @@
 /**
- * Player rail valley bridges (land bridges).
- * Connects two land heads at equal height across lower terrain (valleys/water).
+ * Player rail/road valley & water bridges (land bridges).
+ * Connects two land heads across lower terrain or water, auto-leveling abutments via bridgePlanner.js.
  */
 import { COSTS } from '../config/costs.js';
-import { bridgeType as lookupBridgeType, bridgeCostMult, bridgeSpanLimits, autoBridgeType } from '../config/bridges.js';
+import { bridgeType as lookupBridgeType, bridgeCostMult, bridgeSpanLimits } from '../config/bridges.js';
 import { roadType as lookupRoadType, MIN_ROAD_LANES, MAX_ROAD_LANES } from '../config/roadTypes.js';
-import { RAIL_TYPES, trackTypeAvailable } from '../config/railTypes.js';
-import { MAX_BRIDGE_LENGTH, ERR, canAddBits, clearingCost, clearTerrain, coordsOk, checkMoney, objectBlocks } from './trackRules.js';
+import { RAIL_TYPES } from '../config/railTypes.js';
+import { MAX_BRIDGE_LENGTH, ERR, canAddBits, clearingCost, clearTerrain, coordsOk, checkMoney } from './trackRules.js';
 import { DIRS, OPPOSITE, AXIS_BITS } from './constants.js';
 import { linePath, straightAxis, pruneOneWay } from './network.js';
 import { inBounds } from './map.js';
@@ -14,116 +14,38 @@ import { getSetting } from './settings.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { invalidateBlocks } from './signals.js';
-import { planTerraform } from './cmdTerraform.js';
 import { tropicZonesReset } from './climate.js';
+import { applyDemolishPenalty } from './townAuthority.js';
+import { findTown } from './state.js';
+import { BRIDGE_HEIGHT_FACTOR, bridgeHeightMult, planSmartBridge } from './bridgePlanner.js';
+import {
+  isTechDrivenAges,
+  isTrackTypeUnlocked,
+  isRoadTypeUnlocked,
+  isBridgeTypeUnlocked,
+  autoBridgeTypeForState,
+  getTransportTechRequirement,
+} from './techTree.js';
+
+export { BRIDGE_HEIGHT_FACTOR, bridgeHeightMult };
 
 /**
- * Bridge cost grows with the deck's height above the ground under each span tile (OpenLoco prices a bridge by height
- * too: CreateTrack.cpp:563, heightCost = height * heightCostFactor; here a multiplier on the span tile's bridge price).
- *   extraLevels = max(0, deckHeight - groundHeight(tile) - 1)   (a span over 1-level-deep ground has none)
- *   perTile     = (COSTS[layer] + bridge surcharge) * (1 + extraLevels * BRIDGE_HEIGHT_FACTOR)
- * Clearing cost is not scaled (it depends on the terrain, not the height). A span over ground 1 level below the deck
- * costs exactly the base price; each further level adds 5%.
- */
-export const BRIDGE_HEIGHT_FACTOR = 0.05;
-
-/** Cost multiplier for a deck at `deckH` over ground at `groundH` (see BRIDGE_HEIGHT_FACTOR). */
-export function bridgeHeightMult(deckH, groundH) {
-  return 1 + Math.max(0, deckH - groundH - 1) * BRIDGE_HEIGHT_FACTOR;
-}
-
-/**
- * Plan a player rail land bridge along a straight run of tiles:
- * - Straight line (same x or same y)
- * - Length n >= 3
- * - First and last tiles are the heads: land, free or carrying straight track on that axis. Their heights may differ by
- *   one level: the higher head is then levelled down to the lower head's height as part of the same action (the
- *   terraform cost is in `cost`). The deck height is the lower head's height. Differences of 2+ are refused.
- * - Every tile between is land (or water) with height < deck height, and free (no building, industry, station, depot,
- *   track, road) of the bridge's own layer. Ground track of the other layer (road under a rail bridge, rail under a road
- *   bridge) may be crossed at any height not above the deck; the deck then sits on tile[layer] and tile.overBridge = layer.
- * - Max length MAX_BRIDGE_LENGTH
+ * Plan a player land bridge along a straight run of tiles using planSmartBridge:
+ * - Straight line (same x or same y), length n >= 3, up to maxLen.
+ * - First and last tiles are the heads on land; planSmartBridge auto-levels one or both heads in a
+ *   single unified shore-safe terraform pass so banks differing by 1, 2, 3+ levels form a level bridge.
+ * - Every interior tile is cleared by at least 1 level and free of blocking structures/same-layer track.
+ *
  * @param {object} map
  * @param {{x:number,y:number}[]} pts
  * @param {'rail'|'road'} [layer]
  * @param {number} [maxLen]
  * @param {object} [state] game state, for the terraform settings (height cap, autoslope); optional
- * @returns {{ok:true, deck:Set<number>, over:Map, height:number, levels:object[], levelRaw:number, spanMult:Map<number,number>}|{ok:false, error:string}}
- *   levels: terraform changes ({i,x,y,from,to}) to apply before building; levelRaw: their raw cost (before inflation);
- *   spanMult: deck tile index -> cost multiplier (bridgeHeightMult).
+ * @returns {{ok:true, deck:Set<number>, over:Map, height:number, levels:object[], levelRaw:number, levelCost:number, spanMult:Map<number,number>, area:object, badTiles:object[]}|{ok:false, error:string, badTiles?:object[]}}
  */
 export function planLandBridge(map, pts, layer = 'rail', maxLen = MAX_BRIDGE_LENGTH, state = null) {
-  const other = layer === 'rail' ? 'road' : 'rail';
-  const n = pts.length;
-  if (n < 3) return { ok: false, error: 'Bridge needs at least one tile between the heads' };
-  const straight = pts.every((p) => p.x === pts[0].x) || pts.every((p) => p.y === pts[0].y);
-  if (!straight) return { ok: false, error: 'Bridges must be straight' };
-  if (n > maxLen) return { ok: false, error: `Bridge too long (max  tiles)`, badTiles: pts.slice(maxLen) };
-
-  const axis = pts[0].x === pts[1].x ? 'y' : 'x';
-  const W = map.width;
-  const idx = (p) => p.y * W + p.x;
-  const tiles = pts.map((p) => map.tiles[idx(p)]);
-  const a = tiles[0], b = tiles[n - 1];
-
-  if (a.terrain === 'water' || b.terrain === 'water') {
-    return { ok: false, error: 'Bridge heads must be on land', badTiles: [a, b].map((t, k) => (t.terrain === 'water' ? pts[k ? n - 1 : 0] : null)).filter(Boolean) };
-  }
-  const diff = Math.abs(a.height - b.height);
-  if (diff > 1) {
-    return { ok: false, error: 'Bridge heads must be at most one height level apart', badTiles: [pts[0], pts[n - 1]] };
-  }
-
-  // Level the higher head down to the lower one (the deck height). Same planner as the terraform tool, so the price
-  // and the changes are the same in a dry run and a real build.
-  const h = Math.min(a.height, b.height);
-  const levelMap = new Map(); // tile index -> planned height (only levelled tiles)
-  let levels = [], levelRaw = 0;
-  if (diff === 1) {
-    const hk = a.height > b.height ? 0 : n - 1;
-    const st = state || { map };
-    const lv = planTerraform(st, 'level', { x0: pts[hk].x, y0: pts[hk].y, x1: pts[hk].x, y1: pts[hk].y }, { tiles: [pts[hk]], height: h });
-    if (!lv.ok) return { ok: false, error: `Cannot level the higher bridge head: `, badTiles: [pts[hk]] };
-    levels = lv.changes;
-    levelRaw = lv.raw;
-    for (const c of levels) levelMap.set(c.i, c.to);
-  }
-  const hAt = (i) => (levelMap.has(i) ? levelMap.get(i) : map.tiles[i].height);
-  if (hAt(idx(pts[0])) !== hAt(idx(pts[n - 1]))) {
-    return { ok: false, error: 'Levelling the bridge heads would disturb the other head', badTiles: [pts[0], pts[n - 1]] };
-  }
-
-  for (const [k, t] of [[0, a], [n - 1, b]]) {
-    if (objectBlocks(t)) return { ok: false, error: ERR.object, badTiles: [pts[k]] };
-    if (t.building || t[other] || t.overBridge || (t[layer] & ~AXIS_BITS[axis])) {
-      return { ok: false, error: 'Bridge heads need a free tile or straight track on the axis', badTiles: [pts[k]] };
-    }
-  }
-
-  const deck = new Set();
-  const over = new Map(); // tile index -> bridge layer, for deck tiles above ground track of the other layer
-  const spanMult = new Map(); // deck tile index -> cost multiplier from the height above its ground
-  for (let k = 1; k < n - 1; k++) {
-    const t = tiles[k];
-    const bad = [pts[k]];
-    if (t.building) return { ok: false, error: 'Bridge is blocked by a building', badTiles: bad };
-    if (t[layer]) return { ok: false, error: 'Bridge is blocked by track or road', badTiles: bad };
-    if (t.tunnel || t.playerTunnel) return { ok: false, error: 'Bridge is blocked by a tunnel', badTiles: bad };
-    if (t.bridgeDeck !== undefined || t.playerBridge) return { ok: false, error: 'Bridge is blocked by another bridge', badTiles: bad };
-    const i = idx(pts[k]);
-    const gh = hAt(i);
-    if (t[other]) {
-      // OpenTTD-style: the deck runs over ground track of the other layer; that tile keeps its own track
-      if (gh >= h) return { ok: false, error: 'Bridge must clear the road or track below', badTiles: bad };
-      over.set(i, layer);
-    } else if (gh >= h) {
-      return { ok: false, error: 'Bridge must run higher than the valley floor', badTiles: bad };
-    }
-    deck.add(i);
-    spanMult.set(i, bridgeHeightMult(h, gh));
-  }
-
-  return { ok: true, deck, over, height: h, levels, levelRaw, spanMult };
+  const st = state || { map };
+  return planSmartBridge(st, pts, { layer, maxLen });
 }
 
 /**
@@ -171,14 +93,14 @@ export function landBridgeCells(map, x, y) {
 }
 
 /**
- * Build a straight player rail land bridge along a drag (head, valley deck run, head).
+ * Build a straight player rail or road land bridge along a drag (head, deck run, head).
  * @param {object} ctx {state}
  * @param {number} x0
  * @param {number} y0
  * @param {number} x1
  * @param {number} y1
  * @param {object} [opts]
- * @returns {{ok:true,cost:number,tiles:number}|{ok:false,error:string}}
+ * @returns {{ok:true,cost:number,bridgeCost:number,earthworksCost:number,tiles:number,levelTiles:number,deckHeight:number,area:object,bridgeType?:string}|{ok:false,error:string,badTiles?:object[]}}
  */
 export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   const { state } = ctx;
@@ -196,18 +118,41 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   }
   const lanesReq = layer === 'road' && !rType && opts.lanes !== undefined && Number.isFinite(+opts.lanes)
     ? Math.min(MAX_ROAD_LANES, Math.max(MIN_ROAD_LANES, Math.round(+opts.lanes))) : 0;
+  if (layer === 'road') {
+    const roadId = rType ? rType.id : (opts.highway ? 'highway' : lanesReq >= 6 ? 'boulevard' : lanesReq >= 4 ? 'avenue' : 'street');
+    if (!isRoadTypeUnlocked(state, roadId)) {
+      const req = getTransportTechRequirement(`road_${roadId}`) || getTransportTechRequirement(roadId);
+      const msg = `Requires research: ${req ? req.name : roadId}`;
+      return { ok: false, error: msg, reason: msg };
+    }
+  }
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (layer === 'rail') {
     if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
-    if (trk && !trackTypeAvailable(trk, state.date.year)) return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
+    if ((trk || opts.electric) && !isTrackTypeUnlocked(state, trk, !!opts.electric)) {
+      if (isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true) {
+        const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail';
+        const req = getTransportTechRequirement(key);
+        const msg = req ? `Requires research: ${req.name}` : `${RAIL_TYPES[trk]?.name || 'Rail'} track not yet available`;
+        return { ok: false, error: msg, reason: msg };
+      }
+      return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
+    }
   }
 
   // Bridge type (config/bridges.js): absent = the standard bridge (no speed cap, base cost, always available).
   let btype = null, costMult = 1;
   if (opts.bridgeType !== undefined) {
-    btype = opts.bridgeType === 'auto' ? autoBridgeType(state.date.year, pts.length) : lookupBridgeType(opts.bridgeType); // auto: fastest that fits
+    btype = opts.bridgeType === 'auto' ? autoBridgeTypeForState(state, pts.length) : lookupBridgeType(opts.bridgeType); // auto: fastest that fits
     if (!btype) return { ok: false, error: 'Unknown bridge type' };
-    if (btype.introYear > 0 && state.date.year < btype.introYear) return { ok: false, error: `${btype.name} bridge not yet available` };
+    if (!isBridgeTypeUnlocked(state, btype)) {
+      if (isTechDrivenAges(state)) {
+        const req = getTransportTechRequirement(btype.id);
+        const msg = req ? `Requires research: ${req.name}` : `${btype.name} bridge not yet available`;
+        return { ok: false, error: msg, reason: msg };
+      }
+      return { ok: false, error: `${btype.name} bridge not yet available` };
+    }
     const [minSpan, maxSpan] = bridgeSpanLimits(btype);
     if (pts.length < minSpan) return { ok: false, error: `${btype.name} bridge needs a longer span` };
     if (pts.length > maxSpan) return { ok: false, error: `${btype.name} bridge too long (max ${maxSpan - 2} tiles)`, badTiles: pts.slice(maxSpan) };
@@ -216,8 +161,8 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   const n = pts.length;
   const axis = pts[0].x === pts[1].x ? 'y' : 'x';
   const bits = AXIS_BITS[axis];
-  // levelling the higher head (plan.levels) is part of the price; the deck tiles carry the height multiplier
-  let cost = plan.levelRaw, changed = plan.levels.length;
+  // Earthworks (plan.levels) are priced separately from bridge deck/heads and billed together atomically.
+  let bridgeRaw = 0, changed = plan.levels.length;
   const outer = [];
 
   for (let k = 0; k < n; k++) {
@@ -226,12 +171,12 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     const t = map.tiles[i];
     if (plan.deck.has(i)) {
       const surcharge = COSTS[layer] + Math.round((layer === 'road' ? COSTS.bridgeRoad : COSTS.bridgeRail) * costMult);
-      cost += Math.round(surcharge * plan.spanMult.get(i)) + clearingCost(t);
+      bridgeRaw += Math.round(surcharge * plan.spanMult.get(i)) + clearingCost(t);
       changed++;
       continue;
     }
     if ((t[layer] | bits) !== t[layer]) {
-      cost += COSTS[layer] + clearingCost(t);
+      bridgeRaw += COSTS[layer] + clearingCost(t);
       changed++;
     }
   }
@@ -246,13 +191,38 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   }
 
   if (changed === 0) return { ok: false, error: ERR.built };
-  cost = constructionTotal(state, cost);
+  const cost = constructionTotal(state, plan.levelRaw + bridgeRaw);
+  const earthworksCost = plan.levelRaw ? constructionTotal(state, plan.levelRaw) : 0;
+  const bridgeCost = cost - earthworksCost;
   const money = checkMoney(state, cost);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: n, ...(btype ? { bridgeType: btype.id } : {}) };
+  const summary = {
+    ok: true,
+    cost,
+    bridgeCost,
+    earthworksCost,
+    tiles: n,
+    levelTiles: plan.levels.length,
+    deckHeight: plan.height,
+    area: plan.area,
+    ...(btype ? { bridgeType: btype.id } : {}),
+  };
+  if (opts.dryRun) return summary;
 
   if (plan.levels.length) {
-    for (const c of plan.levels) map.tiles[c.i].height = c.to;
+    if (plan.jobs && plan.jobs.length && !state.editor) applyDemolishPenalty(state, plan.jobs);
+    for (const c of plan.levels) {
+      const t = map.tiles[c.i];
+      if (c.clear === 'house') {
+        const town = findTown(state, t.building.townId);
+        if (town) town.houses = town.houses.filter((h) => h.x !== c.x || h.y !== c.y);
+        t.building = null;
+        t.owner = null;
+      } else if (c.clear === 'forest') {
+        clearTerrain(t);
+      }
+      t.height = c.to;
+    }
     tropicZonesReset(map); // sub-tropical zones depend on heights (climate.js)
   }
 
@@ -297,5 +267,5 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   invalidateBlocks(state);
   spend(state.company, 'construction', cost);
-  return { ok: true, cost, tiles: n, ...(btype ? { bridgeType: btype.id } : {}) };
+  return summary;
 }

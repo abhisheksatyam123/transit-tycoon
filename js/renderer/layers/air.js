@@ -10,6 +10,7 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
 import { vehicleStyle, vehicleSvgReady } from '../svg/vehicles/vehicleSvg.js';
 import { aircraftSvgReady, vectorAircraftSprite } from '../svg/vehicles/aircraftSvg.js';
 import { angleFromDir } from '../svg/isoAngle.js';
+import { HALF_W, HALF_H } from '../iso.js';
 
 /** True for a helicopter model id. */
 function isHeliModel(id) {
@@ -22,6 +23,9 @@ const ALT_PX = 60;
 
 /** @type {Map<number, {x:number,y:number,h:number,ang:number}>} last screen-independent position per vehicle */
 const prev = new Map();
+/** @type {Map<number, {x:number,y:number,nx:number,ny:number}[]>} per-aircraft contrail buffer (max 10 points) */
+const trails = new Map();
+const MAX_TRAIL_POINTS = 10;
 
 /**
  * Heading (`h` 0..7 and continuous `ang` in tile-space radians) for an aircraft from its
@@ -57,8 +61,12 @@ function airHeading(s) {
 
 /** Forget aircraft that did not appear this frame (call with the live id set size check). */
 export function pruneAir(seen) {
-  if (prev.size <= seen.size) return;
-  for (const id of prev.keys()) if (!seen.has(id)) prev.delete(id);
+  if (prev.size > seen.size) {
+    for (const id of prev.keys()) if (!seen.has(id)) prev.delete(id);
+  }
+  if (trails.size > seen.size) {
+    for (const id of trails.keys()) if (!seen.has(id)) trails.delete(id);
+  }
 }
 
 /**
@@ -68,15 +76,65 @@ export function pruneAir(seen) {
  * @param {(x:number,y:number)=>{x:number,y:number}} toScreen tile float -> world px (ground)
  * @param {number} selV selected vehicle id
  */
-export function drawAircraftLayer(ctx, segs, toScreen, selV) {
+export function drawAircraftLayer(ctx, segs, toScreen, selV, opts = null) {
   segs.sort((a, b) => a.x + a.y - (b.x + b.y));
   const vec = vehicleStyle() === 'vector' && vehicleSvgReady();
   const vecAir = vec && aircraftSvgReady();
+  const optEmissive = opts && Number.isFinite(Number(opts.emissiveStrength)) ? Number(opts.emissiveStrength) : 0;
+  const tick = opts && Number.isFinite(Number(opts.tick)) ? Number(opts.tick) : 0;
+  const hasLines = typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function';
+
   for (const s of segs) {
     const p = toScreen(s.x, s.y);
     const { h, ang } = airHeading(s);
     const alt = Math.max(0, Math.min(1, s._alt || 0));
+    const liftY = p.y - alt * ALT_PX;
     const lv = liveryIndex(s._model, s._vid);
+    const heli = isHeliModel(s._model);
+    const emissiveStrength = s._emissiveStrength !== undefined ? Number(s._emissiveStrength) : optEmissive;
+
+    const fx = Math.cos(ang);
+    const fy = Math.sin(ang);
+    const isoX = (fx - fy) * HALF_W;
+    const isoY = (fx + fy) * HALF_H;
+    const isoLen = Math.hypot(isoX, isoY) || 1;
+    const ux = isoX / isoLen;
+    const uy = isoY / isoLen;
+    const nx = -uy;
+    const ny = ux;
+
+    // Dual-engine contrail ribbons for high-altitude jets (alt > 0.65)
+    if (!heli && alt > 0.65 && s._vid != null) {
+      let trail = trails.get(s._vid);
+      if (!trail) {
+        trail = [];
+        trails.set(s._vid, trail);
+      }
+      const last = trail[trail.length - 1];
+      if (!last || Math.hypot(p.x - last.x, liftY - last.y) >= 1.0) {
+        trail.push({ x: p.x, y: liftY, nx, ny });
+        if (trail.length > MAX_TRAIL_POINTS) trail.shift();
+      }
+      if (hasLines && trail.length >= 2) {
+        ctx.save();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = 'rgba(240, 248, 255, 0.36)';
+        for (let i = 1; i < trail.length; i++) {
+          const a = trail[i - 1];
+          const b = trail[i];
+          const frac = i / (trail.length - 1);
+          ctx.globalAlpha = 0.08 + 0.28 * frac;
+          ctx.beginPath();
+          ctx.moveTo(a.x + a.nx * 3.5, a.y + a.ny * 3.5);
+          ctx.lineTo(b.x + b.nx * 3.5, b.y + b.ny * 3.5);
+          ctx.moveTo(a.x - a.nx * 3.5, a.y - a.ny * 3.5);
+          ctx.lineTo(b.x - b.nx * 3.5, b.y - b.ny * 3.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
     // ground shadow (fades as the aircraft climbs away)
     ctx.globalAlpha = 1 - alt * 0.6;
     blit(ctx, aircraftSprite(s._model, h, lv, true), p.x, p.y);
@@ -85,16 +143,42 @@ export function drawAircraftLayer(ctx, segs, toScreen, selV) {
       ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y - alt * ALT_PX, 18, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, liftY, 18, 9, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     // s._gc: group livery (renderer.js; undefined = default colours). Helicopters have no OpenGFX sprite in the atlas: always the procedural rotor model
     // vector style: the SVG aircraft model (16-angle smooth rotation) wins over the OpenGFX pack, falling back cleanly to aircraftSprite if null
     if (vec) {
       const sp = vecAir ? vectorAircraftSprite(s._model, h, s._gc || '#2563eb', ang) : null;
-      blit(ctx, sp || aircraftSprite(s._model, h, lv, false, s._gc, true), p.x, p.y - alt * ALT_PX);
-    } else if (!(packActive() && !isHeliModel(s._model) && drawPackAircraft(ctx, s._model, h, p.x, p.y - alt * ALT_PX, s._gc))) {
-      blit(ctx, aircraftSprite(s._model, h, lv, false, s._gc), p.x, p.y - alt * ALT_PX);
+      blit(ctx, sp || aircraftSprite(s._model, h, lv, false, s._gc, true), p.x, liftY);
+    } else if (!(packActive() && !heli && drawPackAircraft(ctx, s._model, h, p.x, liftY, s._gc))) {
+      blit(ctx, aircraftSprite(s._model, h, lv, false, s._gc), p.x, liftY);
+    }
+
+    // Night wingtip navigation dots (red port / green starboard) + periodic white strobe pulse
+    if (emissiveStrength > 0.35) {
+      ctx.save();
+      const wingSpan = heli ? 6 : 9;
+      ctx.globalAlpha = Math.min(1, 0.55 + emissiveStrength * 0.45);
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(p.x - nx * wingSpan, liftY - ny * wingSpan, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(p.x + nx * wingSpan, liftY + ny * wingSpan, 1.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      const strobeOn = (((tick + (s._vid || 0) * 5) % 24) + 24) % 24 < 3;
+      if (strobeOn) {
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x - ux * 5, liftY - uy * 5, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   }
 }

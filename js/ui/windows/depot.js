@@ -12,8 +12,10 @@ import { openRename } from '../rename.js';
 import { openConfirm } from '../modal.js';
 import { depotDisplayName } from '../../simulation/cmdRename.js';
 import { isAutoreplaceEligible } from '../../simulation/autorenew.js';
+import { refitCargos } from '../../simulation/refit.js';
 import { getSetting } from '../../simulation/settings.js';
 import { enginePositionUiOn, enginePositionRange } from '../enginePosition.js';
+import { localCompany, isLocalOwner } from '../localCompany.js';
 
 /**
  * Consist editor strip (T19): one block per engine/wagon and +/- wagon buttons. Only for trains in a depot.
@@ -90,7 +92,8 @@ export function updateConsistStrip(strip, app, v) {
     // Prices are unchanged; only the cash-dependent enabled flags can go stale between rebuilds.
     const dry = strip._dry;
     if (dry) {
-      const money = g.state && g.state.company ? g.state.company.money : Infinity;
+      const co = localCompany(app);
+      const money = co ? co.money : Infinity;
       add.disabled = !dry.a.ok || money < (dry.a.cost || 0);
       if (eadd && dry.ea) eadd.disabled = !dry.ea.ok || money < (dry.ea.cost || 0);
     }
@@ -192,12 +195,12 @@ function confirmSellAll(question, onYes) {
 export function openDepot(app, id) {
   // Rival-owned depots (ownerId) are not the player's: refuse to open the depot window.
   const depot = app.findDepot(id);
-  if (!depot || depot.ownerId != null) return null;
+  if (!depot || !isLocalOwner(app, depot)) return null;
   /** Window-instance vehicle sort (OpenTTD depot_gui.cpp uses the vehicle list sorter); not saved. */
   const state = { sort: 'name', dir: 1 };
   return app.wm.open('depot:' + id, {
     title: 'Depot',
-    width: 320,
+    width: 390,
     build(body, win) {
       const info = el('div.muted');
       const list = el('div.list.scroll');
@@ -246,16 +249,53 @@ export function openDepot(app, id) {
         { const n = inside.filter((v) => isAutoreplaceEligible(app.game.state, v)).length; massReplace.disabled = !n; massReplace.title = n ? `Replace ${n} eligible vehicle(s) inside this depot` : 'No eligible vehicles inside this depot (need an autoreplace rule for their model, or autorenew past max age)'; }
         sellAll.title = inside.length ? 'Sell every vehicle stopped inside this depot (refund = current value)' : 'No vehicles inside this depot';
         listOrEmpty(list, sortVehicles(inside, state), (v) => v.id,
-          (v) => el('div.consist-wrap', null,
-            el('div.list-row.split', null,
-              el('button.link', { type: 'button', onclick: () => app.open('vehicle', v.id) }),
-              el('span.row-actions', null,
-                el('button.btn.sm', { type: 'button', text: 'Orders', onclick: () => app.open('orders', v.id) }),
-                el('button.btn.sm', { type: 'button', text: 'Start', onclick: () => app.exec(app.game.startVehicle(v.id), { sound: 'horn' }) }),
-                el('button.btn.sm.danger', { type: 'button', text: 'Sell', onclick: () => app.exec(app.game.sellVehicle(v.id, { backupOrders: true }), { sound: 'click' }) }))),
-            v.kind === 'train' ? consistStrip(app, v.id) : null),
+          (v) => {
+            const refitSel = /** @type {HTMLSelectElement} */ (el('select.sm', {
+              'aria-label': 'Refit cargo',
+              title: 'Refit cargo',
+              onchange: (e) => {
+                const target = /** @type {HTMLSelectElement} */ (e.target);
+                if (!target.value) return;
+                app.exec(app.game.refitVehicle(v.id, target.value), { sound: 'click' });
+              },
+            }));
+            refitSel.hidden = true;
+            const row = el('div.consist-wrap', null,
+              el('div.list-row.split', null,
+                el('button.link', { type: 'button', onclick: () => app.open('vehicle', v.id) }),
+                el('span.row-actions', null,
+                  el('button.btn.sm', { type: 'button', text: 'Orders', onclick: () => app.open('orders', v.id) }),
+                  el('button.btn.sm', { type: 'button', text: 'Clone', title: 'Clone vehicle (Shift+Click to share orders)', onclick: (e) => app.exec(app.game.cloneVehicle(v.id, { shareOrders: !!(e && e.shiftKey) }), { sound: 'horn' }) }),
+                  refitSel,
+                  el('button.btn.sm', { type: 'button', text: 'Start', onclick: () => app.exec(app.game.startVehicle(v.id), { sound: 'horn' }) }),
+                  el('button.btn.sm.danger', { type: 'button', text: 'Sell', onclick: () => app.exec(app.game.sellVehicle(v.id, { backupOrders: true }), { sound: 'click' }) }))),
+              v.kind === 'train' ? consistStrip(app, v.id) : null);
+            row._refitSel = refitSel;
+            return row;
+          },
           (row, v) => {
             setText(row.firstChild.firstChild, `${v.name} · ${cargoName(v.cargoId)} · ${money(v.value || 0)}`);
+            const refitSel = row._refitSel;
+            if (refitSel) {
+              const cargos = refitCargos(v, app.game.state) || [];
+              const showRefit = cargos.length >= 2 && !v.consist;
+              refitSel.hidden = !showRefit;
+              if (showRefit) {
+                const sig = cargos.join(',');
+                if (refitSel.dataset.cargosSig !== sig) {
+                  refitSel.dataset.cargosSig = sig;
+                  refitSel.textContent = '';
+                  for (const c of cargos) refitSel.appendChild(el('option', { value: c, text: cargoName(c) }));
+                }
+                if (v.cargoId && cargos.includes(v.cargoId) && refitSel.value !== v.cargoId) {
+                  refitSel.value = v.cargoId;
+                }
+                const hasLoad = (v.load ? v.load.amount || 0 : 0) > 0;
+                const partial = getSetting(app.game.state, 'partialRefit') === true;
+                refitSel.disabled = hasLoad && !partial;
+                refitSel.title = refitSel.disabled ? 'Unload cargo before refitting' : 'Refit cargo';
+              }
+            }
             if (v.kind === 'train') updateConsistStrip(row.lastChild, app, v);
           },
           'Empty — buy a vehicle');

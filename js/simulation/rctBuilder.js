@@ -19,14 +19,25 @@ import { railBuildCost, trackTypeAvailable, RAIL_TYPES } from '../config/railTyp
 import { ERR, canAddBits, clearingCost, clearTerrain, checkMoney, objectBlocks } from './trackRules.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
+import { tileOwnerId, stampTileOwner, companyById, RIVAL_OWNED } from './owner.js';
 import { invalidateBlocks } from './signals.js';
 import { pruneOneWay } from './network.js';
 import { levelSpec } from './levelRoad.js';
 import { levelFootprint, planLevelFootprint } from './levelFootprint.js';
 import { sandboxPlan } from './buildPreview.js';
+import {
+  isTechDrivenAges,
+  isTrackTypeUnlocked,
+  isRoadTypeUnlocked,
+  isBridgeTypeUnlocked,
+  autoBridgeTypeForState,
+  getTransportTechRequirement,
+} from './techTree.js';
+import { getSetting } from './settings.js';
 
 /** Maximum elevation levels above terrain or water for an elevated viaduct/bridge. */
 export const RCT_MAX_ELEV_ABOVE = 8;
+const MAX_RCT_UNDO_ENTRIES = 30;
 
 /** Piece catalog (RCT / Locomotion palette). */
 export const RCT_PIECES = [
@@ -356,11 +367,15 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
   // Resolve bridge type if any tile will be elevated or over water
   let btype = null;
   let bCostMult = 1;
-  const year = state.date ? state.date.year : 1960;
   if (opts.bridgeType !== undefined) {
-    btype = opts.bridgeType === 'auto' ? autoBridgeType(year, geom.steps.length + 2) : lookupBridgeType(opts.bridgeType);
+    btype = opts.bridgeType === 'auto' ? autoBridgeTypeForState(state, geom.steps.length + 2) : lookupBridgeType(opts.bridgeType);
     if (!btype) return { ok: false, error: 'Unknown bridge type' };
-    if (btype.introYear > 0 && year < btype.introYear) {
+    if (!isBridgeTypeUnlocked(state, btype)) {
+      if (isTechDrivenAges(state)) {
+        const req = getTransportTechRequirement(btype.id);
+        const msg = req ? `Requires research: ${req.name}` : `${btype.name} bridge not yet available`;
+        return { ok: false, error: msg, reason: msg };
+      }
       return { ok: false, error: `${btype.name} bridge not yet available` };
     }
     bCostMult = bridgeCostMult(btype);
@@ -368,11 +383,26 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
 
   // Rail track type validation
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
-  if (layer === 'rail' && !trackTypeAvailable(trk, year)) {
+  if (layer === 'rail' && !isTrackTypeUnlocked(state, trk, !!opts.electric)) {
+    if (isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true) {
+      const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail';
+      const req = getTransportTechRequirement(key);
+      const msg = req ? `Requires research: ${req.name}` : 'Track type not yet available';
+      return { ok: false, error: msg, reason: msg };
+    }
     return { ok: false, error: 'Track type not yet available' };
   }
 
   const rType = layer === 'road' && opts.roadType ? roadTypeById(opts.roadType) : null;
+  if (layer === 'road') {
+    const roadId = rType ? rType.id : (opts.highway ? 'highway' : (opts.lanes >= 6 ? 'boulevard' : opts.lanes >= 4 ? 'avenue' : 'street'));
+    if (!isRoadTypeUnlocked(state, roadId)) {
+      const req = getTransportTechRequirement(`road_${roadId}`) || getTransportTechRequirement(roadId);
+      const msg = `Requires research: ${req ? req.name : roadId}`;
+      return { ok: false, error: msg, reason: msg };
+    }
+  }
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
   const planTiles = [];
   let cost = 0;
   let isBridge = false;
@@ -392,6 +422,8 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
     const maxTileElev = Math.max(sFrom, sTo);
 
     if (objectBlocks(t)) return { ok: false, error: ERR.object, badTiles: bad };
+    const tOwner = tileOwnerId(t);
+    if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tOwner !== undefined && tOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED, badTiles: bad };
     if (t.building) return { ok: false, error: 'Blocked by a building', badTiles: bad };
     if (t.tunnel || t.playerTunnel) return { ok: false, error: 'Blocked by a tunnel', badTiles: bad };
 
@@ -492,6 +524,7 @@ function snapshotTile(t) {
     overBridge: t.overBridge,
     overBits: t.overBits,
     owner: t.owner,
+    rivalId: t.rivalId,
     signal: t.signal,
     oneWay: t.oneWay,
     trees: t.trees,
@@ -540,6 +573,7 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
     if (!plan.ok) return plan;
   }
 
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
   const layer = plan.layer;
   const rType = layer === 'road' && opts.roadType ? roadTypeById(opts.roadType) : null;
   const undoSnaps = [];
@@ -590,7 +624,7 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
       if (plan.bridgeType) t.bridgeType = plan.bridgeType;
     }
 
-    if (!t.owner) t.owner = 'company';
+    if (!t.owner) stampTileOwner(t, callerOwner);
     if (!pt.overBridge) {
       delete t.signal;
       pruneOneWay(t);
@@ -630,8 +664,10 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
   }
 
   invalidateBlocks(state);
-  spend(state.company, 'construction', plan.cost);
+  const payee = companyById(state, callerOwner) || state.company;
+  spend(payee, 'construction', plan.cost);
 
+  const undoRecord = recordRctUndo(state, callerOwner, cursor, plan.cost + levelCost, undoSnaps, heightSnaps);
   return {
     ok: true,
     cost: plan.cost + levelCost,
@@ -641,7 +677,7 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
     isRamp: plan.isRamp,
     nextCursor: plan.nextCursor,
     prevCursor: { ...cursor },
-    undoRecord: { prevCursor: { ...cursor }, cost: plan.cost + levelCost, snaps: undoSnaps, ...(heightSnaps.length ? { heightSnaps } : {}) },
+    undoRecord,
     ...(plan.bridgeType ? { bridgeType: plan.bridgeType } : {}),
   };
 }
@@ -674,29 +710,105 @@ function placeTunnelPiece(ctx, cursor, plan, opts) {
       if (rType.lanes >= 4) t.avenue = 1;
     }
   }
+  const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const undoRecord = recordRctUndo(state, callerOwner, cursor, r.cost, undoSnaps, []);
   return {
     ok: true, cost: r.cost, tiles: plan.tiles.length, isBridge: false, isRamp: false, isTunnel: true,
     tunnelLength: plan.tunnelLength, nextCursor: plan.nextCursor, prevCursor: { ...cursor },
-    undoRecord: { prevCursor: { ...cursor }, cost: r.cost, snaps: undoSnaps },
+    undoRecord,
+  };
+}
+
+/** Record an authoritative RCT undo entry on `state.rctUndoStack` (lazily initialized). */
+function recordRctUndo(state, companyId, cursor, cost, snaps, heightSnaps) {
+  if (!Array.isArray(state.rctUndoStack)) state.rctUndoStack = [];
+  const prev = state.rctUndoStack.length > 0 ? state.rctUndoStack[state.rctUndoStack.length - 1] : null;
+  const id = prev ? prev.id + 1 : 1;
+  const entry = {
+    id,
+    companyId: companyId ?? null,
+    peerId: state._activePeerId ?? null,
+    prevCursor: { ...cursor },
+    cost: Math.max(0, Number(cost) || 0),
+    snaps,
+    ...(heightSnaps && heightSnaps.length ? { heightSnaps } : {}),
+  };
+  state.rctUndoStack.push(entry);
+  if (state.rctUndoStack.length > MAX_RCT_UNDO_ENTRIES) {
+    state.rctUndoStack.splice(0, state.rctUndoStack.length - MAX_RCT_UNDO_ENTRIES);
+  }
+  return {
+    id,
+    prevCursor: { ...cursor },
+    cost: entry.cost,
+    snaps,
+    ...(heightSnaps && heightSnaps.length ? { heightSnaps } : {}),
   };
 }
 
 /**
  * Undo the last RCT piece (Backspace), restoring tiles and refunding construction cost.
+ * Uses the authoritative state-stored `state.rctUndoStack` entry so untrusted client payloads
+ * cannot overwrite arbitrary map tiles or inflate refunds.
  */
 export function undoRctPiece(ctx, undoRecord) {
-  if (!undoRecord || !Array.isArray(undoRecord.snaps)) {
+  const { state } = ctx;
+  if (!state || !Array.isArray(state.rctUndoStack) || state.rctUndoStack.length === 0) {
     return { ok: false, error: 'Nothing to undo' };
   }
-  const { state } = ctx;
+  const callerCompanyId = state.activeCompanyId ?? null;
+  const callerPeerId = state._activePeerId ?? null;
+
+  let matchIdx = -1;
+  if (undoRecord !== undefined && undoRecord !== null) {
+    if (typeof undoRecord !== 'object' || !Number.isInteger(undoRecord.id)) {
+      return { ok: false, error: 'Invalid undo record' };
+    }
+    for (let i = state.rctUndoStack.length - 1; i >= 0; i--) {
+      const cand = state.rctUndoStack[i];
+      if (!cand || cand.id !== undoRecord.id) continue;
+      if ((cand.companyId ?? null) !== callerCompanyId) continue;
+      if (callerPeerId !== null && (cand.peerId ?? null) !== callerPeerId) continue;
+      matchIdx = i;
+      break;
+    }
+    if (matchIdx < 0) return { ok: false, error: 'Invalid undo record' };
+    const cand = state.rctUndoStack[matchIdx];
+    if (undoRecord.cost !== undefined && undoRecord.cost !== cand.cost) {
+      return { ok: false, error: 'Invalid undo record' };
+    }
+  } else {
+    for (let i = state.rctUndoStack.length - 1; i >= 0; i--) {
+      const cand = state.rctUndoStack[i];
+      if (!cand) continue;
+      if ((cand.companyId ?? null) !== callerCompanyId) continue;
+      if (callerPeerId !== null && (cand.peerId ?? null) !== callerPeerId) continue;
+      matchIdx = i;
+      break;
+    }
+    if (matchIdx < 0) return { ok: false, error: 'Nothing to undo' };
+  }
+
+  const entry = state.rctUndoStack[matchIdx];
   const map = state.map;
-  for (const { idx, snap } of undoRecord.snaps) {
+  for (const { idx } of entry.snaps) {
+    const t = map.tiles[idx];
+    if (!t) continue;
+    const tOwner = tileOwnerId(t);
+    if ((t.owner === 'rival' && t.rivalId == null && callerCompanyId == null) || (tOwner !== undefined && tOwner !== callerCompanyId)) {
+      return { ok: false, error: RIVAL_OWNED };
+    }
+  }
+
+  state.rctUndoStack.splice(matchIdx, 1);
+  for (const { idx, snap } of entry.snaps) {
     restoreTile(map.tiles[idx], snap);
   }
-  if (undoRecord.cost > 0 && state.company) {
-    state.company.money += undoRecord.cost;
+  const comp = companyById(state, callerCompanyId) || state.company;
+  if (entry.cost > 0 && comp) {
+    comp.money += entry.cost;
   }
-  for (const { idx, h } of undoRecord.heightSnaps || []) map.tiles[idx].height = h;
+  for (const { idx, h } of entry.heightSnaps || []) map.tiles[idx].height = h;
   invalidateBlocks(state);
-  return { ok: true, cursor: { ...undoRecord.prevCursor }, refunded: undoRecord.cost };
+  return { ok: true, cursor: { ...entry.prevCursor }, refunded: entry.cost };
 }

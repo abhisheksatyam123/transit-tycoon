@@ -5,10 +5,9 @@
  * Gated by the `viaducts` feature flag.
  */
 import { featureOn } from '../config/features.js';
-import { COSTS } from '../config/costs.js';
 import { linePath } from './network.js';
 import { MAX_BRIDGE_LENGTH, ERR, coordsOk, checkMoney } from './trackRules.js';
-import { planLandBridge, buildLandBridge } from './landBridges.js';
+import { buildLandBridge } from './landBridges.js';
 import { planTerraform } from './cmdTerraform.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
@@ -18,7 +17,7 @@ import { getSetting } from './settings.js';
 export const VIADUCT_MIN_LEVELS = 1;
 export const VIADUCT_MAX_LEVELS = 4;
 
-const groundH = (t) => (t.terrain === 'water' ? 0 : (t.height | 0));
+const groundH = (t) => (t.terrain === 'water' ? (t.waterH ?? 0) : (t.height | 0));
 
 /**
  * Plan a viaduct. Returns the levelling changes for the heads (from planTerraform) and a patched map view
@@ -46,7 +45,7 @@ export function planViaduct(state, x0, y0, x1, y1, levels = 1, layer = 'rail', m
     const t = map.tiles[p.y * W + p.x];
     if (t.terrain === 'water') return { ok: false, error: 'Viaduct heads must be on land', badTiles: [p] };
     if (groundH(t) < H) {
-      const lv = planTerraform(state, 'level', { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, { tiles: [p], height: H });
+      const lv = planTerraform(state, 'level', { x0: p.x, y0: p.y, x1: p.x, y1: p.y }, { tiles: [p], height: H, allowShoreLand: true });
       if (!lv.ok) return { ok: false, error: 'Cannot raise the viaduct head', badTiles: [p] };
       changes.push(...lv.changes);
       raw += lv.raw;

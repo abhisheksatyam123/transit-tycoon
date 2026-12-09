@@ -3,12 +3,13 @@
  * Owns the active tool, simulation speed and game event subscriptions. Never mutates
  * game.state directly — only calls Game commands.
  */
-import { newsDisplay, newsLevel, loadNewsPrefs } from './newsPrefs.js';
+import { newsDisplay, newsLevel, loadNewsPrefs, createNewsRateLimiter } from './newsPrefs.js';
 import { newsCategoryOf } from '../simulation/news.js';
 import { WindowManager } from './windowManager.js';
 import { Toasts } from './toast.js';
 import { createTools } from './tools/index.js';
 import { openWindow } from './windows/index.js';
+import { openEraDispatchModal } from './windows/eraDispatchModal.js';
 import { signedMoney, money } from './format.js';
 import { play, playVehicle } from '../audio/sfx.js';
 import { KIND_EXPLOSION, KIND_BRAKE_SPARK, KIND_SPARK, KIND_DARK } from '../renderer/particles.js';
@@ -32,6 +33,9 @@ import { loadNewGameSettings, carryOverNewGameSettings } from './newGamePrefs.js
 import { loadGamePrefs } from './gamePrefs.js';
 import { logger } from './logger.js';
 import { unlockAutosaveSlot } from './autosaveGuard.js';
+import { parseState } from '../simulation/save.js';
+import { recordGameEnd } from './highscore.js';
+import { openConfirm } from './modal.js';
 
 /** Game commands that change orders, vehicles, stations or track: they mark the Issues scan stale. */
 /** Speed while Tab is held (OpenTTD fast forward = the fastest speed). */
@@ -103,6 +107,10 @@ export class App {
     /** @type {Array<[string, Function]>} */
     this.subs = [];
     this._lastPlayedNationEventTick = -1;
+    this._newsLimiter = createNewsRateLimiter();
+    this._lastIncomeSoundAt = -Infinity;
+    this.mp = null;
+    this.localCompanyId = null;
     this.onMonth = () => {};
     this.subscribe();
     if (typeof window !== 'undefined') window.__app = this;
@@ -112,20 +120,45 @@ export class App {
   subscribe() {
     const g = this.game;
     const on = (ev, fn) => { g.on(ev, fn); this.subs.push([ev, fn]); };
-    on('levelCrossingClosed', () => play('crossing'));
+    on('levelCrossingClosed', (e) => {
+      let spatial;
+      if (e && typeof e.x === 'number' && typeof e.y === 'number') {
+        spatial = { x: e.x, y: e.y };
+      } else if (e && typeof e.i === 'number' && g.state && g.state.map && g.state.map.width > 0) {
+        const w = g.state.map.width;
+        spatial = { x: e.i % w, y: Math.floor(e.i / w) };
+      }
+      play('crossing', spatial);
+    });
     on('income', (e) => {
       if (!e || typeof e.x !== 'number') return;
       const amt = e.amount || 0;
       this.renderer.addFloatingText(e.x, e.y, signedMoney(amt), amt >= 0 ? '#4ade80' : '#f87171');
-      if (amt > 0) play('income');
+      if (amt > 0) {
+        const v = e.vehicleId != null ? this.findVehicle(e.vehicleId) : null;
+        if (!v || v.ownerId == null) {
+          const now = Date.now();
+          if (now - this._lastIncomeSoundAt >= 400) {
+            this._lastIncomeSoundAt = now;
+            play('income', { x: e.x, y: e.y });
+          }
+        }
+      }
     });
-    on('vehicleArrived', () => playVehicle('ding'));
+    on('vehicleArrived', (e) => {
+      if (e && e.vehicle && e.vehicle.ownerId != null) return;
+      const src = (e && e.vehicle && typeof e.vehicle.x === 'number') ? e.vehicle
+        : (e && e.station && typeof e.station.x === 'number') ? e.station
+        : null;
+      playVehicle('ding', src ? { x: src.x, y: src.y } : undefined);
+    });
     on('news', (n) => {
       const d = newsDisplay(newsLevel(loadNewsPrefs(), newsCategoryOf(n)));
-      if (d.sound) play('news');
-      if (d.flash) this.ui.onNews(n);
-      this.lastNewsItem = null; // a new item restarts the 'last message' cycle at the newest
-      if (d.toast) this.showNewsPopup(n, false);
+      const eff = this._newsLimiter.decide(n, d);
+      if (eff.sound) play('news');
+      if (eff.flash) this.ui.onNews(n);
+      if (d.flash || d.toast) this.lastNewsItem = null; // visible item restarts the 'last message' cycle at the newest
+      if (eff.toast) this.showNewsPopup(n, false, eff.groupKey ? { groupKey: eff.groupKey } : undefined);
     });
     on('disaster', (e) => { // disasters.js: smoke burst at the crash / collision point
       if (!e || typeof e.x !== 'number' || !this.renderer || !this.renderer.smoke) return;
@@ -134,7 +167,7 @@ export class App {
     });
     on('crash', (e) => { // planeCrash.js / collisionSim.js: explosion + sparks + smoke + SFX
       if (!e || typeof e.x !== 'number') return;
-      play(e.severity === 'minor' ? 'crash_minor' : 'crash_major');
+      play(e.severity === 'minor' ? 'crash_minor' : 'crash_major', { x: e.x, y: e.y });
       if (!this.renderer || !this.renderer.smoke || !isFxOn()) return;
       const p = this.renderer.tileCenterScreen(e.x, e.y);
       const smoke = this.renderer.smoke;
@@ -152,11 +185,103 @@ export class App {
     });
     on('goal', (g) => {
       play('news');
-      this.toast(`Goal complete: ${g.title}! +${money(g.reward)}`, 'good', false, 6000);
+      const rewardText = g && g.reward > 0 ? ` +${money(g.reward)}` : '';
+      this.toast(`Goal complete: ${g.title}!${rewardText}`, 'good', false, 6000);
+    });
+    on('ageUp', (e) => {
+      const isLocal = ((e?.companyId ?? null) === (this.localCompanyId ?? null));
+      const state = this.game && this.game.state;
+      const age = (e && e.age) ? e.age : e;
+      const autoTownUnlocked = !!(
+        e?.autoTownEvolutionUnlocked ||
+        (isLocal && age?.index === 4 && state?.settings?.manualTownEvolutionUntilInfoAge)
+      );
+      if (!isLocal && !e?.autoTownEvolutionUnlocked) return;
+      const ageName = (age && (age.name || (age.roman ? `Age ${age.roman}` : ''))) || 'a new Age';
+      const isAge6 = !!(age && (age.index === 5 || age.roman === 'VI' || age.id === 'ai_robotics_age'));
+      if (isLocal) {
+        playEraAdvanceFanfare(age?.index ?? 1);
+        this.toast(`Entered ${ageName}!`, isAge6 ? 'age6' : 'good', false, 7000);
+        openEraDispatchModal(this, { age, prevAge: e?.prevAge || null, autoTownEvolutionUnlocked: autoTownUnlocked });
+      }
+      if (autoTownUnlocked) {
+        this.toast('Information Age reached — automatic town evolution is now unlocked!', 'good', false, 8000);
+      }
+      if (isLocal && isAge6 && typeof document !== 'undefined' && document.body) {
+        const prev = document.querySelector('.age6-unlock-banner');
+        if (prev) {
+          if (typeof prev._dismiss === 'function') prev._dismiss();
+          else if (prev.parentNode) prev.parentNode.removeChild(prev);
+        }
+        const banner = document.createElement('div');
+        banner.className = 'age6-unlock-banner';
+        banner.setAttribute('role', 'status');
+        banner.setAttribute('aria-live', 'polite');
+        banner.title = 'Click or press Esc to dismiss';
+        const icon = document.createElement('span');
+        icon.className = 'age6-unlock-banner-icon';
+        icon.textContent = 'VI';
+        const body = document.createElement('div');
+        body.className = 'age6-unlock-banner-body';
+        const title = document.createElement('div');
+        title.className = 'age6-unlock-banner-title';
+        title.textContent = 'AGE VI UNLOCKED — AI & ROBOTICS AGE';
+        const sub = document.createElement('div');
+        sub.className = 'age6-unlock-banner-sub';
+        sub.textContent = (age && age.desc) || 'Autonomous pods, cargo drones, eVTOLs, neural maglev & eco-arcologies are now online.';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'age6-unlock-banner-close';
+        closeBtn.setAttribute('aria-label', 'Dismiss Age VI unlock banner');
+        closeBtn.textContent = '×';
+        body.appendChild(title);
+        body.appendChild(sub);
+        banner.appendChild(icon);
+        banner.appendChild(body);
+        banner.appendChild(closeBtn);
+        let dismissed = false;
+        const onBannerKey = (ev) => {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            dismiss();
+          }
+        };
+        const dismiss = () => {
+          if (dismissed) return;
+          dismissed = true;
+          clearTimeout(timer);
+          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('keydown', onBannerKey, true);
+          }
+          if (banner.parentNode) banner.parentNode.removeChild(banner);
+        };
+        banner._dismiss = dismiss;
+        const timer = setTimeout(dismiss, 8000);
+        closeBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          dismiss();
+        });
+        banner.addEventListener('click', dismiss);
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('keydown', onBannerKey, true);
+        }
+        document.body.appendChild(banner);
+      }
+    });
+    on('objective', (e) => {
+      if (!e || e.status === 'active') return;
+      recordGameEnd(g.state, e.status);
+      this.open('objective');
     });
     on('month', () => { this.onMonth(); checkBankruptcy(this); });
     on('enginePreview', (e) => { if (e && e.modelId) openEnginePreviewDialog(this, e.modelId); });
     on('enginePreviewClosed', () => closeEnginePreviewDialog());
+    on('vehicleReplaced', (e) => {
+      if (e && e.oldId != null && e.newId != null && this.followId === e.oldId) {
+        this.follow(e.newId);
+      }
+    });
   }
 
   /** Remove our game event listeners. */
@@ -165,6 +290,13 @@ export class App {
       try { this.game.off(ev, fn); } catch { /* ignore */ }
     }
     this.subs = [];
+    if (typeof document !== 'undefined') {
+      const banner = document.querySelector?.('.age6-unlock-banner');
+      if (banner) {
+        if (typeof banner._dismiss === 'function') banner._dismiss();
+        else if (banner.parentNode) banner.parentNode.removeChild(banner);
+      }
+    }
   }
 
   /**
@@ -185,6 +317,8 @@ export class App {
     this.followId = null;
     this.selectedStationId = null;
     this._lastPlayedNationEventTick = -1;
+    this._newsLimiter.reset();
+    this._lastIncomeSoundAt = -Infinity;
     this.minimap.lastBase = -Infinity;
     window.__game = game;
     if (typeof window !== 'undefined') window.__app = this;
@@ -193,6 +327,7 @@ export class App {
     this.centerOnInterest();
     // scenario editor maps start paused (time does not run while editing)
     if (game.state && game.state.editor) this.speed = 0;
+    if (this.mp && typeof this.mp.onGameReplaced === 'function') this.mp.onGameReplaced(game);
     this.ui.refreshToolbar();
   }
 
@@ -212,6 +347,24 @@ export class App {
     this.toast(`New game started (seed ${game.state.seed})`, 'good');
   }
 
+  /** True when connected to a multiplayer room as a non-host guest (skips local autosave). */
+  isMultiplayerGuest() {
+    return !!(this.mp && typeof this.mp.isGuest === 'function' && this.mp.isGuest());
+  }
+
+  /**
+   * Load a packed multiplayer snapshot string into a fresh Game instance.
+   * @param {string} snapshotStr
+   * @param {{silent?:boolean}} [opts]
+   */
+  async loadSnapshot(snapshotStr, opts = {}) {
+    const state = parseState(snapshotStr);
+    const game = new this.GameClass(state);
+    this.setGame(game);
+    if (!opts.silent) unlockAutosaveSlot();
+    return game;
+  }
+
   /**
    * Load a game from a serialized string.
    * @param {string} data
@@ -220,13 +373,32 @@ export class App {
   async loadFromString(data) {
     try {
       const game = await this.GameClass.deserializeAsync(data);
-      // a saved scenario-editor map opens in play mode: a fresh company on its start year
       const fromEditor = !!game.state.editor;
-      if (fromEditor) game.playScenario();
       this.setGame(game);
-      if (fromEditor) this.setSpeed(1);
       unlockAutosaveSlot(); // a successful load proves the session healthy again
-      this.toast(fromEditor ? 'Scenario loaded: play mode, fresh company' : 'Game loaded', 'good');
+      if (fromEditor) {
+        if (typeof document !== 'undefined' && document.body && typeof openConfirm === 'function') {
+          openConfirm({
+            question: 'This save is a Scenario Editor map. Play Scenario as a fresh company, or Cancel to Continue Editing?',
+            yesText: 'Play Scenario',
+            onYes: () => {
+              const r = game.playScenario();
+              if (r && r.ok) {
+                this.setGame(game);
+                this.setSpeed(1);
+                this.toast('Scenario loaded: play mode, fresh company', 'good');
+              }
+            },
+          });
+        } else {
+          game.playScenario();
+          this.setGame(game);
+          this.setSpeed(1);
+          this.toast('Scenario loaded: play mode, fresh company', 'good');
+        }
+      } else {
+        this.toast('Game loaded', 'good');
+      }
       return true;
     } catch (err) {
       if (!logger.warn('app', 'Load failed', err)) console.warn('Load failed', err);
@@ -357,9 +529,14 @@ export class App {
   /**
    * Set simulation speed (0 = pause).
    * @param {number} s
+   * @param {{fromNetwork?:boolean}} [opts]
    */
-  setSpeed(s) {
+  setSpeed(s, opts = {}) {
     if (this.game && this.game.state && this.game.state.editor) s = 0; // scenario editor: time stays paused
+    if (!opts.fromNetwork && this.mp && typeof this.mp.isActiveGame === 'function' && this.mp.isActiveGame()) {
+      this.mp.requestSpeed(s);
+      return;
+    }
     if (s > 0) this.prevSpeed = s;
     this.speed = s;
     this.ui.refreshToolbar();
@@ -371,6 +548,10 @@ export class App {
    * @param {boolean} on
    */
   setFastForward(on) {
+    if (this.mp?.isActiveGame?.()) {
+      this.fastForward = false;
+      return;
+    }
     this.fastForward = !!on;
   }
 
@@ -396,7 +577,10 @@ export class App {
       play('error');
       return false;
     }
-    if (o.sound) play(/** @type {any} */ (o.sound));
+    if (o.sound) {
+      const spatial = typeof o.x === 'number' && typeof o.y === 'number' ? { x: o.x, y: o.y, minGain: 0.35 } : undefined;
+      play(/** @type {any} */ (o.sound), spatial);
+    }
     if (!o.quiet && res.cost && typeof o.x === 'number' && !(this.game.state && this.game.state.editor)) {
       this.renderer.addFloatingText(o.x, o.y, signedMoney(-res.cost), '#fca5a5');
     }
@@ -416,8 +600,8 @@ export class App {
    * @param {'error'|'info'|'good'} [kind]
    * @param {boolean} [nearCursor]
    */
-  toast(text, kind = 'info', nearCursor = false, ms) {
-    return this.toasts.show(text, kind, { nearCursor, ms });
+  toast(text, kind = 'info', nearCursor = false, ms, extraOpts) {
+    return this.toasts.show(text, kind, { nearCursor, ms, ...(extraOpts || {}) });
   }
 
   /**
@@ -425,9 +609,16 @@ export class App {
    * Used by arrival news, the status-bar ticker and the 'last message' hotkey.
    * @param {any} n news item
    * @param {boolean} [centre] centre on the item's location when it has one
+   * @param {{groupKey?:string|null, dedupKey?:string, cooldownMs?:number}} [extraOpts]
    */
-  showNewsPopup(n, centre = true) {
-    this.toast(localizeMoneyText(n.text, currentCurrency()), n.kind === 'bad' ? 'error' : n.kind === 'good' ? 'good' : 'info', false, 6000);
+  showNewsPopup(n, centre = true, extraOpts) {
+    this.toast(
+      localizeMoneyText(n.text, currentCurrency()),
+      n.kind === 'bad' ? 'error' : n.kind === 'good' ? 'good' : 'info',
+      false,
+      6000,
+      extraOpts,
+    );
     if (centre && typeof n.x === 'number') this.centerOn(n.x, n.y);
   }
 
@@ -670,17 +861,19 @@ export class App {
           const name = b.name || b.buildingName || def?.name || b.buildingId || 'Building';
           const eraId = b.eraId || def?.eraId || fallbackEraId;
           if (!playedSfx) {
-            playNationConstructionSfx(eraId);
+            const spatial = typeof b.x === 'number' && typeof b.y === 'number' ? { x: b.x, y: b.y, minGain: 0.35 } : null;
+            playNationConstructionSfx(eraId, null, spatial);
             playedSfx = true;
           }
-          this.toast(`Completed ${name}`, 'good', false, 5000);
+          this.toast(`Completed ${name}`, 'good', false, 5000, { groupKey: 'nation:construction' });
         }
       } else if (type === 'building_completed' || type === 'construction_complete' || type === 'construction_completed' || type === 'buildingComplete') {
         const def = item.buildingId ? nationConstruction.NATION_BUILDING_BY_ID?.[item.buildingId] : null;
         const name = item.name || item.buildingName || def?.name || item.buildingId || 'Building';
         const eraId = item.eraId || def?.eraId || getCurrentNationEra(state)?.id || 'stone';
-        playNationConstructionSfx(eraId);
-        this.toast(item.message || `Completed ${name}`, 'good', false, 5000);
+        const spatial = typeof item.x === 'number' && typeof item.y === 'number' ? { x: item.x, y: item.y, minGain: 0.35 } : null;
+        playNationConstructionSfx(eraId, null, spatial);
+        this.toast(item.message || `Completed ${name}`, 'good', false, 5000, { groupKey: 'nation:construction' });
       } else if (type === 'power_brownout' || type === 'brownout' || type === 'power_restored' || type === 'power_grid') {
         const isBrownout =
           type === 'power_brownout' ||
@@ -710,13 +903,13 @@ export class App {
             playResearchCompleteChime();
             playedChime = true;
           }
-          this.toast(`Milestone: ${title}${rp}`, 'good', false, 5500);
+          this.toast(`Milestone: ${title}${rp}`, 'good', false, 5500, { groupKey: 'nation:milestone' });
         }
       } else if (type === 'chronicle_milestone' || type === 'chronicle' || type === 'milestone' || type === 'milestones_unlocked') {
         const title = item.title || item.name || item.id || 'Chronicle Milestone';
         const rp = typeof item.rpBonus === 'number' && item.rpBonus > 0 ? ` (+${item.rpBonus} RP)` : '';
         playResearchCompleteChime();
-        this.toast(item.message || `Milestone: ${title}${rp}`, 'good', false, 5500);
+        this.toast(item.message || `Milestone: ${title}${rp}`, 'good', false, 5500, { groupKey: 'nation:milestone' });
       } else if (type === 'era_advance' || type === 'era_advanced') {
         const eraIdx = typeof item.eraIndex === 'number'
           ? item.eraIndex
@@ -738,11 +931,18 @@ export class App {
   updateFollow() {
     if (this.followId === null) return;
     const v = this.findVehicle(this.followId);
-    if (!v) { this.followId = null; return; }
+    if (!v) {
+      this.followId = null;
+      if (this.renderer && this.renderer.overlay) this.renderer.overlay.selectedVehicleId = null;
+      return;
+    }
     let segs = null;
     try { segs = this.game.getVehicleSegments(v); } catch { segs = null; }
     const s = segs && segs[0];
     const p = this.renderer.tileCenterScreen(s ? s.x : v.tx, s ? s.y : v.ty);
+    if (v.kind === 'aircraft') {
+      p.y -= ((s && s.alt) || v.alt || 0) * 60;
+    }
     this.renderer.camera.x = p.x;
     this.renderer.camera.y = p.y;
     this.renderer.camera.clamp();

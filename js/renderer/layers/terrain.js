@@ -16,7 +16,7 @@ import { tropicActive, drawTropicDesert } from '../pack/tropic.js';
 import { toylandActive, drawToylandGround } from '../pack/toyland.js';
 import { tropicZoneAt } from '../../simulation/climate.js';
 import { drawCanalPack, drawRiverPack, drawRiverBanks, extraActive, RIVER_BANKS, RIVER_INSET } from '../pack/extra.js';
-import { drawVectorGround, groundSvgReady } from '../svg/infrastructure/groundSvg.js';
+import { drawVectorGround, groundSvgReady, getWinterBlend, normalizeWinterBlend, getSeason, valueNoise } from '../svg/infrastructure/groundSvg.js';
 
 /** flat corner heights (river/shore helpers) */
 const flat = (c) => c[0] === c[1] && c[1] === c[2] && c[2] === c[3];
@@ -68,6 +68,553 @@ function top(k, v) {
   return tops[i] || (tops[i] = terrainTop(KINDS[k], v));
 }
 
+/** Deterministic integer sub-hash in [0, 0x7fffffff] from tile hash and salt. */
+function mixHash(hash, salt) {
+  let h = (Math.imul((hash ^ salt) | 0, 0x27d4eb2d) ^ (salt << 7)) | 0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  return (h ^ (h >>> 13)) >>> 0;
+}
+
+/** Biome dither tint for soft land-to-land borders. */
+export const BIOME_DITHER_COLOR = {
+  grass: 'rgba(104, 165, 66, 0.34)',
+  forest: 'rgba(72, 122, 46, 0.34)',
+  desert: 'rgba(216, 194, 122, 0.34)',
+  rock: 'rgba(134, 134, 126, 0.34)',
+  snow: 'rgba(232, 241, 249, 0.48)',
+};
+
+const WILDFLOWER_COLORS = [
+  'rgba(246, 224, 118, 0.65)',
+  'rgba(242, 184, 200, 0.58)',
+  'rgba(216, 232, 120, 0.60)',
+  'rgba(250, 246, 226, 0.62)',
+];
+
+/**
+ * Minimum Chebyshev distance (1, 2, or 3 = >2) from water tile (x, y) to nearest land tile.
+ * Returns 1 if bordering land (within 1 tile), 2 if within 2 tiles, or 3 if offshore (>2 tiles).
+ */
+function landDistanceTier(map, x, y) {
+  const W = map.width, H = map.height, t = map.tiles;
+  let minD = 3;
+  for (let dy = -2; dy <= 2; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= H) continue;
+    const row = ny * W;
+    for (let dx = -2; dx <= 2; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      if (nx < 0 || nx >= W) continue;
+      const nt = t[row + nx];
+      if (nt && nt.terrain !== 'water') {
+        const d = Math.max(Math.abs(dx), Math.abs(dy));
+        if (d === 1) return 1;
+        if (d < minD) minD = d;
+      }
+    }
+  }
+  return minD;
+}
+
+/**
+ * Deterministic post-base terrain richness pass (render-only, zero Math.random, zero state mutation).
+ * Runs after both `drawVectorGround` and procedural `drawSloped` to add:
+ *  - Grass clover/wildflower flecks, forest moss, rock/desert grain, and soft biome-border edge dither
+ *  - Snow/frostline sculpting (cool blue-slate SE slope drift shadows, crisp ivory crest flecks, frost-rim highlights)
+ *  - Deep-water vs. shallow coastal tinting (2-tile land-distance check) and flat-bank shoreline reeds/pebbles
+ *  - Soft ground ambient-occlusion contact shadows under `tile.building` and subtle verges along `tile.road`/`tile.rail`
+ */
+/**
+ * Deterministic hillside boulder micro-props (~14% of unbuilt, non-forest, non-field
+ * rock / sloped / height >= 3 tiles): 2-3 faceted isometric boulders with AO shadow,
+ * sunlit NW highlight, lichen fleck, and winter snow cap.
+ */
+export function drawHillsideOutcrops(ctx, tile, x, y, sx, sy, c, hash, wb = 0) {
+  if (!tile || tile.building || tile.road || tile.rail || tile.tram) return false;
+  if (tile.terrain === 'water' || tile.terrain === 'forest' || (tile.trees | 0) > 0) return false;
+  if (tile.field !== undefined) return false;
+  const eligible = tile.terrain === 'rock' || !flat(c) || (tile.height | 0) >= 3;
+  if (!eligible) return false;
+  if ((mixHash(hash, 409) % 100) >= 14) return false;
+
+  const nBoulders = 2 + (mixHash(hash, 419) % 2); // 2 or 3 boulders
+  const isSnowy = wb >= 0.45 || tile.terrain === 'snow';
+  const hasEllipse = typeof ctx.ellipse === 'function';
+  const hasArc = typeof ctx.arc === 'function';
+  const hasMoveTo = typeof ctx.moveTo === 'function';
+
+  ctx.save();
+  try {
+    for (let i = 0; i < nBoulders; i++) {
+      const h = mixHash(hash, 431 + i * 19);
+      const u = 0.22 + ((h % 56) / 100);
+      const v = 0.22 + (((h >>> 6) % 56) / 100);
+      const pt = surfPt(sx, sy, c, u, v);
+      const px = pt[0], py = pt[1];
+      const r = 2.4 + ((h >>> 12) % 3) * 0.75;
+      const bh = r * (0.85 + ((h >>> 14) % 2) * 0.25);
+
+      // Ground AO shadow
+      ctx.fillStyle = 'rgba(20, 24, 28, 0.24)';
+      ctx.beginPath();
+      if (hasEllipse) {
+        if (hasMoveTo) ctx.moveTo(px + 1.0 + r * 1.1, py + 1.0);
+        ctx.ellipse(px + 1.0, py + 1.0, r * 1.1, r * 0.52, 0, 0, Math.PI * 2);
+      } else if (hasArc) {
+        ctx.arc(px + 1.0, py + 1.0, r * 0.8, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      // Faceted boulder body
+      ctx.fillStyle = i % 2 === 0 ? '#7b776e' : '#8a8478';
+      ctx.beginPath();
+      ctx.moveTo(px - r, py);
+      ctx.lineTo(px - r * 0.52, py - bh);
+      ctx.lineTo(px + r * 0.34, py - bh * 1.08);
+      ctx.lineTo(px + r * 0.96, py - bh * 0.16);
+      ctx.lineTo(px + r * 0.48, py + r * 0.34);
+      ctx.lineTo(px - r * 0.46, py + r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#4d4a44';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+
+      // Sunlit NW facet highlight
+      ctx.fillStyle = '#b6b0a2';
+      ctx.beginPath();
+      ctx.moveTo(px - r * 0.52, py - bh);
+      ctx.lineTo(px + r * 0.34, py - bh * 1.08);
+      ctx.lineTo(px + r * 0.12, py - bh * 0.28);
+      ctx.lineTo(px - r * 0.72, py - bh * 0.22);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle lichen fleck
+      ctx.fillStyle = 'rgba(134, 152, 92, 0.55)';
+      ctx.beginPath();
+      if (hasEllipse) {
+        if (hasMoveTo) ctx.moveTo(px + r * 0.25 + 0.9, py - bh * 0.35);
+        ctx.ellipse(px + r * 0.25, py - bh * 0.35, 0.9, 0.55, 0.2, 0, Math.PI * 2);
+      } else if (hasArc) {
+        ctx.arc(px + r * 0.25, py - bh * 0.35, 0.7, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      // Winter snow cap
+      if (isSnowy) {
+        ctx.fillStyle = 'rgba(238, 246, 252, 0.82)';
+        ctx.beginPath();
+        ctx.moveTo(px - r * 0.54, py - bh * 0.86);
+        ctx.lineTo(px - r * 0.52, py - bh);
+        ctx.lineTo(px + r * 0.34, py - bh * 1.08);
+        ctx.lineTo(px + r * 0.62, py - bh * 0.66);
+        ctx.lineTo(px + r * 0.08, py - bh * 0.54);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } finally {
+    ctx.restore();
+  }
+  return true;
+}
+
+export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend = 0) {
+  const W = map.width, H = map.height, t = map.tiles;
+  const flowing = !!(tile.river || tile.canal);
+  const wb = arcticState.on ? 0 : normalizeWinterBlend(winterBlend);
+  const hasMoveTo = typeof ctx.moveTo === 'function';
+  const hasArc = typeof ctx.arc === 'function';
+  const dot = (px, py, r) => {
+    if (hasArc) {
+      if (hasMoveTo) ctx.moveTo(px + r, py);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+    } else if (hasMoveTo) {
+      ctx.moveTo(px - r, py);
+      ctx.lineTo(px, py - r);
+      ctx.lineTo(px + r, py);
+      ctx.lineTo(px, py + r);
+      ctx.closePath();
+    }
+  };
+
+  // 1. Open water bathymetry is rendered smoothly per-corner in groundSvg.js (no flat per-tile diamonds).
+  if (tile.terrain === 'water' || flowing) return;
+
+  ctx.save();
+  try {
+    const hasEllipse = typeof ctx.ellipse === 'function';
+    const hasQuad = typeof ctx.quadraticCurveTo === 'function';
+    const oval = (px, py, rx, ry, rot = 0) => {
+      if (hasEllipse) {
+        if (hasMoveTo) ctx.moveTo(px + Math.cos(rot) * rx, py + Math.sin(rot) * rx);
+        ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+      } else {
+        dot(px, py, (rx + ry) * 0.5);
+      }
+    };
+
+    // 2. Organic biome-border edge dither between neighbouring land biomes (grass/forest/rock/desert/snow)
+    const edges = [
+      { nx: x, ny: y - 1, u0: 0.08, v0: 0.05, u1: 0.92, v1: 0.05, inU: 0, inV: 1, rot: 0.46, e0: [0, 0], e1: [1, 0] }, // N-E edge
+      { nx: x + 1, ny: y, u0: 0.95, v0: 0.08, u1: 0.95, v1: 0.92, inU: -1, inV: 0, rot: -0.46, e0: [1, 0], e1: [1, 1] }, // E-S edge
+      { nx: x, ny: y + 1, u0: 0.08, v0: 0.95, u1: 0.92, v1: 0.95, inU: 0, inV: -1, rot: 0.46, e0: [0, 1], e1: [1, 1] }, // S-W edge
+      { nx: x - 1, ny: y, u0: 0.05, v0: 0.08, u1: 0.05, v1: 0.92, inU: 1, inV: 0, rot: -0.46, e0: [0, 0], e1: [0, 1] }, // W-N edge
+    ];
+    for (let ei = 0; ei < 4; ei++) {
+      const ed = edges[ei];
+      if (ed.nx < 0 || ed.ny < 0 || ed.nx >= W || ed.ny >= H) continue;
+      const nbr = t[ed.ny * W + ed.nx];
+      if (!nbr || nbr.terrain === tile.terrain) continue;
+      const ditherCol = BIOME_DITHER_COLOR[nbr.terrain];
+      if (ditherCol) {
+        const tuftCount = 5 + (mixHash(hash, 13 + ei * 17) % 3); // 5..7 organic tufts/drifts
+        ctx.fillStyle = ditherCol;
+        ctx.beginPath();
+        for (let k = 0; k < tuftCount; k++) {
+          const baseF = (k + 0.5) / tuftCount;
+          const jitterF = ((mixHash(hash, 10 + ei * 13 + k) % 19) - 9) * 0.012;
+          const f = Math.max(0.05, Math.min(0.95, baseF + jitterF));
+          const drift = ((mixHash(hash, 29 + ei * 11 + k) % 11) - 2) * 0.012;
+          const u = Math.max(0.02, Math.min(0.98, ed.u0 + (ed.u1 - ed.u0) * f + ed.inU * drift));
+          const v = Math.max(0.02, Math.min(0.98, ed.v0 + (ed.v1 - ed.v0) * f + ed.inV * drift));
+          const pt = surfPt(sx, sy, c, u, v);
+          const rx = 1.6 + (mixHash(hash, 40 + ei * 7 + k) % 5) * 0.55;
+          const ry = rx * (0.42 + (mixHash(hash, 53 + ei * 7 + k) % 4) * 0.08);
+          oval(pt[0], pt[1], rx, ry, ed.rot);
+        }
+        ctx.fill();
+      }
+    }
+
+    // 3. Micro-detail flecks: noise-gated grass clover/wildflowers, forest moss, rock/desert grain
+    if (!tile.building && !tile.road && !tile.rail) {
+      const season = getSeason();
+      if (tile.terrain === 'grass' && wb < 0.85) {
+        const patchN = valueNoise(x * 0.22, y * 0.22, 83);
+        // Clover tufts gated by continuous meadow patch noise (> 0.56)
+        if (patchN > 0.56) {
+          ctx.fillStyle = 'rgba(74, 133, 44, 0.48)';
+          ctx.beginPath();
+          for (let k = 0; k < 3; k++) {
+            const u = 0.2 + ((mixHash(hash, 101 + k) % 60) / 100);
+            const v = 0.2 + ((mixHash(hash, 131 + k) % 60) / 100);
+            const pt = surfPt(sx, sy, c, u, v);
+            const r = 1.1 + (mixHash(hash, 151 + k) % 2) * 0.4;
+            dot(pt[0], pt[1], r);
+          }
+          ctx.fill();
+        }
+
+        // Wildflower flecks gated by higher patch noise (> 0.68) and suppressed in winter
+        if (patchN > 0.68 && wb < 0.45 && season !== 'winter') {
+          const wfCol = WILDFLOWER_COLORS[mixHash(hash, 173) % WILDFLOWER_COLORS.length];
+          ctx.fillStyle = wfCol;
+          ctx.beginPath();
+          const u = 0.24 + ((mixHash(hash, 181) % 52) / 100);
+          const v = 0.24 + ((mixHash(hash, 191) % 52) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          dot(pt[0], pt[1], 1.0);
+          ctx.fill();
+        }
+      } else if (tile.terrain === 'forest') {
+        ctx.fillStyle = 'rgba(56, 102, 34, 0.45)';
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const u = 0.2 + ((mixHash(hash, 211 + k) % 60) / 100);
+          const v = 0.2 + ((mixHash(hash, 223 + k) % 60) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          dot(pt[0], pt[1], 1.3);
+        }
+        ctx.fill();
+      } else if (tile.terrain === 'rock' || tile.terrain === 'desert') {
+        ctx.fillStyle = tile.terrain === 'rock' ? 'rgba(92, 92, 86, 0.45)' : 'rgba(184, 156, 88, 0.42)';
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const u = 0.22 + ((mixHash(hash, 241 + k) % 56) / 100);
+          const v = 0.22 + ((mixHash(hash, 251 + k) % 56) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          dot(pt[0], pt[1], 1.1);
+        }
+        ctx.fill();
+      }
+    }
+
+    // 4. Organic shorelines: land-side wet bank / beach bevel + unbuilt coastal stones & curved reeds/cattails
+    const unbuiltBank = !tile.building && !tile.road && !tile.rail;
+    const isIcyBank = tile.terrain === 'snow' || wb >= 0.45;
+    const isRockBank = tile.terrain === 'rock';
+    const isDesertBank = tile.terrain === 'desert';
+    for (let ei = 0; ei < 4; ei++) {
+      const ed = edges[ei];
+      if (ed.nx < 0 || ed.ny < 0 || ed.nx >= W || ed.ny >= H) continue;
+      const nbr = t[ed.ny * W + ed.nx];
+      if (!nbr || nbr.terrain !== 'water') continue;
+
+      const pA = surfPt(sx, sy, c, ed.e0[0], ed.e0[1]);
+      const pB = surfPt(sx, sy, c, ed.e1[0], ed.e1[1]);
+      const lipDepth = 0.14;
+      const wetDepth = 0.055;
+      const iA = surfPt(sx, sy, c, ed.e0[0] + ed.inU * lipDepth, ed.e0[1] + ed.inV * lipDepth);
+      const iB = surfPt(sx, sy, c, ed.e1[0] + ed.inU * lipDepth, ed.e1[1] + ed.inV * lipDepth);
+      const wA = surfPt(sx, sy, c, ed.e0[0] + ed.inU * wetDepth, ed.e0[1] + ed.inV * wetDepth);
+      const wB = surfPt(sx, sy, c, ed.e1[0] + ed.inU * wetDepth, ed.e1[1] + ed.inV * wetDepth);
+
+      if (isIcyBank) {
+        // Ice-shelf fringe on snow or winter banks
+        ctx.fillStyle = 'rgba(220, 236, 248, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(iB[0], iB[1]); ctx.lineTo(iA[0], iA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(174, 210, 234, 0.56)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(wB[0], wB[1]); ctx.lineTo(wA[0], wA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(234, 244, 252, 0.58)';
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const f = 0.14 + k * 0.24 + ((mixHash(hash, 255 + ei * 5 + k) % 7) - 3) * 0.012;
+          const u = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.11;
+          const v = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.11;
+          const pt = surfPt(sx, sy, c, u, v);
+          oval(pt[0], pt[1], 2.8, 1.35, ed.rot);
+        }
+        ctx.fill();
+      } else if (isRockBank) {
+        // Basalt shingle bevel on rock shorelines
+        ctx.fillStyle = 'rgba(74, 72, 68, 0.58)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(iB[0], iB[1]); ctx.lineTo(iA[0], iA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(42, 44, 46, 0.52)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(wB[0], wB[1]); ctx.lineTo(wA[0], wA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(104, 100, 94, 0.54)';
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const f = 0.15 + k * 0.23 + ((mixHash(hash, 257 + ei * 5 + k) % 7) - 3) * 0.012;
+          const u = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.10;
+          const v = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.10;
+          const pt = surfPt(sx, sy, c, u, v);
+          oval(pt[0], pt[1], 2.4, 1.2, ed.rot);
+        }
+        ctx.fill();
+      } else {
+        // Warm sand lip + scalloped beach ellipses + darker wet-earth waterline on grass/forest/desert
+        ctx.fillStyle = isDesertBank ? 'rgba(224, 202, 138, 0.52)' : 'rgba(210, 190, 138, 0.56)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(iB[0], iB[1]); ctx.lineTo(iA[0], iA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const f = 0.14 + k * 0.24 + ((mixHash(hash, 259 + ei * 5 + k) % 9) - 4) * 0.012;
+          const u = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.12;
+          const v = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.12;
+          const pt = surfPt(sx, sy, c, u, v);
+          oval(pt[0], pt[1], 3.1, 1.45, ed.rot);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(122, 100, 68, 0.50)';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(wB[0], wB[1]); ctx.lineTo(wA[0], wA[1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (unbuiltBank) {
+        // Wave-worn coastal stones (warm slate & pale river-stone)
+        ctx.fillStyle = 'rgba(136, 128, 114, 0.64)';
+        ctx.beginPath();
+        for (let k = 0; k < 2; k++) {
+          const f = 0.20 + k * 0.50 + ((mixHash(hash, 261 + ei * 4 + k) % 9) - 4) * 0.015;
+          const u = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.08;
+          const v = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.08;
+          const pt = surfPt(sx, sy, c, u, v);
+          const rx = 1.45 + (mixHash(hash, 265 + k) % 2) * 0.45;
+          oval(pt[0], pt[1], rx, rx * 0.62, ed.rot);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(176, 168, 152, 0.54)';
+        ctx.beginPath();
+        for (let k = 0; k < 2; k++) {
+          const f = 0.36 + k * 0.40 + ((mixHash(hash, 269 + ei * 4 + k) % 9) - 4) * 0.012;
+          const u = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.09;
+          const v = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.09;
+          const pt = surfPt(sx, sy, c, u, v);
+          const rx = 1.05 + (mixHash(hash, 273 + k) % 2) * 0.3;
+          oval(pt[0], pt[1], rx, rx * 0.65, ed.rot);
+        }
+        ctx.fill();
+
+        // Curved reeds & miniature cattails along grass/forest banks
+        if (!isIcyBank && !isDesertBank && !isRockBank) {
+          const reedSeason = getSeason();
+          ctx.strokeStyle = reedSeason === 'autumn' ? 'rgba(146, 126, 62, 0.68)' : 'rgba(78, 120, 48, 0.72)';
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          const rf = 0.48 + ((mixHash(hash, 271 + ei) % 20) - 10) * 0.01;
+          const ru = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * rf + ed.inU * 0.07;
+          const rv = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * rf + ed.inV * 0.07;
+          const rpt = surfPt(sx, sy, c, ru, rv);
+          const stalks = [
+            [-1.6, -4.8, -0.4, -2.6],
+            [0.4, -5.4, 0.9, -2.8],
+            [2.1, -3.9, 1.5, -2.0],
+          ];
+          for (let si = 0; si < stalks.length; si++) {
+            const st = stalks[si];
+            ctx.moveTo(rpt[0] + (si - 1) * 1.1, rpt[1] + (si % 2) * 0.4);
+            if (hasQuad) {
+              ctx.quadraticCurveTo(rpt[0] + st[2], rpt[1] + st[3], rpt[0] + st[0], rpt[1] + st[1]);
+            } else {
+              ctx.lineTo(rpt[0] + st[0], rpt[1] + st[1]);
+            }
+          }
+          ctx.stroke();
+
+          // Cattail seed heads on taller reed stalks
+          ctx.fillStyle = 'rgba(92, 58, 34, 0.80)';
+          ctx.beginPath();
+          oval(rpt[0] + 0.4, rpt[1] - 4.8, 0.75, 1.35, 0.15);
+          oval(rpt[0] - 1.5, rpt[1] - 4.3, 0.65, 1.15, -0.2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 4b. Hillside boulder micro-props on ~14% of unbuilt rock / sloped / elevated tiles
+    drawHillsideOutcrops(ctx, tile, x, y, sx, sy, c, hash, wb);
+
+    // 4c. Patchy temperate winter grass frost (#d8e4dc, 0.22-0.38 alpha) modulated by noise + elevation
+    if (wb >= 0.45 && tile.terrain === 'grass' && !tile.building && !tile.road && !tile.rail) {
+      const frostNoise = valueNoise(x * 0.21, y * 0.21, 97);
+      const avgH = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+      const elevFactor = Math.max(0, Math.min(1, avgH / 4));
+      const frostScore = frostNoise * 0.62 + elevFactor * 0.38;
+      if (frostScore > 0.36) {
+        const frostAlpha = +(0.22 + Math.min(1, (frostScore - 0.36) / 0.64) * 0.16).toFixed(3);
+        ctx.fillStyle = `rgba(216, 228, 220, ${frostAlpha})`;
+        ctx.beginPath();
+        const patchCount = 3 + (mixHash(hash, 389) % 3);
+        for (let k = 0; k < patchCount; k++) {
+          const u = 0.16 + ((mixHash(hash, 397 + k * 7) % 68) / 100);
+          const v = 0.16 + ((mixHash(hash, 401 + k * 7) % 68) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          const rx = 4.2 + (mixHash(hash, 409 + k) % 4) * 1.1;
+          oval(pt[0], pt[1], rx, rx * 0.48, 0.25);
+        }
+        ctx.fill();
+      }
+    }
+
+    // 5. Snow / frostline sculpting: SE slope cool blue-slate drift shadows, ivory crest flecks, frost-rim highlights
+    const snowStrength = tile.terrain === 'snow' ? 1 : wb;
+    if (snowStrength > 0) {
+      const seSlope = c[0] > c[2] || c[3] > c[1];
+      if (seSlope) {
+        const E = surfPt(sx, sy, c, 1, 0);
+        const Sp = surfPt(sx, sy, c, 1, 1);
+        const Wp = surfPt(sx, sy, c, 0, 1);
+        const C = surfPt(sx, sy, c, 0.5, 0.5);
+        ctx.fillStyle = `rgba(116, 146, 182, ${+(0.22 * snowStrength).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.moveTo(C[0], C[1]);
+        ctx.lineTo(E[0], E[1]);
+        ctx.lineTo(Sp[0], Sp[1]);
+        ctx.lineTo(Wp[0], Wp[1]);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Crisp white/ice specular flecks on crests / high ground
+      if (c[0] >= c[2] || tile.height >= 2 || (hash & 3) === 0) {
+        ctx.fillStyle = `rgba(252, 250, 244, ${+(0.72 * snowStrength).toFixed(3)})`;
+        ctx.beginPath();
+        for (let k = 0; k < 2; k++) {
+          const u = 0.2 + ((mixHash(hash, 307 + k) % 45) / 100);
+          const v = 0.2 + ((mixHash(hash, 317 + k) % 45) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          dot(pt[0], pt[1], 1.25);
+        }
+        ctx.fill();
+      }
+      // Frost-rim highlight along NW/NE upper crest
+      const Wp = surfPt(sx, sy, c, 0.08, 0.88);
+      const N = surfPt(sx, sy, c, 0.08, 0.08);
+      const E = surfPt(sx, sy, c, 0.88, 0.08);
+      ctx.strokeStyle = `rgba(232, 242, 252, ${+(0.24 * snowStrength).toFixed(3)})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(Wp[0], Wp[1]);
+      ctx.lineTo(N[0], N[1]);
+      ctx.lineTo(E[0], E[1]);
+      ctx.stroke();
+    }
+
+    // 6. Soft ground ambient-occlusion contact shadow under buildings & subtle verges along road/rail
+    if (tile.building) {
+      const N = surfPt(sx, sy, c, 0.14, 0.14);
+      const E = surfPt(sx, sy, c, 0.86, 0.14);
+      const Sp = surfPt(sx, sy, c, 0.86, 0.86);
+      const Wp = surfPt(sx, sy, c, 0.14, 0.86);
+      ctx.fillStyle = 'rgba(18, 26, 38, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(N[0], N[1]);
+      ctx.lineTo(E[0], E[1]);
+      ctx.lineTo(Sp[0], Sp[1]);
+      ctx.lineTo(Wp[0], Wp[1]);
+      ctx.closePath();
+      ctx.fill();
+    } else if (tile.road || tile.rail) {
+      ctx.strokeStyle = 'rgba(72, 62, 46, 0.16)';
+      ctx.lineWidth = 1.4;
+      const a0 = surfPt(sx, sy, c, 0.12, 0.25);
+      const a1 = surfPt(sx, sy, c, 0.88, 0.25);
+      const b0 = surfPt(sx, sy, c, 0.12, 0.75);
+      const b1 = surfPt(sx, sy, c, 0.88, 0.75);
+      ctx.beginPath();
+      ctx.moveTo(a0[0], a0[1]); ctx.lineTo(a1[0], a1[1]);
+      ctx.moveTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]);
+      ctx.stroke();
+      // Deterministic road/rail verge gravel flecks
+      ctx.fillStyle = 'rgba(128, 118, 102, 0.44)';
+      ctx.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const u = 0.14 + ((mixHash(hash, 341 + k) % 72) / 100);
+        const v = (k & 1) ? (0.16 + ((mixHash(hash, 351 + k) % 10) / 100)) : (0.74 + ((mixHash(hash, 361 + k) % 10) / 100));
+        const pt = surfPt(sx, sy, c, u, v);
+        dot(pt[0], pt[1], 0.95);
+      }
+      ctx.fill();
+      ctx.fillStyle = 'rgba(162, 152, 134, 0.36)';
+      ctx.beginPath();
+      for (let k = 0; k < 2; k++) {
+        const u = 0.22 + ((mixHash(hash, 371 + k) % 56) / 100);
+        const v = k === 0 ? 0.21 : 0.79;
+        const pt = surfPt(sx, sy, c, u, v);
+        dot(pt[0], pt[1], 0.8);
+      }
+      ctx.fill();
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
 /**
  * Draw the ground of one tile.
  * @param {CanvasRenderingContext2D} ctx world-space context
@@ -80,7 +627,7 @@ function top(k, v) {
  * @param {number[]} c corner heights [hN,hE,hS,hW] (levels) from Heights.tileCorners
  * @param {{cornerH:(x:number,y:number)=>number}|null} [heights] vertex heights (vector ground normals)
  */
-export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
+export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, winterBlend = getWinterBlend()) {
   const W = map.width, H = map.height;
   const tile = map.tiles[y * W + x];
   const hash = tileHash(x, y);
@@ -92,9 +639,10 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
   // vector ground style (svg/groundSvg.js): one continuous meadow/water field with corner-interpolated
   // lighting; takes over the whole ground (packs, arctic/tropic/toyland decorations) while active
   if (groundSvgReady()) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc, tile);
     // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
-    if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on)) {
+    if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on, winterBlend)) {
+      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
       if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock ?? null);
       if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
       return;
@@ -107,48 +655,48 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
   // river tiles (tile.river) sit on slopes: the flat water sprite 4061 would leave a wedge, so they are drawn procedurally
   // sub-arctic (opt-in, pack/arctic.js): tiles at or above the snow line get OpenGFX snowy ground (OpenTTD DrawClearLandTile)
   if (arcticActive() && k !== 5 && !flowing && drawArcticSnow(ctx, sx, sy, c)) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   }
   // sub-tropical (opt-in, pack/tropic.js): OpenTTD desert ground in the desert zone (and on desert terrain); trees (cacti) in the desert zone stand on sand too
   if (tropicActive(packState.enabled) && (k === 2 || ((k === 0 || k === 1) && tropicZoneAt(map, x, y) === 1)) && !flowing && drawTropicDesert(ctx, sx, sy, c, hash)) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   }
   // toyland (opt-in, pack/toyland.js): OpenGFX toyland ground for land and desert kinds (not water, not river/canal)
   if (toylandActive(packState.enabled) && k !== 5 && !flowing && drawToylandGround(ctx, sx, sy, c, hash, tile.terrain)) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   }
   // sub-arctic rocky ground (render-only, a few percent of clear grass away from towns and roads; arctic games only)
   if (arcticActive() && k === 0 && !flowing && rockTile(map, x, y, hash) && drawArcticRock(ctx, sx, sy, c)) {
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   }
   if (packActive() && k === 5 && !flowing) { // water: OpenGFX flat water tile 4061 (water_land.h SPR_FLAT_WATER_TILE)
     if (drawOgfxGround(ctx, 'water', hash, sx, sy, wc)) {
       if (lakeH) {
         drawShore(ctx, map, x, y, sx, sy, wc);
-        if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
+        if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc, tile);
       }
       return;
     }
   } else if (packActive() && k === 5 && tile.river && !tile.canal && !flat(c) && drawRiverSlopeFallback(ctx, sx, sy, c)) {
     // WB: sloped river tile with no rapids sprite: flat diamond in the averaged 4061 colour, so it matches the OGFX water
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   } else if (packActive() && k === 5 && tile.river && !tile.canal && flat(c) && riverFlatUnderlay(ctx, sx, sy, c) && drawOgfxGround(ctx, 'water', hash, sx, sy, c)) {
     // flat river (WB): OpenGFX flat water 4061 under the bank pieces, which are drawn on top so the sprite edge is covered
     if (!(RIVER_BANKS && extraActive() && riverHasLand(map, x, y) && drawRiverBanks(ctx, map, x, y, sx, sy, c))) drawShore(ctx, map, x, y, sx, sy, c);
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     return;
   } else if (packActive() && !flowing) { // OpenGFX slope sprite (OpenTTD clear_land.h + landscape.cpp)
-    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c);
+    if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, c, tile);
     // Flat land next to water is plain land in OpenTTD; the OpenGFX shore sprites (4062..) are for
     // sloped coast tiles only, which our flat-water vertex model does not produce (pack/water.js unused).
     if (drawOgfxGround(ctx, tile.terrain, hash, sx, sy, c)) { drawCliffWalls(ctx, map, x, y, sx, sy, tile); return; }
   }
-  if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc);
+  if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc, tile);
   if (k === 5) {
     const f = ((frame >> 3) + (hash & 7)) % WATER_FRAMES;
     const i = f * TERRAIN_VARIANTS + (hash % TERRAIN_VARIANTS);
@@ -167,11 +715,26 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null) {
       if (!drawRiverBanks(ctx, map, x, y, sx, sy, c)) drawShore(ctx, map, x, y, sx, sy, c);
     } else {
       drawSloped(ctx, water, sx, sy, wc);
+      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
       drawShore(ctx, map, x, y, sx, sy, wc);
     }
     if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock);
   } else {
     drawSloped(ctx, top(k, hash % TERRAIN_VARIANTS), sx, sy, c);
+    const wb = arcticState.on ? 0 : normalizeWinterBlend(winterBlend);
+    if (wb > 0 && (tile.terrain === 'grass' || tile.terrain === 'forest' || tile.terrain === 'rock')) {
+      ctx.save();
+      ctx.fillStyle = `rgba(219, 231, 240, ${+(wb * 0.72).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - HALF_H - S * c[0]);
+      ctx.lineTo(sx + HALF_W, sy - S * c[1]);
+      ctx.lineTo(sx, sy + HALF_H - S * c[2]);
+      ctx.lineTo(sx - HALF_W, sy - S * c[3]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
     if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
   }
 }
@@ -184,18 +747,208 @@ const CLIFF_WALL_STEP = 2;
  * costs two comparisons per tile per chunk build. Drawn in the tile's own painter slot, so the lower neighbour's top
  * covers the foot of the wall. Walls on water and river/canal tiles are skipped.
  */
-function drawCliffWalls(ctx, map, x, y, sx, sy, tile) {
+export function drawCliffFaceDetail(ctx, x, y, sx, sy, h, d, side, coastal) {
+  const drop = d * S;
+  const topY = sy - S * h;
+  const x0 = side === 'sw' ? sx - HALF_W : sx;
+  const y0 = side === 'sw' ? topY : topY + HALF_H;
+  const x1 = side === 'sw' ? sx : sx + HALF_W;
+  const y1 = side === 'sw' ? topY + HALF_H : topY;
+  const seed = tileHash(x, y) ^ (side === 'se' ? 0x9e3779b9 : 0x517cc1b7);
+  const pt = (u, v) => [x0 + (x1 - x0) * u, y0 + (y1 - y0) * u + drop * v];
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x1, y1 + drop);
+  ctx.lineTo(x0, y0 + drop);
+  ctx.closePath();
+  ctx.clip();
+
+  // Overhanging turf-lip shadow along top crest
+  ctx.strokeStyle = 'rgba(20, 18, 16, 0.28)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 1.0);
+  ctx.lineTo(x1, y1 + 1.0);
+  ctx.stroke();
+
+  // Vertical rock fissures / cleavage
+  const nFissures = 3 + (mixHash(seed, 11) % 3);
+  ctx.strokeStyle = 'rgba(28, 24, 22, 0.42)';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  for (let i = 0; i < nFissures; i++) {
+    const u = 0.14 + (i + 0.35 + ((mixHash(seed, 21 + i) % 30) / 100)) * (0.72 / nFissures);
+    const v0 = 0.10 + (mixHash(seed, 31 + i) % 15) * 0.01;
+    const v1 = 0.64 + (mixHash(seed, 41 + i) % 28) * 0.01;
+    const jx = ((mixHash(seed, 51 + i) % 5) - 2) * 0.7;
+    const a = pt(u, v0);
+    const m = pt(u, (v0 + v1) * 0.5);
+    const b = pt(u, v1);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(m[0] + jx, m[1]);
+    ctx.lineTo(b[0] + jx * 0.4, b[1]);
+  }
+  ctx.stroke();
+
+  // Subtle sunlit mineral edge on SW face fissures
+  if (side === 'sw') {
+    ctx.strokeStyle = 'rgba(210, 200, 184, 0.16)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < nFissures; i++) {
+      const u = 0.14 + (i + 0.35 + ((mixHash(seed, 21 + i) % 30) / 100)) * (0.72 / nFissures);
+      const v0 = 0.12 + (mixHash(seed, 31 + i) % 15) * 0.01;
+      const v1 = 0.58 + (mixHash(seed, 41 + i) % 24) * 0.01;
+      const a = pt(u, v0), b = pt(u, v1);
+      ctx.moveTo(a[0] + 1.0, a[1]);
+      ctx.lineTo(b[0] + 1.0, b[1]);
+    }
+    ctx.stroke();
+  }
+
+  // Stratified stone speckles
+  for (let i = 0; i < 6; i++) {
+    const u = 0.10 + (mixHash(seed, 61 + i) % 80) * 0.01;
+    const v = 0.24 + (i % 3) * 0.22 + (mixHash(seed, 71 + i) % 10) * 0.01;
+    const q = pt(u, v);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(172, 162, 146, 0.32)' : 'rgba(62, 56, 50, 0.34)';
+    ctx.fillRect(q[0] - 1.2, q[1] - 0.5, 2.4, 1.0);
+  }
+
+  // Scree / talus pebbles at the foot
+  for (let i = 0; i < 5; i++) {
+    const u = 0.10 + (mixHash(seed, 81 + i) % 80) * 0.01;
+    const v = 0.84 + (mixHash(seed, 91 + i) % 12) * 0.01;
+    const q = pt(u, v);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(104, 96, 86, 0.55)' : 'rgba(156, 146, 132, 0.45)';
+    ctx.fillRect(q[0] - 1.1, q[1] - 0.7, 2.2, 1.4);
+  }
+
+  // Coastal wet-rock moss & tide-line
+  if (coastal) {
+    const t0 = pt(0, 0.74), t1 = pt(1, 0.74);
+    ctx.fillStyle = 'rgba(22, 34, 30, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(t0[0], t0[1]);
+    ctx.lineTo(t1[0], t1[1]);
+    ctx.lineTo(x1, y1 + drop);
+    ctx.lineTo(x0, y0 + drop);
+    ctx.closePath();
+    ctx.fill();
+
+    for (let i = 0; i < 4; i++) {
+      const q = pt(0.14 + (mixHash(seed, 101 + i) % 72) * 0.01, 0.76 + (mixHash(seed, 111 + i) % 14) * 0.01);
+      ctx.fillStyle = 'rgba(54, 94, 58, 0.48)';
+      ctx.fillRect(q[0] - 1.5, q[1] - 0.8, 3.0, 1.6);
+    }
+
+    const tl0 = pt(0, 0.82), tl1 = pt(1, 0.82);
+    ctx.strokeStyle = 'rgba(214, 228, 232, 0.26)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(tl0[0], tl0[1]);
+    ctx.lineTo(tl1[0], tl1[1]);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Subtle SE embankment cast-shadow strip below cliff feet + sparse coastal boulders/driftwood
+  const hasClose = typeof ctx.closePath === 'function';
+  const hasEllipse = typeof ctx.ellipse === 'function';
+  const hasArc = typeof ctx.arc === 'function';
+  const hasMove = typeof ctx.moveTo === 'function';
+  const shScale = Math.min(2.0, 0.75 + d * 0.35);
+  const shX = 4.2 * shScale;
+  const shY = 2.8 * shScale;
+  ctx.save();
+  ctx.fillStyle = 'rgba(16, 26, 38, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + drop);
+  ctx.lineTo(x1, y1 + drop);
+  ctx.lineTo(x1 + shX, y1 + drop + shY);
+  ctx.lineTo(x0 + shX, y0 + drop + shY);
+  if (hasClose) ctx.closePath();
+  ctx.fill();
+
+  if (coastal && (mixHash(seed, 137) % 100) < 38) {
+    const isDriftwood = (mixHash(seed, 149) % 3) === 0;
+    const baseU = 0.24 + (mixHash(seed, 157) % 52) * 0.01;
+    const fx = x0 + (x1 - x0) * baseU;
+    const fy = y0 + (y1 - y0) * baseU + drop + 1.2;
+    if (isDriftwood) {
+      // Weathered driftwood log at coastal foot
+      ctx.strokeStyle = '#5e4e3a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(fx - 4.2, fy + 0.8);
+      ctx.lineTo(fx + 4.4, fy - 1.1);
+      ctx.stroke();
+      ctx.strokeStyle = '#8a765c';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(fx - 3.8, fy + 0.4);
+      ctx.lineTo(fx + 4.0, fy - 1.4);
+      ctx.stroke();
+    } else {
+      // Sparse faceted waterline boulder cluster
+      const bCount = 2 + (mixHash(seed, 163) % 2);
+      for (let i = 0; i < bCount; i++) {
+        const bx = fx + (i - 0.5) * 3.6 + ((mixHash(seed, 173 + i) % 5) - 2) * 0.5;
+        const by = fy + (i % 2) * 1.1;
+        const r = 1.6 + (mixHash(seed, 181 + i) % 3) * 0.45;
+        ctx.fillStyle = 'rgba(22, 30, 34, 0.34)';
+        ctx.beginPath();
+        if (hasEllipse) {
+          if (hasMove) ctx.moveTo(bx + r * 1.15, by + 0.7);
+          ctx.ellipse(bx, by + 0.7, r * 1.15, r * 0.55, 0, 0, Math.PI * 2);
+        } else if (hasArc) {
+          ctx.arc(bx, by + 0.7, r * 0.8, 0, Math.PI * 2);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = i % 2 === 0 ? '#6d6a62' : '#8f8b80';
+        ctx.beginPath();
+        ctx.moveTo(bx - r, by);
+        ctx.lineTo(bx - r * 0.4, by - r * 0.9);
+        ctx.lineTo(bx + r * 0.5, by - r * 0.75);
+        ctx.lineTo(bx + r, by + r * 0.15);
+        ctx.lineTo(bx + r * 0.3, by + r * 0.45);
+        ctx.lineTo(bx - r * 0.5, by + r * 0.4);
+        if (hasClose) ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function drawCliffWalls(ctx, map, x, y, sx, sy, tile) {
   const W = map.width, H = map.height, t = map.tiles;
   const h = tile.height;
-  if (h < CLIFF_WALL_STEP || tile.terrain === 'water') return;
-  const nbrH = (u) => (u.terrain === 'water' && !u.river && !u.canal && typeof u.waterH === 'number' && u.waterH > 0 ? u.waterH : u.height);
+  if (h < 1 || tile.terrain === 'water') return;
+  const isOpenWater = (u) => Boolean(u && u.terrain === 'water' && !u.river && !u.canal);
+  const nbrH = (u) => (isOpenWater(u) && typeof u.waterH === 'number' && u.waterH > 0 ? u.waterH : u.height);
   if (y + 1 < H) {
-    const d = h - nbrH(t[(y + 1) * W + x]);
-    if (d >= CLIFF_WALL_STEP) blit(ctx, cliffFace(tile.terrain, 'sw', d), sx, sy - S * h);
+    const uSw = t[(y + 1) * W + x];
+    const d = h - nbrH(uSw);
+    const coastal = isOpenWater(uSw);
+    if (d >= CLIFF_WALL_STEP || (d === 1 && coastal)) {
+      blit(ctx, cliffFace(tile.terrain, 'sw', d, coastal), sx, sy - S * h);
+      drawCliffFaceDetail(ctx, x, y, sx, sy, h, d, 'sw', coastal);
+    }
   }
   if (x + 1 < W) {
-    const d = h - nbrH(t[y * W + x + 1]);
-    if (d >= CLIFF_WALL_STEP) blit(ctx, cliffFace(tile.terrain, 'se', d), sx, sy - S * h);
+    const uSe = t[y * W + x + 1];
+    const d = h - nbrH(uSe);
+    const coastal = isOpenWater(uSe);
+    if (d >= CLIFF_WALL_STEP || (d === 1 && coastal)) {
+      blit(ctx, cliffFace(tile.terrain, 'se', d, coastal), sx, sy - S * h);
+      drawCliffFaceDetail(ctx, x, y, sx, sy, h, d, 'se', coastal);
+    }
   }
 }
 
@@ -320,28 +1073,139 @@ function drawCanal(ctx, map, x, y, sx, sy, c, lock) {
  * @param {number} sy flat tile centre
  * @param {number[]} c corner heights
  */
-function drawSkirt(ctx, x, y, W, H, sx, sy, c) {
-  ctx.fillStyle = SKIRT;
-  if (y === H - 1) {
-    // south-west edge: W corner (left) to S corner (bottom)
+const SKIRT_SE = '#2f2722';
+
+function skirtTopLipColor(terrain) {
+  if (terrain === 'grass' || terrain === 'forest') return '#4d7c36';
+  if (terrain === 'snow') return '#cbd5e1';
+  if (terrain === 'desert') return '#b59a5b';
+  return '#6b665e';
+}
+
+function drawSkirtFace(ctx, x0, y0, x1, y1, yb0, yb1, tile = null, faceSide = 'sw') {
+  const isSe = faceSide === 'se';
+  const lerpY = (ya, yb, f) => ya + (yb - ya) * f;
+  const lerpX = (xa, xb, f) => xa + (xb - xa) * f;
+  const isWater = tile && tile.terrain === 'water';
+
+  if (isWater) {
+    // Translucent deep-water cutaway (#1d4e89 -> #0f294a), shaded darker/cooler on SE face
+    const topY = Math.min(y0, y1);
+    const botY = Math.max(yb0, yb1);
+    if (typeof ctx.createLinearGradient === 'function') {
+      const grad = ctx.createLinearGradient(0, topY, 0, botY);
+      grad.addColorStop(0, isSe ? '#173f70' : '#1d4e89');
+      grad.addColorStop(1, isSe ? '#0b1f3a' : '#0f294a');
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = isSe ? '#173f70' : '#1d4e89';
+    }
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = 0.88;
     ctx.beginPath();
-    ctx.moveTo(sx - HALF_W, sy - S * c[3]);
-    ctx.lineTo(sx, sy + HALF_H - S * c[2]);
-    ctx.lineTo(sx, sy + HALF_H + S);
-    ctx.lineTo(sx - HALF_W, sy + S);
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x1, yb1);
+    ctx.lineTo(x0, yb0);
     ctx.closePath();
     ctx.fill();
+    ctx.globalAlpha = prevAlpha;
+
+    // 1.2px #7dd3fc surface meniscus line along the top edge
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // Dark bottom-base bevel
+    ctx.strokeStyle = '#09182c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, yb0);
+    ctx.lineTo(x1, yb1);
+    ctx.stroke();
+    return;
+  }
+
+  ctx.fillStyle = isSe ? SKIRT_SE : SKIRT;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x1, yb1);
+  ctx.lineTo(x0, yb0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Biome-aware top lip (#4d7c36 grass/forest, #cbd5e1 snow, #b59a5b desert)
+  const lipCol = skirtTopLipColor(tile && tile.terrain);
+  ctx.fillStyle = lipCol;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.lineTo(x1, lerpY(y1, yb1, 0.14));
+  ctx.lineTo(x0, lerpY(y0, yb0, 0.14));
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle soil/bedrock strata bands
+  ctx.fillStyle = isSe ? 'rgba(54, 45, 36, 0.34)' : 'rgba(72, 58, 42, 0.32)';
+  ctx.beginPath();
+  ctx.moveTo(x0, lerpY(y0, yb0, 0.28));
+  ctx.lineTo(x1, lerpY(y1, yb1, 0.28));
+  ctx.lineTo(x1, lerpY(y1, yb1, 0.46));
+  ctx.lineTo(x0, lerpY(y0, yb0, 0.46));
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = isSe ? 'rgba(30, 26, 26, 0.42)' : 'rgba(44, 38, 34, 0.36)';
+  ctx.beginPath();
+  ctx.moveTo(x0, lerpY(y0, yb0, 0.68));
+  ctx.lineTo(x1, lerpY(y1, yb1, 0.68));
+  ctx.lineTo(x1, yb1);
+  ctx.lineTo(x0, yb0);
+  ctx.closePath();
+  ctx.fill();
+
+  // Deterministic stepped rock-strata fractures in lower bedrock
+  ctx.strokeStyle = 'rgba(20, 16, 14, 0.44)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(lerpX(x0, x1, 0.12), lerpY(lerpY(y0, yb0, 0.56), lerpY(y1, yb1, 0.56), 0.12));
+  ctx.lineTo(lerpX(x0, x1, 0.48), lerpY(lerpY(y0, yb0, 0.56), lerpY(y1, yb1, 0.56), 0.48));
+  ctx.lineTo(lerpX(x0, x1, 0.52), lerpY(lerpY(y0, yb0, 0.72), lerpY(y1, yb1, 0.72), 0.52));
+  ctx.lineTo(lerpX(x0, x1, 0.88), lerpY(lerpY(y0, yb0, 0.72), lerpY(y1, yb1, 0.72), 0.88));
+  ctx.stroke();
+
+  // Top-edge AO under the terrain rim
+  ctx.strokeStyle = 'rgba(18, 14, 10, 0.34)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 1.2);
+  ctx.lineTo(x1, y1 + 1.2);
+  ctx.stroke();
+
+  // Dark bottom-base bevel
+  ctx.strokeStyle = '#181412';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x0, yb0);
+  ctx.lineTo(x1, yb1);
+  ctx.stroke();
+}
+
+function drawSkirt(ctx, x, y, W, H, sx, sy, c, tile = null) {
+  ctx.save();
+  if (y === H - 1) {
+    // south-west edge: W corner (left) to S corner (bottom)
+    drawSkirtFace(ctx, sx - HALF_W, sy - S * c[3], sx, sy + HALF_H - S * c[2], sy + S, sy + HALF_H + S, tile, 'sw');
   }
   if (x === W - 1) {
     // south-east edge: E corner (right) to S corner (bottom)
-    ctx.beginPath();
-    ctx.moveTo(sx + HALF_W, sy - S * c[1]);
-    ctx.lineTo(sx, sy + HALF_H - S * c[2]);
-    ctx.lineTo(sx, sy + HALF_H + S);
-    ctx.lineTo(sx + HALF_W, sy + S);
-    ctx.closePath();
-    ctx.fill();
+    drawSkirtFace(ctx, sx + HALF_W, sy - S * c[1], sx, sy + HALF_H - S * c[2], sy + S, sy + HALF_H + S, tile, 'se');
   }
+  ctx.restore();
 }
 
 /**

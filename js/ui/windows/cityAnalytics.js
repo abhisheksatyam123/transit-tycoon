@@ -18,12 +18,7 @@ const SPARKLINE_W = 220;
 const SPARKLINE_H = 48;
 const SPARKLINE_PAD = 5;
 
-const KIND_BADGE_STYLES = {
-  metro: { color: '#38bdf8', bg: 'rgba(56,189,248,0.14)', border: 'rgba(56,189,248,0.38)' },
-  bus: { color: '#fbbf24', bg: 'rgba(251,191,36,0.14)', border: 'rgba(251,191,36,0.38)' },
-  tram: { color: '#a78bfa', bg: 'rgba(167,139,250,0.14)', border: 'rgba(167,139,250,0.38)' },
-  train: { color: '#4ade80', bg: 'rgba(74,222,128,0.14)', border: 'rgba(74,222,128,0.38)' },
-};
+let _sparkGradSeq = 0;
 
 const METRIC_CARDS = [
   {
@@ -98,10 +93,18 @@ export function buildSparklineSvg(values, opts = {}) {
     return (
       `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${ariaLabel}">` +
       `<line x1="${fmtCoord(pad)}" y1="${fmtCoord(midY)}" x2="${fmtCoord(w - pad)}" y2="${fmtCoord(midY)}" stroke="rgba(148,163,184,0.3)" stroke-width="1.2" stroke-dasharray="4 4" />` +
-      `<text x="${fmtCoord(w / 2)}" y="${fmtCoord(midY - 4)}" text-anchor="middle" fill="#64748b" font-size="9" font-family="monospace">No data yet</text>` +
+      `<text x="${fmtCoord(w / 2)}" y="${fmtCoord(midY - 4)}" text-anchor="middle" fill="var(--ink-dim, #8f8679)" font-size="9" font-family="monospace">No data yet</text>` +
       '</svg>'
     );
   }
+
+  const gradId = `ca-spark-grad-${++_sparkGradSeq}`;
+  const defs =
+    `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">` +
+    `<stop offset="0%" stop-color="${escapeAttr(stroke)}" stop-opacity="0.28" />` +
+    `<stop offset="100%" stop-color="${escapeAttr(stroke)}" stop-opacity="0.02" />` +
+    `</linearGradient></defs>`;
+  const baseRule = `<line x1="${fmtCoord(pad)}" y1="${fmtCoord(baselineY)}" x2="${fmtCoord(w - pad)}" y2="${fmtCoord(baselineY)}" stroke="rgba(243,237,224,0.12)" stroke-width="1" />`;
 
   if (series.length === 1) {
     const x0 = fmtCoord(pad);
@@ -112,9 +115,11 @@ export function buildSparklineSvg(values, opts = {}) {
     const areaPts = `${x0},${baseY} ${linePts} ${x1},${baseY}`;
     return (
       `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${ariaLabel}">` +
-      `<polygon points="${areaPts}" fill="${escapeAttr(stroke)}" fill-opacity="0.14" />` +
+      defs +
+      baseRule +
+      `<polygon points="${areaPts}" fill="url(#${gradId})" />` +
       `<polyline points="${linePts}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />` +
-      `<circle cx="${x1}" cy="${y}" r="3.4" fill="${escapeAttr(stroke)}" stroke="#0f172a" stroke-width="1.2" />` +
+      `<circle cx="${x1}" cy="${y}" r="3.4" fill="${escapeAttr(stroke)}" stroke="var(--bg, #141311)" stroke-width="1.2" />` +
       '</svg>'
     );
   }
@@ -145,57 +150,32 @@ export function buildSparklineSvg(values, opts = {}) {
 
   return (
     `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${ariaLabel}">` +
-    `<polygon points="${areaPts}" fill="${escapeAttr(stroke)}" fill-opacity="0.16" />` +
+    defs +
+    baseRule +
+    `<polygon points="${areaPts}" fill="url(#${gradId})" />` +
     `<polyline points="${linePts}" fill="none" stroke="${escapeAttr(stroke)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />` +
-    `<circle cx="${lastX}" cy="${lastY}" r="3.4" fill="${escapeAttr(stroke)}" stroke="#0f172a" stroke-width="1.2" />` +
+    `<circle cx="${lastX}" cy="${lastY}" r="3.4" fill="${escapeAttr(stroke)}" stroke="var(--bg, #141311)" stroke-width="1.2" />` +
     '</svg>'
   );
 }
 
 function deltaColor(delta) {
-  if (delta > 0) return '#4ade80';
-  if (delta < 0) return '#f87171';
-  return '#94a3b8';
+  if (delta > 0) return 'var(--good, #45c480)';
+  if (delta < 0) return 'var(--bad, #f06e50)';
+  return 'var(--ink-muted, #a69d8f)';
 }
 
 function buildKindBadge(kind) {
   const normalized = String(kind || 'train').toLowerCase();
-  const palette = KIND_BADGE_STYLES[normalized] || {
-    color: '#cbd5e1',
-    bg: 'rgba(148,163,184,0.14)',
-    border: 'rgba(148,163,184,0.35)',
-  };
-  return el('span.small.mono', {
+  return el('span.small.mono.ca-badge.ca-badge-kind', {
     text: normalized,
-    style: {
-      display: 'inline-block',
-      padding: '1px 6px',
-      borderRadius: '999px',
-      fontSize: '10px',
-      fontWeight: '700',
-      textTransform: 'uppercase',
-      letterSpacing: '0.03em',
-      color: palette.color,
-      background: palette.bg,
-      border: `1px solid ${palette.border}`,
-      flexShrink: '0',
-    },
+    dataset: { kind: normalized },
   });
 }
 
 function buildHeadwayStatusBadge(bunched) {
-  return el('span.small', {
+  return el(`span.small.ca-badge.ca-badge-status.${bunched ? 'is-bunched' : 'is-even'}`, {
     text: bunched ? 'Bunched' : 'Even',
-    style: {
-      display: 'inline-block',
-      padding: '1px 6px',
-      borderRadius: '999px',
-      fontSize: '10px',
-      fontWeight: '700',
-      color: bunched ? '#f87171' : '#4ade80',
-      background: bunched ? 'rgba(248,113,113,0.15)' : 'rgba(74,222,128,0.14)',
-      border: `1px solid ${bunched ? 'rgba(248,113,113,0.4)' : 'rgba(74,222,128,0.35)'}`,
-    },
   });
 }
 
@@ -222,17 +202,7 @@ export function openCityAnalyticsWindow(app) {
           flexWrap: 'wrap',
         },
       });
-      const periodBadge = el('span.small.mono', {
-        style: {
-          display: 'inline-block',
-          padding: '3px 8px',
-          borderRadius: '999px',
-          fontWeight: '600',
-          color: '#cbd5e1',
-          background: 'rgba(15,23,42,0.55)',
-          border: '1px solid rgba(148,163,184,0.32)',
-        },
-      });
+      const periodBadge = el('span.small.mono.ca-badge.ca-badge-period');
       const autoSpaceBtn = el('button.btn.sm', {
         type: 'button',
         text: 'Auto-Space Bunched Lines',
@@ -288,6 +258,18 @@ export function openCityAnalyticsWindow(app) {
       // Summary KPI strip
       const summaryKpi = kvGrid(content, ['Population', 'Monthly Profit', 'History Window']);
 
+      // Conditional Republic & Age VI telemetry strip (hidden when no mode-specific snapshot fields exist)
+      const modeMetricsRow = el('div', {
+        dataset: { section: 'modeMetrics' },
+        style: {
+          display: 'none',
+          flexWrap: 'wrap',
+          gap: '6px',
+          marginTop: '6px',
+        },
+      });
+      content.append(modeMetricsRow);
+
       // Metric cards grid with inline SVG sparklines
       const cardsGrid = el('div', {
         style: {
@@ -300,52 +282,18 @@ export function openCityAnalyticsWindow(app) {
 
       const cardRefs = METRIC_CARDS.map((metric, idx) => {
         const isWide = idx === METRIC_CARDS.length - 1 && METRIC_CARDS.length % 2 === 1;
-        const card = el('div', {
-          style: {
-            padding: '8px 10px',
-            borderRadius: '6px',
-            background: 'rgba(15,23,42,0.5)',
-            border: '1px solid rgba(148,163,184,0.22)',
-            gridColumn: isWide ? '1 / -1' : '',
-          },
-        });
-        const header = el('div', {
-          style: {
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: '6px',
-            marginBottom: '2px',
-          },
-        });
-        const titleEl = el('span.small', {
-          text: metric.label,
-          style: { color: '#cbd5e1', fontWeight: '600' },
-        });
-        const deltaEl = el('span.small.mono', {
-          style: { fontWeight: '600' },
-        });
+        const card = el(isWide ? 'div.ca-card.is-wide' : 'div.ca-card');
+        const header = el('div.ca-card-head');
+        const titleEl = el('span.small.ca-card-title', { text: metric.label });
+        const deltaEl = el('span.small.mono.ca-card-delta');
         header.append(titleEl, deltaEl);
 
-        const valueEl = el('div.mono', {
-          style: {
-            fontSize: '15px',
-            fontWeight: '700',
-            color: '#f8fafc',
-            marginBottom: '4px',
-          },
-        });
-        const sparkWrap = el('div', {
-          style: {
-            width: '100%',
-            overflow: 'hidden',
-            lineHeight: '0',
-          },
-        });
+        const valueEl = el('div.mono.ca-card-value');
+        const sparkWrap = el('div.ca-spark-wrap');
 
         card.append(header, valueEl, sparkWrap);
         cardsGrid.append(card);
-        return { metric, valueEl, deltaEl, sparkWrap };
+        return { metric, valueEl, deltaEl, sparkWrap, lastSparkSig: null };
       });
 
       const headwayContainer = el('div', {
@@ -363,8 +311,72 @@ export function openCityAnalyticsWindow(app) {
       );
       body.append(content);
 
+      let lastHeadwaySig = null;
+      let lastModeSig = null;
+      const AGE_ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+
+      const renderModeMetrics = (latest) => {
+        const items = [];
+        if (latest && typeof latest.hardCurrency === 'number') {
+          items.push({ key: 'hardCurrency', label: 'Hard Currency', value: money(latest.hardCurrency), accent: 'var(--accent, #e0a12b)' });
+        }
+        if (latest && typeof latest.needs === 'number') {
+          items.push({ key: 'needs', label: 'Citizen Needs', value: `${Math.round(latest.needs)}%`, accent: latest.needs >= 70 ? 'var(--good, #45c480)' : 'var(--warn, #ebb243)' });
+        }
+        if (latest && typeof latest.dailyRp === 'number') {
+          items.push({ key: 'dailyRp', label: 'Research', value: `+${num(latest.dailyRp)} RP/d`, accent: 'var(--age6-cyan-bright, #22d3ee)' });
+        }
+        if (latest && typeof latest.techAgeIndex === 'number') {
+          const roman = AGE_ROMAN[latest.techAgeIndex] || String(latest.techAgeIndex + 1);
+          const isAge6 = latest.techAgeIndex >= 5;
+          items.push({ key: 'techAgeIndex', label: 'Tech Age', value: `Age ${roman}`, accent: isAge6 ? 'var(--age6-cyan-bright, #22d3ee)' : 'var(--accent, #e0a12b)' });
+        }
+        const sig = items.map((it) => `${it.key}:${it.value}:${it.accent}`).join('|');
+        if (sig === lastModeSig) return;
+        lastModeSig = sig;
+        modeMetricsRow.textContent = '';
+        if (items.length === 0) {
+          modeMetricsRow.style.display = 'none';
+          return;
+        }
+        modeMetricsRow.style.display = 'flex';
+        for (const it of items) {
+          modeMetricsRow.append(
+            el('div.small.mono', {
+              dataset: { metric: it.key },
+              style: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                background: 'var(--surface-well, #161513)',
+                border: '1px solid var(--border-strong, #464037)',
+                color: 'var(--ink, #f3ede0)',
+              },
+            },
+              el('span', { text: it.label, style: { color: 'var(--ink-muted, #a69d8f)' } }),
+              el('span', { text: it.value, style: { fontWeight: '700', color: it.accent } })
+            )
+          );
+        }
+      };
+
       const renderLineHeadways = () => {
         const lines = app.game?.getAllLineHeadways?.() || [];
+        const sig = Array.isArray(lines) && lines.length > 0
+          ? lines.map((l) => [
+              l.lineKey ?? '',
+              l.kind ?? '',
+              l.label ?? '',
+              l.count ?? 0,
+              Math.round((Number(l.bunchingRatio) || 0) * 100),
+              l.bunched ? 1 : 0,
+              Array.isArray(l.vehicleIds) ? l.vehicleIds.join(',') : '',
+            ].join('')).join('')
+          : 'EMPTY';
+        if (sig === lastHeadwaySig) return;
+        lastHeadwaySig = sig;
         headwayContainer.textContent = '';
 
         if (!Array.isArray(lines) || lines.length === 0) {
@@ -374,9 +386,9 @@ export function openCityAnalyticsWindow(app) {
               style: {
                 padding: '10px 12px',
                 borderRadius: '6px',
-                background: 'rgba(15,23,42,0.4)',
-                border: '1px dashed rgba(148,163,184,0.25)',
-                color: '#94a3b8',
+                background: 'var(--surface-well, #161513)',
+                border: '1px dashed var(--border-strong, #464037)',
+                color: 'var(--ink-muted, #a69d8f)',
                 textAlign: 'center',
               },
             })
@@ -387,8 +399,8 @@ export function openCityAnalyticsWindow(app) {
         const tableWrap = el('div', {
           style: {
             borderRadius: '6px',
-            background: 'rgba(15,23,42,0.5)',
-            border: '1px solid rgba(148,163,184,0.22)',
+            background: 'var(--panel-elev, #211f1b)',
+            border: '1px solid var(--border-strong, #464037)',
             overflow: 'hidden',
           },
         });
@@ -407,9 +419,9 @@ export function openCityAnalyticsWindow(app) {
           fontWeight: '600',
           textTransform: 'uppercase',
           letterSpacing: '0.04em',
-          color: '#94a3b8',
-          borderBottom: '1px solid rgba(148,163,184,0.2)',
-          background: 'rgba(15,23,42,0.65)',
+          color: 'var(--ink-muted, #a69d8f)',
+          borderBottom: '1px solid var(--border-strong, #464037)',
+          background: 'var(--surface-well, #161513)',
         };
         const thead = el('thead', null, el('tr', null,
           el('th', { text: 'Line', style: thStyle }),
@@ -423,7 +435,7 @@ export function openCityAnalyticsWindow(app) {
           const line = lines[i];
           const lineLabel = line.label || line.lineKey || 'Transit Line';
           const ratioPct = Math.round((Number(line.bunchingRatio) || 0) * 100);
-          const rowBorder = i < lines.length - 1 ? '1px solid rgba(148,163,184,0.14)' : 'none';
+          const rowBorder = i < lines.length - 1 ? '1px solid var(--border-hairline, rgba(243,237,224,0.09))' : 'none';
           const tdBase = {
             padding: '6px 8px',
             verticalAlign: 'middle',
@@ -442,7 +454,7 @@ export function openCityAnalyticsWindow(app) {
             el('span', {
               text: lineLabel,
               style: {
-                color: '#f8fafc',
+                color: 'var(--ink, #f3ede0)',
                 fontWeight: '600',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -456,7 +468,7 @@ export function openCityAnalyticsWindow(app) {
             style: {
               ...tdBase,
               textAlign: 'right',
-              color: '#e2e8f0',
+              color: 'var(--ink, #f3ede0)',
               fontWeight: '600',
             },
           });
@@ -471,7 +483,7 @@ export function openCityAnalyticsWindow(app) {
             el('span.mono', {
               text: `${ratioPct}%`,
               style: {
-                color: line.bunched ? '#fca5a5' : '#cbd5e1',
+                color: line.bunched ? 'var(--bad, #f06e50)' : 'var(--ink, #f3ede0)',
                 fontWeight: '600',
                 minWidth: '34px',
               },
@@ -569,6 +581,7 @@ export function openCityAnalyticsWindow(app) {
         summaryKpi['Population'](latest ? num(latest.population) : '0');
         summaryKpi['Monthly Profit'](latest ? signedMoney(latest.profit) : money(0));
         summaryKpi['History Window'](`${samples.length} / ${MAX_HISTORY_MONTHS} mo`);
+        renderModeMetrics(latest);
 
         for (const ref of cardRefs) {
           const { metric, valueEl, deltaEl, sparkWrap } = ref;
@@ -582,18 +595,22 @@ export function openCityAnalyticsWindow(app) {
             deltaEl.style.color = deltaColor(deltaVal);
           } else {
             setText(deltaEl, '—');
-            deltaEl.style.color = '#64748b';
+            deltaEl.style.color = 'var(--ink-dim, #8f8679)';
           }
 
-          const svgOpts = {
-            color: metric.color,
-            label: `${metric.label} trend`,
-          };
-          if (metric.fixedRange) {
-            svgOpts.min = metric.fixedRange.min;
-            svgOpts.max = metric.fixedRange.max;
+          const sparkSig = values.join(',');
+          if (sparkSig !== ref.lastSparkSig) {
+            ref.lastSparkSig = sparkSig;
+            const svgOpts = {
+              color: metric.color,
+              label: `${metric.label} trend`,
+            };
+            if (metric.fixedRange) {
+              svgOpts.min = metric.fixedRange.min;
+              svgOpts.max = metric.fixedRange.max;
+            }
+            sparkWrap.innerHTML = buildSparklineSvg(values, svgOpts);
           }
-          sparkWrap.innerHTML = buildSparklineSvg(values, svgOpts);
         }
 
         renderLineHeadways();

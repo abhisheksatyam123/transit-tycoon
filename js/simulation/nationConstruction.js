@@ -1052,6 +1052,43 @@ function computeMinMaterialRatio(site) {
   return minRatio;
 }
 
+/** True when all required materials for a construction site have been delivered. */
+function isSiteMaterialsComplete(site) {
+  return computeMinMaterialRatio(site) >= 1 - 1e-9;
+}
+
+/** Cancel in-transit Nation convoys targeting `siteId` and refund their cargo to `state.nationStockpile`. */
+function cancelAndRefundConvoysForSite(state, siteId) {
+  if (!state || !Array.isArray(state.nationConvoys) || siteId == null) return;
+  const kept = [];
+  for (let i = 0; i < state.nationConvoys.length; i++) {
+    const c = state.nationConvoys[i];
+    if (!c) continue;
+    if (c.siteId !== siteId && c.targetSiteId !== siteId) {
+      kept.push(c);
+      continue;
+    }
+    if (!state.nationStockpile || typeof state.nationStockpile !== 'object' || Array.isArray(state.nationStockpile)) {
+      state.nationStockpile = {};
+    }
+    if (c.cargo && typeof c.cargo === 'object') {
+      for (const [resId, qty] of Object.entries(c.cargo)) {
+        const amt = Number(qty);
+        if (Number.isFinite(amt) && amt > 0) {
+          state.nationStockpile[resId] = round3((Number(state.nationStockpile[resId]) || 0) + amt);
+        }
+      }
+    }
+    if (typeof c.resourceId === 'string' && c.resourceId.length > 0) {
+      const amt = Number(c.qty);
+      if (Number.isFinite(amt) && amt > 0) {
+        state.nationStockpile[c.resourceId] = round3((Number(state.nationStockpile[c.resourceId]) || 0) + amt);
+      }
+    }
+  }
+  state.nationConvoys = kept;
+}
+
 /** Pull available materials from `state.nationStockpile` into `site.delivered` up to `site.required`. */
 function pullStockpileIntoSite(state, site) {
   if (!state || !state.nationStockpile || !site || !site.required) return;
@@ -1156,16 +1193,21 @@ export function initNationConstruction(state) {
   }
 
   if (!state.nationServices || typeof state.nationServices !== 'object' || Array.isArray(state.nationServices)) {
+    const popTotal = state.nationPop && Number.isFinite(Number(state.nationPop.total))
+      ? Math.max(0, Number(state.nationPop.total))
+      : 0;
+    const waterDemand = round3(popTotal);
+    const ratioForZeroSupply = popTotal > 0 ? 0 : 1;
     state.nationServices = {
       waterSupply: 0,
-      waterDemand: 0,
-      waterRatio: 1,
+      waterDemand,
+      waterRatio: ratioForZeroSupply,
       sewageCapacity: 0,
-      sewageRatio: 1,
+      sewageRatio: ratioForZeroSupply,
       heatingCapacity: 0,
-      heatingRatio: 1,
+      heatingRatio: ratioForZeroSupply,
       healthCapacity: 0,
-      healthRatio: 1,
+      healthRatio: ratioForZeroSupply,
       fireCoverage: 0,
       marketCoverage: 0,
       storageCap: 500,
@@ -1411,6 +1453,9 @@ export function startNationConstruction(state, buildingId, x, y, opts = {}) {
 
   if (opts.pullFromStockpile !== false) {
     pullStockpileIntoSite(state, site);
+    if (opts.pullFromStockpile === true && isSiteMaterialsComplete(site)) {
+      site.status = 'constructing';
+    }
   }
 
   stampNationFootprint(map, x, y, fw, fh, 'nation_site', site.id, buildingId);
@@ -1479,6 +1524,10 @@ export function demolishNationStructure(state, idOrTile) {
     const [removed] = buildings.splice(bIdx, 1);
     const [fw, fh] = getItemFootprint(removed);
     clearNationFootprint(map, removed.x, removed.y, fw, fh, removed.id);
+    cancelAndRefundConvoysForSite(state, removed.id);
+    if (state.nationPop && state.nationPop.staffingByBuildingId && typeof state.nationPop.staffingByBuildingId === 'object') {
+      delete state.nationPop.staffingByBuildingId[removed.id];
+    }
     bumpNationVersion(state);
     return { ok: true, id: removed.id, kind: 'nation', buildingId: removed.buildingId, removed };
   }
@@ -1499,6 +1548,7 @@ export function demolishNationStructure(state, idOrTile) {
         }
       }
     }
+    cancelAndRefundConvoysForSite(state, removed.id);
     bumpNationVersion(state);
     return { ok: true, id: removed.id, kind: 'nation_site', buildingId: removed.buildingId, removed };
   }

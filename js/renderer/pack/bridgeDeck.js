@@ -11,7 +11,7 @@
  */
 import { blitPack } from './draw.js';
 import { packState } from './state.js';
-import { HEIGHT_STEP, HALF_H } from '../iso.js';
+import { HEIGHT_STEP, HALF_W, HALF_H } from '../iso.js';
 import { groundHAt } from '../sprites/landBridge.js';
 
 /** Middle sprites per kind and OTTD axis: [deck track, railing front, pillar]. */
@@ -55,7 +55,38 @@ function deckInfo(tile) {
 }
 
 /**
- * Deck back: deck sprite (track included) and the pillars from the deck down to the ground.
+ * Project a soft ground-projected shadow ribbon along the tile's deck axis onto the
+ * underlying ground/water surface before pillars and deck sprite are drawn.
+ */
+export function drawBridgeGroundShadow(ctx, sx, sy, c, axis, z) {
+  if (!ctx || !c) return;
+  const gAvg = ((c[0] + c[1] + c[2] + c[3]) * 0.25) * HEIGHT_STEP;
+  if (z + BRIDGE_Z_START <= gAvg) return;
+
+  const uvPts = axis === 'x'
+    ? [[0.22, 0], [0.78, 0], [0.78, 1], [0.22, 1]]
+    : [[0, 0.22], [1, 0.22], [1, 0.78], [0, 0.78]];
+
+  const proj = (u, v) => [
+    sx + (u - v) * HALF_W + 1.2,
+    sy + (u + v - 1) * HALF_H - groundHAt(c, u, v) * HEIGHT_STEP + 0.8,
+  ];
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(12, 18, 28, 0.24)';
+  ctx.beginPath();
+  for (let i = 0; i < uvPts.length; i++) {
+    const [px, py] = proj(uvPts[i][0], uvPts[i][1]);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  if (typeof ctx.closePath === 'function') ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Deck back: ground shadow ribbon, deck sprite (track included), and pillars from the deck down to the ground.
  * (sx,sy) is the flat tile centre (height 0); c the ground corner heights. False when sprites are missing
  * or the tile is a sloped ramp (drawn by landBridge.js).
  */
@@ -72,13 +103,15 @@ export function drawDeckBack(ctx, tile, sx, sy, c) {
   const g2 = groundHAt(c, p2.u, p2.v) * HEIGHT_STEP;
   const [bu1, bu2] = BACK_UV[info.axis];
   const gBack = Math.min(groundHAt(c, bu1[0], bu1[1]), groundHAt(c, bu2[0], bu2[1])) * HEIGHT_STEP;
-  // Draw order (all before the deck surface, so no column is ever painted over the deck): vector piers first
-  // (completes sloped/1-level columns cleanly behind the OpenGFX sprites), then back pillar sprites, then the
-  // deck, then the front pillar sprites (OTTD DrawBridgeMiddle order).
+  const isWater = tile.terrain === 'water';
+  // Draw order (all before the deck surface, so no column is ever painted over the deck): ground shadow
+  // ribbon first, then vector piers (completes sloped/1-level columns cleanly behind the OpenGFX sprites),
+  // then back pillar sprites, then the deck, then the front pillar sprites (OTTD DrawBridgeMiddle order).
+  drawBridgeGroundShadow(ctx, sx, sy, c, info.axis, z);
   const [bx, by] = BACK_OFF[info.axis];
   const [fx, fy] = FRONT_OFF[info.axis];
-  drawPillarColumn(ctx, sx, sy, p1.ox, p1.oy, z, g1);
-  drawPillarColumn(ctx, sx, sy, p2.ox, p2.oy, z, g2);
+  drawPillarColumn(ctx, sx, sy, p1.ox, p1.oy, z, g1, isWater);
+  drawPillarColumn(ctx, sx, sy, p2.ox, p2.oy, z, g2, isWater);
   for (let cz = z - 2 * HEIGHT_STEP; cz >= gBack; cz -= HEIGHT_STEP) blitPack(ctx, pillar, sx + bx, top + by - cz);
   blitPack(ctx, track, sx, top - z);
   const gFrontMax = Math.max(g1, g2);
@@ -98,16 +131,96 @@ export function pillarColumn(sx, sy, ox, oy, z, ground) {
   return { x: sx + ox, yTop, yBottom, h: yBottom - yTop };
 }
 
-function drawPillarColumn(ctx, sx, sy, ox, oy, z, ground) {
+export function drawPillarColumn(ctx, sx, sy, ox, oy, z, ground, isWater = false) {
   if (z + BRIDGE_Z_START <= ground) return;
   const col = pillarColumn(sx, sy, ox, oy, z, ground);
   if (col.h <= 0) return;
+
+  const pw = 4.4;
+  const px = col.x - pw / 2;
+  const capH = Math.min(2.6, col.h * 0.28);
+  const footH = col.h >= 5 ? Math.min(3.0, col.h * 0.28) : 0;
+  const shaftTop = col.yTop + capH;
+  const shaftBot = col.yBottom - footH;
+  const shaftH = Math.max(0.5, shaftBot - shaftTop);
+
   ctx.save();
+
+  // Base contact shadow (submerged water collar + ripple vs directional land shadow)
+  if (isWater) {
+    ctx.fillStyle = 'rgba(12, 28, 44, 0.38)';
+    ctx.fillRect(px - 2.6, col.yBottom - 1.0, pw + 5.2, 2.6);
+
+    // Pointed cutwater collar at waterline
+    ctx.fillStyle = '#64748b';
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(col.x, col.yBottom + 1.2);
+    ctx.lineTo(px + pw + 1.6, col.yBottom - 0.6);
+    ctx.lineTo(px + pw + 0.8, col.yBottom - Math.max(1.8, footH * 0.7));
+    ctx.lineTo(px - 0.8, col.yBottom - Math.max(1.8, footH * 0.7));
+    ctx.lineTo(px - 1.6, col.yBottom - 0.6);
+    if (typeof ctx.closePath === 'function') ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Pale-cyan waterline ripple
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(px - 3.6, col.yBottom + 1.5);
+    ctx.lineTo(px + pw + 3.6, col.yBottom + 1.5);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.fillRect(px - 1.4, col.yBottom - 0.6, pw + 4.4, 2.4);
+  }
+
+  // Stepped base footing
+  if (footH > 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(px - 1.6, col.yBottom - footH * 0.55, pw + 3.2, footH * 0.55 + 0.4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(px - 0.8, col.yBottom - footH, pw + 1.6, footH * 0.5);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.65;
+    ctx.strokeRect(px - 1.6, col.yBottom - footH * 0.55, pw + 3.2, footH * 0.55 + 0.4);
+  }
+
+  // 3-tone chamfered pier shaft (4.4px wide: sunlit left #cbd5e1, core #94a3b8, shaded right #64748b)
   ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(px, shaftTop, pw, shaftH);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(px, shaftTop, 1.3, shaftH);
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(px + pw - 1.4, shaftTop, 1.4, shaftH);
+
+  // Ashlar course ticks every 4.5px
+  ctx.fillStyle = 'rgba(51, 65, 85, 0.42)';
+  for (let y = shaftTop + 4.0; y < shaftBot - 0.8; y += 4.5) {
+    ctx.fillRect(px, y, pw, 0.65);
+  }
+
   ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 1;
-  ctx.fillRect(col.x - 1.5, col.yTop, 3, col.h);
-  ctx.strokeRect(col.x - 1.5, col.yTop, 3, col.h);
+  ctx.lineWidth = 0.7;
+  ctx.strokeRect(px, shaftTop, pw, shaftH);
+
+  // 1.2px AO band underneath hammerhead bolster capital
+  if (shaftH >= 1.2) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+    ctx.fillRect(px - 0.6, shaftTop, pw + 1.2, 1.2);
+  }
+
+  // Flared hammerhead bolster capital
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(px - 1.4, col.yTop, pw + 2.8, capH);
+  ctx.fillStyle = '#e7dfd1';
+  ctx.fillRect(px - 1.4, col.yTop, pw + 2.8, 0.75);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.65;
+  ctx.strokeRect(px - 1.4, col.yTop, pw + 2.8, capH);
+
   ctx.restore();
 }
 

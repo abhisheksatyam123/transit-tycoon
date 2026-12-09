@@ -1221,11 +1221,12 @@ function buildShowcaseWorld(game, opts = {}) {
   const monoOn = trackTypeAvailable(2, s.date.year);
   const maglevOn = trackTypeAvailable(3, s.date.year);
 
-  const plainPassLocos = ['eng_shinkansen', 'eng_bolt', 'eng_arrow', 'eng_thunder', 'eng_comet', 'eng_puffer', 'eng_metro_emu', 'eng_maglev_x'].filter(canBuyModel);
-  const elecLocos = ['eng_spark', 'eng_volt'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
+  const plainPassLocos = ['eng_bolt', 'eng_arrow', 'eng_thunder', 'eng_comet', 'eng_puffer'].filter(canBuyModel);
+  const elecLocos = ['eng_spark', 'eng_volt', 'eng_shinkansen', 'eng_metro_emu'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
   const monoLocos = ['eng_mono_z1', 'eng_mono_z99', 'eng_mono_x2001'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
-  const maglevLocos = ['eng_maglev_lev1'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
-  const freightLocos = ['eng_heavy_freight', 'eng_thunder', 'eng_arrow', 'eng_comet'].filter(canBuyModel);
+  const maglevLocos = ['eng_maglev_lev1', 'eng_maglev_x'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
+  const elecFreightLocos = ['eng_heavy_freight', 'eng_spark', 'eng_volt'].filter((id) => !!MODEL_BY_ID[id] && purchasable(MODEL_BY_ID[id], s.date.year, true));
+  const freightLocos = ['eng_thunder', 'eng_arrow', 'eng_comet'].filter(canBuyModel);
 
   const railSpecs = [];
   const yNearest = towns.slice(1).sort((a, b) => dist(a, topTown) - dist(b, topTown)).slice(0, 4);
@@ -1283,7 +1284,7 @@ function buildShowcaseWorld(game, opts = {}) {
     const line = buildDoubleRailLoop(spec.a, spec.b, { trk, elec: isElec, maxPerLine: 8 });
     if (!line) { stats.railFail++; (stats.railFailSpecs ||= []).push(spec.cargo + ':' + spec.mode); continue; }
 
-    const locoPool = isMono ? monoLocos : isMag ? maglevLocos : isElec ? elecLocos : (actualCargo === 'PASS' || actualCargo === 'MAIL' ? plainPassLocos : freightLocos);
+    const locoPool = isMono ? monoLocos : isMag ? maglevLocos : isElec ? ((actualCargo === 'PASS' || actualCargo === 'MAIL') ? elecLocos : (elecFreightLocos.length ? elecFreightLocos : elecLocos)) : (actualCargo === 'PASS' || actualCargo === 'MAIL' ? plainPassLocos : freightLocos);
     if (!locoPool.length) continue;
 
     for (let i = 0; i < line.count && bought.length - trainStart < trainBudget; i++) {

@@ -94,6 +94,10 @@ const HELISTATION_LAYOUT = gridLayout([
   'HPAT',
   'PAAA',
 ]);
+const VERTIPORT_LAYOUT = gridLayout([
+  'HP',
+  'PT',
+]);
 
 /**
  * Airport type table. `catchment` = station catchment radius (tiles). City keeps 6 so existing saves and the
@@ -110,6 +114,7 @@ export const AIRPORT_TYPES = {
   international: { id: 'international', name: 'International Airport', w: 7, h: 7, catchment: 8, cost: 130000, introYear: 1990, planes: 'all', layout: INTERNATIONAL_LAYOUT, goal: { dx: 3, dy: 2, part: 'runway' }, depotPart: 'hangar' },
   helidepot: { id: 'helidepot', name: 'Helidepot', w: 2, h: 2, catchment: 4, cost: 16000, introYear: 1976, planes: 'none', layout: HELIDEPOT_LAYOUT, goal: { dx: 1, dy: 0, part: 'helipad' }, depotPart: 'hangar' },
   helistation: { id: 'helistation', name: 'Helistation', w: 4, h: 2, catchment: 4, cost: 22000, introYear: 1980, planes: 'none', layout: HELISTATION_LAYOUT, goal: { dx: 1, dy: 0, part: 'helipad' }, depotPart: 'hangar' },
+  vertiport: { id: 'vertiport', name: 'eVTOL Vertiport', w: 2, h: 2, catchment: 6, cost: 32000, introYear: 2035, planes: 'none', layout: VERTIPORT_LAYOUT, goal: { dx: 1, dy: 0, part: 'helipad' }, depotPart: 'hangar' },
 };
 
 /** Type id of an airport record, station tile building or air depot (absent = city). */

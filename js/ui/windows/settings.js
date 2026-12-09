@@ -29,6 +29,11 @@ export function openSettings(app) {
     width: 380,
     build(body) {
       const state = () => app.game.state;
+      const applySetting = (key, value) => {
+        const gm = app.game;
+        if (gm && typeof gm.setSetting === 'function') gm.setSetting(key, value);
+        else setSetting(state(), key, value);
+      };
       const titles = Object.fromEntries(SETTING_GROUPS.map((g) => [g.id, g.title]));
       /** @type {{item:any, row:HTMLElement, sync:(s:any)=>void}[]} */
       const rows = [];
@@ -44,14 +49,14 @@ export function openSettings(app) {
       const control = (m) => {
         if (m.type === 'check') {
           const i = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
-          i.addEventListener('change', () => { setSetting(state(), m.key, i.checked); if (m.newGame) saveNewGameSetting(m.key, i.checked); });
+          i.addEventListener('change', () => { applySetting(m.key, i.checked); if (m.newGame) saveNewGameSetting(m.key, i.checked); });
           return { node: i, sync: (s) => { i.checked = !!s[m.key]; } };
         }
         if (m.type === 'select') {
           const sel = /** @type {HTMLSelectElement} */ (el('select.input', null, ...m.options.map(([v, t]) => el('option', { value: v, text: t }))));
           sel.addEventListener('change', () => {
             if (m.key === 'roadSide' && roadSideLocked(state())) { sel.value = String(getSetting(state(), m.key)); return; }
-            const v = typeof DEFAULT_SETTINGS[m.key] === 'number' ? Number(sel.value) : sel.value; setSetting(state(), m.key, v); if (m.newGame) saveNewGameSetting(m.key, v); // numeric settings stay numbers
+            const v = typeof DEFAULT_SETTINGS[m.key] === 'number' ? Number(sel.value) : sel.value; applySetting(m.key, v); if (m.newGame) saveNewGameSetting(m.key, v); // numeric settings stay numbers
           });
           return { node: sel, sync: (s) => { if (document.activeElement !== sel) sel.value = String(s[m.key]); if (m.key === 'roadSide') sel.disabled = roadSideLocked(state()); } };
         }
@@ -59,7 +64,7 @@ export function openSettings(app) {
         n.addEventListener('change', () => {
           const v = Math.max(m.min, Math.min(m.max, Math.round(Number(n.value)) || 0));
           n.value = String(v);
-          setSetting(state(), m.key, v);
+          applySetting(m.key, v);
  
           if (m.newGame) saveNewGameSetting(m.key, v);
         });
@@ -103,9 +108,48 @@ export function openSettings(app) {
             rows.push({ item: { label: 'Sound effects volume', help, group: g.id }, row, pref: true, sync: () => { if (document.activeElement !== vol) { vol.value = String(getSfxVolume()); out.textContent = vol.value + '%'; } } });
             inner.push(row);
           }
+          // Ambient soundscape volume 0..100 (localStorage 'tt.ambientVol'; default 75; synced with toolbar).
+          {
+            const readAmbientVol = () => {
+              try {
+                const raw = localStorage.getItem('tt.ambientVol');
+                if (raw !== null && raw.trim() !== '') {
+                  const n = Number(raw);
+                  if (Number.isFinite(n)) return Math.max(0, Math.min(100, Math.round(n)));
+                }
+              } catch { /* ignore */ }
+              return 75;
+            };
+            const help = 'Loudness of ambient city, weather, and viewport soundscape. Synced with the toolbar slider.';
+            const initAmb = readAmbientVol();
+            const ambVol = /** @type {HTMLInputElement} */ (el('input.input', { type: 'range', min: '0', max: '100', step: '5', value: String(initAmb), 'aria-label': 'Ambient volume' }));
+            ambVol.dataset.pref = 'ambientVol';
+            const out = el('span.muted', { text: initAmb + '%' });
+            ambVol.addEventListener('input', () => {
+              const v = Math.max(0, Math.min(100, Math.round(Number(ambVol.value))));
+              out.textContent = v + '%';
+              try { localStorage.setItem('tt.ambientVol', String(v)); } catch { /* ignore */ }
+              app.soundscape?.setVolume(v / 100);
+              app.ui?.refreshToolbar?.();
+            });
+            const row = el('div.set-row', null, el('label.set-line', { title: help }, ambVol, el('span.set-label', { text: 'Ambient volume' }), out), el('span.set-help.muted', { text: help }));
+            rows.push({
+              item: { label: 'Ambient volume', help, group: g.id },
+              row,
+              pref: true,
+              sync: () => {
+                if (document.activeElement !== ambVol) {
+                  const v = readAmbientVol();
+                  ambVol.value = String(v);
+                  out.textContent = v + '%';
+                }
+              },
+            });
+            inner.push(row);
+          }
           // Accessibility (localStorage 'tt.a11y'): UI scale, high contrast, reduced motion. Applied at once.
           const scaleSel = /** @type {HTMLSelectElement} */ (el('select.input', null, ...UI_SCALES.map((v) => el('option', { value: String(v), text: v + '%' }))));
-          scaleSel.addEventListener('change', () => { setA11y({ uiScale: Number(scaleSel.value) }); applyA11y(); });
+          scaleSel.addEventListener('change', () => { setA11y({ uiScale: Number(scaleSel.value) }); applyA11y(); app.wm?.clampAll?.(); });
           const scaleRow = el('div.set-row', null, el('label.set-line', { title: 'Size of the toolbar, status bar and windows (75-200%). The map is not scaled.' }, scaleSel, el('span.set-label', { text: 'UI scale' })), el('span.set-help.muted', { text: 'Toolbar, status bar and windows. The map is not scaled. 100% = default.' }));
           rows.push({ item: { label: 'UI scale', help: '', group: g.id }, row: scaleRow, pref: true, sync: () => { if (document.activeElement !== scaleSel) scaleSel.value = String(loadA11y().uiScale); } });
           inner.push(scaleRow);
@@ -121,7 +165,15 @@ export function openSettings(app) {
           }
           for (const p of PREF_META) {
             const i = /** @type {HTMLInputElement} */ (el('input', { type: 'checkbox' }));
-            if (p.id === 'sound') i.addEventListener('change', () => { setMuted(!i.checked); if (i.checked) unlockAudio(); app.ui.refreshToolbar?.(); });
+            if (p.id === 'sound') i.addEventListener('change', () => {
+              setMuted(!i.checked);
+              if (i.checked) {
+                unlockAudio();
+                app.soundscape?.unlock();
+              }
+              app.soundscape?.setMuted(isMuted());
+              app.ui?.refreshToolbar?.();
+            });
             else if (p.id === 'fx') i.addEventListener('change', () => { setFxOn(i.checked); });
             else if (p.id.startsWith('tr:')) {
               const tid = p.id.slice(3);
@@ -237,7 +289,7 @@ export function openSettings(app) {
       reset.addEventListener('click', () => {
         const st = state();
         if (!st.settings) return;
-        for (const k of Object.keys(DEFAULT_SETTINGS)) if (st.settings[k] !== DEFAULT_SETTINGS[k]) setSetting(st, k, DEFAULT_SETTINGS[k]);
+        for (const k of Object.keys(DEFAULT_SETTINGS)) if (st.settings[k] !== DEFAULT_SETTINGS[k]) applySetting(k, DEFAULT_SETTINGS[k]);
         // Also forget the browser-only new-game prefs, so the next New Game does not re-apply them.
         clearNewGameSettings();
         sig = '';

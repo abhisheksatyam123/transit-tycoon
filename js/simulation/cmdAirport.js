@@ -15,6 +15,8 @@ import { companyById, ownerMismatch, stampOwner, RIVAL_OWNED } from './owner.js'
 import { findStation } from './state.js';
 import { clearHouseAt } from './largeHouses.js';
 import { levelThenBuild } from './levelFootprint.js';
+import { getSetting } from './settings.js';
+import { isAirportTypeUnlocked, getTransportTechRequirement, isTechDrivenAges } from './techTree.js';
 
 /**
  * Build an airport with its top-left footprint corner at (x,y). opts.type: airport type id (default city).
@@ -25,15 +27,22 @@ import { levelThenBuild } from './levelFootprint.js';
 export function buildAirport(ctx, x, y, opts = {}) {
   const { state } = ctx;
   const map = state.map;
-  if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (levelFootprint.js)
-    const t0 = airportType(opts.type && AIRPORT_TYPES[opts.type] ? opts.type : DEFAULT_AIRPORT_TYPE);
-    const fp = coordsOk(map, x, y, x + t0.w - 1, y + t0.h - 1) ? { x0: x, y0: y, x1: x + t0.w - 1, y1: y + t0.h - 1 } : null;
-    if (fp) return levelThenBuild(ctx, fp, opts, (c, o) => buildAirport(c, x, y, o));
-  }
   const typeId = opts.type && AIRPORT_TYPES[opts.type] ? opts.type : DEFAULT_AIRPORT_TYPE;
   const type = airportType(typeId);
+  if (!isAirportTypeUnlocked(state, typeId, opts.owner)) {
+    if (isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true) {
+      const req = getTransportTechRequirement(typeId) || getTransportTechRequirement('airport');
+      const techName = (req && req.name) ? req.name : 'Aviation';
+      const msg = `Requires research: ${techName}`;
+      return { ok: false, error: msg, reason: msg };
+    }
+    return { ok: false, error: `${type.name} not yet available (from ${type.introYear})` };
+  }
+  if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (levelFootprint.js)
+    const fp = coordsOk(map, x, y, x + type.w - 1, y + type.h - 1) ? { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 } : null;
+    if (fp) return levelThenBuild(ctx, fp, opts, (c, o) => buildAirport(c, x, y, o));
+  }
   const tagged = typeId !== DEFAULT_AIRPORT_TYPE; // city stays untagged
-  if (type.introYear && (state.date?.year ?? 0) < type.introYear) return { ok: false, error: `${type.name} not yet available (from ${type.introYear})` };
   if (!coordsOk(map, x, y, x + type.w - 1, y + type.h - 1)) return { ok: false, error: ERR.bounds };
   // opts.owner: a rival company builds and pays (gap #25 AI air routes); null = the player
   const payee = companyById(state, opts.owner ?? null);
@@ -109,7 +118,8 @@ export function buildAirport(ctx, x, y, opts = {}) {
 /** "<nearest town> Airport" (or "Heliport"), made unique. */
 function airportName(state, x, y, typeName) {
   const town = nearestTown(state, x, y);
-  const base = `${town ? town.name : 'Metro'} ${typeName === 'Heliport' ? 'Heliport' : 'Airport'}`;
+  const suffix = typeName === 'Heliport' ? 'Heliport' : (typeName === 'eVTOL Vertiport' ? 'Vertiport' : 'Airport');
+  const base = `${town ? town.name : 'Metro'} ${suffix}`;
   const used = new Set(state.stations.map((s) => s.name));
   if (!used.has(base)) return base;
   for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`;

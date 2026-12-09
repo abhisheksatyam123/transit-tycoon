@@ -115,13 +115,6 @@ export function pruneOneWay(t) {
   if (t.oneWay && (!t.road || t.rail || t.building || straightAxis(t.road) === null)) delete t.oneWay;
 }
 
-/** Rail connectivity between adjacent tiles. */
-
-/** Road connectivity between adjacent tiles. */
-export function roadConnected(map, ax, ay, bx, by, elevLayer) {
-  return connected(map, 'road', ax, ay, bx, by, elevLayer);
-}
-
 /**
  * Connected neighbours of (x,y) on a layer.
  * Optional `elevLayer` ('ground' | 'elevated' | 'overpass') restricts to a specific grade level.

@@ -307,7 +307,9 @@ export function shipGoals(map, st) {
       for (const d of DIRS) {
         const nx = p.x + d.dx, ny = p.y + d.dy;
         if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
-        if (shipPassable(map, ny * map.width + nx)) add(nx, ny);
+        const idx = ny * map.width + nx;
+        if (map.tiles[idx] && map.tiles[idx].aqueduct) continue;
+        if (shipPassable(map, idx)) add(nx, ny);
       }
     }
   }
@@ -322,6 +324,8 @@ export function shipGoals(map, st) {
 export function shipStopAt(state, v, order) {
   if (!order) return null;
   const { map } = state;
+  const curTile = v.tx >= 0 && v.ty >= 0 && v.tx < map.width && v.ty < map.height ? map.tiles[v.ty * map.width + v.tx] : null;
+  if (curTile && curTile.aqueduct) return null;
   const at = (x, y) => (x < 0 || y < 0 || x >= map.width || y >= map.height ? null : map.tiles[y * map.width + x].building);
   const here = at(v.tx, v.ty);
   if (here && here.type === 'station' && here.kind === 'buoy' && here.stationId === order.stationId) return { id: here.stationId };
@@ -349,10 +353,16 @@ export function shipSpeedStep(v, targetTiles) {
   return Math.min(targetTiles, cur + SHIP_ACCEL_STEP);
 }
 
-/** Link check for a ship: the next path tile must still be open water (or a buoy / depot). */
+/** Link check for a ship: the next path tile must still be open water (or a buoy / depot) and satisfy step height/aqueduct/corner rules. */
 export function shipLinkOk(map, v, allowDiagonal = true) {
-  const b = v.path[v.pathIndex + 1];
+  const a = v.path[v.pathIndex], b = v.path[v.pathIndex + 1];
   if (!b) return true;
-  if (!allowDiagonal && isDiagonalStep(v.path[v.pathIndex], b)) return false; // saved diagonal path, setting off: replan
-  return shipPassable(map, b.y * map.width + b.x);
+  const W = map.width;
+  const ia = a.y * W + a.x, ib = b.y * W + b.x;
+  if (!shipPassable(map, ib)) return false;
+  if (isDiagonalStep(a, b)) {
+    if (!allowDiagonal) return false; // saved diagonal path, setting off: replan
+    return diagonalStepOk(map, ia, ib, W);
+  }
+  return shipStepOk(map, ia, ib);
 }

@@ -98,6 +98,7 @@ test('junction ribbon takes a global dash phase (t0) so it matches the neighbour
 
 import { lanesOf, junctionItems as jItems } from '../js/renderer/svg/infrastructure/roadSvg.js';
 import { carriageHalfWidth, isPavedRoad } from '../js/config/roadTypes.js';
+import { roadLaneGeometry } from '../js/config/roadSide.js';
 
 /** Carriageway half width drawn for a style: town kerb (paved), asphalt (rural), outer asphalt (highway). */
 function drawnHalf(s) {
@@ -140,17 +141,47 @@ describe('lane-driven road widths', () => {
     expect(at0(marks(1)).length).toBe(0);
     // 2 lanes: dashed white centre line
     expect(at0(marks(2)).some((q) => q.c === '#f1f1ea' && q.dash)).toBe(true);
-    // 4 lanes: double solid yellow centre, dashed white dividers at +-0.13
+    // 4 lanes: double solid yellow centre (0.024), dashed white divider at equal midpoint 0.154 (+0.007 = 0.161)
     const m4 = marks(4);
     expect(m4.some((q) => q.c === '#efbf3a' && q.h === 0.024)).toBe(true);
-    expect(m4.some((q) => q.c === '#f1f1ea' && q.dash && Math.abs(q.h - 0.137) < 1e-9)).toBe(true);
-    // 6 lanes: planted median (kerb + green) at the centre, and no yellow
+    expect(m4.some((q) => q.c === '#f1f1ea' && q.dash && Math.abs(q.h - 0.161) < 1e-9)).toBe(true);
+    // 6 lanes: planted median (kerb 0.038 + green 0.024) at the centre, and no yellow
     const m6 = marks(6);
-    expect(m6.some((q) => q.c === '#5f8f3c' && q.median)).toBe(true);
+    expect(m6.some((q) => q.c === '#5f8f3c' && q.median && Math.abs(q.h - 0.024) < 1e-9)).toBe(true);
+    expect(m6.some((q) => q.c === '#d9d5cb' && q.median && Math.abs(q.h - 0.038) < 1e-9)).toBe(true);
     expect(m6.some((q) => q.c === '#efbf3a')).toBe(false);
     // highway: median always, rural 1 lane: no centre dash
     expect(roadBands({ paved: false, cls: 0, hwy: true, lanes: 4 }).some((q) => q.c === '#5f8f3c')).toBe(true);
     expect(roadBands({ paved: false, cls: 0, hwy: false, lanes: 1 }).some((q) => q.dash && q.h < 0.03)).toBe(false);
+  });
+
+  test('uniform lane widths across 2/4/6-lane roads and highways, and exact alignment with roadSide.js', () => {
+    const cases = [
+      { label: '2-lane street', style: { paved: true, cls: 0, hwy: false, lanes: 2 }, tile: { road: 10, roadLanes: 2 }, expectedLaneW: 0.130, perDir: 1 },
+      { label: '4-lane avenue', style: { paved: true, cls: 0, hwy: false, lanes: 4 }, tile: { road: 10, roadLanes: 4 }, expectedLaneW: 0.130, perDir: 2 },
+      { label: '6-lane boulevard', style: { paved: true, cls: 0, hwy: false, lanes: 6 }, tile: { road: 10, roadLanes: 6 }, expectedLaneW: 0.130, perDir: 3 },
+      { label: '4-lane highway', style: { paved: false, cls: 0, hwy: true, lanes: 4 }, tile: { road: 10, roadLanes: 4, highway: 1 }, expectedLaneW: 0.146, perDir: 2 },
+    ];
+    for (const c of cases) {
+      const geom = roadLaneGeometry(c.tile);
+      const bands = roadBands(c.style);
+      const dividers = bands
+        .filter((q) => q.c === '#f1f1ea' && q.dash && q.h > 0.03)
+        .map((q) => q.h - 0.007)
+        .sort((a, b) => a - b);
+      // Number of internal lane dividers per side is perDir - 1
+      expect(dividers.length).toBe(c.perDir - 1);
+      // Boundaries from medianHalf to outerEdge split into equal-width lanes
+      const bounds = [geom.medianHalf, ...dividers, geom.outerEdge];
+      for (let i = 0; i < c.perDir; i++) {
+        const laneW = bounds[i + 1] - bounds[i];
+        expect(laneW).toBeCloseTo(c.expectedLaneW, 6);
+        // Each vehicle lane center from roadSide.js (ordered outermost -> innermost) sits at the exact midpoint
+        const mid = (bounds[i] + bounds[i + 1]) / 2;
+        const simCenter = geom.forwardLanes[c.perDir - 1 - i];
+        expect(simCenter).toBeCloseTo(mid, 9);
+      }
+    }
   });
 
   test('junction arms with different lanes stroke different widths', () => {

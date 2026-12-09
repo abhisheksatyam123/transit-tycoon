@@ -7,7 +7,7 @@
  */
 
 /** Manhattan radius (tiles) from a station tile within which a customs house makes it a customs station. */
-export const CUSTOMS_RADIUS = 8;
+export const CUSTOMS_RADIUS = 4;
 
 /**
  * Manhattan radius (tiles) from a city building to a station for the export bridge. It mirrors

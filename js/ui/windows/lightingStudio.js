@@ -13,6 +13,7 @@
  */
 import { el, setText, clear } from '../dom.js';
 import { sampleTimeOfDayGrade, rgbToHex } from '../../renderer/timeOfDayGrade.js';
+import { nightEmissiveFactor } from '../../renderer/layers/colorGradePass.js';
 
 /** Railhead Dispatch design tokens (zero neon cyan, zero backdrop-filter). */
 const PALETTE = {
@@ -36,7 +37,7 @@ export const LIGHTING_PRESETS = [
   { id: 'dawn', label: 'Dawn', hour: 5.5, note: 'Apricot Key / Slate Shadow' },
   { id: 'morning', label: 'Morning', hour: 9.0, note: 'Cream Daylight / Cool Slate' },
   { id: 'midday', label: 'Midday', hour: 13.0, note: 'Neutral Foundation' },
-  { id: 'golden_hour', label: 'Golden Hour', hour: 17.5, note: 'Amber Key / Violet-Teal' },
+  { id: 'golden_hour', label: 'Golden Hour', hour: 17.5, note: 'Amber Key / Cool Slate' },
   { id: 'blue_hour', label: 'Blue Hour', hour: 20.0, note: 'Cerulean Fill / Lantern Glow' },
   { id: 'deep_night', label: 'Deep Night', hour: 0.5, note: 'Indigo Shadow / Warm Firelight' },
 ];
@@ -91,8 +92,8 @@ const FALLBACK_MOODS = [
     id: 'golden_hour',
     label: 'Golden Hour',
     hour: 17.5,
-    note: 'Amber Key / Violet-Teal',
-    coolShadow: '#3f3c5c',
+    note: 'Amber Key / Cool Slate',
+    coolShadow: '#32425c',
     neutralBase: '#8c6f5a',
     warmKeyLight: '#f09438',
     contextualWhite: '#fce0b2',
@@ -267,7 +268,8 @@ function makePanel(extraStyle = {}) {
  * @param {{ sampleGradeFn?: (hour: number) => any }} [opts={}]
  */
 export function openLightingStudio(app, opts = {}) {
-  const sampleGradeFn = typeof opts.sampleGradeFn === 'function' ? opts.sampleGradeFn : sampleTimeOfDayGrade;
+  const hasCustomSampler = typeof opts.sampleGradeFn === 'function';
+  const sampleGradeFn = hasCustomSampler ? opts.sampleGradeFn : sampleTimeOfDayGrade;
 
   return app.wm.open('lightingStudio', {
     title: 'Atmosphere & Color Grade',
@@ -627,7 +629,10 @@ export function openLightingStudio(app, opts = {}) {
         // Clock readout & scrubber
         setText(clockReadout, formatClockHour(grade.hour));
         setText(moodReadout, grade.moodLabel);
-        const emissivePct = Math.round(grade.emissiveStrength * 100);
+        const effectiveEmissive = !enabled
+          ? 0
+          : (hasCustomSampler ? grade.emissiveStrength : grade.emissiveStrength * nightEmissiveFactor(grade.hour));
+        const emissivePct = Math.round(effectiveEmissive * 100);
         setText(emissiveReadout, `Emissive Glow ${emissivePct}%`);
 
         const sliderStr = String(Math.round(grade.hour * 4) / 4);

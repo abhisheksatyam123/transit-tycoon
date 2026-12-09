@@ -35,6 +35,9 @@ export function saveToSlot(slot, game) {
     return { ok: true };
   } catch (err) {
     const quota = !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014);
+    if (quota) {
+      try { localStorage.removeItem(PREFIX + slot + ':meta'); } catch { /* ignore */ }
+    }
     return { ok: false, quota, error: quota ? 'Save too large for browser storage' : 'Save failed: ' + (err && err.message ? err.message : err) };
   }
 }
@@ -98,6 +101,11 @@ export function saveToSlotAsync(slot, game, stats) {
       clearTimeout(timer);
       try { w.terminate(); } catch { /* already gone */ }
       if (packer === w) packer = null; // pack a later save synchronously
+      const remaining = Array.from(packWaiters.values());
+      packWaiters.clear();
+      for (const waiter of remaining) {
+        try { waiter.reject(err || new Error('packer worker terminated')); } catch { /* ignore */ }
+      }
       releaseHold();
       if (err && !logger.warn('storage', 'sliced save failed; saving synchronously', err)) console.warn('sliced save failed; saving synchronously', err);
       finish(saveToSlot(slot, game));
@@ -116,7 +124,11 @@ export function saveToSlotAsync(slot, game, stats) {
           try { localStorage.setItem(PREFIX + slot + ':meta', JSON.stringify(meta)); } catch { /* keep the valid data */ }
           finish({ ok: true });
         } catch (err) {
-          finish(quotaResult(err));
+          const res = quotaResult(err);
+          if (res.quota) {
+            try { localStorage.removeItem(PREFIX + slot + ':meta'); } catch { /* ignore */ }
+          }
+          finish(res);
         }
       },
       // worker failed: synchronous save of the same slot
@@ -191,6 +203,12 @@ export function slotPresence(slot) {
   let raw = null;
   try { raw = localStorage.getItem(PREFIX + slot); } catch { return { state: 'empty', meta: null }; }
   if (!raw) return meta ? { state: 'meta-only', meta } : { state: 'empty', meta: null };
+  try {
+    const decoded = decodeRaw(raw);
+    if (!decoded || !decoded.data) return { state: 'corrupt', meta };
+  } catch {
+    return { state: 'corrupt', meta };
+  }
   return { state: 'present', meta };
 }
 
@@ -224,16 +242,22 @@ export function deleteSlot(slot) {
  * @param {any} game
  */
 export function exportToFile(game) {
-  const blob = new Blob([game.serialize()], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const d = game.state.date;
-  a.href = url;
-  a.download = `transit-tycoon-${d.year}-${String(d.month + 1).padStart(2, '0')}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    const blob = new Blob([game.serialize()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = game.state.date;
+    a.href = url;
+    a.download = `transit-tycoon-${d.year}-${String(d.month + 1).padStart(2, '0')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return { ok: true };
+  } catch (err) {
+    if (!logger.warn('storage', 'Export failed', err)) console.warn('Export failed', err);
+    return { ok: false, error: 'Export failed: ' + (err && err.message ? err.message : err) };
+  }
 }
 
 /**
@@ -283,13 +307,37 @@ export function importFromFile() {
       cleanup();
       resolve(text);
     };
+    const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
+    const unwrapImported = (raw) => {
+      if (typeof raw !== 'string' || raw.length > MAX_IMPORT_BYTES) return null;
+      let text = raw;
+      if (text.startsWith(ZPREFIX)) {
+        try { text = decompress(text.slice(ZPREFIX.length)); } catch { return null; }
+      }
+      const trimmed = text.trim();
+      if (trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.meta && typeof parsed.data === 'string') {
+            return parsed.data;
+          }
+        } catch {
+          // Leave malformed JSON as-is so Game.deserialize reports the parse error
+        }
+      }
+      return text;
+    };
     function onChange() {
       if (settled || reading) return;
       const f = input.files && input.files[0];
       if (!f) return tentativeNull();
+      if (typeof f.size === 'number' && f.size > MAX_IMPORT_BYTES) {
+        if (!logger.warn('storage', 'Import file too large', f.size)) console.warn('Import file too large:', f.size);
+        return done(null);
+      }
       reading = true;
       if (closeTimer != null) { clearTimeout(closeTimer); closeTimer = null; }
-      f.text().then(done, () => done(null));
+      f.text().then((raw) => done(unwrapImported(raw)), () => done(null));
     }
     input.addEventListener('change', onChange);
     input.addEventListener('cancel', onCancel);

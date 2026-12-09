@@ -17,15 +17,6 @@ try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '
 /** @returns {boolean} true when the modern road style is active */
 export function modernRoads() { return style === 'modern'; }
 
-/**
- * Switch the road style; callers must invalidate the ground cache to repaint.
- * @param {'modern'|'classic'} s
- */
-export function setRoadStyle(s) {
-  style = s === 'classic' ? 'classic' : 'modern';
-  try { localStorage.setItem(KEY, style); } catch { /* private mode */ }
-}
-
 const ASPHALT = [56, 60, 66];
 const ASPHALT_WORN = [49, 52, 58];
 const LINE_WHITE = [236, 236, 230];
@@ -63,33 +54,37 @@ const col = [0, 0, 0];
  * @param {number} d signed cross distance to the centreline (tile units)
  * @param {number} t arc length along the road (tile units)
  * @param {{paved:boolean, cls:number, hwy:boolean, aa:number, px:number, py:number,
- *   node?:boolean, s?:number, centre?:boolean, plaza?:boolean}} p
+ *   node?:boolean, s?:number, centre?:boolean, plaza?:boolean, lanes?:number}} p
  *   aa: one output pixel in tile units; node/s: junction arm and distance from the junction centre
  * @returns {boolean} true when the pixel was written
  */
 export function shadeRoad(out, o, d, t, p) {
   const ad = Math.abs(d);
   const aa = p.aa;
-  const g = grain(p.px, p.py) * 4;
+  const g = grain(p.px, p.py) * 3.6 + grain(p.px >> 1, p.py >> 1) * 2.2;
   let alpha = 1;
   const nLanes = p.lanes || (p.hwy ? 4 : p.cls > 0 ? (p.cls === 3 ? 4 : 6) : 2);
-  const roadHalf = nLanes >= 4 ? carriageHalfWidth(nLanes) : (p.cls > 0 ? 0.26 : 0.235);
+  const roadHalf = carriageHalfWidth(nLanes);
   if (p.hwy) {
-    if (ad > 0.5 + aa) return false;
-    mix(col, ASPHALT, ASPHALT_WORN, band(ad, 0.15, 0.2, 0.03) + band(ad, 0.34, 0.39, 0.03));
+    const O = Math.min(0.5, roadHalf + 0.09);
+    const outerEdge = O - 0.026;
+    const medianHalf = 0.068;
+    const divOff = medianHalf + (outerEdge - medianHalf) / 2;
+    if (ad > O + aa) return false;
+    mix(col, ASPHALT, ASPHALT_WORN, Math.min(1, band(ad, medianHalf + 0.03, medianHalf + 0.075, 0.02) + band(ad, divOff - 0.06, divOff - 0.025, 0.02) + band(ad, divOff + 0.025, divOff + 0.06, 0.02) + band(ad, outerEdge - 0.065, outerEdge - 0.03, 0.02)));
     let f = ((t % 0.5) + 0.5) % 0.5;
-    if (ad < 0.05) mix(col, [86, 132, 54], [86, 132, 54], 1); // grass median
-    else mix(col, col, KERB, band(ad, 0.05, 0.085, aa));
-    mix(col, col, LINE_WHITE, band(ad, 0.455, 0.475, aa * 0.7));
-    if (f < 0.22) mix(col, col, LINE_WHITE, band(ad, 0.262, 0.278, aa * 0.7));
-    alpha = 1 - ramp(ad, 0.5 - aa, 0.5 + aa);
+    if (ad < 0.044) mix(col, [86, 132, 54], [86, 132, 54], 1); // grass median
+    else mix(col, col, KERB, band(ad, 0.044, medianHalf, aa));
+    mix(col, col, LINE_WHITE, band(ad, outerEdge - 0.018, outerEdge, aa * 0.7));
+    if (f < 0.22) mix(col, col, LINE_WHITE, band(ad, divOff - 0.007, divOff + 0.007, aa * 0.7));
+    alpha = 1 - ramp(ad, O - aa, O + aa);
   } else if (p.paved) {
     const A = roadHalf;
     const kerb0 = A + 0.012, kerb1 = Math.min(0.49, A + 0.042);
     const outer = p.plaza ? 9 : 0.5;
     if (ad > outer + aa) return false;
     if (ad < kerb0) {
-      mix(col, ASPHALT, ASPHALT_WORN, band(ad, A * 0.35, A * 0.62, 0.03));
+      mix(col, ASPHALT, ASPHALT_WORN, Math.min(1, band(ad, A * 0.24, A * 0.38, 0.02) + band(ad, A * 0.56, A * 0.70, 0.02)));
       mix(col, col, GUTTER, ramp(ad, A - 0.03, A + 0.004) * 0.6);
     } else if (ad < kerb1) {
       mix(col, KERB, KERB_TOP, band(ad, kerb0 + 0.006, kerb1 - 0.012, aa));
@@ -104,11 +99,11 @@ export function shadeRoad(out, o, d, t, p) {
     if (ad >= kerb0 - aa && ad < kerb0 + aa) { mix(tmp, ASPHALT, KERB, ramp(ad, kerb0 - aa, kerb0 + aa)); col[0] = tmp[0]; col[1] = tmp[1]; col[2] = tmp[2]; }
     if (!p.plaza) alpha = 1 - ramp(ad, outer - aa, outer + aa);
   } else {
-    const A = nLanes >= 4 ? roadHalf : 0.22, outer = Math.min(0.5, A + 0.045);
+    const A = roadHalf, outer = Math.min(0.5, A + 0.045);
     if (ad > outer + aa) return false;
     if (ad < A) {
-      mix(col, ASPHALT, ASPHALT_WORN, band(ad, 0.07, 0.13, 0.03));
-      mix(col, col, LINE_WHITE, band(ad, 0.192, 0.205, aa * 0.7) * 0.9);
+      mix(col, ASPHALT, ASPHALT_WORN, Math.min(1, band(ad, A * 0.22, A * 0.36, 0.02) + band(ad, A * 0.54, A * 0.68, 0.02)));
+      mix(col, col, LINE_WHITE, band(ad, A - 0.030, A - 0.018, aa * 0.7) * 0.9);
     } else {
       mix(col, ASPHALT, SHOULDER, ramp(ad, A - aa, A + aa));
     }
@@ -117,13 +112,13 @@ export function shadeRoad(out, o, d, t, p) {
   // centre markings (not on highways; not inside a junction box)
   if (!p.hwy && p.centre !== false && !(p.node && (p.s ?? 1) < 0.3)) {
     if (nLanes >= 6) {
-      if (ad < 0.035) mix(col, col, [86, 132, 54], 1);
-      else if (ad < 0.05) mix(col, col, KERB, band(ad, 0.035, 0.05, aa));
+      if (ad < 0.024) mix(col, col, [86, 132, 54], 1);
+      else if (ad < 0.038) mix(col, col, KERB, band(ad, 0.024, 0.038, aa));
     } else if (nLanes >= 4 || p.cls > 0) {
       mix(col, col, LINE_YELLOW, band(ad, 0.005, 0.024, aa * 0.6) * 0.98);
-    } else {
+    } else if (nLanes === 2) {
       const tq = ((t % 1) + 1) % 1;
-      if (tq > 0.28 && tq < 0.72) mix(col, col, LINE_WHITE, (1 - ramp(ad, 0.009, 0.009 + aa)) * 0.9);
+      if (tq > 0.28 && tq < 0.72) mix(col, col, LINE_WHITE, (1 - ramp(ad, 0.008, 0.008 + aa)) * 0.9);
     }
   }
   // town junction arms: zebra crossing then a stop line on the approach lane
@@ -157,7 +152,7 @@ const ARMS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
  * @param {number} cls avenue class
  * @returns {boolean} any pixel written
  */
-export function paintJunction(out, W, H, mask, paved, cls) {
+export function paintJunction(out, W, H, mask, paved, cls, lanes) {
   let any = false;
   const arms = ARMS.filter((a) => mask & a[0]);
   if (!arms.length) return false;
@@ -177,7 +172,7 @@ export function paintJunction(out, W, H, mask, paved, cls) {
         if (dist < best) { best = dist; bs = s; bd = (u * ey - v * ex) >= 0 ? dist : -dist; }
       }
       const o = (py * W + px) * 4;
-      if (shadeRoad(out, o, bd, bs, { paved, cls, hwy: false, aa, px, py, node: arms.length > 2, s: bs, centre: arms.length < 3, plaza: paved && arms.length > 2 })) any = true;
+      if (shadeRoad(out, o, bd, bs, { paved, cls, hwy: false, aa, px, py, node: arms.length > 2, s: bs, centre: arms.length < 3, plaza: paved && arms.length > 2, lanes })) any = true;
     }
   }
   return any;
@@ -194,15 +189,16 @@ const junctionCache = new Map();
  * @param {(w:number,h:number,ax:number,ay:number,draw:(ctx:CanvasRenderingContext2D)=>void)=>any} makeSprite
  * @returns {any|null}
  */
-export function junctionSprite(mask, paved, cls, makeSprite) {
-  const key = mask * 8 + (paved ? 4 : 0) + Math.min(3, cls | 0);
+export function junctionSprite(mask, paved, cls, makeSprite, lanes) {
+  const ln = lanes | 0;
+  const key = (mask * 8 + (paved ? 4 : 0) + Math.min(3, cls | 0)) * 8 + Math.min(7, Math.max(0, ln));
   if (junctionCache.has(key)) return junctionCache.get(key);
   const W = 128, H = 64;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const cx = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   const img = cx.createImageData(W, H);
-  const any = paintJunction(img.data, W, H, mask, paved, cls | 0);
+  const any = paintJunction(img.data, W, H, mask, paved, cls | 0, ln || undefined);
   let sp = null;
   if (any) {
     cx.putImageData(img, 0, 0);

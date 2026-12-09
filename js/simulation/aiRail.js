@@ -19,6 +19,7 @@ import { buildSignalRun } from './signalRun.js';
 import { buildRailStation, buildDepot } from './cmdStation.js';
 import { buyVehicle, setOrders, startVehicle } from './cmdVehicle.js';
 import { listModels } from './queries.js';
+import { vehiclePrice, constructionTotal } from './prices.js';
 import { pathOk } from './shapes.js';
 import { pushNews } from './news.js';
 import { beginRivalAttempt, rollbackRivalAttempt } from './rivalAttempt.js';
@@ -49,11 +50,13 @@ function centre(ind) {
   return { x: ind.x + Math.floor(ind.w / 2), y: ind.y + Math.floor(ind.h / 2) };
 }
 
-/** Fastest non-electric train engine (lowest cost, then id, on a speed tie). */
+/** Fastest standard-gauge train engine (preferring non-electric; falling back to electric when none available). */
 export function railEngineModel(state, ownerId = null) {
-  const models = listModels(state, 'train', ownerId).filter((m) => m.kind === 'engine' && m.traction !== 'electric' && !m.railType);
-  models.sort((a, b) => b.speed - a.speed || a.cost - b.cost || (a.id < b.id ? -1 : 1));
-  return models[0] || null;
+  const all = listModels(state, 'train', ownerId).filter((m) => m.kind === 'engine' && !m.railType);
+  const nonElec = all.filter((m) => m.traction !== 'electric');
+  const pool = nonElec.length ? nonElec : all;
+  pool.sort((a, b) => b.speed - a.speed || a.cost - b.cost || (a.id < b.id ? -1 : 1));
+  return pool[0] || null;
 }
 
 /** Highest-capacity wagon for a cargo (then lowest id). */
@@ -69,11 +72,15 @@ export function railRoutesOf(r) {
 }
 
 /** Cash a rival needs before a rail route: twice the estimated route cost (track, 2 stations, depot, train). */
-export function railRouteBudget(dist, engine, wagon) {
-  const est = dist * 1.4 * COSTS.rail + 2 * STATION_LEN * COSTS.railStation + COSTS.depotRail
-    + Math.ceil(dist / RIVAL_SIGNAL_SPACING) * (COSTS.signal || 0)
-    + engine.cost + RAIL_WAGONS * wagon.cost;
-  return 2 * est;
+export function railRouteBudget(dist, engine, wagon, state = null) {
+  const elecTrack = engine.traction === 'electric' ? dist * 1.4 * (COSTS.electrify || 0) : 0;
+  const infraRaw = dist * 1.4 * COSTS.rail + elecTrack + 2 * STATION_LEN * COSTS.railStation + COSTS.depotRail
+    + Math.ceil(dist / RIVAL_SIGNAL_SPACING) * (COSTS.signal || 0);
+  const infra = state ? constructionTotal(state, infraRaw) : infraRaw;
+  const train = state
+    ? vehiclePrice(state, engine) + RAIL_WAGONS * vehiclePrice(state, wagon)
+    : engine.cost + RAIL_WAGONS * wagon.cost;
+  return 2 * (infra + train);
 }
 
 /**
@@ -283,7 +290,7 @@ function planTrack(state, sa, sb) {
  * candidate is returned with its cost so the caller can preflight the whole route before committing.
  * @returns {{x:number,y:number,dir:number,cost:number}|null}
  */
-function railDepotSpot(ctx, path, owner) {
+function railDepotSpot(ctx, path, owner, electric = false) {
   const { state } = ctx;
   const map = state.map;
   const onPath = new Set(path.map((p) => p.y * map.width + p.x));
@@ -293,7 +300,7 @@ function railDepotSpot(ctx, path, owner) {
       const x = p.x + d.dx, y = p.y + d.dy;
       if (!inBounds(map, x, y) || onPath.has(y * map.width + x) || !laneOk(getTile(map, x, y))) continue;
       const dir = OPPOSITE[d.bit]; // depot exit points at the line tile
-      const dry = buildDepot(ctx, x, y, 'rail', dir, { owner, dryRun: true });
+      const dry = buildDepot(ctx, x, y, 'rail', dir, { owner, electric, dryRun: true });
       if (dry.ok) return { x, y, dir, cost: dry.cost };
     }
   }
@@ -301,9 +308,9 @@ function railDepotSpot(ctx, path, owner) {
 }
 
 /** Commit a preflighted rail depot spot. @returns {object|null} the depot record */
-function placeRailDepot(ctx, spot, owner) {
+function placeRailDepot(ctx, spot, owner, electric = false) {
   const { state } = ctx;
-  const res = buildDepot(ctx, spot.x, spot.y, 'rail', spot.dir, { owner });
+  const res = buildDepot(ctx, spot.x, spot.y, 'rail', spot.dir, { owner, electric });
   if (!res.ok) return null;
   return state.depots.find((q) => q.id === res.depotId) || null;
 }
@@ -322,7 +329,8 @@ export function buildRailRoute(ctx, r) {
   const engine = railEngineModel(state, r.id);
   const wagon = railWagonFor(state, cargo, r.id);
   if (!engine || !wagon) return false;
-  if (r.money < railRouteBudget(dist, engine, wagon)) return false;
+  const electric = engine.traction === 'electric';
+  if (r.money < railRouteBudget(dist, engine, wagon, state)) return false;
   const owner = r.id;
   const sa = stationSpot(state, src, centre(dst));
   const sb = sa && stationSpot(state, dst, centre(src));
@@ -331,28 +339,29 @@ export function buildRailRoute(ctx, r) {
   if (!path) return false;
   // dry runs first: nothing is built unless the whole route is valid, including the depot and the cash
   // for every step (each command's dry run checks only its own cost, not the running total)
-  const lineDry = buildLine(ctx, 'rail', 0, 0, 0, 0, { path, owner, dryRun: true });
+  const lineDry = buildLine(ctx, 'rail', 0, 0, 0, 0, { path, owner, electric, dryRun: true });
   if (!lineDry.ok) return false;
-  const staDry = buildRailStation(ctx, sa.x0, sa.y0, sa.axis, STATION_LEN, { owner, dryRun: true });
+  const staDry = buildRailStation(ctx, sa.x0, sa.y0, sa.axis, STATION_LEN, { owner, electric, dryRun: true });
   if (!staDry.ok) return false;
-  const stbDry = buildRailStation(ctx, sb.x0, sb.y0, sb.axis, STATION_LEN, { owner, dryRun: true });
+  const stbDry = buildRailStation(ctx, sb.x0, sb.y0, sb.axis, STATION_LEN, { owner, electric, dryRun: true });
   if (!stbDry.ok) return false;
-  const depotSpot = railDepotSpot(ctx, path, owner);
+  const depotSpot = railDepotSpot(ctx, path, owner, electric);
   if (!depotSpot) return false;
   // include the signal run: it is laid while the line is still straight (a depot on the line makes a
   // junction tile the signal run refuses), so its spend must not leave the depot short
-  const signalEstimate = Math.ceil(path.length / RIVAL_SIGNAL_SPACING) * (COSTS.signal || 0);
-  if (r.money < lineDry.cost + staDry.cost + stbDry.cost + depotSpot.cost + signalEstimate) return false;
+  const signalEstimate = constructionTotal(state, Math.ceil(path.length / RIVAL_SIGNAL_SPACING) * (COSTS.signal || 0));
+  const trainCost = vehiclePrice(state, engine) + RAIL_WAGONS * vehiclePrice(state, wagon);
+  if (r.money < lineDry.cost + staDry.cost + stbDry.cost + depotSpot.cost + signalEstimate + trainCost) return false;
   const attempt = beginRivalAttempt(state, r, [...path, ...sa.tiles, ...sb.tiles,
     { x: depotSpot.x, y: depotSpot.y }, ...DIRS.map((d) => ({ x: depotSpot.x + d.dx, y: depotSpot.y + d.dy }))]);
-  const stA = buildRailStation(ctx, sa.x0, sa.y0, sa.axis, STATION_LEN, { owner });
-  const stB = stA.ok ? buildRailStation(ctx, sb.x0, sb.y0, sb.axis, STATION_LEN, { owner }) : stA;
-  const line = stB.ok ? buildLine(ctx, 'rail', 0, 0, 0, 0, { path, owner }) : stB;
+  const stA = buildRailStation(ctx, sa.x0, sa.y0, sa.axis, STATION_LEN, { owner, electric });
+  const stB = stA.ok ? buildRailStation(ctx, sb.x0, sb.y0, sb.axis, STATION_LEN, { owner, electric }) : stA;
+  const line = stB.ok ? buildLine(ctx, 'rail', 0, 0, 0, 0, { path, owner, electric }) : stB;
   // Rival signalling (OpenTTD AI autofill): block signals along the line; best-effort (the run stops at
   // stations). Built before the depot: a depot exit on the line turns that tile into a junction, which the
   // signal run refuses, so the signals must be placed while the path is still plain straight track.
   if (line.ok) buildSignalRun(ctx, path.slice(1, -1), { spacing: RIVAL_SIGNAL_SPACING, owner });
-  const depot = line.ok ? placeRailDepot(ctx, depotSpot, owner) : null;
+  const depot = line.ok ? placeRailDepot(ctx, depotSpot, owner, electric) : null;
   const A = depot ? findStation(state, stA.stationId) : null;
   const B = depot ? findStation(state, stB.stationId) : null;
   if (!A || !B) { rollbackRivalAttempt(attempt); return false; }

@@ -11,6 +11,7 @@ import { depotDisplayName, waypointDisplayName, isWaypointRecord } from '../simu
 import { currentOrder, isDepotOrder, isNearestDepotOrder } from '../simulation/orders.js';
 import { isCond } from '../simulation/condOrders.js';
 import { TICKS_PER_DAY } from '../simulation/constants.js';
+import { fuelActive, vehicleFuelRatio } from '../simulation/fuel.js';
 import { cargoName } from './cargo.js';
 
 /** Tone names; the UI maps them to the CSS classes st-good / st-warn / st-bad / st-muted. */
@@ -75,6 +76,26 @@ export function vehicleStatusInfo(v, state) {
 }
 
 function build(v, state) {
+  const { WARN, BAD } = STATUS_TONE;
+  let fuelRatio = 1;
+  if (v.id != null && v.state !== 'depot' && fuelActive(state)) {
+    fuelRatio = vehicleFuelRatio(state, v.id);
+    if (fuelRatio <= 0) {
+      return { text: 'Out of fuel', tone: BAD, detail: 'Tank is empty — refuel at a stocked fuel depot or border customs house' };
+    }
+  }
+  const res = buildBase(v, state);
+  if (fuelRatio < 0.2) {
+    return {
+      ...res,
+      text: `${res.text} · Low fuel`,
+      tone: res.tone === BAD ? BAD : WARN,
+    };
+  }
+  return res;
+}
+
+function buildBase(v, state) {
   const { GOOD, WARN, BAD, MUTED } = STATUS_TONE;
   const noOrders = !Array.isArray(v.orders) || v.orders.length === 0;
   const dest = destinationOf(state, v);

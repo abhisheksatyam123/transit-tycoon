@@ -31,7 +31,8 @@ describe('switchCompany cheat', () => {
   test('companyOf / ownership resolves to active company', () => {
     const g = withRival(flatGame(3));
     switchCompany(g.state, 1);
-    expect(companyOf(g.state, {})).toBe(g.state.rivals[0]);
+    expect(companyOf(g.state, {})).toBe(g.state.company);
+    expect(companyOf(g.state, null)).toBe(g.state.rivals[0]);
     expect(companyById(g.state, null)).toBe(g.state.rivals[0]);
     expect(companyById(g.state, 1)).toBe(g.state.rivals[0]);
     expect(companyOf(g.state, { ownerId: 1 })).toBe(g.state.rivals[0]);

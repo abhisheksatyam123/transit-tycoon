@@ -4,8 +4,6 @@
  * which falls back to DEFAULT_SETTINGS. The Settings window and scenarios write values with setSetting().
  */
 
-import { settingDisabledByFeature } from '../config/features.js';
-
 /** Defaults; adding a key here must keep current behaviour for existing games. */
 export const DEFAULT_SETTINGS = {
   /** Dynamic timed city & industry contracts (contracts.js). Off (default) = unchanged. */
@@ -14,8 +12,14 @@ export const DEFAULT_SETTINGS = {
   aiArchetypes: false,
   /** Staged construction mode: infrastructure jobs are executed by animated construction crews via ConstructionManager. Off = instant build. */
   stagedConstruction: false,
+  /** Realistic infrastructure construction: rail, road, and station builds are routed through staged construction offices instead of completing instantly. Off = unchanged. */
+  realisticConstruction: false,
+  /** Strict physical construction: blocks instant rush and foreign-import shortcuts on construction sites/jobs. Off = unchanged. */
+  noInstantConstruction: false,
   /** Tech tree unlock gating: require researching tech before placing locked advanced buildings. Off = sandbox open. */
   techTreeGating: false,
+  /** Tech-driven ages & unlocks: ages, vehicles, tracks, roads, bridges, airports, and building eras unlock via researched tech instead of calendar year. Off = classic calendar-year progression. */
+  techDrivenAges: false,
   /** Dynamic city-wide events (festivals, expos, blizzards, booms, stadium nights) applying temporary economy/traffic multipliers. Off = unchanged. */
   cityEvents: false,
   /** Town happiness (services, environment, traffic; cityServices.js) changes how fast a town grows (happinessGrowth.js). Off = unchanged. */
@@ -30,12 +34,18 @@ export const DEFAULT_SETTINGS = {
   rciDemand: false,
   /** Republic mode (Workers & Resources style state economy): hides zoning, town founding, subsidies, and town authority UI; paired with REPUBLIC_MODE_SETTINGS. Off = unchanged. */
   republicMode: false,
+  /** Manual town evolution until Information Age: blocks autonomous town growth, zoning development, and town building funding until Information Age (Age V / Nation Era 5). Off = unchanged. */
+  manualTownEvolutionUntilInfoAge: false,
   /** Workforce (workforce.js): city buildings produce only when workers can reach them on foot or by your transit. Off = unchanged. */
   workforce: false,
   /** Physical resources (supplyChain.js): W&R-style goods are stored at each building and only move by vehicle. Off = global stockpile, unchanged. */
   physicalResources: false,
   /** Material construction (constructionSites.js): staged city buildings need delivered materials to progress. Off = unchanged. */
   materialConstruction: false,
+  /** Multi-material construction bills (constructionSites.js): sites require gravel, asphalt, boards, bricks, cement, steel, concrete by category. Off = unchanged ({ steel, concrete }). */
+  multiMaterialConstruction: false,
+  /** Physical dispatch fleet engine (dispatchTrips.js): CO and DO trucks physically drive road paths and credit targets on arrival. Off = unchanged. */
+  physicalDispatch: false,
   /** Distribution offices (distribution.js): warehouses and local trucking between nearby buildings. Off = unchanged. */
   distributionOffices: false,
   /** Citizen needs (citizenNeeds.js): residents consume food and goods from shops; unmet needs lower happiness. Off = unchanged. */
@@ -420,6 +430,14 @@ export const DEFAULT_SETTINGS = {
    * company.groupAutorenew (set via cmdGroup setGroupAutorenew); absent = follow the company `autorenew` setting.
    * Off = the group flag is ignored and autorenew is company-wide as before. */
   groupAutorenew: false,
+  /** Multi-Core Worker async horizon (0 = off / synchronous; >0 = tick horizon for worker offload). Off by default. */
+  asyncWorkerHorizon: 0,
+  /** Physical utility corridors (utilityLinks.js): require explicit power lines, water pipes, and heating pipes to connect utility nodes. Off = auto-linked within range. */
+  physicalUtilityCorridors: false,
+  /** Explicit factory conduits (factoryConduits.js): allow bulk conveyor belts and fluid pipelines between completed nearby buildings. Off = unchanged. */
+  factoryConduits: false,
+  /** Rail Construction Office & tracklayers (railConstruction.js): route rail/catenary construction jobs through connected RCO tracklayers. Off = unchanged. */
+  railConstructionOffice: false,
 };
 
 /**
@@ -442,6 +460,8 @@ export const CITY_MODE_SETTINGS = Object.freeze({
 export const REPUBLIC_MODE_SETTINGS = Object.freeze({
   ...CITY_MODE_SETTINGS,
   republicMode: true,
+  techTreeGating: true,
+  techDrivenAges: true,
   workforce: true,
   physicalResources: true,
   materialConstruction: true,
@@ -459,10 +479,37 @@ export const REPUBLIC_MODE_SETTINGS = Object.freeze({
   exclusiveRights: false,
   fundBuildings: false,
   aiCompanies: 0,
-  townGrowthRate: 'none',
-  placeHouses: false,
+  manualTownEvolutionUntilInfoAge: true,
+  buildingEras: true,
+  townGrowthRate: 'normal',
+  placeHouses: true,
   cityTaxes: false,
   rciDemand: false,
+  roadvehDriveThrough: true,
+  asyncWorkerHorizon: 10,
+  serviceIntervalDays: 180,
+  serviceOnDepotVisit: true,
+  factoryConduits: true,
+});
+
+/**
+ * "Realistic Republic" play style: full Workers & Resources realistic mode where infrastructure
+ * and buildings require staged physical construction with no instant build or rush shortcuts.
+ */
+export const REALISTIC_REPUBLIC_SETTINGS = Object.freeze({
+  ...REPUBLIC_MODE_SETTINGS,
+  realisticConstruction: true,
+  noInstantConstruction: true,
+  multiMaterialConstruction: true,
+  physicalDispatch: true,
+  trainAcceleration: 'realistic',
+  gradients: true,
+  gradualLoading: true,
+  platformLength: true,
+  stationLengthLoadingPenalty: true,
+  pathCosts: true,
+  physicalUtilityCorridors: true,
+  railConstructionOffice: true,
 });
 
 /** OpenTTD difficulty.infinite_money: true = no affordability or bankruptcy checks. */
@@ -472,7 +519,6 @@ export function infiniteMoney(state) {
 
 /** Read a setting (state.settings value or the default). */
 export function getSetting(state, key) {
-  if (settingDisabledByFeature(key)) return false; // js/config/features.js: the owning system is switched off
   const s = state && state.settings;
   if (s && Object.prototype.hasOwnProperty.call(s, key)) return s[key];
   return DEFAULT_SETTINGS[key];

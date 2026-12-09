@@ -7,6 +7,8 @@ import { oneWayAllows } from './network.js';
 import { vehiclesOn, trainInBlock, beginOccupancy, releaseOccupancy } from './blocking.js';
 import { guardedBlock, isBlockWall } from './signals.js';
 import { isTypedSignal } from './pathSignals.js';
+import { tileOwnerId } from './owner.js';
+import { isTurnAllowed } from './laneControl.js';
 
 /** Extra path cost of a step against a one-way / typed signal (avoided whenever any legal route exists). */
 const WRONG_WAY_SIGNAL = 5000;
@@ -117,6 +119,7 @@ export function findPath(map, start, goals, layer, opts = {}) {
   const simCtx = pathCostsActive && simState ? (opts.ctx || { state: simState, occupancy: ownOcc }) : null;
   const currentVeh = opts.vehicle || null;
   const currentVehId = currentVeh ? currentVeh.id : -1;
+  const vehOwner = currentVeh ? (currentVeh.ownerId ?? null) : (opts.owner !== undefined ? (opts.owner ?? null) : undefined);
   let expanded = 0;
   while (heap.size > 0) {
     const cur = heap.pop();
@@ -143,10 +146,18 @@ export function findPath(map, start, goals, layer, opts = {}) {
       if (cur === startIdx && ni === avoid) continue;
       const nt = tiles[ni];
       if (!(nt[layer] & OPPOSITE[d.bit])) continue;
+      if (layer === 'rail' && vehOwner !== undefined && nt.rail && (nt.owner === 'company' || nt.owner === 'rival') && tileOwnerId(nt) !== vehOwner) continue;
       if (electric && !nt.elec) continue; // electric locomotives: non-electrified track is impassable
       if (trkReq >= 0 && (nt.trk | 0) !== trkReq) continue; // wrong track type for this train
       // one-way roads (T42): both the tile left and the tile entered must allow this travel direction
       if (layer === 'road' && (tile.oneWay || nt.oneWay) && !(oneWayAllows(tile, d.dx, d.dy) && oneWayAllows(nt, d.dx, d.dy))) continue;
+      // junction turn restrictions (laneControl.js): enforce tile.turnRules when approaching from came[cur]
+      if (layer === 'road' && tile.turnRules && came[cur] >= 0) {
+        const prevIdx = came[cur];
+        const px = prevIdx % width, py = (prevIdx - px) / width;
+        const fromDir = dirBetween(cx, cy, px, py);
+        if (fromDir && !isTurnAllowed(tile, fromDir, d.bit)) continue;
+      }
       // one-way / typed rail signals (pathSignals.js typedGate): a train never plans a step against the signal's direction
       // (a heavy cost, not a wall: a single-track line whose only route is against a one-way signal still plans and holds)
       const against = layer === 'rail' && nt.signal && isTypedSignal(nt.signal) && nt.signal.dir !== d.bit && !(currentVeh && currentVeh.forceProceed);
@@ -154,15 +165,15 @@ export function findPath(map, start, goals, layer, opts = {}) {
       let step = 1;
       if (against) step += WRONG_WAY_SIGNAL;
       if (!pathCostsActive) {
-        if (prev >= 0 && prev !== cur - (ni - cur)) step = 1.2;
+        if (prev >= 0 && prev !== cur - (ni - cur)) step += 0.2;
       } else {
         // YAPF-like cost model for rail
         if (prev >= 0 && prev !== cur - (ni - cur)) {
           step += RAIL_COSTS.CURVE;
         }
-        // Uphill slope penalty
-        const curH = tile.height || 0;
-        const nxtH = nt.height || 0;
+        // Uphill slope penalty (use bridge deck elevation rather than valley floor below)
+        const curH = tile.bridgeDeck ?? tile.height ?? 0;
+        const nxtH = nt.bridgeDeck ?? nt.height ?? 0;
         if (nxtH > curH) {
           step += (nxtH - curH) * RAIL_COSTS.SLOPE_UP;
         }

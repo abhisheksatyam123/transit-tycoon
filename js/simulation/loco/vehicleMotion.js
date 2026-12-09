@@ -138,6 +138,11 @@ export const DOWNHILL_FACTOR = 0.5;
  * (v.history cells); other ground vehicles use the head segment. LandSpeedStep converts this 10x input into the
  * OL pitch force with the correct scale. Pure; no allocation.
  */
+/** Effective track/road elevation of a tile: bridge deck height when bridged, else terrain height. */
+function railElevation(tile) {
+  return tile.bridgeDeck ?? tile.height ?? 0;
+}
+
 export function gradeMph(state, v) {
   const tiles = state.map.tiles, W = state.map.width;
   let sum = 0, n = 0;
@@ -146,7 +151,7 @@ export function gradeMph(state, v) {
     const len = Math.min(hist.length - 1, Math.max(1, ((v.wagons || 0) + extraEngineCount(v)) * 2 + 2));
     for (let i = 0; i < len; i++) {
       const a = hist[i], b = hist[i + 1]; // b is the older cell; the train moves b -> a
-      const d = tiles[a.y * W + a.x].height - tiles[b.y * W + b.x].height;
+      const d = railElevation(tiles[a.y * W + a.x]) - railElevation(tiles[b.y * W + b.x]);
       sum += d > 0 ? 1 : d < 0 ? -1 : 0;
       n++;
     }
@@ -154,7 +159,7 @@ export function gradeMph(state, v) {
     const p = v.path, i = v.pathIndex;
     if (p && i + 1 < p.length) {
       const a = p[i], b = p[i + 1];
-      const d = tiles[b.y * W + b.x].height - tiles[a.y * W + a.x].height;
+      const d = railElevation(tiles[b.y * W + b.x]) - railElevation(tiles[a.y * W + a.x]);
       sum += d > 0 ? 1 : d < 0 ? -1 : 0;
       n++;
     }

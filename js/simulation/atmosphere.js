@@ -110,7 +110,11 @@ export function getTimeOfDay(state) {
  * @returns {boolean}
  */
 function isSnowAllowed(s) {
-  if (s.climate === 'arctic' || (s.mapgen && s.mapgen.climate === 'arctic')) {
+  const climate = s.climate || (s.mapgen && s.mapgen.climate) || '';
+  if (climate === 'tropic' || climate === 'toyland') {
+    return false;
+  }
+  if (climate === 'arctic') {
     return true;
   }
   if (s.month !== undefined && s.month !== null) {
@@ -157,6 +161,15 @@ export function getWeatherFade(tick) {
  */
 export function getWeatherState(state) {
   const s = unwrapState(state);
+  if (s.activeCityEvent && s.activeCityEvent.id === 'heavy_blizzard') {
+    return {
+      kind: 'snow',
+      intensity: 0.95,
+      speedMultiplier: WEATHER_SPEED_MULTIPLIERS.snow,
+      fade: 1,
+      blizzard: true,
+    };
+  }
   const seed = Number.isFinite(Number(s.seed)) && Number(s.seed) !== 0 ? Math.floor(Number(s.seed)) : 1;
   const tick = Number.isFinite(Number(s.tick)) ? Number(s.tick) : 0;
   const period = Math.floor(tick / WEATHER_PERIOD_TICKS);

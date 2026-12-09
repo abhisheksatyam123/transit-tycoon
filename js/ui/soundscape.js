@@ -10,7 +10,8 @@
  *  - Caps master gain at MASTER_GAIN (0.35) so ambient beds blend cleanly with SFX
  */
 
-import { isMuted as isSfxMuted, MASTER_GAIN } from '../audio/sfx.js';
+import { isMuted as isSfxMuted, MASTER_GAIN, getAudioContext } from '../audio/sfx.js';
+import { LocalAmbienceMixer, sampleViewportAmbience } from '../audio/localAmbience.js';
 
 /** Supported milestone chime identifiers. */
 export const CHIME_KINDS = Object.freeze([
@@ -46,10 +47,27 @@ function rampParam(param, target, now, timeConstant = 0.15) {
   }
 }
 
-/** Compute weather bed target gain and filter settings from weather state. */
-function computeWeatherParams(weather) {
+/** Compute weather bed target gain and filter settings from weather state (and optional activeCityEvent). */
+export function computeWeatherParams(weather, activeCityEvent = null) {
   const kind = (weather && typeof weather.kind === 'string') ? weather.kind.toLowerCase() : 'clear';
   const intensity = clamp(weather && weather.intensity, 0, 1, kind === 'clear' ? 0 : 0.5);
+  const isBlizzard = Boolean(
+    (activeCityEvent && activeCityEvent.id === 'heavy_blizzard')
+    || (weather && (weather.blizzard === true || kind === 'blizzard' || kind === 'heavy_blizzard'))
+  );
+
+  if (isBlizzard) {
+    const effIntensity = Math.max(0.85, intensity || 0.9);
+    const tick = weather && Number.isFinite(Number(weather.tick)) ? Number(weather.tick) : 0;
+    const gust = 0.5 + 0.5 * Math.sin(tick * 0.035);
+    return {
+      gain: 0.14 + 0.24 * effIntensity + 0.05 * gust,
+      filterType: 'bandpass',
+      frequency: 360 + 260 * effIntensity + 140 * gust,
+      q: 3.4,
+      blizzard: true,
+    };
+  }
 
   if (intensity <= 0 || kind === 'clear') {
     return { gain: 0, filterType: 'lowpass', frequency: 800, q: 0.7 };
@@ -143,7 +161,17 @@ export class CitySoundscape {
     this._ctx = null;
 
     this._masterGainCap = clamp(opts.masterGainCap, 0.05, 1, MASTER_GAIN);
-    this._volume = clamp(opts.volume, 0, 1, 1);
+    let defaultVol = 1;
+    try {
+      if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
+        const raw = localStorage.getItem('tt.ambientVol');
+        if (raw !== null && raw.trim() !== '') {
+          const n = Number(raw);
+          if (Number.isFinite(n)) defaultVol = clamp(n / 100, 0, 1, 1);
+        }
+      }
+    } catch { /* ignore */ }
+    this._volume = opts.volume !== undefined ? clamp(opts.volume, 0, 1, defaultVol) : defaultVol;
     this._muted = opts.muted !== undefined ? Boolean(opts.muted) : Boolean(isSfxMuted());
 
     this._unlocked = false;
@@ -152,6 +180,8 @@ export class CitySoundscape {
 
     // Last observed world state (read-only snapshot; never mutates simulation)
     this._weather = { kind: 'clear', intensity: 0 };
+    this._activeCityEvent = null;
+    this._tick = 0;
     this._timeOfDay = { hour: 12, phase: 'day' };
     this._zoom = 1;
     this._activeCars = 0;
@@ -170,6 +200,61 @@ export class CitySoundscape {
     this._humOsc = null;
     this._humFilter = null;
     this._humGain = null;
+    this._localMixer = null;
+    this._localAmbience = null;
+    this._resumeBound = false;
+    this._onVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) this._suspendContext();
+      else this._resumeContext();
+    };
+    this._onWindowFocus = () => {
+      this._resumeContext();
+    };
+  }
+
+  /** Suspend a running AudioContext when the tab is hidden. */
+  _suspendContext() {
+    if (this._destroyed || !this._ctx) return;
+    if (this._ctx.state === 'running' && typeof this._ctx.suspend === 'function') {
+      try {
+        const p = this._ctx.suspend();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch { /* ignore */ }
+    }
+  }
+
+  /** Resume a suspended AudioContext on tab visibility return or window focus. */
+  _resumeContext() {
+    if (this._destroyed || !this._ctx) return;
+    if (this._ctx.state === 'suspended' && typeof this._ctx.resume === 'function') {
+      try {
+        const p = this._ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch { /* ignore */ }
+    }
+  }
+
+  _bindResumeListeners() {
+    if (this._resumeBound || this._destroyed) return;
+    this._resumeBound = true;
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('focus', this._onWindowFocus);
+    }
+  }
+
+  _unbindResumeListeners() {
+    if (!this._resumeBound) return;
+    this._resumeBound = false;
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('focus', this._onWindowFocus);
+    }
   }
 
   /**
@@ -181,19 +266,32 @@ export class CitySoundscape {
     if (this._destroyed) return false;
 
     if (this._ctx) {
-      if (this._ctx.state === 'suspended' && typeof this._ctx.resume === 'function') {
-        try {
-          const p = this._ctx.resume();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch { /* ignore */ }
+      if (this._ctx.state === 'closed') {
+        this._teardownNodes();
+        this._ctx = null;
+        this._ownsCtx = false;
+        this._unlocked = false;
+      } else {
+        if (this._ctx.state === 'suspended' && typeof this._ctx.resume === 'function') {
+          try {
+            const p = this._ctx.resume();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch { /* ignore */ }
+        }
+        this._unlocked = true;
+        this._applyTargets();
+        return true;
       }
-      this._unlocked = true;
-      this._applyTargets();
-      return true;
     }
 
-    let ctx = this._providedCtx;
+    let ctx = this._providedCtx && this._providedCtx.state !== 'closed' ? this._providedCtx : null;
     let owns = false;
+    if (!ctx) {
+      const shared = getAudioContext();
+      if (shared && shared.state !== 'closed') {
+        ctx = shared;
+      }
+    }
     if (!ctx) {
       const AC = typeof globalThis !== 'undefined'
         ? (globalThis.AudioContext || /** @type {any} */ (globalThis).webkitAudioContext)
@@ -212,12 +310,8 @@ export class CitySoundscape {
       this._ownsCtx = owns;
       this._buildGraph(ctx);
       this._unlocked = true;
-      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-        try {
-          const p = ctx.resume();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        } catch { /* ignore */ }
-      }
+      this._bindResumeListeners();
+      this._resumeContext();
       this._applyTargets();
       return true;
     } catch {
@@ -309,11 +403,14 @@ export class CitySoundscape {
    * Never throws if audio is not unlocked or unavailable.
    *
    * @param {{
-   *   weather?: { kind?: string, intensity?: number } | null,
+   *   weather?: { kind?: string, intensity?: number, blizzard?: boolean } | null,
+   *   activeCityEvent?: { id?: string } | null,
    *   timeOfDay?: { hour?: number, phase?: string } | null,
    *   zoom?: number,
    *   activeCars?: number,
    *   muted?: boolean,
+   *   state?: any,
+   *   camera?: any,
    * }} [params]
    */
   update(params = {}) {
@@ -323,7 +420,15 @@ export class CitySoundscape {
     if (p.weather && typeof p.weather === 'object') {
       const kind = typeof p.weather.kind === 'string' ? p.weather.kind : 'clear';
       const intensity = clamp(p.weather.intensity, 0, 1, kind === 'clear' ? 0 : 0.5);
-      this._weather = { kind, intensity };
+      this._weather = { kind, intensity, blizzard: Boolean(p.weather.blizzard) };
+    }
+    if (p.activeCityEvent !== undefined) {
+      this._activeCityEvent = p.activeCityEvent || null;
+    } else if (p.state && typeof p.state === 'object') {
+      this._activeCityEvent = p.state.activeCityEvent || null;
+    }
+    if (p.state && Number.isFinite(Number(p.state.tick))) {
+      this._tick = Number(p.state.tick);
     }
     if (p.timeOfDay && typeof p.timeOfDay === 'object') {
       this._timeOfDay = {
@@ -340,13 +445,16 @@ export class CitySoundscape {
     if (typeof p.muted === 'boolean') {
       this._muted = p.muted;
     }
+    if (p.state && p.camera) {
+      this._localAmbience = sampleViewportAmbience(p.state, p.camera, this._timeOfDay);
+    }
 
     this._applyTargets();
   }
 
   /** Recompute and smoothly apply all gain & filter targets. */
   _applyTargets() {
-    const wx = computeWeatherParams(this._weather);
+    const wx = computeWeatherParams({ ...this._weather, tick: this._tick }, this._activeCityEvent);
     const hum = computeHumParams(this._zoom, this._activeCars, this._timeOfDay);
 
     const masterTarget = this._muted ? 0 : this._volume * this._masterGainCap;
@@ -360,6 +468,13 @@ export class CitySoundscape {
     };
 
     if (!this._ctx || !this._unlocked || this._destroyed) return;
+    if (this._ctx.state === 'closed') {
+      this._teardownNodes();
+      this._ctx = null;
+      this._ownsCtx = false;
+      this._unlocked = false;
+      return;
+    }
     const now = Number.isFinite(this._ctx.currentTime) ? this._ctx.currentTime : 0;
 
     rampParam(this._masterGain && this._masterGain.gain, masterTarget, now, 0.08);
@@ -373,6 +488,14 @@ export class CitySoundscape {
     }
     if (this._humFilter) {
       rampParam(this._humFilter.frequency, hum.frequency, now, 0.25);
+    }
+    if (this._localAmbience) {
+      if (!this._localMixer && this._masterGain) {
+        this._localMixer = new LocalAmbienceMixer(this._ctx, this._masterGain);
+      }
+      if (this._localMixer) {
+        this._localMixer.update(this._localAmbience, { muted: this._muted });
+      }
     }
   }
 
@@ -429,6 +552,13 @@ export class CitySoundscape {
     if (this._destroyed || this._muted) return false;
     if (!CHIME_SET.has(kind)) return false;
     if (!this._ctx || !this._unlocked || !this._masterGain) return false;
+    if (this._ctx.state === 'closed') {
+      this._teardownNodes();
+      this._ctx = null;
+      this._ownsCtx = false;
+      this._unlocked = false;
+      return false;
+    }
     if (this._ctx.state && this._ctx.state !== 'running') {
       if (typeof this._ctx.resume === 'function') {
         try {
@@ -519,6 +649,7 @@ export class CitySoundscape {
       zoom: this._zoom,
       activeCars: this._activeCars,
       targets: { ...this._targets },
+      localAmbience: this._localAmbience,
       chimesPlayed: this._chimesPlayed,
     };
   }
@@ -529,6 +660,7 @@ export class CitySoundscape {
     this._destroyed = true;
     this._unlocked = false;
 
+    this._unbindResumeListeners();
     this._teardownNodes();
 
     if (this._ctx && this._ownsCtx && typeof this._ctx.close === 'function') {
@@ -552,6 +684,11 @@ export class CitySoundscape {
         try { n.disconnect(); } catch { /* ignore */ }
       }
     };
+
+    if (this._localMixer) {
+      this._localMixer.destroy();
+      this._localMixer = null;
+    }
 
     stopNode(this._weatherSrc);
     stopNode(this._humOsc);

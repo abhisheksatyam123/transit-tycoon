@@ -1,6 +1,12 @@
 import { test, expect, describe } from 'bun:test';
 import { flatGame, coalLine } from './helpers.js';
 import { refitVehicle, refitCargos, REFIT_COST_FRACTION } from '../js/simulation/cmdVehicle.js';
+import {
+  CARGO_HULL_CLASS,
+  vehicleCanCarryCargo,
+  modelHullClasses,
+  strictCargoClassesEnabled,
+} from '../js/simulation/refit.js';
 import { vehiclePrice } from '../js/simulation/prices.js';
 import { MODEL_BY_ID } from '../js/config/vehicles.js';
 import { Game } from '../js/simulation/game.js';
@@ -106,5 +112,137 @@ describe('refit (T18)', () => {
     const v2 = g2.state.vehicles.find((x) => x.id === v.id);
     expect(v2.cargoId).toBe('IORE');
     expect(getSetting(g2.state, 'autorenew')).toBe(true);
+  });
+});
+
+describe('Stage 4: physical cargo-class hull specialization (republicMode / strictCargoClasses)', () => {
+  test('CARGO_HULL_CLASS maps all six physical cargo classes accurately', () => {
+    for (const c of ['COAL', 'IORE', 'GRVL', 'BXT', 'BAUX', 'SAND', 'GRAI']) {
+      expect(CARGO_HULL_CLASS[c]).toBe('bulk');
+    }
+    for (const c of ['OIL_', 'OIL', 'FUEL', 'WATR', 'SWGE', 'CHEM']) {
+      expect(CARGO_HULL_CLASS[c]).toBe('liquid');
+    }
+    for (const c of ['STEL', 'WOOD', 'BRCK', 'PREF', 'VEHI']) {
+      expect(CARGO_HULL_CLASS[c]).toBe('heavy');
+    }
+    expect(CARGO_HULL_CLASS.CONC).toBe('concrete');
+    for (const c of ['FOOD', 'GOOD', 'CLTH', 'ELEC', 'CGDS', 'MAIL']) {
+      expect(CARGO_HULL_CLASS[c]).toBe('packaged');
+    }
+    expect(CARGO_HULL_CLASS.PASS).toBe('passenger');
+  });
+
+  test('vehicleCanCarryCargo enforces strict hull-to-cargo matching across every class', () => {
+    // Bulk/dumper/hopper hulls
+    for (const m of [MODEL_BY_ID.trk_bulk, MODEL_BY_ID.wag_hopper, MODEL_BY_ID.trk_mining_dumper]) {
+      expect(vehicleCanCarryCargo(m, 'COAL', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'IORE', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'GRVL', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'BXT', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'SAND', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'GRAI', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'CONC', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'FUEL', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'GOOD', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'PASS', true)).toBe(false);
+    }
+
+    // Tanker hulls
+    for (const m of [MODEL_BY_ID.trk_tanker, MODEL_BY_ID.wag_tanker, MODEL_BY_ID.ship_oiltanker]) {
+      expect(vehicleCanCarryCargo(m, 'OIL_', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'FUEL', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'WATR', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'SWGE', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'CHEM', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'COAL', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'GOOD', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'VEHI', true)).toBe(false);
+    }
+
+    // Heavy/flatbed/timber hulls
+    for (const m of [MODEL_BY_ID.wag_flat, MODEL_BY_ID.trk_steel_flatbed, MODEL_BY_ID.trk_log]) {
+      expect(vehicleCanCarryCargo(m, 'STEL', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'WOOD', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'BRCK', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'PREF', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'VEHI', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'FUEL', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'FOOD', true)).toBe(false);
+    }
+
+    // Concrete mixer hull
+    expect(modelHullClasses(MODEL_BY_ID.trk_concrete_mixer).has('mixer')).toBe(true);
+    expect(vehicleCanCarryCargo(MODEL_BY_ID.trk_concrete_mixer, 'CONC', true)).toBe(true);
+    expect(vehicleCanCarryCargo(MODEL_BY_ID.trk_concrete_mixer, 'FUEL', true)).toBe(false);
+    expect(vehicleCanCarryCargo(MODEL_BY_ID.trk_concrete_mixer, 'PASS', true)).toBe(false);
+
+    // Packaged/box/reefer/van hulls
+    for (const m of [MODEL_BY_ID.trk_goods, MODEL_BY_ID.wag_box, MODEL_BY_ID.trk_reefer_food]) {
+      expect(vehicleCanCarryCargo(m, 'FOOD', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'GOOD', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'CLTH', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'ELEC', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'CGDS', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'MAIL', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'FUEL', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'WATR', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'SWGE', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'VEHI', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'COAL', true)).toBe(false);
+    }
+
+    // Passenger hulls
+    for (const m of [MODEL_BY_ID.bus_city, MODEL_BY_ID.wag_coach, MODEL_BY_ID.tram_electric]) {
+      expect(vehicleCanCarryCargo(m, 'PASS', true)).toBe(true);
+      expect(vehicleCanCarryCargo(m, 'GOOD', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'COAL', true)).toBe(false);
+      expect(vehicleCanCarryCargo(m, 'FUEL', true)).toBe(false);
+    }
+  });
+
+  test('republicMode blocks box-van refit to liquids/vehicles while allowing tanker liquid refits', () => {
+    const g = flatGame();
+    setSetting(g.state, 'physicalResources', true);
+    setSetting(g.state, 'republicMode', true);
+    expect(strictCargoClassesEnabled(g.state)).toBe(true);
+
+    const goodsTruck = { id: 9001, name: 'Box Van', modelId: 'trk_goods', kind: 'road', cargoId: 'GOOD', capacity: 18, state: 'depot', load: { amount: 0 } };
+    const tankerTruck = { id: 9002, name: 'Tanker', modelId: 'trk_tanker', kind: 'road', cargoId: 'OIL', capacity: 21, state: 'depot', load: { amount: 0 } };
+    const flatTruck = { id: 9003, name: 'Flatbed', modelId: 'trk_steel_flatbed', kind: 'road', cargoId: 'STEL', capacity: 32, state: 'depot', load: { amount: 0 } };
+    g.state.vehicles.push(goodsTruck, tankerTruck, flatTruck);
+
+    // Box van cannot refit to liquid utilities or heavy vehicles
+    expect(refitCargos(goodsTruck, g.state)).toEqual(['GOOD', 'ELEC', 'CGDS', 'CLTH', 'ROBO']);
+    expect(refitVehicle(g.ctx, 9001, 'FUEL').ok).toBe(false);
+    expect(refitVehicle(g.ctx, 9001, 'WATR').ok).toBe(false);
+    expect(refitVehicle(g.ctx, 9001, 'SWGE').ok).toBe(false);
+    expect(refitVehicle(g.ctx, 9001, 'VEHI').ok).toBe(false);
+    // Box van CAN refit to packaged electronics / consumer goods
+    expect(refitVehicle(g.ctx, 9001, 'ELEC').ok).toBe(true);
+    expect(goodsTruck.cargoId).toBe('ELEC');
+
+    // Tanker CAN refit to FUEL/WATR/SWGE, CANNOT refit to COAL or GOOD
+    expect(refitCargos(tankerTruck, g.state)).toEqual(['OIL', 'FUEL', 'WATR', 'SWGE', 'BITU', 'ASPH', 'CHEM']);
+    expect(refitVehicle(g.ctx, 9002, 'FUEL').ok).toBe(true);
+    expect(tankerTruck.cargoId).toBe('FUEL');
+    expect(refitVehicle(g.ctx, 9002, 'COAL').ok).toBe(false);
+
+    // Flatbed CAN refit to VEHI/ALUM, CANNOT refit to FUEL
+    expect(refitCargos(flatTruck, g.state)).toContain('VEHI');
+    expect(refitVehicle(g.ctx, 9003, 'VEHI').ok).toBe(true);
+    expect(flatTruck.cargoId).toBe('VEHI');
+    expect(refitVehicle(g.ctx, 9003, 'FUEL').ok).toBe(false);
+  });
+
+  test('classic mode (republicMode: false) keeps legacy physicalResources GOOD refits intact', () => {
+    const g = flatGame();
+    setSetting(g.state, 'physicalResources', true);
+    expect(strictCargoClassesEnabled(g.state)).toBe(false);
+
+    const goodsTruck = { id: 9010, name: 'Box Van', modelId: 'trk_goods', kind: 'road', cargoId: 'GOOD', capacity: 18, state: 'depot', load: { amount: 0 } };
+    g.state.vehicles.push(goodsTruck);
+    expect(refitCargos(goodsTruck, g.state)).toContain('FUEL');
+    expect(refitVehicle(g.ctx, 9010, 'FUEL').ok).toBe(true);
   });
 });

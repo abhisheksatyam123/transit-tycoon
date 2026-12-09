@@ -39,6 +39,47 @@ function countIssues(issues) {
 
 /** Real-time staleness limit for the cached scan (ms), in addition to the game-month rule. */
 const MAX_AGE_MS = 30000;
+/** Tick-age staleness limit for reusing multi-core spatial worker diagnostics summaries. */
+export const WORKER_DIAG_MAX_TICK_AGE = 40;
+
+/**
+ * Read a fresh worker-computed diagnostics summary (`severityCounts`, `healthScore`, `hotspots`)
+ * from `game.state._workerCommits.spatial.diagnostics` when within `WORKER_DIAG_MAX_TICK_AGE` ticks.
+ * Returns `null` when unavailable or stale.
+ * @param {any} game
+ */
+export function getWorkerDiagnosticsSummary(game) {
+  const st = game && game.state;
+  const commit = st && st._workerCommits && st._workerCommits.spatial && st._workerCommits.spatial.diagnostics;
+  if (!commit || !commit.result || typeof commit.tick !== 'number') return null;
+  const curTick = Number(st.tick) || 0;
+  const age = curTick - commit.tick;
+  if (age < 0 || age > WORKER_DIAG_MAX_TICK_AGE) return null;
+  const r = commit.result;
+  const sc = r.severityCounts || { error: 0, warn: 0, info: 0 };
+  const issues = Array.isArray(r.issues) ? r.issues : [];
+  const byCategory = /** @type {Record<string,number>} */ ({});
+  for (let i = 0; i < issues.length; i++) {
+    const cat = issues[i] && issues[i].category;
+    if (cat) byCategory[cat] = (byCategory[cat] || 0) + 1;
+  }
+  const severityCounts = { error: sc.error || 0, warn: sc.warn || 0, info: sc.info || 0 };
+  const healthScore = typeof r.healthScore === 'number' ? r.healthScore : 100;
+  const hotspots = Array.isArray(r.hotspots) ? r.hotspots : [];
+  return {
+    tick: commit.tick,
+    issues,
+    severityCounts,
+    healthScore,
+    hotspots,
+    summary: {
+      ...severityCounts,
+      byCategory,
+      healthScore,
+      hotspots,
+    },
+  };
+}
 /** @type {ReturnType<typeof setTimeout>|number|null} pending idle rescan */
 let pending = null;
 

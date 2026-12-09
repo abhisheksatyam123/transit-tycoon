@@ -10,8 +10,10 @@ import { inBounds, getTile } from './map.js';
 import { levelThenBuild } from './levelFootprint.js';
 import { objectBlocks } from './trackRules.js';
 import { spend } from './economy.js';
+import { ownerMismatch, RIVAL_OWNED } from './owner.js';
 import { constructionTotal } from './prices.js';
-import { infiniteMoney } from './settings.js';
+import { infiniteMoney, getSetting } from './settings.js';
+import { validateExtractorPlacement, getDepositAt, DEPOSIT_BY_ID } from './deposits.js';
 import { computeEnvironmentMap } from './environment.js';
 import { isBuildingUnlocked, getBuildingTechRequirement } from './cityServices.js';
 import { consumeBuildingMaterials, physicalResourcesEnabled, SUPPLY_CYCLE_TICKS } from './supplyChain.js';
@@ -23,9 +25,97 @@ import {
   siteProgressAllowance,
   drawSiteFromStorages,
 } from './constructionSites.js';
+import { registerConstructionOffice } from './constructionManager.js';
+import { registerRailConstructionOffice } from './railConstruction.js';
+import { nearestTown } from './state.js';
+import { recomputePopulation, tileHasSpecialInfra } from './towns.js';
+import { recomputeAllAcceptance } from './stations.js';
+import { isEditor } from './scenarioEditor.js';
+
+/** Sync nearest town's population and station acceptance after a residential city building completes or is demolished. */
+function syncTownPopulationForBuilding(state, b, fallbackX, fallbackY) {
+  if (!state || !b || !(b.pop > 0) || !Array.isArray(state.towns) || state.towns.length === 0) return;
+  const bx = typeof b.originX === 'number' ? b.originX : (typeof b.x === 'number' ? b.x : fallbackX);
+  const by = typeof b.originY === 'number' ? b.originY : (typeof b.y === 'number' ? b.y : fallbackY);
+  if (typeof bx !== 'number' || typeof by !== 'number') return;
+  const nt = nearestTown(state, bx, by);
+  if (nt) {
+    recomputePopulation(state, nt);
+    if (Array.isArray(state.stations)) recomputeAllAcceptance(state);
+  }
+}
+
+/** Auto-register a completed `construction_office` city building in `state.construction.offices` (idempotent). */
+function autoRegisterConstructionOffice(state, building, isFirst = false) {
+  if (!state || !building || building.buildingId !== 'construction_office' || building.stage !== 3) return null;
+  const existing = state.construction && Array.isArray(state.construction.offices)
+    ? state.construction.offices.find((o) => o && o.buildingId === building.id)
+    : null;
+  if (existing) return existing;
+  const ownerId = building.ownerId ?? null;
+  const ownerHasOffice = Boolean(
+    state.construction &&
+    Array.isArray(state.construction.offices) &&
+    state.construction.offices.some((o) => o && (o.ownerId ?? null) === ownerId),
+  );
+  const isFirstOffice = isFirst || !ownerHasOffice;
+  const res = registerConstructionOffice(state, {
+    x: building.originX,
+    y: building.originY,
+    w: building.w,
+    h: building.h,
+    buildingId: building.id,
+    ownerId,
+    name: `Construction Office #${building.id}`,
+    vehicles: isFirstOffice ? ['excavator', 'crane'] : undefined,
+    sourceConfig: { autoSource: true, allowCustomsImport: true, preferLocal: true },
+  });
+  return res && res.ok ? res.office : null;
+}
+
+/** Auto-register a completed `rail_construction_office` city building in `state.construction.railOffices` (idempotent). */
+function autoRegisterRailConstructionOffice(state, building) {
+  if (!state || !building || building.buildingId !== 'rail_construction_office' || building.stage !== 3) return null;
+  const existing = state.construction && Array.isArray(state.construction.railOffices)
+    ? state.construction.railOffices.find((o) => o && o.buildingId === building.id)
+    : null;
+  if (existing) return existing;
+  const res = registerRailConstructionOffice(state, {
+    x: building.originX,
+    y: building.originY,
+    w: building.w,
+    h: building.h,
+    buildingId: building.id,
+    ownerId: building.ownerId ?? null,
+    name: `Rail Construction Office #${building.id}`,
+  });
+  return res && res.ok ? res.office : null;
+}
 
 /** Ordered construction stages indexed 0..3. */
 export const BUILDING_STAGES = ['excavation', 'foundation', 'frame', 'complete'];
+
+/** Tier-1 extractors gated by geological deposits when Republic Mode is active on a deposit map. */
+export const REPUBLIC_DEPOSIT_EXTRACTORS = Object.freeze({
+  iron_mine: 'iron',
+  bauxite_mine: 'bauxite',
+  coal_mine: 'coal',
+  grain_farm: 'fertile',
+  gravel_quarry: 'stone',
+  oil_pumpjack: 'oil',
+  logging_camp: 'timber',
+});
+
+/** True when `map` has geological deposits enabled (explicit `map.deposits` or any `tile.deposit`). */
+function mapHasDeposits(map) {
+  if (!map) return false;
+  if (map.deposits) return true;
+  if (!Array.isArray(map.tiles)) return false;
+  for (let i = 0; i < map.tiles.length; i++) {
+    if (map.tiles[i] && map.tiles[i].deposit) return true;
+  }
+  return false;
+}
 
 /** Normalize quarter-turn rotation to 0..3 (or 0 for non-rotatable specs). */
 function normalizeRot(spec, rot) {
@@ -111,7 +201,7 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
       warnings: [],
     };
   }
-  if (!isBuildingUnlocked(state, spec.id)) {
+  if (!isBuildingUnlocked(state, spec.id, opts && opts.owner !== undefined ? opts.owner : undefined)) {
     const req = getBuildingTechRequirement(spec.id);
     const fp = rotatedFootprint(spec, cx, cy, rot);
     return {
@@ -177,6 +267,7 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
       else if (tile.road) error = 'Road in the way';
       else if (tile.rail) error = 'Rail in the way';
       else if (objectBlocks(tile)) error = 'Transmitter or lighthouse in the way';
+      else if (tileHasSpecialInfra(tile)) error = 'Bridge, tunnel, or aqueduct in the way';
     }
   }
 
@@ -188,6 +279,45 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
   const hasRoadAccess = roadEdges.length > 0;
   if (!error && spec.requiresRoadAccess !== false && !hasRoadAccess) {
     error = 'Requires adjacent road access';
+  }
+
+  let depositRichness = null;
+  const requiredDepositType = REPUBLIC_DEPOSIT_EXTRACTORS[spec.id] || null;
+  if (
+    !error &&
+    !(opts && opts.ignoreDeposits) &&
+    getSetting(state, 'republicMode') === true &&
+    requiredDepositType &&
+    mapHasDeposits(map)
+  ) {
+    let depCheck = validateExtractorPlacement(map, spec.id, cx, cy, w, h);
+    if (depCheck.ok && !depCheck.depositType) {
+      let bestRichness = 0;
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const dep = getDepositAt(map, cx + dx, cy + dy);
+          if (dep && dep.type === requiredDepositType && dep.richness > bestRichness) {
+            bestRichness = dep.richness;
+          }
+        }
+      }
+      if (bestRichness > 0) {
+        depCheck = { ok: true, depositType: requiredDepositType, richness: bestRichness, error: null };
+      } else {
+        const depSpec = DEPOSIT_BY_ID[requiredDepositType];
+        depCheck = {
+          ok: false,
+          depositType: requiredDepositType,
+          richness: 0,
+          error: `${spec.id} requires a ${depSpec ? depSpec.name : requiredDepositType} deposit within its footprint.`,
+        };
+      }
+    }
+    if (!depCheck.ok) {
+      error = depCheck.error || `${spec.id} requires a matching geological deposit within its footprint.`;
+    } else if (typeof depCheck.richness === 'number') {
+      depositRichness = depCheck.richness;
+    }
   }
 
   // Evaluate live noise and pollution across in-bounds footprint tiles
@@ -240,6 +370,7 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
     avgPollution,
     suitability,
     warnings,
+    depositRichness,
   };
 }
 
@@ -263,7 +394,7 @@ export function placeCityBuilding(state, company, buildingId, cx, cy, rot = 0, o
     const v0 = validateBuildingPlacement(state, buildingId, cx, cy, rot, { ...opts, skipEnv: true });
     if (!v0.ok) return { ok: false, error: v0.error, id: null, cost: 0, tiles: v0.tiles, building: null, suitability: v0.suitability };
     const res = levelThenBuild({ state }, v0.tiles, opts, (c, o) => {
-      const co = !company ? company : company === state.company ? c.state.company : ((c.state.companies || []).find((k) => k.id === company.id) || company);
+      const co = !company ? company : company === state.company ? c.state.company : ((c.state.rivals || []).find((k) => k.id === company.id) || company);
       return placeCityBuildingCore(c.state, co, buildingId, cx, cy, rot, o);
     });
     return res.ok || res.id !== undefined ? res : { ...res, id: null, cost: 0, tiles: v0.tiles, building: null, suitability: v0.suitability };
@@ -285,7 +416,7 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
     };
   }
 
-  const free = !!opts.free;
+  const free = !!opts.free || isEditor(state);
   const cost = free ? 0 : v.cost;
   if (!free && company && !infiniteMoney(state) && company.money < cost) {
     return {
@@ -297,6 +428,10 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
       building: null,
       suitability: v.suitability,
     };
+  }
+
+  if (opts && opts.dryRun) {
+    return { ok: true, id: null, cost, tiles: v.tiles, building: null, suitability: v.suitability };
   }
 
   if (!free && company && cost > 0) {
@@ -312,14 +447,30 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
   const id = maxId + 1;
   state._cityBuildingSeq = id;
 
-  const staged = !!opts.staged;
+  const ownerId = (opts && opts.owner !== undefined)
+    ? (opts.owner ?? null)
+    : (state && state.activeCompanyId != null
+      ? state.activeCompanyId
+      : (company && company !== state.company && company.id != null ? company.id : null));
+
+  // Bootstrap rule: each company's first construction_office completes immediately (stage 3) and
+  // auto-registers even under staged / noInstantConstruction mode, avoiding a chicken-and-egg deadlock.
+  const ownerHasOffice = Boolean(
+    state.construction &&
+    Array.isArray(state.construction.offices) &&
+    state.construction.offices.some((o) => o && (o.ownerId ?? null) === ownerId),
+  );
+  const isFirstConstructionOffice =
+    v.spec.id === 'construction_office' &&
+    !ownerHasOffice;
+  const staged = isFirstConstructionOffice ? false : !!opts.staged;
   const stage = staged ? 0 : 3;
   const progress = staged ? 0 : 100;
 
   for (let i = 0; i < v.tiles.length; i++) {
     const { x, y } = v.tiles[i];
     const tile = getTile(state.map, x, y);
-    tile.building = {
+    const tileRec = {
       type: 'city',
       id,
       buildingId: v.spec.id,
@@ -332,14 +483,16 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
       stage,
       progress,
     };
+    if (ownerId != null) tileRec.ownerId = ownerId;
+    tile.building = tileRec;
   }
 
   let speedMultiplier = 1;
   let materialsUsed = false;
   // Material construction: staged sites need steel/concrete delivered (see constructionSites.js).
   // It replaces the old optional stockpile bonus path; with the setting off the code below is unchanged.
-  const materialSite = !!(opts && opts.staged && !opts.free && materialConstructionEnabled(state));
-  if (opts && opts.staged && !opts.free && !materialSite) {
+  const materialSite = !!(staged && !opts.free && materialConstructionEnabled(state));
+  if (staged && !opts.free && !materialSite) {
     const matBonus = BUILDING_MATERIAL_BONUS[v.spec.category];
     if (matBonus) {
       const matRes = consumeBuildingMaterials(state, matBonus.steel || 0, matBonus.concrete || 0);
@@ -368,9 +521,24 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
     jobs: v.spec.jobs,
     builtTick: state.tick || 0,
   };
+  if (ownerId != null) {
+    building.ownerId = ownerId;
+  }
+  if (typeof v.depositRichness === 'number') {
+    building.depositRichness = v.depositRichness;
+  }
   // Sites stay on the finished record (plain JSON for saves); the inspector hides them at stage 3.
-  if (materialSite) createSiteForBuilding(building);
+  if (materialSite) createSiteForBuilding(building, state);
   state.cityBuildings.push(building);
+  if (building.buildingId === 'construction_office' && building.stage === 3) {
+    autoRegisterConstructionOffice(state, building, isFirstConstructionOffice);
+  }
+  if (building.buildingId === 'rail_construction_office' && building.stage === 3) {
+    autoRegisterRailConstructionOffice(state, building);
+  }
+  if (building.stage === 3 && building.pop > 0) {
+    syncTownPopulationForBuilding(state, building);
+  }
 
   return {
     ok: true,
@@ -407,13 +575,12 @@ export function tickCityBuildingConstruction(state) {
       drawSiteFromStorages(state, b);
     }
   }
-  const { buildSpeedMult } = getTechBonuses(state);
-  const techBuildMult = buildSpeedMult > 0 && Number.isFinite(buildSpeedMult) ? buildSpeedMult : 1;
-
   for (let i = 0; i < state.cityBuildings.length; i++) {
     const b = state.cityBuildings[i];
     if (!b || b.stage >= 3) continue;
 
+    const { buildSpeedMult } = getTechBonuses(state, b.ownerId ?? null);
+    const techBuildMult = buildSpeedMult > 0 && Number.isFinite(buildSpeedMult) ? buildSpeedMult : 1;
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
     const buildTicks = Math.max(1, b.buildTicks || (spec ? spec.buildTicks : 20));
     const stepBase = (100 / buildTicks) * (b.speedMultiplier || 1);
@@ -441,7 +608,18 @@ export function tickCityBuildingConstruction(state) {
     }
 
     advanced++;
-    if (b.stage === 3) completed++;
+    if (b.stage === 3) {
+      completed++;
+      if (b.buildingId === 'construction_office') {
+        autoRegisterConstructionOffice(state, b);
+      }
+      if (b.buildingId === 'rail_construction_office') {
+        autoRegisterRailConstructionOffice(state, b);
+      }
+      if (b.pop > 0) {
+        syncTownPopulationForBuilding(state, b);
+      }
+    }
   }
 
   return { advanced, completed };
@@ -457,7 +635,7 @@ export function tickCityBuildingConstruction(state) {
  * @param {number} y tile y
  * @returns {{ok:boolean, error?:string, id:number|null, buildingId?:string|null, tilesCleared:number, tiles:{x:number,y:number}[]}}
  */
-export function demolishCityBuilding(state, company, x, y) {
+export function demolishCityBuilding(state, company, x, y, opts = {}) {
   if (!state || !state.map || !inBounds(state.map, x, y)) {
     return { ok: false, error: 'Out of map bounds', id: null, buildingId: null, tilesCleared: 0, tiles: [] };
   }
@@ -471,6 +649,15 @@ export function demolishCityBuilding(state, company, x, y) {
   let rec = null;
   if (Array.isArray(state.cityBuildings)) {
     rec = state.cityBuildings.find((b) => b && b.id === id) || null;
+  }
+
+  const caller = (opts && opts.owner !== undefined)
+    ? (opts.owner ?? null)
+    : (state && state.activeCompanyId != null
+      ? state.activeCompanyId
+      : (company && company !== state.company && company.id != null ? company.id : null));
+  if (ownerMismatch(rec || tile.building, { owner: caller })) {
+    return { ok: false, error: RIVAL_OWNED, id: null, buildingId: null, tilesCleared: 0, tiles: [] };
   }
 
   const coords = [];
@@ -497,6 +684,66 @@ export function demolishCityBuilding(state, company, x, y) {
 
   if (Array.isArray(state.cityBuildings)) {
     state.cityBuildings = state.cityBuildings.filter((b) => b && b.id !== id);
+  }
+  if (state.factoryConduits && Array.isArray(state.factoryConduits.links)) {
+    state.factoryConduits.links = state.factoryConduits.links.filter(
+      (l) => l && l.fromId !== id && l.toId !== id,
+    );
+  }
+  if (state.utilityLinks && Array.isArray(state.utilityLinks.links)) {
+    const coordSet = new Set(coords.map((c) => `${c.x},${c.y}`));
+    state.utilityLinks.links = state.utilityLinks.links.filter((l) => {
+      if (!l) return false;
+      if (l.fromId === id || l.toId === id || l.fromBuildingId === id || l.toBuildingId === id) return false;
+      if (coordSet.has(`${l.x0},${l.y0}`) || coordSet.has(`${l.x1},${l.y1}`)) return false;
+      return true;
+    });
+  }
+  if (buildingId === 'construction_office' && state.construction && Array.isArray(state.construction.offices)) {
+    const removedCoIds = new Set();
+    state.construction.offices = state.construction.offices.filter((o) => {
+      if (!o) return false;
+      if (o.buildingId === id) {
+        removedCoIds.add(o.id);
+        return false;
+      }
+      return true;
+    });
+    if (removedCoIds.size > 0 && state.dispatchTrips && Array.isArray(state.dispatchTrips.trips)) {
+      state.dispatchTrips.trips = state.dispatchTrips.trips.filter(
+        (t) => t && !((!t.domain || t.domain === 'co') && removedCoIds.has(t.officeId)),
+      );
+    }
+  }
+  if (state.technicalServices && typeof state.technicalServices === 'object') {
+    if (state.technicalServices.wasteByBuilding && typeof state.technicalServices.wasteByBuilding === 'object') {
+      delete state.technicalServices.wasteByBuilding[id];
+    }
+    if (state.technicalServices.tankerWaterUntil && typeof state.technicalServices.tankerWaterUntil === 'object') {
+      delete state.technicalServices.tankerWaterUntil[id];
+    }
+    if (state.technicalServices.tankerSewageUntil && typeof state.technicalServices.tankerSewageUntil === 'object') {
+      delete state.technicalServices.tankerSewageUntil[id];
+    }
+  }
+  if (buildingId === 'rail_construction_office' && state.construction && Array.isArray(state.construction.railOffices)) {
+    const removedOfficeIds = new Set();
+    state.construction.railOffices = state.construction.railOffices.filter((o) => {
+      if (!o) return false;
+      if (o.buildingId === id) {
+        removedOfficeIds.add(o.id);
+        return false;
+      }
+      return true;
+    });
+    if (removedOfficeIds.size > 0 && Array.isArray(state.construction.tracklayers)) {
+      state.construction.tracklayers = state.construction.tracklayers.filter(
+        (u) => u && !removedOfficeIds.has(u.officeId),
+      );
+    }
+  }
+  if (rec && rec.pop > 0) {
+    syncTownPopulationForBuilding(state, rec, originX, originY);
   }
 
   return {

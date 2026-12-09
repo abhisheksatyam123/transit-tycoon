@@ -20,6 +20,7 @@ import * as MessageManager from './messageManager.js';
 import * as Economy from './economy.js';
 import * as Subsidies from '../subsidies.js';
 import * as Contracts from '../contracts.js';
+import { tickDispatchTrips } from '../dispatchTrips.js';
 import { constructionTick } from '../constructionManager.js';
 import * as Objective from '../objective.js';
 import { getSetting } from '../settings.js';
@@ -103,5 +104,6 @@ export function tick(game) {
   VehicleManager.tick(game);
   StationManager.tick(game);
   CompanyManager.tick(game);
+  tickDispatchTrips(s);
   constructionTick(game.ctx);
 }

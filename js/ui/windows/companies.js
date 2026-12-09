@@ -8,30 +8,39 @@ import { liveCompanyValue, rivalValue } from './graphs.js';
 import { playerSharesOf, sharePrice, shareBlock } from '../../simulation/shares.js';
 import { getSetting } from '../../simulation/settings.js';
 import { playerColourOf, COMPANY_COLOURS, setCompanyColour } from '../../simulation/companyColour.js';
-import { presidentDisplayName, presidentFaceId, MAX_PRESIDENT_FACE_ID } from '../../simulation/cmdRename.js';
+import { presidentDisplayName, presidentFaceId, MAX_PRESIDENT_FACE_ID, PRESIDENT_DEFAULT_NAME } from '../../simulation/cmdRename.js';
 import { openRename } from '../rename.js';
 import { openCompanyInfrastructure } from './companyInfrastructure.js';
 import { rivalArchetype } from '../../simulation/aiCompanies.js';
 import { featureItemShown } from '../featureUi.js';
+import { localCompany, localCompanyId } from '../localCompany.js';
+import { isTechDrivenAges, getCurrentTechAge } from '../../simulation/techTree.js';
+import { getMpStandings } from '../../simulation/mpVictory.js';
 
 /** Rows for the company window: the player first, then the rivals (pure, testable). */
-export function companyRows(state) {
+export function companyRows(state, ownerId = state?.activeCompanyId ?? null) {
   const rows = [];
   const c = state.company;
   const veh = (id) => state.vehicles.filter((v) => (id == null ? v.ownerId == null : v.ownerId === id));
   const stn = (id) => state.stations.filter((s) => (id == null ? s.ownerId == null : s.ownerId === id)).length;
-  const lastYear = (co) => (co.ledger.history || []).slice(-12).reduce((a, h) => a + (h.income || 0) - (h.expenses || 0), 0);
-  rows.push({ name: c.name || 'Player', colour: playerColourOf(state), player: true, money: c.money, loan: c.loan, value: liveCompanyValue(state, c),
-    vehicles: veh(null).length, stations: stn(null), profit: lastYear(c), bankrupt: !!c.bankrupt });
+  const lastMonth = (co) => {
+    const hist = (co && co.ledger && co.ledger.history) || [];
+    if (!hist.length) return 0;
+    const h = hist[hist.length - 1];
+    return (h.income || 0) - (h.expenses || 0);
+  };
+  rows.push({ name: c.name || 'Player', colour: playerColourOf(state), player: true, isHuman: true, money: c.money, loan: c.loan, value: liveCompanyValue(state, c),
+    vehicles: veh(null).length, stations: stn(null), profit: lastMonth(c), bankrupt: !!c.bankrupt });
   for (const r of state.rivals || []) {
     // live value/fleet: the stored companyValue and stats are only refreshed at month end (and go stale
     // once a rival is taken over or wound up); the league rows already use these live forms
     const bankrupt = !!(r.bankrupt || r.taken);
-    const profit = bankrupt ? 0 : (r.stats && typeof r.stats.profit === 'number' ? r.stats.profit : lastYear(r));
-    rows.push({ name: r.name, colour: r.colour, player: false, money: r.money, loan: r.loan, value: rivalValue(state, r),
+    const hasHist = !!(r.ledger && Array.isArray(r.ledger.history) && r.ledger.history.length);
+    const profit = bankrupt ? 0 : (hasHist ? lastMonth(r) : (r.stats && typeof r.stats.profit === 'number' ? r.stats.profit : 0));
+    rows.push({ name: r.name, colour: r.colour, player: false, isHuman: !!r.isHuman, money: r.money, loan: r.loan, value: rivalValue(state, r),
       vehicles: veh(r.id).length, stations: stn(r.id), profit, bankrupt,
-    id: r.id, offer: !bankrupt && r.takeoverOffer ? r.takeoverOffer.price : null,
-      shares: playerSharesOf(r), sharePrice: sharePrice(r), buyBlock: shareBlock(state, r.id, 'buy'), sellBlock: shareBlock(state, r.id, 'sell') });
+      id: r.id, offer: !bankrupt && !r.isHuman && r.takeoverOffer ? r.takeoverOffer.price : null,
+      shares: playerSharesOf(r, ownerId), sharePrice: sharePrice(r), buyBlock: shareBlock(state, r.id, 'buy', ownerId), sellBlock: shareBlock(state, r.id, 'sell', ownerId) });
   }
   return rows;
 }
@@ -39,7 +48,9 @@ export function companyRows(state) {
 
 const FACE_SKIN = ['#f1c27d','#e0ac69','#c68642','#8d5524','#ffdbac','#f8d7b0','#e2b06a','#a66a2e'];
 function faceAvatarSVG(faceId){ const id=((faceId||0)%16+16)%16; const hi=id%4, sk=id>>2, skin=FACE_SKIN[sk]; const hair=['#222','#6b4f2a','#b0b0b0','#d9a05b'][hi]; const glasses=hi>=2?' <circle cx="22" cy="24" r="5" fill="none" stroke="#111"/><circle cx="32" cy="24" r="5" fill="none" stroke="#111"/>':''; const tie=sk%2===0?' <path d="M27 36 l-3 8 7 6 7-6 -3-8 z" fill="#3366cc"/>':''; return `<svg viewBox="0 0 54 54" width="36" height="36" role="img" aria-label="President face ${id}"><circle cx="27" cy="27" r="26" fill="#dfe8f5"/><circle cx="27" cy="26" r="15" fill="${skin}"/><path d="M12 24 a15 15 0 0 1 30 0 l0 -4 a15 10 0 0 0 -30 0 z" fill="${hair}"/>${glasses}${tie}<circle cx="21" cy="25" r="1.8" fill="#111"/><circle cx="33" cy="25" r="1.8" fill="#111"/><path d="M21 33 q6 5 12 0" stroke="#111" fill="none"/></svg>`; }
-function presidentFaceRow(app, refresh){ const wrap=el('p.small.president-face'); wrap.innerHTML=''; const fid=presidentFaceId(app.game.state); const av=el('span.president-avatar'); av.innerHTML=faceAvatarSVG(fid); wrap.appendChild(av); wrap.appendChild(document.createTextNode(' President face '+fid+' ')); const picker=el('span.face-picker'); picker.style.display='none'; for(let i=0;i<=MAX_PRESIDENT_FACE_ID;i++){ const b=el('button.face-option',{type:'button',title:'Face '+i,'aria-label':'Face '+i, onclick:()=>{ const r=app.game.setCompanyManagerFace(i); if(!r.ok){app.toast(r.error,'error',true);return;} app.toast('Manager face: '+i,'good'); refresh(); }}); b.innerHTML=faceAvatarSVG(i); b.style.margin='2px'; b.style.padding='2px'; b.style.border=i===fid?'2px solid #007bff':'1px solid #ccc'; picker.appendChild(b); } wrap.appendChild(el('button.btn',{type:'button',text:'Change face…', onclick:()=>{ picker.style.display=picker.style.display==='none'?'block':'none'; }})); wrap.appendChild(picker); return wrap; }
+function localPresidentName(app){ const co=localCompany(app); if(co && co!==app.game?.state?.company) return co.presidentName || PRESIDENT_DEFAULT_NAME; return presidentDisplayName(app.game.state); }
+function localPresidentFaceId(app){ const co=localCompany(app); if(co && co!==app.game?.state?.company) return co.presidentFaceId || 0; return presidentFaceId(app.game.state); }
+function presidentFaceRow(app, refresh){ const wrap=el('p.small.president-face'); wrap.innerHTML=''; const fid=localPresidentFaceId(app); const av=el('span.president-avatar'); av.innerHTML=faceAvatarSVG(fid); wrap.appendChild(av); wrap.appendChild(document.createTextNode(' President face '+fid+' ')); const picker=el('span.face-picker'); picker.style.display='none'; for(let i=0;i<=MAX_PRESIDENT_FACE_ID;i++){ const b=el('button.face-option',{type:'button',title:'Face '+i,'aria-label':'Face '+i, onclick:()=>{ const r=app.game.setCompanyManagerFace(i); if(!r.ok){app.toast(r.error,'error',true);return;} app.toast('Manager face: '+i,'good'); refresh(); }}); b.innerHTML=faceAvatarSVG(i); b.style.margin='2px'; b.style.padding='2px'; b.style.border=i===fid?'2px solid #007bff':'1px solid #ccc'; picker.appendChild(b); } wrap.appendChild(el('button.btn',{type:'button',text:'Change face…', onclick:()=>{ picker.style.display=picker.style.display==='none'?'block':'none'; }})); wrap.appendChild(picker); return wrap; }
 
 /** Buy 25% / Sell 25% buttons for a rival (disabled with the reason as tooltip, shares setting must be on). */
 function shareButtons(app, r) {
@@ -64,8 +75,15 @@ function shareButtons(app, r) {
  */
 function colourChooser(app) {
   const state = app.game.state;
-  const cur = playerColourOf(state);
-  const taken = new Set((state.rivals || []).map((r) => String(r.colour || '').toLowerCase()));
+  const localId = localCompanyId(app);
+  const local = localCompany(app);
+  const cur = localId == null ? playerColourOf(state) : (local && local.colour) || playerColourOf(state);
+  const taken = new Set();
+  if (localId != null) taken.add(String(playerColourOf(state) || '').toLowerCase());
+  for (const r of state.rivals || []) {
+    if (localId != null && r.id === localId) continue;
+    taken.add(String(r.colour || '').toLowerCase());
+  }
   const wrap = el('div.colour-chooser');
   wrap.appendChild(el('p.small', { text: 'Your company colour (rivals keep theirs):' }));
   const row = el('div.colour-row');
@@ -102,8 +120,9 @@ function colourScheme(app) {
   const wrap = el('div.colour-scheme');
   let sig = null;
   wrap.update = () => {
-    const tc = app.game.state.company.typeColours || {};
-    const s = JSON.stringify(tc) + (app.game.state.company.colour || '');
+    const co = localCompany(app) || app.game.state.company;
+    const tc = co.typeColours || {};
+    const s = JSON.stringify(tc) + (co.colour || '');
     if (s === sig) return;
     sig = s;
     const rows = schemeRows().map(([type, label]) => {
@@ -135,36 +154,65 @@ export function openCompanies(app) {
       body.appendChild(scheme);
       let sig = '';
       return () => {
-        const rows = companyRows(app.game.state);
+        const localId = localCompanyId(app);
+        const rows = companyRows(app.game.state, localId ?? app.game.state.activeCompanyId ?? null);
+        const local = localCompany(app) || app.game.state.company;
         const withShares = !!getSetting(app.game.state, 'shares');
+        const techAges = isTechDrivenAges(app.game.state);
+        const rowAges = techAges ? rows.map((r) => getCurrentTechAge(app.game.state, r.player ? null : r.id)) : null;
         const cheated = !!app.game.state.cheated; // OpenTTD marks a cheated company (lazy state.cheated, cheats.js)
         scheme.update(); // cheap: rebuilds only when the scheme changed
-        const s = JSON.stringify(rows) + withShares + cheated + presidentDisplayName(app.game.state) + presidentFaceId(app.game.state);
+        const hasMpVictory = !!app.game.state.mpVictory;
+        const rankMap = new Map();
+        if (hasMpVictory) {
+          const standings = getMpStandings(app.game.state) || [];
+          for (let idx = 0; idx < standings.length; idx++) {
+            const entry = standings[idx];
+            if (!entry) continue;
+            rankMap.set(entry.companyId ?? null, Number.isFinite(entry.rank) ? entry.rank : (idx + 1));
+          }
+        }
+        const rankSig = hasMpVictory ? Array.from(rankMap.entries()).map(([k, v]) => `${k}:${v}`).join(',') : '';
+        const ageSig = rowAges ? rowAges.map((a) => (a ? a.id : '')).join(',') : '';
+        const s = JSON.stringify(rows) + withShares + techAges + ageSig + rankSig + String(localId ?? '') + cheated + localPresidentName(app) + localPresidentFaceId(app);
         if (s === sig) return;
         sig = s;
         clear(table);
-        const head = ['Company', 'Money', 'Loan', 'Value', 'Vehicles', 'Stations', 'Last-month profit', 'Takeover'].concat(withShares ? ['Shares', 'Trade 25%'] : []);
+        const head = ['Company', ...(techAges ? ['Age'] : []), 'Money', 'Loan', 'Value', 'Vehicles', 'Stations', 'Last-month profit', 'Takeover'].concat(withShares ? ['Shares', 'Trade 25%'] : []);
         const tbl = el('table.ledger');
         tbl.appendChild(el('tr', null, head.map((h) => el('th', { text: h }))));
-        for (const r of rows) {
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          const rowAge = rowAges ? rowAges[i] : null;
+          const isYou = localId == null ? r.player : r.id === localId;
+          const rank = hasMpVictory ? rankMap.get(r.player ? null : r.id) : null;
           tbl.appendChild(el('tr', null,
-            el('td.lbl', null, el('span', { style: { display: 'inline-block', width: '10px', height: '10px', background: r.colour, marginRight: '6px' } }),
-              el('span', { text: r.name + (r.player ? ' (you)' : '') + (r.bankrupt ? ' [bankrupt]' : '') })),
+            el('td.lbl', null,
+              rank != null ? el('span.mono', { text: `#${rank} `, style: { fontWeight: '700', marginRight: '4px', color: rank === 1 ? 'var(--accent, #e0a12b)' : 'var(--ink-muted, #a69d8f)' } }) : null,
+              el('span', { style: { display: 'inline-block', width: '10px', height: '10px', background: r.colour, marginRight: '6px' } }),
+              el('span', { text: r.name + (isYou ? ' (you)' : '') + (r.bankrupt ? ' [bankrupt]' : '') })),
+            techAges && rowAge ? el(`td.mono${(rowAge.index === 5 || rowAge.id === 'ai_robotics_age') ? '.is-age6' : ''}`, {
+              text: `${rowAge.roman} · ${rowAge.shortName}`,
+              title: rowAge.name,
+              style: (rowAge.index === 5 || rowAge.id === 'ai_robotics_age')
+                ? { color: rowAge.color || '#22d3ee', fontWeight: '700' }
+                : undefined,
+            }) : null,
             el('td.mono', { text: money(r.money) }),
             el('td.mono', { text: money(r.loan) }),
             el('td.mono' + (r.value < 0 ? '.neg' : ''), { text: money(r.value) }),
             el('td.mono', { text: String(r.vehicles) }),
             el('td.mono', { text: String(r.stations) }),
             el('td.mono' + (r.profit < 0 ? '.neg' : '.pos'), { text: money(r.profit) }),
-            el('td', null, r.offer == null ? null : el('button', { text: 'Buy for ' + money(r.offer), onclick: () => app.game.acceptTakeover(r.id) })),
-            withShares ? el('td.mono', { text: r.player ? '' : (r.shares * 25) + '%' }) : null,
-            withShares ? el('td', null, r.player ? null : shareButtons(app, r)) : null));
+            el('td', null, r.offer == null || isYou ? null : el('button', { text: 'Buy for ' + money(r.offer), onclick: () => app.game.acceptTakeover(r.id) })),
+            withShares ? el('td.mono', { text: (r.player || r.isHuman || isYou) ? '' : (r.shares * 25) + '%' }) : null,
+            withShares ? el('td', null, (!r.player && !r.isHuman && !isYou) ? shareButtons(app, r) : null) : null));
         }
         table.appendChild(tbl);
         // Company and President rename (OpenTTD CmdRenameCompany / CmdRenamePresident)
-        table.appendChild(el('p.small', null, el('span', { text: 'Company: ' + (app.game.state.company.name || 'Player') + ' ' }),
+        table.appendChild(el('p.small', null, el('span', { text: 'Company: ' + (local.name || 'Player') + ' ' }),
           el('button.btn', { type: 'button', text: 'Rename…', onclick: () => openRename(app, 'company') })));
-        table.appendChild(el('p.small', null, el('span', { text: 'President: ' + presidentDisplayName(app.game.state) + ' ' }),
+        table.appendChild(el('p.small', null, el('span', { text: 'President: ' + localPresidentName(app) + ' ' }),
           el('button.btn', { type: 'button', text: 'Rename…', onclick: () => openRename(app, 'president') })));
         table.appendChild(presidentFaceRow(app, () => { sig=''; }));
         if (cheated) table.appendChild(el('p.small.neg', { text: 'Cheated game: a cheat was used (Settings > Cheats).' }));

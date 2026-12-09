@@ -48,7 +48,7 @@ const TERRAIN_OPTS = [
 const SEA_OPTS = [
   ['none', 'None'],
   ['low', 'Low'],
-  ['flowing', 'Flowing (medium)'],
+  ['medium', 'Medium'],
   ['high', 'High'],
 ];
 const RIVERS_OPTS = [
@@ -72,10 +72,11 @@ const SMOOTH_OPTS = [
 const BORDERS_OPTS = [
   ['none', 'None'],
   ['all', 'All edges'],
-  ['ne', 'NE edge'],
-  ['se', 'SE edge'],
-  ['sw', 'SW edge'],
-  ['nw', 'NW edge'],
+  ['north', 'North edge'],
+  ['east', 'East edge'],
+  ['south', 'South edge'],
+  ['west', 'West edge'],
+  ['south,east', 'South & East'],
 ];
 
 const LANDSCAPE_BRUSHES = [
@@ -317,6 +318,7 @@ export function openScenarioEditor(app) {
         refreshStats();
       };
 
+      const allToolBtns = [];
       const buildToolGrid = (tools) => {
         const btns = [];
         for (const [id, icon, label] of tools) {
@@ -326,7 +328,7 @@ export function openScenarioEditor(app) {
               type: 'button',
               title: label,
               onclick: () => {
-                for (const other of btns) other.classList.remove('active');
+                for (const other of allToolBtns) other.classList.remove('active');
                 b.classList.add('active');
                 app.setTool(id);
               },
@@ -335,6 +337,7 @@ export function openScenarioEditor(app) {
             el('span', { text: label }),
           );
           btns.push(b);
+          allToolBtns.push(b);
         }
         return el('div.se-tool-grid', null, ...btns);
       };
@@ -413,7 +416,7 @@ export function openScenarioEditor(app) {
       );
 
       // ---- Tab 2: Cities & Industry ----
-      const townSize = sel([['random', 'Random size'], ['small', 'Small'], ['flowing', 'Flowing (medium)'], ['large', 'Large']]);
+      const townSize = sel([['random', 'Random size'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]);
       const citiesPanel = el('div.se-panel', { hidden: true },
         field('Random town', el('span.inline', null, townSize, el('button.btn.sm', {
           type: 'button',
@@ -466,7 +469,12 @@ export function openScenarioEditor(app) {
       );
 
       // ---- Tab 3: Publish ----
-      const year = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: String(EDITOR_START_MIN), max: String(EDITOR_START_MAX), value: String(st.editor.startYear) }));
+      const year = /** @type {HTMLInputElement} */ (el('input.input.mono', { id: 'se-start-year', type: 'number', min: String(EDITOR_START_MIN), max: String(EDITOR_START_MAX), value: String(st.editor.startYear) }));
+      year.addEventListener('change', () => {
+        const res = setEditorStartYear(app.game.state, year.value);
+        if (!res.ok) { app.toast(res.error, 'error'); return; }
+        refreshStats();
+      });
       const publishPanel = el('div.se-panel', { hidden: true },
         publishInfo,
         field('Start year', el('span.inline', null, year, el('button.btn.sm', {
@@ -533,25 +541,52 @@ function confirmRemove(app, question, onYes) {
  * @param {import('../app.js').App} app
  */
 function playEditor(app) {
+  const yearEl = typeof document !== 'undefined' ? document.getElementById('se-start-year') : null;
+  if (yearEl && app.game && app.game.state && app.game.state.editor) {
+    const yr = setEditorStartYear(app.game.state, yearEl.value);
+    if (!yr.ok) { app.toast(yr.error, 'error'); return; }
+  }
   const r = app.game.playScenario();
   if (!r.ok) { app.toast(r.error, 'error'); return; }
   app.wm.closeAll();
   app.toast(`Scenario started in ${r.year}: company funds ${money(app.game.state.company.money)}`, 'good');
   app.setGame(app.game); // refresh toolbar, banner and window state for play mode
   app.setSpeed(1);
-  syncEditorBanner(app.game);
+  syncEditorBanner(app.game, app);
 }
 
 /**
  * Show or hide the banner and toolbar tools for the current game (called from the toolbar refresh).
  * @param {any} game
+ * @param {any} [app]
  */
-export function syncEditorBanner(game) {
+export function syncEditorBanner(game, app = null) {
   let b = document.getElementById('editor-banner');
   const on = !!(game && game.state && game.state.editor);
   if (!on) { if (b) b.remove(); return; }
+  const resolveApp = () => app || (typeof window !== 'undefined' ? window.__app : null);
   if (!b) {
-    b = el('div.editor-banner', { id: 'editor-banner', role: 'status' }, el('span', { text: 'Scenario editor · time paused · editing is free' }));
+    const openBtn = el('button.btn.sm', {
+      type: 'button',
+      text: 'Open Editor',
+      onclick: () => {
+        const a = resolveApp();
+        if (a && typeof a.open === 'function') a.open('scenarioEditor');
+      },
+    });
+    const playBtn = el('button.btn.sm.primary', {
+      type: 'button',
+      text: 'Play Scenario',
+      onclick: () => {
+        const a = resolveApp();
+        if (a) playEditor(a);
+      },
+    });
+    b = el('div.editor-banner', { id: 'editor-banner', role: 'status' },
+      el('span', { text: 'Scenario editor · time paused · editing is free' }),
+      openBtn,
+      playBtn,
+    );
     document.body.appendChild(b);
   }
 }

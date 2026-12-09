@@ -180,8 +180,8 @@ export function waterTop(frame, variant) {
  * @param {number} levels height difference (>=1)
  * @returns {import('./canvas.js').Sprite}
  */
-export function cliffFace(kind, side, levels) {
-  return cache.get(`f:${kind}:${side}:${levels}`, () => {
+export function cliffFace(kind, side, levels, coastal = false) {
+  return cache.get(`f:${kind}:${side}:${levels}:${coastal ? 1 : 0}`, () => {
     const dz = levels * HEIGHT_STEP;
     return makeSprite(TILE_W, TILE_H + dz, HALF_W, HALF_H, (ctx) => {
       const cols = FACES[kind] || FACES.grass;
@@ -213,6 +213,25 @@ export function cliffFace(kind, side, levels) {
         if (side === 'sw') { ctx.moveTo(-HALF_W, 0.6); ctx.lineTo(0, HALF_H + 0.6); }
         else { ctx.moveTo(0, HALF_H + 0.6); ctx.lineTo(HALF_W, 0.6); }
         ctx.stroke();
+      }
+      // darker wet-earth / stone waterline toe along coastal embankments
+      if (coastal) {
+        const toeH = Math.min(3.2, Math.max(1.8, dz * 0.34));
+        ctx.fillStyle = side === 'sw' ? 'rgba(34, 30, 24, 0.58)' : 'rgba(22, 19, 15, 0.66)';
+        ctx.beginPath();
+        if (side === 'sw') {
+          ctx.moveTo(-HALF_W, dz - toeH);
+          ctx.lineTo(0, HALF_H + dz - toeH);
+          ctx.lineTo(0, HALF_H + dz);
+          ctx.lineTo(-HALF_W, dz);
+        } else {
+          ctx.moveTo(0, HALF_H + dz - toeH);
+          ctx.lineTo(HALF_W, dz - toeH);
+          ctx.lineTo(HALF_W, dz);
+          ctx.lineTo(0, HALF_H + dz);
+        }
+        ctx.closePath();
+        ctx.fill();
       }
     });
   });

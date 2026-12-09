@@ -6,11 +6,13 @@
  *
  * Design: multi-tile industries keep the classic footprint, anchor and per-tile piece layout
  * (sprites/industries.js LAYOUT: a tile's local offset (dx,dy) picks a piece from the type's layout, so
- * the tiles still depth-sort individually). Each piece is a recognisable silhouette — headframe + spoil
- * heap for mines, cooling tower + chimney for the power station, sawtooth roofs for the factory, storage
- * tanks + cracking column + flare for the refinery, nodding donkeys for oil wells, barn/silo + crop rows
- * for the farm, blast furnace for the steel mill — drawn as flat-shaded faces (left dark, right mid, top
- * light), crisp 1px darker outlines and a palette harmonised with the road/house/tree art.
+ * the tiles still depth-sort individually). Each piece is a crisp, architecturally detailed isometric
+ * silhouette — lattice headframes + truss conveyors + spoil heaps for mines, ribbed hyperbolic cooling
+ * towers + collared brick chimneys for power stations, glazed northlight sawtooth roofs + stepped annex
+ * wings for factories, catwalked cracking columns + dome tanks + tripod flares for refineries, detailed
+ * nodding donkeys for oil wells, timber barns + dome silos for farms, hot-blast furnaces for steel mills
+ * — drawn with cohesive 3-face isometric shading (lit top, mid right, dark left), subtle 0.45–0.6px
+ * ink outlines, recessed multi-pane windows with glint highlights, and grounded base slabs + contact shadows.
  *
  * Style switch mirrors roads/houses/trees: `industryStyle()` (getter) / `setIndustryStyle('vector'|'classic')`,
  * persisted in localStorage key `tt.industryStyle`, default 'vector'. Note the getter takes no arguments:
@@ -30,8 +32,8 @@ export const TALL = 122;
 
 /** SVG coordinate rounding. */
 const f1 = (n) => Math.round(n * 10) / 10;
-/** Deterministic integer hash -> index. */
-function mix(v, n) { return ((v % n) + n) % n; }
+/** Clamp coordinate to tile interior so shadows never bleed outside the sprite bounds. */
+const clampTile = (n) => Math.max(-0.49, Math.min(0.49, n));
 
 /** Project a tile-space point (u along +x, v along +y, z up in px) to sprite px. */
 function P(u, v, z = 0) { return [(u - v) * HALF_W, (u + v) * HALF_H - z]; }
@@ -50,15 +52,15 @@ function tileD(flat) {
   return polyD(pts);
 }
 
-/** A filled face with a crisp outline (item shape used by drawIndustryScene / industrySceneSvg). */
-function face(items, flat, fill, outline = null, w = 0.8) {
+/** A filled face with a crisp subtle ink outline (item shape used by drawIndustryScene / industrySceneSvg). */
+function face(items, flat, fill, outline = null, w = 0.52) {
   const d = tileD(flat);
   if (outline) items.push({ d, fill, stroke: outline, w });
   else items.push({ d, fill });
 }
 
-/** A stroked tile-space line (legs, braces, wires). */
-function line(items, a, b, stroke, w = 1.1) {
+/** A stroked tile-space line (legs, braces, wires, ribs). */
+function line(items, a, b, stroke, w = 0.85) {
   const p = P(a[0], a[1], a[2]), q = P(b[0], b[1], b[2]);
   items.push({ d: 'M' + f1(p[0]) + ' ' + f1(p[1]) + 'L' + f1(q[0]) + ' ' + f1(q[1]), stroke, w });
 }
@@ -100,167 +102,6 @@ function uEllipseD(u, v, z, ru, rz, n = 20) {
   return polyD(pts);
 }
 
-/** Circle drawn in the u-z plane, radius in sprite px (wheels, flames, blades). */
-function discD(u, v, z, r) {
-  return uEllipseD(u, v, z, r / HALF_W, r);
-}
-
-/** Axis-aligned box: left face dark, right face mid, top light, crisp outlines (house convention). */
-function box(items, u0, v0, u1, v1, z0, z1, color) {
-  const e = shade(color, 0.42);
-  face(items, [u0, v1, z0, u1, v1, z0, u1, v1, z1, u0, v1, z1], shade(color, 0.72), e);
-  face(items, [u1, v0, z0, u1, v1, z0, u1, v1, z1, u1, v0, z1], shade(color, 0.88), e);
-  face(items, [u0, v0, z1, u1, v0, z1, u1, v1, z1, u0, v1, z1], shade(color, 1.14), e);
-}
-
-/**
- * Gable roof over a box footprint.
- * @param {'u'|'v'} ridge ridge line axis
- */
-function gable(items, u0, v0, u1, v1, z, rh, ridge, color) {
-  const e = shade(color, 0.36);
-  if (ridge === 'u') {
-    const vm = (v0 + v1) / 2;
-    // hidden (back) slope first, then the visible front slope, then the sunlit gable end
-    face(items, [u0, v0, z, u1, v0, z, u1, vm, z + rh, u0, vm, z + rh], shade(color, 0.98), e);
-    face(items, [u1, v0, z, u1, vm, z + rh, u1, v1, z], shade(color, 0.82), e);
-    face(items, [u0, v1, z, u1, v1, z, u1, vm, z + rh, u0, vm, z + rh], shade(color, 0.7), e);
-  } else {
-    const um = (u0 + u1) / 2;
-    face(items, [u0, v0, z, u0, v1, z, um, v1, z + rh, um, v0, z + rh], shade(color, 0.7), e);
-    face(items, [u0, v1, z, um, v1, z + rh, u1, v1, z], shade(color, 0.8), e);
-    face(items, [u1, v0, z, u1, v1, z, um, v1, z + rh, um, v0, z + rh], shade(color, 0.96), e);
-  }
-}
-
-/**
- * Vertical cylinder / truncated cone, split into a dark left half and a mid right half + light top.
- * @param {number} r bottom radius @param {number} rt top radius
- */
-function cyl(items, u, v, r, z0, z1, color, rt = r) {
-  const e = shade(color, 0.4);
-  const arc = (a0, a1, radius, z) => {
-    const out = [];
-    for (let i = 0; i <= 8; i++) {
-      const t = (a0 + (a1 - a0) * (i / 8)) * Math.PI / 180;
-      out.push(u + radius * Math.cos(t), v + radius * Math.sin(t), z);
-    }
-    return out;
-  };
-  // right half (faces +u, lit) then left half (faces -v/+v, shaded); top cap on top
-  const rb = arc(-45, 45, r, z0), rt2 = arc(45, -45, rt, z1);
-  face(items, [...rb, ...rt2], shade(color, 0.9), e);
-  const lb = arc(45, 135, r, z0), lt = arc(135, 45, rt, z1);
-  face(items, [...lb, ...lt], shade(color, 0.68), e);
-  items.push({ d: uvEllipseD(u, v, z1, rt), fill: shade(color, 1.2), stroke: e, w: 0.8 });
-}
-
-/** Ring band around a cylinder (chimney cap, tank rim). */
-function cylBand(items, u, v, r, z, color) {
-  const e = shade(color, 0.42);
-  items.push({ d: uvEllipseD(u, v, z, r), fill: shade(color, 1.05), stroke: e, w: 0.8 });
-}
-
-/** Mound of bulk material (coal / ore / stone). */
-function mound(items, r, u, v, rad, h, color) {
-  const e = shade(color, 0.46);
-  // deterministic jitter per variant so heaps of the same type are not identical
-  const jx = (r() - 0.5) * rad * 0.26, jy = (r() - 0.5) * rad * 0.18, hh = h * (0.86 + 0.3 * r());
-  const cu = u + jx, cv = v + jy;
-  const L = [u - rad, v], R = [u + rad, v], F = [u, v + rad * 0.82], B = [u, v - rad * 0.82];
-  const pk = [cu, cv, hh];
-  // contact shadow on the pad
-  items.push({ d: uvEllipseD(u, v + rad * 0.06, 0.35, rad * 1.02, rad * 0.78), fill: shade(color, 0.42) });
-  // cone facets: back pair, then the two camera-facing slopes, lightest on the sunlit right
-  face(items, [B[0], B[1], 0.3, R[0], R[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.62), e, 0.6);
-  face(items, [B[0], B[1], 0.3, L[0], L[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.52), e, 0.6);
-  face(items, [L[0], L[1], 0.3, F[0], F[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.8), e, 0.6);
-  face(items, [F[0], F[1], 0.3, R[0], R[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 1.06), e, 0.6);
-  // broken lumps at the foot of the pile
-  for (let i = 0; i < 3; i++) {
-    const a = (0.35 + i * 0.9 + r() * 0.3) % Math.PI;
-    const lu = u + Math.cos(a) * rad * 0.95, lv = v + Math.sin(a) * rad * 0.7;
-    const lr = rad * (0.16 + r() * 0.08);
-    items.push({ d: uvEllipseD(lu, lv, 0.3, lr, lr * 0.7), fill: shade(color, i % 2 ? 1.12 : 0.95), stroke: shade(color, 0.44), w: 0.5 });
-  }
-}
-
-/** Window grid on the two visible faces of a box (rounded rects via face matrices). */
-function windowGrid(items, u0, v0, u1, v1, z0, z1, cols, rows, r, opts = {}) {
-  const M = faceMats(u0, v0, u1, v1);
-  const lit = opts.lit || '#f0c579';
-  const dark = opts.dark || '#3d4d5c';
-  const darkR = opts.darkR || '#4d6072';
-  const ww = opts.ww || 0.075;
-  const usable = Math.max(3, z1 - z0);
-  const rowH = usable / rows;
-  const wh = Math.min(opts.wh || 3.4, rowH * 0.55);
-  for (let row = 0; row < rows; row++) {
-    const zb = z0 + 1.2 + row * rowH;
-    for (let c = 0; c < cols; c++) {
-      const t = (c + 0.5) / cols;
-      const litHere = r() < (opts.litChance ?? 0.14);
-      items.push({
-        d: roundRectD((u1 - u0) * (0.1 + 0.8 * t) - ww / 2, zb, ww, wh, 0.012, 0.6),
-        fill: litHere ? lit : dark, m: M.left,
-      });
-      items.push({
-        d: roundRectD((v1 - v0) * (0.1 + 0.8 * t) - ww / 2, zb, ww, wh, 0.012, 0.6),
-        fill: litHere ? lit : darkR, m: M.right,
-      });
-    }
-  }
-}
-
-/** Sawtooth (northlight) roof over a hall: alternating glazed vertical faces and slopes. */
-function sawtooth(items, u0, v0, u1, v1, z, teeth, rise, roofColor, glass = '#cfe0e4') {
-  const du = (u1 - u0) / teeth;
-  for (let i = 0; i < teeth; i++) {
-    const a = u0 + i * du;
-    face(items, [a, v0, z, a, v1, z, a, v1, z + rise, a, v0, z + rise], glass, shade(glass, 0.55), 0.7);
-    face(items, [a + du, v0, z, a + du, v1, z, a, v1, z + rise, a, v0, z + rise], shade(roofColor, i % 2 ? 0.72 : 0.66), shade(roofColor, 0.36), 0.8);
-    face(items, [a, v0, z + rise, a + du, v0, z + rise, a + du, v0, z, a, v0, z], shade(roofColor, 0.98));
-  }
-}
-
-/** A round storage tank with ladder and rim. */
-function tank(items, u, v, r0, h, color) {
-  cyl(items, u, v, r0, 0.4, h, color, r0 * 0.96);
-  cylBand(items, u, v, r0 * 0.96, h, shade(color, 0.92));
-  line(items, [u - r0, v, 0.6], [u - r0, v, h], '#5c6670', 0.8);
-  line(items, [u - r0, v, h], [u - r0 * 0.5, v, h + 1.4], '#5c6670', 0.8);
-}
-
-/** Small deciduous/pine tree in the SVG look (forest industry pieces). */
-function treeSvg(items, r, u, v, s, conifer) {
-  const shadeCol = shade('#3f7f37', 0.62 + r() * 0.25);
-  line(items, [u, v, 0], [u, v, 5 * s], '#5d4a30', 0.9);
-  if (conifer) {
-    for (let i = 0; i < 3; i++) {
-      const z = (6 + i * 4) * s, rad = (7 - i * 1.8) * s;
-      const rr = (rad * 0.5) / HALF_W; // rad is in sprite px, uvEllipseD takes tile units
-      items.push({ d: uvEllipseD(u, v, z, rr, rr), fill: i % 2 ? shadeCol : shade(shadeCol, 1.12), stroke: shade(shadeCol, 0.6), w: 0.6 });
-    }
-  } else {
-    items.push({ d: uvEllipseD(u, v, 8 * s, (6 * s) / HALF_W, (5 * s) / HALF_W), fill: shadeCol, stroke: shade(shadeCol, 0.58), w: 0.7 });
-    items.push({ d: uEllipseD(u - (2 * s) / HALF_W, v, 10 * s, (4 * s) / HALF_W, 4 * s), fill: shade(shadeCol, 1.16) });
-  }
-}
-
-/** A log lying in the tile plane (axis 'u' or 'v'), with a light cut end facing the camera. */
-function logBeam(items, u, v, len, rad, z, axis, color = '#8a5a2b') {
-  const hl = len / 2;
-  if (axis === 'u') {
-    box(items, u - hl, v - rad, u + hl, v + rad, z, z + rad * 1.7, color);
-    items.push({ d: vEllipseD(u + hl, v, z + rad * 0.85, rad, rad * 0.85), fill: shade('#d9b382', 1.02), stroke: shade(color, 0.5), w: 0.6 });
-    items.push({ d: vEllipseD(u + hl, v, z + rad * 0.85, rad * 0.55, rad * 0.48), stroke: shade(color, 0.7), w: 0.5 });
-  } else {
-    box(items, u - rad, v - hl, u + rad, v + hl, z, z + rad * 1.7, color);
-    items.push({ d: uEllipseD(u, v + hl, z + rad * 0.85, rad, rad * 0.85), fill: shade('#d9b382', 1.02), stroke: shade(color, 0.5), w: 0.6 });
-    items.push({ d: uEllipseD(u, v + hl, z + rad * 0.85, rad * 0.55, rad * 0.48), stroke: shade(color, 0.7), w: 0.5 });
-  }
-}
-
 /** Log end ellipse in a plane of constant u (v-z). */
 function vEllipseD(u, v, z, rv, rz, n = 16) {
   const pts = [];
@@ -269,6 +110,520 @@ function vEllipseD(u, v, z, rv, rz, n = 16) {
     pts.push(P(u, v + rv * Math.cos(t), z + rz * Math.sin(t)));
   }
   return polyD(pts);
+}
+
+/** Circle drawn in the u-z plane, radius in sprite px (wheels, flames, blades). */
+function discD(u, v, z, r) {
+  return uEllipseD(u, v, z, r / HALF_W, r);
+}
+
+/** Soft grounded contact shadow under a rectangular footprint (cast slightly down-left from top-right sun). */
+function contactShadow(items, u0, v0, u1, v1, z = 0.08, ox = -0.04, oy = 0.05) {
+  const su0 = clampTile(u0 + ox), su1 = clampTile(u1 + Math.max(0, ox) + 0.02);
+  const sv0 = clampTile(v0 + Math.min(0, oy)), sv1 = clampTile(v1 + oy);
+  face(items, [su0, sv0, z, su1, sv0, z, su1, sv1, z, su0, sv1, z], 'rgba(18,24,33,0.22)');
+}
+
+/** Soft elliptical contact shadow under cylindrical towers, silos, and stacks. */
+function cylShadow(items, u, v, r, z = 0.08) {
+  items.push({ d: uvEllipseD(clampTile(u - r * 0.14), clampTile(v + r * 0.16), z, r * 1.12, r * 1.04), fill: 'rgba(18,24,33,0.22)' });
+}
+
+/** Grounded concrete base slab / foundation plinth with expansion joints & gravel/oil weathering. */
+function slab(items, u0, v0, u1, v1, h = 1.2, color = '#9a9488') {
+  contactShadow(items, u0, v0, u1, v1, 0.06, -0.035, 0.04);
+  const e = shade(color, 0.45);
+  face(items, [u0, v1, 0.05, u1, v1, 0.05, u1, v1, h, u0, v1, h], shade(color, 0.72), e, 0.45);
+  face(items, [u1, v0, 0.05, u1, v1, 0.05, u1, v1, h, u1, v0, h], shade(color, 0.88), e, 0.45);
+  face(items, [u0, v0, h, u1, v0, h, u1, v1, h, u0, v1, h], shade(color, 1.08), e, 0.45);
+  if ((u1 - u0) >= 0.35 && (v1 - v0) >= 0.35) {
+    const jCol = shade(color, 0.82);
+    line(items, [(u0 + u1) * 0.5, v0 + 0.03, h + 0.04], [(u0 + u1) * 0.5, v1 - 0.03, h + 0.04], jCol, 0.38);
+    line(items, [u0 + 0.03, (v0 + v1) * 0.5, h + 0.04], [u1 - 0.03, (v0 + v1) * 0.5, h + 0.04], jCol, 0.38);
+    items.push({ d: uvEllipseD(u0 + (u1 - u0) * 0.28, v0 + (v1 - v0) * 0.72, h + 0.04, 0.05, 0.035, 8), fill: 'rgba(32,28,24,0.12)' });
+  }
+}
+
+/**
+ * Axis-aligned isometric box with cohesive 3-face lighting (left dark, right mid, top light),
+ * crisp subtle outlines (0.48–0.55px), and optional architectural detailing (plinth, corrugated ribbing,
+ * masonry courses, or recessed parapet roof deck).
+ */
+function box(items, u0, v0, u1, v1, z0, z1, color, opts = null) {
+  const o = opts || {};
+  const e = shade(color, 0.38);
+  const w = o.w ?? 0.52;
+  if (o.shadow !== false && z0 <= 0.3) contactShadow(items, u0, v0, u1, v1, Math.max(0.06, z0), -0.035, 0.04);
+  // Left face (+v, shaded)
+  face(items, [u0, v1, z0, u1, v1, z0, u1, v1, z1, u0, v1, z1], shade(color, 0.72), e, w);
+  // Right face (+u, mid-lit)
+  face(items, [u1, v0, z0, u1, v1, z0, u1, v1, z1, u1, v0, z1], shade(color, 0.90), e, w);
+  // Top face (lit)
+  const topFill = o.top || shade(color, 1.14);
+  face(items, [u0, v0, z1, u1, v0, z1, u1, v1, z1, u0, v1, z1], topFill, e, w);
+
+  // Darker concrete foundation skirt at bottom of wall
+  if (o.plinth && z1 - z0 > 5) {
+    const ph = Math.min(2.2, (z1 - z0) * 0.16);
+    const pc = shade(color, 0.58);
+    face(items, [u0, v1 + 0.001, z0, u1, v1 + 0.001, z0, u1, v1 + 0.001, z0 + ph, u0, v1 + 0.001, z0 + ph], shade(pc, 0.85), e, 0.38);
+    face(items, [u1 + 0.001, v0, z0, u1 + 0.001, v1, z0, u1 + 0.001, v1, z0 + ph, u1 + 0.001, v0, z0 + ph], pc, e, 0.38);
+  }
+  // Vertical corrugated steel ribbing
+  if (o.corrugated && z1 - z0 > 4) {
+    const step = o.ribStep || 0.075;
+    for (let u = u0 + step; u < u1 - 0.02; u += step) {
+      line(items, [u, v1 + 0.002, z0 + 0.5], [u, v1 + 0.002, z1 - 0.5], shade(color, 0.54), 0.38);
+    }
+    for (let v = v0 + step; v < v1 - 0.02; v += step) {
+      line(items, [u1 + 0.002, v, z0 + 0.5], [u1 + 0.002, v, z1 - 0.5], shade(color, 0.68), 0.38);
+    }
+  }
+  // Horizontal brick / concrete panel courses
+  if (o.courses && z1 - z0 > 6) {
+    const step = o.courseStep || 4.0;
+    for (let z = z0 + step; z < z1 - 1.5; z += step) {
+      line(items, [u0 + 0.005, v1 + 0.002, z], [u1 - 0.005, v1 + 0.002, z], shade(color, 0.56), 0.35);
+      line(items, [u1 + 0.002, v0 + 0.005, z], [u1 + 0.002, v1 - 0.005, z], shade(color, 0.72), 0.35);
+    }
+  }
+  // Subtle recessed gravel/tar parapet roof deck with bright coping rim
+  if (o.parapet && (u1 - u0) > 0.14 && (v1 - v0) > 0.14) {
+    const ins = 0.032;
+    const deckCol = o.deck || shade(color, 0.84);
+    face(items, [u0 + ins, v0 + ins, z1 + 0.05, u1 - ins, v0 + ins, z1 + 0.05, u1 - ins, v1 - ins, z1 + 0.05, u0 + ins, v1 - ins, z1 + 0.05], deckCol, shade(color, 0.52), 0.42);
+  }
+}
+
+/**
+ * Pitched gable roof with standing-seam ribs, crisp ridge cap beam, and eave trim.
+ * @param {'u'|'v'} ridge ridge line axis
+ */
+function gable(items, u0, v0, u1, v1, z, rh, ridge, color, opts = null) {
+  const o = opts || {};
+  const e = shade(color, 0.34);
+  const w = o.w ?? 0.52;
+  const ribs = o.ribs !== false;
+  if (ridge === 'u') {
+    const vm = (v0 + v1) / 2;
+    // Back slope, sunlit gable end, front visible slope
+    face(items, [u0, v0, z, u1, v0, z, u1, vm, z + rh, u0, vm, z + rh], shade(color, 1.04), e, w);
+    face(items, [u1, v0, z, u1, vm, z + rh, u1, v1, z], shade(color, 0.82), e, w);
+    face(items, [u0, v1, z, u1, v1, z, u1, vm, z + rh, u0, vm, z + rh], shade(color, 0.72), e, w);
+    // Standing-seam roof ribbing on front slope
+    if (ribs && (u1 - u0) > 0.18) {
+      const n = Math.max(2, Math.floor((u1 - u0) / 0.11));
+      for (let i = 1; i < n; i++) {
+        const u = u0 + (u1 - u0) * (i / n);
+        line(items, [u, v1, z + 0.2], [u, vm, z + rh - 0.1], shade(color, 0.52), 0.36);
+      }
+    }
+    // Crisp ridge cap & eave trim
+    line(items, [u0, vm, z + rh], [u1, vm, z + rh], shade(color, 1.24), 0.9);
+    line(items, [u0, v1, z], [u1, v1, z], shade(color, 0.42), 0.65);
+    // Optional gable-end louver vent
+    if (o.vent && rh >= 6) {
+      face(items, [u1 + 0.002, vm - 0.04, z + rh * 0.38, u1 + 0.002, vm + 0.04, z + rh * 0.38, u1 + 0.002, vm + 0.04, z + rh * 0.68, u1 + 0.002, vm - 0.04, z + rh * 0.68], '#2a343d', shade(color, 0.4), 0.4);
+    }
+  } else {
+    const um = (u0 + u1) / 2;
+    face(items, [u0, v0, z, u0, v1, z, um, v1, z + rh, um, v0, z + rh], shade(color, 0.70), e, w);
+    face(items, [u0, v1, z, um, v1, z + rh, u1, v1, z], shade(color, 0.80), e, w);
+    face(items, [u1, v0, z, u1, v1, z, um, v1, z + rh, um, v0, z + rh], shade(color, 1.02), e, w);
+    if (ribs && (v1 - v0) > 0.18) {
+      const n = Math.max(2, Math.floor((v1 - v0) / 0.11));
+      for (let i = 1; i < n; i++) {
+        const v = v0 + (v1 - v0) * (i / n);
+        line(items, [u1, v, z + 0.2], [um, v, z + rh - 0.1], shade(color, 0.68), 0.36);
+      }
+    }
+    line(items, [um, v0, z + rh], [um, v1, z + rh], shade(color, 1.24), 0.9);
+    line(items, [u1, v0, z], [u1, v1, z], shade(color, 0.45), 0.65);
+  }
+}
+
+/**
+ * Raised clerestory roof ventilation monitor along a hall ridge.
+ */
+function roofMonitor(items, u0, v0, u1, v1, z, h, wallColor, roofColor = PAL.slate, glass = '#9fc5d6') {
+  box(items, u0, v0, u1, v1, z, z + h, wallColor, { shadow: false, w: 0.45 });
+  // Clerestory glazing band on both visible faces
+  face(items, [u0 + 0.02, v1 + 0.002, z + h * 0.22, u1 - 0.02, v1 + 0.002, z + h * 0.22, u1 - 0.02, v1 + 0.002, z + h * 0.78, u0 + 0.02, v1 + 0.002, z + h * 0.78], shade(glass, 0.78), '#2c3d4c', 0.38);
+  face(items, [u1 + 0.002, v0 + 0.02, z + h * 0.22, u1 + 0.002, v1 - 0.02, z + h * 0.22, u1 + 0.002, v1 - 0.02, z + h * 0.78, u1 + 0.002, v0 + 0.02, z + h * 0.78], glass, '#2c3d4c', 0.38);
+  const cols = Math.max(2, Math.floor((u1 - u0) / 0.11));
+  for (let i = 1; i < cols; i++) {
+    const u = u0 + (u1 - u0) * (i / cols);
+    line(items, [u, v1 + 0.003, z + h * 0.22], [u, v1 + 0.003, z + h * 0.78], '#2c3d4c', 0.35);
+  }
+  gable(items, u0 - 0.015, v0 - 0.015, u1 + 0.015, v1 + 0.015, z + h, h * 0.55, 'u', roofColor, { ribs: false, w: 0.45 });
+}
+
+/**
+ * Vertical cylinder / truncated cone with 3-tone cylindrical shading (shaded left, mid right,
+ * subtle highlight strip, lit top cap) and optional horizontal weld/rib rings.
+ * @param {number} r bottom radius @param {number} rt top radius
+ */
+function cyl(items, u, v, r, z0, z1, color, rt = r, opts = null) {
+  const o = opts || {};
+  const e = shade(color, 0.38);
+  const w = o.w ?? 0.5;
+  if (o.shadow !== false && z0 <= 0.6) cylShadow(items, u, v, r, Math.max(0.06, z0));
+  const arc = (a0, a1, radius, z, steps = 8) => {
+    const out = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = (a0 + (a1 - a0) * (i / steps)) * Math.PI / 180;
+      out.push(u + radius * Math.cos(t), v + radius * Math.sin(t), z);
+    }
+    return out;
+  };
+  // Right half (+u, sunlit) then left half (+v, shaded)
+  const rb = arc(-45, 45, r, z0), rt2 = arc(45, -45, rt, z1);
+  face(items, [...rb, ...rt2], shade(color, 0.94), e, w);
+  // Specular cylindrical highlight band on sunlit right flank
+  const hb = arc(-22, 12, r * 1.003, z0 + 0.3, 4), ht = arc(12, -22, rt * 1.003, z1 - 0.3, 4);
+  face(items, [...hb, ...ht], shade(color, 1.08), null);
+  const lb = arc(45, 135, r, z0), lt = arc(135, 45, rt, z1);
+  face(items, [...lb, ...lt], shade(color, 0.68), e, w);
+  // Optional horizontal seam/weld rings
+  if (o.rings && o.rings > 0) {
+    for (let i = 1; i <= o.rings; i++) {
+      const k = i / (o.rings + 1);
+      const rz = z0 + (z1 - z0) * k;
+      const rr = r + (rt - r) * k;
+      const pts = [];
+      for (let j = 0; j <= 10; j++) {
+        const t = (-45 + 180 * (j / 10)) * Math.PI / 180;
+        pts.push(P(u + rr * Math.cos(t), v + rr * Math.sin(t), rz));
+      }
+      let d = 'M' + f1(pts[0][0]) + ' ' + f1(pts[0][1]);
+      for (let j = 1; j < pts.length; j++) d += 'L' + f1(pts[j][0]) + ' ' + f1(pts[j][1]);
+      items.push({ d, stroke: shade(color, 0.48), w: 0.4 });
+    }
+  }
+  if (o.cap !== false) {
+    items.push({ d: uvEllipseD(u, v, z1, rt), fill: shade(color, 1.18), stroke: e, w });
+  }
+}
+
+/** Ring band around a cylinder (chimney collar, tank rim, catwalk deck). */
+function cylBand(items, u, v, r, z, color, w = 0.5) {
+  const e = shade(color, 0.40);
+  items.push({ d: uvEllipseD(u, v, z, r), fill: shade(color, 1.06), stroke: e, w });
+}
+
+/** Painted stripe/collar band around the visible front arc of a cylinder. */
+function cylStripe(items, u, v, r0, z0, z1, color, r1 = r0) {
+  const e = shade(color, 0.42);
+  const arc = (a0, a1, radius, z) => {
+    const out = [];
+    for (let i = 0; i <= 6; i++) {
+      const t = (a0 + (a1 - a0) * (i / 6)) * Math.PI / 180;
+      out.push(u + radius * Math.cos(t), v + radius * Math.sin(t), z);
+    }
+    return out;
+  };
+  face(items, [...arc(-45, 45, r0, z0), ...arc(45, -45, r1, z1)], shade(color, 0.96), e, 0.45);
+  face(items, [...arc(45, 135, r0, z0), ...arc(135, 45, r1, z1)], shade(color, 0.72), e, 0.45);
+}
+
+/** Conical/domed cap on top of a storage silo or industrial tank, with radial seam lines & vent hatch. */
+function domeCap(items, u, v, r, z, h, color) {
+  cyl(items, u, v, r, z, z + h * 0.75, color, r * 0.45, { shadow: false, cap: false, w: 0.45 });
+  cyl(items, u, v, r * 0.45, z + h * 0.75, z + h, shade(color, 1.06), r * 0.14, { shadow: false, w: 0.42 });
+  // Radial seam lines on visible front slope
+  for (const ang of [-20, 30, 85, 125]) {
+    const t = ang * Math.PI / 180;
+    line(items, [u + r * Math.cos(t), v + r * Math.sin(t), z], [u + r * 0.14 * Math.cos(t), v + r * 0.14 * Math.sin(t), z + h], shade(color, 0.52), 0.35);
+  }
+}
+
+/** Tapered industrial smokestack with concrete plinth, top collar bands, soot rim, and climbing ladder. */
+function smokestack(items, u, v, rBot, rTop, z0, z1, color, opts = null) {
+  const o = opts || {};
+  const h = z1 - z0;
+  if (z0 <= 0.6) {
+    cylShadow(items, u, v, rBot * 1.18, 0.08);
+    // Octagonal / square concrete plinth at base
+    box(items, u - rBot * 1.15, v - rBot * 1.15, u + rBot * 1.15, v + rBot * 1.15, z0, z0 + Math.min(4.5, h * 0.1), '#8c887f', { shadow: false, w: 0.48 });
+  }
+  cyl(items, u, v, rBot, z0, z1, color, rTop, { shadow: false, rings: o.rings ?? 2, w: 0.5 });
+  // Decorative top collar / aviation stripes
+  const bandCol = o.bandColor || '#e8e4dc';
+  const rBand0 = rBot + (rTop - rBot) * 0.84;
+  const rBand1 = rBot + (rTop - rBot) * 0.93;
+  cylStripe(items, u, v, rBand0 * 1.02, z0 + h * 0.84, z0 + h * 0.93, bandCol, rBand1 * 1.02);
+  // Moulded top corbel collar + dark soot-lined flue mouth
+  cylBand(items, u, v, rTop * 1.16, z1 - 0.6, shade(color, 0.85), 0.48);
+  cylBand(items, u, v, rTop * 1.12, z1 + 0.6, '#b9b2a6', 0.48);
+  items.push({ d: uvEllipseD(u, v, z1 + 0.7, rTop * 0.74), fill: '#282a2d' });
+  // Exterior steel maintenance ladder with safety rungs
+  if (o.ladder !== false && h > 22) {
+    const lx0 = u + rBot * 1.05, lx1 = u + rTop * 1.05;
+    line(items, [lx0, v, z0 + 1], [lx1, v, z1 - 2], '#4b5563', 0.65);
+    for (let k = 0.2; k <= 0.85; k += 0.18) {
+      const lx = lx0 + (lx1 - lx0) * k;
+      const lz = z0 + h * k;
+      line(items, [lx - 0.018, v, lz], [lx + 0.012, v, lz], '#64748b', 0.45);
+    }
+  }
+}
+
+/** Subdivided faceted mound of bulk material (coal / ore / stone) with base rubble scatter. */
+function mound(items, r, u, v, rad, h, color) {
+  const e = shade(color, 0.42);
+  const jx = (r() - 0.5) * rad * 0.24, jy = (r() - 0.5) * rad * 0.16, hh = h * (0.86 + 0.28 * r());
+  const cu = u + jx, cv = v + jy;
+  const L = [u - rad, v], R = [u + rad, v], F = [u, v + rad * 0.82], B = [u, v - rad * 0.82];
+  const LF = [u - rad * 0.68, v + rad * 0.56], RF = [u + rad * 0.68, v + rad * 0.56];
+  const pk = [cu, cv, hh];
+  items.push({ d: uvEllipseD(clampTile(u - rad * 0.08), clampTile(v + rad * 0.1), 0.25, rad * 1.10, rad * 0.86), fill: 'rgba(18,24,33,0.22)' });
+  face(items, [B[0], B[1], 0.3, R[0], R[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.62), e, 0.48);
+  face(items, [B[0], B[1], 0.3, L[0], L[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.52), e, 0.48);
+  face(items, [L[0], L[1], 0.3, LF[0], LF[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.72), e, 0.46);
+  face(items, [LF[0], LF[1], 0.3, F[0], F[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 0.86), e, 0.46);
+  face(items, [F[0], F[1], 0.3, RF[0], RF[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 1.04), e, 0.46);
+  face(items, [RF[0], RF[1], 0.3, R[0], R[1], 0.3, pk[0], pk[1], pk[2]], shade(color, 1.14), e, 0.46);
+  // Ridged highlight on sunlit crest
+  line(items, [F[0] * 0.35 + pk[0] * 0.65, F[1] * 0.35 + pk[1] * 0.65, pk[2] * 0.65], pk, shade(color, 1.22), 0.45);
+  for (let i = 0; i < 5; i++) {
+    const a = (0.25 + i * 0.62 + r() * 0.25) % Math.PI;
+    const lu = clampTile(u + Math.cos(a) * rad * (0.86 + r() * 0.14)), lv = clampTile(v + Math.sin(a) * rad * (0.64 + r() * 0.12));
+    const lr = rad * (0.12 + r() * 0.08);
+    items.push({ d: uvEllipseD(lu, lv, 0.3, lr, lr * 0.7), fill: shade(color, i % 2 ? 1.14 : 0.90), stroke: shade(color, 0.42), w: 0.40 });
+  }
+}
+
+/**
+ * Recessed multi-pane factory window grid on visible faces of a box:
+ * dark recessed steel frames, deep glass or warm factory glow, muntin crossbars, and sky glint highlights.
+ */
+function windowGrid(items, u0, v0, u1, v1, z0, z1, cols, rows, r, opts = {}) {
+  const M = faceMats(u0, v0, u1, v1);
+  const lit = opts.lit || '#f2c66d';
+  const litCore = '#fde68a';
+  const dark = opts.dark || '#2a3947';
+  const darkR = opts.darkR || '#374c5f';
+  const frameCol = opts.frame || '#1e2832';
+  const glint = opts.glint || '#9ec5d8';
+  const ww = opts.ww || 0.078;
+  const usable = Math.max(3, z1 - z0);
+  const rowH = usable / rows;
+  const wh = Math.min(opts.wh || 3.6, rowH * 0.58);
+  const doLeft = opts.left !== false;
+  const doRight = opts.right !== false;
+  const drawPane = (x, y, mat, isLit, baseDark) => {
+    // Dark recessed steel frame
+    items.push({ d: roundRectD(x - 0.006, y - 0.35, ww + 0.012, wh + 0.7, 0.008, 0.35), fill: frameCol, m: mat });
+    // Glass pane
+    items.push({ d: roundRectD(x, y, ww, wh, 0.006, 0.25), fill: isLit ? lit : baseDark, m: mat });
+    if (isLit) {
+      items.push({ d: roundRectD(x + ww * 0.16, y + wh * 0.2, ww * 0.68, wh * 0.55, 0.004, 0.18), fill: litCore, m: mat });
+    } else {
+      // Crisp upper-left sky glint strip
+      items.push({ d: `M${f1(x + ww * 0.1)} ${f1(y + wh * 0.78)}L${f1(x + ww * 0.55)} ${f1(y + wh * 0.78)}L${f1(x + ww * 0.35)} ${f1(y + wh * 0.42)}L${f1(x + ww * 0.1)} ${f1(y + wh * 0.42)}Z`, fill: glint, m: mat });
+    }
+    // Industrial muntin bars (center vertical + horizontal)
+    items.push({ d: `M${f1(x + ww * 0.5)} ${f1(y)}L${f1(x + ww * 0.5)} ${f1(y + wh)}`, stroke: frameCol, w: 0.32, m: mat });
+    items.push({ d: `M${f1(x)} ${f1(y + wh * 0.5)}L${f1(x + ww)} ${f1(y + wh * 0.5)}`, stroke: frameCol, w: 0.32, m: mat });
+  };
+  for (let row = 0; row < rows; row++) {
+    const zb = z0 + 1.0 + row * rowH;
+    for (let c = 0; c < cols; c++) {
+      const t = (c + 0.5) / cols;
+      const litHere = r() < (opts.litChance ?? 0.18);
+      if (doLeft) drawPane((u1 - u0) * (0.09 + 0.82 * t) - ww / 2, zb, M.left, litHere, dark);
+      if (doRight) drawPane((v1 - v0) * (0.09 + 0.82 * t) - ww / 2, zb, M.right, litHere, darkR);
+    }
+  }
+}
+
+/**
+ * Corrugated roll-up loading bay door with recessed dark interior, slat lines,
+ * concrete dock apron, and optional cantilevered steel rain canopy.
+ */
+function loadingBay(items, side, fixed, a0, a1, z0, z1, opts = {}) {
+  const doorCol = opts.color || '#aeb7c0';
+  const openFrac = opts.open ?? 0.35;
+  const canopy = opts.canopy !== false;
+  const zSplit = z0 + (z1 - z0) * openFrac;
+  const out = '#2b333b';
+  if (side === 'left') {
+    // Concrete dock apron + yellow safety bollards
+    if (opts.apron !== false) {
+      face(items, [a0 - 0.03, fixed, 0.08, a1 + 0.03, fixed, 0.08, a1 + 0.03, fixed + 0.08, 0.08, a0 - 0.03, fixed + 0.08, 0.08], '#9e9990', '#6b6760', 0.42);
+      line(items, [a0 - 0.02, fixed + 0.04, 0.1], [a0 - 0.02, fixed + 0.04, 2.6], '#eab308', 1.1);
+      line(items, [a1 + 0.02, fixed + 0.04, 0.1], [a1 + 0.02, fixed + 0.04, 2.6], '#eab308', 1.1);
+    }
+    if (openFrac > 0) face(items, [a0, fixed + 0.002, z0, a1, fixed + 0.002, z0, a1, fixed + 0.002, zSplit, a0, fixed + 0.002, zSplit], '#1f262d', out, 0.45);
+    if (openFrac < 1) {
+      face(items, [a0, fixed + 0.002, zSplit, a1, fixed + 0.002, zSplit, a1, fixed + 0.002, z1, a0, fixed + 0.002, z1], shade(doorCol, 0.78), out, 0.48);
+      for (let z = zSplit + 1.8; z < z1 - 0.4; z += 1.8) line(items, [a0 + 0.005, fixed + 0.003, z], [a1 - 0.005, fixed + 0.003, z], shade(doorCol, 0.50), 0.38);
+    }
+    if (canopy) {
+      const cz = z1 + 0.6;
+      face(items, [a0 - 0.03, fixed, cz, a1 + 0.03, fixed, cz, a1 + 0.03, fixed + 0.09, cz - 1.2, a0 - 0.03, fixed + 0.09, cz - 1.2], PAL.slate, shade(PAL.slate, 0.36), 0.48);
+      line(items, [a0 - 0.02, fixed, cz + 2.2], [a0 - 0.02, fixed + 0.08, cz - 1.0], '#475569', 0.45);
+      line(items, [a1 + 0.02, fixed, cz + 2.2], [a1 + 0.02, fixed + 0.08, cz - 1.0], '#475569', 0.45);
+    }
+  } else {
+    if (opts.apron !== false) {
+      face(items, [fixed, a0 - 0.03, 0.08, fixed + 0.08, a0 - 0.03, 0.08, fixed + 0.08, a1 + 0.03, 0.08, fixed, a1 + 0.03, 0.08], '#a9a49b', '#6b6760', 0.42);
+    }
+    if (openFrac > 0) face(items, [fixed + 0.002, a0, z0, fixed + 0.002, a1, z0, fixed + 0.002, a1, zSplit, fixed + 0.002, a0, zSplit], '#232c35', out, 0.45);
+    if (openFrac < 1) {
+      face(items, [fixed + 0.002, a0, zSplit, fixed + 0.002, a1, zSplit, fixed + 0.002, a1, z1, fixed + 0.002, a0, z1], shade(doorCol, 0.92), out, 0.48);
+      for (let z = zSplit + 1.8; z < z1 - 0.4; z += 1.8) line(items, [fixed + 0.003, a0 + 0.005, z], [fixed + 0.003, a1 - 0.005, z], shade(doorCol, 0.58), 0.38);
+    }
+    if (canopy) {
+      const cz = z1 + 0.6;
+      face(items, [fixed, a0 - 0.03, cz, fixed, a1 + 0.03, cz, fixed + 0.09, a1 + 0.03, cz - 1.2, fixed + 0.09, a0 - 0.03, cz - 1.2], shade(PAL.slate, 1.15), shade(PAL.slate, 0.36), 0.48);
+    }
+  }
+}
+
+/**
+ * True northlight sawtooth factory roof:
+ * angled clerestory skylights with steel mullions & sky glints, standing-seam sloped roof bays,
+ * crisp triangular front gables on v1, and eave gutter flashing.
+ */
+function sawtooth(items, u0, v0, u1, v1, z, teeth, rise, roofColor, glass = '#b9d8e4') {
+  const du = (u1 - u0) / teeth;
+  const e = shade(roofColor, 0.34);
+  for (let i = 0; i < teeth; i++) {
+    const a = u0 + i * du;
+    const b = a + du;
+    // Glazed vertical/slightly angled clerestory face
+    face(items, [a, v0, z, a, v1, z, a, v1, z + rise, a, v0, z + rise], glass, shade(glass, 0.48), 0.48);
+    // Clerestory mullions along v
+    for (let k = 1; k <= 3; k++) {
+      const vm = v0 + (v1 - v0) * (k / 4);
+      line(items, [a, vm, z], [a, vm, z + rise], '#475a6b', 0.38);
+    }
+    // Sloped corrugated roof back
+    face(items, [b, v0, z, b, v1, z, a, v1, z + rise, a, v0, z + rise], shade(roofColor, i % 2 ? 0.94 : 0.86), e, 0.5);
+    // Standing-seam roof ribs down the slope
+    for (let k = 1; k <= 3; k++) {
+      const vm = v0 + (v1 - v0) * (k / 4);
+      line(items, [a, vm, z + rise - 0.2], [b, vm, z + 0.2], shade(roofColor, 0.6), 0.35);
+    }
+    // Visible front triangular end-gable on v1 (shaded left face)
+    face(items, [a, v1, z, b, v1, z, a, v1, z + rise], shade(roofColor, 0.66), e, 0.48);
+    // Bright skylight ridge flashing
+    line(items, [a, v0, z + rise], [a, v1, z + rise], shade(roofColor, 1.25), 0.7);
+  }
+  // Eave gutter trim along front edge
+  line(items, [u0, v1, z], [u1, v1, z], shade(roofColor, 0.42), 0.75);
+}
+
+/** Inclined truss belt conveyor with trestle legs, side channel, material ribbon, and head pulley. */
+function conveyor(items, A, B, beltColor = '#9aa3ad', opts = {}) {
+  const legs = opts.legs || [0.25, 0.55, 0.82];
+  for (const t of legs) {
+    const u = A[0] + (B[0] - A[0]) * t;
+    const v = A[1] + (B[1] - A[1]) * t;
+    const z = A[2] + (B[2] - A[2]) * t;
+    line(items, [u - 0.035, v - 0.02, 0.1], [u, v, z - 1.0], '#4b5563', 0.9);
+    line(items, [u + 0.035, v + 0.02, 0.1], [u, v, z - 1.0], '#4b5563', 0.9);
+    line(items, [u - 0.02, v - 0.01, z * 0.45], [u + 0.02, v + 0.01, z * 0.45], '#64748b', 0.55);
+  }
+  // Steel truss girder + dark belt frame + top material ribbon
+  line(items, [A[0], A[1], A[2] - 1.2], [B[0], B[1], B[2] - 1.2], '#333b42', 1.4);
+  line(items, A, B, '#3a424a', 3.4);
+  line(items, [A[0], A[1], A[2] + 0.9], [B[0], B[1], B[2] + 0.9], beltColor, 1.4);
+  // Head pulley drum & discharge hood
+  items.push({ d: discD(B[0], B[1], B[2], 2.8), fill: PAL.steel, stroke: '#2c333a', w: 0.65 });
+  items.push({ d: discD(B[0], B[1], B[2], 0.9), fill: '#2c333a' });
+}
+
+/** Overhead steel gantry crane spanning a yard with A-frame legs, cross-girder, and yellow trolley. */
+function gantryCrane(items, u0, u1, v0, v1, zH, color = '#d97706') {
+  const dark = shade(color, 0.52);
+  // A-frame end legs on u0 and u1
+  for (const u of [u0, u1]) {
+    line(items, [u, v0 - 0.04, 0.1], [u, v0, zH], dark, 1.3);
+    line(items, [u, v0 + 0.04, 0.1], [u, v0, zH], dark, 1.3);
+    line(items, [u, v1 - 0.04, 0.1], [u, v1, zH], dark, 1.3);
+    line(items, [u, v1 + 0.04, 0.1], [u, v1, zH], dark, 1.3);
+    line(items, [u, v0, zH], [u, v1, zH], color, 2.0);
+    line(items, [u, v0, zH - 1.4], [u, v1, zH - 1.4], dark, 0.9);
+  }
+  // Runway rails + bridge girder + yellow hoist trolley
+  line(items, [u0, v0, zH], [u1, v0, zH], dark, 1.1);
+  line(items, [u0, v1, zH], [u1, v1, zH], dark, 1.1);
+  const um = (u0 + u1) * 0.52;
+  line(items, [um, v0, zH + 0.6], [um, v1, zH + 0.6], color, 2.4);
+  const vm = (v0 + v1) * 0.48;
+  box(items, um - 0.04, vm - 0.04, um + 0.04, vm + 0.04, zH - 2.2, zH + 1.0, '#eab308', { shadow: false, w: 0.42 });
+  line(items, [um, vm, zH - 2.2], [um, vm, zH - 6.5], '#334155', 0.65);
+}
+
+/** A cylindrical storage tank with contact shadow, weld rings, dome cap, rooftop safety guardrails, caged ladder, and weathering. */
+function tank(items, u, v, r0, h, color, opts = {}) {
+  cyl(items, u, v, r0, 0.3, h, color, r0 * 0.98, { rings: opts.rings ?? 2, w: 0.48 });
+  if (opts.stripe) cylStripe(items, u, v, r0 * 0.99, h * 0.56, h * 0.72, opts.stripe, r0 * 0.985);
+  // Subtle rust/oil-drip weathering streaks down shell
+  for (const ang of [15, 72, 118]) {
+    const t = ang * Math.PI / 180;
+    const wu = u + r0 * 0.99 * Math.cos(t);
+    const wv = v + r0 * 0.99 * Math.sin(t);
+    line(items, [wu, wv, h - 1.0], [wu, wv, Math.max(1.5, h * 0.32)], 'rgba(92, 53, 28, 0.28)', 0.75);
+  }
+  cylBand(items, u, v, r0 * 0.99, h, shade(color, 0.92), 0.45);
+  if (opts.dome !== false) {
+    domeCap(items, u, v, r0 * 0.96, h, Math.max(2.2, r0 * 14), shade(color, 1.04));
+  }
+  // Rooftop safety guardrails (stanchions + perimeter top rail)
+  const railAngles = [-35, 10, 55, 100, 140];
+  for (let i = 0; i < railAngles.length; i++) {
+    const t = railAngles[i] * Math.PI / 180;
+    const su = u + r0 * 0.92 * Math.cos(t);
+    const sv = v + r0 * 0.92 * Math.sin(t);
+    line(items, [su, sv, h], [su, sv, h + 2.1], '#64748b', 0.45);
+    if (i > 0) {
+      const pt = railAngles[i - 1] * Math.PI / 180;
+      line(items, [u + r0 * 0.92 * Math.cos(pt), v + r0 * 0.92 * Math.sin(pt), h + 2.0], [su, sv, h + 2.0], '#64748b', 0.5);
+    }
+  }
+  // Caged vertical access ladder
+  line(items, [u - r0, v, 0.4], [u - r0, v, h + 2.0], '#4b5563', 0.7);
+  line(items, [u - r0, v, h + 2.0], [u - r0 * 0.45, v, h + 2.4], '#4b5563', 0.6);
+  for (let z = 3; z < h; z += 3.0) {
+    line(items, [u - r0 - 0.015, v, z], [u - r0 + 0.01, v, z], '#64748b', 0.42);
+    if (z >= 5) {
+      line(items, [u - r0 - 0.025, v - 0.02, z], [u - r0 - 0.025, v + 0.02, z], '#475569', 0.45);
+    }
+  }
+}
+
+/** Small deciduous/pine tree in the SVG look (forest industry pieces). */
+function treeSvg(items, r, u, v, s, conifer) {
+  const shadeCol = shade('#3f7f37', 0.64 + r() * 0.24);
+  items.push({ d: uvEllipseD(clampTile(u - 0.02), clampTile(v + 0.02), 0.15, (5.5 * s) / HALF_W, (4.5 * s) / HALF_W), fill: 'rgba(18,24,33,0.18)' });
+  line(items, [u, v, 0.1], [u, v, 5 * s], '#5d4a30', 0.95);
+  if (conifer) {
+    for (let i = 0; i < 3; i++) {
+      const z = (6 + i * 4) * s, rad = (7 - i * 1.8) * s;
+      const rr = (rad * 0.5) / HALF_W;
+      items.push({ d: uvEllipseD(u, v, z, rr, rr), fill: i % 2 ? shadeCol : shade(shadeCol, 1.14), stroke: shade(shadeCol, 0.52), w: 0.48 });
+    }
+  } else {
+    items.push({ d: uvEllipseD(u, v, 8 * s, (6 * s) / HALF_W, (5 * s) / HALF_W), fill: shadeCol, stroke: shade(shadeCol, 0.52), w: 0.52 });
+    items.push({ d: uEllipseD(u - (2 * s) / HALF_W, v, 10 * s, (4 * s) / HALF_W, 4 * s), fill: shade(shadeCol, 1.18) });
+  }
+}
+
+/** A log lying in the tile plane (axis 'u' or 'v'), with a light cut end and annual ring. */
+function logBeam(items, u, v, len, rad, z, axis, color = '#8a5a2b') {
+  const hl = len / 2;
+  if (axis === 'u') {
+    box(items, u - hl, v - rad, u + hl, v + rad, z, z + rad * 1.7, color, { shadow: false, w: 0.45 });
+    items.push({ d: vEllipseD(u + hl, v, z + rad * 0.85, rad, rad * 0.85), fill: shade('#d9b382', 1.04), stroke: shade(color, 0.45), w: 0.48 });
+    items.push({ d: vEllipseD(u + hl, v, z + rad * 0.85, rad * 0.52, rad * 0.46), stroke: shade(color, 0.65), w: 0.42 });
+  } else {
+    box(items, u - rad, v - hl, u + rad, v + hl, z, z + rad * 1.7, color, { shadow: false, w: 0.45 });
+    items.push({ d: uEllipseD(u, v + hl, z + rad * 0.85, rad, rad * 0.85), fill: shade('#d9b382', 1.04), stroke: shade(color, 0.45), w: 0.48 });
+    items.push({ d: uEllipseD(u, v + hl, z + rad * 0.85, rad * 0.52, rad * 0.46), stroke: shade(color, 0.65), w: 0.42 });
+  }
 }
 
 /**
@@ -357,7 +712,6 @@ const CLASSIC = {
 export function industryVectorStyle(typeId) {
   const s = String(typeId || '').toLowerCase();
   if (TYPE_STYLE[s]) return TYPE_STYLE[s];
-  // reuse the classic normaliser's keyword rules without importing them: normalise via the same table
   const st = classicStyleKey(s);
   return st && COVERED.has(st) ? st : null;
 }
@@ -433,266 +787,379 @@ export function industryVectorPiece(style, dx, dy, w) {
 /** @type {Record<string,(items:object[], r:()=>number, style:string)=>void>} */
 const PIECES = {
   headframe(items, r, style) {
-    const wood = style === 'copper' || style === 'iron' ? '#8a5a40' : '#7d7062';
-    box(items, -0.36, 0.08, 0.02, 0.4, 0, 12, wood);
-    windowGrid(items, -0.36, 0.08, 0.02, 0.4, 4, 10, 2, 1, r, { litChance: 0.4 });
-    // brick winding-house chimney
-    cyl(items, -0.3, 0.34, 0.05, 12, 24, PAL.brickWarm);
-    const apex = [-0.16, 0.22, 46];
-    const legs = [[-0.3, 0.04], [-0.02, 0.04], [-0.3, 0.4], [-0.02, 0.4]];
-    for (const [u, v] of legs) line(items, [u, v, 2], apex, '#4c4c48', 1.7);
-    for (let i = 1; i <= 3; i++) {
-      const k = i / 4;
-      const cu = [-0.3 + (apex[0] + 0.3) * k, -0.02 + (apex[0] + 0.02) * k];
-      const cv = [0.04 + (apex[1] - 0.04) * k, 0.4 + (apex[1] - 0.4) * k];
-      line(items, [cu[0], cv[0], 2 + 44 * k], [cu[1], cv[0], 2 + 44 * k], '#5a5a55', 1);
-      line(items, [cu[0], cv[1], 2 + 44 * k], [cu[1], cv[1], 2 + 44 * k], '#5a5a55', 1);
-      line(items, [cu[0], cv[0], 2 + 44 * k], [cu[0], cv[1], 2 + 44 * k], '#5a5a55', 1);
+    const wall = style === 'copper' || style === 'iron' ? '#8a5a42' : style === 'diamond' ? '#7a8a94' : '#7b7064';
+    // Grounded concrete shaft collar & engine house foundation
+    slab(items, -0.40, -0.32, 0.36, 0.42, 1.4, '#8b857b');
+    // Hoist / winding engine house with pitched corrugated roof & recessed factory windows
+    box(items, -0.38, 0.08, 0.04, 0.38, 1.4, 13, wall, { corrugated: true, plinth: true, shadow: false });
+    windowGrid(items, -0.38, 0.08, 0.04, 0.38, 4.5, 11.5, 2, 1, r, { litChance: 0.42 });
+    gable(items, -0.40, 0.06, 0.06, 0.40, 13, 5.5, 'u', PAL.slate, { vent: true });
+    // Brick boiler stack on engine house with collar band
+    smokestack(items, -0.32, 0.32, 0.048, 0.036, 13, 28, PAL.brickWarm, { ladder: false, rings: 1 });
+    // Mine shaft collar house at base of tower
+    box(items, -0.26, -0.22, 0.06, 0.06, 1.4, 7.5, '#5b6269', { corrugated: true, shadow: false });
+    // Full 4-leg X-braced steel lattice headframe tower
+    const apex = [-0.10, -0.08, 46];
+    const legs = [[-0.28, -0.26], [0.08, -0.26], [0.08, 0.10], [-0.28, 0.10]];
+    for (const [u, v] of legs) line(items, [u, v, 2], apex, '#3d444b', 1.55);
+    // Horizontal girts & diagonal X-bracing across 3 tiers
+    for (let t = 0; t < 3; t++) {
+      const k0 = t / 3.4, k1 = (t + 1) / 3.4;
+      const z0 = 2 + 44 * k0, z1 = 2 + 44 * k1;
+      for (let e = 0; e < 4; e++) {
+        const a = legs[e], b = legs[(e + 1) % 4];
+        const ax0 = a[0] + (apex[0] - a[0]) * k0, ay0 = a[1] + (apex[1] - a[1]) * k0;
+        const bx0 = b[0] + (apex[0] - b[0]) * k0, by0 = b[1] + (apex[1] - b[1]) * k0;
+        const ax1 = a[0] + (apex[0] - a[0]) * k1, ay1 = a[1] + (apex[1] - a[1]) * k1;
+        const bx1 = b[0] + (apex[0] - b[0]) * k1, by1 = b[1] + (apex[1] - b[1]) * k1;
+        line(items, [ax1, ay1, z1], [bx1, by1, z1], '#525c66', 0.75);
+        if (e === 1 || e === 2) {
+          line(items, [ax0, ay0, z0], [bx1, by1, z1], '#64707c', 0.5);
+          line(items, [bx0, by0, z0], [ax1, ay1, z1], '#64707c', 0.5);
+        }
+      }
     }
-    // sheave wheel (head pulley) and its frame
-    items.push({ d: discD(apex[0], apex[1], apex[2] + 3, 6), fill: PAL.steel, stroke: '#3f474e', w: 1 });
-    items.push({ d: discD(apex[0], apex[1], apex[2] + 3, 1.6), fill: '#3f474e' });
-    line(items, [apex[0] - 6 / HALF_W, apex[1], apex[2] + 3], [apex[0] + 6 / HALF_W, apex[1], apex[2] + 3], '#3f474e', 1);
-    // inclined skip track
-    line(items, [0.24, 0.34, 1], [-0.14, 0.23, 40], '#3f474e', 1.1);
-    line(items, [0.18, 0.3, 1], [-0.12, 0.2, 34], '#3f474e', 0.8);
+    // Crown gantry frame & dual-rim spoked sheave pulley wheel
+    box(items, apex[0] - 0.06, apex[1] - 0.05, apex[0] + 0.06, apex[1] + 0.05, apex[2] - 1, apex[2] + 1.5, '#525c66', { shadow: false, w: 0.45 });
+    items.push({ d: discD(apex[0], apex[1], apex[2] + 4, 6.2), fill: PAL.steel, stroke: '#2c333a', w: 0.85 });
+    items.push({ d: discD(apex[0], apex[1], apex[2] + 4, 4.2), fill: 'none', stroke: '#4b5563', w: 0.55 });
+    items.push({ d: discD(apex[0], apex[1], apex[2] + 4, 1.5), fill: '#2c333a' });
+    for (let s = 0; s < 4; s++) {
+      const th = (s / 4) * Math.PI;
+      const du = (5.6 * Math.cos(th)) / HALF_W, dz = 5.6 * Math.sin(th);
+      line(items, [apex[0] - du, apex[1], apex[2] + 4 - dz], [apex[0] + du, apex[1], apex[2] + 4 + dz], '#3f474e', 0.55);
+    }
+    // Hoist cables from winding house to sheave & inclined ore skip chute
+    line(items, [-0.18, 0.22, 16], [apex[0] - 0.04, apex[1], apex[2] + 5], '#2c333a', 0.7);
+    line(items, [0.30, 0.24, 1.5], [apex[0] + 0.04, apex[1] + 0.02, 34], '#3f474e', 1.2);
+    line(items, [0.24, 0.20, 1.5], [apex[0] + 0.01, apex[1], 29], '#525c66', 0.8);
   },
 
   heap(items, r, style) {
     const bulk = style === 'quarry' || style === 'building' ? PAL.stone : style === 'iron' ? PAL.iron : style === 'copper' ? PAL.copper : style === 'diamond' ? '#7f8f96' : PAL.coal;
     const bulkLight = style === 'quarry' || style === 'building' ? '#c2bcb0' : style === 'iron' ? PAL.ironLight : style === 'copper' ? PAL.copperLight : style === 'diamond' ? '#a8b6ba' : PAL.coalLight;
-    mound(items, r, -0.16, 0.08, 0.24, 9, bulk);
-    mound(items, r, 0.2, 0.18, 0.16, 6, bulkLight);
-    // inclined belt conveyor discharging onto the pile: truss legs, dark belt, pale belt surface,
-    // head pulley at the top so the silhouette reads as machinery rather than a post
-    const A = [-0.42, -0.34], B = [-0.06, 0.02];
-    for (const t of [0.22, 0.5, 0.78]) {
-      const u = A[0] + (B[0] - A[0]) * t, v = A[1] + (B[1] - A[1]) * t, z = 2 + 11 * t;
-      line(items, [u, v, 0], [u, v, z - 1.2], PAL.steelDark, 1.2);
-      line(items, [u - 0.04, v - 0.03, 0], [u, v, z - 1.2], PAL.steelDark, 0.7);
-      line(items, [u + 0.04, v + 0.03, 0], [u, v, z - 1.2], PAL.steelDark, 0.7);
-    }
-    line(items, [A[0], A[1], 2], [B[0], B[1], 13], '#3f474e', 3.6);
-    line(items, [A[0], A[1], 3.1], [B[0], B[1], 14.1], '#b9c0c6', 1.4);
-    items.push({ d: discD(B[0], B[1], 13, 3.1), fill: PAL.steel, stroke: '#3f474e', w: 0.8 });
-    items.push({ d: discD(B[0], B[1], 13, 1), fill: '#3f474e' });
+    // Low concrete retaining bunker curb behind piles
+    box(items, -0.44, -0.42, 0.34, -0.34, 0.1, 3.2, '#8b867d', { shadow: false, w: 0.45 });
+    mound(items, r, -0.14, 0.10, 0.25, 10, bulk);
+    mound(items, r, 0.20, 0.18, 0.17, 6.5, bulkLight);
+    // Truss belt conveyor discharging onto the main pile
+    conveyor(items, [-0.42, -0.32, 3.2], [-0.05, 0.04, 14], bulkLight);
   },
 
   shed(items, r, style) {
-    const wall = style === 'sawmill' ? '#a0794c' : style === 'printing' ? '#9a8fb0' : PAL.concreteDark;
-    box(items, -0.34, -0.3, 0.32, 0.3, 0, 13, wall);
-    windowGrid(items, -0.34, -0.3, 0.32, 0.3, 4, 11, 2, 1, r, { litChance: 0.3, dark: '#39434c' });
-    // loading door on the left face + small canopy
-    face(items, [-0.12, 0.301, 0, 0.16, 0.301, 0, 0.16, 0.301, 8, -0.12, 0.301, 8], shade(wall, 0.55), shade(wall, 0.36), 0.6);
-    face(items, [-0.16, 0.3, 8, 0.2, 0.3, 8, 0.2, 0.36, 9, -0.16, 0.36, 9], PAL.slate, shade(PAL.slate, 0.4));
-    gable(items, -0.4, -0.34, 0.38, 0.34, 13, 8, 'u', PAL.slate);
+    const wall = style === 'sawmill' ? '#a0794c' : style === 'printing' ? '#9589ab' : '#969188';
+    const roof = style === 'sawmill' ? '#6d3e2d' : PAL.slate;
+    slab(items, -0.40, -0.36, 0.38, 0.38, 1.1, '#9a958b');
+    // Main corrugated industrial workshop/warehouse
+    box(items, -0.36, -0.32, 0.34, 0.28, 1.1, 14, wall, { corrugated: true, plinth: true, shadow: false });
+    windowGrid(items, -0.36, -0.32, 0.34, 0.28, 5, 12.2, 2, 1, r, { litChance: 0.32, right: true, left: false });
+    // Roll-up loading bay on front-left wall with canopy & safety bollards
+    loadingBay(items, 'left', 0.28, -0.18, 0.16, 1.2, 10, { open: 0.4, canopy: true });
+    // Pitched standing-seam roof with ridge cap & gable vent
+    gable(items, -0.39, -0.35, 0.37, 0.31, 14, 7.5, 'u', roof, { vent: true });
+    // Rooftop exhaust turbine + stacked shipping crates on front apron
+    cyl(items, -0.16, -0.02, 0.04, 20.5, 24.5, '#6c757e', 0.035, { shadow: false });
+    box(items, 0.22, 0.29, 0.34, 0.38, 1.1, 4.4, '#c48f52', { shadow: false, w: 0.42 });
+    box(items, -0.34, 0.30, -0.24, 0.38, 1.1, 3.8, '#b57b42', { shadow: false, w: 0.42 });
   },
 
   chimney(items, r, style) {
-    box(items, -0.38, -0.34, 0.12, 0.16, 0, 15, style === 'paper' ? '#c2bcae' : PAL.brick);
-    windowGrid(items, -0.38, -0.34, 0.12, 0.16, 4, 13, 2, 1, r, { litChance: 0.2 });
-    // tapered brick stack with a pale band near the top (classic smoke height ~66px)
-    cyl(items, 0.04, 0.04, 0.17, 0.3, 64, PAL.brickWarm, 0.12);
-    cyl(items, 0.04, 0.04, 0.126, 59, 64, '#e8e4dc', 0.124);
-    cylBand(items, 0.04, 0.04, 0.13, 66, '#b9b2a6');
-    line(items, [0.2, 0.04, 0.5], [0.13, 0.04, 62], '#5c6670', 0.8);
+    const wall = style === 'paper' ? '#c4beb0' : PAL.brick;
+    slab(items, -0.42, -0.38, 0.34, 0.36, 1.2, '#8e8a80');
+    // Brick boiler house with pitched roof, clerestory vent & recessed industrial windows
+    box(items, -0.38, -0.34, 0.14, 0.18, 1.2, 16, wall, { courses: true, plinth: true, shadow: false });
+    windowGrid(items, -0.38, -0.34, 0.14, 0.18, 4.5, 14, 2, 1, r, { litChance: 0.28 });
+    gable(items, -0.40, -0.36, 0.16, 0.20, 16, 6, 'u', PAL.slate, { vent: true });
+    // Insulated steam pipe from boiler house into smokestack
+    line(items, [0.02, 0.04, 11], [0.10, 0.06, 11], '#64748b', 2.4);
+    // Tall tapered brick smokestack with octagonal plinth, collar bands & ladder (classic height ~66px)
+    smokestack(items, 0.06, 0.06, 0.165, 0.112, 1.2, 66, PAL.brickWarm, { bandColor: '#eae6de', rings: 3 });
   },
 
   hall(items, r, style) {
     if (style === 'bank') return PIECES.bankFront(items, r, style);
-    const wall = style === 'steel' ? '#6c757e' : style === 'paper' ? '#c9c3b5' : '#9b8c7a';
-    box(items, -0.4, -0.36, 0.36, 0.36, 0, 22, wall);
-    windowGrid(items, -0.4, -0.36, 0.36, 0.36, 3, 20, 4, 2, r, { litChance: 0.22 });
-    for (let i = 0; i < 3; i++) {
-      const u0 = -0.4 + i * 0.26;
-      gable(items, u0, -0.38, u0 + 0.24, 0.38, 22, 7, 'v', PAL.slate);
-    }
-    // tall sliding door
-    face(items, [0.36, -0.16, 0, 0.36, 0.16, 0, 0.36, 0.16, 14, 0.36, -0.16, 14], shade(wall, 0.6), shade(wall, 0.42), 0.6);
-    for (let z = 2; z < 14; z += 3) line(items, [0.36, -0.16, z], [0.36, 0.16, z], shade(wall, 0.45), 0.5);
+    const wall = style === 'steel' ? '#6b7580' : style === 'paper' ? '#c9c3b5' : style === 'printing' ? '#958aa8' : '#9c8f7d';
+    slab(items, -0.44, -0.40, 0.42, 0.40, 1.2, '#8d887e');
+    // Main industrial mill hall with corrugated walls & concrete plinth
+    box(items, -0.40, -0.36, 0.36, 0.32, 1.2, 22, wall, { corrugated: true, plinth: true, shadow: false });
+    windowGrid(items, -0.40, -0.36, 0.36, 0.32, 4.5, 20, 4, 2, r, { litChance: 0.24 });
+    // Pitched corrugated roof with full-length raised clerestory roof monitor
+    gable(items, -0.42, -0.38, 0.38, 0.34, 22, 8, 'u', PAL.slate, { vent: true });
+    roofMonitor(items, -0.32, -0.10, 0.28, 0.06, 28, 4.5, shade(wall, 1.05), PAL.slateLight);
+    // Tall corrugated freight door on right wall + concrete apron
+    loadingBay(items, 'right', 0.36, -0.14, 0.16, 1.2, 14, { open: 0.25, canopy: true });
+    // Side transformer/duct annex on front-left corner
+    box(items, -0.36, 0.32, -0.14, 0.40, 1.2, 7.5, '#7c858e', { shadow: false, w: 0.45 });
   },
 
   cooling(items, r, style) {
-    // hyperbolic cooling tower: wide base, pinched waist, flared rim
-    cyl(items, 0, 0.02, 0.42, 0.5, 24, '#cfcbc3', 0.3);
-    cyl(items, 0, 0.02, 0.3, 24, 42, '#cfcbc3', 0.34);
-    cylBand(items, 0, 0.02, 0.34, 43, '#e4e0d8');
-    line(items, [-0.34, 0.02, 0.6], [-0.25, 0.02, 22], '#8f8a7f', 0.8);
-    // base ring wall + feed pipe
-    items.push({ d: uvEllipseD(0, 0.02, 1.2, 0.42), fill: '#b8b4aa', stroke: '#8f8a7f', w: 0.7 });
-    line(items, [0.3, -0.3, 1], [0.12, 0.02, 1], PAL.steelDark, 1.4);
+    // Contact shadow + circular water catchment basin wall
+    cylShadow(items, 0, 0.02, 0.43, 0.08);
+    cyl(items, 0, 0.02, 0.43, 0.2, 3.2, '#a9a59c', 0.42, { shadow: false, w: 0.5 });
+    // Diagonal concrete V-columns around air-intake base
+    for (let i = 0; i < 6; i++) {
+      const a0 = (-35 + i * 32) * Math.PI / 180;
+      const a1 = (-20 + i * 32) * Math.PI / 180;
+      line(items, [0.41 * Math.cos(a0), 0.02 + 0.41 * Math.sin(a0), 3.0], [0.38 * Math.cos(a1), 0.02 + 0.38 * Math.sin(a1), 7.5], '#6b6760', 1.1);
+    }
+    // Hyperbolic concrete shell: lower taper + pinched waist + flared upper crown
+    cyl(items, 0, 0.02, 0.39, 6.0, 25, '#cfcbc3', 0.28, { shadow: false, rings: 2, w: 0.5 });
+    cyl(items, 0, 0.02, 0.28, 25, 43, '#cfcbc3', 0.33, { shadow: false, rings: 1, w: 0.5 });
+    // Stiffening rim collar & dark shadowed inner throat
+    cylBand(items, 0, 0.02, 0.34, 43.2, '#e4e0d8', 0.55);
+    items.push({ d: uvEllipseD(0, 0.02, 43.3, 0.27), fill: '#4e5256', stroke: '#8f8a7f', w: 0.45 });
+    // Vertical concrete formwork ribs & exterior maintenance ladder
+    for (const ang of [-15, 35, 95]) {
+      const t = ang * Math.PI / 180;
+      line(items, [0.38 * Math.cos(t), 0.02 + 0.38 * Math.sin(t), 7], [0.28 * Math.cos(t), 0.02 + 0.28 * Math.sin(t), 25], '#9c988e', 0.42);
+      line(items, [0.28 * Math.cos(t), 0.02 + 0.28 * Math.sin(t), 25], [0.33 * Math.cos(t), 0.02 + 0.33 * Math.sin(t), 42.5], '#9c988e', 0.42);
+    }
+    // Insulated steam feed pipe manifold
+    line(items, [0.42, -0.26, 2.2], [0.28, 0.02, 2.2], PAL.steelDark, 2.2);
+    line(items, [0.42, -0.26, 2.2], [0.42, -0.26, 0.2], PAL.steelDark, 1.8);
   },
 
   coalyard(items, r, style) {
-    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#6b665d', '#565149', 0.6);
-    mound(items, r, -0.14, 0.12, 0.26, 8, PAL.coal);
-    mound(items, r, 0.22, -0.06, 0.18, 10, PAL.coalLight);
-    // belt conveyor
-    line(items, [-0.42, -0.34, 2], [0.3, 0.26, 14], PAL.steelDark, 2.4);
-    line(items, [-0.42, -0.34, 2], [0.3, 0.26, 14], '#aab2b8', 0.9);
-    line(items, [0.3, 0.26, 14], [0.3, 0.26, 4], PAL.steelDark, 1.2);
+    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#6b665d', '#524e47', 0.5);
+    // Retaining bunker walls along back edges
+    box(items, -0.45, -0.45, 0.44, -0.39, 0.1, 3.5, '#8c887e', { shadow: false, w: 0.45 });
+    mound(items, r, -0.14, 0.14, 0.25, 9, PAL.coal);
+    mound(items, r, 0.22, -0.06, 0.18, 10.5, PAL.coalLight);
+    // Steel truss coal conveyor + transfer hopper
+    conveyor(items, [-0.42, -0.32, 3.0], [0.26, 0.24, 15], '#4b4d50');
+    box(items, 0.20, 0.18, 0.34, 0.32, 6, 13, '#5c646d', { shadow: false, w: 0.45 });
+    for (const [su, sv] of [[0.21, 0.19], [0.33, 0.19], [0.21, 0.31], [0.33, 0.31]]) line(items, [su, sv, 0.1], [su, sv, 6], '#3f474e', 0.9);
   },
 
   trees(items, r) {
     const pts = [];
-    for (let i = 0; i < 7; i++) pts.push([(r() - 0.5) * 0.8, (r() - 0.5) * 0.8, 0.65 + r() * 0.5, r() < 0.5]);
+    for (let i = 0; i < 7; i++) pts.push([(r() - 0.5) * 0.78, (r() - 0.5) * 0.78, 0.65 + r() * 0.5, r() < 0.5]);
     pts.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
     for (const [u, v, s, conifer] of pts) treeSvg(items, r, u, v, s, conifer);
   },
 
   logs(items, r) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f8266', '#756a52', 0.6);
-    logBeam(items, -0.1, -0.18, 0.62, 0.055, 1, 'u');
-    logBeam(items, -0.06, -0.03, 0.62, 0.055, 1, 'u');
-    logBeam(items, 0.02, 0.13, 0.66, 0.06, 1, 'u');
-    logBeam(items, -0.14, -0.11, 0.6, 0.05, 8, 'u');
-    logBeam(items, -0.08, 0.06, 0.64, 0.055, 8, 'u');
-    logBeam(items, 0.16, 0.3, 0.5, 0.05, 1, 'v');
+    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f8266', '#6e644d', 0.5);
+    // Concrete timber sleepers beneath log deck
+    for (const u of [-0.30, 0.14]) box(items, u, -0.30, u + 0.05, 0.22, 0.1, 1.0, '#9a9488', { shadow: false, w: 0.4 });
+    logBeam(items, -0.1, -0.18, 0.62, 0.055, 1.0, 'u');
+    logBeam(items, -0.06, -0.03, 0.62, 0.055, 1.0, 'u');
+    logBeam(items, 0.02, 0.13, 0.66, 0.06, 1.0, 'u');
+    logBeam(items, -0.14, -0.11, 0.6, 0.05, 8.2, 'u');
+    logBeam(items, -0.08, 0.06, 0.64, 0.055, 8.2, 'u');
+    logBeam(items, 0.16, 0.3, 0.5, 0.05, 1.0, 'v');
   },
 
   sawhall(items, r) {
-    box(items, -0.4, -0.32, 0.34, 0.32, 0, 17, '#a0794c');
-    windowGrid(items, -0.4, -0.32, 0.34, 0.32, 3, 15, 3, 1, r, { litChance: 0.35, dark: '#3a2a1a', darkR: '#4a3620' });
-    gable(items, -0.44, -0.36, 0.38, 0.36, 17, 9, 'u', '#6e3b2a');
-    // circular saw blade on the front face
-    const bc = PAL.steel;
-    items.push({ d: discD(0.08, 0.321, 8.5, 7), fill: bc, stroke: '#3f474e', w: 0.9 });
-    items.push({ d: discD(0.08, 0.321, 8.5, 1.4), fill: '#3f474e' });
-    for (let i = 0; i < 6; i++) {
-      const t = (i / 6) * Math.PI * 2;
-      line(items, [0.08, 0.321, 8.5], [0.08 + (7 * Math.cos(t)) / HALF_W, 0.321, 8.5 + 7 * Math.sin(t)], '#5b636a', 0.5);
+    slab(items, -0.44, -0.38, 0.40, 0.38, 1.2, '#9a8e7a');
+    // Timber-clad main sawmill hall with corrugated pitched roof
+    box(items, -0.40, -0.32, 0.28, 0.30, 1.2, 17, '#a0784a', { corrugated: true, plinth: true, shadow: false });
+    windowGrid(items, -0.40, -0.32, 0.28, 0.30, 4.5, 15, 3, 1, r, { litChance: 0.36, dark: '#362719', darkR: '#473421' });
+    gable(items, -0.44, -0.36, 0.32, 0.34, 17, 9, 'u', '#6e3b2a', { vent: true });
+    // Iconic toothed circular saw blade emblem on front wall
+    items.push({ d: discD(0.02, 0.302, 8.8, 6.8), fill: '#c8d0d8', stroke: '#3a424a', w: 0.75 });
+    items.push({ d: discD(0.02, 0.302, 8.8, 1.6), fill: '#3a424a' });
+    for (let i = 0; i < 8; i++) {
+      const t = (i / 8) * Math.PI * 2;
+      line(items, [0.02, 0.302, 8.8], [0.02 + (6.6 * Math.cos(t)) / HALF_W, 0.302, 8.8 + 6.6 * Math.sin(t)], '#5b636a', 0.45);
     }
-    // sawdust stack + little chimney
-    cyl(items, 0.22, -0.2, 0.06, 17, 32, '#555', 0.05);
-    mound(items, r, 0.24, 0.22, 0.12, 4, '#cdae72');
+    // Cyclone sawdust collector tower + exhaust duct + golden sawdust pile
+    cyl(items, 0.32, -0.18, 0.07, 10, 26, '#7e8892', 0.065, { shadow: false });
+    cyl(items, 0.32, -0.18, 0.065, 26, 30, '#8e98a2', 0.025, { shadow: false });
+    line(items, [0.22, -0.18, 16], [0.32, -0.18, 22], '#525c66', 1.6);
+    for (const [su, sv] of [[0.27, -0.23], [0.37, -0.23], [0.27, -0.13], [0.37, -0.13]]) line(items, [su, sv, 1.2], [su, sv, 10], '#475569', 0.8);
+    mound(items, r, 0.28, 0.24, 0.13, 4.5, '#d4b370');
   },
 
   planks(items, r) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f8266', '#756a52', 0.6);
+    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f8266', '#6e644d', 0.5);
     for (let s = 0; s < 2; s++) {
       const u0 = -0.34 + s * 0.36;
+      contactShadow(items, u0, -0.22, u0 + 0.28, 0.20, 0.12, -0.03, 0.03);
       for (let k = 0; k < 4; k++) {
-        box(items, u0, -0.22, u0 + 0.28, 0.2, k * 2.2, k * 2.2 + 2.1, k % 2 ? PAL.wood : shade(PAL.wood, 0.9));
+        box(items, u0, -0.22, u0 + 0.28, 0.2, 0.2 + k * 2.2, 0.2 + k * 2.2 + 2.0, k % 2 ? PAL.wood : shade(PAL.wood, 0.88), { shadow: false, w: 0.42 });
       }
+      // Steel strapping bands around lumber bundle
+      line(items, [u0 + 0.07, 0.202, 0.2], [u0 + 0.07, 0.202, 9.0], '#3f474e', 0.55);
+      line(items, [u0 + 0.21, 0.202, 0.2], [u0 + 0.21, 0.202, 9.0], '#3f474e', 0.55);
     }
-    // a few boards leaning on the stack
-    for (let i = 0; i < 3; i++) line(items, [-0.38 + i * 0.06, 0.3, 0], [-0.3 + i * 0.06, 0.18, 12], shade(PAL.wood, 1.05), 2.2);
+    // Leaning boards + small yellow yard gantry frame
+    for (let i = 0; i < 3; i++) line(items, [-0.38 + i * 0.06, 0.3, 0.1], [-0.3 + i * 0.06, 0.18, 12], shade(PAL.wood, 1.06), 2.0);
+    gantryCrane(items, -0.38, 0.36, -0.28, 0.24, 16, '#c27824');
   },
 
   pump(items, r, style) {
-    face(items, [-0.4, -0.4, 0.1, 0.4, -0.4, 0.1, 0.4, 0.4, 0.1, -0.4, 0.4, 0.1], '#7d7466', '#665e52', 0.6);
+    face(items, [-0.42, -0.42, 0.1, 0.42, -0.42, 0.1, 0.42, 0.42, 0.1, -0.42, 0.42, 0.1], '#7d7466', '#61594e', 0.5);
     const tilt = (r() - 0.5) * 5;
-    // concrete pad + A-frame
-    box(items, -0.32, -0.18, 0.32, 0.16, 0.1, 2, PAL.concrete);
-    line(items, [-0.14, 0.12, 2], [0, 0.02, 21], '#3f474e', 2.2);
-    line(items, [0.14, 0.12, 2], [0, 0.02, 21], '#3f474e', 2.2);
-    line(items, [0, -0.12, 2], [0, 0.02, 21], '#4c545c', 1.4);
-    // walking beam
-    line(items, [-0.2, 0.02, 21 - tilt], [0.2, 0.02, 21 + tilt], '#d97706', 3.2);
-    line(items, [-0.2, 0.02, 21 - tilt], [-0.2, 0.02, 21 - tilt + 7], '#d97706', 3);
-    line(items, [-0.2, 0.02, 21 - tilt + 7], [-0.26, 0.02, 21 - tilt + 4], '#b45309', 2.2);
-    // counterweight crank
-    items.push({ d: discD(0.2, 0.02, 21 + tilt, 4.4), fill: '#4b5563', stroke: '#26303a', w: 0.8 });
-    line(items, [0.2, 0.02, 21 + tilt], [0.2, 0.02, 12], '#26303a', 1.2);
-    // well-head pipe manifold
-    line(items, [-0.3, 0.26, 1], [0.3, 0.26, 1], PAL.steelDark, 2);
-    line(items, [0.3, 0.26, 1], [0.3, 0.38, 1], PAL.steelDark, 2);
-    items.push({ d: uvEllipseD(0.3, 0.38, 1, 0.04), fill: '#4c545c' });
+    slab(items, -0.34, -0.20, 0.34, 0.18, 1.8, PAL.concrete);
+    // Motor housing on right side of pad
+    box(items, 0.12, -0.10, 0.28, 0.10, 1.8, 7.5, '#525c66', { shadow: false, w: 0.45 });
+    // Braced steel Samson post (A-frame)
+    line(items, [-0.14, 0.12, 1.8], [0, 0.02, 22], '#373f47', 2.0);
+    line(items, [0.14, 0.12, 1.8], [0, 0.02, 22], '#373f47', 2.0);
+    line(items, [0, -0.14, 1.8], [0, 0.02, 22], '#4b5563', 1.4);
+    line(items, [-0.07, 0.07, 12], [0.07, 0.07, 12], '#525c66', 0.9);
+    // Walking beam + arched horsehead
+    line(items, [-0.22, 0.02, 22 - tilt], [0.22, 0.02, 22 + tilt], '#d97706', 3.0);
+    line(items, [-0.22, 0.02, 22 - tilt - 1.5], [-0.22, 0.02, 22 - tilt + 7.5], '#d97706', 3.2);
+    line(items, [-0.22, 0.02, 22 - tilt + 7.5], [-0.28, 0.02, 22 - tilt + 3.5], '#b45309', 2.2);
+    // Bridle cable down to wellhead stuffing box
+    line(items, [-0.26, 0.02, 22 - tilt + 3.5], [-0.26, 0.02, 1.8], '#2c333a', 0.7);
+    // Counterweight crank & pitman arm
+    items.push({ d: discD(0.22, 0.02, 11, 4.5), fill: '#4b5563', stroke: '#1f2937', w: 0.75 });
+    line(items, [0.22, 0.02, 22 + tilt], [0.22, 0.02, 11], '#26303a', 1.2);
+    // Well-head flowline manifold & red shutoff valve
+    line(items, [-0.30, 0.26, 1.4], [0.32, 0.26, 1.4], PAL.steelDark, 2.0);
+    line(items, [0.32, 0.26, 1.4], [0.32, 0.38, 1.4], PAL.steelDark, 2.0);
+    items.push({ d: discD(0.18, 0.26, 4.0, 2.2), fill: '#dc2626', stroke: '#7f1d1d', w: 0.55 });
+    line(items, [0.18, 0.26, 1.4], [0.18, 0.26, 4.0], '#475569', 0.8);
   },
 
   tank(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#a49c8c', '#8a8274', 0.6);
-    tank(items, -0.1, 0.02, 0.29, 17, '#d6d3cc');
-    tank(items, 0.28, 0.24, 0.11, 9, '#c9c5bd');
-    line(items, [-0.1, 0.02, 1], [0.28, 0.24, 1], PAL.steelDark, 1.4);
+    // Concrete containment bund wall
+    slab(items, -0.45, -0.45, 0.45, 0.45, 1.6, '#9c968a');
+    face(items, [-0.41, -0.41, 1.65, 0.41, -0.41, 1.65, 0.41, 0.41, 1.65, -0.41, 0.41, 1.65], '#8a847a', '#6b665d', 0.45);
+    tank(items, -0.10, 0.02, 0.28, 18, '#dcd9d2', { stripe: '#b45309', rings: 2 });
+    tank(items, 0.27, 0.24, 0.11, 10, '#cecac2', { rings: 1 });
+    line(items, [-0.10, 0.02, 2.4], [0.27, 0.24, 2.4], PAL.steelDark, 1.6);
+    line(items, [0.27, 0.24, 2.4], [0.42, 0.24, 2.4], PAL.steelDark, 1.4);
+    // Pipe flange collars (#334155)
+    for (const [fu, fv] of [[0.09, 0.13], [0.34, 0.24]]) {
+      line(items, [fu, fv - 0.02, 1.9], [fu, fv + 0.02, 2.9], '#334155', 1.4);
+    }
   },
 
   tanks(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#a49c8c', '#8a8274', 0.6);
-    tank(items, -0.2, -0.18, 0.19, 14, '#e2dfd8');
-    tank(items, 0.16, -0.12, 0.17, 12, '#d6d2ca');
-    tank(items, -0.12, 0.2, 0.16, 12, '#d6d2ca');
-    tank(items, 0.2, 0.22, 0.14, 16, '#ccc8bf');
-    line(items, [-0.2, -0.18, 1], [-0.12, 0.2, 1], PAL.steelDark, 1);
-    line(items, [0.16, -0.12, 1], [0.2, 0.22, 1], PAL.steelDark, 1);
+    slab(items, -0.45, -0.45, 0.45, 0.45, 1.4, '#9c968a');
+    face(items, [-0.41, -0.41, 1.45, 0.41, -0.41, 1.45, 0.41, 0.41, 1.45, -0.41, 0.41, 1.45], '#8a847a', '#6b665d', 0.45);
+    tank(items, -0.20, -0.18, 0.18, 15, '#e4e1da', { stripe: '#c2410c', rings: 2 });
+    tank(items, 0.16, -0.14, 0.16, 13, '#d8d4cc', { rings: 1 });
+    tank(items, -0.12, 0.20, 0.15, 13, '#d8d4cc', { rings: 1 });
+    tank(items, 0.20, 0.22, 0.135, 17, '#cfcbc2', { stripe: '#2563eb', rings: 2 });
+    // Overhead pipe bridge & ground manifold with pipe flange collars (#334155)
+    line(items, [-0.20, -0.18, 14], [0.16, -0.14, 12.5], '#64748b', 1.2);
+    line(items, [-0.20, -0.18, 2.2], [-0.12, 0.20, 2.2], PAL.steelDark, 1.2);
+    line(items, [0.16, -0.14, 2.2], [0.20, 0.22, 2.2], PAL.steelDark, 1.2);
+    for (const [fu, fv, fz] of [[-0.02, -0.16, 13.2], [-0.16, 0.01, 2.2], [0.18, 0.04, 2.2]]) {
+      line(items, [fu - 0.015, fv, fz - 0.5], [fu + 0.015, fv, fz + 0.5], '#334155', 1.35);
+    }
   },
 
   column(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f918c', '#777a75', 0.6);
-    box(items, -0.4, -0.4, 0.4, 0.4, 0, 3, '#7c7c76');
-    // main distillation column with rings and platforms
-    cyl(items, -0.13, -0.06, 0.11, 3, 54, '#b8bcc2', 0.1);
-    for (let z = 10; z < 52; z += 10) {
-      cylBand(items, -0.13, -0.06, 0.112, z, '#9aa0a6');
-      line(items, [-0.24, -0.06, z + 0.4], [-0.02, -0.06, z + 0.4], '#6c757e', 0.8);
+    slab(items, -0.44, -0.44, 0.44, 0.44, 2.4, '#80827d');
+    // Main catalytic cracking / distillation column with multi-level catwalk platforms
+    cyl(items, -0.14, -0.08, 0.115, 2.4, 55, '#bec3c9', 0.098, { rings: 4, shadow: false });
+    // Rust/oil-drip weathering streaks on column shell
+    line(items, [-0.04, -0.04, 52], [-0.03, -0.04, 28], 'rgba(92, 53, 28, 0.28)', 0.75);
+    line(items, [-0.14, 0.03, 46], [-0.14, 0.03, 18], 'rgba(92, 53, 28, 0.28)', 0.75);
+    domeCap(items, -0.14, -0.08, 0.098, 55, 4, '#cfd4da');
+    for (let z = 12; z <= 48; z += 12) {
+      cylBand(items, -0.14, -0.08, 0.135, z, '#8c949c', 0.48);
+      line(items, [-0.27, -0.08, z + 2.4], [-0.01, -0.08, z + 2.4], '#525c66', 0.65);
+      line(items, [-0.27, -0.08, z], [-0.27, -0.08, z + 2.4], '#525c66', 0.6);
+      line(items, [-0.01, -0.08, z], [-0.01, -0.08, z + 2.4], '#525c66', 0.6);
     }
-    // second smaller column + condenser drum
-    cyl(items, 0.18, 0.1, 0.085, 3, 42, '#a8adb4', 0.075);
-    cylBand(items, 0.18, 0.1, 0.086, 30, '#9aa0a6');
-    box(items, 0.16, -0.24, 0.32, -0.08, 3, 9, '#9aa3ad');
-    // pipework
-    line(items, [-0.13, -0.06, 3], [-0.13, -0.06, 1], PAL.steelDark, 1.6);
-    line(items, [-0.13, -0.06, 3], [0.18, 0.1, 3], PAL.steelDark, 1.4);
-    line(items, [0.18, 0.1, 42], [0.18, 0.1, 3], PAL.steelDark, 1);
+    // Caged vertical access ladder up main column
+    line(items, [-0.26, -0.08, 3], [-0.24, -0.08, 55], '#4b5563', 0.7);
+    for (let z = 6; z <= 52; z += 3.5) {
+      line(items, [-0.27, -0.10, z], [-0.23, -0.06, z], '#64748b', 0.45);
+    }
+    // Secondary fractionator column + overhead vapor line
+    cyl(items, 0.18, 0.08, 0.085, 2.4, 42, '#aeb4bc', 0.075, { rings: 3, shadow: false });
+    domeCap(items, 0.18, 0.08, 0.075, 42, 3, '#bec4cc');
+    cylBand(items, 0.18, 0.08, 0.10, 28, '#8c949c', 0.45);
+    line(items, [-0.14, -0.08, 44], [0.18, 0.08, 42], '#4b5563', 1.6);
+    // Pipe flange collars (#334155)
+    line(items, [0.02, 0.0, 42.2], [0.02, 0.0, 43.8], '#334155', 1.4);
+    // Horizontal shell-and-tube condenser drum + elevated steel pipe rack
+    box(items, 0.14, -0.26, 0.34, -0.10, 2.4, 9.5, '#959fa8', { corrugated: true, shadow: false, w: 0.48 });
+    for (const pu of [-0.36, -0.12, 0.14]) line(items, [pu, 0.30, 2.4], [pu, 0.30, 10], '#475569', 1.0);
+    line(items, [-0.38, 0.30, 9.8], [0.28, 0.30, 9.8], '#cbd5e1', 1.5);
+    line(items, [-0.38, 0.30, 8.2], [0.28, 0.30, 8.2], '#eab308', 1.2);
+    for (const fu of [-0.24, 0.02, 0.22]) {
+      line(items, [fu, 0.30, 7.6], [fu, 0.30, 10.4], '#334155', 1.3);
+    }
   },
 
   flare(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f918c', '#777a75', 0.6);
-    box(items, -0.34, -0.26, -0.02, 0.04, 0, 9, '#7a7f86');
-    gable(items, -0.36, -0.28, 0, 0.06, 9, 4, 'u', PAL.slate);
-    // flare stack with tripod braces and a static flame at the classic smoke height (~50px)
-    cyl(items, 0.06, 0.06, 0.035, 0, 47, '#5b6168', 0.028);
-    for (const [u, v] of [[-0.12, 0.12], [0.24, 0.12], [0.06, 0.24]]) line(items, [u, v, 1], [0.06, 0.06, 34], '#4c545c', 0.9);
-    items.push({ d: uEllipseD(0.06, 0.06, 50, 2.6 / HALF_W, 5.4), fill: PAL.flame, stroke: '#c2410c', w: 0.6 });
-    items.push({ d: uEllipseD(0.06, 0.06, 49, 1.2 / HALF_W, 2.6), fill: PAL.flameLight });
+    slab(items, -0.44, -0.44, 0.44, 0.44, 1.2, '#8a8d88');
+    // Knockout drum & control shed
+    box(items, -0.36, -0.28, -0.04, 0.06, 1.2, 10, '#7c828a', { corrugated: true, shadow: false });
+    gable(items, -0.38, -0.30, -0.02, 0.08, 10, 4.5, 'u', PAL.slate);
+    // Horizontal gas separator drum
+    cyl(items, -0.22, 0.24, 0.065, 1.2, 8.5, '#a8b0b8', 0.065, { shadow: false });
+    line(items, [-0.16, 0.24, 5], [0.06, 0.06, 5], '#4b5563', 1.6);
+    // Tall steel flare derrick with tripod lattice braces & wind-shield tip (~50px flame)
+    cyl(items, 0.06, 0.06, 0.038, 1.2, 47, '#525960', 0.028, { shadow: false });
+    cylBand(items, 0.06, 0.06, 0.044, 46, '#94a3b8', 0.45);
+    const legs = [[-0.14, 0.14], [0.26, 0.14], [0.06, 0.26]];
+    for (const [u, v] of legs) {
+      line(items, [u, v, 1.2], [0.06, 0.06, 36], '#475569', 0.9);
+      line(items, [(u + 0.06) / 2, (v + 0.06) / 2, 18], [0.06, 0.06, 18], '#64748b', 0.55);
+    }
+    // Layered flare flame
+    items.push({ d: uEllipseD(0.06, 0.06, 50.5, 2.8 / HALF_W, 5.6), fill: PAL.flame, stroke: '#c2410c', w: 0.5 });
+    items.push({ d: uEllipseD(0.06, 0.06, 49.5, 1.3 / HALF_W, 2.8), fill: PAL.flameLight });
   },
 
   oreheap(items, r, style) {
-    const dark = style === 'copper' ? PAL.copper : style === 'diamond' ? '#7f8f96' : PAL.iron;
+    const dark = style === 'copper' ? PAL.copper : style === 'diamond' ? '#7a8a92' : PAL.iron;
     const light = style === 'copper' ? PAL.copperLight : style === 'diamond' ? '#b9c6c9' : PAL.ironLight;
-    mound(items, r, -0.12, 0.06, 0.26, 11, dark);
-    mound(items, r, 0.24, 0.2, 0.16, 7, light);
+    box(items, -0.44, -0.42, 0.34, -0.34, 0.1, 3.0, '#847e75', { shadow: false, w: 0.45 });
+    mound(items, r, -0.12, 0.08, 0.26, 11.5, dark);
+    mound(items, r, 0.24, 0.20, 0.16, 7.2, light);
     for (let i = 0; i < 3; i++) {
-      const [u, v] = [-0.32 + r() * 0.6, -0.32 + r() * 0.6];
-      items.push({ d: uvEllipseD(u, v, 1.4, 0.035, 0.03), fill: light, stroke: shade(dark, 0.6), w: 0.5 });
+      const [u, v] = [-0.30 + r() * 0.58, -0.26 + r() * 0.56];
+      items.push({ d: uvEllipseD(u, v, 1.2, 0.036, 0.028), fill: light, stroke: shade(dark, 0.55), w: 0.45 });
     }
-    line(items, [-0.34, -0.3, 2], [0.18, 0.02, 11], PAL.steelDark, 1.8);
+    conveyor(items, [-0.38, -0.32, 3.0], [0.16, 0.04, 13], light);
   },
 
   yard(items, r, style) {
-    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#7f7d76', '#6a6862', 0.6);
+    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#787771', '#5f5e58', 0.5);
+    // Yellow safety lane markings
+    line(items, [-0.42, 0.14, 0.15], [0.42, 0.14, 0.15], '#eab308', 0.65);
+    // Corrugated intermodal shipping containers
     const cols = ['#b45309', '#1d4ed8', '#15803d', '#b91c1c', '#b08d4a'];
-    for (let i = 0; i < 5; i++) {
-      const u = -0.34 + (i % 3) * 0.24, v = -0.28 + Math.floor(i / 3) * 0.28;
-      box(items, u, v, u + 0.16, v + 0.16, 0.1, 6 + (i % 3) * 2, cols[i]);
+    for (let i = 0; i < 4; i++) {
+      const u = -0.36 + (i % 2) * 0.36, v = -0.32 + Math.floor(i / 2) * 0.24;
+      box(items, u, v, u + 0.28, v + 0.15, 0.15, 6.2 + (i % 2) * 2.0, cols[i], { corrugated: true, ribStep: 0.055, w: 0.45 });
     }
-    // stacked pipes
-    for (let i = 0; i < 3; i++) logBeam(items, 0.08, 0.3 - i * 0.06, 0.4, 0.03, 1 + i * 1.2, 'u', '#8d97a0');
+    // Overhead yellow gantry crane spanning container yard
+    gantryCrane(items, -0.38, 0.34, -0.34, 0.08, 16.5, '#d97706');
+    // Stacked steel pipes in front-right
+    for (let i = 0; i < 3; i++) logBeam(items, 0.08, 0.34 - i * 0.055, 0.42, 0.028, 0.6 + i * 1.1, 'u', '#8d97a0');
   },
 
   blast(items, r, style) {
-    box(items, -0.4, -0.4, 0.4, 0.4, 0, 6, '#54595e');
-    // furnace body + tapered stack
-    cyl(items, -0.04, 0.06, 0.24, 6, 40, '#6b5b52', 0.17);
-    cyl(items, -0.04, 0.06, 0.16, 40, 57, '#4c4f52', 0.09);
-    cylBand(items, -0.04, 0.06, 0.1, 58, '#8f8a7f');
-    // hot blast stoves
-    cyl(items, 0.26, -0.2, 0.1, 6, 34, '#8a857c', 0.085);
-    cyl(items, 0.24, 0.28, 0.085, 6, 28, '#8a857c', 0.075);
-    items.push({ d: uvEllipseD(0.26, -0.2, 35, 0.085), fill: '#9b968d', stroke: '#5b5750', w: 0.6 });
-    // stove tops feeding the furnace
-    line(items, [0.26, -0.2, 34], [-0.04, 0.06, 34], '#4c545c', 2);
-    line(items, [0.24, 0.28, 28], [0.26, -0.2, 28], '#4c545c', 1.6);
-    // glowing tap hole + slag notch
-    face(items, [-0.13, 0.301, 9, 0.02, 0.301, 9, 0.02, 0.301, 13, -0.13, 0.301, 13], PAL.flame, '#b45309', 0.6);
-    face(items, [0.14, 0.301, 6, 0.25, 0.301, 6, 0.25, 0.301, 8, 0.14, 0.301, 8], '#fde68a');
-    // charging bridge
-    line(items, [-0.4, -0.3, 46], [-0.06, 0.04, 46], '#4c545c', 1.6);
+    slab(items, -0.44, -0.44, 0.44, 0.44, 2.0, '#6c6f73');
+    // Cast-house base plinth with slag runner
+    box(items, -0.40, -0.38, 0.38, 0.36, 2.0, 7.5, '#54595e', { corrugated: true, shadow: false });
+    // Central blast furnace shaft + tapered top stack + bleeder valves
+    cyl(items, -0.06, 0.04, 0.23, 7.5, 39, '#6b5b52', 0.165, { rings: 3, shadow: false });
+    cylBand(items, -0.06, 0.04, 0.245, 16, '#8f8a7f', 0.5); // bustle pipe ring
+    cyl(items, -0.06, 0.04, 0.155, 39, 57, '#4c4f52', 0.09, { rings: 2, shadow: false });
+    cylBand(items, -0.06, 0.04, 0.11, 57.5, '#9a958b', 0.5);
+    line(items, [-0.10, 0.04, 57.5], [-0.10, 0.04, 63], '#475569', 1.0);
+    line(items, [-0.02, 0.04, 57.5], [-0.02, 0.04, 63], '#475569', 1.0);
+    // Twin Cowper hot-blast stoves with dome caps
+    cyl(items, 0.26, -0.20, 0.095, 7.5, 34, '#8a857c', 0.088, { rings: 2, shadow: false });
+    domeCap(items, 0.26, -0.20, 0.088, 34, 3.5, '#9b968d');
+    cyl(items, 0.24, 0.24, 0.082, 7.5, 29, '#827d75', 0.076, { rings: 2, shadow: false });
+    domeCap(items, 0.24, 0.24, 0.076, 29, 3.0, '#949087');
+    // Hot-blast main & downcomer pipes
+    line(items, [0.26, -0.20, 34], [-0.06, 0.04, 34], '#3f474e', 2.2);
+    line(items, [0.24, 0.24, 28], [0.26, -0.20, 28], '#3f474e', 1.6);
+    // Glowing molten iron tap hole + slag trough
+    face(items, [-0.16, 0.362, 2.5, 0.04, 0.362, 2.5, 0.04, 0.362, 6.8, -0.16, 0.362, 6.8], '#ef4444', '#991b1b', 0.5);
+    face(items, [-0.12, 0.363, 3.2, 0.0, 0.363, 3.2, 0.0, 0.363, 5.8, -0.12, 0.363, 5.8], '#fde68a');
+    face(items, [-0.18, 0.37, 2.1, 0.08, 0.37, 2.1, 0.14, 0.44, 2.1, -0.10, 0.44, 2.1], PAL.flame, '#b45309', 0.45);
+    // Inclined charging skip bridge
+    line(items, [-0.42, -0.34, 18], [-0.08, 0.02, 47], '#475569', 2.2);
+    line(items, [-0.42, -0.34, 20], [-0.08, 0.02, 49], '#64748b', 0.8);
   },
 
   pit(items, r, style) {
-    // open-cast quarry: raised rocky rim, three concentric terraces stepping down to a dark floor.
-    // Each level draws its top diamond, then the far (+camera-facing) inner walls of the next drop.
     const rim = '#b4aea2';
     const levels = [
       { b: 0.46, z: 0, col: rim },
@@ -700,184 +1167,201 @@ const PIECES = {
       { b: 0.22, z: -7, col: '#8c867a' },
       { b: 0.1, z: -10.5, col: '#615c53' },
     ];
-    const top = (b, z, col, stroke) => face(items, [-b, -b, z, b, -b, z, b, b, z, -b, b, z], col, stroke || shade(col, 0.66), 0.7);
-    // outer face of the raised rim so the plateau reads as a cut, not a painted plate
-    face(items, [-0.46, 0.46, 0, 0.46, 0.46, 0, 0.46, 0.46, 4.5, -0.46, 0.46, 4.5], shade(rim, 0.74), shade(rim, 0.5), 0.6);
-    face(items, [0.46, -0.46, 0, 0.46, 0.46, 0, 0.46, 0.46, 4.5, 0.46, -0.46, 4.5], shade(rim, 0.86), shade(rim, 0.55), 0.6);
+    const top = (b, z, col, stroke) => face(items, [-b, -b, z, b, -b, z, b, b, z, -b, b, z], col, stroke || shade(col, 0.62), 0.5);
+    face(items, [-0.46, 0.46, 0, 0.46, 0.46, 0, 0.46, 0.46, 4.5, -0.46, 0.46, 4.5], shade(rim, 0.74), shade(rim, 0.48), 0.5);
+    face(items, [0.46, -0.46, 0, 0.46, 0.46, 0, 0.46, 0.46, 4.5, 0.46, -0.46, 4.5], shade(rim, 0.88), shade(rim, 0.52), 0.5);
     top(levels[0].b, levels[0].z, levels[0].col);
     for (let i = 1; i < levels.length; i++) {
       const p0 = levels[i - 1], p1 = levels[i];
       const wc = shade(p1.col, 0.9);
-      // far inner walls (at -v and -u) drop from the previous level to this one
-      face(items, [-p1.b, -p1.b, p0.z, p1.b, -p1.b, p0.z, p1.b, -p1.b, p1.z, -p1.b, -p1.b, p1.z], wc, shade(wc, 0.6), 0.6);
-      face(items, [-p1.b, -p1.b, p0.z, -p1.b, p1.b, p0.z, -p1.b, p1.b, p1.z, -p1.b, -p1.b, p1.z], shade(wc, 0.78), shade(wc, 0.54), 0.6);
-      // strata band on the taller upper wall
+      face(items, [-p1.b, -p1.b, p0.z, p1.b, -p1.b, p0.z, p1.b, -p1.b, p1.z, -p1.b, -p1.b, p1.z], wc, shade(wc, 0.58), 0.5);
+      face(items, [-p1.b, -p1.b, p0.z, -p1.b, p1.b, p0.z, -p1.b, p1.b, p1.z, -p1.b, -p1.b, p1.z], shade(wc, 0.76), shade(wc, 0.52), 0.5);
       if (i === 1) {
-        face(items, [-p1.b, -p1.b + 0.01, p0.z - 2, p1.b, -p1.b + 0.01, p0.z - 2, p1.b, -p1.b + 0.01, p0.z - 3.2, -p1.b, -p1.b + 0.01, p0.z - 3.2], shade(wc, 1.16), null);
+        face(items, [-p1.b, -p1.b + 0.01, p0.z - 2, p1.b, -p1.b + 0.01, p0.z - 2, p1.b, -p1.b + 0.01, p0.z - 3.2, -p1.b, -p1.b + 0.01, p0.z - 3.2], shade(wc, 1.18), null);
       }
       top(p1.b, p1.z, p1.col);
     }
-    // gravel haul ramp switchbacking down the left wall onto the floor
-    face(items, [-0.44, 0.24, 4.4, -0.3, 0.12, 4.4, -0.13, 0.02, -6.4, -0.27, 0.14, -6.4], '#c0b6a4', '#8f8776', 0.6);
-    line(items, [-0.44, 0.24, 4.4], [-0.27, 0.14, -6.4], '#d3c9b6', 0.7);
-    // shot rock along the rim + a choke-fed crusher hut on the back corner
+    // Gravel haul ramp switchbacking down into the pit
+    face(items, [-0.44, 0.24, 4.4, -0.3, 0.12, 4.4, -0.13, 0.02, -6.4, -0.27, 0.14, -6.4], '#c0b6a4', '#857d6e', 0.5);
+    line(items, [-0.44, 0.24, 4.4], [-0.27, 0.14, -6.4], '#dcd2be', 0.65);
+    // Shot rock boulders along rim
     for (let i = 0; i < 5; i++) {
       const a = (0.5 + i * 1.15 + r() * 0.4) % (Math.PI * 2);
       const bu = Math.cos(a) * 0.38, bv = Math.sin(a) * 0.38;
-      items.push({ d: uvEllipseD(bu, bv, 5.4, 0.055, 0.042), fill: i % 2 ? '#c9c3b4' : '#a49d8e', stroke: '#7b7568', w: 0.5 });
+      items.push({ d: uvEllipseD(bu, bv, 5.2, 0.055, 0.042), fill: i % 2 ? '#c9c3b4' : '#a49d8e', stroke: '#756f63', w: 0.45 });
     }
-    box(items, -0.44, -0.44, -0.24, -0.24, 4.5, 13, '#8f887a');
-    gable(items, -0.46, -0.46, -0.22, -0.22, 13, 4, 'u', PAL.slate);
-    face(items, [-0.44, -0.235, 7, -0.26, -0.235, 7, -0.26, -0.235, 11.5, -0.44, -0.235, 11.5], '#3d4d5c', '#2b363f', 0.5);
+    // Corrugated crusher hut + hopper + discharge belt on back rim
+    box(items, -0.44, -0.44, -0.22, -0.22, 4.5, 13.5, '#8f887a', { corrugated: true, shadow: false });
+    gable(items, -0.46, -0.46, -0.20, -0.20, 13.5, 4.5, 'u', PAL.slate);
+    box(items, -0.38, -0.38, -0.26, -0.26, 16, 19.5, '#64707c', { shadow: false, w: 0.42 });
+    // Tiny yellow quarry excavator on middle bench
+    box(items, 0.04, 0.04, 0.16, 0.14, -3.4, -0.2, '#eab308', { shadow: false, w: 0.42 });
+    line(items, [0.10, 0.09, -0.2], [0.22, 0.02, 2.4], '#ca8a04', 1.2);
   },
 
   kiln(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#b0a898', '#948d7e', 0.6);
-    // rotary kiln: a slanted steel tube on piers, feed house at the low end, burner flame at the high end
-    const A = [-0.36, -0.06, 8.2], B = [0.3, -0.06, 13.4];
+    slab(items, -0.45, -0.45, 0.45, 0.45, 1.0, '#aba394');
+    // Rotary kiln: inclined steel drum on 3 concrete piers with riding tyres & drive gear
+    const A = [-0.34, -0.06, 8.5], B = [0.30, -0.06, 13.8];
     for (const t of [0.24, 0.52, 0.8]) {
       const u = A[0] + (B[0] - A[0]) * t, v = A[1] + (B[1] - A[1]) * t, z = A[2] + (B[2] - A[2]) * t;
-      box(items, u - 0.05, v - 0.05, u + 0.05, v + 0.05, 0.1, z - 3.4, '#7c766c');
+      box(items, u - 0.055, v - 0.055, u + 0.055, v + 0.055, 1.0, z - 3.2, '#7c766c', { shadow: false, w: 0.45 });
     }
-    // tube: dark silhouette, mid body, sunlit crown, then shell bands and the discharge end cap
-    line(items, A, B, '#615c54', 9.6);
-    line(items, A, B, '#c4beb2', 6.8);
-    line(items, [A[0], A[1], A[2] + 2.6], [B[0], B[1], B[2] + 2.6], '#e6e1d6', 2.2);
-    for (const t of [0.32, 0.56, 0.78]) {
+    line(items, A, B, '#4e4a44', 9.6);
+    line(items, A, B, '#c2bcb0', 6.8);
+    line(items, [A[0], A[1], A[2] + 2.5], [B[0], B[1], B[2] + 2.5], '#e6e1d6', 2.0);
+    // Steel riding tyres (support rings) along drum
+    for (const t of [0.28, 0.54, 0.78]) {
       const u = A[0] + (B[0] - A[0]) * t, v = A[1] + (B[1] - A[1]) * t, z = A[2] + (B[2] - A[2]) * t;
-      items.push({ d: uEllipseD(u, v, z, 3.5 / HALF_W, 3.5), stroke: '#7a746a', w: 1 });
+      items.push({ d: uEllipseD(u, v, z, 3.8 / HALF_W, 3.8), stroke: '#5c5850', w: 1.1 });
     }
-    items.push({ d: uEllipseD(B[0], B[1], B[2], 3.5 / HALF_W, 3.5), fill: '#8c867b', stroke: '#57524b', w: 0.7 });
-    items.push({ d: uEllipseD(B[0], B[1], B[2], 2.1 / HALF_W, 2.1), fill: '#4c4741' });
-    // feed hopper at the low end + burner flame
-    box(items, -0.5, -0.24, -0.3, -0.04, 4, 12.5, '#9a9386');
-    gable(items, -0.52, -0.26, -0.28, -0.02, 12.5, 4, 'u', PAL.slate);
-    face(items, [B[0] + 0.04, B[1] - 0.03, B[2] - 1.2, B[0] + 0.1, B[1] - 0.06, B[2] + 1.4, B[0] + 0.04, B[1] - 0.09, B[2] + 0.4], PAL.flame, null);
-    items.push({ d: uvEllipseD(B[0] + 0.12, B[1] - 0.06, B[2] + 1.4, 0.025, 0.02), fill: PAL.flameLight });
-    // brick pallets + exhaust stack
-    for (let i = 0; i < 2; i++) box(items, 0.16 + i * 0.15, 0.3, 0.28 + i * 0.15, 0.42, 0.1, 3 + i, '#b57258');
-    cyl(items, 0.32, -0.32, 0.06, 0, 26, '#8a857c', 0.05);
+    items.push({ d: uEllipseD(B[0], B[1], B[2], 3.5 / HALF_W, 3.5), fill: '#8c867b', stroke: '#4c4741', w: 0.65 });
+    items.push({ d: uEllipseD(B[0], B[1], B[2], 2.0 / HALF_W, 2.0), fill: '#3f3b36' });
+    // Preheater feed tower at low end + burner hood flame at discharge end
+    box(items, -0.46, -0.26, -0.26, -0.02, 1.0, 15, '#968f82', { corrugated: true, shadow: false });
+    gable(items, -0.48, -0.28, -0.24, 0.0, 15, 4.5, 'u', PAL.slate);
+    face(items, [B[0] + 0.04, B[1] - 0.03, B[2] - 1.2, B[0] + 0.11, B[1] - 0.06, B[2] + 1.6, B[0] + 0.04, B[1] - 0.09, B[2] + 0.4], PAL.flame, null);
+    items.push({ d: uvEllipseD(B[0] + 0.12, B[1] - 0.06, B[2] + 1.4, 0.026, 0.02), fill: PAL.flameLight });
+    // Brick pallets & collared exhaust stack
+    for (let i = 0; i < 2; i++) box(items, 0.14 + i * 0.15, 0.28, 0.26 + i * 0.15, 0.40, 1.0, 3.8 + i, '#b57258', { shadow: false, w: 0.42 });
+    smokestack(items, 0.30, -0.30, 0.065, 0.048, 1.0, 29, '#8a857c', { ladder: false, rings: 1 });
   },
 
   oreyard(items, r, style) {
-    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#6a625a', '#56504a', 0.6);
-    mound(items, r, -0.1, 0.1, 0.26, 9, PAL.iron);
-    mound(items, r, 0.24, -0.04, 0.17, 8, PAL.ironLight);
-    // ore wagons on a short track
+    face(items, [-0.47, -0.47, 0.1, 0.47, -0.47, 0.1, 0.47, 0.47, 0.1, -0.47, 0.47, 0.1], '#6a625a', '#524c46', 0.5);
+    box(items, -0.45, -0.45, 0.44, -0.39, 0.1, 3.0, '#7d776f', { shadow: false, w: 0.45 });
+    mound(items, r, -0.12, 0.06, 0.25, 9.5, PAL.iron);
+    mound(items, r, 0.24, -0.06, 0.17, 8, PAL.ironLight);
+    // Overhead steel gantry crane over ore yard
+    gantryCrane(items, -0.38, 0.36, -0.32, 0.22, 18, '#b45309');
+    // Narrow-gauge ore railway with sleepers & hopper cars
+    line(items, [-0.44, 0.32, 0.2], [0.42, 0.32, 0.2], '#3f444a', 0.9);
+    line(items, [-0.44, 0.38, 0.2], [0.42, 0.38, 0.2], '#3f444a', 0.9);
     for (let i = 0; i < 3; i++) {
-      box(items, -0.36 + i * 0.2, 0.28, -0.2 + i * 0.2, 0.4, 1 + i * 0.2, 5, i % 2 ? '#8a4c3a' : '#6c757e');
+      const u = -0.36 + i * 0.24;
+      box(items, u, 0.28, u + 0.17, 0.40, 1.2, 5.2, i % 2 ? '#8a4c3a' : '#64707c', { shadow: false, w: 0.45 });
+      face(items, [u + 0.02, 0.30, 5.25, u + 0.15, 0.30, 5.25, u + 0.15, 0.38, 5.25, u + 0.02, 0.38, 5.25], PAL.iron);
     }
-    line(items, [-0.44, 0.34, 0], [0.4, 0.34, 0], '#4c4c48', 1.2);
   },
 
   barn(items, r, style) {
-    box(items, -0.34, -0.24, 0.26, 0.24, 0, 14, '#a93226');
-    // white trim and a big barn door with an X
-    face(items, [-0.34, 0.241, 0, 0.26, 0.241, 0, 0.26, 0.241, 1.6, -0.34, 0.241, 1.6], PAL.white);
-    face(items, [-0.1, 0.242, 0, 0.14, 0.242, 0, 0.14, 0.242, 9, -0.1, 0.242, 9], shade('#a93226', 0.62), PAL.white, 0.7);
-    line(items, [-0.1, 0.243, 0], [0.14, 0.243, 9], PAL.white, 0.8);
-    line(items, [-0.1, 0.243, 9], [0.14, 0.243, 0], PAL.white, 0.8);
-    gable(items, -0.38, -0.28, 0.3, 0.28, 14, 10, 'u', PAL.slate);
-    // hay bales beside the barn
+    slab(items, -0.38, -0.28, 0.30, 0.28, 1.0, '#968f83');
+    box(items, -0.34, -0.24, 0.26, 0.24, 1.0, 14.5, '#a93226', { corrugated: true, ribStep: 0.085, shadow: false });
+    // Crisp white timber trim & X-braced sliding barn door
+    face(items, [-0.34, 0.241, 1.0, 0.26, 0.241, 1.0, 0.26, 0.241, 2.4, -0.34, 0.241, 2.4], PAL.white);
+    face(items, [-0.11, 0.242, 1.0, 0.14, 0.242, 1.0, 0.14, 0.242, 9.6, -0.11, 0.242, 9.6], shade('#a93226', 0.62), PAL.white, 0.65);
+    line(items, [-0.11, 0.243, 1.0], [0.14, 0.243, 9.6], PAL.white, 0.7);
+    line(items, [-0.11, 0.243, 9.6], [0.14, 0.243, 1.0], PAL.white, 0.7);
+    // Hayloft window on right gable
+    face(items, [0.261, -0.06, 9.0, 0.261, 0.06, 9.0, 0.261, 0.06, 13.0, 0.261, -0.06, 13.0], '#38201a', PAL.white, 0.55);
+    gable(items, -0.38, -0.28, 0.30, 0.28, 14.5, 10, 'u', PAL.slate);
+    // Rooftop ventilation cupola
+    box(items, -0.10, -0.06, 0.02, 0.06, 23.5, 26.8, '#e8e4dc', { shadow: false, w: 0.42 });
+    gable(items, -0.12, -0.08, 0.04, 0.08, 26.8, 2.6, 'u', PAL.slate, { ribs: false, w: 0.42 });
+    // Golden hay bales beside barn
     for (let i = 0; i < 2; i++) {
-      const u = 0.28 + i * 0.1;
-      items.push({ d: uvEllipseD(u, 0.1, 2.2, 0.06, 0.05), fill: '#d9b25a', stroke: '#a8873a', w: 0.5 });
-      items.push({ d: uvEllipseD(u, 0.1, 4.2, 0.06, 0.05), fill: '#e2c06a', stroke: '#a8873a', w: 0.5 });
+      const u = 0.29 + i * 0.10;
+      items.push({ d: uvEllipseD(u, 0.10, 2.0, 0.058, 0.048), fill: '#d9b25a', stroke: '#9c7d32', w: 0.45 });
+      items.push({ d: uvEllipseD(u, 0.10, 4.0, 0.058, 0.048), fill: '#e6c56e', stroke: '#9c7d32', w: 0.45 });
     }
   },
 
   field(items, r, style) {
     const wheat = style !== 'maize';
     const soil = wheat ? '#c9a94a' : '#7f9a46';
-    face(items, [-0.44, -0.44, 0.2, 0.44, -0.44, 0.2, 0.44, 0.44, 0.2, -0.44, 0.44, 0.2], soil, shade(soil, 0.78), 0.6);
+    face(items, [-0.44, -0.44, 0.2, 0.44, -0.44, 0.2, 0.44, 0.44, 0.2, -0.44, 0.44, 0.2], soil, shade(soil, 0.76), 0.5);
     for (let i = -0.36; i <= 0.37; i += 0.09) {
-      const z = 0.35;
-      line(items, [i, -0.4, z], [i, 0.4, z], wheat ? '#a8873a' : '#5f7d34', 0.8);
+      line(items, [i, -0.4, 0.35], [i, 0.4, 0.35], wheat ? '#a8873a' : '#5f7d34', 0.75);
     }
     if (wheat) {
       for (let i = 0; i < 14; i++) {
         const u = -0.38 + r() * 0.76, v = -0.38 + r() * 0.76;
-        line(items, [u, v, 0.3], [u, v, 2.6], '#d9b25a', 0.7);
+        line(items, [u, v, 0.3], [u, v, 2.6], '#e2be62', 0.65);
       }
     } else {
       for (let i = 0; i < 12; i++) {
         const u = -0.38 + r() * 0.76, v = -0.38 + r() * 0.76;
-        line(items, [u, v, 0.3], [u, v, 3.4], '#4f8a2f', 0.8);
+        line(items, [u, v, 0.3], [u, v, 3.4], '#4f8a2f', 0.75);
       }
     }
-    // low rail fence along the two front edges
     for (let i = 0; i <= 4; i++) {
       const t = -0.44 + i * 0.22;
-      line(items, [t, 0.44, 0.2], [t, 0.44, 3], '#8a6b45', 0.7);
-      line(items, [0.44, t, 0.2], [0.44, t, 3], '#8a6b45', 0.7);
+      line(items, [t, 0.44, 0.2], [t, 0.44, 3], '#8a6b45', 0.65);
+      line(items, [0.44, t, 0.2], [0.44, t, 3], '#8a6b45', 0.65);
     }
-    line(items, [-0.44, 0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.6);
-    line(items, [0.44, -0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.6);
+    line(items, [-0.44, 0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.55);
+    line(items, [0.44, -0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.55);
   },
 
   silo(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#7fa24e', '#688a3f', 0.6);
-    cyl(items, -0.14, -0.06, 0.15, 0.3, 30, '#c7ccd1', 0.14);
-    items.push({ d: uvEllipseD(-0.14, -0.06, 30, 0.14), fill: '#b8bec4', stroke: '#8b9196', w: 0.7 });
-    cyl(items, 0.16, 0.14, 0.12, 0.3, 24, '#b8bec4', 0.11);
-    items.push({ d: uvEllipseD(0.16, 0.14, 24, 0.11), fill: '#aab0b6', stroke: '#82888d', w: 0.7 });
-    line(items, [-0.14, -0.06, 2], [-0.14, -0.06, 28], '#8b9196', 0.7);
-    // cows grazing (tiny white/dark blocks)
+    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#7fa24e', '#63823c', 0.5);
+    // Twin galvanized grain silos with dome caps, seam bands, ladder & overhead auger
+    tank(items, -0.14, -0.08, 0.145, 29, '#cdd3d8', { rings: 3 });
+    tank(items, 0.16, 0.12, 0.115, 23, '#bec5cc', { rings: 2 });
+    line(items, [-0.14, -0.08, 27], [0.16, 0.12, 22], '#64748b', 1.3);
+    // Feed shed beside silos
+    box(items, -0.44, 0.16, -0.26, 0.34, 0.1, 8.5, '#9b8c7a', { corrugated: true });
+    gable(items, -0.46, 0.14, -0.24, 0.36, 8.5, 4, 'u', PAL.slate);
+    // Grazing cattle
     for (let i = 0; i < 3; i++) {
-      const u = -0.3 + i * 0.13, v = 0.32;
-      box(items, u, v, u + 0.07, v + 0.035, 0.2, 2.6, '#fafafa');
-      box(items, u + 0.065, v, u + 0.095, v + 0.03, 0.2, 2, '#2a2a28');
+      const u = -0.24 + i * 0.14, v = 0.34;
+      box(items, u, v, u + 0.068, v + 0.035, 0.2, 2.5, '#fafafa', { shadow: false, w: 0.4 });
+      box(items, u + 0.064, v, u + 0.092, v + 0.03, 0.2, 2.0, '#2a2a28', { shadow: false, w: 0.4 });
     }
-    box(items, -0.44, 0.16, -0.28, 0.34, 0, 8, '#9b8c7a');
-    gable(items, -0.46, 0.14, -0.26, 0.36, 8, 4, 'u', PAL.slate);
   },
 
   factory(items, r, style) {
-    box(items, -0.4, -0.36, 0.36, 0.36, 0, 20, '#8d6e63');
-    windowGrid(items, -0.4, -0.36, 0.36, 0.36, 3, 18, 5, 2, r, { litChance: 0.2, lit: '#f5cf86' });
-    sawtooth(items, -0.42, -0.38, 0.38, 0.38, 20, 3, 8, PAL.slate, '#d7e3e6');
-    // loading doors
-    for (const v of [-0.2, 0.18]) face(items, [-0.4, v, 0, -0.4, v + 0.16, 0, -0.4, v + 0.16, 11, -0.4, v, 11], '#6b5346', '#4a3a2f', 0.6);
-    // rooftop vents
-    for (const u of [-0.2, 0.12]) {
-      cyl(items, u, 0, 0.05, 28, 32, '#6c757e', 0.04);
-    }
+    // Grounded concrete industrial slab
+    slab(items, -0.45, -0.42, 0.44, 0.42, 1.2, '#9a948a');
+    // Main brick & steel factory hall (stepped multi-wing layout)
+    box(items, -0.42, -0.38, 0.18, 0.26, 1.2, 20, '#966b5c', { courses: true, plinth: true, shadow: false });
+    windowGrid(items, -0.42, -0.38, 0.18, 0.26, 4.5, 18.2, 4, 2, r, { litChance: 0.26, lit: '#f5cf86' });
+    // True glazed northlight sawtooth roof with mullions & front triangular gables
+    sawtooth(items, -0.43, -0.39, 0.19, 0.27, 20, 3, 8.2, PAL.slate, '#c8e0ea');
+    // Stepped lower concrete/steel dispatch & office wing on right
+    box(items, 0.18, -0.26, 0.40, 0.32, 1.2, 13.5, '#b0a99e', { parapet: true, plinth: true, shadow: false });
+    windowGrid(items, 0.18, -0.26, 0.40, 0.32, 5.5, 12, 2, 1, r, { litChance: 0.38, left: false, right: true });
+    // Loading dock bays with roll-up shutters, safety bollards & steel canopies
+    loadingBay(items, 'left', 0.26, -0.32, -0.08, 1.2, 9.5, { open: 0.45, canopy: true });
+    loadingBay(items, 'left', 0.32, 0.22, 0.36, 1.2, 8.5, { open: 0.0, canopy: true });
+    // Rooftop exhaust vents & ductwork on lower wing
+    cyl(items, -0.26, -0.06, 0.042, 28, 32.5, '#6c757e', 0.036, { shadow: false });
+    cyl(items, -0.02, -0.06, 0.042, 28, 32.5, '#6c757e', 0.036, { shadow: false });
+    box(items, 0.23, -0.14, 0.35, 0.08, 13.5, 16.5, '#8c96a0', { shadow: false, w: 0.42 });
   },
 
   bankFront(items, r, style) {
-    box(items, -0.4, -0.4, 0.38, 0.38, 0, 20, '#d8cfbc');
-    // flanking stone walls + recessed portico
-    face(items, [-0.28, 0.381, 0, 0.18, 0.381, 0, 0.18, 0.381, 19, -0.28, 0.381, 19], '#cfc5b0', '#a99e88', 0.7);
+    slab(items, -0.43, -0.43, 0.41, 0.45, 1.0, '#b9b09c');
+    box(items, -0.40, -0.40, 0.38, 0.36, 1.0, 20.5, '#d8cfbc', { courses: true, parapet: true, shadow: false });
+    // Recessed classical portico with 4 fluted columns & pediment
+    face(items, [-0.28, 0.361, 1.0, 0.18, 0.361, 1.0, 0.18, 0.361, 19, -0.28, 0.361, 19], '#c7bda6', '#9a8f7a', 0.5);
     for (let i = 0; i < 4; i++) {
       const u = -0.24 + i * 0.12;
-      box(items, u, 0.36, u + 0.06, 0.42, 0, 15, '#e6ddc9');
-      box(items, u - 0.01, 0.35, u + 0.07, 0.43, 15, 16.2, '#efe7d4');
+      box(items, u, 0.34, u + 0.055, 0.40, 1.0, 15.5, '#e8dfd0', { shadow: false, w: 0.42 });
+      box(items, u - 0.01, 0.33, u + 0.065, 0.41, 15.5, 16.7, '#f2ead8', { shadow: false, w: 0.42 });
     }
-    face(items, [-0.3, 0.34, 16.4, 0.2, 0.34, 16.4, 0.2, 0.42, 16.4, -0.3, 0.42, 16.4], '#e6ddc9', '#a99e88', 0.6);
-    gable(items, -0.34, 0.3, 0.24, 0.42, 16.4, 6, 'v', '#c9bfa8');
-    // door + steps
-    face(items, [-0.1, 0.382, 0, 0.06, 0.382, 0, 0.06, 0.382, 11, -0.1, 0.382, 11], '#4a3a2f', '#2f2620', 0.6);
-    face(items, [-0.34, 0.24, 0, 0.24, 0.24, 0, 0.24, 0.5, 0.9, -0.34, 0.5, 0.9], '#c2b8a2', '#a99e88', 0.6);
-    // roof balustrade
-    face(items, [-0.4, -0.4, 20, 0.38, -0.4, 20, 0.38, 0.38, 20, -0.4, 0.38, 20], '#c9bfa8', '#a99e88', 0.6);
-    for (let i = 0; i < 3; i++) box(items, -0.36 + i * 0.26, -0.36, -0.24 + i * 0.26, -0.2, 20, 22, '#cfc5b0');
+    face(items, [-0.30, 0.32, 16.8, 0.20, 0.32, 16.8, 0.20, 0.41, 16.8, -0.30, 0.41, 16.8], '#e8dfd0', '#9a8f7a', 0.48);
+    gable(items, -0.33, 0.29, 0.23, 0.41, 16.8, 6, 'v', '#c9bfa8', { ribs: false });
+    // Bronze doors + stone steps
+    face(items, [-0.10, 0.362, 1.0, 0.06, 0.362, 1.0, 0.06, 0.362, 11.5, -0.10, 0.362, 11.5], '#4a3a2f', '#2a211b', 0.5);
+    face(items, [-0.34, 0.36, 0.1, 0.24, 0.36, 0.1, 0.24, 0.46, 0.1, -0.34, 0.46, 0.1], '#c2b8a2', '#9a8f7a', 0.48);
+    // Roof balustrade piers
+    for (let i = 0; i < 3; i++) box(items, -0.36 + i * 0.26, -0.36, -0.24 + i * 0.26, -0.20, 20.5, 22.5, '#cfc5b0', { shadow: false, w: 0.42 });
   },
 
   bankSide(items, r, style) {
-    box(items, -0.4, -0.4, 0.36, 0.36, 0, 16, '#d3cab6');
-    face(items, [-0.4, 0.361, 0, 0.36, 0.361, 0, 0.36, 0.361, 1.4, -0.4, 0.361, 1.4], '#c2b8a2', '#a99e88', 0.6);
-    // tall arched windows on both visible faces
+    slab(items, -0.43, -0.43, 0.39, 0.39, 1.0, '#b9b09c');
+    box(items, -0.40, -0.40, 0.36, 0.36, 1.0, 16.5, '#d3cab6', { courses: true, shadow: false });
     for (let i = 0; i < 3; i++) {
-      const u = -0.3 + i * 0.2;
-      face(items, [u, 0.362, 3, u + 0.1, 0.362, 3, u + 0.1, 0.362, 13, u, 0.362, 13], '#3d4d5c', '#8f8570', 0.6);
-      items.push({ d: uEllipseD(u + 0.05, 0.362, 13, 3.1 / HALF_W, 2.2), fill: '#3d4d5c', stroke: '#8f8570', w: 0.5 });
-      const v = -0.3 + i * 0.2;
-      face(items, [0.361, v, 3, 0.361, v + 0.1, 3, 0.361, v + 0.1, 13, 0.361, v, 13], '#4d6072', '#8f8570', 0.6);
+      const u = -0.30 + i * 0.20;
+      face(items, [u, 0.362, 3.5, u + 0.10, 0.362, 3.5, u + 0.10, 0.362, 13, u, 0.362, 13], '#2d3d4b', '#877d69', 0.48);
+      items.push({ d: uEllipseD(u + 0.05, 0.362, 13, 3.1 / HALF_W, 2.2), fill: '#2d3d4b', stroke: '#877d69', w: 0.45 });
+      const v = -0.30 + i * 0.20;
+      face(items, [0.361, v, 3.5, 0.361, v + 0.10, 3.5, 0.361, v + 0.10, 13, 0.361, v, 13], '#3d5163', '#877d69', 0.48);
     }
-    gable(items, -0.43, -0.43, 0.39, 0.39, 16, 7, 'u', '#c9bfa8');
-    // dormer
-    box(items, -0.1, -0.06, 0.1, 0.1, 20, 23, '#d3cab6');
-    gable(items, -0.13, -0.09, 0.13, 0.13, 23, 3.4, 'v', '#b9ae97');
+    gable(items, -0.43, -0.43, 0.39, 0.39, 16.5, 7, 'u', '#c9bfa8', { ribs: false });
+    box(items, -0.10, -0.06, 0.10, 0.10, 20.5, 23.5, '#d3cab6', { shadow: false, w: 0.45 });
+    gable(items, -0.13, -0.09, 0.13, 0.13, 23.5, 3.4, 'v', '#b9ae97', { ribs: false, w: 0.45 });
   },
 
   rubber(items, r, style) {
@@ -885,14 +1369,13 @@ const PIECES = {
       for (let col = 0; col < 2; col++) {
         const u = -0.28 + col * 0.34 + (row % 2) * 0.06;
         const v = -0.3 + row * 0.3;
-        line(items, [u, v, 0], [u, v, 8], '#6b5238', 1.1);
-        items.push({ d: uvEllipseD(u, v, 10, 0.1, 0.095), fill: '#4f8a45', stroke: '#356030', w: 0.7 });
+        items.push({ d: uvEllipseD(u - 0.02, v + 0.02, 0.15, 0.09, 0.08), fill: 'rgba(18,24,33,0.16)' });
+        line(items, [u, v, 0.1], [u, v, 8], '#6b5238', 1.1);
+        items.push({ d: uvEllipseD(u, v, 10, 0.1, 0.095), fill: '#4f8a45', stroke: '#356030', w: 0.52 });
         items.push({ d: uvEllipseD(u - 0.02, v - 0.02, 11.5, 0.055, 0.05), fill: '#6aa35c' });
-        // tapping cup at the trunk
         items.push({ d: uvEllipseD(u + 0.06, v, 1.4, 0.022, 0.018), fill: '#e7e2d6', stroke: '#8f8a7f', w: 0.4 });
       }
     }
-    // border hedge
     for (let i = 0; i < 5; i++) {
       const t = -0.42 + i * 0.21;
       items.push({ d: uvEllipseD(t, 0.44, 1.2, 0.05, 0.04), fill: '#5f8f3c', stroke: '#46702c', w: 0.4 });
@@ -904,87 +1387,100 @@ const PIECES = {
       for (let col = 0; col < 2; col++) {
         const u = -0.26 + col * 0.34 + (row % 2) * 0.05;
         const v = -0.3 + row * 0.3;
-        line(items, [u, v, 0], [u, v, 7], '#6b5238', 1);
-        items.push({ d: uvEllipseD(u, v, 9, 0.105, 0.1), fill: '#6f9f48', stroke: '#4c772f', w: 0.7 });
+        items.push({ d: uvEllipseD(u - 0.02, v + 0.02, 0.15, 0.09, 0.08), fill: 'rgba(18,24,33,0.16)' });
+        line(items, [u, v, 0.1], [u, v, 7], '#6b5238', 1.0);
+        items.push({ d: uvEllipseD(u, v, 9, 0.105, 0.1), fill: '#6f9f48', stroke: '#4c772f', w: 0.52 });
         for (let i = 0; i < 3; i++) {
           const a = (i / 3) * Math.PI * 2 + row;
           items.push({ d: uvEllipseD(u + Math.cos(a) * 0.05, v + Math.sin(a) * 0.05, 10.2, 0.018, 0.018), fill: '#d96b3a' });
         }
       }
     }
-    // grass verge and a beehive
     for (let i = 0; i < 4; i++) items.push({ d: uvEllipseD(-0.4 + i * 0.16, 0.44, 1.2, 0.04, 0.03), fill: '#5f8f3c' });
   },
 
   maize(items, r, style) {
-    face(items, [-0.44, -0.44, 0.2, 0.44, -0.44, 0.2, 0.44, 0.44, 0.2, -0.44, 0.44, 0.2], '#8a9a44', '#6f7d36', 0.6);
+    face(items, [-0.44, -0.44, 0.2, 0.44, -0.44, 0.2, 0.44, 0.44, 0.2, -0.44, 0.44, 0.2], '#8a9a44', '#6f7d36', 0.5);
     for (let row = 0; row < 4; row++) {
       for (let col = 0; col < 4; col++) {
         const u = -0.32 + col * 0.21 + (row % 2) * 0.04;
         const v = -0.32 + row * 0.21;
-        line(items, [u, v, 0.3], [u, v, 7 + (col % 2) * 2], '#4f8a2f', 1.1);
-        line(items, [u, v, 4], [u - 0.035, v, 6], '#6aa146', 0.7);
-        line(items, [u, v, 5], [u + 0.035, v, 7], '#6aa146', 0.7);
+        line(items, [u, v, 0.3], [u, v, 7 + (col % 2) * 2], '#4f8a2f', 1.0);
+        line(items, [u, v, 4], [u - 0.035, v, 6], '#6aa146', 0.65);
+        line(items, [u, v, 5], [u + 0.035, v, 7], '#6aa146', 0.65);
         items.push({ d: uvEllipseD(u, v, 8.5 + (col % 2) * 2, 0.02, 0.026), fill: '#d9b25a', stroke: '#a8873a', w: 0.4 });
       }
     }
     for (let i = 0; i <= 4; i++) {
       const t = -0.44 + i * 0.22;
-      line(items, [t, 0.44, 0.2], [t, 0.44, 3], '#8a6b45', 0.7);
+      line(items, [t, 0.44, 0.2], [t, 0.44, 3], '#8a6b45', 0.65);
     }
-    line(items, [-0.44, 0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.6);
+    line(items, [-0.44, 0.44, 2.4], [0.44, 0.44, 2.4], '#a8875c', 0.55);
   },
 
   pumpHouse(items, r, style) {
-    box(items, -0.32, -0.28, 0.3, 0.28, 0, 13, '#9b8c7a');
-    windowGrid(items, -0.32, -0.28, 0.3, 0.28, 3, 11, 2, 1, r, { litChance: 0.4 });
-    gable(items, -0.36, -0.32, 0.34, 0.32, 13, 7, 'u', PAL.slate);
-    // big suction pipe into the pump house
-    line(items, [-0.34, 0.4, 1.4], [-0.34, 0.05, 1.4], PAL.steelDark, 3);
-    items.push({ d: uvEllipseD(-0.34, 0.4, 1.4, 0.055, 0.045), fill: '#7c858e', stroke: '#3f474e', w: 0.6 });
-    items.push({ d: uvEllipseD(-0.34, 0.4, 1.4, 0.03, 0.024), fill: '#3f474e' });
-    line(items, [-0.34, 0.05, 1.4], [0.2, 0.05, 1.4], PAL.steelDark, 2.4);
+    slab(items, -0.38, -0.34, 0.36, 0.34, 1.1, '#92a39e');
+    box(items, -0.32, -0.28, 0.30, 0.26, 1.1, 13.5, '#9b8c7a', { courses: true, plinth: true, shadow: false });
+    windowGrid(items, -0.32, -0.28, 0.30, 0.26, 4, 11.5, 2, 1, r, { litChance: 0.4 });
+    gable(items, -0.36, -0.32, 0.34, 0.30, 13.5, 7, 'u', PAL.slate, { vent: true });
+    // Flanged suction & discharge pipes + red gate valve wheel
+    line(items, [-0.34, 0.40, 1.8], [-0.34, 0.05, 1.8], PAL.steelDark, 2.8);
+    items.push({ d: uvEllipseD(-0.34, 0.40, 1.8, 0.055, 0.045), fill: '#7c858e', stroke: '#3f474e', w: 0.55 });
+    items.push({ d: uvEllipseD(-0.34, 0.40, 1.8, 0.028, 0.022), fill: '#2c333a' });
+    line(items, [-0.34, 0.05, 1.8], [0.24, 0.05, 1.8], PAL.steelDark, 2.4);
+    line(items, [0.34, 0.05, 1.8], [0.34, 0.05, 6.2], '#475569', 0.9);
+    items.push({ d: discD(0.34, 0.05, 6.2, 2.6), fill: '#dc2626', stroke: '#7f1d1d', w: 0.55 });
   },
 
   waterTank(items, r, style) {
-    // squat concrete service reservoir with a walkway rail
-    cyl(items, 0, 0, 0.3, 0.3, 15, '#b8c4c4', 0.27);
-    items.push({ d: uvEllipseD(0, 0, 15, 0.27), fill: '#93b2b4', stroke: '#5f7a7c', w: 0.8 });
-    items.push({ d: uvEllipseD(0, 0, 15, 0.2), fill: '#6f9fb5', stroke: '#527b8d', w: 0.6 });
-    line(items, [-0.3, 0.02, 15], [-0.3, 0.02, 19], '#5f7a7c', 0.8);
-    line(items, [0.26, 0.02, 15], [0.26, 0.02, 19], '#5f7a7c', 0.8);
-    line(items, [-0.3, 0.02, 19], [0.26, 0.02, 19], '#5f7a7c', 0.7);
-    line(items, [-0.34, 0.28, 1], [-0.2, 0.02, 1], PAL.steelDark, 1.6);
+    // Squat concrete service reservoir with contact shadow, rib rings, walkway rail & water basin
+    cyl(items, 0, 0, 0.30, 0.3, 15, '#b8c4c4', 0.28, { rings: 2 });
+    items.push({ d: uvEllipseD(0, 0, 15, 0.28), fill: '#93b2b4', stroke: '#526b6d', w: 0.55 });
+    items.push({ d: uvEllipseD(0, 0, 15.1, 0.21), fill: '#6f9fb5', stroke: '#4c7284', w: 0.48 });
+    // Perimeter railing & access ladder
+    line(items, [-0.28, 0.02, 15], [-0.28, 0.02, 19], '#526b6d', 0.7);
+    line(items, [0.26, 0.02, 15], [0.26, 0.02, 19], '#526b6d', 0.7);
+    line(items, [-0.28, 0.02, 19], [0.26, 0.02, 19], '#526b6d', 0.6);
+    line(items, [-0.31, 0.02, 0.3], [-0.29, 0.02, 15], '#475569', 0.7);
+    line(items, [-0.36, 0.28, 1.4], [-0.20, 0.02, 1.4], PAL.steelDark, 1.8);
   },
 
   pipeYard(items, r, style) {
-    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f9092', '#74757a', 0.6);
-    for (let i = 0; i < 3; i++) logBeam(items, -0.16, -0.2 + i * 0.1, 0.7, 0.045, 1, 'u', '#8d97a0');
-    for (let i = 0; i < 2; i++) logBeam(items, -0.1, 0.16 + i * 0.1, 0.6, 0.04, 1 + i * 1.6, 'u', '#7c858e');
-    // valve wheel
-    items.push({ d: discD(0.34, 0.02, 6, 4), fill: '#c0392b', stroke: '#6b1f16', w: 0.7 });
-    line(items, [0.34, 0.02, 0], [0.34, 0.02, 6], '#4c545c', 1.2);
+    face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#8f9092', '#6f7075', 0.5);
+    for (let i = 0; i < 3; i++) logBeam(items, -0.16, -0.2 + i * 0.1, 0.7, 0.045, 0.8, 'u', '#8d97a0');
+    for (let i = 0; i < 2; i++) logBeam(items, -0.1, 0.16 + i * 0.1, 0.6, 0.04, 0.8 + i * 1.6, 'u', '#7c858e');
+    // Spoked red valve wheel on riser
+    items.push({ d: discD(0.34, 0.02, 6.5, 4), fill: '#c0392b', stroke: '#6b1f16', w: 0.65 });
+    items.push({ d: discD(0.34, 0.02, 6.5, 1.2), fill: '#f8b4ac' });
+    line(items, [0.34, 0.02, 0.1], [0.34, 0.02, 6.5], '#4c545c', 1.2);
   },
 
   towerTank(items, r, style) {
-    const legs = [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]];
-    for (const [u, v] of legs) line(items, [u, v, 0], [u * 0.6, v * 0.6, 23], '#5f727a', 1.3);
-    for (let i = 1; i <= 2; i++) {
-      const k = i / 3;
+    slab(items, -0.34, -0.34, 0.34, 0.34, 1.6, '#9ca8a8');
+    const legs = [[-0.26, -0.26], [0.26, -0.26], [0.26, 0.26], [-0.26, 0.26]];
+    for (const [u, v] of legs) line(items, [u, v, 1.6], [u * 0.62, v * 0.62, 23], '#4f626a', 1.35);
+    // Central vertical riser pipe
+    cyl(items, 0, 0, 0.045, 1.6, 23, '#64748b', 0.045, { shadow: false });
+    // Horizontal girts & diagonal X-bracing
+    for (let t = 0; t < 2; t++) {
+      const k0 = t / 2, k1 = (t + 1) / 2;
+      const z0 = 1.6 + 21.4 * k0, z1 = 1.6 + 21.4 * k1;
       for (let e = 0; e < 4; e++) {
         const a = legs[e], b = legs[(e + 1) % 4];
-        line(items, [a[0] * (1 - k * 0.4), a[1] * (1 - k * 0.4), 23 * k], [b[0] * (1 - k * 0.4), b[1] * (1 - k * 0.4), 23 * k], '#4c5a60', 0.7);
+        const s0 = 1 - k0 * 0.38, s1 = 1 - k1 * 0.38;
+        line(items, [a[0] * s1, a[1] * s1, z1], [b[0] * s1, b[1] * s1, z1], '#4c5a60', 0.75);
+        line(items, [a[0] * s0, a[1] * s0, z0], [b[0] * s1, b[1] * s1, z1], '#64748b', 0.5);
       }
     }
-    cyl(items, 0, 0, 0.28, 23, 35, '#b8c4c4', 0.26);
-    cylBand(items, 0, 0, 0.27, 24, '#9aa8aa');
-    cyl(items, 0, 0, 0.26, 35, 39, '#6f9fb5', 0.03);
-    line(items, [0, 0, 39], [0, 0, 43], '#4c5a60', 0.9);
-    // ladder up one leg
-    line(items, [-0.29, -0.29, 0], [-0.17, -0.17, 23], '#c9cfd2', 0.8);
-    for (let z = 3; z < 22; z += 3) line(items, [-0.29 + z * 0.005, -0.29 + z * 0.005, z], [-0.23 + z * 0.005, -0.23 + z * 0.005, z], '#aab2b6', 0.5);
-    // outlet pipe
-    line(items, [0.28, 0.28, 1], [0.44, 0.44, 1], PAL.steelDark, 1.6);
+    // Elevated cylindrical tank with walkway balcony, band & conical dome roof
+    cylBand(items, 0, 0, 0.30, 23.2, '#8f9ea0', 0.48);
+    cyl(items, 0, 0, 0.275, 23.2, 35.5, '#b8c4c4', 0.26, { rings: 2, shadow: false });
+    domeCap(items, 0, 0, 0.265, 35.5, 4.8, '#6f9fb5');
+    line(items, [0, 0, 40.3], [0, 0, 44.5], '#4c5a60', 0.85);
+    // Climbing ladder up front-left leg
+    line(items, [-0.27, -0.27, 1.6], [-0.16, -0.16, 23.2], '#c9cfd2', 0.75);
+    for (let z = 4; z < 22; z += 3) line(items, [-0.27 + z * 0.005, -0.27 + z * 0.005, z], [-0.22 + z * 0.005, -0.22 + z * 0.005, z], '#aab2b6', 0.45);
+    line(items, [0.26, 0.26, 1.6], [0.44, 0.44, 1.6], PAL.steelDark, 1.6);
   },
 };
 
@@ -1044,10 +1540,10 @@ export function industryScene(styleKey, piece, variant) {
   const r = texRng(v * 13 + piece.length * 101 + styleKey.length * 7);
   const g = GROUND[styleKey] || '#9a978f';
   const items = [];
-  // ground pad for the tile (each tile of a multi-tile industry has one, like the classic renderer)
-  face(items, [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], g, shade(g, 0.84), 0.7);
-  // subtle concrete apron inset so the pad does not look like flat empty ground
-  face(items, [-0.42, -0.42, 0.05, 0.42, -0.42, 0.05, 0.42, 0.42, 0.05, -0.42, 0.42, 0.05], shade(g, 1.04));
+  // Ground pad for the tile (items[0].fill MUST equal GROUND[styleKey])
+  face(items, [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], g, shade(g, 0.82), 0.55);
+  // Subtle concrete apron inset so the pad does not look like flat empty ground
+  face(items, [-0.43, -0.43, 0.04, 0.43, -0.43, 0.04, 0.43, 0.43, 0.04, -0.43, 0.43, 0.04], shade(g, 1.04), shade(g, 0.88), 0.4);
   (PIECES[piece] || PIECES.shed)(items, r, styleKey);
   return { w: TILE_W, h: TILE_H + TALL, ax: HALF_W, ay: HALF_H + TALL, items };
 }

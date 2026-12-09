@@ -89,17 +89,44 @@ export function formatPreviewLabel(preview, w, h) {
   return parts.join(' · ');
 }
 
-/** Draw a compact rounded label pill centered at (cx, cy). */
-function drawLabelPill(ctx, cx, cy, text, accentColor) {
+/** Draw a compact rounded label pill centered at (cx, cy), clamped to the viewport when canvas bounds are known. */
+export function drawLabelPill(ctx, cx, cy, text, accentColor, viewW = undefined, viewH = undefined) {
   ctx.font = '600 11px sans-serif';
   const measured = typeof ctx.measureText === 'function' ? ctx.measureText(text) : null;
   const tw = measured && Number.isFinite(measured.width) ? measured.width : text.length * 6.5;
-  const padX = 8;
+  const padX = 10;
   const pillW = Math.ceil(tw + padX * 2);
   const pillH = 20;
-  const x = Math.round(cx - pillW / 2);
-  const y = Math.round(cy - pillH / 2);
+  const tr = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+  const hasWorldTransform = !!(tr && (tr.a !== 1 || tr.b !== 0 || tr.c !== 0 || tr.d !== 1 || tr.e !== 0 || tr.f !== 0));
+  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  const vw = Number.isFinite(viewW) ? viewW : (ctx.canvas && ctx.canvas.width ? ctx.canvas.width / (hasWorldTransform ? dpr : 1) : 0);
+  const vh = Number.isFinite(viewH) ? viewH : (ctx.canvas && ctx.canvas.height ? ctx.canvas.height / (hasWorldTransform ? dpr : 1) : 0);
+
+  let screenMode = false;
+  let drawCx = cx;
+  let drawCy = cy;
+  if (hasWorldTransform && vw > 0 && vh > 0 && typeof ctx.setTransform === 'function') {
+    drawCx = tr.a * cx + tr.c * cy + tr.e;
+    drawCy = tr.b * cx + tr.d * cy + tr.f;
+    drawCx /= dpr;
+    drawCy /= dpr;
+    screenMode = true;
+  }
+
+  let x = Math.round(drawCx - pillW / 2);
+  let y = Math.round(drawCy - pillH / 2);
+  if (vw > 0) x = Math.max(8, Math.min(Math.max(8, vw - pillW - 8), x));
+  if (vh > 0) y = Math.max(8, Math.min(Math.max(8, vh - pillH - 8), y));
   const r = 6;
+
+  if (typeof ctx.save === 'function') ctx.save();
+  if (screenMode) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 2;
 
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -114,14 +141,25 @@ function drawLabelPill(ctx, cx, cy, text, accentColor) {
 
   ctx.fillStyle = 'rgba(15,23,42,0.88)';
   ctx.fill();
+
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+
   ctx.strokeStyle = accentColor;
   ctx.lineWidth = 1.4;
   ctx.stroke();
 
+  if (typeof ctx.fillRect === 'function') {
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(x + 1, y + 2, 3, pillH - 4);
+  }
+
   ctx.fillStyle = '#f8fafc';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, cx, cy + 0.5);
+  ctx.fillText(text, x + pillW / 2 + 1, y + pillH / 2 + 0.5);
+  if (typeof ctx.restore === 'function') ctx.restore();
 }
 
 /**
@@ -156,6 +194,59 @@ export function drawPlacementPreview(ctx, game, heights, preview) {
   let topCorner = null;
 
   ctx.save();
+
+  // 0. Service/utility coverage radius preview diamond around hovered footprint
+  const sr = preview.serviceRadius;
+  if (sr && Number(sr.radius) > 0) {
+    let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
+    for (const t of preview.tiles) {
+      const tx = t.x | 0, ty = t.y | 0;
+      if (tx < bMinX) bMinX = tx;
+      if (tx > bMaxX) bMaxX = tx;
+      if (ty < bMinY) bMinY = ty;
+      if (ty > bMaxY) bMaxY = ty;
+    }
+    const cx = (bMinX + bMaxX) * 0.5;
+    const cy = (bMinY + bMaxY) * 0.5;
+    const elev = hAt(Math.round(cx), Math.round(cy));
+    const R = Number(sr.radius);
+    const color = sr.color || '#38bdf8';
+
+    // Isometric diamond vertices spanning ±R tiles around footprint center
+    const pN = tileToScreen(cx - R, cy - R, elev);
+    const pE = tileToScreen(cx + R, cy - R, elev);
+    const pS = tileToScreen(cx + R, cy + R, elev);
+    const pW = tileToScreen(cx - R, cy + R, elev);
+
+    ctx.beginPath();
+    ctx.moveTo(pN.x, pN.y);
+    ctx.lineTo(pE.x, pE.y);
+    ctx.lineTo(pS.x, pS.y);
+    ctx.lineTo(pW.x, pW.y);
+    ctx.closePath();
+
+    ctx.save();
+    ctx.globalAlpha = 0.11;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.setLineDash([8, 5]);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(15,23,42,0.72)';
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.restore();
+
+    if (sr.label) {
+      drawLabelPill(ctx, pS.x, pS.y + 14, `${sr.label} · ${R}t`, color);
+    }
+  }
 
   // 1. Draw translucent isometric diamonds for each tile in preview.tiles
   for (const t of preview.tiles) {

@@ -7,6 +7,7 @@ import { costText } from '../editorCost.js';
 import { ghostLabel } from '../../renderer/layers/buildGhost.js';
 import { VIADUCT_MIN_LEVELS, VIADUCT_MAX_LEVELS } from '../../simulation/viaduct.js';
 import { AXIS_BITS } from '../../simulation/constants.js';
+import { getSetting } from '../../simulation/settings.js';
 import { lTiles } from './geometry.js';
 
 /** Snap an endpoint to the dominant straight axis (X or Y) from the drag start. */
@@ -151,7 +152,18 @@ export function createViaductTool(app) {
       hoverMemo = { key: '', res: null };
       setPreview(null);
       const end = t ? snapViaductEnd(s.x, s.y, t.x, t.y) : s;
-      const res = app.game.buildViaduct(s.x, s.y, end.x, end.y, { levels, layer });
+      const g = app.game;
+      const res = layer === 'rail' && getSetting(g.state, 'stagedConstruction') === true && typeof g.queueConstructionJob === 'function'
+        ? g.queueConstructionJob({
+          kind: 'viaduct',
+          layer: 'rail',
+          x0: s.x,
+          y0: s.y,
+          x1: end.x,
+          y1: end.y,
+          opts: { levels, layer: 'rail' },
+        })
+        : g.buildViaduct(s.x, s.y, end.x, end.y, { levels, layer });
       const area = { x0: Math.min(s.x, end.x), y0: Math.min(s.y, end.y), x1: Math.max(s.x, end.x), y1: Math.max(s.y, end.y) };
       app.exec(res, { x: end.x, y: end.y, sound: 'build', area });
       app.ui?.updateHint?.();

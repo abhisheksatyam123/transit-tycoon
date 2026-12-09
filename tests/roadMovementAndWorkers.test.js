@@ -164,7 +164,7 @@ describe('Track 1 — Road vehicle visual alignment & blocking fixes', () => {
     s.vehicles = [blocker, approaching];
     for (let t = 0; t < 20; t++) g.step();
     expect(approaching.tx).toBe(19);
-    expect(approaching.blockedBy).toBe(-1); // TRAFFIC_HOLD (keep_clear_blocked)
+    expect(approaching.blockedBy).toBe(1); // Wave 23: preserves exit blocker vehicle ID for deadlock escape
   });
 });
 

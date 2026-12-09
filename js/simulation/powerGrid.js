@@ -10,11 +10,12 @@
  * `POWER_LINK_RANGE` (16 tiles). Linked nodes form a network. Completed factories (a
  * `BUILDING_RECIPES` entry with inputs) that have jobs > 0 are assigned to their nearest substation
  * within `SUBSTATION_RADIUS` (8 tiles, ties by substation id); tier-1 extraction (mines, farms) and
- * civic/commercial buildings are not wired in v1, so a young country can still mine the coal its
- * first plant needs. A network's ratio is
- * min(1, supply / demand), where supply is the rated output of the running plants and demand is
- * the jobs of the consumers assigned to the network's substations. Consumers outside every
- * substation radius get ratio 0.
+ * civic/commercial buildings are not wired in Classic mode, so a young country can still mine the
+ * coal its first plant needs. Under `republicMode`, consumer eligibility expands to include Tier-1
+ * extractors (`iron_mine`, `bauxite_mine`, `coal_mine`), water pumps, research buildings
+ * (`university`, `research_lab`, `school`, `tech_campus`), shops/commercial, and residential
+ * buildings, and per-substation load (`assignedDemand / substationCap`) clamps downstream
+ * `powerRatio` whenever a substation is overloaded (`load > 1`).
  *
  * A plant "runs" in a supply cycle when its fuel recipe ran: supplyChain.js writes
  * `building.lastRan = true/false` for power buildings while the setting is on, and this module
@@ -23,8 +24,9 @@
  * one cycle later — the same one-cycle lag the rest of the supply chain has.
  *
  * `state.powerGrid` is created lazily only while the setting is on:
- *   { networks: [{ id, supply, demand, ratio, nodes: [buildingId...] }],
- *     byBuilding: { [consumerBuildingId]: ratio }, unpowered: numberOfConsumersAtZero }
+ *   Classic:  { networks: [{ id, supply, demand, ratio, nodes: [buildingId...] }],
+ *               byBuilding: { [consumerBuildingId]: ratio }, unpowered: numberOfConsumersAtZero }
+ *   Republic: adds `substationLoad: { [subId]: load }` and `overloadedSubstations: [subId...]`.
  */
 import {
   POWER_BUILDING_BY_ID,
@@ -33,13 +35,38 @@ import {
   SUBSTATION_RADIUS,
 } from '../config/supplyBuildings.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { UTILITY_BUILDING_BY_ID } from '../config/utilityBuildings.js';
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
 import { staffingRatio, workforceEnabled } from './workforce.js';
+import { nodesConnectedByCorridor } from './utilityLinks.js';
+
+/** Default rated MW capacity of a single substation in Republic Mode. */
+export const SUBSTATION_CAPACITY = POWER_PLANT_CAPACITY;
+
+/** Clean (fuel-free) late-game power plants wired into the power grid (MW). */
+export const CLEAN_POWER_PLANTS = Object.freeze({
+  solar_plant: Object.freeze({ powerNode: 'plant', powerCapacity: 200, powerLinkRange: POWER_LINK_RANGE, fuelFree: true }),
+  wind_turbine: Object.freeze({ powerNode: 'plant', powerCapacity: 80, powerLinkRange: POWER_LINK_RANGE, fuelFree: true }),
+});
+
+function powerNodeSpec(buildingId) {
+  return POWER_BUILDING_BY_ID[buildingId] || CLEAN_POWER_PLANTS[buildingId] || null;
+}
+
+/** Tier-1 extractors wired to the power grid under `republicMode`. */
+const REPUBLIC_POWER_EXTRACTORS = new Set(['iron_mine', 'bauxite_mine', 'coal_mine']);
+
+/** Research & education buildings wired to the power grid under `republicMode`. */
+const REPUBLIC_POWER_RESEARCH = new Set(['university', 'research_lab', 'school', 'tech_campus', 'ai_data_center']);
 
 /** True when the power grid is enabled for this state. */
 export function powerGridEnabled(state) {
   return !!getSetting(state, 'powerGrid');
+}
+
+function isRepublicMode(state) {
+  return !!getSetting(state, 'republicMode');
 }
 
 /** Clamp a staffed share to 0..1 (defensive against hand-built test records). */
@@ -71,9 +98,73 @@ function capacityOf(spec) {
   return Number.isFinite(c) && c > 0 ? c : POWER_PLANT_CAPACITY;
 }
 
+function substationCapacityOf(building, spec) {
+  if (building && Number.isFinite(building.powerCapacity) && building.powerCapacity > 0) return building.powerCapacity;
+  if (building && Number.isFinite(building.substationCapacity) && building.substationCapacity > 0) return building.substationCapacity;
+  if (spec && Number.isFinite(spec.substationCapacity) && spec.substationCapacity > 0) return spec.substationCapacity;
+  if (spec && Number.isFinite(spec.powerCapacity) && spec.powerCapacity > 0) return spec.powerCapacity;
+  return SUBSTATION_CAPACITY;
+}
+
 function buildingJobs(building, spec) {
   if (building && Number.isFinite(building.jobs) && building.jobs > 0) return building.jobs;
   return spec && Number.isFinite(spec.jobs) ? spec.jobs : 0;
+}
+
+function buildingPopOrCap(building, spec) {
+  if (building && Number.isFinite(building.pop) && building.pop > 0) return building.pop;
+  if (spec && Number.isFinite(spec.pop) && spec.pop > 0) return spec.pop;
+  if (building && Number.isFinite(building.capacity) && building.capacity > 0) return building.capacity;
+  if (spec && Number.isFinite(spec.capacity) && spec.capacity > 0) return spec.capacity;
+  return 0;
+}
+
+/** MW demand of a power consumer. Honors explicit `powerDemand` (e.g. AI Data Center 150 MW). */
+function powerDemandOf(building, spec, republicMode) {
+  if (building && Number.isFinite(building.powerDemand) && building.powerDemand > 0) {
+    return building.powerDemand;
+  }
+  if (spec && Number.isFinite(spec.powerDemand) && spec.powerDemand > 0) {
+    return spec.powerDemand;
+  }
+  const jobs = buildingJobs(building, spec);
+  if (!republicMode) return jobs > 0 ? jobs : 0;
+  if (jobs > 0) return jobs;
+  const pop = buildingPopOrCap(building, spec);
+  return pop > 0 ? Math.ceil(pop * 0.25) : 0;
+}
+
+/** True when a building is a power consumer under the active mode. */
+function isPowerConsumer(building, republicMode) {
+  if (!building) return false;
+  if (powerNodeSpec(building.buildingId)) return false;
+  const spec = CITY_BUILDING_BY_ID[building.buildingId] || UTILITY_BUILDING_BY_ID[building.buildingId];
+  const recipe = BUILDING_RECIPES[building.buildingId];
+  const hasInputRecipe = !!(recipe && Object.keys(recipe.inputs || {}).length > 0);
+  const hasExplicitDemand = Boolean(
+    (Number.isFinite(building.powerDemand) && building.powerDemand > 0) ||
+    (spec && Number.isFinite(spec.powerDemand) && spec.powerDemand > 0)
+  );
+  if (!republicMode) {
+    return (hasInputRecipe && buildingJobs(building, spec) > 0) || hasExplicitDemand || building.buildingId === 'automation_hub';
+  }
+  const eligible =
+    hasInputRecipe ||
+    hasExplicitDemand ||
+    building.buildingId === 'automation_hub' ||
+    REPUBLIC_POWER_EXTRACTORS.has(building.buildingId) ||
+    building.buildingId === 'water_pump' ||
+    !!(spec && spec.waterNode === 'pump') ||
+    REPUBLIC_POWER_RESEARCH.has(building.buildingId) ||
+    !!(
+      spec &&
+      (spec.category === 'education' ||
+        spec.category === 'tech_edu' ||
+        spec.category === 'commercial' ||
+        spec.category === 'residential')
+    ) ||
+    building.category === 'residential';
+  return eligible && powerDemandOf(building, spec, true) > 0;
 }
 
 /** Collect the completed grid nodes (plants and substations) in ascending id order. */
@@ -83,7 +174,7 @@ function collectNodes(state) {
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b || b.stage !== 3) continue;
-    const spec = POWER_BUILDING_BY_ID[b.buildingId];
+    const spec = powerNodeSpec(b.buildingId);
     if (!spec || !spec.powerNode) continue;
     const o = originOf(b);
     if (!o) continue;
@@ -144,37 +235,44 @@ function findRoot(parent, i) {
 export function recomputePowerGrid(state) {
   if (!state || !powerGridEnabled(state)) return null;
 
+  const republicMode = isRepublicMode(state);
   const nodes = collectNodes(state);
-  // Union-find over nodes linked by distance (nodes are already in deterministic id order).
-  const parent = nodes.map((_, i) => i);
-  const rank = nodes.map(() => 0);
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i];
-      const b = nodes[j];
-      const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-      if (d > Math.min(linkRangeOf(a.spec), linkRangeOf(b.spec))) continue;
-      const ra = findRoot(parent, i);
-      const rb = findRoot(parent, j);
-      if (ra === rb) continue;
-      if (rank[ra] < rank[rb]) parent[ra] = rb;
-      else if (rank[ra] > rank[rb]) parent[rb] = ra;
-      else { parent[rb] = ra; rank[ra]++; }
+  const physicalCorridors = state.settings?.physicalUtilityCorridors === true;
+  let components;
+  if (physicalCorridors) {
+    components = nodesConnectedByCorridor(state, 'power_line', nodes).components;
+  } else {
+    // Union-find over nodes linked by distance (nodes are already in deterministic id order).
+    const parent = nodes.map((_, i) => i);
+    const rank = nodes.map(() => 0);
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i];
+        const b = nodes[j];
+        const d = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+        if (d > Math.min(linkRangeOf(a.spec), linkRangeOf(b.spec))) continue;
+        const ra = findRoot(parent, i);
+        const rb = findRoot(parent, j);
+        if (ra === rb) continue;
+        if (rank[ra] < rank[rb]) parent[ra] = rb;
+        else if (rank[ra] > rank[rb]) parent[rb] = ra;
+        else { parent[rb] = ra; rank[ra]++; }
+      }
     }
-  }
 
-  // Network membership: component root -> network index, ordered by the component's smallest id.
-  const byRoot = new Map();
-  for (let i = 0; i < nodes.length; i++) {
-    const root = findRoot(parent, i);
-    if (!byRoot.has(root)) byRoot.set(root, []);
-    byRoot.get(root).push(i);
+    // Network membership: component root -> network index, ordered by the component's smallest id.
+    const byRoot = new Map();
+    for (let i = 0; i < nodes.length; i++) {
+      const root = findRoot(parent, i);
+      if (!byRoot.has(root)) byRoot.set(root, []);
+      byRoot.get(root).push(i);
+    }
+    components = [...byRoot.values()].sort((a, b) => {
+      const na = nodes[a[0]];
+      const nb = nodes[b[0]];
+      return (na.id - nb.id) || (na.order - nb.order);
+    });
   }
-  const components = [...byRoot.values()].sort((a, b) => {
-    const na = nodes[a[0]];
-    const nb = nodes[b[0]];
-    return (na.id - nb.id) || (na.order - nb.order);
-  });
   const networkOfNode = new Array(nodes.length).fill(-1);
   for (let ci = 0; ci < components.length; ci++) {
     for (const ni of components[ci]) networkOfNode[ni] = ci;
@@ -189,7 +287,7 @@ export function recomputePowerGrid(state) {
       const node = nodes[ni];
       ids.push(node.id);
       if (node.spec.powerNode !== 'plant') continue;
-      if (node.b.lastRan !== true) continue;
+      if (node.spec.fuelFree ? node.b.operational === false : node.b.lastRan !== true) continue;
       let cap = capacityOf(node.spec);
       if (useWorkforce) cap *= clamp01(staffingRatio(state, node.b.id));
       supply += cap;
@@ -204,47 +302,78 @@ export function recomputePowerGrid(state) {
     };
   });
 
-  // Demand: every completed factory (a recipe with inputs), assigned to its nearest substation.
-  // Extraction (tier 1: mines, farms) and civic/commercial buildings are not wired in v1, so a
-  // country can bootstrap: mines run without power, their coal starts the first power plant.
+  // Demand: Classic mode wires only input-bearing factories; Republic mode expands to extractors,
+  // water pumps, research, commercial shops, and residential buildings.
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
   const byBuilding = {};
   const consumers = [];
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b || b.stage !== 3) continue;
-    if (POWER_BUILDING_BY_ID[b.buildingId]) continue;
-    const recipe = BUILDING_RECIPES[b.buildingId];
-    if (!recipe || !(Object.keys(recipe.inputs || {}).length > 0)) continue;
-    const spec = CITY_BUILDING_BY_ID[b.buildingId];
-    const jobs = buildingJobs(b, spec);
-    if (!(jobs > 0)) continue;
+    if (!isPowerConsumer(b, republicMode)) continue;
+    const spec = CITY_BUILDING_BY_ID[b.buildingId] || UTILITY_BUILDING_BY_ID[b.buildingId];
+    const demand = powerDemandOf(b, spec, republicMode);
+    if (!(demand > 0)) continue;
     const o = originOf(b);
     // A consumer without coordinates cannot be in any substation radius: uncovered (ratio 0).
     const hit = o ? nearestSubstation(nodes, o.x, o.y) : null;
     consumers.push({
       id: b.id,
-      jobs,
+      demand,
       network: hit ? networkOfNode[hit.index] : -1,
+      subIndex: hit ? hit.index : -1,
     });
   }
+
+  const subAssignedDemand = republicMode ? new Map() : null;
   for (const c of consumers) {
     if (c.network < 0) continue;
-    networks[c.network].demand += c.jobs;
+    networks[c.network].demand += c.demand;
+    if (republicMode && c.subIndex >= 0) {
+      subAssignedDemand.set(c.subIndex, (subAssignedDemand.get(c.subIndex) || 0) + c.demand);
+    }
   }
   for (const net of networks) {
     net.ratio = net.demand > 0 ? Math.min(1, net.supply / net.demand) : 1;
   }
+
+  let substationLoad = null;
+  let overloadedSubstations = null;
+  if (republicMode) {
+    substationLoad = {};
+    overloadedSubstations = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node.spec.powerNode !== 'substation') continue;
+      const subId = Number.isFinite(node.id) ? node.id : 'sub' + i;
+      const cap = substationCapacityOf(node.b, node.spec);
+      const assigned = subAssignedDemand.get(i) || 0;
+      const load = cap > 0 ? assigned / cap : 0;
+      substationLoad[subId] = load;
+      if (load > 1) overloadedSubstations.push(subId);
+    }
+  }
+
   let unpowered = 0;
   for (let i = 0; i < consumers.length; i++) {
     const c = consumers[i];
-    const ratio = c.network >= 0 ? networks[c.network].ratio : 0;
+    let ratio = c.network >= 0 ? networks[c.network].ratio : 0;
+    if (republicMode && c.subIndex >= 0) {
+      const subNode = nodes[c.subIndex];
+      const subId = Number.isFinite(subNode.id) ? subNode.id : 'sub' + c.subIndex;
+      const load = substationLoad[subId] || 0;
+      if (load > 1) {
+        ratio = Math.min(ratio, 1 / load);
+      }
+    }
     const key = c.id != null ? c.id : 'c' + i;
     byBuilding[key] = ratio;
     if (!(ratio > 0)) unpowered++;
   }
 
-  state.powerGrid = { networks, byBuilding, unpowered };
+  state.powerGrid = republicMode
+    ? { networks, byBuilding, unpowered, substationLoad, overloadedSubstations }
+    : { networks, byBuilding, unpowered };
   return state.powerGrid;
 }
 
@@ -278,21 +407,18 @@ export function powerStatus(state, buildingId) {
   const buildings = Array.isArray(state && state.cityBuildings) ? state.cityBuildings : [];
   const b = buildings.find((x) => x && x.id === buildingId);
   if (!b) return none;
-  const spec = POWER_BUILDING_BY_ID[b.buildingId];
+  const spec = powerNodeSpec(b.buildingId);
   if (spec && spec.powerNode === 'plant') {
     const capacity = capacityOf(spec);
-    let generating = b.lastRan === true ? capacity : 0;
+    const running = spec.fuelFree ? b.operational !== false : b.lastRan === true;
+    let generating = running ? capacity : 0;
     if (generating > 0 && workforceEnabled(state)) generating *= clamp01(staffingRatio(state, b.id));
     return { kind: 'plant', ratio: 1, covered: true, generating, capacity };
   }
   if (spec && spec.powerNode === 'substation') {
     return { kind: 'substation', ratio: 1, covered: true, generating: 0, capacity: 0 };
   }
-  const citySpec = CITY_BUILDING_BY_ID[b.buildingId];
-  if (!(buildingJobs(b, citySpec) > 0)) return none;
-  // Only factories are wired in v1: mines, farms and civic/commercial buildings are not consumers.
-  const recipe = BUILDING_RECIPES[b.buildingId];
-  if (!recipe || !(Object.keys(recipe.inputs || {}).length > 0)) return none;
+  if (!isPowerConsumer(b, isRepublicMode(state))) return none;
   const o = originOf(b);
   const nodes = collectNodes(state);
   const hit = o ? nearestSubstation(nodes, o.x, o.y) : null;

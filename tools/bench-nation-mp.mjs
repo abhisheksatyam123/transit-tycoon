@@ -9,12 +9,9 @@ import {
   computeWorkforceCatchmentKernel,
 } from '../js/workers/nationKernels.js';
 import { shouldOffloadBatch } from '../js/workers/workThreshold.js';
-import { unpackRenderSnapshot } from '../js/workers/simSnapshot.js';
-import { Game } from '../js/simulation/game.js';
 
 const cores = os.cpus().length;
 const simWorkerUrl = pathToFileURL(path.resolve('js/workers/simWorker.js'));
-const simThreadUrl = pathToFileURL(path.resolve('js/workers/simThreadWorker.js'));
 
 function spawnPool(n) {
   const workers = [];
@@ -137,75 +134,8 @@ for (const size of [256, 512]) {
   console.log(`    Exact parity:        ${exact ? 'YES' : 'NO'}\n`);
 }
 
-// 3. Persistent Simulation Thread (`simThreadWorker.js`) — 180 ticks (60 frames @ 3x speed)
-{
-  const TICKS = 180;
-  const g = Game.create({ seed: 7, width: 96, height: 96 });
-  g.startNationMode({ frontier: true, seed: 7 });
-  for (let i = 0; i < 20; i++) {
-    g.startNationConstruction('mudbrick_huts', 10 + (i % 10) * 3, 10 + Math.floor(i / 10) * 3, { pullFromStockpile: false });
-  }
-  const tStep0 = performance.now();
-  for (let i = 0; i < TICKS; i++) g.step();
-  const mainTotalMs = performance.now() - tStep0;
-
-  const simW = new Worker(simThreadUrl);
-  let mid = 1;
-  const send = (type, payload = {}) => new Promise((resolve, reject) => {
-    const id = mid++;
-    const onMsg = (msg) => {
-      if (msg && msg.id === id) {
-        simW.off('message', onMsg);
-        if (msg.ok) resolve(msg);
-        else reject(new Error(msg.error || 'simThread error'));
-      }
-    };
-    simW.on('message', onMsg);
-    simW.postMessage({ id, type, ...payload });
-  });
-
-  await send('init', { seed: 7, width: 96, height: 96, nationMode: true, frontier: true });
-  for (let i = 0; i < 20; i++) {
-    await send('cmd', {
-      name: 'startNationConstruction',
-      args: ['mudbrick_huts', 10 + (i % 10) * 3, 10 + Math.floor(i / 10) * 3, { pullFromStockpile: false }],
-    });
-  }
-
-  let mainBlockTotal = 0;
-  let workerWallTotal = 0;
-  let lastSnapBytes = 0;
-  let lastHud = null;
-  for (let f = 0; f < 60; f++) {
-    const tf0 = performance.now();
-    const p = send('step', { ticks: 3 });
-    const postMs = performance.now() - tf0;
-    const res = await p;
-    const tu0 = performance.now();
-    const unpacked = unpackRenderSnapshot(res.snapshot);
-    const unpackMs = performance.now() - tu0;
-    mainBlockTotal += postMs + unpackMs;
-    workerWallTotal += performance.now() - tf0;
-    lastHud = unpacked.hud;
-    lastSnapBytes = (res.snapshot.vehicles?.byteLength || 0) +
-                    (res.snapshot.nationBuildings?.byteLength || 0) +
-                    (res.snapshot.nationConstructionSites?.byteLength || 0);
-  }
-  await simW.terminate();
-
-  const mainBlockPerFrame = mainBlockTotal / 60;
-  const syncPerFrame = mainTotalMs / 60;
-  console.log(`[3] Persistent Sim Thread (96x96 Nation Map, 20 sites, ${TICKS} ticks = 60 frames @ 3x speed):`);
-  console.log(`    Main-thread sync:         ${mainTotalMs.toFixed(2)} ms total (${syncPerFrame.toFixed(3)} ms/frame)`);
-  console.log(`    SimThread worker total:   ${workerWallTotal.toFixed(2)} ms wall`);
-  console.log(`    Main-thread blocked:      ${mainBlockTotal.toFixed(2)} ms total (${mainBlockPerFrame.toFixed(3)} ms/frame)`);
-  console.log(`    Main-thread budget freed: ${(syncPerFrame / Math.max(0.001, mainBlockPerFrame)).toFixed(2)}x less main-thread block`);
-  console.log(`    Zero-copy snapshot size:  ${lastSnapBytes} bytes/frame`);
-  console.log(`    Determinism parity:       tick ${g.state.tick} vs ${lastHud.tick}, pop ${g.state.nationPop.total} vs ${lastHud.popTotal}\n`);
-}
-
-// 4. Adaptive IPC Threshold Gate
-console.log('[4] Adaptive IPC Break-Even Gate (`shouldOffloadBatch`):');
+// 3. Adaptive IPC Threshold Gate
+console.log('[3] Adaptive IPC Break-Even Gate (`shouldOffloadBatch`):');
 console.log('    Small map (32x32=1024 tiles):  ', shouldOffloadBatch('nation_deposit_band', 1024, 4));
 console.log('    Large map (512x512=262k tiles):', shouldOffloadBatch('nation_deposit_band', 262144, 4));
 console.log('    Small routes (3 vehicles):     ', shouldOffloadBatch('route_batch', 3, 4));

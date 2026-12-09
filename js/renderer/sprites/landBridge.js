@@ -70,6 +70,84 @@ export function landBridgeTilePiers(tile, sx, heights, x, y) {
   return landBridgePiers(sx, deckSy, [groundYL, groundYR], isSteel);
 }
 
+/** Draw translucent cast-shadow diamond projected onto terrain corners tc. */
+export function drawDeckGroundShadow(ctx, sx, baseSy, tc) {
+  if (!ctx || !tc) return;
+  const gN = [sx,          baseSy - HALF_H - tc[0] * HEIGHT_STEP];
+  const gE = [sx + HALF_W, baseSy          - tc[1] * HEIGHT_STEP];
+  const gS = [sx,          baseSy + HALF_H - tc[2] * HEIGHT_STEP];
+  const gW = [sx - HALF_W, baseSy          - tc[3] * HEIGHT_STEP];
+
+  ctx.fillStyle = 'rgba(12, 18, 28, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(gN[0], gN[1]);
+  ctx.lineTo(gE[0], gE[1]);
+  ctx.lineTo(gS[0], gS[1]);
+  ctx.lineTo(gW[0], gW[1]);
+  if (typeof ctx.closePath === 'function') ctx.closePath();
+  ctx.fill();
+}
+
+/**
+ * Draw solid sloped masonry/concrete retaining embankment side-walls along visible front
+ * edges (SW & SE) of a bridge ramp down to terrain corners tc, with horizontal stone course
+ * ticks and a ground-contact AO shadow line.
+ */
+export function drawRampAbutment(ctx, sx, baseSy, c, tc, isSteel) {
+  if (!ctx || !c || !tc) return;
+  const ptE = [sx + HALF_W, baseSy          - c[1] * HEIGHT_STEP];
+  const ptS = [sx,          baseSy + HALF_H - c[2] * HEIGHT_STEP];
+  const ptW = [sx - HALF_W, baseSy          - c[3] * HEIGHT_STEP];
+
+  const gE = [sx + HALF_W, baseSy          - tc[1] * HEIGHT_STEP];
+  const gS = [sx,          baseSy + HALF_H - tc[2] * HEIGHT_STEP];
+  const gW = [sx - HALF_W, baseSy          - tc[3] * HEIGHT_STEP];
+
+  const hasSW = c[3] > tc[3] + 0.02 || c[2] > tc[2] + 0.02;
+  const hasSE = c[2] > tc[2] + 0.02 || c[1] > tc[1] + 0.02;
+
+  const drawWallFace = (topA, topB, botA, botB, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(topA[0], topA[1]);
+    ctx.lineTo(topB[0], topB[1]);
+    ctx.lineTo(botB[0], botB[1]);
+    ctx.lineTo(botA[0], botA[1]);
+    if (typeof ctx.closePath === 'function') ctx.closePath();
+    ctx.fill();
+
+    // Horizontal stone course ticks interpolated between deck edge and terrain base
+    const maxDrop = Math.max(botA[1] - topA[1], botB[1] - topB[1]);
+    if (maxDrop >= 3.5) {
+      const steps = Math.max(2, Math.floor(maxDrop / 4.0));
+      ctx.strokeStyle = 'rgba(30, 41, 59, 0.38)';
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      for (let i = 1; i < steps; i++) {
+        const f = i / steps;
+        const x0 = topA[0] + (botA[0] - topA[0]) * f;
+        const y0 = topA[1] + (botA[1] - topA[1]) * f;
+        const x1 = topB[0] + (botB[0] - topB[0]) * f;
+        const y1 = topB[1] + (botB[1] - topB[1]) * f;
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+      }
+      ctx.stroke();
+    }
+
+    // Ground-contact AO shadow line along base
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.36)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(botA[0], botA[1]);
+    ctx.lineTo(botB[0], botB[1]);
+    ctx.stroke();
+  };
+
+  if (hasSW) drawWallFace(ptW, ptS, gW, gS, isSteel ? '#475569' : '#94a3b8');
+  if (hasSE) drawWallFace(ptS, ptE, gS, gE, isSteel ? '#334155' : '#64748b');
+}
+
 /** Draw an architectural masonry or steel pier with stepped footing, shaft relief, cap, and base shadow. */
 function drawArchitecturalPier(ctx, p, isSteel, isWater) {
   const pw = p.w;
@@ -117,11 +195,24 @@ function drawArchitecturalPier(ctx, p, isSteel, isWater) {
     ctx.fillRect(p.x, shaftTop, 1.1, shaftH);
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(p.x + pw - 1.1, shaftTop, 1.1, shaftH);
-    // Horizontal gusset / tie plates on taller steel piers
-    if (shaftH >= 10) {
-      ctx.fillStyle = '#334155';
-      for (let y = shaftTop + 5; y < shaftBot - 2; y += 7) {
+    // X-bracing diagonals & gusset/rivet plates on taller steel piers
+    if (shaftH >= 8) {
+      let prevY = shaftTop + 1;
+      for (let y = shaftTop + 6; y < shaftBot - 1; y += 7) {
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(p.x + 0.5, prevY);
+        ctx.lineTo(p.x + pw - 0.5, y);
+        ctx.moveTo(p.x + pw - 0.5, prevY);
+        ctx.lineTo(p.x + 0.5, y);
+        ctx.stroke();
+        ctx.fillStyle = '#334155';
         ctx.fillRect(p.x - 0.3, y, pw + 0.6, 1.1);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(p.x + 0.2, y + 0.2, 0.55, 0.55);
+        ctx.fillRect(p.x + pw - 0.75, y + 0.2, 0.55, 0.55);
+        prevY = y + 1.0;
       }
     }
   } else {
@@ -139,14 +230,26 @@ function drawArchitecturalPier(ctx, p, isSteel, isWater) {
       ctx.fillStyle = 'rgba(30, 41, 59, 0.24)';
       ctx.fillRect(cx - 0.8, shaftTop + 2.5, 1.6, shaftH - 4.5);
     }
-    // Horizontal masonry course lines
+    // Horizontal masonry course lines & alternating vertical ashlar joints
     ctx.fillStyle = 'rgba(51, 65, 85, 0.42)';
+    let prevCourseY = shaftTop;
+    let rowIdx = 0;
     for (let y = shaftTop + 4; y < shaftBot - 1; y += 4.5) {
       ctx.fillRect(mx, y, mw, 0.7);
+      const jx = rowIdx % 2 === 0 ? mx + mw * 0.35 : mx + mw * 0.62;
+      ctx.fillRect(jx, prevCourseY, 0.6, y - prevCourseY);
+      prevCourseY = y + 0.7;
+      rowIdx++;
     }
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 0.75;
     ctx.strokeRect(mx, shaftTop, mw, shaftH);
+  }
+
+  // Cap-underside AO shadow beneath pier capital
+  if (shaftH >= 2) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+    ctx.fillRect(p.x - 0.6, shaftTop, pw + 1.2, 1.3);
   }
 
   // Stone / steel pier cap (bearing bolster / corbelled capital)
@@ -191,7 +294,7 @@ function drawPierSpanArch(ctx, pL, pR, isSteel) {
     ctx.lineTo(x1, yTop);
     ctx.lineTo(x1, yTop + archDrop);
     ctx.quadraticCurveTo(cx, yTop - 0.5, x0, yTop + archDrop);
-    ctx.closePath();
+    if (typeof ctx.closePath === 'function') ctx.closePath();
     ctx.fill();
 
     ctx.strokeStyle = '#cbd5e1';
@@ -200,6 +303,32 @@ function drawPierSpanArch(ctx, pL, pR, isSteel) {
     ctx.moveTo(x0, yTop + archDrop);
     ctx.quadraticCurveTo(cx, yTop - 0.5, x1, yTop + archDrop);
     ctx.stroke();
+
+    // Radial voussoir & central keystone ticks along masonry arch
+    const cyCtrl = yTop - 0.5;
+    const yEnd = yTop + archDrop;
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (const t of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+      const omt = 1 - t;
+      const px = omt * omt * x0 + 2 * omt * t * cx + t * t * x1;
+      const py = omt * omt * yEnd + 2 * omt * t * cyCtrl + t * t * yEnd;
+      const tx = 2 * omt * (cx - x0) + 2 * t * (x1 - cx);
+      const ty = 2 * omt * (cyCtrl - yEnd) + 2 * t * (yEnd - cyCtrl);
+      const tl = Math.hypot(tx, ty) || 1;
+      const nx = -ty / tl;
+      const ny = tx / tl;
+      const tickLen = t === 0.5 ? 1.8 : 1.2;
+      ctx.moveTo(px - nx * tickLen * 0.5, py - ny * tickLen * 0.5);
+      ctx.lineTo(px + nx * tickLen, py + ny * tickLen);
+    }
+    ctx.stroke();
+    // Highlighted central keystone
+    const kx = 0.25 * x0 + 0.5 * cx + 0.25 * x1;
+    const ky = 0.25 * yEnd + 0.5 * cyCtrl + 0.25 * yEnd;
+    ctx.fillStyle = '#e7dfd1';
+    ctx.fillRect(kx - 0.9, ky - 1.1, 1.8, 2.0);
   }
 }
 
@@ -226,13 +355,29 @@ function drawDeckParapetEdge(ctx, a, b, isSteel, isFront) {
     ctx.moveTo(a[0], a[1] - h * 0.52);
     ctx.lineTo(b[0], b[1] - h * 0.52);
     ctx.stroke();
-    // Crisp metallic top rail
+    // Crisp metallic top rail + inner-shadow kerb line
     ctx.strokeStyle = isFront ? '#e2e8f0' : '#94a3b8';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(a[0], a[1] - h);
     ctx.lineTo(b[0], b[1] - h);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1] - 0.4);
+    ctx.lineTo(b[0], b[1] - 0.4);
+    ctx.stroke();
+    // Bolted splice-plate ticks along steel parapet rails
+    for (const t of [0.25, 0.75]) {
+      const px = a[0] + (b[0] - a[0]) * t;
+      const py = a[1] + (b[1] - a[1]) * t;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px - 0.9, py - h - 0.3, 1.8, 1.5);
+      ctx.fillRect(px - 0.8, py - h * 0.52 - 0.5, 1.6, 1.1);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(px - 0.3, py - h + 0.1, 0.6, 0.6);
+    }
   } else {
     // Solid masonry parapet wall with warm stone coping rail
     ctx.fillStyle = isFront ? 'rgba(100, 116, 139, 0.9)' : 'rgba(71, 85, 105, 0.85)';
@@ -241,7 +386,7 @@ function drawDeckParapetEdge(ctx, a, b, isSteel, isFront) {
     ctx.lineTo(b[0], b[1]);
     ctx.lineTo(b[0], b[1] - h);
     ctx.lineTo(a[0], a[1] - h);
-    ctx.closePath();
+    if (typeof ctx.closePath === 'function') ctx.closePath();
     ctx.fill();
 
     // Pilaster ticks
@@ -257,17 +402,37 @@ function drawDeckParapetEdge(ctx, a, b, isSteel, isFront) {
       ctx.stroke();
     }
 
-    // Warm stone coping highlight
+    // Warm stone coping highlight + parapet inner-shadow line
     ctx.strokeStyle = isFront ? '#e7dfd1' : '#cbd5e1';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(a[0], a[1] - h);
     ctx.lineTo(b[0], b[1] - h);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.34)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1] - h + 1.0);
+    ctx.lineTo(b[0], b[1] - h + 1.0);
+    ctx.moveTo(a[0], a[1] - 0.4);
+    ctx.lineTo(b[0], b[1] - 0.4);
+    ctx.stroke();
+
+    // 1px drainage scupper notches along masonry parapet base
+    ctx.fillStyle = '#0f172a';
+    for (const t of [0.25, 0.75]) {
+      const px = a[0] + (b[0] - a[0]) * t;
+      const py = a[1] + (b[1] - a[1]) * t;
+      ctx.fillRect(px - 0.8, py - 1.0, 1.6, 1.0);
+    }
   }
 }
 
-export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) {
+/**
+ * Back pass of a land bridge deck: cast shadow, piers/ramp abutment, deck slab, back parapet, and road/rail surface.
+ * Invoke BEFORE vehicles on diagonal d so vehicles ride on top of the deck and behind front parapets.
+ */
+export function drawLandBridgeBack(ctx, tile, sx, groundSy, heights, map, x, y) {
   if (tile.bridgeDeck === undefined) return;
   const c = deckCorners(tile);
   const baseSy = (x + y) * HALF_H;
@@ -277,15 +442,29 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
   const isSteel = !!(tile.bridgeType && /girder|steel|suspension|cantilever|tubular/.test(tile.bridgeType));
   const isWater = tile.terrain === 'water';
 
+  const fallbackH = tile.terrain === 'water' ? (tile.waterH ?? 0) : (tile.height ?? 0);
+  const tc = heights ? heights.tileCorners(x, y) : [fallbackH, fallbackH, fallbackH, fallbackH];
+  const deckAvg = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+  const groundAvg = (tc[0] + tc[1] + tc[2] + tc[3]) * 0.25;
+
   ctx.save();
 
-  // 1. Architectural masonry / steel piers down to terrain or water (non-ramp elevated decks only)
-  const piers = landBridgeTilePiers(tile, sx, heights, x, y);
-  if (piers.length === 2) {
-    drawPierSpanArch(ctx, piers[0], piers[1], isSteel);
+  // 0. Translucent cast-shadow diamond projected onto terrain corners when deck sits >= 0.25 levels above ground
+  if (deckAvg - groundAvg >= 0.25) {
+    drawDeckGroundShadow(ctx, sx, baseSy, tc);
   }
-  for (const p of piers) {
-    drawArchitecturalPier(ctx, p, isSteel, isWater);
+
+  // 1. Architectural masonry / steel piers (non-ramp) OR sloped retaining embankment side-walls (ramps)
+  if (tile.bridgeRamp) {
+    drawRampAbutment(ctx, sx, baseSy, c, tc, isSteel);
+  } else {
+    const piers = landBridgeTilePiers(tile, sx, heights, x, y);
+    if (piers.length === 2) {
+      drawPierSpanArch(ctx, piers[0], piers[1], isSteel);
+    }
+    for (const p of piers) {
+      drawArchitecturalPier(ctx, p, isSteel, isWater);
+    }
   }
 
   // 2. Deck slab (supports flat AND sloped ramp corners [hN, hE, hS, hW])
@@ -302,7 +481,7 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
   ctx.lineTo(ptS[0], ptS[1]);
   ctx.lineTo(ptS[0], ptS[1] + thick);
   ctx.lineTo(ptW[0], ptW[1] + thick);
-  ctx.closePath();
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.fill();
 
   ctx.fillStyle = isSteel ? '#1e293b' : '#475569';
@@ -311,7 +490,7 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
   ctx.lineTo(ptE[0], ptE[1]);
   ctx.lineTo(ptE[0], ptE[1] + thick);
   ctx.lineTo(ptS[0], ptS[1] + thick);
-  ctx.closePath();
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.fill();
 
   // Warm fascia edge highlights & crisp bottom soffit shadow
@@ -328,6 +507,38 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
   ctx.moveTo(ptS[0], ptS[1] + 0.5);
   ctx.lineTo(ptE[0], ptE[1] + 0.5);
   ctx.stroke();
+
+  // Vertical web stiffener ribs on steel deck fascias / stone course ticks on masonry fascias
+  if (isSteel) {
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    for (const [f0, f1] of [[ptW, ptS], [ptS, ptE]]) {
+      for (const t of [0.2, 0.4, 0.6, 0.8]) {
+        const fx = f0[0] + (f1[0] - f0[0]) * t;
+        const fy = f0[1] + (f1[1] - f0[1]) * t;
+        ctx.moveTo(fx, fy + 0.6);
+        ctx.lineTo(fx, fy + thick - 0.3);
+      }
+    }
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.40)';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(ptW[0], ptW[1] + thick * 0.5);
+    ctx.lineTo(ptS[0], ptS[1] + thick * 0.5);
+    ctx.lineTo(ptE[0], ptE[1] + thick * 0.5);
+    for (const [f0, f1] of [[ptW, ptS], [ptS, ptE]]) {
+      for (const t of [0.25, 0.55, 0.85]) {
+        const fx = f0[0] + (f1[0] - f0[0]) * t;
+        const fy = f0[1] + (f1[1] - f0[1]) * t;
+        ctx.moveTo(fx, fy + 0.5);
+        ctx.lineTo(fx, fy + thick * 0.5);
+      }
+    }
+    ctx.stroke();
+  }
 
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 0.9;
@@ -346,7 +557,7 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
   ctx.lineTo(ptE[0], ptE[1]);
   ctx.lineTo(ptS[0], ptS[1]);
   ctx.lineTo(ptW[0], ptW[1]);
-  ctx.closePath();
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
@@ -360,9 +571,39 @@ export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) 
     drawSloped(ctx, s, sx, baseSy, c);
   }
 
-  // Front parapet railings (SW = bit 4, SE = bit 2) in front of road/rail surface
-  if (!(deckBits & 4)) drawDeckParapetEdge(ctx, ptW, ptS, isSteel, true);
-  if (!(deckBits & 2)) drawDeckParapetEdge(ctx, ptS, ptE, isSteel, true);
-
   ctx.restore();
+}
+
+/**
+ * Front pass of a land bridge deck: front parapet railings / truss chords only.
+ * Invoke AFTER vehicles on diagonal d so front parapets cleanly overlap vehicle lower hulls.
+ */
+export function drawLandBridgeFront(ctx, tile, sx, groundSy, heights, map, x, y) {
+  if (tile.bridgeDeck === undefined) return;
+  const c = deckCorners(tile);
+  const baseSy = (x + y) * HALF_H;
+
+  const onRoad = tile.overBridge ? tile.overBridge === 'road' : (!tile.rail && !!tile.road);
+  const deckBits = tile.overBits || (onRoad ? tile.road : tile.rail) || 0;
+  const hasSW = !(deckBits & 4);
+  const hasSE = !(deckBits & 2);
+  if (!hasSW && !hasSE) return;
+
+  const isSteel = !!(tile.bridgeType && /girder|steel|suspension|cantilever|tubular/.test(tile.bridgeType));
+  const ptE = [sx + HALF_W, baseSy          - c[1] * HEIGHT_STEP];
+  const ptS = [sx,          baseSy + HALF_H - c[2] * HEIGHT_STEP];
+  const ptW = [sx - HALF_W, baseSy          - c[3] * HEIGHT_STEP];
+
+  ctx.save();
+  // Front parapet railings (SW = bit 4, SE = bit 2) in front of road/rail surface and vehicles
+  if (hasSW) drawDeckParapetEdge(ctx, ptW, ptS, isSteel, true);
+  if (hasSE) drawDeckParapetEdge(ctx, ptS, ptE, isSteel, true);
+  ctx.restore();
+}
+
+/** Backward-compatible wrapper drawing both back and front passes of a land bridge deck. */
+export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) {
+  if (tile.bridgeDeck === undefined) return;
+  drawLandBridgeBack(ctx, tile, sx, groundSy, heights, map, x, y);
+  drawLandBridgeFront(ctx, tile, sx, groundSy, heights, map, x, y);
 }

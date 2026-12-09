@@ -9,6 +9,8 @@ import { placeCityBuilding } from './cityBuildings.js';
 import { getSetting } from './settings.js';
 import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness } from './cityServices.js';
+import { isTownAutoEvolutionBlocked } from './techTree.js';
+import { tileHasSpecialInfra } from './towns.js';
 
 /** Valid zone categories: Residential, Commercial, Industrial/Office. */
 export const ZONE_TYPES = ['R', 'C', 'I'];
@@ -36,6 +38,7 @@ function isZoneableLand(tile) {
   if (tile.road || tile.rail) return false;
   if (tile.building) return false;
   if (objectBlocks(tile)) return false;
+  if (tileHasSpecialInfra(tile)) return false;
   return true;
 }
 
@@ -263,6 +266,7 @@ function tryDevelopCandidate(state, x, y, zone, rng) {
  */
 export function tickZoning(state) {
   if (!state || !state.map || !state.map.tiles) return { developed: 0, buildings: [] };
+  if (isTownAutoEvolutionBlocked(state)) return { developed: 0, buildings: [] };
   const tick = Math.trunc(Number(state.tick) || 0);
   if (tick % 48 !== 0) return { developed: 0, buildings: [] };
 

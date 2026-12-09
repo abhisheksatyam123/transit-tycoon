@@ -15,6 +15,9 @@ import { airportType, airportTypeId } from '../simulation/airportTypes.js';
 /** Largest airport footprint side (airportTypes.js: international is 7x7); scan padding for area-scoped flatten. */
 const MAX_AIRPORT_SPAN = 8;
 
+/** Dedicated high-speed rail viaduct lift in height levels (1.0 level = 8 px = 1 * HEIGHT_STEP). */
+export const HIGH_SPEED_VIADUCT_LIFT_LEVELS = 1.0;
+
 /** Clamp v into [lo, hi]. @param {number} v @param {number} lo @param {number} hi */
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -166,14 +169,19 @@ export class Heights {
     if (t && t.aqueduct && t.aqueduct.role === 'deck') return t.aqueduct.level;
     const hN = this.cornerH(x, y), hE = this.cornerH(x + 1, y);
     const hS = this.cornerH(x + 1, y + 1), hW = this.cornerH(x, y + 1);
+    let h;
     if (smoothSlopes()) { // bilinear, matching drawSloped's smooth surface (vector ground)
       const U = u + 0.5, V = v + 0.5;
-      return hN * (1 - U) * (1 - V) + hE * U * (1 - V) + hS * U * V + hW * (1 - U) * V;
+      h = hN * (1 - U) * (1 - V) + hE * U * (1 - V) + hS * U * V + hW * (1 - U) * V;
+    } else if (u >= v) {
+      h = hN + (hE - hN) * (u + 0.5) + (hS - hE) * (v + 0.5);
+    } else {
+      h = hN + (hS - hW) * (u + 0.5) + (hW - hN) * (v + 0.5);
     }
-    if (u >= v) {
-      return hN + (hE - hN) * (u + 0.5) + (hS - hE) * (v + 0.5);
+    if (layer === 'rail' && t && (t.trk === 2 || t.trk === 3) && !t.tunnel && t.bridgeDeck === undefined) {
+      h += HIGH_SPEED_VIADUCT_LIFT_LEVELS;
     }
-    return hN + (hS - hW) * (u + 0.5) + (hW - hN) * (v + 0.5);
+    return h;
   }
 
   /**

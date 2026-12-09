@@ -241,7 +241,10 @@ export function openJunctionInspector(app, x, y) {
             if (res && !res.ok && res.error) setText(statusLine, res.error);
             else setText(statusLine, `Control mode set to ${label}`);
           } else if (g.state && g.state.map) {
-            if (modeKey === 'lights') configureTrafficLight(g.state, x, y, { enableIfUnset: true });
+            if (modeKey === 'lights') {
+              if (typeof g.configureTrafficLight === 'function') g.configureTrafficLight(x, y, { enableIfUnset: true });
+              else configureTrafficLight(g.state, x, y, { enableIfUnset: true });
+            }
           }
           refresh();
         });

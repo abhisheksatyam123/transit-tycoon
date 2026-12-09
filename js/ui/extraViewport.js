@@ -13,8 +13,8 @@ export const EXTRA_EVERY = 3;
  * @param {number} frame main frame counter
  * @param {number} every draw interval
  */
-export function extraShouldDraw(frame, every = EXTRA_EVERY) {
-  return every <= 1 || frame % every === 0;
+export function extraShouldDraw(frame, every = EXTRA_EVERY, slot = 0) {
+  return every <= 1 || (frame + slot) % every === 0;
 }
 
 /** Pure: next free slot index (0..max-1) or -1 when full. @param {Set<number>|number[]} used */
@@ -47,8 +47,8 @@ export function extraCount() { return live.size; }
 export function renderExtras(dt, game) {
   frameNo++;
   let n = 0;
-  for (const r of live.values()) {
-    if (!extraShouldDraw(frameNo)) continue;
+  for (const [slot, r] of live.entries()) {
+    if (!extraShouldDraw(frameNo, EXTRA_EVERY, slot)) continue;
     if (r.game !== game) continue; // the game was replaced; the window re-attaches on its next update
     r.render(dt);
     n++;

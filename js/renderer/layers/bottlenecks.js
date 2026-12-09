@@ -1,15 +1,18 @@
 /**
  * Bottleneck Lens map overlay (render-only; never mutates simulation state).
- * Highlights three operational trouble spots directly on the isometric map:
+ * Highlights operational trouble spots directly on the isometric map:
  *  - Overcrowded or low-rating player stations (amber/red diamond)
- *  - Lost, broken-down, or loss-making player vehicles (red ring)
+ *  - Lost, broken-down, signal-stalled/deadlocked, or loss-making player vehicles (red/yellow ring)
  */
 import { tileToScreen, TILE_W, TILE_H } from '../iso.js';
+import { TICKS_PER_DAY } from '../../simulation/constants.js';
 
 /** Station waiting-cargo threshold to flag as overcrowded. */
 export const OVERCROWDED_WAITING = 120;
 /** Station cargo rating below which a served station is flagged. */
 export const LOW_RATING_THRESHOLD = 35;
+/** Blocked ticks threshold to flag a train stuck at a red signal or deadlocked. */
+export const SIGNAL_STALL_TICKS = TICKS_PER_DAY / 2;
 
 /**
  * Collect current operational bottlenecks from game state (pure, read-only, testable without DOM).
@@ -45,6 +48,9 @@ export function collectBottlenecks(state) {
     if (v.ownerId != null || v.state === 'depot') continue;
     if (v.state === 'lost' || v.state === 'broken') {
       vehicles.push({ id: v.id, x: v.tx, y: v.ty, severity: 'high', reason: v.state });
+    } else if (v.kind === 'train' && (v.blockedTicks || 0) >= SIGNAL_STALL_TICKS) {
+      const reason = v.blockedBy === -1 ? 'signal-blocked' : 'deadlocked';
+      vehicles.push({ id: v.id, x: v.tx, y: v.ty, severity: 'high', reason });
     } else if ((v.profitLastYear || 0) < 0) {
       vehicles.push({ id: v.id, x: v.tx, y: v.ty, severity: 'med', reason: 'loss-making' });
     }
@@ -61,22 +67,22 @@ export function toggleBottlenecks(renderer) {
   return !!renderer.overlay.bottlenecks;
 }
 
-/** Draw an isometric diamond highlight at tile (x,y). */
+/** Draw an isometric diamond highlight centered at tile (x,y). */
 function drawDiamond(ctx, x, y, h, fill, stroke) {
   const p = tileToScreen(x, y, h);
   const hw = TILE_W / 2, hh = TILE_H / 2;
   ctx.beginPath();
-  ctx.moveTo(p.x, p.y);
-  ctx.lineTo(p.x + hw, p.y + hh);
-  ctx.lineTo(p.x, p.y + TILE_H);
-  ctx.lineTo(p.x - hw, p.y + hh);
+  ctx.moveTo(p.x, p.y - hh);
+  ctx.lineTo(p.x + hw, p.y);
+  ctx.lineTo(p.x, p.y + hh);
+  ctx.lineTo(p.x - hw, p.y);
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  return { cx: p.x, cy: p.y + hh };
+  return { cx: p.x, cy: p.y };
 }
 
 /**
@@ -104,7 +110,7 @@ export function drawBottlenecks(ctx, game, heights, range) {
     if (!inRange(v.x, v.y)) continue;
     const p = tileToScreen(v.x, v.y, hAt(v.x, v.y));
     ctx.beginPath();
-    ctx.arc(p.x, p.y + TILE_H / 2 - 4, 9, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y - 4, 9, 0, Math.PI * 2);
     ctx.strokeStyle = v.severity === 'high' ? '#ef4444' : '#facc15';
     ctx.lineWidth = 2.2;
     ctx.stroke();

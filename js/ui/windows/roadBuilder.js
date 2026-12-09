@@ -10,6 +10,7 @@ import { el } from '../dom.js';
 import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { ROAD_TYPES } from '../../config/roadTypes.js';
+import { isTechDrivenAges, isRoadTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { featureItemShown } from '../featureUi.js';
@@ -197,20 +198,28 @@ export function openRoadBuilder(app) {
       };
 
       // 1 Road type: cards with the enlarged cross-section (lane arrows on one-way types)
+      const roadTechReq = (rid) => getTransportTechRequirement(`road_${rid}`) || getTransportTechRequirement(rid);
       const cardBtns = new Map();
+      const cardMeta = new Map();
       const cardGrid = el('div.rb-cards');
       for (const t of ROAD_TYPES) {
+        const costEl = el('span.build-card-desc', { text: `+${money(t.costPerTile)}/tile` });
         const b = el('button.build-card.rb-card', {
           type: 'button', title: `${t.desc} · ${t.speed} km/h · +${money(t.costPerTile)}/tile`,
           dataset: { roadType: t.id },
-          onclick: () => pick('roadType', t.id),
+          onclick: () => {
+            const state = app.game?.state;
+            if (state && isTechDrivenAges(state) && !isRoadTypeUnlocked(state, t.id)) return;
+            pick('roadType', t.id);
+          },
         },
           el('span.build-card-title', { text: t.name }),
           el('span.rb-icon-wrap', { html: roadIconSvg(t, { scale: 2.4, arrows: true }) }),
           el('span.build-card-desc', { text: `${laneLabel(t)} · ${t.speed} km/h` }),
-          el('span.build-card-desc', { text: `+${money(t.costPerTile)}/tile` }),
+          costEl,
         );
         cardBtns.set(t.id, b);
+        cardMeta.set(t.id, { t, costEl });
         cardGrid.append(b);
       }
 
@@ -375,6 +384,25 @@ export function openRoadBuilder(app) {
         const onRoad = roadActive();
         const onTrumpet = tool?.id === 'trumpet';
         const ro = roadOpts();
+        const state = app.game?.state;
+        const techAges = !!(state && isTechDrivenAges(state));
+        for (const [rid, b] of cardBtns) {
+          const avail = !techAges || isRoadTypeUnlocked(state, rid);
+          b.disabled = !avail;
+          b.classList.toggle('rb-dim', !avail);
+          const meta = cardMeta.get(rid);
+          if (meta) {
+            if (avail) {
+              meta.costEl.textContent = `+${money(meta.t.costPerTile)}/tile`;
+              b.title = `${meta.t.desc} · ${meta.t.speed} km/h · +${money(meta.t.costPerTile)}/tile`;
+            } else {
+              const req = roadTechReq(rid);
+              const reqLabel = req ? `Requires: ${req.name}` : 'Tech locked';
+              meta.costEl.textContent = reqLabel;
+              b.title = `${meta.t.desc} · ${reqLabel}`;
+            }
+          }
+        }
         setActive(cardBtns, ro.roadType);
         setActive(shapes.map, ro.shape);
         setActive(gridSpacingChips.map, String(ro.gridSpacing || 4));

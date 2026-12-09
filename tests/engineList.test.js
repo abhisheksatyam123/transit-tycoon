@@ -51,9 +51,12 @@ describe('engine weight / multihead defaults (phase 1, no data change)', () => {
     // D17: multihead pairs are the one exception (a pair weighs two halves; see multiheadPairs.test.js)
     // Round 29 modern fleet engines carry their own weights (checked below), so they are excluded here.
     const modern = new Set(MODERN_FLEET_MODELS.map((m) => m.id));
-    const engines = Object.values(MODEL_BY_ID).filter((m) => m.kind === 'engine' && !m.multihead && !modern.has(m.id));
+    const engines = Object.values(MODEL_BY_ID).filter(
+      (m) => m.kind === 'engine' && !m.multihead && !modern.has(m.id) && m.id !== 'eng_ai_maglev',
+    );
     expect(engines.length).toBeGreaterThan(0);
     for (const m of engines) expect(engineWeightById(m.id)).toBe(60);
+    expect(engineWeightById('eng_ai_maglev')).toBe(64);
   });
   test('modern fleet engines report their data weight', () => {
     const engines = MODERN_FLEET_MODELS.filter((m) => m.kind === 'engine');

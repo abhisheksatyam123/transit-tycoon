@@ -10,6 +10,7 @@ import { packEnvInput, packNavGraph } from '../workers/simKernels.js';
 import { layerOf, orderGoals, needsElectric, trainTrack } from './routing.js';
 import { getSetting } from './settings.js';
 import { routeCacheKey, hasCachedRoute, setCachedRoute, syncRouteCacheSig } from './routeCache.js';
+import { getAsyncWorkerHorizon } from './tick.js';
 
 const ROUTE_PREFETCH_INTERVAL = 12;
 const ROUTE_PREFETCH_MAX_BATCH = 32;
@@ -46,7 +47,7 @@ function buildRoutePrefetchRequests(state, navSig) {
     const electric = needsElectric(v, state);
     const trk = trainTrack(v);
     const key = routeCacheKey(layer, start, goals, { electric, trk });
-    if (seen.has(key) || hasCachedRoute(state, navSig, key)) continue;
+    if (seen.has(key) || (navSig != null && hasCachedRoute(state, navSig, key))) continue;
     seen.add(key);
     reqs.push({ key, start: { x: start.x, y: start.y }, goals, layer, electric, trk });
   }
@@ -63,6 +64,23 @@ export function createWorkerOffload() {
       const pool = app && app.simPool;
       const state = app && app.game && app.game.state;
       if (!pool || !state || !state.map) return;
+      // When the multi-core fixed-horizon worker pool is active (horizon > 0),
+      // tickMultiCoreWorkers handles env_grid and path_batch dispatches — skip
+      // legacy duplicate packing/dispatch to avoid double work.
+      if (getAsyncWorkerHorizon(state) > 0) {
+        const envRes = state._workerCommits && state._workerCommits.spatial && state._workerCommits.spatial.env_grid && state._workerCommits.spatial.env_grid.result;
+        if (envRes && renderer && renderer.overlay && envRes.noise && envRes.pollution) {
+          renderer.overlay.envMap = {
+            width: envRes.width,
+            height: envRes.height,
+            noise: envRes.noise,
+            pollution: envRes.pollution,
+            maxNoise: envRes.maxNoise ?? 0,
+            maxPollution: envRes.maxPollution ?? 0,
+          };
+        }
+        return;
+      }
       const cache = app.simCache || (app.simCache = {});
 
       // 1. Environment map + parallel town environment reports
@@ -71,9 +89,6 @@ export function createWorkerOffload() {
       const envInterval = envOverlayOn || envLensOn ? 24 : 48;
       const envRelevant = envOverlayOn || envLensOn || Boolean(state.cityBuildings && state.cityBuildings.length);
 
-      if (cache.env && cache.env.state === state) {
-        setCachedEnvMap(state, cache.env.envMap, state.tick);
-      }
       if (envRelevant && !cache.envBusy && isCacheDueFn(state.tick, cache.envTick, envInterval)) {
         const targetState = state;
         const targetTick = targetState.tick;
@@ -90,7 +105,9 @@ export function createWorkerOffload() {
           pool.computeEnvironmentPacked(packed, prepMs).then((envMap) => {
             if (envMap) {
               setCachedEnvMap(targetState, envMap, targetTick);
-              if (renderer && renderer.overlay) renderer.overlay.envMap = envMap;
+              if (renderer && renderer.overlay && app.game && app.game.state === targetState) {
+                renderer.overlay.envMap = envMap;
+              }
               cache.env = { state: targetState, sig: packed.sig, envMap };
               if (
                 typeof pool.evaluateTownsParallel === 'function' &&
@@ -119,21 +136,24 @@ export function createWorkerOffload() {
       ) {
         const targetState = state;
         const targetTick = targetState.tick;
-        const navGraph = packNavGraph(targetState);
-        syncRouteCacheSig(targetState, navGraph.sig);
-        const reqs = buildRoutePrefetchRequests(targetState, navGraph.sig);
+        const candidates = buildRoutePrefetchRequests(targetState, null);
         cache.routeTick = targetTick;
-        if (reqs.length > 0) {
-          cache.routeBusy = true;
-          pool.computeRoutesParallel(navGraph, reqs).then((out) => {
+        if (candidates.length > 0) {
+          const navGraph = packNavGraph(targetState);
+          syncRouteCacheSig(targetState, navGraph.sig, targetTick);
+          const reqs = candidates.filter((r) => !hasCachedRoute(targetState, navGraph.sig, r.key));
+          if (reqs.length > 0) {
+            cache.routeBusy = true;
+            pool.computeRoutesParallel(navGraph, reqs).then((out) => {
             if (out && Array.isArray(out.results)) {
               for (const item of out.results) {
                 setCachedRoute(targetState, navGraph.sig, item.key, item.path, targetTick);
               }
             }
-          }).catch(() => {}).finally(() => {
-            cache.routeBusy = false;
-          });
+            }).catch(() => {}).finally(() => {
+              cache.routeBusy = false;
+            });
+          }
         }
       }
     },

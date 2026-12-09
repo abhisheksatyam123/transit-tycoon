@@ -212,8 +212,15 @@ export function tileAcceptance(state, x, y) {
   return {};
 }
 
+/** Optional hook registered by supplyFreightBridge.js to reapply bridged supply-chain acceptances (acyclic). */
+let bridgedAcceptanceHook = null;
+
+export function registerBridgedAcceptanceHook(fn) {
+  bridgedAcceptanceHook = typeof fn === 'function' ? fn : null;
+}
+
 /**
- * Recompute which cargos a station accepts from its catchment.
+ * Recompute which cargos a station accepts from its catchment (plus any bridged supply-chain acceptances).
  */
 export function recomputeAcceptance(state, st) {
   const sum = {};
@@ -222,6 +229,9 @@ export function recomputeAcceptance(state, st) {
   }
   st.accepts = {};
   for (const [c, v] of Object.entries(sum)) if (v >= ACCEPT_THRESHOLD) st.accepts[c] = true;
+  if (bridgedAcceptanceHook && state && Array.isArray(state.cityBuildings) && state.cityBuildings.length > 0) {
+    bridgedAcceptanceHook(state, st);
+  }
   return st.accepts;
 }
 

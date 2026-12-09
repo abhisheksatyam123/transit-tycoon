@@ -14,10 +14,27 @@ export const TOWN_POP_MIN_ZOOM = 1;
 /** Gap (CSS px) between the anchor point and the bottom of a sign. */
 export const SIGN_GAP = 6;
 
-/** @type {{towns:boolean, stations:boolean}|null} */
+/** Railhead Dispatch v2 enamel world plaque palette tokens. */
+export const ENAMEL_PLAQUE = Object.freeze({
+  fill: 'rgba(30, 27, 23, 0.93)',
+  fillSolid: '#1e1b17',
+  townBorder: '#c89b4b',
+  stationBorder: '#a38956',
+  titleInk: '#f3ead8',
+  popWell: 'rgba(14, 12, 10, 0.72)',
+  popInk: '#a6967a',
+  modePip: Object.freeze({
+    rail: '#e09b3d',
+    port: '#5fa8a0',
+    road: '#d48a3b',
+    air: '#6fa3c7',
+  }),
+});
+
+/** @type {{towns:boolean, stations:boolean, signs:boolean}|null} */
 let cache = null;
 
-/** @returns {{towns:boolean, stations:boolean}} label preferences (both ON by default). */
+/** @returns {{towns:boolean, stations:boolean, signs:boolean}} label preferences (all ON by default). */
 export function loadLabelPrefs() {
   if (cache) return cache;
   let o = null;
@@ -28,11 +45,12 @@ export function loadLabelPrefs() {
   cache = {
     towns: !(o && o.towns === false),
     stations: !(o && o.stations === false),
+    signs: !(o && o.signs === false),
   };
   return cache;
 }
 
-/** Save one toggle ('towns' | 'stations'). */
+/** Save one toggle ('towns' | 'stations' | 'signs'). */
 export function setLabelPref(key, on) {
   const p = { ...loadLabelPrefs(), [key]: !!on };
   cache = p;
@@ -64,7 +82,7 @@ export function rectInView(r, viewW, viewH, margin = 0) {
 
 /**
  * True when two sign boxes overlap, or sit closer than `margin` px.
- * Used to keep higher-priority labels readable (towns > map signs > stations).
+ * Used to keep higher-priority labels readable (towns > stations > map signs).
  */
 export function rectsOverlap(a, b, margin = 0) {
   return a.x < b.x + b.w + margin && b.x < a.x + a.w + margin
@@ -82,14 +100,49 @@ export function stationSignsVisible(zoom) {
 }
 
 /**
- * Station sign colours by owner: the player's stations use the player colour; a rival's stations use
- * the rival's own colour (fallback: a neutral red-orange). Text is always white-on-colour.
- * @returns {{fill:string, rival:boolean}}
+ * Station sign colours by owner: player stations use Railhead Dispatch v2 cast-iron charcoal
+ * enamel with a brushed-brass hairline; rival stations keep the rival's colour for instant
+ * ownership legibility (fallback: a neutral red-orange).
+ * @returns {{fill:string, border:string, accent:string, rival:boolean}}
  */
 export function stationSignStyle(state, st) {
   const owner = companyOf(state, st);
   const rival = st.ownerId != null && owner !== state.company;
-  if (!rival) return { fill: COMPANY.primary, rival: false };
+  if (!rival) {
+    return {
+      fill: ENAMEL_PLAQUE.fill,
+      border: ENAMEL_PLAQUE.stationBorder,
+      accent: COMPANY.primary,
+      rival: false,
+    };
+  }
   const r = companyById(state, st.ownerId);
-  return { fill: (r && r.colour) || '#d9482b', rival: true };
+  const col = (r && r.colour) || '#d9482b';
+  return { fill: col, border: '#fde68a', accent: col, rival: true };
+}
+
+/** Format town population for the town banner chip. */
+export function formatTownPop(population) {
+  return Math.round(population || 0).toLocaleString('en-US');
+}
+
+/** Compact single-letter mode badge ('R' | 'B' | 'T' | 'S' | 'A') for a station. */
+export function stationModeBadge(st) {
+  const k = st && st.kind ? String(st.kind).toLowerCase() : '';
+  if (k === 'rail' || k === 'train' || k === 'metro') return 'R';
+  if (k === 'bus') return 'B';
+  if (k === 'tram' || k === 'truck') return 'T';
+  if (k === 'ship' || k === 'dock' || k === 'ferry') return 'S';
+  if (k === 'air' || k === 'airport' || k === 'heliport' || k === 'vertiport') return 'A';
+  return 'S';
+}
+
+/** Compact Railhead Dispatch v2 mode pip colour for a station. */
+export function stationModePipColor(st) {
+  const k = st && st.kind ? String(st.kind).toLowerCase() : '';
+  if (k === 'rail' || k === 'train' || k === 'metro') return ENAMEL_PLAQUE.modePip.rail;
+  if (k === 'ship' || k === 'dock' || k === 'ferry') return ENAMEL_PLAQUE.modePip.port;
+  if (k === 'bus' || k === 'tram' || k === 'truck' || k === 'road') return ENAMEL_PLAQUE.modePip.road;
+  if (k === 'air' || k === 'airport' || k === 'heliport' || k === 'vertiport') return ENAMEL_PLAQUE.modePip.air;
+  return ENAMEL_PLAQUE.modePip.port;
 }

@@ -37,6 +37,7 @@ import {
   consumeFuel,
   creditDepotFuel,
   tickFuel,
+  vehicleUsesLiquidFuel,
 } from '../js/simulation/fuel.js';
 import { TICKS_PER_DAY } from '../js/simulation/constants.js';
 
@@ -67,8 +68,8 @@ describe('fuel config, resource, cargo and setting', () => {
   test('fuelSupply defaults off and Republic turns it on; the fuel depot spec is exported', () => {
     expect(DEFAULT_SETTINGS.fuelSupply).toBe(false);
     expect(REPUBLIC_MODE_SETTINGS.fuelSupply).toBe(true);
-    // 2 = fuel_depot (R11) + fuel_refinery (lead, T3: coal-to-liquid city producer)
-    expect(FUEL_BUILDINGS.length).toBe(2);
+    // 3 = fuel_depot (R11) + fuel_refinery (T3) + gas_station (Wave 18)
+    expect(FUEL_BUILDINGS.length).toBe(3);
     expect(FUEL_BUILDING_BY_ID[FUEL_DEPOT_ID]).toBe(FUEL_BUILDINGS[0]);
     const spec = FUEL_BUILDING_BY_ID.fuel_depot;
     expect(spec.name).toBe('Fuel Depot');
@@ -107,7 +108,7 @@ describe('fuel config, resource, cargo and setting', () => {
     expect(SUPPLY_TO_CARGO_MAP.fuel).toBeUndefined();
     expect(CARGO_TO_SUPPLY_MAP.FUEL).toBeUndefined();
     expect(SUPPLY_CARGO_EXTRAS.GOOD).toContain('FUEL');
-    expect(supplyCargoExtras(['GOOD'])).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']);
+    expect(supplyCargoExtras(['GOOD'])).toEqual(['GOOD', 'ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL', 'CLTH', 'CHEM', 'ROBO']);
   });
 });
 
@@ -364,5 +365,52 @@ describe('fuel depot as a freight delivery target (lead T3 wiring)', () => {
     expect(st.accepts.FUEL).toBeUndefined();
     expect(onStationSupplyDelivery(state, st, 'FUEL', 10).amount).toBe(0);
     expect(depot.storage.fuel || 0).toBe(0);
+  });
+});
+
+describe('electric & non-liquid-fuel vehicles (Stage 1B)', () => {
+  test('electric trains, metro, monorail, maglev, trams, trolleybuses and EV buses burn 0 liquid fuel', () => {
+    const electricIds = [
+      'eng_volt', 'eng_spark', 'eng_metro_emu', 'eng_shinkansen', 'eng_heavy_freight',
+      'eng_mono_x2001', 'eng_maglev_lev1', 'eng_maglev_x',
+      'tram_electric', 'tram_artic', 'tram_lowfloor', 'tram_metro_lrt', 'tram_highcap',
+      'bus_lowfloor_ev', 'bus_hydrogen', 'trk_ev_courier',
+    ];
+    for (const modelId of electricIds) {
+      expect(vehicleUsesLiquidFuel({ id: 1, modelId, state: 'running' })).toBe(false);
+    }
+    expect(vehicleUsesLiquidFuel({ id: 2, roadType: 'trolleybus', state: 'running' })).toBe(false);
+    expect(vehicleUsesLiquidFuel({ id: 3, modelId: 'eng_thunder', state: 'running' })).toBe(true);
+    expect(vehicleUsesLiquidFuel({ id: 4, modelId: 'eng_puffer', state: 'running' })).toBe(true);
+    expect(vehicleUsesLiquidFuel({ id: 5, modelId: 'bus_city', state: 'running' })).toBe(true);
+    expect(vehicleUsesLiquidFuel({ id: 6, modelId: 'trk_bulk', state: 'running' })).toBe(true);
+  });
+
+  test('electric vehicles never burn fuel, never draw from depots, and stay at ratio 1', () => {
+    const s = makeState({
+      vehicles: [
+        { id: 10, modelId: 'eng_volt', kind: 'train', tx: 2, ty: 2, state: 'running' },
+        { id: 11, modelId: 'tram_electric', kind: 'road', roadType: 'tram', tx: 2, ty: 2, state: 'running' },
+        { id: 12, modelId: 'bus_lowfloor_ev', kind: 'road', roadType: 'bus', tx: 2, ty: 2, state: 'running' },
+        { id: 13, modelId: 'eng_thunder', kind: 'train', tx: 2, ty: 2, state: 'running' },
+      ],
+    });
+    const depot = addDepot(s, 1, 2, 2, 50);
+    const r = dayOf(s);
+    // Only the diesel locomotive (#13) burned 1 unit and refuelled 1 unit from the depot.
+    expect(r.burned).toBe(FUEL_PER_TRIP);
+    expect(r.refuelled).toBe(FUEL_PER_TRIP);
+    expect(r.empty).toBe(0);
+    expect(depot.storage.fuel).toBe(49);
+    // Electric vehicles are not indexed for fuel-depot seeking and never lose fuel.
+    expect(s.fuelNetwork.byVehicle[10]).toBeUndefined();
+    expect(s.fuelNetwork.byVehicle[11]).toBeUndefined();
+    expect(s.fuelNetwork.byVehicle[12]).toBeUndefined();
+    expect(s.fuelNetwork.byVehicle[13]).toBeDefined();
+    expect(consumeFuel(s, 10, 5)).toBe(0);
+    expect(refuelVehicle(s, 10)).toBe(0);
+    expect(vehicleFuelRatio(s, 10)).toBe(1);
+    expect(vehicleFuelRatio(s, 11)).toBe(1);
+    expect(vehicleFuelRatio(s, 12)).toBe(1);
   });
 });

@@ -22,6 +22,30 @@ export const LOD_CATEGORY_COLORS = Object.freeze({
   site: '#b8ad9b',
 });
 
+/** Deterministic RGB scaling helper for NW-lit isometric prism shading. */
+function shadeHex(hex, factor) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = Math.max(0, Math.min(255, Math.round(((n >> 16) & 255) * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(((n >> 8) & 255) * factor)));
+  const b = Math.max(0, Math.min(255, Math.round((n & 255) * factor)));
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+
+/** Precomputed frozen NW-lit 3-face prism shades (`top`, `left`, `right`, `stroke`) per category. */
+export const LOD_CATEGORY_SHADES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(LOD_CATEGORY_COLORS).map(([key, baseHex]) => [
+      key,
+      Object.freeze({
+        top: shadeHex(baseHex, 1.12),
+        left: shadeHex(baseHex, 0.88),
+        right: shadeHex(baseHex, 0.64),
+        stroke: 'rgba(20, 19, 17, 0.78)',
+      }),
+    ]),
+  ),
+);
+
 /** Zoom thresholds for nation building LOD tiers. */
 const HIGH_LOD_MIN_ZOOM = 0.95;
 const MEDIUM_LOD_MIN_ZOOM = 0.62;
@@ -309,25 +333,70 @@ export function drawStrategicLodBuilding(ctx, sx, sy, category, isSite = false, 
   const skewX = STRATEGIC_HW * (fw - fh) * 0.5;
   const skewY = STRATEGIC_HH * (fw - fh) * 0.5;
 
-  const color = isSite
-    ? LOD_CATEGORY_COLORS.site
-    : LOD_CATEGORY_COLORS[category] || LOD_CATEGORY_COLORS.site;
+  const shades = isSite
+    ? LOD_CATEGORY_SHADES.site
+    : LOD_CATEGORY_SHADES[category] || LOD_CATEGORY_SHADES.site;
   const baseCapH = isSite ? STRATEGIC_CAP_SITE : STRATEGIC_CAP_BUILDING;
   const capH = baseCapH * (1 + (Math.max(fw, fh) - 1) * 0.35);
 
+  // Prism vertices: roof diamond (tN, tE, tS, tW) & visible base corners (bE, bS, bW)
+  const tNx = sx - skewX, tNy = sy - hh - capH;
+  const tEx = sx + hw,    tEy = sy + skewY - capH;
+  const tSx = sx + skewX, tSy = sy + hh - capH;
+  const tWx = sx - hw,    tWy = sy - skewY - capH;
+  const bEx = sx + hw,    bEy = sy + skewY;
+  const bSx = sx + skewX, bSy = sy + hh;
+  const bWx = sx - hw,    bWy = sy - skewY;
+
   ctx.save();
-  ctx.fillStyle = color;
   if (isSite) {
     ctx.globalAlpha = 0.85;
   }
+
+  // 1. NW-lit bright roof diamond
+  ctx.fillStyle = shades.top;
   ctx.beginPath();
-  ctx.moveTo(sx - skewX, sy - hh - capH);
-  ctx.lineTo(sx + hw, sy + skewY - capH);
-  ctx.lineTo(sx + hw, sy + skewY);
-  ctx.lineTo(sx + skewX, sy + hh);
-  ctx.lineTo(sx - hw, sy - skewY);
-  ctx.lineTo(sx - hw, sy - skewY - capH);
+  ctx.moveTo(tNx, tNy);
+  ctx.lineTo(tEx, tEy);
+  ctx.lineTo(tSx, tSy);
+  ctx.lineTo(tWx, tWy);
   ctx.closePath();
   ctx.fill();
+
+  // 2. Mid-tone SW wall (left face)
+  ctx.fillStyle = shades.left;
+  ctx.beginPath();
+  ctx.moveTo(tWx, tWy);
+  ctx.lineTo(tSx, tSy);
+  ctx.lineTo(bSx, bSy);
+  ctx.lineTo(bWx, bWy);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. Dark SE wall (right face)
+  ctx.fillStyle = shades.right;
+  ctx.beginPath();
+  ctx.moveTo(tSx, tSy);
+  ctx.lineTo(tEx, tEy);
+  ctx.lineTo(bEx, bEy);
+  ctx.lineTo(bSx, bSy);
+  ctx.closePath();
+  ctx.fill();
+
+  // 4. Crisp 0.85px dark silhouette outline
+  if (typeof ctx.stroke === 'function') {
+    ctx.strokeStyle = shades.stroke;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(tNx, tNy);
+    ctx.lineTo(tEx, tEy);
+    ctx.lineTo(bEx, bEy);
+    ctx.lineTo(bSx, bSy);
+    ctx.lineTo(bWx, bWy);
+    ctx.lineTo(tWx, tWy);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
   ctx.restore();
 }

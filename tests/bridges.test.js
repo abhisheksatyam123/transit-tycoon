@@ -47,13 +47,28 @@ describe('player bridges (T7)', () => {
     expect(g2.buildRail(28, 30, 40, 30).ok).toBe(true);
   });
 
-  test('mismatched head heights are refused', () => {
+  test('mismatched head heights auto-level across water, and refuse when blocked by protected buildings', () => {
     const g = channel(2);
     g.tile(32, 30).height = 2;
     const r = g.buildRail(28, 30, 33, 30);
-    expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/same height/i);
-    expect(g.tile(30, 30).rail).toBe(0);
+    expect(r.ok).toBe(true);
+    expect(g.tile(29, 30).height).toBe(g.tile(32, 30).height);
+    expect(g.tile(30, 30).terrain).toBe('water');
+    expect(g.tile(30, 30).rail & (E | W)).toBe(E | W);
+    expect(g.tile(31, 30).rail & (E | W)).toBe(E | W);
+
+    // Truly blocked case: protected buildings at incompatible heights around both heads prevent any common deck height
+    const gb = channel(2);
+    gb.tile(32, 30).height = 4;
+    gb.tile(32, 29).height = 4;
+    gb.tile(32, 31).height = 4;
+    gb.tile(33, 30).height = 4;
+    for (const [bx, by] of [[29, 29], [29, 31], [32, 29], [32, 31]]) {
+      gb.tile(bx, by).building = { type: 'station', stationId: 1 };
+    }
+    const rb = gb.buildRail(28, 30, 33, 30);
+    expect(rb.ok).toBe(false);
+    expect(gb.tile(30, 30).rail).toBe(0);
   });
 
   test('a line that ends on water (no far head) is refused', () => {

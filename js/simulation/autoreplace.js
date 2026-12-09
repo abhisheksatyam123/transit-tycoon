@@ -15,6 +15,7 @@
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { purchasable } from './vehicles.js';
 import { getSetting } from './settings.js';
+import { isTechDrivenAges, isVehicleUnlocked, getTransportTechRequirement } from './techTree.js';
 
 /** Kinds whose replacement must be able to carry a cargo the old model carries (buses, trucks and now wagons). */
 function sharesCargo(old) {
@@ -22,11 +23,12 @@ function sharesCargo(old) {
 }
 
 /** Models that can replace `modelId`: same kind (engine/wagon/bus/truck/aircraft/ship), purchasable, not itself. */
-export function replacementCandidates(modelId, year, neverExpire = false) {
+export function replacementCandidates(modelId, year, neverExpire = false, state = null) {
   const old = MODEL_BY_ID[modelId];
   if (!old) return [];
+  const techDriven = !!state && isTechDrivenAges(state);
   return Object.values(MODEL_BY_ID).filter((m) => m.kind === old.kind && m.id !== old.id
-    && m.introYear <= year && purchasable(m, year, neverExpire)
+    && (techDriven ? isVehicleUnlocked(state, m, neverExpire) : (m.introYear <= year && purchasable(m, year, neverExpire)))
     && (!sharesCargo(old) || m.cargos.some((c) => old.cargos.includes(c))));
 }
 
@@ -39,8 +41,16 @@ function validateRule(state, oldModelId, newModelId) {
   if (!nw) return { ok: false, error: 'Unknown vehicle model' };
   if (nw.kind !== old.kind) return { ok: false, error: 'Replacement must be the same kind of vehicle' };
   if (nw.id === old.id) return { ok: false, error: 'Replacement is the same model' };
-  if (nw.introYear > year) return { ok: false, error: 'Replacement not yet available' };
-  if (!purchasable(nw, year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Replacement is obsolete' };
+  if (isTechDrivenAges(state)) {
+    if (!isVehicleUnlocked(state, nw, getSetting(state, 'neverExpireVehicles'))) {
+      const req = getTransportTechRequirement(nw);
+      const msg = req ? `Requires research: ${req.name}` : 'Replacement not yet available';
+      return { ok: false, error: msg, reason: msg };
+    }
+  } else {
+    if (nw.introYear > year) return { ok: false, error: 'Replacement not yet available' };
+    if (!purchasable(nw, year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Replacement is obsolete' };
+  }
   if (sharesCargo(old) && !nw.cargos.some((c) => old.cargos.includes(c))) {
     return { ok: false, error: 'Replacement cannot carry the same cargo' };
   }

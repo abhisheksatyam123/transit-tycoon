@@ -22,6 +22,8 @@ import { demolishRefusal, applyDemolishPenalty } from './townAuthority.js';
 import { magicBulldozer } from './cheatFlags.js';
 import { findTown } from './state.js';
 import { maxStep } from './steep.js';
+import { DIRS, OPPOSITE } from './constants.js';
+import { companyById } from './owner.js';
 
 const MIN_HEIGHT = 0;
 export const MAX_HEIGHT = 7;
@@ -97,26 +99,62 @@ function clearableHouse(t) {
   return !!(t.building && t.building.type === 'house' && !t.building.size && !t.rail && !t.road && !t.tram);
 }
 
+/** Max water surface height among 8-adjacent water tiles, or -Infinity when no 8-neighbour is water. */
+function adjacentMaxWaterH(map, x, y) {
+  let maxW = -Infinity;
+  for (const [dx, dy] of NB8) {
+    const nx = x + dx, ny = y + dy;
+    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+    const nb = map.tiles[ny * map.width + nx];
+    if (nb.terrain === 'water') {
+      const wh = nb.waterH ?? nb.height ?? 0;
+      if (wh > maxW) maxW = wh;
+    }
+  }
+  return maxW;
+}
+
 /**
  * Why a tile may not change height ('' when it may). With autoslope on, rail/road tiles are not blocked
  * here: they are validated afterwards against the slope rule (see trackSlopeOk).
+ * When allowShoreLand is true, land tiles adjacent to water are permitted (caller enforces >= adjacentMaxWaterH + 1);
+ * water tiles themselves are never mutable.
  */
-function blockReason(map, x, y, autoslope) {
+/** True when a land tile carries rail/road that directly enters an adjacent water-bridge deck tile. */
+function isWaterBridgeHead(map, x, y, t) {
+  if (!t.rail && !t.road) return false;
+  for (const layer of ['rail', 'road']) {
+    if (!t[layer]) continue;
+    for (const d of DIRS) {
+      if (!(t[layer] & d.bit)) continue;
+      const nx = x + d.dx, ny = y + d.dy;
+      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+      const nt = map.tiles[ny * map.width + nx];
+      if (nt && nt.terrain === 'water' && (nt[layer] & OPPOSITE[d.bit])) return true;
+    }
+  }
+  return false;
+}
+
+function blockReason(map, x, y, autoslope, allowShoreLand = false) {
   const t = map.tiles[y * map.width + x];
   if (t.canal || t.lock || t.aqueduct) return TERRA_ERR.canal;
   if (t.terrain === 'water') return TERRA_ERR.water;
   if (objectError(t)) return objectError(t);
   if (t.building && t.building.type === 'house' && t.building.size) return TERRA_ERR.bigHouse;
   if (t.building && !clearableHouse(t)) return TERRA_ERR.structure;
-  if (t.tunnel || t.tunnelPortal) return TERRA_ERR.tunnel;
+  if (t.tunnel || t.tunnelPortal || t.playerTunnel) return TERRA_ERR.tunnel;
   if (t.bridgeDeck !== undefined || t.playerBridge) return 'Bridge above: its ground cannot change';
-  if (t.rail || t.road) {
+  if (isWaterBridgeHead(map, x, y, t)) return TERRA_ERR.trackBridge;
+  if (t.rail || t.road || t.tram) {
     if (!autoslope || t.owner === 'rival' || t.overBridge) return t.overBridge ? TERRA_ERR.trackBridge : ERR.track;
   }
-  for (const [dx, dy] of NB8) {
-    const nx = x + dx, ny = y + dy;
-    if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
-    if (map.tiles[ny * map.width + nx].terrain === 'water') return TERRA_ERR.edge;
+  if (!allowShoreLand) {
+    for (const [dx, dy] of NB8) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= map.width || ny >= map.height) continue;
+      if (map.tiles[ny * map.width + nx].terrain === 'water') return TERRA_ERR.edge;
+    }
   }
   return '';
 }
@@ -140,7 +178,7 @@ function trackSlopesOk(map, cur, get) {
       if (seen.has(j)) continue;
       seen.add(j);
       const t = tiles[j];
-      if (!t.rail && !t.road) continue;
+      if (!t.rail && !t.road && !t.tram) continue;
       if (!cornerSlopeOk([hAt(x, y), hAt(x + 1, y), hAt(x + 1, y + 1), hAt(x, y + 1)])) return false;
     }
   }
@@ -154,9 +192,14 @@ function trackSlopesOk(map, cur, get) {
 function evaluate(state, op, rect, opts = {}) {
   const map = state.map, W = map.width, tiles = map.tiles;
   if (!TERRAFORM_OPS.includes(op)) return { ok: false, error: 'Unknown operation' };
-  if (!rect || !coordsOk(map, rect.x0, rect.y0, rect.x1, rect.y1)) return { ok: false, error: ERR.bounds };
-  const xa = Math.min(rect.x0, rect.x1), xb = Math.max(rect.x0, rect.x1);
-  const ya = Math.min(rect.y0, rect.y1), yb = Math.max(rect.y0, rect.y1);
+  let effRect = rect;
+  if (!effRect && op === 'level' && Array.isArray(opts.tiles) && opts.tiles.length > 0 && opts.tiles[0]) {
+    const t0 = opts.tiles[0];
+    effRect = { x0: t0.x, y0: t0.y, x1: t0.x, y1: t0.y };
+  }
+  if (!effRect || !coordsOk(map, effRect.x0, effRect.y0, effRect.x1, effRect.y1)) return { ok: false, error: ERR.bounds };
+  const xa = Math.min(effRect.x0, effRect.x1), xb = Math.max(effRect.x0, effRect.x1);
+  const ya = Math.min(effRect.y0, effRect.y1), yb = Math.max(effRect.y0, effRect.y1);
   const area = { x0: xa, y0: ya, x1: xb, y1: yb };
   if (op === 'plant') {
     const tree = opts.tree;
@@ -188,7 +231,7 @@ function evaluate(state, op, rect, opts = {}) {
       area.x0 = xa; area.y0 = ya; area.x1 = xb; area.y1 = yb;
     } else {
       // forest modes plant around the clicked (start) tile only; the drag rectangle is not used
-      const cx = rect.x0, cy = rect.y0;
+      const cx = effRect.x0, cy = effRect.y0;
       for (const c of forestCandidates(map, cx, cy, mode)) add(c.x, c.y);
       if (!changes.length) return { ok: false, error: TERRA_ERR.nothing };
       area.x0 = Math.min(...changes.map((c) => c.x)); area.x1 = Math.max(...changes.map((c) => c.x));
@@ -197,8 +240,9 @@ function evaluate(state, op, rect, opts = {}) {
     if (!changes.length) return { ok: false, error: TERRA_ERR.nothing };
     return { ok: true, changes, raw: changes.length * COSTS.plantTree, area };
   }
-  const startH = tiles[rect.y0 * W + rect.x0].height;
+  const startH = tiles[effRect.y0 * W + effRect.x0].height;
   const heightCap = getSetting(state, 'mapHeightLimit') ?? MAX_HEIGHT; // construction.map_height_limit (default = MAX_HEIGHT)
+  const allowShoreLand = opts.allowShoreLand === true;
   // rect tiles are pinned to their target height; every other tile relaxes toward the neighbour rule.
   // Level with opts.tiles + opts.height pins just those tiles (e.g. the ground under a Circle road, levelRoad.js)
   const pinned = new Map(); // idx -> target height
@@ -214,11 +258,11 @@ function evaluate(state, op, rect, opts = {}) {
     // mountain brush: only the centre tile (rect.x0,y0) moves r levels; the neighbour cascade shapes the slope (r tiles wide)
     const r = opts.radius ?? 1;
     if (!Number.isInteger(r) || r < 1 || r > MOUNTAIN_RADIUS_MAX) return { ok: false, error: 'Bad mountain radius' };
-    const h = tiles[rect.y0 * W + rect.x0].height;
+    const h = tiles[effRect.y0 * W + effRect.x0].height;
     const v = op === 'hill' ? Math.min(h + r, Math.max(heightCap, h)) : Math.max(h - r, MIN_HEIGHT);
-    const e = pin(rect.x0, rect.y0, v);
+    const e = pin(effRect.x0, effRect.y0, v);
     if (e) return { ok: false, error: e };
-    area.x0 = area.x1 = rect.x0; area.y0 = area.y1 = rect.y0;
+    area.x0 = area.x1 = effRect.x0; area.y0 = area.y1 = effRect.y0;
   } else if (op === 'level' && Array.isArray(opts.tiles)) {
     const v = opts.height;
     if (!Number.isInteger(v) || v < MIN_HEIGHT || v > MAX_HEIGHT) return { ok: false, error: 'Bad level height' };
@@ -251,12 +295,22 @@ function evaluate(state, op, rect, opts = {}) {
   const autoslope = !!getSetting(state, 'autoslope');
   const blocked = new Map(); // idx -> block reason ('' = modifiable), cached
   const reasonOf = (i) => {
-    if (!blocked.has(i)) blocked.set(i, blockReason(map, i % W, Math.floor(i / W), autoslope));
+    if (!blocked.has(i)) blocked.set(i, blockReason(map, i % W, Math.floor(i / W), autoslope, allowShoreLand));
     return blocked.get(i);
+  };
+  const shoreMin = new Map(); // idx -> minimum allowed height when allowShoreLand is true
+  const minShoreHeight = (i) => {
+    if (!allowShoreLand) return -Infinity;
+    if (!shoreMin.has(i)) {
+      const mw = adjacentMaxWaterH(map, i % W, Math.floor(i / W));
+      shoreMin.set(i, mw === -Infinity ? -Infinity : mw + 1);
+    }
+    return shoreMin.get(i);
   };
   let skipped = 0;
   for (const i of [...cur.keys()]) {
-    const e = reasonOf(i);
+    let e = reasonOf(i);
+    if (!e && allowShoreLand && cur.get(i) < minShoreHeight(i)) e = TERRA_ERR.edge;
     if (!e) continue;
     if (!opts.skipBlocked) return { ok: false, error: e };
     cur.delete(i); pinned.delete(i); skipped++; // skipBlocked: leave this tile unchanged
@@ -271,6 +325,7 @@ function evaluate(state, op, rect, opts = {}) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= map.height) continue;
       const j = ny * W + nx;
+      if (allowShoreLand && tiles[j].terrain === 'water') continue;
       if (pinned.has(j) || inQueue.has(j)) continue;
       inQueue.add(j); queue.push(j);
     }
@@ -290,13 +345,16 @@ function evaluate(state, op, rect, opts = {}) {
     for (const [dx, dy] of NB8) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= map.height) continue;
-      const g = get(ny * W + nx);
+      const nj = ny * W + nx;
+      if (allowShoreLand && tiles[nj].terrain === 'water') continue;
+      const g = get(nj);
       if (g - step > lo) lo = g - step;
       if (g + step < hi) hi = g + step;
     }
     const nv = v < lo ? lo : v > hi ? hi : v;
     if (nv === v) continue;
-    const e = reasonOf(j);
+    let e = reasonOf(j);
+    if (!e && allowShoreLand && nv < minShoreHeight(j)) e = TERRA_ERR.edge;
     if (e) return { ok: false, error: e };
     cur.set(j, nv);
     enqueueAround(j);
@@ -306,10 +364,13 @@ function evaluate(state, op, rect, opts = {}) {
     const x = i % W, y = Math.floor(i / W), v = get(i);
     // final check (not per step: the worklist may raise a tile transiently): no tile ends raised above the cap
     if (v > tiles[i].height && v > heightCap) return { ok: false, error: TERRA_ERR.max };
+    if (allowShoreLand && v < minShoreHeight(i)) return { ok: false, error: TERRA_ERR.edge };
     for (const [dx, dy] of NB8) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= W || ny >= map.height) continue;
-      if (Math.abs(get(ny * W + nx) - v) > step) return { ok: false, error: TERRA_ERR.steep };
+      const nj = ny * W + nx;
+      if (allowShoreLand && tiles[nj].terrain === 'water') continue;
+      if (Math.abs(get(nj) - v) > step) return { ok: false, error: TERRA_ERR.steep };
     }
   }
   if (autoslope && !trackSlopesOk(map, cur, get)) return { ok: false, error: TERRA_ERR.slope };
@@ -348,11 +409,12 @@ export function planTerraform(state, op, rect, opts) {
  * @param {{x0:number,y0:number,x1:number,y1:number}} rect start tile (x0,y0) and end tile (x1,y1)
  * @returns {{ok:boolean, cost:number, tiles:number, error:string|null}}
  */
-export function estimateTerraform(state, op, rect, opts) {
+export function estimateTerraform(state, op, rect, opts = {}) {
   const p = evaluate(state, op, rect, opts);
   if (!p.ok) return { ok: false, cost: 0, tiles: 0, error: p.error, skipped: p.skipped || 0 };
   const cost = constructionTotal(state, p.raw);
-  const money = checkMoney(state, cost);
+  const payee = companyById(state, opts && opts.owner != null ? opts.owner : null) || state.company;
+  const money = checkMoney(state, cost, payee);
   if (money) return { ok: false, cost, tiles: p.changes.length, error: money.error, skipped: p.skipped || 0 };
   return { ok: true, cost, tiles: p.changes.length, error: null, skipped: p.skipped || 0 };
 }
@@ -367,7 +429,9 @@ export function terraform(ctx, op, rect, opts = {}) {
   const p = evaluate(state, op, rect, opts);
   if (!p.ok) return { ok: false, error: p.error, ...(p.skipped ? { skipped: p.skipped } : {}) };
   const cost = constructionTotal(state, p.raw);
-  const money = checkMoney(state, cost);
+  const payee = companyById(state, opts.owner ?? null);
+  if (opts.owner != null && !payee) return { ok: false, error: 'Unknown company' };
+  const money = checkMoney(state, cost, payee || state.company);
   if (money) return money;
   const skipped = p.skipped || 0;
   if (opts.dryRun) return { ok: true, cost, tiles: p.changes.length, skipped };
@@ -385,6 +449,6 @@ export function terraform(ctx, op, rect, opts = {}) {
     if (c.tree !== undefined) t.tree = c.tree; // lazy: only tiles planted with a chosen type carry the field
   }
   tropicZonesReset(map); // sub-tropical zones depend on heights and water (climate.js)
-  spend(state.company, 'construction', state.editor ? 0 : cost);
+  spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: p.changes.length, area: p.area, skipped };
 }

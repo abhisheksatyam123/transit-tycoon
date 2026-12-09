@@ -1,8 +1,19 @@
 /**
- * Story book window: static story pages unlocked by goal completion.
- * Progress persisted in localStorage 'tt-story-v1' only (not game state).
+ * Live Mode-Aware Chronicle & Story Book window (Wave 19B).
+ *
+ * - Classic Mode: classic Story Book chapters (read state in localStorage 'tt-story-v1') + live Town Milestones.
+ * - Republic / Tech-Driven Mode: unlocked Era I–VI broadsheet chapters, Five-Year Plan Directives ledger,
+ *   and top named town milestones directly from `state`.
+ * - Nation Mode: Nation Era chapters & unlocked Chronicle milestones + settlements.
  */
 import { el, setText, clear } from '../dom.js';
+import { TECH_AGES } from '../../config/techTree.js';
+import { NATION_ERAS } from '../../config/nationEras.js';
+import { REPUBLIC_FIVE_YEAR_GOALS } from '../../simulation/randomGoals.js';
+import { getSetting } from '../../simulation/settings.js';
+import { getCurrentTechAge } from '../../simulation/techTree.js';
+import { getCurrentNationEra } from '../../simulation/nationProgress.js';
+import { NATION_MILESTONES } from '../../simulation/nationChronicle.js';
 
 const LS_KEY = 'tt-story-v1';
 
@@ -63,18 +74,220 @@ export function makeCompletedGoalReader(app) {
   };
 }
 
+/** Milestone rank label for a town's current population. */
+function townMilestoneTier(pop) {
+  if (pop >= 12000) return 'Metropolis (12,000+)';
+  if (pop >= 8000) return 'Major City (8,000+)';
+  if (pop >= 5000) return 'Regional Hub (5,000+)';
+  if (pop >= 3000) return 'Industrial City (3,000+)';
+  if (pop >= 2000) return 'Growing Town (2,000+)';
+  if (pop >= 1000) return 'Township (1,000+)';
+  if (pop >= 500) return 'Railhead Settlement (500+)';
+  return 'Village';
+}
+
+/** Render top named town milestones from `state.towns`. */
+function renderTownMilestones(container, app) {
+  clear(container);
+  const towns = Array.isArray(app?.game?.state?.towns) ? app.game.state.towns : [];
+  const top = towns.slice().sort((a, b) => (b.population || 0) - (a.population || 0)).slice(0, 5);
+  container.appendChild(el('h4', {
+    text: 'Top Town Milestones',
+    style: 'margin:12px 0 6px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#b9af9b);',
+  }));
+  if (!top.length) {
+    container.appendChild(el('p.small.muted', { text: 'No settlements recorded yet.' }));
+    return;
+  }
+  const ul = el('div.story-towns', { style: 'display:flex;flex-direction:column;gap:4px;' });
+  for (const t of top) {
+    const pop = Math.round(t.population || 0);
+    ul.appendChild(el('button.btn.sm', {
+      type: 'button',
+      style: 'display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%;',
+      onclick: () => { if (typeof t.x === 'number' && typeof t.y === 'number') app?.centerOn?.(t.x, t.y); },
+    },
+    el('span', { text: `${t.name} — ${pop.toLocaleString()}` }),
+    el('span.small.muted', { text: townMilestoneTier(pop) })));
+  }
+  container.appendChild(ul);
+}
+
+/** Build the Republic / Tech-Driven Ages live Chronicle view. */
+function buildChronicleView(body, app) {
+  const list = el('div.story-list');
+  const masthead = el('div.small.muted', { style: 'text-transform:uppercase;letter-spacing:0.08em;font-size:10px;margin-bottom:4px;' });
+  const head = el('h3.story-title');
+  const text = el('p.story-text');
+  const shift = el('p.small.muted');
+  const directivesBox = el('div.story-directives');
+  const townsBox = el('div.story-towns-box');
+  body.append(el('div.story-wrap', null, list, el('div.story-page', null, masthead, head, text, shift, directivesBox, townsBox)));
+
+  let selectedEraId = TECH_AGES[0].id;
+  let sig = '';
+
+  const render = () => {
+    const st = app?.game?.state;
+    const curAge = getCurrentTechAge(st) || TECH_AGES[0];
+    const doneIds = Array.isArray(st?.rgoals?.done) ? st.rgoals.done : [];
+    const townKey = (st?.towns || []).slice(0, 5).map((t) => `${t.name}:${t.population}`).join(',');
+    const k = `${curAge.index}|${selectedEraId}|${doneIds.join(',')}|${townKey}`;
+    if (k === sig) return;
+    sig = k;
+
+    clear(list);
+    for (const era of TECH_AGES) {
+      const unlocked = era.index <= curAge.index;
+      list.appendChild(el('button.btn.story-item' + (era.id === selectedEraId ? '.active' : '') + (unlocked ? '' : '.locked'), {
+        type: 'button',
+        disabled: unlocked ? null : true,
+        text: unlocked ? `Era ${era.roman}: ${era.shortName}` : `🔒 Era ${era.roman}: ${era.shortName}`,
+        onclick: () => { selectedEraId = era.id; sig = ''; render(); },
+      }));
+    }
+
+    const era = TECH_AGES.find((a) => a.id === selectedEraId) || curAge;
+    const isUnlocked = era.index <= curAge.index;
+    setText(masthead, isUnlocked ? (era.masthead || `Era ${era.roman}`) : `LOCKED · ERA ${era.roman}`);
+    setText(head, isUnlocked ? (era.headline || era.name) : era.name);
+    setText(text, isUnlocked ? (era.narrative || era.desc) : 'Research higher-tier technologies in the Tech Tree to unlock this Era chronicle.');
+    setText(shift, isUnlocked && era.worldShift ? `World Shift: ${era.worldShift}` : '');
+
+    // Five-Year Plan Directives summary
+    clear(directivesBox);
+    directivesBox.appendChild(el('h4', {
+      text: `Five-Year Plan Directives (${doneIds.length} / ${REPUBLIC_FIVE_YEAR_GOALS.length})`,
+      style: 'margin:12px 0 6px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#b9af9b);',
+    }));
+    const completedList = REPUBLIC_FIVE_YEAR_GOALS.filter((g) => doneIds.includes(g.id));
+    const nextGoal = REPUBLIC_FIVE_YEAR_GOALS.find((g) => !doneIds.includes(g.id)) || null;
+    if (completedList.length === 0 && nextGoal) {
+      directivesBox.appendChild(el('p.small', { text: `Active ${nextGoal.directiveCode}: ${nextGoal.title} — ${nextGoal.briefing}` }));
+    } else {
+      for (const g of completedList.slice(-4)) {
+        directivesBox.appendChild(el('div.small', {
+          text: `✔ ${g.directiveCode} · ${g.title}`,
+          style: 'margin-bottom:3px;color:var(--good,#4ade80);',
+        }));
+      }
+      if (nextGoal) {
+        directivesBox.appendChild(el('div.small.muted', {
+          text: `Next ${nextGoal.directiveCode}: ${nextGoal.title}`,
+          style: 'margin-top:4px;',
+        }));
+      }
+    }
+
+    renderTownMilestones(townsBox, app);
+  };
+  render();
+  return render;
+}
+
+/** Build the Nation Mode live Chronicle view (Nation Eras + unlocked Chronicle milestones). */
+function buildNationChronicleView(body, app) {
+  const list = el('div.story-list');
+  const masthead = el('div.small.muted', { style: 'text-transform:uppercase;letter-spacing:0.08em;font-size:10px;margin-bottom:4px;' });
+  const head = el('h3.story-title');
+  const text = el('p.story-text');
+  const facilityNote = el('p.small.muted');
+  const milestonesBox = el('div.story-milestones');
+  const townsBox = el('div.story-towns-box');
+  body.append(el('div.story-wrap', null, list, el('div.story-page', null, masthead, head, text, facilityNote, milestonesBox, townsBox)));
+
+  let selectedEraId = NATION_ERAS[0].id;
+  let sig = '';
+
+  const render = () => {
+    const st = app?.game?.state;
+    const curEra = getCurrentNationEra(st) || NATION_ERAS[0];
+    const entries = Array.isArray(st?.nationChronicle) ? st.nationChronicle : [];
+    const unlockedIds = new Set(entries.map((e) => e && e.id).filter(Boolean));
+    if (Array.isArray(st?.nationMilestonesUnlocked)) {
+      for (const m of st.nationMilestonesUnlocked) {
+        if (typeof m === 'string') unlockedIds.add(m);
+        else if (m && m.id) unlockedIds.add(m.id);
+      }
+    }
+    const townKey = (st?.towns || []).slice(0, 5).map((t) => `${t.name}:${t.population}`).join(',');
+    const k = `${curEra.id}|${selectedEraId}|${entries.length}|${unlockedIds.size}|${townKey}`;
+    if (k === sig) return;
+    sig = k;
+
+    clear(list);
+    for (const era of NATION_ERAS) {
+      const unlocked = era.index <= curEra.index;
+      list.appendChild(el('button.btn.story-item' + (era.id === selectedEraId ? '.active' : '') + (unlocked ? '' : '.locked'), {
+        type: 'button',
+        disabled: unlocked ? null : true,
+        text: unlocked ? `Era ${era.index + 1}: ${era.shortName}` : `🔒 Era ${era.index + 1}: ${era.shortName}`,
+        onclick: () => { selectedEraId = era.id; sig = ''; render(); },
+      }));
+    }
+
+    const era = NATION_ERAS.find((e) => e.id === selectedEraId) || curEra;
+    const isUnlocked = era.index <= curEra.index;
+    setText(masthead, isUnlocked ? `NATION ERA ${era.index + 1} · ${era.name.toUpperCase()}` : `LOCKED · NATION ERA ${era.index + 1}`);
+    setText(head, era.name);
+    setText(text, isUnlocked ? era.desc : 'Advance your national research in the Nation Hub to unlock this Era chronicle.');
+    setText(facilityNote, isUnlocked && era.facility ? `Key Research Facility: ${era.facility.replace(/_/g, ' ')}` : '');
+
+    clear(milestonesBox);
+    milestonesBox.appendChild(el('h4', {
+      text: `Chronicle Milestones (${unlockedIds.size} / ${NATION_MILESTONES.length})`,
+      style: 'margin:12px 0 6px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#b9af9b);',
+    }));
+    const unlockedMilestones = NATION_MILESTONES.filter((m) => unlockedIds.has(m.id));
+    if (unlockedMilestones.length === 0) {
+      milestonesBox.appendChild(el('p.small.muted', {
+        text: 'Construct your first extractor, shelter citizens, or advance your era to log entries in the national chronicle.',
+      }));
+    } else {
+      for (const m of unlockedMilestones.slice(-6)) {
+        milestonesBox.appendChild(el('div.small', {
+          text: `✔ ${m.title}${m.rpBonus ? ` (+${m.rpBonus} RP)` : ''}`,
+          title: m.summary || '',
+          style: 'margin-bottom:3px;color:var(--good,#4ade80);',
+        }));
+      }
+      const nextMilestone = NATION_MILESTONES.find((m) => !unlockedIds.has(m.id));
+      if (nextMilestone) {
+        milestonesBox.appendChild(el('div.small.muted', {
+          text: `Next milestone: ${nextMilestone.title}`,
+          style: 'margin-top:4px;',
+        }));
+      }
+    }
+
+    renderTownMilestones(townsBox, app);
+  };
+  render();
+  return render;
+}
+
 export function openStoryBook(app) {
+  const st = app?.game?.state;
+  const isNationMode = Boolean(st?.nation?.enabled);
+  const isChronicleMode = !isNationMode && Boolean(
+    getSetting(st, 'republicMode') === true ||
+    getSetting(st, 'techDrivenAges') === true,
+  );
   return app.wm.open('storyBook', {
-    title: 'Story Book',
-    width: 520,
+    title: isNationMode ? 'Nation Chronicle' : isChronicleMode ? 'Republic Chronicle' : 'Story Book',
+    width: 560,
     build(body) {
+      if (isNationMode) return buildNationChronicleView(body, app);
+      if (isChronicleMode) return buildChronicleView(body, app);
+
       const progress = loadStoryProgress();
       const list = el('div.story-list');
       const head = el('h3.story-title');
       const text = el('p.story-text');
       const status = el('p.small.muted');
       const done = el('button.btn', { type: 'button', text: 'Mark chapter read' });
-      body.append(el('div.story-wrap', null, list, el('div.story-page', null, head, text, status, done)));
+      const townsBox = el('div.story-towns-box');
+      body.append(el('div.story-wrap', null, list, el('div.story-page', null, head, text, status, done, townsBox)));
       const readCompleted = makeCompletedGoalReader(app);
       let sig = '';
       const render = () => {
@@ -83,7 +296,8 @@ export function openStoryBook(app) {
         const cur = progress.current || STORY_PAGES[0].id;
         const page = STORY_PAGES.find((p) => p.id === cur) || STORY_PAGES[0];
         const isUnlocked = unlocked[STORY_PAGES.indexOf(page)];
-        const k = JSON.stringify([completed, cur, isUnlocked, Object.keys(progress.read || {}).length]);
+        const townKey = (app?.game?.state?.towns || []).slice(0, 5).map((t) => `${t.name}:${t.population}`).join(',');
+        const k = JSON.stringify([completed, cur, isUnlocked, Object.keys(progress.read || {}).length, townKey]);
         if (k === sig) return;
         sig = k;
         clear(list);
@@ -101,6 +315,7 @@ export function openStoryBook(app) {
         setText(status, isUnlocked ? `${completed} goal(s) complete. ${Object.keys(progress.read || {}).length} chapter(s) read.` : `Requires ${page.unlock} completed goal(s) — you have ${completed}.`);
         done.style.display = isUnlocked ? '' : 'none';
         done.onclick = () => { progress.read = progress.read || {}; progress.read[page.id] = true; saveStoryProgress(progress); sig = ''; render(); };
+        renderTownMilestones(townsBox, app);
       };
       render();
       return render;

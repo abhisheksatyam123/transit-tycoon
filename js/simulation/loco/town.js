@@ -19,6 +19,7 @@ import { growForTick } from './townGrow.js';
 import { townGrowthAllowed, tropicGrowthAllowed } from '../climate.js';
 import { recomputePopulation } from '../towns.js';
 import { getSetting } from '../settings.js';
+import { isTownAutoEvolutionBlocked } from '../techTree.js';
 
 const HISTORY_LEN = 20 * 12;
 export const MIN_COMPANY_RATING = -1000;
@@ -75,6 +76,7 @@ export function growForRate(game, town, opts) {
 export function tickTown(game, town) {
   ensureTown(town);
   recalculateSize(town);
+  if (isTownAutoEvolutionBlocked(game.state)) return false;
   // sub-arctic (opt-in): a town centred above the snow line grows only if it got food last month (climate.js)
   // OpenTTD economy.allow_town_roads / place_houses: default true = the exact previous call path (no rng change)
   const opts = {

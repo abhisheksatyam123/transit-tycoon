@@ -14,6 +14,18 @@ import { isArctic, snowLineOf, isTropic, tropicZoneAt } from '../../simulation/c
 import { MAX_TOWN_TEXT_LENGTH } from '../../simulation/cmdRename.js';
 import { getSetting } from '../../simulation/settings.js';
 import { publicServicesEnabled, townServiceScore } from '../../simulation/publicServices.js';
+import * as techTreeSim from '../../simulation/techTree.js';
+
+function isManualTownEvolutionBlocked(state) {
+  if (typeof techTreeSim.isTownAutoEvolutionBlocked === 'function') {
+    return Boolean(techTreeSim.isTownAutoEvolutionBlocked(state));
+  }
+  if (!state || !(getSetting(state, 'manualTownEvolutionUntilInfoAge') ?? state.settings?.manualTownEvolutionUntilInfoAge)) {
+    return false;
+  }
+  const age = typeof techTreeSim.getCurrentTechAge === 'function' ? techTreeSim.getCurrentTechAge(state) : null;
+  return !age || (typeof age.index === 'number' ? age.index < 4 : true);
+}
 
 /**
  * Population-history series for the town graph (pure). `hist` is town.hist (monthly population, oldest first);
@@ -55,6 +67,32 @@ export function openTown(app, id) {
       labels.push('Growth');
       if (!republicOn) labels.push('Local authority');
       const set = kvGrid(body, labels);
+      const manualCtaRow = el('div.btn-row.town-manual-cta', {
+        style: { gridColumn: '1 / -1', margin: '2px 0 4px', display: 'none', gap: '4px', flexWrap: 'wrap' },
+      },
+        el('button.btn.sm.primary', {
+          type: 'button',
+          text: 'Build Housing…',
+          title: 'Open Residential Building Catalog and arm City Building tool',
+          onclick: () => {
+            app.open?.('buildingCatalog', { category: 'residential' });
+            if (app.tool?.id !== 'cityBuilding') app.setTool?.('cityBuilding');
+          },
+        }),
+        el('button.btn.sm', {
+          type: 'button',
+          text: 'Tech Tree…',
+          title: 'Open Tech Tree & Research',
+          onclick: () => app.open?.('supplyChain', 'research'),
+        }),
+      );
+      manualCtaRow.hidden = true;
+      const initialGrowthCell = set.cells && set.cells['Growth'];
+      if (initialGrowthCell && initialGrowthCell.parentNode) {
+        initialGrowthCell.parentNode.insertBefore(manualCtaRow, initialGrowthCell.nextSibling);
+      } else {
+        body.appendChild(manualCtaRow);
+      }
       // F13: OTTD-style growth requirements (only in sub-tropic desert / sub-arctic snow-line towns)
       const needWrap = el('div');
       const needSet = kvGrid(needWrap, ['Food required to grow', 'Water required to grow']);
@@ -117,9 +155,18 @@ export function openTown(app, id) {
         set['Passengers last month'](num(t.passengersLastMonth));
         set['Passengers transported'](num(t.passengersTransported));
         set['Goods delivered'](num(t.goodsDelivered));
+        const applyPctTone = (cell, val) => {
+          if (!cell) return;
+          const valid = typeof val === 'number' && Number.isFinite(val);
+          cell.classList.toggle('st-good', valid && val >= 70);
+          cell.classList.toggle('st-warn', valid && val >= 40 && val < 70);
+          cell.classList.toggle('st-bad', valid && val < 40);
+        };
         const happyGrowth = Boolean(getSetting(app.game.state, 'happinessGrowth'));
         if (happyGrowth && set['Happiness']) {
-          set['Happiness'](typeof t.happiness === 'number' && Number.isFinite(t.happiness) ? `${Math.round(t.happiness)}%` : '—');
+          const hasHappy = typeof t.happiness === 'number' && Number.isFinite(t.happiness);
+          set['Happiness'](hasHappy ? `${Math.round(t.happiness)}%` : '—');
+          applyPctTone(set.cells && set.cells['Happiness'], hasHappy ? t.happiness : NaN);
         }
         // citizenNeeds: last monthly food/goods satisfaction of THIS town's residents
         if (needsOn && set['Needs']) {
@@ -130,7 +177,9 @@ export function openTown(app, id) {
         }
         // R8 public services: mean coverage score of the consumer buildings near the town centre
         if (servicesOn && set['Services']) {
-          set['Services'](`${townServiceScore(app.game.state, t)}%`);
+          const svcScore = townServiceScore(app.game.state, t);
+          set['Services'](`${svcScore}%`);
+          applyPctTone(set.cells && set.cells['Services'], svcScore);
         }
         // R7: cohort split / skilled share / migration recorded by population.js for this town
         if (popOn && set['Population split']) {
@@ -154,9 +203,38 @@ export function openTown(app, id) {
         const g = happyGrowth
           ? (spd === 0 ? 'Stalled (unhappy: build parks/clinics/schools)' : `${baseGrowth} · speed ${spd}`)
           : baseGrowth;
-        // Republic mode: towns never grow on their own (townGrowthRate 'none'); the player builds all housing
+        // Manual town evolution until Age V: Information Age
+        const manualUntilInfo = Boolean(
+          getSetting(app.game.state, 'manualTownEvolutionUntilInfoAge') ??
+            app.game.state?.settings?.manualTownEvolutionUntilInfoAge,
+        );
+        const autoEvoBlocked = isManualTownEvolutionBlocked(app.game.state);
         const noGrowth = getSetting(app.game.state, 'republicMode') === true || getSetting(app.game.state, 'townGrowthRate') === 'none';
-        set['Growth'](noGrowth ? 'None (build housing yourself)' : g);
+        const nationMode = Boolean(app.game.state?.settings?.nationMode || app.game.state?.nation?.enabled);
+        const unlockEraLabel = nationMode ? 'Era VI: Information Age' : 'Age V: Information Age';
+        const manualRangeLabel = nationMode ? 'Eras I–V' : 'Ages I–IV';
+        const growthCell = set.cells && set.cells['Growth'];
+        if (noGrowth) {
+          // Republic mode / townGrowthRate 'none': towns never grow on their own; the player builds all housing
+          set['Growth']('None (build housing yourself)');
+          if (growthCell) growthCell.title = '';
+        } else if (autoEvoBlocked) {
+          set['Growth'](`Manual (place buildings until ${unlockEraLabel})`);
+          if (growthCell) {
+            growthCell.title = `All town buildings are player-placed in ${manualRangeLabel} until ${unlockEraLabel} unlocks automatic town evolution.`;
+          }
+        } else if (manualUntilInfo) {
+          set['Growth'](`${g} (Auto-evolution active)`);
+          if (growthCell) {
+            growthCell.title = `${unlockEraLabel} reached — automatic town evolution is active.`;
+          }
+        } else {
+          set['Growth'](g);
+          if (growthCell) growthCell.title = '';
+        }
+        const showManualCta = autoEvoBlocked || noGrowth;
+        manualCtaRow.hidden = !showManualCta;
+        manualCtaRow.style.display = showManualCta ? 'flex' : 'none';
         const need = growthNeeds(app.game.state, t);
         needWrap.hidden = !need;
         if (need) {

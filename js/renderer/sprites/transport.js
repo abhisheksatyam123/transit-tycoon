@@ -9,6 +9,7 @@ import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
 import { SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 import { quad, P } from './shapes.js';
 import { EDGE, OPP, BITS, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED, CORNER, cornerLine } from './roadDiag.js';
+import { drawBufferStop } from '../net/drawRail.js';
 
 export { V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED };
 
@@ -96,7 +97,7 @@ function band(ctx, pts, w, z, fill) {
     const [x, y] = P(all[i][0], all[i][1], z);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
-  ctx.closePath();
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
 }
@@ -106,7 +107,7 @@ function clipTile(ctx) {
   ctx.beginPath();
   const [x0, y0] = P(-0.5, -0.5, 0), [x1, y1] = P(0.5, -0.5, 0), [x2, y2] = P(0.5, 0.5, 0), [x3, y3] = P(-0.5, 0.5, 0);
   ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3);
-  ctx.closePath();
+  if (typeof ctx.closePath === 'function') ctx.closePath();
   ctx.clip();
 }
 
@@ -132,6 +133,91 @@ function samples(pts, step) {
     carry = d - len;
   }
   return out;
+}
+
+/**
+ * Draw rail turnout hardware on 3-way and 4-way rail junctions: cast-steel frog diamond plate,
+ * short inner guard/check-rails, and a deterministic trackside switch-stand in the first
+ * unoccupied corner quadrant derived from `mask`.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} mask
+ */
+export function drawTurnoutHardware(ctx, mask) {
+  ctx.save();
+
+  // 1. Cast-steel frog diamond plate at tile centre
+  const fPts = [
+    P(0, -0.11, 1.15),
+    P(0.11, 0, 1.15),
+    P(0, 0.11, 1.15),
+    P(-0.11, 0, 1.15),
+  ];
+  ctx.fillStyle = '#272b33';
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(fPts[0][0], fPts[0][1]);
+  ctx.lineTo(fPts[1][0], fPts[1][1]);
+  ctx.lineTo(fPts[2][0], fPts[2][1]);
+  ctx.lineTo(fPts[3][0], fPts[3][1]);
+  if (typeof ctx.closePath === 'function') ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // 2. Short inner guard / check-rails along connected arms
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 0.85;
+  ctx.lineCap = 'butt';
+  for (const b of BITS) {
+    if (!(mask & b)) continue;
+    const [eu, ev] = EDGE[b];
+    const du = eu * 2;
+    const dv = ev * 2;
+    const nu = -dv;
+    const nv = du;
+    for (const off of [-0.068, 0.068]) {
+      strokeLine(ctx, [
+        [du * 0.14 + nu * off, dv * 0.14 + nv * off],
+        [du * 0.34 + nu * off, dv * 0.34 + nv * off],
+      ], 1.35);
+    }
+  }
+
+  // 3. Deterministic trackside switch-stand in first unoccupied corner quadrant
+  const QUADS = [
+    [1 | 2, 0.32, -0.32],  // NE
+    [2 | 4, 0.32, 0.32],   // SE
+    [4 | 8, -0.32, 0.32],  // SW
+    [8 | 1, -0.32, -0.32], // NW
+  ];
+  let chosen = QUADS[0];
+  for (let i = 0; i < QUADS.length; i++) {
+    if ((mask & QUADS[i][0]) !== QUADS[i][0]) {
+      chosen = QUADS[i];
+      break;
+    }
+  }
+  const [sx, sy] = P(chosen[1], chosen[2], 0.5);
+  // Dark iron base
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(sx - 1.5, sy - 0.8, 3.0, 1.6);
+  // Vertical switch rod
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.0;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - 0.4);
+  ctx.lineTo(sx, sy - 6.2);
+  ctx.stroke();
+  // Red / white target vane
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(sx - 2.0, sy - 7.4, 2.0, 2.0);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(sx, sy - 7.4, 2.0, 2.0);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 0.5;
+  ctx.strokeRect(sx - 2.0, sy - 7.4, 4.0, 2.0);
+
+  ctx.restore();
 }
 
 /**
@@ -177,13 +263,17 @@ export function drawRails(ctx, mask, ballast, chamfer = false, noStop = false) {
     }
   }
   if (chamfer) ctx.restore();
+  const popcount = ((mask & 1) ? 1 : 0) + ((mask & 2) ? 1 : 0) + ((mask & 4) ? 1 : 0) + ((mask & 8) ? 1 : 0);
+  if (popcount >= 3) {
+    drawTurnoutHardware(ctx, mask);
+  }
   if (!noStop && paths.length === 1 && (mask & (mask - 1)) === 0) {
-    // buffer stop at dead end
+    // multi-part 3D buffer stop at dead end
     const [u, v] = EDGE[mask];
-    const bu = u * 0.1, bv = v * 0.1;
-    const a = P(bu - v * 0.2 * 2, bv + u * 0.2 * 2, 3), b = P(bu + v * 0.2 * 2, bv - u * 0.2 * 2, 3);
-    ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    const bu = u * 0.08, bv = v * 0.08;
+    const cPt = P(bu, bv, 0.8);
+    const outPt = P(bu - u * 0.16, bv - v * 0.16, 0.8);
+    drawBufferStop(ctx, cPt[0], cPt[1], outPt[0] - cPt[0], outPt[1] - cPt[1], false);
   }
 }
 
@@ -227,9 +317,9 @@ function drawChamferRoad(ctx, mask, markings, cls) {
     if (cls === 2) {
       for (const o of [-0.03, 0.03]) strokeLine(ctx, offsetLine(pts, o), 0.6);
     } else {
-      ctx.setLineDash([3, 3]);
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
       strokeLine(ctx, pts, 0.6);
-      ctx.setLineDash([]);
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     }
   }
   ctx.restore();
@@ -316,9 +406,9 @@ function drawArcRoad(ctx, mask, markings, cls, W, asphalt, pave) {
   } else if (markings) {
     ctx.strokeStyle = '#e5e7eb';
     ctx.lineWidth = 0.8;
-    ctx.setLineDash([3, 3]);
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
     strokeLine(ctx, pts, 0.6);
-    ctx.setLineDash([]);
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
   }
   ctx.restore();
 }
@@ -333,7 +423,7 @@ function drawAsphaltDetails(ctx, spokes, W) {
     // Dark gutter lines recessed along both curbs
     ctx.strokeStyle = gutter;
     ctx.lineWidth = 1.1;
-    ctx.setLineDash([]);
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     for (const o of [-(W - 0.015), W - 0.015]) {
       const pts = u === 0 ? [[o, 0], [o, v]] : [[0, o], [u, o]];
       strokeLine(ctx, pts, 0.44);
@@ -389,7 +479,7 @@ function drawSquareRoad(ctx, mask, markings, cls, W, asphalt, pave) {
     if (!markings) return;
     ctx.strokeStyle = '#e5e7eb';
     ctx.lineWidth = 0.5;
-    ctx.setLineDash([2, 2]);
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([2, 2]);
     for (const b of spokes) {
       const [u, v] = EDGE[b];
       for (const o of [-0.2, 0.2]) {
@@ -397,7 +487,7 @@ function drawSquareRoad(ctx, mask, markings, cls, W, asphalt, pave) {
         strokeLine(ctx, pts, 0.6);
       }
     }
-    ctx.setLineDash([]);
+    if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
     return;
   }
   if (!markings) return;
@@ -416,12 +506,12 @@ function drawSquareRoad(ctx, mask, markings, cls, W, asphalt, pave) {
   }
   ctx.strokeStyle = straight ? '#f2d24b' : '#e5e7eb';
   ctx.lineWidth = 0.9;
-  ctx.setLineDash([3, 3]);
+  if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
   for (const b of spokes) {
     const [u, v] = EDGE[b];
     strokeLine(ctx, [[u * (straight ? 0 : 0.32), v * (straight ? 0 : 0.32)], [u, v]], 0.6);
   }
-  ctx.setLineDash([]);
+  if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
   if (spokes.length >= 3) {
     // zebra crossing hint at junction
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
@@ -472,7 +562,35 @@ export function crossingSprite(roadMask, railMask, cls = 3, v = 0, roadArt = nul
     if (roadArt) roadArt(ctx);
     else drawRoad(ctx, roadMask, false, cls, v & ~(V_BRIDGE | V_BARRED));
     const railChamfer = (v & V_RCHAMFER) !== 0;
-    for (const rp of trackPaths(railMask, railChamfer)) band(ctx, rp, 0.15, 0.52, '#5a5248');
+    const roadChamfer = (v & V_CHAMFER) !== 0;
+    // White transverse STOP road bars on both approaches
+    for (const rdp of trackPaths(roadMask, roadChamfer)) {
+      if (rdp.length < 2) continue;
+      const pA = rdp[0], pB = rdp[rdp.length - 1];
+      const tdu = pB[0] - pA[0], tdv = pB[1] - pA[1];
+      const tln = Math.hypot(tdu, tdv) || 1;
+      const nru = -tdv / tln, nrv = tdu / tln;
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 1.6;
+      for (const f of [0.22, 0.78]) {
+        const bu = pA[0] + tdu * f, bv = pA[1] + tdv * f;
+        const s0 = P(bu - nru * 0.12, bv - nrv * 0.12, 0.48);
+        const s1 = P(bu + nru * 0.12, bv + nrv * 0.12, 0.48);
+        ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke();
+      }
+    }
+    // Timber / rubber flangeway deck planks
+    for (const rp of trackPaths(railMask, railChamfer)) {
+      band(ctx, rp, 0.16, 0.52, '#5c4a38');
+      band(ctx, rp, 0.08, 0.56, '#3b2f23');
+      ctx.strokeStyle = '#3b2f23';
+      ctx.lineWidth = 0.75;
+      for (const s of samples(rp, 0.10)) {
+        const p0 = P(s.u + s.tv * 0.15, s.v - s.tu * 0.15, 0.58);
+        const p1 = P(s.u - s.tv * 0.15, s.v + s.tu * 0.15, 0.58);
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke();
+      }
+    }
     drawRails(ctx, railMask, false, railChamfer);
     const alongU = (railMask & 10) !== 0;
     const posts = alongU ? [[-0.36, -0.36], [0.36, 0.36]] : [[0.36, -0.36], [-0.36, 0.36]];
@@ -480,9 +598,14 @@ export function crossingSprite(roadMask, railMask, cls = 3, v = 0, roadArt = nul
     for (let pi = 0; pi < posts.length; pi++) {
       const [u, pv] = posts[pi];
       const [x, y] = P(u, pv, 0);
-      // Ground contact shadow
+      // Ground contact shadow & concrete footing pad
       ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
       ctx.fillRect(x - 1.5, y - 0.5, 4, 1.8);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(x - 2.2, y - 1.0, 4.4, 2.2);
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(x - 2.2, y - 1.0, 4.4, 2.2);
       // Post mast with red/white hazard bands
       ctx.fillStyle = '#f8fafc'; ctx.fillRect(x - 0.9, y - 12, 1.8, 12);
       ctx.fillStyle = '#dc2626'; ctx.fillRect(x - 0.9, y - 7.5, 1.8, 2); ctx.fillRect(x - 0.9, y - 3.5, 1.8, 2);
@@ -530,9 +653,10 @@ export function crossingSprite(roadMask, railMask, cls = 3, v = 0, roadArt = nul
         ctx.beginPath(); ctx.moveTo(x, y - 6.0); ctx.lineTo(ex, ey - 2.2); ctx.stroke();
         ctx.lineWidth = 1.8; ctx.strokeStyle = '#f8fafc';
         ctx.beginPath(); ctx.moveTo(x, y - 7.5); ctx.lineTo(ex, ey - 3.8); ctx.stroke();
-        ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ef4444';
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = '#ef4444';
         ctx.beginPath(); ctx.moveTo(x, y - 7.5); ctx.lineTo(ex, ey - 3.8); ctx.stroke();
-        ctx.setLineDash([]);
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
         ctx.fillStyle = '#334155';
         ctx.fillRect(x - 1.2, y - 8.2, 2.4, 1.6);
       }

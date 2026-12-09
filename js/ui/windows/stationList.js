@@ -11,6 +11,7 @@ import { matchesName, filterStations } from './listSort.js';
 import { nameSearch } from './sortControls.js';
 import { appendOrder } from '../tools/addOrder.js';
 import { isWaypointRecord } from '../../simulation/cmdRename.js';
+import { isLocalOwner } from '../localCompany.js';
 
 /** Sort keys offered in the dropdown / header buttons. */
 const STATION_SORTS = [
@@ -123,7 +124,7 @@ export function openStationList(app) {
         sortSel.value = state.sort;
         filterSel.value = state.filter;
         setText(dirBtn, state.dir < 0 ? '▼' : '▲');
-        const all = app.game.state.stations.filter((st) => st.ownerId == null && !isWaypointRecord(st)); // player stations only (gap #25), exclude waypoints
+        const all = app.game.state.stations.filter((st) => isLocalOwner(app, st) && !isWaypointRecord(st)); // local company stations only, exclude waypoints
         const stations = sortStations(all, state);
         let waiting = 0;
         for (const st of all) waiting += stationStats(st).waiting;

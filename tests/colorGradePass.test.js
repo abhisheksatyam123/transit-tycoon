@@ -127,7 +127,7 @@ function mockProfileFn(bid) {
 }
 
 describe('drawTimeOfDayColorGrade', () => {
-  test('applies all 4 split-tone layers with multiply ambient, screen key light, and balanced save/restore', () => {
+  test('applies all 4 split-tone layers with multiply/soft-light blend modes (no source-over haze) and balanced save/restore', () => {
     const ctx = createRecordingCtx({ withGradients: true });
     const res = drawTimeOfDayColorGrade(ctx, NIGHT_GRADE, { width: 1280, height: 720 });
 
@@ -140,11 +140,16 @@ describe('drawTimeOfDayColorGrade', () => {
     const rects = ctx.ops.filter((o) => o.op === 'fillRect');
     expect(rects.length).toBe(4);
     expect(rects[0].gco).toBe('multiply');
-    expect(rects[1].gco).toBe('screen');
+    expect(rects[1].gco).toBe('soft-light');
     expect(rects[1].fillStyle.type).toBe('linear');
-    expect(rects[2].gco).toBe('source-over');
-    expect(rects[3].gco).toBe('source-over');
+    expect(rects[2].gco).toBe('soft-light');
+    expect(rects[3].gco).toBe('multiply');
     expect(rects[3].fillStyle.type).toBe('radial');
+
+    // Never use milky source-over washes that lift dark asphalt into grey/purple
+    for (const r of rects) {
+      expect(r.gco).not.toBe('source-over');
+    }
 
     // Ambient shadow should never crush to pure black
     expect(rects[0].fillStyle).not.toContain('rgba(0, 0, 0');

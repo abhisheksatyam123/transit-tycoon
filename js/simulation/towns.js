@@ -1,13 +1,13 @@
 /**
  * Town placement, road grid and houses (generation). Growth lives in townGrowth.js.
  */
-import { manhattan, allocId } from './state.js';
+import { manhattan, allocId, nearestTown } from './state.js';
 import { townName } from './naming.js';
 import { linkTiles } from './network.js';
 import { neighbours } from './map.js';
 import { LAYOUTS } from './townLayout.js';
-import { erasEnabled, pickEraHouse } from './buildingEras.js';
-import { getSetting } from './settings.js';
+import { erasEnabled, pickEraHouseForState } from './buildingEras.js';
+import { getSetting, localAuthorityDist } from './settings.js';
 
 /** Deterministic layout from the site (no RNG draw): 1 in 8 towns get a fixed grid. */
 function townLayoutFor(x, y) {
@@ -35,25 +35,88 @@ export function townLayoutForMode(mode, seed, x, y) {
 }
 
 /** Population contributed by a house of each level (index = level). */
-export const HOUSE_POP = [0, 18, 40, 75, 130];
+export const HOUSE_POP = [0, 18, 40, 75, 130, 210];
+
+/** Tracks residential cityBuilding population rolled into `town.population` by `recomputePopulation` (non-serialised). */
+const _townResPop = new WeakMap();
+
+/** Completed residential cityBuildings population attributed to `town`. */
+function townCityBuildingPop(state, town) {
+  const buildings = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : null;
+  if (!buildings || buildings.length === 0) return 0;
+  const hasTowns = Array.isArray(state.towns) && state.towns.length > 0;
+  const maxDist = hasTowns ? Infinity : localAuthorityDist(state);
+  let cityResPop = 0;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.stage !== 3 || !(b.pop > 0)) continue;
+    const bx = typeof b.originX === 'number' ? b.originX : b.x;
+    const by = typeof b.originY === 'number' ? b.originY : b.y;
+    if (typeof bx !== 'number' || typeof by !== 'number') continue;
+    if (hasTowns) {
+      const nt = nearestTown(state, bx, by);
+      if (nt && (nt === town || nt.id === town.id)) cityResPop += b.pop;
+    } else if (manhattan(town.x, town.y, bx, by) <= maxDist) {
+      cityResPop += b.pop;
+    }
+  }
+  return cityResPop;
+}
 
 /**
- * Recompute a town's population from its houses.
+ * Recompute a town's population from its houses (plus completed nearby residential cityBuildings for UI totals).
  */
 export function recomputePopulation(state, town) {
   const { map } = state;
-  let pop = 0;
+  let housePop = 0;
   for (const h of town.houses) {
     const t = map.tiles[h.y * map.width + h.x];
-    if (t.building && t.building.type === 'house') pop += HOUSE_POP[t.building.level] + (t.building.variant % 5);
+    if (t.building && t.building.type === 'house') housePop += HOUSE_POP[t.building.level] + (t.building.variant % 5);
   }
+  const cityResPop = townCityBuildingPop(state, town);
+  if (cityResPop > 0) _townResPop.set(town, cityResPop);
+  else _townResPop.delete(town);
+  const pop = housePop + cityResPop;
   town.population = pop;
   return pop;
 }
 
+/** True when a tile carries elevated/subsurface or player bridge/tunnel/aqueduct infrastructure. */
+export function tileHasSpecialInfra(tile) {
+  return !!(tile && (tile.aqueduct || tile.playerBridge || tile.bridgeDeck !== undefined || tile.overBridge || tile.playerTunnel || tile.tunnel));
+}
+
+/**
+ * Population of a town derived strictly from its own houses (excluding nearby residential cityBuildings).
+ * In Classic Mode (no cityBuildings) returns `town.population` directly with zero overhead.
+ */
+export function townHousePopulation(state, town) {
+  if (!town) return 0;
+  const rawPop = typeof town.population === 'number' && Number.isFinite(town.population) ? Math.max(0, town.population) : 0;
+  const buildings = state && Array.isArray(state.cityBuildings) ? state.cityBuildings : null;
+  if (!buildings || buildings.length === 0) return rawPop;
+  const map = state && state.map;
+  if (map && Array.isArray(map.tiles) && Array.isArray(town.houses) && town.houses.length > 0) {
+    let housePop = 0;
+    for (const h of town.houses) {
+      const t = map.tiles[h.y * map.width + h.x];
+      if (t && t.building && t.building.type === 'house') {
+        housePop += HOUSE_POP[t.building.level] + (t.building.variant % 5);
+      }
+    }
+    return housePop;
+  }
+  if (_townResPop.has(town)) {
+    return Math.max(0, rawPop - _townResPop.get(town));
+  }
+  const cityResPop = townCityBuildingPop(state, town);
+  if (cityResPop > 0 && rawPop === cityResPop) return 0;
+  return rawPop;
+}
+
 /** True if a road may be laid by a town on this tile (free land or existing road). */
 function roadable(tile) {
-  return tile && tile.terrain !== 'water' && !tile.building && !tile.rail && !tile.object;
+  return tile && tile.terrain !== 'water' && !tile.building && !tile.rail && !tile.object && !tileHasSpecialInfra(tile);
 }
 
 /**
@@ -96,12 +159,12 @@ function ray(cx, cy, dx, dy, n) {
 export function placeHouse(state, rng, town, x, y, level) {
   const { map } = state;
   const t = map.tiles[y * map.width + x];
-  if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object) return false; // objects (owned land) keep towns off
+  if (!t || t.terrain === 'water' || t.building || t.rail || t.road || t.object || tileHasSpecialInfra(t)) return false; // objects (owned land) keep towns off
   t.terrain = 'grass';
   t.building = { type: 'house', townId: town.id, level, variant: rng.int(0, 15) };
   // buildingEras (opt-in): period-appropriate type for the current year; off = no houseId, unchanged
   if (erasEnabled(state)) {
-    const hid = pickEraHouse(rng, level, state.date.year);
+    const hid = pickEraHouseForState(state, rng, level);
     if (hid !== null) t.building.houseId = hid;
   }
   t.owner = 'town';

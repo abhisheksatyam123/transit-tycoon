@@ -25,11 +25,15 @@ const AIRCRAFT_GEOM = {
   ac_tu104: { L: 0.72, S: 0.58, fuse: 7, fin: 24, kind: 'jet', eng: 'rear', nEng: 1, tail: 'fin', sweep: 0.14 },
   ac_tu134: { L: 0.68, S: 0.56, fuse: 7, fin: 24, kind: 'jet', eng: 'rear', nEng: 1, tail: 'T', sweep: 0.12 },
   ac_il86: { L: 0.84, S: 0.74, fuse: 10, fin: 26, kind: 'jet', eng: 'wing', nEng: 2, tail: 'fin', sweep: 0.12, wide: true },
-  ac_b777: { L: 0.92, S: 0.84, fuse: 11, fin: 28, kind: 'jet', eng: 'wing', nEng: 1, tail: 'fin', sweep: 0.13, wide: true },
-  ac_a320: { L: 0.74, S: 0.68, fuse: 8, fin: 22, kind: 'jet', eng: 'wing', nEng: 1, tail: 'fin', sweep: 0.1 },
+  ac_b777: { L: 0.92, S: 0.84, fuse: 11, fin: 28, kind: 'jet', eng: 'wing', nEng: 1, tail: 'fin', sweep: 0.13, wide: true, winglet: true },
+  ac_a320: { L: 0.74, S: 0.68, fuse: 8, fin: 22, kind: 'jet', eng: 'wing', nEng: 1, tail: 'fin', sweep: 0.1, winglet: true },
   ac_tricario: { L: 0.5, S: 0.5, fuse: 7, fin: 12, kind: 'heli', eng: 'none', nEng: 1, tail: 'fin', sweep: 0, rotor: 0.62 },
   ac_guru_x2: { L: 0.6, S: 0.56, fuse: 8, fin: 14, kind: 'heli', eng: 'none', nEng: 1, tail: 'fin', sweep: 0, rotor: 0.7 },
-  ac_ssj100: { L: 0.64, S: 0.6, fuse: 7, fin: 21, kind: 'jet', eng: 'rear', nEng: 1, tail: 'fin', sweep: 0.1 },
+  ac_ssj100: { L: 0.64, S: 0.6, fuse: 7, fin: 21, kind: 'jet', eng: 'rear', nEng: 1, tail: 'fin', sweep: 0.1, winglet: true },
+  air_cargo_drone: { L: 0.48, S: 0.54, fuse: 7, fin: 8, kind: 'evtol', eng: 'none', nEng: 4, tail: 'fin', sweep: 0, armFore: 0.28, armSpan: 0.38, ductR: 0.135 },
+  air_evtol_taxi: { L: 0.52, S: 0.58, fuse: 7, fin: 8, kind: 'evtol', eng: 'none', nEng: 4, tail: 'fin', sweep: 0, armFore: 0.30, armSpan: 0.40, ductR: 0.13 },
+  air_turboprop: { L: 0.62, S: 0.72, fuse: 6, fin: 18, kind: 'prop', eng: 'wing', nEng: 1, tail: 'T', sweep: 0.04 },
+  air_widebody_ng: { L: 0.90, S: 0.86, fuse: 11, fin: 28, kind: 'jet', eng: 'wing', nEng: 1, tail: 'fin', sweep: 0.14, wide: true, winglet: true },
 };
 
 /** Liveries: body, cheatline, tail fin, label. */
@@ -93,6 +97,7 @@ export function aircraftSprite(modelId, heading, livery, flat, colour, vec = fal
   const g = aircraftGeom(modelId);
   return cache.get(key, () => makeSprite(AIRCRAFT_SIZE, AIRCRAFT_SIZE, AIRCRAFT_SIZE / 2, AIRCRAFT_SIZE / 2, (ctx) => {
     if (flat) drawShadow(ctx, g, h);
+    else if (g.kind === 'evtol') drawEvtol(ctx, g, h, L, vec);
     else if (g.kind === 'heli') drawHelicopter(ctx, g, h, L, vec);
     else if (vec) drawVectorPlane(ctx, g, h, L);
     else drawPlane(ctx, g, h, L);
@@ -160,6 +165,22 @@ function drawShadow(ctx, g, h) {
   const L = g.L, S = g.S;
   ctx.globalAlpha = 1;
   const sh = 'rgba(0,0,0,0.32)';
+  if (g.kind === 'evtol') { // quad-rotor shrouded duct + pod shadow
+    const af = g.armFore || 0.28;
+    const as = g.armSpan || 0.38;
+    const dr = g.ductR || 0.13;
+    for (const [ra, rb] of [[-af, -as], [-af, as], [af, -as], [af, as]]) {
+      strokePts(ctx, Q, [[0, 0, 0], [ra, rb, 0]], sh, 2.2);
+      const disc = [];
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        disc.push([ra + Math.cos(a) * dr, rb + Math.sin(a) * dr, 0]);
+      }
+      fillPts(ctx, Q, disc, sh);
+    }
+    strokePts(ctx, Q, [[-L * 0.42, 0, 0], [L * 0.42, 0, 0]], sh, g.fuse * 1.05);
+    return;
+  }
   if (g.kind === 'heli') { // rotor disc shadow
     const R = g.rotor;
     const disc = [];
@@ -196,6 +217,67 @@ function wingPts(g, s, z) {
  * as a thin ellipse so it reads as spinning). Used for helicopter models; OpenGFX has no helicopter
  * sprites in the atlas, so this is the sprite for both render modes.
  */
+/** Procedural Age VI quad-rotor eVTOL / autonomous cargo drone fallback. */
+function drawEvtol(ctx, g, h, lv, vec = false) {
+  const Q = frame(h);
+  const L = g.L;
+  const af = g.armFore || 0.28;
+  const as = g.armSpan || 0.38;
+  const dr = g.ductR || 0.13;
+  const zc = 8;
+  const zArm = 11;
+  const rotors = [[-af, -as], [-af, as], [af, -as], [af, as]];
+  for (let ri = 0; ri < rotors.length; ri++) {
+    const [ra, rb] = rotors[ri];
+    strokePts(ctx, Q, [[0, 0, zArm], [ra, rb, zArm]], '#475569', 2.0);
+    const disc = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      disc.push([ra + Math.cos(a) * dr, rb + Math.sin(a) * dr, zArm + 0.5]);
+    }
+    fillPts(ctx, Q, disc, '#1e293b');
+    outlinePts(ctx, Q, disc, '#22d3ee', 0.9);
+    // Concentric translucent swept rotor blade-blur wedges
+    const baseAngle = ri * 0.78 + h * 0.35;
+    for (let w = 0; w < 2; w++) {
+      const a0 = baseAngle + w * Math.PI;
+      const wedge = [[ra, rb, zArm + 0.7]];
+      for (let s = 0; s <= 4; s++) {
+        const a = a0 + (s / 4) * 0.95;
+        wedge.push([ra + Math.cos(a) * dr * 0.88, rb + Math.sin(a) * dr * 0.88, zArm + 0.7]);
+      }
+      fillPts(ctx, Q, wedge, 'rgba(226,232,240,0.22)');
+    }
+    const innerRing = [];
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      innerRing.push([ra + Math.cos(a) * dr * 0.52, rb + Math.sin(a) * dr * 0.52, zArm + 0.75]);
+    }
+    outlinePts(ctx, Q, innerRing, 'rgba(186,230,253,0.26)', 0.55);
+    // Dark metallic central hub cap
+    const [hx, hy] = Q(ra, rb, zArm + 0.95);
+    ctx.fillStyle = '#0f172a';
+    if (typeof ctx.arc === 'function') {
+      ctx.beginPath();
+      ctx.arc(hx, hy, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    } else if (typeof ctx.fillRect === 'function') {
+      ctx.fillRect(hx - 1.5, hy - 1.5, 3, 3);
+    }
+  }
+  if (vec) strokePts(ctx, Q, [[-L * 0.36, 0, zc], [L * 0.36, 0, zc]], INK, g.fuse * 1.45 + 1.2);
+  strokePts(ctx, Q, [[-L * 0.36, 0, zc], [L * 0.36, 0, zc]], '#cbd5e1', g.fuse * 1.4);
+  // dorsal pod specular highlight
+  strokePts(ctx, Q, [[-L * 0.26, 0, zc + g.fuse * 0.45], [L * 0.22, 0, zc + g.fuse * 0.45]], 'rgba(255,255,255,0.55)', 0.9);
+  strokePts(ctx, Q, [[-L * 0.24, 0, zc - 1.2], [L * 0.24, 0, zc - 1.2]], lv.stripe, 1.5);
+  strokePts(ctx, Q, [[L * 0.24, 0, zc + 1.0], [L * 0.34, 0, zc + 0.4]], '#22d3ee', 2.0);
+  // cockpit glass glint on eVTOL canopy
+  strokePts(ctx, Q, [[L * 0.24, -0.02, zc + 1.2], [L * 0.32, 0.02, zc + 0.7]], '#bae6fd', 0.95);
+}
+
 function drawHelicopter(ctx, g, h, lv, vec = false) {
   const Q = frame(h);
   const L = g.L;
@@ -214,8 +296,11 @@ function drawHelicopter(ctx, g, h, lv, vec = false) {
   if (vec) strokePts(ctx, Q, [[-L * 0.22, 0, zc], [L * 0.28, 0, zc]], INK, g.fuse * 1.5 + 1.2);
   strokePts(ctx, Q, [[-L * 0.22, 0, zc], [L * 0.28, 0, zc]], body, g.fuse * 1.5);
   strokePts(ctx, Q, [[-L * 0.2, 0, zc - 1.6], [L * 0.26, 0, zc - 1.6]], stripe, Math.max(1.4, g.fuse * 0.35));
-  // windscreen (front)
+  // dorsal cabin specular highlight
+  strokePts(ctx, Q, [[-L * 0.16, 0, zc + g.fuse * 0.45], [L * 0.18, 0, zc + g.fuse * 0.45]], 'rgba(255,255,255,0.55)', 0.9);
+  // windscreen (front) + cockpit glass glint
   strokePts(ctx, Q, [[L * 0.24, 0, zc + 1.4], [L * 0.3, 0, zc + 0.6]], '#0f172a', Math.max(2, g.fuse * 0.5));
+  strokePts(ctx, Q, [[L * 0.245, -0.02, zc + 1.6], [L * 0.295, 0.02, zc + 0.9]], '#bae6fd', 0.95);
   // mast and main rotor disc (flat ellipse seen at a slant), plus the blades as a thin line
   strokePts(ctx, Q, [[0, 0, zc + 2], [0, 0, zc + 5]], '#475569', 1.6);
   const R = g.rotor;
@@ -225,8 +310,37 @@ function drawHelicopter(ctx, g, h, lv, vec = false) {
     disc.push([Math.cos(a) * R, Math.sin(a) * R * 0.18, zc + 5.5]);
   }
   fillPts(ctx, Q, disc, 'rgba(15,23,42,0.22)');
-  strokePts(ctx, Q, [[-R, 0, zc + 5.5], [R, 0, zc + 5.5]], 'rgba(226,232,240,0.85)', 1.1);
-  strokePts(ctx, Q, [[0, -R * 0.9, zc + 5.5], [0, R * 0.9, zc + 5.5]], 'rgba(226,232,240,0.7)', 0.9);
+  // Concentric translucent swept rotor blade-blur wedges
+  const innerDisc = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    innerDisc.push([Math.cos(a) * R * 0.62, Math.sin(a) * R * 0.62 * 0.18, zc + 5.55]);
+  }
+  outlinePts(ctx, Q, innerDisc, 'rgba(226,232,240,0.22)', 0.65);
+  for (let w = 0; w < 2; w++) {
+    const a0 = h * 0.4 + w * Math.PI;
+    const wedge = [[0, 0, zc + 5.6]];
+    for (let s = 0; s <= 5; s++) {
+      const a = a0 + (s / 5) * 0.85;
+      wedge.push([Math.cos(a) * R * 0.96, Math.sin(a) * R * 0.96 * 0.24, zc + 5.6]);
+    }
+    fillPts(ctx, Q, wedge, 'rgba(226,232,240,0.24)');
+  }
+  strokePts(ctx, Q, [[-R, 0, zc + 5.65], [R, 0, zc + 5.65]], 'rgba(226,232,240,0.85)', 1.1);
+  strokePts(ctx, Q, [[0, -R * 0.9, zc + 5.65], [0, R * 0.9, zc + 5.65]], 'rgba(226,232,240,0.7)', 0.9);
+  // Dark metallic central rotor hub cap
+  const [mhx, mhy] = Q(0, 0, zc + 6.0);
+  ctx.fillStyle = '#1e293b';
+  if (typeof ctx.arc === 'function') {
+    ctx.beginPath();
+    ctx.arc(mhx, mhy, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  } else if (typeof ctx.fillRect === 'function') {
+    ctx.fillRect(mhx - 2, mhy - 2, 4, 4);
+  }
 }
 
 function drawPlane(ctx, g, h, lv, vec = false) {
@@ -260,11 +374,30 @@ function drawPlane(ctx, g, h, lv, vec = false) {
     }
   }
 
-  // wings (light body colour, shaded lower-left)
+  // wings (light body colour, shaded lower-left) + leading-edge metallic strip, flap seams, and nav lights
   const wcol = lv.body;
   fillPts(ctx, Q, wingPts(g, 1, wingZ), wcol);
   fillPts(ctx, Q, wingPts(g, -1, wingZ), shade);
   if (vec) { outlinePts(ctx, Q, wingPts(g, 1, wingZ), INK, 0.6); outlinePts(ctx, Q, wingPts(g, -1, wingZ), INK, 0.6); }
+  for (const s of [1, -1]) {
+    const wp = wingPts(g, s, wingZ + 0.15);
+    // leading-edge metallic/specular strip
+    strokePts(ctx, Q, [wp[0], wp[1]], '#e2e8f0', 0.85);
+    // flap/aileron seam line
+    const f0 = [wp[3][0] + g.L * 0.04, wp[3][1], wp[3][2]];
+    const f1 = [wp[2][0] + g.L * 0.02, wp[2][1], wp[2][2]];
+    strokePts(ctx, Q, [f0, f1], 'rgba(15,23,42,0.32)', 0.55);
+    // port (red) / starboard (green) wingtip nav-light dot
+    const [nx, ny] = Q(wp[1][0] - g.L * 0.02, wp[1][1], wp[1][2] + 0.2);
+    ctx.fillStyle = s > 0 ? '#22c55e' : '#ef4444';
+    if (typeof ctx.arc === 'function') {
+      ctx.beginPath();
+      ctx.arc(nx, ny, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(nx - 1.1, ny - 1.1, 2.2, 2.2);
+    }
+  }
 
   // rear engines (side-mounted on the aft fuselage)
   if (g.eng === 'rear') {
@@ -293,6 +426,8 @@ function drawPlane(ctx, g, h, lv, vec = false) {
   if (vec) strokePts(ctx, Q, [[-L / 2 + 0.01, 0, zb - 0.7], [L / 2 - 0.03, 0, zb - 0.7]], INK, g.fuse + 2.6);
   strokePts(ctx, Q, [[-L / 2 + 0.02, 0, zb - 1.5], [L / 2 - 0.05, 0, zb - 1.5]], '#94a3b8', g.fuse + 1);
   strokePts(ctx, Q, [[-L / 2, 0, zb], [L / 2 - 0.02, 0, zb]], wcol, g.fuse);
+  // dorsal fuselage specular highlight
+  strokePts(ctx, Q, [[-L * 0.40, 0, zb + g.fuse * 0.34], [L * 0.36, 0, zb + g.fuse * 0.34]], 'rgba(255,255,255,0.58)', 0.9);
   // livery cheatline (stripe) over the middle of the fuselage
   strokePts(ctx, Q, [[-L / 2 + 0.04, 0, zb + 0.5], [L / 2 - 0.12, 0, zb + 0.5]], lv.stripe, Math.max(1.4, g.fuse * 0.22));
   // windows (dashes)
@@ -356,6 +491,29 @@ function drawVectorPlane(ctx, g, h, lv) {
     fillPts(ctx, Q, wingPts(gw, side, z - 1), tint('#64748b', 1));
     fillPts(ctx, Q, w, side === near ? body : tint(body.startsWith('#') ? body : '#f8fafc', 0.86));
     outlinePts(ctx, Q, w, INK, 0.55);
+    // leading-edge metallic strip, flap seam, and wingtip nav-light dot
+    strokePts(ctx, Q, [w[0], w[1]], '#e2e8f0', 0.8);
+    strokePts(ctx, Q, [[w[3][0] + L * 0.04, w[3][1], w[3][2] + 0.1], [w[2][0] + L * 0.02, w[2][1], w[2][2] + 0.1]], 'rgba(15,23,42,0.3)', 0.5);
+    if (g.winglet) {
+      // Subtle upturned swept wingtip winglet for modern/widebody airframes
+      const wlet = [
+        [w[1][0], w[1][1], z],
+        [w[1][0] - L * 0.045, w[1][1] + side * 0.014, z + (g.wide ? 3.4 : 2.8)],
+        [w[2][0] - L * 0.025, w[2][1] + side * 0.012, z + (g.wide ? 2.8 : 2.2)],
+        [w[2][0], w[2][1], z],
+      ];
+      fillPts(ctx, Q, wlet, lv.tail);
+      outlinePts(ctx, Q, wlet, INK, 0.45);
+    }
+    const [nx, ny] = Q(w[1][0] - L * 0.02, w[1][1], w[1][2] + 0.25);
+    ctx.fillStyle = side > 0 ? '#22c55e' : '#ef4444';
+    if (typeof ctx.arc === 'function') {
+      ctx.beginPath();
+      ctx.arc(nx, ny, 1.05, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(nx - 1.05, ny - 1.05, 2.1, 2.1);
+    }
   };
   const engine = (side) => {
     if (g.eng !== 'wing') return;
@@ -370,6 +528,8 @@ function drawVectorPlane(ctx, g, h, lv) {
         strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.11, b, engZ]], INK, 6.4);
         strokePts(ctx, Q, [[a0 - 0.02, b, engZ], [a0 + 0.11, b, engZ]], '#475569', 5);
         strokePts(ctx, Q, [[a0 + 0.07, b, engZ], [a0 + 0.11, b, engZ]], '#cbd5e1', 3.4);
+        // Metallic engine-intake nacelle rim highlight
+        strokePts(ctx, Q, [[a0 + 0.105, b - 0.012, engZ + 0.9], [a0 + 0.115, b + 0.012, engZ + 0.9]], '#f1f5f9', 1.15);
       }
     }
   };
@@ -387,6 +547,8 @@ function drawVectorPlane(ctx, g, h, lv) {
   for (let i = 0; i < 4; i++) fillPts(ctx, Q, fuseOutline(zb - th + (i + 0.5) * th / 4), i < 2 ? belly : tint('#e2e8f0', 0.96));
   fillPts(ctx, Q, fuseOutline(zb), body);
   outlinePts(ctx, Q, fuseOutline(zb), INK, 0.6);
+  // dorsal fuselage specular highlight
+  strokePts(ctx, Q, [[-half + L * 0.18, 0, zb + 0.2], [half - R * 2.2, 0, zb + 0.2]], 'rgba(255,255,255,0.55)', 0.9);
   // cheatline + windows along the visible side
   const sb = vis * R * 0.92;
   strokePts(ctx, Q, [[-half + L * 0.2, sb, zb - th * 0.55], [half - R * 2.4, sb, zb - th * 0.55]], lv.stripe, Math.max(1.2, g.fuse * 0.2));
@@ -395,15 +557,17 @@ function drawVectorPlane(ctx, g, h, lv) {
     const a = -half + L * 0.24 + (i / n) * (L * 0.62);
     strokePts(ctx, Q, [[a, sb, zb - th * 0.2], [a + 0.01, sb, zb - th * 0.2]], '#1e3a5f', Math.max(0.9, g.fuse * 0.16));
   }
-  // windscreen on the nose
+  // windscreen on the nose + cockpit glass specular glint (#bae6fd)
   const wa = half - R * 1.2;
   fillPts(ctx, Q, [[wa, -R * 0.7, zb - 0.2], [wa + R * 0.7, -R * 0.5, zb - 0.6], [wa + R * 0.7, R * 0.5, zb - 0.6], [wa, R * 0.7, zb - 0.2]], '#0f172a');
-  // rear engines on the aft fuselage
+  strokePts(ctx, Q, [[wa + R * 0.12, -R * 0.45, zb - 0.15], [wa + R * 0.55, R * 0.28, zb - 0.45]], '#bae6fd', 0.95);
+  // rear engines on the aft fuselage + metallic intake rim highlight
   if (g.eng === 'rear') {
     for (const side of [-near, near]) {
       strokePts(ctx, Q, [[-L * 0.24, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], INK, 6);
       strokePts(ctx, Q, [[-L * 0.24, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], '#475569', 4.6);
       strokePts(ctx, Q, [[-L * 0.13, side * (R + 0.05), zb - 1], [-L * 0.1, side * (R + 0.05), zb - 1]], '#cbd5e1', 3);
+      strokePts(ctx, Q, [[-L * 0.105, side * (R + 0.05) - 0.01, zb - 0.2], [-L * 0.095, side * (R + 0.05) + 0.01, zb - 0.2]], '#f1f5f9', 1.05);
     }
   }
   if (g.tail !== 'T') { fillPts(ctx, Q, hs(near), '#e2e8f0'); outlinePts(ctx, Q, hs(near), INK, 0.5); }

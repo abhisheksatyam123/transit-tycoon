@@ -8,6 +8,7 @@ import { spend, earn } from './economy.js';
 import { checkMoney } from './trackRules.js';
 import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue } from './vehicles.js';
 import { getSetting } from './settings.js';
+import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isVehicleUnlocked } from './techTree.js';
 import { listCapacity } from './consist.js';
 import { allocId } from './state.js';
 import { normaliseOrders, setOrderField, isDepotOrder, noteDepotDeparture, orderIdentity } from './orders.js';
@@ -20,12 +21,13 @@ function depotTrack(state, depot) {
   return state.map.tiles[depot.y * state.map.width + depot.x].trk | 0;
 }
 import { replan, enterDepot, serviceAtDepot, turnAround } from './movement.js';
+import { clearVehicleReservations } from './pathSignals.js';
 import { syncSharers, joinSharedOrders, leaveOrderGroup } from './sharedOrders.js';
 import { resetUnbunch, unbunchDepart } from './unbunch.js';
 import { applyServiceInterval, MAX_SERVICE_INTERVAL } from './service.js';
 import { dayNumber } from './date.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
-import { refitCargos, refitCore, effectiveCargos } from './refit.js';
+import { refitCargos, refitCore, effectiveCargos, strictCargoClassesEnabled, vehicleCanCarryCargo } from './refit.js';
 import { DIRS, SEGMENT_SPACING } from './constants.js';
 import { companyOf, ownerMismatch, companyById, stampOwner, RIVAL_OWNED } from './owner.js';
 import { wagonList, setWagonList, wagonUnitPrice } from './consist.js';
@@ -47,6 +49,20 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   if (ownerMismatch(depot, opts)) return { ok: false, error: RIVAL_OWNED };
   if (!companyById(state, opts.owner ?? null)) return { ok: false, error: 'Unknown company' };
   if (spec && MODEL_BY_ID[spec.modelId] && !modelAvailable(state, MODEL_BY_ID[spec.modelId], opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
+  const techLockError = (model) => {
+    if (!model || isTransportUnlocked(state, model)) return null;
+    const req = getTransportTechRequirement(model);
+    const msg = `Requires research: ${req ? req.name : model.id}`;
+    return { ok: false, error: msg, reason: msg };
+  };
+  if (spec && MODEL_BY_ID[spec.modelId]) {
+    const locked = techLockError(MODEL_BY_ID[spec.modelId]);
+    if (locked) return locked;
+  }
+  if (spec && spec.wagonModelId && MODEL_BY_ID[spec.wagonModelId]) {
+    const locked = techLockError(MODEL_BY_ID[spec.wagonModelId]);
+    if (locked) return locked;
+  }
   if (spec && MODEL_BY_ID[spec.modelId] && MODEL_BY_ID[spec.modelId].kind === 'tram' && !depotOnTram(state, depot)) return { ok: false, error: 'Trams need a road depot next to tram track' };
   if (spec && depot.kind === 'rail') {
     // monorail / maglev trains only on their own track type (OpenTTD rail type compatibility, config/railTypes.js)
@@ -69,11 +85,17 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
     for (const id of spec.engines) {
       const em = MODEL_BY_ID[id];
       if (em && em.kind === 'engine' && !modelAvailable(state, em, opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
+      if (em) {
+        const locked = techLockError(em);
+        if (locked) return locked;
+      }
       if (em && isMultihead(em)) return { ok: false, error: `${em.name} is a whole train engine, not an extra engine` };
     }
   }
   const r = resolvePurchase(depot, spec || {}, state.date.year, getSetting(state, 'neverExpireVehicles'), getSetting(state, 'maxTrainWagons'), getSetting(state, 'maxTrainLength'), maxEngines, state);
   if (!r.ok) return r;
+  const resolvedLock = techLockError(r.template && r.template.model) || techLockError(r.template && r.template.wagon);
+  if (resolvedLock) return resolvedLock;
   const limit = vehicleLimitError(state, vehicleKindOfModel(r.template.model), opts.owner ?? null);
   if (limit) return { ok: false, error: limit };
   r.cost = vehiclePrice(state, r.cost); // inflated; recorded as v.value so sell-back stays consistent
@@ -129,7 +151,7 @@ export function modifyOrder(ctx, id, index, flags, opts = {}) {
   if (!v.orders[index]) return { ok: false, error: 'No such order' };
   if (isDepotOrder(v.orders[index])) return { ok: false, error: 'Depot orders have no load or unload flags' };
   if (v.orders[index].cond != null) return { ok: false, error: 'Conditional orders have no load or unload flags' };
-  const orders = v.orders.map((o) => ({ ...o }));
+  const orders = v.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o }));
   const o = orders[index];
   const load = flags.load !== undefined ? flags.load : (o.load || (o.full ? 'full' : 'normal'));
   const unload = flags.unload !== undefined ? flags.unload : (o.unload || 'normal');
@@ -138,6 +160,8 @@ export function modifyOrder(ctx, id, index, flags, opts = {}) {
   if (stop !== 'non') orders[index].stop = stop;
   if (o.waitDays > 0) orders[index].waitDays = o.waitDays;
   if (o.travelDays > 0) orders[index].travelDays = o.travelDays;
+  if (o.estWaitDays > 0) orders[index].estWaitDays = o.estWaitDays;
+  if (o.estTravelDays > 0) orders[index].estTravelDays = o.estTravelDays;
   const stopLoc = flags.stopLocation !== undefined ? flags.stopLocation : (flags.stopAt !== undefined ? flags.stopAt : (o.stopLocation !== undefined ? o.stopLocation : o.stopAt));
   if (stopLoc !== undefined) {
     if (stopLoc !== 'near') orders[index].stopLocation = stopLoc;
@@ -309,6 +333,7 @@ export function sellVehicle(ctx, id, opts = {}) {
   if (opts.dryRun) return { ok: true, cost: -v.value };
   // OpenTTD CmdSellVehicle(backup_order): the depot window's single Sell keeps the orders (sell-all does not)
   if (opts.backupOrders && opts.owner == null) backupVehicleOrders(state, v);
+  clearVehicleReservations(state, v);
   leaveOrderGroup(state, v);
   state.vehicles = state.vehicles.filter((x) => x !== v);
   earn(companyOf(state, v), v.value, 'vehicles');
@@ -336,10 +361,12 @@ export function cloneVehicle(ctx, id, opts = {}) {
   if (src.consist) spec.consist = src.consist.map((w) => ({ ...w })); // mixed consist: same wagons in the same order
   // multiEngineConsists: a clone keeps the lead-block engine list (lazy field, absent otherwise)
   if (src.engines && src.engines.length && getSetting(state, 'multiEngineConsists') === true) spec.engines = src.engines.slice();
-  const r = buyVehicle(ctx, depot.id, spec, { dryRun: !!opts.dryRun, noRestore: true });
+  const buyOpts = { dryRun: !!opts.dryRun, noRestore: true };
+  if (opts.owner !== undefined) buyOpts.owner = opts.owner;
+  const r = buyVehicle(ctx, depot.id, spec, buyOpts);
   if (!r.ok || opts.dryRun) return r;
   const v = r.vehicle;
-  v.orders = src.orders.map((o) => ({ ...o }));
+  v.orders = src.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o }));
   v.orderIndex = 0;
   applyServiceInterval(state, v, src.serviceIntervalDays || 0);
   if (src.groupId != null) v.groupId = src.groupId; // clones join the source's vehicle group
@@ -365,14 +392,14 @@ export function copyOrders(ctx, targetId, sourceId, opts = {}) {
   if (ownerMismatch(v, opts) || ownerMismatch(src, opts)) return { ok: false, error: RIVAL_OWNED };
   if (v.kind !== src.kind || (v.roadType || null) !== (src.roadType || null)) return { ok: false, error: 'Vehicles of different types cannot share orders' };
   if (!src.orders || !src.orders.length) return { ok: false, error: 'That vehicle has no orders' };
-  const r = normaliseOrders(state, v, src.orders.map((o) => ({ ...o })), stopKindFor);
+  const r = normaliseOrders(state, v, src.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o })), stopKindFor);
   if (!r.ok) return r;
   if (opts.dryRun) return { ok: true, cost: 0 };
   leaveOrderGroup(state, v);
   resetUnbunch(v);
   if (opts.share) {
     joinSharedOrders(state, v, src, (s) => allocId(s));
-    v.orders = src.orders.map((o) => ({ ...o }));
+    v.orders = src.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o }));
     v.orderIndex = v.orders.length ? v.orderIndex % v.orders.length : 0;
   } else {
     v.orders = r.orders;
@@ -441,13 +468,14 @@ export function changeOrderTimes(ctx, id, index, patch = {}, opts = {}) {
   if (!Object.keys(clean).length) return { ok: false, error: 'Nothing to change' };
   // G8: aircraft cannot carry an order speed limit (OpenTTD CmdChangeTimetable refuses MTF_TRAVEL_SPEED)
   if (clean.maxSpeed !== undefined && v.kind === 'aircraft') return { ok: false, error: 'Aircraft cannot have an order speed limit' };
-  // G7/G8: conditional orders carry no timetable times or speed limit (OpenTTD refuses travel/speed;
-  // TT does not store conditional waits, so refuse them too rather than keep a partial value).
-  if (index !== 'all' && isCond(v.orders[index])) {
+  // G7/G8: conditional orders carry no travel time or speed limit; waitDays is allowed only when G7 is on.
+  const condCanWait = timetableLatenessConditionalOn(state)
+    && clean.travelDays === undefined && clean.maxSpeed === undefined && clean.waitDays !== undefined;
+  if (index !== 'all' && isCond(v.orders[index]) && !condCanWait) {
     return { ok: false, error: 'Conditional orders cannot have timetable times or a speed limit' };
   }
-  // Ctrl = all orders: apply only to the orders that can carry the change (conditionals are skipped)
-  const apply = index === 'all' ? idxs.filter((i) => !isCond(v.orders[i])) : idxs;
+  // Ctrl = all orders: apply only to the orders that can carry the change (conditionals are skipped unless G7 wait-only)
+  const apply = index === 'all' ? idxs.filter((i) => !isCond(v.orders[i]) || condCanWait) : idxs;
   if (!apply.length) return { ok: false, error: 'No order can take that change' };
   if (opts.dryRun) return { ok: true, cost: 0, count: apply.length };
   for (const i of apply) setOrderField(state, v, i, clean);
@@ -461,8 +489,9 @@ export function setTimetableAutofill(ctx, id, on, opts = {}) {
   if (!v) return { ok: false, error: 'Unknown vehicle' };
   if (ownerMismatch(v, opts)) return { ok: false, error: RIVAL_OWNED };
   if (opts.dryRun) return { ok: true, cost: 0 };
-  if (on && v.orders.length) {
-    v.autofill = true; v.autofillLeft = v.orders.length;
+  const stationOrderCount = v.orders.filter((o) => o && !isDepotOrder(o) && !isCond(o)).length;
+  if (on && stationOrderCount > 0) {
+    v.autofill = true; v.autofillLeft = stationOrderCount;
     // G4 (timetableEstimates only): Ctrl-autofill keeps an existing wait unless the measured one is longer
     if (opts.preserveWait && timetableEstimatesOn(state)) v.autofillPreserve = true;
     else delete v.autofillPreserve;
@@ -499,7 +528,7 @@ export function spreadTimetableStart(ctx, id, opts = {}) {
   const T = roundTicks(v.orders, timetableLatenessConditionalOn(state));
   const mem = orderGroupMembers(state, v);
   if (opts.dryRun) return { ok: true, cost: 0, count: mem.length };
-  mem.forEach((w, k) => { w.ttStart = state.tick + Math.round(k * T / mem.length); });
+  mem.forEach((w, k) => { w.ttStart = state.tick + Math.round(k * T / mem.length); delete w.ttStarted; });
   return { ok: true, cost: 0, count: mem.length, spacingDays: T / mem.length / TICKS_PER_DAY };
 }
 
@@ -559,6 +588,7 @@ export function reverseVehicle(ctx, id, opts = {}) {
     return { ok: false, error: getSetting(ctx.state, 'trainFlipReverse') === 'none' ? 'Trains cannot reverse (difficulty setting)' : 'Trains can only reverse at the end of a line' };
   }
   if (opts.dryRun) return { ok: true, cost: 0 };
+  clearVehicleReservations(ctx.state, v);
   flipTrain(v);
   v.speed = 0;
   v.path = [];
@@ -652,10 +682,11 @@ export function massStartStop(ctx, ids, start, opts = {}) {
     const v = findVehicle(ctx.state, id);
     if (!v) continue;
     const fn = start ? startVehicle : stopVehicle;
-    const r = fn(ctx, id, { dryRun: true });
+    const fwd = opts.owner !== undefined ? { owner: opts.owner } : {};
+    const r = fn(ctx, id, { ...fwd, dryRun: true });
     if (!r.ok) continue;
     count++;
-    if (!opts.dryRun) fn(ctx, id);
+    if (!opts.dryRun) fn(ctx, id, fwd);
   }
   if (!count) return { ok: false, error: start ? 'No vehicles to start' : 'No vehicles to stop' };
   return { ok: true, cost: 0, count };
@@ -689,7 +720,12 @@ function consistWagonFor(v, year, neverExpire = false, state = null) {
   let wagon = v.wagonModelId ? MODEL_BY_ID[v.wagonModelId] : null;
   if (!wagon && v.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(v.cargoId));
   if (!wagon) wagon = MODEL_BY_ID.wag_coach;
-  if (!wagon || wagon.kind !== 'wagon' || wagon.introYear > year || !purchasable(wagon, year, neverExpire)) return null;
+  if (!wagon || wagon.kind !== 'wagon') return null;
+  if (state && isTechDrivenAges(state)) {
+    if (!isVehicleUnlocked(state, wagon, neverExpire)) return null;
+  } else {
+    if (wagon.introYear > year || !purchasable(wagon, year, neverExpire)) return null;
+  }
   return wagon;
 }
 
@@ -824,7 +860,13 @@ export function addEngine(ctx, id, modelId, opts = {}) {
   const model = MODEL_BY_ID[modelId];
   if (!model || model.kind !== 'engine') return { ok: false, error: 'Unknown engine model' };
   if (isMultihead(model)) return { ok: false, error: `${model.name} is a whole train engine, not an extra engine` };
-  if (!purchasable(model, state.date.year, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
+  if (isTechDrivenAges(state)) {
+    if (!isVehicleUnlocked(state, model, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
+      const req = getTransportTechRequirement(model);
+      const msg = req ? `Requires research: ${req.name}` : `${model.name} is not available`;
+      return { ok: false, error: msg, reason: msg };
+    }
+  } else if (!purchasable(model, state.date.year, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
     return { ok: false, error: `${model.name} is not available` };
   }
   const extra = extraEngineCount(v);
@@ -932,16 +974,30 @@ export function addWagonModel(ctx, id, modelId, opts = {}) {
   const { v } = c;
   const wagon = MODEL_BY_ID[modelId];
   if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
-  if (wagon.introYear > state.date.year) return { ok: false, error: 'Wagon not yet available' };
-  if (!purchasable(wagon, state.date.year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Wagon is obsolete' };
+  if (isTechDrivenAges(state)) {
+    if (!isVehicleUnlocked(state, wagon, getSetting(state, 'neverExpireVehicles'))) {
+      const req = getTransportTechRequirement(wagon);
+      const msg = req ? `Requires research: ${req.name}` : 'Wagon not yet available';
+      return { ok: false, error: msg, reason: msg };
+    }
+  } else {
+    if (wagon.introYear > state.date.year) return { ok: false, error: 'Wagon not yet available' };
+    if (!purchasable(wagon, state.date.year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Wagon is obsolete' };
+  }
+  const leadTrk = trainTrack({ kind: 'train', modelId: v.modelId }) || 0;
+  const wagTrk = trainTrack({ kind: 'train', modelId: wagon.id }) || 0;
+  if (wagTrk !== leadTrk) return { ok: false, error: 'Wagon needs a different track type' };
   const cargoId = opts.cargoId || wagon.cargos[0];
+  if (strictCargoClassesEnabled(state) && !vehicleCanCarryCargo(wagon, cargoId, true)) {
+    return { ok: false, error: `${wagon.name} cannot carry ${cargoId}: incompatible hull class` };
+  }
   if (!effectiveCargos(wagon.cargos, state).includes(cargoId)) return { ok: false, error: `${wagon.name} cannot carry ${cargoId}` };
   const list = wagonList(v);
   const maxWagons = getSetting(state, 'maxTrainWagons');
   if (list.length >= maxWagons) return { ok: false, error: `A train can have at most ${maxWagons} wagons` };
-  if (((list.length + 1 + 1) * SEGMENT_SPACING) > getSetting(state, 'maxTrainLength') + 1e-9) return { ok: false, error: 'Train is too long' };
+  if (((list.length + 1 + 1 + extraEngineCount(v)) * SEGMENT_SPACING) > getSetting(state, 'maxTrainLength') + 1e-9) return { ok: false, error: 'Train is too long' };
   const cost = wagonUnitPrice(state, modelId);
-  const money = checkMoney(state, cost);
+  const money = checkMoney(state, cost, companyOf(state, v));
   if (money) return money;
   list.push({ modelId, cargoId });
   if (opts.dryRun) return { ok: true, cost, wagons: list.length, capacity: listCapacity(list) };

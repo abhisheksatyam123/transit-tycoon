@@ -12,7 +12,9 @@
 import { getSetting } from './settings.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { resolvePurchase, createVehicle, effectiveMaxAge, isVehicleOld } from './vehicles.js';
-import { effectiveCargos } from './refit.js';
+import { effectiveCargos, truncateLoad } from './refit.js';
+import { cargoSlices, syncLoad } from './orders.js';
+import { clearVehicleReservations } from './pathSignals.js';
 import { isReplaceWhenOldFor, autoreplaceTarget, groupProtectBlocksAll, isKeepLengthFor } from './autoreplace.js';
 import { vehiclePrice } from './prices.js';
 import { spend } from './economy.js';
@@ -63,7 +65,27 @@ function renewDelayDays(state) {
 /** Fields a replacement takes from its own model / purchase (everything else moves over when keepRoute). */
 const OWN_FIELDS = new Set(['id', 'name', 'unitNumber', 'kind', 'roadType', 'modelId', 'wagonModelId', 'wagons', 'engines',
   'cargoId', 'capacity', 'maxSpeed', 'runningCost', 'value', 'age', 'maxAge', 'reliability', 'baseReliability',
-  'breakdownTicks', 'depotId', 'orders', 'orderIndex', 'orderGroup', 'profitThisYear', 'profitLastYear', 'alt']);
+  'breakdownTicks', 'depotId', 'orders', 'orderIndex', 'orderGroup', 'profitThisYear', 'profitLastYear', 'alt',
+  'load', 'loads']);
+
+/** Timetable, unbunch and livery fields preserved across depot replacements (!opts.keepRoute). */
+const DEPOT_PRESERVE_FIELDS = [
+  'ttStart', 'ttStarted', 'lateTicks', 'lateDays', 'autofill', 'autofillLeft', 'autofillPreserve',
+  'ubLast', 'ubRound', 'ubNext', 'ubHold', 'colour', 'livery',
+];
+
+function cloneLoadPacket(load) {
+  const copy = { ...load };
+  if (load.dests) copy.dests = { ...load.dests };
+  return copy;
+}
+
+function zeroLoadPacket(load) {
+  load.amount = 0;
+  load.fromStationId = null;
+  delete load.feeder;
+  delete load.dests;
+}
 
 /**
  * Replacement model for one wagon under the current group/company rules, or undefined when no rule applies.
@@ -176,6 +198,7 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
   }
   const idx = state.vehicles.indexOf(v);
   if (idx < 0) return { ok: false, error: 'Unknown vehicle' };
+  clearVehicleReservations(state, v);
   const nv = createVehicle(state, depot, r.template, price);
   state.vehicles.pop(); // createVehicle appends; put the new one in the old slot (keeps the caller's loop stable)
   state.vehicles[idx] = nv;
@@ -187,7 +210,7 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
   }
   nv.name = v.name;
   nv.unitNumber = v.unitNumber;
-  nv.orders = v.orders.map((o) => ({ ...o }));
+  nv.orders = v.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o }));
   nv.orderIndex = v.orderIndex || 0;
   if (v.orderGroup != null) nv.orderGroup = v.orderGroup;
   if (v.groupId != null) nv.groupId = v.groupId; // the replacement stays in the vehicle group
@@ -199,11 +222,36 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
     for (const k of Object.keys(v)) if (!OWN_FIELDS.has(k)) nv[k] = v[k];
     nv.depotId = v.depotId;
     if (v.alt !== undefined) nv.alt = v.alt;
-    // the load stays only when the replacement carries the same cargo, capped at its capacity
-    if (v.load) {
-      nv.load = { ...v.load };
-      if (nv.cargoId !== v.cargoId || JSON.stringify(nv.consist || null) !== JSON.stringify(v.consist || null)) nv.load.amount = 0;
-      else if (nv.load.amount > nv.capacity) nv.load.amount = nv.capacity;
+    // Reconcile carried cargo against the new vehicle's slices/capacity, cloning packets & pruning feeder/dests.
+    if (nv.consist) {
+      const nextLoads = {};
+      for (const s of cargoSlices(nv)) {
+        const srcP = v.loads && v.loads[s.cargoId]
+          ? v.loads[s.cargoId]
+          : (!v.consist && v.load && v.cargoId === s.cargoId ? v.load : null);
+        if (srcP && srcP.amount > 0 && s.capacity > 0) {
+          const copy = cloneLoadPacket(srcP);
+          if (copy.amount > s.capacity) truncateLoad(copy, s.capacity);
+          nextLoads[s.cargoId] = copy;
+        }
+      }
+      nv.loads = nextLoads;
+      nv.load = v.load ? cloneLoadPacket(v.load) : { amount: 0, sourceX: 0, sourceY: 0, sinceTick: 0, fromStationId: null };
+      zeroLoadPacket(nv.load);
+      syncLoad(nv);
+    } else if (v.load) {
+      delete nv.loads;
+      const srcP = v.consist && v.loads && nv.cargoId ? v.loads[nv.cargoId] : (nv.cargoId === v.cargoId ? v.load : null);
+      nv.load = cloneLoadPacket(srcP || v.load);
+      if (!srcP || !(nv.capacity > 0)) {
+        zeroLoadPacket(nv.load);
+      } else if (nv.load.amount > nv.capacity) {
+        truncateLoad(nv.load, nv.capacity);
+      }
+    }
+  } else {
+    for (const k of DEPOT_PRESERVE_FIELDS) {
+      if (v[k] !== undefined) nv[k] = v[k];
     }
   }
   // only the difference is paid; the resale value of the old vehicle is credited inside it
@@ -215,6 +263,7 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
       ? `${v.name}'s wagons were replaced (${oldName}).`
       : `${v.name} was replaced (${oldName} -> ${MODEL_BY_ID[newModelId].name}).`;
   notify(ctx, msg, 'info', v.tx, v.ty, 'advice');
+  if (ctx.emit) ctx.emit('vehicleReplaced', { oldId: v.id, newId: nv.id });
   return { ok: true, vehicle: nv, cost: diff };
 }
 

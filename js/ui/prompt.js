@@ -45,7 +45,7 @@ export function openPrompt(o) {
     closed = true;
     detach();
     backdrop.remove();
-    if (prev && typeof prev.focus === 'function') prev.focus();
+    if (prev && prev.isConnected && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
   };
   const submit = () => {
     const r = o.onSubmit(input.value);

@@ -343,8 +343,9 @@ function townWindowRows({ settings, population = null }) {
     };
     openTown(app, 1);
     const grid = body.children.find((c) => c.className === 'kv-grid');
+    const cells = grid.children.filter((c) => !c.className || !c.className.includes('town-manual-cta'));
     const rows = {};
-    for (let i = 0; i < grid.children.length; i += 2) rows[grid.children[i].textContent] = grid.children[i + 1].textContent;
+    for (let i = 0; i < cells.length; i += 2) rows[cells[i].textContent] = cells[i + 1].textContent;
     return rows;
   } finally {
     globalThis.document = prevDoc;

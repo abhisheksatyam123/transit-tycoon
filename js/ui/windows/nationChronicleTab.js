@@ -12,6 +12,8 @@ import { NATION_MILESTONES } from '../../simulation/nationChronicle.js';
 import { getCurrentNationEra } from '../../simulation/nationProgress.js';
 
 /** Railhead Dispatch design tokens (no neon cyan, no glassmorphism). */
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 const PALETTE = {
   bgBase: '#1c1a17',
   bgPanel: '#23201c',
@@ -115,6 +117,8 @@ export function summarizeNationChronicle(state) {
     .sort((a, b) => {
       const yearDiff = (Number(b.entry && b.entry.year) || 0) - (Number(a.entry && a.entry.year) || 0);
       if (yearDiff !== 0) return yearDiff;
+      const monthDiff = (Number(b.entry && b.entry.month) || 0) - (Number(a.entry && a.entry.month) || 0);
+      if (monthDiff !== 0) return monthDiff;
       const dayDiff = (Number(b.entry && b.entry.day) || 0) - (Number(a.entry && a.entry.day) || 0);
       if (dayDiff !== 0) return dayDiff;
       return b.idx - a.idx;
@@ -245,6 +249,10 @@ export function renderChroniclePane(container, state) {
     for (const entry of summary.entries) {
       const yearNum = Number.isFinite(entry.year) ? entry.year : 1;
       const dayNum = Number.isFinite(entry.day) ? entry.day : 1;
+      const monthIdx = Number.isFinite(entry.month) ? Math.max(0, Math.min(11, Math.floor(entry.month))) : null;
+      const stampText = monthIdx !== null
+        ? `Year ${yearNum}, ${MONTH_NAMES[monthIdx]} Day ${dayNum}`
+        : `Year ${yearNum}, Day ${dayNum}`;
       const rpBonus = Number(entry.rpBonus) || 0;
 
       const headerRow = el(
@@ -269,7 +277,7 @@ export function renderChroniclePane(container, state) {
           },
           el('span', {
             dataset: { role: 'entry-stamp' },
-            text: `Year ${yearNum}, Day ${dayNum}`,
+            text: stampText,
             style: {
               fontSize: '10px',
               fontWeight: '600',

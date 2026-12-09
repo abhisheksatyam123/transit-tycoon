@@ -9,9 +9,11 @@
  * With the `stateBudget` setting off the window shows an "off" message and points at the classic Finances window.
  */
 import { el, setText, clear } from '../dom.js';
-import { money, monthName } from '../format.js';
+import { money, num, monthName } from '../format.js';
 import { kvGrid, heading } from './common.js';
 import { budgetSummary, borrow, repayBudgetLoan, BUDGET_LOAN_STEP } from '../../simulation/stateBudget.js';
+
+const hardMoney = (n) => `${num(n)} HC`;
 
 const KV_LABEL = {
   treasury: 'Treasury (local)', hard: 'Hard currency', loan: 'Loan', maxLoan: 'Loan limit',
@@ -63,23 +65,33 @@ export function openBudget(app, arg) {
 
       // --- loan controls
       content.appendChild(heading('Loan'));
+      const doBorrow = (amount, currency) => {
+        const g = app.game;
+        return typeof g.budgetBorrow === 'function' ? g.budgetBorrow(amount, currency) : borrow(g.state, amount, currency);
+      };
+      const doRepay = (amount, currency) => {
+        const g = app.game;
+        return typeof g.budgetRepay === 'function' ? g.budgetRepay(amount, currency) : repayBudgetLoan(g.state, amount, currency);
+      };
       const buttons = el('div.btn-row', null,
-        el('button.btn', { type: 'button', text: `Borrow ${money(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, borrow(app.game.state, BUDGET_LOAN_STEP, 'local')) }),
-        el('button.btn', { type: 'button', text: `Repay ${money(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, repayBudgetLoan(app.game.state, BUDGET_LOAN_STEP, 'local')) }),
-        el('button.btn', { type: 'button', title: 'Borrow in the export hard currency (state.stateBudget.hardDebt)', text: `Borrow ${money(BUDGET_LOAN_STEP)} hard`, onclick: () => budgetAction(app, borrow(app.game.state, BUDGET_LOAN_STEP, 'hard')) }),
-        el('button.btn', { type: 'button', text: `Repay ${money(BUDGET_LOAN_STEP)} hard`, onclick: () => budgetAction(app, repayBudgetLoan(app.game.state, BUDGET_LOAN_STEP, 'hard')) }));
+        el('button.btn', { type: 'button', text: `Borrow ${money(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, doBorrow(BUDGET_LOAN_STEP, 'local')) }),
+        el('button.btn', { type: 'button', text: `Repay ${money(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, doRepay(BUDGET_LOAN_STEP, 'local')) }),
+        el('button.btn', { type: 'button', title: 'Borrow in the export hard currency (state.stateBudget.hardDebt)', text: `Borrow ${hardMoney(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, doBorrow(BUDGET_LOAN_STEP, 'hard')) }),
+        el('button.btn', { type: 'button', text: `Repay ${hardMoney(BUDGET_LOAN_STEP)}`, onclick: () => budgetAction(app, doRepay(BUDGET_LOAN_STEP, 'hard')) }));
       content.appendChild(buttons);
 
       // --- warnings
       content.appendChild(heading('Warnings'));
       const warnWrap = el('div');
+      content.appendChild(warnWrap);
 
       // --- last 12 months
       content.appendChild(heading('Last 12 months'));
       const tableWrap = el('div.table-wrap');
+      content.appendChild(tableWrap);
 
       let sig = '';
-      let lastWarn = '';
+      let lastWarn = null;
 
       const render = () => {
         const sum = budgetSummary(app.game.state);
@@ -95,11 +107,11 @@ export function openBudget(app, arg) {
         sig = s;
 
         bal[KV_LABEL.treasury](money(sum.balance.local));
-        bal[KV_LABEL.hard](money(sum.balance.hard));
+        bal[KV_LABEL.hard](hardMoney(sum.balance.hard));
         bal[KV_LABEL.loan](money(sum.debt.loan));
         bal[KV_LABEL.maxLoan](money(sum.debt.maxLoan));
-        bal[KV_LABEL.hardDebt](money(sum.hardDebt));
-        bal[KV_LABEL.hardLimit](money(sum.debt.hardLimit));
+        bal[KV_LABEL.hardDebt](hardMoney(sum.hardDebt));
+        bal[KV_LABEL.hardLimit](hardMoney(sum.debt.hardLimit));
 
         const m = sum.thisMonth;
         const incomeTotal = m ? m.income.trade + m.income.retail + m.income.taxes + m.income.other : 0;

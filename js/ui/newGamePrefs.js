@@ -5,7 +5,7 @@
  * 'tt.newGameMapgen': the New Game dialog's map-generator select choices (see below).
  */
 import { SETTING_META } from './settingsGroups.js';
-import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS } from '../simulation/settings.js';
+import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS } from '../simulation/settings.js';
 import { MAPGEN_DEFAULTS } from '../simulation/game.js';
 import { HEIGHTMAP_ROTATIONS } from '../simulation/heightmap.js';
 
@@ -178,14 +178,14 @@ export function carryOverNewGameSettings(opts, remembered) {
   return { ...opts, settings };
 }
 
-/** Browser key of the remembered play style ('city' | 'classic' | 'republic' | 'nation'). */
+/** Browser key of the remembered play style ('city' | 'classic' | 'republic' | 'realistic_republic' | 'nation'). */
 export const PLAY_STYLE_KEY = 'tt.playStyle';
-/** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS), 'nation' = Nation Builder frontier mode. */
-export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic', 'nation']);
+/** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS), 'realistic_republic' = W&R hardcore state economy (REALISTIC_REPUBLIC_SETTINGS), 'nation' = Nation Builder frontier mode. */
+export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic', 'realistic_republic', 'nation']);
 /** Play style used when none is remembered. */
 export const DEFAULT_PLAY_STYLE = 'city';
 
-/** @returns {'city'|'classic'|'republic'|'nation'} the remembered play style, or the default */
+/** @returns {'city'|'classic'|'republic'|'realistic_republic'|'nation'} the remembered play style, or the default */
 export function loadPlayStyle() {
   try {
     const v = typeof localStorage === 'undefined' ? null : localStorage.getItem(PLAY_STYLE_KEY);
@@ -213,6 +213,7 @@ export function savePlayStyle(style) {
 export function playStyleSettings(style) {
   if (style === 'classic') return {};
   if (style === 'nation') return {};
+  if (style === 'realistic_republic') return { ...REALISTIC_REPUBLIC_SETTINGS };
   if (style === 'republic') return { ...REPUBLIC_MODE_SETTINGS };
   return { ...CITY_MODE_SETTINGS };
 }

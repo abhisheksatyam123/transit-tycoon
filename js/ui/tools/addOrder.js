@@ -1,4 +1,22 @@
 /** Transient "add order" mode: next click on a station tile (or a row in the Stations list) appends it to a vehicle's orders. */
+import { stopKindOk, stopKindFor } from '../../simulation/routing.js';
+import { isLocalOwner } from '../localCompany.js';
+
+/**
+ * Whether a station is a valid order stop for this vehicle, including rail/road waypoints
+ * (trains order rail waypoints, bus/truck road vehicles order road waypoints; both become go-via orders).
+ * Mirrors normaliseOrders so hover preview and the picker only accept valid stops.
+ */
+export function stationUsableBy(v, st) {
+  const k = (st && st.kinds) || {};
+  if (['rail', 'bus', 'truck', 'airport', 'ship'].some((x) => k[x] && stopKindOk(v, x))) return true;
+  const tiles = (st && st.tiles) || [];
+  if (!tiles.length) return false;
+  const kind = stopKindFor(v);
+  if (kind === 'rail') return tiles.every((t) => t.kind === 'waypoint' && !t.road);
+  if (kind === 'bus' || kind === 'truck') return tiles.every((t) => t.kind === 'waypoint' && !!t.road);
+  return false;
+}
 
 /**
  * Append a station to a vehicle's order list (shared by the map tool, the Stations list and the Orders picker).
@@ -78,7 +96,20 @@ export function createAddOrderTool(app, vehicleId) {
     hint: 'Click a station or a depot on the map, or in the Stations list. Esc cancels.',
     move(t) {
       const tile = app.game.tile(t.x, t.y);
-      const ok = !!(tile && tile.building && (tile.building.type === 'station' || tile.building.type === 'depot'));
+      const v = app.findVehicle(vehicleId);
+      const b = tile && tile.building;
+      let ok = false;
+      if (v && b) {
+        if (b.type === 'station') {
+          const st = typeof app.findStation === 'function'
+            ? app.findStation(b.stationId)
+            : (app.game.state.stations || []).find((x) => x.id === b.stationId);
+          ok = !!(st && isLocalOwner(app, st) && stationUsableBy(v, st));
+        } else if (b.type === 'depot') {
+          const d = (app.game.state.depots || []).find((x) => x.id === b.depotId);
+          ok = !!(d && isLocalOwner(app, d) && depotOrderFits(v, d));
+        }
+      }
       app.renderer.overlay.preview = { tiles: [t], ok };
     },
     down() {},

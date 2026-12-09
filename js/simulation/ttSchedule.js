@@ -15,7 +15,7 @@ import { getSetting } from './settings.js';
  */
 export function timetableComplete(v) {
   if (!v.orders || !v.orders.length) return false;
-  const timed = v.orders.filter((o) => !(o && o.cond != null));
+  const timed = v.orders.filter((o) => !(o && (o.cond != null || o.depotId != null || o.depot === 'nearest')));
   return timed.length > 0 && timed.every((o) => o.travelDays > 0);
 }
 

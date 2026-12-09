@@ -68,6 +68,8 @@ const PATHS = {
   goals: '<path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17l-6.1 3.6 1.4-6.8L2.2 9.1l6.9-.8z"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   subsidies: '<circle cx="12" cy="12" r="9"/><path d="M14.5 9a3 3 0 0 0-5 1c0 3 5 2 5 5a3 3 0 0 1-5 1M12 6v2M12 16v2"/>',
+  trade: '<path d="M9 20V7a3 3 0 0 1 6 0v13M7 20h10"/><path d="M3 10h15M15 7l3 3-3 3"/><path d="M21 15H6M9 12l-3 3 3 3"/>',
+  budget: '<path d="M3 9l9-5 9 5H3zM6.5 9v9M12 9v9M17.5 9v9M4 18h16M3 21h18"/>',
   issues: '<path d="M12 3L2 20h20zM12 9v5M12 17v.01"/>',
   soundOn: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>',
   soundOff: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/>',
@@ -75,6 +77,8 @@ const PATHS = {
   view: '<path d="M3 17h18M6 17a6 6 0 0112 0M12 4v3M5.6 7.6l2.1 2.1M18.4 7.6l-2.1 2.1M2 20h20"/>',
   nation: '<path d="M4 21V4M4 5h12l-2 4 2 4H4"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
+  utility_link: '<path d="M12 2v19M7 7h10M8 12h8M9 21l3-19 3 19M4 7l3 2M20 7l-3 2"/>',
+  conduit: '<rect x="3" y="7" width="18" height="7" rx="3.5"/><circle cx="7" cy="10.5" r="1.2"/><circle cx="12" cy="10.5" r="1.2"/><circle cx="17" cy="10.5" r="1.2"/><path d="M5 18h14M16 15.5L19 18l-3 2.5"/>',
 };
 
 /**

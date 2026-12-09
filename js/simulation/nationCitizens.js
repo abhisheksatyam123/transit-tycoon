@@ -588,13 +588,16 @@ export function tickNationCitizensDaily(state, buildingDefs = null) {
   const workforce = assignNationWorkforce(state, buildingDefs);
 
   // 5. Happiness & health dynamics
+  const eraIndex = getNationEraIndex(state);
+  const stoneAge = eraIndex === 0;
+  const shelterPenaltyScale = stoneAge ? 0.5 : 1;
   const housedRatio = pop.total > 0 ? pop.housed / pop.total : 1;
 
   let happinessDelta = 0;
   if (housedRatio >= 1) {
     happinessDelta += 0.4 + (housing.avgHousingQuality - 50) * 0.01;
   } else {
-    happinessDelta -= 2.0 * (1 - housedRatio);
+    happinessDelta -= 2.0 * (1 - housedRatio) * shelterPenaltyScale;
   }
 
   if (pop.foodSecurity >= 0.9) {
@@ -623,7 +626,7 @@ export function tickNationCitizensDaily(state, buildingDefs = null) {
   if (housedRatio >= 1) {
     healthDelta += 0.3;
   } else {
-    healthDelta -= 1.5 * (1 - housedRatio);
+    healthDelta -= 1.5 * (1 - housedRatio) * shelterPenaltyScale;
   }
 
   if (consumerGoodsRatio > 0) {
@@ -633,7 +636,6 @@ export function tickNationCitizensDaily(state, buildingDefs = null) {
   // 5b. Civic services (water, sewage, heating, hospital, fire, market)
   const svc = state.nationServices && typeof state.nationServices === 'object' ? state.nationServices : null;
   if (svc) {
-    const eraIndex = getNationEraIndex(state);
     const waterSupply = Math.max(0, Number(svc.waterSupply) || 0);
     const waterRatio = clamp(Number(svc.waterRatio ?? 1), 0, 1);
     const sewageCapacity = Math.max(0, Number(svc.sewageCapacity) || 0);
@@ -685,8 +687,10 @@ export function tickNationCitizensDaily(state, buildingDefs = null) {
     }
   }
 
-  pop.happiness = clamp(pop.happiness + happinessDelta, 0, 100);
-  pop.health = clamp(pop.health + healthDelta, 0, 100);
+  // During Era 0 (Stone Age), floor happiness/health at 25 so new players with food don't crash to 0 before huts/wells.
+  const minVital = stoneAge ? 25 : 0;
+  pop.happiness = clamp(pop.happiness + happinessDelta, minVital, 100);
+  pop.health = clamp(pop.health + healthDelta, minVital, 100);
 
   // 6. Deterministic fractional population growth
   let births = 0;

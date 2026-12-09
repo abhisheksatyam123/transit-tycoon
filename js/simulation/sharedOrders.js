@@ -51,7 +51,7 @@ export function syncSharers(ctx, v, prevOrders) {
   // so the copied list already carries valid targets.
   const shift = prevOrders && prevOrders !== v.orders && onlyRemovals(prevOrders, v.orders);
   for (const w of sharers(ctx.state, v)) {
-    w.orders = v.orders.map((o) => ({ ...o }));
+    w.orders = v.orders.map((o) => (o.cond ? { ...o, cond: { ...o.cond } } : { ...o }));
     w.orderIndex = shift ? remapOrderIndex(prevOrders, v.orders, w.orderIndex)
       : (w.orders.length ? w.orderIndex % w.orders.length : 0);
     resetUnbunch(w);
@@ -61,9 +61,11 @@ export function syncSharers(ctx, v, prevOrders) {
 
 /** Put v and `other` into one shared group (other keeps its orders, v copies them). */
 export function joinSharedOrders(state, v, other, allocId) {
+  if (v === other) return;
+  if (v.orderGroup != null && v.orderGroup === other.orderGroup) return;
+  if (v.orderGroup != null) leaveOrderGroup(state, v);
   if (other.orderGroup == null) {
-    if (v.orderGroup != null) other.orderGroup = v.orderGroup;
-    else { other.orderGroup = allocId(state); v.orderGroup = other.orderGroup; }
+    other.orderGroup = allocId(state);
   }
   v.orderGroup = other.orderGroup;
 }

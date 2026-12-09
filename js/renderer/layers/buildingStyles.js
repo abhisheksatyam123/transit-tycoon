@@ -135,16 +135,30 @@ function drawIsoBox(ctx, fp, u0, v0, u1, v1, z0, z1, wallColor, roofColor, strok
 
   fillStrokePoly(ctx, [b.W, b.S, t.S, t.W], leftCol, edge, lineWidth);
   fillStrokePoly(ctx, [b.S, b.E, t.E, t.S], rightCol, edge, lineWidth);
+  const wallH = Math.abs(b.S.y - t.S.y);
+  if (wallH >= 7 && (u1 - u0) >= 0.18 && (v1 - v0) >= 0.18) {
+    const courseCol = shadeHex(wallColor, -0.25);
+    const courses = Math.min(4, Math.max(2, Math.floor(wallH / 5)));
+    for (let c = 0; c < courses; c++) {
+      const vt = (c + 0.5) / courses;
+      const a0 = ((c % 2) * 0.24) + 0.14;
+      const a1 = Math.min(0.88, a0 + 0.28);
+      strokeLine(ctx, lerpPt(lerpPt(b.W, t.W, vt), lerpPt(b.S, t.S, vt), a0), lerpPt(lerpPt(b.W, t.W, vt), lerpPt(b.S, t.S, vt), a1), courseCol, 0.5);
+      strokeLine(ctx, lerpPt(lerpPt(b.S, t.S, vt), lerpPt(b.E, t.E, vt), a0), lerpPt(lerpPt(b.S, t.S, vt), lerpPt(b.E, t.E, vt), a1), courseCol, 0.5);
+    }
+  }
   if (roofColor) {
     fillStrokePoly(ctx, [t.N, t.E, t.S, t.W], roofColor, shadeHex(roofColor, -0.26), lineWidth);
+    if ((u1 - u0) >= 0.25 && (v1 - v0) >= 0.25) {
+      strokeLine(ctx, lerpPt(t.N, t.W, 0.5), lerpPt(t.E, t.S, 0.5), shadeHex(roofColor, -0.14), 0.55);
+    }
   }
   return { base: b, top: t };
 }
 
-/** Draw an isometric window grid on one facade quadrilateral. */
-function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor) {
+/** Draw an isometric recessed window grid with frames, sills, and sky glints on one facade quadrilateral. */
+function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor, sillColor = '#e2e8f0') {
   if (cols <= 0 || rows <= 0) return;
-  ctx.fillStyle = windowColor;
   for (let r = 0; r < rows; r++) {
     const v0 = (r + 0.24) / (rows + 0.25);
     const v1 = (r + 0.78) / (rows + 0.25);
@@ -159,6 +173,10 @@ function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor)
       const p10 = lerpPt(b1, t1, v0);
       const p11 = lerpPt(b1, t1, v1);
       const p01 = lerpPt(b0, t0, v1);
+      // Recessed window pane + dark frame
+      ctx.fillStyle = windowColor;
+      ctx.strokeStyle = 'rgba(15,23,42,0.40)';
+      ctx.lineWidth = 0.6;
       ctx.beginPath();
       ctx.moveTo(p00.x, p00.y);
       ctx.lineTo(p10.x, p10.y);
@@ -166,6 +184,19 @@ function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor)
       ctx.lineTo(p01.x, p01.y);
       ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      // Sky glint highlight across upper-left corner
+      const g10 = lerpPt(p00, p10, 0.52);
+      const g01 = lerpPt(p00, p01, 0.52);
+      ctx.fillStyle = 'rgba(224,242,254,0.34)';
+      ctx.beginPath();
+      ctx.moveTo(p00.x, p00.y);
+      ctx.lineTo(g10.x, g10.y);
+      ctx.lineTo(g01.x, g01.y);
+      ctx.closePath();
+      ctx.fill();
+      // Projecting sill line
+      strokeLine(ctx, p00, p10, sillColor, 0.75);
     }
   }
 }
@@ -243,22 +274,30 @@ function drawSmokePuffs(ctx, originX, originY, tick, seed = 0, count = 4, cfg = 
   }
 }
 
-/** Draw a simple isometric tree at screen coordinate (x, y). */
+/** Draw a volumetric multi-cluster isometric tree at screen coordinate (x, y). */
 function drawTinyTree(ctx, x, y, scale = 0.85) {
   const s = scale;
   ctx.fillStyle = 'rgba(15,23,42,0.20)';
   ctx.beginPath();
-  ctx.arc(x + 1.5 * s, y, 3.6 * s, 0, Math.PI * 2);
+  ctx.arc(x + 1.5 * s, y + 0.3 * s, 3.9 * s, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = '#6b4423';
-  ctx.fillRect(x - 0.9 * s, y - 4.5 * s, 1.8 * s, 4.5 * s);
-  ctx.fillStyle = '#2d6a31';
+  ctx.fillRect(x - 0.9 * s, y - 4.8 * s, 1.8 * s, 4.8 * s);
+  ctx.fillStyle = '#245928';
   ctx.beginPath();
-  ctx.arc(x, y - 6.2 * s, 4.2 * s, 0, Math.PI * 2);
+  ctx.arc(x - 1.9 * s, y - 5.6 * s, 2.8 * s, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#4caf50';
+  ctx.fillStyle = '#2f7033';
   ctx.beginPath();
-  ctx.arc(x - 0.8 * s, y - 7.8 * s, 3.1 * s, 0, Math.PI * 2);
+  ctx.arc(x + 1.8 * s, y - 5.8 * s, 2.6 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3f8c43';
+  ctx.beginPath();
+  ctx.arc(x, y - 6.9 * s, 3.7 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#5bb95e';
+  ctx.beginPath();
+  ctx.arc(x + 0.9 * s, y - 8.3 * s, 2.4 * s, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -287,8 +326,13 @@ function drawPitchedHouse(ctx, fp, u0, v0, u1, v1, z0, wallH, ridgeH, ridgeAxis,
     fillStrokePoly(ctx, [e.N, e.E, pFront, pBack], shadeHex(roofColor, 0.1), roofEdge, 0.85);
     // Front-right gable triangle (S -> E -> pFront)
     fillStrokePoly(ctx, [e.S, e.E, pFront], rightWall, edge, 0.85);
-    // Front-left roof slope (W -> S -> pFront -> pBack)
+    // Front-left roof slope (W -> S -> pFront -> pBack) + shingle courses & ridge cap
     fillStrokePoly(ctx, [e.W, e.S, pFront, pBack], shadeHex(roofColor, -0.08), roofEdge, 0.95);
+    const shCol = shadeHex(roofColor, -0.22);
+    for (const f of [0.35, 0.68]) {
+      strokeLine(ctx, lerpPt(e.W, pBack, f), lerpPt(e.S, pFront, f), shCol, 0.55);
+    }
+    strokeLine(ctx, pBack, pFront, shadeHex(roofColor, 0.16), 1.1);
     return { base: b, eave: e, peakA: pBack, peakB: pFront };
   }
 
@@ -300,8 +344,13 @@ function drawPitchedHouse(ctx, fp, u0, v0, u1, v1, z0, wallH, ridgeH, ridgeAxis,
   fillStrokePoly(ctx, [e.N, e.W, pFront, pBack], shadeHex(roofColor, -0.12), roofEdge, 0.85);
   // Front-left gable triangle (W -> S -> pFront)
   fillStrokePoly(ctx, [e.W, e.S, pFront], leftWall, edge, 0.85);
-  // Front-right roof slope (S -> E -> pBack -> pFront)
+  // Front-right roof slope (S -> E -> pBack -> pFront) + shingle courses & ridge cap
   fillStrokePoly(ctx, [e.S, e.E, pBack, pFront], shadeHex(roofColor, 0.08), roofEdge, 0.95);
+  const shCol = shadeHex(roofColor, -0.16);
+  for (const f of [0.35, 0.68]) {
+    strokeLine(ctx, lerpPt(e.E, pBack, f), lerpPt(e.S, pFront, f), shCol, 0.55);
+  }
+  strokeLine(ctx, pBack, pFront, shadeHex(roofColor, 0.18), 1.1);
   return { base: b, eave: e, peakA: pBack, peakB: pFront };
 }
 

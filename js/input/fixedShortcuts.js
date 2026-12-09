@@ -31,10 +31,18 @@ export const FIXED_SHORTCUTS = [
   { key: 'f10', action: 'graphs', label: 'Graphs', group: 'Windows', ottd: 'src/toolbar_gui.cpp:2158' },
 ];
 
-/** True when the key event comes from a text field, where keys must keep their normal editing meaning. */
+/** True when the key event comes from a text field or contentEditable region, where keys must keep their normal editing meaning. */
 export function isTypingTarget(target) {
-  const tag = target && target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  if (!target || typeof target !== 'object') return false;
+  const tag = typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable === true) return true;
+  const ce = target.contentEditable ?? (typeof target.getAttribute === 'function' ? target.getAttribute('contenteditable') : null);
+  if (ce === '' || ce === 'true' || ce === 'plaintext-only') return true;
+  if (typeof target.closest === 'function' && target.closest('[contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]')) {
+    return true;
+  }
+  return false;
 }
 
 /**

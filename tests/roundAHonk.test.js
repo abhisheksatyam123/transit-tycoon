@@ -4,7 +4,6 @@
  * must not touch the game state (no vehicle field, no simulation RNG).
  */
 import { test, expect, describe, mock, afterAll } from 'bun:test';
-import { flatGame, coalLine } from './helpers.js';
 
 /** Minimal DOM so the real window builder can run under bun (no browser in tests). */
 function installFakeDom() {
@@ -109,6 +108,7 @@ describe('honk button (OpenTTD vehicle_gui honk)', () => {
 
   /** Build the real vehicle detail window for a freshly bought train; returns its body and the app. */
   async function openWindow() {
+    const { flatGame, coalLine } = await import('./helpers.js');
     const { openVehicleDetail } = await import('../js/ui/windows/vehicleDetail.js');
     const game = flatGame(21);
     const L = coalLine(game);
@@ -171,9 +171,9 @@ describe('honk button (OpenTTD vehicle_gui honk)', () => {
     // Binding counts are the pre-change ones: this feature added no key at all.
     // 36 at the honk change; +5 later (contracts, construction, bottlenecks, environmentOverlay, undoBuild), none honk.
     // -1 since: the Traffic window hotkey (win:traffic, key x) was removed with the private-car simulation.
-    expect(HOTKEY_ACTIONS.length).toBe(40);
+    expect(HOTKEY_ACTIONS.length).toBe(46);
     // +4 read-only rows (road G / V / R, Ctrl+Z undo alias): help entries only, none honk.
-    expect(READ_ONLY_HOTKEYS.length).toBe(29);
+    expect(READ_ONLY_HOTKEYS.length).toBe(37);
     expect(FIXED_SHORTCUTS.length).toBe(10);
     expect(HOTKEY_ACTIONS.find((a) => a.id === 'win:help').key).toBe('h');
   });

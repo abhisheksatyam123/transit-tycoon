@@ -17,6 +17,8 @@ import { cargoName } from '../cargo.js';
 import { bucketVehicles, sortBuckets, groupStatistics, groupKindLabel, GROUP_BY, BUCKET_SORTS } from '../vehicleGroupRows.js';
 import { vehicleStatusInfo } from '../vehicleStatus.js';
 import { vehicleIllustrationSvg } from '../illustrations.js';
+import { localCompany, localCompanyId, isLocalOwner } from '../localCompany.js';
+import { fuelActive, vehicleUsesLiquidFuel, vehicleFuelRatio } from '../../simulation/fuel.js';
 
 /** Human label + css class for a vehicle state. */
 export const STATE_LABEL = {
@@ -66,8 +68,8 @@ export function autorenewValueOf(option) {
  * @param {unknown} settingOn value of the groupAutorenew setting
  * @param {{id?:any, ownerId?:any}|null|undefined} group the selected group (null when none is selected)
  */
-export function groupAutorenewVisible(settingOn, group) {
-  return settingOn === true && !!group && group.ownerId == null;
+export function groupAutorenewVisible(settingOn, group, ownerId = null) {
+  return settingOn === true && !!group && (group.ownerId ?? null) === (ownerId ?? null);
 }
 
 /** True when the vehicle runs to a timetable (any order with a wait or travel time). */
@@ -204,13 +206,23 @@ export function sortVehicles(vehicles, opts = {}) {
   return rows.map((r) => r.v);
 }
 
+/** True when a vehicle needs attention: lost, broken down, unprofitable, 0-order, or low fuel. */
+export function hasVehicleIssue(v, gameState) {
+  if (!v) return false;
+  if (v.state === 'lost' || v.state === 'broken') return true;
+  if ((Number(v.profitThisYear) || 0) < 0 || (Number(v.profitLastYear) || 0) < 0) return true;
+  if (!Array.isArray(v.orders) || v.orders.length === 0) return true;
+  if (gameState && fuelActive(gameState) && vehicleUsesLiquidFuel(v) && vehicleFuelRatio(gameState, v.id) <= 0.25) return true;
+  return false;
+}
+
 /**
  * @param {import('../app.js').App} app
  */
 export function openVehicleList(app) {
   /** Window-instance state. */
   // by: group-by mode (none / shared / group); bsort: bucket sort key while grouped; open: expanded bucket keys
-  const state = { sort: 'name', dir: 1, filter: 'all', group: 'all', cargo: 'all', by: 'none', bsort: 'total', open: new Set() };
+  const state = { sort: 'name', dir: 1, filter: 'all', statusFilter: 'all', group: 'all', cargo: 'all', by: 'none', bsort: 'total', open: new Set() };
   return app.wm.open('vehicles', {
     title: 'Vehicles',
     width: 440,
@@ -317,16 +329,21 @@ export function openVehicleList(app) {
       filterSel.onchange = () => { state.filter = filterSel.value; refresh(); };
       cargoFilterSel.onchange = () => { state.cargo = cargoFilterSel.value; refresh(); };
       dirBtn.onclick = () => { state.dir = -state.dir; refresh(); };
+      const applyStatusFilter = (vehicles) => {
+        if (state.statusFilter === 'issues') return vehicles.filter((v) => hasVehicleIssue(v, app.game.state));
+        if (state.statusFilter === 'stopped') return vehicles.filter((v) => v.state === 'stopped' || v.state === 'depot');
+        return vehicles;
+      };
       // mass start/stop act on the vehicles the current kind filter shows (gap #40)
       const massBtn = (label, start) => el('button.btn.sm', { type: 'button', text: label, title: `${label} the vehicles shown by the filter`, onclick: () => {
-        const ids = sortVehicles(app.game.state.vehicles.filter((v) => v.ownerId == null), state).map((v) => v.id);
+        const ids = sortVehicles(applyStatusFilter(app.game.state.vehicles.filter((v) => isLocalOwner(app, v))), state).map((v) => v.id);
         const r = app.game.massStartStop(ids, start);
         if (app.exec(r, { sound: start ? 'horn' : 'click' }) && r.count) app.toast(`${start ? 'Started' : 'Stopped'} ${r.count} vehicle${r.count === 1 ? '' : 's'}`, 'good');
         refresh();
       } });
       // OpenTTD ADI_SERVICE / ADI_DEPOT: mass send of the shown vehicles (already-heading ones are skipped)
       const massDepotBtn = (label, service) => el('button.btn.sm', { type: 'button', text: label, title: service ? 'Send the vehicles shown by the filter to a depot for servicing, then they continue their orders' : 'Send the vehicles shown by the filter to the nearest depot and stop them there', onclick: () => {
-        const ids = sortVehicles(app.game.state.vehicles.filter((v) => v.ownerId == null), state).map((v) => v.id);
+        const ids = sortVehicles(applyStatusFilter(app.game.state.vehicles.filter((v) => isLocalOwner(app, v))), state).map((v) => v.id);
         const r = app.game.massSendToDepot(ids, service);
         if (app.exec(r, { sound: 'click' }) && r.count) app.toast(`${service ? 'Sent for servicing' : 'Sent to depot'}: ${r.count} vehicle${r.count === 1 ? '' : 's'}`, 'good');
         refresh();
@@ -359,7 +376,9 @@ export function openVehicleList(app) {
         return el('div.table-row.group-member', { style: { paddingLeft: '18px' } },
           el('button.link', { type: 'button', onclick: () => app.open('vehicle', item.v.id) }),
           el('span.state'), el('span.mono.num'), el('span.mono.num'), el('span.mono.num.late'),
-          el('button.btn.sm', { type: 'button', text: 'Follow', title: 'Follow with camera', onclick: () => { app.follow(item.v.id); } }));
+          el('span.row-actions', { style: { display: 'inline-flex', gap: '4px' } },
+            el('button.btn.sm', { type: 'button', text: 'Orders', title: 'Edit vehicle orders', onclick: () => { app.open('orders', item.v.id); } }),
+            el('button.btn.sm', { type: 'button', text: 'Follow', title: 'Follow with camera', onclick: () => { app.follow(item.v.id); } })));
       };
       const updateRow = (row, item) => {
         const c = row.children;
@@ -380,10 +399,14 @@ export function openVehicleList(app) {
         }
         const v = item.v;
         const vModel = MODEL_BY_ID[v.modelId];
-        if (vModel && 'innerHTML' in c[0]) {
-          c[0].innerHTML = `<span class="ui-vlist-name"><span class="ui-vlist-thumb">${vehicleIllustrationSvg(vModel)}</span><span>${String(v.name || '').replace(/</g, '&lt;')}</span></span>`;
-        } else {
-          setText(c[0], v.name);
+        const nameSig = `${v.modelId || ''}:${v.name || ''}`;
+        if (!c[0].dataset || c[0].dataset.sig !== nameSig) {
+          if (c[0].dataset) c[0].dataset.sig = nameSig;
+          if (vModel && 'innerHTML' in c[0]) {
+            c[0].innerHTML = `<span class="ui-vlist-name"><span class="ui-vlist-thumb">${vehicleIllustrationSvg(vModel)}</span><span>${String(v.name || '').replace(/</g, '&lt;')}</span></span>`;
+          } else {
+            setText(c[0], v.name);
+          }
         }
         const status = vehicleStatusInfo(v, app.game.state); // U2: plain-language text, tone drives the colour class
         setText(c[1], status.text);
@@ -402,32 +425,46 @@ export function openVehicleList(app) {
         text: '+ Buy Vehicle',
         title: 'Buy a new train, bus, truck, ship, or aircraft at a depot',
         onclick: () => {
-          const depots = (app.game?.state?.depots || []).filter((d) => d && d.ownerId == null);
+          const depots = (app.game?.state?.depots || []).filter((d) => d && isLocalOwner(app, d));
           const wantKind = state.filter === 'train' ? 'rail' : state.filter === 'aircraft' ? 'air' : state.filter === 'ship' ? 'ship' : state.filter === 'road' ? 'road' : null;
           const match = (wantKind && depots.find((d) => d.kind === wantKind)) || depots[0] || null;
           if (match) {
             app.open('buy', match.id);
           } else {
-            app.setTool?.(wantKind === 'rail' ? 'railDepot' : 'roadDepot');
+            const depotTool = wantKind === 'rail' ? 'railDepot' : wantKind === 'ship' ? 'shipDepot' : wantKind === 'air' ? 'airport' : 'roadDepot';
+            app.setTool?.(depotTool);
             app.toast?.('Place a depot first to buy vehicles', 'info');
           }
         },
       });
       const topRow = el('div.btn-row', { style: { justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' } }, summary, buyVehBtn);
-      body.append(topRow, groupControls, livery, gStats, controls, head, list);
+      const chipAll = el('button.btn.sm.active', { type: 'button', text: 'All', onclick: () => { state.statusFilter = 'all'; refresh(); } });
+      const chipIssues = el('button.btn.sm', { type: 'button', text: 'Issues (0)', title: 'Lost, broken down, unprofitable, 0-order, or low-fuel vehicles', onclick: () => { state.statusFilter = 'issues'; refresh(); } });
+      const chipStopped = el('button.btn.sm', { type: 'button', text: 'Stopped', title: 'Stopped or in-depot vehicles', onclick: () => { state.statusFilter = 'stopped'; refresh(); } });
+      const statusChips = el('div.btn-row', { role: 'group', 'aria-label': 'Status filter', style: { gap: '4px', marginBottom: '4px' } }, chipAll, chipIssues, chipStopped);
+      body.append(topRow, statusChips, groupControls, livery, gStats, controls, head, list);
       const refresh = () => {
         const grouped = state.by !== 'none';
         sortOptions(grouped);
         sortSel.value = grouped ? state.bsort : state.sort;
         bySel.value = state.by;
         filterSel.value = state.filter;
-        cargoOptions(app.game.state.vehicles.filter((v) => v.ownerId == null));
+        cargoOptions(app.game.state.vehicles.filter((v) => isLocalOwner(app, v)));
         if (state.cargo !== 'all' && !Array.from(cargoFilterSel.options).some((o) => o.value === state.cargo)) state.cargo = 'all';
         cargoFilterSel.value = state.cargo;
         setText(dirBtn, state.dir < 0 ? '▼' : '▲');
-        const all = app.game.state.vehicles.filter((v) => v.ownerId == null); // player's vehicles only: rivals are not listed (gap #25)
+        const all = app.game.state.vehicles.filter((v) => isLocalOwner(app, v)); // local company's vehicles only
         let p = 0;
-        for (const v of all) p += v.profitThisYear || 0;
+        let issueCount = 0;
+        for (const v of all) {
+          p += v.profitThisYear || 0;
+          if (hasVehicleIssue(v, app.game.state)) issueCount++;
+        }
+        setText(chipIssues, `Issues (${issueCount})`);
+        chipAll.classList.toggle('active', state.statusFilter === 'all');
+        chipIssues.classList.toggle('active', state.statusFilter === 'issues');
+        chipStopped.classList.toggle('active', state.statusFilter === 'stopped');
+        const statusFiltered = applyStatusFilter(all);
         // rebuild the group options (labels hold counts and profit); keep the selection valid
         const groups = groupList(app.game.state);
         if (state.group !== 'all' && state.group !== 'none' && !groups.some((g) => g.id === state.group)) state.group = 'all';
@@ -471,10 +508,10 @@ export function openVehicleList(app) {
         protectLabel.style.display = selG ? 'inline-flex' : 'none';
         if (selG) liveryRow(selG);
         // D21 autorenew select: shown only with groupAutorenew on and a player group selected; absent = 'default'
-        const arOn = groupAutorenewVisible(getSetting(app.game.state, 'groupAutorenew'), selG);
+        const arOn = groupAutorenewVisible(getSetting(app.game.state, 'groupAutorenew'), selG, localCompanyId(app));
         arLabel.style.display = arOn ? 'inline-flex' : 'none';
         arSel.style.display = arOn ? '' : 'none';
-        if (arOn) arSel.value = autorenewOptionOf((app.game.state.company.groupAutorenew || {})[selG.id]);
+        if (arOn) arSel.value = autorenewOptionOf(((localCompany(app) || {}).groupAutorenew || {})[selG.id]);
         gStats.style.display = hasGroup ? 'grid' : 'none';
         if (hasGroup) {
           const statsVehicles = all.filter((v) => inGroup(v, state.group)
@@ -493,13 +530,13 @@ export function openVehicleList(app) {
         list.classList.toggle('grouped', grouped);
         if (!grouped) {
           setHead('veh');
-          const vs = sortVehicles(all, state);
+          const vs = sortVehicles(statusFiltered, state);
           setText(summary, `${vs.length} of ${all.length} vehicle(s) · profit this year ${money(p)}`);
           listOrEmpty(list, vs, (v) => 'v:' + v.id, (v) => createRow({ kind: 'veh', v }), (row, v) => updateRow(row, { kind: 'veh', v }),
-            'No vehicles yet — build a depot and buy one');
+            all.length ? 'No vehicles match the active filters' : 'No vehicles yet — build a depot and buy one');
         } else {
           // one pass over the filtered vehicles (name order, so the first member labels a shared-orders bucket), then buckets
-          const vs = sortVehicles(all, { ...state, sort: 'name', dir: 1 });
+          const vs = sortVehicles(statusFiltered, { ...state, sort: 'name', dir: 1 });
           const buckets = sortBuckets(bucketVehicles(vs, { by: state.by, groups }), { sort: state.bsort, dir: state.dir });
           // nested groups: indent a group bucket by its depth in the parent chain
           if (state.by === 'group') for (const b of buckets) {

@@ -3,6 +3,8 @@
  * Drawn only while state.disasters holds an active disaster, so an idle world costs nothing.
  */
 
+import { isReduceMotion } from '../vehicleFx.js';
+
 /** Blimp body and the crashed-on-runway smoke pose (OpenTTD SPR_BLIMP / SPR_BLIMP_CRASHED stand-in). */
 function drawBlimp(ctx, p, crashed) {
   ctx.save();
@@ -89,14 +91,15 @@ export function drawDisasters(ctx, state, toScreen, frame) {
     else if (z.state === 1) drawBlimp(ctx, toScreen(z.fx != null ? z.fx : z.x, z.fy != null ? z.fy : z.y), false);
     else drawBlimp(ctx, toScreen(z.fx != null ? z.fx : z.x, z.fy != null ? z.fy : z.y), true);
   }
+  const ufoFlash = isReduceMotion() ? true : ((frame & 8) !== 0);
   if (d.ufo) {
     const u = d.ufo;
-    drawUfo(ctx, toScreen(u.x, u.y), u.alt != null ? u.alt : 1, (frame & 8) !== 0);
+    drawUfo(ctx, toScreen(u.x, u.y), u.alt != null ? u.alt : 1, ufoFlash);
   }
   if (d.bigUfo) {
     const u = d.bigUfo;
     const landed = u.state === 2;
-    drawBigUfo(ctx, toScreen(landed ? u.lx : u.x, landed ? u.ly : u.y), landed, (frame & 8) !== 0);
+    drawBigUfo(ctx, toScreen(landed ? u.lx : u.x, landed ? u.ly : u.y), landed, ufoFlash);
   }
   if (d.bomber) drawAircraft(ctx, toScreen(d.bomber.x, d.bomber.y), 'bomber', d.bomber.state === 1 || d.bomber.state === 2);
   if (d.heli) drawAircraft(ctx, toScreen(d.heli.x, d.heli.y), 'heli', d.heli.state === 1 || d.heli.state === 2);

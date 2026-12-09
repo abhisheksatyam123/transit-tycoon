@@ -19,7 +19,7 @@ import { airLine } from './aircraft.js';
 import { airportBlockedByDisaster } from './disasterState.js';
 
 /** Airport types whose helicopters use the helipad ground phase (OTTD helipads: heliport, helidepot, helistation). */
-export const HELI_PAD_TYPES = new Set(['heliport', 'helidepot', 'helistation']);
+export const HELI_PAD_TYPES = new Set(['heliport', 'helidepot', 'helistation', 'vertiport']);
 
 /** Airport types with the ported ground movement. */
 const FTA_GROUND_TYPES = new Set(['city', 'small', 'commuter', 'metropolitan', 'international']);

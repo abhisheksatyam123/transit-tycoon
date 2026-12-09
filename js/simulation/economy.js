@@ -98,6 +98,7 @@ export function maxLoanCap(state, company) {
  * @returns {{ok:boolean,cost?:number,error?:string,loan?:number}}
  */
 export function borrow(company, amount = LOAN_STEP, state = null) {
+  if (!company || company.bankrupt) return { ok: false, error: 'Company is bankrupt' };
   const amt = Math.ceil(Math.max(0, amount) / LOAN_STEP) * LOAN_STEP;
   if (amt <= 0) return { ok: false, error: 'Invalid amount' };
   // OL: max loan inflation-adjusted when inflationAdjustsMaxLoan; default off -> flat company.maxLoan
@@ -134,6 +135,7 @@ export function propertyUpkeep(state) {
  */
 export function upkeepFor(state, ownerId) {
   const owner = ownerId ?? null;
+  if (owner !== null && state.rivals?.find((q) => q.id === owner)?.bankrupt) return 0;
   let cost = 0;
   for (const t of state.map.tiles) {
     const b = t.building;
@@ -141,7 +143,7 @@ export function upkeepFor(state, ownerId) {
     if (t.owner !== 'company' && t.owner !== 'rival' && !isStop) continue;
     // a rival's own road/rail tile (gap #25): paid by the rival named on the tile (lazy rivalId)
     if (t.owner === 'rival' && !isStop) {
-      if ((t.rivalId ?? null) !== owner || owner === null || state.rivals.find((q) => q.id === owner)?.bankrupt) continue;
+      if ((t.rivalId ?? null) !== owner || owner === null) continue;
       if (t.rail) cost += COSTS.upkeepRail;
       if (t.road) cost += COSTS.upkeepRoad;
       continue;

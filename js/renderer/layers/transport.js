@@ -14,7 +14,9 @@ import { airportGround } from '../sprites/airport.js';
 import { airportTypeId } from '../../simulation/airportTypes.js';
 import { CORNER, BITS, reflectMask } from '../sprites/roadDiag.js';
 import { netDrawsSurface } from '../net/drawTile.js';
-import { getNet } from '../net/index.js';
+import { getNet, netCovers } from '../net/index.js';
+import { netActive } from '../net/state.js';
+import { drawHighSpeedViaductNode } from '../sprites/viaductRail.js';
 import { gradeSepSprite } from '../sprites/gradeSep.js';
 import { metroPlazaGround } from '../sprites/metroPlaza.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
@@ -100,36 +102,12 @@ export function drawTramOverlay(ctx, tile, sx, sy, c) {
 }
 
 /**
- * Monorail / maglev track (tile.trk, config/railTypes.js): OpenGFX has no monorail or maglev track sprite in the
- * pack, so this is the procedural variant: a plain sleeper-less beam (monorail: one grey girder on posts) or a
- * dark magnetic guideway with blue rails (maglev), drawn on top of the ground. Only tiles with tile.trk reach here.
+ * Monorail / maglev node track (tile.trk, config/railTypes.js): delegates to drawHighSpeedViaductNode
+ * at HIGH_SPEED_VIADUCT_LIFT_LEVELS * HEIGHT_STEP (8 px) so curved viaduct spans and junctions/nodes
+ * meet seamlessly with zero vertical seam.
  */
-const TRK_STYLE = {
-  2: { beam: '#8a94a0', post: '#4b5563', w: 2.6 },   // monorail: one raised beam on posts
-  3: { beam: '#1e3a8a', post: '#60a5fa', w: 3.2 },   // maglev: dark guideway with a blue glowing edge
-};
-/** Beam lift above the ground (px): the same at tile centre and every tile edge, so neighbours join exactly. */
-const BEAM_LIFT = 6;
-function drawTrackTypeRails(ctx, tile, sx, sy, c) {
-  const st = TRK_STYLE[tile.trk] || TRK_STYLE[2];
-  const hc = (c[0] + c[1] + c[2] + c[3]) / 4 * HEIGHT_STEP;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const [bit, dx, dy] of [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]]) {
-    if (!(tile.rail & bit)) continue;
-    const [a, b] = TRAM_EDGE[bit];
-    const he = (c[a] + c[b]) / 2 * HEIGHT_STEP;
-    const ex = (dx - dy) * HALF_W / 2, ey = (dx + dy) * HALF_H / 2; // tile edge midpoint (iso)
-    // support post at the tile centre, then the beam from centre to the edge midpoint (both lifted by BEAM_LIFT)
-    ctx.strokeStyle = st.post; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(sx, sy - hc); ctx.lineTo(sx, sy - hc - BEAM_LIFT); ctx.stroke();
-    const x1 = sx + ex, y1 = sy + ey - he - BEAM_LIFT;
-    ctx.strokeStyle = st.beam; ctx.lineWidth = st.w;
-    ctx.beginPath(); ctx.moveTo(sx, sy - hc - BEAM_LIFT); ctx.lineTo(x1, y1); ctx.stroke();
-    if (tile.trk === 3) { ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(sx, sy - hc - BEAM_LIFT - 1); ctx.lineTo(x1, y1 - 1); ctx.stroke(); }
-  }
-  ctx.restore();
+function drawTrackTypeRails(ctx, tile, sx, sy, c, x = 0, y = 0) {
+  drawHighSpeedViaductNode(ctx, x, y, tile, { tileCorners: () => c, _sx: sx, _sy: sy }, tile.rail | 0);
 }
 
 /** Edge (corner pair) per direction bit for the corner heights [hN,hE,hS,hW]. */
@@ -184,21 +162,29 @@ function junctionT0(map, x, y, mask) {
 function drawTramRails(ctx, tile, sx, sy, c = [0, 0, 0, 0]) {
   const hc = (c[0] + c[1] + c[2] + c[3]) / 4 * HEIGHT_STEP;
   ctx.save();
-  ctx.strokeStyle = '#3a2f28';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (const [bit, dx, dy] of [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]]) {
-    if (!(tile.tram & bit)) continue;
-    const [a, b] = TRAM_EDGE[bit];
-    const he = (c[a] + c[b]) / 2 * HEIGHT_STEP;
-    const ex = (dx - dy) * HALF_W / 2, ey = (dx + dy) * HALF_H / 2;
-    const len = Math.hypot(ex, ey) || 1;
-    const px = -ey / len * 3, py = ex / len * 3; // rail gauge ~6 px
-    for (const s of [-1, 1]) {
-      ctx.moveTo(sx + s * px, sy - hc + s * py);
-      ctx.lineTo(sx + ex + s * px, sy + ey - he + s * py);
+  const buildPath = () => {
+    ctx.beginPath();
+    for (const [bit, dx, dy] of [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]]) {
+      if (!(tile.tram & bit)) continue;
+      const [a, b] = TRAM_EDGE[bit];
+      const he = (c[a] + c[b]) / 2 * HEIGHT_STEP;
+      const ex = (dx - dy) * HALF_W / 2, ey = (dx + dy) * HALF_H / 2;
+      const len = Math.hypot(ex, ey) || 1;
+      const px = -ey / len * 3, py = ex / len * 3; // rail gauge ~6 px
+      for (const s of [-1, 1]) {
+        ctx.moveTo(sx + s * px, sy - hc + s * py);
+        ctx.lineTo(sx + ex + s * px, sy + ey - he + s * py);
+      }
     }
-  }
+  };
+  // Groove shadow + steel railhead highlight
+  buildPath();
+  ctx.strokeStyle = '#25272b';
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+  buildPath();
+  ctx.strokeStyle = '#cfd5dc';
+  ctx.lineWidth = 0.85;
   ctx.stroke();
   ctx.restore();
 }
@@ -303,7 +289,8 @@ export function drawTunnelPortal(ctx, tile, sx, sy, c, map, x, y) {
   const [ax, ay] = axis === 'x' ? [1, 0] : [0, 1];
   const inside = (dx, dy) => { const n = map.tiles[(y + dy) * map.width + x + dx]; return !!(n && n.tunnel); };
   const side = inside(ax, ay) ? '+' : inside(-ax, -ay) ? '-' : null;
-  if (side) drawSloped(ctx, tunnelPortalSprite(axis, side), sx, sy, c);
+  const kind = tile.rail ? 'rail' : 'road';
+  if (side) drawSloped(ctx, tunnelPortalSprite(axis, side, kind), sx, sy, c);
 }
 
 /**
@@ -348,11 +335,17 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state 
     return;
   }
   if (b && b.type === 'station' && b.kind === 'airport') {
-    drawSloped(ctx, airportGround(b.part === 'runway' || b.part === 'runwayDep' ? 'runway' : b.part === 'helipad' ? 'helipad' : 'apron', 'x'), sx, sy, c);
+    const isVerti = airportTypeId(b) === 'vertiport';
+    const gPart = isVerti
+      ? (b.part === 'helipad' ? 'vertipad' : 'vertideck')
+      : (b.part === 'runway' || b.part === 'runwayDep' ? 'runway' : b.part === 'helipad' ? 'helipad' : 'apron');
+    drawSloped(ctx, airportGround(gPart, 'x'), sx, sy, c);
     return;
   }
   if (b && b.type === 'depot' && b.kind === 'air') {
-    drawSloped(ctx, airportGround(airportTypeId(b) === 'heliport' ? 'helipad' : 'apron', 'x'), sx, sy, c);
+    const at = airportTypeId(b);
+    const gPart = at === 'vertiport' ? 'vertideck' : at === 'heliport' ? 'helipad' : 'apron';
+    drawSloped(ctx, airportGround(gPart, 'x'), sx, sy, c);
     return;
   }
   if (b && b.type === 'depot') return; // depot sprite includes its own apron
@@ -376,7 +369,7 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state 
       const key = `svg${road}:${paved ? 1 : 0}:${tile.avenue | 0}:${tile.highway === 1 ? 1 : 0}:${lanes}`;
       let sp = svgDecks.get(key + ':' + rail);
       if (!sp) {
-        sp = gradeSepSprite(road, rail, cls, svgDeckRoadArt(road, { paved, cls: tile.avenue | 0, hwy: tile.highway === 1, lanes }, junctionT0(map, x, y, road)), key);
+        sp = gradeSepSprite(road, rail, cls, svgDeckRoadArt(road, { paved, cls: tile.avenue | 0, hwy: tile.highway === 1, lanes, bridge: true }, junctionT0(map, x, y, road)), key);
         svgDecks.set(key + ':' + rail, sp);
       }
       drawSloped(ctx, sp, sx, sy, c);
@@ -398,7 +391,11 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state 
   } else if (rail) {
     const rv = map && CORNER[rail] !== undefined && isRailStaircase(map, x, y, rail) ? 1 : 0;
     const i = rail * 2 + rv;
-    if (tile.trk) { drawTrackTypeRails(ctx, tile, sx, sy, c); return; } // monorail / maglev (config/railTypes.js)
+    if (tile.trk) {
+      if (map && netActive() && netCovers(map, 'rail', x, y)) return; // smooth viaduct edge drawn in renderer.js
+      drawTrackTypeRails(ctx, tile, sx, sy, c, x, y);
+      return;
+    } // monorail / maglev (config/railTypes.js)
     drawSloped(ctx, rails[i] || (rails[i] = railSprite(rail, rv === 1)), sx, sy, c);
   }
 }

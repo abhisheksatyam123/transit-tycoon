@@ -197,6 +197,34 @@ describe('onStationSupplyDelivery', () => {
     expect(wrongCargo.credited).toBe(false);
     expect(state.supplyChain).toBeUndefined();
   });
+
+  test('unloading PASS at a bus stop near a workplace populates deliveredWorkers when workforce is enabled', () => {
+    const busStop = makeStation(10, 20, 20, 'bus');
+    const mine = makeBuilding(5, 'iron_mine', 22, 20, 3);
+    const stateOff = {
+      tick: 48,
+      cityBuildings: [mine],
+      stations: [busStop],
+    };
+    // Workforce off -> no-op
+    const offRes = onStationSupplyDelivery(stateOff, busStop, 'PASS', 30);
+    expect(offRes.credited).toBe(false);
+    expect(mine.deliveredWorkers).toBeUndefined();
+
+    // Workforce on -> credits commuters into building.deliveredWorkers
+    const stateOn = {
+      tick: 48,
+      settings: { workforce: true, republicMode: true },
+      cityBuildings: [mine],
+      stations: [busStop],
+    };
+    const onRes = onStationSupplyDelivery(stateOn, busStop, 'PASS', 30);
+    expect(onRes.credited).toBe(true);
+    expect(onRes.resourceId).toBe('workers');
+    expect(onRes.amount).toBe(30);
+    expect(mine.deliveredWorkers).toBe(30);
+  });
+
 });
 
 describe('determinism', () => {

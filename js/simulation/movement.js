@@ -18,10 +18,13 @@ import { curveSpeedLimitKmh, roadCurveTargetTiles, tramCurveTargetTiles, realist
 import { realisticRoadSpeedStep, roadAccelerationCapTiles, roadCardinalStep, roadReversing } from './loco/roadRealistic.js';
 import { KMH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
 import { bridgeType } from '../config/bridges.js';
+import { roadType, roadTypeOf } from '../config/roadTypes.js';
+import { getCityEventMultipliers } from './cityEvents.js';
+import { isArctic, snowLineOf } from './climate.js';
 import { connected, oneWayAllows } from './network.js';
 import { findStation, findDepot } from './state.js';
 import { historyNeeded, vehicleModel } from './vehicles.js';
-import { layerOf, stopKindOk, orderGoals, depotGoals, planRoute, findVehiclePath, flipTrain, canFlipTrain } from './routing.js';
+import { layerOf, stopKindOk, orderGoals, depotGoals, planRoute, findVehiclePath, flipTrain, canFlipTrain, needsElectric, trainTrack } from './routing.js';
 import { altitudeAt, isRunwayCentre } from './aircraft.js';
 import { isHelicopter, airportTypeId } from './airportTypes.js';
 import { airSlotFree, airTookRunway, holdFlyLeg } from './airportFsa.js';
@@ -42,13 +45,14 @@ import { resolveConditionals } from './condOrders.js';
 import { notify } from './news.js';
 import { BLOCK_TIMEOUT_TICKS, DRIVE_THROUGH_TICKS, occupancyLayer, blockerOn, scanTileOccupancy, assignRoadLane, vehiclesOn, trainInBlock, bayInUse, vehicleDir, approachBlocker, sameTileLeader, laneMergeBlocker } from './blocking.js';
 import { canCrossJunction } from './trafficSignals.js';
+import { isTurnAllowed } from './laneControl.js';
 import { articParts } from './articulated.js';
 import { guardedBlock } from './signals.js';
-import { typedGate, releaseReservations } from './pathSignals.js';
+import { typedGate, releaseReservations, clearVehicleReservations } from './pathSignals.js';
 import { overtakeEnabled, overtakeBlocker, tryOvertake, overtakeTick, overtakeSpeed } from './roadOvertake.js';
 import { CROSSING_HOLD, entersBarred } from './levelCrossing.js';
 import { consistMaxSpeedTiles } from './consist.js';
-import { fuelEnabled, vehicleFuelRatio } from './fuel.js'; // fuelSupply setting (off = inert)
+import { fuelEnabled, vehicleFuelRatio, needsFuelDetour, findNearestRefuelGoals, refuelVehicleNearTile } from './fuel.js'; // fuelSupply setting (off = inert)
 
 /** Ticks between path retries for lost vehicles. */
 const LOST_RETRY_TICKS = 2 * TICKS_PER_DAY;
@@ -60,6 +64,8 @@ const TRAFFIC_HOLD = Object.freeze({ id: -1, state: 'traffic' });
 const STOP_PROGRESS = 0.35;
 /** A block lasting this long survives the vehicle creeping up to the stop line again (short stop-and-go still resets it). */
 const PERSISTENT_BLOCK_TICKS = 16;
+/** Subtle road speed multiplier on snowy tiles above the arctic snowline in Republic Mode. */
+const SNOW_ROAD_SPEED_MUL = 0.85;
 
 /**
  * Advance one vehicle by one tick.
@@ -111,10 +117,10 @@ export function vehicleTick(ctx, v) {
       }
       return;
     case 'running':
-      // R11 fuelSupply: an empty tank holds the vehicle in place for this tick (no path advance, no
-      // cargo movement, no revenue) until a depot in range can refuel it. Inert without a fuel depot,
-      // and the setting-off path is a single boolean read.
-      if (fuelEnabled(ctx.state) && vehicleFuelRatio(ctx.state, v.id) <= 0) { v.speed = 0; return; }
+      // R11 fuelSupply: in Classic mode an empty tank holds the vehicle in place until refueled;
+      // in Republic mode out-of-fuel vehicles enter a 20% limp-home crawl (applied in move/moveShip)
+      // so they can crawl to their next refuel stop/depot instead of permanently bricking a save.
+      if (fuelEnabled(ctx.state) && !getSetting(ctx.state, 'republicMode') && vehicleFuelRatio(ctx.state, v.id) <= 0) { v.speed = 0; return; }
       if (v.overtakeId !== undefined) overtakeTick(ctx, v); // OpenTTD overtaking state (roadOvertake.js)
       if (v.kind === 'ship') { moveShip(ctx, v); return; }
       if (v.kind === 'aircraft' && v.ftaGroundEnd != null) { // FTA ground phase (airportGround.js)
@@ -139,6 +145,17 @@ export function replan(ctx, v) {
   const { state } = ctx;
   let goals;
   const noDepotTrip = v.goingToDepot === null || v.goingToDepot === undefined;
+  // Wave 18 (Republic Mode): low-fuel road vehicles detour to the nearest reachable refuel station.
+  if (noDepotTrip && v.kind === 'road' && !(v.fuelDetourRetryTick > state.tick) && (v.fuelDetour || needsFuelDetour(state, v))) {
+    const refuelGoals = findNearestRefuelGoals(state, v);
+    if (refuelGoals.length && planRoute(state, v, refuelGoals)) {
+      v.fuelDetour = true;
+      v.state = 'running';
+      v.lostSince = null;
+      return true;
+    }
+    if (v.fuelDetour) delete v.fuelDetour;
+  }
   if (noDepotTrip && v.orders.length && skipNotDueDepotOrders(state, v)) { v.state = 'stopped'; v.speed = 0; v.path = []; v.pathIndex = 0; v.progress = 0; return false; }
   // conditional orders (condOrders.js): evaluated only here, when the vehicle advances to them
   if (noDepotTrip && v.orders.length && !resolveConditionals(state, v)) { if (v.state !== 'condWait') v.state = 'stopped'; v.speed = 0; v.path = []; v.pathIndex = 0; v.progress = 0; return false; }
@@ -292,8 +309,12 @@ function moveShip(ctx, v) {
   if (!v.path.length || v.pathIndex >= v.path.length - 1) { onPathEnd(ctx, v); return; }
   const diag = getSetting(state, 'shipDiagonal') === true;
   if (v.progress === 0 && !shipLinkOk(state.map, v, diag)) { replan(ctx, v); return; }
-  // OL VehicleHead.cpp:2858-2866: a broken-down ship is capped at 5 mph
-  v.speed = shipSpeedStep(v, v.state === 'broken' ? Math.min(v.maxSpeed, BROKEN_SHIP_MPH * MPH_TO_TILES_PER_TICK) : v.maxSpeed);
+  // OL VehicleHead.cpp:2858-2866: a broken-down ship is capped at 5 mph; Republic empty-tank crawls at 20%
+  let shipCap = v.state === 'broken' ? Math.min(v.maxSpeed, BROKEN_SHIP_MPH * MPH_TO_TILES_PER_TICK) : v.maxSpeed;
+  const fuelLimpShip = fuelEnabled(state) && getSetting(state, 'republicMode') === true && vehicleFuelRatio(state, v.id) <= 0;
+  if (fuelLimpShip) shipCap = Math.min(shipCap, v.maxSpeed * 0.2);
+  v.speed = shipSpeedStep(v, shipCap);
+  if (fuelLimpShip && v.speed > shipCap) v.speed = shipCap;
   v.progress += v.speed;
   if (v.blockedTicks) clearBlock(v);
   const keep = historyNeeded(v);
@@ -364,7 +385,10 @@ function move(ctx, v) {
     let aTarget = pf > 1 ? v.maxSpeed / pf : v.maxSpeed;
     // OL VehicleHead.cpp:2074/2098 taxiing target 20 mph: the ground phase taxi (not the runway roll) is capped
     if (v.ftaGroundEnd != null && aTarget > TAXI_TILES && ftaNextIsTaxi(state, v)) aTarget = TAXI_TILES;
+    const fuelLimpAir = fuelEnabled(state) && getSetting(state, 'republicMode') === true && vehicleFuelRatio(state, v.id) <= 0;
+    if (fuelLimpAir) aTarget = Math.min(aTarget, v.maxSpeed * 0.2);
     v.speed = airSpeedStep(v, aTarget);
+    if (fuelLimpAir && v.speed > aTarget) v.speed = aTarget;
     // diagonal (Bresenham) steps are sqrt(2) tiles long (kMovementNibbleToDistance diagonal / straight)
     const a = v.path[v.pathIndex], b = v.path[v.pathIndex + 1];
     v.progress += a.x !== b.x && a.y !== b.y ? v.speed / DIAGONAL_STEP : v.speed;
@@ -379,12 +403,26 @@ function move(ctx, v) {
     if (cur && cur.maxSpeed > 0) { const c = cur.maxSpeed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
     // Typed bridge (config/bridges.js, OTTD train_cmd.cpp:437 / roadveh): the bridge's speed caps trains and road
     // vehicles on its tiles. Untyped tiles (the default bridge) only pay one property read.
-    if ((v.kind === 'train' || v.kind === 'road') && v.pathIndex + 1 < v.path.length) {
-      const nb = v.path[v.pathIndex + 1], nt = state.map.tiles[nb.y * state.map.width + nb.x];
+    if (v.kind === 'train' || v.kind === 'road') {
+      const W = state.map.width;
       const vLayer = v.kind === 'train' ? 'rail' : 'road';
-      if (nt.bridgeType !== undefined && (!nt.overBridge || nt.overBridge === vLayer)) { const bs = bridgeType(nt.bridgeType); if (bs) { const c = bs.speed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; } }
+      const ct = state.map.tiles[v.ty * W + v.tx];
+      if (ct && ct.bridgeType !== undefined && (!ct.overBridge || ct.overBridge === vLayer)) {
+        const bs = bridgeType(ct.bridgeType);
+        if (bs) { const c = bs.speed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
+      }
+      if (v.pathIndex + 1 < v.path.length) {
+        const nb = v.path[v.pathIndex + 1], nt = state.map.tiles[nb.y * W + nb.x];
+        if (nt && nt.bridgeType !== undefined && (!nt.overBridge || nt.overBridge === vLayer)) {
+          const bs = bridgeType(nt.bridgeType);
+          if (bs) { const c = bs.speed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
+        }
+      }
     }
     if (v.state === 'broken') { const c = v.maxSpeed / 4; if (c < maxTiles) maxTiles = c; } // OL Vehicle1.cpp:190: maxSpeed/4 while broken
+    const fuelLimp = fuelEnabled(state) && getSetting(state, 'republicMode') === true && vehicleFuelRatio(state, v.id) <= 0;
+    const fuelLimpCap = fuelLimp ? v.maxSpeed * 0.2 : Infinity;
+    if (fuelLimp && fuelLimpCap < maxTiles) maxTiles = fuelLimpCap;
     if (v.kind === 'train') {
       // Curve speed cap (OpenLoco Vehicle1.cpp:180-188 / OTTD GetCurveSpeedLimit) in both models.
       // Realistic mode uses the OTTD tractive effort / drag / slope acceleration model;
@@ -397,6 +435,24 @@ function move(ctx, v) {
         v.speed = landSpeedStep(v, vehicleModel(v), target, grade);
       }
     } else if (v.kind === 'road') {
+      if (getSetting(state, 'republicMode') === true) {
+        const map = state.map;
+        const curTile = map && map.tiles ? map.tiles[v.ty * map.width + v.tx] : null;
+        if (curTile) {
+          const rt = roadTypeOf(curTile);
+          const rSpec = rt ? roadType(rt) : null;
+          if (rSpec && rSpec.speed > 0) {
+            const roadCap = rSpec.speed * KMH_TO_TILES_PER_TICK;
+            if (roadCap < maxTiles) maxTiles = roadCap;
+          }
+        }
+        const evMul = getCityEventMultipliers(state).roadSpeedMul;
+        if (evMul > 0 && evMul !== 1) maxTiles *= evMul;
+        const snowCleared = curTile && typeof curTile.snowClearedUntil === 'number' && curTile.snowClearedUntil > state.tick;
+        if (curTile && !snowCleared && (curTile.terrain === 'snow' || (isArctic(state) && (curTile.height | 0) >= snowLineOf(state)))) {
+          maxTiles *= SNOW_ROAD_SPEED_MUL;
+        }
+      }
       maxTiles = Math.min(maxTiles, v.roadType === 'tram' && getSetting(state, 'tramCurveCap') ? tramCurveTargetTiles(v, v.maxSpeed) : roadCurveTargetTiles(v, v.maxSpeed));
       if (getSetting(state, 'roadAcceleration') === 'realistic') {
         // Realistic opt-in (roadRealistic.js): OTTD power/TE/drag model plus the 75 % cardinal / 50 % reverse caps.
@@ -411,6 +467,7 @@ function move(ctx, v) {
       v.speed = landSpeedStep(v, vehicleModel(v), maxTiles, grade);
     }
     if (v.overtakeId !== undefined) v.speed = overtakeSpeed(v, prevSpeed, v.speed, maxTiles); // OTTD 512 vs 256
+    if (fuelLimp && v.speed > fuelLimpCap) v.speed = fuelLimpCap;
     // OTTD bay-stop refusal (roadstop.cpp:225, roadveh_cmd.cpp:907/919): the vehicle does not enter the bay,
     // and with roadvehQueue off it does not queue for it either: it backs off and keeps driving (OTTD
     // roadveh_cmd.cpp reverses when the bay stop is unreachable).
@@ -423,6 +480,22 @@ function move(ctx, v) {
       const inDepot = v.pathIndex === 0 && tileNow && tileNow.building && tileNow.building.type === 'depot';
       const laneStagger = v.kind === 'road' && Number.isInteger(v.lane) ? Math.min(2, v.lane) * 0.13 : 0;
       const stopAt = inDepot ? 0 : (v.kind === 'road' ? Math.max(0.02, 0.28 - laneStagger) : STOP_PROGRESS);
+      // Smooth longitudinal headway speed-matching / braking for road vehicles closing on a leader or stop line
+      if (v.kind === 'road' && !inDepot && v.progress < stopAt) {
+        const distToStop = stopAt - v.progress;
+        const movingLeader = !atSignal && blocker !== TRAFFIC_HOLD && blocker !== CROSSING_HOLD
+          && blocker.kind === 'road' && blocker.state === 'running' && (blocker.speed || 0) > 0.005;
+        if (movingLeader && distToStop < 0.40) {
+          const leadSpeed = blocker.speed || 0;
+          if (v.speed > leadSpeed) {
+            const blend = Math.max(0, Math.min(1, distToStop / 0.40));
+            v.speed = leadSpeed + (v.speed - leadSpeed) * blend;
+          }
+        } else if (!movingLeader && distToStop < 0.35) {
+          const brakeCap = Math.max(0.015, (v.maxSpeed || 0.06) * (distToStop / 0.35));
+          if (v.speed > brakeCap) v.speed = brakeCap;
+        }
+      }
       // a road vehicle blocked half a day by a moving vehicle keeps holding (counts every tick) instead of creeping on
       const longBlocked = v.kind === 'road' && (v.blockedTicks || 0) >= TICKS_PER_DAY / 2 && blocker.state !== 'loading';
       if (v.progress + v.speed >= stopAt || longBlocked) {
@@ -506,44 +579,58 @@ function nextBlocker(ctx, v) {
       }
       return null;
     }
-    if (v.overtakeId !== undefined) return overtakeBlocker(ctx, v, b.x, b.y, dir); // passing the overtaken vehicle
-    const scan = scanTileOccupancy(ctx, v, layer, b.x, b.y, dir, outDir);
-    const same = scan.blocker;
-    if (same && overtakeEnabled(ctx.state) && tryOvertake(ctx, v, same)) return overtakeBlocker(ctx, v, b.x, b.y, dir);
-    if (same) return same;
-    // Proactive multi-lane switch: if the next multi-lane tile requires a different free lane, shift into it
-    // before crossing the tile boundary (when that lane is also free on the current multi-lane tile).
-    if (scan.cap > 1 && Number.isInteger(v.lane) && scan.freeLane !== v.lane) {
-      const curScan = scanTileOccupancy(ctx, { ...v, lane: scan.freeLane }, layer, a.x, a.y, dir, dir);
-      if (curScan.cap > 1 && !curScan.blocker && curScan.freeLane === scan.freeLane) v.lane = scan.freeLane;
+    if (v.overtakeId !== undefined) {
+      const ob = overtakeBlocker(ctx, v, b.x, b.y, dir);
+      if (ob) return ob;
+    } else {
+      const scan = scanTileOccupancy(ctx, v, layer, b.x, b.y, dir, outDir);
+      const same = scan.blocker;
+      if (same) {
+        if (overtakeEnabled(ctx.state) && tryOvertake(ctx, v, same)) {
+          const ob = overtakeBlocker(ctx, v, b.x, b.y, dir);
+          if (ob) return ob;
+        } else {
+          return same;
+        }
+      } else if (scan.cap > 1 && Number.isInteger(v.lane) && scan.freeLane !== v.lane) {
+        // Proactive multi-lane switch: if the next multi-lane tile requires a different free lane, shift into it
+        // before crossing the tile boundary (when that lane is also free on the current multi-lane tile).
+        const curScan = scanTileOccupancy(ctx, { ...v, lane: scan.freeLane }, layer, a.x, a.y, dir, dir);
+        if (curScan.cap > 1 && !curScan.blocker && curScan.freeLane === scan.freeLane) v.lane = scan.freeLane;
+      }
+      // standing at a path start (leaving a stop bay / depot apron) while the vehicle ahead still has its body
+      // on this tile: do not start into it (both heads would share the tile until the leader's progress hits 1)
+      const ahead = sameTileLeader(ctx, v, layer, a.x, a.y, dir);
+      if (ahead) return ahead;
+      // two parallel lanes merging into one: the vehicle ahead in the other lane owns the merged lane
+      const merge = laneMergeBlocker(ctx, v, layer, a.x, a.y, b, dir);
+      if (merge) return merge;
     }
-    // standing at a path start (leaving a stop bay / depot apron) while the vehicle ahead still has its body
-    // on this tile: do not start into it (both heads would share the tile until the leader's progress hits 1)
-    const ahead = sameTileLeader(ctx, v, layer, a.x, a.y, dir);
-    if (ahead) return ahead;
-    // two parallel lanes merging into one: the vehicle ahead in the other lane owns the merged lane
-    const merge = laneMergeBlocker(ctx, v, layer, a.x, a.y, b, dir);
-    if (merge) return merge;
     // cross traffic about to enter the same tile from a perpendicular approach: serialise it (blocking.js)
     const cross = approachBlocker(ctx, v, layer, b.x, b.y, dir);
-    if (cross) return cross;
+    if (cross && cross.id !== v.overtakeId) return cross;
     const W = ctx.state.map.width;
     const tb = ctx.state.map.tiles[b.y * W + b.x];
     if (tb) {
       const isJunc = ROAD_DEG[(tb.road | 0) & 15] >= 3;
       let exitBlocked = false;
+      let keepClearBlocker = null;
       if (c && (isJunc || tb.keepClear === 1)) {
         const d = i + 3 < p.length ? p[i + 3] : null;
         const cOutDir = d ? dirBetween(c.x, c.y, d.x, d.y) : outDir;
         const exitB = blockerOn(ctx, v, layer, c.x, c.y, outDir, cOutDir);
         if (exitB) {
-          if (tb.keepClear === 1) exitBlocked = true;
+          if (tb.keepClear === 1) { exitBlocked = true; keepClearBlocker = exitB; }
           else return exitB;
         }
       }
       if (tb.trafficControl || tb.keepClear === 1) {
         const jr = canCrossJunction(ctx.state, a.x, a.y, b.x, b.y, c ? c.x : null, c ? c.y : null, ctx.state.tick, { exitBlocked });
-        if (!jr.allowed) { heldAtSignal = true; return TRAFFIC_HOLD; }
+        if (!jr.allowed) {
+          if (jr.reason === 'keep_clear_blocked' && keepClearBlocker) return keepClearBlocker;
+          heldAtSignal = true;
+          return TRAFFIC_HOLD;
+        }
       }
     }
     return null;
@@ -708,7 +795,9 @@ function hold(ctx, v, blocker, atSignal = false) {
   v.blockedTicks = (v.blockedTicks || 0) + 1;
   v.blockedBy = blocker.id;
   const nearStop = v.pathIndex + 2 === v.path.length || (v.pathIndex + 3 === v.path.length && blocker.state === 'loading');
-  if (nearStop && blocker.state === 'loading' && v.blockedTicks % 8 === 1) tryFreeBay(ctx, v);
+  const atPathSig = atSignal && v.kind === 'train' && v.path && v.pathIndex + 1 < v.path.length
+    && isPathSignalAt(ctx.state, v.path[v.pathIndex + 1]);
+  if (((nearStop && blocker.state === 'loading') || atPathSig) && v.blockedTicks % 8 === 1) tryFreeBay(ctx, v);
   // Rule-respecting cycle escape (after TICKS_PER_DAY / 2): the lowest-id escapable vehicle of a blocked cycle backs up
   // smoothly to its tile centre (no position jump), then reverses / sidesteps onto a free tile. Nobody passes through.
   if (blocker.id >= 0 && blocker.state !== 'loading' && shouldEscapeCycle(ctx, v)) {
@@ -752,18 +841,61 @@ function tryDepart(ctx, v) {
   delete v.departPending;
 }
 
+/** True when tile coordinate `p` carries a path signal. */
+function isPathSignalAt(state, p) {
+  const t = state.map.tiles[p.y * state.map.width + p.x];
+  return !!(t && t.signal && typeof t.signal === 'object' && t.signal.type === 'path');
+}
+
+/** True when rail goal tile `g` (or any tile of its contiguous station platform) is reserved or occupied by another train. */
+function railPlatformBusy(ctx, v, g) {
+  const { state } = ctx;
+  const map = state.map, W = map.width, H = map.height;
+  const k0 = g.y * W + g.x;
+  const resv = state.resv;
+  const tileTaken = (x, y) => {
+    const on = vehiclesOn(ctx, 'rail', x, y);
+    if (on) for (const o of on) if (o !== v) return true;
+    if (resv) {
+      const owner = resv[y * W + x];
+      if (owner !== undefined && owner !== v.id && state.vehicles.some((o) => o.id === owner)) return true;
+    }
+    return false;
+  };
+  if (tileTaken(g.x, g.y)) return true;
+  if (!resv) return false;
+  const b0 = map.tiles[k0].building;
+  if (!b0 || b0.type !== 'station' || b0.kind !== 'rail') return false;
+  const dx = b0.axis === 'x' ? 1 : 0, dy = b0.axis === 'y' ? 1 : 0;
+  if (!dx && !dy) return false;
+  for (const sgn of [-1, 1]) {
+    let cx = g.x + dx * sgn, cy = g.y + dy * sgn;
+    while (cx >= 0 && cy >= 0 && cx < W && cy < H) {
+      const b = map.tiles[cy * W + cx].building;
+      if (!b || b.type !== 'station' || b.stationId !== b0.stationId || b.kind !== 'rail' || b.axis !== b0.axis) break;
+      if (tileTaken(cx, cy)) return true;
+      cx += dx * sgn; cy += dy * sgn;
+    }
+  }
+  return false;
+}
+
 /** Re-route a vehicle waiting for a busy stop bay to a free goal tile of its current order. */
 function tryFreeBay(ctx, v) {
   const { state } = ctx;
   if (v.goingToDepot !== null && v.goingToDepot !== undefined) return;
   const layer = occupancyLayer(v, ctx.state);
-  // Keep every goal tile with no other vehicle on it, in the original order (same as filter()+some()).
+  // Keep every goal tile with no other vehicle on it (or reserved in state.resv for rail), in original order.
   const all = orderGoals(state, v);
   const goals = [];
   for (const g of all) {
-    const on = vehiclesOn(ctx, layer, g.x, g.y);
     let taken = false;
-    if (on) for (const o of on) if (o !== v) { taken = true; break; }
+    if (layer === 'rail' && state.resv) {
+      taken = railPlatformBusy(ctx, v, g);
+    } else {
+      const on = vehiclesOn(ctx, layer, g.x, g.y);
+      if (on) for (const o of on) if (o !== v) { taken = true; break; }
+    }
     if (!taken) goals.push(g);
   }
   if (!goals.length) return;
@@ -836,6 +968,7 @@ function roadEscapeTile(ctx, v) {
 export function turnAround(ctx, v) {
   if (v.kind === 'train') {
     if (!canFlipTrain(ctx.state, v)) return false; // difficulty trainFlipReverse: this train may not turn here; it keeps waiting
+    clearVehicleReservations(ctx.state, v);
     clearBlock(v);
     flipTrain(v);
     v.speed = 0; v.path = []; v.pathIndex = 0; v.progress = 0;
@@ -856,10 +989,20 @@ function linkOk(state, layer, v) {
   const a = v.path[v.pathIndex], b = v.path[v.pathIndex + 1];
   if (!b) return true;
   if (!connected(state.map, layer, a.x, a.y, b.x, b.y)) return false;
+  const W = state.map.width;
+  const ta = state.map.tiles[a.y * W + a.x], tb = state.map.tiles[b.y * W + b.x];
   if (layer === 'road') {
-    const W = state.map.width;
-    const ta = state.map.tiles[a.y * W + a.x], tb = state.map.tiles[b.y * W + b.x];
     if ((ta.oneWay || tb.oneWay) && !(oneWayAllows(ta, b.x - a.x, b.y - a.y) && oneWayAllows(tb, b.x - a.x, b.y - a.y))) return false;
+    if (ta && ta.turnRules) {
+      const prev = v.pathIndex > 0 ? v.path[v.pathIndex - 1] : (v.history && v.history[1]);
+      const fromDir = prev ? dirBetween(a.x, a.y, prev.x, prev.y) : 0;
+      const toDir = dirBetween(a.x, a.y, b.x, b.y);
+      if (fromDir && toDir && !isTurnAllowed(ta, fromDir, toDir)) return false;
+    }
+  } else if (layer === 'rail') {
+    if (!tb) return false;
+    if (needsElectric(v, state) && !tb.elec) return false;
+    if ((tb.trk | 0) !== trainTrack(v)) return false;
   }
   return true;
 }
@@ -879,6 +1022,13 @@ function onPathEnd(ctx, v) {
     replan(ctx, v);
     return;
   }
+  if (v.fuelDetour) {
+    const taken = refuelVehicleNearTile(state, v, v.tx, v.ty);
+    delete v.fuelDetour;
+    if (!(taken > 0)) v.fuelDetourRetryTick = state.tick + TICKS_PER_DAY;
+    replan(ctx, v);
+    return;
+  }
   const order = currentOrder(v);
   if (isDepotOrder(order)) { // go-to-depot order: visit the depot (service / refit) and go on
     const hangarHere = b && b.type === 'station' && (b.part === 'hangar' || b.part === 'helipad');
@@ -892,7 +1042,23 @@ function onPathEnd(ctx, v) {
     replan(ctx, v);
     return;
   }
-  if (v.kind === 'aircraft' && ftaGroundFor(v, b) && b.part === 'terminal' && ftaParked(state, v, v.tx, v.ty)) return; // terminal taken meanwhile: wait on the taxiway
+  if (v.kind === 'aircraft' && ftaGroundFor(v, b) && b.part === 'terminal' && ftaParked(state, v, v.tx, v.ty)) {
+    const st = findStation(state, b.stationId);
+    if (st) {
+      const free = ftaPartTiles(state, st, 'terminal').filter(
+        (pt) => !(pt.x === v.tx && pt.y === v.ty) && !ftaClaimed(state, v, pt.x, pt.y),
+      );
+      if (free.length) {
+        const avoid = (x, y) => ftaParked(state, v, x, y);
+        const reroute = taxiPath(state, st, v.tx, v.ty, free, avoid);
+        if (reroute && reroute.length > 1) {
+          setGroundPath(v, { path: reroute, groundEnd: reroute.length - 1 });
+          return;
+        }
+      }
+    }
+    return; // no other free terminal: wait on the taxiway
+  }
   if (v.kind === 'aircraft') clearGround(v); // a finished ground path (landing taxi at the terminal)
   if (v.kind === 'aircraft' && v.hold && (v.tx !== v.hold.x || v.ty !== v.hold.y)) { // holding loop corner
     const hst = order && findStation(state, order.stationId);
@@ -932,6 +1098,7 @@ function onPathEnd(ctx, v) {
  * Put a vehicle into a depot (stopped inside; serviced: reliability restored).
  */
 export function enterDepot(ctx, v, depotId) {
+  clearVehicleReservations(ctx.state, v);
   const depot = findDepot(ctx.state, depotId);
   v.state = 'depot';
   v.speed = 0;
@@ -943,10 +1110,12 @@ export function enterDepot(ctx, v, depotId) {
   v.progress = 0;
   v.history = [{ x: v.tx, y: v.ty }];
   v.flipped = false;
+  if (v.fuelDetour) delete v.fuelDetour;
+  if (v.fuelDetourRetryTick) delete v.fuelDetourRetryTick;
   // RX2b (OpenLoco audit #2): OpenLoco never restores reliability on a depot visit (it only decays daily and is set at
   // build / model replace), so with service intervals off a depot entry must not reset reliability to baseReliability.
   // serviceOnDepotVisit (default off; OpenTTD VehicleServiceInDepot on every entry, vehicle.cpp:189-203) resets as well
-  if (v.serviceIntervalDays || getSetting(ctx.state, 'serviceOnDepotVisit')) servicePerformed(ctx.state, v);
+  if (v.serviceIntervalDays || getSetting(ctx.state, 'serviceOnDepotVisit') || (getSetting(ctx.state, 'republicMode') === true && v.wear > 0)) servicePerformed(ctx.state, v);
   else v.breakdownTicks = 0;
 }
 
@@ -964,7 +1133,7 @@ function depotOrderVisit(ctx, v, order) {
   const nv = autorenewVehicle(ctx, v, { serviceVisit: true });
   const cur = nv || v;
   cur.goingToDepot = null;
-  if (cur.serviceIntervalDays || getSetting(state, 'serviceOnDepotVisit')) servicePerformed(state, cur);
+  if (cur.serviceIntervalDays || getSetting(state, 'serviceOnDepotVisit') || (getSetting(state, 'republicMode') === true && cur.wear > 0)) servicePerformed(state, cur);
   // RX2b (OpenLoco audit #2): no reliability restore without service intervals (OpenLoco has none on a depot visit).
   else cur.breakdownTicks = 0;
   // refit order: an empty single-cargo vehicle is refitted (refit.js refitCore; the cost is charged); a loaded one
@@ -1002,6 +1171,7 @@ function unbunchRelease(ctx, v) {
 
 /** Park a vehicle in a depot without a route (OpenTTD stop in depot); it leaves when started. */
 function haltInDepot(state, v, depotId) {
+  clearVehicleReservations(state, v);
   const depot = findDepot(state, depotId);
   v.state = 'depot';
   v.speed = 0;

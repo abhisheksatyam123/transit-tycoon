@@ -85,7 +85,11 @@ export function failObjective(game, obj, reason = 'time ran out') {
  */
 export function updateDaily(game) {
   const obj = game.state.objective;
-  if (!obj || obj.status !== 'active' || !obj.timeLimitYears) return;
+  if (!obj || obj.status !== 'active') return;
+  if (!obj.timeLimitYears) {
+    if (obj.type === 'cargoDelivery') checkWin(game);
+    return;
+  }
   const deadlineYear = obj.startYear + obj.timeLimitYears - 1;
   if (game.state.date.year > deadlineYear && game.state.date.day !== 1) { failObjective(game, obj); return; }
   // OL Company::updateDailyPlayer -> evaluateChallengeProgress runs daily; cargoDelivery is the one progress value that

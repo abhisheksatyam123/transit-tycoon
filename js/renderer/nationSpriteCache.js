@@ -185,7 +185,7 @@ export function createNationSpriteCache(opts = {}) {
     ? opts.animStepTicks
     : 4;
   const maxEntries = typeof opts.maxEntries === 'number' && Number.isFinite(opts.maxEntries) && opts.maxEntries >= 1
-    ? Math.floor(opts.maxEntries)
+    ? Math.min(1024, Math.floor(opts.maxEntries))
     : 440;
   const hasCustomFactory = typeof opts.canvasFactory === 'function';
   const canvasFactory = hasCustomFactory ? opts.canvasFactory : null;
@@ -246,6 +246,7 @@ export function createNationSpriteCache(opts = {}) {
         canvas: existing.canvas,
         anchorX: existing.anchorX,
         anchorY: existing.anchorY,
+        scale: existing.scale,
         hit: true,
       };
     }
@@ -284,12 +285,14 @@ export function createNationSpriteCache(opts = {}) {
     }
 
     misses++;
-    const entry = { canvas, anchorX: ax, anchorY: ay };
+    const entry = { canvas, anchorX: ax, anchorY: ay, scale: scaleBucket };
     cache.set(key, entry);
 
     while (cache.size > maxEntries) {
       const oldestKey = cache.keys().next().value;
+      const oldest = cache.get(oldestKey);
       cache.delete(oldestKey);
+      if (oldest && oldest.canvas) { oldest.canvas.width = 0; oldest.canvas.height = 0; }
       evictions++;
     }
 
@@ -297,6 +300,7 @@ export function createNationSpriteCache(opts = {}) {
       canvas: entry.canvas,
       anchorX: entry.anchorX,
       anchorY: entry.anchorY,
+      scale: entry.scale,
       hit: false,
     };
   }
@@ -309,7 +313,14 @@ export function createNationSpriteCache(opts = {}) {
     if (typeof ctx.drawImage === 'function') {
       const entry = getOrBake(buildingId, tick, drawOpts);
       if (entry) {
-        ctx.drawImage(entry.canvas, sx - entry.anchorX, sy - entry.anchorY);
+        const s = entry.scale || 1;
+        ctx.drawImage(
+          entry.canvas,
+          sx - entry.anchorX / s,
+          sy - entry.anchorY / s,
+          entry.canvas.width / s,
+          entry.canvas.height / s,
+        );
         return { drawn: true, mode: 'cached', hit: entry.hit };
       }
     }
@@ -322,6 +333,9 @@ export function createNationSpriteCache(opts = {}) {
   }
 
   function clear() {
+    for (const entry of cache.values()) {
+      if (entry && entry.canvas) { entry.canvas.width = 0; entry.canvas.height = 0; }
+    }
     cache.clear();
     hits = 0;
     misses = 0;

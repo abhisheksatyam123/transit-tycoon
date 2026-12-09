@@ -10,6 +10,7 @@ import { toggleLinkOverlay } from '../linkLegend.js';
 import { INDUSTRY_BY_ID } from '../../config/industries.js';
 import { HALF_W, screenToTileFloat } from '../../renderer/iso.js';
 import { MINIMAP } from '../../renderer/palette.js';
+import { collectLinks, linkColour, linkWidth } from '../../renderer/layers/linkOverlay.js';
 import { playerColourOf } from '../../simulation/companyColour.js';
 
 export const MAP_MODES = [
@@ -32,7 +33,7 @@ export const VEGETATION_COLORS = {
 };
 
 /** Vehicle dot colours by kind. */
-export const VEHICLE_COLORS = { train: '#f8fafc', road: '#facc15', aircraft: '#a78bfa' };
+export const VEHICLE_COLORS = { train: '#f8fafc', road: '#facc15', aircraft: '#a78bfa', ship: '#38bdf8' };
 
 /** Legacy cache-age constant (kept for tests/API compatibility): base images are now invalidated by map signature, not by age. */
 export const BASE_TTL_MS = 3000;
@@ -323,7 +324,8 @@ export function openMap(app) {
       let lay = null;
       const toTile = (e) => {
         const r = canvas.getBoundingClientRect();
-        const dpr = canvas.width / Math.max(1, r.width);
+        if (!(r.width > 0 && r.height > 0)) return null;
+        const dpr = canvas.width / r.width;
         const m = app.game.state.map;
         if (!lay) return null;
         // clicks in the margin around the map centre on the nearest edge tile
@@ -335,6 +337,8 @@ export function openMap(app) {
       canvas.addEventListener('pointerdown', (e) => { st.drag = true; canvas.setPointerCapture(e.pointerId); jump(e); });
       canvas.addEventListener('pointermove', (e) => { if (st.drag) jump(e); });
       canvas.addEventListener('pointerup', () => { st.drag = false; });
+      canvas.addEventListener('pointercancel', () => { st.drag = false; });
+      canvas.addEventListener('lostpointercapture', () => { st.drag = false; });
       canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       let legendSig = '';
@@ -386,6 +390,23 @@ export function openMap(app) {
             ctx.strokeRect(i.x - mk / 2, i.y - mk / 2, mk, mk);
           }
         }
+        // link graph edges when overlay is active
+        linkCb.checked = !!app.renderer.showLinks;
+        if (app.renderer.showLinks) {
+          const pos = new Map();
+          for (const stn of state.stations || []) pos.set(stn.id, stn);
+          ctx.lineCap = 'round';
+          for (const l of collectLinks(state, { cargos: app.renderer.linkCargos })) {
+            const p = pos.get(l.a), q = pos.get(l.b);
+            if (!p || !q) continue;
+            ctx.strokeStyle = linkColour(l.usage);
+            ctx.lineWidth = Math.max(1 / s, linkWidth(l.cap) * 0.6);
+            ctx.beginPath();
+            ctx.moveTo(p.x + 0.5, p.y + 0.5);
+            ctx.lineTo(q.x + 0.5, q.y + 0.5);
+            ctx.stroke();
+          }
+        }
         // viewport diamond
         const r = app.renderer.camera.worldRect(0);
         const corners = viewportTiles(r);
@@ -422,7 +443,7 @@ export function openMap(app) {
                 el('i', { style: { width: '10px', height: '10px', borderRadius: '2px', background: l.color, display: 'inline-block' } }), el('span.muted', { text: l.name })));
             }
           } else if (st.mode === 'vehicles') {
-            for (const [k, label] of [['train', 'Train'], ['road', 'Road'], ['aircraft', 'Aircraft']]) {
+            for (const [k, label] of [['train', 'Train'], ['road', 'Road'], ['aircraft', 'Aircraft'], ['ship', 'Ship']]) {
               legend.appendChild(el('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center' } },
                 el('i', { style: { width: '8px', height: '8px', borderRadius: '50%', background: VEHICLE_COLORS[k], display: 'inline-block' } }), el('span.muted', { text: label })));
             }

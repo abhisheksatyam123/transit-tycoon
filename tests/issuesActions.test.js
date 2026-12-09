@@ -369,10 +369,13 @@ function findAllByClass(root, cls, out = []) {
       },
     };
 
-    // Prime the lazy diagnostics loader in diagCache
+    // Prime the lazy diagnostics loader in diagCache and wait until the async import settles
     scanIssues(game);
-    await new Promise((r) => setTimeout(r, 30));
-    const seeded = scanIssues(game, true);
+    let seeded = scanIssues(game, true);
+    for (let attempt = 0; attempt < 100 && seeded.available && !seeded.issues; attempt++) {
+      await new Promise((r) => setTimeout(r, 20));
+      seeded = scanIssues(game, true);
+    }
     assert.ok(seeded.available && seeded.issues && seeded.issues.length >= 4, 'expected real diagnostic issues');
 
     const { app, calls } = makeMockApp(game.state);

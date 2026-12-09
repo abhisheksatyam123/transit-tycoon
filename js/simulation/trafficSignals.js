@@ -6,6 +6,7 @@
  */
 import { DIRS, OPPOSITE, dirBetween } from './constants.js';
 import { inBounds, getTile } from './map.js';
+import { tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { roadDegree } from './trafficInfra.js';
 import { roadTypeOf, roadType } from '../config/roadTypes.js';
 
@@ -55,13 +56,18 @@ function normalizeControlMode(tile) {
  * @param {boolean} enabled
  * @returns {{ok:true, x:number, y:number, keepClear:boolean}|{ok:false, error:string}}
  */
-export function setKeepClear(state, x, y, enabled) {
+export function setKeepClear(state, x, y, enabled, opts = {}) {
   if (!state || !state.map || !inBounds(state.map, x, y)) {
     return { ok: false, error: 'Out of bounds' };
   }
   const tile = getTile(state.map, x, y);
   if (!tile || !tile.road) {
     return { ok: false, error: 'Tile has no road' };
+  }
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const tOwner = tileOwnerId(tile);
+  if ((tile.owner === 'rival' && tile.rivalId == null && callerOwner == null) || (tOwner !== undefined && tOwner !== callerOwner)) {
+    return { ok: false, error: RIVAL_OWNED };
   }
   const flag = Boolean(enabled);
   if (flag) {
@@ -143,6 +149,11 @@ export function configureTrafficLight(state, x, y, opts = {}) {
   const tile = getTile(state.map, x, y);
   if (!tile || !tile.road) {
     return { ok: false, error: 'Tile has no road' };
+  }
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const tOwner = tileOwnerId(tile);
+  if ((tile.owner === 'rival' && tile.rivalId == null && callerOwner == null) || (tOwner !== undefined && tOwner !== callerOwner)) {
+    return { ok: false, error: RIVAL_OWNED };
   }
   if (tile.trafficControl !== 'lights') {
     if (opts && opts.enableIfUnset) {
@@ -242,6 +253,11 @@ export function syncTrafficLightCorridor(state, x, y, opts = {}) {
   if (!startTile || !startTile.road) {
     return { ok: false, syncedCount: 0, junctions: [], error: 'Start tile has no road' };
   }
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  const startOwner = tileOwnerId(startTile);
+  if ((startTile.owner === 'rival' && startTile.rivalId == null && callerOwner == null) || (startOwner !== undefined && startOwner !== callerOwner)) {
+    return { ok: false, syncedCount: 0, junctions: [], error: RIVAL_OWNED };
+  }
 
   const radius = clampInt(opts.radius, 1, 64, 12);
   const stepTicks = clampInt(opts.stepTicks, 1, 32, 4);
@@ -259,7 +275,8 @@ export function syncTrafficLightCorridor(state, x, y, opts = {}) {
     const cur = queue[head++];
     const tile = map.tiles[cur.y * W + cur.x];
 
-    if (tile.trafficControl === 'lights') {
+    const curOwner = tileOwnerId(tile);
+    if (tile.trafficControl === 'lights' && (curOwner === undefined || curOwner === callerOwner)) {
       const cfg = getSignalConfig(tile);
       const cycleTicks = cfg.nsTicks + cfg.ewTicks + 2 * cfg.protectedTurnTicks;
       const offsetTicks = clampInt(posMod(baseOffset + cur.dist * stepTicks, cycleTicks), 0, 128, 0);

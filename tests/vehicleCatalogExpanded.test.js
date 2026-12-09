@@ -36,7 +36,7 @@ describe('Round 29 Track A — expanded player vehicle catalog', () => {
   test('MODERN_FLEET_MODELS has 24 models and merges cleanly without changing VEHICLE_MODELS', () => {
     assert.equal(VEHICLE_MODELS.length, 23);
     assert.equal(MODERN_FLEET_MODELS.length, 24);
-    assert.equal(ALL_VEHICLE_MODELS.length, 124);
+    assert.equal(ALL_VEHICLE_MODELS.length, 129);
 
     const byKind = new Map();
     for (const m of MODERN_FLEET_MODELS) {

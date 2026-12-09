@@ -51,6 +51,8 @@ export function renameStation(ctx, id, name, opts = {}) {
   const { state } = ctx;
   const st = findStation(state, id);
   if (!st) return { ok: false, error: 'Unknown station' };
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  if (ownerMismatch(st, { owner: callerOwner })) return { ok: false, error: RIVAL_OWNED };
   return renameWith(st, name, state.stations, 'A station with this name already exists', opts);
 }
 
@@ -59,6 +61,8 @@ export function renameVehicle(ctx, id, name, opts = {}) {
   const { state } = ctx;
   const v = findVehicle(state, id);
   if (!v) return { ok: false, error: 'Unknown vehicle' };
+  const callerOwner = opts && opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
+  if (ownerMismatch(v, { owner: callerOwner })) return { ok: false, error: RIVAL_OWNED };
   return renameWith(v, name, state.vehicles, 'A vehicle with this name already exists', opts);
 }
 

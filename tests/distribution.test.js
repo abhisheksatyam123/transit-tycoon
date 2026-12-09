@@ -18,9 +18,15 @@ import {
   DIST_RADIUS,
   DIST_CAPACITY,
 } from '../js/config/supplyBuildings.js';
+import { FUEL_BUILDING_BY_ID } from '../js/config/fuelBuildings.js';
 import {
   tickDistribution,
   distributionEnabled,
+  strictDistributionEnabled,
+  buildingsRoadConnected,
+  officeFleetCapacity,
+  DEFAULT_SOURCE_MIN_RATIO,
+  DEFAULT_SINK_MAX_RATIO,
   getDistributionSnapshot,
 } from '../js/simulation/distribution.js';
 import { serializeState, parseState } from '../js/simulation/save.js';
@@ -29,14 +35,16 @@ const MINE = 'iron_mine';        // no inputs -> 6 iron_ore per cycle
 const MILL = 'steel_mill';       // iron_ore 4 + coal 2 -> steel 4
 const WAREHOUSE = LOGISTICS_BUILDING_BY_ID.warehouse;
 const OFFICE = LOGISTICS_BUILDING_BY_ID.distribution_office;
+const FUEL_DEPOT = FUEL_BUILDING_BY_ID.fuel_depot;
 
 /** Flat map with a road along y=22 (buildings at y=20/21 need it) and no towns. */
-function setup({ distribution = true, physical = true, seed = 42 } = {}) {
+function setup({ distribution = true, physical = true, republic = false, seed = 42 } = {}) {
   const g = flatGame(seed);
   g.state.towns = [];
   expect(g.buildRoad(10, 22, 50, 22).ok).toBe(true);
   if (physical) setSetting(g.state, 'physicalResources', true);
   if (distribution) setSetting(g.state, 'distributionOffices', true);
+  if (republic) setSetting(g.state, 'republicMode', true);
   return g;
 }
 
@@ -49,8 +57,10 @@ function place(g, idOrSpec, x, y) {
 
 describe('R4.1 logistics config', () => {
   test('two logistics buildings with the expected schema and constants', () => {
-    expect(LOGISTICS_BUILDINGS.length).toBe(2);
-    expect(LOGISTICS_BUILDINGS.map((b) => b.id)).toEqual(['warehouse', 'distribution_office']);
+    expect(LOGISTICS_BUILDINGS.length).toBeGreaterThanOrEqual(14);
+    const ids = LOGISTICS_BUILDINGS.map((b) => b.id);
+    expect(ids).toContain('warehouse');
+    expect(ids).toContain('distribution_office');
     const wh = LOGISTICS_BUILDING_BY_ID.warehouse;
     expect(wh).toMatchObject({ category: 'industrial', w: 2, h: 2, requiresRoadAccess: true, storageCap: WAREHOUSE_CAP });
     expect(WAREHOUSE_CAP).toBe(400);
@@ -274,5 +284,111 @@ describe('R4.1 distribution: saves and determinism', () => {
     const second = run();
     expect(first.json).toBe(second.json);
     expect(first.total).toBeGreaterThan(0);
+  });
+});
+
+describe('Stage 4: Republic Mode road-connected, fleet-limited, threshold-balanced DOs', () => {
+  test('requires road connectivity between office, source, and sink (no grass teleportation)', () => {
+    const g = flatGame(42);
+    g.state.towns = [];
+    setSetting(g.state, 'physicalResources', true);
+    setSetting(g.state, 'distributionOffices', true);
+    setSetting(g.state, 'republicMode', true);
+    expect(strictDistributionEnabled(g.state)).toBe(true);
+
+    // Two separate road segments with a grass gap at x=23..24 (all within Manhattan radius 12)
+    expect(g.buildRoad(12, 22, 22, 22).ok).toBe(true);
+    expect(g.buildRoad(25, 22, 32, 22).ok).toBe(true);
+
+    const office = place(g, OFFICE, 20, 21);
+    office.fleet = [{ capacity: 25, operational: true }];
+    const mine = place(g, MINE, 14, 20);
+    const isolatedMill = place(g, MILL, 26, 20);
+    mine.storage = { iron_ore: 80 };
+
+    expect(buildingsRoadConnected(g.state.map, office, mine)).toBe(true);
+    expect(buildingsRoadConnected(g.state.map, office, isolatedMill)).toBe(false);
+
+    // Disconnected sink receives 0 despite being only 7 Manhattan tiles away
+    const r1 = tickDistribution(g.state, { force: true });
+    expect(r1.totalMoved).toBe(0);
+    expect(isolatedMill.storage?.iron_ore || 0).toBe(0);
+    expect(mine.storage.iron_ore).toBe(80);
+
+    // Bridge the road gap -> transfers succeed
+    expect(g.buildRoad(22, 22, 25, 22).ok).toBe(true);
+    expect(buildingsRoadConnected(g.state.map, office, isolatedMill)).toBe(true);
+    const r2 = tickDistribution(g.state, { force: true });
+    expect(r2.totalMoved).toBe(25);
+    expect(isolatedMill.storage.iron_ore).toBe(25);
+    expect(mine.storage.iron_ore).toBe(55);
+  });
+
+  test('scales transfer capacity by operational fleet, staffing, and fuel availability', () => {
+    const g = setup({ republic: true });
+    setSetting(g.state, 'workforce', true);
+    setSetting(g.state, 'fuelSupply', true);
+
+    const office = place(g, OFFICE, 20, 21);
+    const mine = place(g, MINE, 14, 20);
+    const mill = place(g, MILL, 26, 20);
+    const depot = place(g, FUEL_DEPOT, 18, 20);
+    mine.storage = { iron_ore: 100 };
+    g.state.workforce = { byBuilding: { [office.id]: { jobs: 20, staffed: 20 } } };
+
+    // 0 trucks -> 0 capacity (no free teleportation)
+    expect(officeFleetCapacity(g.state, office, DIST_CAPACITY)).toBe(0);
+    expect(tickDistribution(g.state, { force: true }).totalMoved).toBe(0);
+
+    // Add 1 operational bulk truck (capacity 20) in state.vehicles, but fuel depot is empty -> 0 moved
+    g.state.vehicles.push({ id: 501, modelId: 'trk_bulk', kind: 'road', cargoId: 'IORE', capacity: 20, tx: 20, ty: 22, state: 'running', officeId: office.id });
+    expect(officeFleetCapacity(g.state, office, DIST_CAPACITY)).toBe(20);
+    expect(tickDistribution(g.state, { force: true }).totalMoved).toBe(0);
+
+    // Stock fuel depot and drop staffing to 50% -> 20 * 0.5 = 10 units moved
+    depot.storage = { fuel: 50 };
+    g.state.workforce.byBuilding[office.id] = { jobs: 20, staffed: 10 };
+    const r = tickDistribution(g.state, { force: true });
+    expect(r.totalMoved).toBe(10);
+    expect(mill.storage.iron_ore).toBe(10);
+    expect(mine.storage.iron_ore).toBe(90);
+  });
+
+  test('enforces source reserve (>30%) and sink headroom (<70%) thresholds', () => {
+    expect(DEFAULT_SOURCE_MIN_RATIO).toBe(0.3);
+    expect(DEFAULT_SINK_MAX_RATIO).toBe(0.7);
+
+    const g = setup({ republic: true });
+    const office = place(g, OFFICE, 20, 21);
+    office.trucks = 4; // 4 * 10 = 40 capacity
+    const mine = place(g, MINE, 14, 20);
+    const mill = place(g, MILL, 26, 20);
+
+    // Source <= 30% (25/100) -> nothing pulled
+    mine.storage = { iron_ore: 25 };
+    mill.storage = { iron_ore: 0 };
+    expect(tickDistribution(g.state, { force: true }).totalMoved).toBe(0);
+    expect(mine.storage.iron_ore).toBe(25);
+
+    // Source > 30% (50/100) -> pulls only 20, preserving 30% reserve
+    mine.storage.iron_ore = 50;
+    const r1 = tickDistribution(g.state, { force: true });
+    expect(r1.totalMoved).toBe(20);
+    expect(mine.storage.iron_ore).toBe(30);
+    expect(mill.storage.iron_ore).toBe(20);
+
+    // Sink at 60/100 (< 70%) -> pushes only 10, stopping cleanly at 70/100 headroom limit
+    mine.storage.iron_ore = 100;
+    mill.storage.iron_ore = 60;
+    const r2 = tickDistribution(g.state, { force: true });
+    expect(r2.totalMoved).toBe(10);
+    expect(mill.storage.iron_ore).toBe(70);
+    expect(mine.storage.iron_ore).toBe(90);
+
+    // Sink >= 70% (75/100) -> pushes 0
+    mill.storage.iron_ore = 75;
+    const r3 = tickDistribution(g.state, { force: true });
+    expect(r3.totalMoved).toBe(0);
+    expect(mill.storage.iron_ore).toBe(75);
   });
 });

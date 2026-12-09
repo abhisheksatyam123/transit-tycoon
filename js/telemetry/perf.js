@@ -8,6 +8,10 @@
 const ENDPOINT = '/telemetry';
 const FLUSH_MS = 5000;
 const RING = 120;
+const MAX_GAP_MS = 1000;
+const MAX_BACKOFF_MS = 300000;
+let backoffMs = 0;
+let backoffUntil = 0;
 
 const ring = [];
 let win = null;
@@ -56,17 +60,36 @@ function sourceData() {
   return out;
 }
 
+function noteSendFailure() {
+  backoffMs = backoffMs ? Math.min(MAX_BACKOFF_MS, backoffMs * 2) : 10000;
+  backoffUntil = Date.now() + backoffMs;
+}
+function noteSendSuccess() {
+  backoffMs = 0;
+  backoffUntil = 0;
+}
+
 /** Send one record. sendBeacon survives page hide and works in Firefox; fetch is the fallback. */
 function send(rec) {
   try {
+    if (Date.now() < backoffUntil) return;
     const body = JSON.stringify(rec);
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-      if (navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))) return;
+      if (navigator.sendBeacon(ENDPOINT, new Blob([body], { type: 'application/json' }))) {
+        noteSendSuccess();
+        return;
+      }
     }
     if (typeof fetch === 'function') {
-      fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+      fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
+        .then((res) => { if (res && res.ok === false) noteSendFailure(); else noteSendSuccess(); })
+        .catch(() => { noteSendFailure(); });
+    } else {
+      noteSendFailure();
     }
-  } catch { /* telemetry must never break rendering */ }
+  } catch {
+    noteSendFailure();
+  }
 }
 
 function flush(now) {
@@ -133,7 +156,7 @@ export function recordFrame(s, frameMs) {
   win.frames++; win.frameMs += frameMs; win.maxFrameMs = Math.max(win.maxFrameMs, frameMs);
   if (s.phases) for (const k in s.phases) win.ph[k] = (win.ph[k] || 0) + s.phases[k];
   if (s.loopCounts) for (const k in s.loopCounts) win.lc[k] = (win.lc[k] || 0) + s.loopCounts[k];
-  const start = now - frameMs; if (win.lastEnd) win.gapMs += Math.max(0, start - win.lastEnd); win.lastEnd = now;
+  const start = now - frameMs; if (win.lastEnd) win.gapMs += Math.min(MAX_GAP_MS, Math.max(0, start - win.lastEnd)); win.lastEnd = now;
   win.screenPx = s.screenPx; win.zoom = s.zoom;
   if (s.renderScale !== undefined) { win.renderScale = s.renderScale; win.renderDpr = s.dpr; }
   const g = s.ground || {}, o = s.obj || {};

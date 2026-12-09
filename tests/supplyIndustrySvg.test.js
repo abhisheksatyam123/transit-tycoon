@@ -18,12 +18,20 @@ const EXPECTED_IDS = [
   'iron_mine', 'bauxite_mine', 'coal_mine', 'steel_mill', 'aluminum_smelter', 'concrete_plant',
   // Energy, Water & Fuel Utilities (7)
   'power_plant', 'substation', 'water_pump', 'water_tower', 'sewage_plant', 'fuel_depot', 'fuel_refinery',
+  // Construction & Bulk Storage (5)
+  'construction_office', 'aggregate_yard', 'open_storage', 'liquid_tank_farm', 'grain_silo',
+  // Raw Extraction & Building Materials (6)
+  'gravel_quarry', 'sawmill_plant', 'brickworks', 'cement_mill', 'oil_pumpjack', 'asphalt_plant',
+  // Heavy Chemical & Textile Manufacturing (2)
+  'chemical_plant', 'fabric_clothes_factory',
+  // Age VI: AI & Robotics Age (3)
+  'robotics_factory', 'automation_hub', 'arcology_spire',
 ];
 
 describe('supplyIndustrySvg: coverage & IDs', () => {
-  test('exports all 22 modern supply-chain industry & utility building IDs', () => {
-    expect(SUPPLY_IND_SVG_IDS.length).toBe(22);
-    expect(new Set(SUPPLY_IND_SVG_IDS).size).toBe(22);
+  test('exports all 38 modern supply-chain, storage, construction, utility & Age VI building IDs', () => {
+    expect(SUPPLY_IND_SVG_IDS.length).toBe(38);
+    expect(new Set(SUPPLY_IND_SVG_IDS).size).toBe(38);
     for (const id of EXPECTED_IDS) {
       expect(SUPPLY_IND_SVG_IDS.includes(id)).toBe(true);
     }
@@ -71,22 +79,28 @@ describe('supplyIndustrySvg: valid SVG output & geometry', () => {
       expect(svg).not.toMatch(/NaN|Infinity|undefined/);
       uniqueSvgs.add(svg);
     }
-    expect(uniqueSvgs.size).toBe(22);
+    expect(uniqueSvgs.size).toBe(38);
   });
 
   test('tall structures rise well above the tile and stay within sprite bounds', () => {
-    const minY = (scene) => Math.min(...scene.items.flatMap((it) => {
-      const ys = [...it.d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[2]));
-      return ys.length ? ys : [0];
-    }));
-    const maxY = (scene) => Math.max(...scene.items.flatMap((it) => {
-      const ys = [...it.d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[2]));
-      return ys.length ? ys : [0];
-    }));
+    const itemYs = (it) => {
+      const pts = [...it.d.matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+      if (!pts.length) return [0];
+      if (it.m) {
+        const [, b, , d, , f] = it.m;
+        return pts.map(([x, y]) => b * x + d * y + f);
+      }
+      return pts.map(([, y]) => y);
+    };
+    const minY = (scene) => Math.min(...scene.items.flatMap(itemYs));
+    const maxY = (scene) => Math.max(...scene.items.flatMap(itemYs));
     expect(minY(supplyIndScene('power_plant', 0))).toBeLessThan(-60);
     expect(minY(supplyIndScene('steel_mill', 0))).toBeLessThan(-55);
     expect(minY(supplyIndScene('fuel_refinery', 0))).toBeLessThan(-60);
     expect(minY(supplyIndScene('water_tower', 0))).toBeLessThan(-50);
+    expect(minY(supplyIndScene('grain_silo', 0))).toBeLessThan(-55);
+    expect(minY(supplyIndScene('brickworks', 0))).toBeLessThan(-55);
+    expect(minY(supplyIndScene('chemical_plant', 0))).toBeLessThan(-55);
 
     for (const id of SUPPLY_IND_SVG_IDS) {
       const s = supplyIndScene(id, 0);
@@ -97,7 +111,7 @@ describe('supplyIndustrySvg: valid SVG output & geometry', () => {
 });
 
 describe('supplyIndustrySvg: determinism & variants', () => {
-  test('rendering is deterministic across repeated calls for all 22 buildings', () => {
+  test('rendering is deterministic across repeated calls for all 35 buildings', () => {
     for (const id of SUPPLY_IND_SVG_IDS) {
       for (const v of [0, 1, 2, 3]) {
         const a = supplyIndScene(id, v);
@@ -119,6 +133,12 @@ describe('supplyIndustrySvg: determinism & variants', () => {
     );
     expect(supplyIndSceneSvg(supplyIndScene('iron_mine', 0))).not.toBe(
       supplyIndSceneSvg(supplyIndScene('iron_mine', 2)),
+    );
+    expect(supplyIndSceneSvg(supplyIndScene('construction_office', 0))).not.toBe(
+      supplyIndSceneSvg(supplyIndScene('construction_office', 1)),
+    );
+    expect(supplyIndSceneSvg(supplyIndScene('fabric_clothes_factory', 0))).not.toBe(
+      supplyIndSceneSvg(supplyIndScene('fabric_clothes_factory', 1)),
     );
   });
 });

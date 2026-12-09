@@ -12,6 +12,9 @@ import {
   getDepositStats,
   validateExtractorPlacement,
   createFrontierNationMap,
+  isDepositUnlimited,
+  extractFromDeposit,
+  isDepositDepleted,
 } from '../js/simulation/deposits.js';
 import { drawDepositsOverlay } from '../js/renderer/layers/depositsOverlay.js';
 import { drawObject } from '../js/renderer/layers/objects.js';
@@ -426,5 +429,54 @@ describe('timber forests, contiguous clusters, and diegetic mineral outcrops', (
     const ctxBuilt = makeMockCtx();
     drawObject(ctxBuilt, builtTile, 5, 7, 120, 80, null, null, null);
     expect(ctxBuilt.fills.length).toBe(0);
+  });
+});
+
+describe('unlimited natural resource deposits (Republic Mode & default)', () => {
+  test('deposits never deplete in Republic Mode even after repeated heavy extraction', () => {
+    const map = makeMixedMap(12, 12);
+    for (const t of map.tiles) t.deposit = null;
+    map.tiles[4 * 12 + 4].deposit = { type: 'coal', richness: 65 };
+    map.tiles[5 * 12 + 5].deposit = { type: 'iron', richness: 80 };
+
+    const republicState = { settings: { republicMode: true, infiniteDeposits: false } };
+    expect(isDepositUnlimited(republicState)).toBe(true);
+    expect(isDepositDepleted(map, 4, 4, republicState)).toBe(false);
+
+    for (let i = 0; i < 200; i++) {
+      const r = extractFromDeposit(map, 4, 4, 50, republicState);
+      expect(r.ok).toBe(true);
+      expect(r.unlimited).toBe(true);
+      expect(r.depleted).toBe(false);
+      expect(r.extracted).toBe(50);
+      expect(r.richness).toBe(65);
+    }
+    expect(getDepositAt(map, 4, 4)).toEqual({ type: 'coal', richness: 65 });
+    expect(isDepositDepleted(map, 4, 4, republicState)).toBe(false);
+
+    // Default natural deposits (no state/opts) are also unlimited
+    expect(isDepositUnlimited()).toBe(true);
+    const defRes = extractFromDeposit(map, 5, 5, 500);
+    expect(defRes.ok).toBe(true);
+    expect(defRes.unlimited).toBe(true);
+    expect(getDepositAt(map, 5, 5)).toEqual({ type: 'iron', richness: 80 });
+  });
+
+  test('opt-in finite depletion works when infiniteDeposits is false and republicMode is off', () => {
+    const map = makeMixedMap(8, 8);
+    for (const t of map.tiles) t.deposit = null;
+    map.tiles[2 * 8 + 2].deposit = { type: 'copper', richness: 30 };
+
+    const finiteState = { settings: { republicMode: false, infiniteDeposits: false } };
+    expect(isDepositUnlimited(finiteState)).toBe(false);
+
+    const r1 = extractFromDeposit(map, 2, 2, 20, finiteState);
+    expect(r1).toEqual({ ok: true, type: 'copper', extracted: 20, richness: 10, unlimited: false, depleted: false });
+    expect(isDepositDepleted(map, 2, 2, finiteState)).toBe(false);
+
+    const r2 = extractFromDeposit(map, 2, 2, 25, finiteState);
+    expect(r2).toEqual({ ok: true, type: 'copper', extracted: 10, richness: 0, unlimited: false, depleted: true });
+    expect(getDepositAt(map, 2, 2)).toBeNull();
+    expect(isDepositDepleted(map, 2, 2, finiteState)).toBe(true);
   });
 });

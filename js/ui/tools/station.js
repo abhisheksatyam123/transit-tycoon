@@ -64,11 +64,11 @@ export function createStationTool(app) {
     hint: () => {
       const s = styleById('rail', style);
       const drag = dragStart ? ' Drag a rectangle: long side = length, short side = platforms.' : '';
-      return `Rail station: axis ${axis.toUpperCase()}, ${platforms}×${length}, style ${s.name}. R rotates, [ ] length, S style, Ctrl+click joins a distant station. L: level ground ${levelGround ? 'ON' : 'off'}.${drag}`;
+      return `Rail station: axis ${axis.toUpperCase()}, ${platforms}×${length}, style ${s.name}. R rotates, [ ] length, Shift+S / Tab style, Ctrl+click joins a distant station. L: level ground ${levelGround ? 'ON' : 'off'}.${drag}`;
     },
     command: (g, x, y, opts) => {
       const p = (opts && opts.plan) || plan(x, y);
-      return g.buildRailStation(p.x, p.y, p.axis || axis, p.length, { ...(opts || {}), plan: undefined, platforms: p.platforms, style, player: true, trk: selectorTrackOf(app), ...(levelGround ? { levelGround: true } : {}) });
+      return g.buildRailStation(p.x, p.y, p.axis || axis, p.length, { ...(opts || {}), plan: undefined, platforms: p.platforms, style, player: true, trk: selectorTrackOf(app), ...(app.railSelector === 'electric' ? { electric: true } : {}), ...(levelGround ? { levelGround: true } : {}) });
     },
     footprint: (x, y) => {
       const p = plan(x, y);
@@ -83,7 +83,8 @@ export function createStationTool(app) {
       if (e.key === 'r' || e.key === 'R') { axis = axis === 'x' ? 'y' : 'x'; return true; }
       if (e.key === '[') { length = Math.max(1, length - 1); return true; }
       if (e.key === ']') { length = Math.min(10, length + 1); return true; }
-      if (e.key === 's' || e.key === 'S') {
+      const isShiftS = (e.key === 'S' && e.shiftKey !== false) || (e.shiftKey === true && e.key === 's');
+      if (e.key === 'Tab' || isShiftS) {
         const list = availableStyles('rail', year()).map((s) => s.id);
         const i = list.indexOf(style);
         style = list[(i + 1) % list.length];
@@ -100,6 +101,8 @@ export function createStationTool(app) {
     levelGround,
     styles: availableStyles('rail', year()),
   });
+  let lastHover = null;
+  const base = { down: tool.down, move: tool.move, up: tool.up, cancel: tool.cancel };
   tool.setOption = (k, v) => {
     if (k === 'axis' && (v === 'x' || v === 'y')) axis = v;
     else if (k === 'length') length = Math.max(1, Math.min(10, (v | 0) || 1));
@@ -108,13 +111,15 @@ export function createStationTool(app) {
       const list = availableStyles('rail', year()).map((s) => s.id);
       if (list.includes(v)) style = v;
     } else if (k === 'levelGround') levelGround = !!v;
+    if (lastHover) base.move(lastHover);
+    app.ui?.updateHint?.();
   };
-  const base = { down: tool.down, move: tool.move, up: tool.up, cancel: tool.cancel };
   tool.down = (t) => { dragStart = { x: t.x, y: t.y }; base.down(t); };
-  tool.move = (t) => base.move(t);
+  tool.move = (t) => { lastHover = t; base.move(t); };
   tool.up = (t) => {
     try { base.up({ ...t, plan: plan(t.x, t.y) }); } finally { dragStart = null; }
   };
-  tool.cancel = () => { dragStart = null; base.cancel(); };
+  tool.cancel = () => { dragStart = null; lastHover = null; base.cancel(); };
+  tool.leave = () => tool.cancel();
   return tool;
 }

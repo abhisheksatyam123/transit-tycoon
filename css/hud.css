@@ -1,15 +1,8 @@
 /* hud overrides (loaded after theme.css).
- * T3: Live City HUD strip moved from top-centre to bottom-centre of #viewport.
- * #viewport ends where #statusbar begins (grid rows in main.css #app), so
- * bottom:10px = 10px above the status bar. Polish's top:* rules are neutralised
- * by top:auto here (this file is later in the cascade, same specificity).
+ * T3: Live City HUD strip sits bottom-centre of #viewport, 10px above #statusbar.
  */
 
-/* desktop / tablet: centred, never reaching the minimap (~220px wide) at the right.
- * B4: the old 720px cap made scrollWidth (up to ~990px with all six pills) exceed
- * clientWidth, so the rightmost pills were clipped behind a hidden scrollbar.
- * Let the strip use the space between the viewport edges, and wrap pills onto a
- * second row (anchored to the bottom) instead of clipping them on narrow desktops. */
+/* desktop / tablet: centred, never reaching the minimap (~220px wide) at the right. */
 #city-hud {
   top: auto;
   bottom: 10px;
@@ -17,16 +10,17 @@
   transform: translateX(-50%);
   right: auto;
   width: max-content;
-  /* centred: at most (viewport - 2 * 228px), i.e. 10px clear of the minimap on the right */
   max-width: calc(100vw - 456px);
   flex-wrap: wrap;
   justify-content: center;
   row-gap: 4px;
   box-sizing: border-box;
+  z-index: 9;
 }
 #city-hud .city-pill {
   flex-shrink: 0;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* small screens: span from the left edge up to the minimap (minimap wrap ~193px + 10px inset) */
@@ -38,16 +32,13 @@
     transform: none;
     width: auto;
     max-width: none;
-    /* B4: tablets clipped too (e.g. 800px: scrollWidth 852 vs clientWidth 580) */
     flex-wrap: wrap;
     justify-content: center;
     row-gap: 4px;
   }
 }
 
-/* phones: the minimap (~120px tall incl. layer tabs) sits bottom-right, so the HUD floats above it (bottom 164px
- * clears its top edge at 844px tall) at full width. Only a prioritised subset is shown (time+weather, happiness,
- * R/C/I demand, cars); research and supply pills would overflow the strip off the right edge. */
+/* phones: float above bottom-right minimap with prioritised subset */
 @media (max-width: 640px) {
   #city-hud {
     left: 50%;
@@ -58,21 +49,17 @@
     max-width: calc(100vw - 16px);
     gap: 4px;
     padding: 3px 6px;
-    /* phones keep the original single-row, prioritised subset (390px fits exactly) */
     flex-wrap: nowrap;
   }
-  /* children: clock, happy, R/C/I, R&D, supply, cars: hide R&D and supply */
-  #city-hud > .city-pill:nth-child(4),
-  #city-hud > .city-pill:nth-child(5) { display: none; }
+  /* hide secondary pills cleanly without hiding Age I-VI research (.city-pill-research) */
+  #city-hud > .city-pill-supply,
+  #city-hud > .city-pill-workers { display: none; }
   #city-hud .city-pill {
     padding: 3px 6px;
     gap: 3px;
     font-size: 10px;
   }
-  /* dots double the pills' width budget; the tone is already in border/text colour */
   #city-hud .city-pill .pill-dot { display: none; }
-  /* long labels (e.g. "1234 cars · 8T") shrink with an ellipsis instead of
-     pushing a pill past the strip's right edge */
   #city-hud > .city-pill { flex-shrink: 1; min-width: 0; }
   #city-hud .city-pill .mono { overflow: hidden; text-overflow: ellipsis; }
 }
@@ -89,14 +76,17 @@
   }
 }
 
-/* lead: HUD sits below floating windows (#windows z 10); toasts float above the bottom HUD */
-#city-hud { z-index: 9; }
-#toasts { bottom: 56px; }
-@media (max-width: 640px) { #toasts { bottom: 200px; } } /* above the HUD strip (bottom 164px) */
+/* toasts float above the bottom HUD (clears 2-row wrapped #city-hud at 1280px) */
+#toasts { bottom: 86px; }
+@media (max-width: 640px) { #toasts { bottom: 200px; } }
+@media (max-height: 500px) { #toasts { bottom: 46px; } }
 
-/* ---- Interactive Statusbar controls ---- */
+/* ---- Interactive Statusbar Controls ---- */
 #statusbar {
   flex-wrap: nowrap;
+  border-top: 1px solid rgba(224, 161, 43, 0.28);
+  backdrop-filter: var(--panel-blur);
+  -webkit-backdrop-filter: var(--panel-blur);
 }
 .sb-btn {
   appearance: none;
@@ -105,24 +95,27 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-  padding: 3px 7px;
+  padding: 3px 8px;
   margin: 0;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--radius-sm, 4px);
   background: transparent;
   color: inherit;
   font: inherit;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background 120ms var(--ease-ui, ease), border-color 120ms var(--ease-ui, ease), color 120ms var(--ease-ui, ease), transform 120ms var(--ease-ui, ease);
 }
 .sb-btn:hover {
-  background: var(--btn, #282520);
-  border-color: var(--btn-border, #464037);
+  background: linear-gradient(180deg, #35312b 0%, #26231e 100%);
+  border-color: var(--border-strong, #464037);
+  color: #fffaf0;
 }
 .sb-btn:active {
-  background: var(--btn-hover, #332f29);
+  transform: translateY(1px);
+  background: var(--panel-elev, #211f1b);
 }
 .sb-btn:focus-visible,
 .sb-news:focus-visible,
@@ -131,33 +124,76 @@
   outline-offset: 1px;
 }
 .sb-btn.is-paused {
-  background: rgba(224, 161, 43, 0.14);
-  border-color: rgba(224, 161, 43, 0.45);
+  background: var(--accent-soft, rgba(224, 161, 43, 0.16));
+  border-color: rgba(224, 161, 43, 0.50);
+  color: #fdecc8;
 }
 .sb-btn.is-paused:hover {
-  background: rgba(224, 161, 43, 0.22);
+  background: rgba(224, 161, 43, 0.24);
   border-color: var(--accent, #e0a12b);
 }
 
 .sb-pause-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 12px;
-  font-size: 9px;
-  line-height: 1;
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+  overflow: hidden;
   flex-shrink: 0;
   user-select: none;
 }
-.sb-pause-dot.is-running {
-  color: var(--signal-green, #2e9b63);
-  text-shadow: none;
+.sb-pause-dot.is-running::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  background: #38c179;
+  box-shadow: 0 0 6px rgba(56, 193, 121, 0.72);
 }
-.sb-pause-dot.is-paused {
-  color: var(--accent, #e0a12b);
-  font-size: 8.5px;
-  letter-spacing: -0.08em;
-  text-shadow: none;
+.sb-pause-dot.is-paused::before,
+.sb-pause-dot.is-paused::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--accent, #e0a12b);
+  box-shadow: 0 0 6px rgba(224, 161, 43, 0.55);
+}
+.sb-pause-dot.is-paused::before { left: 1px; }
+.sb-pause-dot.is-paused::after { right: 1px; }
+
+.sb-news {
+  align-items: center;
+  padding: 3px 9px;
+  background: var(--surface-well, #141311);
+  border: 1px solid var(--border-hairline, rgba(243, 237, 224, 0.08));
+  border-radius: var(--radius-sm, 4px);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.48);
+}
+.sb-news:hover {
+  background: var(--panel-elev, #211f1b);
+  border-color: rgba(224, 161, 43, 0.36);
+}
+.sb-news-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent, #e0a12b);
+  box-shadow: 0 0 6px rgba(224, 161, 43, 0.45);
+}
+.sb-news[data-kind="good"] .sb-news-dot {
+  background: #38c179;
+  box-shadow: 0 0 6px rgba(56, 193, 121, 0.6);
+}
+.sb-news[data-kind="bad"] .sb-news-dot {
+  background: var(--signal-red, #d94826);
+  box-shadow: 0 0 6px rgba(217, 72, 38, 0.6);
 }
 
 .sb-mode {
@@ -168,39 +204,140 @@
   gap: 5px;
   flex-shrink: 0;
   padding: 3px 9px;
-  border-radius: 3px;
-  border: 1px solid var(--accent-border, #c98b1c);
-  background: rgba(224, 161, 43, 0.16);
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid rgba(224, 161, 43, 0.55);
+  background: linear-gradient(180deg, rgba(224, 161, 43, 0.24) 0%, rgba(168, 114, 22, 0.16) 100%);
   color: #f6e7c8;
   font-family: inherit;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.10);
+  transition: background 120ms var(--ease-ui, ease), border-color 120ms var(--ease-ui, ease), color 120ms var(--ease-ui, ease), transform 120ms var(--ease-ui, ease);
 }
 .sb-mode:hover {
-  background: rgba(224, 161, 43, 0.26);
+  background: linear-gradient(180deg, rgba(224, 161, 43, 0.34) 0%, rgba(168, 114, 22, 0.24) 100%);
   border-color: var(--accent, #e0a12b);
-  color: var(--ink, #f3ede0);
+  color: #fffaf0;
 }
 .sb-mode:active {
-  background: rgba(224, 161, 43, 0.34);
+  transform: translateY(1px);
 }
 .sb-mode.is-inspect {
-  background: var(--panel-elev, #23201c);
-  border-color: var(--panel-border, #3a352e);
+  background: linear-gradient(180deg, #2a2722 0%, #211f1b 100%);
+  border-color: var(--border-strong, #464037);
   color: var(--ink-muted, #a69d8f);
 }
 .sb-mode.is-inspect:hover {
-  background: var(--btn-hover, #332f29);
-  border-color: var(--btn-border, #464037);
+  background: linear-gradient(180deg, #35312b 0%, #292520 100%);
+  border-color: var(--accent-border, rgba(224, 161, 43, 0.55));
   color: var(--ink, #f3ede0);
+}
+.sb-mode[data-tool="demolish"] {
+  border-color: rgba(217, 72, 38, 0.65);
+  background: linear-gradient(180deg, rgba(217, 72, 38, 0.24) 0%, rgba(153, 44, 20, 0.18) 100%);
+  color: #fbd5cc;
+}
+.sb-mode[data-tool="rail"],
+.sb-mode[data-tool="road"] {
+  border-color: rgba(224, 161, 43, 0.68);
 }
 
 @media (max-width: 640px) {
   .sb-btn { padding: 2px 5px; gap: 4px; }
   .sb-mode { padding: 2px 8px; font-size: 10.5px; }
+}
+
+/* ---- Age VI: AI & Robotics HUD Pill Accent ---- */
+#city-hud .city-pill.is-age6 {
+  border-color: var(--age6-cyan, #06b6d4);
+  background: linear-gradient(180deg, rgba(18, 25, 38, 0.96) 0%, rgba(22, 18, 40, 0.96) 100%);
+  color: #cffafe;
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.22), inset 0 0 0 1px rgba(139, 92, 246, 0.34), inset 0 1px 0 rgba(203, 213, 225, 0.14);
+}
+#city-hud .city-pill.is-age6:hover {
+  border-color: var(--age6-cyan-bright, #22d3ee);
+  color: #ecfeff;
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.32), inset 0 0 0 1px rgba(139, 92, 246, 0.45);
+}
+#city-hud .city-pill.is-age6 .pill-dot {
+  background: var(--age6-cyan-bright, #22d3ee);
+  color: var(--age6-cyan-bright, #22d3ee);
+  box-shadow: 0 0 8px var(--age6-cyan-bright, #22d3ee);
+}
+
+/* ---- High Contrast Overrides (html.hc) ---- */
+html.hc #city-hud {
+  background: #000000;
+  border: 2px solid #ffffff;
+  border-top-color: #ffd447;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.hc #city-hud .city-pill,
+html.hc .city-pill {
+  background: #000000;
+  border: 1px solid #ffffff;
+  color: #ffffff;
+  box-shadow: none;
+}
+html.hc #city-hud .city-pill:hover,
+html.hc .city-pill:hover {
+  background: #1e1e1e;
+  border-color: #ffd447;
+  color: #ffffff;
+}
+html.hc #city-hud .city-pill:focus-visible,
+html.hc .city-pill:focus-visible {
+  outline: 3px solid #ffff00;
+  outline-offset: 2px;
+}
+html.hc #city-hud .city-pill.is-age6 {
+  background: #000000;
+  border-color: #22d3ee;
+  color: #ffffff;
+  box-shadow: none;
+}
+html.hc #city-hud .city-pill .pill-icon,
+html.hc .city-pill .pill-icon,
+html.hc .city-pill[data-phase] .pill-icon,
+html.hc .city-pill[data-weather] .pill-icon {
+  color: #ffd447;
+}
+html.hc #toasts .toast,
+html.hc .toast {
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  border-left-width: 4px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.hc #toasts .toast.error,
+html.hc .toast.error {
+  border-left-color: #ff6b6b;
+  color: #ffffff;
+}
+html.hc #toasts .toast.good,
+html.hc .toast.good {
+  border-left-color: #4ade80;
+  color: #ffffff;
+}
+html.hc #toasts .toast.info,
+html.hc .toast.info {
+  border-left-color: #ffd447;
+  color: #ffffff;
+}
+html.hc #statusbar {
+  border-top-color: #ffffff;
+}
+html.hc .sb-news {
+  background: #000000;
+  border-color: #ffffff;
+  box-shadow: none;
 }

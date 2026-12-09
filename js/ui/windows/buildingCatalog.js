@@ -5,11 +5,14 @@
 import { el } from '../dom.js';
 import { money } from '../format.js';
 import { CITY_BUILDINGS, CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
+import { isBuildingUnlocked, getBuildingTechRequirement } from '../../simulation/cityServices.js';
+import { localCompanyId } from '../localCompany.js';
 import { UTILITIES_SERVICES_IDS, utilitiesServicesSvgString } from '../../renderer/svg/buildings/utilitiesServicesSvg.js';
 import { CULTURE_HOSPITALITY_IDS, cultureHospitalitySvgString } from '../../renderer/svg/buildings/cultureHospitalitySvg.js';
 import { TECH_EDU_IDS, techEduSvgString } from '../../renderer/svg/buildings/techEduSvg.js';
 import { CIVIC_SVG_IDS, civicScene, civicSceneSvg } from '../../renderer/svg/buildings/civicSvg.js';
 import { CITY_RES_SVG_IDS, cityResScene, cityResSceneSvg } from '../../renderer/svg/buildings/cityResidentialSvg.js';
+import { SUPPLY_IND_SVG_IDS, supplyIndScene, supplyIndSceneSvg } from '../../renderer/svg/buildings/supplyIndustrySvg.js';
 
 /** Ordered filter pills shown at the top of the catalog. */
 export const CATALOG_CATEGORIES = Object.freeze([
@@ -29,9 +32,10 @@ export const CATALOG_CATEGORIES = Object.freeze([
 
 const UTILITIES_SET = new Set(UTILITIES_SERVICES_IDS);
 const CULTURE_SET = new Set(CULTURE_HOSPITALITY_IDS);
-const TECH_EDU_SET = new Set(TECH_EDU_IDS);
+const TECH_EDU_SET = new Set([...TECH_EDU_IDS, 'ai_data_center']);
 const CIVIC_SET = new Set(CIVIC_SVG_IDS);
 const RES_SET = new Set(CITY_RES_SVG_IDS);
+const SUPPLY_IND_SET = new Set([...SUPPLY_IND_SVG_IDS, 'robotics_factory', 'automation_hub', 'arcology_spire']);
 
 const CATEGORY_FALLBACK_COLORS = Object.freeze({
   utilities: { wall: '#cbd5e1', roof: '#0ea5e9', accent: '#38bdf8' },
@@ -135,6 +139,9 @@ export function getBuildingThumbnailSvg(id) {
     } else if (RES_SET.has(key)) {
       const scene = cityResScene(key, 0);
       svg = scene ? cityResSceneSvg(scene) : '';
+    } else if (SUPPLY_IND_SET.has(key)) {
+      const scene = supplyIndScene(key, 0);
+      svg = scene ? supplyIndSceneSvg(scene) : '';
     }
   } catch {
     svg = '';
@@ -150,16 +157,46 @@ export function getBuildingThumbnailSvg(id) {
 /**
  * Open the minimizable City Building Catalog floating window.
  * @param {import('../app.js').App} app
+ * @param {string|{category?:string}} [arg]
  * @returns {any}
  */
-export function openBuildingCatalog(app) {
-  return app.wm.open('buildingCatalog', {
+export function openBuildingCatalog(app, arg) {
+  const resolveCategory = (raw) => {
+    const c = typeof raw === 'string' ? raw : (raw && typeof raw.category === 'string' ? raw.category : null);
+    if (!c) return null;
+    const norm = c.trim().toLowerCase();
+    return CATALOG_CATEGORIES.some((cat) => cat.id === norm) ? norm : null;
+  };
+  const requestedCat = resolveCategory(arg);
+  const win = app.wm.open('buildingCatalog', {
     title: 'City Buildings',
     width: 372,
     anchor: 'top-left',
-    build(body) {
-      let activeCategory = 'all';
+    build(body, winRef) {
+      let activeCategory = requestedCat || 'all';
       let searchQuery = '';
+
+      const getBuildingLock = (buildingId) => {
+        const state = app?.game?.state;
+        if (!state) return null;
+        const cid = localCompanyId(app);
+        if (isBuildingUnlocked(state, buildingId, cid)) return null;
+        const req = getBuildingTechRequirement(buildingId);
+        return req ? { id: req.id, name: req.name || req.id } : { id: 'required', name: 'Required Tech' };
+      };
+
+      const unlockedSig = () => {
+        const state = app?.game?.state;
+        if (!state) return '';
+        const cid = localCompanyId(app);
+        const r = (cid != null && Array.isArray(state.rivals))
+          ? (state.rivals.find((rv) => rv && rv.id === cid)?.research || state.research)
+          : state.research;
+        const u = r && Array.isArray(r.unlocked) ? r.unlocked.join(',') : '';
+        const gating = state.settings ? `${!!state.settings.techTreeGating}:${!!state.settings.techDrivenAges}` : '';
+        return `${cid ?? 'host'}|${gating}|${u}`;
+      };
+      let lastUnlockSig = unlockedSig();
 
       /** @type {Map<string, { btn: HTMLElement, countEl: HTMLElement }>} */
       const pillMap = new Map();
@@ -220,7 +257,7 @@ export function openBuildingCatalog(app) {
         },
       });
 
-      const pillsBar = el('div.bc-pills', { role: 'tablist', 'aria-label': 'Building categories' });
+      const pillsBar = el('div.bc-pills.bc-tabs', { role: 'tablist', 'aria-label': 'Building categories' });
       for (const cat of CATALOG_CATEGORIES) {
         const countEl = el('span.bc-pill-count', { text: '0' });
         const btn = el('button.bc-pill', {
@@ -302,13 +339,25 @@ export function openBuildingCatalog(app) {
         }
 
         for (const spec of items) {
+          const lock = getBuildingLock(spec.id);
           const thumb = el('div.bc-thumb', { html: getBuildingThumbnailSvg(spec.id) });
-          const card = el('button.bc-card', {
+          const lockBadge = lock
+            ? el('div.bc-lock-badge', { text: `🔒 ${lock.name}` })
+            : null;
+          const card = el(`button.bc-card${lock ? '.is-locked' : ''}`, {
             type: 'button',
             role: 'option',
-            dataset: { id: spec.id, category: spec.category },
-            title: `${spec.name} (${spec.w}×${spec.h}) — ${money(spec.cost)}`,
-            onClick: () => selectBuilding(spec.id),
+            dataset: { id: spec.id, category: spec.category, ...(lock ? { locked: 'true', tech: lock.id } : {}) },
+            title: lock
+              ? `${spec.name} (${spec.w}×${spec.h}) — Locked: Requires ${lock.name} (click to open Tech Tree)`
+              : `${spec.name} (${spec.w}×${spec.h}) — ${money(spec.cost)}`,
+            onClick: () => {
+              if (getBuildingLock(spec.id)) {
+                app.open?.('supplyChain', 'research');
+                return;
+              }
+              selectBuilding(spec.id);
+            },
           },
             thumb,
             el('div.bc-card-info', {},
@@ -317,6 +366,7 @@ export function openBuildingCatalog(app) {
                 el('span.bc-size', { text: `${spec.w}×${spec.h}` }),
                 el('span.bc-cost', { text: money(spec.cost) }),
               ),
+              lockBadge,
             ),
           );
           cardMap.set(spec.id, card);
@@ -333,11 +383,33 @@ export function openBuildingCatalog(app) {
         footer,
       ));
 
+      if (winRef) {
+        winRef.setCategory = (cat) => {
+          const next = resolveCategory(cat);
+          if (!next) return;
+          if (activeCategory !== next) {
+            activeCategory = next;
+            renderList();
+          }
+          if (winRef.shaded && typeof winRef.setShaded === 'function') winRef.setShaded(false);
+        };
+      }
+
       renderList();
 
       return () => {
+        const sig = unlockedSig();
+        if (sig !== lastUnlockSig) {
+          lastUnlockSig = sig;
+          renderList();
+          return;
+        }
         syncSelection();
       };
     },
   });
+  if (win && requestedCat && typeof win.setCategory === 'function') {
+    win.setCategory(requestedCat);
+  }
+  return win;
 }

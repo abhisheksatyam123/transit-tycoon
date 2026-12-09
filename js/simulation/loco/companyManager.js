@@ -28,7 +28,7 @@ import {
   ensureCompany, calculatePerformanceIndex, calculateCompanyValue, performanceToRating, headquarterVariation,
   pushHistory, updateYearlyExpenditure, RATING_NAMES, BANKRUPT_MONTHS,
 } from './company.js';
-import { budgetMonth } from '../stateBudget.js';
+import { budgetMonth, stateBudgetEnabled } from '../stateBudget.js';
 
 /** CompanyManager::tick: AI scheduling is skipped; finishes the deferred monthly ledger roll-over. */
 export function tick(game) {
@@ -48,6 +48,15 @@ export function updateDaily(game) {
     const pay = Math.max(0, Math.min(c.loan, c.money));
     c.loan -= pay;
     c.money -= pay;
+  }
+  for (const r of game.state.rivals || []) {
+    if (!r || !r.isHuman || r.bankrupt) continue;
+    ensureCompany(r);
+    if (r.autopayLoan && r.loan > 0 && r.money > 0) {
+      const pay = Math.max(0, Math.min(r.loan, r.money));
+      r.loan -= pay;
+      r.money -= pay;
+    }
   }
 }
 
@@ -92,7 +101,10 @@ export function updateMonthly1(game) {
     spend(c, 'interest', Math.trunc((-c.money * getSetting(s, 'loanInterestRate')) / 1200));
   }
   spend(c, 'property', inflateCost(s, COST_INDEX.property, propertyUpkeep(s)));
-  for (const r of s.rivals || []) spend(r, 'property', inflateCost(s, COST_INDEX.property, upkeepFor(s, r.id)));
+  for (const r of s.rivals || []) {
+    if (!r || r.bankrupt) continue;
+    spend(r, 'property', inflateCost(s, COST_INDEX.property, upkeepFor(s, r.id)));
+  }
   // infrastructure maintenance (OpenTTD economy.infrastructure_maintenance, economy.cpp CompaniesGenStatistics): off by default
   spend(c, 'infrastructure', inflateCost(s, COST_INDEX.property, infrastructureMaintenance(s)));
   // civic city building upkeep (opt-in serviceUpkeep, on in the City sim play style): 0 when off
@@ -102,6 +114,18 @@ export function updateMonthly1(game) {
   // R13 state budget (opt-in): book the month's ledger after the lines above were settled; moves only
   // wages, retail and utilities (cashNet). Runs after TownManager.updateMonthly, so tickCustoms has rolled up.
   budgetMonth(s);
+
+  // Reconcile stateBudget and classic bankruptcy: when stateBudget is active and cash is negative,
+  // auto-draw available local loan headroom before counting months in the red so players with unused
+  // loan capacity never hit surprise game-over while maxed-out debtors are bailed out by stateBudget.
+  if (!c.bankrupt && stateBudgetEnabled(s) && !infiniteMoney(s) && c.money < 0) {
+    const headroom = Math.max(0, maxLoanCap(s, c) - (Number(c.loan) || 0));
+    if (headroom > 0) {
+      const draw = Math.min(headroom, Math.ceil(-c.money));
+      c.loan = (Number(c.loan) || 0) + draw;
+      c.money += draw;
+    }
+  }
 
   // bankruptcy: 3 / 6 months warnings, 9 months declared
   if (!c.bankrupt) {
@@ -117,13 +141,34 @@ export function updateMonthly1(game) {
     }
   }
   c.negativeMonths = c.numMonthsInTheRed; // legacy mirror (diagnostics)
+
+  // Human rivals (MP): negative cash interest and bankruptcy warning / declaration parity
+  for (const r of s.rivals || []) {
+    if (!r || !r.isHuman || r.bankrupt) continue;
+    ensureCompany(r);
+    if (getSetting(s, 'negativeCashInterest') && r.money < 0 && !infiniteMoney(s)) {
+      spend(r, 'interest', Math.trunc((-r.money * getSetting(s, 'loanInterestRate')) / 1200));
+    }
+    const inDebt = getSetting(s, 'bankruptcyNegativeLoanRule') ? r.money - r.loan < -maxLoanCap(s, r) : r.money < 0;
+    if (inDebt && !infiniteMoney(s)) {
+      r.numMonthsInTheRed++;
+      if (r.numMonthsInTheRed === BANKRUPT_MONTHS) declareBankrupt(game, r);
+      else if (r.numMonthsInTheRed === 3) notify(game.ctx, `${r.name} has been in debt for 3 months! Bankruptcy in 6 months unless the balance recovers.`, 'bad', undefined, undefined, 'company');
+      else if (r.numMonthsInTheRed === 6) notify(game.ctx, `${r.name} has been in debt for 6 months! Bankruptcy in 3 months unless the balance recovers.`, 'bad', undefined, undefined, 'company');
+    } else {
+      r.numMonthsInTheRed = 0;
+    }
+    r.negativeMonths = r.numMonthsInTheRed;
+  }
+
   c.pendingLedger = ended;
 }
 
 /** Bankruptcy: flag the company and stop every vehicle (stopAllCompanyVehicles). */
 export function declareBankrupt(game, c) {
+  const isHost = c === game.state.company || c.id == null;
   // bankruptcySinglePlayerContinue (OpenTTD economy.cpp:600-612): the local company keeps playing; warn only, no game over
-  if (getSetting(game.state, 'bankruptcySinglePlayerContinue')) {
+  if (isHost && getSetting(game.state, 'bankruptcySinglePlayerContinue')) {
     notify(game.ctx, `${c.name} is bankrupt, but the game goes on (single-player rule).`, 'bad', undefined, undefined, 'company');
     return;
   }
@@ -131,10 +176,11 @@ export function declareBankrupt(game, c) {
   notify(game.ctx, `${c.name} has been declared bankrupt!`, 'bad', undefined, undefined, 'company');
   // OL Company.cpp:745-748: bankruptcy sets challengeFailed unless the challenge is already beaten/completed.
   const obj = game.state.objective;
-  if (obj && obj.status === 'active') failObjective(game, obj, 'the company went bankrupt');
+  if (isHost && obj && obj.status === 'active') failObjective(game, obj, 'the company went bankrupt');
+  const ownerId = isHost ? null : c.id;
   for (const v of game.state.vehicles) {
-    if (v.ownerId != null) continue; // rivals' vehicles are not the player's
-    if (findVehicle(game.state, v.id)) stopVehicle(game.ctx, v.id);
+    if ((v.ownerId ?? null) !== ownerId) continue;
+    if (findVehicle(game.state, v.id)) stopVehicle(game.ctx, v.id, { owner: ownerId });
   }
 }
 
@@ -151,5 +197,9 @@ export function updateQuarterly(_game) {}
 /** CompanyManager::updateYearly: rotate expenditure years; vehicle yearly bookkeeping. */
 export function updateYearly(game) {
   updateYearlyExpenditure(ensureCompany(game.state.company));
+  for (const r of game.state.rivals || []) {
+    if (!r) continue;
+    updateYearlyExpenditure(ensureCompany(r));
+  }
   VehicleManager.updateYearly(game);
 }

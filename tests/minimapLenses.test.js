@@ -10,6 +10,7 @@ import {
   drawMinimapLensOverlay,
   mountMinimapLensBar,
 } from '../js/ui/minimapLenses.js';
+import { tileToMinimapPx } from '../js/renderer/minimap.js';
 
 function makeMockState() {
   const W = 10;
@@ -127,12 +128,13 @@ function makeMockEl(tag = 'div') {
 
 describe('Interactive Minimap Lenses & Alert Pins', () => {
   test('exports expected lens IDs and labels', () => {
-    expect(MINIMAP_LENSES).toEqual(['default', 'metro', 'zones', 'environment']); // traffic lens removed with private cars
+    expect(MINIMAP_LENSES).toEqual(['default', 'metro', 'zones', 'environment', 'utility']); // Wave 23: includes utility lens
     expect(MINIMAP_LENS_LABELS).toEqual({
       default: 'Map',
       metro: 'Metro',
       zones: 'Zones',
       environment: 'Env',
+      utility: 'Util',
     });
   });
 
@@ -155,12 +157,13 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
     const canvasW = 200;
     const canvasH = 100;
 
-    // Shortage pin at tile (8, 7) -> projected (160, 70)
-    const hitShortageDefault = hitTestMinimapAlert(state, 'default', 160, 70, canvasW, canvasH);
+    // Shortage pin at tile (8, 7) -> isometric tileToMinimapPx projection (Wave 23 unified)
+    const pinPx = tileToMinimapPx(8, 7, 10, 10, canvasW, canvasH);
+    const hitShortageDefault = hitTestMinimapAlert(state, 'default', pinPx.x, pinPx.y, canvasW, canvasH);
     expect(hitShortageDefault).toMatchObject({ x: 8, y: 7, kind: 'shortage', color: '#f59e0b' });
 
     // Within default 10px radius (offset by 6, 8 => distance 10)
-    const hitShortageEdge = hitTestMinimapAlert(state, 'default', 166, 78, canvasW, canvasH, 10);
+    const hitShortageEdge = hitTestMinimapAlert(state, 'default', pinPx.x + 6, pinPx.y + 8, canvasW, canvasH, 10);
     expect(hitShortageEdge).toMatchObject({ x: 8, y: 7, kind: 'shortage' });
 
     // Clicking far away returns null
@@ -168,7 +171,7 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
 
     // When no shortages exist, returns null even on the shortage coordinates
     const noShortageState = { ...state, supplyChain: { shortages: [] } };
-    expect(hitTestMinimapAlert(noShortageState, 'default', 160, 70, canvasW, canvasH)).toBeNull();
+    expect(hitTestMinimapAlert(noShortageState, 'default', pinPx.x, pinPx.y, canvasW, canvasH)).toBeNull();
   });
 
   test('drawMinimapLensOverlay renders all 4 lenses cleanly on a mock Canvas2D context', () => {
@@ -187,9 +190,10 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
     drawMinimapLensOverlay(ctxMetro, state, 'metro', W, H, 10);
     const metroRects = ctxMetro.ops.filter((o) => o.op === 'fillRect');
     expect(metroRects.length).toBe(2);
+    const metro0Px = tileToMinimapPx(2, 1, 10, 10, W, H);
     expect(metroRects[0].fillStyle).toBe('#dc2626');
-    expect(metroRects[0].x).toBeCloseTo((2 / 10) * W, 5);
-    expect(metroRects[0].y).toBeCloseTo((1 / 10) * H, 5);
+    expect(metroRects[0].x + metroRects[0].w / 2).toBeCloseTo(metro0Px.x, 5);
+    expect(metroRects[0].y + metroRects[0].h / 2).toBeCloseTo(metro0Px.y, 5);
     expect(metroRects[1].fillStyle).toBe('#2563eb');
     expect(ctxMetro.ops.filter((o) => o.op === 'stroke').length).toBe(1);
 
@@ -224,8 +228,8 @@ describe('Interactive Minimap Lenses & Alert Pins', () => {
 
       const bar = mountMinimapLensBar(wrap, minimap, app);
       expect(wrap.children.length).toBe(1);
-      expect(bar.el.children.length).toBe(4);
-      expect(bar.el.children.map((b) => b.textContent)).toEqual(['Map', 'Metro', 'Zones', 'Env']);
+      expect(bar.el.children.length).toBe(5);
+      expect(bar.el.children.map((b) => b.textContent)).toEqual(['Map', 'Metro', 'Zones', 'Env', 'Util']);
       expect(bar.buttons.default.classList.contains('active')).toBe(true);
       expect(bar.buttons.default.getAttribute('aria-pressed')).toBe('true');
 

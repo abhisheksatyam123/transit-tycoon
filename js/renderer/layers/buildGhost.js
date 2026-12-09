@@ -32,9 +32,14 @@ const PLAN_GLOW = 'rgba(205,235,255,0.85)';
 const PLAN_FILL = 'rgba(147,197,253,0.28)';
 const PLAN_STROKE = 'rgba(219,234,254,0.85)';
 const ISLAND_FILL = 'rgba(134,239,172,0.32)';
-/** level-ground tiles of a Road Builder "Level ground" build (earth tone: the terrain is reshaped) */
-const LEVEL_FILL = 'rgba(217,180,120,0.30)';
-const LEVEL_STROKE = 'rgba(253,230,190,0.85)';
+/** Earthworks cut/fill tints for terrain height modifications (embankment fill = warm amber, cut = cool slate-blue). */
+const EARTHWORK_FILL_BG = 'rgba(217, 155, 67, 0.34)';
+const EARTHWORK_FILL_STROKE = 'rgba(245, 198, 118, 0.92)';
+const EARTHWORK_CUT_BG = 'rgba(96, 165, 250, 0.30)';
+const EARTHWORK_CUT_STROKE = 'rgba(147, 197, 253, 0.92)';
+/** Fallback level-ground tile tint when no signed height delta is available. */
+const LEVEL_FILL = EARTHWORK_FILL_BG;
+const LEVEL_STROKE = EARTHWORK_FILL_STROKE;
 const RAIL_FILL = 'rgba(203,213,225,0.32)';
 /** Bridge deck (translucent slab at head height) and its pillars: same family as the real deck (sprites/landBridge.js). */
 const DECK_FILL = 'rgba(148,163,184,0.5)';
@@ -45,8 +50,9 @@ const PILLAR_STROKE = 'rgba(203,213,225,0.7)';
 const TUNNEL_STROKE = 'rgba(196,181,253,0.9)';
 const PORTAL_FILL = 'rgba(167,139,250,0.85)';
 /** Strong red for tiles that block the build (preview.badTiles). */
-const BAD_FILL = 'rgba(220,38,38,0.7)';
+const BAD_FILL = 'rgba(220,38,38,0.55)';
 const BAD_STROKE = 'rgba(254,202,202,1)';
+const BAD_OUTLINE = 'rgba(239,68,68,0.98)';
 
 /** Noun per remove/build category: [singular, plural]. Roads are uncountable for the summary. */
 const NOUN = {
@@ -72,6 +78,37 @@ const VERB = { remove: 'Remove', build: 'Build', upgrade: 'Upgrade', level: 'Lev
  * @param {{width:number,height:number,tiles:any[]}} [map]
  * @returns {{x:number,y:number,op:string,layer:string,kind:string|null,mask:number|null,roadType:string|null,lanes:number|undefined,highway:boolean|undefined,oneWay:number,island:boolean,rail:number|undefined,level:'bridge'|'tunnel'|null,deckH:number|undefined}[]}
  */
+/**
+ * Signed terrain height change (after.height - before.height) for a plan entry, or 0 when terrain height is unchanged.
+ * Supports sandboxPlan before/after objects, explicit delta/height fields, or target height compared to the live map tile.
+ */
+function extractHeightDelta(p, cur) {
+  if (p.after && typeof p.after === 'object' && Number.isFinite(p.after.height)) {
+    const bh = p.before && typeof p.before === 'object' && Number.isFinite(p.before.height)
+      ? p.before.height
+      : (cur && Number.isFinite(cur.height) ? cur.height : null);
+    if (bh !== null) return p.after.height - bh;
+  }
+  if (Number.isFinite(p.heightDelta)) return p.heightDelta;
+  if (Number.isFinite(p.dh)) return p.dh;
+  const afterH = Number.isFinite(p.heightAfter) ? p.heightAfter
+    : Number.isFinite(p.newHeight) ? p.newHeight
+    : Number.isFinite(p.toHeight) ? p.toHeight
+    : Number.isFinite(p.targetHeight) ? p.targetHeight
+    : Number.isFinite(p.height) ? p.height
+    : null;
+  if (afterH !== null) {
+    const beforeH = Number.isFinite(p.heightBefore) ? p.heightBefore
+      : Number.isFinite(p.oldHeight) ? p.oldHeight
+      : Number.isFinite(p.fromHeight) ? p.fromHeight
+      : (cur && Number.isFinite(cur.height) ? cur.height : null);
+    if (beforeH !== null) return afterH - beforeH;
+  }
+  if (p.earthworks === 'raise' || p.earthworks === 'fill') return 1;
+  if (p.earthworks === 'lower' || p.earthworks === 'cut') return -1;
+  return 0;
+}
+
 export function planItems(plan, map) {
   if (!Array.isArray(plan)) return [];
   const W = map ? map.width : Infinity, H = map ? map.height : Infinity;
@@ -81,18 +118,20 @@ export function planItems(plan, map) {
     if (p.x < 0 || p.y < 0 || p.x >= W || p.y >= H) continue;
     let op = p.op || 'build';
     const layer = p.layer || 'other';
+    const cur = map && map.tiles ? map.tiles[p.y * map.width + p.x] : null;
     let mask = Number.isInteger(p.road) ? p.road & 15 : (layer === 'rail' && Number.isInteger(p.rail) ? p.rail & 15 : null);
     let rt = typeof p.roadType === 'string' ? p.roadType : null;
     // demolish plans carry the FINAL road mask: a road tile that keeps some road only loses the link to a removed
     // neighbour ("trim"): it is not removed, so it is neither drawn red nor counted
     if (op === 'remove' && layer === 'road' && mask) op = 'trim';
-    if (op === 'remove' && map && map.tiles) {
-      const cur = map.tiles[p.y * map.width + p.x];
+    if (op === 'remove' && cur) {
       // a removed road tile is drawn as the road it is now (red), not its final (empty) mask
-      if (layer === 'road' && cur) mask = (cur.road | 0) & 15;
-      if (!rt && cur) rt = roadTypeOf(cur);
+      if (layer === 'road') mask = (cur.road | 0) & 15;
+      if (!rt) rt = roadTypeOf(cur);
     }
     if (op === 'trim') continue;
+    const heightDelta = extractHeightDelta(p, cur);
+    const earthwork = heightDelta > 0 ? 'fill' : heightDelta < 0 ? 'cut' : (op === 'level' ? 'level' : null);
     out.push({
       x: p.x, y: p.y, op, layer, kind: p.kind || null, mask, roadType: rt,
       lanes: Number.isInteger(p.lanes) ? p.lanes : undefined,
@@ -101,6 +140,8 @@ export function planItems(plan, map) {
       level: p.level === 'bridge' || p.level === 'tunnel' ? p.level : null,
       deckH: Number.isFinite(p.deckH) ? p.deckH : undefined,
       ramp: p.ramp || null,
+      heightDelta,
+      earthwork,
     });
   }
   return out;
@@ -407,12 +448,14 @@ export function bridgeDeckLevels(items, map) {
       const [x, y] = k.split(',').map(Number);
       const it = byKey.get(k);
       if (it.deckH !== undefined) level = Math.max(level, it.deckH);
-      if (!isWaterTile(map, x, y)) level = Math.max(level, map.tiles[y * map.width + x].height);
+      else if (!isWaterTile(map, x, y)) level = Math.max(level, map.tiles[y * map.width + x].height + (it.heightDelta || 0));
       else {
         // water deck: the heads are the land plan tiles next to it
         for (const [dx, dy] of dirs) {
           const n = byKey.get(key(x + dx, y + dy));
-          if (n && !bridge.has(key(n.x, n.y)) && !isWaterTile(map, n.x, n.y)) level = Math.max(level, map.tiles[n.y * map.width + n.x].height);
+          if (n && !bridge.has(key(n.x, n.y)) && !isWaterTile(map, n.x, n.y)) {
+            level = Math.max(level, map.tiles[n.y * map.width + n.x].height + (n.heightDelta || 0));
+          }
         }
       }
     }
@@ -513,16 +556,30 @@ function drawTunnelGhost(ctx, map, heights, tunnels, ok) {
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
-  // portal markers at the two ends: a post from the ground and a ring on top
-  for (const it of [order[0], order[order.length - 1]]) {
+  // Translucent isometric arch silhouettes at both tunnel portals
+  const first = order[0];
+  const last = order[order.length - 1];
+  const alongX = Math.abs(last.x - first.x) >= Math.abs(last.y - first.y);
+  const ends = first === last ? [first] : [first, last];
+  for (const it of ends) {
     const { sx, sy } = tileCentre(it.x, it.y, heights);
+    const aw = 8;
+    const ah = 10;
+    const dx = alongX ? aw * 0.85 : -aw * 0.85;
+    const dy = aw * 0.42;
     ctx.save();
-    ctx.globalAlpha = GHOST_ALPHA + 0.3;
-    ctx.strokeStyle = stroke; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 12); ctx.stroke();
-    ctx.beginPath(); ctx.arc(sx, sy - 13, 4, 0, Math.PI * 2);
-    ctx.fillStyle = ok ? PORTAL_FILL : 'rgba(248,113,113,0.85)'; ctx.fill();
-    ctx.strokeStyle = 'rgba(15,23,42,0.7)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.moveTo(sx - dx, sy - dy);
+    ctx.lineTo(sx - dx, sy - dy - ah * 0.55);
+    ctx.quadraticCurveTo(sx, sy - ah * 1.45, sx + dx, sy + dy - ah * 0.55);
+    ctx.lineTo(sx + dx, sy + dy);
+    ctx.closePath();
+    ctx.fillStyle = ok ? 'rgba(30, 27, 75, 0.55)' : 'rgba(127, 29, 29, 0.55)';
+    ctx.fill();
+    ctx.strokeStyle = ok ? PORTAL_FILL : 'rgba(248,113,113,0.9)';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
     ctx.restore();
   }
 }
@@ -536,7 +593,11 @@ function drawBadTiles(ctx, map, heights, pv, range) {
     if (b.x < 0 || b.y < 0 || b.x >= map.width || b.y >= map.height) continue;
     if (range && (b.x < range.x0 - 2 || b.x > range.x1 + 2 || b.y < range.y0 - 2 || b.y > range.y1 + 2)) continue;
     n++;
-    tileDiamond(ctx, map, b.x, b.y, BAD_FILL, BAD_STROKE, 0);
+    tileDiamond(ctx, map, b.x, b.y, BAD_FILL, BAD_STROKE, 1);
+    ctx.save();
+    ctx.lineWidth = 2;
+    tileDiamond(ctx, map, b.x, b.y, null, BAD_OUTLINE, 0);
+    ctx.restore();
     const { sx, sy } = tileCentre(b.x, b.y, heights);
     ctx.save();
     ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
@@ -593,15 +654,49 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
       drawn += seg.path.length;
     }
   }
+  // Pass 1: Earthworks cut/fill tints on ground tiles so roads, rails, and elevated bridge decks render cleanly above them.
+  for (const it of items) {
+    if (!visible(it) || it.op === 'remove') continue;
+    if (!it.earthwork && it.op !== 'level') continue;
+    let dh = it.heightDelta || 0;
+    if (dh === 0 && Number.isInteger(pv.levelH) && map && map.tiles) {
+      const cur = map.tiles[it.y * map.width + it.x];
+      if (cur && Number.isFinite(cur.height)) dh = pv.levelH - cur.height;
+    }
+    const fill = dh < 0 ? EARTHWORK_CUT_BG : (dh > 0 ? EARTHWORK_FILL_BG : LEVEL_FILL);
+    const stroke = dh < 0 ? EARTHWORK_CUT_STROKE : (dh > 0 ? EARTHWORK_FILL_STROKE : LEVEL_STROKE);
+    tileDiamond(ctx, map, it.x, it.y, fill, stroke, 1);
+    if (dh !== 0) {
+      const { sx, sy } = tileCentre(it.x, it.y, heights);
+      ctx.save();
+      ctx.beginPath();
+      if (dh > 0) {
+        // Crisp amber up micro-chevron (▲)
+        ctx.moveTo(sx, sy - 5);
+        ctx.lineTo(sx + 4.5, sy + 2.5);
+        ctx.lineTo(sx - 4.5, sy + 2.5);
+      } else {
+        // Crisp sky-blue down micro-chevron (▼)
+        ctx.moveTo(sx, sy + 5);
+        ctx.lineTo(sx + 4.5, sy - 2.5);
+        ctx.lineTo(sx - 4.5, sy - 2.5);
+      }
+      ctx.closePath();
+      ctx.fillStyle = dh > 0 ? '#f59e0b' : '#38bdf8';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.78)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  // Pass 2: Ground-level items (roads, rails, removals, upgrades, islands); defer bridges and tunnels to upper passes.
+  const bridges = [];
   for (const it of items) {
     if (!visible(it)) continue;
     drawn++;
     if (it.level === 'tunnel' && it.op !== 'remove') { tunnels.push(it); continue; }
-    if (isBridgeItem(it, map)) {
-      const h = deckLv.get(`${it.x},${it.y}`) ?? (it.deckH ?? map.tiles[it.y * map.width + it.x].height);
-      drawBridgeDeck(ctx, map, heights, it, h, pv, ok);
-      continue;
-    }
+    if (isBridgeItem(it, map)) { bridges.push(it); continue; }
     if (it.op === 'remove') {
       // removal: road art tinted red, anything else as a red tile
       ctx.save();
@@ -628,16 +723,24 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
     }
     if (it.island) tileDiamond(ctx, map, it.x, it.y, ISLAND_FILL, PLAN_STROKE, 1);
     else if (it.layer === 'rail') {
-      tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
+      if (!it.earthwork) tileDiamond(ctx, map, it.x, it.y, RAIL_FILL, PLAN_STROKE, 1);
       if (it.mask || it.rail) drawRailGhost(ctx, it, heights, ok);
     }
-    else if (it.op === 'level') tileDiamond(ctx, map, it.x, it.y, LEVEL_FILL, LEVEL_STROKE, 1);
+    else if (it.op === 'level' || it.earthwork) { /* earthwork cut/fill tint already rendered in Pass 1 */ }
     else if (!(it.layer === 'road' && it.mask)) tileDiamond(ctx, map, it.x, it.y, PLAN_FILL, PLAN_STROKE, 1);
     if (it.op === 'upgrade') {
       const { sx, sy } = tileCentre(it.x, it.y, heights);
       drawUpArrow(ctx, sx, sy);
     }
     if (!ok && it.op !== 'remove' && !ribbonTiles.has(`${it.x},${it.y}`)) tileDiamond(ctx, map, it.x, it.y, OVERLAY.invalid, null, 0);
+  }
+  // Pass 3: Elevated bridge decks in isometric painter's order (always cleanly above earthwork tints).
+  if (bridges.length) {
+    bridges.sort((a, b) => (a.x + a.y) - (b.x + b.y));
+    for (const it of bridges) {
+      const h = deckLv.get(`${it.x},${it.y}`) ?? (it.deckH ?? (map.tiles[it.y * map.width + it.x].height + (it.heightDelta || 0)));
+      drawBridgeDeck(ctx, map, heights, it, h, pv, ok);
+    }
   }
   drawTunnelGhost(ctx, map, heights, tunnels, ok);
   if (pv.rect) drawRectOutline(ctx, map, heights, pv.rect, range);
@@ -657,11 +760,21 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
  */
 export function drawPreviewGhost(ctx, map, heights, pv, range) {
   if (!pv) return false;
-  if (Array.isArray(pv.plan)) {
-    const drawn = drawPlanGhost(ctx, map, heights, pv, range);
+  const planArr = Array.isArray(pv.plan) ? pv.plan : (Array.isArray(pv.changes) ? pv.changes : null);
+  if (planArr) {
+    const planPv = planArr === pv.plan ? pv : { ...pv, plan: planArr };
+    const drawn = drawPlanGhost(ctx, map, heights, planPv, range);
     const bad = new Set(Array.isArray(pv.badTiles) ? pv.badTiles.map((b) => `${b && b.x},${b && b.y}`) : []);
     if (!drawn && pv.ok === false && Array.isArray(pv.tiles)) {
       // empty plan (a failed dry run): the cursor tiles in light red, the blocking tiles below in strong red
+      for (const t of pv.tiles) if (!bad.has(`${t.x},${t.y}`)) tileDiamond(ctx, map, t.x, t.y, OVERLAY.invalid, OVERLAY.invalidStroke, 1);
+    }
+    drawBadTiles(ctx, map, heights, pv, range);
+    return true;
+  }
+  if (pv.ok === false && Array.isArray(pv.badTiles) && pv.badTiles.length > 0) {
+    const bad = new Set(pv.badTiles.map((b) => `${b && b.x},${b && b.y}`));
+    if (Array.isArray(pv.tiles)) {
       for (const t of pv.tiles) if (!bad.has(`${t.x},${t.y}`)) tileDiamond(ctx, map, t.x, t.y, OVERLAY.invalid, OVERLAY.invalidStroke, 1);
     }
     drawBadTiles(ctx, map, heights, pv, range);

@@ -67,6 +67,17 @@ export const SUPPLY_ONLY_CARGOS = [
   { id: 'SWGE', name: 'Sewage', color: '#a16207', basePay: 0.3, days1: 6, days2: 30, unit: 'kl', supplyOnly: true },
   // R11 fuel: refined stock hauled to a fuel depot (exact map only, like water and sewage).
   { id: 'FUEL', name: 'Fuel', color: '#f59e0b', basePay: 0.8, days1: 8, days2: 40, unit: 'kl', supplyOnly: true },
+  // Wave 4 Track B: Secondary W&R:SR supply-chain cargos (classic CARGOS already has WOOD and OIL).
+  { id: 'GRVL', name: 'Gravel', color: '#78716c', basePay: 0.55, days1: 25, days2: 90, unit: 'tonnes', supplyOnly: true },
+  { id: 'BORD', name: 'Boards', color: '#b45309', basePay: 0.8, days1: 18, days2: 70, unit: 'tonnes', supplyOnly: true },
+  { id: 'BRCK', name: 'Bricks', color: '#b91c1c', basePay: 0.85, days1: 20, days2: 80, unit: 'tonnes', supplyOnly: true },
+  { id: 'CMNT', name: 'Cement', color: '#9ca3af', basePay: 0.9, days1: 14, days2: 60, unit: 'tonnes', supplyOnly: true },
+  { id: 'BITU', name: 'Bitumen', color: '#27272a', basePay: 0.85, days1: 20, days2: 75, unit: 'kl', supplyOnly: true },
+  { id: 'ASPH', name: 'Asphalt', color: '#3f3f46', basePay: 0.95, days1: 10, days2: 45, unit: 'tonnes', supplyOnly: true },
+  { id: 'CHEM', name: 'Chemicals', color: '#10b981', basePay: 1.25, days1: 10, days2: 45, unit: 'kl', supplyOnly: true },
+  { id: 'CLTH', name: 'Clothes', color: '#ec4899', basePay: 1.3, days1: 12, days2: 50, unit: 'crates', supplyOnly: true },
+  // Wave 13 Track 13A: Age VI robotics exact cargo
+  { id: 'ROBO', name: 'Robotics Units', color: '#06b6d4', basePay: 1.65, days1: 10, days2: 45, unit: 'units', supplyOnly: true },
 ];
 
 /**

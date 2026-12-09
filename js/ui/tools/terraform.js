@@ -8,6 +8,7 @@
 import { costText } from '../editorCost.js';
 import { rectTiles, brushRect } from './geometry.js';
 import { loadBrushSize, saveBrushSize, clampBrush, dragSteps, brushLabel } from './terraformPrefs.js';
+import { companyById } from '../../simulation/owner.js';
 
 const TERRA_MODES = ['raise', 'lower', 'level', 'hill', 'dig'];
 const MODE_LABEL = { raise: 'Raise', lower: 'Lower', level: 'Level', hill: 'Hill', dig: 'Dig' };
@@ -39,7 +40,12 @@ export function createTerraformTool(app) {
     if (!end) return;
     const op = mode;
     const sp = spec(op, end);
-    const key = op + ',' + size + ',' + (start ? start.x + ',' + start.y : '-') + ',' + end.x + ',' + end.y;
+    const st = app.game && app.game.state;
+    const comp = st ? (companyById(st, null) || st.company) : null;
+    const f = st && st.economy && Array.isArray(st.economy.factors) ? st.economy.factors[0] : 1;
+    const pct = st && st.settings && st.settings.constructionCostPercent !== undefined ? st.settings.constructionCostPercent : 100;
+    const econ = `${st && st.editor ? 1 : 0},${comp ? Math.floor(comp.money) : 0},${f},${pct}`;
+    const key = op + ',' + size + ',' + (start ? start.x + ',' + start.y : '-') + ',' + end.x + ',' + end.y + ',' + econ;
     if (key !== lastKey) {
       lastKey = key;
       const est = app.game.estimateTerraform(op, sp.rect, sp.opts);
@@ -59,7 +65,7 @@ export function createTerraformTool(app) {
     app.renderer.overlay.preview = { tiles, ok: last.ok, label: last.label };
   };
 
-  const finish = () => { start = null; lastKey = ''; applied = 0; app.renderer.overlay.preview = null; };
+  const finish = () => { start = null; pressY = 0; lastKey = ''; last = { ok: false, label: '' }; applied = 0; if (app.renderer?.overlay) app.renderer.overlay.preview = null; };
 
   return {
     id: 'terraform',
@@ -129,5 +135,6 @@ export function createTerraformTool(app) {
       app.ui?.updateHint?.();
     },
     cancel() { finish(); },
+    leave() { finish(); },
   };
 }

@@ -24,7 +24,7 @@ export function openSignPrompt(app, target) {
       const trimmed = text.trim();
       if (!existing && !trimmed) return { ok: true };
       const r = existing ? g.editSign(existing.id, text) : g.placeSign(target.x, target.y, text);
-      if (r && r.ok) app.wm.updateAll();
+      if (app.exec(r, { x: target.x, y: target.y, sound: 'click', quiet: true })) app.wm.updateAll();
       return r;
     },
   });

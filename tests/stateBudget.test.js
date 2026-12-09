@@ -261,14 +261,19 @@ describe('state budget: loans', () => {
 
   test('repaying hard debt clears the over-limit flag', () => {
     const state = makeState({ customs: { hardCurrency: 0 } });
-    borrow(state, HARD_CURRENCY_DEBT_LIMIT + 10000, 'hard');
-    budgetMonth(state);
+    borrow(state, HARD_CURRENCY_DEBT_LIMIT, 'hard');
+    // Simulate capitalized interest pushing hardDebt over HARD_CURRENCY_DEBT_LIMIT (Wave 19 caps direct borrow())
+    state.stateBudget.hardDebt = HARD_CURRENCY_DEBT_LIMIT + 10000;
+    state.customs.hardCurrency = HARD_CURRENCY_DEBT_LIMIT + 10000;
+    const rec = budgetMonth(state);
+    const hardInterest = Math.round(monthlyLoanInterest(state, HARD_CURRENCY_DEBT_LIMIT + 10000));
+    expect(rec.hard.interest).toBe(hardInterest);
     expect(state.stateBudget.hardBankrupt).toBe(true);
     expect(budgetHappinessDelta(state)).toBe(-BANKRUPT_HAPPINESS_PENALTY);
     const r = repayBudgetLoan(state, 20000, 'hard');
     expect(r.ok).toBe(true);
     expect(state.stateBudget.hardDebt).toBe(HARD_CURRENCY_DEBT_LIMIT - 10000);
-    expect(state.customs.hardCurrency).toBe(HARD_CURRENCY_DEBT_LIMIT + 10000 - 20000); // paid from the purse
+    expect(state.customs.hardCurrency).toBe(HARD_CURRENCY_DEBT_LIMIT + 10000 - hardInterest - 20000); // Wave 23: hard-debt interest applies whenever stateBudget is enabled
     expect(state.stateBudget.hardBankrupt).toBe(false);
     expect(budgetHappinessDelta(state)).toBe(0);
   });
@@ -432,5 +437,28 @@ describe('state budget: lead wiring (happiness hook, monthly pass)', () => {
     expect(sb.history.length).toBeLessThanOrEqual(3);
     const keys = sb.history.map((h) => h.year * 12 + h.month);
     expect(new Set(keys).size).toBe(keys.length); // never two records for one month
+  });
+
+  test('Game.step accumulates supplyChain.dailyRevenue exactly once per supply cycle (no 24x inflation)', async () => {
+    const { SUPPLY_CYCLE_TICKS } = await import('../js/simulation/supplyChain.js');
+    const g = Game.create({
+      seed: 11,
+      width: 48,
+      height: 48,
+      settings: { stateBudget: true, customs: false, physicalResources: false, workforce: false },
+    });
+    // Minimal vertical food -> consumer_goods chain: logistics_hub exports 580 per supply cycle.
+    g.state.cityBuildings = [
+      { id: 1, buildingId: 'grain_farm', stage: 3 },
+      { id: 2, buildingId: 'food_plant', stage: 3 },
+      { id: 3, buildingId: 'logistics_hub', stage: 3 },
+    ];
+    const cycles = 2;
+    for (let i = 0; i < SUPPLY_CYCLE_TICKS * cycles; i++) {
+      g.step();
+    }
+    expect(g.state.supplyChain.dailyRevenue).toBe(580);
+    expect(g.state.stateBudget.tradeAccum).toBe(580 * cycles);
+    expect(g.state.company.ledger.current.byType.commerce).toBe(580 * cycles);
   });
 });

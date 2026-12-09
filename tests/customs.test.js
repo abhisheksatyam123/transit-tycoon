@@ -19,13 +19,25 @@ import {
   CUSTOMS_BRIDGE_RADIUS,
   CUSTOMS_IMPORT_MARKUP,
 } from '../js/config/customsBuildings.js';
+import { setSetting as _setSetting, REPUBLIC_MODE_SETTINGS } from '../js/simulation/settings.js';
+import { unload, loadCargo } from '../js/simulation/orders.js';
 import {
   customsEnabled,
+  physicalCustomsOnly,
+  BORDER_CUSTOMS_MARGIN,
+  CUSTOMS_BAY_CYCLE_TICKS,
+  CUSTOMS_BAY_CAPACITY,
   EXPORT_PRICE_TABLE,
   IMPORT_PRICE_TABLE,
   PRICE_DRIFT_MIN,
   PRICE_DRIFT_MAX,
   EXPORT_LOCAL_SHARE,
+  isBorderTile,
+  ensureBorderCustomsHouse,
+  cargoToCustomsResource,
+  customsBayCapacity,
+  customsBayRemaining,
+  consumeCustomsBay,
   computeCustomsPrices,
   refreshCustomsPrices,
   customsHouseNear,
@@ -34,6 +46,8 @@ import {
   settleExport,
   settleBuildingExport,
   settleImport,
+  settleVehicleImport,
+  settleVehicleExport,
   tickCustoms,
   customsStatus,
   ensureCustoms,
@@ -75,7 +89,7 @@ function exportFixture(customs, withCustomsHouse) {
 
 describe('customs config catalogue', () => {
   test('exports one customs house spec, its lookup map and the geometry constants', () => {
-    expect(CUSTOMS_RADIUS).toBe(8);
+    expect(CUSTOMS_RADIUS).toBe(4);
     expect(CUSTOMS_BRIDGE_RADIUS).toBe(6);
     expect(CUSTOMS_BUILDINGS.length).toBe(1);
     const spec = CUSTOMS_BUILDING_BY_ID[CUSTOMS_HOUSE_ID];
@@ -183,9 +197,9 @@ describe('customs geometry', () => {
   test('isCustomsStation covers a station tile within CUSTOMS_RADIUS', () => {
     const s = makeState();
     addHouse(s, 1, 10, 8);
-    const st = addStation(s, 1, [{ x: 10, y: 15, kind: 'rail' }]); // d = 7
+    const st = addStation(s, 1, [{ x: 10, y: 12, kind: 'rail' }]); // d = 4
     expect(isCustomsStation(s, st)).toBe(true);
-    expect(isCustomsStation(s, st, 6)).toBe(false);
+    expect(isCustomsStation(s, st, 3)).toBe(false);
     const far = addStation(s, 2, [{ x: 30, y: 30, kind: 'truck' }]);
     expect(isCustomsStation(s, far)).toBe(false);
   });
@@ -383,5 +397,320 @@ describe('customs save/load', () => {
     const back = parseState(serializeState(game.state));
     expect(back.customs).toEqual(before);
     expect(SUPPLY_RESOURCE_BY_ID.steel.name).toBe('Steel');
+  });
+});
+
+describe('Stage 2 — map-border customs placement & starter helper', () => {
+  test('isBorderTile identifies tiles within margin of any map edge', () => {
+    const map = { width: 32, height: 24 };
+    expect(isBorderTile(map, 0, 10)).toBe(true);
+    expect(isBorderTile(map, 2, 10)).toBe(true);
+    expect(isBorderTile(map, 3, 10)).toBe(false);
+    expect(isBorderTile(map, 28, 10)).toBe(false);
+    expect(isBorderTile(map, 29, 10)).toBe(true);
+    expect(isBorderTile(map, 15, 0)).toBe(true);
+    expect(isBorderTile(map, 15, 2)).toBe(true);
+    expect(isBorderTile(map, 15, 3)).toBe(false);
+    expect(isBorderTile(map, 15, 21)).toBe(true);
+    expect(isBorderTile(map, 15, 20)).toBe(false);
+    expect(isBorderTile(map, -1, 0)).toBe(false);
+    expect(isBorderTile(map, 32, 0)).toBe(false);
+    expect(isBorderTile(map, 4, 10, 5)).toBe(true);
+    expect(isBorderTile(map, 5, 10, 5)).toBe(false);
+  });
+
+  test('ensureBorderCustomsHouse places a completed border customs_house and is idempotent', () => {
+    const g = flatGame(31);
+    const house = ensureBorderCustomsHouse(g.state);
+    expect(house).toBeTruthy();
+    expect(house.buildingId).toBe(CUSTOMS_HOUSE_ID);
+    expect(house.stage).toBe(3);
+    expect(house.isBorder).toBe(true);
+    expect(isBorderTile(g.state.map, house.originX, house.originY, BORDER_CUSTOMS_MARGIN)).toBe(true);
+    expect(house.tiles.length).toBe(6); // 3x2 footprint
+    for (const t of house.tiles) {
+      const tile = g.state.map.tiles[t.y * g.state.map.width + t.x];
+      expect(tile.building.buildingId).toBe(CUSTOMS_HOUSE_ID);
+      expect(tile.building.id).toBe(house.id);
+    }
+    // Calling again returns the existing border customs house without duplicating.
+    const again = ensureBorderCustomsHouse(g.state);
+    expect(again).toBe(house);
+    const houses = g.state.cityBuildings.filter((b) => b.buildingId === CUSTOMS_HOUSE_ID);
+    expect(houses.length).toBe(1);
+  });
+});
+
+describe('Stage 2 — physical bay throughput & Republic Mode export gate', () => {
+  test('consumeCustomsBay enforces per-cycle bay capacity and resets on the next cycle', () => {
+    const s = makeState({ tick: 0 });
+    const st = addStation(s, 10, [{ x: 2, y: 10, kind: 'rail' }]);
+    addHouse(s, 1, 1, 10);
+    expect(customsBayCapacity(s, st)).toBe(CUSTOMS_BAY_CAPACITY);
+    expect(customsBayRemaining(s, st)).toBe(CUSTOMS_BAY_CAPACITY);
+
+    const r1 = consumeCustomsBay(s, 45, st);
+    expect(r1.granted).toBe(45);
+    expect(r1.remaining).toBe(CUSTOMS_BAY_CAPACITY - 45);
+    expect(r1.throttled).toBe(0);
+
+    const r2 = consumeCustomsBay(s, 30, st);
+    expect(r2.granted).toBe(CUSTOMS_BAY_CAPACITY - 45);
+    expect(r2.remaining).toBe(0);
+    expect(r2.throttled).toBe(30 - (CUSTOMS_BAY_CAPACITY - 45));
+    expect(s.customs.customsQueue.throttledUnits).toBe(r2.throttled);
+
+    // Advance to the next bay cycle -> capacity resets.
+    s.tick += CUSTOMS_BAY_CYCLE_TICKS;
+    expect(customsBayRemaining(s, st)).toBe(CUSTOMS_BAY_CAPACITY);
+    const r3 = consumeCustomsBay(s, 20, st);
+    expect(r3.granted).toBe(20);
+    expect(r3.throttled).toBe(0);
+  });
+
+  test('Republic Mode blocks phantom settleBuildingExport cash payouts in tickSupplyChain', () => {
+    const s = exportFixture(true, true);
+    s.settings.republicMode = true;
+    expect(physicalCustomsOnly(s)).toBe(true);
+    const res = tickSupplyChain(s);
+    expect(res.ran).toBe(true);
+    expect(res.dailyRevenue).toBe(0);
+    expect(s.company.money).toBe(0);
+    expect(s.customs).toBeUndefined();
+
+    const direct = settleBuildingExport(s, s.cityBuildings[0], 'vehicles', 2);
+    expect(direct.ok).toBe(false);
+    expect(direct.reason).toBe('physical transport required');
+    expect(s.company.money).toBe(0);
+  });
+});
+
+describe('Stage 2 — physical vehicle import & export at Customs stations', () => {
+  function makeRepublicCustomsFixture(opts = {}) {
+    const g = flatGame(41);
+    for (const [k, val] of Object.entries(REPUBLIC_MODE_SETTINGS)) setSetting(g.state, k, val);
+    if (opts.classic) setSetting(g.state, 'republicMode', false);
+    g.state.company.money = opts.money ?? 50000;
+    const house = ensureBorderCustomsHouse(g.state, opts.bloc ? { bloc: opts.bloc } : null);
+    const stX = Math.min(g.state.map.width - 1, house.originX + 3);
+    const stY = house.originY;
+    const st = {
+      id: 901,
+      name: 'Border Customs Terminal',
+      x: stX,
+      y: stY,
+      kinds: { rail: true, truck: true, bus: false },
+      tiles: [{ x: stX, y: stY, kind: 'rail' }],
+      cargo: {},
+      accepts: {},
+      rating: {},
+      lastPickup: {},
+      arrived: {},
+    };
+    g.state.stations.push(st);
+    const v = {
+      id: 501,
+      kind: 'train',
+      modelId: 'eng_puffer',
+      cargoId: opts.cargoId || 'STEL',
+      capacity: opts.capacity ?? 20,
+      load: {
+        amount: opts.amount ?? 0,
+        sourceX: opts.sourceX ?? 20,
+        sourceY: opts.sourceY ?? 20,
+        sinceTick: 0,
+        fromStationId: opts.fromStationId ?? null,
+      },
+      orders: [{ stationId: st.id, full: false }],
+      orderIndex: 0,
+      profitThisYear: 0,
+      age: 0,
+    };
+    const events = [];
+    const ctx = { state: g.state, emit(ev, payload) { events.push({ ev, payload }); } };
+    return { g, house, st, v, ctx, events };
+  }
+
+  test('Republic Mode vehicle loading at Customs deducts currency and loads physical cargo', () => {
+    const { g, st, v, ctx } = makeRepublicCustomsFixture({ cargoId: 'STEL', capacity: 20, money: 50000, bloc: 'east' });
+    expect(isCustomsStation(g.state, st)).toBe(true);
+    const moneyBefore = g.state.company.money;
+    const prices = refreshCustomsPrices(g.state);
+    const expectedCost = Math.round(prices.import.steel * 20 * CUSTOMS_IMPORT_MARKUP);
+
+    const loaded = loadCargo(ctx, v, st);
+    expect(loaded).toBe(20);
+    expect(v.load.amount).toBe(20);
+    expect(v.load.fromStationId).toBe(st.id);
+    expect(g.state.company.money).toBe(moneyBefore - expectedCost);
+    expect(g.state.customs.imports.steel).toBe(20);
+    expect(g.state.customs.monthImports.steel).toBe(20);
+    expect(g.state.customs.customsQueue.usedUnits).toBe(20);
+  });
+
+  test('Republic Mode vehicle import respects funds and bay capacity bottlenecks', () => {
+    const { g, st, v, ctx } = makeRepublicCustomsFixture({ cargoId: 'STEL', capacity: 80, money: 100000, bloc: 'east' });
+    // Bay capacity is 60 units/cycle -> 80-capacity train can only load 60 in cycle 0.
+    const first = loadCargo(ctx, v, st);
+    expect(first).toBe(CUSTOMS_BAY_CAPACITY);
+    expect(v.load.amount).toBe(CUSTOMS_BAY_CAPACITY);
+    expect(customsBayRemaining(g.state, st)).toBe(0);
+
+    // Same cycle: 0 more units can load.
+    expect(loadCargo(ctx, v, st)).toBe(0);
+
+    // Next bay cycle: remaining 20 units load.
+    g.state.tick += CUSTOMS_BAY_CYCLE_TICKS;
+    const second = loadCargo(ctx, v, st);
+    expect(second).toBe(20);
+    expect(v.load.amount).toBe(80);
+
+    // With insufficient funds, nothing is loaded and no cash is spent.
+    const broke = makeRepublicCustomsFixture({ cargoId: 'STEL', capacity: 20, money: 1, bloc: 'east' });
+    expect(loadCargo(broke.ctx, broke.v, broke.st)).toBe(0);
+    expect(broke.v.load.amount).toBe(0);
+    expect(broke.g.state.company.money).toBe(1);
+  });
+
+  test('Republic Mode vehicle unloading freight at Customs sells via settleExport and credits local + hard currency', () => {
+    const { g, st, v, ctx, events } = makeRepublicCustomsFixture({
+      cargoId: 'COAL',
+      capacity: 40,
+      amount: 25,
+      fromStationId: 12,
+      money: 1000,
+    });
+    const prices = refreshCustomsPrices(g.state);
+    const total = prices.export.coal * 25;
+    const expectedLocal = Math.round(total * EXPORT_LOCAL_SHARE);
+    const expectedHard = total - expectedLocal;
+
+    const pay = unload(ctx, v, st);
+    expect(pay).toBe(total);
+    expect(v.load.amount).toBe(0);
+    expect(g.state.company.money).toBe(1000 + expectedLocal);
+    expect(g.state.customs.hardCurrency).toBe(expectedHard);
+    expect(g.state.customs.exports.coal).toBe(25);
+    expect(g.state.customs.monthExports.coal).toBe(25);
+    expect(v.profitThisYear).toBe(total);
+    expect(events.some((e) => e.ev === 'income' && e.payload.amount === total && e.payload.units === 25)).toBe(true);
+  });
+
+  test('Republic Mode vehicle export respects bay bottleneck and never re-exports freshly imported cargo', () => {
+    const { g, st, v, ctx } = makeRepublicCustomsFixture({
+      cargoId: 'STEL',
+      capacity: 100,
+      amount: 80,
+      fromStationId: 12,
+      money: 0,
+    });
+    // Only 60 units fit in the first bay cycle; 20 stay aboard until the next cycle.
+    const pay1 = unload(ctx, v, st);
+    expect(pay1).toBeGreaterThan(0);
+    expect(v.load.amount).toBe(20);
+    expect(g.state.customs.exports.steel).toBe(60);
+
+    // Same cycle: bay is full, remaining 20 stay aboard.
+    expect(unload(ctx, v, st)).toBe(0);
+    expect(v.load.amount).toBe(20);
+
+    // Next cycle: remaining 20 export.
+    g.state.tick += CUSTOMS_BAY_CYCLE_TICKS;
+    const pay2 = unload(ctx, v, st);
+    expect(pay2).toBeGreaterThan(0);
+    expect(v.load.amount).toBe(0);
+    expect(g.state.customs.exports.steel).toBe(80);
+
+    // Cargo loaded AT the Customs station cannot be immediately unloaded back to it.
+    g.state.tick += CUSTOMS_BAY_CYCLE_TICKS;
+    g.state.company.money = 50000;
+    g.state.customs.hardCurrency = 50000;
+    delete v._customsExportedCargo;
+    expect(loadCargo(ctx, v, st)).toBe(60);
+    expect(v.load.fromStationId).toBe(st.id);
+    expect(unload(ctx, v, st)).toBe(0);
+    expect(v.load.amount).toBe(60);
+  });
+
+  test('Classic Mode (republicMode=false) does not perform border auto-import on empty station', () => {
+    const { g, st, v, ctx } = makeRepublicCustomsFixture({ classic: true, cargoId: 'STEL', capacity: 20, money: 50000 });
+    const moneyBefore = g.state.company.money;
+    expect(loadCargo(ctx, v, st)).toBe(0);
+    expect(v.load.amount).toBe(0);
+    expect(g.state.company.money).toBe(moneyBefore);
+  });
+
+  test('cargoToCustomsResource maps exact and classic cargo ids and rejects unmapped/PASS', () => {
+    expect(cargoToCustomsResource('STEL')).toBe('steel');
+    expect(cargoToCustomsResource('COAL')).toBe('coal');
+    expect(cargoToCustomsResource('BMAT')).toBe('concrete');
+    expect(cargoToCustomsResource('VEHI')).toBe('vehicles');
+    expect(cargoToCustomsResource('steel')).toBe('steel');
+    expect(cargoToCustomsResource('PASS')).toBeNull();
+    expect(cargoToCustomsResource('UNKNOWN')).toBeNull();
+    expect(settleVehicleImport(null, 'STEL', 10).ok).toBe(false);
+    expect(settleVehicleExport(null, 'STEL', 10).ok).toBe(false);
+  });
+
+  test('Republic Mode customs export does NOT double-count cargo into nearby domestic warehouses or industries', () => {
+    const { g, st, v, ctx } = makeRepublicCustomsFixture({
+      cargoId: 'STEL',
+      capacity: 40,
+      amount: 20,
+      fromStationId: 12,
+      money: 0,
+    });
+    setSetting(g.state, 'distributionOffices', true);
+    // Place a warehouse right next to the customs station
+    g.state.cityBuildings.push({
+      id: 888,
+      buildingId: 'warehouse',
+      originX: st.x + 1,
+      originY: st.y,
+      stage: 3,
+      storage: {},
+    });
+    const pay = unload(ctx, v, st);
+    expect(pay).toBeGreaterThan(0);
+    expect(g.state.customs.exports.steel).toBe(20);
+    // Warehouse must NOT receive exported steel
+    const wh = g.state.cityBuildings.find((b) => b.id === 888);
+    expect(wh.storage.steel || 0).toBe(0);
+  });
+
+  test('creditDelivery still calls onStationSupplyDelivery even when an OpenTTD industry also matches the cargo', () => {
+    const g = flatGame(19);
+    setSetting(g.state, 'physicalResources', true);
+    setSetting(g.state, 'distributionOffices', true);
+    setSetting(g.state, 'republicMode', true);
+    const st = {
+      id: 50,
+      x: 20,
+      y: 20,
+      tiles: [{ x: 20, y: 20, kind: 'rail' }],
+      cargo: {},
+      accepts: { COAL: true },
+    };
+    g.state.stations.push(st);
+    // OpenTTD power plant industry in catchment accepting COAL
+    g.state.industries.push({ id: 901, typeId: 'power_station', name: 'Test Power Plant', x: 21, y: 20, delivered: {}, deliveredThisMonth: {} });
+    g.tile(21, 20).building = { type: 'industry', industryId: 901 };
+    // Domestic aggregate storage city building also in catchment (coal is aggregate class)
+    const wh = { id: 902, buildingId: 'aggregate_yard', originX: 20, originY: 21, stage: 3, storage: {} };
+    g.state.cityBuildings = [wh];
+
+    const v = {
+      id: 501,
+      modelId: 'eng_puffer',
+      kind: 'train',
+      cargoId: 'COAL',
+      capacity: 40,
+      load: { amount: 15, fromStationId: 12, sourceX: 5, sourceY: 5, sinceTick: 0 },
+      profitThisYear: 0,
+      orders: [],
+    };
+    const ctx = { state: g.state, emit() {} };
+    unload(ctx, v, st);
+    expect(wh.storage.coal).toBe(15);
   });
 });

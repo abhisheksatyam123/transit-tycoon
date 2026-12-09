@@ -11,6 +11,7 @@ import {
 import {
   SUPPLY_CYCLE_TICKS,
   MAX_STOCKPILE,
+  STORAGE_CAP,
   ensureSupplyChain,
   tickSupplyChain,
   consumeBuildingMaterials,
@@ -249,5 +250,125 @@ describe('shortage detection, tech multipliers, materials bonus, and determinism
     const a = runSim();
     const b = runSim();
     expect(a).toEqual(b);
+  });
+});
+
+describe('Stage 1A: proportional input consumption and output-storage backpressure', () => {
+  test('scales input consumption strictly proportionally to staffing ratio (no wasted inputs)', () => {
+    const mill = { id: 1, buildingId: 'steel_mill', stage: 3, storage: { iron_ore: 10, coal: 10 } };
+    const state = {
+      tick: SUPPLY_CYCLE_TICKS,
+      settings: { workforce: true, physicalResources: true },
+      workforce: { byBuilding: { 1: { jobs: 100, staffed: 25 } } }, // 25% staffed -> ratio = 0.25
+      company: { money: 10000 },
+      cityBuildings: [mill],
+    };
+
+    const res = tickSupplyChain(state);
+    expect(res.ran).toBe(true);
+    expect(res.shortages).toEqual([]);
+    // steel_mill recipe: 4 iron_ore + 2 coal -> 4 steel; at 25% staffing: 1 iron_ore + 0.5 coal -> 1 steel
+    expect(res.consumed.iron_ore).toBe(1);
+    expect(res.consumed.coal).toBe(0.5);
+    expect(res.produced.steel).toBe(1);
+    expect(mill.storage.iron_ore).toBe(9);
+    expect(mill.storage.coal).toBe(9.5);
+    expect(mill.storage.steel).toBe(1);
+  });
+
+  test('executes proportionally when partially input-constrained without wasting surplus inputs', () => {
+    const mill = { id: 1, buildingId: 'steel_mill', stage: 3, storage: { iron_ore: 2, coal: 2 } };
+    const state = {
+      tick: SUPPLY_CYCLE_TICKS,
+      settings: { physicalResources: true },
+      company: { money: 10000 },
+      cityBuildings: [mill],
+    };
+
+    const res = tickSupplyChain(state);
+    expect(res.ran).toBe(true);
+    expect(res.shortages).toEqual([]);
+    // 2/4 = 0.5 iron_ore ratio -> consumes 2 iron_ore and 1 coal (leaves 1 coal untouched), produces 2 steel
+    expect(res.consumed.iron_ore).toBe(2);
+    expect(res.consumed.coal).toBe(1);
+    expect(res.produced.steel).toBe(2);
+    expect(mill.storage.iron_ore).toBe(0);
+    expect(mill.storage.coal).toBe(1);
+    expect(mill.storage.steel).toBe(2);
+  });
+
+  test('enforces output-storage backpressure: clamps partial headroom proportionally and pauses when full', () => {
+    const mill = {
+      id: 1,
+      buildingId: 'steel_mill',
+      stage: 3,
+      storage: { iron_ore: 10, coal: 10, steel: STORAGE_CAP - 2 },
+    };
+    const state = {
+      tick: SUPPLY_CYCLE_TICKS,
+      settings: { physicalResources: true },
+      company: { money: 10000 },
+      cityBuildings: [mill],
+    };
+
+    // Cycle 1: headroom = 2 vs plannedOutput = 4 -> ratio clamped to 0.5 (2 iron_ore, 1 coal -> 2 steel)
+    const r1 = tickSupplyChain(state);
+    expect(r1.ran).toBe(true);
+    expect(r1.shortages).toEqual([]);
+    expect(r1.consumed.iron_ore).toBe(2);
+    expect(r1.consumed.coal).toBe(1);
+    expect(r1.produced.steel).toBe(2);
+    expect(mill.storage.iron_ore).toBe(8);
+    expect(mill.storage.coal).toBe(9);
+    expect(mill.storage.steel).toBe(STORAGE_CAP);
+    expect(mill.bottleneck).toBeUndefined();
+
+    // Cycle 2: output storage is full -> pauses with zero inputs consumed and records 'storage_full'
+    state.tick = SUPPLY_CYCLE_TICKS * 2;
+    const r2 = tickSupplyChain(state);
+    expect(r2.ran).toBe(true);
+    expect(r2.produced.steel).toBeUndefined();
+    expect(r2.consumed).toEqual({});
+    expect(mill.storage.iron_ore).toBe(8);
+    expect(mill.storage.coal).toBe(9);
+    expect(mill.storage.steel).toBe(STORAGE_CAP);
+    expect(mill.bottleneck).toBe('storage_full');
+    expect(r2.shortages.length).toBe(1);
+    expect(r2.shortages[0].reason).toBe('storage full');
+    expect(r2.shortages[0].bottleneck).toBe('storage_full');
+
+    // Cycle 3: once output space is freed, production resumes and clears bottleneck
+    mill.storage.steel = 0;
+    state.tick = SUPPLY_CYCLE_TICKS * 3;
+    const r3 = tickSupplyChain(state);
+    expect(r3.produced.steel).toBe(4);
+    expect(r3.consumed.iron_ore).toBe(4);
+    expect(r3.consumed.coal).toBe(2);
+    expect(mill.bottleneck).toBeUndefined();
+  });
+
+  test('enforces backpressure clamping and pause against global MAX_STOCKPILE when physicalResources is off', () => {
+    const mill = makeBuilding(1, 'steel_mill', 3);
+    const state = makeState([mill], SUPPLY_CYCLE_TICKS);
+    const sc = ensureSupplyChain(state);
+    sc.stockpile.iron_ore = 10;
+    sc.stockpile.coal = 10;
+    sc.stockpile.steel = MAX_STOCKPILE - 2;
+
+    const r1 = tickSupplyChain(state);
+    expect(r1.consumed.iron_ore).toBe(2);
+    expect(r1.consumed.coal).toBe(1);
+    expect(r1.produced.steel).toBe(2);
+    expect(sc.stockpile.steel).toBe(MAX_STOCKPILE);
+    expect(sc.stockpile.iron_ore).toBe(8);
+    expect(sc.stockpile.coal).toBe(9);
+
+    state.tick = SUPPLY_CYCLE_TICKS * 2;
+    const r2 = tickSupplyChain(state);
+    expect(r2.produced.steel).toBeUndefined();
+    expect(r2.consumed).toEqual({});
+    expect(sc.stockpile.iron_ore).toBe(8);
+    expect(sc.stockpile.coal).toBe(9);
+    expect(mill.bottleneck).toBe('storage_full');
   });
 });

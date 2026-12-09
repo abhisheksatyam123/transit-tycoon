@@ -26,6 +26,7 @@ export const RESERVED_KEYS = ['escape', 'arrowup', 'arrowdown', 'arrowleft', 'ar
  */
 export const RESERVED_COMBOS = Object.freeze([
   ...TRANSPARENCY_OPTIONS.flatMap((_, i) => [`ctrl+${i + 1}`, `ctrl+shift+${i + 1}`]),
+  'alt+1', 'alt+2', 'alt+3', 'alt+4', 'alt+5', 'alt+6',
   'ctrl+alt+c',
 ]);
 
@@ -64,6 +65,10 @@ export const HOTKEY_ACTIONS = [
   { id: 'win:signs', label: 'Signs', group: 'Windows', key: '/' },
   { id: 'win:goals', label: 'Goals', group: 'Windows', key: 'o' },
   { id: 'win:contracts', label: 'Contracts', group: 'Windows', key: "'" },
+  { id: 'win:trade', label: 'Customs & Trade', group: 'Windows', key: 'x' },
+  { id: 'win:budget', label: 'State Budget', group: 'Windows', key: '$' },
+  { id: 'win:supplyChain', label: 'Supply & Tech', group: 'Windows', key: '#' },
+  { id: 'win:simWorkers', label: 'Workers', group: 'Windows', key: '%' },
   { id: 'win:construction', label: 'Construction Manager', group: 'Windows', key: '`' },
   { id: 'win:load', label: 'Load game', group: 'Windows', key: 'l' },
   { id: 'win:help', label: 'Help', group: 'Windows', key: 'h' },
@@ -90,6 +95,8 @@ export const HOTKEY_ACTIONS = [
   { id: 'tool:airport', label: 'Airport', group: 'Build tools', key: '0' },
   { id: 'tool:terraform', label: 'Terraform', group: 'Build tools', key: 'z' },
   { id: 'tool:plant', label: 'Plant trees', group: 'Build tools', key: 'y' },
+  { id: 'tool:utility_link', label: 'Utility Corridor', group: 'Build tools', key: '&' },
+  { id: 'tool:conduit', label: 'Factory Conduit', group: 'Build tools', key: '^' },
 ];
 
 /** Fixed keys: shown in the list, not rebindable (the tool or the camera owns them). */
@@ -101,9 +108,11 @@ export const READ_ONLY_HOTKEYS = [
   { label: 'Smooth roads and rails on/off', group: 'View', keys: 'R (when no tool uses R)' },
   { label: 'Rotate station / depot', group: 'Build tools', keys: 'R' },
   { label: 'Station length', group: 'Build tools', keys: '[ and ]' },
-  { label: 'Station: cycle style', group: 'Build tools', keys: 'S' },
-  { label: 'Signal: cycle type', group: 'Build tools', keys: 'S' },
+  { label: 'Station: cycle style', group: 'Build tools', keys: 'Shift+S / Tab' },
+  { label: 'Signal: cycle type', group: 'Build tools', keys: 'Shift+S / Tab / [ ]' },
   { label: 'Electrify: toggle', group: 'Build tools', keys: 'X' },
+  { label: 'Utility Corridor / Factory Conduit: cycle type', group: 'Build tools', keys: 'Tab / [ ] / X' },
+  { label: 'Utility Corridor / Factory Conduit: toggle remove mode', group: 'Build tools', keys: 'R' },
   { label: 'Terraform: cycle mode', group: 'Build tools', keys: 'C' },
   { label: 'Objects: cycle', group: 'Build tools', keys: 'J' },
   { label: 'Line drag: cycle shape', group: 'Build tools', keys: 'C' },
@@ -113,6 +122,12 @@ export const READ_ONLY_HOTKEYS = [
   { label: 'Road: one-way direction (along / against the drag)', group: 'Build tools', keys: 'V (Road tool)' },
   { label: 'Road: single piece orientation; trumpet stem', group: 'Build tools', keys: 'R (Road or Trumpet tool)' },
   { label: 'Undo last build (standard alias)', group: 'Build', keys: 'Ctrl+Z / Cmd+Z (unless rebound to another action)' },
+  { label: 'Power Grid lens on/off', group: 'View', keys: 'Alt+1' },
+  { label: 'Water & Sewage lens on/off', group: 'View', keys: 'Alt+2' },
+  { label: 'Storage Backpressure lens on/off', group: 'View', keys: 'Alt+3' },
+  { label: 'Workforce / Staffing lens on/off', group: 'View', keys: 'Alt+4' },
+  { label: 'Resource Deposits lens on/off', group: 'View', keys: 'Alt+5' },
+  { label: 'District Heating lens on/off', group: 'View', keys: 'Alt+6' },
   // Fixed global keys (OpenTTD main_gui/toolbar_gui); listed from the same table input.js dispatches.
   ...FIXED_SHORTCUTS.map((s) => ({
     label: s.label,
@@ -284,7 +299,7 @@ export function bindProblem(key) {
   if (isKeyCombo(key)) {
     // OpenTTD has no modifier bindings either, but TT's fixed toggles use Ctrl+digit; refuse only the
     // combinations the game or the browser already owns so an accepted binding always fires.
-    if (RESERVED_COMBOS.includes(key)) return `"${keyLabel(key)}" is used by the game (transparency / cheats).`;
+    if (RESERVED_COMBOS.includes(key)) return `"${keyLabel(key)}" is used by the game (transparency / lenses / cheats).`;
     if (BROWSER_RESERVED_COMBOS.includes(key)) return `"${keyLabel(key)}" is reserved by the browser.`;
     return null;
   }

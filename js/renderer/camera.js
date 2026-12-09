@@ -139,7 +139,7 @@ export class Camera {
    */
   visibleTileRange() {
     const r = this.worldRect(TILE_H * 2);
-    const yBottom = r.y1 + 7 * HEIGHT_STEP;
+    const yBottom = r.y1 + Math.max(340, 7 * HEIGHT_STEP);
     const yTop = r.y0 - 0;
     const pts = [
       screenToTileFloat(r.x0, yTop), screenToTileFloat(r.x1, yTop),

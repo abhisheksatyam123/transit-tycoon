@@ -52,6 +52,8 @@ function candidates(pool, year) {
  * @returns {number[]|null} [ground, building] sprite ids
  */
 export function houseSprites(b, x, y, year = gameYear) {
+  // Age VI Level-5 smart-city towers have no OpenGFX equivalents; fall back to procedural sprites/houses.js
+  if (!b || b.level >= 5 || b.houseId === 101 || b.houseId === 102) return null;
   // building eras (buildingEras setting): the type was chosen at placement
   if (b.houseId && HOUSE_TABLE[b.houseId]) {
     const hp = tileHash(x, y);
@@ -78,6 +80,8 @@ export function houseSprites(b, x, y, year = gameYear) {
  * @returns {boolean} drawn
  */
 export function drawOgfxHouse(ctx, b, x, y, topX, topY, snow = -1) {
+  // Age VI Level-5 smart-city towers fall back to procedural Level-5 sprites in sprites/houses.js
+  if (!b || b.level >= 5 || b.houseId === 101 || b.houseId === 102) return false;
   // multi-tile house part (largeHouses setting): draw this part's sprites, its footprint offset from the anchor tile
   if (b.size && b.lgId !== undefined && !toylandState.on) return drawLargeHousePart(ctx, b, x, y, topX, topY, snow);
   // sub-arctic games (arctic pack loaded): OpenTTD's sub-arctic houses, below or above the snow line (pack/arctic_house_table.js)

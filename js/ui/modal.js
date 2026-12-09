@@ -79,7 +79,7 @@ export function openConfirm({ question, yesText = 'Yes', onYes }) {
     closed = true;
     detach();
     backdrop.remove();
-    if (prev && typeof prev.focus === 'function') prev.focus();
+    if (prev && prev.isConnected && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
   };
   const cancelBtn = el('button.btn', { type: 'button', text: 'Cancel', onclick: close });
   const yesBtn = el('button.btn.danger', { type: 'button', text: yesText, onclick: () => { close(); onYes(); } });

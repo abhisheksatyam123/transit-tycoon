@@ -122,13 +122,13 @@ describe('sampleTimeOfDayGrade', () => {
     expect(midday.phaseId).toBe('midday');
     expect(midday.phaseLabel).toBe('Midday');
     expect(midday.emissiveStrength).toBe(0);
-    expect(midday.ambientAlpha).toBeCloseTo(0.04, 6);
+    expect(midday.ambientAlpha).toBeCloseTo(0.03, 6);
 
     const night = sampleTimeOfDayGrade(0);
     expect(night.phaseId).toBe('deep_night');
     expect(night.phaseLabel).toBe('Deep Night');
     expect(night.emissiveStrength).toBe(1.0);
-    expect(night.ambientAlpha).toBeCloseTo(0.46, 6);
+    expect(night.ambientAlpha).toBeCloseTo(0.56, 6);
 
     // Marco Bucci warm-key / cool-shadow temperature split
     expect(night.ambientRgb[2]).toBeGreaterThan(night.ambientRgb[0]); // cool blue-dominant shadow
@@ -177,8 +177,43 @@ describe('sampleTimeOfDayGrade', () => {
     // Between dawn (5.5) and morning (9.0): quarter-way is 5.5 + 3.5 * 0.25 = 6.375
     // smoothstep(0.25) = 0.0625 * (3 - 0.5) = 0.15625
     const q = sampleTimeOfDayGrade(6.375);
-    const expectedAmbientAlpha = 0.24 + (0.08 - 0.24) * 0.15625;
+    const expectedAmbientAlpha = 0.16 + (0.06 - 0.16) * 0.15625;
     expect(q.ambientAlpha).toBeCloseTo(expectedAmbientAlpha, 6);
+  });
+
+  test('morning, evening, and night palettes have zero magenta/purple cast and restrained contrast-preserving alphas', () => {
+    for (let h = 0; h < 24; h += 0.5) {
+      const g = sampleTimeOfDayGrade(h);
+      // Cool ambient & cast shadow stay pure blue/slate (B > G >= R, never purple/plum)
+      expect(g.ambientRgb[2]).toBeGreaterThan(g.ambientRgb[1]);
+      expect(g.ambientRgb[1]).toBeGreaterThanOrEqual(g.ambientRgb[0]);
+      expect(g.shadowRgb[2]).toBeGreaterThan(g.shadowRgb[1]);
+      expect(g.shadowRgb[1]).toBeGreaterThanOrEqual(g.shadowRgb[0]);
+
+      // Warm key light stays clean golden-ivory / golden-amber (R >= G > B, never pink/magenta)
+      expect(g.keyLightRgb[0]).toBeGreaterThanOrEqual(g.keyLightRgb[1]);
+      expect(g.keyLightRgb[1]).toBeGreaterThan(g.keyLightRgb[2]);
+
+      // Neutral wash never dips into magenta/plum (G must never be strictly below both R and B)
+      expect(g.neutralWashRgb[1]).toBeGreaterThanOrEqual(
+        Math.min(g.neutralWashRgb[0], g.neutralWashRgb[2]),
+      );
+
+      // Restrained glaze & key alphas preserve crisp contrast on dark asphalt
+      expect(g.neutralWashAlpha).toBeLessThanOrEqual(0.08);
+      expect(g.keyAlpha).toBeLessThanOrEqual(0.30);
+    }
+
+    // Golden hour specifically: true amber-gold key (R > G >> B) and cool slate ambient
+    const golden = sampleTimeOfDayGrade(17.5);
+    expect(golden.keyLightRgb[0]).toBeGreaterThan(golden.keyLightRgb[1]);
+    expect(golden.keyLightRgb[1] - golden.keyLightRgb[2]).toBeGreaterThanOrEqual(80);
+
+    // Deep night specifically: crisp midnight navy-blue (B > G > R) with subtle glaze
+    const night = sampleTimeOfDayGrade(0.0);
+    expect(night.ambientRgb[2]).toBeGreaterThan(night.ambientRgb[1]);
+    expect(night.ambientRgb[1]).toBeGreaterThan(night.ambientRgb[0]);
+    expect(night.neutralWashAlpha).toBeLessThanOrEqual(0.06);
   });
 });
 

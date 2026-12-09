@@ -9,6 +9,7 @@
 import { el, setText, clear } from '../dom.js';
 import { longestPlatform, maxTrainLengthTiles } from '../../simulation/platformLength.js';
 import { getSetting } from '../../simulation/settings.js';
+import { isTransportUnlocked, isVehicleUnlocked, isTechDrivenAges, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { money, num, kmhText } from '../format.js';
 import { cargoName } from '../cargo.js';
 import { chooseBuyDefaults } from '../buyDefaults.js';
@@ -19,16 +20,98 @@ import { modelTractiveKn } from '../../simulation/vehicleSpec.js';
 import { openRename } from '../rename.js';
 import { BUY_SORTERS, BUY_FILTER_ALL, loadBuySort, saveBuySort, sortModels, cargoFilterOptions, filterModelsByCargo, defaultWagonCount } from '../buyFilter.js';
 import { vehicleIllustrationSvg, cargoIconSvg } from '../illustrations.js';
+import { localCompany, localCompanyId, isLocalOwner } from '../localCompany.js';
+import { airportTypeId, vehicleFitsAirport } from '../../simulation/airportTypes.js';
 
 /**
  * Fill a <select> of models (keeps the current value when that model is still listed).
  * @param {HTMLSelectElement} s
  * @param {any[]} models already filtered and sorted
  */
-function fillModels(s, models, state) {
+function techLockInfo(state, model, companyId = null) {
+  if (!model) return null;
+  const techAges = isTechDrivenAges(state);
+  if (!techAges && !getSetting(state, 'techTreeGating')) return null;
+  const unlocked = techAges
+    ? isVehicleUnlocked(state, model, getSetting(state, 'neverExpireVehicles'), companyId)
+    : isTransportUnlocked(state, model, companyId);
+  if (unlocked) return null;
+  const req = getTransportTechRequirement(model);
+  return req ? { id: req.id, name: req.name || req.id } : { id: 'required', name: 'Required technology' };
+}
+
+/** Track type id of a rail depot tile (0 = plain rail, 2 = monorail, 3 = maglev). */
+function depotTrack(state, depot) {
+  if (!state?.map?.tiles || !depot) return 0;
+  const tile = state.map.tiles[depot.y * state.map.width + depot.x];
+  return tile ? (tile.trk | 0) : 0;
+}
+
+const MODEL_GROUP_ORDER = [
+  'Autonomous Fleet',
+  'eVTOL & Drones',
+  'Buses',
+  'Trucks',
+  'Trams',
+  'Helicopters',
+  'Fixed-Wing',
+];
+
+function modelGroupLabel(m) {
+  if (!m) return null;
+  if (m.kind === 'aircraft') {
+    if (m.autonomous || m.shape === 'evtol' || m.shape === 'drone') return 'eVTOL & Drones';
+    return m.helicopter ? 'Helicopters' : 'Fixed-Wing';
+  }
+  if (m.autonomous) return 'Autonomous Fleet';
+  if (m.kind === 'bus') return 'Buses';
+  if (m.kind === 'truck') return 'Trucks';
+  if (m.kind === 'tram') return 'Trams';
+  return null;
+}
+
+function fillModels(s, models, state, companyId = null) {
   const prev = s.value;
   clear(s);
-  for (const m of models) s.appendChild(el('option', { value: m.id, text: `${engineDisplayName(state, m)}${m.traction === 'electric' ? ' (electric)' : ''}${m.hidden ? ' [hidden]' : ''} — ${money(m.cost)}` }));
+  const ungrouped = [];
+  /** @type {Map<string, any[]>} */
+  const grouped = new Map();
+  const locked = [];
+  for (const m of models) {
+    const lock = techLockInfo(state, m, companyId);
+    if (lock) {
+      locked.push({ m, lock });
+      continue;
+    }
+    const grpLabel = modelGroupLabel(m);
+    if (grpLabel) {
+      let list = grouped.get(grpLabel);
+      if (!list) {
+        list = [];
+        grouped.set(grpLabel, list);
+      }
+      list.push(m);
+    } else {
+      ungrouped.push(m);
+    }
+  }
+  const makeOpt = (m, lock = null) => el('option', {
+    value: m.id,
+    text: `${engineDisplayName(state, m)}${m.traction === 'electric' ? ' (electric)' : ''}${m.hidden ? ' [hidden]' : ''}${lock ? ` [Locked: ${lock.name}]` : ''} — ${money(m.cost)}`,
+  });
+  for (const m of ungrouped) s.appendChild(makeOpt(m));
+  for (const label of MODEL_GROUP_ORDER) {
+    const list = grouped.get(label);
+    if (!list || !list.length) continue;
+    const grp = el('optgroup', { label });
+    for (const m of list) grp.appendChild(makeOpt(m));
+    s.appendChild(grp);
+  }
+  if (locked.length > 0) {
+    const grp = el('optgroup', { label: 'Locked (Future Tech)' });
+    for (const { m, lock } of locked) grp.appendChild(makeOpt(m, lock));
+    s.appendChild(grp);
+  }
   if (models.some((m) => m.id === prev)) s.value = prev;
 }
 
@@ -62,7 +145,7 @@ function field(label, input) {
  * @param {any} m
  * @returns {string}
  */
-function stats(m) {
+function stats(m, state = null) {
   if (!m) return '';
   const parts = [];
   if (m.speed) parts.push(kmhText(m.speed));
@@ -73,7 +156,12 @@ function stats(m) {
   if (te != null) parts.push(`${te} kN`);
   parts.push(`run ${money(m.running)}/yr`);
   if (m.reliability) parts.push(`rel ${Math.round(m.reliability * 100)}%`);
-  parts.push(`since ${m.introYear}`);
+  if (state && isTechDrivenAges(state)) {
+    const req = getTransportTechRequirement(m);
+    parts.push(req ? `Tech: ${req.name || req.id}` : 'Age I (Starter)');
+  } else {
+    parts.push(`since ${m.introYear}`);
+  }
   return parts.join(' · ');
 }
 
@@ -90,7 +178,7 @@ function platformNote(state, vehicles) {
 
 export function openBuyVehicle(app, depotId) {
   const depot = app.findDepot(depotId);
-  if (!depot) return null;
+  if (!depot || !isLocalOwner(app, depot)) return null;
   const rail = depot.kind === 'rail';
   const air = depot.kind === 'air';
   const ship = depot.kind === 'ship';
@@ -100,9 +188,17 @@ export function openBuyVehicle(app, depotId) {
     build(body, win) {
       const g = app.game;
       const byId = {};
-      const engines = rail ? g.listModels('engine') : [];
-      const wagons = rail ? g.listModels('wagon') : [];
-      const roadModels = rail ? [] : air ? g.listModels('aircraft') : ship ? g.listModels('ship') : g.listModels('road');
+      const dtrk = rail ? depotTrack(g.state, depot) : 0;
+      const airType = air ? airportTypeId(depot) : null;
+      const engines = rail ? g.listModels('engine').filter((m) => (m.railType | 0) === dtrk) : [];
+      const wagons = rail ? g.listModels('wagon').filter((m) => (m.railType | 0) === dtrk) : [];
+      const roadModels = rail
+        ? []
+        : air
+          ? g.listModels('aircraft').filter((m) => vehicleFitsAirport(m, airType))
+          : ship
+            ? g.listModels('ship')
+            : g.listModels('road');
       for (const m of [...engines, ...wagons, ...roadModels]) byId[m.id] = m;
       // the filter applies to the carrier models (wagons, or the road/air/ship model); engines pull any wagon
       const carriers = rail ? wagons : roadModels;
@@ -122,6 +218,7 @@ export function openBuyVehicle(app, depotId) {
       const previewArt = el('div.ui-veh-art');
       const previewTitle = el('div.ui-veh-title');
       const previewBadge = el('span.ui-veh-badge');
+      const previewLockBadge = el('span.ui-veh-badge.bv-lock-badge.is-hidden');
       const previewCargo = el('span.ui-cargo-chip');
       const mkStatBar = (label) => {
         const fill = el('div.ui-stat-fill');
@@ -132,33 +229,51 @@ export function openBuyVehicle(app, depotId) {
       const barSpeed = mkStatBar('Speed');
       const barCap = mkStatBar(rail ? 'Power' : 'Capacity');
       const barRel = mkStatBar('Reliab.');
-      const previewCard = el('div.ui-veh-card', null,
+      const previewCard = el('div.ui-veh-card.ui-veh-preview', null,
         previewArt,
         el('div.ui-veh-meta', null,
-          el('div.ui-veh-head', null, previewTitle, previewBadge),
+          el('div.ui-veh-head', null, previewTitle, previewBadge, previewLockBadge),
           previewCargo,
           el('div.ui-stat-bars', null, barSpeed.row, barCap.row, barRel.row),
         ),
       );
       body.appendChild(previewCard);
 
+      let previewArtSig = null;
+      let previewCargoSig = null;
       const updatePreview = (primaryModel, carrierModel, cargoId) => {
         const m = primaryModel || carrierModel;
-        if (!m) { previewCard.style.display = 'none'; return; }
-        previewCard.style.display = '';
-        if ('innerHTML' in previewArt) previewArt.innerHTML = vehicleIllustrationSvg(m);
+        previewCard.classList.toggle('is-hidden', !m);
+        if (!m) return;
+        if ('innerHTML' in previewArt && previewArtSig !== m.id) {
+          previewArtSig = m.id;
+          previewArt.innerHTML = vehicleIllustrationSvg(m);
+        }
         setText(previewTitle, engineDisplayName(g.state, m));
-        const tag = m.railType === 3 || /maglev/i.test(m.name || '') ? 'Maglev'
+        const isAiModel = !!(m.autonomous || /robo|neural|drone|evtol/i.test(m.name || m.id || ''));
+        const tag = isAiModel
+          ? ((m.shape === 'evtol' || /evtol/i.test(m.name || m.id || '')) ? 'eVTOL'
+            : (/neural/i.test(m.name || '') || m.id === 'eng_ai_maglev') ? 'AI Neural'
+            : 'Autonomous')
+          : m.railType === 3 || /maglev/i.test(m.name || '') ? 'Maglev'
           : m.railType === 2 ? 'Monorail'
           : m.traction === 'electric' ? 'Electric'
           : m.kind === 'engine' && /steam/i.test(m.name || '') ? 'Steam'
           : m.kind === 'engine' ? 'Diesel'
           : m.kind ? m.kind.charAt(0).toUpperCase() + m.kind.slice(1) : 'Vehicle';
         setText(previewBadge, tag);
-        if ('innerHTML' in previewCargo) {
-          previewCargo.innerHTML = cargoId ? `${cargoIconSvg(cargoId)}<span>${cargoName(cargoId)}</span>` : '';
+        previewBadge.classList.toggle('ai', isAiModel);
+        const cid = localCompanyId(app);
+        const lock = techLockInfo(g.state, primaryModel, cid) || techLockInfo(g.state, carrierModel, cid);
+        previewLockBadge.classList.toggle('is-hidden', !lock);
+        setText(previewLockBadge, lock ? `Locked: ${lock.name}` : '');
+        previewLockBadge.title = lock ? `Requires research: ${lock.name}` : '';
+        const cSig = cargoId || '';
+        if ('innerHTML' in previewCargo && previewCargoSig !== cSig) {
+          previewCargoSig = cSig;
+          previewCargo.innerHTML = cSig ? `${cargoIconSvg(cSig)}<span>${cargoName(cSig)}</span>` : '';
         }
-        const spdPct = Math.min(100, Math.round(((m.speed || 0) / (air ? 900 : rail ? 320 : 140)) * 100));
+        const spdPct = Math.min(100, Math.round(((m.speed || 0) / (air ? 900 : rail ? 500 : 160)) * 100));
         barSpeed.fill.style.width = `${spdPct}%`;
         setText(barSpeed.val, m.speed ? kmhText(m.speed) : '—');
         if (rail) {
@@ -224,14 +339,14 @@ export function openBuyVehicle(app, depotId) {
         paintHide();
       });
       showHiddenBox.addEventListener('change', () => { showHidden = showHiddenBox.checked; relist(); onModel(); paintHide(); });
-      controls.push(el('div.btn-row', null, hideBtn, renameBtn, el('label.muted.small', null, showHiddenBox, ' Show hidden')));
+      controls.push(el('div.btn-row', null, hideBtn, renameBtn, el('label.muted.small.bv-keep-open', null, showHiddenBox, 'Show hidden')));
 
       let engineSel = null, wagonSel = null, roadSel = null, countIn = null, countOut = null;
       if (rail) {
         engineSel = /** @type {HTMLSelectElement} */ (el('select.input'));
-        fillModels(engineSel, primaryList(sortList(engines)), g.state);
+        fillModels(engineSel, primaryList(sortList(engines)), g.state, localCompanyId(app));
         wagonSel = /** @type {HTMLSelectElement} */ (el('select.input'));
-        fillModels(wagonSel, visibleCarriers(), g.state);
+        fillModels(wagonSel, visibleCarriers(), g.state, localCompanyId(app));
         const lengthLimitWagons = Math.max(0, Math.floor((maxTrainLengthTiles(g.state) / 0.5) - 1 + 1e-9));
         const maxWagonsLimit = Math.min(getSetting(g.state, 'maxTrainWagons'), lengthLimitWagons);
         // OpenTTD vehicle.freight_trains: default wagon count for a freight train; 0 = automatic (4)
@@ -242,18 +357,40 @@ export function openBuyVehicle(app, depotId) {
           field('Wagons', el('span.range-wrap', null, countIn, countOut)), field('Cargo', cargoSel));
       } else {
         roadSel = /** @type {HTMLSelectElement} */ (el('select.input'));
-        fillModels(roadSel, primaryList(visibleCarriers()), g.state);
+        fillModels(roadSel, primaryList(visibleCarriers()), g.state, localCompanyId(app));
         body.append(...controls, field('Model', roadSel), statA, field('Cargo', cargoSel));
       }
       const buyBtn = el('button.btn.primary', { type: 'button', text: 'Buy' });
+      let keepOpen = false;
+      let boughtCount = 0;
+      win.keepOpen = false;
+      const keepOpenBox = /** @type {HTMLInputElement} */ (el('input', {
+        type: 'checkbox',
+        'aria-label': 'Keep open',
+      }));
+      keepOpenBox.addEventListener('change', () => {
+        keepOpen = keepOpenBox.checked;
+        win.keepOpen = keepOpen;
+      });
+      const keepOpenLabel = el('label.muted.small.bv-keep-open', {
+        title: 'Keep window open to buy multiple vehicles (or Shift+Click Buy)',
+      }, keepOpenBox, 'Keep open');
+      const boughtBadge = el('span.muted.small.mono.bv-bought-badge.is-hidden');
       // F14: Buy is disabled (with the reason) while the total costs more than the company's cash
       const reason = el('div.muted.small.buy-reason');
       const platNote = el('div.muted.small.plat-warn');
-      body.append(total, reason, platNote, el('div.btn-row', null, buyBtn));
-      const updateBuy = (cost) => {
-        const short = !g.state.editor && cost > g.state.company.money;
-        buyBtn.disabled = short;
-        const why = short ? `Not enough money: costs ${money(cost)}, you have ${money(g.state.company.money)}` : '';
+      body.append(total, reason, platNote, el('div.btn-row.bv-actions-row', null, buyBtn, keepOpenLabel, boughtBadge));
+      const updateBuy = (cost, lockedTech) => {
+        const locked = !g.state.editor && !!lockedTech;
+        const co = localCompany(app);
+        const cash = co ? co.money : 0;
+        const short = !g.state.editor && cost > cash;
+        buyBtn.disabled = locked || short;
+        const why = locked
+          ? `Tech locked: requires ${lockedTech.name}`
+          : short
+            ? `Not enough money: costs ${money(cost)}, you have ${money(cash)}`
+            : '';
         setText(reason, why);
         buyBtn.title = why;
       };
@@ -264,25 +401,27 @@ export function openBuyVehicle(app, depotId) {
           const e = byId[engineSel.value], w = byId[wagonSel.value];
           const n = Number(countIn.value);
           setText(countOut, String(n));
-          setText(statA, stats(e));
-          setText(statB, w ? `${stats(w)} · total cap ${num((w.capacity || 0) * n)}` : '');
+          setText(statA, stats(e, g.state));
+          setText(statB, w ? `${stats(w, g.state)} · total cap ${num((w.capacity || 0) * n)}` : '');
           const cost = (e ? e.cost : 0) + (w ? w.cost * n : 0);
           setText(total, 'Cost: ' + money(cost));
           setText(platNote, platformNote(g.state, n + 1));
           updatePreview(e, w, cargoSel.value);
-          updateBuy(cost);
+          updateBuy(cost, techLockInfo(g.state, e, localCompanyId(app)) || techLockInfo(g.state, w, localCompanyId(app)));
         } else {
           const m = byId[roadSel.value];
-          setText(statA, stats(m));
+          setText(statA, stats(m, g.state));
           setText(total, 'Cost: ' + money(m ? m.cost : 0));
           updatePreview(m, m, cargoSel.value);
-          updateBuy(m ? m.cost : 0);
+          updateBuy(m ? m.cost : 0, techLockInfo(g.state, m, localCompanyId(app)));
         }
       };
-      // Default wagon: the first freight wagon (a Passenger Coach default makes a train that cannot carry coal/ore/grain).
+      // Default wagon: first matching track-type wagon at monorail/maglev depots; first freight wagon on plain rail.
       if (rail && wagonSel) {
-        const freight = wagons.find((m) => m.id === 'wag_hopper') || wagons.find((m) => !(m.cargos || []).includes('PASS'));
-        if (freight && wagonSel.querySelector(`option[value="${freight.id}"]`)) wagonSel.value = freight.id;
+        const preferred = dtrk > 0
+          ? wagons[0]
+          : (wagons.find((m) => m.id === 'wag_hopper') || wagons.find((m) => !(m.cargos || []).includes('PASS')));
+        if (preferred && wagonSel.querySelector(`option[value="${preferred.id}"]`)) wagonSel.value = preferred.id;
       }
       // F10: road depot next to truck stops serving freight preselects that model + cargo (else a Passenger bus).
       let smart = null;
@@ -297,8 +436,8 @@ export function openBuyVehicle(app, depotId) {
 
       // filter / sort changes re-list the carrier (and engine) models, keeping the selection when it is still listed
       const relist = () => {
-        if (rail) { fillModels(engineSel, primaryList(sortList(engines)), g.state); fillModels(wagonSel, visibleCarriers(), g.state); }
-        else fillModels(roadSel, primaryList(visibleCarriers()), g.state);
+        if (rail) { fillModels(engineSel, primaryList(sortList(engines)), g.state, localCompanyId(app)); fillModels(wagonSel, visibleCarriers(), g.state, localCompanyId(app)); }
+        else fillModels(roadSel, primaryList(visibleCarriers()), g.state, localCompanyId(app));
       };
       filterSel.addEventListener('change', () => {
         filter = filterSel.value;
@@ -306,7 +445,7 @@ export function openBuyVehicle(app, depotId) {
         onModel();
         // picking a cargo selects a model that carries it, and that cargo
         if (filter && !cargosOf(current()).includes(filter)) {
-          const first = visibleCarriers()[0];
+          const first = rail ? visibleCarriers()[0] : primaryList(visibleCarriers())[0];
           if (first) { if (rail) wagonSel.value = first.id; else roadSel.value = first.id; }
           onModel();
         }
@@ -316,19 +455,45 @@ export function openBuyVehicle(app, depotId) {
       sortSel.addEventListener('change', () => { sort = { ...sort, key: sortSel.value }; saveBuySort(sort); relist(); onModel(); });
       dirBtn.addEventListener('click', () => { sort = { ...sort, dir: sort.dir === 1 ? -1 : 1 }; saveBuySort(sort); paintDir(); relist(); onModel(); });
 
-      buyBtn.addEventListener('click', () => {
+      buyBtn.addEventListener('click', (e) => {
         const spec = rail
           ? { modelId: engineSel.value, wagonModelId: wagonSel.value, wagons: Number(countIn.value), cargoId: cargoSel.value }
           : { modelId: roadSel.value, cargoId: cargoSel.value };
         const res = g.buyVehicle(depotId, spec);
         if (app.exec(res, { sound: 'build', x: depot.x, y: depot.y })) {
-          app.toast(`Bought ${res.vehicle ? res.vehicle.name : 'vehicle'} — set its orders, then Start`, 'good');
-          if (res.vehicle) app.open('orders', res.vehicle.id);
-          win.close();
+          const stayOpen = keepOpen || !!(e && e.shiftKey);
+          app.toast(`Bought ${res.vehicle ? res.vehicle.name : 'vehicle'}${stayOpen ? '' : ' — set its orders, then Start'}`, 'good');
+          if (stayOpen) {
+            boughtCount++;
+            boughtBadge.classList.remove('is-hidden');
+            setText(boughtBadge, `Bought ${boughtCount}`);
+            recompute();
+          } else {
+            if (res.vehicle) app.open('orders', res.vehicle.id);
+            win.close();
+          }
         }
       });
-      // F14: re-check affordability on each refresh tick, so Buy follows the company's cash
-      return () => recompute();
+      const modelListSig = () => {
+        const cid = localCompanyId(app);
+        const all = rail ? [...primaryList(sortList(engines)), ...visibleCarriers()] : primaryList(visibleCarriers());
+        return all.map((m) => {
+          const lock = techLockInfo(g.state, m, cid);
+          return `${m.id}:${m.hidden ? 1 : 0}:${lock ? lock.id : ''}`;
+        }).join('|');
+      };
+      let lastModelSig = modelListSig();
+      // F14: re-check affordability (and tech-unlock / model-list changes) on each refresh tick
+      return () => {
+        const sig = modelListSig();
+        if (sig !== lastModelSig) {
+          lastModelSig = sig;
+          relist();
+          onModel();
+        } else {
+          recompute();
+        }
+      };
     },
   });
 }

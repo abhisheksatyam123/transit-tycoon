@@ -1,10 +1,15 @@
 /**
- * Parallel City Workers monitor window:
- *  - Shows execution mode badge (Web Workers (Parallel) vs Single-Thread Fallback),
- *    active thread count (1–8), total parallel tasks completed, and average batch latency (ms).
- *  - Provides thread-count selector buttons (1, 2, 4, 6, 8) wired to app.simPool.resize(n).
- *  - Displays live per-worker rows/bars (Worker #1..#N, Idle/Busy status, completed tasks, avg ms).
- *  - Provides a "Run Parallel Benchmark" button calling app.simPool.runBenchmark(app.game.state).
+ * Parallel City Workers & Wave 19B Multi-Core Worker Telemetry monitor window:
+ *  - Wave 19B 3-Role Multi-Core Worker Pool (`app.simWorkerPool`):
+ *    - Pool mode badge (`Web Workers (N cores)` vs `Sync Fallback`),
+ *    - Active fixed-horizon selector (`K = 0 / 4 / 10 / 20` ticks) updating
+ *      `state.settings.asyncWorkerHorizon` and `pool.setConfig({ horizon })`,
+ *    - Live main-thread vs off-thread telemetry (`lastSimMs`, `fps`, `ticksPerFrame`),
+ *    - Per-role table (`Econ`, `Spatial`, `Path`) with Workers, Dispatched, Completed,
+ *      Cache Hits, Late Fallbacks, Avg ms, Max ms, KB Transferred,
+ *    - Cadence schedule summary (`Main: 60 FPS kinematics`, `Econ: 24-tick staggered`,
+ *      `Spatial/Diag: 20-tick`, `Path: 10-tick batch`).
+ *  - Legacy background worker pool (`app.simPool`) compatibility preserved.
  */
 import { el, setText, bar, setBar } from '../dom.js';
 import { num } from '../format.js';
@@ -12,6 +17,20 @@ import { kvGrid, heading, listOrEmpty } from './common.js';
 import { getRouteCacheStats } from '../../simulation/routeCache.js';
 
 export const WORKER_THREAD_COUNTS = [1, 2, 4, 6, 8];
+export const WORKER_HORIZON_OPTIONS = [0, 4, 10, 20];
+
+const ROLE_META = [
+  { key: 'econ', label: 'Econ', accent: '#f59e0b' },
+  { key: 'spatial', label: 'Spatial', accent: '#38bdf8' },
+  { key: 'path', label: 'Path', accent: '#34d399' },
+];
+
+const CADENCE_ITEMS = [
+  { badge: 'MAIN', text: 'Main: 60 FPS kinematics', color: '#e2e8f0' },
+  { badge: 'ECON', text: 'Econ: 24-tick staggered', color: '#fbbf24' },
+  { badge: 'SPATIAL', text: 'Spatial/Diag: 20-tick', color: '#38bdf8' },
+  { badge: 'PATH', text: 'Path: 10-tick batch', color: '#4ade80' },
+];
 
 function isParallelMode(stats) {
   if (typeof stats.usingWorkers === 'boolean') return stats.usingWorkers;
@@ -28,8 +47,14 @@ function formatMs(val) {
   return `${n.toFixed(2)} ms`;
 }
 
+function formatKb(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '0.0 KB';
+  return `${(n / 1024).toFixed(1)} KB`;
+}
+
 /**
- * Normalize raw pool stats into a consistent view model.
+ * Normalize raw legacy pool stats into a consistent view model.
  * @param {any} stats
  */
 function normalizePoolStats(stats) {
@@ -91,18 +116,213 @@ function normalizePoolStats(stats) {
 }
 
 /**
- * Open the draggable Parallel City Workers monitor window.
+ * Open the draggable Parallel City Workers / Multi-Core Telemetry window.
  * @param {import('../app.js').App} app
  */
 export function openSimWorkersWindow(app) {
+  let closed = false;
   return app.wm.open('simWorkers', {
     title: 'Parallel City Workers',
-    width: 520,
+    width: 620,
+    onClose() { closed = true; },
     build(body) {
       const na = el('div.empty', { text: 'Pool not initialized' });
       const content = el('div');
 
-      // Mode badge row
+      // =========================================================================
+      // Section 1: Wave 19B 3-Role Multi-Core Worker Pool (Railhead Dispatch v2)
+      // =========================================================================
+      const mcWrap = el('div', {
+        style: {
+          marginBottom: '12px',
+          padding: '10px',
+          borderRadius: '6px',
+          background: 'var(--panel-elev, #211f1b)',
+          border: '1px solid var(--border-strong, #464037)',
+        },
+      });
+
+      const mcHeaderRow = el('div', {
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px',
+          marginBottom: '8px',
+        },
+      });
+      const mcModeBadge = el('span.small.mono', {
+        style: {
+          display: 'inline-block',
+          padding: '3px 9px',
+          borderRadius: '999px',
+          fontWeight: '600',
+          border: '1px solid var(--border-strong, #464037)',
+        },
+      });
+      const mcErrorBadge = el('span.small.mono', {
+        style: {
+          display: 'none',
+          padding: '2px 7px',
+          borderRadius: '999px',
+          fontWeight: '600',
+          color: '#f87171',
+          background: 'rgba(248,113,113,0.14)',
+          border: '1px solid rgba(248,113,113,0.45)',
+        },
+      });
+      const mcHorizonBadge = el('span.small.mono.muted');
+      mcHeaderRow.append(mcModeBadge, mcErrorBadge, mcHorizonBadge);
+
+      // Fixed-horizon K selector (0 / 4 / 10 / 20 ticks)
+      const horizonRow = el('div.btn-row', {
+        style: { marginTop: '4px', marginBottom: '8px', alignItems: 'center' },
+      });
+      horizonRow.append(el('span.small.muted', { text: 'Commit Horizon:' }));
+      const horizonBtns = new Map();
+      for (const k of WORKER_HORIZON_OPTIONS) {
+        const label = k === 0 ? 'K = 0 (Classic)' : `K = ${k}`;
+        const btn = el('button.btn.sm', {
+          type: 'button',
+          text: label,
+          title: k === 0
+            ? 'Classic synchronous mode (horizon 0, zero async worker dispatches)'
+            : `Set deterministic fixed commit horizon to ${k} ticks`,
+          onclick: () => {
+            const st = app.game && app.game.state;
+            if (st) {
+              if (!st.settings || typeof st.settings !== 'object') st.settings = {};
+              st.settings.asyncWorkerHorizon = k;
+            }
+            const pool = app.simWorkerPool;
+            if (pool && typeof pool.setConfig === 'function') {
+              pool.setConfig({ horizon: k });
+            }
+            if (k === 0 && pool && typeof pool.reset === 'function') {
+              pool.reset();
+            }
+            app.toast?.(
+              k === 0
+                ? 'Worker horizon set to K = 0 (Classic Sync Mode)'
+                : `Worker commit horizon set to K = ${k} ticks`,
+              'info',
+            );
+            refresh();
+          },
+        });
+        horizonBtns.set(k, btn);
+        horizonRow.append(btn);
+      }
+
+      // Main-thread vs off-thread timing KPIs
+      mcWrap.append(mcHeaderRow, horizonRow);
+      const mcKpi = kvGrid(mcWrap, ['Main Tick', 'Frame Rate', 'Ticks / Frame', 'Off-Thread Avg']);
+
+      // Per-role table (Econ, Spatial, Path) wrapped in horizontal scroll container
+      const roleCols = '0.95fr 0.65fr 0.85fr 0.85fr 0.8fr 0.7fr 0.75fr 0.75fr 0.9fr';
+      const roleHead = el(
+        'div.table-head',
+        {
+          style: {
+            display: 'grid',
+            gridTemplateColumns: roleCols,
+            gap: '6px',
+            alignItems: 'center',
+            marginTop: '6px',
+            padding: '5px 8px',
+            fontSize: '11px',
+            fontWeight: '600',
+            whiteSpace: 'nowrap',
+            background: 'var(--surface-well, #161513)',
+            borderBottom: '1px solid var(--border-strong, #464037)',
+            borderRadius: '4px 4px 0 0',
+          },
+        },
+        el('span', { text: 'Role' }),
+        el('span.num', { text: 'Workers' }),
+        el('span.num', { text: 'Dispatched' }),
+        el('span.num', { text: 'Completed' }),
+        el('span.num', { text: 'Cache Hits' }),
+        el('span.num', { text: 'Late FB' }),
+        el('span.num', { text: 'Avg ms' }),
+        el('span.num', { text: 'Max ms' }),
+        el('span.num', { text: 'KB Xfer' }),
+      );
+      const roleTableBody = el('div.list');
+      const roleTableWrap = el(
+        'div',
+        {
+          style: {
+            overflowX: 'auto',
+            width: '100%',
+            border: '1px solid var(--border-strong, #464037)',
+            borderRadius: '4px',
+            background: 'var(--surface-well, #161513)',
+          },
+        },
+        el('div', { style: { minWidth: '540px' } }, roleHead, roleTableBody),
+      );
+      const roleRowMap = new Map();
+      for (const meta of ROLE_META) {
+        const row = el(
+          'div.list-row',
+          {
+            style: {
+              display: 'grid',
+              gridTemplateColumns: roleCols,
+              gap: '4px',
+              alignItems: 'center',
+              fontSize: '11px',
+            },
+          },
+          el('span.name', { text: meta.label, style: { color: meta.accent, fontWeight: '600' } }),
+          el('span.mono.num', { text: '0' }),
+          el('span.mono.num', { text: '0' }),
+          el('span.mono.num', { text: '0' }),
+          el('span.mono.num', { text: '0' }),
+          el('span.mono.num', { text: '0' }),
+          el('span.mono.num', { text: '0.00' }),
+          el('span.mono.num', { text: '0.00' }),
+          el('span.mono.num', { text: '0.0 KB' }),
+        );
+        roleRowMap.set(meta.key, row);
+        roleTableBody.append(row);
+      }
+
+      // Cadence schedule summary
+      const cadenceGrid = el('div', {
+        style: {
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: '4px 8px',
+          marginTop: '8px',
+          padding: '6px 8px',
+          borderRadius: '4px',
+          background: 'var(--surface-well, #161513)',
+          border: '1px solid var(--border-strong, #464037)',
+        },
+      });
+      for (const item of CADENCE_ITEMS) {
+        cadenceGrid.append(
+          el('div.small.mono', {
+            text: item.text,
+            style: { color: item.color, fontSize: '11px' },
+          }),
+        );
+      }
+
+      mcWrap.append(
+        heading('Multi-Core Roles (Econ / Spatial / Path)'),
+        roleTableWrap,
+        heading('Cadence Schedule'),
+        cadenceGrid,
+      );
+
+      // =========================================================================
+      // Section 2: Legacy Parallel City Workers Pool (`app.simPool`)
+      // =========================================================================
+      const legacyWrap = el('div');
+
       const badgeRow = el('div', {
         style: {
           display: 'flex',
@@ -118,22 +338,21 @@ export function openSimWorkersWindow(app) {
           padding: '3px 8px',
           borderRadius: '999px',
           fontWeight: '600',
-          border: '1px solid rgba(148,163,184,0.35)',
+          border: '1px solid var(--border-strong, #464037)',
         },
       });
       const threadHint = el('span.small.muted.mono');
       badgeRow.append(modeBadge, threadHint);
-      content.append(badgeRow);
-      content.append(el('div.small.muted', { style: { marginBottom: '8px' }, text: 'Workers compute environment (noise/pollution) maps, parallel town environment reports, and deterministic A* next-order route prefetching for active road/rail fleets. Per-tick vehicle motion & blocking stays deterministic on the main thread.' }));
+      legacyWrap.append(badgeRow);
+      legacyWrap.append(el('div.small.muted', {
+        style: { marginBottom: '8px' },
+        text: 'Workers compute environment (noise/pollution) maps, parallel town environment reports, and deterministic A* next-order route prefetching for active road/rail fleets. Per-tick vehicle motion & blocking stays deterministic on the main thread.',
+      }));
 
-      // Summary KPIs
-      const kpi = kvGrid(content, ['Active Threads', 'Total Parallel Tasks', 'Avg Batch Latency']);
-      // Where a batch's time goes (rolling means of the last 20 batches). Latency used to be a lifetime
-      // mean that mostly measured time spent waiting for the main thread (rendering), not worker work.
-      const kpi2 = kvGrid(content, ['Main thread / batch', 'Worker compute', 'Waiting for main thread', 'Batches run / skipped']);
-      const kpi3 = kvGrid(content, ['Tasks / sec', 'Task Mix', 'Sim Loop']);
+      const kpi = kvGrid(legacyWrap, ['Active Threads', 'Total Parallel Tasks', 'Avg Batch Latency']);
+      const kpi2 = kvGrid(legacyWrap, ['Main thread / batch', 'Worker compute', 'Waiting for main thread', 'Batches run / skipped']);
+      const kpi3 = kvGrid(legacyWrap, ['Tasks / sec', 'Task Mix', 'Sim Loop']);
 
-      // Thread-count selector
       const threadRow = el('div.btn-row', { style: { marginTop: '4px', marginBottom: '8px' } });
       const threadBtns = new Map();
       for (const n of WORKER_THREAD_COUNTS) {
@@ -163,7 +382,6 @@ export function openSimWorkersWindow(app) {
         threadRow.append(btn);
       }
 
-      // Per-worker table/bars
       const workerHead = el(
         'div.table-head',
         {
@@ -182,7 +400,6 @@ export function openSimWorkersWindow(app) {
       );
       const workerList = el('div.list');
 
-      // Benchmark section
       const benchControls = el('div.btn-row', { style: { marginTop: '4px', marginBottom: '6px' } });
       const benchStatus = el('span.small.muted');
       let benchRunning = false;
@@ -192,8 +409,8 @@ export function openSimWorkersWindow(app) {
         style: {
           padding: '8px 10px',
           borderRadius: '6px',
-          background: 'rgba(15,23,42,0.5)',
-          border: '1px solid rgba(148,163,184,0.22)',
+          background: 'var(--surface-well, #161513)',
+          border: '1px solid var(--border-strong, #464037)',
         },
       });
       const benchEmpty = el('div.small.muted', { text: 'Click "Run Parallel Benchmark" to measure environment-map throughput.' });
@@ -242,15 +459,18 @@ export function openSimWorkersWindow(app) {
               setText(benchStatus, 'Running...');
               out
                 .then((res) => {
+                  if (closed || body.isConnected === false) return;
                   applyBenchmarkResult(res);
                   app.toast?.(`Benchmark complete (${formatMs(res?.totalMs ?? 0)})`, 'good');
                 })
                 .catch((err) => {
+                  if (closed || body.isConnected === false) return;
                   setText(benchStatus, 'Benchmark failed');
                   app.toast?.(err?.message || 'Parallel benchmark failed', 'warn');
                 })
                 .finally(() => {
                   benchRunning = false;
+                  if (closed || body.isConnected === false) return;
                   benchBtn.disabled = false;
                   setText(benchBtn, 'Run Parallel Benchmark');
                   refresh();
@@ -268,7 +488,7 @@ export function openSimWorkersWindow(app) {
       });
       benchControls.append(benchBtn, benchStatus);
 
-      content.append(
+      legacyWrap.append(
         heading('Thread Pool Size'),
         threadRow,
         heading('Workers'),
@@ -279,18 +499,87 @@ export function openSimWorkersWindow(app) {
         benchGridWrap,
       );
 
+      content.append(mcWrap, legacyWrap);
       body.append(na, content);
 
       const refresh = () => {
-        const stats = app.simPool?.getStats?.() ?? null;
-        na.style.display = stats ? 'none' : '';
-        content.style.display = stats ? '' : 'none';
-        if (!stats) {
+        const mcTel = app.simWorkerPool?.getTelemetry?.() ?? null;
+        const legacyStats = app.simPool?.getStats?.() ?? null;
+        const hasAny = Boolean(mcTel || legacyStats);
+
+        na.style.display = hasAny ? 'none' : '';
+        content.style.display = hasAny ? '' : 'none';
+        if (!hasAny) {
           setText(na, 'Pool not initialized');
           return;
         }
 
-        const view = normalizePoolStats(stats);
+        // Update Wave 19B 3-Role Multi-Core Worker Pool section
+        mcWrap.style.display = mcTel ? '' : 'none';
+        if (mcTel) {
+          const activeHorizon = app.game?.state?.settings?.asyncWorkerHorizon ?? mcTel.horizon ?? 0;
+          const isWorkers = mcTel.mode === 'workers';
+          if (Number(activeHorizon) === 0) {
+            setText(mcModeBadge, 'Classic Sync (K = 0)');
+            mcModeBadge.style.color = '#94a3b8';
+            mcModeBadge.style.background = 'rgba(148,163,184,0.14)';
+            mcModeBadge.style.borderColor = 'rgba(148,163,184,0.45)';
+          } else if (isWorkers) {
+            setText(mcModeBadge, `Web Workers (${mcTel.hardwareConcurrency || mcTel.totalWorkers || 1} cores)`);
+            mcModeBadge.style.color = '#4ade80';
+            mcModeBadge.style.background = 'rgba(34,197,94,0.14)';
+            mcModeBadge.style.borderColor = 'rgba(34,197,94,0.45)';
+          } else {
+            setText(mcModeBadge, 'Sync Fallback');
+            mcModeBadge.style.color = '#fbbf24';
+            mcModeBadge.style.background = 'rgba(245,158,11,0.14)';
+            mcModeBadge.style.borderColor = 'rgba(245,158,11,0.45)';
+          }
+
+          const hasWorkerErr = Boolean((mcTel.crashedWorkers || 0) > 0 || mcTel.lastError);
+          mcErrorBadge.style.display = hasWorkerErr ? 'inline-block' : 'none';
+          if (hasWorkerErr) {
+            const crashedPart = (mcTel.crashedWorkers || 0) > 0 ? `${mcTel.crashedWorkers} crashed` : 'error';
+            const errMsg = mcTel.lastError ? `: ${mcTel.lastError}` : '';
+            setText(mcErrorBadge, `Worker ${crashedPart}${errMsg}`);
+            mcErrorBadge.title = mcTel.lastError || 'Worker error detected';
+          }
+          setText(
+            mcHorizonBadge,
+            `Horizon K = ${activeHorizon} · Pending ${num(mcTel.pending || 0)} · Stale ${num(mcTel.staleRepliesDiscarded || 0)}`,
+          );
+
+          for (const [k, btn] of horizonBtns) {
+            btn.classList.toggle('active', Number(activeHorizon) === k);
+          }
+
+          const ls = app.loopStats || null;
+          mcKpi['Main Tick'](ls ? `${formatMs(ls.simMsAvg ?? ls.lastSimMs ?? 0)}${ls.simMsAvg != null && ls.lastSimMs != null ? ` (last ${formatMs(ls.lastSimMs)})` : ''}` : '—');
+          mcKpi['Frame Rate'](ls ? `${num(ls.fps || 0)} fps` : '—');
+          mcKpi['Ticks / Frame'](ls ? `${num(ls.ticksPerFrame || 0)}` : '—');
+          mcKpi['Off-Thread Avg'](`${formatMs(mcTel.avgMs || 0)} (${num(mcTel.completed || 0)} jobs)`);
+
+          const roles = mcTel.roles || {};
+          for (const meta of ROLE_META) {
+            const row = roleRowMap.get(meta.key);
+            const r = roles[meta.key] || {};
+            if (!row) continue;
+            setText(row.children[1], num(r.workers || 0));
+            setText(row.children[2], num(r.dispatched || 0));
+            setText(row.children[3], num(r.completed || 0));
+            setText(row.children[4], num(r.cacheHits || 0));
+            setText(row.children[5], num(r.lateFallbacks || 0));
+            setText(row.children[6], (Number(r.avgMs) || 0).toFixed(2));
+            setText(row.children[7], (Number(r.maxMs) || 0).toFixed(2));
+            setText(row.children[8], formatKb(r.bytesTransferred || 0));
+          }
+        }
+
+        // Update legacy simPool section
+        legacyWrap.style.display = legacyStats ? '' : 'none';
+        if (!legacyStats) return;
+
+        const view = normalizePoolStats(legacyStats);
 
         if (view.parallel) {
           setText(modeBadge, 'Web Workers (Parallel)');
@@ -320,7 +609,7 @@ export function openSimWorkersWindow(app) {
         const bk = view.batchesByKind;
         const rc = app.game?.state ? getRouteCacheStats(app.game.state) : null;
         const rcText = rc && (rc.hits > 0 || rc.size > 0) ? ` · Cache ${num(rc.hits)} hits (${Math.round(rc.hitRate * 100)}%)` : '';
-        kpi3['Task Mix'](bk ? `Env ${num(bk.env)} · Towns ${num(bk.townEnv || 0)} · Routes ${num(bk.routes ?? stats.routeBatches ?? 0)}${rcText}` : '—');
+        kpi3['Task Mix'](bk ? `Env ${num(bk.env)} · Towns ${num(bk.townEnv || 0)} · Routes ${num(bk.routes ?? legacyStats.routeBatches ?? 0)}${rcText}` : '—');
         const ls = app.loopStats || null;
         if (ls && ls.targetTps > 0) {
           kpi3['Sim Loop'](`${ls.tps}/${ls.targetTps} tps (${ls.behind ? 'behind' : 'on-time'}, ${ls.simMsAvg} ms/frame)`);
@@ -361,7 +650,6 @@ export function openSimWorkersWindow(app) {
             row.children[1].style.color = w.lastError ? '#f87171' : (w.busy ? '#38bdf8' : '#94a3b8');
             setText(row.children[2], num(w.completed));
             setText(row.children[3], formatMs(w.avgMs));
-            // Load = share of time spent computing (real utilisation); task-count ratio only for old stats
             const frac = w.utilisation !== null ? Math.min(1, w.utilisation * 10) : (w.busy ? Math.max(0.25, w.completed / maxTasks) : (w.completed / maxTasks));
             row.title = w.lastError ? `Last error: ${w.lastError}` : (w.utilisation !== null ? `Computing ${(w.utilisation * 100).toFixed(1)}% of the time (bar scaled x10)` : '');
             setBar(row.children[4], frac, w.busy ? '#38bdf8' : '#22c55e');

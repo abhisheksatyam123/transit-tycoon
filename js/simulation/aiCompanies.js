@@ -17,6 +17,8 @@
  */
 import { getSetting, infiniteMoney } from './settings.js';
 import { createCompany, borrow, repay, spend, earn, monthlyLoanInterest } from './economy.js';
+import { vehiclePrice } from './prices.js';
+import { clearVehicleReservations } from './pathSignals.js';
 import { allocId, findStation, manhattan } from './state.js';
 import { renewRivalFleet } from './aiRenew.js';
 import { upgradeRivalAirports } from './aiAirUpgrade.js';
@@ -58,16 +60,19 @@ const MAX_BUSES_PER_ROUTE = 6;
 const WAITING_FOR_BUS = 30;
 const MAX_ROUTES = 8;
 /** Freight: a rival needs this much cash and at least 2 bus routes before a truck route; at most this many. */
-const FREIGHT_BUDGET = 3 * ROUTE_BUDGET;
+const FREIGHT_BUDGET = 2 * ROUTE_BUDGET;
 const MAX_FREIGHT_ROUTES = 2;
 /** Served-town radius: a town with a station within this manhattan distance of its centre counts as served. */
 const SERVED_RADIUS = 10;
 
 /** Rival colour: the AI colours, minus the player's colour when the player picked one (lazy: default = unchanged). */
 function rivalColour(state, i) {
-  const pc = state.company && state.company.colour;
-  const cands = pc ? AI_COLOURS.filter((c) => c !== pc) : AI_COLOURS;
-  return cands[i % cands.length];
+  const used = new Set();
+  if (state.company && state.company.colour) used.add(state.company.colour);
+  for (const r of state.rivals || []) if (r && r.colour) used.add(r.colour);
+  const cands = AI_COLOURS.filter((c) => !used.has(c));
+  const pool = cands.length ? cands : AI_COLOURS;
+  return pool[i % pool.length];
 }
 
 
@@ -82,17 +87,36 @@ export function rivalArchetype(state, r) {
 /** Create the rivals (lazy; only when the setting asks for them). Returns the rival list. */
 export function ensureRivals(state, n) {
   if (!state.rivals) state.rivals = [];
-  while (state.rivals.length < n) {
+  while (state.rivals.filter((r) => r && !r.isHuman).length < n) {
+    const aiIdx = state.rivals.filter((r) => r && !r.isHuman).length;
     const i = state.rivals.length;
     // a full company record (ledger, loan, history) so the shared money helpers work unchanged
     state.rivals.push({
-      ...createCompany(AI_NAMES[i % AI_NAMES.length]),
+      ...createCompany(AI_NAMES[aiIdx % AI_NAMES.length]),
       id: allocId(state), colour: rivalColour(state, i),
       vehicles: [], stations: [], depots: [], routes: [], stats: { profit: 0, vehicles: 0 }, valueHistory: [],
       negValueMonths: 0, foundedAt: state.date.year * 12 + state.date.month,
     });
   }
   return state.rivals;
+}
+
+/** Create a human-controlled multiplayer rival company (`isHuman: true`; skipped by AI decision logic). */
+export function createHumanRival(state, name, colour) {
+  if (!state.rivals) state.rivals = [];
+  const i = state.rivals.length;
+  const companyName = (typeof name === 'string' && name.trim()) ? name.trim() : `Player ${i + 2}`;
+  const companyColour = (typeof colour === 'string' && colour.trim()) ? colour.trim() : rivalColour(state, i);
+  const rival = {
+    ...createCompany(companyName),
+    id: allocId(state),
+    colour: companyColour,
+    isHuman: true,
+    vehicles: [], stations: [], depots: [], routes: [], stats: { profit: 0, vehicles: 0 }, valueHistory: [],
+    negValueMonths: 0, foundedAt: state.date.year * 12 + state.date.month,
+  };
+  state.rivals.push(rival);
+  return rival;
 }
 
 /** Monthly AI turn (called from the game loop after the vehicle monthly, so profits are current). */
@@ -113,13 +137,17 @@ export function updateMonthly(game) {
     // is booked in the month it accrues instead of the next one.
     chargeInterest(state, r);
     closeRivalLedger(r, ended);
-    manageLoan(state, r);
-    sellUnprofitable(ctx, r);
-    const passes = n > 0 ? thinkPasses(state, monthIndex(state)) : 0; // no new build decisions when the setting is off
-    for (let k = 0; k < passes; k++) thinkRival(ctx, state, r);
+    if (!r.isHuman) {
+      manageLoan(state, r);
+      sellUnprofitable(ctx, r);
+      const passes = n > 0 ? thinkPasses(state, monthIndex(state)) : 0; // no new build decisions when the setting is off
+      for (let k = 0; k < passes; k++) thinkRival(ctx, state, r);
+    }
     refreshStats(state, r);
-    updateTakeover(ctx, r);
-    if (r.negValueMonths >= BANKRUPT_MONTHS) windUp(ctx, r);
+    if (!r.isHuman) {
+      updateTakeover(ctx, r);
+      if (!infiniteMoney(state) && r.negValueMonths >= BANKRUPT_MONTHS) windUp(ctx, r);
+    }
   }
 }
 
@@ -209,16 +237,37 @@ function updateNegMonths(v) {
 
 function sellUnprofitable(ctx, r) {
   const { state } = ctx;
-  for (const v of state.vehicles) {
-    const arch = rivalArchetype(state, r);
-    const limit = (arch === 'commuter' || arch === 'airline') ? SELL_AFTER_MONTHS_AGILE : SELL_AFTER_MONTHS;
+  const arch = rivalArchetype(state, r);
+  const limit = (arch === 'commuter' || arch === 'airline') ? SELL_AFTER_MONTHS_AGILE : SELL_AFTER_MONTHS;
+  const forceSell = (v) => {
+    const prev = v.state;
+    v.state = 'depot';
+    const res = sellVehicle(ctx, v.id, { owner: r.id });
+    if (res.ok) {
+      r.vehicles = r.vehicles.filter((id) => id !== v.id);
+      return true;
+    }
+    v.state = prev;
+    return false;
+  };
+  for (const v of [...state.vehicles]) {
     if (v.ownerId !== r.id || (v.aiNegMonths || 0) < limit) continue;
     if (v.state === 'depot') {
       const res = sellVehicle(ctx, v.id, { owner: r.id });
       if (res.ok) r.vehicles = r.vehicles.filter((id) => id !== v.id);
     } else if (v.goingToDepot == null) {
-      sendToDepot(ctx, v.id, { owner: r.id });
+      const sent = sendToDepot(ctx, v.id, { owner: r.id });
+      if (!sent || !sent.ok) forceSell(v);
+      else v.aiDepotSentMonths = 0;
+    } else {
+      v.aiDepotSentMonths = (v.aiDepotSentMonths || 0) + 1;
+      if (v.aiDepotSentMonths >= 3 || v.state === 'lost') forceSell(v);
     }
+  }
+  if (Array.isArray(r.routes) && r.routes.length) {
+    r.routes = r.routes.filter((route) =>
+      state.vehicles.some((v) => v.ownerId === r.id && v.orders && v.orders.some((o) => o.stationId === route.a || o.stationId === route.b))
+    );
   }
 }
 
@@ -233,7 +282,7 @@ function refreshStats(state, r) {
   }
   r.stats = { profit, vehicles: count };
   r.companyValue = r.money - (r.loan || 0) + fleet;
-  r.negValueMonths = r.companyValue < 0 ? (r.negValueMonths || 0) + 1 : 0;
+  r.negValueMonths = (!infiniteMoney(state) && r.companyValue < 0) ? (r.negValueMonths || 0) + 1 : 0;
   r.valueHistory.unshift(r.companyValue);
   if (r.valueHistory.length > 120) r.valueHistory.length = 120;
 }
@@ -270,6 +319,7 @@ function buildRivalHQ(ctx, r) {
  */
 const TAKEOVER_LEAD = 6;
 function updateTakeover(ctx, r) {
+  if (!r || r.isHuman) return;
   const { state } = ctx;
   if (r.negValueMonths === 0) { delete r.takeoverOffer; return; }
   if (r.takeoverOffer || r.negValueMonths < BANKRUPT_MONTHS - TAKEOVER_LEAD) return;
@@ -285,12 +335,15 @@ function updateTakeover(ctx, r) {
 export function acceptTakeover(ctx, rivalId) {
   const { state } = ctx;
   const r = (state.rivals || []).find((q) => q.id === rivalId);
-  if (!r || r.bankrupt) return { ok: false, error: 'No such company' };
+  if (!r || r.bankrupt || r.isHuman) return { ok: false, error: 'No such company' };
   if (!r.takeoverOffer) return { ok: false, error: 'No takeover offer' };
+  const owner = state.activeCompanyId ?? null;
+  const buyer = owner == null ? state.company : companyById(state, owner);
+  if (!buyer || buyer.bankrupt) return { ok: false, error: 'No such buyer company' };
   const price = r.takeoverOffer.price;
-  if (price > 0 && !infiniteMoney(state) && price > state.company.money) return { ok: false, error: 'Not enough money for the takeover' };
-  spend(state.company, 'property', price);
-  transferRival(ctx, r);
+  if (price > 0 && !infiniteMoney(state) && price > buyer.money) return { ok: false, error: 'Not enough money for the takeover' };
+  spend(buyer, 'property', price);
+  transferRival(ctx, r, owner);
   pushNews(state, `You took over ${r.name} for ${price}.`, 'good', undefined, undefined, 'company');
   return { ok: true, price };
 }
@@ -299,27 +352,71 @@ export function acceptTakeover(ctx, rivalId) {
  * Move everything a rival owns to the player (vehicles, roads, stations, depots, HQ, cash, loan) and close
  * the rival. The price is paid by the caller (takeover offer or the 4th share, see shares.js).
  */
-export function transferRival(ctx, r) {
+export function transferRival(ctx, r, newOwnerId = null) {
   const { state } = ctx;
-  for (const v of state.vehicles) if (v.ownerId === r.id) delete v.ownerId;
-  // the rival's own roads and rail become the player's (their upkeep follows the tile owner)
-  for (const t of state.map.tiles) if (t.owner === 'rival' && t.rivalId === r.id) { t.owner = 'company'; delete t.rivalId; }
-  for (const st of state.stations) if (st.ownerId === r.id) delete st.ownerId;
-  for (const d of state.depots) if (d.ownerId === r.id) delete d.ownerId;
-  // the rival's HQ: the player keeps it when they have none; otherwise it is removed (one HQ per company)
-  if (r.hq && !state.company.hq) {
-    state.company.hq = r.hq;
-    for (const t of state.map.tiles) if (t.building && t.building.type === 'hq' && t.building.level != null) t.owner = null;
+  const target = newOwnerId == null ? state.company : (companyById(state, newOwnerId) || state.company);
+  const toHost = newOwnerId == null;
+  for (const v of state.vehicles) {
+    if (v.ownerId === r.id) {
+      if (toHost) delete v.ownerId;
+      else {
+        v.ownerId = newOwnerId;
+        if (Array.isArray(target.vehicles) && !target.vehicles.includes(v.id)) target.vehicles.push(v.id);
+      }
+    }
+  }
+  // the rival's own roads and rail become the acquirer's (their upkeep follows the tile owner)
+  for (const t of state.map.tiles) {
+    if (t.owner === 'rival' && t.rivalId === r.id) {
+      if (toHost) { t.owner = 'company'; delete t.rivalId; }
+      else { t.rivalId = newOwnerId; }
+    }
+  }
+  for (const st of state.stations) {
+    if (st.ownerId === r.id) {
+      if (toHost) delete st.ownerId;
+      else {
+        st.ownerId = newOwnerId;
+        if (Array.isArray(target.stations) && !target.stations.includes(st.id)) target.stations.push(st.id);
+      }
+    }
+  }
+  for (const d of state.depots) {
+    if (d.ownerId === r.id) {
+      if (toHost) delete d.ownerId;
+      else {
+        d.ownerId = newOwnerId;
+        if (Array.isArray(target.depots) && !target.depots.includes(d.id)) target.depots.push(d.id);
+      }
+    }
+  }
+  // the rival's HQ: the acquirer keeps it when they have none; otherwise it is removed (one HQ per company)
+  if (r.hq && !target.hq) {
+    target.hq = r.hq;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const tx = r.hq.x + dx;
+        const ty = r.hq.y + dy;
+        if (!inBounds(state.map, tx, ty)) continue;
+        const t = getTile(state.map, tx, ty);
+        if (t && t.building && t.building.type === 'hq' && t.building.level != null) {
+          t.owner = toHost ? null : 'rival';
+          if (toHost) delete t.rivalId;
+          else t.rivalId = newOwnerId;
+        }
+      }
+    }
   } else removeHQ(state, r.id);
   delete r.hq;
   // the rival's cash moves with its sign: a negative balance is an assumption of its debt
-  if (r.money >= 0) earn(state.company, r.money, 'income');
-  else spend(state.company, 'property', -r.money);
-  state.company.loan = (state.company.loan || 0) + (r.loan || 0);
+  if (r.money >= 0) earn(target, r.money, 'income');
+  else spend(target, 'property', -r.money);
+  target.loan = (target.loan || 0) + (r.loan || 0);
   r.money = 0; r.loan = 0;
   r.bankrupt = true; r.taken = true; r.vehicles = []; r.stations = []; r.depots = []; r.routes = [];
   delete r.takeoverOffer;
   delete r.playerShares;
+  delete r.sharesByOwner;
 }
 
 /**
@@ -327,24 +424,45 @@ export function transferRival(ctx, r) {
  * cleared to plain road, and the company stays listed as bankrupt. News tells the player.
  */
 function windUp(ctx, r) {
+  if (!r || r.isHuman) return;
   const { state } = ctx;
   r.bankrupt = true;
+  for (const v of state.vehicles) {
+    if (v.ownerId === r.id) clearVehicleReservations(state, v);
+  }
   state.vehicles = state.vehicles.filter((v) => v.ownerId !== r.id);
   for (const st of state.stations.filter((s) => s.ownerId === r.id)) {
     for (const p of st.tiles) {
       const t = getTile(state.map, p.x, p.y);
-      if (t.building && t.building.stationId === st.id) { t.building = null; t.owner = null; }
+      if (t.building && t.building.stationId === st.id) { t.building = null; t.owner = null; delete t.rivalId; }
     }
   }
   state.stations = state.stations.filter((s) => s.ownerId !== r.id);
   for (const d of state.depots.filter((q) => q.ownerId === r.id)) {
     const t = getTile(state.map, d.x, d.y);
-    if (t.building && t.building.depotId === d.id) { delete t[t.building.kind]; t.building = null; t.owner = null; }
+    if (t.building && t.building.depotId === d.id) { delete t[t.building.kind]; t.building = null; t.owner = null; delete t.rivalId; }
   }
   state.depots = state.depots.filter((q) => q.ownerId !== r.id);
+  for (const t of state.map.tiles) {
+    if (!t) continue;
+    if (t.owner === 'rival' && t.rivalId === r.id) {
+      t.owner = null;
+      delete t.rivalId;
+      if (t.rail) {
+        delete t.rail;
+        delete t.signal;
+        delete t.elec;
+        delete t.trk;
+        delete t.electrified;
+      }
+      if (t.road) delete t.road;
+    } else if (t.rivalId === r.id) {
+      delete t.rivalId;
+    }
+  }
   r.vehicles = []; r.stations = []; r.depots = []; r.routes = [];
-  // Rival-owned road/rail tiles are deliberately left alone here: changing or clearing their ownership
-  // needs a user decision on infrastructure policy (kept as-is by the bankruptcy wind-up).
+  r.playerShares = 0;
+  delete r.sharesByOwner;
   removeHQ(state, r.id);
   delete r.takeoverOffer;
   r.stats = { profit: 0, vehicles: 0 };
@@ -498,7 +616,8 @@ export function buildRoute(ctx, r) {
   if (!bDry.ok) return false;
   const dSpot = depotSpot(ctx, ta, owner, labels, comp, [aSpot, bSpot]);
   if (!dSpot) return false;
-  if (r.money < aDry.cost + bDry.cost + dSpot.cost) return false;
+  const busCost = vehiclePrice(state, model);
+  if (r.money < aDry.cost + bDry.cost + dSpot.cost + 2 * busCost) return false;
   const attempt = beginRivalAttempt(state, r, [aSpot, bSpot, { x: dSpot.x, y: dSpot.y },
     ...DIRS.map((d) => ({ x: dSpot.x + d.dx, y: dSpot.y + d.dy })),
     ...DIRS.map((d) => ({ x: aSpot.x + d.dx, y: aSpot.y + d.dy })),

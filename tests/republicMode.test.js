@@ -114,9 +114,10 @@ function withMockDom(fn) {
 
 function readKvRows(body) {
   const grid = body.children.find((c) => c.className && c.className.includes('kv-grid'));
+  const cells = grid.children.filter((c) => !c.className || !c.className.includes('town-manual-cta'));
   const rows = [];
-  for (let i = 0; i < grid.children.length; i += 2) {
-    rows.push([grid.children[i].textContent, grid.children[i + 1].textContent]);
+  for (let i = 0; i < cells.length; i += 2) {
+    rows.push([cells[i].textContent, cells[i + 1].textContent]);
   }
   return Object.fromEntries(rows);
 }
@@ -162,6 +163,8 @@ describe('Republic mode settings & play style', () => {
     expect(REPUBLIC_MODE_SETTINGS).toEqual({
       ...CITY_MODE_SETTINGS,
       republicMode: true,
+      techTreeGating: true,
+      techDrivenAges: true,
       workforce: true,
       physicalResources: true,
       materialConstruction: true,
@@ -179,10 +182,17 @@ describe('Republic mode settings & play style', () => {
       exclusiveRights: false,
       fundBuildings: false,
       aiCompanies: 0,
-      townGrowthRate: 'none',
-      placeHouses: false,
+      manualTownEvolutionUntilInfoAge: true,
+      buildingEras: true,
+      townGrowthRate: 'normal',
+      placeHouses: true,
       cityTaxes: false,
       rciDemand: false,
+      roadvehDriveThrough: true,
+      asyncWorkerHorizon: 10,
+      serviceIntervalDays: 180,
+      serviceOnDepotVisit: true,
+      factoryConduits: true,
     });
     for (const [k, v] of Object.entries(REPUBLIC_MODE_SETTINGS)) {
       expect(Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, k)).toBe(true);
@@ -194,7 +204,7 @@ describe('Republic mode settings & play style', () => {
   });
 
   test('playStyleSettings("republic") returns a fresh copy of REPUBLIC_MODE_SETTINGS', () => {
-    expect(PLAY_STYLES).toEqual(['city', 'classic', 'republic', 'nation']);
+    expect(PLAY_STYLES).toEqual(['city', 'classic', 'republic', 'realistic_republic', 'nation']);
     expect(DEFAULT_PLAY_STYLE).toBe('city');
 
     const rep = playStyleSettings('republic');
@@ -281,8 +291,8 @@ describe('Republic mode UI hiding', () => {
       openTown(rep.app, 1);
       const repKv = readKvRows(rep.body);
       expect('Local authority' in repKv).toBe(false);
-      expect(String(repKv['Growth'])).toContain('None');
-      expect(String(normalKv['Growth'])).not.toContain('None');
+      expect(String(repKv['Growth'])).toContain('None (build housing yourself)');
+      expect(String(normalKv['Growth'])).not.toContain('Manual');
       const repAuth = rep.body.children.find((c) => c.className && c.className.includes('town-auth'));
       expect(repAuth).toBeDefined();
       expect(repAuth.hidden).toBe(true);
@@ -317,5 +327,60 @@ describe('Republic mode UI hiding', () => {
       expect(hudRep.el.children[2].style.display).toBe('none');
       hudRep.destroy();
     });
+  });
+});
+
+describe('Republic mode Round 1 integration fixes', () => {
+  test('Day-1 Republic Mode starts with a completed border Customs House while Classic Mode stays untouched', () => {
+    const rep = Game.create({ seed: 7, settings: { ...REPUBLIC_MODE_SETTINGS } });
+    const customs = (rep.state.cityBuildings || []).filter((b) => b && b.buildingId === 'customs_house');
+    expect(customs.length).toBeGreaterThanOrEqual(1);
+    expect(customs[0].stage).toBe(3);
+    expect(customs[0].isBorder).toBe(true);
+
+    const classic = Game.create({ seed: 7 });
+    expect(classic.state.cityBuildings).toBeUndefined();
+  });
+
+  test('construction_office is placeable, auto-registers in state.construction.offices, and Game exposes office commands', () => {
+    const g = Game.create({ seed: 3, width: 48, height: 48, townCount: 1, industryCount: 1, settings: { ...REPUBLIC_MODE_SETTINGS } });
+    g.state.company.money = 1_000_000;
+    for (const t of g.state.map.tiles) {
+      t.terrain = 'grass';
+      t.height = 1;
+      t.building = null;
+      t.road = 0;
+      t.rail = 0;
+      t.owner = null;
+    }
+    expect(g.buildRoad(18, 22, 26, 22).ok).toBe(true);
+    const placed = g.placeCityBuilding('construction_office', 20, 20, 0);
+    expect(placed.ok).toBe(true);
+    const offices = g.listConstructionOffices();
+    expect(offices.length).toBe(1);
+    expect(offices[0].buildingId).toBe(placed.id);
+    expect(offices[0].x).toBe(20);
+    expect(offices[0].y).toBe(20);
+
+    const mach = g.assignMachineryToOffice(offices[0].id, 'excavator');
+    expect(mach.ok).toBe(true);
+    const stock = g.stockOfficeMaterials(offices[0].id, 'steel', 50);
+    expect(stock.ok).toBe(true);
+    expect(stock.stock).toBe(50);
+
+    // Manual registration via Game API also works
+    const reg2 = g.registerConstructionOffice({ x: 24, y: 20, name: 'Manual Office' });
+    expect(reg2.ok).toBe(true);
+    expect(g.listConstructionOffices().length).toBe(2);
+  });
+
+  test('tickFuel runs even when state.cityBuildings is absent/empty', () => {
+    const g = Game.create({ seed: 5, width: 48, height: 48, townCount: 1, industryCount: 1, settings: { fuelSupply: true } });
+    expect(g.state.cityBuildings).toBeUndefined();
+    g.state.vehicles.push({ id: 777, modelId: 'eng_thunder', kind: 'train', tx: 10, ty: 10, state: 'running', orders: [], path: [], pathIndex: 0 });
+    g.stepDays(2);
+    expect(g.state.fuelNetwork).toBeDefined();
+    expect(g.state.fuelNetwork.lastBurnTick).toBeGreaterThan(0);
+    expect(g.state.fuelNetwork.byVehicle[777]).toBeDefined();
   });
 });

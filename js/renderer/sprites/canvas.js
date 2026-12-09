@@ -122,13 +122,22 @@ export function tileHash(x, y) {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+export const SPRITE_CACHE_MAX = 1024;
+
+function disposeSpriteCanvas(s) {
+  if (!s) return;
+  if (s.canvas) { s.canvas.width = 0; s.canvas.height = 0; }
+  if (s.low) { s.low.width = 0; s.low.height = 0; }
+}
+
 /**
- * Simple keyed cache of sprites.
+ * Bounded LRU keyed cache of sprites.
  */
 export class SpriteCache {
-  constructor() {
+  constructor(maxEntries = SPRITE_CACHE_MAX) {
     /** @type {Map<string, Sprite>} */
     this.map = new Map();
+    this.maxEntries = Math.max(1, Math.min(SPRITE_CACHE_MAX, Math.floor(Number(maxEntries) || SPRITE_CACHE_MAX)));
   }
   /**
    * @param {string} key
@@ -136,14 +145,24 @@ export class SpriteCache {
    * @returns {Sprite}
    */
   get(key, build) {
-    let s = this.map.get(key);
-    if (!s) {
-      s = build();
+    if (this.map.has(key)) {
+      const s = this.map.get(key);
+      this.map.delete(key);
       this.map.set(key, s);
+      return s;
+    }
+    const s = build();
+    this.map.set(key, s);
+    while (this.map.size > this.maxEntries) {
+      const oldestKey = this.map.keys().next().value;
+      const oldest = this.map.get(oldestKey);
+      this.map.delete(oldestKey);
+      disposeSpriteCanvas(oldest);
     }
     return s;
   }
   clear() {
+    for (const s of this.map.values()) disposeSpriteCanvas(s);
     this.map.clear();
   }
 }

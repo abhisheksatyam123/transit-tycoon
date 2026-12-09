@@ -6,6 +6,9 @@
  * world-hashes of untouched games remain completely unchanged.
  */
 import { inBounds } from './map.js';
+import { companyById, tileOwnerId, RIVAL_OWNED } from './owner.js';
+import { invalidateBlocks } from './signals.js';
+import { clearTileReservation } from './pathSignals.js';
 
 /** Maximum number of undo entries retained on `state.undoStack`. */
 export const MAX_UNDO_ENTRIES = 30;
@@ -101,6 +104,8 @@ export function recordBuildUndo(state, company, label, snapshot, cashBefore) {
     id: prev ? prev.id + 1 : 1,
     label: label || 'Build',
     tick: state.tick || 0,
+    companyId: state.activeCompanyId ?? null,
+    peerId: state._activePeerId ?? null,
     cashBefore: typeof cashBefore === 'number' ? cashBefore : cashAfter,
     cashAfter,
     snapshot: tiles,
@@ -124,8 +129,54 @@ export function undoLastBuild(state, company) {
   if (!state || !Array.isArray(state.undoStack) || state.undoStack.length === 0) {
     return { ok: false, label: null, restoredTiles: 0, refunded: 0, error: 'Nothing to undo' };
   }
-  const entry = state.undoStack.pop();
+  const callerCompanyId = state.activeCompanyId ?? null;
+  const callerPeerId = state._activePeerId ?? null;
+  let matchIdx = -1;
+  for (let i = state.undoStack.length - 1; i >= 0; i--) {
+    const cand = state.undoStack[i];
+    if (!cand) continue;
+    if ((cand.companyId ?? null) !== callerCompanyId) continue;
+    if (callerPeerId !== null && (cand.peerId ?? null) !== callerPeerId) continue;
+    matchIdx = i;
+    break;
+  }
+  if (matchIdx < 0) {
+    return { ok: false, label: null, restoredTiles: 0, refunded: 0, error: 'Nothing to undo' };
+  }
+  const entry = state.undoStack[matchIdx];
   const map = state.map;
+
+  if (map && Array.isArray(entry.snapshot) && entry.snapshot.length > 0) {
+    const snapIdxSet = new Set();
+    for (let i = 0; i < entry.snapshot.length; i++) {
+      const rec = entry.snapshot[i];
+      if (!rec) continue;
+      snapIdxSet.add(rec.idx);
+      const tile = map.tiles[rec.idx];
+      if (!tile) continue;
+      const tOwner = tileOwnerId(tile);
+      if ((tile.owner === 'rival' && tile.rivalId == null && callerCompanyId == null) || (tOwner !== undefined && tOwner !== callerCompanyId)) {
+        return { ok: false, label: null, restoredTiles: 0, refunded: 0, error: RIVAL_OWNED };
+      }
+    }
+    const vehicles = Array.isArray(state.vehicles) ? state.vehicles : [];
+    const W = map.width;
+    const H = map.height;
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v) continue;
+      const vx = Math.floor(v.x);
+      const vy = Math.floor(v.y);
+      if (vx >= 0 && vy >= 0 && vx < W && vy < H && snapIdxSet.has(vy * W + vx)) {
+        return { ok: false, label: null, restoredTiles: 0, refunded: 0, error: 'Cannot undo while a vehicle occupies these tiles' };
+      }
+      if (Number.isInteger(v.tileIdx) && snapIdxSet.has(v.tileIdx)) {
+        return { ok: false, label: null, restoredTiles: 0, refunded: 0, error: 'Cannot undo while a vehicle occupies these tiles' };
+      }
+    }
+  }
+
+  state.undoStack.splice(matchIdx, 1);
   let restoredTiles = 0;
   const removedCityIds = new Set();
 
@@ -155,11 +206,36 @@ export function undoLastBuild(state, company) {
     }
   }
 
-  if (removedCityIds.size > 0 && Array.isArray(state.cityBuildings)) {
-    state.cityBuildings = state.cityBuildings.filter((b) => b && !removedCityIds.has(b.id));
+  if (map && Array.isArray(entry.snapshot)) {
+    for (let i = 0; i < entry.snapshot.length; i++) {
+      const rec = entry.snapshot[i];
+      if (rec && Number.isInteger(rec.idx)) clearTileReservation(state, rec.idx);
+    }
+    invalidateBlocks(state);
   }
 
-  const comp = company || state.company;
+  if (removedCityIds.size > 0) {
+    if (Array.isArray(state.cityBuildings)) {
+      state.cityBuildings = state.cityBuildings.filter((b) => b && !removedCityIds.has(b.id));
+    }
+    if (state.factoryConduits && Array.isArray(state.factoryConduits.links)) {
+      state.factoryConduits.links = state.factoryConduits.links.filter(
+        (l) => l && !removedCityIds.has(l.fromId) && !removedCityIds.has(l.toId)
+      );
+    }
+    if (state.construction && Array.isArray(state.construction.offices)) {
+      state.construction.offices = state.construction.offices.filter(
+        (o) => o && (o.buildingId == null || !removedCityIds.has(o.buildingId))
+      );
+    }
+    if (state.construction && Array.isArray(state.construction.railOffices)) {
+      state.construction.railOffices = state.construction.railOffices.filter(
+        (o) => o && (o.buildingId == null || !removedCityIds.has(o.buildingId))
+      );
+    }
+  }
+
+  const comp = companyById(state, callerCompanyId) || company || state.company;
   // Refund exactly what this build cost (cash before -> after the build). Using the cash NOW would refund every
   // purchase made since (build $450, buy a $50,000 vehicle, undo -> $50,450) and swallow income earned since.
   // Entries saved before cashAfter existed keep the old rule.

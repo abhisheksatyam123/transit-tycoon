@@ -20,11 +20,12 @@ export const AIRPORT_CAPACITY = {
   city: { terminals: 3, helipads: 0 },
   small: { terminals: 2, helipads: 0 },
   heliport: { terminals: 0, helipads: 1 },
-  commuter: { terminals: 3, helipads: 2 },
+  commuter: { terminals: 2, helipads: 2 },
   metropolitan: { terminals: 3, helipads: 0 },
   international: { terminals: 6, helipads: 2 },
   helidepot: { terminals: 0, helipads: 1 },
   helistation: { terminals: 0, helipads: 2 }, // layout HPAT/PAAA: two helipads
+  vertiport: { terminals: 0, helipads: 2 },
 };
 
 /** Slot pool a helicopter uses at a type: its helipads when it has any, else the terminals (planes: terminals). */

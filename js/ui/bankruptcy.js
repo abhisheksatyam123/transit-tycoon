@@ -9,6 +9,7 @@ import { kvGrid } from './windows/common.js';
 import { money } from './format.js';
 import { recordGameEnd } from './highscore.js';
 import { LOAN_STEP } from '../simulation/constants.js';
+import { localCompany } from './localCompany.js';
 
 /** Remembers the last stage shown per company record (a new game/load makes a new record). */
 const shown = new WeakMap();
@@ -38,7 +39,7 @@ export function monthsUntilBankrupt(months) {
  * @returns {string|null}
  */
 export function checkBankruptcy(app) {
-  const c = app.game && app.game.state && app.game.state.company;
+  const c = localCompany(app);
   if (!c) return null;
   if (!c.bankrupt && !(c.numMonthsInTheRed > 0)) { shown.delete(c); return null; }
   const stage = bankruptcyStage(c);
@@ -61,7 +62,7 @@ function openTrouble(app, stage) {
     width: 380,
     className: 'trouble',
     build(body, win) {
-      const c = app.game.state.company;
+      const c = localCompany(app) || app.game.state.company;
       body.appendChild(el('p.lead', { text: `${c.name} has been in the red for ${months} months.` }));
       body.appendChild(el('p.muted', {
         text: `If the balance stays below zero for ${monthsUntilBankrupt(months)} more months the company goes bankrupt and every vehicle is stopped.`,
@@ -80,7 +81,7 @@ function openTrouble(app, stage) {
         el('button.btn', { type: 'button', text: 'Vehicles', onclick: () => app.open('vehicles') }),
         el('button.btn', { type: 'button', text: 'OK', onclick: () => win.close() })));
       const refresh = () => {
-        const cc = app.game.state.company;
+        const cc = localCompany(app) || app.game.state.company;
         set['Bank balance'](money(cc.money));
         set['Loan'](money(cc.loan));
         set['Months in the red'](String(cc.numMonthsInTheRed));
@@ -102,7 +103,7 @@ function openGameOver(app) {
     width: 360,
     className: 'trouble',
     build(body, win) {
-      const c = app.game.state.company;
+      const c = localCompany(app) || app.game.state.company;
       body.appendChild(el('p.lead', { text: `${c.name} has been declared bankrupt.` }));
       body.appendChild(el('p.muted', { text: `After ${c.numMonthsInTheRed} months in the red the company is closed. Its vehicles have been stopped.` }));
       const grid = el('div.kv-grid');

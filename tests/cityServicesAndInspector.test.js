@@ -148,6 +148,10 @@ describe('City services coverage & citizen happiness', () => {
       tech_campus: 20,
       pocket_park: 6,
       civic_park: 12,
+      cinema_plaza: 12,
+      art_museum: 16,
+      concert_hall: 18,
+      stadium: 22,
     });
   });
 

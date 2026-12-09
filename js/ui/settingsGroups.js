@@ -5,16 +5,15 @@
  */
 
 import { effectiveKeys, currentOverrides, keyLabel } from './hotkeys.js';
-import { settingDisabledByFeature } from '../config/features.js';
 import { featureItemShown } from './featureUi.js';
 
 /**
- * True when the Settings window should list a game setting: not owned by a switched-off feature
- * (private cars: FEATURE_SETTINGS; trams: tram settings). Hidden rows still apply their default in the sim.
+ * True when the Settings window should list a game setting: not owned by a switched-off feature.
+ * Hidden rows still apply their default in the sim.
  * @param {string} key
  */
 export function settingShown(key) {
-  return !settingDisabledByFeature(key) && featureItemShown(key);
+  return featureItemShown(key);
 }
 
 /** @type {{id:string,title:string,help:string}[]} */
@@ -36,6 +35,10 @@ export const SETTING_GROUPS = [
 export const SETTING_META = [
   { key: 'techTreeGating', group: 'construction', label: 'Tech tree building unlocks', type: 'check',
     help: 'When enabled, advanced smelters, car plants, universities, and skyscrapers require unlocking their technology in the Tech Tree before placement. Off = all buildings available.' },
+  { key: 'techDrivenAges', group: 'construction', label: 'Tech-driven ages & unlocks', type: 'check',
+    help: 'When enabled, Ages and vehicle, track, road, bridge, and airport unlocks are driven by Tech Tree research instead of calendar years. Off = classic calendar-year unlocks.' },
+  { key: 'manualTownEvolutionUntilInfoAge', group: 'environment', label: 'Manual Town Evolution Until Info Age', type: 'check',
+    help: 'All town buildings must be placed by players in Ages I–IV; automatic town growth unlocks at Information Age (Age V).' },
   { key: 'cityEvents', group: 'environment', label: 'Dynamic city events', type: 'check', help: 'Enable periodic city-wide demand, speed, and freight boom events. Off = unchanged.' },
   { key: 'happinessGrowth', group: 'environment', label: 'Happiness drives town growth', type: 'check',
     help: 'Happy towns (clinics, schools and parks nearby, clean air, quiet and free-flowing roads) grow faster; very unhappy towns grow slower. Off = unchanged.' },
@@ -75,6 +78,22 @@ export const SETTING_META = [
     help: 'Workers & Resources style: every month is booked as a ledger (wages, retail income, service and utility upkeep, trade balance, loans with interest) and going bankrupt in either currency has consequences. Off (default) = the classic finances window only.' },
   { key: 'stagedConstruction', group: 'construction', label: 'Staged construction crews', type: 'check',
     help: 'When enabled, Construction Manager jobs deploy animated pavers, cranes, pile drivers, track layers, and excavators over time before committing roads, bridges, flyovers, rail, and tunnels. Off (default) = unchanged.' },
+  { key: 'realisticConstruction', group: 'construction', label: 'Realistic infrastructure construction', type: 'check',
+    help: 'Track, stations, depots, and airports queue as material-consuming construction jobs instead of completing instantly. Off (default) = instant infrastructure placement.' },
+  { key: 'multiMaterialConstruction', group: 'construction', label: 'Multi-material construction bills', type: 'check',
+    help: 'Buildings and infrastructure require full 7-material bills (gravel, asphalt, boards, bricks, cement, steel, concrete) with Day-1 starter exemptions. Off = simplified gravel/boards bills.' },
+  { key: 'physicalDispatch', group: 'economy', label: 'Physical dispatch fleets', type: 'check',
+    help: 'Construction offices, distribution offices, and technical services physically dispatch road-driving vehicles from depots to sources and targets. Off = instant local logistics.' },
+  { key: 'physicalUtilityCorridors', group: 'economy', label: 'Physical utility corridors', type: 'check',
+    help: 'Require explicit power lines, water pipes, and district heating pipes to connect utility plants, substations, and heat exchangers. Off = automatic links within range.' },
+  { key: 'factoryConduits', group: 'economy', label: 'Factory conduits (conveyors & pipelines)', type: 'check',
+    help: 'Enable explicit bulk conveyor belts and fluid pipelines between nearby completed factories and storages. Off = unchanged.' },
+  { key: 'railConstructionOffice', group: 'construction', label: 'Rail Construction Office & tracklayers', type: 'check',
+    help: 'Route staged rail and catenary construction jobs through connected Rail Construction Offices with EDK-300 tracklayers and catenary cars. Off = unchanged.' },
+  { key: 'asyncWorkerHorizon', group: 'interface', label: 'Async worker commit horizon (ticks)', type: 'number', min: 0, max: 60,
+    help: 'Fixed tick horizon (T -> T + K) for committing background Web Worker economy/spatial results deterministically. 0 = synchronous main-thread fallback.' },
+  { key: 'noInstantConstruction', group: 'construction', label: 'No instant construction imports', type: 'check',
+    help: 'Blocks cash-import bypasses on building and infrastructure construction sites; all materials and workers must be physically delivered. Off (default) = instant import allowed.' },
   { key: 'levelCrossings', group: 'construction', label: 'Level crossing barriers', type: 'check',
     help: 'A level crossing is barred while a train is on it or about to enter it: road vehicles and cars stop before the barriers and go on when the train has passed. Trains never wait for road traffic. Off = crossings are always open.' },
   { key: 'extendVehicleLife', group: 'vehicles', label: 'Extend vehicle life', type: 'select', options: [['0', '0 years (default)'], ['5', '+5 years'], ['10', '+10 years'], ['15', '+15 years'], ['20', '+20 years'], ['30', '+30 years']], help: 'OpenTTD vehicle.extend_vehicle_life: extends the maximum operational lifetime of all vehicle models by N years.' },

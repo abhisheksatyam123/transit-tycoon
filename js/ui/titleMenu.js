@@ -4,12 +4,14 @@
  * and from the "TT" toolbar button. Escape or Resume closes it and restores the previous speed.
  */
 import { el } from './dom.js';
+import { nextFocusIndex } from './modal.js';
 import { loadSlotData } from './storage.js';
 import { openNewGame } from './windows/newGame.js';
 import { openScenarioSetup } from './windows/scenarioEditor.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
 import { confirmDiscardGame } from './discardGuard.js';
 import { titleHeroSvg, svgBox } from './illustrations.js';
+import { savePlayStyle, playStyleSettings } from './newGamePrefs.js';
 
 const TITLE_VERSION = '0.1.0';
 
@@ -39,7 +41,16 @@ export function openTitleMenu(app, opts = {}) {
   /** Capture-phase key handler: while the menu is up, keys never reach the map/app shortcuts. */
   const onKey = (e) => {
     e.stopPropagation();
-    if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+    if (e.key === 'Tab' && overlay) {
+      e.preventDefault();
+      const focusables = typeof overlay.querySelectorAll === 'function'
+        ? Array.from(overlay.querySelectorAll('button:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+        : [];
+      const curIdx = focusables.indexOf(/** @type {any} */ (document.activeElement));
+      const next = focusables[nextFocusIndex(focusables.length, curIdx, !!e.shiftKey)];
+      if (next && typeof next.focus === 'function') next.focus({ preventScroll: true });
+    }
   };
   /**
    * @param {boolean} resume restore the previous simulation speed
@@ -51,7 +62,7 @@ export function openTitleMenu(app, opts = {}) {
     if (overlay) overlay.remove();
     if (current === handle) current = null;
     if (resume) app.setSpeed(wasSpeed);
-    if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') prevFocus.focus();
+    if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') prevFocus.focus({ preventScroll: true });
   };
   /** Close the menu (resuming the game), then run the action: a window or new game must not sit under the menu. */
   const then = (fn) => () => { close(true); fn(); };
@@ -64,25 +75,68 @@ export function openTitleMenu(app, opts = {}) {
 
   const rows = [];
   if (hadAutosave) {
-    rows.push(btn('Continue', 'Resume your autosaved game', opts.loaded ? then(() => {}) : replacing(async () => {
+    rows.push(btn('Continue', 'Return to your active network and pick up right where you left off', opts.loaded ? then(() => {}) : replacing(async () => {
       const d = loadSlotData('autosave');
       if (!(d && await app.loadFromString(d))) app.toast('Autosave could not be loaded', 'error');
     }), ' primary'));
   }
-  rows.push(btn('New game', 'Choose seed, map size and towns', replacing(() => openNewGame(app)), hadAutosave ? '' : ' primary'));
+  rows.push(btn('New game', 'Found a transport empire — connect towns, master freight, and shape a thriving skyline', replacing(() => openNewGame(app)), hadAutosave ? '' : ' primary'));
+  rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
+  const realisticBtn = btn(
+    'Realistic Republic',
+    'Command as Chief Planner: survive brutal winters, balance East/West customs, and build every brick by hand',
+    replacing(async () => {
+      const seed = Math.floor(Math.random() * 1e6) || 1;
+      savePlayStyle('realistic_republic');
+      await app.newGame({
+        seed,
+        width: 96,
+        height: 96,
+        settings: playStyleSettings('realistic_republic'),
+      });
+      app.open('goals');
+    }),
+    ' tm-btn-republic',
+  );
+  rows.push(realisticBtn);
   const nationBtn = btn(
     'New Nation (Stone Age)',
-    'Start on a blank Stone-Age Frontier map and evolve to the Modern Era',
+    'Carve a civilization out of an empty wilderness — from timber camps to an autonomous modern metropolis',
     replacing(async () => {
       const seed = Math.floor(Math.random() * 1e6) || 1;
       await app.newGame({ nationMode: true, frontier: true, seed, width: 96, height: 96 });
       app.open('nationHub');
     }),
+    ' tm-btn-nation',
   );
-  nationBtn.style.cssText = 'border-color: var(--accent-border, #c98b1c); background: linear-gradient(180deg, rgba(224, 161, 43, 0.16), var(--panel-elev, #23201c)); color: var(--ink, #f3ede0); border-radius: var(--radius, 4px);';
   rows.push(nationBtn);
-  rows.push(btn('Scenario editor', 'Build a map from scratch: terrain, towns, industries; set the start year and Play', replacing(() => openScenarioSetup(app))));
-  const stressRow = el('div.tm-stress', { style: 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:2px 0' }, el('span.tm-btn-hint', { text: 'Stress test:' }));
+  rows.push(btn('Scenario editor', 'Sculpt custom landscapes, towns, and industries to author your own transport challenge', replacing(() => openScenarioSetup(app))));
+  const storyScenarios = SCENARIOS.filter((c) => c && c.id !== 'random' && !c.stress);
+  if (storyScenarios.length) {
+    const storyRow = el('div.tm-story-scenarios', null, el('span.tm-btn-hint', { text: 'Story Scenarios:' }));
+    for (const sc of storyScenarios) {
+      storyRow.appendChild(el('button.btn.sm', {
+        type: 'button',
+        title: sc.tagline ? `${sc.tagline} — ${sc.description}` : sc.description,
+        'data-scenario': sc.id,
+        text: sc.name,
+        onclick: replacing(async () => {
+          const d = sc.defaults || {};
+          await app.newGame({ ...d, scenario: sc.id });
+          if (d.nationMode) {
+            if (typeof app.game?.startNationMode === 'function' && !app.game?.state?.nation?.enabled) {
+              app.game.startNationMode({ frontier: d.frontier ?? true, seed: d.seed ?? 1 });
+            }
+            app.open('nationHub');
+          } else if (d.settings?.republicMode) {
+            app.open('goals');
+          }
+        }),
+      }));
+    }
+    rows.push(storyRow);
+  }
+  const stressRow = el('div.tm-stress', null, el('span.tm-btn-hint', { text: 'Stress test:' }));
   for (const sc of SCENARIOS.filter((c) => c.stress)) {
     stressRow.appendChild(el('button.btn.sm', { type: 'button', title: sc.description, 'data-scenario': sc.id, text: sc.stress.label || (sc.stress.size + ' / ' + sc.stress.vehicles), onclick: replacing(() => app.newGame({ scenario: sc.id })) }));
   }

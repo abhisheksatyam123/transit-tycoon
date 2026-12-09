@@ -1,11 +1,5 @@
 /**
- * High-performance viewport-culled isometric Canvas 2D layer for Stone-Age -> Modern-Age
- * nation buildings and material-gated construction sites.
- *
- * Uses three layered rendering optimizations:
- *   1. Chunked 16x16 spatial hash index (`nationSpatialLod.js`) with O(1) steady-state dirty checks.
- *   2. Zoom-aware 3-tier LOD (`high` animated -> `medium` static -> `strategic` 1-path silhouette).
- *   3. Procedural OffscreenCanvas LRU sprite atlas cache (`nationSpriteCache.js`) with headless fallback.
+ * Isometric Canvas 2D placement preview overlay for Stone-Age -> Modern-Age nation blueprints.
  */
 import { tileToScreen, HALF_W, HALF_H } from '../iso.js';
 import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
@@ -13,23 +7,11 @@ import { NATION_TECH_BY_ID } from '../../config/nationEras.js';
 import { DEPOSIT_BY_ID } from '../../simulation/deposits.js';
 import {
   EARLY_ERA_BUILDING_IDS,
-  drawEarlyConstructionSite,
   drawEarlyNationBuilding,
 } from '../nationArtEarly.js';
-import {
-  drawModernConstructionSite,
-  drawModernNationBuilding,
-} from '../nationArtModern.js';
-import { createNationSpriteCache } from '../nationSpriteCache.js';
-import {
-  createNationSpatialIndex,
-  getNationLodTier,
-  drawStrategicLodBuilding,
-} from '../nationSpatialLod.js';
+import { drawModernNationBuilding } from '../nationArtModern.js';
 
 const EARLY_ID_SET = new Set(EARLY_ERA_BUILDING_IDS);
-const sharedSpriteCache = createNationSpriteCache();
-const sharedSpatialIndex = createNationSpatialIndex();
 
 const CALLOUT_BG = '#23201c';
 const CALLOUT_TEXT = '#f3ede0';
@@ -171,162 +153,6 @@ function drawOverlayCalloutTag(ctx, cx, cy, label, accentColor) {
   }
 
   ctx.restore();
-}
-
-/** Expose live render-cache & spatial-index diagnostics for HUD / benchmarks. */
-export function getNationRenderStats() {
-  return {
-    spriteCache: sharedSpriteCache.getStats(),
-    spatialIndex: sharedSpatialIndex.getStats(),
-  };
-}
-
-/**
- * Render a single Nation building or construction site item (either a spatial-index
- * wrapper `{ entity, x, y, isSite, kind, category }` or a raw building/site record).
- *
- * @param {CanvasRenderingContext2D} ctx
- * @param {any} item
- * @param {any} map
- * @param {any} heights
- * @param {any} [cam] Camera object (`{ zoom }`) or numeric zoom
- * @param {number} [tick]
- * @param {any} [spriteCache]
- * @param {any} [state]
- */
-export function drawNationItemAt(
-  ctx,
-  item,
-  map,
-  heights,
-  cam = 1,
-  tick = null,
-  spriteCache = sharedSpriteCache,
-  state = null,
-) {
-  if (!ctx || !item || !map) return;
-  const obj = item.entity || item;
-  const bid = obj.buildingId || obj.id || '';
-  const [fw, fh] = resolveBuildingFootprint(bid, obj.footprint);
-  const baseX = Number.isFinite(item.x) ? item.x : (Number.isFinite(obj.x) ? obj.x : 0);
-  const baseY = Number.isFinite(item.y) ? item.y : (Number.isFinite(obj.y) ? obj.y : 0);
-  const cx = baseX + (fw - 1) * 0.5;
-  const cy = baseY + (fh - 1) * 0.5;
-  const h = elevationAt(heights, map, cx, cy);
-  const p = tileToScreen(cx, cy, h);
-  const drawOpts = { footprint: [fw, fh] };
-
-  const rawZoom = typeof cam === 'number' ? cam : (cam && typeof cam.zoom === 'number' ? cam.zoom : 1);
-  const lod = getNationLodTier(Number.isFinite(rawZoom) ? rawZoom : 1);
-  const effectiveTick = Number.isFinite(tick) ? tick : (Number(state?.tick) || 0);
-  const isSite = Boolean(
-    item.isSite ||
-    item.kind === 'site' ||
-    (obj && typeof obj.progress === 'number' && !obj.completedAtTick),
-  );
-  const category = item.category || NATION_BUILDING_BY_ID[bid]?.category || 'civic';
-  const cache = spriteCache || sharedSpriteCache;
-
-  if (lod === 'strategic') {
-    drawStrategicLodBuilding(ctx, p.x, p.y, category, isSite, drawOpts);
-    return;
-  }
-
-  if (isSite) {
-    const prog = Number(obj.progress) || 0;
-    const siteTick = lod === 'high' ? effectiveTick : 0;
-    if (EARLY_ID_SET.has(bid)) {
-      drawEarlyConstructionSite(ctx, p.x, p.y, prog, siteTick, drawOpts);
-    } else {
-      drawModernConstructionSite(ctx, p.x, p.y, prog, siteTick, drawOpts);
-    }
-  } else {
-    const animTick = lod === 'high' ? effectiveTick : 0;
-    cache.drawCachedBuilding(ctx, bid, p.x, p.y, animTick, drawOpts);
-  }
-}
-
-/**
- * Query visible Nation buildings and construction sites grouped by isometric diagonal (`x + y`)
- * for painter's-order interleaving with other map entities.
- *
- * @param {any} game
- * @param {{minX?:number,maxX?:number,minY?:number,maxY?:number,x0?:number,x1?:number,y0?:number,y1?:number}|null} range
- * @returns {Map<number, Array<any>>}
- */
-export function getVisibleNationItemsByDiagonal(game, range) {
-  const byDiag = new Map();
-  const state = game && game.state;
-  if (!state || !state.map) return byDiag;
-  const sites = state.nationConstructionSites;
-  const buildings = state.nationBuildings;
-  const hasSites = Array.isArray(sites) && sites.length > 0;
-  const hasBuildings = Array.isArray(buildings) && buildings.length > 0;
-  if (!hasSites && !hasBuildings) return byDiag;
-
-  const map = state.map;
-  const rawMinX = range ? (range.minX ?? range.x0) : 0;
-  const rawMaxX = range ? (range.maxX ?? range.x1) : map.width - 1;
-  const rawMinY = range ? (range.minY ?? range.y0) : 0;
-  const rawMaxY = range ? (range.maxY ?? range.y1) : map.height - 1;
-  const minX = (Number.isFinite(rawMinX) ? rawMinX : 0) - 4;
-  const maxX = (Number.isFinite(rawMaxX) ? rawMaxX : map.width - 1) + 4;
-  const minY = (Number.isFinite(rawMinY) ? rawMinY : 0) - 4;
-  const maxY = (Number.isFinite(rawMaxY) ? rawMaxY : map.height - 1) + 4;
-
-  sharedSpatialIndex.syncIfChanged(buildings, sites, state.nationVersion);
-  const visible = sharedSpatialIndex.queryRange(minX, maxX, minY, maxY);
-  for (let i = 0; i < visible.length; i++) {
-    const it = visible[i];
-    const obj = it.entity || it;
-    const bid = obj.buildingId || obj.id || '';
-    const [fw, fh] = resolveBuildingFootprint(bid, obj.footprint);
-    const diag = (it.x + fw - 1) + (it.y + fh - 1);
-    let bucket = byDiag.get(diag);
-    if (!bucket) {
-      bucket = [];
-      byDiag.set(diag, bucket);
-    }
-    bucket.push(it);
-  }
-  return byDiag;
-}
-
-/**
- * Draw active nation construction sites and completed nation buildings inside the visible tile range.
- * @param {CanvasRenderingContext2D} ctx
- * @param {any} game
- * @param {any} heights Heights instance (`surfaceH(cx, cy)` / `centerH(x, y)`) or flat height array
- * @param {{minX?:number,maxX?:number,minY?:number,maxY?:number,x0?:number,x1?:number,y0?:number,y1?:number}|null} range
- * @param {number} [zoom=1]
- */
-export function drawNationBuildings(ctx, game, heights, range, zoom = 1) {
-  const state = game && game.state;
-  if (!state || !state.map) return;
-  const sites = state.nationConstructionSites;
-  const buildings = state.nationBuildings;
-  const hasSites = Array.isArray(sites) && sites.length > 0;
-  const hasBuildings = Array.isArray(buildings) && buildings.length > 0;
-  if (!hasSites && !hasBuildings) return;
-
-  const map = state.map;
-  const tick = Number(state.tick) || 0;
-  const rawMinX = range ? (range.minX ?? range.x0) : 0;
-  const rawMaxX = range ? (range.maxX ?? range.x1) : map.width - 1;
-  const rawMinY = range ? (range.minY ?? range.y0) : 0;
-  const rawMaxY = range ? (range.maxY ?? range.y1) : map.height - 1;
-  const minX = (Number.isFinite(rawMinX) ? rawMinX : 0) - 4;
-  const maxX = (Number.isFinite(rawMaxX) ? rawMaxX : map.width - 1) + 4;
-  const minY = (Number.isFinite(rawMinY) ? rawMinY : 0) - 4;
-  const maxY = (Number.isFinite(rawMaxY) ? rawMaxY : map.height - 1) + 4;
-
-  sharedSpatialIndex.syncIfChanged(buildings, sites, state.nationVersion);
-  const visible = sharedSpatialIndex.queryRange(minX, maxX, minY, maxY);
-  if (visible.length === 0) return;
-
-  for (let i = 0; i < visible.length; i++) {
-    drawNationItemAt(ctx, visible[i], map, heights, zoom, tick, sharedSpriteCache, state);
-  }
 }
 
 /**
