@@ -451,3 +451,15 @@ whole preflight passes. A failure after the first commit is undone by a snapshot
 - Verified (from the project log): over 5 game years on seeds 1, 2, 3, 5, 7, 11, 15, 21 with `aiCompanies=1`, freight
   routes exist on every seed (1-2 each), there are zero orphan assets, and the player's money, loan, ledger and counts
   equal the `aiCompanies=0` baseline.
+
+## Screenshots (headless harness)
+
+Render fixed scenes to PNG with Playwright Chromium, so visual changes can be checked without a browser UI.
+
+- Install once: `bun add -d playwright` then `bunx playwright install chromium` (about 1 GB under `~/.cache/ms-playwright`).
+- Run: `bun tools/screenshot.js [scene ...] [--out dir]`. Default out dir: `tasks/2026-12-10-progression-registry/artifacts/shots/`. With no scene names, all scenes run. Starts `server.js` on a free port (or reuses `PORT` if it is already answering) and stops it on exit.
+- Scenes: `stone-age` (Nation frontier start, dirt road, depot, bullock cart + pack mule), `road-surfaces` (three parallel roads at dirt, cobble and asphalt), `bridges` (wooden, concrete, girder_steel, suspension_steel, tubular_steel, 6-lane boulevard road bridges and a rail bridge), `town` (largest town, default zoom).
+- Compare: `bun tools/screenshot.js --compare <dirA> <dirB> [--diff dir]` prints the % of changed pixels per same-named PNG and writes diff PNGs (pixelmatch, threshold 0.1).
+- Determinism: fixed seeds per scene, simulation paused (`app.setSpeed(0)`), time of day pinned to noon (`renderer.overlay.timeOfDayOverride = 12`), fixed zoom, 1600x1000 viewport at DPR 1. Each scene runs in a fresh browser context, so no autosave is loaded.
+- Hooks used: `window.__app`, `window.__renderer` and `window.__game` (set in `js/main.js`, debug only). Scene builders call the real `Game` API inside the page.
+- Dev deps: `playwright`, `pngjs`, `pixelmatch`.
