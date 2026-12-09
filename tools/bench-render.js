@@ -93,11 +93,13 @@ try {
       const raf = () => new Promise((r) => requestAnimationFrame(r));
       for (let i = 0; i < 40; i++) await raf(); // warm-up: chunk caches fill
       cpu.length = 0;
+      window.__gpuTimes = []; // GpuRenderer pushes {overlay, update, submit, world, calls, triangles} per frame
       const ts = [];
       for (let i = 0; i < frames + 1; i++) ts.push(await raf());
       R.render = orig;
       const dts = []; for (let i = 1; i < ts.length; i++) dts.push(ts[i] - ts[i - 1]);
-      return { dts, cpu };
+      const gt = window.__gpuTimes; window.__gpuTimes = null;
+      return { dts, cpu, gt, stats: R.worldStats ? { ...R.worldStats } : null };
     }, { frames: FRAMES });
     const q = (a, p) => { const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
     const mean = (a) => a.reduce((x, y) => x + y, 0) / (a.length || 1);
@@ -105,8 +107,12 @@ try {
       id: sc.id, ...info, createMs,
       frame_ms: { p50: q(res.dts, 0.5), p90: q(res.dts, 0.9), p99: q(res.dts, 0.99), mean: +mean(res.dts).toFixed(2) },
       fps_mean: +(1000 / mean(res.dts)).toFixed(1), fps_p50: +(1000 / q(res.dts, 0.5)).toFixed(1),
-      render_cpu_ms: { n: res.cpu.length, p50: q(res.cpu, 0.5), p90: q(res.cpu, 0.9), p99: q(res.cpu, 0.99) },
+      render_cpu_ms: { n: res.cpu.length, mean: +mean(res.cpu).toFixed(2), p50: q(res.cpu, 0.5), p90: q(res.cpu, 0.9), p99: q(res.cpu, 0.99) },
     };
+    if (res.gt && res.gt.length) { // gpu mode: split of render() = overlay canvas pass + world (chunk update + vehicle buffers + draw submit)
+      const col = (k) => res.gt.map((g) => g[k]);
+      row.gpu_ms = { overlay_p50: q(col('overlay'), 0.5), update_p50: q(col('update'), 0.5), submit_p50: q(col('submit'), 0.5), world_p50: q(col('world'), 0.5), world_p90: q(col('world'), 0.9), world_p99: q(col('world'), 0.99), draw_calls_est: res.gt[res.gt.length - 1].calls, stats: res.stats };
+    }
     out.scenes.push(row);
     console.log(JSON.stringify(row));
   }

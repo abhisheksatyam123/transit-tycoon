@@ -1,0 +1,179 @@
+/**
+ * Owns the per-chunk GPU resources. Visible chunks get a ground mesh (terrain + roads + rail, vertex colours), a water mesh and
+ * per-kind object instance lists; the instance lists of all visible chunks are packed into one InstancedMesh per kind.
+ * Invalidation: the canvas renderer's GroundCache.signature(cx,cy) (+ objectSignature) is polled on a few visible chunks per frame
+ * and renderer.invalidateGround(area) marks chunks dirty immediately. Rebuilds are budgeted per frame.
+ */
+import { Group, Mesh, type MeshLambertMaterial } from 'three/webgpu';
+import { buildGroundChunk } from './groundMesh.js';
+import { concatMeshData } from './meshBuilder.js';
+import { buildObjectChunk, objectSignature, OBJECT_KINDS, type ChunkObjects, type ObjectKind } from './objectMesh.js';
+import { InstancePool, geometryFrom, lambert } from './pools.js';
+import { treeShape, unitBox } from './shapes.js';
+import { CHUNK, type HeightsLike, type MapLike, type MeshData } from './types.js';
+
+/** a chunk's CPU-side mesh data (cached) and instances; GPU meshes are per SUPER x SUPER chunk block (fewer draw calls) */
+interface Rec { idx: number; cx: number; cy: number; sig: number; osig: number; gdata: MeshData | null; wdata: MeshData | null; objs: ChunkObjects | null; dirty: boolean; used: number }
+interface Super { sx: number; sy: number; ground: Mesh | null; water: Mesh | null; stale: boolean }
+/** chunks per super-chunk edge */
+const SUPER = 4;
+export interface SigSource { signature(cx: number, cy: number): number }
+const MAX_CHUNKS = 900;
+const SIG_CHECKS_PER_FRAME = 12;
+
+export class ChunkManager {
+  readonly root = new Group();
+  private recs = new Map<number, Rec>();
+  private map: MapLike | null = null;
+  private hs: HeightsLike | null = null;
+  private sig: SigSource | null = null;
+  private cols = 0;
+  private rows = 0;
+  private groundMat: MeshLambertMaterial = lambert();
+  private waterMat: MeshLambertMaterial = lambert();
+  private pools: Record<ObjectKind, InstancePool>;
+  private supers = new Map<number, Super>();
+  private scols = 0;
+  private visKey = '';
+  private visible: Rec[] = [];
+  private repack = true;
+  private rr = 0;
+  stats = { chunks: 0, visible: 0, built: 0, buildMs: 0, instances: 0, meshes: 0 };
+
+  constructor() {
+    const box = geometryFrom(unitBox());
+    const mat = lambert();
+    this.pools = {
+      tree: new InstancePool(geometryFrom(treeShape()), mat, this.root, 16384),
+      house: new InstancePool(box, mat, this.root), industry: new InstancePool(box, mat, this.root),
+      station: new InstancePool(box, mat, this.root), depot: new InstancePool(box, mat, this.root),
+    };
+  }
+
+  reset(map: MapLike, hs: HeightsLike, sig: SigSource): void {
+    this.disposeAll();
+    this.map = map; this.hs = hs; this.sig = sig;
+    this.cols = Math.ceil(map.width / CHUNK); this.rows = Math.ceil(map.height / CHUNK); this.scols = Math.ceil(this.cols / SUPER);
+    this.visKey = ''; this.repack = true;
+  }
+
+  /** Mark chunks intersecting a tile rect (+1 tile margin) dirty (same convention as GroundCache.invalidate). No area = all. */
+  invalidate(area?: { x0: number; y0: number; x1: number; y1: number } | null): void {
+    if (!area) { for (const r of this.recs.values()) r.dirty = true; return; }
+    const cx0 = Math.max(0, Math.floor((Math.min(area.x0, area.x1) - 1) / CHUNK)), cy0 = Math.max(0, Math.floor((Math.min(area.y0, area.y1) - 1) / CHUNK));
+    const cx1 = Math.min(this.cols - 1, Math.floor((Math.max(area.x0, area.x1) + 1) / CHUNK)), cy1 = Math.min(this.rows - 1, Math.floor((Math.max(area.y0, area.y1) + 1) / CHUNK));
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) { const r = this.recs.get(cy * this.cols + cx); if (r) r.dirty = true; }
+  }
+
+  private superOf(r: Rec): Super {
+    const sx = Math.floor(r.cx / SUPER), sy = Math.floor(r.cy / SUPER), k = sy * this.scols + sx;
+    let sp = this.supers.get(k);
+    if (!sp) { sp = { sx, sy, ground: null, water: null, stale: true }; this.supers.set(k, sp); }
+    return sp;
+  }
+
+  private build(r: Rec): void {
+    const map = this.map!, hs = this.hs!;
+    const g = buildGroundChunk(map, hs, r.cx, r.cy);
+    r.gdata = g.ground; r.wdata = g.water;
+    r.objs = buildObjectChunk(map, hs, r.cx, r.cy);
+    r.sig = this.sig!.signature(r.cx, r.cy); r.osig = objectSignature(map, r.cx, r.cy);
+    r.dirty = false;
+    this.superOf(r).stale = true;
+    this.repack = true;
+  }
+
+  /** Re-assemble a super-chunk's meshes from its chunks' cached data. */
+  private assemble(sp: Super): void {
+    const gp: MeshData[] = [], wp: MeshData[] = [];
+    for (let cy = sp.sy * SUPER; cy < Math.min(this.rows, (sp.sy + 1) * SUPER); cy++) for (let cx = sp.sx * SUPER; cx < Math.min(this.cols, (sp.sx + 1) * SUPER); cx++) {
+      const r = this.recs.get(cy * this.cols + cx);
+      if (r && r.gdata) { gp.push(r.gdata); if (r.wdata) wp.push(r.wdata); }
+    }
+    const make = (old: Mesh | null, parts: MeshData[], mat: MeshLambertMaterial): Mesh | null => {
+      if (old) { this.root.remove(old); old.geometry.dispose(); }
+      const d = concatMeshData(parts);
+      if (!d.vertexCount) return null;
+      const m = new Mesh(geometryFrom(d), mat);
+      m.matrixAutoUpdate = false;
+      this.root.add(m);
+      return m;
+    };
+    sp.ground = make(sp.ground, gp, this.groundMat);
+    sp.water = make(sp.water, wp, this.waterMat);
+    sp.stale = false;
+  }
+
+  private evict(frame: number): void {
+    if (this.recs.size <= MAX_CHUNKS) return;
+    const arr = [...this.recs.values()].filter((r) => r.used < frame - 1).sort((a, b) => a.used - b.used);
+    for (let i = 0; i < arr.length && this.recs.size > MAX_CHUNKS * 0.8; i++) this.drop(arr[i]);
+  }
+  private drop(r: Rec): void {
+    this.superOf(r).stale = true;
+    this.recs.delete(r.idx);
+  }
+  private disposeAll(): void {
+    this.recs.clear();
+    for (const sp of this.supers.values()) for (const m of [sp.ground, sp.water]) if (m) { this.root.remove(m); m.geometry.dispose(); }
+    this.supers.clear();
+  }
+
+  /** @param range visible tile range (camera.visibleTileRange()) */
+  update(range: { x0: number; y0: number; x1: number; y1: number }, frame: number, budgetMs = 6): void {
+    if (!this.map) return;
+    const cx0 = Math.max(0, Math.floor(range.x0 / CHUNK) - 1), cy0 = Math.max(0, Math.floor(range.y0 / CHUNK) - 1);
+    const cx1 = Math.min(this.cols - 1, Math.floor(range.x1 / CHUNK) + 1), cy1 = Math.min(this.rows - 1, Math.floor(range.y1 / CHUNK) + 1);
+    const key = cx0 + ',' + cy0 + ',' + cx1 + ',' + cy1;
+    if (key !== this.visKey) {
+      this.visKey = key; this.repack = true;
+      for (const sp of this.supers.values()) { if (sp.ground) sp.ground.visible = false; if (sp.water) sp.water.visible = false; }
+      this.visible = [];
+      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+        const idx = cy * this.cols + cx;
+        let r = this.recs.get(idx);
+        if (!r) { r = { idx, cx, cy, sig: 0, osig: 0, gdata: null, wdata: null, objs: null, dirty: true, used: frame }; this.recs.set(idx, r); }
+        this.visible.push(r);
+      }
+      const mx = (cx0 + cx1) / 2, my = (cy0 + cy1) / 2;
+      this.visible.sort((a, b) => Math.hypot(a.cx - mx, a.cy - my) - Math.hypot(b.cx - mx, b.cy - my));
+    }
+    const vis = this.visible;
+    for (const r of vis) r.used = frame;
+    // poll signatures round-robin on built chunks
+    for (let i = 0, n = vis.length; i < SIG_CHECKS_PER_FRAME && n > 0; i++) {
+      const r = vis[this.rr++ % n];
+      if (!r.dirty && r.objs && (this.sig!.signature(r.cx, r.cy) !== r.sig || objectSignature(this.map, r.cx, r.cy) !== r.osig)) r.dirty = true;
+    }
+    // build within budget (always at least one)
+    const t0 = performance.now(); let built = 0;
+    for (const r of vis) {
+      if (!r.dirty && r.objs) continue;
+      this.build(r); built++;
+      if (performance.now() - t0 > budgetMs) break;
+    }
+    this.stats.built = built; this.stats.buildMs = performance.now() - t0;
+    // super-chunk meshes: re-assemble stale ones that touch the view, show only those
+    let meshes = 0;
+    for (let sy = Math.floor(cy0 / SUPER); sy <= Math.floor(cy1 / SUPER); sy++) for (let sx = Math.floor(cx0 / SUPER); sx <= Math.floor(cx1 / SUPER); sx++) {
+      const sp = this.supers.get(sy * this.scols + sx);
+      if (!sp) continue;
+      if (sp.stale) this.assemble(sp);
+      if (sp.ground) { sp.ground.visible = true; meshes++; }
+      if (sp.water) { sp.water.visible = true; meshes++; }
+    }
+    this.stats.meshes = meshes;
+    if (this.repack) {
+      this.repack = false;
+      let total = 0;
+      for (const k of OBJECT_KINDS) {
+        const parts = vis.filter((r) => r.objs).map((r) => r.objs![k]);
+        this.pools[k].fill(parts);
+        for (const p of parts) total += p.count;
+      }
+      this.stats.instances = total;
+    }
+    this.evict(frame);
+    this.stats.chunks = this.recs.size; this.stats.visible = vis.length;
+  }
+}

@@ -135,7 +135,9 @@ export class Renderer {
    */
   constructor(canvas, game, opts = {}) {
     this.canvas = canvas;
-    this.ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: false }));
+    this.ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: !!opts.overlayOnly }));
+    /** GPU mode (js/gpu/GpuRenderer.ts): this canvas is a transparent overlay; world passes (ground, transport, objects, vehicles, grade) are skipped */
+    this.overlayOnly = !!opts.overlayOnly;
     this.camera = new Camera();
     this.overlay = createOverlayState();
     this.overlay.mapPings = [];
@@ -329,6 +331,24 @@ export class Renderer {
    * @param {number} y
    * @param {number} id
    */
+  /** overlayOnly: the per-diagonal draw loop is skipped, so fill the vehicle picking records from the buckets here. */
+  pickSegmentsOnly(cam) {
+    const b = this.buckets;
+    for (let d = 0; d < b.length; d++) {
+      const bucket = b[d];
+      for (let i = 0; i < bucket.length; i++) {
+        const s = bucket[i];
+        if (s._vid == null) continue;
+        const vk = s._info ? s._info.kind : s.kind;
+        const p = this.tileCenterScreenInto(s.x, s.y, this._tp, vk === 'train' ? 'rail' : vk === 'road' ? 'road' : null);
+        const pickX = s._dx !== undefined && s._dy !== undefined ? p.x + (s._dx - s._dy) * HALF_W : p.x;
+        const pickY = s._dx !== undefined && s._dy !== undefined ? p.y + (s._dx + s._dy) * HALF_H : p.y;
+        const scr = cam.worldToScreen(pickX, pickY - 6);
+        this.pushSegScreen(scr.x, scr.y, s._vid);
+      }
+    }
+  }
+
   pushSegScreen(x, y, id) {
     const i = this.segScreen.length;
     const r = this._segPool[i] || (this._segPool[i] = { x: 0, y: 0, id: 0 });
@@ -566,6 +586,7 @@ export class Renderer {
     const tiles = map.tiles;
     const revealEra = depositRevealEra(state); // T5: Nation deposits show from their era on
     const z = cam.zoom * this.dpr;
+    const overlayOnly = this.overlayOnly;
     const todHour = this.overlay.timeOfDayOverride != null
       ? this.overlay.timeOfDayOverride
       : (hourFromTick(this.game?.state?.tick || 0, 4800) + 8.5) % 24;
@@ -584,7 +605,7 @@ export class Renderer {
     } else {
       ctx.fillStyle = topColor;
     }
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (overlayOnly) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); else ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(z, 0, 0, z, (cam.viewW / 2 - cam.x * cam.zoom) * this.dpr, (cam.viewH / 2 - cam.y * cam.zoom) * this.dpr);
     ctx.imageSmoothingEnabled = true;
     setSpriteLod(z);
@@ -614,8 +635,8 @@ export class Renderer {
           }
         : rawWeather)
       : null;
-    this.ground.draw(ctx, range, z, (this.frame & 31) === 0, 6, r);
-    drawWaterLife(ctx, map, this.heights, range, this.animFrame, todGrade, reduceMotion, activeWeather?.kind);
+    if (!overlayOnly) this.ground.draw(ctx, range, z, (this.frame & 31) === 0, 6, r);
+    if (!overlayOnly) drawWaterLife(ctx, map, this.heights, range, this.animFrame, todGrade, reduceMotion, activeWeather?.kind);
     ph.ground = performance.now() - Tm; Tm = performance.now();
     drawUnderlays(ctx, map, this.overlay);
     if (this.overlay.deposits) drawDepositsOverlay(ctx, map, range, this.heights, this.overlay.depositsFilter || null, cam.zoom, revealEra);
@@ -727,7 +748,7 @@ export class Renderer {
     const objCache = this.objCache;
     objCache.bind(map);
     if (nationOcc.changed) objCache.releaseAll();
-    if (!tr && !toylandState.on) {
+    if (!tr && !toylandState.on && !overlayOnly) {
       objCache.draw(ctx, range, z, {
         view: r,
         key: `${arcticState.on}|${tropicState.on}|${packActive()}|${vectorHouseActive()}|${getSeason()}|${Math.round(getWinterBlend() * 100)}`,
@@ -784,9 +805,9 @@ export class Renderer {
     };
     // Elevated high-speed viaducts (Monorail trk=2, Maglev trk=3): drawn before the diagonal
     // vehicle/object loop so ground terrain/shadows sit underneath and elevated trains ride on top.
-    drawHighSpeedViaducts(ctx, map, range, this.heights, r);
-    if (state.resv) drawReservedTracks(ctx, state, this.heights, range);
-    for (let d = dMin; d <= dMax; d++) {
+    if (!overlayOnly) drawHighSpeedViaducts(ctx, map, range, this.heights, r);
+    if (state.resv && !overlayOnly) drawReservedTracks(ctx, state, this.heights, range);
+    for (let d = overlayOnly ? dMax + 1 : dMin; d <= dMax; d++) {
       const xa = Math.max(range.x0, d - range.y1), xb = Math.min(range.x1, d - range.y0);
       // Bridge decks back pass (piers, deck slab, back parapet, road/rail surface) BEFORE vehicles on diagonal d
       const fbBack = classAlpha(tr, 'bridges');
@@ -925,13 +946,13 @@ export class Renderer {
       }
     }
     // Foreground City buildings whose south-most diagonal extends past `dMax`
-    if (cityPass.foreground && cityPass.foreground.length) {
+    if (!overlayOnly && cityPass.foreground && cityPass.foreground.length) {
       for (let i = 0; i < cityPass.foreground.length; i++) {
         cityPass.drawItem(ctx, cityPass.foreground[i]);
       }
     }
     // Foreground Nation buildings whose front-most diagonal extends past `dMax`
-    if (nationForeground.length) {
+    if (!overlayOnly && nationForeground.length) {
       if (nationForeground.length > 1) {
         nationForeground.sort((a, b) => a.frontD - b.frontD);
       }
@@ -940,10 +961,11 @@ export class Renderer {
       }
     }
 
+    if (overlayOnly) this.pickSegmentsOnly(cam);
     toylandState.groundDone = false;
     ph.loop = performance.now() - Tm; Tm = performance.now(); // per-diagonal vehicles + live objects
     // Post-vehicle catenary pass: overhead wires span visibly above electric trains.
-    if (ca > 0) drawCurvedRailCatenary(ctx, map, range, this.heights, r, ca);
+    if (ca > 0 && !overlayOnly) drawCurvedRailCatenary(ctx, map, range, this.heights, r, ca);
     drawFactoryConduits(ctx, state, this.heights, range, { zoom: cam.zoom });
     drawUtilityConduits(ctx, state, this.heights, range, { mode: 'base', zoom: cam.zoom });
     if (this.showMetro) drawMetroOverlay(ctx, this, range);
@@ -956,7 +978,9 @@ export class Renderer {
     drawBubbles(ctx, toylandState.on ? toylandState.pack : null, simDt);
     const vpW = this.canvas.width / this.dpr;
     const vpH = this.canvas.height / this.dpr;
-    if (colorGradeOn) {
+    if (overlayOnly) {
+      // GPU world pass owns lighting/weather (P1: fixed light); nothing to grade on a transparent overlay
+    } else if (colorGradeOn) {
       // Apply split-tone atmospheric grade to the world scene BEFORE additive warm emissive pools
       // so the night multiply pass does not crush/muddy localized light pools.
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -992,8 +1016,8 @@ export class Renderer {
       const seen = this._airSeen;
       seen.clear();
       for (const s of this.airSegs) seen.add(s._vid);
-      pruneAir(seen);
-      drawAircraftLayer(ctx, this.airSegs, (x, y) => this.tileCenterScreen(x, y), selV, { emissiveStrength: segEmissiveStrength, tick: animFrame });
+      if (!overlayOnly) pruneAir(seen);
+      if (!overlayOnly) drawAircraftLayer(ctx, this.airSegs, (x, y) => this.tileCenterScreen(x, y), selV, { emissiveStrength: segEmissiveStrength, tick: animFrame });
       for (const s of this.airSegs) {
         const p = this.tileCenterScreen(s.x, s.y);
         const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 60 - 6);

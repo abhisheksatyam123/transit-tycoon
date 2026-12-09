@@ -3,6 +3,7 @@
  * Headless screenshot harness (Playwright Chromium). See docs/ARCHITECTURE.md "Screenshots".
  *
  *   bun tools/screenshot.js [scene ...] [--out dir]                render scenes to PNG (default: all)
+ *   bun tools/screenshot.js [scene ...] --renderer canvas|gpu --url http://localhost:5174 [--query gpuBackend=webgl2] [--out dir]   (via a Vite url; WebGPU flags)
  *   bun tools/screenshot.js --compare <dirA> <dirB> [--diff dir]   pixel-diff same-named PNGs
  *
  * Server: reuses http://localhost:$PORT when PORT is set and already answering; otherwise starts
@@ -201,21 +202,42 @@ async function startServer() {
   return { base: 'http://localhost:' + port, stop() { child.kill(); } };
 }
 
-async function shoot(browser, base, scene, outDir) {
+async function shoot(browser, base, scene, outDir, query) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   try {
-    await page.goto(base + '/', { waitUntil: 'load' });
+    await page.goto(base + '/' + (query ? '?' + query : ''), { waitUntil: 'load' });
     await page.waitForFunction(() => window.__app && window.__renderer, null, { timeout: 30000 });
+    if (query && query.includes('renderer=gpu')) await page.waitForFunction(() => window.__gpuBackend, null, { timeout: 30000 });
     const info = await page.evaluate(sceneInPage, scene);
     // let the renderer draw the new scene and sprite/image loads settle
     await page.evaluate(() => new Promise((res) => { let n = 0; const tick = () => { if (++n >= 6) res(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }));
     await page.waitForTimeout(1500);
     const file = join(outDir, scene + '.png');
     await page.screenshot({ path: file, fullPage: false });
+    // pixel probes at tileCenterScreen of a visible road tile, house tile and forest tile (proves GPU content lands on the canvas projection)
+    info.probes = await page.evaluate(() => {
+      const R = window.__renderer, m = R.game.state.map, cam = R.camera, out = {};
+      const want = { road: (t) => t.road && !t.building, house: (t) => t.building && t.building.type === 'house', forest: (t) => t.terrain === 'forest' && !t.road && !t.building };
+      const cx = cam.centerTile();
+      for (const [k, f] of Object.entries(want)) {
+        let best = null, bd = 1e9;
+        for (let y = Math.max(0, cx.y - 14); y < Math.min(m.height, cx.y + 14); y++) for (let x = Math.max(0, cx.x - 14); x < Math.min(m.width, cx.x + 14); x++) {
+          const t = m.tiles[y * m.width + x]; if (!f(t)) continue;
+          const d = Math.abs(x - cx.x) + Math.abs(y - cx.y); if (d < bd) { bd = d; best = { x, y }; }
+        }
+        if (best) { const p = R.tileCenterScreen(best.x, best.y); const sc = cam.worldToScreen(p.x, p.y); const cr = R.canvas.getBoundingClientRect(); out[k] = { tile: best, px: Math.round(sc.x + cr.left), py: Math.round(sc.y + cr.top) }; }
+      }
+      return out;
+    });
+    const png = readPng(file);
+    for (const pr of Object.values(info.probes)) {
+      const px = (c) => { const i = (Math.max(0, Math.min(png.height - 1, pr.py)) * png.width + Math.max(0, Math.min(png.width - 1, pr.px + c))) * 4; return [png.data[i], png.data[i + 1], png.data[i + 2]]; };
+      pr.rgb = px(0);
+    }
     return { file: file, info: info, errors: errors };
   } finally {
     await ctx.close();
@@ -255,11 +277,14 @@ export function compareDirs(dirA, dirB, diffDir) {
 }
 
 function parseArgs(argv) {
-  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null };
+  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') o.out = resolve(argv[++i]);
     else if (a === '--diff') o.diff = resolve(argv[++i]);
+    else if (a === '--renderer') o.renderer = argv[++i]; // canvas|gpu (with --url: a Vite url; webgpu launch flags)
+    else if (a === '--url') o.url = argv[++i].replace(/\/$/, '');
+    else if (a === '--query') o.flags.push(argv[++i]); // extra url query, e.g. gpuBackend=webgl2
     else if (a === '--compare') o.compare = [resolve(argv[++i]), resolve(argv[++i])];
     else o.scenes.push(a);
   }
@@ -279,13 +304,18 @@ async function main() {
   const scenes = o.scenes.length ? o.scenes : SCENES;
   for (const s of scenes) if (!SCENES.includes(s)) throw new Error('unknown scene "' + s + '" (known: ' + SCENES.join(', ') + ')');
   mkdirSync(o.out, { recursive: true });
-  const server = await startServer();
-  const browser = await chromium.launch({ headless: true });
+  const server = o.url ? { base: o.url, stop() {} } : await startServer();
+  const gpuLaunch = o.url || o.renderer;
+  const browser = gpuLaunch
+    ? await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'] })
+    : await chromium.launch({ headless: true });
+  const query = [o.renderer ? 'renderer=' + o.renderer : '', ...o.flags].filter(Boolean).join('&');
   try {
     for (const s of scenes) {
-      const r = await shoot(browser, server.base, s, o.out);
+      const r = await shoot(browser, server.base, s, o.out, query);
       const sd = lumaStddev(readPng(r.file));
       console.log('[' + s + '] ' + r.file + ' stddev=' + sd.toFixed(1) + ' centre=(' + r.info.centre.x.toFixed(1) + ',' + r.info.centre.y.toFixed(1) + ') zoom=' + r.info.zoom);
+      for (const [k, v] of Object.entries(r.info.probes || {})) console.log('   probe ' + k + ' tile ' + v.tile.x + ',' + v.tile.y + ' px ' + v.px + ',' + v.py + ' rgb ' + v.rgb.join(','));
       for (const l of r.info.log) console.log('   ' + l);
       for (const e of r.errors.slice(0, 5)) console.log('   ! ' + e);
     }
