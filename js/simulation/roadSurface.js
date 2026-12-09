@@ -4,7 +4,8 @@
  * Nation Mode picks the best surface researched: internal_combustion -> asphalt, masonry_roads -> cobble, else dirt.
  * Non-Nation games always build asphalt and never write the field.
  */
-import { isNationMode, isNationTechUnlocked } from './nationProgress.js';
+import { isNationMode } from './nationProgress.js';
+import { researchUnlocked } from './unlocks.js';
 
 export const ROAD_SURFACES = Object.freeze([
   Object.freeze({ id: 'dirt', name: 'Dirt track', speedCapKmh: 25, costMult: 0.4 }),
@@ -31,11 +32,15 @@ export function roadSurfaceOf(tile) {
   return BY_ID.has(tile.roadSurface) ? tile.roadSurface : 'asphalt';
 }
 
-/** Best surface a player can build now. Non-Nation games: asphalt. */
+/**
+ * Best surface a player can build now: the highest-ranked `surface:*` registry entry that is
+ * unlocked. Non-Nation games: asphalt (surfaces never had calendar or Age gates).
+ */
 export function bestRoadSurface(state) {
   if (!isNationMode(state)) return 'asphalt';
-  if (isNationTechUnlocked(state, 'internal_combustion')) return 'asphalt';
-  if (isNationTechUnlocked(state, 'masonry_roads')) return 'cobble';
+  for (const id of ['asphalt', 'cobble', 'dirt']) {
+    if (researchUnlocked(state, 'surface', id)) return id;
+  }
   return 'dirt';
 }
 

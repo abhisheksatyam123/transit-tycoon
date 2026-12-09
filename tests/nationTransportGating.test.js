@@ -85,7 +85,8 @@ describe('Nation Mode transport gating', () => {
 
   test('nation-only and nationTech fields are honoured (no year gating in nation mode)', () => {
     const g = nationGame();
-    const fake = { id: 'anim_test', name: 'T', kind: 'truck', introYear: 1, nationOnly: true, nationTech: 'foraging_stone', speed: 1, capacity: 1, cost: 1, running: 1, cargos: ['PASS'] };
+    // Catalog nation-only model (config/vehicles.js: nationOnly + nationTech foraging_stone, introYear 0).
+    const fake = MODEL_BY_ID.pack_mule;
     expect(isVehicleUnlocked(g.state, fake)).toBe(true);
     expect(isTransportUnlocked(g.state, fake)).toBe(true);
     const classic = Game.create({ seed: 12, width: 64, height: 64 });

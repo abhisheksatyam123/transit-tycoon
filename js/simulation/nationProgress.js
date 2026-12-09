@@ -8,11 +8,13 @@
 import {
   NATION_ERAS,
   NATION_ERA_BY_ID,
-  NATION_TECH_TREE,
   NATION_TECH_BY_ID,
   NATION_RESEARCH_YIELDS,
   TRANSPORT_TECH_GATE,
 } from '../config/nationEras.js';
+import { isNationMode, isNationTechUnlocked } from './researchState.js';
+export { isNationMode, isNationTechUnlocked };
+import { researchUnlocked } from './unlocks.js';
 
 /** Baseline Stone Age campfire research yield (RP/day) so players can never soft-lock. */
 const BASELINE_CAMPFIRE_RP = 1;
@@ -26,43 +28,6 @@ const NATION_BUILDING_RESEARCH_FALLBACK = Object.freeze({
   nuclear_research_lab: 24,
 });
 
-/**
- * Precomputed map from building id to the technology id that unlocks it in Nation Mode.
- * @type {Map<string, string>}
- */
-const BUILDING_TECH_GATE = new Map();
-for (let i = 0; i < NATION_TECH_TREE.length; i++) {
-  const tech = NATION_TECH_TREE[i];
-  if (!Array.isArray(tech.unlocksBuildings)) continue;
-  for (let j = 0; j < tech.unlocksBuildings.length; j++) {
-    const bId = tech.unlocksBuildings[j];
-    if (!BUILDING_TECH_GATE.has(bId)) {
-      BUILDING_TECH_GATE.set(bId, tech.id);
-    }
-  }
-}
-// Gate Age VI buildings behind Information Age Nation techs so they are never unlocked in Stone Age.
-const AGE6_NATION_BUILDING_GATES = Object.freeze({
-  ai_data_center: 'computing_networks',
-  robotics_factory: 'maglev_propulsion',
-  automation_hub: 'maglev_propulsion',
-  arcology_spire: 'sustainable_future',
-});
-for (const [bId, techId] of Object.entries(AGE6_NATION_BUILDING_GATES)) {
-  if (!BUILDING_TECH_GATE.has(bId)) {
-    BUILDING_TECH_GATE.set(bId, techId);
-  }
-}
-
-/**
- * Returns true if Nation Mode is enabled on `state`.
- *
- * @param {object} state game state
- * @returns {boolean}
- */
-export function isNationMode(state) {
-  return Boolean(state && state.nation && state.nation.enabled);
-}
 
 /**
  * Initialize Nation Mode progression state on `state`.
@@ -91,18 +56,6 @@ export function initNationProgress(state) {
     totalRp: 0,
   };
   return state.nation;
-}
-
-/**
- * Check whether a Nation Mode technology is unlocked. Does not mutate `state`.
- *
- * @param {object} state game state
- * @param {string} techId technology id
- * @returns {boolean}
- */
-export function isNationTechUnlocked(state, techId) {
-  if (!state || !state.nation || !Array.isArray(state.nation.unlocked)) return false;
-  return state.nation.unlocked.includes(techId);
 }
 
 /**
@@ -293,7 +246,7 @@ export function isTransportUnlocked(state, transportKey) {
 }
 
 /**
- * Check whether a building id is unlocked in Nation Mode.
+ * Check whether a building id is unlocked in Nation Mode (registry `building:<id>` nation tech).
  * Always returns `true` when Nation Mode is disabled so classic games are unchanged.
  *
  * @param {object} state game state
@@ -302,6 +255,5 @@ export function isTransportUnlocked(state, transportKey) {
  */
 export function isNationBuildingUnlocked(state, buildingId) {
   if (!isNationMode(state)) return true;
-  if (!BUILDING_TECH_GATE.has(buildingId)) return true;
-  return isNationTechUnlocked(state, BUILDING_TECH_GATE.get(buildingId));
+  return researchUnlocked(state, 'building', buildingId);
 }

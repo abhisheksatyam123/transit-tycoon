@@ -8,13 +8,38 @@
  *  - 'gated'    : techTreeGating only. Calendar year window AND entry.ages tech
  *                 (bridges: year only, as isBridgeTypeUnlocked has always done).
  *  - 'calendar' : Classic. Calendar year window only (vehicles also honour obsoleteYear).
+ *
+ * Import rule: depends on config/ and simulation/researchState.js + settings.js only.
+ * Must NOT import techTree.js / nationProgress.js (those import this module).
  */
 import { UNLOCKS } from '../config/unlocks.js';
 import { NATION_TECH_BY_ID } from '../config/nationEras.js';
 import { TECH_BY_ID } from '../config/techTree.js';
 import { getSetting } from './settings.js';
-import { isNationMode, isNationTechUnlocked } from './nationProgress.js';
-import { isTechDrivenAges, isTechUnlocked } from './techTree.js';
+import { isNationMode, isNationTechUnlocked, isTechDrivenAges, isTechUnlocked } from './researchState.js';
+
+/** Catalog categories a bare transport key may name (catalog ids need no alias). */
+const TRANSPORT_CATEGORIES = ['vehicle', 'airport', 'bridge', 'road'];
+
+/**
+ * Transport keys that are not catalog ids -> the `<category>:<id>` entry whose requirement
+ * they carry. Only keys that callers or the legacy tables used are listed; no table rows.
+ */
+export const UNLOCK_ALIASES = Object.freeze({
+  road_avenue: 'road:avenue',
+  road_boulevard: 'road:boulevard',
+  road_highway: 'road:highway',
+  paved_road: 'road:street',
+  steam_rail: 'rail:0',
+  electric_rail: 'rail:1',
+  monorail: 'rail:2',
+  maglev_rail: 'rail:3',
+  airport: 'airport:small',
+  airport_basic: 'airport:small',
+  airport_major: 'airport:international',
+  vertiport: 'airport:vertiport',
+  high_speed_rail: 'vehicle:eng_shinkansen',
+});
 
 /**
  * Active progression for `state`.
@@ -39,27 +64,63 @@ export function unlockEntry(category, id) {
   return Object.prototype.hasOwnProperty.call(UNLOCKS, key) ? UNLOCKS[key] : null;
 }
 
+/**
+ * Resolve a transport key (alias string, catalog vehicle id, or vehicle model object) to a
+ * registry reference `{ category, id }`, or null when nothing in the registry applies.
+ * @param {string|object|null|undefined} modelOrKey
+ * @returns {{category: string, id: string}|null}
+ */
+export function transportRef(modelOrKey) {
+  if (!modelOrKey) return null;
+  if (typeof modelOrKey === 'object') {
+    return typeof modelOrKey.id === 'string' && unlockEntry('vehicle', modelOrKey.id)
+      ? { category: 'vehicle', id: modelOrKey.id } : null;
+  }
+  if (typeof modelOrKey !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(UNLOCK_ALIASES, modelOrKey)) {
+    const target = UNLOCK_ALIASES[modelOrKey];
+    const at = target.indexOf(':');
+    return { category: target.slice(0, at), id: target.slice(at + 1) };
+  }
+  for (const category of TRANSPORT_CATEGORIES) {
+    if (unlockEntry(category, modelOrKey)) return { category, id: modelOrKey };
+  }
+  return null;
+}
+
 /** Calendar window: introYear/year (and vehicle obsoleteYear unless vehicles never expire). */
-function inYearWindow(state, category, entry) {
+function inYearWindow(state, category, entry, neverExpire) {
   const year = state && state.date ? state.date.year : 0;
   if (entry.year && year < entry.year) return false;
   if (category === 'vehicle' && entry.obsolete !== undefined) {
-    if (getSetting(state, 'neverExpireVehicles') === true) return true;
-    return !(entry.obsolete <= year);
+    const keep = neverExpire !== undefined ? !!neverExpire : getSetting(state, 'neverExpireVehicles') === true;
+    return keep || !(entry.obsolete <= year);
   }
   return true;
 }
 
-/** Tech id that gates `entry` in progression `prog`, or null when no tech applies. */
-function techRuleOf(prog, category, entry) {
+/**
+ * Tech id that gates `entry` in progression `prog`, or null when no tech applies.
+ * `skipBridgeGate`: in 'gated' mode bridges are gated by year only (calendar isUnlocked path).
+ */
+function techRuleOf(prog, category, entry, skipBridgeGate) {
   if (prog === 'nation') return entry.nation || null;
   if (prog === 'ages') return entry.ages || null;
   if (prog === 'gated') {
-    // Special case (legacy behaviour): techTreeGating never gated bridges, only the calendar year.
-    if (category === 'bridge') return null;
+    if (skipBridgeGate && category === 'bridge') return null;
     return entry.ages || null;
   }
   return null;
+}
+
+/** Tech-rule check (no calendar window) for an entry. */
+function researchOk(state, category, entry, companyId, skipBridgeGate) {
+  const prog = progressionOf(state);
+  if (category === 'vehicle' && entry.nationOnly === true && prog !== 'nation') return false;
+  const tech = techRuleOf(prog, category, entry, skipBridgeGate);
+  if (!tech) return true;
+  if (prog === 'nation') return isNationTechUnlocked(state, tech);
+  return isTechUnlocked(state, tech, companyId);
 }
 
 /**
@@ -70,19 +131,34 @@ function techRuleOf(prog, category, entry) {
  * @param {string} category
  * @param {string|number} id
  * @param {number|null} [companyId]
+ * @param {{neverExpire?: boolean}} [opts] vehicles: explicit never-expire flag overrides the setting
  * @returns {boolean}
  */
-export function isUnlocked(state, category, id, companyId = undefined) {
+export function isUnlocked(state, category, id, companyId = undefined, opts = {}) {
   const entry = unlockEntry(category, id);
   if (!entry) return false;
   const prog = progressionOf(state);
   if (category === 'vehicle' && entry.nationOnly === true && prog !== 'nation') return false;
-  if (prog === 'calendar') return inYearWindow(state, category, entry);
-  if (prog === 'gated' && !inYearWindow(state, category, entry)) return false;
-  const tech = techRuleOf(prog, category, entry);
-  if (!tech) return true;
-  if (prog === 'nation') return isNationTechUnlocked(state, tech);
-  return isTechUnlocked(state, tech, companyId);
+  if (prog === 'calendar') return inYearWindow(state, category, entry, opts.neverExpire);
+  if (prog === 'gated' && !inYearWindow(state, category, entry, opts.neverExpire)) return false;
+  return researchOk(state, category, entry, companyId, true);
+}
+
+/**
+ * Tech-only check: is the research requirement of `category:id` met? No calendar window, and
+ * no requirement (or no entry) means unlocked. Used by the transport/road/surface/building gates,
+ * which never applied calendar years.
+ *
+ * @param {object} state game state
+ * @param {string} category
+ * @param {string|number} id
+ * @param {number|null} [companyId]
+ * @returns {boolean}
+ */
+export function researchUnlocked(state, category, id, companyId = undefined) {
+  const entry = unlockEntry(category, id);
+  if (!entry) return true;
+  return researchOk(state, category, entry, companyId, false);
 }
 
 /**
@@ -98,8 +174,9 @@ export function requirementOf(state, category, id) {
   const entry = unlockEntry(category, id);
   if (!entry) return null;
   const prog = progressionOf(state);
-  const tech = techRuleOf(prog, category, entry);
+  const tech = techRuleOf(prog, category, entry, false);
   if (!tech) return null;
   const def = prog === 'nation' ? NATION_TECH_BY_ID[tech] : TECH_BY_ID[tech];
   return { id: tech, name: def ? def.name : tech };
 }
+

@@ -13,7 +13,6 @@ import {
 import {
   isTechDrivenAges,
   getCurrentTechAge,
-  TRANSPORT_TECH_REQUIREMENTS,
   getTransportTechRequirement,
   isVehicleUnlocked,
   isTrackTypeUnlocked,
@@ -248,9 +247,9 @@ describe('Wave 7A: Age I starters vs gated vehicles, roads, bridges, airports, a
 
   test('Roads gate avenue/boulevard on urban_planning and highway on smart_traffic_control', () => {
     const { g, s } = prepFlatState(105, 1950, true);
-    expect(TRANSPORT_TECH_REQUIREMENTS.road_avenue).toBe('urban_planning');
-    expect(TRANSPORT_TECH_REQUIREMENTS.road_boulevard).toBe('urban_planning');
-    expect(TRANSPORT_TECH_REQUIREMENTS.road_highway).toBe('smart_traffic_control');
+    expect(getTransportTechRequirement('road_avenue')?.id).toBe('urban_planning');
+    expect(getTransportTechRequirement('road_boulevard')?.id).toBe('urban_planning');
+    expect(getTransportTechRequirement('road_highway')?.id).toBe('smart_traffic_control');
 
     expect(isRoadTypeUnlocked(s, 'street')).toBe(true);
     expect(isRoadTypeUnlocked(s, 'oneway')).toBe(true);

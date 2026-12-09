@@ -7,8 +7,7 @@
  */
 import { RESEARCH_BUILDING_YIELDS, TECH_TREE, TECH_BY_ID, TECH_AGES } from '../config/techTree.js';
 import { NATION_ERAS, NATION_ERA_BY_ID } from '../config/nationEras.js';
-import { MODEL_BY_ID } from '../config/vehicles.js';
-import { RAIL_TYPES, trackTypeAvailable } from '../config/railTypes.js';
+import { RAIL_TYPES } from '../config/railTypes.js';
 import { BRIDGE_TYPES, bridgeType as lookupBridgeType, bridgeSpanLimits, autoBridgeType } from '../config/bridges.js';
 import { AIRPORT_TYPES, DEFAULT_AIRPORT_TYPE } from './airportTypes.js';
 import {
@@ -20,6 +19,9 @@ import {
 import { TICKS_PER_DAY } from './constants.js';
 import { getSetting } from './settings.js';
 import { isNationMode, isNationTechUnlocked } from './nationProgress.js';
+import { isTechDrivenAges, getResearchTarget, isTechUnlocked } from './researchState.js';
+import { isUnlocked, researchUnlocked, transportRef, unlockEntry } from './unlocks.js';
+export { isTechDrivenAges, getResearchTarget, isTechUnlocked };
 import { NATION_TECH_BY_ID } from '../config/nationEras.js';
 import { companyById } from './owner.js';
 import { workforceEnabled, staffingRatio } from './workforce.js';
@@ -39,191 +41,26 @@ const MIN_ENV_MULT = 0.25;
 const MIN_WORKER_REQ_MULT = 0.35;
 const MIN_RUNNING_COST_MULT = 0.60;
 
-/**
- * Mapping from transport category keys to required `TECH_TREE` ids when `techTreeGating` is enabled.
- */
-export const TRANSPORT_TECH_REQUIREMENTS = Object.freeze({
-  diesel_rail: 'industrial_metallurgy',
-  airport: 'bauxite_refining',
-  airport_basic: 'bauxite_refining',
-  airport_major: 'semiconductors',
-  aircraft: 'bauxite_refining',
-  aircraft_widebody: 'semiconductors',
-  road_avenue: 'urban_planning',
-  road_boulevard: 'urban_planning',
-  road_highway: 'smart_traffic_control',
-  bridge_steel: 'industrial_metallurgy',
-  bridge_tubular: 'semiconductors',
-  bridge_silicon: 'automation_robotics',
-  modern_trams: 'smart_traffic_control',
-  heavy_trucks: 'automotive_engineering',
-  modern_buses: 'automotive_engineering',
-  electric_rail: 'smart_traffic_control',
-  monorail: 'semiconductors',
-  high_speed_rail: 'semiconductors',
-  maglev_rail: 'automation_robotics',
-  ev_transit: 'green_metropolis',
-  autonomous_fleet: 'neural_compute_grid',
-  aerial_mobility: 'aerial_smart_mobility',
-  vertiport: 'aerial_smart_mobility',
-});
 
-const DIESEL_LOCO_IDS = new Set([
-  'eng_thunder',
-  'eng_arrow',
-  'eng_twin_thunder',
-  'eng_metro_emu',
-  'eng_powernaut_diesel',
-  'eng_ploddy_diesel',
-]);
 
-const HIGH_SPEED_RAIL_IDS = new Set([
-  'eng_bolt',
-  'eng_shinkansen',
-  'eng_heavy_freight',
-]);
 
-const EV_TRANSIT_IDS = new Set([
-  'bus_lowfloor_ev',
-  'bus_hydrogen',
-  'trk_ev_courier',
-]);
 
-const AUTOMOTIVE_ROAD_IDS = new Set([
-  'trk_heavy',
-  'trk_artic',
-  'trk_reefer_food',
-  'trk_mining_dumper',
-  'trk_steel_flatbed',
-  'trk_concrete_mixer',
-  'trk_container_semi',
-  'bus_express',
-  'bus_modern',
-  'bus_artic',
-  'bus_doubledecker',
-  'bus_artic_brt',
-  'bus_express_coach',
-  'bus_minishuttle',
-  'bus_ploddy2',
-  'bus_ploddy3',
-]);
 
-const MODERN_TRAM_IDS = new Set([
-  'tram_lowfloor',
-  'tram_metro_lrt',
-  'tram_highcap',
-  'tram_artic',
-]);
 
-const WIDEBODY_AIRCRAFT_IDS = new Set([
-  'ac_il86',
-  'ac_a320',
-  'ac_ssj100',
-  'ac_b777',
-  'air_widebody_ng',
-]);
 
-const ROAD_TYPE_KEY_MAP = Object.freeze({
-  avenue: 'road_avenue',
-  boulevard: 'road_boulevard',
-  highway: 'road_highway',
-});
 
-/** Nation Mode: required Nation tech per road type (null = always allowed). */
-const NATION_ROAD_TECH = Object.freeze({
-  street: null,
-  oneway: null,
-  avenue: 'internal_combustion',
-  boulevard: 'internal_combustion',
-  highway: 'interstate_highways',
-});
 
-/** Nation Mode: required Nation tech per bridge type id. */
-const NATION_BRIDGE_TECH = Object.freeze({
-  wooden: 'carpentry_timber',
-  concrete: 'masonry_roads',
-  suspension_concrete: 'masonry_roads',
-  girder_steel: 'bessemer_steel',
-  girder_steel_2: 'bessemer_steel',
-  suspension_steel: 'bessemer_steel',
-  suspension_steel_2: 'bessemer_steel',
-  cantilever_steel: 'bessemer_steel',
-  cantilever_steel_2: 'bessemer_steel',
-  cantilever_steel_3: 'bessemer_steel',
-  tubular_steel: 'electrification',
-  tubular_steel_2: 'computing_networks',
-  tubular_silicon: 'computing_networks',
-});
 
-/** Nation Mode: required Nation tech per track type (rail id 0-3, electrification flag handled separately). */
-const NATION_TRACK_TECH = Object.freeze({
-  steam: 'steam_locomotion',
-  electric: 'electrification',
-  monorail: 'computing_networks',
-  maglev: 'maglev_propulsion',
-});
 
-const NATION_RAIL_KEY_TECH = Object.freeze({
-  steam_rail: 'steam_locomotion',
-  diesel_rail: 'diesel_traction',
-  electric_rail: 'electrification',
-  monorail: 'computing_networks',
-  maglev_rail: 'maglev_propulsion',
-});
 
-const FREE_BRIDGE_IDS = new Set([
-  'wooden',
-  'concrete',
-  'suspension_concrete',
-]);
 
-const SILICON_BRIDGE_IDS = new Set([
-  'tubular_steel_2',
-  'tubular_silicon',
-]);
 
-const TUBULAR_BRIDGE_IDS = new Set([
-  'tubular_steel',
-]);
 
-const STEEL_BRIDGE_IDS = new Set([
-  'girder_steel',
-  'suspension_steel',
-  'suspension_steel_2',
-  'cantilever_steel',
-  'cantilever_steel_2',
-  'cantilever_steel_3',
-  'girder_steel_2',
-]);
 
-const BASIC_AIRPORT_IDS = new Set([
-  'small',
-  'city',
-  'commuter',
-  'heliport',
-]);
 
-const MAJOR_AIRPORT_IDS = new Set([
-  'metropolitan',
-  'international',
-  'helidepot',
-  'helistation',
-]);
 
-const VERTIPORT_AIRPORT_IDS = new Set([
-  'vertiport',
-]);
 
-const AUTONOMOUS_FLEET_IDS = new Set([
-  'bus_robo_pod',
-  'trk_robo_hauler',
-  'eng_ai_maglev',
-]);
 
-const AERIAL_MOBILITY_IDS = new Set([
-  'air_cargo_drone',
-  'air_evtol_taxi',
-]);
 
 function round4(n) {
   return Math.round(n * 10000) / 10000;
@@ -244,17 +81,6 @@ function originOf(building) {
   const x = typeof building.originX === 'number' ? building.originX : (typeof building.x === 'number' ? building.x : null);
   const y = typeof building.originY === 'number' ? building.originY : (typeof building.y === 'number' ? building.y : null);
   return x === null || y === null ? null : { x, y };
-}
-
-/**
- * Pure read-only check for whether Tech-Driven Ages mode is active.
- * Never mutates `state.settings` or `state.research`.
- *
- * @param {object} state game state
- * @returns {boolean}
- */
-export function isTechDrivenAges(state) {
-  return getSetting(state, 'techDrivenAges') === true;
 }
 
 /**
@@ -319,177 +145,30 @@ export function isTownAutoEvolutionBlocked(state) {
   return maxAgeIdx < AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX;
 }
 
-function bridgeTechId(bridgeId) {
-  if (!bridgeId || FREE_BRIDGE_IDS.has(bridgeId)) return null;
-  if (SILICON_BRIDGE_IDS.has(bridgeId)) return TRANSPORT_TECH_REQUIREMENTS.bridge_silicon;
-  if (TUBULAR_BRIDGE_IDS.has(bridgeId)) return TRANSPORT_TECH_REQUIREMENTS.bridge_tubular;
-  if (STEEL_BRIDGE_IDS.has(bridgeId) || bridgeId.includes('steel')) return TRANSPORT_TECH_REQUIREMENTS.bridge_steel;
-  return null;
-}
-
 /**
- * Determine the required `TECH_TREE` entry for a vehicle model object, vehicle model id,
- * or transport/infrastructure key string. Returns `null` for starter/ungated transport.
- * Does not mutate `state`.
+ * Age tech `TECH_TREE` entry gating a vehicle model object, vehicle model id, or transport key
+ * (see unlocks.js UNLOCK_ALIASES). Null for starter/ungated transport. Does not mutate `state`.
  *
  * @param {string|object|null|undefined} modelOrKey
  * @returns {object|null}
  */
 export function getTransportTechRequirement(modelOrKey) {
-  if (!modelOrKey) return null;
-
-  if (typeof modelOrKey === 'string') {
-    if (Object.prototype.hasOwnProperty.call(TRANSPORT_TECH_REQUIREMENTS, modelOrKey)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS[modelOrKey]] || null;
-    }
-    if (Object.prototype.hasOwnProperty.call(ROAD_TYPE_KEY_MAP, modelOrKey)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS[ROAD_TYPE_KEY_MAP[modelOrKey]]] || null;
-    }
-    if (VERTIPORT_AIRPORT_IDS.has(modelOrKey)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.vertiport] || null;
-    }
-    if (MAJOR_AIRPORT_IDS.has(modelOrKey)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.airport_major] || null;
-    }
-    if (BASIC_AIRPORT_IDS.has(modelOrKey)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.airport_basic] || null;
-    }
-    const bTech = bridgeTechId(modelOrKey);
-    if (bTech) return TECH_BY_ID[bTech] || null;
-    if (FREE_BRIDGE_IDS.has(modelOrKey)) return null;
-
-    const lookedUp = MODEL_BY_ID[modelOrKey];
-    if (!lookedUp) return null;
-    modelOrKey = lookedUp;
-  }
-
-  if (typeof modelOrKey !== 'object') return null;
-  const id = typeof modelOrKey.id === 'string' ? modelOrKey.id : '';
-  const kind = typeof modelOrKey.kind === 'string' ? modelOrKey.kind : '';
-
-  if (!kind && id) {
-    if (Object.prototype.hasOwnProperty.call(ROAD_TYPE_KEY_MAP, id)) {
-      return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS[ROAD_TYPE_KEY_MAP[id]]] || null;
-    }
-    if (VERTIPORT_AIRPORT_IDS.has(id)) return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.vertiport] || null;
-    if (MAJOR_AIRPORT_IDS.has(id)) return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.airport_major] || null;
-    if (BASIC_AIRPORT_IDS.has(id)) return TECH_BY_ID[TRANSPORT_TECH_REQUIREMENTS.airport_basic] || null;
-    const bTech = bridgeTechId(id);
-    if (bTech) return TECH_BY_ID[bTech] || null;
-    if (FREE_BRIDGE_IDS.has(id)) return null;
-  }
-
-  if (AUTONOMOUS_FLEET_IDS.has(id)) {
-    return TECH_BY_ID.neural_compute_grid || null;
-  }
-  if (AERIAL_MOBILITY_IDS.has(id)) {
-    return TECH_BY_ID.aerial_smart_mobility || null;
-  }
-  if (typeof modelOrKey.tech === 'string' && TECH_BY_ID[modelOrKey.tech]) {
-    return TECH_BY_ID[modelOrKey.tech];
-  }
-  if (modelOrKey.railType === 3 || modelOrKey.traction === 'maglev' || id.includes('maglev')) {
-    return TECH_BY_ID.automation_robotics || null;
-  }
-  if (modelOrKey.railType === 2 || modelOrKey.traction === 'monorail') {
-    return TECH_BY_ID.semiconductors || null;
-  }
-  if (HIGH_SPEED_RAIL_IDS.has(id)) {
-    return TECH_BY_ID.semiconductors || null;
-  }
-  if (modelOrKey.traction === 'electric') {
-    return TECH_BY_ID.smart_traffic_control || null;
-  }
-  if (EV_TRANSIT_IDS.has(id)) {
-    return TECH_BY_ID.green_metropolis || null;
-  }
-  if (WIDEBODY_AIRCRAFT_IDS.has(id)) {
-    return TECH_BY_ID.semiconductors || null;
-  }
-  if (kind === 'aircraft') {
-    return TECH_BY_ID.bauxite_refining || null;
-  }
-  if (id === 'ship_hydrofoil') {
-    return TECH_BY_ID.bauxite_refining || null;
-  }
-  if (id === 'ship_panamax') {
-    return TECH_BY_ID.automotive_engineering || null;
-  }
-  if (DIESEL_LOCO_IDS.has(id)) {
-    return TECH_BY_ID.industrial_metallurgy || null;
-  }
-  if (AUTOMOTIVE_ROAD_IDS.has(id)) {
-    return TECH_BY_ID.automotive_engineering || null;
-  }
-  if (MODERN_TRAM_IDS.has(id)) {
-    return TECH_BY_ID.smart_traffic_control || null;
-  }
-  return null;
-}
-
-/** Derive the Nation tech required for a vehicle model object (Nation Mode only). */
-function nationVehicleTech(m) {
-  if (typeof m.nationTech === 'string') return m.nationTech;
-  const id = typeof m.id === 'string' ? m.id : '';
-  const kind = typeof m.kind === 'string' ? m.kind : '';
-  if (kind === 'engine') {
-    if (m.traction === 'electric') return NATION_TRACK_TECH.electric;
-    if (m.traction === 'monorail') return NATION_TRACK_TECH.monorail;
-    if (m.traction === 'maglev') return NATION_TRACK_TECH.maglev;
-    if (DIESEL_LOCO_IDS.has(id)) return 'diesel_traction';
-    return NATION_TRACK_TECH.steam;
-  }
-  if (kind === 'wagon') {
-    if (m.railType === 2) return NATION_TRACK_TECH.monorail;
-    if (m.railType === 3) return NATION_TRACK_TECH.maglev;
-    return NATION_TRACK_TECH.steam;
-  }
-  if (kind === 'bus' || kind === 'truck') return 'internal_combustion';
-  if (kind === 'tram') return id === 'tram_horse' ? 'masonry_roads' : 'electrification';
-  if (kind === 'aircraft') return 'commercial_aviation';
-  if (kind === 'ship') return 'coal_mining_steam';
-  return null;
-}
-
-function nationRoadTech(roadTypeId) {
-  if (typeof roadTypeId !== 'string') return null;
-  const key = roadTypeId.startsWith('road_') ? roadTypeId.slice(5) : roadTypeId;
-  return Object.prototype.hasOwnProperty.call(NATION_ROAD_TECH, key) ? NATION_ROAD_TECH[key] : null;
-}
-
-function nationTrackTech(railTypeId, electric) {
-  const id = railTypeId | 0;
-  if (id === 3) return NATION_TRACK_TECH.maglev;
-  if (id === 2) return NATION_TRACK_TECH.monorail;
-  if (electric === true || id === 1) return NATION_TRACK_TECH.electric;
-  return NATION_TRACK_TECH.steam;
+  const ref = transportRef(modelOrKey);
+  const entry = ref ? unlockEntry(ref.category, ref.id) : null;
+  return entry && entry.ages ? TECH_BY_ID[entry.ages] || null : null;
 }
 
 /**
- * Nation Mode: required Nation tech id for a road/rail/bridge/airport key or a vehicle model
- * (object or id). Returns `null` when nothing is required. Does not mutate `state`.
+ * Nation tech id gating a road/rail/bridge/airport key or vehicle model (object or id), or null.
+ * Does not mutate `state`.
  *
  * @param {string|object|null|undefined} modelOrKey
  * @returns {string|null}
  */
 export function getNationTransportTech(modelOrKey) {
-  if (!modelOrKey) return null;
-  if (typeof modelOrKey === 'string') {
-    const key = modelOrKey;
-    const road = nationRoadTech(key);
-    if (road !== null) return road;
-    if (Object.prototype.hasOwnProperty.call(NATION_ROAD_TECH, key.startsWith('road_') ? key.slice(5) : key)) return null;
-    if (Object.prototype.hasOwnProperty.call(NATION_BRIDGE_TECH, key)) return NATION_BRIDGE_TECH[key];
-    if (Object.prototype.hasOwnProperty.call(NATION_RAIL_KEY_TECH, key)) return NATION_RAIL_KEY_TECH[key];
-    if (Object.prototype.hasOwnProperty.call(AIRPORT_TYPES, key) || key === 'airport' || key.startsWith('airport_')) {
-      return 'commercial_aviation';
-    }
-    const looked = MODEL_BY_ID[key];
-    if (!looked) return null;
-    return nationVehicleTech(looked);
-  }
-  if (typeof modelOrKey !== 'object') return null;
-  return nationVehicleTech(modelOrKey);
+  const ref = transportRef(modelOrKey);
+  const entry = ref ? unlockEntry(ref.category, ref.id) : null;
+  return entry && entry.nation ? entry.nation : null;
 }
 
 /**
@@ -501,8 +180,10 @@ export function getNationTransportTech(modelOrKey) {
  * @returns {object|null} object with at least `{ id, name }`
  */
 export function getProgressionRequirement(state, modelOrKey) {
+  const ref = transportRef(modelOrKey);
+  const entry = ref ? unlockEntry(ref.category, ref.id) : null;
   if (isNationMode(state)) {
-    const id = getNationTransportTech(modelOrKey);
+    const id = entry && entry.nation;
     return id ? (NATION_TECH_BY_ID[id] || { id, name: id }) : null;
   }
   return getTransportTechRequirement(modelOrKey);
@@ -519,110 +200,70 @@ export function isProgressionGated(state) {
 }
 
 /**
- * Check whether a vehicle model or transport key is unlocked given `techTreeGating` / `techDrivenAges`
- * and `state.research.unlocked`. Returns `true` whenever both are off so classic OpenTTD games
- * remain unchanged. Does not mutate `state`.
+ * Check whether a vehicle model or transport key is unlocked for the active progression.
+ * Tech-only: no calendar window is applied. Returns `true` when nothing gates the item.
+ * Does not mutate `state`.
  *
  * @param {object} state game state
  * @param {string|object} modelOrKey vehicle model object, model id, or transport key
  * @returns {boolean}
  */
 export function isTransportUnlocked(state, modelOrKey, companyId = undefined) {
-  const nation = isNationMode(state);
-  if (!nation && typeof modelOrKey === 'string' && MODEL_BY_ID[modelOrKey]?.nationOnly === true) return false;
-  if (!nation && modelOrKey && typeof modelOrKey === 'object' && modelOrKey.nationOnly === true) return false;
-  if (nation) {
-    const nTech = getNationTransportTech(modelOrKey);
-    return !nTech || isNationTechUnlocked(state, nTech);
-  }
-  if (!getSetting(state, 'techTreeGating') && !isTechDrivenAges(state)) return true;
-  const req = getTransportTechRequirement(modelOrKey);
-  if (!req) return true;
-  return isTechUnlocked(state, req.id, companyId);
+  const ref = transportRef(modelOrKey);
+  if (!ref) return true;
+  return researchUnlocked(state, ref.category, ref.id, companyId);
 }
 
 /**
- * Pure read-only check for whether a vehicle model is unlocked for purchase.
- * When `isTechDrivenAges(state)` is true: returns `isTransportUnlocked(state, model)`,
- * completely bypassing `introYear` and `obsoleteYear`.
- * When false: preserves existing calendar-year + `techTreeGating` logic.
+ * Whether a vehicle model is unlocked for purchase (registry `vehicle:<id>`).
+ * `neverExpire` (when given) overrides the `neverExpireVehicles` setting for obsoleteYear.
+ * Does not mutate `state`.
  *
  * @param {object} state game state
- * @param {string|object} model vehicle model object or model id
- * @param {boolean} [neverExpire] override for `neverExpireVehicles` setting
+ * @param {string|object} model model object or catalog id
+ * @param {boolean} [neverExpire]
  * @returns {boolean}
  */
 export function isVehicleUnlocked(state, model, neverExpire, companyId = undefined) {
-  const m = typeof model === 'string' ? MODEL_BY_ID[model] : model;
-  if (!m) return false;
-  if (m.nationOnly === true && !isNationMode(state)) return false;
-  if (isNationMode(state) || isTechDrivenAges(state)) {
-    return isTransportUnlocked(state, m, companyId);
-  }
-  const year = state && state.date ? state.date.year : 0;
-  const keep = neverExpire !== undefined ? !!neverExpire : getSetting(state, 'neverExpireVehicles') === true;
-  if (!(m.introYear <= year && (keep || !(m.obsoleteYear <= year)))) return false;
-  return isTransportUnlocked(state, m, companyId);
+  const id = typeof model === 'string' ? model : (model && model.id);
+  return isUnlocked(state, 'vehicle', id, companyId, { neverExpire });
 }
 
 /**
- * Pure read-only check for whether a rail track type (and optional electrification) is unlocked.
- * When `isTechDrivenAges(state)` is true: checks `isTransportUnlocked` only, bypassing `trackTypeAvailable(id, year)`.
- * When false: preserves existing `trackTypeAvailable` + `techTreeGating` logic.
+ * Whether a rail track type (and optional electrification) is unlocked (registry `rail:<id>`;
+ * electrified variants also need the electric rail entry for the track, see nationTrackTech in unlocks).
  *
  * @param {object} state game state
- * @param {number} railTypeId 0 = rail, 2 = monorail, 3 = maglev
+ * @param {number} railTypeId 0 = rail, 1 = electric, 2 = monorail, 3 = maglev
  * @param {boolean} [electric=false] true when requesting electrified rail / catenary
  * @returns {boolean}
  */
 export function isTrackTypeUnlocked(state, railTypeId, electric = false, companyId = undefined) {
   const id = railTypeId | 0;
   if (!RAIL_TYPES[id] && id !== 1) return false;
-  if (isNationMode(state)) return isNationTechUnlocked(state, nationTrackTech(id, electric === true));
-  if (isTechDrivenAges(state)) {
-    if (id === 3) return isTransportUnlocked(state, 'maglev_rail', companyId);
-    if (id === 2) return isTransportUnlocked(state, 'monorail', companyId);
-    if (electric === true || id === 1) return isTransportUnlocked(state, 'electric_rail', companyId);
-    return true;
-  }
-  const year = state && state.date ? state.date.year : 0;
-  if (id !== 1 && !trackTypeAvailable(id, year)) return false;
-  if (getSetting(state, 'techTreeGating') === true) {
-    if (id === 3) return isTransportUnlocked(state, 'maglev_rail', companyId);
-    if (id === 2) return isTransportUnlocked(state, 'monorail', companyId);
-    if (electric === true || id === 1) return isTransportUnlocked(state, 'electric_rail', companyId);
-  }
-  return true;
+  if (electric !== true) return isUnlocked(state, 'rail', id, companyId);
+  const elecId = id === 2 || id === 3 ? id : 1;
+  if (isNationMode(state)) return isNationTechUnlocked(state, unlockEntry('rail', elecId).nation);
+  return isUnlocked(state, 'rail', id, companyId) && researchUnlocked(state, 'rail', elecId, companyId);
 }
 
 /**
- * Pure read-only check for whether a road type is unlocked.
- * Gates `avenue`/`boulevard` (`urban_planning`) and `highway` (`smart_traffic_control`)
- * when `techDrivenAges || techTreeGating` is active.
+ * Whether a road type is unlocked (registry `road:<id>`, tech only: roads never had calendar gates).
+ * Accepts `road_<id>` keys. Gates avenue/boulevard/highway in Nation Mode, Ages, and techTreeGating.
  *
  * @param {object} state game state
- * @param {string} roadTypeId 'street' | 'oneway' | 'avenue' | 'boulevard' | 'highway'
+ * @param {string} roadTypeId 'street' | 'oneway' | 'avenue' | 'boulevard' | 'highway' (or 'road_' prefixed)
  * @returns {boolean}
  */
 export function isRoadTypeUnlocked(state, roadTypeId, companyId = undefined) {
-  if (isNationMode(state)) {
-    const nTech = nationRoadTech(roadTypeId);
-    return !nTech || isNationTechUnlocked(state, nTech);
-  }
-  if (!isTechDrivenAges(state) && getSetting(state, 'techTreeGating') !== true) return true;
   if (typeof roadTypeId !== 'string') return true;
-  if (roadTypeId === 'avenue' || roadTypeId === 'road_avenue') return isTransportUnlocked(state, 'road_avenue', companyId);
-  if (roadTypeId === 'boulevard' || roadTypeId === 'road_boulevard') return isTransportUnlocked(state, 'road_boulevard', companyId);
-  if (roadTypeId === 'highway' || roadTypeId === 'road_highway') return isTransportUnlocked(state, 'road_highway', companyId);
-  return true;
+  const id = roadTypeId.startsWith('road_') ? roadTypeId.slice(5) : roadTypeId;
+  return researchUnlocked(state, 'road', id, companyId);
 }
 
 /**
- * Pure read-only check for whether a bridge type is unlocked.
- * When `isTechDrivenAges(state)` is true: wooden/concrete/suspension_concrete are free,
- * steel bridges require `industrial_metallurgy`, `tubular_steel` requires `semiconductors`,
- * and `tubular_steel_2`/`tubular_silicon` require `automation_robotics`.
- * When false: uses `introYear <= year`.
+ * Whether a bridge type is unlocked (registry `bridge:<id>`). Nation: Nation tech; Ages: Age tech;
+ * otherwise calendar year (`introYear`, 0 = always).
  *
  * @param {object} state game state
  * @param {string|object} bridgeType bridge type object or id
@@ -631,17 +272,7 @@ export function isRoadTypeUnlocked(state, roadTypeId, companyId = undefined) {
 export function isBridgeTypeUnlocked(state, bridgeType, companyId = undefined) {
   const bt = typeof bridgeType === 'string' ? lookupBridgeType(bridgeType) : bridgeType;
   if (!bt) return false;
-  if (isNationMode(state)) {
-    const nTech = NATION_BRIDGE_TECH[bt.id] || null;
-    return !nTech || isNationTechUnlocked(state, nTech);
-  }
-  if (isTechDrivenAges(state)) {
-    const techId = bridgeTechId(bt.id);
-    if (!techId) return true;
-    return isTechUnlocked(state, techId, companyId);
-  }
-  const year = state && state.date ? state.date.year : 0;
-  return bt.introYear === 0 || year >= bt.introYear;
+  return isUnlocked(state, 'bridge', bt.id, companyId);
 }
 
 /**
@@ -668,10 +299,8 @@ export function autoBridgeTypeForState(state, len, companyId = undefined) {
 }
 
 /**
- * Pure read-only check for whether an airport type is unlocked.
- * When `isTechDrivenAges(state)` is true: `small`/`city`/`commuter`/`heliport` require `bauxite_refining`,
- * and `metropolitan`/`international`/`helidepot`/`helistation` require `semiconductors` (bypassing `introYear`).
- * When false: uses `introYear <= year` + `techTreeGating`.
+ * Whether an airport type is unlocked (registry `airport:<id>`). Nation: commercial aviation;
+ * Ages / techTreeGating: the airport's tech; otherwise calendar `introYear`.
  *
  * @param {object} state game state
  * @param {string|object} airportTypeId airport type id or spec object
@@ -681,21 +310,8 @@ export function isAirportTypeUnlocked(state, airportTypeId, companyId = undefine
   const id = typeof airportTypeId === 'string'
     ? airportTypeId
     : (airportTypeId && typeof airportTypeId.id === 'string' ? airportTypeId.id : DEFAULT_AIRPORT_TYPE);
-  const spec = AIRPORT_TYPES[id];
-  if (!spec) return false;
-  if (isNationMode(state)) return isNationTechUnlocked(state, 'commercial_aviation');
-  const reqKey = VERTIPORT_AIRPORT_IDS.has(id)
-    ? 'vertiport'
-    : (MAJOR_AIRPORT_IDS.has(id) ? 'airport_major' : 'airport_basic');
-  if (isTechDrivenAges(state)) {
-    return isTransportUnlocked(state, reqKey, companyId);
-  }
-  const year = state && state.date ? state.date.year : 0;
-  if (spec.introYear && year < spec.introYear) return false;
-  if (getSetting(state, 'techTreeGating') === true) {
-    return isTransportUnlocked(state, reqKey, companyId);
-  }
-  return true;
+  if (!AIRPORT_TYPES[id]) return false;
+  return isUnlocked(state, 'airport', id, companyId);
 }
 
 /**
@@ -851,19 +467,6 @@ function normalizeResearchRecord(r) {
   return r;
 }
 
-/**
- * Pure read-only lookup of the research record for `companyId` (or `state.activeCompanyId ?? null`).
- * Host / Co-op (`cid == null`) uses `state.research`; a competitive rival uses `companyById(state, cid).research`.
- * Does not mutate `state`.
- */
-export function getResearchTarget(state, companyId = undefined) {
-  if (!state) return null;
-  const cid = companyId !== undefined ? companyId : (state.activeCompanyId ?? null);
-  if (cid == null) return state.research && typeof state.research === 'object' ? state.research : null;
-  const comp = companyById(state, cid);
-  return comp && comp.research && typeof comp.research === 'object' ? comp.research : null;
-}
-
 export function ensureResearchState(state, companyId = undefined) {
   if (!state) return null;
   const cid = companyId !== undefined ? companyId : (state.activeCompanyId ?? null);
@@ -881,20 +484,6 @@ export function ensureResearchState(state, companyId = undefined) {
     return comp.research;
   }
   return normalizeResearchRecord(comp.research);
-}
-
-/**
- * Check whether a technology is unlocked in `state` for `companyId`. Does not mutate `state`.
- *
- * @param {object} state game state
- * @param {string} techId technology id
- * @param {number|null} [companyId]
- * @returns {boolean}
- */
-export function isTechUnlocked(state, techId, companyId = undefined) {
-  const target = getResearchTarget(state, companyId);
-  if (!target || !Array.isArray(target.unlocked)) return false;
-  return target.unlocked.includes(techId);
 }
 
 /**
