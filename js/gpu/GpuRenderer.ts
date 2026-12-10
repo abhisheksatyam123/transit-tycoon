@@ -80,7 +80,7 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
   invalidateGround(area?: any): void {
     super.invalidateGround(area);
     this.world?.invalidate(area);
-    this.gate?.invalidate(); this.overlayForce = true;
+    this.gate?.invalidate(); this.overlayForce = true; this._ovForce = true;
     this.lamps?.invalidate();
   }
 
@@ -114,6 +114,7 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
   private initDemand(): void {
     const q = new URLSearchParams(location.search);
     this.demand = q.get('gpuDemand') !== '0';
+    this.overlayLazy = this.demand && q.get('gpuLazyOverlay') !== '0'; // 2D overlay only redrawn when its content changed
     const num = (k: string, d: number): number => { const v = q.get(k); const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
     this.gate.opts.pausedAnimFps = num('gpuIdleFps', 8);
     this.overlayIdleFps = num('gpuOverlayFps', 8);
@@ -128,7 +129,7 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
   }
 
   /** Force the next frame to redraw both the 2D overlay and the 3D world (call after changing anything the gates cannot see). */
-  invalidateFrame(): void { this.gate.invalidate(); this.overlayForce = true; }
+  invalidateFrame(): void { this.gate.invalidate(); this.overlayForce = true; this._ovForce = true; }
 
   render(dt: number, opts: { paused?: boolean } | null = null): void {
     const t0 = performance.now();
@@ -140,6 +141,8 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
       || (this.overlayIdleFps > 0 && t0 - this.lastOverlayAt >= 1000 / this.overlayIdleFps - 1) || !this.backend;
     if (overlayDue) {
       super.render(dt, opts); // transparent overlay canvas (also runs collectVehicles -> this.buckets/airSegs, resize, camera viewport)
+      // nothing drawn on the 2D overlay -> opacity 0 so the compositor skips the full-screen layer (display:none would stop pointer events)
+      if (this.overlayLazy) { const op = this.overlayHasContent ? '' : '0'; if (this.canvas.style.opacity !== op) this.canvas.style.opacity = op; }
       this.lastOverlayAt = t0; this.lastCamKey = camKey; this.overlayForce = false; this.gpuStats.overlayRenders++;
     }
     const t1 = performance.now();

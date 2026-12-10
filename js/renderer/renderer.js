@@ -80,6 +80,7 @@ import { drawOneWayArrow } from './layers/oneway.js';
 import { drawTunnelPortal } from './layers/transport.js';
 import { drawHighSpeedViaducts } from './sprites/viaductRail.js';
 import { drawLabels } from './layers/labels.js';
+import { loadLabelPrefs } from './labels.js';
 import { loadTransparency, tileTransparency, catenaryAlpha, classAlpha } from './transparency.js';
 import { drawLinkOverlay } from './layers/linkOverlay.js';
 import { fuelActive, vehicleFuelRatio, vehicleUsesLiquidFuel } from '../simulation/fuel.js';
@@ -126,6 +127,8 @@ function resolveNationFootprint(buildingId, entity) {
   return [fw, fh];
 }
 
+function ovp(name, t0) { const P = globalThis.__ovProf; if (P) { P[name] = (P[name] || 0) + performance.now() - t0; P.n = P.n || {}; P.n[name] = (P.n[name] || 0) + 1; } }
+
 export class Renderer {
   /**
    * @param {HTMLCanvasElement} canvas
@@ -138,6 +141,12 @@ export class Renderer {
     this.ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { alpha: !!opts.overlayOnly }));
     /** GPU mode (js/gpu/GpuRenderer.ts): this canvas is a transparent overlay; world passes (ground, transport, objects, vehicles, grade) are skipped */
     this.overlayOnly = !!opts.overlayOnly;
+    /** overlayOnly + lazy (set by GpuRenderer): the 2D overlay is only redrawn when its content may have changed. */
+    this.overlayLazy = false;
+    this._ovKey = null; this._ovAnim = true; this._ovForce = true; this._ovLast = -1e9; this._ovOps = 0; this._ovAnimOps = 0;
+    /** lazy mode: true when the last redraw drew at least one primitive (false -> the canvas can be hidden) */
+    this.overlayHasContent = true;
+    if (this.overlayOnly) this._countCtxOps();
     this.camera = new Camera();
     this.overlay = createOverlayState();
     this.overlay.mapPings = [];
@@ -215,6 +224,7 @@ export class Renderer {
   }
 
   setGame(game) {
+    this._ovForce = true;
     resetOverlayCache();
     this.showMetro = !!(game && game.state && game.state.metro && game.state.metro.lines && game.state.metro.lines.length);
     invalidateMetro();
@@ -595,6 +605,21 @@ export class Renderer {
     const colorGradeOn = this.overlay.colorGradeEnabled !== false;
     const segEmissiveStrength = colorGradeOn ? ((todGrade.emissiveStrength || 0) * nightEmissiveFactor(todHour)) : 0;
     const cityNightDarkness = (colorGradeOn && this.overlay.dayNight !== false) ? segEmissiveStrength : 0;
+    const lazy = overlayOnly && this.overlayLazy;
+    if (lazy && this._overlaySkip(cam, state, paused)) {
+      // nothing on the 2D overlay changed: keep the previous pixels, only refresh what picking/GPU vehicles need
+      this.collectVehicles(cam.visibleTileRange());
+      this.segScreen.length = 0;
+      this.vfx.begin(tiles, W, animFrame);
+      this.pickSegmentsOnly(cam);
+      for (const s of this.airSegs) {
+        const p = this.tileCenterScreen(s.x, s.y);
+        const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 60 - 6);
+        this.pushSegScreen(scr.x, scr.y, s._vid);
+      }
+      return;
+    }
+    this._ovOps = 0; this._ovAnimOps = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const { topColor, bottomColor } = skyBackdropColors(colorGradeOn ? (todGrade.emissiveStrength || 0) : 0);
     if (typeof ctx.createLinearGradient === 'function') {
@@ -612,7 +637,7 @@ export class Renderer {
 
     const r = cam.worldRect(HALF_W * 2);
     const range = cam.visibleTileRange();
-    this.collectVehicles(range);
+    { const _t = performance.now(); this.collectVehicles(range); ovp('collectVehicles', _t); }
     this.segScreen.length = 0;
     const smokeOn = !paused && !reduceMotion && (this.frame & 7) === 0;
     const selV = this.overlay.selectedVehicleId;
@@ -638,15 +663,15 @@ export class Renderer {
     if (!overlayOnly) this.ground.draw(ctx, range, z, (this.frame & 31) === 0, 6, r);
     if (!overlayOnly) drawWaterLife(ctx, map, this.heights, range, this.animFrame, todGrade, reduceMotion, activeWeather?.kind);
     ph.ground = performance.now() - Tm; Tm = performance.now();
-    drawUnderlays(ctx, map, this.overlay);
+    { const _a = this._ovOps; drawUnderlays(ctx, map, this.overlay); this._ovAnimOps += this._ovOps - _a; }
     if (this.overlay.deposits) drawDepositsOverlay(ctx, map, range, this.heights, this.overlay.depositsFilter || null, cam.zoom, revealEra);
     // one shared water test for the whole frame (was a new closure per object tile); reads its tile from wx/wy
     let wx = 0, wy = 0;
     const fieldAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && map.tiles[ny * W + nx].field !== undefined; };
     fieldAt.isRoad = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && Boolean(map.tiles[ny * W + nx].road); };
     const waterAt = (dx, dy) => { const nx = wx + dx, ny = wy + dy; return nx >= 0 && ny >= 0 && nx < W && ny < map.height && shipPassable(map, ny * W + nx); };
-    drawTrafficControl(ctx, this.game, this.heights, range);
-    drawConstructionSites(ctx, this.game, this.heights, range);
+    { const _a = this._ovOps; drawTrafficControl(ctx, this.game, this.heights, range); this._ovAnimOps += this._ovOps - _a; }
+    { const _a = this._ovOps; drawConstructionSites(ctx, this.game, this.heights, range); this._ovAnimOps += this._ovOps - _a; }
     if (this.overlay.bottlenecks) drawBottlenecks(ctx, this.game, this.heights, range);
     if (this.overlay.environment) drawEnvironmentOverlay(ctx, this.game, null, { mode: this.overlay.environment, envMap: this.overlay.envMap || null, heights: this.heights, range });
     drawZonesOverlay(ctx, this.game, this.heights, range);
@@ -961,21 +986,21 @@ export class Renderer {
       }
     }
 
-    if (overlayOnly) this.pickSegmentsOnly(cam);
+    { const _t = performance.now(); if (overlayOnly) this.pickSegmentsOnly(cam); ovp('pickSegments', _t); }
     toylandState.groundDone = false;
     ph.loop = performance.now() - Tm; Tm = performance.now(); // per-diagonal vehicles + live objects
     // Post-vehicle catenary pass: overhead wires span visibly above electric trains.
     if (ca > 0 && !overlayOnly) drawCurvedRailCatenary(ctx, map, range, this.heights, r, ca);
-    drawFactoryConduits(ctx, state, this.heights, range, { zoom: cam.zoom });
-    drawUtilityConduits(ctx, state, this.heights, range, { mode: 'base', zoom: cam.zoom });
+    { const _t = performance.now(), _a = this._ovOps; drawFactoryConduits(ctx, state, this.heights, range, { zoom: cam.zoom }); this._ovAnimOps += this._ovOps - _a; ovp('factoryConduits', _t); }
+    { const _t = performance.now(), _a = this._ovOps; drawUtilityConduits(ctx, state, this.heights, range, { mode: 'base', zoom: cam.zoom }); this._ovAnimOps += this._ovOps - _a; ovp('utilityConduitsBase', _t); }
     if (this.showMetro) drawMetroOverlay(ctx, this, range);
-    if (this.game.state.disasters) drawDisasters(ctx, this.game.state, (x, y) => this.tileCenterScreen(x, y), animFrame); // disasters setting: nothing when idle
+    { const _a = this._ovOps; if (this.game.state.disasters) drawDisasters(ctx, this.game.state, (x, y) => this.tileCenterScreen(x, y), animFrame); this._ovAnimOps += this._ovOps - _a; } // disasters setting: nothing when idle
     const windSpeed = activeWeather && activeWeather.kind === 'rain' ? 14 : (activeWeather && activeWeather.blizzard ? 24 : 5);
     const windX = reduceMotion ? 0 : windSpeed * 0.85;
     const windY = reduceMotion ? 0 : windSpeed * 0.25;
-    this.smoke.draw(ctx, simDt, r, { windX, windY, nightEmissive: segEmissiveStrength });
+    { const _t = performance.now(), _a = this._ovOps; this.smoke.draw(ctx, simDt, r, { windX, windY, nightEmissive: segEmissiveStrength }); this._ovAnimOps += this._ovOps - _a; ovp('smoke', _t); }
     // IA5 bubble generator effect (render-only, OTTD EV_BUBBLE): toyland view only
-    drawBubbles(ctx, toylandState.on ? toylandState.pack : null, simDt);
+    { const _a = this._ovOps; drawBubbles(ctx, toylandState.on ? toylandState.pack : null, simDt); this._ovAnimOps += this._ovOps - _a; }
     const vpW = this.canvas.width / this.dpr;
     const vpH = this.canvas.height / this.dpr;
     if (overlayOnly) {
@@ -1026,21 +1051,21 @@ export class Renderer {
     }
     // Build/remove preview & nation placement ghost: drawn after ground emissive pools so pools don't bleed over ghosts
     const ghostOn = !!this.overlay.preview && drawPreviewGhost(ctx, map, this.heights, this.overlay.preview, range);
-    if (this.overlay.nationPreview) drawNationPlacementOverlay(ctx, this.overlay.nationPreview, this.heights, map, this.game?.state?.tick || 0);
+    { const _a = this._ovOps; if (this.overlay.nationPreview) drawNationPlacementOverlay(ctx, this.overlay.nationPreview, this.heights, map, this.game?.state?.tick || 0); this._ovAnimOps += this._ovOps - _a; }
     const utilityMode = getUtilityOverlayMode(this);
     if (utilityMode === 'power' || utilityMode === 'water' || utilityMode === 'heating') {
       drawUtilityConduits(ctx, state, this.heights, range, { mode: utilityMode, zoom: cam.zoom });
     }
     if (utilityMode) drawUtilityOverlay(ctx, state, this.heights, { mode: utilityMode, heights: this.heights, range, zoom: cam.zoom });
-    drawOverlays(ctx, map, ghostOn ? { ...this.overlay, preview: null } : this.overlay);
-    this.drawCriticalAlertBadges(ctx, state, range, cam, paused);
+    { const _t = performance.now(); drawOverlays(ctx, map, ghostOn ? { ...this.overlay, preview: null } : this.overlay); ovp('drawOverlays', _t); }
+    { const _t = performance.now(), _a = this._ovOps; this.drawCriticalAlertBadges(ctx, state, range, cam, paused); this._ovAnimOps += this._ovOps - _a; ovp('badges', _t); }
     // screen-space labels and floating texts: last, always above vehicles
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    if (this.showLinks) drawLinkOverlay(ctx, this, cam);
-    this.floating.draw(ctx, simDt, cam, !!(tr && tr.text)); // OpenTTD TransparencyOption::Text: hide income popups
+    { const _t = performance.now(), _a = this._ovOps; if (this.showLinks) drawLinkOverlay(ctx, this, cam); this._ovAnimOps += this._ovOps - _a; ovp('linkOverlay', _t); }
+    { const _t = performance.now(), _a = this._ovOps; this.floating.draw(ctx, simDt, cam, !!(tr && tr.text)); this._ovAnimOps += this._ovOps - _a; ovp('floating', _t); } // OpenTTD TransparencyOption::Text: hide income popups
     // town/station name signs (screen space); the hit list feeds click-to-open in input.js
     ph.late = performance.now() - Tm; Tm = performance.now(); // late: aircraft, effects
-    drawLabels(ctx, this, cam);
+    { const _t = performance.now(); drawLabels(ctx, this, cam); ovp('labels', _t); }
     ph.labels = performance.now() - Tm;
     if (this.perfFrame) { this.perfFrame.phases = ph; this.perfFrame.loopCounts = lc; this.perfFrame.renderScale = this.renderScale.factor; this.perfFrame.dpr = this.dpr; }
     // adaptive resolution: the new backing size applies from the next frame's resize()
@@ -1056,6 +1081,51 @@ export class Renderer {
       const s = cam.worldToScreen((t.x - t.y) * HALF_W, (t.x + t.y) * HALF_H - h * HEIGHT_STEP);
       drawLabel(ctx, s.x, s.y, pv.label, pv.ok);
     }
+    if (lazy) this._overlayDrawn(paused);
+  }
+
+  /** overlayOnly: count 2D primitives so the lazy overlay knows whether anything was drawn (and whether it animates). */
+  _countCtxOps() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const m of ['fill', 'stroke', 'fillRect', 'strokeRect', 'drawImage', 'fillText', 'strokeText']) {
+      const orig = ctx[m];
+      if (typeof orig !== 'function') continue;
+      ctx[m] = (...a) => { this._ovOps++; return orig.apply(ctx, a); };
+    }
+  }
+
+  /** Everything the overlay's pixels depend on besides game ticks (null = cannot be summarised cheaply -> always redraw). */
+  _overlayKey(cam, state) {
+    let os;
+    try { os = JSON.stringify(this.overlay); } catch { return null; }
+    if (os.length > 6000) return null;
+    const p = loadLabelPrefs();
+    let tr = '';
+    try { tr = JSON.stringify(loadTransparency()); } catch { /* ignore */ }
+    return [cam.x, cam.y, cam.zoom, this.canvas.width, this.canvas.height, this.dpr, this.showLinks ? 1 : 0, this.showMetro ? 1 : 0,
+      p.towns ? 1 : 0, p.stations ? 1 : 0, p.signs ? 1 : 0, state.towns ? state.towns.length : 0, state.stations ? state.stations.length : 0,
+      state.signs ? state.signs.length : 0, getUtilityOverlayMode(this) || '', tr, os].join('|');
+  }
+
+  /** @returns {boolean} true when the previous overlay pixels are still valid (skip the redraw). */
+  _overlaySkip(cam, state, paused) {
+    const key = this._overlayKey(cam, state);
+    this._ovKeyNext = key;
+    if (this._ovForce || this._ovAnim || key === null || key !== this._ovKey) return false;
+    if (this.smoke.count > 0 || this.floating.items.length > 0) return false;
+    const pings = this.overlay.mapPings;
+    if (pings && pings.length) return false;
+    // heartbeat: state the key cannot see (town population text, construction progress, ...) refreshes at 2 Hz (1 Hz paused)
+    return performance.now() - this._ovLast < (paused ? 1000 : 500);
+  }
+
+  _overlayDrawn() {
+    this._ovKey = this._ovKeyNext === undefined ? null : this._ovKeyNext;
+    this._ovLast = performance.now();
+    this._ovForce = false;
+    this._ovAnim = this._ovAnimOps > 0 || this.smoke.count > 0 || this.floating.items.length > 0;
+    this.overlayHasContent = this._ovOps > 0;
   }
 
   /**
