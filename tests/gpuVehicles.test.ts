@@ -34,7 +34,7 @@ describe('gpu vehicles', () => {
     expect(familyOfSeg({ part: 'loco', _info: { modelId: 'eng_puffer' } })).toBe('loco_steam');
   });
   test('triangle budgets', () => {
-    for (const f of FAMILY_LIST) { const m = vehicleModel(f); expect(modelTriangles(m)).toBeLessThan(200); expect(modelTriangles(m)).toBeGreaterThan(8); }
+    for (const f of FAMILY_LIST) { const m = vehicleModel(f); expect(modelTriangles(m)).toBeLessThan(240); expect(modelTriangles(m)).toBeGreaterThan(8); }
     for (const m of [ROTOR_MODEL(), SHADOW_MODEL, HALO_MODEL]) expect(modelTriangles(m)).toBeLessThan(60);
   });
   test('heading from ang follows the canvas convention (0=E, pi/2=S) and beats dir', () => {
@@ -58,5 +58,20 @@ describe('gpu vehicles', () => {
     expect(a.py - g.py).toBeGreaterThan(0.3);
     const mat = new Float32Array(16), col = new Float32Array(3);
     expect(writeSegment(mat, col, 0, { x: 1, y: 2, part: 'truck', dir: 2 }, flat as any)).toBe(true);
+  });
+});
+
+describe('gpu vehicle night lights', () => {
+  test('road/rail families carry emissive head/tail lights; every fixed part has ec of the right length; tint parts stay livery-only', () => {
+    for (const f of FAMILY_LIST as any[]) {
+      const m = vehicleModel(f);
+      if (m.fixed) expect(m.fixed.ec && m.fixed.ec.length).toBe(m.fixed.vertexCount * 3);
+    }
+    for (const f of ['bus_city', 'tram', 'loco_diesel', 'truck_box'] as any[]) {
+      const ec = vehicleModel(f).fixed!.ec!; let lit = 0;
+      for (let i = 0; i < ec.length; i += 3) if (ec[i] + ec[i + 1] + ec[i + 2] > 0) lit++;
+      expect(lit).toBeGreaterThan(6);
+      expect(modelTriangles(vehicleModel(f))).toBeLessThan(400);
+    }
   });
 });

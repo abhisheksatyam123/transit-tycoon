@@ -5,6 +5,7 @@
  *   bun tools/screenshot.js [scene ...] [--out dir]                render scenes to PNG (default: all)
  *   bun tools/screenshot.js [scene ...] --renderer canvas|gpu --url http://localhost:5174 [--query gpuBackend=webgl2] [--out dir]   (via a Vite url; WebGPU flags)
  *   ... --time <hour> (repeatable)   pin the time of day (default 12); file gets a -h<hour> suffix
+ *   ... --zoom <z>   override the scene camera zoom (file gets a -z<z> suffix)
  *   bun tools/screenshot.js --compare <dirA> <dirB> [--diff dir]   pixel-diff same-named PNGs
  *
  * Server: reuses http://localhost:$PORT when PORT is set and already answering; otherwise starts
@@ -170,13 +171,29 @@ async function sceneInPage(name) {
         if (!run) throw new Error('vehicles-animals: no land run');
         ok('road', g.buildRoad(run.x, run.y, run.x + 11, run.y, { roadType: 'street' }));
         let depot = null;
-        for (const dir of [1, 2, 4, 8]) { const r = g.buildDepot(run.x - 1, run.y, 'road', dir, {}); if (r && r.ok !== false) { depot = r; break; } }
+        for (const dir of [2, 1, 4, 8]) { const r = g.buildDepot(run.x - 1, run.y, 'road', dir, {}); if (r && r.ok !== false) { depot = r; break; } }
         if (depot) {
           const id = depot.id != null ? depot.id : (g.state.depots[g.state.depots.length - 1] || {}).id;
           g.state.nation.unlocked = Array.from(new Set([].concat(g.state.nation.unlocked || [], ['foraging_stone', 'bronze_smelting'])));
-          for (const m of ['bullock_cart', 'pack_mule', 'horse_cart']) ok(m, g.buyVehicle(id, { modelId: m }));
+          // two road stops on the run + orders, so the carts leave the depot and drive between them
+          ok('stopA', g.buildRoadStop(run.x + 2, run.y, 'bus'));
+          ok('stopB', g.buildRoadStop(run.x + 9, run.y, 'bus'));
+          ok('stopC', g.buildRoadStop(run.x + 3, run.y, 'truck'));
+          ok('stopD', g.buildRoadStop(run.x + 8, run.y, 'truck'));
+          const stAt = (x) => g.state.stations.find((st) => st.tiles.some((t) => t.x === x && t.y === run.y));
+          for (const m of ['bullock_cart', 'pack_mule', 'horse_cart']) {
+            const cargoStop = m !== 'horse_cart';
+            const sa = stAt(run.x + (cargoStop ? 3 : 2)), sb = stAt(run.x + (cargoStop ? 8 : 9));
+            const r = ok(m, g.buyVehicle(id, { modelId: m }));
+            if (r && r.vehicle && sa && sb) {
+              ok(m + ' orders', g.setOrders(r.vehicle.id, [{ stationId: sa.id, full: false }, { stationId: sb.id, full: false }]));
+              ok(m + ' start', g.startVehicle(r.vehicle.id));
+              if (g.stepDays) g.stepDays(1);
+            }
+          }
         }
-        if (g.stepDays) g.stepDays(3);
+        if (g.stepDays) g.stepDays(4);
+        log.push('animal states: ' + g.state.vehicles.map((v) => v.modelId + ':' + v.state + '@' + v.tx + ',' + v.ty).join(' '));
         pts = [{ x: run.x + 5, y: run.y }]; zoom = 3;
         break;
       }
@@ -248,7 +265,7 @@ async function startServer() {
   return { base: 'http://localhost:' + port, stop() { child.kill(); } };
 }
 
-async function shoot(browser, base, scene, outDir, query, hour = null) {
+async function shoot(browser, base, scene, outDir, query, hour = null, zoomOpt = null) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
@@ -261,10 +278,11 @@ async function shoot(browser, base, scene, outDir, query, hour = null) {
     const info = await page.evaluate(sceneInPage, scene);
     if (query && query.includes('noveh=1')) await page.evaluate(() => { const r = window.__renderer; if (r.setVehiclesVisible) r.setVehiclesVisible(false); });
     if (hour !== null) await page.evaluate((h) => { window.__renderer.overlay.timeOfDayOverride = h; }, hour);
+    if (zoomOpt !== null) await page.evaluate((z) => { window.__renderer.camera.zoom = z; }, zoomOpt);
     // let the renderer draw the new scene and sprite/image loads settle
     await page.evaluate(() => new Promise((res) => { let n = 0; const tick = () => { if (++n >= 6) res(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }));
     await page.waitForTimeout(1500);
-    const file = join(outDir, scene + (hour !== null ? '-h' + hour : '') + '.png');
+    const file = join(outDir, scene + (hour !== null ? '-h' + hour : '') + (zoomOpt !== null ? '-z' + zoomOpt : '') + '.png');
     await page.screenshot({ path: file, fullPage: false });
     // pixel probes at tileCenterScreen of a visible road tile, house tile and forest tile (proves GPU content lands on the canvas projection)
     info.probes = await page.evaluate(() => {
@@ -345,7 +363,7 @@ export function compareDirs(dirA, dirB, diffDir) {
 }
 
 function parseArgs(argv) {
-  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [], hours: [] };
+  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [], hours: [], zoom: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') o.out = resolve(argv[++i]);
@@ -353,6 +371,7 @@ function parseArgs(argv) {
     else if (a === '--renderer') o.renderer = argv[++i]; // canvas|gpu (with --url: a Vite url; webgpu launch flags)
     else if (a === '--url') o.url = argv[++i].replace(/\/$/, '');
     else if (a === '--query') o.flags.push(argv[++i]); // extra url query, e.g. gpuBackend=webgl2
+    else if (a === '--zoom') o.zoom = Number(argv[++i]); // override the scene zoom; file gets a -z<zoom> suffix
     else if (a === '--time') o.hours.push(Number(argv[++i])); // time of day (hours, repeatable); default noon
     else if (a === '--compare') o.compare = [resolve(argv[++i]), resolve(argv[++i])];
     else o.scenes.push(a);
@@ -381,7 +400,7 @@ async function main() {
   const query = [o.renderer ? 'renderer=' + o.renderer : '', ...o.flags].filter(Boolean).join('&');
   try {
     for (const s of scenes) for (const hr of (o.hours.length ? o.hours : [null])) {
-      const r = await shoot(browser, server.base, s, o.out, query, hr);
+      const r = await shoot(browser, server.base, s, o.out, query, hr, o.zoom);
       const sd = lumaStddev(readPng(r.file));
       console.log('[' + s + '] ' + r.file + ' stddev=' + sd.toFixed(1) + ' centre=(' + r.info.centre.x.toFixed(1) + ',' + r.info.centre.y.toFixed(1) + ') zoom=' + r.info.zoom);
       for (const [k, v] of Object.entries(r.info.probes || {})) console.log('   probe ' + k + ' tile ' + v.tile.x + ',' + v.tile.y + ' px ' + v.px + ',' + v.py + ' rgb ' + v.rgb.join(','));

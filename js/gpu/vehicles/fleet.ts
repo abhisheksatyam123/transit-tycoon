@@ -1,6 +1,6 @@
 /** All vehicle instances: one InstancedMesh per (model family, part) built lazily; filled each frame from the canvas renderer's segment lists. */
 import { MeshLambertMaterial, type Group, type BufferGeometry } from 'three/webgpu';
-import { InstancePool, geometryFrom, lambert } from '../pools.js';
+import { InstancePool, geometryFrom, lambert, litLambert } from '../pools.js';
 import { toLinear } from '../colors.js';
 import { cargoColor } from '../../renderer/sprites/cargoColors.js';
 import { familyOfSeg, type Family } from './families.js';
@@ -26,6 +26,7 @@ function bbox(m: VehicleModel): { len: number; wid: number } {
 export class VehicleFleet {
   private slots = new Map<string, Slot>();
   private mat = lambert();
+  private litMat = litLambert();
   private shadowMat: MeshLambertMaterial;
   private prevAir = new Map<number, { x: number; y: number; ang: number }>();
   private pose = newPose();
@@ -45,7 +46,7 @@ export class VehicleFleet {
     let s = this.slots.get(key);
     if (s) return s;
     const bb = bbox(model);
-    s = { model, t: this.mk(model.tint, shadow ? this.shadowMat : this.mat), f: this.mk(model.fixed, shadow ? this.shadowMat : this.mat), l: this.mk(model.load ? model.load.mesh : null, this.mat), n: 0, nl: 0, i: 0, il: 0, len: bb.len, wid: bb.wid };
+    s = { model, t: this.mk(model.tint, shadow ? this.shadowMat : this.mat), f: this.mk(model.fixed, shadow ? this.shadowMat : this.litMat), l: this.mk(model.load ? model.load.mesh : null, this.mat), n: 0, nl: 0, i: 0, il: 0, len: bb.len, wid: bb.wid };
     this.slots.set(key, s);
     this.stats.families = this.slots.size;
     return s;

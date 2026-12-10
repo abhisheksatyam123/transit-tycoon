@@ -84,3 +84,23 @@ describe('object instances', () => {
     expect(has({ ...ctx, eraIndex: null })).toBe(true);
   });
 });
+
+describe('gpu model parts (per-part colours + lit windows)', () => {
+  test('every model carries per-vertex tint weight + emissive weight arrays (0/1) of the right length', () => {
+    for (const id of MODEL_IDS) {
+      const m = getModel(id);
+      expect(m.tw && m.tw.length).toBe(m.vertexCount);
+      expect(m.em && m.em.length).toBe(m.vertexCount);
+      for (let i = 0; i < m.vertexCount; i++) { expect(m.tw![i] === 0 || m.tw![i] === 1).toBe(true); expect(m.em![i] === 0 || m.em![i] === 1).toBe(true); }
+    }
+  });
+  test('houses/city blocks: tinted body + untinted roof/trim part, windows lit; trees fully tinted', () => {
+    for (const id of MODEL_IDS.filter((i) => i.startsWith('house_'))) {
+      const m = getModel(id); let t = 0, f = 0, e = 0;
+      for (let i = 0; i < m.vertexCount; i++) { if (m.tw![i]) t++; else f++; if (m.em![i]) e++; }
+      expect(t).toBeGreaterThan(0); expect(f).toBeGreaterThan(0); expect(e).toBeGreaterThan(0);
+      expect((t + f) / 3).toBeLessThan(300);
+    }
+    for (const id of MODEL_IDS.filter((i) => i.startsWith('tree_'))) expect(getModel(id).tw!.every((v) => v === 1)).toBe(true);
+  });
+});

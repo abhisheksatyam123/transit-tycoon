@@ -16,9 +16,10 @@ const ground = (b: Mb, c: RGB, y = 0.01): void => { b.plate(-0.5, -0.5, 0.5, 0.5
 
 export const TREE_KINDS = ['broadleaf', 'conifer', 'birch', 'poplar', 'palm', 'cactus', 'toy'] as const;
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
-const LEAF: Record<string, string> = { spring: '#78b842', summer: '#4f8c34', autumn: '#c88430', winter: '#687856' };
+const LEAF: Record<string, string> = { spring: '#86c64e', summer: '#60a042', autumn: '#c88430', winter: '#687856' };
 function tree(kind: string, season: string): MeshData {
   const b = new Mb(), leaf = C(LEAF[season] || LEAF.summer), conif = C(season === 'winter' ? '#44603f' : '#3f7f37'), trunk = C('#5b3d22');
+  b.allTint = true;
   const snow = season === 'winter';
   switch (kind) {
     case 'conifer': b.box(-0.03, 0, -0.03, 0.03, 0.2, 0.03, trunk).cone(0, 0, 0.3, 0.12, 0.6, conif, 6).cone(0, 0, 0.22, 0.4, 0.82, mul(conif, 1.1), 6).cone(0, 0, 0.14, 0.65, 1, mul(conif, 1.2), 6); if (snow) b.cone(0, 0, 0.1, 0.8, 1, [0.9, 0.92, 0.95], 6); break;

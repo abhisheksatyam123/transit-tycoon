@@ -24,6 +24,6 @@ export interface HeightsLike {
 }
 /** Tiles per chunk edge (same as js/renderer/groundCache.js CHUNK). */
 export const CHUNK = 16;
-export interface MeshData { position: Float32Array; normal: Float32Array; color: Float32Array; vertexCount: number }
+export interface MeshData { position: Float32Array; normal: Float32Array; color: Float32Array; vertexCount: number; /** per-vertex instance-colour weight (models) */ tw?: Float32Array; /** per-vertex night-emissive weight */ em?: Float32Array; /** per-vertex night-emissive colour (vehicles) */ ec?: Float32Array }
 /** Instances of one object kind: column-major 4x4 matrices (16 floats) + linear rgb (3 floats) each. */
 export interface InstanceData { matrices: Float32Array; colors: Float32Array; count: number }

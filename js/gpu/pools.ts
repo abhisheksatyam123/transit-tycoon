@@ -1,15 +1,39 @@
-import { BufferGeometry, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, MeshLambertMaterial, type Object3D } from 'three/webgpu';
+import { BufferGeometry, BufferAttribute, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, MeshLambertMaterial, type Object3D } from 'three/webgpu';
+import { attribute, float, instanceColor, max, mix, vec3, vec4 } from 'three/tsl';
+import { nightGlow } from './world/uniforms.js';
 import type { InstanceData, MeshData } from './types.js';
 
 export function geometryFrom(d: MeshData): BufferGeometry {
   const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(d.position, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(d.normal, 3));
-  g.setAttribute('color', new Float32BufferAttribute(d.color, 3));
+  g.setAttribute('position', new BufferAttribute(d.position, 3)); // no copy
+  g.setAttribute('normal', new BufferAttribute(d.normal, 3)); // no copy
+  g.setAttribute('color', new BufferAttribute(d.color, 3)); // no copy
+  if (d.tw) g.setAttribute('tw', new Float32BufferAttribute(d.tw, 1));
+  if (d.ec) g.setAttribute('ec', new Float32BufferAttribute(d.ec, 3));
+  if (d.em) g.setAttribute('em', new Float32BufferAttribute(d.em, 1));
   return g;
 }
 
 export function lambert(): MeshLambertMaterial { return new MeshLambertMaterial({ vertexColors: true }); }
+
+/** Material for models with per-vertex 'tw' (instance-colour weight) and 'em' (night emissive) attributes: the instance colour only
+ *  tints vertices with tw=1 (walls), roofs/glass keep their fixed vertex colour; em=1 vertices (windows) glow with nightGlow. */
+/** brightness balance of static objects vs the canvas renderer (mean luma / tree tile probe) */
+const OBJECT_GAIN = 1.3;
+export function partLambert(): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ vertexColors: true }) as any;
+  // three multiplies colourNode * vertexColor * instanceColor afterwards; cancel the instance colour where tw = 0
+  m.colorNode = vec4(mix(vec3(1).div(max(instanceColor, 0.03)), vec3(1), attribute('tw', 'float')).mul(OBJECT_GAIN), 1);
+  m.emissiveNode = vec3(1, 0.82, 0.45).mul(nightGlow).mul(attribute('em', 'float'));
+  return m;
+}
+
+/** Material for vehicle fixed parts carrying a per-vertex 'ec' emissive colour (windows, head/tail lights), lit by nightGlow. */
+export function litLambert(): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ vertexColors: true }) as any;
+  m.emissiveNode = attribute('ec', 'vec3').mul(nightGlow);
+  return m;
+}
 
 /** One InstancedMesh (= one draw call) whose instance buffers are refilled from a list of per-chunk InstanceData. */
 export class InstancePool {

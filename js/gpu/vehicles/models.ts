@@ -8,16 +8,28 @@ export interface LoadSpec { mesh: MeshData; y0: number; h: number }
 export interface VehicleModel { tint: MeshData | null; fixed: MeshData | null; load: LoadSpec | null; /** rotor height (spinning blades), 0 = none */ rotorY: number; /** ship family: bobs */ ship: boolean; /** aircraft */ air: boolean }
 
 type RGB = readonly number[];
+/** MeshBuilder for the fixed part that records a per-vertex night-emissive colour 'ec' (0 = unlit) for windows and head/tail lights */
+class LitBuilder extends MeshBuilder {
+  ec: RGB = [0, 0, 0]; ecs: number[] = [];
+  override tri(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, r: number, g: number, b: number, hx = 0, hy = 1, hz = 0): void {
+    super.tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, hx, hy, hz);
+    for (let i = 0; i < 3; i++) this.ecs.push(this.ec[0], this.ec[1], this.ec[2]);
+  }
+  override finish(): MeshData { const d = super.finish(); d.ec = Float32Array.from(this.ecs); return d; }
+}
+const WARM: RGB = [1, 0.8, 0.42], RED: RGB = [1, 0.08, 0.05];
 const c = (h: string): RGB => toLinear(h);
 const W: RGB = [1, 1, 1];
 const DARK = c('#222428'), GLASS = c('#2c3e55'), STEEL = c('#6b7280'), WOOD = c('#8a6038'), WHITE = c('#e6e9ee');
 
-function bx(mb: MeshBuilder, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, rgb: RGB): void {
+function bx(mb: MeshBuilder, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, rgb: RGB, em?: RGB): void {
+  const lb = mb as LitBuilder; if (em && lb.ecs) lb.ec = em;
   mb.quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], rgb, 0, 1, 0);
   mb.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], rgb, 0, 0, 1);
   mb.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], rgb, 0, 0, -1);
   mb.quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], rgb, 1, 0, 0);
   mb.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], rgb, -1, 0, 0);
+  if (em && lb.ecs) lb.ec = [0, 0, 0];
 }
 /** cylinder along X (axis through (y,z) = (cy,cz)) */
 function cylX(mb: MeshBuilder, x0: number, x1: number, cy: number, cz: number, r: number, rgb: RGB, n = 6, rz = r): void {
@@ -63,9 +75,19 @@ function hull(mb: MeshBuilder, x0: number, x1: number, hw: number, y0: number, y
   mb.quad(bot(top[4]), bot(top[0]), top[0], top[4], rgb, -1, 0, 0);
 }
 
-function build(fn: (t: MeshBuilder, f: MeshBuilder, l: MeshBuilder) => LoadSpec | void, rotorY = 0, ship = false, air = false): VehicleModel {
-  const t = new MeshBuilder(512), f = new MeshBuilder(512), l = new MeshBuilder(64);
+function build(fn: (t: MeshBuilder, f: MeshBuilder, l: MeshBuilder) => LoadSpec | void, rotorY = 0, ship = false, air = false, lamps = false): VehicleModel {
+  const t = new MeshBuilder(512), f = new LitBuilder(512), l = new MeshBuilder(64);
   const ld = fn(t, f, l);
+  if (lamps) {
+    const a = t.finish(), b = f.finish();
+    let x0 = 1e9, x1 = -1e9, z1 = 0, y1 = 0;
+    for (const d of [a, b]) for (let i = 0; i < d.vertexCount; i++) { const x = d.position[i * 3]; if (x < x0) x0 = x; if (x > x1) x1 = x; z1 = Math.max(z1, Math.abs(d.position[i * 3 + 2])); y1 = Math.max(y1, d.position[i * 3 + 1]); }
+    const y = Math.max(0.03, Math.min(0.07, y1 * 0.4)), hz = Math.max(0.012, z1 * 0.5);
+    for (const sz of [-1, 1]) {
+      bx(f, x1, x1 + 0.006, y, y + 0.014, sz * hz - 0.008, sz * hz + 0.008, c('#e8e2c8'), [1, 0.92, 0.65]);
+      bx(f, x0 - 0.006, x0, y, y + 0.012, sz * hz - 0.007, sz * hz + 0.007, c('#7a1010'), RED);
+    }
+  }
   const ts = t.finish(), fs = f.finish();
   return { tint: ts.vertexCount ? ts : null, fixed: fs.vertexCount ? fs : null, load: ld ? { ...ld } : null, rotorY, ship, air };
 }
@@ -95,15 +117,15 @@ function locoDiesel(t: MeshBuilder, f: MeshBuilder): void {
   railChassis(f, 0.46, 0.075, [-0.15, -0.07, 0.07, 0.15]);
   bx(t, -0.23, 0.23, 0.075, 0.15, -0.08, 0.08, W);
   bx(t, -0.23, -0.04, 0.15, 0.2, -0.07, 0.07, W);
-  bx(f, -0.05, -0.04, 0.16, 0.19, -0.06, 0.06, GLASS);
+  bx(f, -0.05, -0.04, 0.16, 0.19, -0.06, 0.06, GLASS, WARM);
   bx(f, 0.0, 0.2, 0.15, 0.165, -0.05, 0.05, DARK);
   bx(f, 0.226, 0.232, 0.09, 0.14, -0.05, 0.05, c('#f4e9b0'));
 }
 function locoElectric(t: MeshBuilder, f: MeshBuilder): void {
   railChassis(f, 0.46, 0.075, [-0.16, -0.07, 0.07, 0.16]);
   bx(t, -0.23, 0.23, 0.075, 0.18, -0.08, 0.08, W);
-  bx(f, 0.225, 0.236, 0.12, 0.17, -0.06, 0.06, GLASS);
-  bx(f, -0.22, -0.21, 0.12, 0.17, -0.06, 0.06, GLASS);
+  bx(f, 0.225, 0.236, 0.12, 0.17, -0.06, 0.06, GLASS, WARM);
+  bx(f, -0.22, -0.21, 0.12, 0.17, -0.06, 0.06, GLASS, WARM);
   bx(f, -0.05, 0.05, 0.18, 0.2, -0.07, 0.07, DARK);
   bx(f, -0.02, 0.02, 0.2, 0.26, -0.01, 0.01, DARK);
   bx(f, -0.04, 0.04, 0.26, 0.275, -0.07, 0.07, STEEL);
@@ -112,8 +134,8 @@ function locoMetro(t: MeshBuilder, f: MeshBuilder): void {
   railChassis(f, 0.46, 0.078, [-0.15, 0.15]);
   bx(t, -0.23, 0.18, 0.075, 0.185, -0.082, 0.082, W);
   mbNose(t, 0.18, 0.23, 0.075, 0.185, 0.082);
-  bx(f, -0.2, 0.17, 0.11, 0.15, -0.0835, 0.0835, GLASS);
-  bx(f, 0.19, 0.225, 0.12, 0.155, -0.06, 0.06, GLASS);
+  bx(f, -0.2, 0.17, 0.11, 0.15, -0.0835, 0.0835, GLASS, WARM);
+  bx(f, 0.19, 0.225, 0.12, 0.155, -0.06, 0.06, GLASS, WARM);
 }
 /** tapered nose block (x0..x1, narrowing to ~50%) */
 function mbNose(mb: MeshBuilder, x0: number, x1: number, y0: number, y1: number, hw: number): void {
@@ -132,7 +154,7 @@ function locoMaglev(t: MeshBuilder, f: MeshBuilder): void {
 function wagBase(f: MeshBuilder, L = 0.42): void { railChassis(f, L, 0.075, [-0.12, 0.12]); }
 function wagPass(t: MeshBuilder, f: MeshBuilder): void {
   wagBase(f); bx(t, -0.21, 0.21, 0.075, 0.17, -0.078, 0.078, W);
-  bx(f, -0.19, 0.19, 0.11, 0.15, -0.0795, 0.0795, GLASS); bx(f, -0.22, 0.22, 0.17, 0.185, -0.07, 0.07, STEEL);
+  bx(f, -0.19, 0.19, 0.11, 0.15, -0.0795, 0.0795, GLASS, WARM); bx(f, -0.22, 0.22, 0.17, 0.185, -0.07, 0.07, STEEL);
 }
 function wagMail(t: MeshBuilder, f: MeshBuilder): void {
   wagBase(f); bx(f, -0.21, 0.21, 0.075, 0.17, -0.078, 0.078, c('#b32424')); bx(t, -0.21, 0.21, 0.12, 0.135, -0.0795, 0.0795, W);
@@ -172,29 +194,29 @@ function roadWheels(f: MeshBuilder, xs: number[], hw: number, r = 0.022): void {
 function busCity(t: MeshBuilder, f: MeshBuilder): void {
   const hw = 0.056; roadWheels(f, [-0.085, 0.085], hw - 0.002);
   bx(t, -0.135, 0.135, 0.03, 0.115, -hw, hw, W);
-  bx(f, -0.12, 0.12, 0.07, 0.1, -hw - 0.002, hw + 0.002, GLASS); bx(f, 0.134, 0.14, 0.07, 0.1, -0.04, 0.04, GLASS);
+  bx(f, -0.12, 0.12, 0.07, 0.1, -hw - 0.002, hw + 0.002, GLASS, WARM); bx(f, 0.134, 0.14, 0.07, 0.1, -0.04, 0.04, GLASS, WARM);
   bx(f, -0.13, 0.13, 0.115, 0.122, -0.05, 0.05, c('#d9dde2'));
 }
 function busExpress(t: MeshBuilder, f: MeshBuilder): void {
   const hw = 0.056; roadWheels(f, [-0.1, 0.09], hw - 0.002);
   bx(t, -0.15, 0.15, 0.03, 0.095, -hw, hw, W);
   bx(f, -0.15, 0.15, 0.095, 0.145, -hw, hw, c('#e6e9ee'));
-  bx(f, -0.14, 0.14, 0.1, 0.135, -hw - 0.002, hw + 0.002, GLASS); bx(f, 0.149, 0.155, 0.1, 0.135, -0.045, 0.045, GLASS);
+  bx(f, -0.14, 0.14, 0.1, 0.135, -hw - 0.002, hw + 0.002, GLASS, WARM); bx(f, 0.149, 0.155, 0.1, 0.135, -0.045, 0.045, GLASS, WARM);
 }
 function busArticA(t: MeshBuilder, f: MeshBuilder): void {
   const hw = 0.054; roadWheels(f, [-0.08, 0.07], hw - 0.002);
-  bx(t, -0.13, 0.13, 0.03, 0.11, -hw, hw, W); bx(f, -0.12, 0.12, 0.065, 0.095, -hw - 0.002, hw + 0.002, GLASS);
+  bx(t, -0.13, 0.13, 0.03, 0.11, -hw, hw, W); bx(f, -0.12, 0.12, 0.065, 0.095, -hw - 0.002, hw + 0.002, GLASS, WARM);
   bx(f, -0.145, -0.13, 0.04, 0.1, -0.045, 0.045, DARK);
 }
 function busArticB(t: MeshBuilder, f: MeshBuilder): void {
   const hw = 0.054; roadWheels(f, [0.0], hw - 0.002);
-  bx(t, -0.14, 0.14, 0.03, 0.11, -hw, hw, W); bx(f, -0.13, 0.13, 0.065, 0.095, -hw - 0.002, hw + 0.002, GLASS);
+  bx(t, -0.14, 0.14, 0.03, 0.11, -hw, hw, W); bx(f, -0.13, 0.13, 0.065, 0.095, -hw - 0.002, hw + 0.002, GLASS, WARM);
   bx(f, 0.13, 0.15, 0.04, 0.1, -0.045, 0.045, DARK);
 }
 function tram(t: MeshBuilder, f: MeshBuilder): void {
   const hw = 0.056; bx(f, -0.15, 0.15, 0.02, 0.035, -hw + 0.008, hw - 0.008, DARK);
   bx(t, -0.15, 0.15, 0.035, 0.12, -hw, hw, W);
-  bx(f, -0.14, 0.14, 0.07, 0.105, -hw - 0.002, hw + 0.002, GLASS);
+  bx(f, -0.14, 0.14, 0.07, 0.105, -hw - 0.002, hw + 0.002, GLASS, WARM);
   bx(f, -0.02, 0.02, 0.12, 0.17, -0.004, 0.004, DARK); bx(f, -0.045, 0.045, 0.17, 0.178, -0.03, 0.03, STEEL);
 }
 function tramArticB(t: MeshBuilder, f: MeshBuilder): void { tram(t, f); }
@@ -337,11 +359,11 @@ const HALO = build((_t, f) => {
 
 const B: Record<Family, VehicleModel> = {} as any;
 const SPEC: Record<Family, () => VehicleModel> = {
-  loco_steam: () => build(locoSteam), loco_diesel: () => build(locoDiesel), loco_electric: () => build(locoElectric), loco_metro: () => build(locoMetro), loco_maglev: () => build(locoMaglev),
+  loco_steam: () => build(locoSteam, 0, false, false, true), loco_diesel: () => build(locoDiesel, 0, false, false, true), loco_electric: () => build(locoElectric, 0, false, false, true), loco_metro: () => build(locoMetro, 0, false, false, true), loco_maglev: () => build(locoMaglev, 0, false, false, true),
   wag_pass: () => build(wagPass), wag_mail: () => build(wagMail), wag_hopper: () => build(wagHopper), wag_tank: () => build(wagTank), wag_flat: () => build(wagFlat), wag_box: () => build(wagBox), wag_cattle: () => build(wagCattle), wag_metro: () => build(wagPass),
-  bus_city: () => build(busCity), bus_express: () => build(busExpress), bus_artic_a: () => build(busArticA), bus_artic_b: () => build(busArticB), tram: () => build(tram), tram_artic_b: () => build(tramArticB),
-  truck_box: () => build(truck('box')), truck_bulk: () => build(truck('bulk')), truck_tank: () => build(truck('tank')), truck_logs: () => build(truck('logs')), truck_flat: () => build(truck('flat')), truck_cattle: () => build(truck('cattle')),
-  truck_tractor: () => build(truckTractor), truck_trailer: () => build(truckTrailer(false)), truck_trailer_tank: () => build(truckTrailer(true)),
+  bus_city: () => build(busCity, 0, false, false, true), bus_express: () => build(busExpress, 0, false, false, true), bus_artic_a: () => build(busArticA, 0, false, false, true), bus_artic_b: () => build(busArticB), tram: () => build(tram, 0, false, false, true), tram_artic_b: () => build(tramArticB),
+  truck_box: () => build(truck('box'), 0, false, false, true), truck_bulk: () => build(truck('bulk'), 0, false, false, true), truck_tank: () => build(truck('tank'), 0, false, false, true), truck_logs: () => build(truck('logs'), 0, false, false, true), truck_flat: () => build(truck('flat'), 0, false, false, true), truck_cattle: () => build(truck('cattle'), 0, false, false, true),
+  truck_tractor: () => build(truckTractor, 0, false, false, true), truck_trailer: () => build(truckTrailer(false)), truck_trailer_tank: () => build(truckTrailer(true)),
   cart_ox: () => build(cartOx), cart_mule: () => build(cartMule), cart_horse: () => build(cartHorse),
   ship_ferry: () => build(shipFerry, 0, true), ship_cargo: () => build(shipCargo, 0, true), ship_tanker: () => build(shipTanker, 0, true), ship_hydrofoil: () => build(shipHydro, 0, true), ship_raft: () => build(shipRaft, 0, true),
   air_prop: () => build(airProp, 0, false, true), air_jet: () => build(airJet, 0, false, true), air_wide: () => build(airWide, 0, false, true), air_heli: () => build(airHeli, 0.115, false, true), air_evtol: () => build(airEvtol, 0.075, false, true),

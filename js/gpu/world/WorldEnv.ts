@@ -98,7 +98,7 @@ export class WorldEnv {
     this.scene = scene; this.gpu = gpu;
     scene.add(this.sun, this.sun.target, this.hemi, this.bg, this.pools, this.rain, this.snow, this.grade);
     scene.background = null;
-    gpu.toneMapping = ACESFilmicToneMapping; gpu.toneMappingExposure = Number(new URLSearchParams(location.search).get('gpuExposure')) || 0.6;
+    gpu.toneMapping = ACESFilmicToneMapping; gpu.toneMappingExposure = Number(new URLSearchParams(location.search).get('gpuExposure')) || 0.78;
     this.setQuality(readQuality());
   }
 
@@ -207,7 +207,7 @@ export class WorldEnv {
 
   /** Flag shadow casters/receivers in the scene (cheap; call every ~30 frames). */
   syncShadowFlags(root: Object3D, frame: number): void {
-    if (frame - this.flagFrame < 30) return;
+    // every draw (the frame counter only advances on real draws, and chunk meshes appear at any time); a few hundred meshes: negligible
     this.flagFrame = frame;
     const on = this.shadowSize > 0;
     root.traverse((o: any) => {

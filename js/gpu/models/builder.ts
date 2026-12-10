@@ -7,8 +7,24 @@ export type RGB = readonly number[];
 export const C = (hex: string): RGB => toLinear(hex);
 export const mul = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k];
 
+const WALL = toLinear('#f2efe8');
+/** MeshBuilder that records per-vertex tint weight (1 = instance colour applies: near-white wall shades, or every vertex with allTint)
+ *  and emissive weight (1 = lit at night: window bands) so a single material can leave roofs/props at their fixed colour. */
+class FlagBuilder extends MeshBuilder {
+  tw: number[] = []; em: number[] = []; allTint = false; lit = false;
+  override tri(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, r: number, g: number, b: number, hx = 0, hy = 1, hz = 0): void {
+    super.tri(ax, ay, az, bx, by, bz, cx, cy, cz, r, g, b, hx, hy, hz);
+    const k = r / WALL[0];
+    const t = this.allTint || (k > 0.7 && k < 1.05 && Math.abs(g / WALL[1] - k) < 0.03 && Math.abs(b / WALL[2] - k) < 0.03) ? 1 : 0;
+    const e = this.lit ? 1 : 0;
+    for (let i = 0; i < 3; i++) { this.tw.push(t); this.em.push(e); }
+  }
+  override finish(): MeshData { const d = super.finish(); d.tw = Float32Array.from(this.tw); d.em = Float32Array.from(this.em); return d; }
+}
+
 export class Mb {
-  mb = new MeshBuilder(1024);
+  mb = new FlagBuilder(1024);
+  set allTint(v: boolean) { this.mb.allTint = v; }
   /** open-bottom box (top + 4 sides) */
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: RGB): this {
     const m = this.mb;
@@ -73,6 +89,7 @@ export class Mb {
   /** dark window bands wrapped around a box (n rows), offset a hair outside the walls */
   windows(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, rows: number, c: RGB, sides = 4): this {
     const m = this.mb, e = 0.004;
+    m.lit = true;
     for (let r = 0; r < rows; r++) {
       const ya = y0 + ((r + 0.3) / rows) * (y1 - y0), yb = y0 + ((r + 0.7) / rows) * (y1 - y0);
       m.quad([x0 + 0.05, ya, z1 + e], [x1 - 0.05, ya, z1 + e], [x1 - 0.05, yb, z1 + e], [x0 + 0.05, yb, z1 + e], c, 0, 0, 1);
@@ -82,6 +99,7 @@ export class Mb {
         m.quad([x0 - e, ya, z0 + 0.05], [x0 - e, ya, z1 - 0.05], [x0 - e, yb, z1 - 0.05], [x0 - e, yb, z0 + 0.05], c, -1, 0, 0);
       }
     }
+    m.lit = false;
     return this;
   }
   /** thin crop rows on a plate */
