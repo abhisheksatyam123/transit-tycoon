@@ -28,6 +28,21 @@ export function partLambert(): MeshLambertMaterial {
   return m;
 }
 
+/** Tree canopies: partLambert plus a self-colour ambient lift (a cheap stand-in for the canvas renderer's flat, shadowless foliage) so dense forests
+ *  are not far darker than the canvas look; the lift fades out at night and does not touch the ground. */
+export const TREE_LIFT = Number(new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('gpuTreeLift') ?? 0.3);
+/** flat bluish-green fill (linear rgb) lifting the shaded side of canopies like the canvas sprites' pale foliage */
+const fillQ = new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('gpuTreeFill');
+export const TREE_FILL: number[] = fillQ ? fillQ.split(',').map(Number) : [0.018, 0.022, 0.05];
+export function treeLambert(): MeshLambertMaterial {
+  const m = partLambert() as any;
+  const day = float(1).sub(nightGlow);
+  m.emissiveNode = attribute('color', 'vec3').mul(instanceColor).mul(day).mul(TREE_LIFT)
+    .add(vec3(TREE_FILL[0], TREE_FILL[1], TREE_FILL[2]).mul(day).mul(attribute('tw', 'float')))
+    .add(vec3(1, 0.82, 0.45).mul(nightGlow).mul(attribute('em', 'float')));
+  return m;
+}
+
 /** Material for vehicle fixed parts carrying a per-vertex 'ec' emissive colour (windows, head/tail lights), lit by nightGlow. */
 export function litLambert(): MeshLambertMaterial {
   const m = new MeshLambertMaterial({ vertexColors: true }) as any;
@@ -40,7 +55,7 @@ export class InstancePool {
   mesh: InstancedMesh;
   private cap: number;
   private forceNext = true;
-  constructor(private geo: BufferGeometry, private mat: MeshLambertMaterial, private parent: Object3D, cap = 4096) {
+  constructor(private geo: BufferGeometry, private mat: MeshLambertMaterial, private parent: Object3D, cap = 4096, private noCast = false, private noReceive = false) {
     this.cap = cap;
     this.mesh = this.make(cap);
   }
@@ -48,6 +63,8 @@ export class InstancePool {
     const m = new InstancedMesh(this.geo, this.mat, cap);
     m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     m.frustumCulled = false;
+    if (this.noCast) m.userData.noCast = true; // never rendered into the shadow map (vehicles, decals)
+    if (this.noReceive) m.userData.noReceive = true; // no shadow-map lookups (dense tree canopies: self-shadowing made forests far darker than canvas)
     m.count = 0;
     this.parent.add(m);
     return m;

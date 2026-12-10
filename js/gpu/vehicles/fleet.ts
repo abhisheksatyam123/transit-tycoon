@@ -7,6 +7,7 @@ import { familyOfSeg, type Family } from './families.js';
 import { vehicleModel, ROTOR_MODEL, SHADOW_MODEL, HALO_MODEL, type VehicleModel } from './models.js';
 import { poseOf, composePose, liveryOf, newPose, vehicleKindOf, type SegLike } from '../vehicleBuffer.js';
 import type { HeightsLike, MeshData } from '../types.js';
+import { inIsoView, type IsoView } from '../cull.js';
 
 interface Slot {
   model: VehicleModel; t: InstancePool | null; f: InstancePool | null; l: InstancePool | null;
@@ -31,7 +32,9 @@ export class VehicleFleet {
   private prevAir = new Map<number, { x: number; y: number; ang: number }>();
   private pose = newPose();
   private fams: (Family | null)[] = [];
-  stats = { vehicles: 0, instances: 0, families: 0 };
+  stats = { vehicles: 0, instances: 0, families: 0, culled: 0 };
+  /** road/rail vehicles keep a soft contact shadow (they no longer cast into the sun shadow map): blob scale vs the model footprint */
+  blobShadows = true;
 
   constructor(private root: Group) {
     this.shadowMat = new MeshLambertMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -39,7 +42,7 @@ export class VehicleFleet {
 
   private mk(d: MeshData | null, mat: MeshLambertMaterial): InstancePool | null {
     if (!d) return null;
-    const p = new InstancePool(geometryFrom(d) as BufferGeometry, mat, this.root, 256);
+    const p = new InstancePool(geometryFrom(d) as BufferGeometry, mat, this.root, 256, true);
     return p;
   }
   private slot(key: string, model: VehicleModel, shadow = false): Slot {
@@ -53,17 +56,19 @@ export class VehicleFleet {
   }
 
   /** `lists`: bucket arrays + airSegs. */
-  update(lists: SegLike[][], hs: HeightsLike, frame: number, selV: number | null | undefined): void {
+  update(lists: SegLike[][], hs: HeightsLike, frame: number, selV: number | null | undefined, view: IsoView | null = null): void {
     for (const s of this.slots.values()) { s.n = 0; s.nl = 0; s.i = 0; s.il = 0; }
-    const fams = this.fams; let n = 0;
+    const fams = this.fams; let n = 0, culled = 0;
     for (const l of lists) for (const s of l) {
+      // off-screen segments (the canvas collect margin is a rotated bounding box ~5x the screen) are neither filled nor uploaded
+      if (view && !(selV != null && s._vid === selV) && !inIsoView(s._rx !== undefined ? s._rx : s.x, s._ry !== undefined ? s._ry : s.y, view)) { fams[n++] = null; culled++; continue; }
       const f = familyOfSeg(s);
       fams[n++] = f;
       const sl = this.slot(f, vehicleModel(f));
       sl.n++;
       if (sl.model.load && (s.fill ?? (s.loaded ? 1 : 0)) > 0) sl.nl++;
       if (sl.model.rotorY) this.slot('rotor', ROTOR_MODEL()).n++;
-      if (sl.model.air) this.slot('shadow', SHADOW_MODEL, true).n++;
+      if (sl.model.air || (this.blobShadows && s.part !== 'ship')) this.slot('shadow', SHADOW_MODEL, true).n++;
       if (selV != null && s._vid === selV) this.slot('halo', HALO_MODEL).n++;
     }
     fams.length = n;
@@ -74,7 +79,8 @@ export class VehicleFleet {
     let k = 0;
     const rotor = this.slots.get('rotor'), shadow = this.slots.get('shadow'), halo = this.slots.get('halo');
     for (const l of lists) for (const s of l) {
-      const fam = fams[k++] as Family;
+      const fam = fams[k++] as Family | null;
+      if (!fam) continue;
       const sl = this.slot(fam, vehicleModel(fam)), b = buf.get(sl)!;
       if (s.part === 'aircraft') this.airHeading(s, seen);
       poseOf(s, hs, frame, p);
@@ -100,6 +106,10 @@ export class VehicleFleet {
         const sb = buf.get(shadow)!, j = shadow.i++, a = Math.max(0, Math.min(1, s._alt || 0));
         const sc = 1 - a * 0.25;
         composePose(sb.t ? sb.t.mat : sb.f!.mat, j * 16, p.px, p.ground + 0.02, p.pz, p.yaw, 0, 0, sl.len * sc, 1, sl.wid * sc);
+      } else if (!sl.model.air && this.blobShadows && s.part !== 'ship' && shadow) {
+        // contact shadow lying on the road/rail (follows the slope pitch)
+        const sb = buf.get(shadow)!, j = shadow.i++;
+        composePose(sb.t ? sb.t.mat : sb.f!.mat, j * 16, p.px, p.py - 0.012, p.pz, p.yaw, p.pitch, 0, sl.len * 1.05, 1, sl.wid * 1.05);
       }
       if (halo && selV != null && s._vid === selV) {
         const hb = buf.get(halo)!, j = halo.i++;
@@ -110,7 +120,7 @@ export class VehicleFleet {
     if (this.prevAir.size > seen.size) for (const id of this.prevAir.keys()) if (!seen.has(id)) this.prevAir.delete(id);
     let inst = 0;
     for (const sl of this.slots.values()) { sl.t?.commit(sl.n); sl.f?.commit(sl.n); sl.l?.commit(sl.nl); inst += sl.n; }
-    this.stats.vehicles = n; this.stats.instances = inst;
+    this.stats.vehicles = n - culled; this.stats.culled = culled; this.stats.instances = inst;
   }
 
   /** aircraft heading from movement since the last frame (layers/air.js airHeading), else the dir bit */

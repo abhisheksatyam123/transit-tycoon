@@ -213,8 +213,8 @@ export class WorldEnv {
     root.traverse((o: any) => {
       if (!o.isMesh || o === this.bg || o === this.grade || o === this.pools || o === this.rain || o === this.snow) return;
       if (o.material?.userData?.worldRole === 'water') { o.castShadow = false; o.receiveShadow = false; return; }
-      o.receiveShadow = on;
-      o.castShadow = on && !!o.isInstancedMesh;
+      o.receiveShadow = on && !o.userData.noReceive;
+      o.castShadow = on && !!o.isInstancedMesh && !o.userData.noCast;
     });
   }
 }

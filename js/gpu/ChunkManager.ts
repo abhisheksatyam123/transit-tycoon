@@ -12,7 +12,7 @@ import { MeshPool } from './worker/pool.js';
 import { getWorldStyle } from './world/terrainRules.js';
 import { getModel } from './models/library.js';
 import { makeObjCtx } from './models/ctxFromState.js';
-import { InstancePool, geometryFrom, lambert, partLambert } from './pools.js';
+import { InstancePool, geometryFrom, lambert, partLambert, treeLambert } from './pools.js';
 import { createWaterMaterial } from './world/waterMaterial.js';
 import { CHUNK, type HeightsLike, type InstanceData, type MapLike, type MeshData } from './types.js';
 
@@ -41,6 +41,7 @@ export class ChunkManager {
   /** one InstancePool (= one draw call) per model variant, created on first use */
   private pools = new Map<string, InstancePool>();
   private objMat: MeshLambertMaterial = partLambert();
+  private treeMat: MeshLambertMaterial = treeLambert();
   private state: any = null;
   private supers = new Map<number, Super>();
   private scols = 0;
@@ -234,7 +235,7 @@ export class ChunkManager {
         const parts: InstanceData[] = [];
         for (const r of vis) { const p = r.objs && r.objs[k]; if (p && p.count) parts.push(p); }
         let pool = this.pools.get(k);
-        if (!pool) { if (!parts.length) continue; pool = new InstancePool(geometryFrom(getModel(k)), this.objMat, this.root, k.startsWith('tree_') ? 8192 : 1024); this.pools.set(k, pool); }
+        if (!pool) { if (!parts.length) continue; pool = new InstancePool(geometryFrom(getModel(k)), k.startsWith('tree_') ? this.treeMat : this.objMat, this.root, k.startsWith('tree_') ? 8192 : 1024, false, k.startsWith('tree_')); this.pools.set(k, pool); }
         pool.fill(parts);
         if (parts.length) draws++;
         for (const p of parts) total += p.count;

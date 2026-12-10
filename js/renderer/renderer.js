@@ -50,7 +50,7 @@ import { Smoke } from './particles.js';
 import { drawBubbles } from './bubbles.js';
 import { VehicleFx, isReduceMotion } from './vehicleFx.js';
 import { HEATING_PLANT_RADIUS, COAL_PLANT_HEATING_RADIUS, isWinterMonth } from '../simulation/citizenNeeds.js';
-import { SMOKE } from './sprites/buildings.js';
+import { SMOKE, industryStyle, industryPiece } from './sprites/buildings.js';
 import { P } from './sprites/shapes.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from './net/index.js';
@@ -342,7 +342,7 @@ export class Renderer {
    * @param {number} id
    */
   /** overlayOnly: the per-diagonal draw loop is skipped, so fill the vehicle picking records from the buckets here. */
-  pickSegmentsOnly(cam) {
+  pickSegmentsOnly(cam, fx = null) {
     const b = this.buckets;
     for (let d = 0; d < b.length; d++) {
       const bucket = b[d];
@@ -355,6 +355,33 @@ export class Renderer {
         const pickY = s._dx !== undefined && s._dy !== undefined ? p.y + (s._dx + s._dy) * HALF_H : p.y;
         const scr = cam.worldToScreen(pickX, pickY - 6);
         this.pushSegScreen(scr.x, scr.y, s._vid);
+        // vehicle smoke/steam/sparks (the live loop only runs in the canvas path): same culling as the canvas loop
+        if (fx && !(p.x < fx.r.x0 || p.x > fx.r.x1 || p.y < fx.r.y0 || p.y > fx.r.y1 + 140)) this.vfx.segment(this.smoke, s, p.x, p.y, fx.smokeOn);
+      }
+    }
+  }
+
+  /** overlayOnly: industry chimney/cooling/blast smoke (emitted by the skipped tile loop in the canvas path); same cadence as the live loop. */
+  emitIndustrySmoke(range, r) {
+    const map = this.game.state.map, W = map.width, tiles = map.tiles;
+    for (let y = range.y0; y <= range.y1; y++) {
+      for (let x = range.x0; x <= range.x1; x++) {
+        if ((x * 7 + y * 3 + (this.frame >> 3)) % 3 !== 0) continue;
+        const b = tiles[y * W + x].building;
+        if (!b || b.type !== 'industry') continue;
+        const sx = (x - y) * HALF_W;
+        if (sx < r.x0 || sx > r.x1) continue;
+        const sy = (x + y) * HALF_H - this.heights.centerH(x, y) * HEIGHT_STEP;
+        if (sy < r.y0 - 20 || sy > r.y1 + 340) continue;
+        const ind = this.industryLookup(b.industryId);
+        const style = industryStyle(ind ? ind.typeId : '');
+        let dx = 0, dy = 0, w = 1;
+        if (ind) { dx = x - ind.x; dy = y - ind.y; w = ind.w || 1; } else if (typeof b.part === 'number') dx = b.part;
+        const piece = industryPiece(style, dx, dy, w);
+        const sm = SMOKE[piece];
+        if (!sm) continue;
+        const [px, py] = P(sm[0], sm[1], sm[2]);
+        this.smoke.emit(sx + px, sy + py, 3, piece === 'chimney' || piece === 'blast');
       }
     }
   }
@@ -611,7 +638,11 @@ export class Renderer {
       this.collectVehicles(cam.visibleTileRange());
       this.segScreen.length = 0;
       this.vfx.begin(tiles, W, animFrame);
-      this.pickSegmentsOnly(cam);
+      if (!paused && !reduceMotion) { // GPU path: vehicle/industry smoke is emitted here (the canvas loop that normally does it is skipped)
+        const fr = cam.worldRect(HALF_W * 2), sOn = (this.frame & 7) === 0;
+        this.pickSegmentsOnly(cam, { r: fr, smokeOn: sOn });
+        if (sOn) this.emitIndustrySmoke(cam.visibleTileRange(), fr);
+      } else this.pickSegmentsOnly(cam);
       for (const s of this.airSegs) {
         const p = this.tileCenterScreen(s.x, s.y);
         const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 60 - 6);
@@ -986,7 +1017,8 @@ export class Renderer {
       }
     }
 
-    { const _t = performance.now(); if (overlayOnly) this.pickSegmentsOnly(cam); ovp('pickSegments', _t); }
+    { const _t = performance.now(); if (overlayOnly) this.pickSegmentsOnly(cam, !paused && !reduceMotion ? { r, smokeOn } : null); ovp('pickSegments', _t); }
+    if (overlayOnly && smokeOn && !reduceMotion) this.emitIndustrySmoke(range, r);
     toylandState.groundDone = false;
     ph.loop = performance.now() - Tm; Tm = performance.now(); // per-diagonal vehicles + live objects
     // Post-vehicle catenary pass: overhead wires span visibly above electric trains.

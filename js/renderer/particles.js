@@ -34,6 +34,8 @@ export class Smoke {
     this.kind = new Uint8Array(MAX);
     this.count = 0;
     this.seed = 12345;
+    /** Uint8Array(kind -> 1): kinds that are advanced but not drawn here (the GPU renderer draws them as instanced billboards) */
+    this.skipDraw = null;
   }
 
   /** @returns {number} pseudo-random [0,1) (cosmetic only) */
@@ -137,7 +139,7 @@ export class Smoke {
           : 0;
       const x = this.x[i] + (isStaticAnchor ? 0 : this.vx[i] * stepDt) + swayX + (hasWind ? windX * stepDt : 0);
       const y = this.y[i] + (isStaticAnchor ? 0 : this.vy[i] * stepDt) + (hasWind ? windY * stepDt : 0);
-      const visible = !(x < vx0 || x > vx1 || y < vy0 || y > vy1);
+      const visible = !(x < vx0 || x > vx1 || y < vy0 || y > vy1) && !(this.skipDraw && this.skipDraw[k]);
       if (visible) {
         if (k === KIND_WAKE) {
           const hLen = Math.hypot(this.vx[i], this.vy[i]) || 1;

@@ -18,6 +18,8 @@ import { VehicleFleet } from './vehicles/fleet.js';
 import { RenderGate, RateMeter } from './renderGate.js';
 import { SignalLamps } from './transport/signalLamps.js';
 import type { SegLike } from './vehicleBuffer.js';
+import { OneWayArrows, SmokePuffs } from './decals.js';
+import { GPU_SMOKE_KINDS } from './smokePlan.js';
 
 const SKY = 0x87b6e0;
 
@@ -35,6 +37,8 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
   /** live signal lamps (instanced, separate from the chunk meshes); `lamps.version` changes when any aspect changes */
   readonly lamps: SignalLamps;
   private vroot!: Group;
+  private arrows: OneWayArrows;
+  private puffs: SmokePuffs;
   private sizeKey = '';
   readonly env = new WorldEnv();
 
@@ -57,6 +61,9 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
     this.scene.add(vroot);
     this.fleet = new VehicleFleet(vroot);
     this.lamps = new SignalLamps(vroot);
+    this.arrows = new OneWayArrows(vroot);
+    this.puffs = new SmokePuffs(vroot);
+    (this.smoke as any).skipDraw = GPU_SMOKE_KINDS; // the 2D overlay only advances these particles; the GPU draws them
     this.vroot = vroot;
     this.syncWorld();
     this.initDemand();
@@ -93,7 +100,7 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
     const lists: SegLike[][] = [];
     for (const b of this.buckets) if (b.length) lists.push(b);
     if (this.airSegs.length) lists.push(this.airSegs);
-    this.fleet.update(lists, this.heights, this.frame, this.overlay?.selectedVehicleId);
+    this.fleet.update(lists, this.heights, this.frame, this.overlay?.selectedVehicleId, this.camera.worldRect(0));
   }
 
   /**
@@ -106,19 +113,28 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
   private gate = new RenderGate();
   private meter = new RateMeter();
   private demand = true; private overlayIdleFps = 8; private lastShadowKey = ''; private lastShadowRender = 0; private maxDpr = 1.5;
+  private vehShadow = false; private maxFps = 0; private runFps = 30; private govAt = -1e9; private govDt = 0;
   private lastInput = 0; private lastOverlayAt = -1e9; private lastCamKey = ''; private overlayForce = true;
   private statsEl: HTMLElement | null = null;
   /** counters for ?gpuStats=1 / perfFrame.gpu: renders and skipped frames since start plus per-second rates, per reason */
   gpuStats = { renders: 0, skipped: 0, rps: 0, sps: 0, overlayRenders: 0, reasons: {} as Record<string, number> };
+
+  private idleAnimFps = 8;
 
   private initDemand(): void {
     const q = new URLSearchParams(location.search);
     this.demand = q.get('gpuDemand') !== '0';
     this.overlayLazy = this.demand && q.get('gpuLazyOverlay') !== '0'; // 2D overlay only redrawn when its content changed
     const num = (k: string, d: number): number => { const v = q.get(k); const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
-    this.gate.opts.pausedAnimFps = num('gpuIdleFps', 8);
+    this.idleAnimFps = num('gpuIdleFps', 8);
+    this.gate.opts.pausedAnimFps = this.idleAnimFps;
     this.overlayIdleFps = num('gpuOverlayFps', 8);
     this.maxDpr = num('gpuMaxDpr', 1.5) || 99;
+    // frame governor: ?gpuMaxFps=N caps every frame (default 60 = off); ?gpuRunFps=N (default 30, 0/60 = off) caps the frames of a RUNNING game while nothing
+    // interactive happens (no input for 700 ms, camera still): vehicles creep a few px per frame, so 30 Hz halves the GPU/CPU cost unnoticed. Any input/camera move = full rate.
+    this.maxFps = num('gpuMaxFps', 60) >= 60 ? 0 : num('gpuMaxFps', 60);
+    this.runFps = num('gpuRunFps', 30) >= 60 ? 0 : num('gpuRunFps', 30);
+    this.vehShadow = q.get('gpuVehShadow') === '1';
     const poke = (): void => { this.lastInput = performance.now(); };
     for (const ev of ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'wheel', 'touchstart', 'touchmove', 'resize', 'contextmenu']) window.addEventListener(ev, poke, { passive: true, capture: true });
     if (q.get('gpuStats') === '1') {
@@ -137,6 +153,13 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
     if (typeof document !== 'undefined' && document.hidden) { this.gate.decide({ now: t0, hidden: true, key: '', worldVersion: 0, running: false, vehiclesInView: false, animated: false }); this.meter.tick(t0, false); this.gpuStats.skipped++; this.overlayForce = true; return; }
     const c0 = this.camera;
     const camKey = c0.x + ',' + c0.y + ',' + c0.zoom + ',' + c0.viewW + ',' + c0.viewH;
+    if (this.demand) {
+      const interactive = camKey !== this.lastCamKey || t0 - this.lastInput < 700 || this.overlayForce;
+      let lim = interactive ? this.maxFps : paused ? 0 : this.runFps;
+      if (lim > 0 && this.maxFps > 0 && lim > this.maxFps) lim = this.maxFps;
+      if (lim > 0 && t0 - this.govAt < 1000 / lim - 5) { this.govDt += dt; this.meter.tick(t0, false); this.gpuStats.skipped++; return; }
+      dt += this.govDt; this.govDt = 0; this.govAt = t0;
+    }
     const overlayDue = !this.demand || !paused || this.overlayForce || camKey !== this.lastCamKey || t0 - this.lastInput < 700
       || (this.overlayIdleFps > 0 && t0 - this.lastOverlayAt >= 1000 / this.overlayIdleFps - 1) || !this.backend;
     if (overlayDue) {
@@ -164,12 +187,14 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
     // every frame, even when the 3D draw is skipped: lamps.version feeds the dirty key
     this.lamps.update(this.game?.state, this.heights, range);
     const lampV = this.lamps.version;
+    const smokeLive = (this.smoke.count > 0 || this.puffs.shown > 0) && !paused; // puffs animate only while the game runs
     const key3 = [cam.x, cam.y, cam.zoom, w, h, dpr, hour, wx?.kind, wx?.intensity, wx?.fade, this.quality, weatherOn, (this.overlay as any).dayNight, this.overlay.colorGradeEnabled,
       selV ?? '', nVeh, paused ? 0 : st?.tick || 0, lampV, this.vroot.visible, paused ? 0 : 1].join('|');
     const particles = !!wx && (wx.kind === 'rain' || wx.kind === 'snow');
     const animated = this.world.stats.water > 0 || particles;
-    if (particles && this.gate.opts.pausedAnimFps > 0) this.gate.opts.pausedAnimFps = Math.max(this.gate.opts.pausedAnimFps, 30);
-    const d = this.demand ? this.gate.decide({ now: t0, hidden: false, key: key3, worldVersion: this.world.version, running: !paused, vehiclesInView: nVeh > 0, animated })
+    // rain/snow need a smoother paused rate; recomputed every frame so clear weather drops back to the idle rate
+    this.gate.opts.pausedAnimFps = particles && this.idleAnimFps > 0 ? Math.max(this.idleAnimFps, 30) : this.idleAnimFps;
+    const d: { render: boolean; reason: string } = this.demand ? this.gate.decide({ now: t0, hidden: false, key: key3, worldVersion: this.world.version, running: !paused, vehiclesInView: nVeh > 0 || smokeLive, animated })
       : { render: true, reason: 'forced' as const };
     const G = this.gpuStats; this.meter.tick(t0, d.render); G.rps = this.meter.rps; G.sps = this.meter.sps;
     if (this.perfFrame) (this.perfFrame as any).gpu = G;
@@ -178,10 +203,13 @@ export class GpuRenderer extends Renderer implements GpuRendererApi {
     configureCamera(this.cam, cam.x, cam.y, cam.zoom, w, h);
     this.updateEnv(range, dt, w, h, cam);
     this.updateVehicles();
+    if (this.arrows.update(this.game?.state?.map, this.heights, range, this.world.version, t0)) G.reasons.arrows = (G.reasons.arrows || 0) + 1;
+    { const night = this.env.params?.night ?? 0; this.puffs.fill(this.smoke as any, cam.worldRect(0), 1 - 0.6 * night); }
     // shadow map only when the scene (not just the water shader / weather) changed
     // (moving vehicles alone refresh it every 3rd redraw: their shadow lags <= 2 frames)
     const shadowKey = [cam.x, cam.y, cam.zoom, w, h, hour, this.quality, weatherOn, wx?.kind, wx?.intensity].join('|');
-    const shadowDue = d.reason === 'first' || d.reason === 'forced' || d.reason === 'world' || shadowKey !== this.lastShadowKey || (d.reason !== 'anim' && G.renders - this.lastShadowRender >= 3);
+    // vehicles do not cast into the shadow map (they have contact blobs), so moving vehicles never force a refresh; ?gpuVehShadow=1 restores the old behaviour
+    const shadowDue = d.reason === 'first' || d.reason === 'forced' || d.reason === 'world' || shadowKey !== this.lastShadowKey || (this.vehShadow && d.reason !== 'anim' && G.renders - this.lastShadowRender >= 3);
     if (shadowDue) { this.lastShadowKey = shadowKey; this.lastShadowRender = G.renders; }
     this.env.sun.shadow.autoUpdate = !this.demand; this.env.sun.shadow.needsUpdate = shadowDue;
     const t2 = performance.now();
