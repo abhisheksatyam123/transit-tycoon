@@ -17,8 +17,11 @@ const ground = (b: Mb, c: RGB, y = 0.01): void => { b.plate(-0.5, -0.5, 0.5, 0.5
 export const TREE_KINDS = ['broadleaf', 'conifer', 'birch', 'poplar', 'palm', 'cactus', 'toy'] as const;
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
 const LEAF: Record<string, string> = { spring: '#86c64e', summer: '#60a042', autumn: '#c88430', winter: '#687856' };
+const FOLIAGE_TINT: RGB = [1.7, 1.8, 1.3];
 function tree(kind: string, season: string): MeshData {
-  const b = new Mb(), leaf = C(LEAF[season] || LEAF.summer), conif = C(season === 'winter' ? '#44603f' : '#3f7f37'), trunk = C('#5b3d22');
+  // foliage tint: the hemisphere/ACES grade turns green leaves grey-blue (mean forest tile 121,133,126 vs canvas 122,140,120): push green up, blue down
+  const ft = (c: RGB): RGB => [c[0] * FOLIAGE_TINT[0], c[1] * FOLIAGE_TINT[1], c[2] * FOLIAGE_TINT[2]];
+  const b = new Mb(), leaf = ft(C(LEAF[season] || LEAF.summer)), conif = ft(C(season === 'winter' ? '#44603f' : '#3f7f37')), trunk = C('#5b3d22');
   b.allTint = true;
   const snow = season === 'winter';
   switch (kind) {

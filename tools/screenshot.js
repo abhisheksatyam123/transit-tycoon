@@ -192,7 +192,8 @@ async function sceneInPage(name) {
             }
           }
         }
-        if (g.stepDays) g.stepDays(4);
+        // animals leave the depot one at a time and crawl: ~6 days until the third cart is out of the depot (was 4: horse cart still 'depot')
+        if (g.stepDays) g.stepDays(14);
         log.push('animal states: ' + g.state.vehicles.map((v) => v.modelId + ':' + v.state + '@' + v.tx + ',' + v.ty).join(' '));
         pts = [{ x: run.x + 5, y: run.y }]; zoom = 3;
         break;
@@ -222,6 +223,36 @@ async function sceneInPage(name) {
       pts = [{ x: v.tx, y: v.ty }]; zoom = 5;
       break;
     }
+    case 'curves': {
+      // curved + diagonal roads and rails (shapes.js routes, Circle/Curve ellipses stored on the road tiles) and a signalled straight line
+      g = Game.create({ seed: 5, width: 128, height: 128 });
+      app.setGame(g);
+      const { routeFor, diagPath, arcPath } = await import('/js/simulation/shapes.js');
+      const m = g.state.map, BW = 28, BH = 27;
+      let box = null;
+      for (let r = 0; r < 40 && !box; r++) for (let dy = -r; dy <= r && !box; dy++) for (let dx = -r; dx <= r && !box; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const bx = 50 + dx * 2, by = 50 + dy * 2;
+        if (bx < 1 || by < 1 || bx + BW >= m.width || by + BH >= m.height) continue;
+        let good = true;
+        for (let y = by; y < by + BH && good; y++) for (let x = bx; x < bx + BW && good; x++) good = land(getTile(m, x, y));
+        if (good) box = { x: bx, y: by };
+      }
+      if (!box) throw new Error('curves: no free land box');
+      const X = box.x, Y = box.y;
+      const cur = routeFor('curve', X + 1, Y + 1, X + 10, Y + 9);
+      ok('curve road', g.buildRoadPath(cur.path, { roadType: 'street', shape: cur.geom }));
+      ok('diagonal road', g.buildRoadPath(diagPath(X + 13, Y + 1, X + 22, Y + 10), { roadType: 'street' }));
+      ok('diagonal rail', g.buildRailPath(diagPath(X + 1, Y + 14, X + 10, Y + 23), {}));
+      ok('curve rail', g.buildRailPath(arcPath(X + 13, Y + 14, X + 22, Y + 23), {}));
+      const sig = [];
+      for (let x = X + 1; x <= X + 26; x++) sig.push({ x: x, y: Y + 25 });
+      ok('straight rail', g.buildRailPath(sig, {}));
+      ok('signals', g.buildSignalRun(sig, { spacing: 3 }));
+      pts = [{ x: X + 14, y: Y + 13 }];
+      zoom = 1.5;
+      break;
+    }
     case 'town': {
       g = Game.create({ seed: 3, width: 128, height: 128 });
       app.setGame(g);
@@ -240,7 +271,7 @@ async function sceneInPage(name) {
 }
 /* eslint-enable no-undef */
 
-export const SCENES = ['stone-age', 'road-surfaces', 'bridges', 'town', 'vehicles', 'vehicles-road', 'vehicles-ship', 'vehicles-air', 'vehicles-animals'];
+export const SCENES = ['stone-age', 'road-surfaces', 'bridges', 'town', 'vehicles', 'vehicles-road', 'vehicles-ship', 'vehicles-air', 'vehicles-animals', 'curves'];
 
 function freePort() {
   return new Promise((res, rej) => {
@@ -311,10 +342,45 @@ async function shoot(browser, base, scene, outDir, query, hour = null, zoomOpt =
       }
       return out;
     });
+    // mean colour of many forest tile centres (a single pixel probe is noise): the tree-colour parity metric
+    info.forestPx = await page.evaluate(() => {
+      const R = window.__renderer, m = R.game.state.map, cam = R.camera, cr = R.canvas.getBoundingClientRect(), out = [];
+      const c = cam.centerTile();
+      for (let y = Math.max(0, c.y - 24); y < Math.min(m.height, c.y + 24); y += 2) for (let x = Math.max(0, c.x - 24); x < Math.min(m.width, c.x + 24); x += 2) {
+        const t = m.tiles[y * m.width + x];
+        if (t.terrain !== 'forest' || t.road || t.rail || t.building) continue;
+        const p = R.tileCenterScreen(x, y), sc = cam.worldToScreen(p.x, p.y), px = Math.round(sc.x + cr.left), py = Math.round(sc.y + cr.top);
+        if (px > 30 && py > 30 && px < cr.width - 30 && py < cr.height - 30) out.push({ x: px, y: py });
+      }
+      return out.slice(0, 60);
+    });
+    info.fleet = await page.evaluate(() => { const R = window.__renderer; return R.vehicleStats ? JSON.parse(JSON.stringify(R.vehicleStats)) : null; });
+    // live signal lamps (gpu): pool stats + count of lamp-coloured pixels around each visible signal
+    info.signals = await page.evaluate(() => {
+      const R = window.__renderer, m = R.game.state.map, cam = R.camera, cr = R.canvas.getBoundingClientRect(), out = [];
+      for (let i = 0; i < m.tiles.length && out.length < 8; i++) {
+        const t = m.tiles[i]; if (!t.signal) continue;
+        const x = i % m.width, y = (i / m.width) | 0, p = R.tileCenterScreen(x, y), sc = cam.worldToScreen(p.x, p.y), px = Math.round(sc.x + cr.left), py = Math.round(sc.y + cr.top);
+        if (px > 30 && py > 30 && px < cr.width - 30 && py < cr.height - 30) out.push({ x, y, px, py, aspect: null });
+      }
+      const l = R.lamps;
+      return { list: out, lamps: l ? { ...l.stats, version: l.version } : null };
+    });
     const png = readPng(file);
+    for (const sg of info.signals.list) {
+      let red = 0, green = 0;
+      for (let dy = -22; dy <= 22; dy++) for (let dx = -22; dx <= 22; dx++) { const i = ((sg.py + dy) * png.width + sg.px + dx) * 4, r = png.data[i], g = png.data[i + 1], b = png.data[i + 2]; if (r > 200 && g < 110 && b < 110) red++; else if (g > 190 && r < 130 && b < 130 && g - r > 70) green++; }
+      sg.red = red; sg.green = green;
+    }
+    if (info.forestPx.length) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const f of info.forestPx) for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) { const i = ((f.y + dy) * png.width + f.x + dx) * 4; r += png.data[i]; g += png.data[i + 1]; b += png.data[i + 2]; n++; }
+      info.forestMean = [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+      info.forestN = info.forestPx.length;
+    }
     for (const vp of info.vprobes) {
       let s1 = 0, s2 = 0, n = 0;
-      for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+      for (let dy = -16; dy <= 16; dy++) for (let dx = -16; dx <= 16; dx++) { // wide enough for the small animal models (the pick point is the canvas sprite centre)
         const x = Math.max(0, Math.min(png.width - 1, vp.px + dx)), y = Math.max(0, Math.min(png.height - 1, vp.py + dy)), i = (y * png.width + x) * 4;
         const l = 0.299 * png.data[i] + 0.587 * png.data[i + 1] + 0.114 * png.data[i + 2]; s1 += l; s2 += l * l; n++;
       }
@@ -403,6 +469,9 @@ async function main() {
       const r = await shoot(browser, server.base, s, o.out, query, hr, o.zoom);
       const sd = lumaStddev(readPng(r.file));
       console.log('[' + s + '] ' + r.file + ' stddev=' + sd.toFixed(1) + ' centre=(' + r.info.centre.x.toFixed(1) + ',' + r.info.centre.y.toFixed(1) + ') zoom=' + r.info.zoom);
+      if (r.info.signals && r.info.signals.list.length) console.log('   signals ' + JSON.stringify(r.info.signals.lamps) + ' ' + r.info.signals.list.map((q) => q.x + ',' + q.y + ' red' + q.red + ' green' + q.green).join(' | '));
+      if (r.info.fleet) console.log('   fleet ' + JSON.stringify(r.info.fleet));
+      if (r.info.forestMean) console.log('   forest mean (' + r.info.forestN + ' tiles) rgb ' + r.info.forestMean.join(','));
       for (const [k, v] of Object.entries(r.info.probes || {})) console.log('   probe ' + k + ' tile ' + v.tile.x + ',' + v.tile.y + ' px ' + v.px + ',' + v.py + ' rgb ' + v.rgb.join(','));
       for (const v of r.info.vprobes || []) console.log('   vprobe id ' + v.id + ' px ' + v.px + ',' + v.py + ' pick ' + v.pick + (v.pick === v.id ? ' OK' : ' MISS') + ' spread ' + v.spread);
       for (const l of r.info.log) console.log('   ' + l);

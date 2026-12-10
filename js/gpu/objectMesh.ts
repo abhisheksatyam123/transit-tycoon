@@ -2,6 +2,7 @@
  * Pure per-chunk static object instances as TRS matrices + colours, grouped by MODEL id (models/library.ts): one InstancedMesh per
  * model variant consumes them (see ChunkManager). Multi-tile footprints are ONE instance at the footprint centre scaled to w x h.
  */
+import { netSignature } from './transport/netData.js';
 import { composeTRS } from './shapes.js';
 import { VSCALE } from './projection.js';
 import { toLinear } from './colors.js';
@@ -165,5 +166,7 @@ export function objectSignature(map: MapLike, cx: number, cy: number, ctx: ObjCt
       h = (Math.imul(h, 31) + v) | 0;
     }
   }
-  return h;
+  let ns = 0;
+  try { ns = netSignature(map, cx, cy); } catch (e) { /* no smooth net for this map */ }
+  return (h ^ ns) | 0;
 }

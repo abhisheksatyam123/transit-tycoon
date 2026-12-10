@@ -56,7 +56,9 @@ export class ChunkManager {
   private cam = { x: 0, y: 0 };
   /** set false to force synchronous builds on the main thread */
   useWorkers = typeof window !== 'undefined' && typeof Worker !== 'undefined' && !/[?&]workers=0\b/.test(location.search);
-  stats = { chunks: 0, visible: 0, built: 0, buildMs: 0, instances: 0, meshes: 0, modelDraws: 0, pending: 0 };
+  stats = { chunks: 0, visible: 0, built: 0, buildMs: 0, instances: 0, meshes: 0, modelDraws: 0, pending: 0, water: 0 };
+  /** bumped whenever anything drawn changed (chunk installed, super-chunk re-assembled, instance buffers repacked, view set changed): render-on-demand dirty flag */
+  version = 0;
 
   constructor() {
   }
@@ -96,7 +98,7 @@ export class ChunkManager {
     r.gdata = res.ground; r.wdata = res.water; r.objs = res.objs;
     r.sig = sig; r.osig = osig;
     this.superOf(r).stale = true;
-    this.repack = true;
+    this.repack = true; this.version++;
   }
 
   /** Synchronous build on the main thread (fallback: no Worker, tests). */
@@ -135,7 +137,7 @@ export class ChunkManager {
     };
     sp.ground = make(sp.ground, gp, this.groundMat);
     sp.water = make(sp.water, wp, this.waterMat);
-    sp.stale = false;
+    sp.stale = false; this.version++;
   }
 
   /** Drop the chunk records farthest from the camera beyond the cap; free GPU meshes of super-chunks that left the view. */
@@ -149,7 +151,7 @@ export class ChunkManager {
     for (const [k, sp] of this.supers) {
       if (sp.seen >= frame - SUPER_KEEP) continue;
       for (const m of [sp.ground, sp.water]) if (m) { this.root.remove(m); m.geometry.dispose(); }
-      sp.ground = sp.water = null; sp.stale = true;
+      sp.ground = sp.water = null; sp.stale = true; this.version++;
       let any = false;
       for (let cy = sp.sy * SUPER; cy < Math.min(this.rows, (sp.sy + 1) * SUPER) && !any; cy++) for (let cx = sp.sx * SUPER; cx < Math.min(this.cols, (sp.sx + 1) * SUPER); cx++) if (this.recs.has(cy * this.cols + cx)) { any = true; break; }
       if (!any) this.supers.delete(k);
@@ -174,7 +176,7 @@ export class ChunkManager {
     const cx1 = Math.min(this.cols - 1, Math.floor(range.x1 / CHUNK) + 1), cy1 = Math.min(this.rows - 1, Math.floor(range.y1 / CHUNK) + 1);
     const key = cx0 + ',' + cy0 + ',' + cx1 + ',' + cy1;
     if (key !== this.visKey) {
-      this.visKey = key; this.repack = true;
+      this.visKey = key; this.repack = true; this.version++;
       for (const sp of this.supers.values()) { if (sp.ground) sp.ground.visible = false; if (sp.water) sp.water.visible = false; }
       this.visible = [];
       for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -212,18 +214,18 @@ export class ChunkManager {
     }
     this.stats.built = built; this.stats.buildMs = performance.now() - t0;
     // super-chunk meshes: re-assemble stale ones that touch the view, show only those
-    let meshes = 0;
+    let meshes = 0, waterMeshes = 0;
     for (let sy = Math.floor(cy0 / SUPER); sy <= Math.floor(cy1 / SUPER); sy++) for (let sx = Math.floor(cx0 / SUPER); sx <= Math.floor(cx1 / SUPER); sx++) {
       const sp = this.supers.get(sy * this.scols + sx);
       if (!sp) continue;
       sp.seen = frame;
       if (sp.stale && performance.now() - t0 < budgetMs * 2) this.assemble(sp);
       if (sp.ground) { sp.ground.visible = true; meshes++; }
-      if (sp.water) { sp.water.visible = true; meshes++; }
+      if (sp.water) { sp.water.visible = true; meshes++; waterMeshes++; }
     }
-    this.stats.meshes = meshes;
+    this.stats.meshes = meshes; this.stats.water = waterMeshes;
     if (this.repack) {
-      this.repack = false;
+      this.repack = false; this.version++;
       let total = 0;
       const keys = new Set<string>(this.pools.keys());
       for (const r of vis) if (r.objs) for (const k in r.objs) keys.add(k);

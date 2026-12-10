@@ -4,9 +4,9 @@ import { visualLanes, carriageHalfWidth, isPavedRoad } from '../../config/roadTy
 import { TileCtx, DX, DY } from './geom.js';
 import type { TileLike } from '../types.js';
 
-const E_ROAD = 0.03, E_MARK = 0.06, E_TRAM = 0.08;
-const SIDEWALK = toLinear('#b4b0a6'), KERB = toLinear('#d0cdc4'), WHITE = toLinear('#e6e6e0'), YELLOW = toLinear('#d9b83a'), STEEL = toLinear('#7b7f86'), ARROW = toLinear('#f0f0ea');
-const SW = 0.05, KW = 0.012, BITS = [1, 2, 4, 8];
+export const E_ROAD = 0.03, E_MARK = 0.06, E_TRAM = 0.08;
+export const SIDEWALK = toLinear('#b4b0a6'), KERB = toLinear('#d0cdc4'), WHITE = toLinear('#e6e6e0'), YELLOW = toLinear('#d9b83a'), STEEL = toLinear('#7b7f86'), ARROW = toLinear('#f0f0ea');
+export const SW = 0.05, KW = 0.012, BITS = [1, 2, 4, 8];
 export const armsOf = (m: number): number[] => { const o: number[] = []; for (let d = 0; d < 4; d++) if (m & BITS[d]) o.push(d); return o; };
 
 /** Arc frame of a 2-arm bend: corner point + unit vectors; theta 0 = midpoint of arm a, pi/2 = midpoint of arm b. */

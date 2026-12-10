@@ -9,7 +9,8 @@
  */
 import { MeshBuilder } from './meshBuilder.js';
 import { VSCALE } from './projection.js';
-import { addRoad, addRail } from './transportMesh.js';
+import { addTransport } from './transportMesh.js';
+import type { ChunkNet } from './transport/netData.js';
 export { roadHalfWidth } from './transportMesh.js';
 import { CHUNK, type HeightsLike, type MapLike, type MeshData } from './types.js';
 import { cornerRgb, getWorldStyle, isWaterTile, tileKind, toLin, waterDepth, withCliff } from './world/terrainRules.js';
@@ -24,7 +25,7 @@ function satBoost(c: [number, number, number]): [number, number, number] {
 export interface GroundChunk { ground: MeshData; water: MeshData }
 
 /** Terrain + transport (one mesh, vertex colours) and water (separate mesh) of chunk (cx,cy). */
-export function buildGroundChunk(map: MapLike, hs: HeightsLike, cx: number, cy: number): GroundChunk {
+export function buildGroundChunk(map: MapLike, hs: HeightsLike, cx: number, cy: number, net: ChunkNet | null = null): GroundChunk {
   const W = map.width, H = map.height, st = getWorldStyle();
   const x0 = cx * CHUNK, y0 = cy * CHUNK, x1 = Math.min(W, x0 + CHUNK), y1 = Math.min(H, y0 + CHUNK);
   const land = new MeshBuilder(CHUNK * CHUNK * 6 * 2), water = new MeshBuilder(256);
@@ -64,8 +65,7 @@ export function buildGroundChunk(map: MapLike, hs: HeightsLike, cx: number, cy: 
         tri(N, E, S, cN, cE, cS);
         tri(N, S, Wv, cN, cS, cW);
       }
-      if (t.road) addRoad(land, hs, t, x, y);
-      if (t.rail) addRail(land, hs, t, x, y);
+      if (t.road || t.rail || t.bridgeDeck !== undefined || t.tunnelPortal || t.aqueduct || (net && (net.road.spans.has(y * W + x) || net.rail.spans.has(y * W + x)))) addTransport(land, hs, t, x, y, net, W);
     }
   }
   return { ground: land.finish(), water: water.finish() };

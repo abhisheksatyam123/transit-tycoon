@@ -3,13 +3,13 @@ import { toLinear, BALLAST, RAIL_STEEL } from '../colors.js';
 import { VSCALE } from '../projection.js';
 import { TileCtx, DX, DY, box, bar, sampleH } from './geom.js';
 import { armsOf, bend } from './road.js';
-import type { TileLike } from '../types.js';
+import type { HeightsLike, TileLike } from '../types.js';
 
-const E_BALLAST = 0.05, E_SLEEPER = 0.07, E_STEEL = 0.09;
-const SLEEPER = toLinear('#4a3a2c'), POLE = toLinear('#6c7077'), WIRE = toLinear('#2b2d31');
+export const E_BALLAST = 0.05, E_SLEEPER = 0.07, E_STEEL = 0.09;
+export const SLEEPER = toLinear('#4a3a2c'), POLE = toLinear('#6c7077'), WIRE = toLinear('#2b2d31');
 const LAMP = { green: toLinear('#3ddc5a'), amber: toLinear('#f0b429'), red: toLinear('#e5483d') };
 const BARRIER = toLinear('#e8e8e0'), BARRIER_RED = toLinear('#d23a2f');
-const HALF_BALLAST = 0.17, GAUGE = 0.075;
+export const HALF_BALLAST = 0.17, GAUGE = 0.075;
 
 export function buildRail(c: TileCtx, t: TileLike, mask: number, onRoad: boolean): void {
   const { tx: x, ty: y } = c;
@@ -47,21 +47,29 @@ export function buildCrossing(c: TileCtx, roadHW: number): void {
   }
 }
 
-/** Signal post beside the track with a lamp (aspect colour when `aspect` provided; else by type). */
-export function buildSignal(c: TileCtx, t: TileLike, mask: number): void {
-  const { tx: x, ty: y } = c;
-  const kind = typeof t.signal === 'object' && t.signal ? String(t.signal.type || 'block') : 'block';
-  const aspect: 'green' | 'amber' | 'red' = t.signal && t.signal.aspect === 'red' ? 'red' : kind === 'path' ? 'red' : kind === 'presignal' || kind === 'pre' ? 'amber' : 'green';
+/** Where the signal post stands: beside the track, ahead of the tile centre (shared by the static post and the live lamp pool). */
+export function signalSpot(hs: HeightsLike, t: TileLike, x: number, y: number, mask: number): { x: number; y: number; base: number } {
   const vert = mask & 5, ax = vert ? 0 : 1, ay = vert ? 1 : 0, px = -ay, py = ax;
-  const gx = x + px * 0.2 + ax * 0.2, gy = y + py * 0.2 + ay * 0.2, base = sampleH(c.hs, x, y, gx, gy, 'rail') * VSCALE;
-  box(c.mb, gx, base, gy, 1, 0, 0.012, 0.012, 0.2, POLE);
-  box(c.mb, gx, base + 0.2, gy, 1, 0, 0.022, 0.022, 0.05, LAMP[aspect]);
+  const gx = x + px * 0.2 + ax * 0.2, gy = y + py * 0.2 + ay * 0.2;
+  return { x: gx, y: gy, base: sampleH(hs, x, y, gx, gy, 'rail') * VSCALE };
+}
+/** Height of the lamp centre above the post base. */
+export const LAMP_RISE = 0.225;
+export const LAMP_SIZE = { w: 0.044, h: 0.05 };
+/** Lamp colour per aspect (linear rgb); the live aspect is drawn by the instanced lamp pool (signalLamps.ts), not baked in the chunk. */
+export const LAMP_RGB = LAMP;
+
+/** Signal post beside the track; the lamp itself is an instance of the per-frame lamp pool (aspect changes never rebuild chunks). */
+export function buildSignal(c: TileCtx, t: TileLike, mask: number): void {
+  const g = signalSpot(c.hs, t, c.tx, c.ty, mask);
+  box(c.mb, g.x, g.base, g.y, 1, 0, 0.012, 0.012, 0.2, POLE);
+  box(c.mb, g.x, g.base + 0.2, g.y, 1, 0, 0.026, 0.026, 0.004, POLE); // lamp housing plate under the pooled lamp
 }
 
 /** Catenary mast per electrified rail tile plus contact wire along each arm. */
 export function buildCatenary(c: TileCtx, mask: number): void {
   const { tx: x, ty: y } = c;
-  const vert = mask & 5, ax = vert ? 0 : 1, ay = vert ? 1 : 0, px = -ay, py = ax;
+  const vert = mask & 5, ax = c.axis ? c.axis[0] : vert ? 0 : 1, ay = c.axis ? c.axis[1] : vert ? 1 : 0, px = -ay, py = ax;
   const mx = x + px * 0.24, my = y + py * 0.24, base = sampleH(c.hs, x, y, mx, my, 'rail') * VSCALE, top = 0.34;
   box(c.mb, mx, base, my, 1, 0, 0.01, 0.01, top, POLE);
   bar(c.mb, [mx, base + top - 0.01, my], [x, base + top - 0.01, y], 0.012, 0.012, POLE);

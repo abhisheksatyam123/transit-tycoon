@@ -17,6 +17,8 @@ export function sampleH(hs: HeightsLike, tx: number, ty: number, fx: number, fy:
 export class TileCtx {
   /** extra vertical lift (world units) for every draped vertex, e.g. grade-separated road decks */
   up0 = 0;
+  /** local track direction (unit tile-space vector) when a smooth net ribbon passes through the tile, else null (axis from the bit mask) */
+  axis: [number, number] | null = null;
   constructor(readonly mb: MeshBuilder, readonly hs: HeightsLike, readonly tx: number, readonly ty: number) {}
   /** world position on the surface of `layer` plus a view-ray lift `e` (depth only) and a vertical offset `up` (world units) */
   pt(fx: number, fy: number, layer: string, e: number, up = 0): V3 {

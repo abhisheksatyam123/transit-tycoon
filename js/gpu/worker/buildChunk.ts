@@ -7,6 +7,7 @@ import { buildGroundChunk } from '../groundMesh.js';
 import { buildObjectChunk, type ChunkObjects } from '../objectMesh.js';
 import { setWorldStyle, type WorldStyle } from '../world/terrainRules.js';
 import { Heights } from '../../renderer/heights.js';
+import { extractChunkNet, type ChunkNet } from '../transport/netData.js';
 import type { ObjCtx } from '../models/context.js';
 import { CHUNK, type HeightsLike, type MapLike, type MeshData } from '../types.js';
 
@@ -25,11 +26,17 @@ export interface BuildRequest {
   hdata: Float32Array;
   style: WorldStyle;
   ctx: WireCtx | null;
+  /** smooth road/rail net of the chunk (main-thread getNet) */
+  net: ChunkNet | null;
 }
 
-export function buildChunkData(map: MapLike, hs: HeightsLike, cx: number, cy: number, ctx: ObjCtx | null): BuildResult {
-  const g = buildGroundChunk(map, hs, cx, cy);
+export function buildChunkData(map: MapLike, hs: HeightsLike, cx: number, cy: number, ctx: ObjCtx | null, net?: ChunkNet | null): BuildResult {
+  const g = buildGroundChunk(map, hs, cx, cy, net === undefined ? safeNet(map, cx, cy) : net);
   return { ground: g.ground, water: g.water, objs: buildObjectChunk(map, hs, cx, cy, ctx) };
+}
+
+function safeNet(map: MapLike, cx: number, cy: number): ChunkNet | null {
+  try { return extractChunkNet(map, cx, cy); } catch (e) { return null; }
 }
 
 /** Main thread: snapshot everything a worker needs for chunk (cx,cy). */
@@ -47,7 +54,7 @@ export function makeRequest(id: number, map: MapLike, hs: any, cx: number, cy: n
   const vw = tw + 1, vh = th + 1, hdata = new Float32Array(vw * vh);
   for (let y = 0; y < vh; y++) for (let x = 0; x < vw; x++) hdata[y * vw + x] = hs.cornerH(x0 + x, y0 + y);
   const wire: WireCtx | null = ctx ? { industries: inds, nation: ctx.nationIn(cx, cy), season: ctx.season, climate: ctx.climate, eraIndex: ctx.eraIndex, key: ctx.key } : null;
-  return { id, cx, cy, W, H, x0, y0, x1, y1, tiles, hdata, style, ctx: wire };
+  return { id, cx, cy, W, H, x0, y0, x1, y1, tiles, hdata, style, ctx: wire, net: safeNet(map, cx, cy) };
 }
 
 let heightsData: Float32Array | null = null;
@@ -66,7 +73,7 @@ export function runRequest(q: BuildRequest): BuildResult {
   setWorldStyle(q.style);
   const c = q.ctx;
   const ctx: ObjCtx | null = c ? { industry: (id) => c.industries[id], nationIn: () => c.nation, season: c.season, climate: c.climate, eraIndex: c.eraIndex, key: c.key } : null;
-  return buildChunkData(map, hs, q.cx, q.cy, ctx);
+  return buildChunkData(map, hs, q.cx, q.cy, ctx, q.net);
 }
 
 export function transferList(r: BuildResult): ArrayBuffer[] {
