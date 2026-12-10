@@ -7,10 +7,12 @@
 import { Group, Mesh, type MeshLambertMaterial } from 'three/webgpu';
 import { buildGroundChunk } from './groundMesh.js';
 import { concatMeshData } from './meshBuilder.js';
-import { buildObjectChunk, objectSignature, OBJECT_KINDS, type ChunkObjects, type ObjectKind } from './objectMesh.js';
+import { buildObjectChunk, objectSignature, type ChunkObjects } from './objectMesh.js';
+import { getModel } from './models/library.js';
+import { makeObjCtx } from './models/ctxFromState.js';
 import { InstancePool, geometryFrom, lambert } from './pools.js';
-import { treeShape, unitBox } from './shapes.js';
-import { CHUNK, type HeightsLike, type MapLike, type MeshData } from './types.js';
+import { createWaterMaterial } from './world/waterMaterial.js';
+import { CHUNK, type HeightsLike, type InstanceData, type MapLike, type MeshData } from './types.js';
 
 /** a chunk's CPU-side mesh data (cached) and instances; GPU meshes are per SUPER x SUPER chunk block (fewer draw calls) */
 interface Rec { idx: number; cx: number; cy: number; sig: number; osig: number; gdata: MeshData | null; wdata: MeshData | null; objs: ChunkObjects | null; dirty: boolean; used: number }
@@ -30,28 +32,25 @@ export class ChunkManager {
   private cols = 0;
   private rows = 0;
   private groundMat: MeshLambertMaterial = lambert();
-  private waterMat: MeshLambertMaterial = lambert();
-  private pools: Record<ObjectKind, InstancePool>;
+  private waterMat: any = createWaterMaterial();
+  /** one InstancePool (= one draw call) per model variant, created on first use */
+  private pools = new Map<string, InstancePool>();
+  private objMat: MeshLambertMaterial = lambert();
+  private state: any = null;
   private supers = new Map<number, Super>();
   private scols = 0;
   private visKey = '';
   private visible: Rec[] = [];
   private repack = true;
   private rr = 0;
-  stats = { chunks: 0, visible: 0, built: 0, buildMs: 0, instances: 0, meshes: 0 };
+  stats = { chunks: 0, visible: 0, built: 0, buildMs: 0, instances: 0, meshes: 0, modelDraws: 0 };
 
   constructor() {
-    const box = geometryFrom(unitBox());
-    const mat = lambert();
-    this.pools = {
-      tree: new InstancePool(geometryFrom(treeShape()), mat, this.root, 16384),
-      house: new InstancePool(box, mat, this.root), industry: new InstancePool(box, mat, this.root),
-      station: new InstancePool(box, mat, this.root), depot: new InstancePool(box, mat, this.root),
-    };
   }
 
-  reset(map: MapLike, hs: HeightsLike, sig: SigSource): void {
+  reset(map: MapLike, hs: HeightsLike, sig: SigSource, state: any = null): void {
     this.disposeAll();
+    this.state = state;
     this.map = map; this.hs = hs; this.sig = sig;
     this.cols = Math.ceil(map.width / CHUNK); this.rows = Math.ceil(map.height / CHUNK); this.scols = Math.ceil(this.cols / SUPER);
     this.visKey = ''; this.repack = true;
@@ -76,8 +75,8 @@ export class ChunkManager {
     const map = this.map!, hs = this.hs!;
     const g = buildGroundChunk(map, hs, r.cx, r.cy);
     r.gdata = g.ground; r.wdata = g.water;
-    r.objs = buildObjectChunk(map, hs, r.cx, r.cy);
-    r.sig = this.sig!.signature(r.cx, r.cy); r.osig = objectSignature(map, r.cx, r.cy);
+    r.objs = buildObjectChunk(map, hs, r.cx, r.cy, makeObjCtx(this.state));
+    r.sig = this.sig!.signature(r.cx, r.cy); r.osig = objectSignature(map, r.cx, r.cy, makeObjCtx(this.state));
     r.dirty = false;
     this.superOf(r).stale = true;
     this.repack = true;
@@ -90,7 +89,7 @@ export class ChunkManager {
       const r = this.recs.get(cy * this.cols + cx);
       if (r && r.gdata) { gp.push(r.gdata); if (r.wdata) wp.push(r.wdata); }
     }
-    const make = (old: Mesh | null, parts: MeshData[], mat: MeshLambertMaterial): Mesh | null => {
+    const make = (old: Mesh | null, parts: MeshData[], mat: any): Mesh | null => {
       if (old) { this.root.remove(old); old.geometry.dispose(); }
       const d = concatMeshData(parts);
       if (!d.vertexCount) return null;
@@ -143,7 +142,7 @@ export class ChunkManager {
     // poll signatures round-robin on built chunks
     for (let i = 0, n = vis.length; i < SIG_CHECKS_PER_FRAME && n > 0; i++) {
       const r = vis[this.rr++ % n];
-      if (!r.dirty && r.objs && (this.sig!.signature(r.cx, r.cy) !== r.sig || objectSignature(this.map, r.cx, r.cy) !== r.osig)) r.dirty = true;
+      if (!r.dirty && r.objs && (this.sig!.signature(r.cx, r.cy) !== r.sig || objectSignature(this.map, r.cx, r.cy, makeObjCtx(this.state)) !== r.osig)) r.dirty = true;
     }
     // build within budget (always at least one)
     const t0 = performance.now(); let built = 0;
@@ -166,11 +165,19 @@ export class ChunkManager {
     if (this.repack) {
       this.repack = false;
       let total = 0;
-      for (const k of OBJECT_KINDS) {
-        const parts = vis.filter((r) => r.objs).map((r) => r.objs![k]);
-        this.pools[k].fill(parts);
+      const keys = new Set<string>(this.pools.keys());
+      for (const r of vis) if (r.objs) for (const k in r.objs) keys.add(k);
+      let draws = 0;
+      for (const k of keys) {
+        const parts: InstanceData[] = [];
+        for (const r of vis) { const p = r.objs && r.objs[k]; if (p && p.count) parts.push(p); }
+        let pool = this.pools.get(k);
+        if (!pool) { if (!parts.length) continue; pool = new InstancePool(geometryFrom(getModel(k)), this.objMat, this.root, k.startsWith('tree_') ? 8192 : 1024); this.pools.set(k, pool); }
+        pool.fill(parts);
+        if (parts.length) draws++;
         for (const p of parts) total += p.count;
       }
+      this.stats.modelDraws = draws;
       this.stats.instances = total;
     }
     this.evict(frame);

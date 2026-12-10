@@ -4,6 +4,7 @@
  *
  *   bun tools/screenshot.js [scene ...] [--out dir]                render scenes to PNG (default: all)
  *   bun tools/screenshot.js [scene ...] --renderer canvas|gpu --url http://localhost:5174 [--query gpuBackend=webgl2] [--out dir]   (via a Vite url; WebGPU flags)
+ *   ... --time <hour> (repeatable)   pin the time of day (default 12); file gets a -h<hour> suffix
  *   bun tools/screenshot.js --compare <dirA> <dirB> [--diff dir]   pixel-diff same-named PNGs
  *
  * Server: reuses http://localhost:$PORT when PORT is set and already answering; otherwise starts
@@ -159,6 +160,51 @@ async function sceneInPage(name) {
       zoom = 1.2;
       break;
     }
+    case 'vehicles': case 'vehicles-road': case 'vehicles-ship': case 'vehicles-air': case 'vehicles-animals': {
+      // stress_m fleet (trains, buses, trucks, ships, aircraft); advance a few days so they move, then frame one kind
+      if (name === 'vehicles-animals') {
+        g = Game.create({ seed: 4242, width: 96, height: 96, nationMode: true, frontier: true });
+        app.setGame(g);
+        const s0 = nationStart(g);
+        const run = runH(g, 12, land, Math.max(0, s0.x - 6), Math.max(0, s0.y - 3), []);
+        if (!run) throw new Error('vehicles-animals: no land run');
+        ok('road', g.buildRoad(run.x, run.y, run.x + 11, run.y, { roadType: 'street' }));
+        let depot = null;
+        for (const dir of [1, 2, 4, 8]) { const r = g.buildDepot(run.x - 1, run.y, 'road', dir, {}); if (r && r.ok !== false) { depot = r; break; } }
+        if (depot) {
+          const id = depot.id != null ? depot.id : (g.state.depots[g.state.depots.length - 1] || {}).id;
+          g.state.nation.unlocked = Array.from(new Set([].concat(g.state.nation.unlocked || [], ['foraging_stone', 'bronze_smelting'])));
+          for (const m of ['bullock_cart', 'pack_mule', 'horse_cart']) ok(m, g.buyVehicle(id, { modelId: m }));
+        }
+        if (g.stepDays) g.stepDays(3);
+        pts = [{ x: run.x + 5, y: run.y }]; zoom = 3;
+        break;
+      }
+      if (name === 'vehicles-ship' || name === 'vehicles-air') {
+        // synthetic display-only vehicles (sim is paused): ships on a water run, aircraft over land at several altitudes
+        g = Game.create({ seed: 3, width: 128, height: 128 });
+        app.setGame(g);
+        const air = name === 'vehicles-air';
+        const run = runH(g, 9, air ? land : water, 2, 2, []);
+        if (!run) throw new Error(name + ': no run');
+        const mk = (id, kind, modelId, x, y, extra) => Object.assign({ id: 900000 + id, kind, modelId, state: 'running', tx: x, ty: y, path: [{ x: x, y: y }, { x: x + 1, y: y }], pathIndex: 0, progress: 0.5, history: [{ x: x, y: y }, { x: x - 1, y: y }], load: { amount: 0 }, capacity: 10, wagons: 0, speed: 0.1, cargoId: 'PASS', ownerId: null }, extra || {});
+        const models = air ? ['ac_li2', 'ac_a320', 'ac_b777', 'ac_tricario', 'air_evtol_taxi'] : ['ship_ferry', 'ship_cargo', 'ship_oiltanker', 'ship_hydrofoil'];
+        models.forEach((m, i) => g.state.vehicles.push(mk(i, air ? 'aircraft' : 'ship', m, run.x + 1 + i * (air ? 1.6 : 2), run.y, air ? { alt: [0, 0.4, 1, 0.6, 0.2][i] } : {})));
+        log.push('synthetic ' + models.join(','));
+        pts = [{ x: run.x + 4, y: run.y }]; zoom = 4;
+        break;
+      }
+      g = Game.create({ scenario: 'stress_m', seed: 1 });
+      app.setGame(g);
+      if (g.stepDays) g.stepDays(3);
+      const want = name === 'vehicles' ? 'train' : name === 'vehicles-road' ? 'road' : name === 'vehicles-ship' ? 'ship' : 'aircraft';
+      const cand = g.state.vehicles.filter((v) => v.kind === want && v.state !== 'depot' && (want !== 'train' || v.wagons > 2));
+      if (!cand.length) throw new Error(name + ': no vehicle of kind ' + want);
+      const v = cand[Math.floor(cand.length / 3)];
+      log.push('vehicle ' + v.id + ' ' + v.modelId + ' at ' + v.tx + ',' + v.ty);
+      pts = [{ x: v.tx, y: v.ty }]; zoom = 5;
+      break;
+    }
     case 'town': {
       g = Game.create({ seed: 3, width: 128, height: 128 });
       app.setGame(g);
@@ -177,7 +223,7 @@ async function sceneInPage(name) {
 }
 /* eslint-enable no-undef */
 
-export const SCENES = ['stone-age', 'road-surfaces', 'bridges', 'town'];
+export const SCENES = ['stone-age', 'road-surfaces', 'bridges', 'town', 'vehicles', 'vehicles-road', 'vehicles-ship', 'vehicles-air', 'vehicles-animals'];
 
 function freePort() {
   return new Promise((res, rej) => {
@@ -202,7 +248,7 @@ async function startServer() {
   return { base: 'http://localhost:' + port, stop() { child.kill(); } };
 }
 
-async function shoot(browser, base, scene, outDir, query) {
+async function shoot(browser, base, scene, outDir, query, hour = null) {
   const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   const errors = [];
@@ -213,15 +259,17 @@ async function shoot(browser, base, scene, outDir, query) {
     await page.waitForFunction(() => window.__app && window.__renderer, null, { timeout: 30000 });
     if (query && query.includes('renderer=gpu')) await page.waitForFunction(() => window.__gpuBackend, null, { timeout: 30000 });
     const info = await page.evaluate(sceneInPage, scene);
+    if (query && query.includes('noveh=1')) await page.evaluate(() => { const r = window.__renderer; if (r.setVehiclesVisible) r.setVehiclesVisible(false); });
+    if (hour !== null) await page.evaluate((h) => { window.__renderer.overlay.timeOfDayOverride = h; }, hour);
     // let the renderer draw the new scene and sprite/image loads settle
     await page.evaluate(() => new Promise((res) => { let n = 0; const tick = () => { if (++n >= 6) res(); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); }));
     await page.waitForTimeout(1500);
-    const file = join(outDir, scene + '.png');
+    const file = join(outDir, scene + (hour !== null ? '-h' + hour : '') + '.png');
     await page.screenshot({ path: file, fullPage: false });
     // pixel probes at tileCenterScreen of a visible road tile, house tile and forest tile (proves GPU content lands on the canvas projection)
     info.probes = await page.evaluate(() => {
       const R = window.__renderer, m = R.game.state.map, cam = R.camera, out = {};
-      const want = { road: (t) => t.road && !t.building, house: (t) => t.building && t.building.type === 'house', forest: (t) => t.terrain === 'forest' && !t.road && !t.building };
+      const want = { road: (t) => t.road && !t.building, house: (t) => t.building && t.building.type === 'house', forest: (t) => t.terrain === 'forest' && !t.road && !t.building, water: (t) => t.terrain === 'water', grass: (t) => t.terrain === 'grass' && !t.road && !t.building && !t.trees, desert: (t) => t.terrain === 'desert' && !t.road && !t.building, snow: (t) => t.terrain === 'snow' && !t.road && !t.building };
       const cx = cam.centerTile();
       for (const [k, f] of Object.entries(want)) {
         let best = null, bd = 1e9;
@@ -233,7 +281,27 @@ async function shoot(browser, base, scene, outDir, query) {
       }
       return out;
     });
+    // vehicle probes: viewport position of vehicle picking records (R.segScreen), pickVehicle round trip, local luma spread
+    info.vprobes = await page.evaluate(() => {
+      const R = window.__renderer, cr = R.canvas.getBoundingClientRect(), out = [];
+      const seen = new Set();
+      for (const r of R.segScreen) {
+        if (seen.has(r.id) || r.x < 40 || r.y < 40 || r.x > cr.width - 40 || r.y > cr.height - 40) continue;
+        seen.add(r.id);
+        out.push({ id: r.id, px: Math.round(r.x + cr.left), py: Math.round(r.y + cr.top), pick: R.pickVehicle(r.x, r.y) });
+        if (out.length >= 6) break;
+      }
+      return out;
+    });
     const png = readPng(file);
+    for (const vp of info.vprobes) {
+      let s1 = 0, s2 = 0, n = 0;
+      for (let dy = -10; dy <= 10; dy++) for (let dx = -10; dx <= 10; dx++) {
+        const x = Math.max(0, Math.min(png.width - 1, vp.px + dx)), y = Math.max(0, Math.min(png.height - 1, vp.py + dy)), i = (y * png.width + x) * 4;
+        const l = 0.299 * png.data[i] + 0.587 * png.data[i + 1] + 0.114 * png.data[i + 2]; s1 += l; s2 += l * l; n++;
+      }
+      vp.spread = Math.round(Math.sqrt(Math.max(0, s2 / n - (s1 / n) * (s1 / n))) * 10) / 10;
+    }
     for (const pr of Object.values(info.probes)) {
       const px = (c) => { const i = (Math.max(0, Math.min(png.height - 1, pr.py)) * png.width + Math.max(0, Math.min(png.width - 1, pr.px + c))) * 4; return [png.data[i], png.data[i + 1], png.data[i + 2]]; };
       pr.rgb = px(0);
@@ -277,7 +345,7 @@ export function compareDirs(dirA, dirB, diffDir) {
 }
 
 function parseArgs(argv) {
-  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [] };
+  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [], hours: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') o.out = resolve(argv[++i]);
@@ -285,6 +353,7 @@ function parseArgs(argv) {
     else if (a === '--renderer') o.renderer = argv[++i]; // canvas|gpu (with --url: a Vite url; webgpu launch flags)
     else if (a === '--url') o.url = argv[++i].replace(/\/$/, '');
     else if (a === '--query') o.flags.push(argv[++i]); // extra url query, e.g. gpuBackend=webgl2
+    else if (a === '--time') o.hours.push(Number(argv[++i])); // time of day (hours, repeatable); default noon
     else if (a === '--compare') o.compare = [resolve(argv[++i]), resolve(argv[++i])];
     else o.scenes.push(a);
   }
@@ -311,11 +380,12 @@ async function main() {
     : await chromium.launch({ headless: true });
   const query = [o.renderer ? 'renderer=' + o.renderer : '', ...o.flags].filter(Boolean).join('&');
   try {
-    for (const s of scenes) {
-      const r = await shoot(browser, server.base, s, o.out, query);
+    for (const s of scenes) for (const hr of (o.hours.length ? o.hours : [null])) {
+      const r = await shoot(browser, server.base, s, o.out, query, hr);
       const sd = lumaStddev(readPng(r.file));
       console.log('[' + s + '] ' + r.file + ' stddev=' + sd.toFixed(1) + ' centre=(' + r.info.centre.x.toFixed(1) + ',' + r.info.centre.y.toFixed(1) + ') zoom=' + r.info.zoom);
       for (const [k, v] of Object.entries(r.info.probes || {})) console.log('   probe ' + k + ' tile ' + v.tile.x + ',' + v.tile.y + ' px ' + v.px + ',' + v.py + ' rgb ' + v.rgb.join(','));
+      for (const v of r.info.vprobes || []) console.log('   vprobe id ' + v.id + ' px ' + v.px + ',' + v.py + ' pick ' + v.pick + (v.pick === v.id ? ' OK' : ' MISS') + ' spread ' + v.spread);
       for (const l of r.info.log) console.log('   ' + l);
       for (const e of r.errors.slice(0, 5)) console.log('   ! ' + e);
     }

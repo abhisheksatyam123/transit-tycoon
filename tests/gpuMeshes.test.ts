@@ -20,7 +20,7 @@ describe('gpu mesh builders', () => {
       for (const m of [c.ground, c.water]) {
         expect(m.position.length).toBe(m.vertexCount * 3);
         for (const v of m.position) expect(Number.isFinite(v)).toBe(true);
-        for (let i = 0; i < m.vertexCount; i++) expect(m.normal[i * 3 + 1]).toBeGreaterThan(0.2);
+        for (let i = 0; i < m.vertexCount; i++) { const l = Math.hypot(m.normal[i * 3], m.normal[i * 3 + 1], m.normal[i * 3 + 2]); expect(l < 1e-6 || Math.abs(l - 1) < 1e-4).toBe(true); } // unit (or zero for degenerate slivers); bridge/pier walls are vertical
       }
       tris += (c.ground.vertexCount + c.water.vertexCount) / 3;
     }
@@ -56,8 +56,8 @@ describe('gpu mesh builders', () => {
     let house = 0, ind = 0, tree = 0;
     for (let cy = 0; cy < 12; cy++) for (let cx = 0; cx < 12; cx++) {
       const o = buildObjectChunk(map, hs, cx, cy);
-      house += o.house.count; ind += o.industry.count; tree += o.tree.count;
-      for (const k of Object.keys(o) as (keyof typeof o)[]) { expect(o[k].matrices.length).toBe(o[k].count * 16); expect(o[k].colors.length).toBe(o[k].count * 3); for (const v of o[k].matrices) expect(Number.isFinite(v)).toBe(true); }
+      for (const k of Object.keys(o)) { if (k.startsWith('house_')) house += o[k].count; else if (k.startsWith('cb_')) ind += o[k].count; else if (k.startsWith('tree_')) tree += o[k].count; }
+      for (const k of Object.keys(o)) { expect(o[k].matrices.length).toBe(o[k].count * 16); expect(o[k].colors.length).toBe(o[k].count * 3); for (const v of o[k].matrices) expect(Number.isFinite(v)).toBe(true); }
     }
     expect(house).toBeGreaterThan(100); expect(ind).toBeGreaterThan(50); expect(tree).toBeGreaterThan(500);
   });
