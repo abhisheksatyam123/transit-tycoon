@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host the production build (dist/) for the local network / Tailscale tailnet.
+# Host the production build (dist/) + multiplayer (/ws, /api/rooms) via server.js (TT_DIST=1) for the Tailscale tailnet.
 # Usage: tools/host.sh start|stop|restart|status|logs|install|uninstall
 #   install = systemd --user service (starts on boot; linger is enabled on this host)
 # Env: PORT (default 8080), TT_HOST (default: this host's Tailscale IPv4, else 0.0.0.0), BUILD=1 to rebuild first.
@@ -31,7 +31,7 @@ start() {
   HOST=${TT_HOST:-$(ip4)}
   [ -n "${HOST:-}" ] || HOST=0.0.0.0
   echo "starting on $HOST:$PORT"
-  (cd "$ROOT" && setsid nohup env TT_HOST="$HOST" PORT="$PORT" "$BUN" tools/serve-dist.js >>"$RUN/host.log" 2>&1 & echo $! >"$RUN/host.pid")
+  (cd "$ROOT" && setsid nohup env TT_DIST=1 TT_HOST="$HOST" PORT="$PORT" "$BUN" server.js >>"$RUN/host.log" 2>&1 & echo $! >"$RUN/host.pid")
   i=0
   while [ $i -lt 40 ]; do
     if curl -fsS -o /dev/null "$(url)/"; then
@@ -55,13 +55,14 @@ install_unit() {
   [ -n "${HOST:-}" ] || HOST=0.0.0.0
   cat >"$UNIT" <<UNITEOF
 [Unit]
-Description=Transit Tycoon static host (Tailscale)
+Description=Transit Tycoon host (dist + multiplayer, Tailscale)
 After=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=$ROOT
-ExecStart=$BUN tools/serve-dist.js
+ExecStart=$BUN server.js
+Environment=TT_DIST=1
 Environment=PORT=$PORT
 Environment=TT_HOST=$HOST
 Restart=on-failure
