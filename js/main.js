@@ -50,7 +50,7 @@ import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
 import { helpDismissed } from './ui/helpPrefs.js';
-import { loadPlayStyle, playStyleSettings } from './ui/newGamePrefs.js';
+import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
 import { createMultiplayerController, createMpHud } from './ui/mpHud.js';
 import { getRoomCodeFromUrl } from './net/protocol.js';
 
@@ -74,7 +74,7 @@ function scenarioFromUrl() {
  *
  * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
  * player and locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
- * @returns {Promise<{game:any, restored:boolean, bootLoadError:Error|null, scenario?:boolean}>}
+ * @returns {Promise<{game:any, restored:boolean, bootLoadError:Error|null, scenario?:boolean, campaign?:boolean}>}
  */
 async function initialGame() {
   const req = scenarioFromUrl();
@@ -107,6 +107,13 @@ async function initialGame() {
   const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
   // first boot / no autosave: the remembered play style (default 'city' = city systems on, see newGamePrefs.js)
   const playStyle = loadPlayStyle();
+  // Default play style 'singularity': the 10,000-year campaign. Under automation (navigator.webdriver) existing
+  // e2e scripts keep the random-world boot unless the URL opts in with ?singularity=1.
+  const q = new URLSearchParams(location.search);
+  if (playStyle === 'singularity' && (!navigator.webdriver || q.get('singularity') === '1')) {
+    const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 }));
+    return { game, restored: false, bootLoadError, campaign: true };
+  }
   const settings = playStyleSettings(playStyle);
   const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
   if (playStyle === 'nation') {
@@ -160,7 +167,7 @@ async function main() {
   installAudioUnlock();
 
   trace('main: before initialGame');
-  const { game, restored, bootLoadError, scenario: fromUrl } = await initialGame();
+  const { game, restored, bootLoadError, scenario: fromUrl, campaign } = await initialGame();
   trace('main: initialGame done');
   window.__game = game;
   let renderer;
@@ -461,6 +468,7 @@ async function main() {
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');
   }
   else if (fromUrl) app.toast('Stress world ready: ' + game.state.vehicles.length + ' vehicles', 'good');
+  else if (campaign && !shouldShowTitle()) app.open('history10k'); // Singularity campaign: open its guide
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
   else {
     // First run: a compact getting-started hint instead of the old full-height How-to-play

@@ -204,8 +204,8 @@ describe('Republic mode settings & play style', () => {
   });
 
   test('playStyleSettings("republic") returns a fresh copy of REPUBLIC_MODE_SETTINGS', () => {
-    expect(PLAY_STYLES).toEqual(['city', 'classic', 'republic', 'realistic_republic', 'nation']);
-    expect(DEFAULT_PLAY_STYLE).toBe('city');
+    expect(PLAY_STYLES).toEqual(['singularity', 'city', 'classic', 'republic', 'realistic_republic', 'nation']);
+    expect(DEFAULT_PLAY_STYLE).toBe('singularity'); // the Singularity campaign is the default
 
     const rep = playStyleSettings('republic');
     expect(rep).toEqual({ ...REPUBLIC_MODE_SETTINGS });

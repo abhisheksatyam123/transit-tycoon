@@ -234,7 +234,7 @@ export function openNewGame(app) {
             groups[c.group].appendChild(opt);
           } else scenario.appendChild(opt);
         }
-        scenario.value = list[0].id;
+        scenario.value = list.some((c) => c.id === 'human_history_10k') ? 'human_history_10k' : list[0].id; // Singularity campaign is the default
         showScenario();
       });
       const towns = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1', max: '30', value: '8' }));
@@ -274,7 +274,8 @@ export function openNewGame(app) {
         el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' }),
         el('option', { value: 'realistic_republic', text: 'Realistic Republic (W&R Hardcore)' }),
         el('option', { value: 'nation', text: 'Nation Builder (Stone → Modern)' })));
-      style.value = loadPlayStyle();
+      // 'singularity' is chosen in the Scenario list (Singularity campaign); this select only styles random worlds
+      style.value = loadPlayStyle() === 'singularity' ? 'city' : loadPlayStyle();
       const styleNote = el('small.muted.ng-field-note.is-hidden', { text: '' });
       const styleField = el('label.field', null, el('span.field-label', { text: 'Play style' }), style, styleNote);
       const isInitialRepublic = style.value === 'republic' || style.value === 'realistic_republic';

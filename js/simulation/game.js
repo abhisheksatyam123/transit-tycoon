@@ -281,7 +281,7 @@ export class Game {
     repairTownRoads(state);
     industriesMonthStart(state, game.rng);
     recomputeAllAcceptance(state);
-    if (!o.nationMode) {
+    if (!o.nationMode && !o.wilderness10k) { // those modes post their own opening message
       notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     }
     applyOptions(game, o);

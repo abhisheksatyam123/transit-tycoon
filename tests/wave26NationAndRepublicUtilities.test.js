@@ -309,6 +309,11 @@ describe('Wave 26 — Nation Mode Convoys, Demolition, Day-0 Ratios & Milestones
       expect(manualChk).toBeTruthy();
       expect(startBtn).toBeTruthy();
 
+      // The scenario list defaults to the Singularity campaign (which locks the play style); pick a random world.
+      let scenarioSel = null;
+      walk(body, (n) => { if (n.tagName === 'SELECT' && n.children.some((o) => o.value === 'random' || o.getAttribute?.('value') === 'random')) scenarioSel = scenarioSel || n; });
+      if (scenarioSel) { scenarioSel.value = 'random'; scenarioSel.dispatchEvent({ type: 'change' }); }
+
       styleSel.value = 'nation';
       styleSel.dispatchEvent({ type: 'change' });
       expect(manualChk.disabled).toBe(false);

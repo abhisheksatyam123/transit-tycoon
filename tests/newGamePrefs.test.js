@@ -81,7 +81,7 @@ describe('play style (newGamePrefs)', () => {
     const prev = globalThis.localStorage;
     globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
     try {
-      expect(loadPlayStyle()).toBe('city');
+      expect(loadPlayStyle()).toBe('singularity'); // default play style is the Singularity campaign
       savePlayStyle('classic');
       expect(store.get(PLAY_STYLE_KEY)).toBe('classic');
       expect(loadPlayStyle()).toBe('classic');

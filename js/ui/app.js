@@ -210,6 +210,7 @@ export class App {
     this.setGame(game);
     if (loadGamePrefs().pauseOnNewGame && !game.state.editor) this.setSpeed(0); // OpenTTD pause_on_newgame (browser pref)
     this.toast(`New game started (seed ${game.state.seed})`, 'good');
+    if (game.state.history10k && game.state.history10k.enabled) this.open('history10k'); // Singularity campaign guide
   }
 
   /** True when connected to a multiplayer room as a non-host guest (skips local autosave). */
