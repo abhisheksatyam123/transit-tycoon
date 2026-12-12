@@ -6,7 +6,7 @@
  * world-hashes of untouched games remain completely unchanged.
  */
 import { CITY_BUILDING_BY_ID, rotatedFootprint } from '../config/cityBuildings.js';
-import { inBounds, getTile } from './map.js';
+import { inBounds, getTile, markAreaDirty } from './map.js';
 import { levelThenBuild } from './levelFootprint.js';
 import { objectBlocks } from './trackRules.js';
 import { spend } from './economy.js';
@@ -486,6 +486,7 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
     if (ownerId != null) tileRec.ownerId = ownerId;
     tile.building = tileRec;
   }
+  markAreaDirty(state.map, { x0: cx, y0: cy, x1: cx + v.w - 1, y1: cy + v.h - 1 });
 
   let speedMultiplier = 1;
   let materialsUsed = false;
@@ -593,17 +594,26 @@ export function tickCityBuildingConstruction(state) {
       const capProgress = allowance >= 1 ? 100 : allowance * 100;
       if (target > capProgress) target = capProgress;
     }
+    const prevStage = b.stage;
     b.progress = target;
     b.stage = stageForProgress(b.progress);
 
     if (state.map && Array.isArray(b.tiles)) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let j = 0; j < b.tiles.length; j++) {
         const { x, y } = b.tiles[j];
         const tile = getTile(state.map, x, y);
         if (tile && tile.building && tile.building.type === 'city' && tile.building.id === b.id) {
           tile.building.stage = b.stage;
           tile.building.progress = b.progress;
+          if (x < x0) x0 = x;
+          if (y < y0) y0 = y;
+          if (x > x1) x1 = x;
+          if (y > y1) y1 = y;
         }
+      }
+      if (b.stage !== prevStage && x0 <= x1) {
+        markAreaDirty(state.map, { x0, y0, x1, y1 });
       }
     }
 
@@ -674,12 +684,21 @@ export function demolishCityBuilding(state, company, x, y, opts = {}) {
   }
 
   let tilesCleared = 0;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i < coords.length; i++) {
-    const t = getTile(state.map, coords[i].x, coords[i].y);
+    const cx0 = coords[i].x, cy0 = coords[i].y;
+    const t = getTile(state.map, cx0, cy0);
     if (t && t.building && t.building.type === 'city' && t.building.id === id) {
       t.building = null;
       tilesCleared++;
+      if (cx0 < x0) x0 = cx0;
+      if (cy0 < y0) y0 = cy0;
+      if (cx0 > x1) x1 = cx0;
+      if (cy0 > y1) y1 = cy0;
     }
+  }
+  if (tilesCleared > 0) {
+    markAreaDirty(state.map, { x0, y0, x1, y1 });
   }
 
   if (Array.isArray(state.cityBuildings)) {

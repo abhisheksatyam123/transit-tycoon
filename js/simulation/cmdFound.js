@@ -19,6 +19,7 @@ import { pushNews } from './news.js';
 import { recomputeAllAcceptance } from './stations.js';
 import { manhattan, nearestTown } from './state.js';
 import { createRng } from './rng.js';
+import { markTileDirty, markAreaDirty } from './map.js';
 
 /** Minimum manhattan distance between town centres (player-founded towns). */
 export const TOWN_MIN_DIST = 8;
@@ -111,6 +112,14 @@ export function estimateFound(state, kind, x, y, typeId) {
   return { ok: !err, cost, error: err || null };
 }
 
+/** Mark an industry's footprint and any initial farm fields dirty. */
+function markIndustryDirty(map, ind) {
+  markAreaDirty(map, { x0: ind.x, y0: ind.y, x1: ind.x + ind.w - 1, y1: ind.y + ind.h - 1 });
+  if (Array.isArray(ind.fields)) {
+    for (const [fx, fy] of ind.fields) markTileDirty(map, fx, fy);
+  }
+}
+
 /** Commit a found-town command. Charges COSTS.foundTown (inflated). */
 function commitTown(ctx, x, y, opts) {
   const { state } = ctx;
@@ -121,7 +130,27 @@ function commitTown(ctx, x, y, opts) {
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost };
   const rng = ctx.rng || createRng(state);
+  const { map } = state;
+  const xa = Math.max(0, x - 9), xb = Math.min(map.width - 1, x + 9);
+  const ya = Math.max(0, y - 9), yb = Math.min(map.height - 1, y + 9);
+  const snap = [];
+  for (let ty = ya; ty <= yb; ty++) {
+    for (let tx = xa; tx <= xb; tx++) {
+      const t = map.tiles[ty * map.width + tx];
+      snap.push(t.road, t.building, t.terrain);
+    }
+  }
   const town = createTown(state, rng, x, y, undefined, undefined, opts.layout);
+  let k = 0;
+  for (let ty = ya; ty <= yb; ty++) {
+    for (let tx = xa; tx <= xb; tx++) {
+      const t = map.tiles[ty * map.width + tx];
+      if (t.road !== snap[k] || t.building !== snap[k + 1] || t.terrain !== snap[k + 2]) {
+        markTileDirty(map, tx, ty);
+      }
+      k += 3;
+    }
+  }
   spend(state.company, 'construction', state.editor ? 0 : cost);
   recomputeAllAcceptance(state);
   return { ok: true, cost, town: { id: town.id, name: town.name, x, y } };
@@ -140,6 +169,7 @@ function commitIndustry(ctx, typeId, x, y, opts) {
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost };
   const ind = placeIndustry(state, typeId, x, y);
+  markIndustryDirty(state.map, ind);
   spend(state.company, 'construction', state.editor ? 0 : cost);
   recomputeAllAcceptance(state);
   return { ok: true, cost, industry: { id: ind.id, name: ind.name, typeId, x, y } };
@@ -199,6 +229,7 @@ export function prospectIndustry(ctx, typeId, opts = {}) {
     return { ok: true, cost, industry: null, prospectFailed: true, error: null };
   }
   const ind = placeIndustry(state, typeId, site.x, site.y);
+  markIndustryDirty(state.map, ind);
   recomputeAllAcceptance(state);
   const town = nearestTown(state, site.x, site.y);
   pushNews(state, `New ${type.name} found${town ? ' near ' + town.name : ''}: ${ind.name}.`, 'good', site.x, site.y, 'industryOpen');

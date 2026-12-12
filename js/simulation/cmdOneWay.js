@@ -5,6 +5,7 @@
 import { straightAxis } from './network.js';
 import { coordsOk, ERR } from './trackRules.js';
 import { tileOwnerId, RIVAL_OWNED } from './owner.js';
+import { markTileDirty } from './map.js';
 
 /** Next state in the cycle: 0 two-way, 1 +axis only, 2 -axis only. */
 function nextOneWay(v) { return v === 1 ? 2 : v === 2 ? 0 : 1; }
@@ -40,5 +41,6 @@ export function toggleOneWay(ctx, x, y, opts = {}) {
   const next = nextOneWay(t.oneWay | 0);
   if (opts.dryRun) return { ok: true, cost: 0, tiles: 1, state: next };
   if (next) t.oneWay = next; else delete t.oneWay;
+  markTileDirty(state.map, x, y);
   return { ok: true, cost: 0, tiles: 1, state: next };
 }

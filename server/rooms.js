@@ -3,6 +3,10 @@
  * Manages lobby rooms, host authority, deterministic command sequencing, snapshots, and chat.
  */
 import { randomBytes } from 'node:crypto';
+import { COMMAND_ALLOWLIST, HOST_ONLY_COMMANDS } from '../js/simulation/commandBus.js';
+
+const BASE_TICKS_PER_SEC = 40;
+const MAX_TICK_EXTRAPOLATION_MS = 2000;
 
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
@@ -348,6 +352,7 @@ export class RoomHub {
       speed: 1,
       nextSeq: 0,
       authoritativeTick: 0,
+      lastTickSyncAt: now,
       cmdLog: [],
       lastSnapshot: null,
       snapshotSeq: 0,
@@ -560,14 +565,16 @@ export class RoomHub {
       return;
     }
 
+    const now = this.now();
     room.status = 'playing';
     room.lastSnapshot = msg.snapshot;
     room.snapshotSeq = 0;
     room.snapshotTick = Number.isFinite(msg.tick) ? Math.max(0, Math.trunc(msg.tick)) : 0;
     room.authoritativeTick = room.snapshotTick;
+    room.lastTickSyncAt = now;
     room.nextSeq = 0;
     room.cmdLog = [];
-    room.lastActivity = this.now();
+    room.lastActivity = now;
 
     if (msg.assignments && typeof msg.assignments === 'object') {
       for (const [pid, cid] of Object.entries(msg.assignments)) {
@@ -596,14 +603,24 @@ export class RoomHub {
       this._sendError(rec.peer, 'GAME_NOT_STARTED', 'Game has not started yet');
       return;
     }
-    if (typeof msg.cmd !== 'string' || !msg.cmd.trim()) {
+    const cmd = typeof msg.cmd === 'string' ? msg.cmd.trim() : '';
+    if (!cmd) {
       this._sendError(rec.peer, 'INVALID_CMD', 'Missing command name');
+      return;
+    }
+    if (!COMMAND_ALLOWLIST.has(cmd)) {
+      this._sendError(rec.peer, 'UNKNOWN_CMD', `Disallowed or unknown command: ${cmd}`);
       return;
     }
 
     const peerId = rec.peer.id;
     const player = room.players.get(peerId);
     if (!player) return;
+
+    if (HOST_ONLY_COMMANDS.has(cmd) && peerId !== room.hostId) {
+      this._sendError(rec.peer, 'HOST_ONLY_CMD', `Host-only command: ${cmd}`);
+      return;
+    }
 
     let companyId = null;
     if (room.config.playMode === 'competitive') {
@@ -626,22 +643,31 @@ export class RoomHub {
       companyId = player.companyId ?? null;
     }
 
+    const now = this.now();
     const seq = ++room.nextSeq;
-    const execTick = Math.max(room.authoritativeTick + Math.max(4, Math.ceil((room.speed || 1) * 16)), 1);
+    const speed = Number.isFinite(room.speed) ? Math.max(0, room.speed) : 1;
+    const elapsedMs = Number.isFinite(room.lastTickSyncAt)
+      ? Math.min(Math.max(0, now - room.lastTickSyncAt), MAX_TICK_EXTRAPOLATION_MS)
+      : 0;
+    const projectedElapsedTicks = speed > 0 ? Math.floor((elapsedMs / 1000) * BASE_TICKS_PER_SEC * speed) : 0;
+    const projectedHostTick = room.authoritativeTick + projectedElapsedTicks;
+    const effSpeed = speed || 1;
+    const leadTicks = Math.max(4, Math.ceil(effSpeed * (effSpeed > 4 ? 20 : 16)));
+    const execTick = Math.max(projectedHostTick + leadTicks, 1);
     const entry = {
       type: 'cmd_exec',
       seq,
       execTick,
       peerId,
       companyId,
-      cmd: msg.cmd.trim(),
+      cmd,
       args: Array.isArray(msg.args) ? msg.args : [],
     };
     room.cmdLog.push(entry);
     if (room.cmdLog.length > MAX_CMD_LOG) {
       room.cmdLog.splice(0, room.cmdLog.length - MAX_CMD_LOG);
     }
-    room.lastActivity = this.now();
+    room.lastActivity = now;
     this._broadcast(room, entry);
   }
 
@@ -671,15 +697,19 @@ export class RoomHub {
   _onTickSync(rec, msg) {
     const room = this._requireRoom(rec);
     if (!room) return;
+    const now = this.now();
     const isHost = rec.peer.id === room.hostId;
     const tick = Number.isFinite(msg.tick) ? Math.max(0, Math.trunc(msg.tick)) : room.authoritativeTick;
-    if (isHost && tick > room.authoritativeTick) {
-      room.authoritativeTick = tick;
+    if (isHost) {
+      if (tick > room.authoritativeTick) {
+        room.authoritativeTick = tick;
+      }
+      room.lastTickSyncAt = now;
     }
     if (isHost && Number.isFinite(msg.speed) && msg.speed >= 0 && msg.speed <= 16) {
       room.speed = msg.speed;
     }
-    room.lastActivity = this.now();
+    room.lastActivity = now;
     const payload = {
       type: 'tick_sync',
       tick,
@@ -726,11 +756,13 @@ export class RoomHub {
       this._sendError(rec.peer, 'MISSING_SNAPSHOT', 'snapshot_push requires snapshot');
       return;
     }
+    const now = this.now();
     room.lastSnapshot = msg.snapshot;
     room.snapshotSeq = Number.isFinite(msg.seq) ? Math.trunc(msg.seq) : room.nextSeq;
     room.snapshotTick = Number.isFinite(msg.tick) ? Math.max(0, Math.trunc(msg.tick)) : room.authoritativeTick;
     if (room.snapshotTick > room.authoritativeTick) room.authoritativeTick = room.snapshotTick;
-    room.lastActivity = this.now();
+    room.lastTickSyncAt = now;
+    room.lastActivity = now;
 
     const payload = {
       type: 'state_snapshot',

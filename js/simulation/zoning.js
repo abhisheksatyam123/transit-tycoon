@@ -2,7 +2,7 @@
  * Deterministic R/C/I Zone Painting & Scaled Auto-Development Engine.
  * Pure simulation module — no DOM, no Math.random, no UI/renderer imports.
  */
-import { getTile, inBounds, neighbours } from './map.js';
+import { getTile, inBounds, neighbours, markTileDirty } from './map.js';
 import { makeRng } from './rng.js';
 import { objectBlocks } from './trackRules.js';
 import { placeCityBuilding } from './cityBuildings.js';
@@ -80,11 +80,15 @@ export function paintZoneRect(state, x0, y0, x1, y1, zoneType) {
       if (zoneType === null) {
         if (tile.zone !== undefined) {
           delete tile.zone;
+          markTileDirty(map, x, y);
           painted++;
         }
       } else {
         if (!isZoneableLand(tile)) continue;
-        tile.zone = zoneType;
+        if (tile.zone !== zoneType) {
+          tile.zone = zoneType;
+          markTileDirty(map, x, y);
+        }
         painted++;
         if (!hasAdjacentRoad(map, x, y)) noRoad++;
       }

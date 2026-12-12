@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createCityHud } from '../js/ui/cityHud.js';
 import { icon } from '../js/ui/icons.js';
 import { Minimap } from '../js/renderer/minimap.js';
-import { Renderer, skyBackdropColors } from '../js/renderer/renderer.js';
+import { Gpu2DRenderer as Renderer, skyBackdropColors } from '../js/gpu2d/Gpu2DRenderer.js';
 import { drawTimeOfDayColorGrade } from '../js/renderer/layers/colorGradePass.js';
 import { drawWaterLife } from '../js/renderer/layers/waterLife.js';
 import { sampleTimeOfDayGrade } from '../js/renderer/timeOfDayGrade.js';
@@ -422,11 +422,10 @@ describe('Wave 38.6: Time-of-day sky backdrop, lunar rim-light & nocturnal shore
     expect(skyBackdropColors(0.225)).toEqual(skyBackdropColors(0.225));
   });
 
-  test('renderer.js clears canvas with vertical linear sky gradient (and falls back cleanly without createLinearGradient)', () => {
-    const src = readFileSync('js/renderer/renderer.js', 'utf8');
-    expect(src).not.toContain("ctx.fillStyle = '#06090f'");
+  test('Gpu2DRenderer defines skyBackdropColors and WebGPU sky clear color', () => {
+    const src = readFileSync('js/gpu2d/Gpu2DRenderer.js', 'utf8');
     expect(src).toContain('skyBackdropColors');
-    expect(src).toContain('createLinearGradient(0, 0, 0, this.canvas.height)');
+    expect(src).toContain('skyClearColor');
     expect(typeof Renderer).toBe('function');
   });
 

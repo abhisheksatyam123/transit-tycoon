@@ -17,6 +17,7 @@ import { clearHouseAt } from './largeHouses.js';
 import { levelThenBuild } from './levelFootprint.js';
 import { getSetting } from './settings.js';
 import { isAirportTypeUnlocked, getTransportTechRequirement, getProgressionRequirement, isProgressionGated } from './techTree.js';
+import { markAreaDirty } from './map.js';
 
 /**
  * Build an airport with its top-left footprint corner at (x,y). opts.type: airport type id (default city).
@@ -109,10 +110,12 @@ export function buildAirport(ctx, x, y, opts = {}) {
     t.owner = opts.owner != null ? 'rival' : 'company'; // rival airport tiles: no player upkeep (economy.js)
     st.tiles.push({ x: p.x, y: p.y, kind: 'airport' });
   }
+  const area = { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 };
+  markAreaDirty(map, area);
   refreshKinds(st);
   recomputeAcceptance(state, st);
   spend(payee || state.company, 'construction', cost);
-  return { ok: true, cost, stationId: st.id, depotId, area: { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 } };
+  return { ok: true, cost, stationId: st.id, depotId, area };
 }
 
 /** "<nearest town> Airport" (or "Heliport"), made unique. */

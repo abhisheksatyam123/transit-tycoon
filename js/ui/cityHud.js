@@ -14,8 +14,10 @@ import {
   computeDailyNationRp,
 } from '../simulation/nationProgress.js';
 import { NATION_TECH_BY_ID } from '../config/nationEras.js';
+import { formatHistoryYear, historyEraForYear } from '../config/history10k.js';
 import { isTechDrivenAges, getCurrentTechAge } from '../simulation/techTree.js';
 import { localCompanyId } from './localCompany.js';
+import { gaugeBarSvg, radialGaugeSvg, CHART_PALETTE, escSvg } from './svgCharts.js';
 
 const CLOCK_SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -86,6 +88,63 @@ function renderClockIcon(wrap, kind) {
 }
 
 const VERMILION_BROWNOUT = '#d94826';
+
+const HISTORY_ERA_SHORT = {
+  neolithic_wilderness: 'Neolithic',
+  bronze_iron_age: 'Bronze & Iron',
+  industrial_revolution: 'Industrial',
+  modern_logistics: 'Modern',
+  silicon_robotics: 'Silicon & Robotics',
+  singularity_epoch: 'Singularity',
+};
+
+/**
+ * Pure 3-bar R/C/I demand SVG meter (Residential green, Commercial blue, Industrial amber)
+ * rising/falling around a central zero baseline.
+ * @param {number} r Residential demand (-100..+100)
+ * @param {number} c Commercial demand (-100..+100)
+ * @param {number} i Industrial demand (-100..+100)
+ * @param {{ width?: number, height?: number, maxAbs?: number, ariaLabel?: string }} [opts]
+ * @returns {string}
+ */
+export function rciMeterSvg(r = 0, c = 0, i = 0, { width = 24, height = 16, maxAbs = 100, ariaLabel = '' } = {}) {
+  const safeMax = maxAbs > 0 ? maxAbs : 100;
+  const mid = height / 2;
+  const maxBarH = Math.max(2, mid - 1.5);
+  const vals = [
+    { key: 'R', val: Number(r) || 0, color: CHART_PALETTE.good, x: 2.5 },
+    { key: 'C', val: Number(c) || 0, color: CHART_PALETTE.info, x: 9.75 },
+    { key: 'I', val: Number(i) || 0, color: CHART_PALETTE.warn, x: 17 },
+  ];
+  const bw = 4.5;
+  let bars = `<line x1="1" y1="${mid.toFixed(1)}" x2="${(width - 1).toFixed(1)}" y2="${mid.toFixed(1)}" stroke="${CHART_PALETTE.border}" stroke-width="1"/>`;
+  for (const item of vals) {
+    const clamped = Math.max(-safeMax, Math.min(safeMax, item.val));
+    const frac = Math.abs(clamped) / safeMax;
+    if (frac > 0.001) {
+      const h = Math.max(1.4, frac * maxBarH);
+      const y = clamped >= 0 ? mid - h : mid;
+      bars += `<rect data-rci="${item.key}" x="${item.x.toFixed(2)}" y="${y.toFixed(2)}" width="${bw}" height="${h.toFixed(2)}" rx="1" fill="${item.color}"/>`;
+    } else {
+      bars += `<rect data-rci="${item.key}" x="${item.x.toFixed(2)}" y="${(mid - 0.6).toFixed(2)}" width="${bw}" height="1.2" rx="0.5" fill="${item.color}" opacity="0.45"/>`;
+    }
+  }
+  const labelAttr = ariaLabel ? ` role="img" aria-label="${escSvg(ariaLabel)}"` : ' aria-hidden="true"';
+  return `<svg class="ui-svg-rci" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}"${labelAttr} xmlns="http://www.w3.org/2000/svg">`
+    + `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="2.5" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+    + bars + `</svg>`;
+}
+
+/**
+ * Crisp inline SVG lightning bolt icon for the Nation Power Grid HUD pill.
+ * @param {string} [color='currentColor']
+ * @returns {string}
+ */
+export function powerBoltIconSvg(color = 'currentColor') {
+  return `<svg class="ui-svg-bolt" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="${escSvg(color)}" xmlns="http://www.w3.org/2000/svg">`
+    + `<path d="M9.4 1.2L3.2 9.1h4.1L6.6 14.8l6.2-7.9H8.7l.7-5.7z"/>`
+    + `</svg>`;
+}
 
 function formatClock(hour) {
   const h24 = ((Math.floor(hour || 8) % 24) + 24) % 24;
@@ -172,24 +231,44 @@ export function createCityHud(app, hostEl = null) {
       openWin('construction', { tab: 'city', bldgCat: 'civic' });
     }
   }, 'city-pill-happy');
+  pHappy.gauge = el('span.pill-gauge.happy-gauge', { 'aria-hidden': 'true' });
+  pHappy.btn.append(pHappy.gauge);
+  let lastHappyGaugeKey = '';
+
   const pResearch = makePill('Active Research & Education (click to open Tech Tree)', () => {
     openWin('supplyChain', 'research');
   }, 'city-pill-research');
+  pResearch.gauge = el('span.pill-gauge.research-gauge', { 'aria-hidden': 'true', style: { display: 'none' } });
+  pResearch.btn.append(pResearch.gauge);
+  let lastResearchGaugeKey = '';
+
   const pSupply = makePill('Supply Chain Status (click to open Supply & Tech)', () => {
     openWin('supplyChain');
   }, 'city-pill-supply');
   const pDemand = makePill('R/C/I demand (click to paint zones)', () => {
     openWin('construction', { tab: 'city' });
   }, 'city-pill-demand');
+  pDemand.meter = el('span.pill-meter.rci-meter', { 'aria-hidden': 'true' });
+  pDemand.btn.append(pDemand.meter);
+  let lastRciKey = '';
+
   const pWorkers = makePill('Parallel Worker Threads (click to open Workers)', () => {
     openWin('simWorkers');
   }, 'city-pill-workers');
   const pNationEra = makePill('Nation Era & Research Points (click to open Nation Hub)', () => {
     openWin('nationHub', 'eras');
   }, 'city-pill-nation-era');
-  const pNationPower = makePill('Nation Power Grid (click to open Nation Hub)', () => {
-    openWin('nationHub', 'economy');
-  }, 'city-pill-nation-power');
+
+  const powerBoltIcon = el('span.pill-icon.power-bolt-icon', { 'aria-hidden': 'true', html: powerBoltIconSvg() });
+  const powerLbl = el('span.mono', { text: '—' });
+  const powerGauge = el('span.pill-gauge.power-gauge', { 'aria-hidden': 'true' });
+  const powerBtn = el('button.city-pill.city-pill-nation-power', {
+    type: 'button',
+    title: 'Nation Power Grid (click to open Nation Hub)',
+    onclick: () => openWin('nationHub', 'economy'),
+  }, powerBoltIcon, powerLbl, powerGauge);
+  const pNationPower = { btn: powerBtn, lbl: powerLbl, icon: powerBoltIcon, gauge: powerGauge };
+  let lastPowerGaugeKey = '';
   const pEvent = makePill('Active City Event', () => {
     const ev = app?.game?.getActiveCityEvent?.();
     if (ev) {
@@ -200,6 +279,35 @@ export function createCityHud(app, hostEl = null) {
   pEvent.btn.style.display = 'none';
   let eventMounted = false;
   let nationMounted = false;
+
+  // 10,000-Year History & Singularity compact live badge strip (mounted only when active)
+  const historyYearLbl = el('span.mono', { text: '8000 BCE · Neolithic' });
+  const historyFoodLbl = el('span.mono', { text: 'Food 100%' });
+  const historyYearPill = el('span.city-pill.city-pill-history-year', {
+    title: 'Historical year & epoch',
+  }, el('span.pill-dot'), historyYearLbl);
+  const historyFoodPill = el('span.city-pill.city-pill-history-food', {
+    title: 'Monthly agriculture food ratio & cultivated farmland',
+  }, el('span.pill-dot'), historyFoodLbl);
+  const historyTechBtn = el('button.city-pill.city-pill-history-tech', {
+    type: 'button',
+    title: 'Open 10,000-Year History, Wilderness & Tech window',
+    onclick: () => openWin('history10k'),
+  }, el('span.pill-dot'), el('span.mono', { text: 'History & Tech' }));
+  const singularityBtn = el('button.city-pill.city-pill-singularity', {
+    type: 'button',
+    title: 'Open The Singularity Core Endgame window',
+    onclick: () => openWin('singularity'),
+  }, el('span.pill-dot'), el('span.mono', { text: 'Singularity' }));
+  const historyStrip = el(
+    'div.city-hud-history10k',
+    { 'data-hud-strip': 'history10k' },
+    historyYearPill,
+    historyFoodPill,
+    historyTechBtn,
+    singularityBtn,
+  );
+  let historyMounted = false;
 
   root.append(pClock.btn, pHappy.btn, pDemand.btn, pResearch.btn, pSupply.btn, pWorkers.btn);
   const host = hostEl || (typeof document !== 'undefined' ? document.getElementById('viewport') : null);
@@ -229,6 +337,14 @@ export function createCityHud(app, hostEl = null) {
     setTone(pClock.btn, phase === 'night' ? 'info' : wxKind === 'rain' || wxKind === 'snow' ? 'warn' : 'info');
 
     // 2. Citizen / Nation Happiness
+    const setHappyGauge = (pct) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      const key = String(clamped);
+      if (key !== lastHappyGaugeKey) {
+        pHappy.gauge.innerHTML = radialGaugeSvg({ frac: clamped / 100, size: 16, strokeWidth: 2.2 });
+        lastHappyGaugeKey = key;
+      }
+    };
     if (nationActive) {
       const np = g.state.nationPop && typeof g.state.nationPop === 'object' ? g.state.nationPop : null;
       const happy = np && typeof np.happiness === 'number' && Number.isFinite(np.happiness)
@@ -238,6 +354,7 @@ export function createCityHud(app, hostEl = null) {
         ? Math.round(np.total)
         : 0;
       setText(pHappy.lbl, popTotal > 0 ? `Happy ${happy}% · Pop ${popTotal}` : `Happy ${happy}%`);
+      setHappyGauge(happy);
       setTone(pHappy.btn, happy >= 75 ? 'good' : happy >= 55 ? 'info' : happy >= 40 ? 'warn' : 'bad');
       setTitle(
         pHappy.btn,
@@ -246,6 +363,7 @@ export function createCityHud(app, hostEl = null) {
     } else if (typeof g.computeCityHappiness === 'function') {
       const h = g.computeCityHappiness();
       setText(pHappy.lbl, `Happy ${h.overall}% · ${h.rating}`);
+      setHappyGauge(h.overall);
       setTone(pHappy.btn, h.overall >= 75 ? 'good' : h.overall >= 55 ? 'info' : h.overall >= 40 ? 'warn' : 'bad');
       // explain what the number is made of and how to raise it (the tooltip is the only in-place help)
       const parts = ['health', 'education', 'recreation', 'environment', 'traffic']
@@ -303,8 +421,19 @@ export function createCityHud(app, hostEl = null) {
 
       setText(
         pNationPower.lbl,
-        isBrownout ? `⚡ ${genMW}/${demMW} MW (${pct}%) BROWNOUT` : `⚡ ${genMW}/${demMW} MW (${pct}%)`,
+        isBrownout ? `${genMW}/${demMW} MW (${pct}%) BROWNOUT` : `${genMW}/${demMW} MW (${pct}%)`,
       );
+      const pKey = `${pct}:${isBrownout ? 1 : 0}`;
+      if (pKey !== lastPowerGaugeKey) {
+        pNationPower.gauge.innerHTML = gaugeBarSvg({
+          value: pct,
+          max: 100,
+          width: 32,
+          height: 6,
+          color: isBrownout ? VERMILION_BROWNOUT : CHART_PALETTE.good,
+        });
+        lastPowerGaugeKey = pKey;
+      }
       setTone(pNationPower.btn, isBrownout ? 'bad' : (genMW > 0 || demMW > 0 ? 'good' : 'info'));
       pNationPower.btn.style.borderColor = isBrownout ? VERMILION_BROWNOUT : '';
       pNationPower.btn.style.color = isBrownout ? VERMILION_BROWNOUT : '';
@@ -334,12 +463,39 @@ export function createCityHud(app, hostEl = null) {
     if (demandOn && typeof g.getRciDemand === 'function') {
       const d = g.getRciDemand();
       setText(pDemand.lbl, rciLabel(d));
+      const rciKey = `${d.R}:${d.C}:${d.I}`;
+      if (rciKey !== lastRciKey) {
+        pDemand.meter.innerHTML = rciMeterSvg(d.R, d.C, d.I);
+        lastRciKey = rciKey;
+      }
       const best = Math.max(d.R, d.C, d.I);
       setTone(pDemand.btn, best > 0 ? 'good' : 'warn');
       setTitle(pDemand.btn, `Zone demand: residential ${d.R}, commercial ${d.C}, industrial ${d.I}. Zones develop only while their demand is positive. ${d.residents} residents, ${d.jobsC + d.jobsI + d.jobsOther} jobs. Jobs attract residents; residents want shops and jobs; low taxes and happy towns raise all demand. Click to paint zones.`);
     }
 
     // 3. Research & Tech Tree
+    const setResearchGauge = (pct, paused) => {
+      if (pct == null) {
+        if (lastResearchGaugeKey !== '') {
+          pResearch.gauge.innerHTML = '';
+          lastResearchGaugeKey = '';
+        }
+        pResearch.gauge.style.display = 'none';
+        return;
+      }
+      pResearch.gauge.style.display = '';
+      const key = `${pct}:${paused ? 1 : 0}`;
+      if (key !== lastResearchGaugeKey) {
+        pResearch.gauge.innerHTML = gaugeBarSvg({
+          value: pct,
+          max: 100,
+          width: 32,
+          height: 6,
+          color: paused ? CHART_PALETTE.warn : CHART_PALETTE.info,
+        });
+        lastResearchGaugeKey = key;
+      }
+    };
     if (!nationActive && (typeof g.getResearchSnapshot === 'function' || techAgesOn)) {
       const cid = localCompanyId(app);
       const rs = typeof g.getResearchSnapshot === 'function' ? g.getResearchSnapshot(cid) : null;
@@ -364,6 +520,7 @@ export function createCityHud(app, hostEl = null) {
         if (active) {
           const pct = Math.min(100, Math.round(((rs.points || 0) / Math.max(1, active.cost)) * 100));
           setText(pResearch.lbl, pauseReason ? `${ageLabel} · ${active.name} ${pct}% (Paused)` : `${ageLabel} · ${active.name} ${pct}%${etaSuffix}`);
+          setResearchGauge(pct, !!pauseReason);
           setTone(pResearch.btn, pauseReason ? 'warn' : 'info');
           setTitle(
             pResearch.btn,
@@ -373,6 +530,7 @@ export function createCityHud(app, hostEl = null) {
           const pts = Math.floor(rs?.points || 0);
           const rate = rs?.dailyRp || 0;
           setText(pResearch.lbl, `Age ${ageRoman} · Pick Research!`);
+          setResearchGauge(null, false);
           setTone(pResearch.btn, 'warn');
           setTitle(
             pResearch.btn,
@@ -382,6 +540,7 @@ export function createCityHud(app, hostEl = null) {
           const pts = Math.floor(rs?.points || 0);
           const rate = rs?.dailyRp || 0;
           setText(pResearch.lbl, `${ageLabel} · ${pts} RP (+${rate}/d)`);
+          setResearchGauge(null, false);
           setTone(pResearch.btn, pauseReason ? 'warn' : ((rs?.unlocked?.length || 0) > 0 ? 'good' : 'info'));
           setTitle(
             pResearch.btn,
@@ -398,6 +557,7 @@ export function createCityHud(app, hostEl = null) {
         if (active) {
           const pct = Math.min(100, Math.round(((rs.points || 0) / Math.max(1, active.cost)) * 100));
           setText(pResearch.lbl, pauseReason ? `R&D ${active.name} ${pct}% (Paused)` : `R&D ${active.name} ${pct}%${etaSuffix}`);
+          setResearchGauge(pct, !!pauseReason);
           setTone(pResearch.btn, pauseReason ? 'warn' : 'info');
           setTitle(
             pResearch.btn,
@@ -407,6 +567,7 @@ export function createCityHud(app, hostEl = null) {
           const pts = Math.floor(rs.points || 0);
           const rate = rs.dailyRp || 0;
           setText(pResearch.lbl, `Age ${ageRoman} · Pick Research!`);
+          setResearchGauge(null, false);
           setTone(pResearch.btn, 'warn');
           setTitle(
             pResearch.btn,
@@ -416,6 +577,7 @@ export function createCityHud(app, hostEl = null) {
           const pts = Math.floor(rs.points || 0);
           const rate = rs.dailyRp || 0;
           setText(pResearch.lbl, `R&D ${pts} RP (+${rate}/d)`);
+          setResearchGauge(null, false);
           setTone(pResearch.btn, pauseReason ? 'warn' : ((rs.unlocked?.length || 0) > 0 ? 'good' : 'info'));
           setTitle(
             pResearch.btn,
@@ -476,6 +638,52 @@ export function createCityHud(app, hostEl = null) {
         root.removeChild(pEvent.btn);
         eventMounted = false;
       }
+    }
+
+    // 7. 10,000-Year History & Singularity compact live badge strip (mounted only when active)
+    const h10 = g.state.history10k && g.state.history10k.enabled ? g.state.history10k : null;
+    const singularityOn = !!(g.state.settings && g.state.settings.singularityMode === true);
+    const historyActive = !!(h10 || singularityOn);
+    if (historyActive) {
+      if (!historyMounted) {
+        root.append(historyStrip);
+        historyMounted = true;
+      }
+      if (h10) {
+        const yearNum = Number.isFinite(h10.historicalYear) ? h10.historicalYear : -8000;
+        const era = historyEraForYear(yearNum);
+        const eraShort = (era && HISTORY_ERA_SHORT[era.id]) || (era && era.name) || 'Neolithic';
+        setText(historyYearLbl, `${formatHistoryYear(yearNum)} · ${eraShort}`);
+        setTone(historyYearPill, era && era.index >= 4 ? 'good' : 'info');
+        setTitle(
+          historyYearPill,
+          `${formatHistoryYear(yearNum)} — ${era ? era.name : eraShort}${era && era.desc ? `: ${era.desc}` : ''}`,
+        );
+        historyYearPill.style.display = '';
+
+        const foodPct = Math.round((Number.isFinite(h10.foodRatio) ? h10.foodRatio : 0) * 100);
+        const farms = Math.max(0, Math.round(Number(h10.farmTiles) || 0));
+        setText(historyFoodLbl, farms > 0 ? `Food ${foodPct}% · ${farms} farms` : `Food ${foodPct}%`);
+        setTone(historyFoodPill, foodPct >= 100 ? 'good' : foodPct >= 70 ? 'warn' : 'bad');
+        setTitle(
+          historyFoodPill,
+          `Agriculture: Food ${foodPct}% (${farms} farmland tile${farms === 1 ? '' : 's'}, ${h10.foodProducedPerMonth || 0}/${h10.foodDemandPerMonth || 0} food/mo).`,
+        );
+        historyFoodPill.style.display = '';
+      } else {
+        const yearNum = g.state.date && Number.isFinite(g.state.date.year) ? g.state.date.year : 2040;
+        const era = historyEraForYear(yearNum);
+        const eraShort = (era && HISTORY_ERA_SHORT[era.id]) || (era && era.name) || 'Singularity';
+        setText(historyYearLbl, `${formatHistoryYear(yearNum)} · ${eraShort}`);
+        setTone(historyYearPill, 'info');
+        historyYearPill.style.display = '';
+        historyFoodPill.style.display = 'none';
+      }
+      setTone(historyTechBtn, 'info');
+      setTone(singularityBtn, singularityOn ? 'good' : 'info');
+    } else if (historyMounted) {
+      root.removeChild(historyStrip);
+      historyMounted = false;
     }
   }
 

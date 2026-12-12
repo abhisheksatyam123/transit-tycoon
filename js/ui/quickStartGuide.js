@@ -262,7 +262,7 @@ export const QUICK_START_STEPS = Object.freeze([
 export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
   Object.freeze({
     id: 'rep_connect_customs',
-    svgId: 'build_track',
+    svgId: 'rep_customs',
     label: 'Connect East/West Border Customs',
     hint: 'Chief Planner order: lay 2-lane starter streets from Border Customs — your lifeline for imports and foreign exchange (starter streets build instantly).',
     action(app) {
@@ -293,7 +293,7 @@ export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
   }),
   Object.freeze({
     id: 'rep_starter_utilities',
-    svgId: 'build_civic',
+    svgId: 'rep_utilities',
     label: 'Build Starter Housing + Power + Water + Heating',
     hint: 'Chief Planner order: place Starter Housing, Power Plant, Water Pump, and Heating Plant before November frost hits.',
     action(app) {
@@ -306,7 +306,7 @@ export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
   }),
   Object.freeze({
     id: 'rep_deposits_trade',
-    svgId: 'first_income',
+    svgId: 'rep_deposits_trade',
     label: 'Open Deposits Lens & Set Up Customs Trade',
     hint: 'Chief Planner order: inspect Deposits Lens (Alt+5) to site Mines, Logging, or Farms and launch border export lines for hard currency.',
     action(app) {
@@ -342,7 +342,7 @@ export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
 export const NATION_QUICK_START_STEPS = Object.freeze([
   Object.freeze({
     id: 'nat_deposits',
-    svgId: 'first_income',
+    svgId: 'nat_deposits',
     label: 'Inspect Resource Deposits (Alt+5)',
     hint: 'Toggle the Deposits Lens (Alt+5) to locate timber, stone, clay, and ore seams before placing camps.',
     manual: true,
@@ -383,7 +383,7 @@ export const NATION_QUICK_START_STEPS = Object.freeze([
   }),
   Object.freeze({
     id: 'nat_research',
-    svgId: 'build_depot',
+    svgId: 'nat_research',
     label: 'Establish Research (Elder Circle)',
     hint: 'Build an Elder Circle or Research Facility to generate Research Points and unlock the Bronze & Iron Age.',
     action(app) {

@@ -13,6 +13,8 @@ import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transpo
 import { drawNetTile } from './net/drawTile.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { buildBands, drawChunkBands } from './paintBands.js';
+import { CHUNK, groundChunkSignature } from './chunkSignature.js';
+import { getChunkVersion } from '../simulation/map.js';
 import {
   onGroundStyleChange,
   resetGroundVertexCache,
@@ -41,7 +43,7 @@ export function drawChunk(ctx, canvas, x, y, w, h) {
   ctx.restore();
 }
 
-export const CHUNK = 16;
+export { CHUNK };
 /** Max chunk canvases alive at once (a scale-2 chunk is ~2048x1312 px, ~10 MB). */
 export const MAX_CHUNKS = 24;
 /** Soft pixel budget for cached chunk canvases (w*h*scale^2). MAX_CHUNKS stays the hard count;
@@ -62,14 +64,28 @@ const PLACEHOLDER_COLOUR = {
 };
 const PAD_TOP = HALF_H + 8 * HEIGHT_STEP;
 const PAD_BOTTOM = HALF_H + 10 * HEIGHT_STEP;
-const TERRAIN_CODE = { grass: 1, forest: 2, desert: 3, rock: 4, snow: 5, water: 6 };
+
+/**
+ * Combined write-side chunk version for chunk (cx, cy) and its 8 neighbours (covers the 2-tile halo).
+ * Returns -1 when `map._chunkVersions` is absent so callers fall back to periodic signature polling.
+ */
+function groundChunkVersion(map, cx, cy) {
+  if (!map || !(map._chunkVersions instanceof Uint32Array)) return -1;
+  let v = 1;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      v = (Math.imul(v, 31) + getChunkVersion(map, cx + dx, cy + dy)) | 0;
+    }
+  }
+  return v;
+}
 
 /**
  * Chunk raster scale for a device pixel scale (zoom * dpr).
  * @param {number} z
  */
 function chunkScaleFor(z) {
-  return z <= 0.55 ? 0.5 : z <= 1.1 ? 1 : 2;
+  return z <= 0.55 ? 0.5 : z <= 1.45 ? 1 : 2;
 }
 
 /**
@@ -101,13 +117,6 @@ export function chunkIntersects(cx, cy, map, view) {
   if (!view) return true;
   const r = chunkWorldRect(cx, cy, map);
   return !(r.wx > view.x1 || r.wx + r.ww < view.x0 || r.wy > view.y1 || r.wy + r.wh < view.y0);
-}
-
-/** Cheap deterministic string hash for the few string tile fields in the signature. */
-function strHash(s) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
-  return h;
 }
 
 export class GroundCache {
@@ -204,7 +213,10 @@ export class GroundCache {
 
   releaseAll() {
     for (let i = 0; i < this.chunks.length; i++) this.release(i);
-    for (const j of this.jobs.values()) j.canvas.width = 0;
+    for (const j of this.jobs.values()) {
+      j.canvas.width = 0;
+      if (j.placeholderCanvas) { j.placeholderCanvas.width = 0; j.placeholderCanvas.height = 0; }
+    }
     this.jobs = new Map();
   }
 
@@ -267,56 +279,15 @@ export class GroundCache {
    * @returns {number}
    */
   signature(cx, cy) {
-    const m = this.map;
-    let h = 17;
-    const W = m.width, H = m.height;
-    const cx0 = cx * CHUNK, cy0 = cy * CHUNK;
-    const x1 = Math.min(W, (cx + 1) * CHUNK), y1 = Math.min(H, (cy + 1) * CHUNK);
-    // chunk tile rect plus a 1-tile halo on every side (clamped): staircase/shore/cliff drawing reads all four
-    // neighbours (transport.js isStaircaseCorner reads x+1/y+1), so east/south must be hashed too
-    const hx0 = Math.max(0, cx0 - 2), hy0 = Math.max(0, cy0 - 2);
-    const hx1 = Math.min(W - 1, x1 + 1), hy1 = Math.min(H - 1, y1 + 1); // 2-tile halo for 2-tile land-distance water tint & neighbour edges
-    for (let y = hy0; y <= hy1; y++) {
-      for (let x = hx0; x <= hx1; x++) {
-        const t = m.tiles[y * W + x];
-        const b = t.building;
-        const lm = b && b.type === 'landmark' ? 7 + (b.dx | 0) * 3 + (b.dy | 0) * 5 + (b.id ? b.id.length : 0) * 11 : 0;
-        const bc = b ? (b.type === 'station' ? (b.kind === 'rail' ? 3 : 4) + (b.axis === 'y' ? 8 : 0) : b.type === 'depot' ? 5 : 1) : 0;
-        const bar = this.barred && this.barred.has(y * W + x) ? 1 : 0; // level crossing barriers (levelCrossing.js)
-        h = (Math.imul(h, 31) + bar * 33554393 + (TERRAIN_CODE[t.terrain] | 0) * 7 + t.height * 131 + t.rail * 1031 + t.road * 16411 + bc * 262147 + (t.avenue | 0) * 1048583 + lm + (t.tunnel | 0) * 2097143 + (t.gradeSep | 0) * 4194301 + (t.tunnelPortal | 0) * 8388593 + (t.trk | 0) * 16777259 + (t.bridgeDeck !== undefined ? t.bridgeDeck + 1 : 0) * 16777213) | 0;
-        // fields the cached chunk draws that the legacy hash omitted (renderer-private signature)
-        if (t.tram) h = (Math.imul(h, 31) + 1) | 0;
-        if (t.river) h = (Math.imul(h, 31) + 2) | 0;
-        if (t.canal) h = (Math.imul(h, 31) + 3) | 0;
-        if (t.waterH !== undefined && t.waterH !== null) h = (Math.imul(h, 31) + ((t.waterH | 0) + 1) * 193) | 0;
-        if (t.lock) h = (Math.imul(h, 31) + (typeof t.lock === 'number' ? t.lock : 4)) | 0;
-        if (t.overBridge) h = (Math.imul(h, 31) + strHash(String(t.overBridge))) | 0;
-        if (t.overBits) h = (Math.imul(h, 31) + (t.overBits | 0)) | 0;
-        if (t.bridgeRamp) {
-          const r = t.bridgeRamp;
-          const c = r.corner ? ((r.corner.entry | 0) + 1) * 31 + ((r.corner.exit | 0) + 1) * 97 : 0;
-          h = (Math.imul(h, 31) + ((r.dir | 0) * 17 + (r.fromH | 0) * 7 + (r.toH | 0) + c)) | 0;
-        }
-        if (t.playerTunnel) h = (Math.imul(h, 31) + 5) | 0;
-        if (b && b.type === 'station') {
-          if (b.kind) h = (Math.imul(h, 31) + strHash(String(b.kind))) | 0;
-          if (b.part) h = (Math.imul(h, 31) + strHash(String(b.part))) | 0;
-          if (b.metro) h = (Math.imul(h, 31) + strHash(typeof b.metro === 'string' ? b.metro : String(b.metro.color || ''))) | 0;
-        }
-      }
-    }
-    // corner heights of the chunk (incl. the shared south/east border) capture neighbour influence;
-    // clamp to the vertex grid (the old +1 ran off the grid on the last chunk row -> NaN -> constant 0)
-    const hd = this.heights.data, cw = this.heights.cw;
-    const hxMax = Math.min(W, x1 + 1), hyMax = Math.min(H, y1 + 1);
-    for (let yy = cy0; yy <= hyMax; yy++) {
-      for (let xx = cx0; xx <= hxMax; xx++) h = (Math.imul(h, 31) + Math.round(hd[yy * cw + xx] * 64)) | 0;
-    }
-    const wbTier = Math.round(this.activeWinterBlend() * 100);
-    h = (Math.imul(h, 31) + wbTier * 65537) | 0;
-    const sHash = strHash(String(this.activeSeason() || 'summer'));
-    h = (Math.imul(h, 31) + sHash * 131071) | 0;
-    return h;
+    return groundChunkSignature(
+      this.map,
+      this.heights,
+      cx,
+      cy,
+      this.activeWinterBlend(),
+      this.activeSeason(),
+      this.barred || null,
+    );
   }
 
   /**
@@ -367,7 +338,8 @@ export class GroundCache {
       }
     }
     resetGroundVertexCache(); // vector ground vertex light cache is per chunk (see svg/groundSvg.js)
-    return { idx: cy * this.cols + cx, cx, cy, sig, scale, wx, wy, ww, wh, canvas, ctx, order, roads, k: 0, r: 0, stale: false, used: this.frame };
+    const cver = groundChunkVersion(m, cx, cy);
+    return { idx: cy * this.cols + cx, cx, cy, sig, cver, scale, wx, wy, ww, wh, canvas, ctx, order, roads, k: 0, r: 0, stale: false, used: this.frame };
   }
 
   /**
@@ -404,13 +376,15 @@ export class GroundCache {
   }
 
   /** Swap a finished job in as the chunk's canvas (the old canvas is released). */
-  finishJob(job) {
+  finishJob(job, skipBands = false) {
     const old = this.chunks[job.idx];
     if (old && old.canvas) { old.canvas.width = 0; old.canvas.height = 0; }
+    if (job.placeholderCanvas) { job.placeholderCanvas.width = 0; job.placeholderCanvas.height = 0; job.placeholderCanvas = null; }
     this.jobs.delete(job.idx);
     const t0 = performance.now();
-    const paint = buildBands(job.canvas, job.ww, job.wh); // exact-paint bands (paintBands.js)
-    this.chunks[job.idx] = { canvas: job.canvas, wx: job.wx, wy: job.wy, ww: job.ww, wh: job.wh, sig: job.stale ? -1 : job.sig, scale: job.scale, used: this.frame, paint };
+    // WebGPU draws a single textured quad and never uses 2D paint bands; skipping buildBands avoids a 10 MB getImageData readback.
+    const paint = skipBands ? null : buildBands(job.canvas, job.ww, job.wh);
+    this.chunks[job.idx] = { canvas: job.canvas, wx: job.wx, wy: job.wy, ww: job.ww, wh: job.wh, sig: job.stale ? -1 : job.sig, cver: job.cver, scale: job.scale, used: this.frame, paint };
     if (this.perf) { this.perf.built++; this.perf.ms += performance.now() - t0; }
     return this.chunks[job.idx];
   }
@@ -442,6 +416,34 @@ export class GroundCache {
     for (const col in paths) { ctx.fillStyle = col; ctx.fill(paths[col]); }
   }
 
+  /**
+   * Build a lightweight 0.25x-scale offscreen terrain placeholder canvas for a pending chunk
+   * so WebGPU (`onDrawChunk` with `ctx = null`) never displays black diamond holes while chunks build.
+   */
+  _ensureJobPlaceholder(job) {
+    if (job.placeholderRec) return job.placeholderRec;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof Path2D !== 'function') return null;
+    const pScale = 0.25;
+    const pc = document.createElement('canvas');
+    pc.width = Math.max(1, Math.ceil(job.ww * pScale));
+    pc.height = Math.max(1, Math.ceil(job.wh * pScale));
+    const pctx = /** @type {CanvasRenderingContext2D | null} */ (pc.getContext('2d'));
+    if (!pctx) return null;
+    pctx.setTransform(pScale, 0, 0, pScale, -job.wx * pScale, -job.wy * pScale);
+    this.placeholder(pctx, job.cx, job.cy);
+    job.placeholderCanvas = pc;
+    job.placeholderRec = {
+      canvas: pc,
+      wx: job.wx,
+      wy: job.wy,
+      ww: job.ww,
+      wh: job.wh,
+      sig: -2,
+      scale: pScale,
+    };
+    return job.placeholderRec;
+  }
+
   /** Sum of cached chunk canvas pixels (w*h*scale^2), the byte-budget metric. */
   livePixels() {
     let px = 0;
@@ -454,7 +456,13 @@ export class GroundCache {
    * canvas pixel budget. MAX_CHUNKS remains the hard count cap; MAX_CHUNK_PIXELS is the soft memory cap.
    */
   trim() {
-    for (const [idx, j] of this.jobs) if (j.used < this.frame) { j.canvas.width = 0; this.jobs.delete(idx); }
+    for (const [idx, j] of this.jobs) {
+      if (j.used < this.frame) {
+        j.canvas.width = 0;
+        if (j.placeholderCanvas) { j.placeholderCanvas.width = 0; j.placeholderCanvas.height = 0; j.placeholderCanvas = null; }
+        this.jobs.delete(idx);
+      }
+    }
     let live = this.liveCount();
     let px = this.livePixels();
     while (live > MAX_CHUNKS || px > MAX_CHUNK_PIXELS) {
@@ -481,7 +489,7 @@ export class GroundCache {
    * @param {{x0:number,y0:number,x1:number,y1:number}|null} [view] world viewport rect; chunks fully
    *   outside it are skipped (never built/drawn). null = draw every chunk in the tile range (export).
    */
-  draw(ctx, range, pixelScale, checkSig, buildBudget = 6, view = null) {
+  draw(ctx, range, pixelScale, checkSig, buildBudget = 6, view = null, onDrawChunk = null, budgetOverrideMs = 0) {
     const scale = chunkScaleFor(pixelScale);
     const acc = this.perf = { n: 0, px: 0, op: 0, built: 0, ms: 0 }; // per-frame telemetry (read by renderer)
     setBarredTiles(this.barred || null);
@@ -492,7 +500,8 @@ export class GroundCache {
     const cy0 = Math.floor(range.y0 / CHUNK), cy1 = Math.floor(range.y1 / CHUNK);
     this.pending = 0; // chunks drawn as placeholders this call (whole-map export waits for 0)
     const t0 = performance.now();
-    const budgetMs = this.missingLast > 0 ? BUILD_BUDGET_MISSING_MS : BUILD_BUDGET_MS;
+    const budgetMs = budgetOverrideMs > 0 ? budgetOverrideMs : (this.missingLast > 0 ? BUILD_BUDGET_MISSING_MS : BUILD_BUDGET_MS);
+    const skipBands = !!onDrawChunk && !ctx;
     let worked = false;
     let jobSpent = 0; // ms of chunk-job work this frame
     for (let s = cx0 + cy0; s <= cx1 + cy1; s++) {
@@ -504,13 +513,17 @@ export class GroundCache {
         let use = rec;
         let job = this.jobs.get(idx);
         if (job && job.scale !== scale) { job.canvas.width = 0; this.jobs.delete(idx); job = null; }
-        if (!job && (!rec || rec.scale !== scale || rec.sig === -1 || checkSig)) {
+        const cver = groundChunkVersion(this.map, cx, cy);
+        const verChanged = cver !== -1 && (!rec || rec.cver !== cver);
+        const needSig = !rec || rec.scale !== scale || rec.sig === -1 || verChanged || (cver === -1 && checkSig);
+        if (!job && needSig) {
           const sig = this.signature(cx, cy);
           if (!rec || rec.scale !== scale || rec.sig !== sig) {
             job = this.startJob(cx, cy, sig);
             this.jobs.set(idx, job);
           } else if (rec.scale === scale) {
             rec.sig = sig;
+            rec.cver = cver;
           }
         }
         if (job) {
@@ -522,16 +535,25 @@ export class GroundCache {
           if (!worked || jobSpent < budgetMs) {
             worked = true;
             const js = performance.now();
-            if (this.stepJob(job, js + Math.max(0, budgetMs - jobSpent))) use = this.finishJob(job);
+            if (this.stepJob(job, js + Math.max(0, budgetMs - jobSpent))) use = this.finishJob(job, skipBands);
             jobSpent += performance.now() - js;
           }
           if (use === rec) {
-            if (!rec) { this.placeholder(ctx, cx, cy); this.pending++; use = null; } // stale chunk is drawn meanwhile
+            if (!rec) {
+              if (ctx) this.placeholder(ctx, cx, cy);
+              else if (onDrawChunk) {
+                const ph = this._ensureJobPlaceholder(job);
+                if (ph) onDrawChunk(idx, ph);
+              }
+              this.pending++;
+              use = null;
+            } // stale chunk is drawn meanwhile
           }
         }
         if (use) {
           use.used = frame;
-          drawChunkBands(ctx, use, view, pixelScale, acc);
+          if (onDrawChunk) onDrawChunk(idx, use);
+          else drawChunkBands(ctx, use, view, pixelScale, acc);
         }
       }
     }

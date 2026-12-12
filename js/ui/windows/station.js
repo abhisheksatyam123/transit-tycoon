@@ -14,6 +14,7 @@ import { viaBreakdown } from '../../simulation/cargodist.js';
 import { stationCargoRatingDetail } from '../../simulation/loco/station.js';
 import { platformWarning, stationMaxPlatform } from '../../simulation/platformLength.js';
 import { isLocalOwner } from '../localCompany.js';
+import { stackedBarSvg, svgNode, CHART_PALETTE, escSvg } from '../svgCharts.js';
 
 /**
  * Rating breakdown tooltip (UI-only): the components of the daily rating target for one cargo.
@@ -111,6 +112,82 @@ export function stationPlatformSummary(state, st, servingVehicles = []) {
 }
 
 /**
+ * Render a crisp schematic SVG platform occupancy strip:
+ * occupied vs. free platform bays, platform length ticks, and an amber overhang marker
+ * when any serving train exceeds `maxLength`.
+ * @param {{ occupied?: number, total?: number, maxLength?: number, overhang?: boolean|number }} [opts]
+ * @returns {string}
+ */
+export function buildPlatformStripSvg({ occupied = 0, total = 0, maxLength = 0, overhang = false } = {}) {
+  const tot = Math.max(0, Math.floor(Number(total) || 0));
+  const occ = Math.max(0, Math.min(tot, Math.floor(Number(occupied) || 0)));
+  const len = Math.max(0, Math.floor(Number(maxLength) || 0));
+  const hasOverhang = Boolean(overhang);
+
+  if (tot === 0) {
+    return `<svg class="ui-svg-platforms" viewBox="0 0 72 16" width="72" height="16" role="img" aria-label="No rail platforms" xmlns="http://www.w3.org/2000/svg">`
+      + `<rect x="0.5" y="0.5" width="71" height="15" rx="3" fill="${CHART_PALETTE.track}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+      + `<line x1="6" y1="8" x2="66" y2="8" stroke="${CHART_PALETTE.border}" stroke-width="1.2" stroke-dasharray="3 2"/>`
+      + `</svg>`;
+  }
+
+  const shown = Math.min(tot, 8);
+  const extra = tot - shown;
+  const bayW = 20;
+  const gap = 3;
+  const padX = 3;
+  const h = 18;
+  const extraW = extra > 0 ? 18 : 0;
+  const overhangW = hasOverhang ? 15 : 0;
+  const w = padX * 2 + shown * bayW + Math.max(0, shown - 1) * gap + extraW + overhangW;
+
+  const ticks = Math.min(Math.max(1, len), 6);
+  let body = '';
+
+  for (let i = 0; i < shown; i++) {
+    const isOcc = i < occ;
+    const x = padX + i * (bayW + gap);
+    const strokeCol = isOcc ? (hasOverhang ? CHART_PALETTE.warn : CHART_PALETTE.good) : CHART_PALETTE.border;
+    const fillCol = isOcc ? (hasOverhang ? CHART_PALETTE.warn : CHART_PALETTE.good) : CHART_PALETTE.track;
+    body += `<rect x="${x}" y="2" width="${bayW}" height="${h - 4}" rx="2.5" fill="${fillCol}" fill-opacity="${isOcc ? '0.22' : '1'}" stroke="${strokeCol}" stroke-width="1"/>`;
+
+    // Platform length sleeper ticks
+    const tickSpan = bayW - 6;
+    for (let t = 0; t < ticks; t++) {
+      const tx = ticks === 1 ? x + bayW / 2 : x + 3 + (t / (ticks - 1)) * tickSpan;
+      body += `<line x1="${tx.toFixed(1)}" y1="4.5" x2="${tx.toFixed(1)}" y2="${h - 4.5}" stroke="${isOcc ? strokeCol : CHART_PALETTE.muted}" stroke-width="0.8" opacity="${isOcc ? '0.55' : '0.45'}"/>`;
+    }
+
+    // Occupied train bar inside bay
+    if (isOcc) {
+      const trainCol = hasOverhang ? CHART_PALETTE.warn : CHART_PALETTE.good;
+      body += `<rect x="${x + 2.5}" y="6" width="${bayW - 5}" height="${h - 12}" rx="1.5" fill="${trainCol}"/>`;
+    }
+  }
+
+  let cursorX = padX + shown * bayW + Math.max(0, shown - 1) * gap;
+  if (extra > 0) {
+    body += `<text x="${cursorX + 4}" y="12.5" font-size="9" font-weight="700" fill="${CHART_PALETTE.muted}">+${extra}</text>`;
+    cursorX += extraW;
+  }
+
+  if (hasOverhang) {
+    const ox = cursorX + 3;
+    body += `<g data-role="overhang-marker">`
+      + `<polygon points="${ox + 5.5},2.5 ${ox + 11},14.5 ${ox},14.5" fill="${CHART_PALETTE.warn}" stroke="${CHART_PALETTE.bg}" stroke-width="0.8"/>`
+      + `<line x1="${ox + 5.5}" y1="6.5" x2="${ox + 5.5}" y2="10.5" stroke="${CHART_PALETTE.bg}" stroke-width="1.3" stroke-linecap="round"/>`
+      + `<circle cx="${ox + 5.5}" cy="12.6" r="0.85" fill="${CHART_PALETTE.bg}"/>`
+      + `<title>${escSvg(`Train exceeds max platform length (${len}t)`)}</title>`
+      + `</g>`;
+  }
+
+  const aria = `Platforms ${occ}/${tot}, max length ${len}${hasOverhang ? ', overhang warning' : ''}`;
+  return `<svg class="ui-svg-platforms" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(aria)}" xmlns="http://www.w3.org/2000/svg">`
+    + body
+    + `</svg>`;
+}
+
+/**
  * Summarize waiting cargo transfer share and capacity pressure against MAX_WAITING (pure, read-only).
  * @param {any[]|number|undefined} packets
  * @returns {{total:number, transfer:number, transferPct:number, capPct:number, nearCap:boolean}}
@@ -174,7 +251,9 @@ export function openStation(app, id) {
     build(body, win) {
       const kinds = el('div.muted');
       const catchLine = el('div.muted');
-      const platformLine = el('div.muted.small');
+      const platformText = el('span');
+      const platformStrip = el('span.ui-diagram-box', { dataset: { role: 'platform-strip' } });
+      const platformLine = el('div.muted.small.ui-platform-strip', null, platformText, platformStrip);
       platformLine.hidden = true;
       const cargoList = el('div.list');
       const noSource = el('div.muted.small', { text: 'No cargo produced here yet — place the stop near an industry or houses', style: { fontStyle: 'italic' } });
@@ -248,7 +327,17 @@ export function openStation(app, id) {
           const overhangText = plat.overhangCount > 0
             ? ` · Overhang (${plat.overhangCount})`
             : '';
-          setText(platformLine, `Platforms: ${plat.occupiedPlatforms}/${plat.totalPlatforms} · max ${plat.maxLength}t${overhangText}`);
+          setText(platformText, `Platforms: ${plat.occupiedPlatforms}/${plat.totalPlatforms} · max ${plat.maxLength}t${overhangText}`);
+          const stripSvg = buildPlatformStripSvg({
+            occupied: plat.occupiedPlatforms,
+            total: plat.totalPlatforms,
+            maxLength: plat.maxLength,
+            overhang: plat.overhangCount > 0,
+          });
+          if (platformStrip._svg !== stripSvg) {
+            platformStrip._svg = stripSvg;
+            platformStrip.innerHTML = stripSvg;
+          }
           platformLine.style.color = plat.overhangCount > 0 ? '#f59e0b' : '';
           platformLine.title = plat.overhangCount > 0
             ? plat.overhangVehicles.map((o) => `${o.name}: ${o.warning}`).join('\n')
@@ -264,7 +353,16 @@ export function openStation(app, id) {
           r: st.rating ? st.rating[c] : undefined,
         }));
         listOrEmpty(cargoList, rows, (r) => r.c,
-          (r) => el('div.cargo-row', null, cargoChip(r.c), el('span.mono.num'), bar(0), el('span.mono.pct'), el('span.muted.small.pressure')),
+          (r) => el('div.cargo-row', null,
+            cargoChip(r.c),
+            el('span.mono.num'),
+            bar(0),
+            el('span.mono.pct'),
+            el('span.muted.small.pressure.ui-gauge-row', null,
+              el('span.pressure-bar.ui-diagram-box', { dataset: { role: 'cargo-pressure-bar' } }),
+              el('span.pressure-text'),
+            ),
+          ),
           (row, r) => {
             const [, n, b, p, pr] = /** @type {any} */ (row.children);
             const pressure = cargoPressureSummary(r.packets);
@@ -273,14 +371,44 @@ export function openStation(app, id) {
             setBar(b, rating / 100, ratingColor(rating));
             setText(p, typeof r.r === 'number' ? Math.round(rating) + '%' : '—');
             if (pr) {
+              const barBox = pr.children[0];
+              const prTxt = pr.children[1];
               if (pressure.total > 0) {
                 const parts = [`${pressure.capPct}% cap`];
                 if (pressure.transfer > 0) parts.push(`${pressure.transferPct}% xfer`);
-                setText(pr, parts.join(' · '));
+                if (prTxt) setText(prTxt, parts.join(' · '));
+                else setText(pr, parts.join(' · '));
+                if (barBox) {
+                  const localAmt = Math.max(0, pressure.total - pressure.transfer);
+                  const xferAmt = Math.max(0, pressure.transfer);
+                  const localCol = pressure.capPct >= 95
+                    ? CHART_PALETTE.bad
+                    : (pressure.nearCap ? CHART_PALETTE.warn : CHART_PALETTE.info);
+                  const xferCol = pressure.nearCap ? CHART_PALETTE.bad : CHART_PALETTE.purple;
+                  const pSvg = stackedBarSvg({
+                    segments: [
+                      { label: 'Local', value: localAmt, color: localCol },
+                      { label: 'Transfer', value: xferAmt, color: xferCol },
+                    ],
+                    total: MAX_WAITING,
+                    width: 84,
+                    height: 8,
+                    ariaLabel: `Waiting cargo ${pressure.capPct}% of capacity`,
+                  });
+                  if (barBox._svg !== pSvg) {
+                    barBox._svg = pSvg;
+                    barBox.innerHTML = pSvg;
+                  }
+                }
                 pr.classList.toggle('is-warn', Boolean(pressure.nearCap));
                 pr.style.color = '';
               } else {
-                setText(pr, '');
+                if (prTxt) setText(prTxt, '');
+                else setText(pr, '');
+                if (barBox) {
+                  barBox._svg = '';
+                  barBox.innerHTML = '';
+                }
                 pr.classList.remove('is-warn');
                 pr.style.color = '';
               }
@@ -296,11 +424,36 @@ export function openStation(app, id) {
         cdVia.textContent = '';
         const cdOn = app.game.state.settings && app.game.state.settings.cargodist && app.game.state.settings.cargodist !== 'off';
         if (cdOn) {
+          const hopColors = [
+            CHART_PALETTE.info,
+            CHART_PALETTE.teal,
+            CHART_PALETTE.accent,
+            CHART_PALETTE.purple,
+            CHART_PALETTE.good,
+            CHART_PALETTE.warn,
+          ];
           for (const c of ['PASS', 'MAIL']) {
-            const rows = viaBreakdown(app.game.state, st, c);
-            if (!rows.length) continue;
+            const viaRows = viaBreakdown(app.game.state, st, c);
+            if (!viaRows.length) continue;
             cdVia.append(el('div.muted.small', { text: cargoName(c) + ' by next hop:' }));
-            for (const r of rows) {
+            const segments = viaRows.map((r, idx) => {
+              const name = r.via == null ? 'any vehicle' : (app.findStation(r.via) ? app.findStation(r.via).name : 'station ' + r.via);
+              return { label: name, value: Number(r.amount) || 0, color: hopColors[idx % hopColors.length] };
+            });
+            const hopBar = svgNode(
+              stackedBarSvg({
+                segments,
+                width: 220,
+                height: 9,
+                ariaLabel: `${cargoName(c)} next-hop distribution`,
+              }),
+              'ui-diagram-box',
+              'div',
+            );
+            hopBar.dataset.role = 'cargodist-hop-bar';
+            hopBar.style.margin = '2px 0 4px';
+            cdVia.append(hopBar);
+            for (const r of viaRows) {
               const name = r.via == null ? 'any vehicle' : (app.findStation(r.via) ? app.findStation(r.via).name : 'station ' + r.via);
               cdVia.append(el('div.small.mono', { text: `  via ${name}: ${num(r.amount)}` }));
             }

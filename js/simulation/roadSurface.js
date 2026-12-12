@@ -8,13 +8,14 @@ import { isNationMode } from './nationProgress.js';
 import { researchUnlocked } from './unlocks.js';
 
 export const ROAD_SURFACES = Object.freeze([
-  Object.freeze({ id: 'dirt', name: 'Dirt track', speedCapKmh: 25, costMult: 0.4 }),
-  Object.freeze({ id: 'cobble', name: 'Cobbled road', speedCapKmh: 45, costMult: 0.8 }),
-  Object.freeze({ id: 'asphalt', name: 'Asphalt road', speedCapKmh: null, costMult: 1 }),
+  Object.freeze({ id: 'dirt', name: 'Raw dirt road', speedCapKmh: 25, costMult: 0.4, buildDays: 2, materials: Object.freeze({}) }),
+  Object.freeze({ id: 'gravel', name: 'Gravel road', speedCapKmh: 50, costMult: 0.65, buildDays: 5, materials: Object.freeze({ STON: 2 }) }),
+  Object.freeze({ id: 'cobble', name: 'Cobbled road', speedCapKmh: 45, costMult: 0.8, buildDays: 6, materials: Object.freeze({ STON: 3 }) }),
+  Object.freeze({ id: 'asphalt', name: 'Asphalt road', speedCapKmh: null, costMult: 1, buildDays: 10, materials: Object.freeze({ STON: 2, OIL: 1 }) }),
 ]);
 
 const BY_ID = new Map(ROAD_SURFACES.map((s) => [s.id, s]));
-const RANK = Object.freeze({ dirt: 0, cobble: 1, asphalt: 2 });
+const RANK = Object.freeze({ dirt: 0, gravel: 1, cobble: 1, asphalt: 2 });
 
 /** Surface spec by id, or undefined when unknown. */
 export function roadSurface(id) {

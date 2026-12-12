@@ -78,7 +78,7 @@ function runKernelLocally(task, payload, pool) {
  */
 export class SimWorkerPool {
   /**
-   * @param {{workerCount?:number,workerFactory?:Function|null,workerUrl?:string|URL|null}} [opts]
+   * @param {{workerCount?:number,workerFactory?:Function|null,workerUrl?:string|URL|null,adaptiveThreshold?:boolean,lazy?:boolean}} [opts]
    */
   constructor(opts = {}) {
     const requested = typeof opts.workerCount === 'number' && Number.isFinite(opts.workerCount)
@@ -88,6 +88,9 @@ export class SimWorkerPool {
     this.workerCount = clamp(requested, 1, 8);
     this._workerFactory = typeof opts.workerFactory === 'function' ? opts.workerFactory : null;
     this._adaptiveThreshold = opts.adaptiveThreshold !== undefined ? !!opts.adaptiveThreshold : this._workerFactory === null;
+    this._lazy = Boolean(opts.lazy);
+    this._workersSpawned = false;
+    this._spawnFailed = false;
     this._workerUrl = opts.workerUrl || new URL('./simWorker.js', import.meta.url);
     this._nextTaskId = 1;
     this._totalTasks = 0;
@@ -107,23 +110,40 @@ export class SimWorkerPool {
   }
 
   /**
-   * Return true when the pool is not terminated and is running in worker mode.
+   * Number of currently spawned live Web Workers.
+   * @returns {number}
+   */
+  get workersActive() {
+    let count = 0;
+    for (let i = 0; i < this._slots.length; i++) {
+      if (this._slots[i].worker) count += 1;
+    }
+    return count;
+  }
+
+  _canSpawnWorkers() {
+    return this._workerFactory !== null || typeof globalThis.Worker === 'function';
+  }
+
+  /**
+   * Return true when the pool is not terminated and can offload work to Web Workers
+   * (either workers are already spawned, or lazy spawning is enabled and available).
    * @returns {boolean}
    */
   isReady() {
-    return !this._terminated && this.mode === 'workers';
+    if (this._terminated) return false;
+    if (this.mode === 'workers') return true;
+    return this._lazy && this.mode === 'idle' && !this._spawnFailed && this._canSpawnWorkers();
   }
 
   _initSlots(count) {
     this._coldPending = true; // first batch after (re)spawn includes loading the worker scripts
-    const canSpawnWorkers =
-      this._workerFactory !== null || typeof globalThis.Worker === 'function';
-
-    this.mode = canSpawnWorkers ? 'workers' : 'fallback';
+    this._workersSpawned = false;
+    this._spawnFailed = false;
     this._slots = [];
 
     for (let i = 0; i < count; i++) {
-      const slot = {
+      this._slots.push({
         id: i,
         worker: null,
         inFlight: 0,
@@ -133,42 +153,62 @@ export class SimWorkerPool {
         cachedGraphSig: null,
         recentSamples: [],
         pending: new Map(),
-      };
-
-      if (this.mode === 'workers') {
-        try {
-          const worker = this._workerFactory
-            ? this._workerFactory(this._workerUrl, i)
-            : new globalThis.Worker(this._workerUrl, { type: 'module' });
-          this._bindWorker(slot, worker);
-          slot.worker = worker;
-        } catch (err) {
-          // If default browser Worker construction fails, gracefully drop to fallback mode
-          if (!this._workerFactory) {
-            this._teardownSlots(new Error('Falling back from Worker mode'));
-            this.mode = 'fallback';
-            this._slots = [];
-            for (let j = 0; j < count; j++) {
-              this._slots.push({
-                id: j,
-                worker: null,
-                inFlight: 0,
-                completed: 0,
-                totalMs: 0,
-                lastError: null,
-                cachedGraphSig: null,
-                recentSamples: [],
-                pending: new Map(),
-              });
-            }
-            return;
-          }
-          throw err;
-        }
-      }
-
-      this._slots.push(slot);
+      });
     }
+
+    if (!this._canSpawnWorkers()) {
+      this.mode = 'fallback';
+      return;
+    }
+
+    if (this._lazy) {
+      this.mode = 'idle';
+      return;
+    }
+
+    this._spawnSlotWorkers();
+  }
+
+  _spawnSlotWorkers() {
+    if (this._terminated || this._slots.length === 0) return false;
+    if (this._workersSpawned && this.mode === 'workers') return true;
+    if (this._spawnFailed || !this._canSpawnWorkers()) {
+      this.mode = 'fallback';
+      return false;
+    }
+
+    this.mode = 'workers';
+    for (let i = 0; i < this._slots.length; i++) {
+      const slot = this._slots[i];
+      if (slot.worker) continue;
+      try {
+        const worker = this._workerFactory
+          ? this._workerFactory(this._workerUrl, slot.id)
+          : new globalThis.Worker(this._workerUrl, { type: 'module' });
+        this._bindWorker(slot, worker);
+        slot.worker = worker;
+      } catch (err) {
+        // If default browser Worker construction fails, gracefully drop to fallback mode
+        if (!this._workerFactory) {
+          this._teardownSlots(new Error('Falling back from Worker mode'));
+          this.mode = 'fallback';
+          this._workersSpawned = false;
+          this._spawnFailed = true;
+          return false;
+        }
+        this._teardownSlots(new Error('Worker factory failed'));
+        this._workersSpawned = false;
+        throw err;
+      }
+    }
+
+    this._workersSpawned = true;
+    return true;
+  }
+
+  _ensureWorkersSpawned() {
+    if (this._workersSpawned && this.mode === 'workers') return true;
+    return this._spawnSlotWorkers();
   }
 
   _recordSlotCompletion(slot, elapsedMs) {
@@ -233,6 +273,8 @@ export class SimWorkerPool {
           s.cachedGraphSig = null;
         }
         this.mode = 'fallback';
+        this._workersSpawned = false;
+        this._spawnFailed = true;
         for (const entry of replay) {
           Promise.resolve().then(() => {
             const t0 = nowMs();
@@ -316,6 +358,10 @@ export class SimWorkerPool {
   dispatch(task, payload, transfer = [], opts = {}) {
     if (this._terminated || this._slots.length === 0) {
       return Promise.reject(new Error('SimWorkerPool is terminated'));
+    }
+
+    if (this._lazy && !this._workersSpawned && this.mode === 'idle') {
+      this._ensureWorkersSpawned();
     }
 
     const slot = opts.slot || this._pickLeastBusySlot();
@@ -415,7 +461,7 @@ export class SimWorkerPool {
         : { offload: true, effectiveWorkers: this.workerCount, reason: 'explicit_factory' })
       : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
 
-    if (!decision.offload) {
+    if (!decision.offload || (this._lazy && !this._workersSpawned && !this._ensureWorkersSpawned())) {
       const result = computeEnvironmentBand({ packed, y0: 0, y1: H - 1 });
       const merged = mergeEnvironmentBands(W, H, [result]);
       const computeMs = nowMs() - t0;
@@ -482,7 +528,7 @@ export class SimWorkerPool {
         : { offload: true, effectiveWorkers: this.workerCount, reason: 'explicit_factory' })
       : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
 
-    if (!decision.offload) {
+    if (!decision.offload || (this._lazy && !this._workersSpawned && !this._ensureWorkersSpawned())) {
       const out = solveRouteBatch({ graph, requests });
       const results = out && Array.isArray(out.results) ? out.results : [];
       const computeMs = nowMs() - t0;
@@ -542,12 +588,31 @@ export class SimWorkerPool {
    */
   async evaluateTownsParallel(state, envMap = null) {
     if (!state || !Array.isArray(state.towns) || state.towns.length === 0) return [];
+    if (this._terminated || this._slots.length === 0) {
+      return Promise.reject(new Error('SimWorkerPool is terminated'));
+    }
 
     const resolvedEnv = envMap || (await this.computeEnvironmentParallel(state));
     const t0 = nowMs();
     const stateSnapshot = extractCompactMap(state);
     const towns = stateSnapshot.towns;
-    const chunkCount = Math.min(this.workerCount, towns.length);
+
+    const decision = this.isReady()
+      ? (this._adaptiveThreshold
+        ? shouldOffloadBatch('town_env_batch', towns.length, this.workerCount)
+        : { offload: true, effectiveWorkers: this.workerCount, reason: 'explicit_factory' })
+      : { offload: false, effectiveWorkers: 0, reason: 'fallback_mode' };
+
+    if (!decision.offload || (this._lazy && !this._workersSpawned && !this._ensureWorkersSpawned())) {
+      const res = evaluateTownEnvBatch({ stateSnapshot, towns, envMap: resolvedEnv });
+      const merged = res && Array.isArray(res.reports) ? res.reports : [];
+      this._batchesByKind.townEnv += 1;
+      this._batchCount += 1;
+      this._totalBatchMs += nowMs() - t0;
+      return merged;
+    }
+
+    const chunkCount = Math.min(decision.effectiveWorkers || this.workerCount, towns.length);
     const baseSize = Math.floor(towns.length / chunkCount);
     const remainder = towns.length % chunkCount;
 
@@ -654,10 +719,14 @@ export class SimWorkerPool {
    */
   resize(newCount) {
     const clamped = clamp(Math.floor(Number(newCount) || 1), 1, 8);
+    const wasSpawned = this._workersSpawned;
     this._teardownSlots(new Error('SimWorkerPool resized'));
     this._terminated = false;
     this.workerCount = clamped;
     this._initSlots(clamped);
+    if (this._lazy && wasSpawned) {
+      this._ensureWorkersSpawned();
+    }
     return this.workerCount;
   }
 
@@ -694,7 +763,9 @@ export class SimWorkerPool {
 
     return {
       mode: this.mode,
+      lazy: this._lazy,
       workerCount: this.workerCount,
+      workersActive: this.workersActive,
       // logical CPU cores reported by the browser (the old panel showed a fixed "/ 8")
       hardwareConcurrency: typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : null,
       totalTasks: this._totalTasks,
@@ -744,6 +815,7 @@ export class SimWorkerPool {
    */
   terminate() {
     this._terminated = true;
+    this._workersSpawned = false;
     this._localNavGraph = null;
     this._teardownSlots(new Error('SimWorkerPool terminated'));
     this._slots = [];
@@ -759,7 +831,7 @@ export class SimWorkerPool {
 
 /**
  * Convenience factory for creating a `SimWorkerPool`.
- * @param {{workerCount?:number,workerFactory?:Function|null,workerUrl?:string|URL|null}} [opts]
+ * @param {{workerCount?:number,workerFactory?:Function|null,workerUrl?:string|URL|null,adaptiveThreshold?:boolean,lazy?:boolean}} [opts]
  * @returns {SimWorkerPool}
  */
 export function createSimWorkerPool(opts = {}) {

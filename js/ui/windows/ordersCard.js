@@ -17,6 +17,7 @@ import { COND_VARS, COND_CMPS, condText, deleteOrderAt, moveOrderTo, isCond } fr
 import { timetableEstimatesOn, timetableLatenessConditionalOn } from '../../simulation/ttSchedule.js';
 import { depotDisplayName, waypointDisplayName, isWaypointRecord } from '../../simulation/cmdRename.js';
 import { orderCargoWarning } from '../../simulation/orderCargo.js';
+import { CHART_PALETTE, escSvg } from '../svgCharts.js';
 
 const speedUnit = () => SPEED_UNITS[currentSpeedUnit()] || SPEED_UNITS.kmh;
 export const speedUnitName = () => speedUnit().name;
@@ -27,6 +28,35 @@ export const UNLOAD_OPTIONS = [['normal', 'Normal unload'], ['all', 'Unload all'
 export const STOP_OPTIONS = [['non', 'Non-stop'], ['all', 'Stop at all stations'], ['via', 'Go via']];
 /** Train stop location on the platform (OpenTTD OrderStopLocation): far end is the default. */
 export const STOP_AT_OPTIONS = [['near', 'Near end'], ['middle', 'Middle'], ['far', 'Far end']];
+
+/**
+ * Tiny 68x18 inline SVG platform alignment schematic showing where a train stops on the platform
+ * (`'near'`, `'middle'`, or `'far'`).
+ * Pure helper exported for unit testing.
+ *
+ * @param {'near'|'middle'|'far'|string} [stopLoc='far']
+ * @returns {string} inline SVG markup
+ */
+export function platformStopAlignSvg(stopLoc = 'far') {
+  const loc = stopLoc === 'near' || stopLoc === 'middle' || stopLoc === 'far' ? stopLoc : 'far';
+  const trainW = 20;
+  const trainX = loc === 'near' ? 7 : loc === 'middle' ? 24 : 41;
+  const label = loc === 'near' ? 'Near end' : loc === 'middle' ? 'Middle' : 'Far end';
+  return `<svg class="ui-platform-align-svg" data-stop-loc="${escSvg(loc)}" viewBox="0 0 68 18" width="68" height="18" role="img" aria-label="Platform alignment: ${escSvg(label)}" xmlns="http://www.w3.org/2000/svg">`
+    + `<rect x="0.5" y="0.5" width="67" height="17" rx="3" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+    // Platform base & canopy ticks
+    + `<rect x="6" y="12.5" width="56" height="3" rx="1" fill="${CHART_PALETTE.border}"/>`
+    + `<line x1="6" y1="11.5" x2="62" y2="11.5" stroke="${CHART_PALETTE.muted}" stroke-width="0.8" stroke-dasharray="4 2"/>`
+    // Rail track line & entry arrow on the near (left) end
+    + `<line x1="2" y1="9" x2="66" y2="9" stroke="${CHART_PALETTE.muted}" stroke-width="0.9" opacity="0.65"/>`
+    + `<polygon points="2,7.2 5,9 2,10.8" fill="${CHART_PALETTE.muted}" opacity="0.85"/>`
+    // Far-end buffer stop marker
+    + `<line x1="63" y1="6.5" x2="63" y2="11.5" stroke="${CHART_PALETTE.muted}" stroke-width="1.3"/>`
+    // Train consist bar aligned to near / middle / far
+    + `<rect class="platform-train-bar" x="${trainX}" y="4" width="${trainW}" height="6" rx="1.8" fill="${CHART_PALETTE.accent}" stroke="#141210" stroke-width="0.6"/>`
+    + `<rect x="${trainX + trainW - 4}" y="5" width="2.5" height="2" rx="0.5" fill="#181613"/>`
+    + `</svg>`;
+}
 /** Short words for the one-line card summary. */
 const LOAD_SHORT = { normal: 'normal', full: 'full', fullAny: 'full any', none: 'none' };
 const UNLOAD_SHORT = { normal: 'normal', all: 'all', transfer: 'transfer', none: 'none' };
@@ -130,9 +160,14 @@ export function createStopCard(ctx, it) {
     field('Wait', el('span.order-inline', null, waitIn, el('span.small', { text: 'd' }))),
     field('Travel', el('span.order-inline', null, travelIn, el('span.small', { text: 'd' }))),
   ];
-  const stopAtSel = el('select.input', { title: 'Stop location on the platform', 'aria-label': 'Stop location', onchange: (e) => ctx.app.exec(ctx.app.game.modifyOrder(ctx.id, it.i, { stopLocation: e.target.value }), { quiet: true, sound: 'click' }) },
+  const stopAtPreview = el('span.ui-diagram-box', { 'data-order': 'stop-align-svg' });
+  stopAtPreview.innerHTML = platformStopAlignSvg('far');
+  const stopAtSel = el('select.input', { title: 'Stop location on the platform', 'aria-label': 'Stop location', onchange: (e) => {
+    stopAtPreview.innerHTML = platformStopAlignSvg(e.target.value);
+    ctx.app.exec(ctx.app.game.modifyOrder(ctx.id, it.i, { stopLocation: e.target.value }), { quiet: true, sound: 'click' });
+  } },
     ...STOP_AT_OPTIONS.map(([val, label]) => el('option', { value: val, text: label })));
-  const stopAtField = field('Stop location', stopAtSel);
+  const stopAtField = field('Stop location', el('span.ui-platform-strip', null, stopAtSel, stopAtPreview));
   const hasStopAt = v && v.kind === 'train' && !isDepotOrder(it.o);
   if (hasStopAt) timingKids.push(stopAtField);
   let speedIn = null;
@@ -153,7 +188,7 @@ export function createStopCard(ctx, it) {
   const fields = el('div.order-fields', null, dep.node, loadField, unloadField, stopField, arLabel);
   const row = el('div.order-row', null, head, fields, timing);
   row.orderRefs = { kind: 'stop', badge, next, name, summary, warn, dep, loadSel, unloadSel, stopSel, loadField, unloadField, stopField, arLabel, arBox,
-    waitIn, travelIn, speedIn, speedUnitEl, stopAtSel, stopAtField, timing, timingHint };
+    waitIn, travelIn, speedIn, speedUnitEl, stopAtSel, stopAtPreview, stopAtField, timing, timingHint };
   return row;
 }
 
@@ -223,7 +258,14 @@ export function updateStopCard(row, it, ctx) {
   r.travelIn.placeholder = estOn && o.estTravelDays > 0 ? `~${o.estTravelDays}` : 'auto';
   if (document.activeElement !== r.waitIn) r.waitIn.value = o.waitDays ? String(o.waitDays) : '';
   if (document.activeElement !== r.travelIn) r.travelIn.value = o.travelDays ? String(o.travelDays) : '';
-  if (r.stopAtSel) r.stopAtSel.value = o.stopLocation || o.stopAt || 'far';
+  if (r.stopAtSel) {
+    const loc = o.stopLocation || o.stopAt || 'far';
+    r.stopAtSel.value = loc;
+    if (r.stopAtPreview && r.stopAtPreview.dataset.loc !== loc) {
+      r.stopAtPreview.dataset.loc = loc;
+      r.stopAtPreview.innerHTML = platformStopAlignSvg(loc);
+    }
+  }
   if (r.speedIn) {
     const want = o.maxSpeed > 0 ? String(Math.round(o.maxSpeed * speedFactor())) : '';
     if (document.activeElement !== r.speedIn && r.speedIn.value !== want) r.speedIn.value = want;

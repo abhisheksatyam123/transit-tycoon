@@ -14,8 +14,150 @@ import { TICKS_PER_DAY } from '../../simulation/constants.js';
 import { sharers } from '../../simulation/sharedOrders.js';
 import { createStopCard, updateStopCard, createCondCard, updateCondCard, depotKindOk, speedFactor, autoRefitShown } from './ordersCard.js';
 import { isLocalOwner } from '../localCompany.js';
+import { CHART_PALETTE, escSvg } from '../svgCharts.js';
 
 export { autoRefitShown, stationUsableBy };
+
+/**
+ * Truncate an order label to fit inside the compact route-loop header SVG.
+ * @param {string} text
+ * @param {number} [maxLen=10]
+ * @returns {string}
+ */
+function shortOrderLabel(text, maxLen = 10) {
+  const s = String(text || '');
+  return s.length > maxLen ? s.slice(0, maxLen - 1) + '…' : s;
+}
+
+/**
+ * Compact live SVG route-loop header for the Orders window:
+ * numbered stop nodes, depot badges, highlighted active leg (`currentOrderIndex`),
+ * and curved dashed jump arcs for conditional orders (`cond` / jump targets).
+ * Pure helper exported for unit testing.
+ *
+ * @param {Array<any>} orders
+ * @param {number} [currentOrderIndex=-1]
+ * @param {{ resolveName?: (order: any, index: number) => string }} [opts]
+ * @returns {string} inline SVG markup
+ */
+export function buildOrdersLoopSvg(orders, currentOrderIndex = -1, opts = {}) {
+  const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+  const activeIdx = Number.isInteger(currentOrderIndex) && currentOrderIndex >= 0 && currentOrderIndex < list.length
+    ? currentOrderIndex
+    : -1;
+  const ariaLabel = list.length
+    ? `Order loop with ${list.length} order${list.length === 1 ? '' : 's'}${activeIdx >= 0 ? `, active order ${activeIdx + 1}` : ''}`
+    : 'Empty order loop';
+
+  if (list.length === 0) {
+    const w = 340;
+    const h = 44;
+    return `<svg class="ui-orders-loop-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">`
+      + `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="5" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+      + `<text x="${w / 2}" y="26" text-anchor="middle" font-size="9.5" fill="${CHART_PALETTE.muted}">No orders assigned — add 2+ stops to form a loop</text>`
+      + `</svg>`;
+  }
+
+  const hasCond = list.some((o) => isCond(o));
+  const topArcPad = hasCond ? 22 : 6;
+  const nodeY = topArcPad + 16;
+  const padX = 28;
+  const stepX = list.length > 6 ? 56 : 70;
+  const firstX = padX;
+  const lastX = firstX + (list.length - 1) * stepX;
+  const w = Math.max(340, lastX + padX + 12);
+  const retY = nodeY + 34;
+  const h = list.length >= 2 ? retY + 12 : nodeY + 26;
+
+  const resolveName = typeof opts.resolveName === 'function' ? opts.resolveName : null;
+  let parts = `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="5" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`;
+
+  // Forward legs between consecutive orders (highlight incoming leg into activeIdx)
+  for (let i = 0; i < list.length - 1; i++) {
+    const x1 = firstX + i * stepX + 12;
+    const x2 = firstX + (i + 1) * stepX - 14;
+    const isActiveLeg = activeIdx === i + 1;
+    const stroke = isActiveLeg ? CHART_PALETTE.good : CHART_PALETTE.muted;
+    const sw = isActiveLeg ? '2.2' : '1.4';
+    parts += `<line class="orders-leg${isActiveLeg ? ' active' : ''}" data-from="${i}" data-to="${i + 1}" x1="${x1}" y1="${nodeY}" x2="${x2}" y2="${nodeY}" stroke="${stroke}" stroke-width="${sw}"/>`
+      + `<polygon points="${x2},${nodeY - 3} ${x2 + 5},${nodeY} ${x2},${nodeY + 3}" fill="${stroke}"/>`;
+  }
+
+  // Return loop leg from last order back to order 0 (highlighted when activeIdx === 0)
+  if (list.length >= 2) {
+    const isActiveReturn = activeIdx === 0;
+    const stroke = isActiveReturn ? CHART_PALETTE.good : CHART_PALETTE.muted;
+    const sw = isActiveReturn ? '2' : '1.2';
+    parts += `<path class="orders-return-leg${isActiveReturn ? ' active' : ''}" d="M ${lastX} ${nodeY + 12} C ${lastX} ${retY}, ${firstX} ${retY}, ${firstX} ${nodeY + 14}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-dasharray="4 3" opacity="${isActiveReturn ? '0.95' : '0.7'}"/>`
+      + `<polygon points="${firstX - 3.2},${nodeY + 15.5} ${firstX},${nodeY + 11} ${firstX + 3.2},${nodeY + 15.5}" fill="${stroke}"/>`;
+  }
+
+  // Curved dashed jump arcs above nodes for conditional orders
+  let arcTier = 0;
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    if (!isCond(o)) continue;
+    const target = Number(o.cond?.to);
+    if (!Number.isInteger(target) || target < 0 || target >= list.length) continue;
+    const sx = firstX + i * stepX;
+    const tx = firstX + target * stepX;
+    const lift = Math.max(4, topArcPad - 10 - (arcTier % 2) * 5);
+    arcTier++;
+    if (target === i) {
+      // Self-loop jump arc
+      parts += `<path class="orders-jump-arc" data-from="${i}" data-to="${target}" d="M ${sx - 5} ${nodeY - 11} C ${sx - 14} ${lift}, ${sx + 14} ${lift}, ${sx + 5} ${nodeY - 11}" fill="none" stroke="${CHART_PALETTE.purple}" stroke-width="1.4" stroke-dasharray="3 2"/>`;
+    } else {
+      const mx = (sx + tx) / 2;
+      parts += `<path class="orders-jump-arc" data-from="${i}" data-to="${target}" d="M ${sx} ${nodeY - 11} Q ${mx.toFixed(1)} ${lift}, ${tx} ${nodeY - 12}" fill="none" stroke="${CHART_PALETTE.purple}" stroke-width="1.4" stroke-dasharray="3 2"/>`
+        + `<circle cx="${tx}" cy="${nodeY - 12}" r="2.2" fill="${CHART_PALETTE.purple}"/>`;
+    }
+  }
+
+  // Order nodes: numbered stop circle, depot badge, or conditional diamond
+  for (let i = 0; i < list.length; i++) {
+    const o = list[i];
+    const cx = firstX + i * stepX;
+    const isActive = i === activeIdx;
+    const cond = isCond(o);
+    const depot = !cond && isDepotOrder(o);
+    const labelRaw = resolveName
+      ? resolveName(o, i)
+      : cond
+        ? `→ #${(Number(o.cond?.to) || 0) + 1}`
+        : depot
+          ? (o.name || (o.depot === 'nearest' ? 'Near Dep' : 'Depot'))
+          : (o.name || o.stationName || `Stop ${i + 1}`);
+    const lbl = shortOrderLabel(labelRaw, 10);
+    const ringCol = isActive
+      ? CHART_PALETTE.good
+      : cond
+        ? CHART_PALETTE.purple
+        : depot
+          ? CHART_PALETTE.warn
+          : CHART_PALETTE.accent;
+
+    let shape = '';
+    if (cond) {
+      shape = `<polygon points="${cx},${nodeY - 11} ${cx + 11},${nodeY} ${cx},${nodeY + 11} ${cx - 11},${nodeY}" fill="${isActive ? '#1f3325' : CHART_PALETTE.track}" stroke="${ringCol}" stroke-width="${isActive ? '2.2' : '1.6'}"/>`
+        + `<text x="${cx}" y="${nodeY + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${CHART_PALETTE.text}">?</text>`;
+    } else if (depot) {
+      shape = `<rect class="orders-depot-badge" x="${cx - 10}" y="${nodeY - 10}" width="20" height="20" rx="3.5" fill="${isActive ? '#1f3325' : CHART_PALETTE.track}" stroke="${ringCol}" stroke-width="${isActive ? '2.2' : '1.6'}"/>`
+        + `<text x="${cx}" y="${nodeY + 3.5}" text-anchor="middle" font-size="8.5" font-weight="700" fill="${ringCol}">D${i + 1}</text>`;
+    } else {
+      shape = `<circle cx="${cx}" cy="${nodeY}" r="10.5" fill="${isActive ? '#1f3325' : CHART_PALETTE.track}" stroke="${ringCol}" stroke-width="${isActive ? '2.2' : '1.6'}"/>`
+        + `<text x="${cx}" y="${nodeY + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${CHART_PALETTE.text}">${i + 1}</text>`;
+    }
+
+    parts += `<g class="orders-node${isActive ? ' active' : ''}${depot ? ' depot' : ''}${cond ? ' cond' : ''}" data-order-index="${i}">`
+      + (isActive ? `<circle cx="${cx}" cy="${nodeY}" r="13.5" fill="none" stroke="${CHART_PALETTE.good}" stroke-width="1" opacity="0.55"/>` : '')
+      + shape
+      + `<text x="${cx}" y="${nodeY + 21}" text-anchor="middle" font-size="8" fill="${isActive ? CHART_PALETTE.good : CHART_PALETTE.muted}">${escSvg(lbl)}</text>`
+      + `<title>${escSvg(`${i + 1}. ${labelRaw}`)}</title>`
+      + `</g>`;
+  }
+
+  return `<svg class="ui-orders-loop-svg" data-active-index="${activeIdx}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">${parts}</svg>`;
+}
 
 /**
  * @param {import('../app.js').App} app
@@ -192,8 +334,10 @@ export function openOrders(app, id) {
       const needs2 = el('div.warn.small', { text: 'Needs 2+ orders (stations) to run a route.' });
       needs2.hidden = true;
       const hint = el('div.muted.small.orders-hint', { text: 'Stops are visited in list order. "Full load" waits until full.' });
+      const loopStrip = el('div.ui-route-diagram', { 'data-orders': 'loop-svg' });
+      let loopSig = '';
 
-      body.append(toolbar, pickRow, morePanel, needs2, list, sharedRow, totalLabel, lateLine, hint);
+      body.append(toolbar, pickRow, morePanel, loopStrip, needs2, list, sharedRow, totalLabel, lateLine, hint);
 
       if (initV && initV.state === 'depot' && (!Array.isArray(initV.orders) || initV.orders.length === 0)) {
         if (typeof app.setTool === 'function') app.setTool(createAddOrderTool(app, id));
@@ -233,6 +377,23 @@ export function openOrders(app, id) {
         spreadBtn.title = tc ? spreadBtn.title : 'Needs a complete timetable: every non-conditional order needs a travel time';
         const late = v.lateDays;
         setText(lateLine, !v.orders.some(hasTimetable) ? '' : late == null ? 'This vehicle is on time' : late > 0 ? `This vehicle is running ${late} day${late === 1 ? '' : 's'} late` : `This vehicle is running ${-late} day${late === -1 ? '' : 's'} early`);
+        const nextLoopSig = `${v.orderIndex ?? -1}|${v.orders.map((o, i) => {
+          if (isCond(o)) return `c:${i}:${o.cond?.to ?? ''}:${o.cond?.v ?? ''}`;
+          if (isDepotOrder(o)) return `d:${i}:${o.depot === 'nearest' ? 'n' : o.depotId ?? ''}`;
+          const stRec = app.findStation ? app.findStation(o.stationId) : null;
+          return `s:${i}:${o.stationId}:${stRec ? stRec.name : ''}`;
+        }).join('|')}`;
+        if (nextLoopSig !== loopSig) {
+          loopSig = nextLoopSig;
+          loopStrip.innerHTML = buildOrdersLoopSvg(v.orders, v.orderIndex, {
+            resolveName: (o, i) => {
+              if (isCond(o)) return `→ #${(Number(o.cond?.to) || 0) + 1}`;
+              if (isDepotOrder(o)) return o.depot === 'nearest' ? 'Near Dep' : 'Depot';
+              const stRec = app.findStation ? app.findStation(o.stationId) : null;
+              return stRec ? stRec.name : `Stop ${i + 1}`;
+            },
+          });
+        }
         const estOn = timetableEstimatesOn(st);
         const items = v.orders.map((o, i) => {
           const est = estOn ? `:${o.estWaitDays ?? ''}:${o.estTravelDays ?? ''}` : '';

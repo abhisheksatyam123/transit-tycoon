@@ -486,7 +486,9 @@ function move(ctx, v) {
       const tileNow = state.map.tiles[v.ty * state.map.width + v.tx];
       const inDepot = v.pathIndex === 0 && tileNow && tileNow.building && tileNow.building.type === 'depot';
       const laneStagger = v.kind === 'road' && Number.isInteger(v.lane) ? Math.min(2, v.lane) * 0.13 : 0;
-      const stopAt = inDepot ? 0 : (v.kind === 'road' ? Math.max(0.02, 0.28 - laneStagger) : STOP_PROGRESS);
+      const isVehBlocker = !atSignal && blocker !== TRAFFIC_HOLD && blocker !== CROSSING_HOLD && blocker.kind === 'road';
+      const roadBaseStop = isVehBlocker && articParts(v) ? 0.06 : 0.28;
+      const stopAt = inDepot ? 0 : (v.kind === 'road' ? Math.max(0.02, roadBaseStop - laneStagger) : STOP_PROGRESS);
       // Smooth longitudinal headway speed-matching / braking for road vehicles closing on a leader or stop line
       if (v.kind === 'road' && !inDepot && v.progress < stopAt) {
         const distToStop = stopAt - v.progress;

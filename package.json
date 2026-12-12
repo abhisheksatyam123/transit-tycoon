@@ -11,6 +11,7 @@
     "test": "bun test",
     "check": "bun tools/check-imports.js",
     "serve:dist": "bun tools/serve-dist.js",
+    "serve:prod": "TT_DIST=1 bun server.js",
     "host": "sh tools/host.sh start",
     "host:status": "sh tools/host.sh status",
     "host:stop": "sh tools/host.sh stop",
@@ -21,15 +22,11 @@
     "bench:render": "bun tools/bench-render.js"
   },
   "devDependencies": {
-    "@types/three": "^0.187.0",
     "@webgpu/types": "^0.1.74",
     "pixelmatch": "^8.0.0",
     "playwright": "^1.65.2",
     "pngjs": "^7.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
-  },
-  "dependencies": {
-    "three": "^0.187.0"
   }
 }

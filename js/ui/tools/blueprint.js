@@ -7,7 +7,8 @@
  */
 import { money } from '../format.js';
 import { featureOn } from '../../config/features.js';
-import { capture, rotateBlueprint, normRect, listBlueprints, saveBlueprint, BLUEPRINT_MAX } from '../../simulation/blueprint.js';
+import { capture, rotateBlueprint, normRect } from '../../simulation/blueprint.js';
+import { listBlueprints, saveBlueprint, BLUEPRINT_MAX } from '../blueprintStorage.js';
 
 /** @param {import('../app.js').App} app */
 export function createBlueprintTool(app) {

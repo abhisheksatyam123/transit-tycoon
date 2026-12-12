@@ -16,14 +16,9 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { companyById, tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { ERR, checkMoney, coordsOk } from './trackRules.js';
+import { invalidateBlocks, getCachedBlocks, setCachedBlocks } from './blockCache.js';
 
-/** Derived block data per map: { blockOf: Int32Array (-1 = signal or no rail), bounded: Set<id>, count }. */
-const cache = new WeakMap();
-
-/** Drop cached blocks for this state (call after any rail or signal change). */
-export function invalidateBlocks(state) {
-  if (state && state.map) cache.delete(state.map);
-}
+export { invalidateBlocks };
 
 /**
  * Why a signal cannot be built on (x,y), or null when it can.
@@ -133,10 +128,10 @@ export function removeSignal(ctx, x, y, opts = {}) {
  */
 export function blockIndex(state) {
   const map = state.map;
-  let idx = cache.get(map);
+  let idx = getCachedBlocks(map);
   if (idx === undefined) {
     idx = buildBlocks(map);
-    cache.set(map, idx);
+    setCachedBlocks(map, idx);
   }
   return idx;
 }

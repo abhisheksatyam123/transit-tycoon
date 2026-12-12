@@ -1,6 +1,6 @@
 /**
- * Renderer contract shared by the Canvas renderer (js/renderer/renderer.js) and GpuRenderer
- * (js/gpu/GpuRenderer.ts). Member list mirrored in js/renderer/apiMembers.js (RENDERER_API_MEMBERS),
+ * Renderer contract implemented by the WebGPU 2D-Sprite renderer (js/gpu2d/Gpu2DRenderer.js)
+ * and BaseOverlayRenderer. Member list mirrored in js/renderer/apiMembers.js (RENDERER_API_MEMBERS),
  * enforced by tests/rendererApi.test.js.
  */
 import type { Camera } from './camera.js';
@@ -9,7 +9,7 @@ import type { Heights } from './heights.js';
 export interface Point { x: number; y: number }
 export interface TileArea { x0: number; y0: number; x1: number; y1: number }
 export type RendererKind = 'canvas' | 'gpu';
-export type GpuBackend = 'webgpu' | 'webgl2';
+export type GpuBackend = 'webgpu';
 
 export interface RendererApi {
   /** Visible 2D canvas (input/hit-testing element). */

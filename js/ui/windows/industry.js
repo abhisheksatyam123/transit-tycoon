@@ -12,6 +12,16 @@ import { monthName } from '../format.js';
 import { MAX_INDUSTRY_TEXT_LENGTH } from '../../simulation/cmdRename.js';
 import { cheatFlag } from '../../simulation/cheats.js';
 import { openConfirm } from '../modal.js';
+import { gaugeBarSvg } from '../svgCharts.js';
+import {
+  industryStaffingEnabled,
+  industryStorageCapEnabled,
+  industryDepletionEnabled,
+  computeIndustryStaffing,
+  initIndustryReserves,
+  mineRichnessFactor,
+  industryOutputStorageCap,
+} from '../../simulation/resourceFlow.js';
 
 /**
  * Production-history series for the industry graph (OTTD industry_gui production chart). Pure.
@@ -42,13 +52,15 @@ export function openIndustry(app, id) {
     width: 320,
     build(body, win) {
       const prod = el('div.list');
+      const wfPanel = el('div.wf-panel', { style: { display: 'flex', flexDirection: 'column', gap: '4px', margin: '4px 0 8px' } });
+      wfPanel.hidden = true;
       const acc = el('div.chips');
       const stock = el('div.list');
       const graphCanvas = el('canvas', { style: { maxWidth: '100%', margin: '4px 0' }, 'aria-label': 'Production history' });
       const graphLegend = el('div.small', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px 10px' } });
       const graphNote = el('div.muted.small', { text: 'Production history (last 24 months): solid = produced, dashed = transported.' });
       let graphSig = '';
-      body.append(heading('Production last month (transported)'), prod, heading('History'), graphNote, graphCanvas, graphLegend, heading('Accepts'), acc, heading('Stock'), stock,
+      body.append(heading('Production last month (transported)'), prod, wfPanel, heading('History'), graphNote, graphCanvas, graphLegend, heading('Accepts'), acc, heading('Stock'), stock,
         el('div.btn-row', null, el('button.btn', { type: 'button', text: 'Center view', onclick: () => {
           const i = app.findIndustry(id);
           if (i) app.centerOn(i.x + (i.w || 1) / 2, i.y + (i.h || 1) / 2);
@@ -133,6 +145,47 @@ export function openIndustry(app, id) {
         listOrEmpty(stock, items, (r) => r.c,
           (r) => el('div.cargo-row', null, cargoChip(r.c), el('span.mono.num')),
           (row, r) => setText(row.lastChild, num(r.n)), 'Empty');
+
+        // Workforce, Reserves & Storage Back-Pressure panel (shown only when workforce economy rules are active)
+        const gState = app.game.state;
+        const showStaff = industryStaffingEnabled(gState);
+        const showDepl = industryDepletionEnabled(gState);
+        const showCap = industryStorageCapEnabled(gState);
+        if (showStaff || showDepl || showCap) {
+          const blocks = [];
+          if (showStaff) {
+            const info = computeIndustryStaffing(gState, ind);
+            if (info.required > 0) {
+              const pct = Math.round(info.ratio * 100);
+              const color = info.shutdown ? '#ef4444' : pct >= 80 ? '#22c55e' : '#f59e0b';
+              const tag = info.shutdown ? 'SHUTDOWN (<25%)' : `${info.staffed}/${info.required} (${pct}%)`;
+              blocks.push(`<div><div class="small muted">Workforce: <b>${tag}</b> (walk ${info.walkable}, transit ${info.commuters})</div>${gaugeBarSvg(info.ratio, 1, { width: 280, height: 10, color })}</div>`);
+            }
+          }
+          if (showDepl) {
+            const res = initIndustryReserves(ind, gState);
+            if (res) {
+              const frac = res.initial > 0 ? res.remaining / res.initial : 0;
+              const richPct = Math.round(mineRichnessFactor(ind) * 100);
+              const color = frac > 0.4 ? '#22c55e' : frac > 0.15 ? '#f59e0b' : '#ef4444';
+              blocks.push(`<div><div class="small muted">Reserves: <b>${num(res.remaining)}</b> / ${num(res.initial)} (output ${richPct}%)</div>${gaugeBarSvg(frac, 1, { width: 280, height: 10, color })}</div>`);
+            }
+          }
+          if (showCap) {
+            const cap = industryOutputStorageCap(ind);
+            if (Number.isFinite(cap) && produces.length) {
+              const stored = (ind.outputStorage && ind.outputStorage[produces[0]]) || 0;
+              const frac = cap > 0 ? Math.min(1, stored / cap) : 0;
+              const color = ind.backpressured ? '#ef4444' : frac > 0.75 ? '#f59e0b' : '#38bdf8';
+              const tag = ind.backpressured ? 'FULL — PRODUCTION STALLED' : `${num(stored)} / ${num(cap)}`;
+              blocks.push(`<div><div class="small muted">Output storage: <b>${tag}</b></div>${gaugeBarSvg(frac, 1, { width: 280, height: 10, color })}</div>`);
+            }
+          }
+          wfPanel.hidden = blocks.length === 0;
+          if (blocks.length) wfPanel.innerHTML = blocks.join('');
+        } else {
+          wfPanel.hidden = true;
+        }
       };
     },
   });

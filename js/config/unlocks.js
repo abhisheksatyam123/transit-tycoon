@@ -315,3 +315,23 @@ export const UNLOCKS = {
   'building:water_well': { nation: 'foraging_stone', ages: null, year: 0 },
   'building:wind_turbine': { nation: 'semiconductor_fab', ages: null, year: 0 },
 };
+
+/**
+ * Nation Mode transport infrastructure keys -> registry key (`<category>:<id>`) or direct rule
+ * for non-catalog primitives (`raft_dock`). Read by `nationProgress.isTransportUnlocked` via
+ * `simulation/unlocks.js` so every progression gate reads from this single registry module.
+ */
+export const NATION_TRANSPORT_UNLOCKS = Object.freeze({
+  dirt_road: 'surface:dirt',
+  stone_road: 'surface:cobble',
+  paved_road: 'surface:asphalt',
+  highway: 'road:highway',
+  wooden_bridge: 'bridge:wooden',
+  steel_bridge: 'bridge:girder_steel',
+  raft_dock: Object.freeze({ nation: 'river_navigation', ages: null, year: 0 }),
+  steam_rail: 'rail:0',
+  diesel_rail: 'vehicle:eng_thunder',
+  electric_rail: 'rail:1',
+  maglev_rail: 'rail:3',
+  airport: 'airport:small',
+});

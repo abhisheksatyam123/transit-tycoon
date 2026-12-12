@@ -15,7 +15,15 @@ import { isProgressionGated, getProgressionRequirement } from '../../simulation/
 import { isNationMode } from '../../simulation/nationProgress.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
-import { bridgeFamily, bridgeSpanText } from './roadBuilder.js';
+import {
+  bridgeFamily,
+  bridgeSpanText,
+  rctCurveGlyphSvg,
+  rctSlopeGlyphSvg,
+  rctSlopeShortText,
+} from './roadBuilder.js';
+
+export { rctCurveGlyphSvg, rctSlopeGlyphSvg };
 
 /** Track type selector entries (config/railTypes.js RAIL_SELECTOR). */
 export const RAIL_TRACK_OPTIONS = [
@@ -49,6 +57,51 @@ export const RAIL_COMPONENT_TOOLS = [
 
 /* ---- inline SVG glyphs (stroke = currentColor) ---- */
 const glyph = (inner, w = 22, h = 16) => `<svg class="rb-ico" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+const wrapGlyph = (icon) => (typeof icon === 'string' && icon.trim().startsWith('<svg') ? icon : glyph(icon));
+
+/**
+ * Mini schematic SVG for rail track layout ('single', 'twin', 'left'/'1', 'right'/'-1').
+ * Shows parallel tracks with opposing directional signal arrows and offset indicators.
+ * @param {string} mode
+ * @returns {string}
+ */
+export function railTrackLayoutSvg(mode) {
+  const m = String(mode || 'single');
+  if (m === 'twin') {
+    return glyph(
+      '<path d="M2 5H17M14.5 2.8L17.5 5L14.5 7.2" stroke-width="1.5"/>'
+      + '<circle cx="19.5" cy="5" r="1.4" fill="#4ade80" stroke="none"/>'
+      + '<path d="M20 11H5M7.5 8.8L4.5 11L7.5 13.2" stroke-width="1.5"/>'
+      + '<circle cx="2.5" cy="11" r="1.4" fill="#f59e0b" stroke="none"/>',
+      22,
+      16,
+    );
+  }
+  if (m === '1' || m === 'left') {
+    return glyph(
+      '<path d="M15.5 2V14" stroke-width="2"/>'
+      + '<path d="M6.5 2V14" stroke-width="1.4" stroke-dasharray="2.5 2" opacity="0.85"/>'
+      + '<path d="M13 8H8.5M10.5 6L8 8L10.5 10" stroke-width="1.3"/>',
+      22,
+      16,
+    );
+  }
+  if (m === '-1' || m === 'right') {
+    return glyph(
+      '<path d="M6.5 2V14" stroke-width="2"/>'
+      + '<path d="M15.5 2V14" stroke-width="1.4" stroke-dasharray="2.5 2" opacity="0.85"/>'
+      + '<path d="M9 8H13.5M11.5 6L14 8L11.5 10" stroke-width="1.3"/>',
+      22,
+      16,
+    );
+  }
+  return glyph(
+    '<path d="M2 8H20" stroke-width="2"/>'
+    + '<path d="M5 5.5V10.5M9 5.5V10.5M13 5.5V10.5M17 5.5V10.5" stroke-width="1.2" opacity="0.7"/>',
+    22,
+    16,
+  );
+}
 const SHAPE_ICON = {
   L: '<path d="M3 13H11V3H19"/>',
   diag: '<path d="M3 13L19 3"/>',
@@ -135,9 +188,12 @@ export function openRailBuilder(app) {
         const map = new Map();
         const row = el(`div.rb-chips${cls ? '.' + cls : ''}`);
         for (const [id, label, icon, tip] of items) {
-          const b = el('button.rb-chip', {
-            type: 'button', text: label, title: tip, dataset: { [data]: id }, onclick: () => onPick(id),
-          }, icon ? el('span.rb-ico-wrap', { html: glyph(icon) }) : null);
+          const props = {
+            type: 'button', title: tip, dataset: { [data]: id }, onclick: () => onPick(id),
+          };
+          if (label) props.text = label;
+          else if (tip) props['aria-label'] = tip;
+          const b = el('button.rb-chip', props, icon ? el('span.rb-ico-wrap', { html: wrapGlyph(icon) }) : null);
           map.set(id, b);
           row.append(b);
         }
@@ -193,8 +249,8 @@ export function openRailBuilder(app) {
       };
       const twinModeChips = chipRow(
         [
-          ['single', 'Single Track', '', 'Lay a single rail track'],
-          ['twin', 'Twin Parallel (2-Way Signals)', '', 'Lay two parallel tracks with opposite one-way signals'],
+          ['single', 'Single Track', railTrackLayoutSvg('single'), 'Lay a single rail track'],
+          ['twin', 'Twin Parallel (2-Way Signals)', railTrackLayoutSvg('twin'), 'Lay two parallel tracks with opposite one-way signals'],
         ],
         'twinTrack',
         (id) => setTwinOpt('twinTrack', id === 'twin'),
@@ -211,8 +267,8 @@ export function openRailBuilder(app) {
       }, autoSigCb, ' Auto-signals');
       const twinSideChips = chipRow(
         [
-          ['1', 'Left', '', 'Offset companion track to the left of the drag'],
-          ['-1', 'Right', '', 'Offset companion track to the right of the drag'],
+          ['1', 'Left', railTrackLayoutSvg('left'), 'Offset companion track to the left of the drag'],
+          ['-1', 'Right', railTrackLayoutSvg('right'), 'Offset companion track to the right of the drag'],
         ],
         'twinSide',
         (id) => setTwinOpt('twinSide', Number(id)),
@@ -230,8 +286,8 @@ export function openRailBuilder(app) {
       );
 
       const railRctPieces = RCT_PIECES.filter((p) => p.radius !== 1);
-      const rctPieceChips = chipRow(railRctPieces.map((p) => [p.id, p.short, '', p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
-      const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), `${sl.short} ${sl.id}`, '', sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
+      const rctPieceChips = chipRow(railRctPieces.map((p) => [p.id, '', rctCurveGlyphSvg(p.id), p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
+      const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), rctSlopeShortText(sl.dz), rctSlopeGlyphSvg(sl.dz), sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
       const rctBuildBtn = el('button.rb-dirbtn', { type: 'button', text: 'Build Piece (Enter)', title: 'Stamp previewed curve/bridge piece and advance', onclick: () => pick('rctBuild', true) });
       const rctUndoBtn = el('button.rb-dirbtn', { type: 'button', text: '⌫ Undo', title: 'Delete last piece and step back (Backspace)', onclick: () => pick('rctUndo', true) });
       const rctRotBtn = el('button.rb-dirbtn', { type: 'button', text: '↻ Rotate (R)', title: 'Rotate starting heading N/E/S/W', onclick: () => pick('rctRotate', 1) });

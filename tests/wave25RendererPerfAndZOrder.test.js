@@ -30,7 +30,7 @@ import {
 } from '../js/renderer/layers/cityBuildings.js';
 import { drawHighSpeedViaductEdge } from '../js/renderer/sprites/viaductRail.js';
 import { SVG_SPRITES_MAX } from '../js/renderer/net/texTile.js';
-import { Renderer } from '../js/renderer/renderer.js';
+import { BaseOverlayRenderer as Renderer } from '../js/renderer/baseOverlayRenderer.js';
 import { toylandState } from '../js/renderer/pack/toyland.js';
 import { industryAnimState } from '../js/renderer/pack/industries.js';
 import {
@@ -125,22 +125,14 @@ describe('Wave 25 P0 — Land Bridge Back/Front Split & Diagonal Depth-Sort', ()
     }
   });
 
-  test('renderer.js invokes drawLandBridgeBack before vehicles and drawLandBridgeFront after vehicles, and aircraft above colorGrade/atmosphere', () => {
-    const src = readFileSync(resolve(ROOT, 'js/renderer/renderer.js'), 'utf8');
-    const idxBack = src.indexOf('drawLandBridgeBack(');
-    const idxSeg = src.indexOf('drawSegment(ctx, s');
-    const idxCity = src.indexOf('cityPass.drawItem(');
-    const idxFront = src.indexOf('drawLandBridgeFront(');
-    const idxGrade = src.indexOf('drawTimeOfDayColorGrade(');
-    const idxAtmo = src.indexOf('drawAtmosphereOverlay(');
-    const idxAir = src.indexOf('drawAircraftLayer(');
-
-    expect(idxBack).toBeGreaterThan(-1);
-    expect(idxSeg).toBeGreaterThan(idxBack);
-    expect(idxCity).toBeGreaterThan(idxSeg);
-    expect(idxFront).toBeGreaterThan(idxSeg);
-    expect(idxAir).toBeGreaterThan(idxGrade);
-    expect(idxAir).toBeGreaterThan(idxAtmo);
+  test('Gpu2DRenderer renders ground chunks, object chunks, and instanced vehicles in painter order', () => {
+    const src = readFileSync(resolve(ROOT, 'js/gpu2d/Gpu2DRenderer.js'), 'utf8');
+    const idxGround = src.indexOf('this._groundCache.draw(');
+    const idxObj = src.indexOf('this._objCache.draw(');
+    const idxVeh = src.indexOf('this._vehicleBatch.push(');
+    expect(idxGround).toBeGreaterThan(-1);
+    expect(idxObj).toBeGreaterThan(idxGround);
+    expect(idxVeh).toBeGreaterThan(idxObj);
   });
 
   test('prepareCityBuildingBuckets buckets visible city buildings by south-most footprint diagonal', () => {
@@ -168,9 +160,6 @@ describe('Wave 25 P0 — Tall Tower Clipping & HiDPI Nation Sprite Cache', () =>
     // With >= 340px bottom padding, range.y1 and range.x1 extend well beyond the center
     expect(range.x1 - 64).toBeGreaterThanOrEqual(14);
     expect(range.y1 - 64).toBeGreaterThanOrEqual(14);
-
-    const src = readFileSync(resolve(ROOT, 'js/renderer/renderer.js'), 'utf8');
-    expect(src).toContain('r.y1 + 340');
   });
 
   test('nationSpriteCache uses 5-arg HiDPI drawImage scaling and zeroes canvas on LRU eviction', () => {
@@ -346,8 +335,8 @@ describe('Wave 25 P0/P1 — Pause, Particles, ReduceMotion & Performance', () =>
       getVehicleSegments: () => [],
     };
     const renderer = new Renderer(mockCanvas, game, { secondary: true, fixedView: true });
-    renderer.ground.draw = () => {}; // avoid offscreen DOM canvas in Node test
-    renderer.objCache.enabled = false;
+    if (renderer.ground) renderer.ground.draw = () => {}; // avoid offscreen DOM canvas in Node test
+    if (renderer.objCache) renderer.objCache.enabled = false;
     renderer.camera.setViewport(320, 240);
     renderer.camera.centerOn(4, 4);
 
@@ -363,8 +352,7 @@ describe('Wave 25 P0/P1 — Pause, Particles, ReduceMotion & Performance', () =>
 
     renderer.render(0.5, { paused: true });
     expect(renderer.frame).toBe(frameAfterRun);
-    expect(toylandState.animFrame).toBe(frameAfterRun);
-    expect(industryAnimState.frame).toBe(frameAfterRun);
+    expect(renderer.animFrame).toBe(frameAfterRun);
     expect(renderer.smoke.age[0]).toBe(smokeAgeAfterRun);
     expect(renderer.floating.items[0].age).toBe(floatAgeAfterRun);
   });

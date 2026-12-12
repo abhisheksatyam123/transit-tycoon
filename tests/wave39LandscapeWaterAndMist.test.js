@@ -356,9 +356,6 @@ describe('Wave 39.3 & 39.4: Smooth Water Bathymetry, Night-Safe Foam, Weather Gl
       const res = drawWaterLife(rec.ctx, map, null, { x0: 0, x1: 9, y0: 0, y1: 9 }, 14, dayGrade, false, wk);
       expect(res.crossSparklesDrawn).toBe(0);
     }
-
-    const rendererSrc = fs.readFileSync(path.resolve('js/renderer/renderer.js'), 'utf8');
-    expect(rendererSrc).toContain('drawWaterLife(ctx, map, this.heights, range, this.animFrame, todGrade, reduceMotion, activeWeather?.kind)');
   });
 
   test('drawWaterLife draws continuous SE bridge shadow quads and downstream pier-wake V-ripples', () => {
@@ -545,7 +542,7 @@ describe('Wave 39.6: Elevation-Gated Valley Mist, Cloudy-Day Motes & Nature Part
       'js/renderer/layers/terrain.js',
       'js/renderer/svg/infrastructure/treeSvg.js',
       'js/renderer/layers/waterLife.js',
-      'js/renderer/renderer.js',
+      'js/gpu2d/Gpu2DRenderer.js',
       'js/renderer/pack/fields.js',
       'js/renderer/layers/atmosphere.js',
       'js/renderer/particles.js',

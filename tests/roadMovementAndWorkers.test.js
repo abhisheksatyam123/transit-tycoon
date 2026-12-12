@@ -22,7 +22,7 @@ import { getRouteCacheStats, setCachedRoute, routeCacheKey } from '../js/simulat
 import { computeEnvironmentMap } from '../js/simulation/environment.js';
 import { packEnvInput, computeEnvironmentBand, mergeEnvironmentBands, packNavGraph, solveRouteBatch } from '../js/workers/simKernels.js';
 import { createSimWorkerPool } from '../js/workers/simPool.js';
-import { createWorkerOffload } from '../js/simulation/workerOffload.js';
+import { createWorkerOffload } from '../js/workers/workerOffload.js';
 
 function nodeWorkerFactory() {
   return (workerUrl) => {

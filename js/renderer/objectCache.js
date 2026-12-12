@@ -12,12 +12,13 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from './iso.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { buildBands, drawChunkBands } from './paintBands.js';
+import { getChunkVersion } from '../simulation/map.js';
 
 export const OBJ_CHUNK = 8;
-/** Hard cap on cached chunk canvases. */
-const MAX_CHUNKS = 48;
+/** Hard cap on cached chunk canvases (sized for wide/zoomed-out 1080p+ viewports without thrashing). */
+const MAX_CHUNKS = 192;
 /** Soft pixel budget (sum of canvas width*height) bounding memory at high zoom. */
-const MAX_PIXELS = 48 * 1500 * 1100;
+const MAX_PIXELS = 192 * 1500 * 1100;
 /** Per-frame build budget (ms). The first build of a frame always runs. */
 const BUILD_BUDGET_MS = 10;
 /** Padding (world px) around a chunk's tile diamonds for tall sprites and wide art. */
@@ -25,14 +26,36 @@ export const PAD_TOP = 340;
 const PAD_X = 48, PAD_BOTTOM = 24;
 /** Re-hash chunk signatures every N frames (cheap insurance for changes that bypass invalidate()). */
 const SIG_EVERY = 32;
-/** Tiles south/east of a vehicle whose objects are redrawn over it (tall sprites reach ~3 tiles). */
-const FRONT_R = 3;
+/** Tiles south/east of a vehicle whose objects are redrawn over it (tall sprites reach ~4 tiles). */
+const FRONT_R = 4;
 
 /** Raster scale for a device pixel scale (zoom * dpr): same bands as groundCache. */
-function scaleFor(z) { return z <= 0.55 ? 0.5 : z <= 1.1 ? 1 : 2; }
+function scaleFor(z) { return z <= 0.55 ? 0.5 : z <= 1.45 ? 1 : 2; }
 
 function mix(h, v) { return (Math.imul(h, 31) + (v | 0)) | 0; }
 function strH(s) { let h = 7; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 131) + s.charCodeAt(i)) | 0; return h; }
+
+/**
+ * Combined write-side chunk version for all 16x16 map version chunks overlapped by object chunk (cx, cy)
+ * plus its 1-tile halo. Returns -1 when `map._chunkVersions` is absent so callers keep periodic polling.
+ */
+function objectChunkVersion(map, cx, cy) {
+  if (!map || !(map._chunkVersions instanceof Uint32Array)) return -1;
+  const W = map.width, H = map.height;
+  const x0 = cx * OBJ_CHUNK, y0 = cy * OBJ_CHUNK;
+  const x1 = Math.min(W, x0 + OBJ_CHUNK), y1 = Math.min(H, y0 + OBJ_CHUNK);
+  const hx0 = Math.max(0, x0 - 1), hy0 = Math.max(0, y0 - 1);
+  const hx1 = Math.min(W - 1, x1), hy1 = Math.min(H - 1, y1);
+  const vcx0 = hx0 >> 4, vcx1 = hx1 >> 4;
+  const vcy0 = hy0 >> 4, vcy1 = hy1 >> 4;
+  let v = 1;
+  for (let vy = vcy0; vy <= vcy1; vy++) {
+    for (let vx = vcx0; vx <= vcx1; vx++) {
+      v = (Math.imul(v, 31) + getChunkVersion(map, vx, vy)) | 0;
+    }
+  }
+  return v;
+}
 
 export class ObjectChunkCache {
   constructor() {
@@ -160,30 +183,56 @@ export class ObjectChunkCache {
     const checkSig = (this.frame % SIG_EVERY) === 0;
     const t0 = performance.now();
     const st = this.stats;
+    const view = o.view || null;
+    const skipBands = !!o.onDrawChunk && !ctx;
+    const budgetMs = o.budgetMs > 0 ? o.budgetMs : BUILD_BUDGET_MS;
+    const maxBuilds = o.maxBuilds > 0 ? o.maxBuilds : Infinity;
+    const mW = this.map.width, mH = this.map.height;
     // visit chunks in chunk-diagonal order (cx+cy, then cx), like the live loop's tile diagonals, so
     // sprites that overlap across a chunk seam stack in the same order as without the cache
     for (let s = cx0 + cy0; s <= cx1 + cy1; s++) for (let cx = Math.max(cx0, s - cy1); cx <= Math.min(cx1, s - cy0); cx++) {
       const cy = s - cx;
       const idx = cy * this.cols + cx;
       let rec = this.recs.get(idx);
-      if (!rec || rec.scale !== scale || rec.dirty || checkSig) {
+      if (view) {
+        let wx, wy, ww, wh;
+        if (rec && rec.ww > 0) {
+          wx = rec.wx; wy = rec.wy; ww = rec.ww; wh = rec.wh;
+        } else {
+          const x0 = cx * OBJ_CHUNK, y0 = cy * OBJ_CHUNK;
+          const x1 = Math.min(mW, x0 + OBJ_CHUNK) - 1, y1 = Math.min(mH, y0 + OBJ_CHUNK) - 1;
+          wx = (x0 - y1) * HALF_W - PAD_X;
+          wy = (x0 + y0) * HALF_H - 16 * HEIGHT_STEP - HALF_H - PAD_TOP;
+          ww = (x1 - y0) * HALF_W + PAD_X - wx;
+          wh = (x1 + y1) * HALF_H + PAD_BOTTOM - wy;
+        }
+        if (wx > view.x1 || wx + ww < view.x0 || wy > view.y1 || wy + wh < view.y0) continue;
+      }
+      const cver = objectChunkVersion(this.map, cx, cy);
+      const verChanged = cver !== -1 && (!rec || rec.cver !== cver);
+      const needSig = !rec || rec.scale !== scale || rec.dirty || verChanged || (cver === -1 && checkSig);
+      if (needSig) {
         const sig = this.signature(cx, cy);
         if (!rec || rec.sig !== sig || rec.scale !== scale) {
-          const canBuild = st.built === 0 || acc.buildMs < BUILD_BUDGET_MS; // budget counts build work only
+          const canBuild = st.built < maxBuilds && (st.built === 0 || acc.buildMs < budgetMs); // budget counts build work only
           if (canBuild) {
             const tb = performance.now();
-            rec = this.build(cx, cy, scale, sig, pixelScale, o, rec);
+            rec = this.build(cx, cy, scale, sig, pixelScale, o, rec, skipBands);
             acc.buildMs += performance.now() - tb; acc.built++;
             st.built++;
           } else if (!rec || !rec.canvas) { st.live++; acc.missing++; continue; } // never built: live fallback this frame
           rec.dirty = rec.sig !== sig || rec.scale !== scale; // still stale -> retry next frame
           if (rec.dirty) st.stale++;
-        } else rec.dirty = false;
+        } else {
+          rec.dirty = false;
+          rec.cver = cver;
+        }
       }
       if (!rec || !rec.canvas) { st.live++; acc.missing++; continue; }
       rec.used = this.frame;
       this.cachedNow.add(idx);
-      drawChunkBands(ctx, rec, o.view || null, pixelScale, acc); // only the opaque bands (exact paint)
+      if (o.onDrawChunk) o.onDrawChunk(idx, rec);
+      else drawChunkBands(ctx, rec, o.view || null, pixelScale, acc); // only the opaque bands (exact paint)
       st.drawn++;
       if (o.smokeOn) for (const e of rec.emitters) {
         if (front.has(e.y * this.map.width + e.x)) continue; // redrawn live: the loop emits its smoke
@@ -195,7 +244,7 @@ export class ObjectChunkCache {
   }
 
   /** Rasterise one chunk. Keeps the old record (and its canvas) when the chunk is too large to cache. */
-  build(cx, cy, scale, sig, pixelScale, o, old) {
+  build(cx, cy, scale, sig, pixelScale, o, old, skipBands = false) {
     const m = this.map, W = m.width, H = m.height;
     const x0 = cx * OBJ_CHUNK, y0 = cy * OBJ_CHUNK;
     const x1 = Math.min(W, x0 + OBJ_CHUNK) - 1, y1 = Math.min(H, y0 + OBJ_CHUNK) - 1;
@@ -208,7 +257,8 @@ export class ObjectChunkCache {
     const cw = Math.ceil(ww * scale), ch = Math.ceil(wh * scale);
     const rec = old || { canvas: null, emitters: [], used: this.frame };
     this.recs.set(cy * this.cols + cx, rec);
-    if (cw * ch > 2600 * 1800) { rec.canvas = null; rec.sig = sig; rec.scale = scale; return rec; }
+    const cver = objectChunkVersion(m, cx, cy);
+    if (cw * ch > 2600 * 1800) { rec.canvas = null; rec.sig = sig; rec.cver = cver; rec.scale = scale; return rec; }
     if (!rec.canvas) rec.canvas = document.createElement('canvas');
     const canvas = rec.canvas;
     canvas.width = cw; canvas.height = ch;
@@ -230,9 +280,9 @@ export class ObjectChunkCache {
     setSpriteLod(pixelScale); // back to the frame's sprite LOD
     c.setTransform(1, 0, 0, 1, 0, 0);
     const tB = performance.now();
-    const paint = buildBands(canvas, ww, wh);
+    const paint = skipBands ? null : buildBands(canvas, ww, wh);
     if (this.perf) { this.perf.tilesMs += tB - tTiles; this.perf.bandsMs += performance.now() - tB; }
-    Object.assign(rec, { sig, scale, wx, wy, ww, wh, emitters, dirty: false, used: this.frame, paint });
+    Object.assign(rec, { sig, cver, scale, wx, wy, ww, wh, emitters, dirty: false, used: this.frame, paint });
     return rec;
   }
 

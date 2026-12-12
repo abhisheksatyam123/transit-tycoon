@@ -35,10 +35,10 @@ const COBBLE = [140, 134, 122];
 const COBBLE_MORTAR = [96, 92, 84];
 const COBBLE_KERB = [168, 162, 150];
 
-/** Road surface of a tile: 'dirt' | 'cobble' | 'asphalt' (missing/unknown = asphalt). */
+/** Road surface of a tile: 'dirt' | 'gravel' | 'cobble' | 'asphalt' (missing/unknown = asphalt). */
 export function roadSurfaceOf(tile) {
   const s = tile && tile.roadSurface;
-  return s === 'dirt' || s === 'cobble' ? s : 'asphalt';
+  return s === 'dirt' || s === 'gravel' || s === 'cobble' ? s : 'asphalt';
 }
 
 /** Small integer hash -> [-1, 1) grain, stable per pixel. */
@@ -75,7 +75,7 @@ const col = [0, 0, 0];
 export function shadeRoad(out, o, d, t, p) {
   const ad = Math.abs(d);
   const aa = p.aa;
-  const surf = p.surface === 'dirt' || p.surface === 'cobble' ? p.surface : 'asphalt';
+  const surf = p.surface === 'dirt' || p.surface === 'gravel' || p.surface === 'cobble' ? p.surface : 'asphalt';
   const unsurfaced = surf !== 'asphalt';
   const g = surf === 'dirt'
     ? grain(p.px, p.py) * 4.5 + grain(p.px >> 2, p.py >> 2) * 3.5
@@ -237,7 +237,7 @@ const junctionCache = new Map();
 export function junctionSprite(mask, paved, cls, makeSprite, lanes, surface) {
   const ln = lanes | 0;
   // asphalt (or missing surface) keeps the original key; dirt/cobble get their own high key range
-  const surf = surface === 'dirt' ? 1 : surface === 'cobble' ? 2 : 0;
+  const surf = surface === 'dirt' ? 1 : surface === 'cobble' ? 2 : surface === 'gravel' ? 3 : 0;
   const key = (mask * 8 + (paved ? 4 : 0) + Math.min(3, cls | 0)) * 8 + Math.min(7, Math.max(0, ln)) + surf * 4096;
   if (junctionCache.has(key)) return junctionCache.get(key);
   const W = 128, H = 64;

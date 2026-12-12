@@ -6,8 +6,6 @@
 import { el } from './dom.js';
 import { nextFocusIndex } from './modal.js';
 import { loadSlotData } from './storage.js';
-import { openNewGame } from './windows/newGame.js';
-import { openScenarioSetup } from './windows/scenarioEditor.js';
 import { SCENARIOS } from '../simulation/scenarios/index.js';
 import { confirmDiscardGame } from './discardGuard.js';
 import { titleHeroSvg, svgBox } from './illustrations.js';
@@ -80,7 +78,7 @@ export function openTitleMenu(app, opts = {}) {
       if (!(d && await app.loadFromString(d))) app.toast('Autosave could not be loaded', 'error');
     }), ' primary'));
   }
-  rows.push(btn('New game', 'Found a transport empire — connect towns, master freight, and shape a thriving skyline', replacing(() => openNewGame(app)), hadAutosave ? '' : ' primary'));
+  rows.push(btn('New game', 'Found a transport empire — connect towns, master freight, and shape a thriving skyline', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
   rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
   const realisticBtn = btn(
     'Realistic Republic',
@@ -110,7 +108,7 @@ export function openTitleMenu(app, opts = {}) {
     ' tm-btn-nation',
   );
   rows.push(nationBtn);
-  rows.push(btn('Scenario editor', 'Sculpt custom landscapes, towns, and industries to author your own transport challenge', replacing(() => openScenarioSetup(app))));
+  rows.push(btn('Scenario editor', 'Sculpt custom landscapes, towns, and industries to author your own transport challenge', replacing(() => app.open('scenarioSetup'))));
   const storyScenarios = SCENARIOS.filter((c) => c && c.id !== 'random' && !c.stress);
   if (storyScenarios.length) {
     const storyRow = el('div.tm-story-scenarios', null, el('span.tm-btn-hint', { text: 'Story Scenarios:' }));

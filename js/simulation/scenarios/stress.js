@@ -824,7 +824,7 @@ function buildShowcaseWorld(game, opts = {}) {
     }
   }
 
-  const roadTypes = ['highway', 'boulevard', 'avenue', 'street'];
+  const roadTypes = ['avenue', 'street'];
   const busModels = [
     'bus_city', 'bus_express', 'bus_modern', 'bus_minishuttle', 'bus_doubledecker',
     'bus_artic_brt', 'bus_lowfloor_ev', 'bus_express_coach', 'bus_hydrogen', 'bus_artic',
@@ -852,7 +852,7 @@ function buildShowcaseWorld(game, opts = {}) {
     if (stops.length < 2) continue;
     for (let i = 0; i < stops.length - 1; i++) {
       const sa = stops[i], sb = stops[i + 1];
-      const path = buildRoadLink({ x: sa.x, y: sa.y, raw: 1 }, { x: sb.x, y: sb.y, raw: 1 }, i % 2 === 0 ? 'boulevard' : 'avenue');
+      const path = buildRoadLink({ x: sa.x, y: sa.y, raw: 1 }, { x: sb.x, y: sb.y, raw: 1 }, 'avenue');
       if (!path) continue;
       const dep = townRoadDepots.get(t.id) ?? roadDepotNear(path, t.x, t.y);
       if (dep != null) intraTownRoutes.push({ t, sa: sa.stationId, sb: sb.stationId, dep });

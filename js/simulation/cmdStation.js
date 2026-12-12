@@ -4,7 +4,7 @@
 import { DIRS, OPPOSITE, AXIS_BITS, DIR_BY_BIT } from './constants.js';
 import { constructionTotal } from './prices.js';
 import { COSTS } from '../config/costs.js';
-import { getTile, inBounds } from './map.js';
+import { getTile, inBounds, markTileDirty, markAreaDirty } from './map.js';
 import { spend } from './economy.js';
 import { companyById, stampOwner, ownerMismatch, RIVAL_OWNED, tileOwnerId, stampTileOwner, isHumanOwner } from './owner.js';
 import { straightAxis } from './network.js';
@@ -175,6 +175,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   }
   const st = existing || stampOwner(state, createStation(state, x, y), opts.owner ?? null);
   invalidateBlocks(ctx.state);
+  const extraDirty = [];
   tiles.forEach((p, i) => {
     const t = map.tiles[p.y * map.width + p.x];
     clearTerrain(t);
@@ -182,17 +183,27 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     let bits = stationTileBits(axis, idx, length);
     const [negBit, posBit, dx, dy] = axis === 'x' ? [8, 2, 1, 0] : [1, 4, 0, 1];
     if (idx === 0) {
-      const nt = getTile(map, p.x - dx, p.y - dy);
+      const nx = p.x - dx, ny = p.y - dy;
+      const nt = getTile(map, nx, ny);
       if (nt && nt.rail && !nt.building && (nt.trk | 0) === trk && ((nt.rail & posBit) || nt.rail === negBit)) {
         bits |= negBit;
-        nt.rail = (nt.rail | posBit) & 0xf;
+        const nextRail = (nt.rail | posBit) & 0xf;
+        if (nextRail !== nt.rail) {
+          nt.rail = nextRail;
+          if ((nx >> 4) !== (p.x >> 4) || (ny >> 4) !== (p.y >> 4)) extraDirty.push({ x: nx, y: ny });
+        }
       }
     }
     if (idx === length - 1) {
-      const nt = getTile(map, p.x + dx, p.y + dy);
+      const nx = p.x + dx, ny = p.y + dy;
+      const nt = getTile(map, nx, ny);
       if (nt && nt.rail && !nt.building && (nt.trk | 0) === trk && ((nt.rail & negBit) || nt.rail === posBit)) {
         bits |= posBit;
-        nt.rail = (nt.rail | negBit) & 0xf;
+        const nextRail = (nt.rail | negBit) & 0xf;
+        if (nextRail !== nt.rail) {
+          nt.rail = nextRail;
+          if ((nx >> 4) !== (p.x >> 4) || (ny >> 4) !== (p.y >> 4)) extraDirty.push({ x: nx, y: ny });
+        }
       }
     }
     t.rail = (t.rail | bits) & 0xf;
@@ -205,6 +216,8 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     if (style) rec.style = style;
     st.tiles.push(rec);
   });
+  markAreaDirty(map, { x0: x, y0: y, x1: last.x, y1: last.y });
+  for (const ep of extraDirty) markTileDirty(map, ep.x, ep.y);
   refreshKinds(st);
   recomputeAcceptance(state, st);
   spend(companyById(state, opts.owner ?? null), 'construction', cost);
@@ -298,13 +311,21 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
     t.road = AXIS_BITS[axis];
     for (const d of DIRS) {
       if (!(t.road & d.bit)) continue;
-      const nt = getTile(map, x + d.dx, y + d.dy);
-      if (nt && nt.road && !canAddBits(nt, 'road', OPPOSITE[d.bit])) nt.road |= OPPOSITE[d.bit];
+      const nx = x + d.dx, ny = y + d.dy;
+      const nt = getTile(map, nx, ny);
+      if (nt && nt.road && !canAddBits(nt, 'road', OPPOSITE[d.bit])) {
+        const nextRoad = nt.road | OPPOSITE[d.bit];
+        if (nextRoad !== nt.road) {
+          nt.road = nextRoad;
+          if ((nx >> 4) !== (x >> 4) || (ny >> 4) !== (y >> 4)) markTileDirty(map, nx, ny);
+        }
+      }
     }
   }
   t.building = { type: 'station', stationId: st.id, kind, axis };
   if (style) t.building.style = style;
   if (!t.owner) stampTileOwner(t, opts.owner ?? null);
+  markTileDirty(map, x, y);
   st.tiles.push(style ? { x, y, kind, style } : { x, y, kind });
   refreshKinds(st);
   recomputeAcceptance(state, st);
@@ -363,14 +384,22 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   t[kind] = dir;
   const d = DIRS.find((q) => q.bit === dir);
   if (inBounds(map, x + d.dx, y + d.dy)) {
-    const nt = map.tiles[(y + d.dy) * map.width + x + d.dx];
+    const nx = x + d.dx, ny = y + d.dy;
+    const nt = map.tiles[ny * map.width + nx];
+    let ntChanged = false;
     if (kind === 'rail' && nt.trk) t.trk = nt.trk; // monorail / maglev depot: carries the track type of its exit (config/railTypes.js)
-    if (nt[kind] && !canAddBits(nt, kind, OPPOSITE[dir])) nt[kind] |= OPPOSITE[dir];
+    if (nt[kind] && !canAddBits(nt, kind, OPPOSITE[dir])) {
+      const next = nt[kind] | OPPOSITE[dir];
+      if (next !== nt[kind]) { nt[kind] = next; ntChanged = true; }
+    }
     if (kind === 'road' && nt.tram) {
       t.tram = dir; // a road depot on tram track: trams enter/leave through its exit
-      nt.tram |= OPPOSITE[dir]; // the tram track next to it must open toward the depot too (else trams are lost)
+      const nextTram = nt.tram | OPPOSITE[dir];
+      if (nextTram !== nt.tram) { nt.tram = nextTram; ntChanged = true; } // the tram track next to it must open toward the depot too (else trams are lost)
     }
+    if (ntChanged && ((nx >> 4) !== (x >> 4) || (ny >> 4) !== (y >> 4))) markTileDirty(map, nx, ny);
   }
+  markTileDirty(map, x, y);
   const depot = stampOwner(state, { id, kind, x, y, dir }, opts.owner ?? null);
   if (!state.scenario || state.tick > 0) depot.builtDate = { year: state.date.year, month: state.date.month, day: state.date.day };
   state.depots.push(depot);

@@ -12,6 +12,7 @@ import { maxLoanCap, REVENUE_KINDS } from '../../simulation/economy.js';
 import { generalAmount } from '../../simulation/prices.js';
 import { stateBudgetEnabled, budgetSummary } from '../../simulation/stateBudget.js';
 import { localCompany } from '../localCompany.js';
+import { gaugeBarSvg, stackedBarSvg, miniBarChartSvg, taxCurveSvg, CHART_PALETTE } from '../svgCharts.js';
 
 const LOAN_STEP = 10000;
 const hardMoney = (n) => `${num(n)} HC`;
@@ -186,7 +187,8 @@ export function openFinances(app) {
       for (let r = TAX_RATE_MIN; r <= TAX_RATE_MAX; r++) taxSel.appendChild(el('option', { value: String(r), text: `${r}%${r === TAX_RATE_NEUTRAL ? ' (neutral)' : r > TAX_HEAVY_ABOVE ? ' (heavy)' : ''}` }));
       taxSel.addEventListener('change', () => { const g = app.game; const v = Number(taxSel.value); if (g.setSetting) g.setSetting('cityTaxRate', v); else setSetting(g.state, 'cityTaxRate', v); sig = ''; refreshTax(); });
       const taxInfo = el('span.small.muted');
-      const taxRow = el('div.btn-row.tax-row', null, el('label.small', { title: 'Monthly tax on towns you serve (one of your stations near the centre) and on city buildings. Above 6% towns get unhappier, below 6% happier. Above 12% the penalty doubles and half of each extra percent is evaded.' }, 'City tax ', taxSel), taxInfo);
+      const taxCurveEl = el('span.ui-diagram-box.fin-tax-curve');
+      const taxRow = el('div.btn-row.tax-row', null, el('label.small', { title: 'Monthly tax on towns you serve (one of your stations near the centre) and on city buildings. Above 6% towns get unhappier, below 6% happier. Above 12% the penalty doubles and half of each extra percent is evaded.' }, 'City tax ', taxSel), taxCurveEl, taxInfo);
       body.appendChild(taxRow);
       // R13 state budget (opt-in stateBudget): a section that opens the Budget window; hidden while the setting is off
       const budgetBtn = el('button.btn', { type: 'button', text: 'State budget…', onclick: () => app.open('budget') });
@@ -209,6 +211,7 @@ export function openFinances(app) {
         const moved = sum.thisMonth ? sum.thisMonth.cashNet : 0;
         setText(budgetInfo, sum.bankrupt ? 'The state is bankrupt' : `This month moves ${money(moved)} · treasury ${money(sum.balance.local)} · hard ${hardMoney(sum.balance.hard)}${sum.warnings.length ? ` · ${sum.warnings.length} warning${sum.warnings.length === 1 ? '' : 's'}` : ''}`);
       };
+      let lastTaxCurveRate = null;
       const refreshTax = () => {
         const st = app.game.state;
         const on = !!getSetting(st, 'cityTaxes');
@@ -216,12 +219,17 @@ export function openFinances(app) {
         if (!on) return;
         const rate = getTaxRate(st);
         if (document.activeElement !== taxSel) taxSel.value = String(rate);
+        if (rate !== lastTaxCurveRate) {
+          lastTaxCurveRate = rate;
+          taxCurveEl.innerHTML = taxCurveSvg({ taxRate: rate, width: 164, height: 36 });
+        }
         const base = taxBase(st);
         const mood = taxHappinessDelta(st);
         setText(taxInfo, `≈ ${money(generalAmount(st, monthlyTaxIncome(st)))}/month from ${base.servedTowns} served town${base.servedTowns === 1 ? '' : 's'} and ${base.cityResidents + base.business} city taxpayers · happiness ${mood > 0 ? '+' : ''}${mood}`);
       };
       let period = DEFAULT_FINANCE_PERIOD;
       let sig = '';
+      let loanGaugeSig = '';
       const tabs = el('div.btn-row', { style: { marginTop: '0' } });
       const tabBtns = {};
       for (const [key, label] of FINANCE_PERIODS) {
@@ -234,6 +242,34 @@ export function openFinances(app) {
         tabs.appendChild(tabBtns[key]);
       }
       body.appendChild(tabs);
+
+      // --- Visual summary strip above the ledger ---
+      const loanPctLbl = el('span.mono');
+      const loanGaugeEl = el('span.ui-diagram-box.fin-loan-gauge');
+      const loanCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: 'Loan utilization' }), loanPctLbl),
+        loanGaugeEl);
+
+      const mixSummaryLbl = el('span.mono');
+      const mixBarEl = el('span.ui-diagram-box.fin-mix-bar');
+      const mixLegend = el('div.ui-chart-legend', null,
+        el('span.ui-chart-legend-item', null, el('span.ui-chart-dot', { style: { background: CHART_PALETTE.good } }), 'Rev'),
+        el('span.ui-chart-legend-item', null, el('span.ui-chart-dot', { style: { background: CHART_PALETTE.warn } }), 'Op'),
+        el('span.ui-chart-legend-item', null, el('span.ui-chart-dot', { style: { background: CHART_PALETTE.info } }), 'Cap'));
+      const mixCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: 'Rev / Op / Cap' }), mixSummaryLbl),
+        mixBarEl,
+        mixLegend);
+
+      const cashflowNetLbl = el('span.mono');
+      const cashflowChartEl = el('span.ui-diagram-box.fin-cashflow-chart');
+      const cashflowCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: 'Net cashflow' }), cashflowNetLbl),
+        cashflowChartEl);
+
+      const chartStrip = el('div.ui-chart-strip.fin-chart-strip', null, loanCell, mixCell, cashflowCell);
+      body.appendChild(chartStrip);
+
       const tableWrap = el('div.table-wrap');
       body.appendChild(tableWrap);
       // opt-in (financeByVehicleType): created on first use only, so the window is unchanged while it is off
@@ -263,11 +299,30 @@ export function openFinances(app) {
         for (const k of Object.keys(tabBtns)) tabBtns[k].classList.toggle('active', k === period);
         const c = localCompany(app);
         win.setTitle(c.name ? `Finances · ${c.name}` : 'Finances');
+        const cap = maxLoanCap(app.game.state, c);
         set['Bank balance'](money(c.money));
         set['Loan'](money(c.loan));
         set['Own value'](money(ownValue(c)));
-        set['Max loan'](money(maxLoanCap(app.game.state, c)));
+        set['Max loan'](money(cap));
         set['Interest (yearly)'](interestLabel(app.game.state));
+
+        // Loan utilization gauge
+        const loanKey = `${Math.round(c.loan || 0)}:${Math.round(cap || 0)}`;
+        if (loanKey !== loanGaugeSig) {
+          loanGaugeSig = loanKey;
+          const pct = cap > 0 ? Math.min(100, Math.round(((c.loan || 0) / cap) * 100)) : 0;
+          setText(loanPctLbl, `${pct}%`);
+          loanGaugeEl.innerHTML = gaugeBarSvg({
+            value: Math.max(0, c.loan || 0),
+            max: Math.max(1, cap || 0),
+            width: 120,
+            height: 10,
+            invertThresholds: true,
+            warnAt: 0.6,
+            dangerAt: 0.85,
+            ariaLabel: `Loan utilization ${pct}% (${money(c.loan)} of ${money(cap)})`,
+          });
+        }
         refreshKinds(c);
         refreshTax();
         refreshBudget();
@@ -298,6 +353,36 @@ export function openFinances(app) {
         for (const col of cols) for (const k of Object.keys(col.h.byType || {})) types.add(k);
         const table = el('table.ledger');
         const cats = cols.map((col) => categoryTotals(col.h.byType));
+
+        // Revenue vs Operating vs Capital stacked bar across active period columns
+        const totalRev = cats.reduce((a, k) => a + Math.max(0, k.revenue), 0);
+        const totalOp = cats.reduce((a, k) => a + Math.max(0, k.operating), 0);
+        const totalCap = cats.reduce((a, k) => a + Math.max(0, k.capital), 0);
+        setText(mixSummaryLbl, money(totalRev - totalOp - totalCap));
+        mixBarEl.innerHTML = stackedBarSvg({
+          segments: [
+            { label: 'Revenue', value: totalRev, color: CHART_PALETTE.good },
+            { label: 'Operating', value: totalOp, color: CHART_PALETTE.warn },
+            { label: 'Capital', value: totalCap, color: CHART_PALETTE.info },
+          ],
+          width: 156,
+          height: 11,
+          ariaLabel: `Revenue ${money(totalRev)}, Operating ${money(totalOp)}, Capital ${money(totalCap)}`,
+        });
+
+        // Diverging Net Cashflow bar chart across active period columns
+        const cashBars = cols.map((col) => ({
+          label: col.label,
+          value: (col.h.income || 0) - (col.h.expenses || 0),
+        }));
+        const latestNet = cashBars.length ? cashBars[cashBars.length - 1].value : 0;
+        setText(cashflowNetLbl, money(latestNet));
+        cashflowChartEl.innerHTML = miniBarChartSvg({
+          bars: cashBars,
+          width: 210,
+          height: 44,
+          ariaLabel: `Net cashflow across ${cashBars.length} ${period} periods`,
+        });
         table.appendChild(el('tr', null, el('th', { text: '' }), cols.map((col) => el('th', { text: col.label, title: col.title }))));
         for (const t of types) {
           // infrastructure maintenance row only once a month was charged (setting on): default games keep their table

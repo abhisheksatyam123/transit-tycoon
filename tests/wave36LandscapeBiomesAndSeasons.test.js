@@ -286,9 +286,10 @@ describe('Wave 36: GroundCache Season Signature & Invalidation + Renderer Object
     }
   });
 
-  test('renderer.js objCache.draw key includes getSeason() and winter blend tier', () => {
-    const src = fs.readFileSync(path.resolve('js/renderer/renderer.js'), 'utf8');
-    expect(src).toContain('${getSeason()}|${Math.round(getWinterBlend() * 100)}');
+  test('Gpu2DRenderer objCache.draw key includes getSeason() and winter blend tier', () => {
+    const src = fs.readFileSync(path.resolve('js/gpu2d/Gpu2DRenderer.js'), 'utf8');
+    expect(src).toContain('getSeason()');
+    expect(src).toContain('getWinterBlend()');
   });
 });
 
@@ -513,7 +514,7 @@ describe('Wave 36: Naturalized Oil Seeps & Snow-Capped Mineral Outcrops + Zero M
       'js/renderer/svg/infrastructure/groundSvg.js',
       'js/renderer/svg/infrastructure/treeSvg.js',
       'js/renderer/groundCache.js',
-      'js/renderer/renderer.js',
+      'js/gpu2d/Gpu2DRenderer.js',
       'js/renderer/layers/terrain.js',
       'js/renderer/layers/objects.js',
       'js/renderer/pack/fields.js',

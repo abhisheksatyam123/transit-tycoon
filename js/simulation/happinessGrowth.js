@@ -9,7 +9,7 @@
  * Pure and deterministic: the worker environment cache is bypassed (forceEnv), no rng is drawn.
  * Off (default): nothing runs and no state is written, so saves and world hashes are unchanged.
  */
-import { getSetting } from './settings.js';
+import { hasHappinessGrowth } from './rules.js';
 import { computeCityHappiness } from './cityServices.js';
 
 /** [minimum happiness, build speed bonus], first match wins. */
@@ -41,7 +41,7 @@ export function happyBuildSpeed(base, happiness) {
  * @param {any} state
  */
 export function applyHappinessGrowth(state) {
-  if (!getSetting(state, 'happinessGrowth')) return false;
+  if (!hasHappinessGrowth(state)) return false;
   const report = computeCityHappiness(state, { force: true, forceEnv: true });
   const scores = report && Array.isArray(report.townScores) ? report.townScores : [];
   const towns = state.towns || [];

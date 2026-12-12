@@ -6,6 +6,18 @@
  */
 import { isReduceMotion } from '../vehicleFx.js';
 
+let _hidePeopleSprites = false;
+
+/** Control whether individual pedestrian/commuter sprites are suppressed (people as aggregate resources). */
+export function setHidePeopleSprites(hide) {
+  _hidePeopleSprites = Boolean(hide);
+}
+
+/** True when individual pedestrian/commuter sprites are suppressed. */
+export function isHidePeopleSprites() {
+  return _hidePeopleSprites;
+}
+
 const PED_COAT_COLORS = [
   '#dc2626', '#2563eb', '#059669', '#d97706',
   '#7c3aed', '#0891b2', '#be185d', '#475569',
@@ -85,12 +97,13 @@ function drawTinyPerson(ctx, px, py, coatColor, bob = 0, stride = 0) {
  * @param {number} animFrame
  * @param {number} [zoom=1]
  */
-export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1) {
+export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, opts = null) {
   if (!ctx || !tile || (Number.isFinite(zoom) && zoom < 0.65)) return;
   const st = tile.station || (tile.building && tile.building.type === 'station' ? tile.building : null);
   if (!st) return;
 
   const stType = String(st.stationType || st.kind || st.type || 'rail').toLowerCase();
+  const hidePeople = opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites;
   const reduce = isReduceMotion();
   const t = reduce ? 0 : (Number(animFrame) || 0);
   const h = hash2d(x, y, 101);
@@ -117,6 +130,23 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
   }
 
   // Waiting passengers on rail/bus/tram/metro platform
+  if (hidePeople) {
+    // Aggregate resource mode: never render individual people sprites; show a compact waiting count badge if waiting > 0.
+    const waiting = Number(st.waiting?.PASS ?? st.waitingPassengers ?? 0) | 0;
+    if (waiting > 0 && typeof ctx.fillText === 'function') {
+      const label = waiting >= 1000 ? `${(waiting / 1000).toFixed(1)}k` : String(waiting);
+      ctx.font = 'bold 8px system-ui,sans-serif';
+      const tw = Math.max(12, label.length * 5 + 6);
+      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+      ctx.fillRect(sx - tw / 2, sy - 10, tw, 10);
+      ctx.fillStyle = '#93c5fd';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, sx, sy - 5);
+    }
+    ctx.restore();
+    return;
+  }
   const isRail = stType === 'rail' || stType === 'train' || stType === 'station';
   const isY = (st.axis === 'y');
   const count = 2 + (h % 4);
@@ -172,7 +202,9 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
  * @param {number} [zoom=1]
  * @param {any} [map=null]
  */
-export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, map = null) {
+export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, map = null, opts = null) {
+  const hidePeople = opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites;
+  if (hidePeople) return;
   if (!ctx || !tile || !tile.road || (Number.isFinite(zoom) && zoom < 0.65)) return;
   if (!hasAdjacentUrban(tile, x, y, map)) return;
 

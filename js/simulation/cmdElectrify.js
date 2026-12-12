@@ -11,6 +11,7 @@ import { ERR, coordsOk, checkMoney } from './trackRules.js';
 import { isTrackTypeUnlocked, getTransportTechRequirement } from './techTree.js';
 import { getSetting } from './settings.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
+import { markTileDirty } from './map.js';
 
 /**
  * @param {{state:any}} ctx
@@ -82,6 +83,7 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
   for (const i of targets) {
     if (opts.unelectrify) delete map.tiles[i].elec;
     else map.tiles[i].elec = 1;
+    markTileDirty(map, i % map.width, Math.floor(i / map.width));
   }
   if (!opts.unelectrify) spend(state.company, 'construction', cost);
   return { ok: true, cost, tiles: targets.length };

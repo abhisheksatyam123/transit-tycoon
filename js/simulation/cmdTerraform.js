@@ -16,7 +16,7 @@ import { COSTS } from '../config/costs.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { ERR, checkMoney, coordsOk, objectError, clearingCost, clearTerrain } from './trackRules.js';
-import { cornerSlopeOk } from './map.js';
+import { cornerSlopeOk, markAreaDirty } from './map.js';
 import { getSetting } from './settings.js';
 import { demolishRefusal, applyDemolishPenalty } from './townAuthority.js';
 import { magicBulldozer } from './cheatFlags.js';
@@ -448,6 +448,7 @@ export function terraform(ctx, op, rect, opts = {}) {
     else t.height = c.to;
     if (c.tree !== undefined) t.tree = c.tree; // lazy: only tiles planted with a chosen type carry the field
   }
+  markAreaDirty(map, p.area, 1);
   tropicZonesReset(map); // sub-tropical zones depend on heights and water (climate.js)
   spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: p.changes.length, area: p.area, skipped };

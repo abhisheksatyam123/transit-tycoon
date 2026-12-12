@@ -382,7 +382,7 @@ describe('4. app.js playEraAdvanceFanfare(age.index), Age VI banner Esc & input.
   });
 
   test('app.js passes age?.index ?? 1 to playEraAdvanceFanfare and builds keyboard-accessible Age VI banner', () => {
-    const appSrc = readFileSync('js/ui/app.js', 'utf8');
+    const appSrc = readFileSync('js/ui/app.js', 'utf8') + '\n' + readFileSync('js/ui/appEvents.js', 'utf8');
     expect(appSrc).toContain('playEraAdvanceFanfare(age?.index ?? 1)');
     expect(appSrc).toContain('age6-unlock-banner-close');
     expect(appSrc).toContain("ev.key === 'Escape'");

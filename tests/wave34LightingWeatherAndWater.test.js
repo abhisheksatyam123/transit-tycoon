@@ -6,7 +6,7 @@ import { drawWaterLife } from '../js/renderer/layers/waterLife.js';
 import { drawAircraftLayer, pruneAir } from '../js/renderer/layers/air.js';
 import { Smoke, KIND_DARK, KIND_WAKE } from '../js/renderer/particles.js';
 import { VehicleFx, setReduceMotion, isReduceMotion, setFxOn, isFxOn } from '../js/renderer/vehicleFx.js';
-import { Renderer } from '../js/renderer/renderer.js';
+import { Gpu2DRenderer as Renderer } from '../js/gpu2d/Gpu2DRenderer.js';
 import { sampleTimeOfDayGrade } from '../js/renderer/timeOfDayGrade.js';
 
 function createMockCtx(width = 800, height = 600) {

@@ -16,6 +16,7 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { coordsOk, objectError, clearingCost, clearTerrain, checkMoney, ERR } from './trackRules.js';
 import { tropicZonesReset } from './climate.js';
+import { markAreaDirty } from './map.js';
 
 /** Most tiles one raise/lower command may change (bounded flood fill). */
 export const WATER_MAX_AREA = 400;
@@ -171,7 +172,12 @@ export function changeWater(ctx, op, level, rect, opts = {}) {
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost, tiles: p.changes.length, dryRun: true };
   const map = state.map;
+  let dx0 = p.area.x0, dy0 = p.area.y0, dx1 = p.area.x1, dy1 = p.area.y1;
   for (const c of p.changes) {
+    if (c.x < dx0) dx0 = c.x;
+    if (c.x > dx1) dx1 = c.x;
+    if (c.y < dy0) dy0 = c.y;
+    if (c.y > dy1) dy1 = c.y;
     const t = map.tiles[c.i];
     if (op === 'raise') {
       if (c.clearTerrain) clearTerrain(t);
@@ -184,6 +190,7 @@ export function changeWater(ctx, op, level, rect, opts = {}) {
       t.waterH = c.waterH;
     }
   }
+  markAreaDirty(map, { x0: dx0, y0: dy0, x1: dx1, y1: dy1 }, 1);
   tropicZonesReset(map); // sub-tropical zones depend on water (climate.js)
   spend(state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: p.changes.length, area: p.area };

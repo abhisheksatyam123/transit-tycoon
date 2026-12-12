@@ -19,6 +19,7 @@ import { TECH_AGES } from '../../config/techTree.js';
 import * as techTreeSim from '../../simulation/techTree.js';
 import { getSetting } from '../../simulation/settings.js';
 import { localCompanyId } from '../localCompany.js';
+import { flowRibbonSvg, gaugeBarSvg, bipolarBarSvg, CHART_PALETTE } from '../svgCharts.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -553,6 +554,7 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
       const chainBadgesEl = el('div.sc-chain-badges');
       chainControls.append(chainSelect, chainBadgesEl);
 
+      const chainFlowWrap = el('div.ui-diagram-card.sc-chain-flow');
       const chainGrid = el('div.sc-chain-grid');
       const makeStageCol = (title) => {
         const meta = el('div.sc-stage-meta');
@@ -572,7 +574,7 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
       const arrow1 = el('div.sc-chain-arrow', { text: '→', 'aria-hidden': 'true' });
       const arrow2 = el('div.sc-chain-arrow', { text: '→', 'aria-hidden': 'true' });
       chainGrid.append(upCol.col, arrow1, stCol.col, arrow2, downCol.col);
-      chainCard.append(chainControls, chainGrid);
+      chainCard.append(chainControls, chainFlowWrap, chainGrid);
       supplyContent.append(heading('Dependency Chain'), chainCard);
 
       const groupLists = {};
@@ -850,6 +852,7 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
       syncTabs();
 
       let chainBadgesSig = null;
+      let chainFlowSig = null;
       const renderDependencyChain = () => {
         const state = app?.game?.state || null;
         const chain = buildDependencyChain(state, selectedChainRes);
@@ -867,6 +870,42 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
                 : 'sc-pill is-balanced';
             chainBadgesEl.append(el('span', { class: cls, text: badge }));
           }
+        }
+
+        // Render proportional inline SVG flow/Sankey diagram (memoized)
+        const flowSig = JSON.stringify([
+          chain.resourceId,
+          chain.stockpile,
+          chain.totalStorageCapacity,
+          chain.hasShortage,
+          chain.hasBackpressure,
+          chain.upstream.map((u) => [u.id, u.name, u.rate, u.status]),
+          chain.downstream.map((d) => [d.id, d.name, d.rate, d.status]),
+        ]);
+        if (flowSig !== chainFlowSig) {
+          chainFlowSig = flowSig;
+          chainFlowWrap.innerHTML = flowRibbonSvg({
+            leftNodes: chain.upstream.map((u) => ({
+              label: u.name,
+              rate: u.rate,
+              status: u.status === 'backpressure' ? 'warn' : u.status === 'stalled' ? 'bad' : 'good',
+            })),
+            centerNode: {
+              label: chain.resourceName,
+              stock: chain.stockpile,
+              cap: chain.totalStorageCapacity,
+              fillRatio: chain.totalStorageCapacity > 0
+                ? Math.min(1, chain.stockpile / chain.totalStorageCapacity)
+                : (chain.stockpile > 0 ? 1 : 0),
+              status: chain.hasShortage ? 'bad' : chain.hasBackpressure ? 'warn' : 'good',
+            },
+            rightNodes: chain.downstream.map((d) => ({
+              label: d.name,
+              rate: d.rate,
+              status: d.status === 'shortage' ? 'bad' : d.status === 'stalled' ? 'warn' : 'good',
+            })),
+            ariaLabel: `${chain.resourceName} dependency flow diagram`,
+          });
         }
 
         setText(upCol.meta, `+${num(chain.totalProduction)} ${chain.unit}/cycle`);
@@ -903,11 +942,23 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
           stCol.list,
           chain.storage,
           (s) => `st:${s.id}`,
-          () => el('div.list-row.sc-row', null, el('span.name'), el('span.mono.num.sc-val')),
+          () => el('div.list-row.sc-row', null, el('span.name'), el('span.ui-diagram-box.sc-storage-gauge'), el('span.mono.num.sc-val')),
           (row, s) => {
             setText(row.children[0], s.badge ? `${s.name} [${s.badge}]` : s.name);
-            setText(row.children[1], `${num(s.stored)}/${num(s.capacity)}`);
-            setToneClass(row.children[1], s.status === 'backpressure' ? 'is-warn' : 'is-neutral');
+            const gaugeKey = `${Math.round(s.stored)}:${Math.round(s.capacity)}:${s.status}`;
+            if (row._gaugeKey !== gaugeKey) {
+              row._gaugeKey = gaugeKey;
+              row.children[1].innerHTML = gaugeBarSvg({
+                value: s.stored,
+                max: Math.max(1, s.capacity),
+                width: 56,
+                height: 8,
+                color: s.status === 'backpressure' ? CHART_PALETTE.warn : s.stored <= 0 ? CHART_PALETTE.bad : CHART_PALETTE.good,
+                ariaLabel: `${s.name} storage ${Math.round(s.fillRatio * 100)}%`,
+              });
+            }
+            setText(row.children[2], `${num(s.stored)}/${num(s.capacity)}`);
+            setToneClass(row.children[2], s.status === 'backpressure' ? 'is-warn' : 'is-neutral');
             wireChainClick(row, s);
           },
           'None',
@@ -977,18 +1028,32 @@ export function openSupplyChainWindow(app, initialTab = 'supply') {
 
         renderDependencyChain();
 
+        const allRows = RESOURCE_GROUPS.flatMap((g) => norm.grouped[g.id] || []);
+        const maxAbsFlow = Math.max(1, ...allRows.map((r) => Math.abs(Number(r.netDaily) || 0)));
+
         for (const g of RESOURCE_GROUPS) {
           const rows = norm.grouped[g.id] || [];
           listOrEmpty(
             groupLists[g.id],
             rows,
             (r) => r.id,
-            () => el('div.list-row.sc-row', null, el('span.name'), el('span.mono.num'), el('span.mono.num.sc-val')),
+            () => el('div.list-row.sc-row', null, el('span.name'), el('span.mono.num'), el('span.ui-diagram-box.sc-flow-bar'), el('span.mono.num.sc-val')),
             (row, r) => {
               setText(row.children[0], r.name);
               setText(row.children[1], `${num(r.stockpile)} t`);
-              setText(row.children[2], formatFlow(r.netDaily));
-              setToneClass(row.children[2], flowToneClass(r.netDaily));
+              const barKey = `${Math.round((Number(r.netDaily) || 0) * 10)}:${Math.round(maxAbsFlow * 10)}`;
+              if (row._barKey !== barKey) {
+                row._barKey = barKey;
+                row.children[2].innerHTML = bipolarBarSvg({
+                  value: r.netDaily,
+                  maxAbs: maxAbsFlow,
+                  width: 64,
+                  height: 9,
+                  ariaLabel: `${r.name} net daily flow ${formatFlow(r.netDaily)}`,
+                });
+              }
+              setText(row.children[3], formatFlow(r.netDaily));
+              setToneClass(row.children[3], flowToneClass(r.netDaily));
             },
             `No ${g.title.toLowerCase()} tracked`,
           );

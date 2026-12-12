@@ -38,6 +38,18 @@ export const DEFAULT_SETTINGS = {
   manualTownEvolutionUntilInfoAge: false,
   /** Workforce (workforce.js): city buildings produce only when workers can reach them on foot or by your transit. Off = unchanged. */
   workforce: false,
+  /** Economy mode: 'classic' (default, unchanged) or 'workforce' (focused 15-resource chain, trucks/buses/trains only, people as aggregate resource pools). */
+  economyMode: 'classic',
+  /** Hide individual pedestrian and waiting-commuter sprites on screen (people shown as aggregate counts/gauges only). */
+  hideIndividualPeople: false,
+  /** Industry staffing: classic industries require workers (walkable or bus/train commuters) and scale output by staffing. Off = unchanged. */
+  industryStaffing: false,
+  /** Industry output storage cap & back-pressure: industries stall when output storage is full. Off = unchanged. */
+  industryStorageCap: false,
+  /** Finite mining reserves & gradual depletion curve on mines/quarries/wells. Off = unchanged. */
+  industryDepletion: false,
+  /** Factorio-to-Singularity progression mode: manufacture products, sell for wealth, fund research, achieve Singularity. Off = unchanged. */
+  singularityMode: false,
   /** Physical resources (supplyChain.js): W&R-style goods are stored at each building and only move by vehicle. Off = global stockpile, unchanged. */
   physicalResources: false,
   /** Material construction (constructionSites.js): staged city buildings need delivered materials to progress. Off = unchanged. */
@@ -233,7 +245,7 @@ export const DEFAULT_SETTINGS = {
   planeCrashes: 'off',
   /** level crossings (OpenTTD barriers): a crossing is barred while a train is on or about to enter it; road vehicles and cars wait. On by default. */
   levelCrossings: true,
-  /** train vs road vehicle collisions at level crossings (OpenTTD train_cmd.cpp): a road vehicle on the crossing when a train enters it is destroyed. Off by default. */
+  /** train vs road vehicle / head-on train destruction (OpenTTD train_cmd.cpp). Off by default (trains halt cleanly without destruction). */
   vehicleCollisions: false,
   /** Deterministic rail & road collision simulator (collisionSim.js): head-on, junction, rear-end, and crossing impacts. Off = unchanged. */
   realisticCollisions: false,
@@ -511,6 +523,47 @@ export const REALISTIC_REPUBLIC_SETTINGS = Object.freeze({
   physicalUtilityCorridors: true,
   railConstructionOffice: true,
 });
+
+/**
+ * "Workforce Economy" play style: people managed as aggregate resource pools (no individual sprites),
+ * focused 15-resource chain, finite mining reserves, industry staffing + storage back-pressure,
+ * and strictly ground transport (trucks, buses, trains).
+ */
+export const WORKFORCE_MODE_SETTINGS = Object.freeze({
+  economyMode: 'workforce',
+  workforce: true,
+  populationDynamics: true,
+  citizenNeeds: true,
+  fuelSupply: true,
+  hideIndividualPeople: true,
+  industryStaffing: true,
+  industryStorageCap: true,
+  industryDepletion: true,
+  extraIndustries: true,
+  gradients: true,
+  subsidies: false,
+  aiCompanies: 0,
+});
+
+/**
+ * "Singularity Protocol" play style (Factorio-style industrial progression):
+ * People managed as aggregate resources (no individual sprites), focused 15-resource chain,
+ * trucks/buses/trains only, finite mines, product sales -> wealth -> research -> Achieve Singularity.
+ */
+export const SINGULARITY_MODE_SETTINGS = Object.freeze({
+  ...WORKFORCE_MODE_SETTINGS,
+  singularityMode: true,
+});
+
+/** True when the focused Workforce Economy mode is enabled. */
+export function isWorkforceEconomy(state) {
+  return getSetting(state, 'economyMode') === 'workforce';
+}
+
+/** True when individual people sprites (pedestrians/commuters) must not be drawn on screen. */
+export function shouldHidePeopleSprites(state) {
+  return getSetting(state, 'hideIndividualPeople') === true || isWorkforceEconomy(state);
+}
 
 /** OpenTTD difficulty.infinite_money: true = no affordability or bankruptcy checks. */
 export function infiniteMoney(state) {

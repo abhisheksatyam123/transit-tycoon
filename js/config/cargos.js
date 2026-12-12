@@ -78,6 +78,8 @@ export const SUPPLY_ONLY_CARGOS = [
   { id: 'CLTH', name: 'Clothes', color: '#ec4899', basePay: 1.3, days1: 12, days2: 50, unit: 'crates', supplyOnly: true },
   // Wave 13 Track 13A: Age VI robotics exact cargo
   { id: 'ROBO', name: 'Robotics Units', color: '#06b6d4', basePay: 1.65, days1: 10, days2: 45, unit: 'units', supplyOnly: true },
+  // Workforce Economy Tier 3 industrial machinery (boosts mine output & reduces worker need)
+  { id: 'MACH', name: 'Machinery', color: '#0ea5e9', basePay: 1.45, days1: 10, days2: 45, unit: 'crates', supplyOnly: true },
 ];
 
 /**

@@ -27,10 +27,16 @@
  * Every pool is clamped to its capacity, so populations never exceed the housing and never go negative.
  */
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
-import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
 import { computeCityHappiness, getServiceCoverageIndex, educationScoreAt } from './cityServices.js';
-import { WORKER_SHARE } from './cityDemand.js';
+import {
+  WORKER_SHARE,
+  SKILLED_SHARE_BY_TIER,
+  populationDynamicsEnabled,
+  requiredSkilledShare,
+  populationRecordFor,
+} from './cityStateHelpers.js';
+export { SKILLED_SHARE_BY_TIER, populationDynamicsEnabled, requiredSkilledShare, populationRecordFor };
 import { manhattan } from './state.js';
 import { townHousePopulation } from './towns.js';
 
@@ -58,8 +64,6 @@ export const HAPPY_AT_OR_ABOVE = 65;
 /** Unemployment share above which workers also leave for lack of jobs (and its migration weight). */
 export const UNEMPLOYED_DEPART_ABOVE = 0.25;
 export const UNEMPLOYED_DEPART_WEIGHT = 0.5;
-/** Skilled share a recipe tier requires (tier 1 / civic / power: none). */
-export const SKILLED_SHARE_BY_TIER = Object.freeze({ 1: 0, 2: 0.3, 3: 0.5 });
 
 /** Republic Mode survival mortality & severe escape constants (inactive in Classic Mode). */
 export const REPUBLIC_SEVERE_ESCAPE_BELOW = 30;
@@ -68,27 +72,6 @@ export const REPUBLIC_HEALTH_MORTALITY_RATE = 0.0005;
 export const REPUBLIC_FREEZE_MORTALITY_RATE = 0.001;
 export const REPUBLIC_POLLUTION_MORTALITY_RATE = 0.0002;
 export const REPUBLIC_POLLUTION_MORTALITY_THRESHOLD = 35;
-
-/** True when population dynamics are enabled for this state. */
-export function populationDynamicsEnabled(state) {
-  return !!getSetting(state, 'populationDynamics');
-}
-
-/**
- * Share of the jobs of a building that must be filled by skilled workers.
- * Accepts a catalogue definition (`{ id }`) or a placed record (`{ buildingId }`).
- * Tier 1 (mines, farms), civic buildings and the power plant need none; tier 2 (refineries, food
- * plants, fabs) 30%; tier 3 (car plant, workshop, logistics) 50%.
- * @param {object|null|undefined} defOrRecord
- * @returns {number} 0..1
- */
-export function requiredSkilledShare(defOrRecord) {
-  if (!defOrRecord) return 0;
-  const id = defOrRecord.buildingId || defOrRecord.id;
-  const recipe = id ? BUILDING_RECIPES[id] : null;
-  if (!recipe || recipe.sector === 'power') return 0;
-  return SKILLED_SHARE_BY_TIER[recipe.tier] || 0;
-}
 
 /** Clamp helper (integers, never negative). */
 function count(v) {
@@ -227,14 +210,6 @@ export function stepCohorts(input, opts = {}) {
 
   const out = clampToCapacity({ children, workers, retired, skilled }, opts.capacity);
   return { ...out, total: cohortTotal(out), birthCarry, flows };
-}
-
-/** Cohort record of one source from `state.population` (`b<id>` / `t<id>`), or null. */
-export function populationRecordFor(state, sourceKey) {
-  const p = state && state.population;
-  if (!p || !sourceKey) return null;
-  const table = sourceKey[0] === 't' ? p.byTown : p.byBuilding;
-  return table && table[sourceKey] ? table[sourceKey] : null;
 }
 
 /** Share of a source's workers that are skilled (0..1); 0 without a population record. */

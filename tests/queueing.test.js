@@ -95,6 +95,7 @@ describe('road queueing', () => {
 
 function trainSetup(orders) {
   const g = flatGame(19);
+  g.state.settings = { ...(g.state.settings || {}), vehicleCollisions: false };
   const L = coalLine(g);
   const vs = orders.map((order) => {
     const r = g.buyVehicle(L.depotId, { modelId: 'eng_puffer', wagonModelId: 'wag_hopper', wagons: 2, cargoId: 'COAL' });
@@ -122,8 +123,9 @@ describe('train queueing', () => {
     expect(arrived).toBe(2);
   });
 
-  test('two trains head-on on single track pass each other (no signals yet) and both arrive within 6 days', () => {
+  test('two trains head-on on single track pass each other when vehicleCollisions is off and both arrive within 6 days', () => {
     const { g, vs } = trainSetup([['b', 'a'], ['a', 'b']]);
+    g.state.settings = { ...(g.state.settings || {}), vehicleCollisions: false };
     const [east, west] = vs;
     expect(g.startVehicle(east.id).ok).toBe(true);
     expect(g.startVehicle(west.id).ok).toBe(true);

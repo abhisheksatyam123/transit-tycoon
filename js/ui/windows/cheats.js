@@ -6,7 +6,7 @@
  */
 import { el } from '../dom.js';
 import { money } from '../format.js';
-import { moneyCheat, clearDebtCheat, acquireCompanyCheat, changeYearCheat, setMagicBulldozer, magicBulldozer, isCheated, MONEY_CHEAT_AMOUNT, setCheatFlag, cheatFlag, activeCompanyId } from '../../simulation/cheats.js';
+import { moneyCheat, clearDebtCheat, acquireCompanyCheat, changeYearCheat, setMagicBulldozer, magicBulldozer, isCheated, MONEY_CHEAT_AMOUNT, setCheatFlag, cheatFlag, activeCompanyId, markCheated } from '../../simulation/cheats.js';
 import { localCompany } from '../localCompany.js';
 
 /** @param {import('../app.js').App} app */
@@ -139,7 +139,7 @@ export function openCheats(app) {
           if (r.ok) n++;
         }
         // Ensure the game is marked cheated (setTownRating is a direct command; mark explicitly).
-        if (towns.length) g.state.cheated = true;
+        if (towns.length) markCheated(g.state);
         status.textContent = 'Set player rating to Excellent in ' + n + ' town' + (n === 1 ? '' : 's') + '.';
         refresh();
       });

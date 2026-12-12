@@ -38,7 +38,8 @@ import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { UTILITY_BUILDING_BY_ID } from '../config/utilityBuildings.js';
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
-import { staffingRatio, workforceEnabled } from './workforce.js';
+import { staffingRatio, workforceEnabled, powerGridEnabled, powerRatio } from './cityStateHelpers.js';
+export { powerGridEnabled, powerRatio };
 import { nodesConnectedByCorridor } from './utilityLinks.js';
 
 /** Default rated MW capacity of a single substation in Republic Mode. */
@@ -59,11 +60,6 @@ const REPUBLIC_POWER_EXTRACTORS = new Set(['iron_mine', 'bauxite_mine', 'coal_mi
 
 /** Research & education buildings wired to the power grid under `republicMode`. */
 const REPUBLIC_POWER_RESEARCH = new Set(['university', 'research_lab', 'school', 'tech_campus', 'ai_data_center']);
-
-/** True when the power grid is enabled for this state. */
-export function powerGridEnabled(state) {
-  return !!getSetting(state, 'powerGrid');
-}
 
 function isRepublicMode(state) {
   return !!getSetting(state, 'republicMode');
@@ -375,22 +371,6 @@ export function recomputePowerGrid(state) {
     ? { networks, byBuilding, unpowered, substationLoad, overloadedSubstations }
     : { networks, byBuilding, unpowered };
   return state.powerGrid;
-}
-
-/**
- * Power ratio applied to a building's production (multiplied with the workforce ratio).
- * 1 when the setting is off, for power buildings, and for buildings that are not consumers.
- * Consumers have an entry in `state.powerGrid.byBuilding` after the first recompute.
- *
- * @param {object} state game state
- * @param {number} buildingId city building id
- * @returns {number} 0..1
- */
-export function powerRatio(state, buildingId) {
-  if (!powerGridEnabled(state)) return 1;
-  const pg = state && state.powerGrid;
-  if (!pg || !pg.byBuilding || !Object.prototype.hasOwnProperty.call(pg.byBuilding, buildingId)) return 1;
-  return clamp01(pg.byBuilding[buildingId]);
 }
 
 /**

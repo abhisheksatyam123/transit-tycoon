@@ -3,6 +3,7 @@
  */
 import { el } from '../dom.js';
 import { effectiveKeys, currentOverrides, keyLabel } from '../hotkeys.js';
+import { helpDiagramSvg, svgBox } from '../illustrations.js';
 
 /** Label of a rebindable action's current key ('—' when unbound), so hints follow the user's bindings. */
 const kl = (hk, id) => keyLabel(hk[id]) || '—';
@@ -55,6 +56,15 @@ function goalsText(app, hk) {
   return genericGoals(hk);
 }
 
+/** Build a styled `.ui-diagram-card` container with an inline SVG schematic. */
+function diagramCard(title, kind) {
+  const svg = svgBox('ui-diagram-box', helpDiagramSvg(kind));
+  return el('div.ui-diagram-card', null,
+    el('div.ui-diagram-card-title', { text: title }),
+    svg,
+  );
+}
+
 /**
  * @param {import('../app.js').App} app
  */
@@ -69,6 +79,7 @@ export function openHelp(app) {
       // being a 790px wall of text at the top of the window.
       body.appendChild(el('details.help-section', { open: true },
         el('summary.win-h.help-summary', { text: 'Getting started' }),
+        diagramCard('First Route Schematic', 'first_route'),
         el('p.lead', { text: 'Build a transport company: connect industries and towns with rail and road, run vehicles with orders, and make a profit.' }),
         (() => {
           const ol = el('ol.steps');
@@ -79,12 +90,35 @@ export function openHelp(app) {
 
       body.appendChild(el('details.help-section', null,
         el('summary.win-h.help-summary', { text: 'City sim' }),
+        diagramCard('City Growth Loop', 'city_loop'),
         el('p.lead', { text: 'New games default to the City sim play style, linking town growth, civic services, taxes, zoning and contracts.' }),
         (() => {
           const ul = el('ul.help-tips');
           for (const [t, d] of citySimFor(hk)) ul.appendChild(el('li', null, el('b', { text: t + '. ' }), d));
           return ul;
         })(),
+      ));
+
+      body.appendChild(el('details.help-section', null,
+        el('summary.win-h.help-summary', { text: 'Republic mode' }),
+        diagramCard('Republic Day-1 Sequence', 'republic_day1'),
+        el('p.lead', { text: 'In Republic Mode, build a self-sufficient planned economy: connect Border Customs, raise a Construction Office, and secure utilities before winter frost.' }),
+        el('ul.help-tips', null,
+          el('li', null, el('b', { text: 'Border Customs. ' }), 'Connect starter streets to East/West Border Customs for imports and hard-currency exports.'),
+          el('li', null, el('b', { text: 'Construction Office. ' }), 'Place your first Construction Office (auto-completes with starter vehicles) so brigades can construct facilities.'),
+          el('li', null, el('b', { text: 'Utilities before Frost. ' }), 'Build Starter Housing with Power, Water, and Heating Plants and monitor Utility Lenses (Alt+1..6).'),
+        ),
+      ));
+
+      body.appendChild(el('details.help-section', null,
+        el('summary.win-h.help-summary', { text: 'Nation mode' }),
+        diagramCard('Nation Frontier Progression', 'nation_day1'),
+        el('p.lead', { text: 'In Nation Mode, guide a frontier settlement from the Stone Age to the Modern Era through resource extraction and research.' }),
+        el('ul.help-tips', null,
+          el('li', null, el('b', { text: 'Geological Deposits. ' }), 'Toggle the Deposits Lens (Alt+5) to locate timber, stone, clay, and ore seams.'),
+          el('li', null, el('b', { text: 'Extractors & Shelter. ' }), 'Place starter extractors and Mudbrick Huts so citizens can harvest raw materials.'),
+          el('li', null, el('b', { text: 'Elder Circle & Eras. ' }), 'Build an Elder Circle to generate Research Points and advance through historical eras in the Nation Hub.'),
+        ),
       ));
 
       // Controls: scannable key/value table, same content as before, folded so the

@@ -17,7 +17,9 @@ const CHEAT_MIN_YEAR = 0;
 export const CHEAT_MAX_YEAR = 5000000;
 
 /** Mark that a cheat was used (lazy field). */
-function markCheated(state) { state.cheated = true; }
+export function markCheated(state) {
+  if (state) state.cheated = true;
+}
 
 /**
  * Add money to the player's company (OpenTTD CmdMoneyCheat / OpenLoco Cheat::addCash).

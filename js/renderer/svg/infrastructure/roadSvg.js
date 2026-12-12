@@ -73,7 +73,7 @@ const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
  * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number, bridge?:boolean}} s
  * @returns {{h:number, c:string, dash?:number[], phase?:number, mark?:boolean, walk?:boolean, joints?:boolean, median?:boolean, role:string}[]}
  */
-/** Dirt (packed earth with wheel ruts, grassy verge) and cobble (stone setts, kerb on town roads) bands: no markings. */
+/** Dirt (packed earth with wheel ruts), gravel (crushed light stone), and cobble (stone setts) bands: no markings. */
 function unsurfacedBands(s) {
   const A = carriageHalfWidth(lanesOf(s));
   if (s.surface === 'dirt') {
@@ -82,6 +82,14 @@ function unsurfacedBands(s) {
       { h: A, c: '#8b6f47', role: 'dirt' },
       { h: A * 0.25 + 0.035, c: '#68502f', role: 'rut' },
       { h: A * 0.25 - 0.035, c: '#8b6f47', role: 'dirt' },
+    ];
+  }
+  if (s.surface === 'gravel') {
+    return [
+      { h: Math.min(0.5, A + 0.055), c: '#7c7b67', role: 'verge' },
+      { h: A, c: '#9e9b90', role: 'gravel' },
+      { h: A * 0.24 + 0.03, c: '#848176', role: 'rut' },
+      { h: A * 0.24 - 0.03, c: '#9e9b90', role: 'gravel' },
     ];
   }
   const kerb = !!s.paved;
@@ -106,7 +114,7 @@ export function roadBands(s) {
       ...inner,
     ];
   }
-  if (!s.hwy && (s.surface === 'dirt' || s.surface === 'cobble')) return unsurfacedBands(s);
+  if (!s.hwy && (s.surface === 'dirt' || s.surface === 'gravel' || s.surface === 'cobble')) return unsurfacedBands(s);
   const C = COLORS;
   const n = lanesOf(s);
   const A = carriageHalfWidth(n);
@@ -324,7 +332,7 @@ export function junctionItems(mask, s, opts = {}) {
   }
   const c = U / 2, R = U / 2 + 4;
   const node = arms.length > 2;
-  const unsurf = s.surface === 'dirt' || s.surface === 'cobble';
+  const unsurf = s.surface === 'dirt' || s.surface === 'gravel' || s.surface === 'cobble';
   const plaza = s.paved && node && !unsurf;
   const r = s.hwy ? 0.06 : 0.12; // kerb corner fillet radius (tile units)
   // per arm: its own lane count, bands and carriageway edge (asphalt band half width)
@@ -595,7 +603,7 @@ const junctionSprites = new Map();
  * @param {(w:number,h:number,ax:number,ay:number,draw:(ctx:CanvasRenderingContext2D)=>void)=>any} makeSprite
  * @returns {any|null}
  */
-const styleCode = (s) => `${(s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0)}.${lanesOf(s)}${s.surface === 'dirt' ? 'd' : s.surface === 'cobble' ? 'c' : ''}`;
+const styleCode = (s) => `${(s.hwy ? 8 : 0) + (s.paved ? 4 : 0) + Math.min(3, s.cls | 0)}.${lanesOf(s)}${s.surface === 'dirt' ? 'd' : s.surface === 'gravel' ? 'g' : s.surface === 'cobble' ? 'c' : ''}`;
 
 /**
  * Arm stubs for junction arms whose neighbouring road has another style (e.g. an avenue with sidewalks

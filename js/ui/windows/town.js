@@ -15,6 +15,31 @@ import { MAX_TOWN_TEXT_LENGTH } from '../../simulation/cmdRename.js';
 import { getSetting } from '../../simulation/settings.js';
 import { publicServicesEnabled, townServiceScore } from '../../simulation/publicServices.js';
 import * as techTreeSim from '../../simulation/techTree.js';
+import { gaugeBarSvg, stackedBarSvg, bipolarBarSvg, svgNode, CHART_PALETTE } from '../svgCharts.js';
+
+function attachCellDiagram(cell, svgHtml, role) {
+  if (!cell) return;
+  let box = cell._diagBox;
+  if (!svgHtml) {
+    if (box && box.parentNode === cell) cell.removeChild(box);
+    cell._diagBox = null;
+    cell._diagSig = '';
+    return;
+  }
+  if (!box) {
+    box = svgNode(svgHtml, 'ui-diagram-box');
+    box.dataset.role = role;
+    box.style.marginLeft = '6px';
+    cell._diagBox = box;
+    cell._diagSig = svgHtml;
+  } else if (cell._diagSig !== svgHtml) {
+    box.innerHTML = svgHtml;
+    cell._diagSig = svgHtml;
+  }
+  if (box.parentNode !== cell) {
+    cell.appendChild(box);
+  }
+}
 
 function isManualTownEvolutionBlocked(state) {
   if (typeof techTreeSim.isTownAutoEvolutionBlocked === 'function') {
@@ -166,7 +191,23 @@ export function openTown(app, id) {
         if (happyGrowth && set['Happiness']) {
           const hasHappy = typeof t.happiness === 'number' && Number.isFinite(t.happiness);
           set['Happiness'](hasHappy ? `${Math.round(t.happiness)}%` : '—');
-          applyPctTone(set.cells && set.cells['Happiness'], hasHappy ? t.happiness : NaN);
+          const happyCell = set.cells && set.cells['Happiness'];
+          applyPctTone(happyCell, hasHappy ? t.happiness : NaN);
+          attachCellDiagram(
+            happyCell,
+            hasHappy
+              ? gaugeBarSvg({
+                  value: t.happiness,
+                  max: 100,
+                  width: 58,
+                  height: 8,
+                  warnAt: 0.69,
+                  dangerAt: 0.39,
+                  ariaLabel: `Happiness ${Math.round(t.happiness)}%`,
+                })
+              : '',
+            'happiness-gauge',
+          );
         }
         // citizenNeeds: last monthly food/goods satisfaction of THIS town's residents
         if (needsOn && set['Needs']) {
@@ -174,28 +215,103 @@ export function openTown(app, id) {
           const sat = cn && cn.byTown ? cn.byTown[String(t.id != null ? t.id : '')] : null;
           const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
           set['Needs'](sat ? `Food ${pct(sat.food)} · Goods ${pct(sat.goods)}` : '—');
+          const needsCell = set.cells && set.cells['Needs'];
+          let needsSvg = '';
+          if (sat) {
+            const parts = [];
+            if (typeof sat.food === 'number' && Number.isFinite(sat.food)) {
+              parts.push(gaugeBarSvg({
+                value: sat.food * 100,
+                max: 100,
+                width: 34,
+                height: 7,
+                warnAt: 0.69,
+                dangerAt: 0.39,
+                ariaLabel: `Food needs ${Math.round(sat.food * 100)}%`,
+              }));
+            }
+            if (typeof sat.goods === 'number' && Number.isFinite(sat.goods)) {
+              parts.push(gaugeBarSvg({
+                value: sat.goods * 100,
+                max: 100,
+                width: 34,
+                height: 7,
+                warnAt: 0.69,
+                dangerAt: 0.39,
+                ariaLabel: `Goods needs ${Math.round(sat.goods * 100)}%`,
+              }));
+            }
+            needsSvg = parts.join(' ');
+          }
+          attachCellDiagram(needsCell, needsSvg, 'needs-gauge');
         }
         // R8 public services: mean coverage score of the consumer buildings near the town centre
         if (servicesOn && set['Services']) {
           const svcScore = townServiceScore(app.game.state, t);
           set['Services'](`${svcScore}%`);
-          applyPctTone(set.cells && set.cells['Services'], svcScore);
+          const svcCell = set.cells && set.cells['Services'];
+          applyPctTone(svcCell, svcScore);
+          attachCellDiagram(
+            svcCell,
+            gaugeBarSvg({
+              value: svcScore,
+              max: 100,
+              width: 58,
+              height: 8,
+              warnAt: 0.69,
+              dangerAt: 0.39,
+              ariaLabel: `Services ${svcScore}%`,
+            }),
+            'services-gauge',
+          );
         }
         // R7: cohort split / skilled share / migration recorded by population.js for this town
         if (popOn && set['Population split']) {
           const p = app.game.state.population;
           // population.js keys town records as 't<id>' (building records as 'b<id>')
           const rec = p && p.byTown ? p.byTown['t' + (t.id != null ? t.id : '')] : null;
+          const splitCell = set.cells && set.cells['Population split'];
+          const migCell = set.cells && set.cells['Migration'];
           if (rec) {
             set['Population split'](`Children ${num(rec.children)} · Workers ${num(rec.workers)} · Retired ${num(rec.retired)}`);
+            attachCellDiagram(
+              splitCell,
+              stackedBarSvg({
+                segments: [
+                  { label: 'Children', value: Number(rec.children) || 0, color: CHART_PALETTE.info },
+                  { label: 'Workers', value: Number(rec.workers) || 0, color: CHART_PALETTE.good },
+                  { label: 'Retired', value: Number(rec.retired) || 0, color: CHART_PALETTE.purple },
+                ],
+                width: 72,
+                height: 8,
+                ariaLabel: 'Population cohort split',
+              }),
+              'population-split-bar',
+            );
             const share = rec.workers > 0 ? Math.round((rec.skilled / rec.workers) * 100) : 0;
             set['Skilled'](`${share}%`);
             const mig = rec.migration || { in: 0, out: 0 };
-            set['Migration'](`+${num(mig.in)} / -${num(mig.out)}`);
+            const migIn = Number(mig.in) || 0;
+            const migOut = Number(mig.out) || 0;
+            const netMig = migIn - migOut;
+            set['Migration'](`+${num(migIn)} / -${num(migOut)}`);
+            attachCellDiagram(
+              migCell,
+              bipolarBarSvg({
+                value: netMig,
+                maxAbs: Math.max(10, Math.abs(netMig), migIn, migOut),
+                width: 64,
+                height: 8,
+                ariaLabel: `Net migration ${netMig >= 0 ? '+' : ''}${netMig}`,
+              }),
+              'migration-bipolar-bar',
+            );
           } else {
             set['Population split']('—');
             set['Skilled']('—');
             set['Migration']('—');
+            attachCellDiagram(splitCell, '', 'population-split-bar');
+            attachCellDiagram(migCell, '', 'migration-bipolar-bar');
           }
         }
         const baseGrowth = t.passengersTransported > 0 || t.goodsDelivered > 0 ? 'Fast (served)' : 'Slow (no service)';
@@ -257,7 +373,24 @@ export function openTown(app, id) {
           if (lastKey !== '') { rows.replaceChildren(); lastKey = ''; }
         } else {
           const r = townRating(t);
-          if (set['Local authority']) set['Local authority'](`${ratingTitle(r)} (${r})`);
+          if (set['Local authority']) {
+            set['Local authority'](`${ratingTitle(r)} (${r})`);
+            const normRating = Math.max(0, Math.min(100, ((r + 1000) / 2000) * 100));
+            attachCellDiagram(
+              set.cells && set.cells['Local authority'],
+              gaugeBarSvg({
+                value: normRating,
+                max: 100,
+                width: 58,
+                height: 8,
+                warnAt: 0.65,
+                dangerAt: 0.49,
+                markerAt: 50,
+                ariaLabel: `Local authority rating ${r}`,
+              }),
+              'authority-gauge',
+            );
+          }
           const list = actionList(app.game.state, t);
           // rebuild the action buttons only when the state they show changes (cheap per-tick refresh)
           const key = list.map((a) => `${a.id}:${a.enabled}:${a.cost}:${a.detail}`).join('|');

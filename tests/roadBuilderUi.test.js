@@ -94,9 +94,9 @@ describe('Road Builder window', () => {
     expect(cards.length).toBe(ROAD_TYPES.length);
     expect(cards.length).toBe(5);
     const avenue = cards.find((c) => c.dataset.roadType === 'avenue');
-    expect(textOf(avenue)).toContain('Avenue');
+    expect(textOf(avenue)).toContain('4-Lane Highway');
     expect(textOf(avenue)).toContain('4 lanes');
-    expect(textOf(avenue)).toContain('60 km/h');
+    expect(textOf(avenue)).toContain('80 km/h');
     expect(textOf(avenue)).toContain('/tile');
     const oneway = cards.find((c) => c.dataset.roadType === 'oneway');
     expect(textOf(oneway)).toContain('2 lanes one-way');
@@ -123,8 +123,10 @@ describe('Road Builder window', () => {
     const app = makeApp(flatGame());
     const win = openRoadBuilder(app);
     const byText = (t) => findAll(win.body, (n) => n.tagName === 'BUTTON' && n._text === t)[0];
-    byText('Curve').click();
+    byText('Pieces').click();
     expect(app.tool.getOptions().shape).toBe('curve');
+    byText('Smooth Curve').click();
+    expect(app.tool.getOptions().shape).toBe('arc');
     byText('Tunnel').click();
     expect(app.tool.getOptions().level).toBe('tunnel');
     expect(app.tool.getOptions().railMode).toBe('tunnel');
@@ -189,11 +191,11 @@ describe('road line tool options (lineDrag)', () => {
     expect(road.key({ key: 'G', shiftKey: false })).toBe(true);
     expect(road.getOptions().upgrade).toBe(false);
     expect(road.key({ key: 'Tab', shiftKey: false })).toBe(true);
-    expect(road.getOptions().roadType).toBe('oneway');
+    expect(road.getOptions().roadType).toBe('avenue');
     expect(road.key({ key: 'Tab', shiftKey: true })).toBe(true);
     expect(road.getOptions().roadType).toBe('street');
     expect(road.key({ key: 'Tab', shiftKey: true })).toBe(true);
-    expect(road.getOptions().roadType).toBe('highway');
+    expect(road.getOptions().roadType).toBe('avenue');
     // digits are not consumed by the road tool: 1..5 keep switching tools (ui/hotkeys.js tool:rail etc.)
     expect(road.key({ key: '3', shiftKey: false })).toBe(false);
   });
@@ -265,7 +267,7 @@ describe('road line tool options (lineDrag)', () => {
     expect(road.hint.keys).toContain('G mode: Build');
     road.setOption('upgrade', true);
     expect(road.hint.keys).toContain('Upgrade: drag over road');
-    expect(road.hint.keys).toContain('Tab/H type: Street');
+    expect(road.hint.keys).toContain('Tab/H type: 2-Lane Road');
   });
 });
 

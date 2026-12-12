@@ -6,7 +6,7 @@
  */
 import { getRoadLaneCount } from './laneControl.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
-import { getTechBonuses } from './techTree.js';
+import { getTechBonuses } from './cityStateHelpers.js';
 
 const HEAVY_INDUSTRIES = new Set([
   'coal_mine', 'power_station', 'oil_wells', 'refinery', 'factory',

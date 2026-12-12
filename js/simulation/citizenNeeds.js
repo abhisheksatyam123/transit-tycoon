@@ -21,10 +21,14 @@
  */
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getSetting } from './settings.js';
-import { physicalResourcesEnabled } from './supplyChain.js';
+import {
+  physicalResourcesEnabled,
+  staffingRatio,
+  workforceEnabled,
+  powerRatio,
+  powerGridEnabled,
+} from './cityStateHelpers.js';
 import { manhattan } from './state.js';
-import { staffingRatio, workforceEnabled } from './workforce.js';
-import { powerRatio, powerGridEnabled } from './powerGrid.js';
 import { recomputeHeatingNetwork } from './heatingNetwork.js';
 import { townHousePopulation } from './towns.js';
 

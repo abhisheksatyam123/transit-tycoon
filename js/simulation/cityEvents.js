@@ -13,7 +13,7 @@
 import { TICKS_PER_DAY } from './constants.js';
 import { pushNews } from './news.js';
 import { getSetting } from './settings.js';
-import { getCurrentTechAge } from './techTree.js';
+import { getCurrentTechAge } from './cityStateHelpers.js';
 
 /** Ticks between event rolls: one game month (30 days of TICKS_PER_DAY). */
 export const CITY_EVENT_CHECK_INTERVAL = 30 * TICKS_PER_DAY;

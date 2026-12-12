@@ -258,11 +258,10 @@ export function pasteBlueprint(game, bp, x, y, rot = 0, opts = {}) {
   return { ok: true, cost: res.cost, errors: [], plan: plan.plan, area: plan.area, tiles: res.tiles };
 }
 
-// ---- named list in localStorage (max BLUEPRINT_MAX) ----
+// ---- named list via injected storage adapter (max BLUEPRINT_MAX) ----
 
 function storageOf(storage) {
-  if (storage) return storage;
-  return typeof localStorage !== 'undefined' ? localStorage : null;
+  return storage && typeof storage.getItem === 'function' && typeof storage.setItem === 'function' ? storage : null;
 }
 /** @returns {{name:string, blueprint:object}[]} */
 export function listBlueprints(storage) {

@@ -40,7 +40,7 @@ import {
   invalidateEnvCache,
   computeCityHappiness,
 } from '../js/simulation/cityServices.js';
-import { createWorkerOffload } from '../js/simulation/workerOffload.js';
+import { createWorkerOffload } from '../js/workers/workerOffload.js';
 import { tickMultiCoreWorkers, attachSimWorkerPool } from '../js/simulation/tick.js';
 import { buildCityBuildingIndex, queryRadius } from '../js/simulation/spatialIndex.js';
 import { createMap, clearArea } from '../js/simulation/map.js';

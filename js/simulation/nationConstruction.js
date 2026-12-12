@@ -15,6 +15,7 @@ import {
   getCurrentNationEra,
 } from './nationProgress.js';
 import { objectBlocks } from './trackRules.js';
+import { markAreaDirty } from './map.js';
 
 /** Default Stone-Age starter stockpile applied by `initNationConstruction` when empty. */
 const STARTER_STOCKPILE = Object.freeze({
@@ -1126,6 +1127,7 @@ function bumpNationVersion(state) {
 /** Stamp `tile.building` across `[fw, fh]` for a Nation building or construction site. */
 function stampNationFootprint(map, x, y, fw, fh, type, id, buildingId) {
   if (!map || !Array.isArray(map.tiles)) return;
+  let stamped = false;
   for (let dy = 0; dy < fh; dy++) {
     for (let dx = 0; dx < fw; dx++) {
       const tx = x + dx;
@@ -1134,13 +1136,16 @@ function stampNationFootprint(map, x, y, fw, fh, type, id, buildingId) {
       const tile = map.tiles[ty * map.width + tx];
       if (!tile) continue;
       tile.building = { type, id, buildingId, ox: x, oy: y, dx, dy, fw, fh };
+      stamped = true;
     }
   }
+  if (stamped) markAreaDirty(map, { x0: x, y0: y, x1: x + fw - 1, y1: y + fh - 1 });
 }
 
 /** Clear `tile.building = null` across `[fw, fh]` for a removed Nation structure. */
 function clearNationFootprint(map, x, y, fw, fh, id) {
   if (!map || !Array.isArray(map.tiles)) return;
+  let cleared = false;
   for (let dy = 0; dy < fh; dy++) {
     for (let dx = 0; dx < fw; dx++) {
       const tx = x + dx;
@@ -1155,9 +1160,11 @@ function clearNationFootprint(map, x, y, fw, fh, id) {
         (id == null || tb.id == null || tb.id === id)
       ) {
         tile.building = null;
+        cleared = true;
       }
     }
   }
+  if (cleared) markAreaDirty(map, { x0: x, y0: y, x1: x + fw - 1, y1: y + fh - 1 });
 }
 
 export function initNationConstruction(state) {

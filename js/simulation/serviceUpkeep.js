@@ -7,7 +7,7 @@
  * Zoning never places civic buildings, and scenarios place theirs for free without this setting, so in practice
  * only the player's services are charged. Off (default): 0, nothing charged, saves unchanged.
  */
-import { getSetting } from './settings.js';
+import { hasServiceUpkeep } from './rules.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 
 /** Monthly upkeep as a percentage of the building's build price. */
@@ -27,7 +27,7 @@ export function buildingUpkeep(b) {
  * @param {any} state
  */
 export function serviceUpkeep(state) {
-  if (!getSetting(state, 'serviceUpkeep')) return 0;
+  if (!hasServiceUpkeep(state)) return 0;
   let total = 0;
   for (const b of state.cityBuildings || []) total += buildingUpkeep(b);
   return total;

@@ -55,8 +55,8 @@ const INK = '#12171f';
 const GLASS = '#243244';
 const GLASS_TOP = '#3d5875';
 
-/** Mosgortrans-style bus liveries, same list as sprites/buses.js: [body, stripe]. */
-const BUS_LIVERIES = [['#f8fafc', '#1d4ed8'], ['#f8fafc', '#15803d'], ['#fde047', '#1f2937'], ['#e2e8f0', '#dc2626']];
+/** Distinct city transit bus liveries: [body, stripe]. */
+const BUS_LIVERIES = [['#e0f2fe', '#1d4ed8'], ['#dcfce7', '#15803d'], ['#fef08a', '#b45309'], ['#fee2e2', '#dc2626']];
 /** Player truck cab paint picks, same list as sprites/vehicles.js. */
 const CAB_COLORS = ['#1e6fd9', '#f2c230', '#b91c1c', '#e5e7eb', '#166534'];
 
@@ -483,9 +483,13 @@ function roadTruck(R, L, W, f0, ch, cabCol, wr, body, wheelsAt, o = {}) {
     roadFace(R, [[f0 + (L - f0) * 0.3, W + 0.0008, zw0], [at(zw0) - 0.006, W + 0.0008, zw0], [at(zw1) - 0.004, W + 0.0008, zw1], [f0 + (L - f0) * 0.3, W + 0.0008, zw1]], GLASS, shade(cabCol, 0.5));
     if (R.vis > 0) {
       roadFace(R, [[at(zw0) + 0.0008, -W * 0.86, zw0], [at(zw0) + 0.0008, W * 0.86, zw0], [at(zw1) + 0.0008, W * 0.86, zw1], [at(zw1) + 0.0008, -W * 0.86, zw1]], GLASS, shade(cabCol, 0.5));
-      roadEnd(R, L + 0.0008, -W * 0.5, W * 0.5, 1.5, 2.6, '#2b3440', null);
-      roadEnd(R, L + 0.0008, -W * 0.92, W * 0.92, 1.1, 1.5, '#3a434f', null);
+      roadFace(R, [[at(zw1) + 0.0011, -W * 0.72, zw1 - 0.35], [at(zw1) + 0.0011, W * 0.72, zw1 - 0.35], [at(zw1) + 0.0011, W * 0.72, zw1 - 0.05], [at(zw1) + 0.0011, -W * 0.72, zw1 - 0.05]], GLASS_TOP, null);
+      roadEnd(R, L + 0.0008, -W * 0.56, W * 0.56, 1.5, 2.6, '#1f2937', null);
+      roadEnd(R, L + 0.0012, -W * 0.48, W * 0.48, 2.0, 2.25, '#cbd5e1', null);
+      roadEnd(R, L + 0.0008, -W * 0.92, W * 0.92, 1.1, 1.5, '#94a3b8', null);
     }
+    // Sleek roof aero-fairing on cab top
+    roadBox(R, f0 + 0.006, f0 + (fTop - f0) * 0.62, W * 0.68, ch, ch + 0.55, shade(cabCol, 1.08), { edge: shade(cabCol, 0.55) });
     roadSide(R, f0 + 0.004, L - 0.002, W + 0.0012, 1.3, 1.9, shade(cabCol, 0.66), null);
   };
   roadOrder(R, [[(f0 + L) / 2, cab], [(f0 + rear) / 2, body]]);
@@ -866,8 +870,11 @@ function roadBusItems(R, spec, body, stripe) {
   } else {
     const doors = spec.kind === 'mini' ? [L - 0.03] : spec.kind === 'coach' ? [L - 0.034] : [L - 0.03, -L * 0.1];
     roadCoachBody(R, -L, L, W, H, body, st, { ...op, front: true, rear: true, doors });
-    if (spec.kind === 'coach') roadBox(R, -L * 0.3, L * 0.05, W * 0.5, H, H + 0.6, '#cbd5e1');
+    if (spec.kind === 'coach') roadBox(R, -L * 0.3, L * 0.12, W * 0.56, H, H + 0.65, '#cbd5e1');
     else if (spec.roof) roadBusRoof(R, spec.roof === 'hatch' ? -L * 0.62 : -L * 0.7, spec.roof === 'hatch' ? -L * 0.12 : L * 0.1, W, H, spec.roof, spec.accent);
+    else if (spec.kind !== 'mini' && spec.kind !== 'dd') roadBox(R, -L * 0.35, L * 0.2, W * 0.54, H, H + 0.52, '#cbd5e1', { edge: '#64748b' });
+    // Warm amber LED route destination display above the front windshield
+    if (R.vis > 0) roadEnd(R, L + 0.0014, -W * 0.55, W * 0.55, H - 0.55, H - 0.25, '#fbbf24', '#78350f');
   }
   roadWheels(R, wf, W, wr, 'near', '#1f2630');
   roadLamps(R, L, W, 1.9, 2.7, { in: 0.5, out: 0.86, marker: 0.008 });

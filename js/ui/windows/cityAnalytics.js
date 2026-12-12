@@ -13,6 +13,7 @@ import { money, signedMoney, num, monthName } from '../format.js';
 import { kvGrid, heading } from './common.js';
 import { buildAnalyticsCsv, buildAnalyticsJsonReport, downloadTextFile } from '../analyticsExport.js';
 import { MAX_HISTORY_MONTHS, getCityAnalyticsHistory } from '../../simulation/cityAnalytics.js';
+import { svgNode, CHART_PALETTE, escSvg } from '../svgCharts.js';
 
 const SPARKLINE_W = 220;
 const SPARKLINE_H = 48;
@@ -157,6 +158,54 @@ export function buildSparklineSvg(values, opts = {}) {
     `<circle cx="${lastX}" cy="${lastY}" r="3.4" fill="${escapeAttr(stroke)}" stroke="var(--bg, #141311)" stroke-width="1.2" />` +
     '</svg>'
   );
+}
+
+/**
+ * Render a mini 96x14 SVG vehicle-spacing strip visualizing headway distribution:
+ * evenly spaced green markers when `bunchingRatio` is low vs. clustered amber/red
+ * markers when bunched.
+ *
+ * @param {number} bunchingRatio 0..1
+ * @param {number} vehicleCount number of vehicles on the line
+ * @returns {string}
+ */
+export function buildHeadwaySpacingSvg(bunchingRatio = 0, vehicleCount = 0) {
+  const w = 96;
+  const h = 14;
+  const padX = 8;
+  const usableW = w - padX * 2;
+  const cy = h / 2;
+
+  const rawRatio = Number(bunchingRatio);
+  const ratio = Number.isFinite(rawRatio) ? Math.max(0, Math.min(1, rawRatio)) : 0;
+  const rawCount = Number(vehicleCount);
+  const count = Number.isFinite(rawCount) ? Math.max(0, Math.floor(rawCount)) : 0;
+  const n = Math.min(count, 8);
+
+  const markerColor = ratio >= 0.5
+    ? CHART_PALETTE.bad
+    : (ratio >= 0.25 ? CHART_PALETTE.warn : CHART_PALETTE.good);
+
+  let body = `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="3" fill="${CHART_PALETTE.track}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+    + `<line x1="${padX}" y1="${cy}" x2="${w - padX}" y2="${cy}" stroke="${CHART_PALETTE.border}" stroke-width="1.4" stroke-linecap="round"${n === 0 ? ' stroke-dasharray="3 2"' : ''}/>`;
+
+  if (n === 1) {
+    body += `<circle cx="${(w / 2).toFixed(1)}" cy="${cy}" r="3" fill="${markerColor}" stroke="${CHART_PALETTE.bg}" stroke-width="0.9"/>`;
+  } else if (n >= 2) {
+    const clusterStart = padX + usableW * 0.22;
+    const clusterStep = Math.min(3.5, (usableW * 0.22) / Math.max(1, n - 1));
+    for (let i = 0; i < n; i++) {
+      const evenX = padX + (i / (n - 1)) * usableW;
+      const clusterX = clusterStart + i * clusterStep;
+      const x = Math.max(padX, Math.min(w - padX, evenX * (1 - ratio) + clusterX * ratio));
+      body += `<circle cx="${x.toFixed(1)}" cy="${cy}" r="3" fill="${markerColor}" stroke="${CHART_PALETTE.bg}" stroke-width="0.9"/>`;
+    }
+  }
+
+  const aria = `Headway spacing: ${count} vehicle${count === 1 ? '' : 's'}, ${Math.round(ratio * 100)}% bunching`;
+  return `<svg class="ui-svg-headway" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(aria)}" xmlns="http://www.w3.org/2000/svg">`
+    + body
+    + `</svg>`;
 }
 
 function deltaColor(delta) {
@@ -473,6 +522,12 @@ export function openCityAnalyticsWindow(app) {
             },
           });
 
+          const headwayStrip = svgNode(
+            buildHeadwaySpacingSvg(line.bunchingRatio, line.count),
+            'ui-diagram-box',
+          );
+          headwayStrip.dataset.role = 'headway-spacing-svg';
+
           const headwayCell = el('td', { style: tdBase }, el('div', {
             style: {
               display: 'flex',
@@ -480,6 +535,7 @@ export function openCityAnalyticsWindow(app) {
               gap: '6px',
             },
           },
+            headwayStrip,
             el('span.mono', {
               text: `${ratioPct}%`,
               style: {

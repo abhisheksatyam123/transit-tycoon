@@ -342,9 +342,9 @@ export function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
     if (oIn && oOut && oIn === OPPOSITE[oOut]) oIn = 0;
 
     if (layer === 'rail') {
-      // Only strictly oncoming head-on trains on the same axis pass on unsignalled track;
-      // same-direction, turning, and crossing trains block.
-      if (oOut === opp && (!oIn || oIn === oppOut)) continue;
+      // Block all trains occupying the tile (including oncoming head-on trains): no ghost pass-through
+      // and no destruction. Only when destructive vehicleCollisions is explicitly on do oncoming trains enter to crash.
+      if (ctx.collide && oOut === opp && (!oIn || oIn === oppOut)) continue;
       return { blocker: o, freeLane: 0, cap };
     }
 
@@ -364,6 +364,9 @@ export function scanTileOccupancy(ctx, v, layer, x, y, dir, outDir = dir) {
 
     // Plain straight or 2-arm corner road: strictly opposite lane passes
     if (oOut === opp && (!oIn || oIn === oppOut)) continue;
+    // Plain rigid road vehicle that has already left this tile (history[1], not onHead):
+    // do not block the tile behind it once its body has cleared, preventing unnatural 2-tile gaps.
+    if (!onHead && !stop && articSpan(o) === 0 && (oOut === dir || oOut === outDir)) continue;
     // Multi-lane road: parallel vehicles moving the same way occupy distinct directional lanes
     if (cap > 1 && oOut === outDir && (!oIn || oIn === dir)) {
       const ol = Number.isInteger(o.lane) ? Math.min(cap - 1, Math.max(0, o.lane)) : 0;
@@ -456,23 +459,23 @@ export function approachBlocker(ctx, v, layer, x, y, inDir) {
 }
 
 /**
- * A same-direction vehicle directly ahead of `v` on v's own tile while `v` is standing at a path start
- * (progress 0: leaving a stop bay / depot apron). The tile is still the leader's until progress reaches 1,
- * so starting now would put both bodies in one tile; wait until the leader's head has crossed into the next
- * tile. Only called for progress === 0, so the moving-vehicle hot path is untouched.
+ * A same-direction vehicle directly ahead of `v` on v's own tile in the same lane.
+ * Prevents two vehicles on the same tile from ever merging or clipping through each other.
  * @returns {object|null} the leader, or null
  */
 export function sameTileLeader(ctx, v, layer, x, y, dir) {
-  if (layer !== 'road' || v.progress !== 0) return null;
+  if (layer !== 'road') return null;
   const list = vehiclesOn(ctx, layer, x, y);
-  if (!list) return null;
+  if (!list || list.length < 2) return null;
   const vLane = Number.isInteger(v.lane) ? v.lane : -1;
+  const vp = v.progress || 0;
   for (let i = 0; i < list.length; i++) {
     const o = list[i];
-    if (o === v || o.kind !== 'road' || o.state !== 'running' || o.tx !== x || o.ty !== y) continue;
+    if (o === v || o.kind !== 'road' || o.state === 'depot' || o.tx !== x || o.ty !== y) continue;
     const oDir = vehicleDir(o);
     if (oDir !== dir) continue;
-    if ((o.progress || 0) <= (v.progress || 0)) continue; // behind v on the same tile, not ahead
+    const op = o.progress || 0;
+    if (op < vp - 1e-9 || (Math.abs(op - vp) <= 1e-9 && o.id >= v.id)) continue; // behind v on the same tile, not ahead
     if (oLane(o) >= 0 && vLane >= 0 && oLane(o) !== vLane) continue; // legal parallel lane
     return o;
   }
@@ -499,18 +502,20 @@ export function laneMergeBlocker(ctx, v, layer, ax, ay, b, dir) {
   const ta = ctx.state.map.tiles[ay * W + ax], tb = ctx.state.map.tiles[b.y * W + b.x];
   if (!ta || !tb) return null;
   if (ROAD_DEG[(ta.road | 0) & 15] > 2) return null;
-  // only an ordinary road tile that holds one lane for the movement needs a merge; junctions and stop bays
-  // keep their own rules (signals / approach serialisation), and a multi-lane target keeps parallel lanes.
-  if (ROAD_DEG[(tb.road | 0) & 15] > 2 || tb.keepClear || roadDirCapacity(tb) > 1) return null;
+  // Any single-capacity target (2-lane merge, junction with deg > 2, or keepClear box) serializes parallel lanes
+  // so two side-by-side vehicles never pull abreast and merge into each other at a crosswalk or merge point.
+  const targetIsMultiLane = ROAD_DEG[(tb.road | 0) & 15] <= 2 && !tb.keepClear && roadDirCapacity(tb) > 1;
+  if (targetIsMultiLane) return null;
   if (roadDirCapacity(ta) <= 1) return null;
   const list = vehiclesOn(ctx, layer, ax, ay);
-  if (!list) return null;
+  if (!list || list.length < 2) return null;
   const vp = v.progress || 0;
   for (let i = 0; i < list.length; i++) {
     const o = list[i];
     if (o === v || o.kind !== 'road' || o.state !== 'running' || o.tx !== ax || o.ty !== ay) continue;
     if (!Number.isInteger(o.lane) || o.lane === v.lane) continue; // same lane follows by the normal rules
-    if ((o.progress || 0) <= vp + 1e-9) continue; // behind v on the wide tile, not ahead
+    const opProg = o.progress || 0;
+    if (opProg < vp - 1e-9 || (Math.abs(opProg - vp) <= 1e-9 && o.id >= v.id)) continue; // behind v on the wide tile, not ahead
     const op = o.path, oi = o.pathIndex;
     if (!op || oi + 1 >= op.length) continue;
     if (op[oi + 1].x !== b.x || op[oi + 1].y !== b.y) continue; // not merging into v's target

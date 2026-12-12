@@ -20,7 +20,7 @@
  */
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { CUSTOMS_HOUSE_ID } from '../config/customsBuildings.js';
-import { getSetting } from './settings.js';
+import { hasRepublicMode, hasWasteNetwork } from './rules.js';
 import { workforceEnabled, staffingRatio } from './workforce.js';
 import { powerGridEnabled, powerRatio } from './powerGrid.js';
 import { freeStorageRoom } from './storage.js';
@@ -128,7 +128,7 @@ function creditScrapSteel(state, building, qty) {
 
 /** Lazily ensure `state.technicalServices` exists in Republic Mode (never allocated in Classic Mode). */
 function ensureRepublicTechServices(state) {
-  if (!state || getSetting(state, 'republicMode') !== true) return null;
+  if (!state || !hasRepublicMode(state)) return null;
   if (!state.technicalServices || typeof state.technicalServices !== 'object') {
     state.technicalServices = {
       nextTripId: 1,
@@ -153,8 +153,7 @@ function ensureRepublicTechServices(state) {
  * @returns {boolean}
  */
 export function wasteEnabled(state) {
-  if (!state) return false;
-  return getSetting(state, 'republicMode') === true || getSetting(state, 'wasteManagement') === true;
+  return hasWasteNetwork(state);
 }
 
 /**
@@ -167,7 +166,7 @@ export function wasteEnabled(state) {
 export function tickWasteNetwork(state) {
   if (!state || !wasteEnabled(state)) return null;
 
-  const republic = getSetting(state, 'republicMode') === true;
+  const republic = hasRepublicMode(state);
   const ts = republic ? ensureRepublicTechServices(state) : null;
 
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];

@@ -34,6 +34,15 @@ import { MAX_WAITING } from '../constants.js';
 import { getSetting } from '../settings.js';
 import { updateFarmMonthly } from '../farmFields.js';
 import { recessionHalve } from '../recession.js';
+import {
+  industryStaffingEnabled,
+  industryStorageCapEnabled,
+  industryDepletionEnabled,
+  industryWorkforceMultiplier,
+  depleteIndustryReserves,
+  industryOutputStorageCap,
+  rolloverIndustryWorkforceMonthly,
+} from '../resourceFlow.js';
 
 /** Days per month used to turn the monthly production figure into a daily target. */
 const DAYS_PER_MONTH = 30;
@@ -209,9 +218,25 @@ export function updateDaily(game, ind) {
       let qty = Math.min(Math.floor(ind.outputBuffer[i] / 8), 255);
       ind.outputBuffer[i] -= qty * 8;
       qty = recessionHalve(state, qty); // economyRecessions: half the output during a recession (OpenTTD industry_cmd)
+      const wfActive = industryStaffingEnabled(state) || industryDepletionEnabled(state) || industryStorageCapEnabled(state);
+      if (wfActive) {
+        const wfMult = industryWorkforceMultiplier(state, ind, prod[i]);
+        qty = Math.round(qty * wfMult);
+        if (qty > 0 && industryDepletionEnabled(state)) {
+          qty = depleteIndustryReserves(ind, qty);
+        }
+      }
       ind.producedMonthly[i] = u16(ind.producedMonthly[i] + qty);
-      const delivered = deliverCargoToStations(state, ind.statsStations[i], prod[i], qty, sx, sy);
+      const delivered = qty > 0 ? deliverCargoToStations(state, ind.statsStations[i], prod[i], qty, sx, sy) : 0;
       ind.deliveredMonthly[i] = u16(ind.deliveredMonthly[i] + delivered);
+      if (industryStorageCapEnabled(state)) {
+        if (!ind.outputStorage) ind.outputStorage = {};
+        const cap = industryOutputStorageCap(ind);
+        const cur = ind.outputStorage[prod[i]] || 0;
+        const next = Math.max(0, cur + qty - delivered);
+        ind.outputStorage[prod[i]] = Number.isFinite(cap) ? Math.min(cap, next) : next;
+        ind.backpressured = Number.isFinite(cap) && ind.outputStorage[prod[i]] >= cap;
+      }
       // industryCargoBacklog (default off): undelivered output waits in the industry (cap 65535, as OpenTTD u16)
       if (getSetting(state, 'industryCargoBacklog')) {
         if (!ind.cargoBacklog) ind.cargoBacklog = [0, 0];
@@ -335,6 +360,7 @@ function offerBacklog(state, ind) {
 export function updateMonthly(game, ind, notify) {
   const state = game.state, rng = game.rng;
   ensureIndustryState(ind, state);
+  if (industryStaffingEnabled(state)) rolloverIndustryWorkforceMonthly(ind);
   // industryCargoBacklog: the buffer is offered at the monthly tick, before this month's production changes
   if (getSetting(state, 'industryCargoBacklog')) offerBacklog(state, ind);
   const type = INDUSTRY_BY_ID[ind.typeId];

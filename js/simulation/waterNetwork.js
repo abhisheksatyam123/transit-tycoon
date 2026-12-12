@@ -48,8 +48,8 @@ import {
 } from '../config/supplyBuildings.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getSetting } from './settings.js';
-import { staffingRatio, workforceEnabled } from './workforce.js';
-import { powerGridEnabled, powerRatio } from './powerGrid.js';
+import { staffingRatio, workforceEnabled, powerGridEnabled, powerRatio, waterEnabled } from './cityStateHelpers.js';
+export { waterEnabled };
 import { nodesConnectedByCorridor } from './utilityLinks.js';
 
 /** Water units demanded per job of an assigned consumer (the power grid uses 1 power unit per job). */
@@ -57,11 +57,6 @@ export const WATER_DEMAND_PER_JOB = 1;
 
 /** Emergency water ratio granted to unpiped buildings served by a Technical Services water tanker. */
 export const TANKER_EMERGENCY_WATER_RATIO = 0.65;
-
-/** True when the water network is enabled for this state. */
-export function waterEnabled(state) {
-  return !!getSetting(state, 'waterNetwork');
-}
 
 function isRepublicMode(state) {
   return !!getSetting(state, 'republicMode');

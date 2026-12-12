@@ -17,7 +17,7 @@ import { createStation, adjacentStation, spreadOk, refreshKinds, recomputeAccept
 import { spreadLimit, distantJoinRefused } from './cmdStation.js';
 import { findStation } from './state.js';
 import { allocId } from './state.js';
-import { getTile } from './map.js';
+import { getTile, markTileDirty } from './map.js';
 import { shipPassable } from './shipPath.js';
 
 /** Catchment radius of dock tiles (OpenTTD dock catchment); buoys have none. */
@@ -87,6 +87,7 @@ export function buildDock(ctx, x, y, opts = {}) {
   clearTerrain(t);
   t.building = { type: 'station', stationId: st.id, kind: 'dock' };
   t.owner = 'company';
+  markTileDirty(map, x, y);
   st.tiles.push({ x, y, kind: 'dock', radius: DOCK_RADIUS });
   refreshKinds(st);
   recomputeAcceptance(state, st);
@@ -116,6 +117,7 @@ export function buildShipDepot(ctx, x, y, opts = {}) {
   const id = allocId(state);
   t.building = { type: 'depot', depotId: id, kind: 'ship', dir };
   t.owner = 'company';
+  markTileDirty(map, x, y);
   state.depots.push(stampOwner(state, { id, kind: 'ship', x, y, dir }, opts.owner ?? null));
   spend(payee, 'construction', cost);
   return { ok: true, cost, depotId: id };
@@ -141,6 +143,7 @@ export function buildBuoy(ctx, x, y, opts = {}) {
   st.name = `Buoy ${st.id}`;
   t.building = { type: 'station', stationId: st.id, kind: 'buoy' };
   t.owner = 'company';
+  markTileDirty(map, x, y);
   st.tiles.push({ x, y, kind: 'buoy', radius: 0 });
   refreshKinds(st);
   recomputeAcceptance(state, st);

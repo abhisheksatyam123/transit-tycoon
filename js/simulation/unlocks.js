@@ -12,7 +12,7 @@
  * Import rule: depends on config/ and simulation/researchState.js + settings.js only.
  * Must NOT import techTree.js / nationProgress.js (those import this module).
  */
-import { UNLOCKS } from '../config/unlocks.js';
+import { UNLOCKS, NATION_TRANSPORT_UNLOCKS } from '../config/unlocks.js';
 import { NATION_TECH_BY_ID } from '../config/nationEras.js';
 import { TECH_BY_ID } from '../config/techTree.js';
 import { getSetting } from './settings.js';
@@ -178,5 +178,26 @@ export function requirementOf(state, category, id) {
   if (!tech) return null;
   const def = prog === 'nation' ? NATION_TECH_BY_ID[tech] : TECH_BY_ID[tech];
   return { id: tech, name: def ? def.name : tech };
+}
+
+/**
+ * Check whether a Nation Mode transport infrastructure key (from `NATION_TRANSPORT_UNLOCKS`)
+ * is unlocked. Always returns `true` outside Nation Mode or for unknown keys.
+ *
+ * @param {object} state game state
+ * @param {string} transportKey
+ * @returns {boolean}
+ */
+export function nationTransportUnlocked(state, transportKey) {
+  if (!isNationMode(state)) return true;
+  if (!transportKey || typeof transportKey !== 'string') return true;
+  if (!Object.prototype.hasOwnProperty.call(NATION_TRANSPORT_UNLOCKS, transportKey)) return true;
+  const target = NATION_TRANSPORT_UNLOCKS[transportKey];
+  if (typeof target === 'string') {
+    const at = target.indexOf(':');
+    return researchUnlocked(state, target.slice(0, at), target.slice(at + 1));
+  }
+  const tech = target && target.nation ? target.nation : null;
+  return tech ? isNationTechUnlocked(state, tech) : true;
 }
 

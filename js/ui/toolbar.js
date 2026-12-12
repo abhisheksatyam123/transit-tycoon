@@ -18,7 +18,6 @@ import { AIRPORT_TOOL_TYPE } from './tools/airport.js';
 import { AIRPORT_TYPES } from '../simulation/airportTypes.js';
 import { isTechDrivenAges, isAirportTypeUnlocked, getTransportTechRequirement } from '../simulation/techTree.js';
 import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
-import { syncEditorBanner } from './windows/scenarioEditor.js';
 import { featureItemShown } from './featureUi.js';
 import { featureOn } from '../config/features.js';
 
@@ -825,7 +824,14 @@ export function createToolbar(root, app) {
     }
     for (const b of toolBtns) b.style.display = allowed(b) ? '' : 'none';
     for (const b of winBtns) b.style.display = allowed(b) ? '' : 'none';
-    syncEditorBanner(app.game, app);
+    if (on) {
+      import('./windows/scenarioEditor.js')
+        .then((m) => m.syncEditorBanner(app.game, app))
+        .catch(() => {});
+    } else if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      const b = document.getElementById('editor-banner');
+      if (b) b.remove();
+    }
   };
   const applyAirAvailability = () => {
     const year = calendarYearOf(app.game.state);

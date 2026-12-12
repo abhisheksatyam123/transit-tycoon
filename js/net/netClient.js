@@ -192,6 +192,8 @@ export class NetClient {
     this._state.players = [];
     this._state.companyId = null;
     this._state.reconnectToken = null;
+    this._state.lastSeq = 0;
+    this._state.authoritativeTick = 0;
     this._reconnectTokenRoom = null;
     this._emit('status', this.getState());
   }
@@ -243,6 +245,8 @@ export class NetClient {
     this._state.players = [];
     this._state.companyId = null;
     this._state.reconnectToken = null;
+    this._state.lastSeq = 0;
+    this._state.authoritativeTick = 0;
     this._reconnectTokenRoom = null;
     this._emit('status', this.getState());
     return ok;
@@ -344,7 +348,19 @@ export class NetClient {
         if (this._state.room) this._state.room = { ...this._state.room, status: 'playing' };
         break;
       case SERVER_MSG.CMD_EXEC:
-        if (Number.isFinite(msg.seq) && msg.seq > this._state.lastSeq) this._state.lastSeq = msg.seq;
+        if (Number.isFinite(msg.seq)) {
+          const expectedSeq = this._state.lastSeq + 1;
+          if (msg.seq > expectedSeq) {
+            this._emit('seq_gap', {
+              expectedSeq,
+              receivedSeq: msg.seq,
+              lastSeq: this._state.lastSeq,
+              missingCount: msg.seq - expectedSeq,
+              cmd: msg.cmd,
+            });
+          }
+          if (msg.seq > this._state.lastSeq) this._state.lastSeq = msg.seq;
+        }
         break;
       case SERVER_MSG.SPEED_SET:
         if (Number.isFinite(msg.speed)) this._state.speed = msg.speed;
@@ -360,6 +376,13 @@ export class NetClient {
       case SERVER_MSG.STATE_SNAPSHOT:
         if (Number.isFinite(msg.tick)) this._state.authoritativeTick = msg.tick;
         if (Number.isFinite(msg.seq)) this._state.lastSeq = msg.seq;
+        if (Array.isArray(msg.cmdLog)) {
+          for (const entry of msg.cmdLog) {
+            if (entry && Number.isFinite(entry.seq) && entry.seq > this._state.lastSeq) {
+              this._state.lastSeq = entry.seq;
+            }
+          }
+        }
         if (Number.isFinite(msg.speed)) this._state.speed = msg.speed;
         if (msg.assignments && this._state.peerId && Object.prototype.hasOwnProperty.call(msg.assignments, this._state.peerId)) {
           this._state.companyId = msg.assignments[this._state.peerId];

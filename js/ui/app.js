@@ -3,28 +3,17 @@
  * Owns the active tool, simulation speed and game event subscriptions. Never mutates
  * game.state directly — only calls Game commands.
  */
-import { newsDisplay, newsLevel, loadNewsPrefs, createNewsRateLimiter } from './newsPrefs.js';
+import { newsLevel, loadNewsPrefs, createNewsRateLimiter } from './newsPrefs.js';
 import { newsCategoryOf } from '../simulation/news.js';
 import { WindowManager } from './windowManager.js';
 import { Toasts } from './toast.js';
 import { createTools } from './tools/index.js';
 import { openWindow } from './windows/index.js';
-import { openEraDispatchModal } from './windows/eraDispatchModal.js';
-import { signedMoney, money } from './format.js';
-import { play, playVehicle } from '../audio/sfx.js';
-import { KIND_EXPLOSION, KIND_BRAKE_SPARK, KIND_SPARK, KIND_DARK } from '../renderer/particles.js';
-import { isFxOn, isReduceMotion } from '../renderer/vehicleFx.js';
-import {
-  playEraAdvanceFanfare,
-  playResearchCompleteChime,
-  playNationConstructionSfx,
-} from '../audio/nationSfx.js';
-import { NATION_ERA_BY_ID, NATION_TECH_BY_ID } from '../config/nationEras.js';
-import { getCurrentNationEra } from '../simulation/nationProgress.js';
+import { signedMoney } from './format.js';
+import { play } from '../audio/sfx.js';
 import * as nationConstruction from '../simulation/nationConstruction.js';
 import { runWithLoading, buildingLabel } from './loading.js';
-import { checkBankruptcy } from './bankruptcy.js';
-import { openEnginePreviewDialog, closeEnginePreviewDialog, showPendingEnginePreview } from './enginePreviewDialog.js';
+import { showPendingEnginePreview } from './enginePreviewDialog.js';
 import { touchIssues } from './diagCache.js';
 import { localizeMoneyText } from './newsMoney.js';
 import { nextLastNews } from './lastNews.js';
@@ -34,20 +23,19 @@ import { loadGamePrefs } from './gamePrefs.js';
 import { logger } from './logger.js';
 import { unlockAutosaveSlot } from './autosaveGuard.js';
 import { parseState } from '../simulation/save.js';
-import { recordGameEnd } from './highscore.js';
 import { openConfirm } from './modal.js';
+import { ISSUE_INVALIDATING_COMMANDS } from '../simulation/commandBus.js';
+import { subscribeAppEvents, unsubscribeAppEvents } from './appEvents.js';
+import { syncBuilderDock } from './builderDock.js';
+import { findNationStructureAt, checkNationAudioEvents } from './nationEventBridge.js';
 
-/** Game commands that change orders, vehicles, stations or track: they mark the Issues scan stale. */
 /** Speed while Tab is held (OpenTTD fast forward = the fastest speed). */
 const FAST_FORWARD_SPEED = 4;
-export const ISSUE_COMMANDS = ['setIndustryProduction', 'buildRail', 'buildTunnel', 'buildRoadTunnel', 'buildRoadBridge', 'buildLandBridge', 'buildTram', 'buildRoad',
-  'buildRailPath', 'buildRoadPath', 'demolish', 'convertRail', 'convertRoad', 'buildSignal', 'pasteBlueprint', 'buildSignalRun', 'buildSignalSection', 'toggleOneWay', 'cycleSignalType', 'flipSignal',
-  'removeSignal', 'convertSignal', 'buildRailStation', 'buildRoadStop', 'buildDepot', 'buildAirport', 'buildDock', 'buildShipDepot', 'buildBuoy', 'buildRailWaypoint', 'buildRoadWaypoint',
-  'buildCanal', 'buildLock', 'buyVehicle', 'setGroupColour', 'setGroupFlag', 'setTypeColour', 'setVehicleColour', 'setOrders', 'modifyOrder', 'skipToOrder', 'startVehicle', 'stopVehicle', 'sendToDepot', 'sendForService', 'massSendToDepot',
-  'sellVehicle', 'reverseVehicle', 'forceTrainProceed', 'turnRoadVehicle', 'massStartStop', 'cloneVehicle', 'refitVehicle', 'addWagons', 'removeWagons', 'addWagonModel', 'addEngine', 'removeEngine',
-  'sellWagon', 'moveWagon', 'reorderWagon', 'unshareOrders', 'copyOrders', 'clearOrderBackup', 'setServiceInterval', 'setAutoreplace', 'setAutoreplaceWhenOld', 'setGroupAutoreplace', 'clearGroupAutoreplace', 'setGroupAutoreplaceWhenOld', 'setGroupKeepLength', 'setOrderStop', 'setOrderStopAt', 'setOrderTimetable', 'changeOrderTimes',
-  'setTimetableAutofill', 'resetLateness', 'renameStation', 'moveStationSign', 'renameDepot', 'renameWaypoint', 'renameEngine', 'renamePresident', 'renameCompany', 'setCompanyManagerFace', 'setAirportClosed', 'moveSign', 'buildHQ', 'buildObject', 'setLoanAutopay',
-  'expandTown', 'deleteTown', 'demolishIndustry'];
+/**
+ * Game commands that change orders, vehicles, stations or track: they mark the Issues scan stale.
+ * Single source of truth: `COMMAND_META[name].invalidatesIssues` in simulation/commandBus.js.
+ */
+export const ISSUE_COMMANDS = ISSUE_INVALIDATING_COMMANDS;
 
 /**
  * Wrap the game's command methods on the instance (so UI and window.__game calls both count) to mark
@@ -106,6 +94,11 @@ export class App {
     this.ui = { updateHint: () => {}, refreshToolbar: () => {}, onNews: (_n) => {} };
     /** @type {Array<[string, Function]>} */
     this.subs = [];
+    /** @type {Set<(nextGame:any, prevGame:any)=>void>} */
+    this._gameChangedListeners = new Set();
+    /** @type {Set<(speed:number, opts:any)=>void>} */
+    this._speedChangedListeners = new Set();
+    this._destroyed = false;
     this._lastPlayedNationEventTick = -1;
     this._newsLimiter = createNewsRateLimiter();
     this._lastIncomeSoundAt = -Infinity;
@@ -118,184 +111,50 @@ export class App {
 
   /** Subscribe to game events (sounds, floating income, news). */
   subscribe() {
-    const g = this.game;
-    const on = (ev, fn) => { g.on(ev, fn); this.subs.push([ev, fn]); };
-    on('levelCrossingClosed', (e) => {
-      let spatial;
-      if (e && typeof e.x === 'number' && typeof e.y === 'number') {
-        spatial = { x: e.x, y: e.y };
-      } else if (e && typeof e.i === 'number' && g.state && g.state.map && g.state.map.width > 0) {
-        const w = g.state.map.width;
-        spatial = { x: e.i % w, y: Math.floor(e.i / w) };
-      }
-      play('crossing', spatial);
-    });
-    on('income', (e) => {
-      if (!e || typeof e.x !== 'number') return;
-      const amt = e.amount || 0;
-      this.renderer.addFloatingText(e.x, e.y, signedMoney(amt), amt >= 0 ? '#4ade80' : '#f87171');
-      if (amt > 0) {
-        const v = e.vehicleId != null ? this.findVehicle(e.vehicleId) : null;
-        if (!v || v.ownerId == null) {
-          const now = Date.now();
-          if (now - this._lastIncomeSoundAt >= 400) {
-            this._lastIncomeSoundAt = now;
-            play('income', { x: e.x, y: e.y });
-          }
-        }
-      }
-    });
-    on('vehicleArrived', (e) => {
-      if (e && e.vehicle && e.vehicle.ownerId != null) return;
-      const src = (e && e.vehicle && typeof e.vehicle.x === 'number') ? e.vehicle
-        : (e && e.station && typeof e.station.x === 'number') ? e.station
-        : null;
-      playVehicle('ding', src ? { x: src.x, y: src.y } : undefined);
-    });
-    on('news', (n) => {
-      const d = newsDisplay(newsLevel(loadNewsPrefs(), newsCategoryOf(n)));
-      const eff = this._newsLimiter.decide(n, d);
-      if (eff.sound) play('news');
-      if (eff.flash) this.ui.onNews(n);
-      if (d.flash || d.toast) this.lastNewsItem = null; // visible item restarts the 'last message' cycle at the newest
-      if (eff.toast) this.showNewsPopup(n, false, eff.groupKey ? { groupKey: eff.groupKey } : undefined);
-    });
-    on('disaster', (e) => { // disasters.js: smoke burst at the crash / collision point
-      if (!e || typeof e.x !== 'number' || !this.renderer || !this.renderer.smoke) return;
-      const p = this.renderer.tileCenterScreen(e.x, e.y);
-      for (let k = 0; k < 14; k++) this.renderer.smoke.emit(p.x, p.y, 4 + (k % 4), k % 2 === 0);
-    });
-    on('crash', (e) => { // planeCrash.js / collisionSim.js: explosion + sparks + smoke + SFX
-      if (!e || typeof e.x !== 'number') return;
-      play(e.severity === 'minor' ? 'crash_minor' : 'crash_major', { x: e.x, y: e.y });
-      if (!this.renderer || !this.renderer.smoke || !isFxOn()) return;
-      const p = this.renderer.tileCenterScreen(e.x, e.y);
-      const smoke = this.renderer.smoke;
-      const isMinor = e.severity === 'minor';
-      if (isReduceMotion()) {
-        for (let k = 0; k < (isMinor ? 3 : 6); k++) smoke.add(p.x, p.y, 3 + (k % 3), KIND_DARK, 1.4);
-        return;
-      }
-      const fireCount = isMinor ? 3 : 10;
-      const sparkCount = isMinor ? 4 : 12;
-      const smokeCount = isMinor ? 4 : 10;
-      for (let k = 0; k < fireCount; k++) smoke.add(p.x, p.y, 2.5 + (k % 3) * 0.8, KIND_EXPLOSION, 0.7 + (k % 3) * 0.15);
-      for (let k = 0; k < sparkCount; k++) smoke.add(p.x, p.y, 1.4 + (k % 2) * 0.5, k % 2 === 0 ? KIND_BRAKE_SPARK : KIND_SPARK, 0.45 + (k % 3) * 0.1);
-      for (let k = 0; k < smokeCount; k++) smoke.add(p.x, p.y, 4 + (k % 4), KIND_DARK, 1.8 + (k % 3) * 0.4);
-    });
-    on('goal', (g) => {
-      play('news');
-      const rewardText = g && g.reward > 0 ? ` +${money(g.reward)}` : '';
-      this.toast(`Goal complete: ${g.title}!${rewardText}`, 'good', false, 6000);
-    });
-    on('ageUp', (e) => {
-      const isLocal = ((e?.companyId ?? null) === (this.localCompanyId ?? null));
-      const state = this.game && this.game.state;
-      const age = (e && e.age) ? e.age : e;
-      const autoTownUnlocked = !!(
-        e?.autoTownEvolutionUnlocked ||
-        (isLocal && age?.index === 4 && state?.settings?.manualTownEvolutionUntilInfoAge)
-      );
-      if (!isLocal && !e?.autoTownEvolutionUnlocked) return;
-      const ageName = (age && (age.name || (age.roman ? `Age ${age.roman}` : ''))) || 'a new Age';
-      const isAge6 = !!(age && (age.index === 5 || age.roman === 'VI' || age.id === 'ai_robotics_age'));
-      if (isLocal) {
-        playEraAdvanceFanfare(age?.index ?? 1);
-        this.toast(`Entered ${ageName}!`, isAge6 ? 'age6' : 'good', false, 7000);
-        openEraDispatchModal(this, { age, prevAge: e?.prevAge || null, autoTownEvolutionUnlocked: autoTownUnlocked });
-      }
-      if (autoTownUnlocked) {
-        this.toast('Information Age reached — automatic town evolution is now unlocked!', 'good', false, 8000);
-      }
-      if (isLocal && isAge6 && typeof document !== 'undefined' && document.body) {
-        const prev = document.querySelector('.age6-unlock-banner');
-        if (prev) {
-          if (typeof prev._dismiss === 'function') prev._dismiss();
-          else if (prev.parentNode) prev.parentNode.removeChild(prev);
-        }
-        const banner = document.createElement('div');
-        banner.className = 'age6-unlock-banner';
-        banner.setAttribute('role', 'status');
-        banner.setAttribute('aria-live', 'polite');
-        banner.title = 'Click or press Esc to dismiss';
-        const icon = document.createElement('span');
-        icon.className = 'age6-unlock-banner-icon';
-        icon.textContent = 'VI';
-        const body = document.createElement('div');
-        body.className = 'age6-unlock-banner-body';
-        const title = document.createElement('div');
-        title.className = 'age6-unlock-banner-title';
-        title.textContent = 'AGE VI UNLOCKED — AI & ROBOTICS AGE';
-        const sub = document.createElement('div');
-        sub.className = 'age6-unlock-banner-sub';
-        sub.textContent = (age && age.desc) || 'Autonomous pods, cargo drones, eVTOLs, neural maglev & eco-arcologies are now online.';
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'age6-unlock-banner-close';
-        closeBtn.setAttribute('aria-label', 'Dismiss Age VI unlock banner');
-        closeBtn.textContent = '×';
-        body.appendChild(title);
-        body.appendChild(sub);
-        banner.appendChild(icon);
-        banner.appendChild(body);
-        banner.appendChild(closeBtn);
-        let dismissed = false;
-        const onBannerKey = (ev) => {
-          if (ev.key === 'Escape') {
-            ev.preventDefault();
-            ev.stopPropagation();
-            dismiss();
-          }
-        };
-        const dismiss = () => {
-          if (dismissed) return;
-          dismissed = true;
-          clearTimeout(timer);
-          if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-            window.removeEventListener('keydown', onBannerKey, true);
-          }
-          if (banner.parentNode) banner.parentNode.removeChild(banner);
-        };
-        banner._dismiss = dismiss;
-        const timer = setTimeout(dismiss, 8000);
-        closeBtn.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          dismiss();
-        });
-        banner.addEventListener('click', dismiss);
-        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-          window.addEventListener('keydown', onBannerKey, true);
-        }
-        document.body.appendChild(banner);
-      }
-    });
-    on('objective', (e) => {
-      if (!e || e.status === 'active') return;
-      recordGameEnd(g.state, e.status);
-      this.open('objective');
-    });
-    on('month', () => { this.onMonth(); checkBankruptcy(this); });
-    on('enginePreview', (e) => { if (e && e.modelId) openEnginePreviewDialog(this, e.modelId); });
-    on('enginePreviewClosed', () => closeEnginePreviewDialog());
-    on('vehicleReplaced', (e) => {
-      if (e && e.oldId != null && e.newId != null && this.followId === e.oldId) {
-        this.follow(e.newId);
-      }
-    });
+    subscribeAppEvents(this);
   }
 
   /** Remove our game event listeners. */
   unsubscribe() {
-    for (const [ev, fn] of this.subs) {
-      try { this.game.off(ev, fn); } catch { /* ignore */ }
-    }
-    this.subs = [];
-    if (typeof document !== 'undefined') {
-      const banner = document.querySelector?.('.age6-unlock-banner');
-      if (banner) {
-        if (typeof banner._dismiss === 'function') banner._dismiss();
-        else if (banner.parentNode) banner.parentNode.removeChild(banner);
-      }
+    unsubscribeAppEvents(this);
+  }
+
+  /**
+   * Register a listener notified whenever `setGame()` replaces the active Game instance.
+   * @param {(nextGame:any, prevGame:any)=>void} fn
+   * @returns {()=>void} unsubscribe function
+   */
+  onGameChanged(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this._gameChangedListeners.add(fn);
+    return () => { this._gameChangedListeners.delete(fn); };
+  }
+
+  /**
+   * Register a listener notified whenever `setSpeed()` changes the simulation speed.
+   * @param {(speed:number, opts:any)=>void} fn
+   * @returns {()=>void} unsubscribe function
+   */
+  onSpeedChanged(fn) {
+    if (typeof fn !== 'function') return () => {};
+    this._speedChangedListeners.add(fn);
+    return () => { this._speedChangedListeners.delete(fn); };
+  }
+
+  /**
+   * Cleanly tear down the App controller: clear active tool, unsubscribe game events,
+   * close all floating windows, clear registered listeners, and release `window.__app` if owned.
+   */
+  destroy() {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    this.setTool(null);
+    this.unsubscribe();
+    this.wm?.closeAll?.({ includeSticky: true });
+    this._gameChangedListeners.clear();
+    this._speedChangedListeners.clear();
+    if (typeof window !== 'undefined' && window.__app === this) {
+      delete window.__app;
     }
   }
 
@@ -304,6 +163,7 @@ export class App {
    * @param {any} game
    */
   setGame(game) {
+    const prevGame = this.game;
     this.setTool(null);
     this.selectedNationBuildingId = null;
     this.wm.closeAll({ includeSticky: true }); // pinned windows too: they would show the previous game's data
@@ -320,14 +180,19 @@ export class App {
     this._newsLimiter.reset();
     this._lastIncomeSoundAt = -Infinity;
     this.minimap.lastBase = -Infinity;
-    window.__game = game;
-    if (typeof window !== 'undefined') window.__app = this;
+    if (typeof window !== 'undefined') {
+      window.__game = game;
+      window.__app = this;
+    }
     this.subscribe();
     showPendingEnginePreview(this); // a preview offer saved mid-offer is shown again
     this.centerOnInterest();
     // scenario editor maps start paused (time does not run while editing)
     if (game.state && game.state.editor) this.speed = 0;
     if (this.mp && typeof this.mp.onGameReplaced === 'function') this.mp.onGameReplaced(game);
+    for (const fn of Array.from(this._gameChangedListeners)) {
+      fn(game, prevGame);
+    }
     this.ui.refreshToolbar();
   }
 
@@ -368,7 +233,7 @@ export class App {
   /**
    * Load a game from a serialized string.
    * @param {string} data
-   * @returns {boolean} ok
+   * @returns {Promise<boolean>} ok
    */
   async loadFromString(data) {
     try {
@@ -457,67 +322,7 @@ export class App {
     if (this.tool) this.tool.cancel();
     this.tool = next && next !== this.tool ? next : null;
     if (this.tool && typeof this.tool.activate === 'function') this.tool.activate();
-    // Plant trees: the build-trees picker (type + mode) is open while that tool is active (OpenTTD BuildTreesWindow)
-    if (this.tool?.id === 'plant') this.open('plantTrees');
-    else if (this.wm?.windows?.has('plantTrees')) this.wm.close('plantTrees');
-    // Smart builder coordination: keep only one active builder open, docked top-left,
-    // and auto-shade open builders when returning to query or idle (null) so the map opens up.
-    const activeId = this.tool?.id ?? null;
-    const closeIfOpen = (wid) => {
-      if (this.wm?.isOpen ? this.wm.isOpen(wid) : this.wm?.windows?.has(wid)) {
-        this.wm?.close?.(wid);
-      }
-    };
-    if (activeId === 'road') {
-      closeIfOpen('railBuilder');
-      closeIfOpen('buildingCatalog');
-      closeIfOpen('nationBuildPalette');
-      let rb = this.wm?.windows?.get('roadBuilder') || null;
-      if (!rb) rb = this.open('roadBuilder') || this.wm?.windows?.get('roadBuilder') || null;
-      else if (rb.shaded) rb.setShaded?.(false);
-      if (rb) {
-        this.wm?.anchorWindow?.(rb, 'top-left');
-        this.wm?.focus?.(rb);
-      }
-    } else if (activeId === 'rail') {
-      closeIfOpen('roadBuilder');
-      closeIfOpen('buildingCatalog');
-      closeIfOpen('nationBuildPalette');
-      let rb = this.wm?.windows?.get('railBuilder') || null;
-      if (!rb) rb = this.open('railBuilder') || this.wm?.windows?.get('railBuilder') || null;
-      else if (rb.shaded) rb.setShaded?.(false);
-      if (rb) {
-        this.wm?.anchorWindow?.(rb, 'top-left');
-        this.wm?.focus?.(rb);
-      }
-    } else if (activeId === 'cityBuilding') {
-      closeIfOpen('roadBuilder');
-      closeIfOpen('railBuilder');
-      closeIfOpen('nationBuildPalette');
-      let bc = this.wm?.windows?.get('buildingCatalog') || null;
-      if (!bc) bc = this.open('buildingCatalog') || this.wm?.windows?.get('buildingCatalog') || null;
-      else if (bc.shaded) bc.setShaded?.(false);
-      if (bc) {
-        this.wm?.anchorWindow?.(bc, 'top-left');
-        this.wm?.focus?.(bc);
-      }
-    } else if (activeId === 'nationBuilding') {
-      closeIfOpen('roadBuilder');
-      closeIfOpen('railBuilder');
-      closeIfOpen('buildingCatalog');
-      let np = this.wm?.windows?.get('nationBuildPalette') || null;
-      if (!np) np = this.open('nationBuildPalette') || this.wm?.windows?.get('nationBuildPalette') || null;
-      else if (np.shaded) np.setShaded?.(false);
-      if (np) {
-        this.wm?.anchorWindow?.(np, 'top-left');
-        this.wm?.focus?.(np);
-      }
-    } else if (activeId === 'query' || activeId === null) {
-      for (const bid of ['roadBuilder', 'railBuilder', 'buildingCatalog', 'nationBuildPalette']) {
-        const bw = this.wm?.windows?.get(bid);
-        if (bw && !bw.shaded) bw.setShaded?.(true);
-      }
-    }
+    syncBuilderDock(this, this.tool?.id ?? null);
     const ov = this.renderer.overlay;
     ov.preview = null;
     if (!this.tool) this.refreshSelectionCatchment();
@@ -540,6 +345,9 @@ export class App {
     if (s > 0) this.prevSpeed = s;
     this.speed = s;
     this.ui.refreshToolbar();
+    for (const fn of Array.from(this._speedChangedListeners)) {
+      fn(this.speed, opts);
+    }
   }
 
   /**
@@ -663,27 +471,7 @@ export class App {
    * @returns {{kind:'building'|'site', item:any, def:any}|null}
    */
   findNationStructureAt(x, y) {
-    const state = this.game?.state;
-    if (!state) return null;
-    const checkList = (list, kind) => {
-      if (!Array.isArray(list)) return null;
-      for (let i = 0; i < list.length; i++) {
-        const item = list[i];
-        if (!item) continue;
-        const def = nationConstruction.NATION_BUILDING_BY_ID?.[item.buildingId] || null;
-        const fp = Array.isArray(item.footprint)
-          ? item.footprint
-          : (Array.isArray(def?.footprint) ? def.footprint : [1, 1]);
-        const fw = Math.max(1, fp[0] | 0);
-        const fh = Math.max(1, fp[1] | 0);
-        if (x >= item.x && x < item.x + fw && y >= item.y && y < item.y + fh) {
-          return { kind, item, def };
-        }
-      }
-      return null;
-    };
-    return checkList(state.nationBuildings, 'building')
-      || checkList(state.nationConstructionSites, 'site');
+    return findNationStructureAt(this.game?.state, x, y);
   }
 
   /**
@@ -746,6 +534,8 @@ export class App {
 
   /**
    * Open a named window (see windows/index.js).
+   * Returns the FloatingWindow synchronously when cached, a Promise while lazy-loading,
+   * or null if unknown.
    * @param {string} name
    * @param {any} [arg]
    */
@@ -822,109 +612,7 @@ export class App {
    * `_lastNationResearchEvent` and any queued entries in `state._nationEvents`.
    */
   checkNationAudioEvents() {
-    const state = this.game?.state;
-    if (!state) return;
-
-    const ev = state._lastNationResearchEvent;
-    if (ev && typeof ev.tick === 'number' && ev.tick !== this._lastPlayedNationEventTick) {
-      this._lastPlayedNationEventTick = ev.tick;
-      if (ev.newEra) {
-        const eraIdx = typeof ev.newEra === 'object'
-          ? (ev.newEra.index ?? 1)
-          : (NATION_ERA_BY_ID[ev.newEra]?.index ?? 1);
-        const eraName = typeof ev.newEra === 'object'
-          ? (ev.newEra.name || ev.newEra.id || 'New Era')
-          : (NATION_ERA_BY_ID[ev.newEra]?.name || ev.newEra);
-        playEraAdvanceFanfare(eraIdx);
-        this.toast(`Era Advanced: ${eraName}!`, 'good', false, 6000);
-      } else if (ev.unlockedTech) {
-        playResearchCompleteChime();
-        const techName = ev.unlockedTech.name || NATION_TECH_BY_ID[ev.unlockedTech.id]?.name || ev.unlockedTech.id || 'Technology';
-        this.toast(`Research complete: ${techName}`, 'good', false, 5000);
-      }
-    }
-
-    if (!Array.isArray(state._nationEvents) || state._nationEvents.length === 0) return;
-    const queued = state._nationEvents.splice(0, state._nationEvents.length);
-    for (let i = 0; i < queued.length; i++) {
-      const item = queued[i];
-      if (!item || typeof item !== 'object') continue;
-      const type = item.type || item.kind || '';
-
-      if (type === 'construction_completed' && Array.isArray(item.buildings)) {
-        const fallbackEraId = item.eraId || getCurrentNationEra(state)?.id || 'stone';
-        let playedSfx = false;
-        for (let j = 0; j < item.buildings.length; j++) {
-          const b = item.buildings[j];
-          if (!b || typeof b !== 'object') continue;
-          const def = b.buildingId ? nationConstruction.NATION_BUILDING_BY_ID?.[b.buildingId] : null;
-          const name = b.name || b.buildingName || def?.name || b.buildingId || 'Building';
-          const eraId = b.eraId || def?.eraId || fallbackEraId;
-          if (!playedSfx) {
-            const spatial = typeof b.x === 'number' && typeof b.y === 'number' ? { x: b.x, y: b.y, minGain: 0.35 } : null;
-            playNationConstructionSfx(eraId, null, spatial);
-            playedSfx = true;
-          }
-          this.toast(`Completed ${name}`, 'good', false, 5000, { groupKey: 'nation:construction' });
-        }
-      } else if (type === 'building_completed' || type === 'construction_complete' || type === 'construction_completed' || type === 'buildingComplete') {
-        const def = item.buildingId ? nationConstruction.NATION_BUILDING_BY_ID?.[item.buildingId] : null;
-        const name = item.name || item.buildingName || def?.name || item.buildingId || 'Building';
-        const eraId = item.eraId || def?.eraId || getCurrentNationEra(state)?.id || 'stone';
-        const spatial = typeof item.x === 'number' && typeof item.y === 'number' ? { x: item.x, y: item.y, minGain: 0.35 } : null;
-        playNationConstructionSfx(eraId, null, spatial);
-        this.toast(item.message || `Completed ${name}`, 'good', false, 5000, { groupKey: 'nation:construction' });
-      } else if (type === 'power_brownout' || type === 'brownout' || type === 'power_restored' || type === 'power_grid') {
-        const isBrownout =
-          type === 'power_brownout' ||
-          type === 'brownout' ||
-          item.brownout === true ||
-          (typeof item.ratio === 'number' && item.ratio < 1);
-        if (isBrownout) {
-          play('error');
-          const pct = typeof item.ratio === 'number' ? Math.round(item.ratio * 100) : null;
-          this.toast(
-            item.message || (pct != null ? `Power brownout: grid at ${pct}% capacity` : 'Power brownout: demand exceeds generation'),
-            'error',
-            false,
-            6000,
-          );
-        } else {
-          this.toast(item.message || 'Power grid restored to full capacity', 'good', false, 4500);
-        }
-      } else if (type === 'milestones_unlocked' && Array.isArray(item.milestones)) {
-        let playedChime = false;
-        for (let j = 0; j < item.milestones.length; j++) {
-          const m = item.milestones[j];
-          if (!m || typeof m !== 'object') continue;
-          const title = m.title || m.name || m.id || 'Milestone';
-          const rp = typeof m.rpBonus === 'number' && m.rpBonus > 0 ? ` (+${m.rpBonus} RP)` : '';
-          if (!playedChime) {
-            playResearchCompleteChime();
-            playedChime = true;
-          }
-          this.toast(`Milestone: ${title}${rp}`, 'good', false, 5500, { groupKey: 'nation:milestone' });
-        }
-      } else if (type === 'chronicle_milestone' || type === 'chronicle' || type === 'milestone' || type === 'milestones_unlocked') {
-        const title = item.title || item.name || item.id || 'Chronicle Milestone';
-        const rp = typeof item.rpBonus === 'number' && item.rpBonus > 0 ? ` (+${item.rpBonus} RP)` : '';
-        playResearchCompleteChime();
-        this.toast(item.message || `Milestone: ${title}${rp}`, 'good', false, 5500, { groupKey: 'nation:milestone' });
-      } else if (type === 'era_advance' || type === 'era_advanced') {
-        const eraIdx = typeof item.eraIndex === 'number'
-          ? item.eraIndex
-          : (NATION_ERA_BY_ID[item.eraId]?.index ?? 1);
-        const eraName = item.eraName || item.name || NATION_ERA_BY_ID[item.eraId]?.name || item.eraId || 'New Era';
-        playEraAdvanceFanfare(eraIdx);
-        this.toast(item.message || `Era Advanced: ${eraName}!`, 'good', false, 6000);
-      } else if (type === 'tech_unlocked' || type === 'research_complete') {
-        const techName = item.techName || item.name || NATION_TECH_BY_ID[item.techId]?.name || item.techId || 'Technology';
-        playResearchCompleteChime();
-        this.toast(item.message || `Research complete: ${techName}`, 'good', false, 5000);
-      } else if (item.message) {
-        this.toast(item.message, item.severity === 'error' ? 'error' : item.severity === 'good' ? 'good' : 'info', false, 5000);
-      }
-    }
+    checkNationAudioEvents(this);
   }
 
   /** Per-frame camera follow update. */

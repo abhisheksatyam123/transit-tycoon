@@ -9,31 +9,13 @@
 import { el } from '../dom.js';
 import { effectiveKeys, currentOverrides, keyLabel } from '../hotkeys.js';
 import { getSetting } from '../../simulation/settings.js';
+import { HELP_DISMISSED_KEY, helpDismissed, setHelpDismissed, dismissHelp } from '../helpPrefs.js';
+import { helpDiagramSvg, svgBox } from '../illustrations.js';
 
-/** Set to '1' when the player chooses "Don't show again" on the getting-started hint. */
-export const HELP_DISMISSED_KEY = 'tt.helpDismissed';
+export { HELP_DISMISSED_KEY, helpDismissed, setHelpDismissed, dismissHelp };
 
 /** Label of a rebindable action's current key ('—' when unbound). */
 const kl = (hk, id) => keyLabel(hk[id]) || '—';
-
-/** Read the persisted "Don't show again" flag; storage errors count as not dismissed. */
-export function helpDismissed(storage = globalThis.localStorage) {
-  try {
-    return storage?.getItem?.(HELP_DISMISSED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** Persist "Don't show again" (ignores quota/security errors in restricted browsers). */
-export function dismissHelp(storage = globalThis.localStorage) {
-  try {
-    storage?.setItem?.(HELP_DISMISSED_KEY, '1');
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Short first-run rows. `action` is optional: when it exists the row gets a "Show me" button.
@@ -211,8 +193,20 @@ export function openGettingStarted(app) {
           el('p.gs-step-hint', { text: step.hint }),
         ));
       }
+      const diagramKind = isNation ? 'nation_day1' : isRepublic ? 'republic_day1' : 'first_route';
+      const diagramTitle = isNation
+        ? 'Nation Frontier Flow'
+        : isRepublic
+          ? 'Republic Day-1 Flow'
+          : 'First Route Schematic';
+      const diagramCard = el('div.ui-diagram-card', null,
+        el('div.ui-diagram-card-title', { text: diagramTitle }),
+        svgBox('ui-diagram-box', helpDiagramSvg(diagramKind)),
+      );
+
       body.appendChild(el('details.gs-section', { open: true },
         el('summary.gs-summary', { text: 'First steps' }),
+        diagramCard,
         steps,
       ));
 

@@ -11,6 +11,8 @@ import { engineDisplayName } from '../../simulation/cmdRename.js';
 import { getSetting } from '../../simulation/settings.js';
 import { maxTrainLengthTiles } from '../../simulation/platformLength.js';
 import { defaultWagonCount } from '../buyFilter.js';
+import { vehicleIllustrationSvg, cargoIconSvg } from '../illustrations.js';
+import { CHART_PALETTE, escSvg } from '../svgCharts.js';
 
 /**
  * Resolve `{ x, y }` coordinates for a station or depot record.
@@ -181,6 +183,133 @@ export function computeRouteSummary(state, stopIds) {
 }
 
 /**
+ * Compute Manhattan tile distance between two stop/entity objects (or return null if unavailable).
+ * @param {any} a
+ * @param {any} b
+ * @returns {number|null}
+ */
+function legTileDistance(a, b) {
+  if (b && Number.isFinite(b.distanceFromPrev)) return Math.max(0, Math.round(b.distanceFromPrev));
+  const ca = entityCoords(a);
+  const cb = entityCoords(b);
+  if (!ca || !cb) return null;
+  return Math.round(Math.abs(ca.x - cb.x) + Math.abs(ca.y - cb.y));
+}
+
+/**
+ * Truncate a label for compact SVG schematic display.
+ * @param {string} text
+ * @param {number} [maxLen=13]
+ * @returns {string}
+ */
+function shortLabel(text, maxLen = 13) {
+  const s = String(text || '');
+  return s.length > maxLen ? s.slice(0, maxLen - 1) + '…' : s;
+}
+
+/**
+ * Render a live inline SVG route loop schematic:
+ * `[Depot] → (1) Station A → (2) Station B → dashed return leg`
+ * showing tile distances on edges and stop numbers/names.
+ * Pure helper exported for unit testing.
+ *
+ * @param {{
+ *   depotName?: string,
+ *   stops?: Array<any>,
+ *   mode?: 'road'|'rail'|string,
+ * }} [opts]
+ * @returns {string} inline SVG markup
+ */
+export function buildRouteLoopSvg({ depotName = '', stops = [], mode = 'road' } = {}) {
+  const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
+  const isRail = String(mode || '').toLowerCase() === 'rail';
+  const accent = isRail ? CHART_PALETTE.accent : CHART_PALETTE.info;
+  const depotLabel = depotName ? shortLabel(depotName, 12) : 'Depot';
+  const ariaLabel = list.length
+    ? `${isRail ? 'Rail' : 'Road'} route loop with ${list.length} stop${list.length === 1 ? '' : 's'}`
+    : `${isRail ? 'Rail' : 'Road'} route preview (no stops selected)`;
+
+  if (list.length === 0) {
+    const w = 336;
+    const h = 58;
+    return `<svg class="ui-route-loop-svg" data-mode="${escSvg(isRail ? 'rail' : 'road')}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">`
+      + `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="5" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`
+      + `<rect x="10" y="15" width="66" height="24" rx="4" fill="${CHART_PALETTE.track}" stroke="${depotName ? accent : CHART_PALETTE.border}" stroke-width="1" stroke-dasharray="${depotName ? 'none' : '3 2'}"/>`
+      + `<text x="43" y="30" text-anchor="middle" font-size="9.5" font-weight="600" fill="${depotName ? CHART_PALETTE.text : CHART_PALETTE.muted}">${escSvg(depotLabel)}</text>`
+      + `<line x1="80" y1="27" x2="122" y2="27" stroke="${CHART_PALETTE.border}" stroke-width="1.4" stroke-dasharray="3 3"/>`
+      + `<text x="128" y="30" font-size="9.5" fill="${CHART_PALETTE.muted}">Select 2+ stops to preview route loop</text>`
+      + `</svg>`;
+  }
+
+  const depotW = 68;
+  const depotX = 10;
+  const nodeY = 24;
+  const firstStopX = depotX + depotW + 38;
+  const stepX = 96;
+  const lastStopX = firstStopX + (list.length - 1) * stepX;
+  const w = Math.max(336, lastStopX + 54);
+  const h = list.length >= 2 ? 78 : 58;
+
+  let parts = '';
+  parts += `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="5" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`;
+
+  // Depot box + lead-in arrow to stop (1)
+  parts += `<g class="route-depot-node">`
+    + `<rect x="${depotX}" y="${nodeY - 12}" width="${depotW}" height="24" rx="4" fill="${CHART_PALETTE.track}" stroke="${depotName ? accent : CHART_PALETTE.border}" stroke-width="1.1"/>`
+    + `<text x="${depotX + depotW / 2}" y="${nodeY - 1}" text-anchor="middle" font-size="7.5" font-weight="700" fill="${accent}">DEPOT</text>`
+    + `<text x="${depotX + depotW / 2}" y="${nodeY + 8}" text-anchor="middle" font-size="8.5" fill="${CHART_PALETTE.text}">${escSvg(depotLabel)}</text>`
+    + (depotName ? `<title>${escSvg(depotName)}</title>` : '')
+    + `</g>`;
+
+  // Arrow from depot to stop 1
+  const depEdgeStart = depotX + depotW + 2;
+  const depEdgeEnd = firstStopX - 13;
+  parts += `<line x1="${depEdgeStart}" y1="${nodeY}" x2="${depEdgeEnd}" y2="${nodeY}" stroke="${CHART_PALETTE.muted}" stroke-width="1.3"/>`
+    + `<polygon points="${depEdgeEnd},${nodeY - 3} ${depEdgeEnd + 5},${nodeY} ${depEdgeEnd},${nodeY + 3}" fill="${CHART_PALETTE.muted}"/>`;
+
+  // Forward legs between consecutive stops
+  for (let i = 0; i < list.length - 1; i++) {
+    const x1 = firstStopX + i * stepX + 12;
+    const x2 = firstStopX + (i + 1) * stepX - 14;
+    const dist = legTileDistance(list[i], list[i + 1]);
+    parts += `<line class="route-leg" x1="${x1}" y1="${nodeY}" x2="${x2}" y2="${nodeY}" stroke="${accent}" stroke-width="1.8"/>`
+      + `<polygon points="${x2},${nodeY - 3.5} ${x2 + 5.5},${nodeY} ${x2},${nodeY + 3.5}" fill="${accent}"/>`;
+    if (dist != null) {
+      const mx = (x1 + x2) / 2;
+      parts += `<text class="route-dist" x="${mx.toFixed(1)}" y="${nodeY - 6}" text-anchor="middle" font-size="8.5" font-weight="600" fill="${CHART_PALETTE.muted}">${dist}t</text>`;
+    }
+  }
+
+  // Dashed return leg from last stop back to stop (1)
+  if (list.length >= 2) {
+    const retY = 66;
+    const retDist = legTileDistance(list[list.length - 1], list[0]);
+    const midX = (firstStopX + lastStopX) / 2;
+    parts += `<path class="route-return-leg" d="M ${lastStopX} ${nodeY + 12} C ${lastStopX} ${retY}, ${firstStopX} ${retY}, ${firstStopX} ${nodeY + 14}" fill="none" stroke="${accent}" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.82"/>`
+      + `<polygon points="${firstStopX - 3.5},${nodeY + 16} ${firstStopX},${nodeY + 11} ${firstStopX + 3.5},${nodeY + 16}" fill="${accent}" opacity="0.88"/>`;
+    if (retDist != null) {
+      parts += `<text class="route-return-dist" x="${midX.toFixed(1)}" y="${retY + 8}" text-anchor="middle" font-size="8.5" fill="${CHART_PALETTE.muted}">return ${retDist}t</text>`;
+    }
+  }
+
+  // Numbered stop nodes + names
+  for (let i = 0; i < list.length; i++) {
+    const st = list[i];
+    const cx = firstStopX + i * stepX;
+    const rawName = typeof st === 'string' ? st : (st.name || `Stop ${i + 1}`);
+    const lbl = shortLabel(rawName, 13);
+    parts += `<g class="route-stop-node" data-stop-index="${i}">`
+      + `<circle cx="${cx}" cy="${nodeY}" r="10.5" fill="${CHART_PALETTE.track}" stroke="${accent}" stroke-width="1.8"/>`
+      + `<text x="${cx}" y="${nodeY + 3.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${CHART_PALETTE.text}">${i + 1}</text>`
+      + `<text x="${cx}" y="${nodeY + 23}" text-anchor="middle" font-size="8.5" fill="${CHART_PALETTE.text}">${escSvg(lbl)}</text>`
+      + `<title>${escSvg(rawName)}</title>`
+      + `</g>`;
+  }
+
+  return `<svg class="ui-route-loop-svg" data-mode="${escSvg(isRail ? 'rail' : 'road')}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">${parts}</svg>`;
+}
+
+/**
  * Filter player-owned stations matching the active wizard mode (`'road'` or `'rail'`).
  * @param {any} state
  * @param {'road'|'rail'} mode
@@ -304,12 +433,14 @@ export function openRouteWizard(app) {
 
       // ---- Step 2: Pick Stops -------------------------------------------------------------
       const stopsEmptyBox = el('div.rw-empty', { style: { marginBottom: '6px' } });
+      const routeDiagramEl = el('div.ui-route-diagram', { 'data-rw': 'route-diagram' });
       const selectedListEl = el('div.list', { 'data-rw': 'selected-stops', style: { marginBottom: '6px' } });
       const availListEl = el('div.list', { 'data-rw': 'available-stops', style: { maxHeight: '140px', overflowY: 'auto' } });
       const routeSummaryEl = el('div.small.mono.muted', { 'data-rw': 'summary', style: { marginTop: '4px' } });
       const stopsSection = el('div.rw-section', { style: { marginBottom: '10px' } },
         el('div.small.muted', { text: '2. Pick Stops (2+ stations)', style: { fontWeight: '600', marginBottom: '4px' } }),
         stopsEmptyBox,
+        routeDiagramEl,
         selectedListEl,
         availListEl,
         routeSummaryEl,
@@ -340,6 +471,10 @@ export function openRouteWizard(app) {
       const cargoSel = /** @type {HTMLSelectElement} */ (el('select.input', { 'data-rw': 'cargo', 'aria-label': 'Cargo' }));
       const cargoRow = field('Cargo', cargoSel);
 
+      const vehiclePreviewEl = el('div.rw-vehicle-preview', {
+        'data-rw': 'vehicle-preview',
+        style: { display: 'flex', alignItems: 'center', gap: '8px', margin: '6px 0', flexWrap: 'wrap' },
+      });
       const modelStatsEl = el('div.small.muted', { 'data-rw': 'model-stats', style: { marginTop: '2px' } });
       const costEl = el('div.total.mono', { 'data-rw': 'cost', style: { marginTop: '4px' } });
 
@@ -351,6 +486,7 @@ export function openRouteWizard(app) {
         wagonRow,
         wagonCountRow,
         cargoRow,
+        vehiclePreviewEl,
         modelStatsEl,
         costEl,
       );
@@ -380,6 +516,8 @@ export function openRouteWizard(app) {
       let lastDepotSig = '';
       let lastModelSig = '';
       let lastStopSig = '';
+      let lastDiagramSig = '';
+      let lastPreviewSig = '';
 
       function setMode(next) {
         if (mode === next) return;
@@ -389,6 +527,8 @@ export function openRouteWizard(app) {
         lastDepotSig = '';
         lastModelSig = '';
         lastStopSig = '';
+        lastDiagramSig = '';
+        lastPreviewSig = '';
         refresh(true);
       }
 
@@ -683,10 +823,67 @@ export function openRouteWizard(app) {
         }
       }
 
+      function updateRouteDiagram(force = false) {
+        const depot = resolvedDepot();
+        const depotName = depot ? (depot.name || `Depot ${depot.x},${depot.y}`) : '';
+        const stations = g.state.stations || [];
+        const byStId = new Map(stations.map((st) => [st.id, st]));
+        const stops = selectedStopIds.map((id) => byStId.get(id)).filter(Boolean);
+        const sig = `${mode}|${depotName}|${stops.map((s) => `${s.id}:${s.name}:${s.x},${s.y}`).join('|')}`;
+        if (!force && sig === lastDiagramSig) return;
+        lastDiagramSig = sig;
+        routeDiagramEl.innerHTML = buildRouteLoopSvg({ depotName, stops, mode });
+      }
+
+      function updateVehiclePreview(summary, force = false) {
+        const selectedModel = byId[modelSel.value] || null;
+        const cargoEntries = Object.entries(summary.cargoBreakdown || {})
+          .filter(([, amt]) => amt > 0)
+          .sort((a, b) => b[1] - a[1]);
+        const fallbackCargo = cargoSel.value || '';
+        const sig = `${selectedModel ? selectedModel.id : 'none'}|${fallbackCargo}|${cargoEntries.map(([c, n]) => `${c}:${n}`).join(',')}`;
+        if (!force && sig === lastPreviewSig) return;
+        lastPreviewSig = sig;
+
+        emptyNode(vehiclePreviewEl);
+        if (selectedModel) {
+          const vehSpan = el('span.ui-diagram-box', { 'data-rw': 'vehicle-svg' });
+          vehSpan.innerHTML = vehicleIllustrationSvg(selectedModel);
+          vehiclePreviewEl.appendChild(vehSpan);
+        }
+
+        const badgesWrap = el('div.rw-cargo-badges', {
+          'data-rw': 'cargo-badges',
+          style: { display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center', flex: '1' },
+        });
+        if (cargoEntries.length > 0) {
+          for (const [cId, amt] of cargoEntries) {
+            const iconSpan = el('span.ui-chip-svg');
+            iconSpan.innerHTML = cargoIconSvg(cId);
+            badgesWrap.appendChild(el('span.small.mono', {
+              'data-rw-cargo': cId,
+              title: `${cargoName(cId)}: ${num(amt)} waiting`,
+              style: { display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(255,255,255,0.06)' },
+            }, iconSpan, el('span', { text: `${cargoName(cId)} ${num(amt)}` })));
+          }
+        } else if (fallbackCargo) {
+          const iconSpan = el('span.ui-chip-svg');
+          iconSpan.innerHTML = cargoIconSvg(fallbackCargo);
+          badgesWrap.appendChild(el('span.small.muted', {
+            'data-rw-cargo': fallbackCargo,
+            style: { display: 'inline-flex', alignItems: 'center', gap: '3px', padding: '1px 5px', borderRadius: '4px', background: 'rgba(255,255,255,0.05)' },
+          }, iconSpan, el('span', { text: cargoName(fallbackCargo) })));
+        }
+        if (badgesWrap.children.length > 0) vehiclePreviewEl.appendChild(badgesWrap);
+      }
+
       function updatePricingAndLaunchState() {
         const depot = resolvedDepot();
         const cost = computeTotalCost();
         const summary = computeRouteSummary(g.state, selectedStopIds);
+
+        updateRouteDiagram(false);
+        updateVehiclePreview(summary, false);
 
         if (mode === 'rail') {
           const eng = byId[modelSel.value];
@@ -769,6 +966,7 @@ export function openRouteWizard(app) {
       modelSel.addEventListener('input', onModelChange);
       wagonSel.addEventListener('change', onModelChange);
       wagonSel.addEventListener('input', onModelChange);
+      cargoSel.addEventListener('change', () => updatePricingAndLaunchState());
       wagonCountIn.addEventListener('input', () => updatePricingAndLaunchState());
       wagonCountIn.addEventListener('change', () => updatePricingAndLaunchState());
 

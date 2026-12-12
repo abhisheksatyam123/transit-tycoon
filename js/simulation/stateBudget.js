@@ -18,6 +18,7 @@
  * Pure/deterministic: no Math.random, no Date.now, plain-JSON state, object keys walked in sorted order.
  */
 import { getSetting } from './settings.js';
+import { hasCitizenNeeds, hasRepublicMode, hasStateBudget, hasWorkforce } from './rules.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { SUPPLY_RESOURCE_BY_ID } from '../config/supplyChain.js';
 import { cityBudgetLines } from './cityBudget.js';
@@ -61,7 +62,7 @@ const SHOP_SALE_RESOURCES = Object.freeze([['food', 'packaged_food'], ['goods', 
 
 /** True when the `stateBudget` setting is on for this state. */
 export function stateBudgetEnabled(state) {
-  return !!getSetting(state, 'stateBudget');
+  return hasStateBudget(state);
 }
 
 /** Month key (year * 12 + month) of the state date, the idempotency gate of one monthly pass. */
@@ -95,7 +96,7 @@ export function ensureStateBudget(state) {
  */
 export function staffedWorkers(state, companyId = null) {
   const cid = companyId ?? null;
-  if (getSetting(state, 'workforce')) {
+  if (hasWorkforce(state)) {
     const byBuilding = state.workforce && state.workforce.byBuilding;
     if (byBuilding && typeof byBuilding === 'object') {
       const ownerById = new Map();
@@ -128,7 +129,7 @@ export function budgetWages(state, companyId = null) {
 
 /** Retail line: citizens' monthly shop purchases valued at the resource `unitValue` x RETAIL_MARGIN. */
 export function budgetRetail(state) {
-  if (!getSetting(state, 'citizenNeeds')) return 0;
+  if (!hasCitizenNeeds(state)) return 0;
   const rec = state.citizenNeeds;
   if (!rec || typeof rec !== 'object') return 0;
   let sales = 0;
@@ -333,7 +334,7 @@ export function budgetMonth(state) {
     }
   }
 
-  const useRepublic = getSetting(state, 'republicMode') === true;
+  const useRepublic = hasRepublicMode(state);
   const h = customsHard(state);
   let hardDebt = Number(sb.hardDebt) || 0;
   let hardPurse = h.balance;

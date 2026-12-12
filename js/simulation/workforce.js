@@ -27,15 +27,24 @@
  * inspectable. Off: the allocation below is unchanged (records stay `{ jobs, staffed }`).
  */
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
-import { WORKER_SHARE } from './cityDemand.js';
 import { getSetting } from './settings.js';
 import { manhattan } from './state.js';
 import { catchmentTiles } from './stations.js';
-import { populationDynamicsEnabled, requiredSkilledShare, populationRecordFor } from './population.js';
-import { getTechBonuses } from './techTree.js';
-import { powerGridEnabled, powerRatio } from './powerGrid.js';
+import {
+  WORKER_SHARE,
+  populationDynamicsEnabled,
+  requiredSkilledShare,
+  populationRecordFor,
+  getTechBonuses,
+  powerGridEnabled,
+  powerRatio,
+  workforceEnabled,
+  staffingRatio,
+} from './cityStateHelpers.js';
+export { workforceEnabled, staffingRatio };
 import { isHumanOwner } from './owner.js';
 import { townHousePopulation } from './towns.js';
+import { recordIndustryCommuters } from './resourceFlow.js';
 
 /** Max Manhattan distance (tiles) for a worker to walk to a workplace. */
 export const WALK_RADIUS = 10;
@@ -48,11 +57,6 @@ export const COMMUTER_RETENTION = 0.6;
 
 /** Fallback Chebyshev catchment radius when a minimal test state has no map dimensions. */
 const FALLBACK_CATCHMENT_RADIUS = 4;
-
-/** True when the workforce model is enabled for this state. */
-export function workforceEnabled(state) {
-  return !!getSetting(state, 'workforce');
-}
 
 /** True when a building is powered (honors explicit `powered === false` and active `powerGrid`). */
 function isBuildingPowered(state, building, minRatio = 0) {
@@ -212,8 +216,11 @@ export function recordCommuterDelivery(state, station, passengers) {
     : 0;
   if (incoming <= 0) return empty;
 
+  // Also credit nearby classic industries when industryStaffing is enabled.
+  const industryCredited = recordIndustryCommuters(state, station, incoming);
+
   const buildings = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
-  if (buildings.length === 0) return empty;
+  if (buildings.length === 0) return { delivered: Math.round(industryCredited), workplaces: industryCredited > 0 ? 1 : 0, byBuilding: {} };
 
   const tileSet = stationCatchmentSet(state, station);
   const targets = [];
@@ -489,15 +496,4 @@ export function recomputeWorkforce(state) {
     deliveredByBuilding,
   };
   return state.workforce;
-}
-
-/**
- * Share of a building's jobs that are staffed (0..1). Returns 1 when the setting is off or the
- * building has no workforce record (no jobs / not yet recomputed).
- */
-export function staffingRatio(state, buildingId) {
-  if (!workforceEnabled(state)) return 1;
-  const rec = state.workforce && state.workforce.byBuilding ? state.workforce.byBuilding[buildingId] : undefined;
-  if (!rec || !(rec.jobs > 0)) return 1;
-  return Math.min(1, Math.max(0, rec.staffed / rec.jobs));
 }

@@ -13,8 +13,7 @@ import {
   COAL_PLANT_HEATING_RADIUS,
 } from '../config/supplyBuildings.js';
 import { HEAT_EXCHANGER_ID, UTILITY_BUILDING_BY_ID } from '../config/utilityBuildings.js';
-import { staffingRatio, workforceEnabled } from './workforce.js';
-import { powerGridEnabled, powerRatio } from './powerGrid.js';
+import { staffingRatio, workforceEnabled, powerGridEnabled, powerRatio } from './cityStateHelpers.js';
 import { nodesConnectedByCorridor } from './utilityLinks.js';
 
 /** Max Manhattan pipe link range (tiles) between heating plants and heat exchangers in Visual Mode. */

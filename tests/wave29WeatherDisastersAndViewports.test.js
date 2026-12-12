@@ -3,7 +3,7 @@
  */
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { flatGame, coalLine } from './helpers.js';
-import { Renderer } from '../js/renderer/renderer.js';
+import { Gpu2DRenderer as Renderer } from '../js/gpu2d/Gpu2DRenderer.js';
 import { GroundCache } from '../js/renderer/groundCache.js';
 import { setWinterBlend } from '../js/renderer/svg/infrastructure/groundSvg.js';
 import { getWeatherState } from '../js/simulation/atmosphere.js';

@@ -262,9 +262,9 @@ describe('real event shapes and the app paths (browser-review regressions)', () 
     } finally { setFeatures(saved); }
   });
 
-  test('pasteBlueprint is an issue command in app.js (its cost/state refresh is wired like buildSignalSection)', () => {
-    const src = require('fs').readFileSync(new URL('../js/ui/app.js', import.meta.url), 'utf8');
-    expect(src.includes("'pasteBlueprint'")).toBe(true);
+  test('pasteBlueprint is an issue command in app.js (its cost/state refresh is wired like buildSignalSection)', async () => {
+    const { ISSUE_COMMANDS } = await import('../js/ui/app.js');
+    expect(ISSUE_COMMANDS.includes('pasteBlueprint')).toBe(true);
   });
 });
 

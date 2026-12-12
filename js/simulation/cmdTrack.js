@@ -21,7 +21,7 @@ import { COSTS } from '../config/costs.js';
 import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '../config/railTypes.js';
 import { linePath, pruneOneWay } from './network.js';
 import { pathOk, validShape } from './shapes.js';
-import { getTile, inBounds, isLevelTile } from './map.js';
+import { CHUNK_SIZE, getTile, inBounds, isLevelTile, markTileDirty, markAreaDirty } from './map.js';
 import { steepRefused, STEEP_ERR } from './steep.js';
 import { straightAxis } from './network.js';
 import { spend } from './economy.js';
@@ -54,6 +54,34 @@ import { demolishNationStructure } from './nationConstruction.js';
  * representation legacy bridges use, so rendering and traversal need no special case.
  * @returns {{ok:true,deck:Set<number>}|{ok:false,error:string}}
  */
+
+/** Mark each distinct chunk touched by tile indices dirty once. */
+function markIndicesDirty(map, indices) {
+  const W = map.width;
+  const cols = Math.ceil(W / CHUNK_SIZE);
+  const seen = new Set();
+  for (const i of indices) {
+    const x = i % W;
+    const y = (i - x) / W;
+    const ck = (y >> 4) * cols + (x >> 4);
+    if (seen.has(ck)) continue;
+    seen.add(ck);
+    markTileDirty(map, x, y);
+  }
+}
+
+/** Mark each distinct chunk touched by {x,y} coordinates dirty once. */
+function markCoordsDirty(map, coords) {
+  const cols = Math.ceil(map.width / CHUNK_SIZE);
+  const seen = new Set();
+  for (const p of coords) {
+    if (!p || !inBounds(map, p.x, p.y)) continue;
+    const ck = (p.y >> 4) * cols + (p.x >> 4);
+    if (seen.has(ck)) continue;
+    seen.add(ck);
+    markTileDirty(map, p.x, p.y);
+  }
+}
 
 /** Error text for a locked track type; names the Nation tech in Nation Mode. */
 function trackLockMessage(state, trk, electric) {
@@ -380,6 +408,7 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
     pruneOneWay(t);
   }
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
+  markCoordsDirty(map, outer.length ? [...pts, ...outer] : pts);
   invalidateBlocks(state);
   spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: n };
@@ -467,7 +496,9 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       if (!q.ok) return q;
       return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, tiles: q.job.tiles.length };
     }
-    return buildLandBridge(ctx, x0, y0, x1, y1, { ...opts, layer });
+    const bRes = buildLandBridge(ctx, x0, y0, x1, y1, { ...opts, layer });
+    if (bRes && bRes.ok && !opts.dryRun && !bRes.staged) markAreaDirty(map, bRes.area || { x0, y0, x1, y1 });
+    return bRes;
   }
   if (opts.tunnel === true) return buildTunnel(ctx, x0, y0, x1, y1, { ...opts, layer });
   const custom = Array.isArray(opts.path) ? opts.path : null;
@@ -517,7 +548,9 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
             if (!q.ok) return q;
             return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, tiles: q.job.tiles.length };
           }
-          return buildLandBridge(ctx, x0, y0, x1, y1, bridgeOpts);
+          const bRes = buildLandBridge(ctx, x0, y0, x1, y1, bridgeOpts);
+          if (bRes && bRes.ok && !opts.dryRun && !bRes.staged) markAreaDirty(map, bRes.area || { x0, y0, x1, y1 });
+          return bRes;
         }
       }
     }
@@ -529,7 +562,9 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   if (typed && opts.upgrade === true) {
     const upSteepPts = pts.filter((p) => !map.tiles[p.y * map.width + p.x].playerBridge);
     if (upSteepPts.length && steepRefused(map, upSteepPts)) return { ok: false, error: STEEP_ERR };
-    return upgradeRoadLine(state, pts, typed, opts);
+    const uRes = upgradeRoadLine(state, pts, typed, opts);
+    if (uRes && uRes.ok && !opts.dryRun) markCoordsDirty(map, pts);
+    return uRes;
   }
   // water on the line is only allowed as a bridge deck between two land heads (auto-leveling uneven banks when enabled)
   const plan = planBridges(map, pts, getSetting(state, 'maxBridgeLength'), state, opts);
@@ -772,6 +807,8 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     }
   }
   for (const i of want.keys()) pruneOneWay(map.tiles[i]); // T42: a junction or rail crossing is never one-way
+  if (plan.levels && plan.levels.length && plan.levelArea) markAreaDirty(map, plan.levelArea, 1);
+  markIndicesDirty(map, want.keys());
   invalidateBlocks(state);
   spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: n, ...bridgeMeta };
@@ -800,6 +837,7 @@ function stripLayer(map, x, y, layer, state = null) {
     if (!inBounds(map, nx, ny)) continue;
     const nt = map.tiles[ny * map.width + nx];
     if (nt.building && (nt.building.type === 'station' || nt.building.type === 'depot')) continue;
+    const prevBits = nt[layer];
     nt[layer] &= ~OPPOSITE[d.bit];
     if (layer === 'rail') {
       if (!nt.rail) {
@@ -816,6 +854,9 @@ function stripLayer(map, x, y, layer, state = null) {
       }
     }
     pruneOneWay(nt);
+    if (prevBits !== nt[layer] && ((nx >> 4) !== (x >> 4) || (ny >> 4) !== (y >> 4))) {
+      markTileDirty(map, nx, ny);
+    }
   }
   t[layer] = 0;
   if (layer === 'road') delete t.rshape;
@@ -1039,7 +1080,9 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
     return sandboxPlan(state, null, (c) => demolish(c, x0, y0, x1, y1, { ...opts, dryRun: false }), { remove: true, kindOf });
   }
   applyDemolishPenalty(state, jobs);
+  const dirtyCoords = [];
   for (const j of jobs) {
+    dirtyCoords.push({ x: j.x, y: j.y });
     const jk = j.y * map.width + j.x;
     clearTileReservation(state, jk);
     const t = map.tiles[jk];
@@ -1063,18 +1106,22 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       if (!ind) continue; // already removed by an earlier tile of this footprint
       for (let yy = ind.y; yy < ind.y + ind.h; yy++) for (let xx = ind.x; xx < ind.x + ind.w; xx++) {
         const ft = map.tiles[yy * map.width + xx];
-        if (ft.building && ft.building.type === 'industry' && ft.building.industryId === ind.id) ft.building = null;
+        if (ft.building && ft.building.type === 'industry' && ft.building.industryId === ind.id) {
+          ft.building = null;
+          dirtyCoords.push({ x: xx, y: yy });
+        }
       }
       state.industries = state.industries.filter((i) => i.id !== ind.id);
       recomputeAllAcceptance(state);
     } else if (j.kind === 'object') {
       delete t.object;
     } else if (j.kind === 'hq') {
+      const b = t.building;
+      const ox = j.x - ((b && b.dx) || 0), oy = j.y - ((b && b.dy) || 0);
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) dirtyCoords.push({ x: ox + dx, y: oy + dy });
       if (j.owner === undefined) {
         // No company record owns this HQ (hand-built map or a pre-N8 bankrupt rival): clear its 2x2 directly.
         // Passing null would remove the PLAYER's HQ instead.
-        const b = t.building;
-        const ox = j.x - ((b && b.dx) || 0), oy = j.y - ((b && b.dy) || 0);
         for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
           const xx = ox + dx, yy = oy + dy;
           if (!coordsOk(map, xx, yy)) continue;
@@ -1084,7 +1131,15 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       } else removeHQ(state, j.owner); // T31: no refund; remove the owner that owns this HQ
     } else if (j.kind === 'house') {
       if (!t.building) continue; // already cleared as a part of a multi-tile house
-      if (t.building.size) { clearHouseAt(state, j.x, j.y); continue; } // largeHouses: all parts go together
+      if (t.building.size) {
+        const hb = t.building;
+        const hox = j.x - (hb.dx || 0), hoy = j.y - (hb.dy || 0);
+        const hw = hb.size === '2x1' || hb.size === '2x2' ? 2 : 1;
+        const hh = hb.size === '1x2' || hb.size === '2x2' ? 2 : 1;
+        for (let dy = 0; dy < hh; dy++) for (let dx = 0; dx < hw; dx++) dirtyCoords.push({ x: hox + dx, y: hoy + dy });
+        clearHouseAt(state, j.x, j.y);
+        continue;
+      } // largeHouses: all parts go together
       const town = findTown(state, t.building.townId);
       if (town) town.houses = town.houses.filter((h) => h.x !== j.x || h.y !== j.y);
       t.building = null; t.owner = null;
@@ -1092,6 +1147,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       const res = demolishCityBuilding(state, payee, j.x, j.y, opts);
       if (res && res.tiles) {
         for (const q of res.tiles) {
+          dirtyCoords.push(q);
           if (!cells.some((z) => z.x === q.x && z.y === q.y)) cells.push(q);
         }
       }
@@ -1105,6 +1161,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       for (let dy = 0; dy < fh; dy++) {
         for (let dx = 0; dx < fw; dx++) {
           const q = { x: ox + dx, y: oy + dy };
+          dirtyCoords.push(q);
           if (!cells.some((z) => z.x === q.x && z.y === q.y)) cells.push(q);
         }
       }
@@ -1174,6 +1231,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       });
     }
   }
+  markCoordsDirty(map, dirtyCoords);
   invalidateBlocks(state);
   spend(payee, 'construction', state.editor ? 0 : cost); // scenario editor is free (cmdTerraform.js)
   // expanded footprint (bridges/tunnels/aqueducts/airports can reach far outside the drag rect): renderer invalidation area
@@ -1248,6 +1306,7 @@ export function convertRoad(ctx, x0, y0, x1, y1, opts = {}) {
     if (to === "tram") delete t.oneWay;
     if (!t.owner) stampTileOwner(t, opts.owner ?? null);
   }
+  markIndicesDirty(map, targets);
   spend(state.company, "construction", state.editor ? 0 : cost);
   return { ok: true, cost, tiles: targets.length };
 }

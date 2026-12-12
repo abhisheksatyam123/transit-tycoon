@@ -1,0 +1,335 @@
+/**
+ * Zero-dependency Native WebGPU 2D Instanced Sprite Backend.
+ * Uses WGSL shaders, a dynamic per-frame ring-offset instance buffer (safe for multiple
+ * drawBatch calls per render pass), cached bind groups per texture, and alpha blending.
+ */
+import { WGSL_QUAD_SHADER } from './shaders.js';
+import { BYTES_PER_QUAD } from './quadBatch.js';
+
+const UNIFORM_FLOATS = 12;
+const UNIFORM_BYTES = UNIFORM_FLOATS * 4;
+
+/**
+ * Create a native WebGPU 2D backend attached to `canvas`.
+ * Throws if WebGPU is unavailable so the caller can fall back to WebGL2.
+ * @param {HTMLCanvasElement} canvas
+ */
+export async function createWebGpu2DBackend(canvas, opts = {}) {
+  const gpu = globalThis.navigator?.gpu;
+  if (!gpu) throw new Error('WebGPU not available (navigator.gpu missing — enable dom.webgpu.enabled in Firefox about:config)');
+  const tr = (s, d) => globalThis.__ttTrace?.(s, d);
+  const diag = globalThis.__ttDiag || '';
+  tr('gpu: requestAdapter start');
+  const adapter = await gpu.requestAdapter();
+  tr('gpu: adapter', adapter ? { fallback: adapter.isFallbackAdapter ?? adapter.info?.isFallbackAdapter, vendor: adapter.info?.vendor, arch: adapter.info?.architecture, desc: adapter.info?.description } : null);
+  if (!adapter) throw new Error('WebGPU adapter unavailable (navigator.gpu.requestAdapter() returned null)');
+  const device = await adapter.requestDevice();
+  tr('gpu: device ok');
+  let deviceLost = false;
+  let disposed = false;
+  device.addEventListener?.('uncapturederror', (ev) => {
+    console.error('[webgpu2d] uncaptured GPU error:', ev?.error?.message || ev);
+  });
+  device.lost?.then((info) => {
+    deviceLost = true;
+    disposed = true;
+    console.error('[webgpu2d] GPU device lost:', info?.reason, info?.message);
+    try { opts?.onDeviceLost?.(info); } catch { /* ignore */ }
+  });
+  const ctx = canvas.getContext('webgpu');
+  if (!ctx) {
+    device.destroy?.();
+    throw new Error('Failed to acquire webgpu canvas context');
+  }
+
+  const format = gpu.getPreferredCanvasFormat ? gpu.getPreferredCanvasFormat() : 'bgra8unorm';
+  ctx.configure({ device, format, alphaMode: 'premultiplied' });
+  tr('gpu: configured', { format, w: canvas.width, h: canvas.height });
+  // Submit an immediate initial clear frame so Firefox WebRender never stalls waiting
+  // for a configured WebGPU canvas's first swapchain texture before firing rAF.
+  if (diag !== 'noclear') try {
+    const initView = ctx.getCurrentTexture().createView();
+    const initEnc = device.createCommandEncoder();
+    const initPass = initEnc.beginRenderPass({
+      colorAttachments: [{
+        view: initView,
+        clearValue: { r: 0.11, g: 0.16, b: 0.23, a: 1 },
+        loadOp: 'clear',
+        storeOp: 'store',
+      }],
+    });
+    initPass.end();
+    device.queue.submit([initEnc.finish()]);
+    tr('gpu: initial clear submitted');
+  } catch (e) {
+    console.warn('[webgpu2d] initial clear skipped:', e);
+  }
+
+  const shaderModule = device.createShaderModule({ code: WGSL_QUAD_SHADER });
+  const pipeline = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: {
+      module: shaderModule,
+      entryPoint: 'vs_main',
+      buffers: [{
+        arrayStride: BYTES_PER_QUAD,
+        stepMode: 'instance',
+        attributes: [
+          { shaderLocation: 0, offset: 0, format: 'float32x4' },  // rect
+          { shaderLocation: 1, offset: 16, format: 'float32x4' }, // uvRect
+          { shaderLocation: 2, offset: 32, format: 'float32x4' }, // tint
+        ],
+      }],
+    },
+    fragment: {
+      module: shaderModule,
+      entryPoint: 'fs_main',
+      targets: [{
+        format,
+        blend: {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        },
+      }],
+    },
+    primitive: { topology: 'triangle-list' },
+  });
+  tr('gpu: pipeline created');
+
+  const bindGroupLayout = pipeline.getBindGroupLayout(0);
+  const sampler = device.createSampler({
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'nearest',
+    addressModeU: 'clamp-to-edge',
+    addressModeV: 'clamp-to-edge',
+  });
+
+  const uniformData = new Float32Array(UNIFORM_FLOATS);
+  const uniformBuffer = device.createBuffer({
+    size: UNIFORM_BYTES,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+
+  let instanceBufBytes = 2 * 1024 * 1024; // 43,690 quads initial (avoids mid-pass buffer growth)
+  let instanceBuffer = device.createBuffer({
+    size: instanceBufBytes,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+  });
+  let instanceOffset = 0;
+  const deferredBuffers = [];
+
+  let encoder = null;
+  let pass = null;
+  let drawCalls = 0;
+  let quadsDrawn = 0;
+
+  const ensureInstanceCapacity = (neededBytes) => {
+    if (disposed || deviceLost || neededBytes <= instanceBufBytes) return;
+    let next = instanceBufBytes;
+    while (next < neededBytes) next *= 2;
+    const old = instanceBuffer;
+    instanceBuffer = device.createBuffer({
+      size: next,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+    });
+    instanceBufBytes = next;
+    // Never destroy a vertex buffer while a render pass may still reference it; defer until after submit().
+    deferredBuffers.push(old);
+  };
+
+  const makeTexRecord = (w, h) => {
+    const tex = device.createTexture({
+      size: [Math.max(1, w | 0), Math.max(1, h | 0), 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    const view = tex.createView();
+    const bindGroup = device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuffer } },
+        { binding: 1, resource: sampler },
+        { binding: 2, resource: view },
+      ],
+    });
+    return { tex, view, bindGroup, w: Math.max(1, w | 0), h: Math.max(1, h | 0) };
+  };
+
+  const writeCanvasToTexture = (tex, source, dstX, dstY, w, h) => {
+    if (disposed || deviceLost || !tex) return;
+    const cw = Math.max(1, w | 0);
+    const ch = Math.max(1, h | 0);
+    // Prefer zero-readback GPU-to-GPU copyExternalImageToTexture (avoids 10+ MB getImageData stalls on pan).
+    if (typeof device.queue.copyExternalImageToTexture === 'function') {
+      try {
+        device.queue.copyExternalImageToTexture(
+          { source },
+          { texture: tex, origin: [dstX | 0, dstY | 0, 0] },
+          [cw, ch],
+        );
+        return;
+      } catch {
+        // Fall through to getImageData + writeTexture for mock canvases or unsupported sources.
+      }
+    }
+    const sctx = typeof source?.getContext === 'function' ? source.getContext('2d') : null;
+    if (sctx && typeof sctx.getImageData === 'function') {
+      const img = sctx.getImageData(0, 0, cw, ch);
+      device.queue.writeTexture(
+        { texture: tex, origin: [dstX | 0, dstY | 0, 0] },
+        img.data,
+        { bytesPerRow: cw * 4, rowsPerImage: ch },
+        [cw, ch, 1],
+      );
+    }
+  };
+
+  return {
+    kind: 'webgpu',
+    get stats() {
+      return { calls: drawCalls, quads: quadsDrawn };
+    },
+    get isLost() {
+      return disposed || deviceLost;
+    },
+    resize(w, h) {
+      if (disposed || deviceLost) return;
+      const cw = Math.max(1, w | 0);
+      const ch = Math.max(1, h | 0);
+      if (canvas.width !== cw) canvas.width = cw;
+      if (canvas.height !== ch) canvas.height = ch;
+    },
+    createAtlasTexture(w, h) {
+      if (disposed || deviceLost) return null;
+      return makeTexRecord(w, h);
+    },
+    uploadTexture(existing, source, w, h) {
+      if (disposed || deviceLost) return null;
+      const cw = Math.max(1, w | 0);
+      const ch = Math.max(1, h | 0);
+      let rec = existing;
+      if (!rec || rec.w !== cw || rec.h !== ch) {
+        if (rec?.tex) rec.tex.destroy();
+        rec = makeTexRecord(cw, ch);
+      }
+      writeCanvasToTexture(rec.tex, source, 0, 0, cw, ch);
+      return rec;
+    },
+    uploadSubTexture(rec, source, x, y, w, h) {
+      if (disposed || deviceLost || !rec?.tex) return;
+      writeCanvasToTexture(rec.tex, source, x | 0, y | 0, w, h);
+    },
+    destroyTexture(rec) {
+      if (disposed || deviceLost) return;
+      rec?.tex?.destroy?.();
+    },
+    beginFrame(frame) {
+      if (disposed || deviceLost) return false;
+      drawCalls = 0;
+      quadsDrawn = 0;
+      instanceOffset = 0;
+
+      // Acquire swapchain texture BEFORE touching device.queue so we never submit to a lost/unconfigured surface.
+      let currentTex;
+      try {
+        currentTex = ctx.getCurrentTexture();
+      } catch {
+        if (disposed || deviceLost) return false;
+        try {
+          ctx.configure({ device, format, alphaMode: 'premultiplied' });
+          tr('gpu: configured', { format, w: canvas.width, h: canvas.height });
+          currentTex = ctx.getCurrentTexture();
+        } catch (err) {
+          console.error('[webgpu2d] getCurrentTexture failed:', err);
+          return false;
+        }
+      }
+      if (!currentTex || disposed || deviceLost) return false;
+
+      uniformData[0] = frame.camX || 0;
+      uniformData[1] = frame.camY || 0;
+      uniformData[2] = frame.zoom || 1;
+      uniformData[3] = frame.dpr || 1;
+      uniformData[4] = frame.viewW || 1;
+      uniformData[5] = frame.viewH || 1;
+      uniformData[6] = frame.gradeMix || 0;
+      uniformData[7] = frame.nightEmissive || 0;
+      uniformData[8] = frame.gradeTint ? frame.gradeTint[0] : 1;
+      uniformData[9] = frame.gradeTint ? frame.gradeTint[1] : 1;
+      uniformData[10] = frame.gradeTint ? frame.gradeTint[2] : 1;
+      uniformData[11] = 0;
+      device.queue.writeBuffer(uniformBuffer, 0, uniformData);
+
+      const cc = frame.clearColor || [0.11, 0.16, 0.23, 1];
+      const texView = currentTex.createView();
+      encoder = device.createCommandEncoder();
+      pass = encoder.beginRenderPass({
+        colorAttachments: [{
+          view: texView,
+          clearValue: { r: cc[0], g: cc[1], b: cc[2], a: cc[3] ?? 1 },
+          loadOp: 'clear',
+          storeOp: 'store',
+        }],
+      });
+      pass.setPipeline(pipeline);
+      return true;
+    },
+    drawBatch(rec, float32View, count) {
+      if (disposed || deviceLost || !pass || !rec?.bindGroup || !count) return;
+      const byteLen = count * BYTES_PER_QUAD;
+      if (instanceOffset + byteLen > instanceBufBytes) {
+        ensureInstanceCapacity(instanceOffset + byteLen);
+        return;
+      }
+      device.queue.writeBuffer(
+        instanceBuffer,
+        instanceOffset,
+        float32View.buffer,
+        float32View.byteOffset,
+        byteLen,
+      );
+      pass.setBindGroup(0, rec.bindGroup);
+      pass.setVertexBuffer(0, instanceBuffer, instanceOffset, byteLen);
+      pass.draw(6, count, 0, 0);
+      instanceOffset += byteLen;
+      drawCalls++;
+      quadsDrawn += count;
+    },
+    endFrame() {
+      if (!pass || !encoder) return;
+      if (disposed || deviceLost) {
+        pass = null;
+        encoder = null;
+        return;
+      }
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      pass = null;
+      encoder = null;
+      if (deferredBuffers.length) {
+        for (const b of deferredBuffers) b?.destroy?.();
+        deferredBuffers.length = 0;
+      }
+    },
+    /** Stop all future WebGPU submissions during page unload without racing Firefox PWebGPU teardown. */
+    markUnloading() {
+      disposed = true;
+      pass = null;
+      encoder = null;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      pass = null;
+      encoder = null;
+      try { ctx.unconfigure?.(); } catch { /* ignore */ }
+      if (!deviceLost) {
+        uniformBuffer.destroy?.();
+        instanceBuffer.destroy?.();
+        for (const b of deferredBuffers) b?.destroy?.();
+      }
+      deferredBuffers.length = 0;
+    },
+  };
+}

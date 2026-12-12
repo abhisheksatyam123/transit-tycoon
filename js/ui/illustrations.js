@@ -5,6 +5,7 @@
  *  - Title screen hero banner (`titleHeroSvg`)
  *  - Side-profile vehicle illustrations for Buy Vehicle & Vehicle Detail (`vehicleIllustrationSvg`)
  *  - Mini visual diagrams for Quick-Start onboarding steps (`quickStartStepSvg`)
+ *  - Annotated horizontal schematics for Help & Getting Started (`helpDiagramSvg`)
  *  - Compact cargo icons (`cargoIconSvg`)
  */
 
@@ -450,17 +451,250 @@ export function quickStartStepSvg(stepId) {
     case 'set_orders':
       inner = '<circle cx="8" cy="12" r="3.5" fill="#e0a12b"/><circle cx="28" cy="12" r="3.5" fill="#2e9b63"/><path d="M12 12h11M20 9l3 3-3 3" stroke="#f3ede0" stroke-width="1.6" fill="none" stroke-linecap="round"/>';
       break;
+    case 'first_income':
     case 'earn_income':
       inner = '<circle cx="13" cy="13" r="6" fill="#e0a12b"/><text x="13" y="16" text-anchor="middle" font-size="8" font-weight="700" fill="#181613">$</text><path d="M22 17l4-8 4 4" stroke="#2e9b63" stroke-width="1.8" fill="none" stroke-linecap="round"/>';
       break;
     case 'build_civic':
       inner = '<rect x="7" y="8" width="12" height="12" rx="1.5" fill="#e0a12b"/><path d="M13 11v6M10 14h6" stroke="#181613" stroke-width="1.6"/><circle cx="26" cy="14" r="5" fill="#2e9b63"/><path d="M26 19v2" stroke="#7d4a21" stroke-width="2"/>';
       break;
+    case 'rep_customs':
+    case 'rep_connect_customs':
+      inner = '<path d="M4 18h28" stroke="#6e6253" stroke-width="2.6"/><path d="M4 18h28" stroke="#f3ede0" stroke-width="0.9" stroke-dasharray="3 2"/><rect x="6" y="7" width="8" height="10" rx="1" fill="#4a4238" stroke="#e0a12b" stroke-width="1"/><path d="M14 11l14-4" stroke="#d94826" stroke-width="2" stroke-linecap="round"/><path d="M16 10.4l4-1.1M22 8.7l4-1.1" stroke="#f3ede0" stroke-width="1.4" stroke-linecap="round"/><rect x="27" y="10" width="2.5" height="7" fill="#a69882"/>';
+      break;
+    case 'rep_utilities':
+    case 'rep_starter_utilities':
+      inner = '<rect x="5" y="7" width="12" height="13" rx="1.2" fill="#4a4238" stroke="#cbbda6" stroke-width="0.9"/><rect x="7.5" y="10" width="2.5" height="2.5" fill="#f2c66d"/><rect x="12" y="10" width="2.5" height="2.5" fill="#f2c66d"/><rect x="7.5" y="14.5" width="2.5" height="2.5" fill="#f2c66d"/><polygon points="24,5 21,10.5 23.8,10.5 22.5,14.5 27,9 24.2,9" fill="#e0a12b"/><path d="M29.5 6.5c-1.8 2.4-2.5 3.8-2.5 5a2.5 2.5 0 0 0 5 0c0-1.2-.7-2.6-2.5-5Z" fill="#5a86a8"/><circle cx="24" cy="18" r="2.6" fill="#d94826"/><circle cx="24" cy="18" r="1.1" fill="#f2c66d"/>';
+      break;
+    case 'rep_deposits_trade':
+      inner = '<polygon points="6,18 9,10 14,8 18,12 17,18" fill="#5a86a8" stroke="#93c5fd" stroke-width="0.8"/><circle cx="11" cy="14" r="1.4" fill="#e0a12b"/><path d="M19 13h5M22 10.5l2.5 2.5-2.5 2.5" stroke="#f3ede0" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="13" r="4.5" fill="#e0a12b"/><text x="29" y="15.5" text-anchor="middle" font-size="6.5" font-weight="700" fill="#181613">$</text>';
+      break;
+    case 'nat_deposits':
+      inner = '<circle cx="17" cy="12" r="7.5" fill="none" stroke="#5a86a8" stroke-width="1.3" stroke-dasharray="2.5 1.5"/><polygon points="17,7.5 21.5,12 17,16.5 12.5,12" fill="#e0a12b" stroke="#f3ede0" stroke-width="0.8"/><path d="M22.5 17.5l4 3" stroke="#cbbda6" stroke-width="1.8" stroke-linecap="round"/>';
+      break;
+    case 'nat_research':
+      inner = '<circle cx="18" cy="14" r="6.5" fill="none" stroke="#a69882" stroke-width="1.4" stroke-dasharray="3 2"/><circle cx="18" cy="14" r="2.6" fill="#e0a12b"/><path d="M18 5v3M12 7.5l2 2M24 7.5l-2 2" stroke="#f2c66d" stroke-width="1.3" stroke-linecap="round"/>';
+      break;
     default:
       inner = '<rect x="5" y="5" width="26" height="14" rx="3" fill="#26211c" stroke="#e0a12b" stroke-width="1.2"/><text x="18" y="15" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0">⌘K</text>';
       break;
   }
   return `<svg class="qs-thumb-svg" viewBox="0 0 36 24" width="36" height="24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect width="36" height="24" rx="5" fill="#181613" fill-opacity="0.82"/>${inner}</svg>`;
+}
+
+/**
+ * Clean, annotated horizontal SVG schematic (340x86) for Help & Getting Started windows.
+ * Styled in the warm "Railhead Dispatch" palette, crisp at any DPR.
+ * Supported kinds: `'first_route'`, `'city_loop'`, `'republic_day1'`, `'nation_day1'`.
+ * @param {string} kind
+ * @returns {string} inline SVG markup
+ */
+export function helpDiagramSvg(kind) {
+  const k = String(kind || 'first_route');
+  const font = 'font-family="system-ui,-apple-system,sans-serif"';
+  let inner = '';
+
+  switch (k) {
+    case 'city_loop':
+      inner = `
+        <!-- Stage 1: Transport + Civic -->
+        <rect x="8" y="14" width="84" height="44" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <rect x="16" y="21" width="16" height="9" rx="2" fill="#d94826"/>
+        <circle cx="20" cy="31" r="1.6" fill="#f3ede0"/><circle cx="28" cy="31" r="1.6" fill="#f3ede0"/>
+        <rect x="38" y="20" width="12" height="11" rx="1.5" fill="#e0a12b"/>
+        <path d="M44 22.5v6M41 25.5h6" stroke="#181613" stroke-width="1.5"/>
+        <circle cx="62" cy="25" r="5" fill="#2e9b63"/>
+        <path d="M62 30v2.5" stroke="#8c4a1c" stroke-width="1.8"/>
+        <text x="50" y="43" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0" ${font}>Transport + Civic</text>
+        <text x="50" y="53" text-anchor="middle" font-size="6.4" fill="#cbbda6" ${font}>Clinic · School · Park</text>
+
+        <!-- Arrow 1 -->
+        <path d="M94 36h13M104 32.5l4 3.5-4 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 2: Happiness Up -->
+        <rect x="110" y="14" width="66" height="44" rx="5" fill="#26211c" stroke="#2e9b63" stroke-width="1"/>
+        <circle cx="137" cy="27" r="6.5" fill="#e0a12b"/>
+        <circle cx="135" cy="25.5" r="1" fill="#181613"/><circle cx="139" cy="25.5" r="1" fill="#181613"/>
+        <path d="M134 28.8q3 2.6 6 0" fill="none" stroke="#181613" stroke-width="1.2" stroke-linecap="round"/>
+        <path d="M150 32v-9M147 26l3-3 3 3" fill="none" stroke="#4ade80" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="143" y="45" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0" ${font}>Happiness ↑</text>
+        <text x="143" y="54" text-anchor="middle" font-size="6.2" fill="#8fd1a8" ${font}>Low tax &amp; smog</text>
+
+        <!-- Arrow 2 -->
+        <path d="M178 36h13M188 32.5l4 3.5-4 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 3: R/C/I Demand Up -->
+        <rect x="194" y="14" width="66" height="44" rx="5" fill="#26211c" stroke="#5a86a8" stroke-width="1"/>
+        <rect x="208" y="25" width="7" height="9" rx="1" fill="#2e9b63"/>
+        <rect x="219" y="21" width="7" height="13" rx="1" fill="#5a86a8"/>
+        <rect x="230" y="18" width="7" height="16" rx="1" fill="#e0a12b"/>
+        <path d="M244 33v-10M241 26l3-3 3 3" fill="none" stroke="#4ade80" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="227" y="45" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0" ${font}>R/C/I Demand ↑</text>
+        <text x="227" y="54" text-anchor="middle" font-size="6.2" fill="#cbbda6" ${font}>Zones develop</text>
+
+        <!-- Arrow 3 -->
+        <path d="M262 36h13M272 32.5l4 3.5-4 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 4: Town Growth -->
+        <rect x="278" y="14" width="54" height="44" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <rect x="288" y="24" width="8" height="11" rx="1" fill="#a69882"/>
+        <rect x="298" y="19" width="10" height="16" rx="1" fill="#f3ede0"/>
+        <rect x="310" y="22" width="9" height="13" rx="1" fill="#cbbda6"/>
+        <rect x="301" y="22" width="2" height="2" fill="#181613"/><rect x="305" y="22" width="2" height="2" fill="#181613"/>
+        <text x="305" y="45" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0" ${font}>Town Growth</text>
+        <text x="305" y="54" text-anchor="middle" font-size="6.2" fill="#f2c66d" ${font}>More riders</text>
+
+        <!-- Feedback arc -->
+        <path d="M305 60v8c0 4-4 6-10 6H60c-6 0-10-2-10-6v-6M47 64l3-4 3 4" fill="none" stroke="#6e6253" stroke-width="1.2" stroke-dasharray="3 2" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="176" y="72" text-anchor="middle" font-size="6.5" fill="#a69882" ${font}>Growing towns generate more passengers &amp; tax revenue</text>`;
+      break;
+
+    case 'republic_day1':
+      inner = `
+        <!-- Stage 1: Border Customs -->
+        <rect x="8" y="14" width="94" height="54" rx="5" fill="#26211c" stroke="#d94826" stroke-width="1"/>
+        <path d="M18 42h74" stroke="#6e6253" stroke-width="3.2"/>
+        <path d="M18 42h74" stroke="#f3ede0" stroke-width="0.9" stroke-dasharray="4 3"/>
+        <rect x="24" y="24" width="16" height="16" rx="1.5" fill="#4a4238" stroke="#e0a12b" stroke-width="0.9"/>
+        <path d="M40 31l26-6" stroke="#d94826" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M44 30l6-1.4M54 27.6l6-1.4" stroke="#f3ede0" stroke-width="1.5" stroke-linecap="round"/>
+        <rect x="66" y="28" width="3" height="12" fill="#a69882"/>
+        <text x="55" y="55" text-anchor="middle" font-size="7.6" font-weight="700" fill="#f3ede0" ${font}>Border Customs</text>
+        <text x="55" y="64" text-anchor="middle" font-size="6.2" fill="#cbbda6" ${font}>Starter Roads · Imports</text>
+
+        <!-- Arrow 1 -->
+        <path d="M105 41h16M117 37l4.5 4-4.5 4" fill="none" stroke="#e0a12b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 2: Construction Office -->
+        <rect x="124" y="14" width="92" height="54" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <rect x="136" y="26" width="30" height="16" rx="1.5" fill="#475569" stroke="#a69882" stroke-width="0.9"/>
+        <path d="M134 26l17-6 17 6Z" fill="#3a332b" stroke="#e0a12b" stroke-width="0.9"/>
+        <rect x="142" y="32" width="8" height="10" fill="#181613"/>
+        <rect x="154" y="32" width="8" height="10" fill="#181613"/>
+        <path d="M174 42V22h18v20M172 25h22" fill="none" stroke="#e0a12b" stroke-width="1.8"/>
+        <path d="M183 25v8" stroke="#f3ede0" stroke-width="1"/>
+        <text x="170" y="55" text-anchor="middle" font-size="7.6" font-weight="700" fill="#f3ede0" ${font}>Construction Office</text>
+        <text x="170" y="64" text-anchor="middle" font-size="6.2" fill="#f2c66d" ${font}>Auto-built · Brigades</text>
+
+        <!-- Arrow 2 -->
+        <path d="M219 41h16M231 37l4.5 4-4.5 4" fill="none" stroke="#e0a12b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 3: Housing + Power/Water/Heat -->
+        <rect x="238" y="14" width="94" height="54" rx="5" fill="#26211c" stroke="#5a86a8" stroke-width="1"/>
+        <rect x="247" y="21" width="18" height="22" rx="1.5" fill="#4a4238" stroke="#cbbda6" stroke-width="0.9"/>
+        <g fill="#f2c66d"><rect x="250" y="24" width="3" height="3"/><rect x="256" y="24" width="3" height="3"/><rect x="250" y="30" width="3" height="3"/><rect x="256" y="30" width="3" height="3"/></g>
+        <!-- Power, Water, Heat pills -->
+        <polygon points="278,20 274.5,26.5 277.5,26.5 276,31 281.5,24.5 278.5,24.5" fill="#e0a12b"/>
+        <path d="M294 20.5c-2.2 3-3.2 4.8-3.2 6.4a3.2 3.2 0 0 0 6.4 0c0-1.6-1-3.4-3.2-6.4Z" fill="#5a86a8"/>
+        <circle cx="312" cy="26" r="4.5" fill="#d94826"/>
+        <circle cx="312" cy="26" r="2" fill="#f2c66d"/>
+        <text x="295" y="40" text-anchor="middle" font-size="6.2" fill="#cbbda6" ${font}>Power · Water · Heat</text>
+        <text x="285" y="55" text-anchor="middle" font-size="7.4" font-weight="700" fill="#f3ede0" ${font}>Housing + Utilities</text>
+        <text x="285" y="64" text-anchor="middle" font-size="6.2" fill="#8fd1a8" ${font}>Ready before frost</text>
+
+        <text x="170" y="80" text-anchor="middle" font-size="6.4" fill="#a69882" ${font}>Republic Day-1 Survival Sequence · Watch Utility Lenses (Alt+1..6)</text>`;
+      break;
+
+    case 'nation_day1':
+      inner = `
+        <!-- Stage 1: Geological Deposits -->
+        <rect x="8" y="14" width="76" height="52" rx="5" fill="#26211c" stroke="#5a86a8" stroke-width="1"/>
+        <circle cx="46" cy="31" r="10" fill="#5a86a8" fill-opacity="0.18" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="3 2"/>
+        <polygon points="46,24 52,31 46,38 40,31" fill="#e0a12b" stroke="#f3ede0" stroke-width="0.8"/>
+        <text x="46" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Deposits</text>
+        <text x="46" y="62" text-anchor="middle" font-size="6.1" fill="#93c5fd" ${font}>Alt+5 Lens</text>
+
+        <!-- Arrow 1 -->
+        <path d="M86 40h11M94 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 2: Extractors + Shelter -->
+        <rect x="99" y="14" width="84" height="52" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <polygon points="113,38 122,23 131,38" fill="#8c4a1c" stroke="#cbbda6" stroke-width="0.9"/>
+        <rect x="142" y="27" width="18" height="11" rx="1.5" fill="#a67c52" stroke="#f3ede0" stroke-width="0.8"/>
+        <path d="M140 27l11-6 11 6Z" fill="#6e3b26"/>
+        <rect x="149" y="32" width="4" height="6" fill="#181613"/>
+        <text x="141" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Extractors + Shelter</text>
+        <text x="141" y="62" text-anchor="middle" font-size="6.1" fill="#cbbda6" ${font}>Timber · Stone · Huts</text>
+
+        <!-- Arrow 2 -->
+        <path d="M185 40h11M193 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 3: Elder Circle -->
+        <rect x="198" y="14" width="66" height="52" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
+        <circle cx="231" cy="31" r="9" fill="none" stroke="#a69882" stroke-width="1.5" stroke-dasharray="3.5 2"/>
+        <circle cx="231" cy="31" r="3.5" fill="#e0a12b"/>
+        <path d="M231 19v3M223 22l2 2M239 22l-2 2" stroke="#f2c66d" stroke-width="1.2" stroke-linecap="round"/>
+        <text x="231" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Elder Circle</text>
+        <text x="231" y="62" text-anchor="middle" font-size="6.1" fill="#f2c66d" ${font}>Research Pts</text>
+
+        <!-- Arrow 3 -->
+        <path d="M266 40h11M274 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+        <!-- Stage 4: Era Up -->
+        <rect x="279" y="14" width="53" height="52" rx="5" fill="#26211c" stroke="#2e9b63" stroke-width="1"/>
+        <path d="M294 37l11-12 11 12" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M298 39l7-8 7 8" fill="none" stroke="#e0a12b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="305" y="53" text-anchor="middle" font-size="7.4" font-weight="700" fill="#f3ede0" ${font}>Era Up</text>
+        <text x="305" y="62" text-anchor="middle" font-size="6.1" fill="#8fd1a8" ${font}>New Tech</text>
+
+        <text x="170" y="79" text-anchor="middle" font-size="6.4" fill="#a69882" ${font}>Stone Age → Bronze Age → Modern Era via Nation Command Hub</text>`;
+      break;
+
+    case 'first_route':
+    default:
+      inner = `
+        <!-- Coal Mine -->
+        <rect x="8" y="24" width="50" height="36" rx="4" fill="#26211c" stroke="#a69882" stroke-width="1"/>
+        <polygon points="18,45 24,33 32,30 42,35 46,45" fill="#3a3530" stroke="#8c7f6e" stroke-width="0.9"/>
+        <path d="M31 30v-3h4v3" stroke="#e0a12b" stroke-width="1.2" fill="none"/>
+        <text x="33" y="55" text-anchor="middle" font-size="7" font-weight="700" fill="#f3ede0" ${font}>Coal Mine</text>
+
+        <!-- Blue catchment halo overlapping mine edge & Station A -->
+        <rect x="64" y="18" width="58" height="48" rx="6" fill="#3b82f6" fill-opacity="0.16" stroke="#60a5fa" stroke-width="1.1" stroke-dasharray="3 2"/>
+        <path d="M58 42h14" stroke="#60a5fa" stroke-width="1.3" stroke-dasharray="2 2"/>
+        <text x="93" y="76" text-anchor="middle" font-size="6.2" fill="#93c5fd" ${font}>blue catchment</text>
+
+        <!-- Station A -->
+        <rect x="72" y="28" width="42" height="28" rx="3.5" fill="#2c2620" stroke="#e0a12b" stroke-width="1.1"/>
+        <path d="M77 41h32M80 41v-6l13-4 13 4v6" fill="none" stroke="#f3ede0" stroke-width="1.2"/>
+        <text x="93" y="52" text-anchor="middle" font-size="7" font-weight="700" fill="#f3ede0" ${font}>Station A</text>
+
+        <!-- Rail double line between Station A and Station B -->
+        <path d="M114 40h98M114 44h98" stroke="#a69882" stroke-width="1.3"/>
+        <path d="M118 42h90" stroke="#6e6253" stroke-width="4" stroke-dasharray="2 4"/>
+
+        <!-- Depot above rail with exit arrow -->
+        <rect x="136" y="7" width="54" height="21" rx="3.5" fill="#2c2620" stroke="#e0a12b" stroke-width="1.1"/>
+        <text x="163" y="19.5" text-anchor="middle" font-size="6.8" font-weight="700" fill="#f2c66d" ${font}>Depot exit →</text>
+        <path d="M163 28v11M160 35.5l3 3.5 3-3.5" fill="none" stroke="#e0a12b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="163" y="57" text-anchor="middle" font-size="6.2" fill="#cbbda6" ${font}>Rail line + Orders</text>
+
+        <!-- Station B -->
+        <rect x="212" y="28" width="42" height="28" rx="3.5" fill="#2c2620" stroke="#e0a12b" stroke-width="1.1"/>
+        <path d="M217 41h32M220 41v-6l13-4 13 4v6" fill="none" stroke="#f3ede0" stroke-width="1.2"/>
+        <text x="233" y="52" text-anchor="middle" font-size="7" font-weight="700" fill="#f3ede0" ${font}>Station B</text>
+
+        <!-- Connector to Power Plant -->
+        <path d="M254 42h10" stroke="#a69882" stroke-width="1.3" stroke-dasharray="2 2"/>
+
+        <!-- Power Plant -->
+        <rect x="264" y="24" width="46" height="36" rx="4" fill="#26211c" stroke="#d94826" stroke-width="1"/>
+        <rect x="272" y="29" width="5" height="14" fill="#5c5246"/>
+        <rect x="280" y="31" width="5" height="12" fill="#5c5246"/>
+        <polygon points="295,29 291.5,35.5 294.5,35.5 293,41 298.5,34 295.5,34" fill="#e0a12b"/>
+        <text x="287" y="55" text-anchor="middle" font-size="6.8" font-weight="700" fill="#f3ede0" ${font}>Power Plant</text>
+
+        <!-- Payout $ -->
+        <path d="M311 42h7M315 39l3 3-3 3" fill="none" stroke="#2e9b63" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="326" cy="42" r="8" fill="#e0a12b"/>
+        <text x="326" y="45" text-anchor="middle" font-size="10" font-weight="700" fill="#181613" ${font}>$</text>`;
+      break;
+  }
+
+  return `<svg class="ui-help-diagram-svg" data-diagram="${esc(k)}" viewBox="0 0 340 86" width="340" height="86" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <rect width="340" height="86" rx="8" fill="#181613" fill-opacity="0.88" stroke="#4a4238" stroke-width="1"/>
+  ${inner}
+</svg>`;
 }
 
 /**

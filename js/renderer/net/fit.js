@@ -22,7 +22,8 @@ export const RADII = {
   roadCurve: pieceRadius('TA0L0T3R0D0', 1.2),
 };
 const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-const DP_EPS = 0.62;
+/** Smooth 1-tile road S-jogs into clean curves/diagonals instead of zig-zag kinks (render-only). */
+const DP_EPS = 0.85;
 /** Rail uses a wider DP tolerance so mainline S-wobbles collapse into straight runs (render-only). */
 const DP_EPS_RAIL = 0.9;
 const STEP = 0.125;

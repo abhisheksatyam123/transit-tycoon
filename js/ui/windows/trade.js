@@ -8,8 +8,17 @@
  */
 import { el, setText } from '../dom.js';
 import { money, num, pct } from '../format.js';
-import { kvGrid, heading, listOrEmpty } from './common.js';
-import { customsStatus, customsInflationScale, EXPORT_PRICE_TABLE, IMPORT_PRICE_TABLE } from '../../simulation/customs.js';
+import { kvGrid, heading, listOrEmpty, singleClick } from './common.js';
+import {
+  customsEnabled,
+  customsStatus,
+  customsInflationScale,
+  importForeignWorkers,
+  FOREIGN_WORKER_WAGE_UNSKILLED,
+  FOREIGN_WORKER_WAGE_SKILLED,
+  EXPORT_PRICE_TABLE,
+  IMPORT_PRICE_TABLE,
+} from '../../simulation/customs.js';
 import { SUPPLY_RESOURCES, ALL_SUPPLY_RESOURCES, SUPPLY_RESOURCE_BY_ID } from '../../config/supplyChain.js';
 import { getSetting } from '../../simulation/settings.js';
 
@@ -185,6 +194,33 @@ export function openTrade(app) {
         text: 'No customs house: exports earn nothing until one is built within reach of a freight station.',
       });
 
+      const foreignWorkersSection = el('div');
+      const foreignKpiBox = el('div');
+      const foreignKpi = kvGrid(foreignKpiBox, [
+        'Imported Workers',
+        'Foreign Wages Paid',
+        'Guest Worker Pool',
+      ]);
+      const foreignMsg = el('div.muted', { style: 'font-size:11px;min-height:14px;margin-top:4px' });
+      const hireUnskilledBtn = el('button.btn', {
+        text: `10 Unskilled Workers (${money(10 * FOREIGN_WORKER_WAGE_UNSKILLED)})`,
+      });
+      const hireSkilledBtn = el('button.btn', {
+        text: `10 Skilled Engineers (${money(10 * FOREIGN_WORKER_WAGE_SKILLED)})`,
+      });
+      const foreignBtns = el(
+        'div.btn-row',
+        { style: 'display:flex;gap:6px;margin-top:6px;flex-wrap:wrap' },
+        hireUnskilledBtn,
+        hireSkilledBtn,
+      );
+      foreignWorkersSection.append(
+        heading('Foreign Workforce Import (Customs)'),
+        foreignKpiBox,
+        foreignBtns,
+        foreignMsg,
+      );
+
       const balance = kvGrid(balanceBox, [
         'Local Revenue (month)',
         'Hard Revenue (month)',
@@ -211,6 +247,7 @@ export function openTrade(app) {
         heading('Overview'),
         kpiBox,
         noHouse,
+        foreignWorkersSection,
         heading('This Month'),
         balanceBox,
         heading('Last Month'),
@@ -259,6 +296,17 @@ export function openTrade(app) {
         kpi['Exports This Month'](`${num(sumMap(month.exports))} u`);
         kpi['Exports Last Month'](`${num(last.exports || 0)} u`);
         noHouse.style.display = status.hasCustomsHouse ? 'none' : '';
+
+        const showForeign = Boolean(customsEnabled(state) && getSetting(state, 'workforce'));
+        foreignWorkersSection.style.display = showForeign ? '' : 'none';
+        if (showForeign) {
+          const imported = Number(status.foreignWorkersImported ?? state.customs?.foreignWorkersImported) || 0;
+          const wages = Number(status.foreignWagesPaid ?? state.customs?.foreignWagesPaid) || 0;
+          const pool = Number(status.foreignWorkerPool ?? state.customs?.foreignWorkerPool) || 0;
+          foreignKpi['Imported Workers'](num(imported));
+          foreignKpi['Foreign Wages Paid'](money(wages));
+          foreignKpi['Guest Worker Pool'](num(pool));
+        }
 
         balance['Local Revenue (month)'](money(month.local || 0));
         balance['Hard Revenue (month)'](formatHardCurrency(month.hard || 0));
@@ -336,6 +384,22 @@ export function openTrade(app) {
           'Every export left through customs',
         );
       };
+
+      const handleHire = (skilled) => {
+        const state = app?.game?.state;
+        if (!state) return;
+        const res = importForeignWorkers(state, 10, { skilled });
+        if (res.ok) {
+          setText(foreignMsg, `Hired 10 ${skilled ? 'skilled engineers' : 'unskilled workers'} (${money(res.cost)}).`);
+          foreignMsg.style.color = '#4ade80';
+        } else {
+          setText(foreignMsg, res.error || 'Unable to hire workers');
+          foreignMsg.style.color = '#f87171';
+        }
+        refresh();
+      };
+      hireUnskilledBtn.addEventListener('click', singleClick(() => handleHire(false)));
+      hireSkilledBtn.addEventListener('click', singleClick(() => handleHire(true)));
 
       return refresh;
     },

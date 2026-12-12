@@ -4,9 +4,11 @@
  * Sends ETag (size + mtime) so reloads revalidate with 304, gzips text on the fly, and marks the hashed
  * code-split chunks immutable. Env: PORT, TT_HOST (bind address; default 0.0.0.0).
  */
-import { join, normalize, extname } from 'node:path';
+import { join, normalize, extname, sep, resolve } from 'node:path';
 import { statSync, readFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
-const ROOT = join(import.meta.dir, '..', 'dist');
+const RAW_ROOT = resolve(import.meta.dir, '..', process.env.TT_DIST_DIR || 'dist');
+const ROOT = normalize(RAW_ROOT).replace(new RegExp(`${sep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}+$`), '') || sep;
+const ROOT_PREFIX = ROOT.endsWith(sep) ? ROOT : ROOT + sep;
 const gz = new Map();
 const PORT = Number(process.env.PORT) || 5174;
 /** Frontend telemetry sink: POST /telemetry appends one JSON record per line to .host/telemetry.ndjson;
@@ -38,10 +40,12 @@ async function telemetry(req) {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.map': 'application/json' };
 const GZIP = /\.(js|css|json|html|svg|md|txt|map)$/;
 
-/** Cache policy: hashed chunks immutable, images a day, everything else revalidate. */
+/** Cache policy: hashed Vite/chunk assets immutable, images a day, everything else revalidate. */
 function cacheControl(p) {
-  if (/\/js\/chunk-[A-Za-z0-9_-]+\.js$/.test(p)) return 'public, max-age=31536000, immutable';
-  if (/\.(png|svg|ico)$/.test(p)) return 'public, max-age=86400';
+  if (/\/vite-assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[a-z0-9.]+$/i.test(p) || /\/js\/chunk-[A-Za-z0-9_-]+\.js$/.test(p)) {
+    return 'public, max-age=31536000, immutable';
+  }
+  if (/\.(png|svg|ico)$/i.test(p)) return 'public, max-age=86400';
   return 'no-cache';
 }
 
@@ -61,7 +65,7 @@ Bun.serve({
     if (p === '/telemetry') return telemetry(req);
     if (p === '/' || p === '') p = '/index.html';
     const full = normalize(join(ROOT, p));
-    if (!full.startsWith(ROOT)) return new Response('Forbidden', { status: 403 });
+    if (!full.startsWith(ROOT_PREFIX)) return new Response('Forbidden', { status: 403 });
     let st;
     try { st = statSync(full); } catch { return new Response('Not found', { status: 404 }); }
     if (!st.isFile()) return new Response('Not found', { status: 404 });

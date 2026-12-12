@@ -25,6 +25,7 @@ import {
   runSpatialCadenceJob,
   runPathBatchJob,
 } from './simKernels.js';
+import { resolveEconPhase } from './workerRuntime.js';
 
 function nowMs() {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -68,34 +69,6 @@ export function computeRoleWorkerCounts(hardwareConcurrency, overrides = null) {
     [ROLE_SPATIAL]: clampCount(overrides && overrides[ROLE_SPATIAL], 1),
     [ROLE_PATH]: clampCount(overrides && overrides[ROLE_PATH], cores >= 6 ? 2 : 1),
   };
-}
-
-function resolveEconPhase(kind, payload) {
-  if (payload && payload.phase !== undefined) return payload.phase;
-  if (typeof kind === 'number') return kind;
-  switch (kind) {
-    case 'power_water':
-    case 'phase_0':
-    case '0':
-      return 0;
-    case 'supply_waste':
-    case 'phase_1':
-    case '1':
-    case '6':
-      return 1;
-    case 'distribution_plan':
-    case 'phase_2':
-    case '2':
-    case '12':
-      return 2;
-    case 'workforce_population':
-    case 'phase_3':
-    case '3':
-    case '18':
-      return 3;
-    default:
-      return Number(kind);
-  }
 }
 
 /**
@@ -152,6 +125,7 @@ export class MultiCoreSimWorkerPool {
    * @param {object} [options]
    * @param {boolean} [options.enabled=true]
    * @param {number} [options.horizon=4] fixed commit horizon K (0 = synchronous Classic Mode, 4 or 10 = async)
+   * @param {boolean} [options.lazy=false] when true, defer spawning role workers while horizon === 0 (or disabled) until horizon > 0 or an async job is scheduled
    * @param {number} [options.hardwareConcurrency] optional override for deterministic sizing
    * @param {Partial<Record<'econ'|'spatial'|'path', number>>} [options.roleCounts]
    * @param {((role:string, url:URL, index:number)=>Worker)|null} [options.workerFactory]
@@ -162,12 +136,15 @@ export class MultiCoreSimWorkerPool {
     this.horizon = typeof options.horizon === 'number' && Number.isFinite(options.horizon) && options.horizon >= 0
       ? Math.trunc(options.horizon)
       : 4;
+    this.lazy = Boolean(options.lazy);
     this.hardwareConcurrency = detectHardwareConcurrency(options.hardwareConcurrency);
     this.roleCounts = computeRoleWorkerCounts(this.hardwareConcurrency, options.roleCounts || null);
     this._workerFactory = typeof options.workerFactory === 'function' ? options.workerFactory : null;
     this._workerUrls = options.workerUrls || {};
 
     this._destroyed = false;
+    this._workersInitialized = false;
+    this._initFailed = false;
     this._nextJobId = 1;
     this._sessionEpoch = 0;
     this._staleRepliesDiscarded = 0;
@@ -188,18 +165,42 @@ export class MultiCoreSimWorkerPool {
 
     /** @type {Record<string, object>} */
     this._statsByRole = {
-      [ROLE_ECON]: makeRoleStats(this.roleCounts[ROLE_ECON]),
-      [ROLE_SPATIAL]: makeRoleStats(this.roleCounts[ROLE_SPATIAL]),
-      [ROLE_PATH]: makeRoleStats(this.roleCounts[ROLE_PATH]),
+      [ROLE_ECON]: makeRoleStats(0),
+      [ROLE_SPATIAL]: makeRoleStats(0),
+      [ROLE_PATH]: makeRoleStats(0),
     };
 
-    this.mode = 'sync-fallback';
+    this.mode = 'idle';
+    if (!this.lazy || (this.enabled && this.horizon > 0)) {
+      this._initWorkers();
+    }
+  }
+
+  /**
+   * Number of currently active (live) Web Worker instances across all roles.
+   * @returns {number}
+   */
+  get workersActive() {
+    let count = 0;
+    for (const role of WORKER_ROLES) {
+      const slots = this._slotsByRole[role] || [];
+      for (let i = 0; i < slots.length; i++) {
+        if (slots[i].worker) count += 1;
+      }
+    }
+    return count;
+  }
+
+  _ensureWorkers() {
+    if (this._destroyed || this._workersInitialized || this._initFailed) return;
     this._initWorkers();
   }
 
   _initWorkers() {
+    this._workersInitialized = true;
     const canSpawn = this._workerFactory !== null || typeof globalThis.Worker === 'function';
     if (!canSpawn) {
+      this._initFailed = true;
       this.mode = 'sync-fallback';
       for (const role of WORKER_ROLES) {
         this._slotsByRole[role] = [];
@@ -231,8 +232,12 @@ export class MultiCoreSimWorkerPool {
           slot.worker = w;
           spawnedAny = true;
         } catch (err) {
-          if (this._workerFactory) throw err;
+          if (this._workerFactory) {
+            this._workersInitialized = false;
+            throw err;
+          }
           // Browser failed to construct Worker — gracefully degrade whole pool to sync-fallback
+          this._initFailed = true;
           this._terminateAllWorkers();
           this.mode = 'sync-fallback';
           for (const r of WORKER_ROLES) {
@@ -317,9 +322,11 @@ export class MultiCoreSimWorkerPool {
         }
       }
 
+      this._initFailed = true;
       this.mode = 'sync-fallback';
       this._terminateAllWorkers();
       for (const r of WORKER_ROLES) {
+        this._slotsByRole[r] = [];
         this._statsByRole[r].workers = 0;
       }
     };
@@ -388,12 +395,33 @@ export class MultiCoreSimWorkerPool {
 
   setConfig(config = {}) {
     const prevHorizon = this.horizon;
+    const prevEnabled = this.enabled;
     if (config.enabled !== undefined) this.enabled = Boolean(config.enabled);
     if (typeof config.horizon === 'number' && Number.isFinite(config.horizon) && config.horizon >= 0) {
       this.horizon = Math.trunc(config.horizon);
     }
     if (prevHorizon > 0 && this.horizon === 0) {
       this.reset();
+      if (this.lazy && this._workersInitialized) {
+        this._terminateAllWorkers();
+        this._workersInitialized = false;
+        for (const role of WORKER_ROLES) {
+          this._slotsByRole[role] = [];
+          this._statsByRole[role].workers = 0;
+        }
+        if (!this._initFailed) this.mode = 'idle';
+      }
+    } else if (this.lazy && !this.enabled && prevEnabled && this._workersInitialized) {
+      this.reset();
+      this._terminateAllWorkers();
+      this._workersInitialized = false;
+      for (const role of WORKER_ROLES) {
+        this._slotsByRole[role] = [];
+        this._statsByRole[role].workers = 0;
+      }
+      if (!this._initFailed) this.mode = 'idle';
+    } else if (!this._destroyed && this.enabled && this.horizon > 0 && !this._workersInitialized) {
+      this._ensureWorkers();
     }
   }
 
@@ -519,6 +547,10 @@ export class MultiCoreSimWorkerPool {
     const fallbackPayload = this._resolveFallbackPayload(role, kind, cacheKey, signature, spec.payload);
     const stats = this._statsByRole[role];
     stats.dispatched += 1;
+
+    if (this.enabled && effectiveHorizon > 0 && !this._workersInitialized) {
+      this._ensureWorkers();
+    }
 
     const useAsyncWorker = this.enabled && effectiveHorizon > 0 && this.mode === 'workers';
     let cacheHit = false;
@@ -799,11 +831,13 @@ export class MultiCoreSimWorkerPool {
 
     return {
       mode: this.mode,
+      lazy: this.lazy,
       enabled: this.enabled,
       horizon: this.horizon,
       hardwareConcurrency: this.hardwareConcurrency,
       totalWorkers,
       workers: totalWorkers,
+      workersActive: this.workersActive,
       dispatched: totalDispatched,
       completed: totalCompleted,
       cacheHits: totalCacheHits,
@@ -824,12 +858,22 @@ export class MultiCoreSimWorkerPool {
    */
   destroy() {
     this._destroyed = true;
+    this._workersInitialized = false;
     this._terminateAllWorkers();
     this._pendingById.clear();
     this._mainStaticCache.clear();
     for (const role of WORKER_ROLES) {
+      this._slotsByRole[role] = [];
       this._statsByRole[role].pending = 0;
+      this._statsByRole[role].workers = 0;
     }
+  }
+
+  /**
+   * Alias for `destroy()` for lifecycle parity with `SimWorkerPool`.
+   */
+  terminate() {
+    this.destroy();
   }
 }
 

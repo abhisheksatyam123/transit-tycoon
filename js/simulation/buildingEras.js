@@ -5,7 +5,8 @@
  * Only used when the `buildingEras` setting is on; default games never read this table.
  */
 import { getSetting } from './settings.js';
-import { isTechDrivenAges, getCurrentTechAge } from './techTree.js';
+import { isTechDrivenAges } from './researchState.js';
+import { getCurrentTechAge } from './cityStateHelpers.js';
 
 /** OpenTTD MAX_YEAR stand-in: "no maximum". */
 const NO_MAX = 9999;

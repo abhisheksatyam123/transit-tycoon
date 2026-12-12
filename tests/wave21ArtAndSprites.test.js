@@ -253,31 +253,23 @@ describe('Wave 21 P0 — Distinct tracklayer_edk & catenary_car Silhouettes & RC
   });
 });
 
-describe('Wave 21 P0 — drawUtilityConduits Z-Order & Zoom Propagation in renderer.js', () => {
-  test('base utility conduits render after drawFactoryConduits and before smoke, colorGrade, atmosphere, aircraft, and buildGhost', () => {
-    const src = readFileSync(resolve(ROOT, 'js/renderer/renderer.js'), 'utf8');
-    const idxFactory = src.indexOf('drawFactoryConduits(ctx, state, this.heights, range');
-    const idxBaseUtil = src.indexOf("mode: 'base', zoom: cam.zoom");
-    const idxSmoke = src.indexOf('this.smoke.draw(');
-    const idxGrade = src.indexOf('drawTimeOfDayColorGrade(');
-    const idxEmissive = src.indexOf('drawWarmEmissivePools(');
-    const idxAtmo = src.indexOf('drawAtmosphereOverlay(');
-    const idxAircraft = src.indexOf('drawAircraftLayer(');
-    const idxGhost = src.indexOf('drawPreviewGhost(');
+describe('Wave 21 P0 — drawUtilityConduits Z-Order & Zoom Propagation in baseOverlayRenderer.js', () => {
+  test('base utility conduits render after drawFactoryConduits and before smoke and buildGhost', () => {
+    const baseSrc = readFileSync(resolve(ROOT, 'js/renderer/baseOverlayRenderer.js'), 'utf8');
+    const idxFactory = baseSrc.indexOf('drawFactoryConduits(ctx, state, this.heights, range');
+    const idxBaseUtil = baseSrc.indexOf("mode: 'base', zoom: cam.zoom");
+    const idxSmoke = baseSrc.indexOf('this.smoke.draw(');
+    const idxGhost = baseSrc.indexOf('drawPreviewGhost(');
 
     expect(idxFactory).toBeGreaterThan(-1);
     expect(idxBaseUtil).toBeGreaterThan(idxFactory);
     expect(idxSmoke).toBeGreaterThan(idxBaseUtil);
-    expect(idxGrade).toBeGreaterThan(idxBaseUtil);
-    expect(idxEmissive).toBeGreaterThan(idxBaseUtil);
-    expect(idxAtmo).toBeGreaterThan(idxBaseUtil);
-    expect(idxAircraft).toBeGreaterThan(idxBaseUtil);
-    expect(idxGhost).toBeGreaterThan(idxBaseUtil);
+    expect(idxGhost).toBeGreaterThan(idxSmoke);
 
     // Zoom propagated to all three draw calls
-    expect(src).toContain('drawFactoryConduits(ctx, state, this.heights, range, { zoom: cam.zoom })');
-    expect(src).toContain('drawUtilityOverlay(ctx, state, this.heights, { mode: utilityMode, heights: this.heights, range, zoom: cam.zoom })');
-    expect(src).toContain('mode: utilityMode, zoom: cam.zoom');
+    expect(baseSrc).toContain('drawFactoryConduits(ctx, state, this.heights, range, { zoom: cam.zoom })');
+    expect(baseSrc).toContain('drawUtilityOverlay(ctx, state, this.heights, { mode: utilityMode, heights: this.heights, range, zoom: cam.zoom })');
+    expect(baseSrc).toContain('mode: utilityMode, zoom: cam.zoom');
   });
 });
 

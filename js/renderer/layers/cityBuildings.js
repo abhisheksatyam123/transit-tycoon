@@ -16,6 +16,7 @@ import { vectorCityResSprite } from '../svg/buildings/cityResidentialSvg.js';
 import { vectorSupplyIndSprite, SUPPLY_SMOKE_ANCHORS, SUPPLY_IND_FOOTPRINTS } from '../svg/buildings/supplyIndustrySvg.js';
 import { getSetting } from '../../simulation/settings.js';
 import { isReduceMotion } from '../vehicleFx.js';
+import { isHidePeopleSprites } from './streetLife.js';
 import { KIND_SMOKE, KIND_DARK, KIND_STEAM_WISP, KIND_FOUNTAIN_SPRAY } from '../particles.js';
 
 /** Building catalog (static import; the bundler resolves it, unlike a runtime-built import path). */
@@ -810,28 +811,30 @@ function drawCompletePark(ctx, ox, oy, meta, elev, tick = 0, reduceMotion = fals
   ctx.arc(center.x, center.y - jetH, 1.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2-4 deterministic strolling park pedestrians
-  const pedColors = ['#dc2626', '#2563eb', '#d97706', '#059669'];
-  const pedCount = 2 + ((hashWinInt(ox, oy, 71) % 3)); // 2..4
-  for (let i = 0; i < pedCount; i++) {
-    const ph = hashWinInt(ox, oy, 100 + i);
-    const axisU = (i & 1) === 0;
-    const prog = reduceMotion
-      ? ((ph % 100) / 100)
-      : (((ph % 100) / 100 + tAnim * 0.006 * ((i & 2) ? -1 : 1)) % 1 + 1) % 1;
-    const u = axisU ? (0.14 + prog * 0.72) : (0.46 + ((ph % 7) - 3) * 0.015);
-    const v = axisU ? (0.46 + ((ph % 7) - 3) * 0.015) : (0.14 + prog * 0.72);
-    const pp = quadPt(turf, u, v);
-    ctx.fillStyle = 'rgba(15,23,42,0.22)';
-    ctx.beginPath();
-    drawEllipsePath(ctx, pp.x + 0.5, pp.y + 0.5, 1.5, 0.8);
-    ctx.fill();
-    ctx.fillStyle = pedColors[ph % pedColors.length];
-    ctx.fillRect(pp.x - 1, pp.y - 3.6, 2, 3.2);
-    ctx.fillStyle = '#fde68a';
-    ctx.beginPath();
-    ctx.arc(pp.x, pp.y - 4.4, 1.0, 0, Math.PI * 2);
-    ctx.fill();
+  // 2-4 deterministic strolling park pedestrians (omitted when people are aggregate resources)
+  if (!isHidePeopleSprites()) {
+    const pedColors = ['#dc2626', '#2563eb', '#d97706', '#059669'];
+    const pedCount = 2 + ((hashWinInt(ox, oy, 71) % 3)); // 2..4
+    for (let i = 0; i < pedCount; i++) {
+      const ph = hashWinInt(ox, oy, 100 + i);
+      const axisU = (i & 1) === 0;
+      const prog = reduceMotion
+        ? ((ph % 100) / 100)
+        : (((ph % 100) / 100 + tAnim * 0.006 * ((i & 2) ? -1 : 1)) % 1 + 1) % 1;
+      const u = axisU ? (0.14 + prog * 0.72) : (0.46 + ((ph % 7) - 3) * 0.015);
+      const v = axisU ? (0.46 + ((ph % 7) - 3) * 0.015) : (0.14 + prog * 0.72);
+      const pp = quadPt(turf, u, v);
+      ctx.fillStyle = 'rgba(15,23,42,0.22)';
+      ctx.beginPath();
+      drawEllipsePath(ctx, pp.x + 0.5, pp.y + 0.5, 1.5, 0.8);
+      ctx.fill();
+      ctx.fillStyle = pedColors[ph % pedColors.length];
+      ctx.fillRect(pp.x - 1, pp.y - 3.6, 2, 3.2);
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(pp.x, pp.y - 4.4, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Distribute trees in the 4 quadrants (more trees for larger footprints)

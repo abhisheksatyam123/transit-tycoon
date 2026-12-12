@@ -17,7 +17,8 @@ import { waterEnabled, waterRatio, recomputeWaterNetwork } from './waterNetwork.
 import { recomputeHeatingNetwork } from './heatingNetwork.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { POWER_BUILDING_BY_ID, WATER_BUILDING_BY_ID } from '../config/supplyBuildings.js';
-import { getTechBonuses } from './techTree.js';
+import { getTechBonuses, physicalResourcesEnabled } from './cityStateHelpers.js';
+export { physicalResourcesEnabled };
 import { customsEnabled, settleBuildingExport } from './customs.js';
 import { STORAGE_CAP, freeStorageRoom, tickFactoryConnections } from './storage.js';
 
@@ -68,11 +69,6 @@ function round3(x) {
 
 /** Maximum quantity of any single resource a building can hold when physical resources are on. */
 export { STORAGE_CAP };
-
-/** True when Workers & Resources style physical per-building storage is enabled. */
-export function physicalResourcesEnabled(state) {
-  return !!getSetting(state, 'physicalResources');
-}
 
 /** Lazily create and return `building.storage` (only reaches here when the setting is on). */
 function ensureBuildingStorage(building) {

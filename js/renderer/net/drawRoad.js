@@ -92,6 +92,11 @@ export function drawRoadSpan(ctx, e, i0, S, n, paved, cls, ogfx, hwy, surface) {
     strokePoly(ctx, S, n, '#8b6f47', w);
     return;
   }
+  if (surface === 'gravel') { // crushed gravel: stony verge, light-grey gravel carriageway, no lines
+    strokePoly(ctx, S, n, '#7c7b67', w + 2.8);
+    strokePoly(ctx, S, n, '#9e9b90', w);
+    return;
+  }
   if (surface === 'cobble') { // stone setts: grey-beige carriageway with a kerb edge, no lines
     strokePoly(ctx, S, n, '#a39c8e', w + 2.4);
     strokePoly(ctx, S, n, '#8c8679', w);

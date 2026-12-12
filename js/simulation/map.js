@@ -5,7 +5,7 @@ import { DIRS } from './constants.js';
 import { DEFAULT_SNOW_LINE } from './climate.js';
 import { rotateGrid } from './heightmap.js';
 import { hashSeed, makeRng } from './rng.js';
-import { invalidateBlocks } from './signals.js';
+import { invalidateBlocks } from './blockCache.js';
 
 /**
  * Terrain snow starts this many levels above the snow line setting (mapgen snowLine, default 5 = the
@@ -56,6 +56,105 @@ export function inBounds(map, x, y) {
 /** Tile at (x,y) or null when out of bounds. */
 export function getTile(map, x, y) {
   return inBounds(map, x, y) ? map.tiles[y * map.width + x] : null;
+}
+
+/** Chunk edge length in tiles (matches GroundCache and js/gpu/types.ts). */
+export const CHUNK_SIZE = 16;
+
+/**
+ * Lazily attach a non-enumerable per-chunk version Uint32Array to `map`.
+ * Non-enumerable so JSON.stringify(state) and tools/world-hash.js stay byte-identical.
+ * @param {object} map
+ * @returns {Uint32Array|null}
+ */
+export function ensureChunkVersions(map) {
+  if (!map || !Number.isInteger(map.width) || !Number.isInteger(map.height) || map.width <= 0 || map.height <= 0) {
+    return null;
+  }
+  const cols = Math.ceil(map.width / CHUNK_SIZE);
+  const rows = Math.ceil(map.height / CHUNK_SIZE);
+  const needed = cols * rows;
+  if (map._chunkVersions instanceof Uint32Array && map._chunkVersions.length === needed) {
+    return map._chunkVersions;
+  }
+  const versions = new Uint32Array(needed);
+  Object.defineProperty(map, '_chunkVersions', {
+    value: versions,
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+  Object.defineProperty(map, '_chunkCols', {
+    value: cols,
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
+  return versions;
+}
+
+/**
+ * Increment the chunk version for tile (x, y).
+ * @param {object} map
+ * @param {number} x
+ * @param {number} y
+ */
+export function markTileDirty(map, x, y) {
+  if (!inBounds(map, x, y)) return;
+  const versions = ensureChunkVersions(map);
+  if (!versions) return;
+  const cols = map._chunkCols || Math.ceil(map.width / CHUNK_SIZE);
+  const idxChunk = (y >> 4) * cols + (x >> 4);
+  versions[idxChunk] = (versions[idxChunk] + 1) >>> 0;
+}
+
+/**
+ * Increment the chunk version for every chunk overlapping
+ * [area.x0 - pad .. area.x1 + pad, area.y0 - pad .. area.y1 + pad].
+ * @param {object} map
+ * @param {{x0:number,y0:number,x1:number,y1:number}|null|undefined} area
+ * @param {number} [pad=0]
+ */
+export function markAreaDirty(map, area, pad = 0) {
+  if (!map || !area) return;
+  if (!Number.isFinite(area.x0) || !Number.isFinite(area.y0) || !Number.isFinite(area.x1) || !Number.isFinite(area.y1)) {
+    return;
+  }
+  const versions = ensureChunkVersions(map);
+  if (!versions) return;
+  const p = Math.max(0, pad | 0);
+  const x0 = Math.max(0, Math.floor(Math.min(area.x0, area.x1)) - p);
+  const x1 = Math.min(map.width - 1, Math.floor(Math.max(area.x0, area.x1)) + p);
+  const y0 = Math.max(0, Math.floor(Math.min(area.y0, area.y1)) - p);
+  const y1 = Math.min(map.height - 1, Math.floor(Math.max(area.y0, area.y1)) + p);
+  if (x0 > x1 || y0 > y1) return;
+  const cols = map._chunkCols || Math.ceil(map.width / CHUNK_SIZE);
+  const cx0 = x0 >> 4;
+  const cx1 = x1 >> 4;
+  const cy0 = y0 >> 4;
+  const cy1 = y1 >> 4;
+  for (let cy = cy0; cy <= cy1; cy++) {
+    const row = cy * cols;
+    for (let cx = cx0; cx <= cx1; cx++) {
+      versions[row + cx] = (versions[row + cx] + 1) >>> 0;
+    }
+  }
+}
+
+/**
+ * Return the current Uint32 version for chunk (cx, cy), or 0 if never allocated or out of range.
+ * @param {object} map
+ * @param {number} cx
+ * @param {number} cy
+ * @returns {number}
+ */
+export function getChunkVersion(map, cx, cy) {
+  if (!map || !(map._chunkVersions instanceof Uint32Array)) return 0;
+  if (!Number.isInteger(cx) || !Number.isInteger(cy) || cx < 0 || cy < 0) return 0;
+  const cols = map._chunkCols || Math.ceil(map.width / CHUNK_SIZE);
+  const rows = Math.ceil(map.height / CHUNK_SIZE);
+  if (cx >= cols || cy >= rows) return 0;
+  return map._chunkVersions[cy * cols + cx] >>> 0;
 }
 
 /**
@@ -851,6 +950,7 @@ export function clearArea(state, x0, y0, x1, y1, terrain = 'grass') {
         t.building = null; t.owner = null;
       }
     }
+    markAreaDirty(map, { x0: ind.x, y0: ind.y, x1: ind.x + ind.w - 1, y1: ind.y + ind.h - 1 });
   }
   state.industries = state.industries.filter((i) => !killIndustries.has(i.id));
   for (let y = ya; y <= yb; y++) {
@@ -863,6 +963,7 @@ export function clearArea(state, x0, y0, x1, y1, terrain = 'grass') {
       }
     }
   }
+  markAreaDirty(map, { x0: xa, y0: ya, x1: xb, y1: yb }, 1);
   invalidateBlocks(state);
   for (const town of state.towns) {
     town.houses = town.houses.filter((h) => h.x < xa || h.x > xb || h.y < ya || h.y > yb);

@@ -10,11 +10,10 @@ import {
   NATION_ERA_BY_ID,
   NATION_TECH_BY_ID,
   NATION_RESEARCH_YIELDS,
-  TRANSPORT_TECH_GATE,
 } from '../config/nationEras.js';
 import { isNationMode, isNationTechUnlocked } from './researchState.js';
 export { isNationMode, isNationTechUnlocked };
-import { researchUnlocked } from './unlocks.js';
+import { nationTransportUnlocked, researchUnlocked } from './unlocks.js';
 
 /** Baseline Stone Age campfire research yield (RP/day) so players can never soft-lock. */
 const BASELINE_CAMPFIRE_RP = 1;
@@ -230,19 +229,15 @@ export function tickNationResearchDaily(state) {
 }
 
 /**
- * Check whether a transport infrastructure key is unlocked.
+ * Check whether a transport infrastructure key is unlocked (registry `NATION_TRANSPORT_UNLOCKS`).
  * Always returns `true` when Nation Mode is disabled so classic games are unchanged.
  *
  * @param {object} state game state
- * @param {string} transportKey key from `TRANSPORT_TECH_GATE`
+ * @param {string} transportKey key from `NATION_TRANSPORT_UNLOCKS`
  * @returns {boolean}
  */
 export function isTransportUnlocked(state, transportKey) {
-  if (!isNationMode(state)) return true;
-  if (!Object.prototype.hasOwnProperty.call(TRANSPORT_TECH_GATE, transportKey)) return true;
-  const requiredTech = TRANSPORT_TECH_GATE[transportKey];
-  if (requiredTech === null) return true;
-  return isNationTechUnlocked(state, requiredTech);
+  return nationTransportUnlocked(state, transportKey);
 }
 
 /**

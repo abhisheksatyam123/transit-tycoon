@@ -55,7 +55,7 @@ import {
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { TICKS_PER_DAY } from './constants.js';
 import { getSetting } from './settings.js';
-import { staffingRatio, workforceEnabled } from './workforce.js';
+import { staffingRatio, workforceEnabled } from './cityStateHelpers.js';
 import { hashSeed } from './rng.js';
 import { manhattan } from './state.js';
 import { buildCityBuildingIndex, queryRadius } from './spatialIndex.js';

@@ -3,7 +3,7 @@ import { test, expect, describe } from 'bun:test';
 import {
   GroundCache, CHUNK, MAX_CHUNKS, MAX_CHUNK_PIXELS, chunkWorldRect, chunkIntersects,
 } from '../js/renderer/groundCache.js';
-import { Renderer } from '../js/renderer/renderer.js';
+import { Gpu2DRenderer as Renderer } from '../js/gpu2d/Gpu2DRenderer.js';
 import { invalidateMetro, metroData } from '../js/renderer/layers/metro.js';
 import { getNet, invalidateNet, invalidateNetArea, invalidateNetKind, netKindsInArea } from '../js/renderer/net/index.js';
 

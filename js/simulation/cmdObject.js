@@ -10,6 +10,7 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { checkMoney, coordsOk } from './trackRules.js';
 import { notify } from './news.js';
+import { markTileDirty } from './map.js';
 
 export const OBJECT_TYPES = ['transmitter', 'lighthouse', 'owned'];
 
@@ -70,6 +71,7 @@ export function buildObject(ctx, type, x, y, opts = {}) {
   if (opts.dryRun) return { ok: true, cost };
   spend(state.company, 'construction', state.editor ? 0 : cost);
   state.map.tiles[y * state.map.width + x].object = { type };
+  markTileDirty(state.map, x, y);
   notify(ctx, `A ${type === 'owned' ? 'parcel of owned land' : type} was built at ${x},${y}`, 'build');
   return { ok: true, cost };
 }

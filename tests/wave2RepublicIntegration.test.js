@@ -31,7 +31,7 @@ import {
   getUtilityOverlayMode,
   drawUtilityOverlay,
 } from '../js/renderer/layers/utilityOverlays.js';
-import { Renderer } from '../js/renderer/renderer.js';
+import { BaseOverlayRenderer as Renderer } from '../js/renderer/baseOverlayRenderer.js';
 
 function makeMockCanvas() {
   const fillTexts = [];

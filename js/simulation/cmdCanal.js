@@ -12,7 +12,7 @@ import { constructionTotal } from './prices.js';
 import { COSTS } from '../config/costs.js';
 import { spend } from './economy.js';
 import { ERR, clearingCost, clearTerrain, coordsOk, checkMoney, objectBlocks } from './trackRules.js';
-import { getTile } from './map.js';
+import { CHUNK_SIZE, getTile, markTileDirty, markAreaDirty } from './map.js';
 import { planAqueduct, buildAqueduct } from './aqueduct.js';
 import { getSetting } from './settings.js';
 
@@ -138,7 +138,12 @@ export function buildCanal(ctx, x0, y0, x1, y1, opts = {}) {
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   // sloped ends: the drag becomes an aqueduct over the valley (aqueduct.js)
   const aq = planAqueduct(map, x0, y0, x1, y1, getSetting(state, 'maxBridgeLength'), getSetting(state, 'aqueductFullSpanLimit') === true);
-  if (aq) return aq.ok ? buildAqueduct(ctx, aq, opts) : aq;
+  if (aq) {
+    if (!aq.ok) return aq;
+    const res = buildAqueduct(ctx, aq, opts);
+    if (res && res.ok && !opts.dryRun) markAreaDirty(map, res.area || { x0, y0, x1, y1 });
+    return res;
+  }
   const build = [];
   let cost = 0;
   for (const p of linePath(x0, y0, x1, y1)) {
@@ -154,11 +159,18 @@ export function buildCanal(ctx, x0, y0, x1, y1, opts = {}) {
   const money = checkMoney(state, cost);
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost, tiles: build.length };
+  const cols = Math.ceil(map.width / CHUNK_SIZE);
+  const seenChunks = new Set();
   for (const p of build) {
     const t = map.tiles[p.y * map.width + p.x];
     clearTerrain(t);
     t.terrain = 'water';
     t.canal = 1;
+    const ck = (p.y >> 4) * cols + (p.x >> 4);
+    if (!seenChunks.has(ck)) {
+      seenChunks.add(ck);
+      markTileDirty(map, p.x, p.y);
+    }
   }
   spend(state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: build.length, area: areaOf(build) };
@@ -194,8 +206,10 @@ export function buildLock(ctx, x, y, opts = {}) {
     t.canal = 1;
     t.lock = { dir: bit, part: p.part };
   }
+  const area = areaOf(parts);
+  markAreaDirty(map, area);
   spend(state.company, 'construction', state.editor ? 0 : cost);
-  return { ok: true, cost, dir: bit, area: areaOf(parts) };
+  return { ok: true, cost, dir: bit, area };
 }
 
 /** Demolition helper used by cmdTrack.demolish: the canal/lock tiles to remove for a touched cell. */

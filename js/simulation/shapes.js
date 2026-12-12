@@ -132,7 +132,7 @@ export function circlePath(cx, cy, r) {
  */
 export function routeFor(shape, x0, y0, x1, y1) {
   if (shape === 'diag') return { path: diagPath(x0, y0, x1, y1), loop: false };
-  if (shape === 'curve') return { path: arcPath(x0, y0, x1, y1), loop: false, geom: arcGeom(x0, y0, x1, y1) };
+  if (shape === 'curve' || shape === 'arc') return { path: arcPath(x0, y0, x1, y1), loop: false, geom: arcGeom(x0, y0, x1, y1) };
   if (shape === 'circle') {
     const r = Math.max(2, Math.abs(x1 - x0), Math.abs(y1 - y0));
     return { path: circlePath(x0, y0, r), loop: true, geom: [x0, y0, r, r] };

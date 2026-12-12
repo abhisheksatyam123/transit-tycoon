@@ -9,6 +9,7 @@
  * Off (default): no income, no happiness change, saves unchanged.
  */
 import { getSetting, localAuthorityDist } from './settings.js';
+import { hasCityTaxes } from './rules.js';
 import { manhattan } from './state.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { serviceUpkeep } from './serviceUpkeep.js';
@@ -42,7 +43,7 @@ export function getTaxRate(state) {
 
 /** Happiness points added to every town (negative above the neutral rate). 0 when `cityTaxes` is off. */
 export function taxHappinessDelta(state) {
-  if (!getSetting(state, 'cityTaxes')) return 0;
+  if (!hasCityTaxes(state)) return 0;
   const rate = getTaxRate(state);
   if (rate > TAX_HEAVY_ABOVE) {
     return -((TAX_HEAVY_ABOVE - TAX_RATE_NEUTRAL) * TAX_UNHAPPY_PER_PERCENT + (rate - TAX_HEAVY_ABOVE) * TAX_HEAVY_UNHAPPY_PER_PERCENT);
@@ -93,7 +94,7 @@ export function collectedTaxRate(rate) {
 
 /** Monthly tax income before inflation. 0 when `cityTaxes` is off. */
 export function monthlyTaxIncome(state) {
-  if (!getSetting(state, 'cityTaxes')) return 0;
+  if (!hasCityTaxes(state)) return 0;
   return Math.round(taxBase(state).total * collectedTaxRate(getTaxRate(state)) * TAX_PER_PAYER_PERCENT);
 }
 

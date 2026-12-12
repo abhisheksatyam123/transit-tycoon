@@ -8,7 +8,7 @@ import { checkMoney } from '../../simulation/trackRules.js';
 import { companyById } from '../../simulation/owner.js';
 import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/bridges.js';
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
-import { ROAD_TYPES, roadType as roadTypeOf } from '../../config/roadTypes.js';
+import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
 import { isProgressionGated } from '../../simulation/techTree.js';
 import { isNationMode } from '../../simulation/nationProgress.js';
@@ -198,7 +198,7 @@ export function createLineTool(app, o) {
     }
     return res;
   };
-  const shapesForLayer = () => (o.layer === 'road' ? [...SHAPES, 'grid'] : SHAPES);
+  const shapesForLayer = () => (o.layer === 'road' ? ['L', 'arc', 'diag', 'curve', 'circle', 'grid'] : SHAPES);
   // Circle / Curve roads: 'exact' stores the drawn ellipse on the tiles (stays round when roads join later),
   // 'smooth' leaves the shape to the generic fit (old behaviour: re-fitted to every junction)
   let fit = 'exact';
@@ -224,12 +224,16 @@ export function createLineTool(app, o) {
   const cycleRoadType = (dir) => {
     const state = app.game?.state;
     const techAges = !!(state && isProgressionGated(state));
-    let idx = ROAD_TYPES.findIndex((t) => t.id === roadTypeId);
-    for (let k = 0; k < ROAD_TYPES.length; k++) {
-      idx = (idx + dir + ROAD_TYPES.length) % ROAD_TYPES.length;
-      if (!techAges || isRoadTypeUnlocked(state, ROAD_TYPES[idx].id)) break;
+    const singleCarriageway = isSingleCarriagewayMode(state);
+    const pool = singleCarriageway
+      ? ROAD_TYPES.filter((t) => t.id === 'street')
+      : ROAD_TYPES.filter((t) => PLAYER_ROAD_TYPE_IDS.includes(t.id));
+    let idx = Math.max(0, pool.findIndex((t) => t.id === roadTypeId));
+    for (let k = 0; k < pool.length; k++) {
+      idx = (idx + dir + pool.length) % pool.length;
+      if (!techAges || isRoadTypeUnlocked(state, pool[idx].id)) break;
     }
-    roadTypeId = ROAD_TYPES[idx].id;
+    roadTypeId = pool[idx].id;
     const t = roadTypeCur();
     lastKey = '';
     refresh();

@@ -10,12 +10,13 @@
  * Values are percentages in -100..100. Pure and deterministic; no state is written. Buildings under construction
  * count as built.
  */
-import { getSetting } from './settings.js';
+import { hasCityTaxes } from './rules.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { getTaxRate, TAX_RATE_NEUTRAL } from './cityBudget.js';
 import { townHousePopulation } from './towns.js';
 
-export const WORKER_SHARE = 0.6;
+import { WORKER_SHARE } from './cityStateHelpers.js';
+export { WORKER_SHARE };
 export const SHOPS_PER_RESIDENT = 0.25;
 /** Demand before anything is built, so the first zones of each kind develop. */
 export const BASE_RESIDENTS = 200;
@@ -56,7 +57,7 @@ export function computeRciDemand(state, opts = {}) {
 
   const happiness = Number.isFinite(opts.happiness) ? opts.happiness : 50;
   let tax = 0;
-  if (getSetting(state, 'cityTaxes')) tax = (TAX_RATE_NEUTRAL - getTaxRate(state)) * TAX_DEMAND_PER_PERCENT;
+  if (hasCityTaxes(state)) tax = (TAX_RATE_NEUTRAL - getTaxRate(state)) * TAX_DEMAND_PER_PERCENT;
 
   const jobs = jobsC + jobsI + jobsOther;
   const wantResidents = jobs / WORKER_SHARE + BASE_RESIDENTS * Math.max(0.25, happiness / 50);

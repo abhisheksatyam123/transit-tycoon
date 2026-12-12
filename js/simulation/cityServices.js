@@ -4,10 +4,11 @@
  * Pure simulation module — no DOM, no Math.random, no UI/renderer imports.
  */
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
-import { TECH_TREE } from '../config/techTree.js';
+import { TECH_TREE, TECH_BY_ID } from '../config/techTree.js';
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
-import { isTechDrivenAges, isTechUnlocked } from './techTree.js';
+import { isNationMode, isTechDrivenAges, isTechUnlocked } from './researchState.js';
+import { researchUnlocked, unlockEntry } from './unlocks.js';
 import { computeEnvironmentMap, getTownEnvironmentReport } from './environment.js';
 import { inBounds, getTile } from './map.js';
 import { taxHappinessDelta, townServed } from './cityBudget.js';
@@ -230,7 +231,8 @@ function averageCoverageForPoints(points, providers) {
 }
 
 /**
- * Find the technology in `TECH_TREE` whose `unlocks` array includes `buildingId`.
+ * Find the Age technology (`TECH_BY_ID` entry) gating `buildingId` via the unified unlock registry
+ * (with fallback for non-building tech unlocks such as road interchanges).
  * Returns `null` if the building is unlocked from the start.
  *
  * @param {string} buildingId
@@ -238,6 +240,8 @@ function averageCoverageForPoints(points, providers) {
  */
 export function getBuildingTechRequirement(buildingId) {
   if (!buildingId || typeof buildingId !== 'string') return null;
+  const entry = unlockEntry('building', buildingId);
+  if (entry) return entry.ages ? (TECH_BY_ID[entry.ages] || null) : null;
   for (let i = 0; i < TECH_TREE.length; i++) {
     const tech = TECH_TREE[i];
     if (tech && Array.isArray(tech.unlocks) && tech.unlocks.includes(buildingId)) {
@@ -248,14 +252,18 @@ export function getBuildingTechRequirement(buildingId) {
 }
 
 /**
- * Check whether a city building can be constructed given the `techTreeGating` setting
- * and `state.research.unlocked`.
+ * Check whether a city building can be constructed given the active progression registry
+ * (`techTreeGating` / `techDrivenAges` and `state.research.unlocked`).
  *
  * @param {object} state game state
  * @param {string} buildingId
  * @returns {boolean}
  */
 export function isBuildingUnlocked(state, buildingId, companyId = undefined) {
+  if (!isNationMode(state)) {
+    const entry = unlockEntry('building', buildingId);
+    if (entry) return researchUnlocked(state, 'building', buildingId, companyId);
+  }
   if (!getSetting(state, 'techTreeGating') && !isTechDrivenAges(state)) return true;
   const req = getBuildingTechRequirement(buildingId);
   if (!req) return true;

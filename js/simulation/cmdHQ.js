@@ -13,6 +13,7 @@ import { checkMoney, coordsOk, objectError } from './trackRules.js';
 import { headquarterVariation } from './loco/company.js';
 import { companyById } from './owner.js';
 import { notify } from './news.js';
+import { markAreaDirty } from './map.js';
 
 /** Footprint size of a headquarters (tiles). */
 export const HQ_SIZE = 2;
@@ -65,12 +66,14 @@ export function removeHQ(state, owner = null) {
   const hq = company.hq;
   if (!hq) return;
   const map = state.map;
+  let cleared = false;
   for (let dy = 0; dy < HQ_SIZE; dy++) for (let dx = 0; dx < HQ_SIZE; dx++) {
     const x = hq.x + dx, y = hq.y + dy;
     if (!coordsOk(map, x, y)) continue;
     const t = map.tiles[y * map.width + x];
-    if (t.building && t.building.type === 'hq') { t.building = null; t.owner = null; }
+    if (t.building && t.building.type === 'hq') { t.building = null; t.owner = null; cleared = true; }
   }
+  if (cleared) markAreaDirty(map, { x0: hq.x, y0: hq.y, x1: hq.x + HQ_SIZE - 1, y1: hq.y + HQ_SIZE - 1 });
   delete company.hq;
 }
 
@@ -78,10 +81,12 @@ function setLevel(state, level, company = state.company) {
   const hq = company.hq;
   hq.level = level;
   const map = state.map;
+  let updated = false;
   for (let dy = 0; dy < HQ_SIZE; dy++) for (let dx = 0; dx < HQ_SIZE; dx++) {
     const t = map.tiles[(hq.y + dy) * map.width + hq.x + dx];
-    if (t.building && t.building.type === 'hq') t.building.level = level;
+    if (t.building && t.building.type === 'hq') { t.building.level = level; updated = true; }
   }
+  if (updated) markAreaDirty(map, { x0: hq.x, y0: hq.y, x1: hq.x + HQ_SIZE - 1, y1: hq.y + HQ_SIZE - 1 });
 }
 
 /**
@@ -111,6 +116,7 @@ export function buildHQ(ctx, x, y, opts = {}) {
     t.building = { type: 'hq', dx, dy, level };
     t.owner = null;
   }
+  markAreaDirty(map, { x0: x, y0: y, x1: x + HQ_SIZE - 1, y1: y + HQ_SIZE - 1 });
   spend(c, 'construction', cost);
   return { ok: true, cost, hq: { x, y, level } };
 }

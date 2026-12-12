@@ -4,6 +4,84 @@
  * zone R/C/I/Clear switcher, builder panel, undo, done) so players never have to memorize hotkeys.
  */
 import { CITY_BUILDINGS, CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { CHART_PALETTE, escSvg } from './svgCharts.js';
+
+const SHAPE_ICONS = {
+  L: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 11V4.5H11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="2.5" cy="11" r="1.3" fill="currentColor"/><circle cx="11.5" cy="4.5" r="1.3" fill="currentColor"/></svg>',
+  diag: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 11.5L11.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="2.5" cy="11.5" r="1.3" fill="currentColor"/><circle cx="11.5" cy="2.5" r="1.3" fill="currentColor"/></svg>',
+  curve: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 11.5Q2.5 2.5 11.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="2.5" cy="11.5" r="1.3" fill="currentColor"/><circle cx="11.5" cy="2.5" r="1.3" fill="currentColor"/></svg>',
+  circle: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/></svg>',
+};
+
+const LEVEL_ICONS = {
+  normal: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M1.5 9.5h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 11.5h8" stroke="currentColor" stroke-width="1" opacity="0.6" stroke-dasharray="2 1.5"/></svg>',
+  tunnel: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2 11V7.5a5 5 0 0 1 10 0V11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M4.5 11V8.2a2.5 2.5 0 0 1 5 0V11" fill="currentColor" opacity="0.35"/><path d="M1.5 11h11" stroke="currentColor" stroke-width="1.2"/></svg>',
+  bridge: '<svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M1.5 5.5h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 5.5V11M11 5.5V11M3 9a4 3 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+};
+
+/**
+ * Render a live mini SVG blueprint of a rail station (`platforms × length` grid oriented
+ * along `Axis X` or `Axis Y`, with platform canopy lines and track rails).
+ * Pure helper exported for unit testing.
+ *
+ * @param {number} [platforms=1]
+ * @param {number} [length=3]
+ * @param {'x'|'y'|string} [axis='x']
+ * @returns {string} inline SVG markup
+ */
+export function buildStationFootprintSvg(platforms = 1, length = 3, axis = 'x') {
+  const p = Math.max(1, Math.min(6, Math.round(Number(platforms) || 1)));
+  const l = Math.max(1, Math.min(10, Math.round(Number(length) || 3)));
+  const ax = String(axis || 'x').toLowerCase() === 'y' ? 'y' : 'x';
+
+  const w = 48;
+  const h = 30;
+  const padX = 5;
+  const padY = 4;
+  const cols = ax === 'x' ? l : p;
+  const rows = ax === 'x' ? p : l;
+  const cell = Math.min(7.5, (w - padX * 2) / cols, (h - padY * 2) / rows);
+  const gridW = cols * cell;
+  const gridH = rows * cell;
+  const ox = (w - gridW) / 2;
+  const oy = (h - gridH) / 2;
+
+  let inner = `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="4" fill="${CHART_PALETTE.bg}" stroke="${CHART_PALETTE.border}" stroke-width="0.75"/>`;
+  inner += `<rect class="station-footprint-bg" x="${ox.toFixed(1)}" y="${oy.toFixed(1)}" width="${gridW.toFixed(1)}" height="${gridH.toFixed(1)}" rx="1" fill="${CHART_PALETTE.track}" stroke="${CHART_PALETTE.border}" stroke-width="0.6"/>`;
+
+  if (ax === 'x') {
+    for (let r = 0; r < p; r++) {
+      const y = oy + r * cell;
+      const canopyH = Math.max(1.2, cell * 0.28);
+      const rail1Y = y + cell * 0.56;
+      const rail2Y = y + cell * 0.8;
+      inner += `<rect class="station-canopy" x="${ox.toFixed(1)}" y="${(y + 0.4).toFixed(1)}" width="${gridW.toFixed(1)}" height="${canopyH.toFixed(1)}" fill="${CHART_PALETTE.accent}" opacity="0.82"/>`;
+      inner += `<line class="station-rail" x1="${(ox - 2).toFixed(1)}" y1="${rail1Y.toFixed(1)}" x2="${(ox + gridW + 2).toFixed(1)}" y2="${rail1Y.toFixed(1)}" stroke="${CHART_PALETTE.text}" stroke-width="0.75" opacity="0.85"/>`;
+      inner += `<line class="station-rail" x1="${(ox - 2).toFixed(1)}" y1="${rail2Y.toFixed(1)}" x2="${(ox + gridW + 2).toFixed(1)}" y2="${rail2Y.toFixed(1)}" stroke="${CHART_PALETTE.text}" stroke-width="0.75" opacity="0.85"/>`;
+    }
+    for (let c = 1; c < l; c++) {
+      const x = ox + c * cell;
+      inner += `<line class="station-cell-div" x1="${x.toFixed(1)}" y1="${oy.toFixed(1)}" x2="${x.toFixed(1)}" y2="${(oy + gridH).toFixed(1)}" stroke="${CHART_PALETTE.bg}" stroke-width="0.6" opacity="0.75"/>`;
+    }
+  } else {
+    for (let c = 0; c < p; c++) {
+      const x = ox + c * cell;
+      const canopyW = Math.max(1.2, cell * 0.28);
+      const rail1X = x + cell * 0.56;
+      const rail2X = x + cell * 0.8;
+      inner += `<rect class="station-canopy" x="${(x + 0.4).toFixed(1)}" y="${oy.toFixed(1)}" width="${canopyW.toFixed(1)}" height="${gridH.toFixed(1)}" fill="${CHART_PALETTE.accent}" opacity="0.82"/>`;
+      inner += `<line class="station-rail" x1="${rail1X.toFixed(1)}" y1="${(oy - 2).toFixed(1)}" x2="${rail1X.toFixed(1)}" y2="${(oy + gridH + 2).toFixed(1)}" stroke="${CHART_PALETTE.text}" stroke-width="0.75" opacity="0.85"/>`;
+      inner += `<line class="station-rail" x1="${rail2X.toFixed(1)}" y1="${(oy - 2).toFixed(1)}" x2="${rail2X.toFixed(1)}" y2="${(oy + gridH + 2).toFixed(1)}" stroke="${CHART_PALETTE.text}" stroke-width="0.75" opacity="0.85"/>`;
+    }
+    for (let r = 1; r < l; r++) {
+      const y = oy + r * cell;
+      inner += `<line class="station-cell-div" x1="${ox.toFixed(1)}" y1="${y.toFixed(1)}" x2="${(ox + gridW).toFixed(1)}" y2="${y.toFixed(1)}" stroke="${CHART_PALETTE.bg}" stroke-width="0.6" opacity="0.75"/>`;
+    }
+  }
+
+  const ariaLabel = `Station footprint ${p}×${l} along axis ${ax.toUpperCase()}`;
+  return `<svg class="ui-station-blueprint-svg" data-platforms="${p}" data-length="${l}" data-axis="${escSvg(ax)}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escSvg(ariaLabel)}" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+}
 
 const SHAPES = [
   { id: 'L', label: 'Straight', title: 'Straight / L-bend (C)' },
@@ -75,13 +153,24 @@ export function createToolActionBar(viewportEl, app) {
   /**
    * Build a button element.
    * @param {string} text
-   * @param {{ cls?: string, title?: string, ariaLabel?: string, active?: boolean, action?: string, onClick?: () => void }} opts
+   * @param {{ cls?: string, title?: string, ariaLabel?: string, active?: boolean, action?: string, iconSvg?: string, onClick?: () => void }} opts
    */
   function makeBtn(text, opts = {}) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = opts.cls ? `tab-btn ${opts.cls}` : 'tab-btn';
-    btn.textContent = text;
+    if (opts.iconSvg) {
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'ui-chip-svg';
+      iconSpan.setAttribute('aria-hidden', 'true');
+      iconSpan.innerHTML = opts.iconSvg;
+      const lblSpan = document.createElement('span');
+      lblSpan.textContent = text;
+      btn.appendChild(iconSpan);
+      btn.appendChild(lblSpan);
+    } else {
+      btn.textContent = text;
+    }
     if (opts.title) btn.setAttribute('title', opts.title);
     if (opts.ariaLabel) btn.setAttribute('aria-label', opts.ariaLabel);
     if (opts.action) btn.setAttribute('data-action', opts.action);
@@ -142,6 +231,7 @@ export function createToolActionBar(viewportEl, app) {
         title: s.title,
         active: shape === s.id,
         action: `shape:${s.id}`,
+        iconSvg: SHAPE_ICONS[s.id],
         onClick: () => {
           tool.setOption?.('shape', s.id);
           update();
@@ -160,6 +250,7 @@ export function createToolActionBar(viewportEl, app) {
         title: lv.title,
         active: level === lv.id,
         action: `level:${lv.id}`,
+        iconSvg: LEVEL_ICONS[lv.id],
         onClick: () => {
           tool.setOption?.('level', lv.id);
           update();
@@ -301,6 +392,13 @@ export function createToolActionBar(viewportEl, app) {
       onClick: () => { tool.setOption?.('length', Math.min(10, length + 1)); update(); },
     }));
     el.appendChild(sizeGrp);
+
+    const blueprintWrap = document.createElement('span');
+    blueprintWrap.className = 'ui-diagram-box tab-station-blueprint';
+    blueprintWrap.setAttribute('data-station-blueprint', `${platforms}x${length}:${axis}`);
+    blueprintWrap.setAttribute('title', `Station footprint: ${platforms} platform${platforms === 1 ? '' : 's'} × ${length} tile${length === 1 ? '' : 's'} (Axis ${axis.toUpperCase()})`);
+    blueprintWrap.innerHTML = buildStationFootprintSvg(platforms, length, axis);
+    el.appendChild(blueprintWrap);
     el.appendChild(makeSep());
 
     // Axis + level ground + Done
@@ -407,108 +505,6 @@ export function createToolActionBar(viewportEl, app) {
     el.appendChild(actionsGrp);
   }
 
-  function renderRailStation(tool, opts) {
-    const axis = opts.axis === 'y' ? 'y' : 'x';
-    const length = opts.length || 3;
-    const platforms = opts.platforms || 1;
-    const style = opts.style || 'standard';
-    const levelGround = !!opts.levelGround;
-    const styles = Array.isArray(opts.styles) && opts.styles.length
-      ? opts.styles
-      : [{ id: 'standard', name: 'Standard' }];
-
-    const badge = document.createElement('span');
-    badge.className = 'tab-badge tab-badge-station';
-    badge.textContent = `Station · ${platforms}×${length}`;
-    el.appendChild(badge);
-    el.appendChild(makeSep());
-
-    // Style / platform type pills
-    const styleGrp = makeGroup('Platform style', 'tab-seg');
-    for (const s of styles) {
-      styleGrp.appendChild(makeBtn(s.name, {
-        cls: 'tab-seg-btn',
-        title: `${s.name} platform & building (S)`,
-        active: style === s.id,
-        action: `station-style:${s.id}`,
-        onClick: () => {
-          tool.setOption?.('style', s.id);
-          update();
-        },
-      }));
-    }
-    el.appendChild(styleGrp);
-    el.appendChild(makeSep());
-
-    // Platforms count (1..6) and Length (1..10)
-    const sizeGrp = makeGroup('Station size', 'tab-seg');
-    sizeGrp.appendChild(makeBtn('P-', {
-      cls: 'tab-seg-btn',
-      title: 'Fewer platforms',
-      action: 'station-platforms:dec',
-      onClick: () => { tool.setOption?.('platforms', Math.max(1, platforms - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${platforms}P`, {
-      cls: 'tab-seg-btn',
-      title: `Platforms: ${platforms} (or drag rectangle)`,
-      active: platforms > 1,
-      action: 'station-platforms:info',
-      onClick: () => { tool.setOption?.('platforms', (platforms % 6) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('P+', {
-      cls: 'tab-seg-btn',
-      title: 'More platforms',
-      action: 'station-platforms:inc',
-      onClick: () => { tool.setOption?.('platforms', Math.min(6, platforms + 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L-', {
-      cls: 'tab-seg-btn',
-      title: 'Shorter platform ([)',
-      action: 'station-length:dec',
-      onClick: () => { tool.setOption?.('length', Math.max(1, length - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${length}L`, {
-      cls: 'tab-seg-btn',
-      title: `Platform length: ${length} tiles ([ / ])`,
-      action: 'station-length:info',
-      onClick: () => { tool.setOption?.('length', (length % 10) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L+', {
-      cls: 'tab-seg-btn',
-      title: 'Longer platform (])',
-      action: 'station-length:inc',
-      onClick: () => { tool.setOption?.('length', Math.min(10, length + 1)); update(); },
-    }));
-    el.appendChild(sizeGrp);
-    el.appendChild(makeSep());
-
-    // Axis + level ground + Done
-    const optGrp = makeGroup('Orientation & options', 'tab-actions');
-    optGrp.appendChild(makeBtn(`Axis ${axis.toUpperCase()}`, {
-      cls: 'tab-seg-btn',
-      title: 'Rotate station axis (R)',
-      action: 'station:axis',
-      onClick: () => { tool.setOption?.('axis', axis === 'x' ? 'y' : 'x'); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Level', {
-      cls: 'tab-seg-btn',
-      title: 'Level ground before building (L)',
-      active: levelGround,
-      action: 'station:level',
-      onClick: () => { tool.setOption?.('levelGround', !levelGround); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Done (Esc)', {
-      cls: 'tab-done-btn',
-      title: 'Return to Inspect / Query tool (Esc)',
-      action: 'done',
-      onClick: () => {
-        app.setTool?.('query');
-        update();
-      },
-    }));
-    el.appendChild(optGrp);
-  }
-
   function getActiveZone(tool) {
     if (typeof tool.getZoneType === 'function') return tool.getZoneType();
     if (typeof tool.getZone === 'function') return tool.getZone();
@@ -556,108 +552,6 @@ export function createToolActionBar(viewportEl, app) {
       },
     }));
     el.appendChild(actionsGrp);
-  }
-
-  function renderRailStation(tool, opts) {
-    const axis = opts.axis === 'y' ? 'y' : 'x';
-    const length = opts.length || 3;
-    const platforms = opts.platforms || 1;
-    const style = opts.style || 'standard';
-    const levelGround = !!opts.levelGround;
-    const styles = Array.isArray(opts.styles) && opts.styles.length
-      ? opts.styles
-      : [{ id: 'standard', name: 'Standard' }];
-
-    const badge = document.createElement('span');
-    badge.className = 'tab-badge tab-badge-station';
-    badge.textContent = `Station · ${platforms}×${length}`;
-    el.appendChild(badge);
-    el.appendChild(makeSep());
-
-    // Style / platform type pills
-    const styleGrp = makeGroup('Platform style', 'tab-seg');
-    for (const s of styles) {
-      styleGrp.appendChild(makeBtn(s.name, {
-        cls: 'tab-seg-btn',
-        title: `${s.name} platform & building (S)`,
-        active: style === s.id,
-        action: `station-style:${s.id}`,
-        onClick: () => {
-          tool.setOption?.('style', s.id);
-          update();
-        },
-      }));
-    }
-    el.appendChild(styleGrp);
-    el.appendChild(makeSep());
-
-    // Platforms count (1..6) and Length (1..10)
-    const sizeGrp = makeGroup('Station size', 'tab-seg');
-    sizeGrp.appendChild(makeBtn('P-', {
-      cls: 'tab-seg-btn',
-      title: 'Fewer platforms',
-      action: 'station-platforms:dec',
-      onClick: () => { tool.setOption?.('platforms', Math.max(1, platforms - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${platforms}P`, {
-      cls: 'tab-seg-btn',
-      title: `Platforms: ${platforms} (or drag rectangle)`,
-      active: platforms > 1,
-      action: 'station-platforms:info',
-      onClick: () => { tool.setOption?.('platforms', (platforms % 6) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('P+', {
-      cls: 'tab-seg-btn',
-      title: 'More platforms',
-      action: 'station-platforms:inc',
-      onClick: () => { tool.setOption?.('platforms', Math.min(6, platforms + 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L-', {
-      cls: 'tab-seg-btn',
-      title: 'Shorter platform ([)',
-      action: 'station-length:dec',
-      onClick: () => { tool.setOption?.('length', Math.max(1, length - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${length}L`, {
-      cls: 'tab-seg-btn',
-      title: `Platform length: ${length} tiles ([ / ])`,
-      action: 'station-length:info',
-      onClick: () => { tool.setOption?.('length', (length % 10) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L+', {
-      cls: 'tab-seg-btn',
-      title: 'Longer platform (])',
-      action: 'station-length:inc',
-      onClick: () => { tool.setOption?.('length', Math.min(10, length + 1)); update(); },
-    }));
-    el.appendChild(sizeGrp);
-    el.appendChild(makeSep());
-
-    // Axis + level ground + Done
-    const optGrp = makeGroup('Orientation & options', 'tab-actions');
-    optGrp.appendChild(makeBtn(`Axis ${axis.toUpperCase()}`, {
-      cls: 'tab-seg-btn',
-      title: 'Rotate station axis (R)',
-      action: 'station:axis',
-      onClick: () => { tool.setOption?.('axis', axis === 'x' ? 'y' : 'x'); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Level', {
-      cls: 'tab-seg-btn',
-      title: 'Level ground before building (L)',
-      active: levelGround,
-      action: 'station:level',
-      onClick: () => { tool.setOption?.('levelGround', !levelGround); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Done (Esc)', {
-      cls: 'tab-done-btn',
-      title: 'Return to Inspect / Query tool (Esc)',
-      action: 'done',
-      onClick: () => {
-        app.setTool?.('query');
-        update();
-      },
-    }));
-    el.appendChild(optGrp);
   }
 
   function setToolKind(tool, kindId) {
@@ -835,108 +729,6 @@ export function createToolActionBar(viewportEl, app) {
       },
     }));
     el.appendChild(actionsGrp);
-  }
-
-  function renderRailStation(tool, opts) {
-    const axis = opts.axis === 'y' ? 'y' : 'x';
-    const length = opts.length || 3;
-    const platforms = opts.platforms || 1;
-    const style = opts.style || 'standard';
-    const levelGround = !!opts.levelGround;
-    const styles = Array.isArray(opts.styles) && opts.styles.length
-      ? opts.styles
-      : [{ id: 'standard', name: 'Standard' }];
-
-    const badge = document.createElement('span');
-    badge.className = 'tab-badge tab-badge-station';
-    badge.textContent = `Station · ${platforms}×${length}`;
-    el.appendChild(badge);
-    el.appendChild(makeSep());
-
-    // Style / platform type pills
-    const styleGrp = makeGroup('Platform style', 'tab-seg');
-    for (const s of styles) {
-      styleGrp.appendChild(makeBtn(s.name, {
-        cls: 'tab-seg-btn',
-        title: `${s.name} platform & building (S)`,
-        active: style === s.id,
-        action: `station-style:${s.id}`,
-        onClick: () => {
-          tool.setOption?.('style', s.id);
-          update();
-        },
-      }));
-    }
-    el.appendChild(styleGrp);
-    el.appendChild(makeSep());
-
-    // Platforms count (1..6) and Length (1..10)
-    const sizeGrp = makeGroup('Station size', 'tab-seg');
-    sizeGrp.appendChild(makeBtn('P-', {
-      cls: 'tab-seg-btn',
-      title: 'Fewer platforms',
-      action: 'station-platforms:dec',
-      onClick: () => { tool.setOption?.('platforms', Math.max(1, platforms - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${platforms}P`, {
-      cls: 'tab-seg-btn',
-      title: `Platforms: ${platforms} (or drag rectangle)`,
-      active: platforms > 1,
-      action: 'station-platforms:info',
-      onClick: () => { tool.setOption?.('platforms', (platforms % 6) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('P+', {
-      cls: 'tab-seg-btn',
-      title: 'More platforms',
-      action: 'station-platforms:inc',
-      onClick: () => { tool.setOption?.('platforms', Math.min(6, platforms + 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L-', {
-      cls: 'tab-seg-btn',
-      title: 'Shorter platform ([)',
-      action: 'station-length:dec',
-      onClick: () => { tool.setOption?.('length', Math.max(1, length - 1)); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn(`${length}L`, {
-      cls: 'tab-seg-btn',
-      title: `Platform length: ${length} tiles ([ / ])`,
-      action: 'station-length:info',
-      onClick: () => { tool.setOption?.('length', (length % 10) + 1); update(); },
-    }));
-    sizeGrp.appendChild(makeBtn('L+', {
-      cls: 'tab-seg-btn',
-      title: 'Longer platform (])',
-      action: 'station-length:inc',
-      onClick: () => { tool.setOption?.('length', Math.min(10, length + 1)); update(); },
-    }));
-    el.appendChild(sizeGrp);
-    el.appendChild(makeSep());
-
-    // Axis + level ground + Done
-    const optGrp = makeGroup('Orientation & options', 'tab-actions');
-    optGrp.appendChild(makeBtn(`Axis ${axis.toUpperCase()}`, {
-      cls: 'tab-seg-btn',
-      title: 'Rotate station axis (R)',
-      action: 'station:axis',
-      onClick: () => { tool.setOption?.('axis', axis === 'x' ? 'y' : 'x'); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Level', {
-      cls: 'tab-seg-btn',
-      title: 'Level ground before building (L)',
-      active: levelGround,
-      action: 'station:level',
-      onClick: () => { tool.setOption?.('levelGround', !levelGround); update(); },
-    }));
-    optGrp.appendChild(makeBtn('Done (Esc)', {
-      cls: 'tab-done-btn',
-      title: 'Return to Inspect / Query tool (Esc)',
-      action: 'done',
-      onClick: () => {
-        app.setTool?.('query');
-        update();
-      },
-    }));
-    el.appendChild(optGrp);
   }
 
   function update() {

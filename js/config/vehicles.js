@@ -1,5 +1,8 @@
 import { AIRCRAFT_MODELS } from './aircraft.js';
 import { SHIP_MODELS } from './ships.js';
+import { HISTORICAL_PRIMITIVE_VEHICLES } from './historicalVehicles.js';
+
+export { HISTORICAL_PRIMITIVE_VEHICLES };
 
 /**
  * Vehicle models. kind: 'engine' | 'wagon' | 'bus' | 'truck'.
@@ -216,16 +219,23 @@ export const AI_ROBOTICS_VEHICLE_MODELS = [
  * Clay has no cargo id (clay_pit output is not carried by vehicles).
  */
 export const ANIMAL_VEHICLE_MODELS = [
-  { id: 'pack_mule', name: 'Pack Mule', kind: 'truck', nationOnly: true, animal: true, nationTech: 'foraging_stone', introYear: 0, speed: 6, capacity: 2, cost: 150, running: 40, reliability: 0.9, cargos: ['GOOD', 'FOOD'], news: false },
-  { id: 'bullock_cart', name: 'Bullock Cart', kind: 'truck', nationOnly: true, animal: true, nationTech: 'foraging_stone', introYear: 0, speed: 8, capacity: 6, cost: 400, running: 60, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI'], news: false },
-  { id: 'horse_cart', name: 'Horse Cart', kind: 'bus', nationOnly: true, animal: true, nationTech: 'bronze_smelting', introYear: 0, speed: 14, capacity: 8, cost: 900, running: 90, reliability: 0.9, cargos: ['PASS'], news: false },
-  { id: 'ox_wagon', name: 'Ox Wagon', kind: 'truck', nationOnly: true, animal: true, nationTech: 'masonry_roads', introYear: 0, speed: 10, capacity: 12, cost: 1200, running: 110, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'BMAT'], news: false },
+  { id: 'pack_mule', name: 'Pack Mule', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 0, roadTiers: ['dirt', 'gravel', 'asphalt'], nationTech: 'foraging_stone', introYear: 0, speed: 6, capacity: 2, cost: 150, running: 40, reliability: 0.9, cargos: ['GOOD', 'FOOD'], news: false },
+  { id: 'bullock_cart', name: 'Bullock Cart', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 0, roadTiers: ['dirt', 'gravel', 'asphalt'], nationTech: 'foraging_stone', introYear: 0, speed: 8, capacity: 6, cost: 400, running: 60, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI'], news: false },
+  { id: 'horse_cart', name: 'Horse Cart', kind: 'bus', nationOnly: true, animal: true, primitive: true, minHistoryEra: 1, roadTiers: ['dirt', 'gravel', 'asphalt'], nationTech: 'bronze_smelting', introYear: 0, speed: 14, capacity: 8, cost: 900, running: 90, reliability: 0.9, cargos: ['PASS'], news: false },
+  { id: 'ox_wagon', name: 'Ox Wagon', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 1, roadTiers: ['dirt', 'gravel', 'asphalt'], nationTech: 'masonry_roads', introYear: 0, speed: 10, capacity: 12, cost: 1200, running: 110, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'BMAT'], news: false },
 ];
 
 export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS, ...AI_ROBOTICS_VEHICLE_MODELS, ...ANIMAL_VEHICLE_MODELS];
 
+const _EXISTING_MODEL_IDS = new Set(ALL_VEHICLE_MODELS.map((m) => m.id));
+/** Full catalog including additional 10k-history primitive vehicles (heavy_ox_wagon, horse_stagecoach) without changing ALL_VEHICLE_MODELS length. */
+export const ALL_VEHICLES = [
+  ...ALL_VEHICLE_MODELS,
+  ...HISTORICAL_PRIMITIVE_VEHICLES.filter((m) => !_EXISTING_MODEL_IDS.has(m.id)),
+];
+
 /** Lookup by id. */
-export const MODEL_BY_ID = Object.fromEntries(ALL_VEHICLE_MODELS.map((m) => [m.id, m]));
+export const MODEL_BY_ID = Object.fromEntries(ALL_VEHICLES.map((m) => [m.id, m]));
 
 /** Ticks a vehicle needs to reach max speed from standstill. */
 export const ACCEL_TICKS = { train: 90, road: 40, aircraft: 30 };

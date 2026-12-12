@@ -685,7 +685,8 @@ describe('Wave 30 Audio, UX & Accessibility', () => {
 
       const mainSrc = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
       expect(mainSrc).toContain("document.querySelector('.prompt-backdrop')");
-      const appSrc = fs.readFileSync(path.join(ROOT, 'js/ui/app.js'), 'utf8');
+      const appSrc = fs.readFileSync(path.join(ROOT, 'js/ui/app.js'), 'utf8')
+        + '\n' + fs.readFileSync(path.join(ROOT, 'js/ui/appEvents.js'), 'utf8');
       expect(appSrc).toContain("document.querySelector?.('.age6-unlock-banner')");
       void makeEl;
     } finally {

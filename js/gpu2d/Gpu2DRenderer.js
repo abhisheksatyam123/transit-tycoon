@@ -1,0 +1,757 @@
+/**
+ * 2D-Sprite WebGPU / WebGL2 Isometric Renderer (`?renderer=gpu2d`).
+ *
+ * Keeps 100% of Transit Tycoon's hand-crafted 2D SVG & OpenGFX isometric art while moving
+ * compositing, terrain/object chunk blitting, instanced vehicle rendering, and time-of-day
+ * color grading onto the GPU (native WebGPU with automatic WebGL2 fallback, zero Three.js).
+ *
+ * Architecture:
+ * - Background `#world-gpu2d` canvas renders:
+ *     1. Cached 16x16 GroundCache chunks as GPU textures (uploaded only when `_chunkVersions` changes)
+ *     2. Cached 8x8 ObjectChunkCache chunks as GPU textures (houses, trees, industries, city buildings)
+ *     3. All visible vehicles in 1 instanced GPU draw call via a dynamic 1024x1024 SpriteAtlas
+ *     4. Time-of-day sky backdrop + fragment-shader color grading
+ * - Foreground transparent 2D overlay canvas (`BaseOverlayRenderer` with `overlayOnly: true`)
+ *   renders labels, ghosts, selection highlights, smoke, overlays, and aircraft lazily on demand.
+ */
+import { BaseOverlayRenderer } from '../renderer/baseOverlayRenderer.js';
+import { GroundCache } from '../renderer/groundCache.js';
+import { ObjectChunkCache } from '../renderer/objectCache.js';
+import { drawObject, resolveRoadSegmentPose, computeRoadVehicleMotion } from '../renderer/layers/objects.js';
+import { computeTrainMotion } from '../renderer/trainAnim.js';
+import { computeShipMotion } from '../renderer/shipAnim.js';
+import { isReduceMotion } from '../renderer/vehicleFx.js';
+import { prepareCityBuildingBuckets } from '../renderer/layers/cityBuildings.js';
+import { vehicleSprite } from '../renderer/sprites/vehicles.js';
+import { shipSegmentSprite } from '../renderer/sprites/ships.js';
+import { vectorShipSprite } from '../renderer/svg/vehicles/shipSvg.js';
+import { angleToBin, resolveHeadingAngle } from '../renderer/svg/isoAngle.js';
+import { playerVehicleColour } from '../renderer/palette.js';
+import { getSeason, getWinterBlend } from '../renderer/svg/infrastructure/groundSvg.js';
+import { hourFromTick, sampleTimeOfDayGrade } from '../renderer/timeOfDayGrade.js';
+import { nightEmissiveFactor } from '../renderer/layers/colorGradePass.js';
+import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from '../renderer/net/index.js';
+import { setPoseMap, smoothPose, poseCovered, angleFromBit } from '../renderer/net/pose.js';
+import { loadTransparency, tileTransparency } from '../renderer/transparency.js';
+import { getSetting, shouldHidePeopleSprites } from '../simulation/settings.js';
+import { setHidePeopleSprites } from '../renderer/layers/streetLife.js';
+import { isArctic, snowLineOf, isTropic, isToyland } from '../simulation/climate.js';
+import { setArcticClimate } from '../renderer/pack/arctic.js';
+import { setTropicClimate } from '../renderer/pack/tropic.js';
+import { setToylandClimate, toylandState } from '../renderer/pack/toyland.js';
+import { industryAnimState } from '../renderer/pack/industries.js';
+import { ensureClimatePack } from '../renderer/pack/index.js';
+import { HALF_W, HALF_H, HEIGHT_STEP, tileToScreen } from '../renderer/iso.js';
+import { QuadBatch, FLOATS_PER_QUAD } from './quadBatch.js';
+import { getChunkVersion } from '../simulation/map.js';
+import { SpriteAtlas } from './spriteAtlas.js';
+import { ChunkTextureCache } from './chunkTextureCache.js';
+import { createWebGpu2DBackend } from './webgpuBackend.js';
+
+const DEMAND_EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'wheel', 'touchstart', 'touchmove', 'resize', 'contextmenu'];
+
+function lerpHexRgb(a, b, t) {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)}`;
+}
+
+/**
+ * Deterministic time-of-day sky/void backdrop gradient stops blended by `emissiveStrength`.
+ * @param {number} emissiveStrength
+ * @returns {{topColor:string,bottomColor:string}}
+ */
+export function skyBackdropColors(emissiveStrength) {
+  const e = Number.isFinite(Number(emissiveStrength)) ? Math.max(0, Math.min(1, Number(emissiveStrength))) : 0;
+  const DAY_TOP = [0x1c, 0x2a, 0x3a];
+  const DAY_BOT = [0x10, 0x19, 0x26];
+  const DUSK_TOP = [0x23, 0x1f, 0x2e];
+  const DUSK_BOT = [0x11, 0x14, 0x20];
+  const NIGHT_TOP = [0x09, 0x10, 0x1e];
+  const NIGHT_BOT = [0x04, 0x07, 0x0e];
+  if (e <= 0.45) {
+    const t = e / 0.45;
+    return { topColor: lerpHexRgb(DAY_TOP, DUSK_TOP, t), bottomColor: lerpHexRgb(DAY_BOT, DUSK_BOT, t) };
+  }
+  const t = (e - 0.45) / 0.55;
+  return { topColor: lerpHexRgb(DUSK_TOP, NIGHT_TOP, t), bottomColor: lerpHexRgb(DUSK_BOT, NIGHT_BOT, t) };
+}
+
+function hexToRgb01(hex, fallback) {
+  if (typeof hex !== 'string' || hex.length < 7 || hex[0] !== '#') return fallback;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return fallback;
+  return [r / 255, g / 255, b / 255];
+}
+
+function skyClearColor(emissive) {
+  const e = Math.max(0, Math.min(1, Number(emissive) || 0));
+  const day = [0x1c / 255, 0x2a / 255, 0x3a / 255];
+  const night = [0x09 / 255, 0x10 / 255, 0x1e / 255];
+  return [
+    day[0] + (night[0] - day[0]) * e,
+    day[1] + (night[1] - day[1]) * e,
+    day[2] + (night[2] - day[2]) * e,
+    1,
+  ];
+}
+
+/** TEMP diagnostic no-op backend (`?diag=nogpu`): never touches WebGPU, to bisect the Firefox stall. */
+function diagStubBackend() {
+  const rec = () => ({ tex: null, view: null, bindGroup: null, w: 1, h: 1 });
+  return {
+    kind: 'diag-stub', stats: { calls: 0, quads: 0 },
+    resize() {}, createAtlasTexture: rec, uploadTexture: (e) => e || rec(), uploadSubTexture() {}, destroyTexture() {},
+    beginFrame: () => false, drawBatch() {}, endFrame() {}, dispose() {},
+  };
+}
+
+export class Gpu2DRenderer extends BaseOverlayRenderer {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {any} game
+   * @param {{ backend?: any, secondary?: boolean, fixedView?: boolean, heights?: any }} [opts]
+   */
+  constructor(canvas, game, opts = {}) {
+    super(canvas, game, { ...opts, overlayOnly: true, _deferSetGame: true });
+    this.backend = null;
+    this._gpuBackend = null;
+    this._destroyed = false;
+    this.gpuTimes = { overlay: 0, world: 0, calls: 0, quads: 0, uploads: 0 };
+
+    this.gpuCanvas = document.createElement('canvas');
+    this.gpuCanvas.id = 'world-gpu2d';
+    const rect0 = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+    const dpr0 = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const initW = Math.max(1, Math.round((rect0?.width || canvas.clientWidth || canvas.width || 300) * dpr0));
+    const initH = Math.max(1, Math.round((rect0?.height || canvas.clientHeight || canvas.height || 150) * dpr0));
+    this.gpuCanvas.width = initW;
+    this.gpuCanvas.height = initH;
+    this.gpuCanvas.style.cssText = canvas.style?.cssText || '';
+    this.gpuCanvas.className = canvas.className || '';
+    canvas.parentElement?.insertBefore(this.gpuCanvas, canvas);
+    this.gpuCanvas.style.position = 'absolute';
+    this.gpuCanvas.style.top = '0';
+    this.gpuCanvas.style.left = '0';
+    this.gpuCanvas.style.pointerEvents = 'none';
+    this.gpuCanvas.style.zIndex = '0';
+    if (canvas.style) {
+      if (!canvas.style.position) canvas.style.position = 'relative';
+      canvas.style.zIndex = '1';
+      canvas.style.background = 'transparent';
+    }
+
+    this._groundCache = new GroundCache();
+    this._objCache = new ObjectChunkCache();
+    this._chunkQuad = new QuadBatch(1);
+    this._vehicleBatch = new QuadBatch(1024);
+    this._visGround = [];
+    this._visObj = [];
+    this._depthOps = [];
+    this._frontByDiag = new Map();
+    this._occluderCache = new Map();
+    this._chunkTex = null;
+    this._atlas = null;
+    this._spriteCanvasIds = new WeakMap();
+    this._nextSpriteId = 0;
+    this._sizeKey = '';
+    this._demandDirty = true;
+    this._lastCamKey = '';
+    this._lastTick = -1;
+    this._demandCleanups = [];
+    this._unloading = false;
+    this._reinitTimer = null;
+    this._initOpts = opts;
+
+    this._initDemand();
+    this.setGame(game);
+
+    this.ready = this._initBackend(opts);
+  }
+
+  get ground() {
+    return this._groundCache;
+  }
+
+  set ground(v) {
+    this._groundCache = v;
+  }
+
+  async _initBackend(opts) {
+    const diag = globalThis.__ttDiag || '';
+    const onDeviceLost = () => {
+      if (this._destroyed || this._unloading) return;
+      this._gpuBackend = null;
+      this._chunkTex = null;
+      this._atlas = null;
+      this._clearOccluders();
+      if (!this._reinitTimer) {
+        this._reinitTimer = setTimeout(() => {
+          this._reinitTimer = null;
+          if (!this._destroyed && !this._unloading) {
+            this._initBackend(this._initOpts || {}).catch(() => {});
+          }
+        }, 500);
+      }
+    };
+    const be = opts.backend || (diag === 'nogpu' ? diagStubBackend() : await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost }));
+    globalThis.__ttTrace?.('renderer: backend ready', { diag, canvasW: this.gpuCanvas.width, canvasH: this.gpuCanvas.height });
+    if (this._destroyed) {
+      be.dispose?.();
+      return;
+    }
+    this._gpuBackend = be;
+    this.backend = 'webgpu';
+    this._chunkTex = new ChunkTextureCache(be, 256);
+    this._atlas = new SpriteAtlas(be, { atlasSize: 4096, cellSize: 128 });
+    this._sizeKey = '';
+    this._syncSize();
+    if (typeof window !== 'undefined') window.__gpuBackend = this.backend;
+    this._demandDirty = true;
+  }
+
+  _initDemand() {
+    if (typeof window === 'undefined') return;
+    const poke = () => { this._demandDirty = true; };
+    for (const ev of DEMAND_EVENTS) {
+      window.addEventListener(ev, poke, { passive: true });
+      this._demandCleanups.push(() => window.removeEventListener(ev, poke));
+    }
+    const onUnload = () => {
+      // Stop all future queue submissions immediately, but do NOT call unconfigure()/destroy()
+      // inside beforeunload/pagehide: in Firefox 154 Linux (in-process wgpu), mutating WebGPU
+      // resources during navigation teardown races PWebGPU actor shutdown (QueueId(0,1) crash).
+      this._unloading = true;
+      this._gpuBackend?.markUnloading?.();
+      this._gpuBackend = null;
+    };
+    window.addEventListener('pagehide', onUnload);
+    window.addEventListener('beforeunload', onUnload);
+    this._demandCleanups.push(() => window.removeEventListener('pagehide', onUnload));
+    this._demandCleanups.push(() => window.removeEventListener('beforeunload', onUnload));
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const onVis = () => {
+        if (!document.hidden) this._demandDirty = true;
+      };
+      document.addEventListener('visibilitychange', onVis);
+      this._demandCleanups.push(() => document.removeEventListener?.('visibilitychange', onVis));
+    }
+  }
+
+  shareHeights(main) {
+    super.shareHeights(main);
+    if (this._groundCache && this.game?.state?.map) {
+      this._groundCache.reset(this.game.state.map, this.heights);
+    }
+  }
+
+  setGame(game) {
+    super.setGame(game);
+    const st = game?.state;
+    if (!st?.map) return;
+    setPoseMap(st.map);
+    const cli = st.climate;
+    setHidePeopleSprites(shouldHidePeopleSprites(st));
+    setArcticClimate(isArctic(cli), snowLineOf(st));
+    setTropicClimate(isTropic(cli));
+    setToylandClimate(isToyland(cli));
+    ensureClimatePack(cli, () => this.invalidateGround());
+    this._groundCache.reset(st.map, this.heights);
+    this._objCache.bind(st.map);
+    this._clearOccluders();
+    this._chunkTex?.clear();
+    this._demandDirty = true;
+  }
+
+  _clearOccluders() {
+    if (!this._occluderCache) return;
+    for (const rec of this._occluderCache.values()) {
+      if (rec.canvas) rec.canvas.width = 0;
+    }
+    this._occluderCache.clear();
+  }
+
+  _getOccluder(map, tx, ty, t, objKey, scale, indLookup, waterAt, fieldAt, tr) {
+    const ti = ty * map.width + tx;
+    const ver = getChunkVersion(map, tx >> 4, ty >> 4);
+    const sig = `${objKey}:${ver}:${scale}`;
+    let entry = this._occluderCache.get(ti);
+    if (entry && entry.sig === sig) {
+      entry.lastUsed = this.frame;
+      return entry;
+    }
+    const OCC_W = 144, OCC_H = 224, AX = 72, AY = 180;
+    const cw = Math.max(1, Math.round(OCC_W * scale));
+    const ch = Math.max(1, Math.round(OCC_H * scale));
+    let canvas = entry?.canvas;
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+    }
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    const c = canvas.getContext('2d');
+    if (!c) return null;
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    c.clearRect(0, 0, OCC_W, OCC_H);
+    const alpha = tr ? tileTransparency(t, tr) : 1;
+    if (alpha <= 0) return null;
+    if (alpha < 1) c.globalAlpha = alpha;
+    drawObject(c, t, tx, ty, AX, AY, indLookup, waterAt, fieldAt, null);
+    if (alpha < 1) c.globalAlpha = 1;
+    const p = this.tileCenterScreen(tx, ty);
+    entry = {
+      canvas,
+      sig,
+      scale,
+      lastUsed: this.frame,
+      rec: { wx: p.x - AX, wy: p.y - AY, ww: OCC_W, wh: OCC_H },
+    };
+    this._occluderCache.set(ti, entry);
+    if (this._occluderCache.size > 64) {
+      let oldestKey = -1, oldestFrame = Infinity;
+      for (const [k, v] of this._occluderCache) {
+        if (v.lastUsed < oldestFrame) { oldestFrame = v.lastUsed; oldestKey = k; }
+      }
+      if (oldestKey >= 0) {
+        const old = this._occluderCache.get(oldestKey);
+        if (old?.canvas) old.canvas.width = 0;
+        this._occluderCache.delete(oldestKey);
+      }
+    }
+    return entry;
+  }
+
+  invalidateGround(area = null, netKind = null) {
+    super.invalidateGround(area, netKind);
+    const ground = this.ground || this._groundCache;
+    const objCache = this.objCache || this._objCache;
+    if (area) {
+      ground?.invalidate?.(area);
+      objCache?.invalidate?.(area);
+      this._clearOccluders();
+      const map = this.game?.state?.map;
+      if (map) {
+        if (netKind) invalidateNetArea(netKind, area, map);
+        else {
+          invalidateNetArea('rail', area, map);
+          invalidateNetArea('road', area, map);
+        }
+        const edge = netEdgeTilesInArea(area, map);
+        if (edge) ground?.invalidate?.(edge);
+      }
+    } else {
+      ground?.invalidate?.();
+      objCache?.invalidate?.();
+      this._clearOccluders();
+      invalidateNet();
+    }
+    this._demandDirty = true;
+  }
+
+  resize() {
+    super.resize();
+    this._syncSize();
+    this._demandDirty = true;
+  }
+
+  _syncSize() {
+    const w = this.canvas.width | 0;
+    const h = this.canvas.height | 0;
+    if (!w || !h) return false;
+    const key = `${w}x${h}`;
+    if (key === this._sizeKey) return false;
+    this._sizeKey = key;
+    this.gpuCanvas.style.width = `${this.camera.viewW}px`;
+    this.gpuCanvas.style.height = `${this.camera.viewH}px`;
+    this._gpuBackend?.resize(w, h);
+    this._demandDirty = true;
+    return true;
+  }
+
+  _drawSingleChunkQuad(tex, rec) {
+    if (!tex || !this._gpuBackend) return;
+    this._chunkQuad.clear();
+    this._chunkQuad.push(rec.wx, rec.wy, rec.ww, rec.wh, 0, 0, 1, 1, 1, 1, 1, 1);
+    this._gpuBackend.drawBatch(tex, this._chunkQuad.activeView(), 1);
+  }
+
+  render(dt = 0, opts = null) {
+    if (this._destroyed || this._unloading) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const state = this.game?.state;
+    if (!state?.map) return;
+
+    const isPaused = Boolean((typeof opts === 'boolean' ? opts : opts?.paused) || state?.paused);
+
+    // 1. Run transparent 2D overlay pass (also calls this.resize() -> this._syncSize())
+    const tOv = performance.now();
+    super.render(dt, typeof opts === 'boolean' ? { paused: opts } : opts);
+    this.gpuTimes.overlay = performance.now() - tOv;
+    toylandState.animFrame = this.animFrame;
+    industryAnimState.frame = this.animFrame;
+
+    const resized = this._syncSize();
+    const cam = this.camera;
+    const camKey = `${cam.x.toFixed(2)}:${cam.y.toFixed(2)}:${cam.zoom.toFixed(4)}:${cam.viewW}x${cam.viewH}`;
+    const tick = state.tick | 0;
+    const camMoved = camKey !== this._lastCamKey;
+    const moved = camMoved || tick !== this._lastTick;
+    const objPending = (this._objCache?.stats?.stale > 0) || (this._objCache?.stats?.live > 0);
+    const needsWorld = resized || moved || this._demandDirty || (this._groundCache?.pending > 0) || objPending;
+
+    if (!this._gpuBackend || this._gpuBackend.isLost || !this._chunkTex || !this._atlas) return;
+    if (!needsWorld && isPaused) return;
+    const diagMode = globalThis.__ttDiag || '';
+    if (diagMode === 'noframe') return;
+    if (diagMode === 'nodraw') {
+      if (this._gpuBackend.beginFrame({ clearColor: [0.2, 0.5, 0.2, 1], camX: cam.x, camY: cam.y, zoom: cam.zoom, dpr: this.dpr, viewW: cam.viewW, viewH: cam.viewH, gradeMix: 0, nightEmissive: 0, gradeTint: [1, 1, 1] })) this._gpuBackend.endFrame();
+      return;
+    }
+
+    this._lastCamKey = camKey;
+    this._lastTick = tick;
+    this._demandDirty = false;
+
+    const tWorld = performance.now();
+    const map = state.map;
+    const range = cam.visibleTileRange();
+    const pixelScale = cam.zoom * this.dpr;
+    const halfW = cam.viewW / (2 * cam.zoom);
+    const halfH = cam.viewH / (2 * cam.zoom);
+    const view = { x0: cam.x - halfW, y0: cam.y - halfH, x1: cam.x + halfW, y1: cam.y + halfH };
+
+    // Time-of-day color grade computed once and executed in GPU fragment shader
+    const colorGradeOn = this.overlay.dayNight !== false && this.overlay.colorGradeEnabled !== false;
+    const hour = colorGradeOn ? hourFromTick(tick) : 12;
+    const todGrade = colorGradeOn ? sampleTimeOfDayGrade(hour) : null;
+    const emissive = colorGradeOn ? nightEmissiveFactor(hour) : 0;
+    const gradeTint = todGrade ? hexToRgb01(todGrade.tintHex || todGrade.ambientHex, [1, 1, 1]) : [1, 1, 1];
+    const gradeMix = todGrade ? Math.max(0, Math.min(0.45, (todGrade.tintAlpha || 0) * 1.15)) : 0;
+
+    const chunkUpBefore = this._chunkTex.uploads;
+    const atlasUpBefore = this._atlas.uploads;
+    const uploadsBefore = chunkUpBefore + atlasUpBefore;
+    this._chunkTex.beginFrame();
+    this._atlas.beginFrame();
+
+    // Phase 1 (BEFORE beginFrame): collect visible chunks, upload dirty textures, and pack vehicle atlas
+    // so zero texture create/upload/destroy calls occur inside an active WebGPU render pass.
+    // While actively panning (WASD / drag), keep CPU chunk-build budgets tight (4ms + 3ms) to hold 60 FPS.
+    const groundBudgetMs = camMoved ? 4 : 8;
+    const objBudgetMs = camMoved ? 3 : 6;
+    const objMaxBuilds = camMoved ? 1 : 3;
+    const tGround0 = performance.now();
+    this._visGround.length = 0;
+    const checkSig = (this.frame & 31) === 0;
+    this._groundCache.draw(null, range, pixelScale, checkSig, 6, view, (idx, rec) => {
+      if (!rec.canvas) return;
+      const tex = this._chunkTex.sync(`g:${idx}`, rec.canvas, rec.sig, rec.scale);
+      if (tex) this._visGround.push({ tex, rec });
+    }, groundBudgetMs);
+    const groundMs = performance.now() - tGround0;
+
+    const tObj0 = performance.now();
+    this._visObj.length = 0;
+    const tr = loadTransparency();
+    const indLookup = (id) => this.industryById(id);
+    const waterAt = (tx, ty) => {
+      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
+      return !!nt && (nt.terrain === 'water' || nt.terrain === 'river' || nt.terrain === 'canal');
+    };
+    const fieldAt = (tx, ty) => {
+      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
+      return !!nt && !!nt.building && nt.building.type === 'field';
+    };
+    const objKey = `${getSeason()}:${Math.round(getWinterBlend() * 10)}:${tr?.trees ?? 0}:${tr?.houses ?? 0}:${tr?.industries ?? 0}:${tr?.buildings ?? 0}`;
+    this._objCache.draw(null, range, pixelScale, {
+      key: objKey,
+      buckets: this.buckets,
+      view,
+      smokeOn: false,
+      frame: this.frame,
+      budgetMs: objBudgetMs,
+      maxBuilds: objMaxBuilds,
+      drawTile: (c, x, y) => {
+        const t = map.tiles[y * map.width + x];
+        if (!t) return null;
+        const alpha = tr ? tileTransparency(t, tr) : 1;
+        if (alpha <= 0) return null;
+        const p = this.tileCenterScreen(x, y);
+        const sx = p.x, sy = p.y;
+        if (alpha < 1) c.globalAlpha = alpha;
+        const piece = drawObject(c, t, x, y, sx, sy, indLookup, waterAt, fieldAt, null);
+        if (alpha < 1) c.globalAlpha = 1;
+        return piece ? { piece, sx, sy } : null;
+      },
+      emit: () => {},
+      onDrawChunk: (idx, rec) => {
+        if (!rec.canvas) return;
+        const tex = this._chunkTex.sync(`o:${idx}`, rec.canvas, rec.sig, rec.scale);
+        if (tex) this._visObj.push({ tex, rec });
+      },
+    });
+    const objMs = performance.now() - tObj0;
+
+    const tOcc0 = performance.now();
+    this._vehicleBatch.clear();
+    this._depthOps.length = 0;
+    this._frontByDiag.clear();
+    const occScale = pixelScale <= 0.55 ? 0.5 : 1;
+    const W = map.width;
+    let occCount = 0;
+    if (this._objCache.front && this._objCache.front.size > 0) {
+      let occBuilt = 0;
+      const maxNewOcc = camMoved ? 4 : 12;
+      for (const ti of this._objCache.front) {
+        if (occCount >= 48) break;
+        const tx = ti % W;
+        const ty = (ti / W) | 0;
+        if (tx < range.x0 || tx > range.x1 || ty < range.y0 || ty > range.y1) continue;
+        const t = map.tiles[ti];
+        if (!t || (!t.building && !t.object)) continue;
+        if (t.building && t.building.type === 'field') continue;
+        const ver = getChunkVersion(map, tx >> 4, ty >> 4);
+        const sig = `${objKey}:${ver}:${occScale}`;
+        const cached = this._occluderCache.get(ti);
+        if (!cached || cached.sig !== sig) {
+          if (occBuilt >= maxNewOcc) continue;
+          occBuilt++;
+        }
+        const entry = this._getOccluder(map, tx, ty, t, objKey, occScale, indLookup, waterAt, fieldAt, tr);
+        if (!entry) continue;
+        const tex = this._chunkTex.sync(`f:${ti}`, entry.canvas, entry.sig, entry.scale);
+        if (!tex) continue;
+        occCount++;
+        const diag = tx + ty;
+        let arr = this._frontByDiag.get(diag);
+        if (!arr) { arr = []; this._frontByDiag.set(diag, arr); }
+        arr.push({ tex, rec: entry.rec });
+      }
+    }
+    const occMs = performance.now() - tOcc0;
+
+    const tVeh0 = performance.now();
+
+    const groups = new Map();
+    if (state.groups) for (const g of state.groups) groups.set(g.id, g.colour || null);
+    const animFrame = this.animFrame | 0;
+    const rm = isReduceMotion();
+    let batchStart = 0;
+    for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
+      const list = this.buckets[d];
+      if (list && list.length) {
+        for (let i = 0; i < list.length; i++) {
+          const seg = list[i];
+          if (!seg || seg._kind === 'aircraft' || seg.part === 'aircraft') continue;
+          const part = seg.part || 'bus';
+          const dir = seg.dir || 2;
+          const cargo = seg.cargoId || seg.cargo || 'PASS';
+          const fill = seg.fill || 0;
+          const info = seg._info || seg.info || null;
+          const gc = seg._gc || (info && info.groupId != null ? groups.get(info.groupId) || '' : '');
+          const sec = seg.artic | 0;
+
+          // Resolve smooth ribbon pose, Bezier junction turns, and directional road lane offsets
+          let dx = 0;
+          let dy = 0;
+          let ang = seg.ang;
+          const isRail = part === 'loco' || part === 'wagon' || part === 'railcar';
+          if (part === 'bus' || part === 'truck' || part === 'trolley') {
+            if (!seg._lposed) resolveRoadSegmentPose(map, seg);
+            if (seg._dx !== undefined) dx = seg._dx;
+            if (seg._dy !== undefined) dy = seg._dy;
+            if (seg._pang !== undefined) ang = seg._pang;
+          } else if (isRail && !seg._posed && seg.x !== undefined && poseCovered(map, 'rail', seg.x, seg.y)) {
+            const rp = smoothPose(map, 'rail', seg.x, seg.y, angleFromBit(dir));
+            if (rp) {
+              dx = rp.x - seg.x;
+              dy = rp.y - seg.y;
+              ang = rp.angle;
+            }
+          }
+          const resolvedAng = resolveHeadingAngle(dir, ang);
+          const bin = angleToBin(resolvedAng);
+
+          let sp;
+          if (part === 'ship') {
+            const shipCol = gc || (info && info.ownerId == null ? playerVehicleColour() || undefined : undefined);
+            sp = vectorShipSprite(info?.modelId || '', dir, shipCol, resolvedAng) || shipSegmentSprite(info?.modelId || '', dir, shipCol);
+          } else {
+            sp = vehicleSprite(part, dir, cargo, fill, info, gc, sec, resolvedAng);
+          }
+          if (!sp || !sp.canvas) continue;
+          let cid = this._spriteCanvasIds.get(sp.canvas);
+          if (!cid) {
+            cid = ++this._nextSpriteId;
+            this._spriteCanvasIds.set(sp.canvas, cid);
+          }
+          const key = `c:${cid}:${sp.canvas.width}x${sp.canvas.height}`;
+          const uv = this._atlas.acquire(key, sp.canvas);
+          if (!uv) continue;
+          const layer = isRail ? 'rail' : (part === 'ship' ? null : 'road');
+          const p = this.tileCenterScreen(seg.x, seg.y, layer);
+          let mx = 0;
+          let my = 0;
+          if (info && !rm) {
+            if (isRail) {
+              const tm = computeTrainMotion(info, seg, animFrame, false);
+              if (tm) { mx = tm.dx || 0; my = (tm.dy || 0) + (tm.hoverDy || 0); }
+            } else if (part === 'ship') {
+              const sm = computeShipMotion(info, seg, animFrame, false);
+              if (sm) { my = sm.heaveDy || 0; }
+            } else {
+              const rmo = computeRoadVehicleMotion(info, seg, animFrame, false, false);
+              if (rmo) { mx = rmo.dx || 0; my = rmo.dy || 0; }
+            }
+          }
+          const vehScale = isRail ? 1.35 : (part === 'ship' ? 1.30 : 1.85);
+          const sw = (sp.w || uv.w) * vehScale;
+          const sh = (sp.h || uv.h) * vehScale;
+          const sax = (sp.ax || (sp.w || uv.w) * 0.5) * vehScale;
+          const say = (sp.ay || (sp.h || uv.h) * 0.66) * vehScale;
+          const sx = p.x + (dx - dy) * HALF_W + mx;
+          const sy = p.y + (dx + dy) * HALF_H + my;
+          const lift = (seg.bridgeLift || 0) * HEIGHT_STEP;
+          const wx = sx - sax;
+          const wy = sy - lift - say;
+          this._vehicleBatch.push(
+            wx, wy, sw, sh,
+            uv.u0, uv.v0, uv.u1, uv.v1,
+            1, 1, 1, 1,
+          );
+        }
+      }
+      const occs = this._frontByDiag.get(d);
+      if (occs && occs.length) {
+        if (this._vehicleBatch.count > batchStart) {
+          this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
+          batchStart = this._vehicleBatch.count;
+        }
+        this._depthOps.push({ kind: 'occ', list: occs });
+      }
+    }
+    if (this._vehicleBatch.count > batchStart) {
+      this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
+    }
+    const vehMs = performance.now() - tVeh0;
+
+    // Phase 2: Pure WebGPU render pass (ground chunks -> object chunks -> depth-interleaved vehicles & foreground buildings)
+    const tGpu0 = performance.now();
+    const started = this._gpuBackend.beginFrame({
+      clearColor: skyClearColor(emissive),
+      camX: cam.x,
+      camY: cam.y,
+      zoom: cam.zoom,
+      dpr: this.dpr,
+      viewW: cam.viewW,
+      viewH: cam.viewH,
+      gradeMix,
+      nightEmissive: emissive,
+      gradeTint,
+    });
+    if (!started) return;
+
+    for (let i = 0; i < this._visGround.length; i++) {
+      this._drawSingleChunkQuad(this._visGround[i].tex, this._visGround[i].rec);
+    }
+    for (let i = 0; i < this._visObj.length; i++) {
+      this._drawSingleChunkQuad(this._visObj[i].tex, this._visObj[i].rec);
+    }
+    for (let i = 0; i < this._depthOps.length; i++) {
+      const op = this._depthOps[i];
+      if (op.kind === 'veh') {
+        if (this._atlas.texture && op.count > 0) {
+          const viewSlice = this._vehicleBatch.data.subarray(
+            op.start * FLOATS_PER_QUAD,
+            (op.start + op.count) * FLOATS_PER_QUAD,
+          );
+          this._gpuBackend.drawBatch(this._atlas.texture, viewSlice, op.count);
+        }
+      } else {
+        const occs = op.list;
+        for (let j = 0; j < occs.length; j++) {
+          this._drawSingleChunkQuad(occs[j].tex, occs[j].rec);
+        }
+      }
+    }
+
+    this._gpuBackend.endFrame();
+    this._chunkTex.flushDestroyed();
+    const gpuPassMs = performance.now() - tGpu0;
+    const st = this._gpuBackend.stats;
+    this.gpuTimes.world = performance.now() - tWorld;
+    this.gpuTimes.calls = st.calls;
+    this.gpuTimes.quads = st.quads;
+    const chunkUp = this._chunkTex.uploads - chunkUpBefore;
+    const atlasUp = this._atlas.uploads - atlasUpBefore;
+    this.gpuTimes.uploads = chunkUp + atlasUp;
+    if (this.perfFrame) {
+      this.perfFrame.ground = this._groundCache?.perf || null;
+      this.perfFrame.groundPending = this._groundCache?.pending || 0;
+      this.perfFrame.obj = this._objCache?.perf || null;
+      this.perfFrame.phases = {
+        overlay: this.gpuTimes.overlay,
+        ground: groundMs,
+        obj: objMs,
+        occ: occMs,
+        veh: vehMs,
+        gpu: gpuPassMs,
+      };
+      this.perfFrame.loopCounts = {
+        calls: st.calls,
+        quads: st.quads,
+        chunkUp,
+        atlasUp,
+        visGround: this._visGround.length,
+        visObj: this._visObj.length,
+        occ: occCount,
+        veh: this._vehicleBatch.count,
+      };
+    }
+  }
+
+  destroy() {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    if (this._reinitTimer) {
+      clearTimeout(this._reinitTimer);
+      this._reinitTimer = null;
+    }
+    if (Array.isArray(this._demandCleanups)) {
+      for (const off of this._demandCleanups) {
+        try { off(); } catch { /* ignore */ }
+      }
+      this._demandCleanups.length = 0;
+    }
+    this._clearOccluders();
+    this._chunkTex?.dispose?.();
+    this._chunkTex = null;
+    this._atlas?.dispose?.();
+    this._atlas = null;
+    (this.ground || this._groundCache)?.dispose?.();
+    (this.ground || this._groundCache)?.clear?.();
+    (this.objCache || this._objCache)?.clear?.();
+    this._gpuBackend?.dispose?.();
+    this._gpuBackend = null;
+    this.gpuCanvas?.remove?.();
+    super.destroy();
+  }
+}
+
+/**
+ * Async factory for Gpu2DRenderer: awaits WebGPU/WebGL2 initialization before returning.
+ * @param {HTMLCanvasElement} canvas
+ * @param {any} game
+ * @param {any} [opts]
+ */
+export async function createGpu2DRenderer(canvas, game, opts = {}) {
+  const r = new Gpu2DRenderer(canvas, game, opts);
+  await r.ready;
+  return r;
+}

@@ -68,6 +68,12 @@ export const PRICE_ELASTICITY_STEP = 0.002;
 /** Fraction of deviation from 1.0 mean-reverted per monthly elasticity tick. */
 export const PRICE_ELASTICITY_REVERT = 0.25;
 
+/** Hiring wage per unskilled foreign/guest worker imported via Border Customs. */
+export const FOREIGN_WORKER_WAGE_UNSKILLED = 450;
+
+/** Hiring wage per skilled foreign/guest engineer imported via Border Customs. */
+export const FOREIGN_WORKER_WAGE_SKILLED = 1100;
+
 /**
  * Mapping from vehicle cargo IDs (`js/config/cargos.js`) to customs supply-chain resource IDs.
  * Covers both exact `physicalResources` cargos and classic shared freight cargos.
@@ -103,6 +109,7 @@ export const CARGO_TO_CUSTOMS_RESOURCE = Object.freeze({
   CHEM: 'chemicals',
   CLTH: 'clothes',
   ROBO: 'robotics',
+  MACH: 'machinery',
 });
 
 /**
@@ -137,6 +144,7 @@ export const EXPORT_PRICE_TABLE = Object.freeze({
   chemicals: 1.2,
   clothes: 1.25,
   robotics: 1.35,
+  machinery: 950,
 });
 
 /**
@@ -171,6 +179,7 @@ export const IMPORT_PRICE_TABLE = Object.freeze({
   chemicals: 1.45,
   clothes: 1.5,
   robotics: 1.6,
+  machinery: 1250,
 });
 
 /**
@@ -349,6 +358,9 @@ export function ensureCustoms(state) {
       monthImportCost: 0,
       blockedExports: {},
       blockedUnits: 0,
+      foreignWorkersImported: 0,
+      foreignWagesPaid: 0,
+      foreignWorkerPool: 0,
       tradeBalance: { local: 0, hard: 0, exports: 0, imports: 0 },
       customsQueue: makeCustomsQueue(),
     };
@@ -382,7 +394,7 @@ export function ensureCustoms(state) {
   }
   if (typeof rec.monthKey !== 'number') rec.monthKey = -1;
   if (typeof rec.tickMonthKey !== 'number') rec.tickMonthKey = -1;
-  for (const key of ['hardCurrency', 'revenueLocal', 'revenueHard', 'monthLocal', 'monthHard', 'monthImportCost', 'blockedUnits']) {
+  for (const key of ['hardCurrency', 'revenueLocal', 'revenueHard', 'monthLocal', 'monthHard', 'monthImportCost', 'blockedUnits', 'foreignWorkersImported', 'foreignWagesPaid', 'foreignWorkerPool']) {
     if (typeof rec[key] !== 'number' || !Number.isFinite(rec[key])) rec[key] = 0;
   }
   for (const key of ['exports', 'imports', 'monthExports', 'monthImports', 'blockedExports']) {
@@ -432,8 +444,16 @@ function computeDriftedPrice(seed, monthSeed, table, res, inflationScale = 1) {
 }
 
 function computeResourceCustomsPrice(state, resId, side) {
-  const res = SUPPLY_RESOURCE_BY_ID[resId];
-  if (!res) return 0;
+  let res = SUPPLY_RESOURCE_BY_ID[resId];
+  if (!res) {
+    if (
+      !Object.prototype.hasOwnProperty.call(EXPORT_PRICE_TABLE, resId) &&
+      !Object.prototype.hasOwnProperty.call(IMPORT_PRICE_TABLE, resId)
+    ) {
+      return 0;
+    }
+    res = { id: resId, unitValue: 1 };
+  }
   const tableSide = side === 'import' ? 'import' : 'export';
   const seed = state && state.seed != null ? state.seed : 0;
   const date = state && state.date && typeof state.date === 'object' ? state.date : {};
@@ -1554,6 +1574,29 @@ export function settleVehicleExport(state, cargoId, units, station = null, owner
   if (!exp.ok) {
     return { ok: false, units: 0, resId, local: 0, hard: 0, price: exp.price, throttled: bay.throttled, reason: 'unpriced' };
   }
+  if ((state.singularity && typeof state.singularity === 'object') || getSetting(state, 'singularityMode') === true) {
+    if (!state.singularity || typeof state.singularity !== 'object') {
+      state.singularity = {
+        stageIndex: 0,
+        achieved: false,
+        achievedYear: null,
+        achievedMonth: null,
+        totalSalesRevenue: 0,
+        wealthInvested: 0,
+        researchPoints: 0,
+        researchBudgetRate: 0.25,
+        autoResearch: false,
+        productsSold: {},
+        contributedGoods: {},
+        unlockedStages: [],
+      };
+    }
+    const sg = state.singularity;
+    const revenue = (Number(exp.local) || 0) + (Number(exp.hard) || 0);
+    sg.totalSalesRevenue = (Number(sg.totalSalesRevenue) || 0) + revenue;
+    if (!sg.productsSold || typeof sg.productsSold !== 'object') sg.productsSold = {};
+    sg.productsSold[cargoId] = (Number(sg.productsSold[cargoId]) || 0) + bay.granted;
+  }
   return {
     ok: true,
     units: bay.granted,
@@ -1564,6 +1607,88 @@ export function settleVehicleExport(state, cargoId, units, station = null, owner
     throttled: bay.throttled,
     bloc: bloc || null,
   };
+}
+
+/**
+ * Import foreign / guest workers through Border Customs to staff workplaces immediately.
+ * Pure deterministic aggregate accounting (zero individual sprites).
+ *
+ * @param {object} state game state
+ * @param {number} count number of workers to import (positive integer)
+ * @param {{skilled?:boolean, station?:object|null, ownerId?:string|number|null}} [opts={}]
+ * @returns {{ok:boolean, count?:number, skilled?:boolean, cost?:number, seatsCredited?:number, error?:string}}
+ */
+export function importForeignWorkers(state, count, opts = {}) {
+  if (!state || !customsEnabled(state)) {
+    return { ok: false, error: 'Customs not enabled' };
+  }
+  const qty = Math.floor(Number(count) || 0);
+  if (qty <= 0) {
+    return { ok: false, error: 'Worker count must be positive' };
+  }
+  const skilled = Boolean(opts && opts.skilled);
+  const wage = skilled ? FOREIGN_WORKER_WAGE_SKILLED : FOREIGN_WORKER_WAGE_UNSKILLED;
+  const cost = qty * wage;
+  const oid = opts && opts.ownerId !== undefined ? opts.ownerId : null;
+  const company = companyById(state, oid) || state.company;
+  const money = company && Number.isFinite(company.money) ? company.money : 0;
+  if (!company || money < cost) {
+    return { ok: false, error: 'Insufficient funds', cost };
+  }
+
+  if (company.ledger && company.ledger.current) {
+    spend(company, 'customsImports', cost);
+  } else {
+    company.money -= cost;
+  }
+
+  const rec = ensureCustoms(state);
+  rec.foreignWorkersImported = (Number(rec.foreignWorkersImported) || 0) + qty;
+  rec.foreignWagesPaid = (Number(rec.foreignWagesPaid) || 0) + cost;
+
+  const totalSeats = qty * 4;
+  let seatsCredited = 0;
+  const station = opts && opts.station ? opts.station : null;
+  if (station && Array.isArray(state.industries) && state.industries.length > 0) {
+    const tiles = Array.isArray(station.tiles) && station.tiles.length > 0
+      ? station.tiles
+      : (Number.isFinite(station.x) && Number.isFinite(station.y)
+        ? [{ x: station.x, y: station.y, radius: Number.isFinite(station.radius) ? station.radius : 4 }]
+        : []);
+    const nearby = [];
+    for (let i = 0; i < state.industries.length; i++) {
+      const ind = state.industries[i];
+      if (!ind) continue;
+      let covered = false;
+      for (let j = 0; j < tiles.length; j++) {
+        const t = tiles[j];
+        const r = Number.isFinite(t.radius) ? t.radius : ({ rail: 4, bus: 3, truck: 3 }[t.kind] ?? 4);
+        if (
+          t.x + r >= ind.x &&
+          t.x - r <= ind.x + (ind.w || 3) - 1 &&
+          t.y + r >= ind.y &&
+          t.y - r <= ind.y + (ind.h || 3) - 1
+        ) {
+          covered = true;
+          break;
+        }
+      }
+      if (covered) nearby.push(ind);
+    }
+    if (nearby.length > 0) {
+      const perInd = totalSeats / nearby.length;
+      for (let i = 0; i < nearby.length; i++) {
+        nearby[i].commuterSeatsThisMonth = (Number(nearby[i].commuterSeatsThisMonth) || 0) + perInd;
+        seatsCredited += perInd;
+      }
+    }
+  }
+
+  if (seatsCredited === 0) {
+    rec.foreignWorkerPool = (Number(rec.foreignWorkerPool) || 0) + qty;
+  }
+
+  return { ok: true, count: qty, skilled, cost, seatsCredited };
 }
 
 /** Sum the numeric values of a resource map (deterministic array order). */
@@ -1715,6 +1840,9 @@ export function customsStatus(state) {
     },
     customsHouses: houses.length,
     hasCustomsHouse: houses.length > 0,
+    foreignWorkersImported: rec ? Math.max(0, Number(rec.foreignWorkersImported) || 0) : 0,
+    foreignWagesPaid: rec ? Math.max(0, Number(rec.foreignWagesPaid) || 0) : 0,
+    foreignWorkerPool: rec ? Math.max(0, Number(rec.foreignWorkerPool) || 0) : 0,
     enabled: true,
   };
 }

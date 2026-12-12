@@ -9,7 +9,7 @@
 import { el } from '../dom.js';
 import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
-import { ROAD_TYPES } from '../../config/roadTypes.js';
+import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, WORKFORCE_ROAD_TIERS, isSingleCarriagewayMode } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isRoadTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
 import { isNationMode } from '../../simulation/nationProgress.js';
@@ -20,13 +20,14 @@ import { effectiveKeys, currentOverrides, undoKeysLabel } from '../hotkeys.js';
 
 /** Drawn-level buttons: lineDrag railMode values (setOption('level', ...)). */
 const LEVELS = [['normal', 'Ground'], ['tunnel', 'Tunnel'], ['bridge', 'Bridge']];
-/** Shape chips: label and tooltip ('L' is the straight / elbow route). */
-const ROAD_SHAPES = [...SHAPES, 'grid'];
-const SHAPE_NAMES = { L: 'Straight', diag: 'Diagonal', curve: 'Curve', circle: 'Circle', grid: 'Grid' };
+/** Shape chips: label and tooltip ('L' is the straight / elbow route; 'arc' is click-and-drag smooth curve). */
+const ROAD_SHAPES = ['L', 'arc', 'diag', 'curve', 'circle', 'grid'];
+const SHAPE_NAMES = { L: 'Straight', arc: 'Smooth Curve', diag: 'Diagonal', curve: 'Pieces', circle: 'Circle', grid: 'Grid' };
 const SHAPE_TIPS = {
   L: 'Straight line, or an L-shaped route with two straight legs',
+  arc: 'Click and drag to draw a smooth sweeping curved road from start to cursor',
   diag: 'Diagonal staircase from the start tile to the cursor',
-  curve: 'RCT piece-by-piece curves, curved bridges & sloped ramps (click start, Enter to build, Backspace to undo)',
+  curve: 'Piece-by-piece curves, curved bridges & sloped ramps (click start, Enter to build, Backspace to undo)',
   circle: 'Circle: drag from the centre outwards',
   grid: 'City grid: drag a rectangle to lay a multi-block street grid ([ / ] adjusts spacing)',
 };
@@ -49,10 +50,137 @@ export const ROAD_COMPONENT_GROUPS = [
 
 /* ---- inline SVG glyphs (stroke = currentColor) ---- */
 const glyph = (inner, w = 22, h = 16) => `<svg class="rb-ico" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+const wrapGlyph = (icon) => (typeof icon === 'string' && icon.trim().startsWith('<svg') ? icon : glyph(icon));
+
+/**
+ * Pure 22x16 geometric SVG glyph for an RCT curve / straight / S-bend piece id.
+ * Replaces cryptic Unicode labels with clear curve radius & S-bend geometry.
+ * @param {string} kind
+ * @returns {string}
+ */
+export function rctCurveGlyphSvg(kind) {
+  let inner = '';
+  switch (kind) {
+    case 'left_wide':
+      inner = '<path d="M18 14A13 10.5 0 0 0 5 3.5"/><path d="M8 1.5L4.5 3.5L7.5 6.2"/><text x="15.5" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">3</text>';
+      break;
+    case 'left_med':
+      inner = '<path d="M16 14Q16 5 6 5"/><path d="M8.8 2.6L5.5 5L8.8 7.4"/><text x="16" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">2</text>';
+      break;
+    case 'left_tight':
+      inner = '<path d="M14.5 14V8Q14.5 6 12.5 6H6"/><path d="M8.6 3.8L5.5 6L8.6 8.2"/><text x="16.5" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">1</text>';
+      break;
+    case 'straight':
+      inner = '<path d="M11 14V3"/><path d="M7.5 6.2L11 2.5L14.5 6.2"/>';
+      break;
+    case 'right_tight':
+      inner = '<path d="M7.5 14V8Q7.5 6 9.5 6H16"/><path d="M13.4 3.8L16.5 6L13.4 8.2"/><text x="5.5" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">1</text>';
+      break;
+    case 'right_med':
+      inner = '<path d="M6 14Q6 5 16 5"/><path d="M13.2 2.6L16.5 5L13.2 7.4"/><text x="6" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">2</text>';
+      break;
+    case 'right_wide':
+      inner = '<path d="M4 14A13 10.5 0 0 1 17 3.5"/><path d="M14 1.5L17.5 3.5L14.5 6.2"/><text x="6.5" y="13.5" font-size="6.5" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle" opacity="0.8">3</text>';
+      break;
+    case 's_left':
+      inner = '<path d="M15.5 14C15.5 9.2 6.5 9.2 6.5 3.2"/><path d="M3.8 5.8L6.5 2.5L9.2 5.8"/>';
+      break;
+    case 's_right':
+      inner = '<path d="M6.5 14C6.5 9.2 15.5 9.2 15.5 3.2"/><path d="M12.8 5.8L15.5 2.5L18.2 5.8"/>';
+      break;
+    default:
+      inner = '<path d="M11 14V3"/><path d="M7.5 6.2L11 2.5L14.5 6.2"/>';
+      break;
+  }
+  return glyph(inner, 22, 16);
+}
+
+/**
+ * Pure 22x16 side-profile grade ramp SVG glyph for an RCT slope (-2, -1, 0, +1, +2 or id).
+ * @param {number|string} slope
+ * @returns {string}
+ */
+export function rctSlopeGlyphSvg(slope) {
+  const byName = { steepdown: -2, down: -1, flat: 0, up: 1, steepup: 2 };
+  const dz = typeof slope === 'string' && slope in byName ? byName[slope] : Number(slope);
+  const base = '<path d="M2 13.5H20" stroke-width="1" stroke-dasharray="2 2" opacity="0.45"/>';
+  let inner = '';
+  if (dz <= -2) {
+    inner = `${base}<path d="M3 3L19 13V13.5H3Z" fill="currentColor" stroke="none" opacity="0.16"/><path d="M3 3L19 13"/><path d="M15.5 13H19V9.5" stroke-width="1.4"/>`;
+  } else if (dz === -1) {
+    inner = `${base}<path d="M3 6.5L19 12.5V13.5H3Z" fill="currentColor" stroke="none" opacity="0.14"/><path d="M3 6.5L19 12.5"/><path d="M15.8 13.2L19 12.5L17.2 9.8" stroke-width="1.4"/>`;
+  } else if (dz === 1) {
+    inner = `${base}<path d="M3 12.5L19 6.5V13.5H3Z" fill="currentColor" stroke="none" opacity="0.14"/><path d="M3 12.5L19 6.5"/><path d="M15.8 5.8L19 6.5L17.2 9.2" stroke-width="1.4"/>`;
+  } else if (dz >= 2) {
+    inner = `${base}<path d="M3 13L19 3V13.5H3Z" fill="currentColor" stroke="none" opacity="0.16"/><path d="M3 13L19 3"/><path d="M15.5 3H19V6.5" stroke-width="1.4"/>`;
+  } else {
+    inner = `${base}<path d="M3 9H19"/><path d="M15.5 6.5L19 9L15.5 11.5" stroke-width="1.4"/>`;
+  }
+  return glyph(inner, 22, 16);
+}
+
+/** Compact grade text for RCT slope chips. */
+export function rctSlopeShortText(dz) {
+  const n = Number(dz);
+  if (n > 0) return `+${n}`;
+  if (n < 0) return `−${Math.abs(n)}`;
+  return '0';
+}
+
+/**
+ * Mini 22x16 schematic SVG for circle/curve junction fit mode ('exact' vs 'smooth').
+ * @param {'exact'|'smooth'|string} mode
+ * @returns {string}
+ */
+export function roadFitGlyphSvg(mode) {
+  if (mode === 'smooth') {
+    return glyph('<path d="M3 13Q8 3 19 3" stroke-dasharray="2 2" opacity="0.45"/><path d="M3 13C7 10 10 7 19 3"/><path d="M12 7.5L18 13.5" stroke-width="1.5"/>', 22, 16);
+  }
+  return glyph('<path d="M3 13A11 11 0 0 1 14 2"/><path d="M10.5 6.5L19 13" stroke-width="1.5"/><circle cx="10.5" cy="6.5" r="1.7" fill="currentColor" stroke="none"/>', 22, 16);
+}
+
+/**
+ * Mini 22x16 schematic SVG for circle/curve terrain mode ('follow' wavy hill vs 'level' cut-and-fill terrace).
+ * @param {'follow'|'level'|string} mode
+ * @returns {string}
+ */
+export function roadGroundGlyphSvg(mode) {
+  if (mode === 'level') {
+    return glyph('<path d="M2 12Q7 4 11 8T20 11" stroke-width="1.1" stroke-dasharray="2 2" opacity="0.5"/><path d="M2 8.5H20" stroke-width="2"/><path d="M5 8.5V13.5M17 8.5V13.5" stroke-width="1.2" opacity="0.7"/>', 22, 16);
+  }
+  return glyph('<path d="M2 12.5Q7 3.5 11 8.5T20 10.5" stroke-width="2"/><path d="M2 14.5H20" stroke-width="1" opacity="0.4"/>', 22, 16);
+}
+
+/**
+ * Top-down footprint 22x16 SVG glyph for Roundabout & Interchange component chips.
+ * @param {string} toolId
+ * @returns {string}
+ */
+export function roadComponentGlyphSvg(toolId) {
+  switch (toolId) {
+    case 'roundaboutMini':
+      return glyph('<path d="M11 2V5.5M11 10.5V14M4 8H8.5M13.5 8H18" stroke-width="1.5"/><circle cx="11" cy="8" r="2.4" fill="currentColor" stroke="none"/>', 22, 16);
+    case 'roundabout':
+      return glyph('<path d="M11 1.5V4.5M11 11.5V14.5M3 8H7.5M14.5 8H19" stroke-width="1.5"/><circle cx="11" cy="8" r="3.6"/>', 22, 16);
+    case 'roundaboutGrand':
+      return glyph('<path d="M11 1V3M11 13V15M2 8H6M16 8H20" stroke-width="1.5"/><circle cx="11" cy="8" r="5.2"/><circle cx="11" cy="8" r="2.4" stroke-width="1.1" opacity="0.75"/>', 22, 16);
+    case 'roundaboutSpiral':
+      return glyph('<path d="M11 1V3.2M11 12.8V15M2 8H6M16 8H20" stroke-width="1.4"/><circle cx="11" cy="8" r="4.8"/><path d="M11 4.8A3.2 3.2 0 0 1 14.2 8A2 2 0 0 1 11 9.8" stroke-width="1.2"/>', 22, 16);
+    case 'interchange':
+      return glyph('<path d="M2 8H20M11 1.5V14.5" stroke-width="1.7"/><path d="M6 8L11 4L16 8L11 12Z" stroke-width="1.2"/>', 22, 16);
+    case 'cloverleaf':
+      return glyph('<path d="M2 8H20M11 1.5V14.5" stroke-width="1.6"/><circle cx="7.4" cy="4.8" r="2" stroke-width="1.2"/><circle cx="14.6" cy="4.8" r="2" stroke-width="1.2"/><circle cx="7.4" cy="11.2" r="2" stroke-width="1.2"/><circle cx="14.6" cy="11.2" r="2" stroke-width="1.2"/>', 22, 16);
+    case 'trumpet':
+      return glyph('<path d="M2 4.5H20M11 4.5V14.5" stroke-width="1.6"/><circle cx="14.2" cy="9.2" r="2.6" stroke-width="1.2"/><path d="M6.5 4.5Q11 6.5 11 11.5" stroke-width="1.2"/>', 22, 16);
+    default:
+      return '';
+  }
+}
 const SHAPE_ICON = {
   L: '<path d="M3 13H11V3H19"/>',
+  arc: '<path d="M3 14Q3 3 19 3"/>',
   diag: '<path d="M3 13L19 3"/>',
-  curve: '<path d="M3 13Q3 3 19 3"/>',
+  curve: '<path d="M3 13Q3 3 19 3"/><circle cx="11" cy="5.5" r="1.4" fill="currentColor" stroke="none"/>',
   circle: '<circle cx="11" cy="8" r="5.5"/>',
   grid: '<rect x="3" y="2" width="16" height="12" rx="1"/><path d="M8.3 2V14M13.7 2V14M3 8H19"/>',
 };
@@ -190,9 +318,12 @@ export function openRoadBuilder(app) {
         const map = new Map();
         const row = el(`div.rb-chips${cls ? '.' + cls : ''}`);
         for (const [id, label, icon, tip] of items) {
-          const b = el('button.rb-chip', {
-            type: 'button', text: label, title: tip, dataset: { [data]: id }, onclick: () => onPick(id),
-          }, icon ? el('span.rb-ico-wrap', { html: glyph(icon) }) : null);
+          const props = {
+            type: 'button', title: tip, dataset: { [data]: id }, onclick: () => onPick(id),
+          };
+          if (label) props.text = label;
+          else if (tip) props['aria-label'] = tip;
+          const b = el('button.rb-chip', props, icon ? el('span.rb-ico-wrap', { html: wrapGlyph(icon) }) : null);
           map.set(id, b);
           row.append(b);
         }
@@ -225,18 +356,40 @@ export function openRoadBuilder(app) {
         cardGrid.append(b);
       }
 
+      // Single-carriageway Road Surface Tier selector & readout (Workforce / 10k-Year History modes)
+      let selectedSurfaceTier = '';
+      const surfaceTierChips = chipRow(
+        WORKFORCE_ROAD_TIERS.map((tier) => [tier.id, tier.shortLabel, '', `${tier.name} · ${tier.lanes} lanes · ${tier.speed} km/h · ${tier.buildDays}d build`]),
+        'roadSurfaceTier',
+        (tierId) => {
+          selectedSurfaceTier = tierId;
+          pick('roadSurface', tierId);
+        },
+        'rb-axis',
+      );
+      const surfaceTierReadout = el('div.rb-hint.rb-surface-readout', {
+        text: WORKFORCE_ROAD_TIERS.map((tier) => tier.shortLabel).join(' → '),
+      });
+      const surfaceTierBox = el(
+        'div.rb-sub.rb-surface-tiers',
+        { dataset: { roadSurfaceTiers: '1' } },
+        el('div.rb-sub-label', { text: 'Road Surface Tier (Single-Carriageway 2-Lane)' }),
+        surfaceTierChips.row,
+        surfaceTierReadout,
+      );
+
       // 2 Draw: shape chips
       const shapes = chipRow(ROAD_SHAPES.map((s) => [s, SHAPE_NAMES[s] || SHAPE_LABEL[s] || s, SHAPE_ICON[s] || SHAPE_ICON.L, SHAPE_TIPS[s] || '']), 'shape', (s) => pick('shape', s));
       const gridSpacingChips = chipRow(GRID_SPACING_CHIPS.map(([n, label, tip]) => [String(n), label, '', tip]), 'gridSpacing', (n) => pick('gridSpacing', Number(n)), 'rb-axis');
       const gridBox = el('div.rb-sub.rb-grid', {}, el('div.rb-sub-label', { text: 'Block spacing ([ / ])' }), gridSpacingChips.row);
 
-      const fitChips = chipRow(FIT_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'fit', (f) => pick('fit', f), 'rb-axis');
+      const fitChips = chipRow(FIT_CHIPS.map(([id, label, tip]) => [id, label, roadFitGlyphSvg(id), tip]), 'fit', (f) => pick('fit', f), 'rb-axis');
       const fitBox = el('div.rb-sub.rb-fit', {}, el('div.rb-sub-label', { text: 'When roads join the circle / curve' }), fitChips.row);
-      const groundChips = chipRow(GROUND_CHIPS.map(([id, label, tip]) => [id, label, '', tip]), 'ground', (g) => pick('ground', g), 'rb-axis');
+      const groundChips = chipRow(GROUND_CHIPS.map(([id, label, tip]) => [id, label, roadGroundGlyphSvg(id), tip]), 'ground', (g) => pick('ground', g), 'rb-axis');
       const groundBox = el('div.rb-sub.rb-ground', {}, el('div.rb-sub-label', { text: 'Ground under the circle / curve' }), groundChips.row);
       // Unified RCT piece-by-piece controls (shown inside Step 2 whenever Curve is selected)
-      const rctPieceChips = chipRow(RCT_PIECES.map((p) => [p.id, p.short, '', p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
-      const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), `${sl.short} ${sl.id}`, '', sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
+      const rctPieceChips = chipRow(RCT_PIECES.map((p) => [p.id, '', rctCurveGlyphSvg(p.id), p.label]), 'rctPiece', (id) => pick('rctPiece', id), 'rb-axis');
+      const rctSlopeChips = chipRow(RCT_SLOPES.map((sl) => [String(sl.dz), rctSlopeShortText(sl.dz), rctSlopeGlyphSvg(sl.dz), sl.label]), 'rctSlope', (dz) => pick('rctSlope', Number(dz)), 'rb-axis');
       const rctBuildBtn = el('button.rb-dirbtn', { type: 'button', text: 'Build Piece (Enter)', title: 'Stamp previewed curve/bridge piece and advance', onclick: () => pick('rctBuild', true) });
       const rctUndoBtn = el('button.rb-dirbtn', { type: 'button', text: '⌫ Undo', title: 'Delete last piece and step back (Backspace)', onclick: () => pick('rctUndo', true) });
       const rctRotBtn = el('button.rb-dirbtn', { type: 'button', text: '↻ Rotate (R)', title: 'Rotate starting heading N/E/S/W', onclick: () => pick('rctRotate', 1) });
@@ -338,10 +491,11 @@ export function openRoadBuilder(app) {
         const row = el('div.rb-grp', {}, el('div.rb-grp-head', {}, el('span.rb-ico-wrap', { html: glyph(GROUP_ICON[g.id] || '', 22, 16) }), el('span', { text: g.label })));
         const chips = el('div.rb-chips');
         for (const [id, text] of items) {
+          const compGlyph = roadComponentGlyphSvg(id);
           const b = el('button.rb-chip.rb-comp', {
             type: 'button', text, title: text, dataset: { tool: id },
             onclick: () => { if (app.tool?.id !== id) app.setTool(id); },
-          });
+          }, compGlyph ? el('span.rb-ico-wrap', { html: compGlyph }) : null);
           compBtns.set(id, b);
           chips.append(b);
         }
@@ -356,12 +510,12 @@ export function openRoadBuilder(app) {
       const levelSec = section('3', 'Level', [levels.row, bridgeBox]);
       const dirSec = section('4', 'Direction', [oneWayBox, axisBox, trumpetBox]);
       const roadSteps = [
-        section('1', 'Road type', [cardGrid, el('div.rb-hint', { text: 'Tab / Shift+Tab (or H) cycles types' })]),
+        section('1', 'Road type', [cardGrid, surfaceTierBox, el('div.rb-hint', { text: 'Tab / Shift+Tab (or H) cycles types' })]),
         section('2', 'Draw', [shapes.row, gridBox, rctBox, fitBox, groundBox]),
         levelSec,
         dirSec,
       ];
-      const dimmable = [cardGrid, shapes.row, gridBox, rctBox, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
+      const dimmable = [cardGrid, surfaceTierBox, shapes.row, gridBox, rctBox, fitBox, groundBox, levels.row, bridgeBox, oneWayBox, axisBox];
       const info = el('span.rb-info-text', { text: 'Hover the map to preview' });
       const infoBar = el('div.rb-info', {}, el('span.rb-info-dot'), info);
       const keys = el('div.rb-keys', { text: 'Tab type · C shape · U level · K bridge · G upgrade · V one-way · R piece / stem · X tram · Esc stop' });
@@ -381,18 +535,23 @@ export function openRoadBuilder(app) {
       const setActive = (map, activeId) => {
         for (const [id, b] of map) b.classList.toggle('active', id === activeId);
       };
-      return () => {
+      const sync = () => {
         const tool = app.tool;
         const onRoad = roadActive();
         const onTrumpet = tool?.id === 'trumpet';
         const ro = roadOpts();
         const state = app.game?.state;
+        const singleCarriageway = isSingleCarriagewayMode(state);
         const techAges = !!(state && isProgressionGated(state));
         for (const [rid, b] of cardBtns) {
-          const avail = !techAges || isRoadTypeUnlocked(state, rid);
-          b.disabled = !avail;
-          b.classList.toggle('rb-dim', !avail);
           const meta = cardMeta.get(rid);
+          const removedType = !PLAYER_ROAD_TYPE_IDS.includes(rid);
+          const multiLaneHidden = removedType || (singleCarriageway && !!meta && (meta.t.lanes > 2 || rid === 'avenue' || rid === 'boulevard' || rid === 'highway'));
+          b.classList.toggle('rb-hidden', multiLaneHidden);
+          b.hidden = multiLaneHidden;
+          const avail = !techAges || isRoadTypeUnlocked(state, rid);
+          b.disabled = !avail || multiLaneHidden;
+          b.classList.toggle('rb-dim', !avail);
           if (meta) {
             if (avail) {
               meta.costEl.textContent = `+${money(meta.t.costPerTile)}/tile`;
@@ -404,6 +563,12 @@ export function openRoadBuilder(app) {
               b.title = `${meta.t.desc} · ${reqLabel}`;
             }
           }
+        }
+        surfaceTierBox.classList.toggle('rb-hidden', !singleCarriageway);
+        surfaceTierBox.hidden = !singleCarriageway;
+        if (singleCarriageway) {
+          const activeTier = ro.roadSurface || selectedSurfaceTier || state?.history10k?.roadTier || WORKFORCE_ROAD_TIERS[0].id;
+          setActive(surfaceTierChips.map, activeTier);
         }
         setActive(cardBtns, ro.roadType);
         setActive(shapes.map, ro.shape);
@@ -428,9 +593,9 @@ export function openRoadBuilder(app) {
           rctUndoBtn.textContent = `⌫ Undo (${ro.rctHistoryLen || 0})`;
         }
         setActive(fitChips.map, ro.fit || 'exact');
-        fitBox.classList.toggle('rb-hidden', ro.shape !== 'circle');
+        fitBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'arc');
         setActive(groundChips.map, ro.ground || 'follow');
-        groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle');
+        groundBox.classList.toggle('rb-hidden', ro.shape !== 'circle' && ro.shape !== 'arc');
         setActive(levels.map, ro.railMode);
         levels.row.classList.toggle('rb-hidden', isCurve);
         const railMode = ro.railMode;
@@ -452,10 +617,20 @@ export function openRoadBuilder(app) {
         dirSec.classList.toggle('rb-hidden', isCurve && !onTrumpet);
         const td = onTrumpet && typeof tool.getOptions === 'function' ? tool.getOptions().dir : null;
         setActive(compassBtns, td);
-        const onLanes = LANE_TOOLS.includes(tool?.id);
-        const mode = tool?.id === 'demolish' ? 'bulldoze' : onLanes ? 'lanes' : onRoad && ro.upgrade ? 'upgrade' : onRoad ? 'build' : null;
+        const onLanes = false;
+        const lanesModeBtn = modeBtns.get('lanes');
+        if (lanesModeBtn) {
+          lanesModeBtn.classList.toggle('rb-hidden', true);
+          lanesModeBtn.hidden = true;
+        }
+        const mode = tool?.id === 'demolish' ? 'bulldoze' : onRoad && ro.upgrade ? 'upgrade' : onRoad ? 'build' : null;
         setActive(modeBtns, mode);
-        laneBox.classList.toggle('rb-hidden', !onLanes);
+        laneBox.classList.toggle('rb-hidden', true);
+        laneBox.hidden = true;
+        for (const [, lb] of laneBtns) {
+          lb.classList.toggle('rb-hidden', true);
+          lb.hidden = true;
+        }
         setActive(laneBtns, onLanes ? tool.id : null);
         setActive(compBtns, tool?.id ?? null);
         for (const n of dimmable) n.classList.toggle('rb-dim', !onRoad);
@@ -469,6 +644,8 @@ export function openRoadBuilder(app) {
           infoBar.className = 'rb-info';
         }
       };
+      sync();
+      return sync;
     },
   });
 }

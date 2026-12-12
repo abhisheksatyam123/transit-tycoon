@@ -141,10 +141,10 @@ describe('lane-driven road widths', () => {
     expect(at0(marks(1)).length).toBe(0);
     // 2 lanes: dashed white centre line
     expect(at0(marks(2)).some((q) => q.c === '#f1f1ea' && q.dash)).toBe(true);
-    // 4 lanes: double solid yellow centre (0.024), dashed white divider at equal midpoint 0.154 (+0.007 = 0.161)
+    // 4 lanes: double solid yellow centre (0.024), dashed white divider at equal midpoint 0.206 (+0.007 = 0.213)
     const m4 = marks(4);
     expect(m4.some((q) => q.c === '#efbf3a' && q.h === 0.024)).toBe(true);
-    expect(m4.some((q) => q.c === '#f1f1ea' && q.dash && Math.abs(q.h - 0.161) < 1e-9)).toBe(true);
+    expect(m4.some((q) => q.c === '#f1f1ea' && q.dash && Math.abs(q.h - 0.213) < 1e-9)).toBe(true);
     // 6 lanes: planted median (kerb 0.038 + green 0.024) at the centre, and no yellow
     const m6 = marks(6);
     expect(m6.some((q) => q.c === '#5f8f3c' && q.median && Math.abs(q.h - 0.024) < 1e-9)).toBe(true);
@@ -157,10 +157,10 @@ describe('lane-driven road widths', () => {
 
   test('uniform lane widths across 2/4/6-lane roads and highways, and exact alignment with roadSide.js', () => {
     const cases = [
-      { label: '2-lane street', style: { paved: true, cls: 0, hwy: false, lanes: 2 }, tile: { road: 10, roadLanes: 2 }, expectedLaneW: 0.130, perDir: 1 },
-      { label: '4-lane avenue', style: { paved: true, cls: 0, hwy: false, lanes: 4 }, tile: { road: 10, roadLanes: 4 }, expectedLaneW: 0.130, perDir: 2 },
-      { label: '6-lane boulevard', style: { paved: true, cls: 0, hwy: false, lanes: 6 }, tile: { road: 10, roadLanes: 6 }, expectedLaneW: 0.130, perDir: 3 },
-      { label: '4-lane highway', style: { paved: false, cls: 0, hwy: true, lanes: 4 }, tile: { road: 10, roadLanes: 4, highway: 1 }, expectedLaneW: 0.146, perDir: 2 },
+      { label: '2-lane street', style: { paved: true, cls: 0, hwy: false, lanes: 2 }, tile: { road: 10, roadLanes: 2 }, expectedLaneW: 0.305, perDir: 1 },
+      { label: '4-lane avenue', style: { paved: true, cls: 0, hwy: false, lanes: 4 }, tile: { road: 10, roadLanes: 4 }, expectedLaneW: 0.182, perDir: 2 },
+      { label: '6-lane boulevard', style: { paved: true, cls: 0, hwy: false, lanes: 6 }, tile: { road: 10, roadLanes: 6 }, expectedLaneW: (0.433 - 0.038) / 3, perDir: 3 },
+      { label: '4-lane highway', style: { paved: false, cls: 0, hwy: true, lanes: 4 }, tile: { road: 10, roadLanes: 4, highway: 1 }, expectedLaneW: 0.198, perDir: 2 },
     ];
     for (const c of cases) {
       const geom = roadLaneGeometry(c.tile);

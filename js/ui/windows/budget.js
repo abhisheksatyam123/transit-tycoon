@@ -12,6 +12,7 @@ import { el, setText, clear } from '../dom.js';
 import { money, num, monthName } from '../format.js';
 import { kvGrid, heading } from './common.js';
 import { budgetSummary, borrow, repayBudgetLoan, BUDGET_LOAN_STEP } from '../../simulation/stateBudget.js';
+import { gaugeBarSvg, stackedBarSvg, miniBarChartSvg, CHART_PALETTE } from '../svgCharts.js';
 
 const hardMoney = (n) => `${num(n)} HC`;
 
@@ -38,6 +39,36 @@ export function openBudget(app, arg) {
 
       const content = el('div');
       body.appendChild(content);
+
+      // --- visual header strip (debt gauges, ledger vs settled split, 12-month net cashflow)
+      const localLoanPctLbl = el('span.mono');
+      const localLoanGaugeEl = el('span.ui-diagram-box.bud-local-gauge');
+      const hardDebtPctLbl = el('span.mono');
+      const hardDebtGaugeEl = el('span.ui-diagram-box.bud-hard-gauge');
+      const debtCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: 'Local loan limit' }), localLoanPctLbl),
+        localLoanGaugeEl,
+        el('div.ui-chart-label', null, el('span', { text: 'Hard debt limit' }), hardDebtPctLbl),
+        hardDebtGaugeEl);
+
+      const splitLbl = el('span.mono');
+      const splitBarEl = el('span.ui-diagram-box.bud-split-bar');
+      const splitLegend = el('div.ui-chart-legend', null,
+        el('span.ui-chart-legend-item', null, el('span.ui-chart-dot', { style: { background: CHART_PALETTE.accent } }), 'Ledger-Moved'),
+        el('span.ui-chart-legend-item', null, el('span.ui-chart-dot', { style: { background: CHART_PALETTE.info } }), 'Settled by Finances'));
+      const splitCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: 'Flow split' }), splitLbl),
+        splitBarEl,
+        splitLegend);
+
+      const historyNetLbl = el('span.mono');
+      const historyChartEl = el('span.ui-diagram-box.bud-history-chart');
+      const historyCell = el('div.ui-chart-cell', null,
+        el('div.ui-chart-label', null, el('span', { text: '12-month cashflow' }), historyNetLbl),
+        historyChartEl);
+
+      const chartStrip = el('div.ui-chart-strip.bud-chart-strip', null, debtCell, splitCell, historyCell);
+      content.appendChild(chartStrip);
 
       // --- balances
       content.appendChild(heading('Balance'));
@@ -113,7 +144,72 @@ export function openBudget(app, arg) {
         bal[KV_LABEL.hardDebt](hardMoney(sum.hardDebt));
         bal[KV_LABEL.hardLimit](hardMoney(sum.debt.hardLimit));
 
+        const localMax = Math.max(1, Number(sum.debt.maxLoan) || 0);
+        const localPct = sum.debt.maxLoan > 0 ? Math.min(100, Math.round(((sum.debt.loan || 0) / sum.debt.maxLoan) * 100)) : 0;
+        setText(localLoanPctLbl, `${localPct}%`);
+        localLoanGaugeEl.innerHTML = gaugeBarSvg({
+          value: Math.max(0, Number(sum.debt.loan) || 0),
+          max: localMax,
+          width: 124,
+          height: 9,
+          invertThresholds: true,
+          warnAt: 0.6,
+          dangerAt: 0.85,
+          ariaLabel: `Local loan utilization ${localPct}%`,
+        });
+
+        const hardMax = Math.max(1, Number(sum.debt.hardLimit) || 0);
+        const hardVal = Math.max(0, Number(sum.hardDebt ?? sum.debt.hard) || 0);
+        const hardPct = sum.debt.hardLimit > 0 ? Math.min(100, Math.round((hardVal / sum.debt.hardLimit) * 100)) : 0;
+        setText(hardDebtPctLbl, `${hardPct}%`);
+        hardDebtGaugeEl.innerHTML = gaugeBarSvg({
+          value: hardVal,
+          max: hardMax,
+          width: 124,
+          height: 9,
+          invertThresholds: true,
+          warnAt: 0.6,
+          dangerAt: 0.85,
+          ariaLabel: `Hard debt utilization ${hardPct}%`,
+        });
+
         const m = sum.thisMonth;
+        const ledgerMovedFlow = m
+          ? Math.abs(Number(m.income?.retail) || 0)
+            + Math.abs(Number(m.income?.other) || 0)
+            + Math.abs(Number(m.expense?.wages) || 0)
+            + Math.abs(Number(m.expense?.utilities) || 0)
+            + Math.abs(Number(m.expense?.other) || 0)
+          : 0;
+        const settledFlow = m && m.settled
+          ? Math.abs(Number(m.settled.trade) || 0)
+            + Math.abs(Number(m.settled.taxes) || 0)
+            + Math.abs(Number(m.settled.upkeep) || 0)
+            + Math.abs(Number(m.settled.interest) || 0)
+          : 0;
+        setText(splitLbl, money(ledgerMovedFlow + settledFlow));
+        splitBarEl.innerHTML = stackedBarSvg({
+          segments: [
+            { label: 'Ledger-Moved', value: ledgerMovedFlow, color: CHART_PALETTE.accent },
+            { label: 'Settled by Finances', value: settledFlow, color: CHART_PALETTE.info },
+          ],
+          width: 156,
+          height: 11,
+          ariaLabel: `Ledger-Moved ${money(ledgerMovedFlow)}, Settled by Finances ${money(settledFlow)}`,
+        });
+
+        const histBars = (sum.history || []).map((e) => ({
+          label: `${monthName(e.month)} ${String(e.year).slice(2)}`,
+          value: Number(e.cashNet ?? e.net) || 0,
+        }));
+        const latestMoved = histBars.length ? histBars[histBars.length - 1].value : (m ? Number(m.cashNet) || 0 : 0);
+        setText(historyNetLbl, money(latestMoved));
+        historyChartEl.innerHTML = miniBarChartSvg({
+          bars: histBars.length ? histBars : [{ label: 'Now', value: m ? Number(m.cashNet) || 0 : 0 }],
+          width: 210,
+          height: 44,
+          ariaLabel: `12-month net cashflow (${histBars.length} months)`,
+        });
         const incomeTotal = m ? m.income.trade + m.income.retail + m.income.taxes + m.income.other : 0;
         const expenseTotal = m ? m.expense.wages + m.expense.upkeep + m.expense.utilities + m.expense.interest + m.expense.other : 0;
         monthKv[KV_LABEL.incomeTotal](money(incomeTotal));

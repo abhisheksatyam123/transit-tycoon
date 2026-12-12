@@ -10,6 +10,7 @@ import { createRng, hashSeed } from './rng.js';
 import { createMap, generateTerrain, generateTerrainFromHeights, getTile, inBounds, DENSITY } from './map.js';
 import { generateTowns } from './towns.js';
 import { generateIndustries, placeExtraIndustries, placeTropicIndustries, placeTropicChains } from './industries.js';
+import { generateWildernessMap, tickWildernessClearing, tickAgricultureAndPopulation, advanceHistoryYear } from './wildernessMap.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
@@ -284,7 +285,13 @@ export class Game {
     }
     applyOptions(game, o);
     if (getSetting(state, 'republicMode') === true) emitFoundingDispatch(game.ctx);
-    if (o.nationMode) {
+    if (o.wilderness10k) {
+      generateWildernessMap(state, o.seed);
+      for (const t of state.towns || []) {
+        if (!Array.isArray(t.houses)) t.houses = [];
+      }
+      notify(game.ctx, `8000 BCE — Untamed Wilderness: clear jungle into fertile farmland to feed and grow your people before industrializing.`, 'good', undefined, undefined, 'general');
+    } else if (o.nationMode) {
       game.startNationMode({ frontier: o.frontier !== false, seed: o.seed });
       notify(game.ctx, `Stone Age Frontier: ${state.company.name} begins with raw timber, stone, and clay. Build extractors, shelter, and an Elder Circle to advance through the eras.`, 'good', undefined, undefined, 'general');
     }
@@ -395,9 +402,40 @@ export class Game {
   step() {
     const prevDay = this.state.date ? this.state.date.day : undefined;
     const prevMonth = this.state.date ? this.state.date.month : undefined;
+    const prevYear = this.state.date ? this.state.date.year : undefined;
+    const h10Enabled = !!(this.state.history10k && this.state.history10k.enabled);
+    let h10TownPops = null;
+    if (h10Enabled && Array.isArray(this.state.towns)) {
+      h10TownPops = this.state.towns.map((t) => {
+        if (t && !Array.isArray(t.houses)) t.houses = [];
+        return t && t.houses.length === 0 ? (t.population || 0) : null;
+      });
+    }
     locoTick(this);
     if (this.state.mpVictory && !this.state.mpVictory.winner && this.state.date && this.state.date.month !== prevMonth) {
       this._checkMpVictory();
+    }
+    if (h10Enabled) {
+      if (h10TownPops && Array.isArray(this.state.towns)) {
+        for (let i = 0; i < this.state.towns.length; i++) {
+          const prevPop = h10TownPops[i];
+          const t = this.state.towns[i];
+          if (prevPop !== null && t && t.houses.length === 0 && (t.population || 0) < prevPop) {
+            t.population = prevPop;
+          }
+        }
+      }
+      if (this.state.date) {
+        if (this.state.date.day !== prevDay) {
+          tickWildernessClearing(this.state, 1);
+        }
+        if (this.state.date.month !== prevMonth) {
+          tickAgricultureAndPopulation(this.state);
+        }
+        if (this.state.date.year !== prevYear) {
+          advanceHistoryYear(this.state);
+        }
+      }
     }
     if (isNationMode(this.state) && this.state.date && this.state.date.day !== prevDay) {
       const prevPowerRatio = (this.state.nationPower && typeof this.state.nationPower.ratio === 'number')

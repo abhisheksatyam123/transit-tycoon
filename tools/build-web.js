@@ -1,80 +1,89 @@
 #!/usr/bin/env bun
 /**
- * Production web build (PF4): bundles the browser entry (js/main.js + the save worker) into dist/,
- * code-splits it, minifies it, and copies index.html, css/ and assets/ next to it.
- * Serve the dist/ folder as the site root (static host or `bun tools/serve-dist.js`).
- * Dev path is unchanged: `bun server.js` still serves the unbundled js/ modules.
+ * Unified production web build: runs Vite (including TypeScript WebGPU renderer, CSS, and workers)
+ * into dist/ (or --out / TT_OUT_DIR), copies assets/, and writes build.json.
+ * Serve dist/ via `TT_DIST=1 bun server.js` (with multiplayer WS + API) or `bun tools/serve-dist.js`.
  *
  * Usage: bun tools/build-web.js [--out dist] [--base /subpath/ | env BASE_PATH]
  */
-import { rmSync, mkdirSync, cpSync, readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
-import { execSync } from 'node:child_process';
-import { join, relative } from 'node:path';
+import { readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
 
-const ROOT = join(import.meta.dir, '..');
-const outArg = process.argv.indexOf('--out');
-const OUT = join(ROOT, outArg > 0 ? process.argv[outArg + 1] : 'dist');
+const ROOT = resolve(typeof import.meta.dir === 'string' ? import.meta.dir : fileURLToPath(new URL('.', import.meta.url)), '..');
 
-const baseArg = process.argv.indexOf('--base');
-let basePath = baseArg > 0 ? process.argv[baseArg + 1] : (process.env.BASE_PATH || '');
-if (basePath && !basePath.endsWith('/')) {
-  basePath += '/';
+/**
+ * Parse CLI flags and environment variables for the production build.
+ * @param {string[]} [argv]
+ * @param {Record<string, string | undefined>} [env]
+ * @param {string} [rootDir]
+ */
+export function parseBuildArgs(argv = process.argv.slice(2), env = process.env, rootDir = ROOT) {
+  let outRaw = env.TT_OUT_DIR || 'dist';
+  let baseRaw = env.BASE_PATH || '';
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--out' && argv[i + 1]) {
+      outRaw = argv[++i];
+    } else if (a.startsWith('--out=')) {
+      outRaw = a.slice('--out='.length);
+    } else if (a === '--base' && argv[i + 1]) {
+      baseRaw = argv[++i];
+    } else if (a.startsWith('--base=')) {
+      baseRaw = a.slice('--base='.length);
+    }
+  }
+
+  const trimmedBase = baseRaw.trim();
+  const base = !trimmedBase ? './' : (trimmedBase.endsWith('/') ? trimmedBase : `${trimmedBase}/`);
+  const outDir = resolve(rootDir, outRaw || 'dist');
+  return { outDir, outRaw: outRaw || 'dist', base };
 }
 
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(join(OUT, 'js'), { recursive: true });
+export async function runBuildWeb(opts = {}) {
+  const parsed = parseBuildArgs(opts.argv, opts.env, opts.rootDir || ROOT);
+  const rootDir = opts.rootDir || ROOT;
+  const outDir = opts.outDir ? resolve(rootDir, opts.outDir) : parsed.outDir;
+  const base = opts.base !== undefined ? opts.base : parsed.base;
 
-const result = await Bun.build({
-  entrypoints: [
-    join(ROOT, 'js/main.js'),
-    join(ROOT, 'js/ui/saveWorker.js'),
-    join(ROOT, 'js/workers/simWorker.js'),
-    join(ROOT, 'js/workers/econWorker.js'),
-    join(ROOT, 'js/workers/spatialWorker.js'),
-    join(ROOT, 'js/workers/pathWorker.js'),
-  ],
-  outdir: join(OUT, 'js'),
-  root: join(ROOT, 'js'),
-  target: 'browser',
-  format: 'esm',
-  splitting: true,
-  minify: true,
-  sourcemap: 'linked', // emit .map files + sourceMappingURL so DevTools shows original js/ sources
-  naming: { entry: '[name].js', chunk: 'chunk-[hash].js', asset: 'asset-[hash].[ext]' },
-});
-if (!result.success) {
-  for (const log of result.logs) console.error(log);
-  process.exit(1);
+  await build({
+    configFile: join(rootDir, 'vite.config.ts'),
+    root: rootDir,
+    base,
+    build: {
+      outDir,
+      emptyOutDir: true,
+    },
+  });
+
+  let bytes = 0;
+  let fileCount = 0;
+  const walk = (d) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      const st = statSync(p);
+      if (st.isDirectory()) walk(p);
+      else {
+        bytes += st.size;
+        fileCount++;
+      }
+    }
+  };
+  if (existsSync(outDir)) walk(outDir);
+
+  const viteAssetsDir = join(outDir, 'vite-assets');
+  const assetCount = existsSync(viteAssetsDir) ? readdirSync(viteAssetsDir).length : 0;
+  const relOut = relative(rootDir, outDir) || '.';
+  console.log(`built ${relOut}/: ${fileCount} files, ${assetCount} vite-assets, ${(bytes / 1048576).toFixed(1)} MB total (base: ${base})`);
+  return { outDir, base, bytes, fileCount, assetCount };
 }
 
-const chunks = result.outputs.filter((o) => o.kind === 'chunk').map((o) => relative(OUT, o.path).split('\\').join('/'));
-const entry = result.outputs.find((o) => o.kind === 'entry-point' && o.path.endsWith('main.js'));
-const entryRel = relative(OUT, entry.path).split('\\').join('/');
+const IS_MAIN = typeof import.meta.main === 'boolean'
+  ? import.meta.main
+  : (Boolean(process.argv[1]) && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url)));
 
-// index.html: the dev page loads js/main.js as a module; the build loads the bundled entry and preloads the
-// split chunks and the first-frame assets (the OpenGFX atlas + its manifest) so they download in parallel.
-// If basePath is specified (e.g. '/transit-tycoon/'), insert <base href="..."> for subpath hosting.
-const baseTag = basePath ? `  <base href="${basePath}">\n` : '';
-const preloads = [
-  ...chunks.map((c) => `  <link rel="modulepreload" href="${c}">`),
-  '  <link rel="preload" href="assets/opengfx/manifest.json" as="fetch" type="application/json" crossorigin>',
-  '  <link rel="preload" href="assets/opengfx/atlas0.png" as="image">',
-].join('\n');
-const html = readFileSync(join(ROOT, 'index.html'), 'utf8')
-  .replace('<script type="module" src="js/main.js"></script>', `<script type="module" src="${entryRel}"></script>`)
-  .replace('</head>', `${preloads}\n</head>`)
-  .replace('<head>', `<head>\n${baseTag}`.replace('\n\n', '\n'));
-writeFileSync(join(OUT, 'index.html'), html);
-
-cpSync(join(ROOT, 'css'), join(OUT, 'css'), { recursive: true });
-cpSync(join(ROOT, 'assets'), join(OUT, 'assets'), { recursive: true });
-
-// Build stamp for hosting checks (`/healthz`): which commit and when this dist/ was produced.
-let commit = '';
-try { commit = execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim(); } catch { commit = 'unknown'; }
-writeFileSync(join(OUT, 'build.json'), JSON.stringify({ commit, builtAt: new Date().toISOString(), base: basePath || '/' }, null, 2) + '\n');
-
-let bytes = 0;
-const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); statSync(p).isDirectory() ? walk(p) : (bytes += statSync(p).size); } };
-walk(OUT);
-console.log(`built ${relative(ROOT, OUT)}/: entry ${entryRel}, ${chunks.length} chunks, ${(bytes / 1048576).toFixed(1)} MB total${basePath ? ` (base: ${basePath})` : ''}`);
+if (IS_MAIN) {
+  await runBuildWeb();
+}

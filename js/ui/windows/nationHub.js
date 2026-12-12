@@ -31,6 +31,7 @@ import { NATION_BUILDING_BY_ID, initNationConstruction } from '../../simulation/
 import { initNationChronicle } from '../../simulation/nationChronicle.js';
 import { getNationVehicleSvg, getResourceCargoSvg } from '../nationSpriteArt.js';
 import { renderChroniclePane } from './nationChronicleTab.js';
+import { gaugeBarSvg, stackedBarSvg, radialGaugeSvg, svgNode, CHART_PALETTE } from '../svgCharts.js';
 
 /** Railhead Dispatch design tokens (no neon cyan, no glassmorphism). */
 const PALETTE = {
@@ -761,13 +762,28 @@ export function openNationHub(app, initialTab = 'eras') {
           const count = Number(entry.count) || 0;
           const avgRich = Number(entry.avgRichness) || 0;
 
+          const richBar = svgNode(
+            gaugeBarSvg({
+              value: count > 0 ? avgRich : 0,
+              max: 100,
+              width: 78,
+              height: 8,
+              warnAt: 0.55,
+              dangerAt: 0.25,
+              color: count > 0 ? null : CHART_PALETTE.border,
+              ariaLabel: `${dep.name} richness ${avgRich}%`,
+            }),
+            'ui-diagram-box',
+          );
+          richBar.dataset.role = 'deposit-richness-bar';
+
           const row = el(
             'div',
             {
               dataset: { depositId: dep.id },
               style: {
                 display: 'grid',
-                gridTemplateColumns: '22px 1.4fr 0.8fr 0.8fr 0.8fr',
+                gridTemplateColumns: '22px 1.2fr 0.7fr 84px 0.7fr 0.7fr',
                 gap: '8px',
                 alignItems: 'center',
                 background: PALETTE.bgPanel,
@@ -785,6 +801,7 @@ export function openNationHub(app, initialTab = 'eras') {
               text: `${num(count)} tiles`,
               style: { textAlign: 'right', color: count > 0 ? PALETTE.brass : PALETTE.inkMuted },
             }),
+            richBar,
             el('span', {
               text: count > 0 ? `${avgRich}% rich` : '—',
               style: { textAlign: 'right', color: count > 0 ? PALETTE.green : PALETTE.inkMuted },
@@ -922,6 +939,33 @@ export function openNationHub(app, initialTab = 'eras') {
           );
           const powerSection = el('div', { dataset: { role: 'power-grid-section' } });
           powerSection.appendChild(powerHeader);
+          const supplyPct = demandMW > 0
+            ? Math.min(150, Math.round((generatedMW / demandMW) * 100))
+            : (generatedMW > 0 ? 150 : 100);
+          const powerGaugeColor = statusLabel === 'Brownout'
+            ? CHART_PALETTE.bad
+            : (statusLabel === 'Surplus' ? CHART_PALETTE.good : CHART_PALETTE.accent);
+          const powerBalanceRow = el(
+            'div.ui-chart-strip',
+            { dataset: { role: 'power-balance-gauge' }, style: { justifyContent: 'space-between' } },
+            el('span', {
+              text: `Supply vs Demand (${demandMW > 0 ? Math.round((generatedMW / demandMW) * 100) : ratioPct}% · 100% target)`,
+              style: { fontSize: '10px', color: PALETTE.inkMuted },
+            }),
+            svgNode(
+              gaugeBarSvg({
+                value: supplyPct,
+                max: 150,
+                width: 210,
+                height: 10,
+                color: powerGaugeColor,
+                markerAt: 100,
+                ariaLabel: `Power grid ${statusLabel}: ${fmtMw(generatedMW)} MW / ${fmtMw(demandMW)} MW`,
+              }),
+              'ui-diagram-box',
+            ),
+          );
+          powerSection.appendChild(powerBalanceRow);
           powerSection.appendChild(
             makeKpiRow([
               { label: 'Generated', value: `${fmtMw(generatedMW)} MW`, color: generatedMW > 0 ? PALETTE.green : PALETTE.inkMuted },
@@ -976,6 +1020,35 @@ export function openNationHub(app, initialTab = 'eras') {
 
           const servicesSection = el('div', { dataset: { role: 'municipal-services-section' } });
           servicesSection.appendChild(makeSectionTitle('Municipal & Utility Services'));
+          const radialServices = [
+            { id: 'water', label: 'Water', frac: waterPct / 100, pct: waterPct },
+            { id: 'sewage', label: 'Sewage', frac: sewagePct / 100, pct: sewagePct },
+            { id: 'heating', label: 'Heating', frac: heatingPct / 100, pct: heatingPct },
+            { id: 'healthcare', label: 'Healthcare', frac: healthPct / 100, pct: healthPct },
+            { id: 'fire', label: 'Fire', frac: fireRatio, pct: firePct },
+            { id: 'market', label: 'Market', frac: marketRatio, pct: marketPct },
+          ];
+          const radialStrip = el('div.ui-radial-strip', { dataset: { role: 'municipal-radial-strip' } });
+          for (const svc of radialServices) {
+            radialStrip.appendChild(
+              el(
+                'div.ui-radial-item',
+                { dataset: { service: svc.id } },
+                svgNode(
+                  radialGaugeSvg({
+                    frac: svc.frac,
+                    size: 38,
+                    strokeWidth: 4,
+                    label: `${svc.pct}%`,
+                    ariaLabel: `${svc.label} ${svc.pct}%`,
+                  }),
+                  'ui-diagram-box',
+                ),
+                el('span.ui-radial-caption', { text: svc.label }),
+              ),
+            );
+          }
+          servicesSection.appendChild(radialStrip);
           servicesSection.appendChild(makeKpiRow(serviceKpis));
           pane.appendChild(servicesSection);
         }
@@ -1015,6 +1088,66 @@ export function openNationHub(app, initialTab = 'eras') {
               { label: 'Consumer Goods', value: `${cgPct}%`, color: cgColor },
             ]),
           );
+
+          const housedCount = Math.max(0, Number(housing.housed) || 0);
+          const housingCap = Math.max(0, Number(housing.housingCapacity) || 0);
+          const vacantCap = Math.max(0, housingCap - housedCount);
+          const homelessCount = Math.max(0, Number(housing.homeless) || 0);
+          const housingSegments = [
+            { label: 'Housed', value: housedCount, color: CHART_PALETTE.good },
+          ];
+          if (vacantCap > 0) housingSegments.push({ label: 'Vacant', value: vacantCap, color: CHART_PALETTE.info });
+          if (homelessCount > 0) housingSegments.push({ label: 'Homeless', value: homelessCount, color: CHART_PALETTE.bad });
+
+          const popBarsStrip = el(
+            'div.ui-chart-strip',
+            { style: { justifyContent: 'space-between' } },
+            el(
+              'div.ui-chart-cell',
+              { dataset: { role: 'education-stacked-bar' }, style: { flex: '1', minWidth: '180px' } },
+              el(
+                'div.ui-chart-label',
+                null,
+                el('span', { text: 'Population Education' }),
+                el('span', { text: `${num(uneducated)} / ${num(basicEducated)} / ${num(universityEducated)}` }),
+              ),
+              svgNode(
+                stackedBarSvg({
+                  segments: [
+                    { label: 'Uneducated', value: uneducated, color: CHART_PALETTE.muted },
+                    { label: 'Basic', value: basicEducated, color: CHART_PALETTE.accent },
+                    { label: 'University', value: universityEducated, color: CHART_PALETTE.good },
+                  ],
+                  total: Math.max(total, uneducated + basicEducated + universityEducated, 1),
+                  width: 220,
+                  height: 10,
+                  ariaLabel: `Education: ${uneducated} uneducated, ${basicEducated} basic, ${universityEducated} university`,
+                }),
+                'ui-diagram-box',
+              ),
+            ),
+            el(
+              'div.ui-chart-cell',
+              { dataset: { role: 'housing-stacked-bar' }, style: { flex: '1', minWidth: '180px' } },
+              el(
+                'div.ui-chart-label',
+                null,
+                el('span', { text: 'Housing Occupancy' }),
+                el('span', { text: `${num(housedCount)} / ${num(housingCap)}` }),
+              ),
+              svgNode(
+                stackedBarSvg({
+                  segments: housingSegments,
+                  total: Math.max(housingCap, housedCount + homelessCount, 1),
+                  width: 220,
+                  height: 10,
+                  ariaLabel: `Housing occupancy: ${housedCount} housed of ${housingCap} capacity`,
+                }),
+                'ui-diagram-box',
+              ),
+            ),
+          );
+          pane.appendChild(popBarsStrip);
         }
 
         // Workforce summary
@@ -1023,10 +1156,12 @@ export function openNationHub(app, initialTab = 'eras') {
         if (isNationMode(state) && np) {
           const activeWorkers = resolveActiveWorkers(np);
           const activeScientists = Number(np.activeScientists) || 0;
-          const unemploymentPct = Math.round(Math.max(0, Math.min(1, Number(np.unemploymentRate) || 0)) * 100);
+          const unemploymentRate = Math.max(0, Math.min(1, Number(np.unemploymentRate) || 0));
+          const unemploymentPct = Math.round(unemploymentRate * 100);
           const researchMult = typeof np.researchMultiplier === 'number' && Number.isFinite(np.researchMultiplier)
             ? np.researchMultiplier
             : 1;
+          const unemployedEst = Math.max(0, Math.round(Math.max(Number(np.total) || 0, activeWorkers + activeScientists) * unemploymentRate));
           pane.appendChild(
             makeKpiRow([
               { label: 'Active Workers', value: num(activeWorkers), color: PALETTE.ink },
@@ -1034,6 +1169,30 @@ export function openNationHub(app, initialTab = 'eras') {
               { label: 'Unemployment %', value: `${unemploymentPct}%`, color: unemploymentPct > 25 ? PALETTE.vermilion : PALETTE.inkMuted },
               { label: 'Research Mult', value: `${researchMult.toFixed(2)}x`, color: researchMult >= 1 ? PALETTE.green : PALETTE.vermilion },
             ]),
+          );
+          pane.appendChild(
+            el(
+              'div.ui-chart-strip',
+              { dataset: { role: 'workforce-stacked-bar' }, style: { justifyContent: 'space-between' } },
+              el('span', {
+                text: `Workforce Split (Employed ${num(activeWorkers)} · Scientists ${num(activeScientists)} · Unemployed ${num(unemployedEst)})`,
+                style: { fontSize: '10px', color: PALETTE.inkMuted },
+              }),
+              svgNode(
+                stackedBarSvg({
+                  segments: [
+                    { label: 'Employed', value: activeWorkers, color: CHART_PALETTE.good },
+                    { label: 'Scientists', value: activeScientists, color: CHART_PALETTE.accent },
+                    { label: 'Unemployed', value: unemployedEst, color: CHART_PALETTE.bad },
+                  ],
+                  total: Math.max(activeWorkers + activeScientists + unemployedEst, 1),
+                  width: 220,
+                  height: 10,
+                  ariaLabel: `Workforce: ${activeWorkers} employed, ${activeScientists} scientists, ${unemployedEst} unemployed`,
+                }),
+                'ui-diagram-box',
+              ),
+            ),
           );
         } else if (wf && typeof wf === 'object') {
           const totalWorkers = Number(wf.totalWorkers) || 0;
@@ -1047,6 +1206,29 @@ export function openNationHub(app, initialTab = 'eras') {
               { label: 'Unemployed', value: num(unemployed), color: unemployed > 0 ? PALETTE.vermilion : PALETTE.inkMuted },
               { label: 'Total Jobs', value: num(totalJobs), color: PALETTE.brass },
             ]),
+          );
+          pane.appendChild(
+            el(
+              'div.ui-chart-strip',
+              { dataset: { role: 'workforce-stacked-bar' }, style: { justifyContent: 'space-between' } },
+              el('span', {
+                text: `Workforce Split (Employed ${num(employed)} · Unemployed ${num(unemployed)})`,
+                style: { fontSize: '10px', color: PALETTE.inkMuted },
+              }),
+              svgNode(
+                stackedBarSvg({
+                  segments: [
+                    { label: 'Employed', value: employed, color: CHART_PALETTE.good },
+                    { label: 'Unemployed', value: unemployed, color: CHART_PALETTE.bad },
+                  ],
+                  total: Math.max(totalWorkers, employed + unemployed, 1),
+                  width: 220,
+                  height: 10,
+                  ariaLabel: `Workforce: ${employed} employed, ${unemployed} unemployed`,
+                }),
+                'ui-diagram-box',
+              ),
+            ),
           );
         } else {
           pane.appendChild(

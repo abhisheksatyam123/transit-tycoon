@@ -1,77 +1,91 @@
 # Multi-Threading Architecture Specification
 
-## 1. Problem Statement & Measured Baselines
+## 1. Current Threading Model
 
-Browser profiling on `stress_nation` (`192×192`, `1,200` vehicles, Republic/Nation mode) showed:
+Transit Tycoon executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute, mesh baking, and save compression to **four lazily-spawned Web Worker subsystems**.
 
-- **Sim Loop on Main Thread:** `17/40 tps (behind, 22.4 ms/frame)`
-- **Parallel City Workers (`simPool` = 4 workers):**
-  - `Worker compute: 0.60 ms` (`0.29–0.44 ms` per task, `2.0 tasks/s`)
-  - `Waiting for main thread: 451.90 ms`
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ MAIN THREAD (UI + Input + Camera + Renderer + Authoritative Kinematics)      │
+│  • Fixed-step simulation loop (`js/ui/loop.js`)                              │
+│  • Deterministic vehicle motion, signal reservations, cargo/station queues   │
+│  • Routes background work cleanly between `simPool` (K = 0) and              │
+│    `simWorkerPool` (K > 0) with zero duplicate packing                       │
+└──┬──────────────────────┬─────────────────────────┬──────────────────────┬───┘
+   │ K = 0 (default)      │ K > 0 (opt-in horizon)  │ WebGPU/WebGL chunks  │ Save I/O
+   ▼                      ▼                         ▼                      ▼
+┌──────────────────────┐ ┌────────────────────────┐ ┌────────────────────┐ ┌─────────────────┐
+│ `simPool` (lazy)     │ │ `simWorkerPool` (lazy) │ │ `MeshPool` (lazy)  │ │ `saveWorker`    │
+│ `js/workers/         │ │ `js/workers/           │ │ `js/gpu/worker/    │ │ (lazy, 1 worker)│
+│  simPool.js` +       │ │  simWorkerPool.js`     │ │  pool.ts` +        │ │ `js/ui/         │
+│  `simWorker.js`      │ │ • `econWorker.js` (1)  │ │  `meshWorker.ts`   │ │  saveWorker.js` │
+│ • 2 workers default  │ │ • `spatialWorker.js`(1)│ │ • clamp(hc-2, 1..4)│ │ • Streamed JSON │
+│   (resizable 1–8)    │ │ • `pathWorker.js` (1–2)│ │ • Off-thread chunk │ │   + LZ compress │
+│ • Env bands, town    │ │ • Fixed-horizon T+K    │ │   geometry baking  │ │   via `storage` │
+│   env, A* prefetch   │ │ • FNV-1a dirty cache   │ │ • Instantiated on  │ │   on first save │
+│ • Adaptive IPC gate  │ │ • Sync fallback if late│ │   first GPU chunk  │ └─────────────────┘
+│   (`workThreshold`)  │ └────────────────────────┘ └────────────────────┘
+└──────────────────────┘
+```
 
-Headless Bun profiling of `stress_nation` (`200` ticks after warmup, `50` snapshot packs):
+### Boot Cost & Lazy Spawning
 
-| Metric | Measured Value |
-|---|---|
-| Vehicles | `1,200` |
-| Normal tick avg (`game.step()`) | `2.436 ms` (`p50: 1.649 ms`, `p95: 7.649 ms`, `p99: 13.333 ms`) |
-| Day-boundary ticks (`2` days) | `38.93 ms` total (`~19.5 ms` per day boundary) |
-| Zero-copy snapshot pack (`packRenderSnapshot`) | `0.544 ms` avg |
-| Zero-copy transfer payload | `34,680` bytes (`~33.9 KB` total) |
+All four worker pools use **lazy spawning** so initial page boot starts with **zero** idle background Web Workers in the default Classic / City / Nation configuration (`asyncWorkerHorizon === 0`):
 
-**Root Cause:** `main.js` + `ui/loop.js` execute `game.step()` synchronously on the main UI/render thread. When normal spikes (`7.6–13.3 ms`) or day-boundary ticks (`~19.5 ms`) combine with Canvas 2D rendering inside a `16.6 ms` frame budget, the main thread saturates—stalling both TPS and worker message delivery (`451.9 ms`). Meanwhile, the 4 `simPool` threads only handle periodic environment grids and up to `32` A\* prefetches every `12` ticks (`0.60 ms` work).
+1. **`app.simPool` (`js/workers/simPool.js`, `lazy: true`, `workerCount: 2`):**
+   - Constructed in `js/main.js` with `mode: 'idle'` and `workersActive === 0`.
+   - Orchestrated by `js/simulation/workerOffload.js` when `asyncWorkerHorizon === 0`.
+   - Each batch method (`computeEnvironmentPacked`, `computeRoutesParallel`, `evaluateTownsParallel`) first checks `shouldOffloadBatch()` (`js/workers/workThreshold.js`). Small batches below IPC break-even (`< 4096` tiles for env bands, `< 6` requests for route batches, `< 8` towns for town reports) run synchronously without spawning any workers.
+   - Workers (`js/workers/simWorker.js`) are spawned lazily on the first batch that passes the offload threshold (or explicit `dispatch()`), and gracefully degrade to `'fallback'` if Web Workers are unavailable or fail to load.
+
+2. **`app.simWorkerPool` (`js/workers/simWorkerPool.js`, `lazy: true`, 3 roles):**
+   - Constructed in `js/main.js` with `horizon: initHorizon` (`game.state.settings.asyncWorkerHorizon ?? 0`) and `lazy: true`.
+   - When `horizon === 0` (Classic / City / Nation default), zero workers are spawned (`mode: 'idle'`, `workersActive === 0`) and `tickMultiCoreWorkers()` (`js/simulation/tick.js`) returns `null` immediately with zero allocations or state mutations.
+   - When `setConfig({ horizon: K })` sets `K > 0` (via the Parallel City Workers window `js/ui/windows/simWorkers.js`, settings, or loading a save in `app.setGame`), the pool lazily spawns its role workers:
+     - `ROLE_ECON` (`econWorker.js`): `1` worker — 24-tick staggered economy phases (`tick % 24 === 0, 6, 12, 18`: `power_water`, `supply_waste`, `distribution_plan`, `workforce_population`).
+     - `ROLE_SPATIAL` (`spatialWorker.js`): `1` worker — 20-tick cadence (`tick % 20 === 0` `env_grid`, `tick % 20 === 10` `diagnostics`).
+     - `ROLE_PATH` (`pathWorker.js`): `1` worker (`2` when `navigator.hardwareConcurrency >= 6`) — 10-tick batch cadence (`tick % 10 === 5` `path_batch`).
+   - When `setConfig({ horizon: 0 })` disables async horizon mode (or `app.setGame` switches to a `horizon === 0` game), the pool resets pending jobs/caches and terminates the idle role workers back to `mode: 'idle'` (`workersActive === 0`).
+   - When `horizon > 0`, `workerOffload.step()` skips duplicate `simPool` env/route packing and reads `state._workerCommits.spatial.env_grid` directly.
+
+3. **GPU Chunk `MeshPool` (`js/gpu/worker/pool.ts`, `js/gpu/worker/meshWorker.ts`):**
+   - Lazily created on demand inside `ChunkManager.getPool()` (`js/gpu/ChunkManager.ts`) when the GPU renderer builds terrain/static chunk meshes.
+   - Auto-sized to `clamp(hardwareConcurrency - 2, 1, 4)` workers; falls back to synchronous chunk building when `Worker` is unavailable.
+
+4. **Save Compression Worker (`js/ui/saveWorker.js`):**
+   - Lazily created inside `js/ui/storage.js` on the first save operation.
+   - Streams serialized chunks (`begin` -> `chunk` -> `end`) and runs LZ compression (`js/ui/lz.js`) off the main thread.
 
 ---
 
-## 2. Target 4-Lane Threading Model
+## 2. Determinism, Caching & Resilience Rules
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Lane 1: MAIN THREAD (UI + Input + Camera + Canvas 2D Compositor)        │
-│  • Native 60+ fps rAF loop; never runs `game.step()` or A*              │
-│  • Reads transferred TypedArray render snapshots (double-buffered)      │
-│  • Interpolates vehicle motion between snapshots using elapsed `dt`     │
-│  • Sends player build/order commands via RPC (`cmd`) to Sim Worker      │
-└───────────────────────────────┬─────────────────────────────────────────┘
-                                │ TypedArray Transfer (zero-copy)
-                                ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Lane 2: DEDICATED SIMULATION WORKER (`js/workers/simThreadWorker.js`)   │
-│  • Owns the authoritative `Game` instance off the main thread           │
-│  • Runs fixed-step `40 TPS × speed` loop (`locoTick`, signals, Nation)  │
-│  • Applies allowlisted `Game` commands deterministically (`cmd`)        │
-│  • Handles `serialize` / `load` (`Game.deserialize`) off main thread    │
-│  • Emits zero-copy `Float32Array` / `Int32Array` snapshots + dirty rect │
-└──────────────┬──────────────────────────────────┬───────────────────────┘
-               │ Heavy bursts (map/deposits/A*)   │ Async compression
-               ▼                                  ▼
-┌──────────────────────────────────┐  ┌───────────────────────────────────┐
-│ Lane 3: COMPUTE POOL (1–2 Workers)│ │ Lane 4: I/O / CHUNK WORKER        │
-│  (`js/workers/simPool.js`)        │ │  • `saveWorker` (gzip/JSON save)  │
-│  • Parallel A* route solving      │ │  • Future OffscreenCanvas baking  │
-│  • 512×512 deposit/env generation │ │    for ground & static chunk cache│
-│  • Workforce catchment matrices   │ └───────────────────────────────────┘
-└──────────────────────────────────┘
-```
+1. **Fixed-Horizon Deterministic Commit (`T -> T + K`):**
+   - Every job scheduled on `MultiCoreSimWorkerPool` at `dispatchTick = T` commits strictly at `commitTick = T + K` in ascending `jobId` order inside `drainReadyCommits(state.tick)`.
+   - If a worker reply has not arrived by `commitTick`, the pool executes the identical pure kernel synchronously via `executeKernelSync()` (`js/workers/simKernels.js`), increments `lateFallbacks`, and silently discards the stale worker reply when it eventually arrives.
+   - `flushMultiCoreWorkers(state, pool)` drains all in-flight jobs deterministically before multiplayer resync snapshots.
 
-### Design Rules
+2. **Zero-Copy Transferables & FNV-1a Dirty-Signature Caching (`js/workers/protocol.js`):**
+   - Typed arrays are transferred via `ArrayBuffer` transfer lists; for `horizon > 0`, `allowDetach` is disabled so main-thread fallback buffers remain intact if a worker is late.
+   - Per-slot FNV-1a 32-bit signatures avoid re-sending unchanged static map grids and navigation graphs (`0` bytes transferred on cache hit). Worker `CACHE_MISS` replies invalidate the slot's cached signature and trigger deterministic synchronous fallback.
+   - `packEnvInput()` packs road lane counts as `Uint8Array` (cutting 96×96 env payload from ~63 KB to ~36 KB).
 
-1. **Simulation State Stays Unified in One Sim Worker:**
-   Vehicle motion, signal block reservations (`state.resv`), road lane blocking, and station cargo queues share mutable tile state per tick. Keeping one persistent `Game` instance inside `simThreadWorker.js` avoids cross-worker locking/re-serialization while removing all `game.step()` cost from the main thread.
-2. **Right-Sized Compute Pool (`workerCount: 2` by default in `main.js`):**
-   Keep `simPool` small (`2` workers by default; user-resizable `1–8`) for burst parallel workloads (`512×512` deposit/environment generation, workforce matrices, parallel A\* route batches) instead of idling 4 background threads.
-3. **Zero-Copy Buffer Recycling:**
-   `packRenderSnapshot` transfers `ArrayBuffer`s (`vehicles`, `nationBuildings`, `nationConstructionSites`) via `postMessage(res, transfer)`. Once the main thread renders/caches a frame, buffers can be returned in subsequent step requests so per-frame GC allocation drops near zero.
-4. **Targeted Dirty-Area Ground Invalidation:**
-   Commands (`buildRoad`, `buildRail`, `demolish`, etc.) already compute `{ area: { x0, y0, x1, y1 } }`. Returning `area` on `cmd` responses lets the main thread call `renderer.invalidateGround(area)` directly without scanning `map.tiles`.
+3. **Crash Containment & Fallback:**
+   - Both `SimWorkerPool` and `MultiCoreSimWorkerPool` catch `worker.onerror`, reject or mark affected jobs for fallback, respawn crashed slots up to 2 times, and degrade cleanly to single-thread fallback if respawns are exhausted or `Worker` construction fails.
+   - Non-enumerable `state._simWorkerPool`, `state._workerCommits`, and `state.workerMetrics` ensure `JSON.stringify(state)` and `tools/world-hash.js` remain unaffected.
 
 ---
 
-## 3. Rollout Phases
+## 3. Historical Context & Future Roadmap
 
-- **Phase 1 (Complete):** Profiled `stress_nation` tick vs snapshot costs (`2.44 ms` normal / `19.5 ms` day spike vs `0.54 ms` snapshot pack) and reduced default browser `simPool` threads from `4` to `2` in `js/main.js`.
-- **Phase 2 (Implemented in Worker Stack):**
-  - Expanded `simThreadWorker.js` `dispatchCommand` with an allowlist of public `Game` commands (build, demolish, vehicle, orders, undo, Nation, city buildings).
-  - Added `serialize` and `load` (`Game.deserialize`) RPC handlers in `simThreadWorker.js` and `serialize()` / `load()` helpers in `simThreadClient.js`.
-- **Phase 3 (Next):** Extend `simSnapshot.js` with render-segment packing (`[vid, partCode, x, y, ang, dir, fill, flags]`) + dirty-tile deltas, and wire `createSimThreadClient` behind a toggle in `main.js` so `renderer.collectVehicles()` renders directly from worker snapshots.
-- **Phase 4 (Optional):** Allow `simThreadWorker` to dispatch parallel A\* / env batches directly to `simPool` compute workers (eliminating the `451.9 ms` main-thread relay latency) and bake static chunks via `OffscreenCanvas`.
+### Pruned Prototype (Wave 5 Track 5A)
+An earlier off-main-thread single-worker simulation prototype (`simThreadWorker.js`, `simThreadClient.js`, `simSnapshot.js`, `workerSimBridge.js`, and `nationWorkerOffload.js`) was pruned in Wave 5 Track 5A (`docs/WORKERS_AND_RESOURCES_GAP_ANALYSIS.md`) because it was never wired into `main.js` and duplicated the live `simPool` + `simWorkerPool` architecture.
+
+### Measured Main-Thread Baseline (`stress_nation`)
+Headless profiling on `stress_nation` (`192×192`, `1,200` vehicles) established that normal `game.step()` ticks average `~2.44 ms` (`p95: 7.65 ms`, `p99: 13.33 ms`) with day-boundary spikes around `~19.5 ms`, while Canvas 2D / WebGPU rendering shares the `16.6 ms` frame budget.
+
+### Optional Future Roadmap (If Full Off-Main-Thread Simulation Is Pursued)
+If future mega-map targets (`512×512`, `3,000+` vehicles) saturate the main thread even with `simWorkerPool` (`K = 4..10`) and GPU chunk baking:
+- **Stage A — Authoritative Sim Thread:** Move the `Game` instance into a dedicated simulation Web Worker that runs the fixed-step loop, executes allowlisted `commandBus` commands (`js/simulation/commandBus.js`), and handles `serialize`/`deserialize` off-thread.
+- **Stage B — Double-Buffered Render Snapshots:** Transfer recycled `Float32Array`/`Int32Array` vehicle & dirty-tile buffers (`postMessage` transfer lists) back and forth between the simulation worker and the renderer with zero per-frame GC allocation.
+- **Stage C — Direct Worker-to-Worker Offload:** Connect the simulation worker directly to compute workers via `MessageChannel` so heavy A\* / environment / deposit batches bypass main-thread message relay latency.

@@ -7,7 +7,13 @@ import { findDepot, findVehicle } from './state.js';
 import { spend, earn } from './economy.js';
 import { checkMoney } from './trackRules.js';
 import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue } from './vehicles.js';
-import { getSetting } from './settings.js';
+import { getSetting, isWorkforceEconomy } from './settings.js';
+import { isVehicleKindAllowedInWorkforceMode } from '../config/workforceEconomy.js';
+import {
+  isVehicleUnlockedInHistory10k,
+  history10kVehicleRequirement,
+  currentHistory10kEra,
+} from '../config/historicalVehicles.js';
 import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement } from './techTree.js';
 import { isNationMode } from './nationProgress.js';
 import { listCapacity } from './consist.js';
@@ -49,9 +55,33 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   if (!depot) return { ok: false, error: 'Unknown depot' };
   if (ownerMismatch(depot, opts)) return { ok: false, error: RIVAL_OWNED };
   if (!companyById(state, opts.owner ?? null)) return { ok: false, error: 'Unknown company' };
-  if (spec && MODEL_BY_ID[spec.modelId] && !modelAvailable(state, MODEL_BY_ID[spec.modelId], opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
+  const history10kLockError = (model) => {
+    if (!model || isVehicleUnlockedInHistory10k(state, model)) return null;
+    const reqEra = history10kVehicleRequirement(model);
+    const currentEra = currentHistory10kEra(state);
+    const hint = currentEra && currentEra.index <= 1 ? ' (only primitive carts available in this era)' : '';
+    const msg = `Requires historical era: ${reqEra ? reqEra.name : model.id}${hint}`;
+    return { ok: false, error: msg, reason: msg };
+  };
+  const isModelAvailableForBuy = (model) => {
+    if (state.history10k?.enabled && (model.primitive || model.animal)) {
+      return isVehicleUnlockedInHistory10k(state, model);
+    }
+    return modelAvailable(state, model, opts.owner ?? null);
+  };
+  if (spec && MODEL_BY_ID[spec.modelId]) {
+    const eraLocked = history10kLockError(MODEL_BY_ID[spec.modelId]);
+    if (eraLocked) return eraLocked;
+  }
+  if (spec && spec.wagonModelId && MODEL_BY_ID[spec.wagonModelId]) {
+    const eraLocked = history10kLockError(MODEL_BY_ID[spec.wagonModelId]);
+    if (eraLocked) return eraLocked;
+  }
+  if (spec && MODEL_BY_ID[spec.modelId] && !isModelAvailableForBuy(MODEL_BY_ID[spec.modelId])) return { ok: false, error: 'Model not yet available' };
   const techLockError = (model) => {
-    if (!model || isTransportUnlocked(state, model)) return null;
+    if (!model) return null;
+    if (state.history10k?.enabled && (model.primitive || model.animal) && isVehicleUnlockedInHistory10k(state, model)) return null;
+    if (isTransportUnlocked(state, model)) return null;
     const req = getProgressionRequirement(state, model);
     const msg = `Requires research: ${req ? req.name : model.id}`;
     return { ok: false, error: msg, reason: msg };
@@ -63,6 +93,9 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   if (spec && spec.wagonModelId && MODEL_BY_ID[spec.wagonModelId]) {
     const locked = techLockError(MODEL_BY_ID[spec.wagonModelId]);
     if (locked) return locked;
+  }
+  if (spec && MODEL_BY_ID[spec.modelId] && isWorkforceEconomy(state) && !isVehicleKindAllowedInWorkforceMode(MODEL_BY_ID[spec.modelId].kind)) {
+    return { ok: false, error: 'Workforce Economy mode allows trucks, buses, and trains only' };
   }
   if (spec && MODEL_BY_ID[spec.modelId] && MODEL_BY_ID[spec.modelId].kind === 'tram' && !depotOnTram(state, depot)) return { ok: false, error: 'Trams need a road depot next to tram track' };
   if (spec && depot.kind === 'rail') {
@@ -85,6 +118,10 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   if (maxEngines > 0 && spec && Array.isArray(spec.engines)) {
     for (const id of spec.engines) {
       const em = MODEL_BY_ID[id];
+      if (em) {
+        const eraLocked = history10kLockError(em);
+        if (eraLocked) return eraLocked;
+      }
       if (em && em.kind === 'engine' && !modelAvailable(state, em, opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
       if (em) {
         const locked = techLockError(em);
@@ -93,8 +130,13 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
       if (em && isMultihead(em)) return { ok: false, error: `${em.name} is a whole train engine, not an extra engine` };
     }
   }
-  const r = resolvePurchase(depot, spec || {}, state.date.year, getSetting(state, 'neverExpireVehicles'), getSetting(state, 'maxTrainWagons'), getSetting(state, 'maxTrainLength'), maxEngines, state);
+  const purchaseYear = state.history10k?.enabled
+    ? Math.max(state.date.year, Number(state.history10k.historicalYear) || 0, 1920)
+    : state.date.year;
+  const r = resolvePurchase(depot, spec || {}, purchaseYear, getSetting(state, 'neverExpireVehicles'), getSetting(state, 'maxTrainWagons'), getSetting(state, 'maxTrainLength'), maxEngines, state);
   if (!r.ok) return r;
+  const resolvedEraLock = history10kLockError(r.template && r.template.model) || history10kLockError(r.template && r.template.wagon);
+  if (resolvedEraLock) return resolvedEraLock;
   const resolvedLock = techLockError(r.template && r.template.model) || techLockError(r.template && r.template.wagon);
   if (resolvedLock) return resolvedLock;
   const limit = vehicleLimitError(state, vehicleKindOfModel(r.template.model), opts.owner ?? null);
