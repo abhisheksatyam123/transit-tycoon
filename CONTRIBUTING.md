@@ -1,4 +1,4 @@
-# Contributing to Transit Tycoon JS
+# Contributing to Singularity
 
 Thanks for helping! This guide follows the spirit of OpenTTD's contributor guide:
 small focused changes, clear bug reports, and a codebase that stays easy to maintain.

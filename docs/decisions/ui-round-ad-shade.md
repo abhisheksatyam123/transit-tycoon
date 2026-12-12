@@ -18,7 +18,7 @@ unshaded and unstickied.
   ignores them (`src/window.cpp:3077`). Explicit close (close box, `CloseWindowById(..., force=true)`)
   still closes a sticky window.
 
-## What Transit Tycoon does
+## What Singularity does
 - `js/ui/windowManager.js`: every window built by `WindowManager.open()` gets two extra title-bar buttons,
   shade (`▾`/`▴`) and pin (`⚑`), in OpenTTD's order before the close button (close stays last so the order
   is stable on narrow phone layouts; see `css/windows.css` `.win-ctrls` / `.win-btn` and the 640px media query).

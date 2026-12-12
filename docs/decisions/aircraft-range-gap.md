@@ -8,7 +8,7 @@ OpenTTD's **base-game aircraft have no range**. In `scratchpad/openttd/src/table
 All 41 base aircraft entries use that macro, so their `max_range` is 0.
 `Engine::GetRange()` returns 0 for range 0, meaning unlimited (`engine.cpp:481-487`).
 So in OpenTTD's base set, `vehicle.aircraft_range` (default on) changes nothing. Non-zero ranges only come from NewGRF,
-via `PROP_AIRCRAFT_RANGE` (0x1F, `newgrf/newgrf_act0_aircraft.cpp:164-165`). Transit Tycoon has no NewGRF.
+via `PROP_AIRCRAFT_RANGE` (0x1F, `newgrf/newgrf_act0_aircraft.cpp:164-165`). Singularity has no NewGRF.
 
 ## What the setting does when a model has a range > 0 (OpenTTD)
 - **Hangar choice:** `FindNearestHangar` (`aircraft_cmd.cpp:121-170`) skips a hangar when the last or next destination is farther than the range (`:157-160`).
@@ -17,7 +17,7 @@ via `PROP_AIRCRAFT_RANGE` (0x1F, `newgrf/newgrf_act0_aircraft.cpp:164-165`). Tra
 - **UI:** the range is shown in the vehicle window (`vehicle_gui.cpp`, `STR_VEHICLE_INFO_MAX_SPEED_TYPE_RANGE`), the buy list sort (`build_vehicle_gui.cpp:757`) and the order list (`order_gui.cpp:353`, "out of range").
 - It is not a fuel model.
 
-## What Transit Tycoon does now
+## What Singularity does now
 - No range field on aircraft models (`js/config/aircraft.js`: speed, capacity, cost, running, reliability, cargos).
 - No range or fuel check in `js/simulation/aircraft.js`, `airportTypes.js` or `routing.js`. An aircraft can serve any airport pair.
 - This matches OpenTTD's base set exactly, where every aircraft is unlimited.

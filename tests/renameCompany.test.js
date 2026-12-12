@@ -34,7 +34,7 @@ describe('validateName rules', () => {
 describe('renameCompany', () => {
   test('renames player company and trims name', () => {
     const g = Game.create({ seed: 1 });
-    expect(g.state.company.name).toBe('Transit Tycoon Co.');
+    expect(g.state.company.name).toBe('Singularity Co.');
     const r = g.renameCompany('  Mega Rail  ');
     expect(r.ok).toBe(true);
     expect(r.name).toBe('Mega Rail');
@@ -63,7 +63,7 @@ describe('renameCompany', () => {
     const g = Game.create({ seed: 1 });
     const r = g.renameCompany(g.state.company.name.toLowerCase());
     expect(r.ok).toBe(true);
-    expect(g.state.company.name).toBe('transit tycoon co.');
+    expect(g.state.company.name).toBe('singularity co.');
   });
 });
 

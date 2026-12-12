@@ -1,6 +1,6 @@
 # AF build: competitor road stops, vehicle list sorts, engine preview block
 
-Rule: every new setting's default reproduces the current Transit Tycoon (TT) behaviour. The OpenTTD (OTTD) default is recorded in comments and here, never used as the TT default. World hash unchanged (e66b684174510b6b); no extra RNG on the default path.
+Rule: every new setting's default reproduces the current Singularity (TT) behaviour. The OpenTTD (OTTD) default is recorded in comments and here, never used as the TT default. World hash unchanged (e66b684174510b6b); no extra RNG on the default path.
 
 | # | Item | OTTD rule (file:line) | TT change (file:line) | TT default |
 |---|---|---|---|---|

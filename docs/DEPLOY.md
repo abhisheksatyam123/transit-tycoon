@@ -1,6 +1,6 @@
 # Static Hosting & Deployment Guide
 
-This document describes how to build, verify, and host **Transit Tycoon JS** on static web hosting providers (such as GitHub Pages, Cloudflare Pages, Netlify, Vercel, S3/CloudFront, or self-hosted Nginx / Caddy).
+This document describes how to build, verify, and host **Singularity** on static web hosting providers (such as GitHub Pages, Cloudflare Pages, Netlify, Vercel, S3/CloudFront, or self-hosted Nginx / Caddy).
 
 ---
 

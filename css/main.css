@@ -1,7 +1,7 @@
 /* the hidden attribute always hides (class rules like .btn-row { display: flex } would otherwise override it) */
 [hidden] { display: none !important; }
 
-/* Transit Tycoon JS — Railhead Dispatch v2 base layout, tokens & HUD chrome. */
+/* Singularity — Railhead Dispatch v2 base layout, tokens & HUD chrome. */
 :root {
   color-scheme: dark;
   --good: #45c480;

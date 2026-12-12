@@ -248,7 +248,7 @@ export function exportToFile(game) {
     const a = document.createElement('a');
     const d = game.state.date;
     a.href = url;
-    a.download = `transit-tycoon-${d.year}-${String(d.month + 1).padStart(2, '0')}.json`;
+    a.download = `singularity-${d.year}-${String(d.month + 1).padStart(2, '0')}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

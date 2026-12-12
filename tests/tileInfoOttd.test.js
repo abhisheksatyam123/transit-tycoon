@@ -15,7 +15,7 @@ describe('tileInfo (OpenTTD Land Area Information rows)', () => {
     const t = s.map.tiles[i];
     t.owner = 'company';
     const txt = tileInfo(s, x, y).lines.join('\n');
-    expect(txt).toMatch(/Road owner: Transit Tycoon Co\.|Road owner: /);
+    expect(txt).toMatch(/Road owner: Singularity Co\.|Road owner: /);
     expect(txt).toMatch(/Clear cost: /);
     expect(txt).not.toMatch(/Rail owner/);
   });

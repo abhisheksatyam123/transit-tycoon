@@ -14,7 +14,7 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
  *  - VehicleHead.cpp updateAir / calculateNextPosition (aircraft: +2 mph per tick, world units/tick = raw >> 5
  *    scaled by 1/65536, i.e. mph/32 world units = mph/1024 tiles per tick; deceleration table 2/5/11/25 mph).
  *
- * Mapping to transit-tycoon: a transit-tycoon tile = one OpenLoco tile (32 units). Model speed fields are
+ * Mapping to Singularity: a Singularity tile = one OpenLoco tile (32 units). Model speed fields are
  * already km/h (js/config/vehicles.js, aircraft.js); km/h -> OpenLoco mph divides by 1.609375, so a model of
  * X km/h covers exactly the tiles per tick an OpenLoco vehicle of X km/h does. Weight/power are not stored in
  * the models: weight = kind base + wagons + cargo, power from the model (engines) or derived for road vehicles

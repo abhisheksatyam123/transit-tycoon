@@ -2,7 +2,7 @@
  * Round AC industry settings (default-preserving ports of OpenTTD industry_cmd.cpp):
  *  - industryAbandonment : secondary industries idle PROCESSING_INDUSTRY_ABANDONMENT_YEARS close at Chance16(1,180)/month
  *  - protectLastIndustry : the last instance of an industry type cannot close (CheckIndustryCloseDownProtection)
- * Defaults are false and reproduce the current Transit Tycoon behaviour (no abandonment, last instance may close).
+ * Defaults are false and reproduce the current Singularity behaviour (no abandonment, last instance may close).
  * The behaviour tests use a seeded game and a fixed number of monthly updates; the forced-draw tests use a stub RNG
  * that always returns the lowest value so the closure draw succeeds deterministically.
  */

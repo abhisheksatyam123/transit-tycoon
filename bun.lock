@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "transit-tycoon",
+      "name": "singularity",
       "dependencies": {
         "three": "^0.187.0",
       },

@@ -1,7 +1,7 @@
 /**
  * VehicleManager (OpenLoco src/Vehicles/VehicleManager.cpp, MIT): tick / updateDaily / updateMonthly,
  * ported from VehicleManager.cpp (0x004C3C54 updateMonthly, 0x004B94CF updateDaily) calling the per-vehicle
- * logic in ./vehicle.js. Vehicle motion stays transit-tycoon's (movement.js).
+ * logic in ./vehicle.js. Vehicle motion stays Singularity's (movement.js).
  */
 import { vehicleTick } from '../movement.js';
 import { beginOccupancy, syncOccupancy, releaseOccupancy } from '../blocking.js';

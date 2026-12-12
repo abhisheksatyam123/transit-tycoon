@@ -34,7 +34,7 @@ export function noteRevenueKind(company, kind, amount) {
 }
 
 /** Fresh company record. */
-export function createCompany(name = 'Transit Tycoon Co.') {
+export function createCompany(name = 'Singularity Co.') {
   return {
     name, money: START_MONEY, loan: START_LOAN, maxLoan: MAX_LOAN,
     ledger: { current: emptyLedger(), history: [] },

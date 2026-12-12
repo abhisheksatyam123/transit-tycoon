@@ -1,8 +1,8 @@
-# Everything you can do in Transit Tycoon
+# Everything you can do in Singularity
 
 A complete player reference: every tool, window, game system, keyboard shortcut and setting in the game, and what each one does.
 
-Transit Tycoon is a city and transport simulation. You build rail, road, tram, water and air networks, carry passengers, mail and freight, and help your towns grow into cities. New games start in the **City sim** play style, which turns on town traffic, happiness-driven growth, civic service upkeep, city taxes, zoning demand, city events and contracts. Pick **Classic transport** in the New game window for a pure transport game, or **Republic** to run a state economy: no rivals, no subsidies, no autonomous town growth, no city taxes, and no zoning, town founding or town authority — you build the housing and industry yourself.
+Singularity is a city and transport simulation. You build rail, road, tram, water and air networks, carry passengers, mail and freight, and help your towns grow into cities. New games start in the **City sim** play style, which turns on town traffic, happiness-driven growth, civic service upkeep, city taxes, zoning demand, city events and contracts. Pick **Classic transport** in the New game window for a pure transport game, or **Republic** to run a state economy: no rivals, no subsidies, no autonomous town growth, no city taxes, and no zoning, town founding or town authority — you build the housing and industry yourself.
 
 How to read this guide:
 - UI paths look like **Toolbar > Road+ > Roundabout (3x3)**; default keys look like `V`. Most keys can be rebound (see the keyboard shortcuts table).
@@ -103,7 +103,7 @@ Expand **New Game > Scenario options** to customize economy, rules, rivals, and 
 Opening **Save Game** or **Load Game** automatically pauses the simulation and restores your previous speed when the window closes.
 
 - **Save to slot** — *Toolbar > Save* (`F3`) > **Slot 1** / **Slot 2** / **Slot 3** — compresses and saves the game to browser storage (each row shows date, cash, and save timestamp); overwriting an existing slot asks confirmation, and **Delete** removes a slot after confirmation.
-- **Export JSON save** — *Toolbar > Save* (`F3`) > **Export JSON file** — downloads the complete save as `transit-tycoon-YYYY-MM.json`.
+- **Export JSON save** — *Toolbar > Save* (`F3`) > **Export JSON file** — downloads the complete save as `singularity-YYYY-MM.json`.
 - **Load from slot** — *Toolbar > Load* (`L`) or *Title menu > Load game* > **Autosave**, **Autosave 1**–**Autosave 3**, or **Slot 1**–**Slot 3** — loads the chosen save after confirming you want to discard the current game; corrupt slots can be deleted with **Delete**.
 - **Import JSON save** — *Load Game > Import JSON file…* — opens a file picker for a `.json` save file and loads it (loading a saved Scenario editor map starts it in play mode with a fresh company).
 - **Continue autosave (`Autosave`)** — automatic — writes to the `Autosave` slot when you pause, hide/switch the browser tab, or close/unload the page (whenever at least one game month has passed since the last write; skipped in the Scenario editor). If a corrupt `Autosave` fails at launch, writing to `Autosave` is locked for the session until you manually save or load a valid game.
@@ -660,7 +660,7 @@ Open a town's **Town window > Authority actions** and click an action button (co
 
 ### Town growth and happiness feedback
 
-- **Service-driven town growth** — Deliver passengers, mail, or goods (Goods, Food, or Building Materials) to a town — In the default **Transit Tycoon** mode of Town growth model (`townGrowthModel`), a town's monthly base build speed (`1` to `4`) is `1` plus `1` per `100` units delivered (capped at 4; funding new buildings also sets it to 4). Switching Town growth model (`townGrowthModel`) to **OpenTTD** bases growth on the count of stations within local authority distance that picked up or delivered cargo in the last 20 days (towns with zero active stations grow on only 1 in 12 checks).
+- **Service-driven town growth** — Deliver passengers, mail, or goods (Goods, Food, or Building Materials) to a town — In the default **Singularity** mode of Town growth model (`townGrowthModel`), a town's monthly base build speed (`1` to `4`) is `1` plus `1` per `100` units delivered (capped at 4; funding new buildings also sets it to 4). Switching Town growth model (`townGrowthModel`) to **OpenTTD** bases growth on the count of stations within local authority distance that picked up or delivered cargo in the last 20 days (towns with zero active stations grow on only 1 in 12 checks).
 - **Adjust growth pace and building rules** — Change options in **Settings > Environment** — Town growth rate (`townGrowthRate`) sets pace (`None`, `Slow`, `Normal` default, `Fast` 2×, `Very fast` 4×). Towns build roads (`allowTownRoads`, on by default) and Towns build houses (`placeHouses`, on by default) control whether towns extend streets or add houses; Town roads turn (fix) (`townRoadTurns`, off by default) lets growing town streets bend; Building eras (`buildingEras`, off by default, new-game setting) restricts houses by historical decade and renews old houses; Large houses (2x1, 2x2) (`largeHouses`, off by default, new-game setting) lets towns build 1×2 and 2×2 houses.
 - **Climate growth gates** — Serve snow-line or desert towns — In sub-arctic games, towns at or above the snow line only grow if they received **Food** last month; in sub-tropical games, desert towns only grow if they received both **Food** and **Water** last month. Turning on OpenTTD climate growth rules (`climateGrowthOttd`, off by default) allows funded towns to grow anyway and exempts very small towns (90 or fewer people in snow; 60 or fewer in desert).
 - **Happiness drives town growth** — Enable Happiness drives town growth (`happinessGrowth`) (needs setting `happinessGrowth`; on in the City sim play style) — Once a month, each town's overall happiness (0–100%) modifies its build speed:
@@ -1048,7 +1048,7 @@ All settings live in `Toolbar > Settings` (`F2`); **City sim default** shows wha
 | Allow bribing the town council | `allowTownBribe` | On | On | Enables Bribe the town council town action |
 | Allow giving money to towns | `localGiveMoney` | Off | Off | Enables risk-free Donate money to the town action |
 | Town growth rate | `townGrowthRate` | Normal | Normal | Town growth speed (`None` to `Very fast`) |
-| Town growth model | `townGrowthModel` | Transit Tycoon | Transit Tycoon | Monthly deliveries vs. OpenTTD 20-day active stations |
+| Town growth model | `townGrowthModel` | Singularity | Singularity | Monthly deliveries vs. OpenTTD 20-day active stations |
 | Towns build roads | `allowTownRoads` | On | On | Lets growing towns extend their street grid |
 | Towns build houses | `placeHouses` | On | On | Lets growing towns place new houses |
 | Town roads turn (fix) | `townRoadTurns` | Off | Off | Allows growing town streets to bend |
@@ -1175,10 +1175,10 @@ The isometric camera angle is fixed (no rotation); panning, zooming, secondary v
 - **Inspect or follow from the map** — Click on the map with no tool active — Clicking a sign opens its Town, Station, or Sign edit prompt; clicking a vehicle opens its Vehicle window (where **Follow** tracks it with the camera); clicking a Company HQ opens **Finances**; clicking a station, depot, hangar, waypoint, or industry opens its window; clicking any other tile opens **Tile info**.
 - **Open Extra viewport** — **Toolbar > Screenshot > Extra viewport** — Opens a secondary live map window (up to 2 open at once, throttled to every 3rd frame); drag to pan, scroll wheel to zoom, click **Zoom 1x** to reset zoom, or use **Copy to main view** / **Copy from main view** to sync cameras.
 - **Take a screenshot** — **Toolbar > Screenshot** menu or `.` — Saves a PNG download of the map (UI windows are excluded):
-  - **Screenshot (map view)** (`.`): Captures the current main map viewport (`transit-tycoon-YYYY-MM-DD.png`).
-  - **Screenshot at default zoom**: Captures the current camera centre at `1×` zoom (`transit-tycoon-default-YYYY-MM-DD.png`).
-  - **Screenshot zoomed in**: Captures the current camera centre at max `4×` zoom (`transit-tycoon-zoomedIn-YYYY-MM-DD.png`).
-  - **Whole-map screenshot**: Renders the entire map offscreen strip-by-strip (up to `8192×8192` px) and downloads `transit-tycoon-map-YYYY-MM-DD.png`.
+  - **Screenshot (map view)** (`.`): Captures the current main map viewport (`singularity-YYYY-MM-DD.png`).
+  - **Screenshot at default zoom**: Captures the current camera centre at `1×` zoom (`singularity-default-YYYY-MM-DD.png`).
+  - **Screenshot zoomed in**: Captures the current camera centre at max `4×` zoom (`singularity-zoomedIn-YYYY-MM-DD.png`).
+  - **Whole-map screenshot**: Renders the entire map offscreen strip-by-strip (up to `8192×8192` px) and downloads `singularity-map-YYYY-MM-DD.png`.
 
 ### Command Palette (`Ctrl+K`)
 
@@ -1447,7 +1447,7 @@ Money: inflation, cargo payments and subsidies.
 | Dynamic city & industry contracts | `contracts` | Off | On | Enables timed city and industry delivery and traffic-relief contracts with cash rewards and breach penalties. |
 | Interest on negative cash | `negativeCashInterest` | Off | — | Charges monthly loan-rate interest on negative bank balances in addition to loan interest. |
 | Town cargo scale (%) | `townCargoScale` | 100% (0–500) | — | Scales passenger and mail output from town houses (0–500%; only applies when `townCargogenMode` is `bitcount`, off by default). |
-| Town cargo generation | `townCargogenMode` | Original (Transit Tycoon) | — | Chooses `Original` per-house-visit cargo generation or smoother `Bitcount` generation calibrated to the same monthly totals. |
+| Town cargo generation | `townCargogenMode` | Original (Singularity) | — | Chooses `Original` per-house-visit cargo generation or smoother `Bitcount` generation calibrated to the same monthly totals. |
 | Industry cargo backlog | `industryCargoBacklog` | Off | — | Keeps undelivered industry output (up to 65,535 units per cargo) and offers it monthly to stations in range. |
 | Industry cargo scale (%) | `industryCargoScale` | 100% (0–500) | — | Scales daily cargo production at all industries in percent (0–500%). |
 | Stations select goods | `selectGoods` | On | — | Delivers town and industry cargo only to stations where a vehicle has attempted to load that cargo (Off = any station in range receives it). |
@@ -1500,7 +1500,7 @@ Trees and industries that grow or appear on the map.
 | Town private-car traffic | `townTraffic` | Off | On | Makes towns spawn private cars on roads, creating traffic density and congestion. |
 | Transit-to-traffic mode shift | `transitModeShift` | Off | On | Shifts up to 65% of private car trips onto public transit in towns with strong passenger service (needs setting `townTraffic`; on in the City sim play style). |
 | Town growth rate | `townGrowthRate` | Normal | — | Sets overall town building speed (`None`, `Slow`, `Normal`, `Fast`, or `Very fast`). |
-| Town growth model | `townGrowthModel` | Transit Tycoon (current) | — | Chooses `Transit Tycoon` growth from monthly delivered cargo or `OpenTTD` growth from stations active in the last 20 days. |
+| Town growth model | `townGrowthModel` | Singularity (current) | — | Chooses `Singularity` growth from monthly delivered cargo or `OpenTTD` growth from stations active in the last 20 days. |
 | Towns build roads | `allowTownRoads` | On | — | Allows towns to extend their road networks as they grow (Off = houses still build along existing streets). |
 | Town roads turn (fix) | `townRoadTurns` | Off | — | Allows town-built roads to bend instead of staying strictly straight (fixes pathfinding fallback; alters town growth). |
 | Snow starts at the snow line (re-spread) | `snowRespread` | On | — | Places terrain snow starting right at the snow line instead of 2 height levels above it; read only when generating a new map. |

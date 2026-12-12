@@ -4,7 +4,7 @@
  * performanceToRating (0x00437D60), updateYearly (0x004312D2, expenditure year rotation), updateLoanAutorepay,
  * getHeadquarterPerformanceVariation (0x0042F042), plus CompanyManager::applyPaymentToCompany bookkeeping.
  *
- * State: the transit-tycoon company record (economy.js createCompany) is extended with the OpenLoco fields below; every
+ * State: the Singularity company record (economy.js createCompany) is extended with the OpenLoco fields below; every
  * field has a default via ensureCompany() so old saves load. Monthly ledgers (company.ledger) stay the UI's source;
  * `expenditures` mirrors OpenLoco's per-year expenditure[type] table (index 0 = current year, 4 years kept).
  * Mapping: train.veh2->totalRecentProfit() = sum of v.profit[] (loco/vehicle.js, last 4 months); refundCost = v.value.

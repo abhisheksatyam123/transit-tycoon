@@ -423,7 +423,7 @@ export function collectCommandPaletteItems(app) {
       keywords: ['action', 'export', 'analytics', 'csv', 'download', 'telemetry', 'spreadsheet'],
       run: () => {
         const csv = buildAnalyticsCsv(app?.game?.state);
-        downloadTextFile('transit-tycoon-analytics.csv', csv, 'text/csv;charset=utf-8');
+        downloadTextFile('singularity-analytics.csv', csv, 'text/csv;charset=utf-8');
         app?.toast?.('Exported analytics CSV', 'good');
       },
     },
@@ -435,7 +435,7 @@ export function collectCommandPaletteItems(app) {
       keywords: ['action', 'export', 'analytics', 'json', 'download', 'telemetry', 'report'],
       run: () => {
         const report = buildAnalyticsJsonReport(app?.game?.state);
-        downloadTextFile('transit-tycoon-analytics.json', JSON.stringify(report, null, 2), 'application/json;charset=utf-8');
+        downloadTextFile('singularity-analytics.json', JSON.stringify(report, null, 2), 'application/json;charset=utf-8');
         app?.toast?.('Exported analytics JSON report', 'good');
       },
     },

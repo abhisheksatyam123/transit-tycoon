@@ -125,6 +125,6 @@ describe('generation is unchanged', () => {
     const g = Game.create({ seed: 1 });
     g.stepDays(60);
     const h = createHash('sha256').update(JSON.stringify(g.state)).digest('hex').slice(0, 16);
-    expect(h).toBe('e4b6eae2393204a6'); // re-pinned 2026-11-30 (private-car traffic removed)
+    expect(h).toBe('3a78103ead64b948'); // re-pinned 2026-12-12 (default company renamed to 'Singularity Co.'; with the old name it is still e4b6eae2393204a6)
   }, 30000);
 });

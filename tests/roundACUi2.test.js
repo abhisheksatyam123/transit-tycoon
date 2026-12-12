@@ -70,8 +70,8 @@ describe('screenshot zoom menu entries (G9)', () => {
     expect(SHOT_ZOOMS.default).toBe(1);
     expect(SHOT_ZOOMS.zoomedIn).toBeGreaterThan(1);
     const d = new Date(2026, 0, 5);
-    expect(zoomShotName('default', d)).toBe('transit-tycoon-default-2026-01-05.png');
-    expect(zoomShotName('zoomedIn', d)).toBe('transit-tycoon-zoomedIn-2026-01-05.png');
+    expect(zoomShotName('default', d)).toBe('singularity-default-2026-01-05.png');
+    expect(zoomShotName('zoomedIn', d)).toBe('singularity-zoomedIn-2026-01-05.png');
     expect(zoomShotName('nope', d)).toBe(null);
   });
 

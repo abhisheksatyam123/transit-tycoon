@@ -24,7 +24,7 @@ describe('aiCompanies', () => {
     // Re-pinned after the private-car simulation was removed: state.traffic and the removed settings
     // (townTraffic, rushHourTraffic, trafficEnvironment, ...) are no longer part of the serialized world.
     // The rival-off invariant itself is checked in the 'setting 0' test below.
-    expect(out).toContain('hash e4b6eae2393204a6');
+    expect(out).toContain('hash 3a78103ead64b948'); // re-pinned 2026-12-12: company renamed to 'Singularity Co.' (old name gives e4b6eae2393204a6)
   }, 30000);
 
   test('with 0 rivals no rival state is created', () => {

@@ -1,6 +1,6 @@
 # Town growth model setting (`townGrowthModel`) — OpenTTD station-driven growth, opt-in
 
-Status: opt-in alternative. Default `'tt'` = current Transit Tycoon behaviour (unchanged).
+Status: opt-in alternative. Default `'tt'` = current Singularity behaviour (unchanged).
 Pinned decisions: `docs/decisions/town-capacity-77.md` (TT build-speed model) and `docs/decisions/town-authority-74.md`
 are NOT changed; the TT build-speed model stays the default and the only model when `'tt'`.
 

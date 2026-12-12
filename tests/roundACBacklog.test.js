@@ -1,5 +1,5 @@
 /**
- * Round AC industryCargoBacklog (default off = current Transit Tycoon behaviour: undelivered industry output is
+ * Round AC industryCargoBacklog (default off = current Singularity behaviour: undelivered industry output is
  * discarded). On: undelivered output is kept per industry (cap 65535, OpenTTD u16 waiting buffer) and offered to the
  * stations in range at each monthly tick. Defaults and the off path draw no extra rng and keep no buffer.
  */

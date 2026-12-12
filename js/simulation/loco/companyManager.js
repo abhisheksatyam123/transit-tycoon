@@ -4,7 +4,7 @@
  * and src/World/Company.cpp (updateMonthly1, updateQuarterly, updateDailyPlayer). Single human company; AI skipped
  * (CompanyManager::tick only drives AI companies, so it is a no-op apart from finishing the monthly ledger, see below).
  *
- * Adaptation: transit-tycoon keeps a monthly ledger (company.ledger, shown by the Finances window and read by the
+ * Adaptation: Singularity keeps a monthly ledger (company.ledger, shown by the Finances window and read by the
  * "profit_month" goal). OpenLoco charges vehicle running costs in VehicleManager::updateMonthly *after* CompanyManager::
  * updateMonthly1, so the ledger roll-over + goal evaluation is deferred to CompanyManager.tick (same game tick, after
  * every monthly manager ran): company.pendingLedger holds the month being closed. The goal month counters themselves
@@ -93,7 +93,7 @@ export function updateMonthly1(game) {
   c.vehicleProfit = value.vehicleProfit;
   c.historySize = Math.min(120, c.historySize + 1);
 
-  // loan interest (World/Company.cpp:724, loanInterestRate setting), then property upkeep (transit-tycoon addition)
+  // loan interest (World/Company.cpp:724, loanInterestRate setting), then property upkeep (Singularity addition)
   const monthlyInterest = monthlyLoanInterest(s, c.loan);
   spend(c, 'interest', monthlyInterest);
   // negative cash interest (OpenTTD economy.cpp:818-826 charges the same rate on negative money; here its monthly share): off by default

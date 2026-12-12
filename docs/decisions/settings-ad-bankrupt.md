@@ -1,7 +1,7 @@
 # Bankruptcy opt-in rules (ad-bankrupt)
 
 Three default-preserving settings in the Economy group (`js/simulation/settings.js`, UI in `js/ui/settingsGroups.js`).
-Each default is `false`, which reproduces the current Transit Tycoon behaviour exactly. The OpenTTD behaviour is what
+Each default is `false`, which reproduces the current Singularity behaviour exactly. The OpenTTD behaviour is what
 turning the setting on gives. No extra RNG is drawn on the default path, and the world hash is unchanged (e66b684174510b6b).
 
 ## 1. `bankruptcyNegativeLoanRule`

@@ -1,6 +1,6 @@
 /**
  * Ported from OpenLoco (MIT), src/MessageManager.cpp updateDaily (0x004285E1) + src/Message.cpp message type descriptors.
- * OpenLoco messages expire `duration` days after they were posted. transit-tycoon news items carry
+ * OpenLoco messages expire `duration` days after they were posted. Singularity news items carry
  * { date: absolute day, duration } (set by news.js pushNews from MESSAGE_KINDS); ageing removes expired items.
  * Items without `date` (old saves) never expire. Durations follow Message.cpp (advice 30-60, general 120-180).
  */

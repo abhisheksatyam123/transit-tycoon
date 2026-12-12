@@ -1,7 +1,7 @@
 /**
  * Title screen / main menu (UI only). A centred panel over the running map: the current or random world
  * keeps rendering behind a dim overlay while the simulation is paused. Opened on a plain boot (see main.js)
- * and from the "TT" toolbar button. Escape or Resume closes it and restores the previous speed.
+ * and from the "S" toolbar button. Escape or Resume closes it and restores the previous speed.
  */
 import { el } from './dom.js';
 import { nextFocusIndex } from './modal.js';
@@ -146,10 +146,10 @@ export function openTitleMenu(app, opts = {}) {
   rows.push(btn('How to play', 'Controls and a short tutorial', then(() => app.open('help'))));
 
   const hero = svgBox('tm-hero', titleHeroSvg());
-  const panel = el('div.tm-panel', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Transit Tycoon main menu' },
+  const panel = el('div.tm-panel', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Singularity main menu' },
     el('div.tm-head', null,
-      el('span.tm-logo', { text: 'TT' }),
-      el('div.tm-title', null, el('h1', { text: 'Transit Tycoon' }), el('p.muted.small', { text: 'Build the network. Move the city.' }))),
+      el('span.tm-logo', { text: 'S' }),
+      el('div.tm-title', null, el('h1', { text: 'Singularity' }), el('p.muted.small', { text: 'From the Stone Age to the Singularity.' }))),
     ...(hero ? [hero] : []),
     el('div.tm-menu', null, rows),
     el('div.tm-foot', null,

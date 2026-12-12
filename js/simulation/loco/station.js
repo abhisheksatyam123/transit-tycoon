@@ -2,7 +2,7 @@
  * Ported from OpenLoco (MIT), src/World/Station.cpp: Station::updateCargo (0x00492793),
  * Station::calculateCargoRating (0x004927F6), Station::tick/updateCargoAcceptance (0x00492640).
  *
- * Mapping to the transit-tycoon station record (js/simulation/stations.js):
+ * Mapping to the Singularity station record (js/simulation/stations.js):
  *  - OpenLoco keeps the rating on a 0..200 scale (UI shows rating/2 %). We keep that scale internally in
  *    st.rating200[cargoId] and publish the 0..100 % value in st.rating[cargoId] (what UI/cargo.js read).
  *  - StationCargoStats.age -> st.cargoAge[cargoId] (days since the last pickup; clamped to the loading

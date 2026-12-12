@@ -1,4 +1,4 @@
-# Transit Tycoon: current capabilities and the road to a country management game
+# Singularity: current capabilities and the road to a country management game
 
 Status: draft spec, 2026-11-29. Target: a *Workers & Resources: Soviet Republic*–style game, where you run a whole
 country's economy, logistics and population as the state. The full player-facing feature list is in

@@ -1,6 +1,6 @@
 # Settings round AC: default-preserving ports
 
-Rule: every new setting's default reproduces the current Transit Tycoon (TT) behaviour. The OpenTTD (OTTD) default is recorded but not used.
+Rule: every new setting's default reproduces the current Singularity (TT) behaviour. The OpenTTD (OTTD) default is recorded but not used.
 
 | Item | TT key | OTTD default | TT default (kept) | Status |
 |---|---|---|---|---|

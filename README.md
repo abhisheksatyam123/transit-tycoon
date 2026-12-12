@@ -1,4 +1,4 @@
-# Transit Tycoon JS
+# Singularity
 
 A browser-based transport-simulation game written in plain JavaScript, inspired by the
 gameplay of [OpenTTD](https://github.com/OpenTTD/OpenTTD). Build rail and road networks,
@@ -106,7 +106,7 @@ Set a flag to `true` to bring the system back. `bun test` runs with every flag o
 - Trains with multiple wagons, buses and trucks; orders with full-load; breakdowns, ageing, reliability
 - Station ratings, catchment and acceptance; cargo payment by distance and transit time
 - Company finances: loans, interest, running costs, monthly ledger
-- Settings window: grouped game options; the newer OpenTTD-style rules are opt-in (default off, or the Transit Tycoon default). Reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#n-waves-opt-in-settings-reference-save-protection-editor-orders-rivals-n5-n10)
+- Settings window: grouped game options; the newer OpenTTD-style rules are opt-in (default off, or the Singularity default). Reference: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#n-waves-opt-in-settings-reference-save-protection-editor-orders-rivals-n5-n10)
 - Town growth, news feed, minimap, save/load (localStorage, LZ-compressed, + JSON export): 3 manual slots, the Continue autosave and a rotating `auto-1..3` ring. A Continue save that cannot be read is kept, not overwritten, for the session; the Save/Load window marks corrupt slots
 - Scenario editor (title menu): free editing, time paused until Play
 - **Moscow scenario** (`?scenario=moscow`): real OpenStreetMap data (© OpenStreetMap contributors, ODbL) baked by

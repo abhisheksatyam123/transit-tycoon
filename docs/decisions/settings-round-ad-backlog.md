@@ -7,7 +7,7 @@ Connecting a station later pays out the buffered cargo. OpenTTD has **no setting
 Recorded here as the OpenTTD reference; it is not a TT setting value.
 
 ## TT default
-`industryCargoBacklog: false` (`js/simulation/settings.js`). Default = current Transit Tycoon: undelivered output is
+`industryCargoBacklog: false` (`js/simulation/settings.js`). Default = current Singularity: undelivered output is
 discarded. Default games are unchanged (world hash e66b684174510b6b).
 
 ## Rule

@@ -40,7 +40,7 @@ export async function screenshotCanvas(renderer) {
   const cv = renderer.canvas;
   renderer.render(0);
   const blob = await toPng(cv);
-  const name = `transit-tycoon-${shotDate()}.png`;
+  const name = `singularity-${shotDate()}.png`;
   downloadBlob(blob, name);
   return name;
 }
@@ -49,15 +49,15 @@ export async function screenshotCanvas(renderer) {
 export const SHOT_ZOOMS = { default: 1, zoomedIn: MAX_ZOOM };
 
 /**
- * File name for an extra-zoom screenshot (pure): transit-tycoon-default-YYYY-MM-DD.png /
- * transit-tycoon-zoomedIn-YYYY-MM-DD.png. Unknown kind returns null (no entry).
+ * File name for an extra-zoom screenshot (pure): singularity-default-YYYY-MM-DD.png /
+ * singularity-zoomedIn-YYYY-MM-DD.png. Unknown kind returns null (no entry).
  * @param {string} kind
  * @param {Date} [d]
  * @returns {string|null}
  */
 export function zoomShotName(kind, d = new Date()) {
   if (!(kind in SHOT_ZOOMS)) return null;
-  return `transit-tycoon-${kind}-${shotDate(d)}.png`;
+  return `singularity-${kind}-${shotDate(d)}.png`;
 }
 
 /**
@@ -169,7 +169,7 @@ export async function giantScreenshot(game, main, opt = {}) {
   } finally {
     r.destroy?.();
   }
-  const name = `transit-tycoon-map-${shotDate()}.png`;
+  const name = `singularity-map-${shotDate()}.png`;
   downloadBlob(blob, name);
   return { name, width: plan.width, height: plan.height, zoom: plan.zoom };
 }

@@ -3,7 +3,7 @@
  * kSquareSearchRange/squareSearch (0x00463BD2), buildInitialRoad (0x00498101), constructBuilding (0x00498320),
  * addRoadJunction (0x00498388), appendToRoadEnd (0x004986EA), hasNearbyBuildings.
  *
- * Adaptation to the transit-tycoon tile model (road bits 1=N 2=E 4=S 8=W, houses = tile.building
+ * Adaptation to the Singularity tile model (road bits 1=N 2=E 4=S 8=W, houses = tile.building
  * {type:'house', level, variant}, town.houses list):
  *  - A "road piece + direction" (TrackAndDirection) is a tile plus the exit direction bit we walk out through.
  *  - findRoadExtent: same 9-ring square spiral around the town centre, same 50% "keep previous result" rule (one

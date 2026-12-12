@@ -396,7 +396,7 @@ describe('Command Palette (Ctrl+K)', () => {
     try {
       actionItems.find((it) => it.id === 'action:exportAnalyticsCsv').run();
       expect(downloads.length).toBe(1);
-      expect(downloads[0].download).toBe('transit-tycoon-analytics.csv');
+      expect(downloads[0].download).toBe('singularity-analytics.csv');
       expect(downloads[0].type).toBe('text/csv;charset=utf-8');
       expect(downloads[0].content).toContain('tick,year,month,treasury');
       expect(downloads[0].content).toContain('420,1962,4,150000');
@@ -404,7 +404,7 @@ describe('Command Palette (Ctrl+K)', () => {
 
       actionItems.find((it) => it.id === 'action:exportAnalyticsJson').run();
       expect(downloads.length).toBe(2);
-      expect(downloads[1].download).toBe('transit-tycoon-analytics.json');
+      expect(downloads[1].download).toBe('singularity-analytics.json');
       expect(downloads[1].type).toBe('application/json;charset=utf-8');
       const parsed = JSON.parse(downloads[1].content);
       expect(parsed.version).toBe(1);

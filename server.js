@@ -1,5 +1,5 @@
 /**
- * Static file + multiplayer WebSocket server for Transit Tycoon JS.
+ * Static file + multiplayer WebSocket server for Singularity.
  * Usage:
  *   `bun server.js` or `node server.js`             (dev: serves raw repo files + /ws + /api/rooms/* + /telemetry + /healthz)
  *   `TT_DIST=1 bun server.js` or `bun server.js --dist` (prod: serves built dist/ + immutable vite-assets + /ws + /api/rooms/* + /telemetry + /healthz)
@@ -199,7 +199,7 @@ const IS_MAIN = typeof import.meta.main === 'boolean'
 
 if (IS_MAIN) {
   if (DIST_MODE && !existsSync(SERVE_ROOT)) {
-    console.error(`Transit Tycoon server: dist directory not found: ${SERVE_ROOT}`);
+    console.error(`Singularity server: dist directory not found: ${SERVE_ROOT}`);
     console.error('Run "bun run build:web" first.');
     process.exit(1);
   }
@@ -298,7 +298,7 @@ if (IS_MAIN) {
     });
 
     const label = DIST_MODE ? `prod server (dist: ${SERVE_ROOT})` : 'dev server';
-    console.log(`Transit Tycoon ${label}: http://${shownHost}:${server.port}`);
+    console.log(`Singularity ${label}: http://${shownHost}:${server.port}`);
   } else {
     const server = createServer(async (req, res) => {
       try {
@@ -435,7 +435,7 @@ if (IS_MAIN) {
       const addr = server.address();
       const boundPort = typeof addr === 'object' && addr ? addr.port : PORT;
       const label = DIST_MODE ? `prod server (dist: ${SERVE_ROOT})` : 'dev server';
-      console.log(`Transit Tycoon ${label}: http://${shownHost}:${boundPort}`);
+      console.log(`Singularity ${label}: http://${shownHost}:${boundPort}`);
     });
   }
 }

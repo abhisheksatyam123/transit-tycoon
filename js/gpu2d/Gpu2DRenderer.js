@@ -1,7 +1,7 @@
 /**
  * 2D-Sprite WebGPU / WebGL2 Isometric Renderer (`?renderer=gpu2d`).
  *
- * Keeps 100% of Transit Tycoon's hand-crafted 2D SVG & OpenGFX isometric art while moving
+ * Keeps 100% of Singularity's hand-crafted 2D SVG & OpenGFX isometric art while moving
  * compositing, terrain/object chunk blitting, instanced vehicle rendering, and time-of-day
  * color grading onto the GPU (native WebGPU with automatic WebGL2 fallback, zero Three.js).
  *

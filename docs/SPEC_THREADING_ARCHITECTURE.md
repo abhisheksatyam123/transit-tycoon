@@ -2,7 +2,7 @@
 
 ## 1. Current Threading Model
 
-Transit Tycoon executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute, mesh baking, and save compression to **four lazily-spawned Web Worker subsystems**.
+Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute, mesh baking, and save compression to **four lazily-spawned Web Worker subsystems**.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐

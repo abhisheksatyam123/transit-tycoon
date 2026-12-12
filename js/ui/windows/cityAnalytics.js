@@ -287,7 +287,7 @@ export function openCityAnalyticsWindow(app) {
         title: 'Download 60-month city telemetry history as CSV',
         onclick: () => {
           const csv = buildAnalyticsCsv(app.game?.state);
-          downloadTextFile('transit-tycoon-analytics.csv', csv, 'text/csv;charset=utf-8');
+          downloadTextFile('singularity-analytics.csv', csv, 'text/csv;charset=utf-8');
           app.toast?.('Exported analytics CSV', 'good');
         },
       });
@@ -296,7 +296,7 @@ export function openCityAnalyticsWindow(app) {
         title: 'Download full city telemetry & headway report as JSON',
         onclick: () => {
           const report = buildAnalyticsJsonReport(app.game?.state);
-          downloadTextFile('transit-tycoon-analytics.json', JSON.stringify(report, null, 2), 'application/json;charset=utf-8');
+          downloadTextFile('singularity-analytics.json', JSON.stringify(report, null, 2), 'application/json;charset=utf-8');
           app.toast?.('Exported analytics JSON report', 'good');
         },
       });

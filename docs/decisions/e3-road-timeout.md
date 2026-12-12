@@ -3,7 +3,7 @@
 **What.** Opt-in switch that decides what a road vehicle (buses, trucks and — same `kind === 'road'` code path —
 trams) does when it has been queued behind a **moving (not loading) vehicle** for the full timeout.
 
-- **OFF (default)** = today's Transit Tycoon behaviour: after `BLOCK_TIMEOUT_TICKS` = `3 * TICKS_PER_DAY`
+- **OFF (default)** = today's Singularity behaviour: after `BLOCK_TIMEOUT_TICKS` = `3 * TICKS_PER_DAY`
   (288 ticks) blocked by a vehicle that is not loading, the vehicle turns around and re-plans
   (`movement.js` `hold` -> `turnAround`; road vehicles back up one tile, trains reverse).
 - **ON** = OpenTTD's anti-deadlock backup: at 1480 OpenTTD ticks / 20 days the vehicle **drives through** the

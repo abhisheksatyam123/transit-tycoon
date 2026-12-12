@@ -54,7 +54,7 @@ const NO_LIMIT = Infinity;
  *
  * The original lookup is keyed by roadId = (res >> 3) & 0xF, where the low nibble encodes the road
  * track type: 0 straight, 1/2 very-small curve, 3/4 small curve, 5/6 slope, 7/8 steep slope, and
- * 9 turnaround. Transit Tycoon does not expose that piece ID, so the curve class is recovered
+ * 9 turnaround. Singularity does not expose that piece ID, so the curve class is recovered
  * geometrically from the TT tile path.
  */
 const ROAD_CURVE_FRACTION_VERY_SMALL = 0x0CCD / 0xFFFF; // ~0.05

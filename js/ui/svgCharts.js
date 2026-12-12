@@ -1,5 +1,5 @@
 /**
- * Shared pure-code SVG chart, gauge, and diagram primitives for Transit Tycoon UI.
+ * Shared pure-code SVG chart, gauge, and diagram primitives for Singularity UI.
  * Zero external dependencies, crisp at any DPR, styled in the Railhead Dispatch palette.
  */
 

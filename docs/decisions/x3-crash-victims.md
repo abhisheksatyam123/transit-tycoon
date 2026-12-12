@@ -1,7 +1,7 @@
 # X3: train crash victim count (driver term)
 
 Spec: scratchpad/research/train-crash-victims-spec.md. OpenTTD Train::Crash (train_cmd.cpp:3209-3239) adds +2 victims
-for the driver (front engine) of each crashed consist. Transit Tycoon had no driver term.
+for the driver (front engine) of each crashed consist. Singularity had no driver term.
 
 ## Change
 - `js/simulation/trainCollision.js`: `TRAIN_DRIVER_VICTIMS = 2`. Head-on crash count is now

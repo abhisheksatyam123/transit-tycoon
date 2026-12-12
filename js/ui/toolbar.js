@@ -613,9 +613,9 @@ export function createToolbar(root, app) {
   const sep = () => el('div.tb-sep');
   const cat = (...xs) => xs.flat().filter(Boolean);
 
-  // Main menu entry: the "TT" logo button (always visible, also on phones where the brand text hides)
-  root.appendChild(el('button.tb-menu-btn', { type: 'button', text: 'TT', title: 'Main menu (title screen)', 'aria-label': 'Main menu', onclick: () => openTitleMenu(app) }));
-  root.appendChild(el('div.tb-brand', null, el('span.tb-name', { text: 'Transit Tycoon' })));
+  // Main menu entry: the "S" logo button (always visible, also on phones where the brand text hides)
+  root.appendChild(el('button.tb-menu-btn', { type: 'button', text: 'S', title: 'Main menu (title screen)', 'aria-label': 'Main menu', onclick: () => openTitleMenu(app) }));
+  root.appendChild(el('div.tb-brand', null, el('span.tb-name', { text: 'Singularity' })));
   root.appendChild(el('div.tb-group', { 'aria-label': 'Speed' }, speedBtns));
   root.appendChild(sep());
   const makeUndoSvg = () => {

@@ -55,7 +55,7 @@ install_unit() {
   [ -n "${HOST:-}" ] || HOST=0.0.0.0
   cat >"$UNIT" <<UNITEOF
 [Unit]
-Description=Transit Tycoon host (dist + multiplayer, Tailscale)
+Description=Singularity host (dist + multiplayer, Tailscale)
 After=network-online.target
 
 [Service]

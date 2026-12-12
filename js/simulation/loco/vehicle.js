@@ -3,8 +3,8 @@
  * Ported from OpenLoco (MIT), src/Vehicles/VehicleHead.cpp (updateDaily 0x004B8340, updateBreakdown 0x004BA8D4,
  * updateMonthly 0x004C3C65, calculateRunningCost 0x004BA5B0) and VehicleBogie.cpp sub_4BA873 (breakdown timeout).
  *
- * Mapping to transit-tycoon: one JS vehicle = one OpenLoco train (head + cars). OpenLoco stores reliability as
- * percent*256 (0..25600); transit-tycoon keeps v.reliability as 0..1, so rel16 = reliability*25600.
+ * Mapping to Singularity: one JS vehicle = one OpenLoco train (head + cars). OpenLoco stores reliability as
+ * percent*256 (0..25600); Singularity keeps v.reliability as 0..1, so rel16 = reliability*25600.
  * VehicleObject.obsolete -> obsoleteYear() below (successor model intro + 5). VehicleObject.runCostFactor ->
  * v.runningCost (yearly, summed over the engine and wagons). Breakdown duration (5 days) is run by movement.js
  * via v.state='broken' / v.breakdownTicks. Servicing: entering a depot (movement.enterDepot) restores reliability;
@@ -103,7 +103,7 @@ export function dailyReliabilityLoss(v, obsolete, state) {
   return loss;
 }
 
-/** VehicleHead::updateDaily (reliability / breakdown part) + transit-tycoon ageing. */
+/** VehicleHead::updateDaily (reliability / breakdown part) + Singularity ageing. */
 export function vehicleDaily(ctx, v, rng, year) {
   if (v.state === 'depot') {
     if (ctx && ctx.state) autorenewVehicle(ctx, v); // stopped in a depot past max age: replace (setting autorenew)

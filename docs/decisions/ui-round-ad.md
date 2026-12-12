@@ -31,7 +31,7 @@ Read-only UI only. No simulation state is written and the world hash is unchange
   are not touched.
 - Zoom levels (`js/ui/screenshot.js:50`): default = 1x (OpenTTD `SC_DEFAULTZOOM`), zoomed in =
   `MAX_ZOOM` = 4x (OpenTTD `SC_ZOOMEDIN` uses `zoom_min`, the most zoomed-in level).
-- File names `transit-tycoon-default-YYYY-MM-DD.png` / `transit-tycoon-zoomedIn-YYYY-MM-DD.png`
+- File names `singularity-default-YYYY-MM-DD.png` / `singularity-zoomedIn-YYYY-MM-DD.png`
   (`js/ui/screenshot.js:59`), so the existing `.` map-view screenshot name stays unchanged.
 - Nothing skipped: both entries render at a different zoom without modifying the renderer. The
   existing `screenshotCanvas()` (current canvas as-is) and the whole-map giant screenshot are

@@ -4,7 +4,7 @@
  *  - construction.road_stop_on_town_road -> roadStopOnTownRoad (buildRoadStop on town roads)
  *  - company.engine_renew_months     -> engineRenewMonths (autorenew delay past max age)
  *  - company.engine_renew_money      -> engineRenewMoney (money needed before renewal)
- * Each default reproduces the current Transit Tycoon behaviour; the non-default value changes it.
+ * Each default reproduces the current Singularity behaviour; the non-default value changes it.
  */
 import { describe, expect, test } from 'bun:test';
 import { Game } from '../js/simulation/game.js';

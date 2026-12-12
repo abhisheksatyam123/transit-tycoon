@@ -4,13 +4,13 @@
  *
  * State: state.economy = { factors: number[32], base: number[32] } (plain JSON, lazily created by ensureEconomy so old
  * saves load). OpenLoco's currencyMultiplicationFactor[32] starts at 1024 in 1900 and inflates by factor*kInflation/4096
- * each month until 2030. Deviation: transit-tycoon prices are tuned for the *start* date of a game, so cost tables use the
+ * each month until 2030. Deviation: Singularity prices are tuned for the *start* date of a game, so cost tables use the
  * ratio factors/base (costScale, 1.0 at game start) and the cargo payment factors below are calibrated for factor 1024.
  *
  * Cargo mapping (config/cargos.js -> CargoObject): paymentFactor = round(basePay*1024); premiumDays = days1;
  * maxNonPremiumDays = days2; nonPremiumRate = 32768/days2 (loses 50% over days2 days, as the old timeFactor did);
  * penaltyRate = 257 (65536/255, linear to ~0 over 255 more days); paymentIndex = COST_INDEX.cargo[id] (synthetic, since
- * transit-tycoon has no object file).
+ * Singularity has no object file).
  */
 import { CARGOS, CARGO_BY_ID } from '../../config/cargos.js';
 import { getSetting } from '../settings.js';
@@ -18,7 +18,7 @@ import { getSetting } from '../settings.js';
 /** Economy.cpp kInflationFactors. */
 const INFLATION_FACTORS = [20, 20, 20, 20, 23, 20, 23, 23, 20, 17, 17, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20];
 
-/** Cost indices into the 32 currency multiplication factors (synthetic mapping for transit-tycoon). */
+/** Cost indices into the 32 currency multiplication factors (synthetic mapping for Singularity). */
 export const COST_INDEX = {
   general: 0, construction: 11, vehicles: 12, running: 13, property: 14,
   // The supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS, physicalResources games) reuse the factor of the
@@ -61,7 +61,7 @@ export function getCurrencyMultiplicationFactor(state, costIndex) {
   return ensureEconomy(state).factors[costIndex];
 }
 
-/** Inflation relative to the start of the game: 1.0 at start, growing ~5.9%/year. Scale transit-tycoon cost tables with it. */
+/** Inflation relative to the start of the game: 1.0 at start, growing ~5.9%/year. Scale Singularity cost tables with it. */
 function costScale(state, costIndex) {
   const e = ensureEconomy(state);
   return e.factors[costIndex] / e.base[costIndex];
@@ -82,7 +82,7 @@ function getInflationAdjustedCost(state, costFactor, costIndex, divisor) {
   return Math.trunc((costFactor * normalisedFactor(state, costIndex)) / 2 ** divisor);
 }
 
-/** CargoObject-like payment parameters for a transit-tycoon cargo id (null for unknown cargo). */
+/** CargoObject-like payment parameters for a Singularity cargo id (null for unknown cargo). */
 function cargoPaymentParams(cargoId) {
   const c = CARGO_BY_ID[cargoId];
   if (!c) return null;
@@ -97,9 +97,9 @@ function cargoPaymentParams(cargoId) {
  * CompanyManager::calculateDeliveredCargoPayment: payment for delivering `numUnits` of a cargo over `distance` tiles
  * after `numDays` days in transit (fractional days are floored, as OpenLoco counts whole days).
  * @param {object} state game state (for inflation)
- * @param {string} cargoId transit-tycoon cargo id ('COAL', 'PASS', ...)
+ * @param {string} cargoId Singularity cargo id ('COAL', 'PASS', ...)
  * @param {number} numUnits
- * @param {number} distance tiles (manhattan in transit-tycoon)
+ * @param {number} distance tiles (manhattan in Singularity)
  * @param {number} numDays days in transit
  * @returns {number} integer money (0 for unknown cargo / non-positive amounts)
  */
@@ -121,7 +121,7 @@ export function calculateDeliveredCargoPayment(state, cargoId, numUnits, distanc
   const unitDistancePayment = getInflationAdjustedCost(state, percent, o.paymentIndex, 8);
   const pay = Math.trunc((unitDistancePayment * numUnits * distance) / 4096);
   const pct = getSetting(state, 'cargoPaymentPercent');
-  return pct === 100 ? pay : Math.trunc((pay * pct) / 100); // transit-tycoon payment-rate setting
+  return pct === 100 ? pay : Math.trunc((pay * pct) / 100); // Singularity payment-rate setting
 }
 
 /** Economy::getDeliveryCargoPaymentsTable: payment for 100 units over 10 tiles after 2,4,..120 days (60 entries). */

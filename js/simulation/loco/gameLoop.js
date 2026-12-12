@@ -71,7 +71,7 @@ export function tickDate(game) {
     AiCompanies.updateMonthly(game); // gap #25 AI rivals (aiCompanies setting; off = bookkeeping only, no new builds)
     if (s.date.year <= 2029 && getSetting(s, 'inflation')) Economy.updateMonthly(game);
     Recession.updateMonthly(game); // economyRecessions setting (off by default): OpenTTD HandleEconomyFluctuations
-    Subsidies.updateMonthly(game); Contracts.updateMonthly(game); // transit-tycoon additions (OpenTTD subsidies, OpenLoco scenario objective)
+    Subsidies.updateMonthly(game); Contracts.updateMonthly(game); // Singularity additions (OpenTTD subsidies, OpenLoco scenario objective)
     Objective.updateMonthly(game);
     TreeGrowth.updateMonthly(game); // gap #33 tree spread (setting treeGrowth, off by default)
     CargoDist.updateMonthly(s); // cargodist setting (off by default): rebuild the passenger/mail link graphs

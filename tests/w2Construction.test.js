@@ -3,7 +3,7 @@
  *  - construction.train_signal_side -> trainSignalSide ('right' default = TT's historic post side)
  *  - construction.build_on_slopes   -> buildOnSlopes (true default = no slope check, TT's historic behaviour)
  *  - construction.map_height_limit  -> mapHeightLimit (7 default = cmdTerraform MAX_HEIGHT)
- * Each default reproduces the current Transit Tycoon behaviour; the off/other value changes it.
+ * Each default reproduces the current Singularity behaviour; the off/other value changes it.
  */
 import { describe, expect, test } from 'bun:test';
 import { flatGame } from './helpers.js';

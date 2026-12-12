@@ -1,4 +1,4 @@
-# Transit Tycoon vs. *Workers & Resources: Soviet Republic* — Deep Codebase-Grounded Gap Analysis & Engineering Specification
+# Singularity vs. *Workers & Resources: Soviet Republic* — Deep Codebase-Grounded Gap Analysis & Engineering Specification
 
 **Document Status:** Living Engineering Specification & Closed-Gaps Tracker  
 **Initial Audit Date:** 2026-12-07  
@@ -169,7 +169,7 @@ All 12 core W&R:SR pillars, all 4 former stretch items, Realistic Republic Day-1
 
 ### 1.1 Executive Diagnosis
 
-Transit Tycoon already possesses an impressive volume of pure, deterministic simulation code (~44,586 lines across 198 modules in `js/simulation/`, plus 3,242 lines across 22 files in `js/config/`). However, a line-by-line audit of `js/simulation/game.js` and its subsystems reveals a **critical structural fragmentation**: the repository currently contains **three parallel, largely disconnected economic engines** running side-by-side:
+Singularity already possesses an impressive volume of pure, deterministic simulation code (~44,586 lines across 198 modules in `js/simulation/`, plus 3,242 lines across 22 files in `js/config/`). However, a line-by-line audit of `js/simulation/game.js` and its subsystems reveals a **critical structural fragmentation**: the repository currently contains **three parallel, largely disconnected economic engines** running side-by-side:
 
 1. **Classic OpenTTD / OpenLoco Economy** (`state.industries`, `state.towns`, `state.stations`, `state.vehicles`, `js/config/industries.js`, `js/config/cargos.js`, `js/simulation/loco/gameLoop.js`).
 2. **Republic Mode R1–R13 City-Building Economy** (`state.cityBuildings`, `state.supplyChain`, `state.workforce`, `state.powerGrid`, `state.waterNetwork`, `state.customs`, `state.stateBudget`, `state.research`, `supplyFreightBridge.js`, `distribution.js`, `fuel.js`, `constructionSites.js`, `publicServices.js`, `citizenNeeds.js`, `population.js`).
@@ -268,7 +268,7 @@ In `Game.step()` (`js/simulation/game.js:292-359`), every simulation tick execut
 
 ### 3.1 End-to-End Dependency DAG & Closed Feedback Loops
 
-Every material, utility, citizen, vehicle, and research point in a true W&R:SR-aligned Transit Tycoon simulation must flow through the closed physical graph below. **No edge may be shortcut by cash** in Realistic Republic Mode except through physical Border Customs Houses.
+Every material, utility, citizen, vehicle, and research point in a true W&R:SR-aligned Singularity simulation must flow through the closed physical graph below. **No edge may be shortcut by cash** in Realistic Republic Mode except through physical Border Customs Houses.
 
 ```mermaid
 flowchart TD
@@ -481,7 +481,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
 ### 4.1 Unlimited Natural Resources & Extraction Gating
 
 - **(a) How W&R:SR does it:** Natural resource deposits (coal, iron, oil, bauxite, uranium, stone/gravel, fertile land, timber) are **effectively infinite** (never deplete), generated spatially across the map with varying **source quality (0–100%)**. Mines/pumpjacks must be physically built over matching deposits; output scales with `sourceQuality × staffing × machinery × utilities`. Advanced deposits (uranium, bauxite, oil) require geological survey research before they are even visible on the map.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - `js/simulation/deposits.js` implements a deterministic 10-deposit geological generator (`DEPOSIT_TYPES`: `timber`, `stone`, `clay`, `fertile`, `copper`, `iron`, `coal`, `oil`, `bauxite`, `uranium` with `richness: 20..100`) and `validateExtractorPlacement()` (`deposits.js:506-557`).
   - However, `deposits.js` is **only invoked** by `Game.startNationMode()` (`game.js:806, 811`) and checked only by `nationConstruction.js:1294`.
   - In Republic Mode (`REPUBLIC_MODE_SETTINGS`), `cityBuildings.js:validateBuildingPlacement()` (`cityBuildings.js:94-244`) performs **zero deposit validation**—`iron_mine`, `bauxite_mine`, `coal_mine`, and `grain_farm` can be built on any grass tile.
@@ -503,7 +503,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
 ### 4.2 Production Chains, Recipes & Worker-Scaled Throughput
 
 - **(a) How W&R:SR does it:** Deep, multi-tier industrial chains (40+ resources) with realistic mass-balance ratios (e.g., 2.5t coal ore -> 1.2t processed coal; iron ore + coal -> steel; crude oil -> fuel + bitumen; gravel + bitumen -> asphalt; crops -> food/alcohol/fabric -> clothes). Every factory's consumption and production scale **proportionally** with the actual worker count present on shift (`eff = min(staffingRatio, powerRatio, waterRatio, inputAvailabilityRatio)`).
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - **Republic Mode (`js/config/supplyChain.js:12-86`):** 14 resources (`iron_ore`, `bauxite`, `coal`, `crops`, `steel`, `aluminum`, `concrete`, `electronics`, `packaged_food`, `vehicles`, `consumer_goods`, `water`, `sewage`, `fuel`) and 19 recipes across Tiers 1–3.
   - **Nation Mode (`js/simulation/nationConstruction.js:31-998`):** 50 separate building definitions with a different resource list (`timber`, `stone`, `clay`, `bricks`, `copper`, `bronze`, `iron`, `prefab_panels`, `chemicals`, `uranium_ore`, `food`, etc.) writing to `state.nationStockpile`.
   - **Bug in `js/simulation/supplyChain.js:412-433`:** `tickSupplyChain()` checks `available >= needed` (all-or-nothing), then consumes **100% of `inputs[resId]`** regardless of `ratio`, while multiplying outputs by `ratio` (`Math.max(1, Math.round(baseQty * mult * eventOutputMul * ratio))`). A 10%-staffed steel mill destroys 100% of its iron ore and coal to make 1 steel!
@@ -529,7 +529,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - **Liquid Tank / Silo**: crude oil, fuel, bitumen, water (tanks); crops, cement (silos).
   - **Cold Storage**: meat.
   Factory internal buffers are small (holding ~1–3 days of output); if an output buffer fills up, production halts (**backpressure**), forcing the player to build dedicated storage facilities connected via factory connections, conveyors, pipes, or freight transport.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - `supplyChain.js:60` defines a flat `STORAGE_CAP = 100` **per resource** on every `cityBuilding` (meaning a building can hold 100 of every resource independently, with no total volume/tonnage limit and no medium typing).
   - `supplyBuildings.js:222` defines a single generic `warehouse` (`WAREHOUSE_CAP = 400` per resource) that accepts **every** supply resource (`supplyFreightBridge.js:587-593`), including coal, iron ore, concrete, water, and electronics simultaneously!
   - `fuelBuildings.js:13` defines `fuel_depot` (`FUEL_DEPOT_CAPACITY = 300`, accepts only `fuel`).
@@ -554,7 +554,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - Every tonne of cargo moves physically via **specialized vehicle bodies**: Dumpers (aggregates), Open Hulls (steel/boards/bricks/panels/vehicles), Covered Hulls (food/clothes/electronics/goods), Tankers (oil/fuel/bitumen/water), Cement/Concrete Mixers, Reefers (meat), and matching Rail Wagons (Hopper, Flatbed, Boxcar, Tanker, Cement).
   - **Distribution Offices (DOs)** (Road & Rail) do **not** teleport goods: you buy and assign real trucks or locomotives+wagons into the DO, assign source/destination buildings and percentage thresholds (e.g., "load if > 20%", "unload if < 70%"), and the DO **dynamically dispatches real physical vehicles** on the road/rail network when thresholds trigger, burning real fuel and causing real traffic.
   - **Loading/unloading speed** depends on station infrastructure (aggregate loading stations, cranes, forklifts, pumps) vs. slow manual loading.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - Mature OpenTTD-style transport engine (`movement.js`, `orders.js`, `pathfinder.js`, `signals.js`, `pathSignals.js`, `blocking.js`, `gradualLoad.js`) with 100+ vehicle models across rail, road, ship, and air.
   - `supplyFreightBridge.js` bridges `cityBuildings` within `BRIDGE_RADIUS = 6` to rail/truck/dock/airport stations using `SUPPLY_TO_CARGO_MAP_EXACT` (R3.1).
   - **Critical Bypass 1 (`js/simulation/refit.js:25-28`):** `IORE`/`COAL` refit to `BAUX`/`CONC`, and `GOOD` refits to `['ELEC', 'VEHI', 'CGDS', 'WATR', 'SWGE', 'FUEL']`. A standard box truck can haul liquid fuel, water, sewage, and automobiles!
@@ -577,7 +577,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
 ### 4.5 People as Logistics: Citizens, Commuting, Shifts & Education
 
 - **(a) How W&R:SR does it:** Citizens are **physical passengers** in the transport loop. Workers leave residential flats for an 8-hour shift (3 shifts/day), walk up to ~300–400 m (to a workplace or a bus/tram/train platform), wait up to 1 real-time hour at a stop, ride a bus/train/tram to a workplace stop, and walk to the factory. **No buses arriving = factory workers drop to 0 = factory stops.** Likewise, citizens physically travel to shops, hospitals, schools, universities, and culture/sports venues. Education has 3 tiers (`uneducated`, `basic`, `university`), and universities physically graduate students who live in dorms or commute by transit.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - **Republic Mode (`js/simulation/workforce.js:49-201` & `js/simulation/population.js:321-393`):**
     - `workforce.js` runs **monthly** (only 12 times/year!) and computes static pool allocation: workers (`60%` of residents) reach workplaces within `WALK_RADIUS = 10` or via `transit[wi].has(si)`.
     - **Severe Bypass (`workforce.js:107-120`):** `transit` reachability checks ONLY whether `v.orders` contains two stations covering the residence and workplace. It does **not** check if `v` carries `PASS`, if `v.state === 'running'`, if `v` has fuel, or how many passengers `v` actually delivered!
@@ -604,7 +604,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   1. **Deliverable materials** (gravel, asphalt, concrete, steel, bricks, boards, prefab panels, electronic/mechanical components).
   2. **Construction Offices (COs)** equipped with **real vehicles** (Dumpers, Concrete Mixers, Flatbeds, Buses for workers, Excavators, Bulldozers, Road Cranes, Pavers, Rollers) and **Rail Construction Offices (RCOs)** with **Track-Laying Trains**.
   3. **Multi-stage sequential work**: e.g., Groundwork (excavator/workers) -> Foundation (concrete + steel + workers) -> Structure (bricks/panels + crane + workers) -> Finishing.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - **Three disconnected construction systems exist:**
     1. `js/simulation/constructionSites.js` + `cityBuildings.js:341-430`: Staged `cityBuildings` require only `steel` and `concrete` (`SITE_RESOURCES = ['steel', 'concrete']`). Progress caps at `siteProgressAllowance(b)`, but advances with **zero construction workers and zero machinery**, and offers `buyImportsForSite()` cash-teleportation.
     2. `js/simulation/constructionManager.js` + `js/config/constructionVehicles.js`: Queues `road`, `rail`, `bridge`, `flyover`, `tunnel` jobs and spawns cosmetic animated crews (`paver`, `roller`, `crane`, `pile_driver`, `track_layer`, `tamper`, `excavator`), but consumes **zero materials, zero fuel, zero workers**, has `rushConstructionJob()` instant-complete, and is **bypassed by default** whenever `game.buildRail()` or `game.buildRoad()` is called!
@@ -632,7 +632,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - **Exports:** Trucks/trains physically haul surplus goods to the Customs House, queue, unload, and earn Rubles or Dollars.
   - **Dynamic World Prices:** Heavy exports depress world prices; heavy imports inflate them; global events shift prices over time.
   - **Foreign Labor:** Early-game construction can optionally bus foreign workers from the border for currency.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - `js/config/customsBuildings.js` defines `customs_house` (`3×2`, `$24,000`, `24 jobs`, `CUSTOMS_RADIUS = 8`).
   - `js/simulation/customs.js` implements deterministic monthly price drift (`0.8`–`1.25×` via `hashSeed`), dual currencies (60% local / 40% `state.customs.hardCurrency`), and `tickCustoms()` monthly trade balance rollup.
   - **Critical Disconnections:**
@@ -660,7 +660,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
 ### 4.8 Technology & Research Tree (Physical University/Lab Research & Hard Gates)
 
 - **(a) How W&R:SR does it:** Research is **physical, slow, and hard-gating**. You must build a **Technical University**, **Medical University**, or **Party Headquarters**, staff it with **university-educated professors**, supply it with power/water/heat, and assign a specific research program (e.g., *Geological Mapping*, *Oil Refining*, *Rail Distribution*, *Chemical Engineering*, *Nuclear Power*, *Western Vehicle Licenses*). Research progresses strictly from actual staffed professor workdays—**0 professors = 0 progress**. Unlocked techs are **hard gates** on buildings, geological visibility, processing recipes, and vehicle blueprints.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - **Two conflicting tech trees:**
     1. `js/config/techTree.js` + `js/simulation/techTree.js`: 4 tiers, 11 techs (`industrial_metallurgy`, `bauxite_refining`, `semiconductors`, etc.). Generates RP in `tickResearch()` every 24 ticks from completed `school`/`university`/`research_lab`/`tech_campus` + a free `+1 RP/day` town bootstrap—**completely ignoring staffing, power, water, and education**.
     2. `js/config/nationEras.js` + `js/simulation/nationProgress.js`: 6 eras, 18 techs (`foraging_stone` -> `sustainable_future`), with `TRANSPORT_TECH_GATE` (`dirt_road`, `stone_road`, `paved_road`, `highway`, `steam_rail`, `diesel_rail`, `electric_rail`, `maglev_rail`, `airport`).
@@ -692,7 +692,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - **Heating:** Heating plant (burns coal) -> Insulated heat pipes -> Heat exchangers -> Residential & civic buildings (critical in winter; < 18°C indoor temp causes mass sickness/death/emigration).
   - **Fuel:** Refineries / Customs -> Tanker trucks/trains -> Gas Stations / Rail Fuel Stations -> Vehicles physically drive to refuel when tank < 30%.
   - **Waste:** Citizens & factories generate solid waste -> Waste stands -> Garbage trucks -> Incinerator / Recycling / Landfill.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - `powerGrid.js`: Distance-based union-find (`POWER_LINK_RANGE = 16`, `SUBSTATION_RADIUS = 8`), no power line tiles. **Only gates factories with recipe inputs** (`powerGrid.js:217-218`); mines, farms, homes, shops, water pumps, research labs, and electrified rail are **exempt**.
   - `waterNetwork.js`: Distance-based union-find (`WATER_LINK_RANGE = 16`, `WATER_TOWER_RADIUS = 8`), no pipe tiles. **Residential buildings demand `0` water** (`waterNetwork.js:97-101`: `1 unit per job`). **Sewage has no producer** (`waterNetwork.js:22-23`: "consumes sewage from storage for flavour only").
   - `fuel.js`: **Inert until at least one `fuel_depot` is built** (`fuel.js:115, 295`). Telepathically refuels any vehicle within `FUEL_RADIUS = 12` (`fuel.js:99-100`). Burns flat `1` unit/day for every `running` vehicle—**even electric locomotives and trams** (`fuel.js:303-308` never checks `traction === 'electric'`).
@@ -720,7 +720,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - Unmet Food/Heat/Water causes rapid **health collapse -> deaths & mass emigration**.
   - Unmet Goods/Culture/Sports/Loyalty reduces **work productivity** (e.g., 60% productivity instead of 100%) and increases **crime/escape**, shrinking the workforce and triggering a cascading industrial spiral if neglected.
   - The state economy has **no "transport ticket profit"** from domestic hauling—moving your own coal to your own steel mill costs fuel and wages and earns **zero cash**! Money enters the state **only** via Customs Exports (or loans), and leaves via Imports, Debt Interest, and Foreign Labor.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - `citizenNeeds.js` consumes only 2 items (`packaged_food`, `consumer_goods`) **monthly**, contributing 20% of town happiness (`cityServices.js`).
   - `population.js` triggers emigration only when `happiness < 40` or `unemployment > 25%` (`MIGRATION_RATE = 2%/month`).
   - **Huge Economic Bypass (`js/simulation/orders.js` + `js/simulation/loco/economy.js`):** In Republic Mode, **classic OpenTTD cargo delivery payments are STILL ACTIVE!** Every time a player's train hauls their own coal from their own mine to their own power plant or steel mill, `orders.js:unload()` calls `calculateDeliveredCargoPayment()` and **prints free cash into `state.company.money`**!
@@ -741,7 +741,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
 ### 4.11 Player UI, Overlays & Bottleneck Diagnostics
 
 - **(a) How W&R:SR does it:** Because a broken dependency chain can silently kill a republic in winter, W&R:SR provides dedicated **map overlays** (Power, Water, Sewage, Heating, Walking Range, Pollution, Underground Pipes, Resource Deposits), **per-building diagnostic alerts** ("No workers", "Output storage full", "No power", "No fuel", "Waiting for materials"), and **real-time economic/trade balance ledgers** with click-to-center navigation.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - Existing UI windows (`js/ui/windows/`): `supplyChain.js`, `trade.js`, `budget.js`, `buildingInspector.js`, `issues.js`, `cityAnalytics.js`, `constructionManager.js`, plus parallel Nation Mode windows (`nationHub.js`, `nationBuildPalette.js`, `nationChronicleTab.js`).
   - Existing overlays (`js/renderer/layers/`): `depositsOverlay.js`, `bottlenecks.js`, `environmentOverlay.js`, `linkOverlay.js`, `traffic.js`.
   - `diagnostics.js` (`diagChecksEntities.js`) checks vehicles, stations, traffic, and finance, and `buildingInspector.js` shows Workers, Storage, Power, Water, and Services rows.
@@ -764,7 +764,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - All iteration MUST occur in deterministic ID or array order; tie-breaks by `(distance, id, arrayIndex)`.
   - Every new country-management system MUST live behind an opt-in setting in `DEFAULT_SETTINGS` (default `false`) so **Classic OpenTTD games, scenarios (Moscow/Tokyo/Mumbai/London), existing saves, and world-hash determinism tests stay byte-identical**.
   - Plain JSON-serializable state (`state.serialize()` / `Game.deserialize()`), verified by `bun tools/simulate-city.js` (`determinism MATCH`) and `bun test`.
-- **(b) What Transit Tycoon currently does:**
+- **(b) What Singularity currently does:**
   - All Republic R1–R13 modules adhere cleanly to lazy state initialization (`state.workforce`, `state.powerGrid`, `state.waterNetwork`, `state.customs`, `state.stateBudget`, `state.fuelNetwork`) and `hashSeed()` deterministic rolls.
   - **Architectural Hazards Found:**
     1. **Three Divergent Clock Domains:**
@@ -938,7 +938,7 @@ On newMonth (1× per calendar month):
 
 ## 6. Wave 11 — Age VI: AI & Robotics Age (Completed & Verified)
 
-Wave 11 extends Transit Tycoon's tech-driven progression past Age V (`high_tech_republic`) into **Age VI: AI & Robotics Age** (`ai_robotics_age`, index `5`, `#06b6d4`) while preserving 100% byte-identical Classic OpenTTD determinism (`world-hash` unchanged).
+Wave 11 extends Singularity's tech-driven progression past Age V (`high_tech_republic`) into **Age VI: AI & Robotics Age** (`ai_robotics_age`, index `5`, `#06b6d4`) while preserving 100% byte-identical Classic OpenTTD determinism (`world-hash` unchanged).
 
 ### 6.1 Tech Tree Tier 5 & Age VI Progression
 - **`js/config/techTree.js` (`TECH_AGES.length === 6`, `TECH_TREE.length === 14`):** Added 3 Tier 5 technologies gating Age VI:
@@ -1054,7 +1054,7 @@ Wave 13 remediates architectural, economic, rendering, and competitive multiplay
 
 ## 9. Wave 14 — Railhead Dispatch v2 UI & Flagship Tech Tree Overhaul (Completed & Verified)
 
-Wave 14 delivers a complete visual and ergonomic overhaul of the Transit Tycoon interface under the **Railhead Dispatch v2** design language—unifying all HUD chrome, floating windows, form controls, multiplayer panels, and a flagship Tech Tree view—while preserving zero-regression simulation determinism and full import-graph hygiene.
+Wave 14 delivers a complete visual and ergonomic overhaul of the Singularity interface under the **Railhead Dispatch v2** design language—unifying all HUD chrome, floating windows, form controls, multiplayer panels, and a flagship Tech Tree view—while preserving zero-regression simulation determinism and full import-graph hygiene.
 
 ### 9.1 Track 14A — Unified *Railhead Dispatch v2* Design System & Chrome
 - **Unified Design Tokens & Legacy Slate Elimination (`css/theme.css`, `css/main.css`, `css/windows.css`, `css/hud.css`, `css/polish.css`):**
@@ -1322,7 +1322,7 @@ Wave 19 completes six parallel tracks (**19A-1 through 19A-3** and **19B-1 throu
 - **Active Fleet Servicing & UX Hotkeys (`js/simulation/settings.js`, `js/simulation/service.js`, `js/simulation/diagChecksRepublic.js`, `js/simulation/workforce.js`, `js/ui/hotkeys.js`, `js/ui/cityHud.js`):** Enabled `serviceIntervalDays: 180` and `serviceOnDepotVisit: true` in `REPUBLIC_MODE_SETTINGS`, stamped `lastRepairFieldPatch` in `service.js` with `diagChecksRepublic.js` bottleneck diagnostics, added Competitive MP rival commuter parity in `workforce.js`, wired `Alt+1`–`Alt+6` utility lens hotkeys (including Heating) in `hotkeys.js`, and surfaced Republic happiness drivers in `cityHud.js`.
 
 ### 14.7 Updated WRSR Parity Progress
-With Wave 19 complete, Transit Tycoon's Realistic Republic Mode reaches **~96% functional parity** with *Workers & Resources: Soviet Republic*'s core logistics, survival, macroeconomic, and civic loops:
+With Wave 19 complete, Singularity's Realistic Republic Mode reaches **~96% functional parity** with *Workers & Resources: Soviet Republic*'s core logistics, survival, macroeconomic, and civic loops:
 - **Closed in Wave 19:** Physical CO `to_source` auto-sourcing & machinery procurement UI, `gas_station`/`repair_workshop` freight & DO supply chains, Heating overlay lens & isometric overlay alignment, blackout cold-start recovery floor, hard-debt borrow cap & dual-bankruptcy reconciliation, East/West bloc price incentives, active fleet maintenance intervals, Era I–VI broadsheets, Republic crisis dispatches, 4 authored scenarios, and deterministic multi-core Web Worker offloading (`econWorker`, `spatialWorker`, `pathWorker`).
 - **Remaining Long-Tail Optional Depth (~4%):** Full 3D underground pipe/cable routing meshes (2D network graphs + overlays are complete), individual citizen housing-unit pathing (aggregate workforce + commuter route allocation is complete), and custom modding workshop packaging.
 
@@ -1374,7 +1374,7 @@ Wave 20 completes Phase C of the WRSR parity roadmap alongside live multi-core w
 - **Strategic LOD Prisms & Winter/Coastal Terrain (`js/renderer/nationSpatialLod.js`, `js/renderer/layers/terrain.js`, `js/renderer/svg/infrastructure/groundSvg.js`):** Upgraded `drawStrategicLodBuilding` to 3-face NW-lit isometric prisms (`LOD_CATEGORY_SHADES`), added discrete `winterBlend` temperate snow tinting, and added 1-level coastal embankments on shorelines bordering water.
 
 ### 15.6 Updated WRSR Parity Progress
-With Wave 20 Phase C complete, Transit Tycoon's Realistic Republic Mode reaches **~99% functional parity** with *Workers & Resources: Soviet Republic*'s core logistics, physical infrastructure, survival, macroeconomic, and civic loops:
+With Wave 20 Phase C complete, Singularity's Realistic Republic Mode reaches **~99% functional parity** with *Workers & Resources: Soviet Republic*'s core logistics, physical infrastructure, survival, macroeconomic, and civic loops:
 - **Closed in Wave 20:** Physical power/water/heating conduits (`utilityLinks.js`, `heatingNetwork.js`, `heat_exchanger`), explicit factory conveyors & fluid pipelines (`factoryConduits.js`, `conduits.js`), Rail Construction Office with rail-bitmask BFS `tracklayer_edk` & `catenary_car` (`railConstruction.js`), live multi-core worker result consumption (`setCachedEnvMap`, `setCachedRoute`, `diagCache.js`), Story Scenario launch & FYP directives, Day-1 hard-currency `borrow` fix, `reduceMotion` accessibility, 3-face NW-lit Strategic LOD prisms, and discrete `winterBlend` snow + 1-level coastal embankments.
 
 ### 15.7 Wave 20 Verification Summary

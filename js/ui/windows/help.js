@@ -139,7 +139,7 @@ export function openHelp(app) {
           el('li', { text: 'The Quick Start card (bottom right) ticks off the first route automatically.' }),
           el('li', { text: 'The game auto-saves regularly (and when the tab is hidden).' }),
         ),
-        el('p.muted.small', { text: 'Transit Tycoon JS is original code inspired by the gameplay of OpenTTD.' }),
+        el('p.muted.small', { text: 'Singularity is original code inspired by the gameplay of OpenTTD.' }),
       ));
     },
   });
