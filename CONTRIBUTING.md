@@ -32,7 +32,6 @@ goals below. Large features (signals, aircraft, ships, multiplayer) should be di
 ### Pull request validation
 Before opening a PR:
 ```sh
-bun test                                  # all tests must pass
 bun run check                             # all imports resolve
 bun run simulate -- --seed 1 --years 2   # headless city run; exit 0 required
 bun run dev                               # play-test the change; no console errors

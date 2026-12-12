@@ -13,7 +13,6 @@ connect towns and industries, run trains, buses and trucks, and keep your compan
 ```sh
 cd transit-tycoon
 bun run dev        # http://localhost:5173  (PORT=xxxx to override)
-bun test           # unit + integration tests for the simulation core
 bun run check      # verify all module imports/exports resolve
 bun run simulate   # headless city run + diagnostics (see below)
 ```
@@ -95,8 +94,7 @@ time:
 | `trams` | tram track, tram stops and tram vehicles unavailable and hidden |
 | `moscowFullMap` | Moscow builds on a 160 × 160 tile (16 × 16 km) core around the Kremlin instead of the full 457 × 663 map |
 
-Set a flag to `true` to bring the system back. `bun test` runs with every flag on (`bunfig.toml` preloads
-`tests/setup/allFeatures.js`); `tests/features.test.js` and `tests/featuresUi.test.js` check the off state.
+Set a flag to `true` to bring the system back.
 
 ## Features
 - Generated terrain (hills, water, forests, snow) drawn as continuous sloped ground; towns with road grids, intercity roads, 10 industry types in cargo chains
