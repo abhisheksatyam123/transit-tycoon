@@ -288,6 +288,13 @@ export class Game {
     if (getSetting(state, 'republicMode') === true) emitFoundingDispatch(game.ctx);
     if (o.wilderness10k) {
       generateWildernessMap(state, o.seed);
+      // Settlers' builders' camp: under realistic construction every road/site needs a Construction Office in range,
+      // but a real office needs road access and a later era. The camp works without roads so the first dirt tracks can
+      // be built; it owns no machinery (handTools), so work goes at villager speed.
+      const home = (state.towns || [])[0];
+      if (home && getSetting(state, 'realisticConstruction') === true) {
+        registerConstructionOfficeCmd(state, { x: home.x, y: home.y, name: home.name + ' Builders\' Camp', requireRoad: false, handTools: true, ownerId: state.activeCompanyId ?? null });
+      }
       for (const t of state.towns || []) {
         if (!Array.isArray(t.houses)) t.houses = [];
       }

@@ -48,6 +48,7 @@ import {
   activeTripsForOffice,
   inFlightQtyForTarget,
 } from './dispatchTrips.js';
+import { currentHistory10kEra } from '../config/historicalVehicles.js';
 
 export const MAX_ACTIVE_JOBS = 12;
 
@@ -513,6 +514,7 @@ export function registerConstructionOffice(state, spec) {
     ...(Number.isInteger(spec.h) && spec.h > 1 ? { h: spec.h } : {}),
     range: Number.isFinite(spec.range) && spec.range > 0 ? Math.trunc(spec.range) : CONSTRUCTION_OFFICE_DEFAULT_RANGE,
     requireRoad: spec.requireRoad !== false,
+    ...(spec.handTools === true ? { handTools: true } : {}),
     vehicles: [],
     workersAvailable,
     workerCapacity,
@@ -1235,8 +1237,11 @@ export function queueConstructionJob(ctx, spec) {
     job.axis = candidate.axis;
     job.length = candidate.length;
   }
-  const needsMaterials = spec.requireMaterials === true
-    || getSetting(state, 'realisticConstruction') === true
+  // Singularity campaign: before the Industrial Revolution, villagers build from local timber and stone, so no factory
+  // materials (steel/concrete) are required; from the Industrial era on the normal rules apply.
+  const h10Era = currentHistory10kEra(state);
+  const preIndustrial = !!h10Era && h10Era.index < 2;
+  const needsMaterials = (!preIndustrial && (spec.requireMaterials === true || getSetting(state, 'realisticConstruction') === true))
     || (spec.materials && typeof spec.materials === 'object');
   if (needsMaterials) {
     const required = (spec.materials && typeof spec.materials === 'object')
@@ -1506,7 +1511,8 @@ function evaluateJobOfficeSupport(state, job) {
   let totalWorkers = 0;
   let totalRoboCount = 0;
   for (let i = 0; i < reachable.length; i++) {
-    totalMachinery += getOfficeMachineryEfficiency(reachable[i]);
+    // handTools offices (the Singularity campaign's settlers' camp) work without machines at the slowest rate
+    totalMachinery += Math.max(getOfficeMachineryEfficiency(reachable[i]), reachable[i].handTools ? 0.25 : 0);
     totalWorkers += Math.max(0, reachable[i].workersAvailable || 0);
     totalRoboCount += countOfficeRoboticUnits(reachable[i]);
   }
