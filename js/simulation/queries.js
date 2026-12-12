@@ -3,7 +3,8 @@
  */
 import { CARGO_BY_ID } from '../config/cargos.js';
 import { modelAvailable } from './vehicles.js';
-import { ALL_VEHICLE_MODELS } from '../config/vehicles.js';
+import { ALL_VEHICLE_MODELS, ALL_VEHICLES } from '../config/vehicles.js';
+import { isVehicleUnlockedInHistory10k } from '../config/historicalVehicles.js';
 import { describeBits } from './network.js';
 import { findDepot, findIndustry, findStation, findTown } from './state.js';
 import { tileAcceptance, waitingAmount } from './stations.js';
@@ -41,6 +42,12 @@ export function listModels(state, kind, ownerId = null) {
   // copies carrying the inflation-adjusted price / yearly running cost (what buying now would charge)
   // Nation Mode: availability comes from Nation research (isVehicleUnlocked), not the calendar year
   const nation = !!(state.nation && state.nation.enabled);
+  // Singularity campaign: the historical era decides (carts first), not the calendar year; the catalogue includes the
+  // extra historical vehicles (heavy ox wagon, stagecoach).
+  if (state.history10k && state.history10k.enabled) {
+    return ALL_VEHICLES.filter((m) => kinds.includes(m.kind) && isVehicleUnlockedInHistory10k(state, m) && modelAvailable(state, m, ownerId))
+      .map((m) => ({ ...m, cost: vehiclePrice(state, m), running: runningCost(state, m.running) }));
+  }
   return ALL_VEHICLE_MODELS.filter((m) => kinds.includes(m.kind)
     && (nation ? isVehicleUnlocked(state, m, undefined, ownerId ?? undefined) : (techDriven || purchasable(m, state.date.year, neverExpire)))
     && modelAvailable(state, m, ownerId))
