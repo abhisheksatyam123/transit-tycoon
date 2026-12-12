@@ -14,6 +14,7 @@ import {
   formatHistoryYear,
 } from '../config/history10k.js';
 import { allocId, manhattan } from './state.js';
+import { consumeSettlementDeliveries } from './campaignIndustries.js';
 
 /** Deterministic integer hash in [0, 0xffffffff]. */
 function hash3(x, y, seed) {
@@ -312,7 +313,7 @@ export function tickAgricultureAndPopulation(state) {
   if (!h10 || !map) return null;
 
   let farmTiles = 0;
-  let foodProduced = 0;
+  let foodProduced = consumeSettlementDeliveries(state); // food carried to the settlement by carts/trains
   for (let i = 0; i < map.tiles.length; i++) {
     const f = map.tiles[i]?.farmland;
     if (f) {

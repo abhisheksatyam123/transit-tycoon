@@ -9,6 +9,8 @@ import { getSetting } from '../../simulation/settings.js';
 import { bankAvailable, industryTypesFor } from '../../simulation/industries.js';
 import { isToyland } from '../../simulation/climate.js';
 import { rawIndustryMode, isRawIndustry } from '../../simulation/cmdFound.js';
+import { campaignActive, campaignIndustryTypes, lockedCampaignIndustryTypes } from '../../simulation/campaignIndustries.js';
+import { HISTORY_10K_ERAS } from '../../config/history10k.js';
 
 /** @param {import('../app.js').App} app */
 export function openFundIndustry(app) {
@@ -25,8 +27,15 @@ export function openFundIndustry(app) {
       const toyland = isToyland(app.game.state); // TY2: toyland games offer their own set only
       const chains = !toyland && getSetting(app.game.state, 'extraIndustries') ? EXTRA_INDUSTRY_TYPES.filter((t) => t.placement !== 'inTown') : [];
       const extra = toyland ? [] : [...(bankAvailable(app.game.state) ? EXTRA_INDUSTRY_TYPES.filter((t) => t.placement === 'inTown') : []), ...chains];
-      const mode = rawIndustryMode(app.game.state);
-      for (const type of [...industryTypesFor(app.game.state), ...extra]) {
+      const campaign = campaignActive(app.game.state);
+      if (campaign) hint.textContent = 'Industries of your era. Pick one, then click its resource on the map (forest, stone, ore, open land). Carry its cargo to your settlement by cart.';
+      const mode = campaign ? 'normal' : rawIndustryMode(app.game.state);
+      const types = campaign ? campaignIndustryTypes(app.game.state) : [...industryTypesFor(app.game.state), ...extra];
+      if (campaign) {
+        const later = lockedCampaignIndustryTypes(app.game.state);
+        if (later.length) body.append(el('div.muted.small', { text: 'Later: ' + later.map((l) => l.type.name + ' (' + HISTORY_10K_ERAS[l.eraIndex].name + ')').join(', ') }));
+      }
+      for (const type of types) {
         const raw = isRawIndustry(type);
         // OpenTTD raw_industry_construction: 'none' hides raw industries; 'prospect' swaps the Fund label for Prospect (no site click)
         if (raw && mode === 'none') continue;

@@ -14,6 +14,7 @@ import {
 import { getSetting } from './settings.js';
 import { manhattan } from './state.js';
 import { getSingularityBonuses } from './singularity.js';
+import { campaignActive, CAMPAIGN_WALK_RADIUS } from './campaignIndustries.js';
 
 /** True if industry staffing rules are active in `state`. */
 export function industryStaffingEnabled(state) {
@@ -256,10 +257,12 @@ export function computeIndustryStaffing(state, ind) {
   const ix = ind.x + ((ind.w || 3) >> 1);
   const iy = ind.y + ((ind.h || 3) >> 1);
 
-  // 1. Walkable workers from towns within walkRadius (6 tiles)
+  // 1. Walkable workers from towns within walkRadius (6 tiles; Singularity campaign villagers walk further, because
+  //    campaign industries must stand 8+ tiles from a settlement and early eras have no commuter transport)
   let walkable = 0;
+  const walkRadius = campaignActive(state) ? CAMPAIGN_WALK_RADIUS : WORKFORCE_RULES.walkRadius;
   for (const town of state?.towns || []) {
-    if (manhattan(ix, iy, town.x, town.y) <= WORKFORCE_RULES.walkRadius) {
+    if (manhattan(ix, iy, town.x, town.y) <= walkRadius) {
       walkable += Math.round((town.population || 0) * 0.5);
     }
   }

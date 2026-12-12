@@ -12,6 +12,7 @@ import { getSetting } from './settings.js';
 import { isToyland } from './climate.js';
 import { inBounds } from './map.js';
 import { airportType, airportTypeId } from './airportTypes.js';
+import { settlementAcceptance } from './campaignIndustries.js';
 
 /**
  * Create a new station record (not yet having tiles).
@@ -190,7 +191,8 @@ function houseAcceptance(state, level) {
 export function tileAcceptance(state, x, y) {
   const t = state.map.tiles[y * state.map.width + x];
   const b = t.building;
-  if (!b) return {};
+  if (!b) return settlementAcceptance(state, x, y) || {}; // Singularity campaign: settlement marketplace
+
   if (b.type === 'house') {
     return houseAcceptance(state, b.level);
   }

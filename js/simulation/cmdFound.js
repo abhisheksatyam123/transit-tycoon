@@ -20,6 +20,7 @@ import { recomputeAllAcceptance } from './stations.js';
 import { manhattan, nearestTown } from './state.js';
 import { createRng } from './rng.js';
 import { markTileDirty, markAreaDirty } from './map.js';
+import { campaignActive, campaignIndustryError } from './campaignIndustries.js';
 
 /** Minimum manhattan distance between town centres (player-founded towns). */
 export const TOWN_MIN_DIST = 8;
@@ -161,7 +162,7 @@ function commitIndustry(ctx, typeId, x, y, opts) {
   const { state } = ctx;
   const type = INDUSTRY_BY_ID[typeId];
   if (!type) return { ok: false, error: FOUND_ERR.industryType };
-  if (isRawIndustry(type) && rawIndustryMode(state) === 'none') return { ok: false, error: FOUND_ERR.rawNone };
+  if (isRawIndustry(type) && rawIndustryMode(state) === 'none' && !campaignActive(state)) return { ok: false, error: FOUND_ERR.rawNone };
   if (!coordsOk(state.map, x, y)) return { ok: false, error: FOUND_ERR.bounds };
   if (!canPlaceIndustry(state, type, x, y)) return { ok: false, error: FOUND_ERR.industrySite };
   const cost = industryPrice(state, typeId);
@@ -191,6 +192,12 @@ export function foundTown(ctx, x, y, opts = {}) {
  * @returns {{ok:true,cost:number,industry?:object}|{ok:false,error:string}}
  */
 export function fundIndustry(ctx, typeId, x, y, opts = {}) {
+  // Singularity campaign: era-unlocked industries are built where the player clicks, on their natural resource
+  if (campaignActive(ctx.state)) {
+    const err = campaignIndustryError(ctx.state, typeId, x, y);
+    if (err) return { ok: false, error: err };
+    return commitIndustry(ctx, typeId, x, y, opts);
+  }
   // prospect mode: a raw industry is never placed at (x,y); it is prospected at a random site
   if (rawIndustryMode(ctx.state) === 'prospect' && isRawIndustry(INDUSTRY_BY_ID[typeId])) return prospectIndustry(ctx, typeId, opts);
   return commitIndustry(ctx, typeId, x, y, opts);
