@@ -23,6 +23,7 @@ import {
   ensureHistory10kState,
   canIndustrialize,
 } from './wildernessMap.js';
+import { addFunds, getFunds, hasFunds } from './companyFunds.js';
 
 function round4(n) {
   return Math.round(n * 10000) / 10000;
@@ -133,8 +134,8 @@ export function researchHistoryTech(state, techId) {
 
   // 3. Check wealth cost
   const wealthCost = Math.max(0, Number(tech.wealthCost) || 0);
-  const hasCashField = Boolean(state.company && typeof state.company.cash === 'number');
-  const currentCash = hasCashField ? state.company.cash : 0;
+  const hasCashField = hasFunds(state.company);
+  const currentCash = getFunds(state.company);
   if (wealthCost > 0 && currentCash < wealthCost) {
     return {
       ok: false,
@@ -154,7 +155,7 @@ export function researchHistoryTech(state, techId) {
 
   // 5. Deduct resources
   if (wealthCost > 0 && hasCashField) {
-    state.company.cash -= wealthCost;
+    addFunds(state.company, -wealthCost);
   }
   if (rpCost > 0) {
     deductResearchPoints(state, h10, rpCost);

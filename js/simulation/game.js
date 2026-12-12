@@ -11,6 +11,7 @@ import { createMap, generateTerrain, generateTerrainFromHeights, getTile, inBoun
 import { generateTowns } from './towns.js';
 import { generateIndustries, placeExtraIndustries, placeTropicIndustries, placeTropicChains } from './industries.js';
 import { generateWildernessMap, tickWildernessClearing, tickAgricultureAndPopulation, advanceHistoryYear } from './wildernessMap.js';
+import { tickSingularityCampaignMonthly } from './singularityCampaign.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
@@ -431,6 +432,14 @@ export class Game {
         }
         if (this.state.date.month !== prevMonth) {
           tickAgricultureAndPopulation(this.state);
+          const camp = tickSingularityCampaignMonthly(this.state);
+          for (const ev of (camp && camp.events) || []) {
+            if (ev.type === 'aiStage') {
+              notify(this.ctx, 'AI milestone: ' + ev.stage.name + '. ' + ev.stage.desc, 'good', undefined, undefined, 'general');
+            } else if (ev.type === 'singularity') {
+              notify(this.ctx, 'THE SINGULARITY: your self-improving AI has surpassed all human intelligence. You win!', 'good', undefined, undefined, 'general');
+            }
+          }
         }
         if (this.state.date.year !== prevYear) {
           advanceHistoryYear(this.state);

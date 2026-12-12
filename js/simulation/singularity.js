@@ -15,6 +15,7 @@ import {
   WEALTH_PER_BASE_RP,
 } from '../config/singularity.js';
 import { getSetting } from './settings.js';
+import { addFunds, getFunds, hasFunds } from './companyFunds.js';
 
 /** True when Singularity progression mode is enabled. */
 export function singularityEnabled(state) {
@@ -92,9 +93,7 @@ export function sellProductForWealth(state, cargoId, units) {
   const unitPrice = Math.round(basePrice * techPremium);
   const revenue = qty * unitPrice;
 
-  if (state.company && typeof state.company.cash === 'number') {
-    state.company.cash += revenue;
-  }
+  addFunds(state.company, revenue);
   sg.totalSalesRevenue += revenue;
   sg.productsSold[cargoId] = (sg.productsSold[cargoId] || 0) + qty;
 
@@ -109,15 +108,13 @@ export function investWealthInResearch(state, amount) {
   if (!state) return { ok: false, spent: 0, rpGained: 0, error: 'Invalid state' };
   const spend = Math.floor(Number(amount) || 0);
   if (spend <= 0) return { ok: false, spent: 0, rpGained: 0, error: 'Investment must be positive' };
-  if (state.company && typeof state.company.cash === 'number' && state.company.cash < spend) {
+  if (hasFunds(state.company) && getFunds(state.company) < spend) {
     return { ok: false, spent: 0, rpGained: 0, error: 'Insufficient wealth to fund research' };
   }
 
   const sg = ensureSingularityState(state);
   const bonuses = getSingularityBonuses(state);
-  if (state.company && typeof state.company.cash === 'number') {
-    state.company.cash -= spend;
-  }
+  addFunds(state.company, -spend);
   const rpGained = (spend / WEALTH_PER_BASE_RP) * bonuses.researchMult;
   sg.wealthInvested += spend;
   sg.researchPoints += rpGained;
