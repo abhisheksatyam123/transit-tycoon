@@ -1256,10 +1256,17 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   const events = Array.isArray(state.civFloatingEvents) ? state.civFloatingEvents : [];
   if (events.length > 0) {
     ctx.save();
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const eMargin = 90;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.miterLimit = 2;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 1;
+    const eMargin = 100;
 
     for (let i = 0; i < events.length; i++) {
       const evt = events[i];
@@ -1289,10 +1296,14 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         continue;
       }
 
-      const riseY = sp.y - 16 * clamp(zoom, 0.75, 1.6) - elapsed * 28;
-      ctx.globalAlpha = clamp(life * 1.4, 0, 1);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+      const riseT = 1 - (1 - elapsed) * (1 - elapsed);
+      const riseY = sp.y - 16 * clamp(zoom, 0.75, 1.6) - riseT * 30;
+      const fadeIn = clamp(elapsed / 0.12, 0, 1);
+      const fadeOut = clamp(life / 0.5, 0, 1);
+      const fade = Math.min(fadeIn, fadeOut);
+      ctx.globalAlpha = fade * fade * (3 - 2 * fade);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
       ctx.strokeText(evt.text, sp.x, riseY);
       ctx.fillStyle = floatingEventColor(evt);
       ctx.fillText(evt.text, sp.x, riseY);

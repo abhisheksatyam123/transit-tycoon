@@ -5,8 +5,8 @@
  * `u.x/u.y` directly stutters (a step on some frames, none on others). It also faced units by their tile-space
  * heading, so a unit walking toward screen-left (+y) faced right, and its walk cycle ran on the global tick even
  * when barely moving (sliding feet). This module keeps a display state per unit:
- *  - position: linear interpolation from where the unit was drawn to its new simulated position over one tick
- *    interval (measured from real time between tick changes), snapping on teleports;
+ *  - position: eased interpolation from where the unit was drawn to its new simulated position, accelerating from
+ *    rest and coasting to a stop over ~120 ms (measured from real time between tick changes), snapping on teleports;
  *  - facing: screen-space (iso screen x ~ x - y) from a smoothed heading, with hysteresis so it does not flicker;
  *  - stride: walk-cycle phase driven by distance walked;
  *  - work jitter: tiny separation nudges while chopping/foraging are low-pass filtered.
@@ -16,12 +16,17 @@ const WALK_ACTIONS = new Set(['walk', 'haul', 'move', 'attack_move', 'flee', 'pa
 /** Sim step per tick of a walking villager (civUnits.js speed 0.14 * mults ~ 0.055); one 20-tick walk cycle per 1.1 tiles. */
 const STRIDE_TILES_PER_TICK = 0.055;
 const SNAP_TILES = 3;
+/** Time to ramp the drawn speed up from rest or down to a stop (ms). */
+const EASE_MS = 120;
+/** Time constant for easing out the remaining distance when the unit has stopped (~120 ms to settle). */
+const STOP_TAU_MS = 40;
 
 let boundState = null;
 /**
  * Per-unit display state: drawn position (px,py), latest sim position (tx,ty), measured sim speed in tiles/ms (v),
- * smoothed screen heading (hx), screen facing (face), distance walked (dist).
- * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, hx:number, face:number, dist:number, seen:number, step:number}>}
+ * eased drawn speed (sp) and last cruise speed (cruise), previous action (pa), smoothed screen heading (hx),
+ * screen facing (face), distance walked (dist).
+ * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, sp:number, cruise:number, hx:number, face:number, dist:number, seen:number, step:number, pa:any}>}
  */
 const disp = new Map();
 let lastTick = -1;
@@ -71,16 +76,18 @@ export function civMotionFrame(state, now = performance.now()) {
     if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
     let d = disp.get(u.id);
     if (!d) {
-      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, hx: 0, face: facingFromDir(u.dir), dist: 0, seen: frameSerial, step: 0 };
+      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0, hx: 0, face: facingFromDir(u.dir), dist: 0, seen: frameSerial, step: 0, pa: u.action };
       disp.set(u.id, d);
       continue;
     }
     const walking = WALK_ACTIONS.has(u.action);
     if (newTick) {
       d.seen = frameSerial;
+      const prevAction = d.pa;
+      d.pa = u.action;
       let ux = u.x, uy = u.y;
       if (Math.hypot(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
-        d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0;
+        d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0; d.sp = 0; d.cruise = 0;
         continue;
       }
       const jump = Math.hypot(ux - d.tx, uy - d.ty);
@@ -90,17 +97,35 @@ export function civMotionFrame(state, now = performance.now()) {
       }
       const moved = Math.hypot(ux - d.tx, uy - d.ty);
       d.step = moved / ticksAdvanced;
-      d.v = moved / (ticksAdvanced * intervalMs);
+      let speed = moved / (ticksAdvanced * intervalMs);
+      // Switching between walk/haul can have a single-tick no-move transition: keep cruising instead of braking.
+      if (moved <= 0 && walking && WALK_ACTIONS.has(prevAction)) speed = d.v;
+      d.v = speed;
       d.tx = ux; d.ty = uy;
+      if (moved > 0 && d.v > 0) d.cruise = d.v;
     }
+    // Ease the drawn speed toward the simulated speed (accelerate from rest / coast to a stop over EASE_MS)
+    const targetV = d.v;
+    if (d.sp < targetV) d.sp = Math.min(targetV, d.sp + Math.max(targetV, d.cruise) * dt / EASE_MS);
+    else if (d.sp > targetV) d.sp = Math.max(targetV, d.sp - Math.max(d.sp, targetV) * dt / EASE_MS);
     // advance the drawn position toward the latest sim position
     const lx = d.tx - d.px, ly = d.ty - d.py;
     const lag = Math.hypot(lx, ly);
     if (lag < 1e-6) { d.px = d.tx; d.py = d.ty; continue; }
-    let adv = d.v * dt;
-    if (d.step > 0 && lag > d.step * 2.5) adv = Math.max(adv, lag - d.step * 1.5); // fell behind: catch up
-    if (!(adv > 0)) adv = lag * clamp(dt / 120, 0, 1); // speed unknown (first step): ease in
-    const k = adv >= lag ? 1 : adv / lag;
+    let adv = d.sp * dt;
+    const catchingUp = d.step > 0 && lag > d.step * 2.5;
+    if (catchingUp) adv = Math.max(adv, lag - d.step * 1.5); // fell behind: catch up
+    if (targetV <= 0 && !catchingUp) {
+      // Stopped: bleed off the remaining lag smoothly (~120ms to settle) instead of snapping.
+      const approach = lag * (1 - Math.exp(-dt / STOP_TAU_MS));
+      adv = adv > 0 ? Math.min(adv, approach) : approach;
+    } else {
+      if (!(adv > 0)) adv = lag * clamp(dt / EASE_MS, 0, 1); // speed unknown (first step): ease in
+      // Never overshoot the true position; ease the final approach smoothly instead of snapping.
+      if (adv >= lag) adv = catchingUp ? lag : lag * (1 - Math.exp(-adv / lag));
+      else if (!catchingUp && adv > lag * 0.75) adv = lag * (1 - Math.exp(-adv / lag));
+    }
+    const k = adv / lag;
     const sx = lx * k, sy = ly * k;
     d.px += sx; d.py += sy;
     if (walking) d.dist += Math.hypot(sx, sy);
