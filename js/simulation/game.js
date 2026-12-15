@@ -104,7 +104,7 @@ import { initNationLogistics, tickNationLogisticsDaily, getLogisticsSummary } fr
 import { initNationChronicle, evaluateNationChronicle } from './nationChronicle.js';
 import { isCivRtsMode, tickCivRts } from './civTick.js';
 import { bootstrapCivRtsWorld } from './civBootstrap.js';
-import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock } from './campaignCiv.js';
+import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock, feedCampaignResearchFromCivScience } from './campaignCiv.js';
 import { createMassBattleScenario } from './civWarScenario.js';
 import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
 import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
@@ -472,6 +472,7 @@ export class Game {
           tickAgricultureAndPopulation(this.state);
           const camp = tickSingularityCampaignMonthly(this.state);
           const civEra = syncCampaignCivEra(this.state);
+          feedCampaignResearchFromCivScience(this.state);
           if (civEra) notify(this.ctx, 'Your civilization enters the ' + civEra + '.', 'good', undefined, undefined, 'general');
           for (const ev of (camp && camp.events) || []) {
             if (ev.type === 'aiStage') {
