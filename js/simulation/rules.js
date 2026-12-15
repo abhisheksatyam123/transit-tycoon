@@ -2,14 +2,14 @@
  * Pure leaf module of simulation ruleset & mode-capability predicates.
  *
  * Centralizes mode/feature flag checks (Classic, City, Republic, Realistic Republic,
- * Tech-Driven Ages, and Nation Mode) so simulation modules query named capabilities
- * rather than duplicating raw `state.settings` / `state.nation` flag checks.
+ * Tech-Driven Ages) so simulation modules query named capabilities
+ * rather than duplicating raw `state.settings` flag checks.
  *
  * Import rule: ONLY imports from `./settings.js` and `./researchState.js`.
  * ZERO circular dependencies, ZERO DOM access, never mutates `state`.
  */
 import { getSetting } from './settings.js';
-import { isNationMode, isTechDrivenAges } from './researchState.js';
+import { isTechDrivenAges } from './researchState.js';
 
 /**
  * True when Republic Mode (Workers & Resources style state economy) is enabled.
@@ -110,15 +110,6 @@ export function hasTechDrivenAges(state) {
 }
 
 /**
- * True when Nation Builder frontier mode is active (`state.nation.enabled`).
- * @param {object|null|undefined} state
- * @returns {boolean}
- */
-export function hasNationMode(state) {
-  return isNationMode(state);
-}
-
-/**
  * True when municipal solid waste & recycling management is enabled
  * (`republicMode` or `wasteManagement`).
  * @param {object|null|undefined} state
@@ -147,7 +138,6 @@ export function hasStateBudget(state) {
  *   cityServices: boolean,
  *   supplyChain: boolean,
  *   techDrivenAges: boolean,
- *   nationMode: boolean,
  *   wasteNetwork: boolean,
  *   stateBudget: boolean,
  * }>}
@@ -159,7 +149,6 @@ export function getModeCapabilities(state) {
     cityServices: hasCityServices(state),
     supplyChain: hasSupplyChain(state),
     techDrivenAges: hasTechDrivenAges(state),
-    nationMode: hasNationMode(state),
     wasteNetwork: hasWasteNetwork(state),
     stateBudget: hasStateBudget(state),
   });

@@ -13,7 +13,7 @@ import {
 } from '../config/nationEras.js';
 import { isNationMode, isNationTechUnlocked } from './researchState.js';
 export { isNationMode, isNationTechUnlocked };
-import { nationTransportUnlocked, researchUnlocked } from './unlocks.js';
+import { researchUnlocked } from './unlocks.js';
 
 /** Baseline Stone Age campfire research yield (RP/day) so players can never soft-lock. */
 const BASELINE_CAMPFIRE_RP = 1;
@@ -228,17 +228,6 @@ export function tickNationResearchDaily(state) {
   return { unlockedTech, newEra, rpPerDay };
 }
 
-/**
- * Check whether a transport infrastructure key is unlocked (registry `NATION_TRANSPORT_UNLOCKS`).
- * Always returns `true` when Nation Mode is disabled so classic games are unchanged.
- *
- * @param {object} state game state
- * @param {string} transportKey key from `NATION_TRANSPORT_UNLOCKS`
- * @returns {boolean}
- */
-export function isTransportUnlocked(state, transportKey) {
-  return nationTransportUnlocked(state, transportKey);
-}
 
 /**
  * Check whether a building id is unlocked in Nation Mode (registry `building:<id>` nation tech).

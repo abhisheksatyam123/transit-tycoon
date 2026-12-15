@@ -6,7 +6,6 @@
  * baseline games preserve identical world hashes.
  */
 import { RESEARCH_BUILDING_YIELDS, TECH_TREE, TECH_BY_ID, TECH_AGES } from '../config/techTree.js';
-import { NATION_ERAS, NATION_ERA_BY_ID } from '../config/nationEras.js';
 import { RAIL_TYPES } from '../config/railTypes.js';
 import { BRIDGE_TYPES, bridgeType as lookupBridgeType, bridgeSpanLimits, autoBridgeType } from '../config/bridges.js';
 import { AIRPORT_TYPES, DEFAULT_AIRPORT_TYPE } from './airportTypes.js';
@@ -18,11 +17,9 @@ import {
 } from '../config/supplyBuildings.js';
 import { TICKS_PER_DAY } from './constants.js';
 import { getSetting } from './settings.js';
-import { isNationMode, isNationTechUnlocked } from './nationProgress.js';
 import { isTechDrivenAges, getResearchTarget, isTechUnlocked } from './researchState.js';
 import { isUnlocked, researchUnlocked, transportRef, unlockEntry } from './unlocks.js';
 export { isTechDrivenAges, getResearchTarget, isTechUnlocked };
-import { NATION_TECH_BY_ID } from '../config/nationEras.js';
 import { companyById } from './owner.js';
 import { workforceEnabled, staffingRatio } from './workforce.js';
 import { powerGridEnabled } from './powerGrid.js';
@@ -33,9 +30,6 @@ export const RESEARCH_CYCLE_TICKS = TICKS_PER_DAY;
 
 /** Tech age index (Age V: Information Age) where automatic town evolution unlocks. */
 export const AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX = 4;
-
-/** Nation era index (`information_age` in `NATION_ERAS`) where automatic town evolution unlocks. */
-export const AUTO_TOWN_EVOLUTION_NATION_ERA_INDEX = 5;
 
 const MIN_ENV_MULT = 0.25;
 const MIN_WORKER_REQ_MULT = 0.35;
@@ -126,11 +120,6 @@ export function getTechEra(state, companyId = undefined) {
  */
 export function isTownAutoEvolutionBlocked(state) {
   if (!getSetting(state, 'manualTownEvolutionUntilInfoAge')) return false;
-  if (state?.settings?.nationMode || (state?.nation && state.nation.enabled)) {
-    const eraId = state?.nation && typeof state.nation.era === 'string' ? state.nation.era : 'stone_age';
-    const era = NATION_ERA_BY_ID[eraId] || NATION_ERAS[0];
-    return era.index < AUTO_TOWN_EVOLUTION_NATION_ERA_INDEX;
-  }
   let maxAgeIdx = getCurrentTechAge(state, null).index;
   const rivals = Array.isArray(state?.rivals) ? state.rivals : null;
   if (rivals) {
@@ -159,44 +148,25 @@ export function getTransportTechRequirement(modelOrKey) {
 }
 
 /**
- * Nation tech id gating a road/rail/bridge/airport key or vehicle model (object or id), or null.
- * Does not mutate `state`.
- *
- * @param {string|object|null|undefined} modelOrKey
- * @returns {string|null}
- */
-export function getNationTransportTech(modelOrKey) {
-  const ref = transportRef(modelOrKey);
-  const entry = ref ? unlockEntry(ref.category, ref.id) : null;
-  return entry && entry.nation ? entry.nation : null;
-}
-
-/**
- * Human-readable requirement for a locked transport item: the Nation tech entry in Nation Mode,
- * otherwise the Age I-VI `TECH_TREE` entry. Returns `null` when nothing is required.
+ * Human-readable requirement for a locked transport item: the Age I-VI `TECH_TREE` entry.
+ * Returns `null` when nothing is required.
  *
  * @param {object} state game state
  * @param {string|object} modelOrKey
  * @returns {object|null} object with at least `{ id, name }`
  */
 export function getProgressionRequirement(state, modelOrKey) {
-  const ref = transportRef(modelOrKey);
-  const entry = ref ? unlockEntry(ref.category, ref.id) : null;
-  if (isNationMode(state)) {
-    const id = entry && entry.nation;
-    return id ? (NATION_TECH_BY_ID[id] || { id, name: id }) : null;
-  }
   return getTransportTechRequirement(modelOrKey);
 }
 
 /**
- * True when transport gating applies: Tech-Driven Ages, `techTreeGating`, or Nation Mode.
+ * True when transport gating applies: Tech-Driven Ages or `techTreeGating`.
  *
  * @param {object} state game state
  * @returns {boolean}
  */
 export function isProgressionGated(state) {
-  return isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true || isNationMode(state);
+  return isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true;
 }
 
 /**
@@ -231,7 +201,7 @@ export function isVehicleUnlocked(state, model, neverExpire, companyId = undefin
 
 /**
  * Whether a rail track type (and optional electrification) is unlocked (registry `rail:<id>`;
- * electrified variants also need the electric rail entry for the track, see nationTrackTech in unlocks).
+ * electrified variants also need the electric rail entry for the track).
  *
  * @param {object} state game state
  * @param {number} railTypeId 0 = rail, 1 = electric, 2 = monorail, 3 = maglev
@@ -243,13 +213,12 @@ export function isTrackTypeUnlocked(state, railTypeId, electric = false, company
   if (!RAIL_TYPES[id] && id !== 1) return false;
   if (electric !== true) return isUnlocked(state, 'rail', id, companyId);
   const elecId = id === 2 || id === 3 ? id : 1;
-  if (isNationMode(state)) return isNationTechUnlocked(state, unlockEntry('rail', elecId).nation);
   return isUnlocked(state, 'rail', id, companyId) && researchUnlocked(state, 'rail', elecId, companyId);
 }
 
 /**
  * Whether a road type is unlocked (registry `road:<id>`, tech only: roads never had calendar gates).
- * Accepts `road_<id>` keys. Gates avenue/boulevard/highway in Nation Mode, Ages, and techTreeGating.
+ * Accepts `road_<id>` keys. Gates avenue/boulevard/highway in Ages and techTreeGating.
  *
  * @param {object} state game state
  * @param {string} roadTypeId 'street' | 'oneway' | 'avenue' | 'boulevard' | 'highway' (or 'road_' prefixed)
@@ -262,7 +231,7 @@ export function isRoadTypeUnlocked(state, roadTypeId, companyId = undefined) {
 }
 
 /**
- * Whether a bridge type is unlocked (registry `bridge:<id>`). Nation: Nation tech; Ages: Age tech;
+ * Whether a bridge type is unlocked (registry `bridge:<id>`). Ages: Age tech;
  * otherwise calendar year (`introYear`, 0 = always).
  *
  * @param {object} state game state
@@ -284,7 +253,7 @@ export function isBridgeTypeUnlocked(state, bridgeType, companyId = undefined) {
  * @returns {object|null}
  */
 export function autoBridgeTypeForState(state, len, companyId = undefined) {
-  if (!isTechDrivenAges(state) && !isNationMode(state)) {
+  if (!isTechDrivenAges(state)) {
     const year = state && state.date ? state.date.year : 0;
     return autoBridgeType(year, len);
   }
@@ -299,7 +268,7 @@ export function autoBridgeTypeForState(state, len, companyId = undefined) {
 }
 
 /**
- * Whether an airport type is unlocked (registry `airport:<id>`). Nation: commercial aviation;
+ * Whether an airport type is unlocked (registry `airport:<id>`).
  * Ages / techTreeGating: the airport's tech; otherwise calendar `introYear`.
  *
  * @param {object} state game state
