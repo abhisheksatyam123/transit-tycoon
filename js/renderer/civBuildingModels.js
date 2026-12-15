@@ -13,6 +13,7 @@ import { CIV_BUILDINGS } from '../config/civUnits.js';
 import { AOE_BUILDING_MODEL_TYPES, drawAoeBuildingModel } from './models/aoeBuildingModels.js';
 import { CORE_BUILDING_MODEL_TYPES, drawCoreBuildingModel } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES, drawRonBuildingModel } from './models/ronWonderModels.js';
+import { getPaintedBuilding, drawPaintedBuilding } from './paintedSprites.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1261,6 +1262,23 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
     typeId.startsWith('wonder_');
   const baseRx = isGrand ? 24 : 17;
   const baseRy = baseRx * 0.5;
+
+  // Painted-art drop-in hook: if a ready painted sprite exists, draw it in place
+  // of the procedural model while keeping scaffolding, damage, and health overlays.
+  const paintedEntry = getPaintedBuilding(typeId, era);
+  if (paintedEntry) {
+    const roofHeight = drawPaintedBuilding(ctx, paintedEntry, { x, y, scale, constructionPct: pct });
+    if (pct < 1 || hpRatio < 0.75 || hpRatio < 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      if (pct < 1) drawConstructionStage(ctx, baseRx, baseRy, roofHeight, pct, timeSec);
+      if (pct >= 0.34 && hpRatio < 0.75) drawDamageOverlay(ctx, roofHeight, hpRatio, timeSec);
+      if (hpRatio < 1) drawHealthBar(ctx, 0, -roofHeight - 10, 28, hpRatio);
+      ctx.restore();
+    }
+    return;
+  }
 
   ctx.save();
   ctx.translate(x, y);
