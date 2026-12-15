@@ -47,7 +47,7 @@ const RESOURCE_DEFS = Object.freeze([
   Object.freeze({ id: 'gold', label: 'Gold', color: '#ecc53d', optional: false }),
   Object.freeze({ id: 'iron', label: 'Iron', color: '#a9c2d4', optional: true }),
   Object.freeze({ id: 'oil', label: 'Oil', color: '#c8a468', optional: true }),
-  Object.freeze({ id: 'science', label: 'Science', color: '#5ecbf2', optional: true }),
+  Object.freeze({ id: 'science', label: 'Ideas', color: '#5ecbf2', optional: true }),
   Object.freeze({ id: 'compute', label: 'Compute', color: '#bd97f5', optional: true }),
 ]);
 
@@ -76,6 +76,16 @@ function formatAmount(value) {
   if (abs >= 1000000) return `${sign}${trim1(abs / 1000000)}M`;
   if (abs >= 10000) return `${sign}${trim1(abs / 1000)}k`;
   return `${sign}${abs.toLocaleString('en-US')}`;
+}
+
+/** Research/rate value: one decimal under 100 so fractional monthly RP stays visible. */
+function formatResearch(value) {
+  const n = Number(value) || 0;
+  if (Math.abs(n) < 100) {
+    const r = Math.round(n * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  }
+  return formatAmount(n);
 }
 
 /** 1 -> "I", 2 -> "II", … (era numerals; falls back to plain digits out of range). */
@@ -336,12 +346,15 @@ export function createCampaignTopBar(app, container = null) {
       setText(popText, `Population: ${civilians}/${popCap}`);
       setText(milText, `Military: ${military}`);
 
-      // Campaign research points
+      // Campaign research points + monthly rate
       const rpRaw = Number(h10.researchPoints);
       const rp = Number.isFinite(rpRaw) ? rpRaw : 0;
-      setText(researchText, `Research: ${formatAmount(rp)}`);
+      const rpRateRaw = Number(h10.campaign?.researchPerMonth);
+      const rpRate = Number.isFinite(rpRateRaw) ? Math.max(0, rpRateRaw) : 0;
+      const rpRateText = `+${formatResearch(rpRate)}/mo`;
+      setText(researchText, `Research: ${formatResearch(rp)} (${rpRateText})`);
       const unlocked = Array.isArray(h10.unlockedTechs) ? h10.unlockedTechs.length : 0;
-      const rpTip = `Campaign research points: ${Math.trunc(rp).toLocaleString('en-US')}${unlocked ? ` · ${unlocked} tech${unlocked === 1 ? '' : 's'} unlocked` : ''}`;
+      const rpTip = `Campaign research points: ${Math.trunc(rp).toLocaleString('en-US')} (${rpRateText})${unlocked ? ` · ${unlocked} tech${unlocked === 1 ? '' : 's'} unlocked` : ''}`;
       if (researchPill.title !== rpTip) researchPill.title = rpTip;
     } catch {
       // A HUD must never break the game loop that polls it.
