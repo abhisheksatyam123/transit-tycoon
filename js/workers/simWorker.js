@@ -4,7 +4,6 @@
  * Node `worker_threads` (`parentPort`) seamlessly.
  */
 import { computeEnvironmentBand, evaluateTownEnvBatch, solveRouteBatch } from './simKernels.js';
-import { computeDepositBandKernel, computeLogisticsMatchKernel, computeWorkforceCatchmentKernel } from './nationKernels.js';
 
 /** Per-worker cached navigation graph (avoids re-cloning typed arrays when roads/rails haven't changed). */
 let cachedNavGraph = null;
@@ -59,51 +58,6 @@ function handleMessage(msg) {
         }
         const graph = (payload && payload.graph) || cachedNavGraph;
         result = solveRouteBatch({ graph, requests: (payload && payload.requests) || [] });
-        break;
-      }
-
-      case 'nation_deposit_band': {
-        result = computeDepositBandKernel(payload);
-        if (result.depositTypes && result.depositTypes.buffer instanceof ArrayBuffer) {
-          transfer.push(result.depositTypes.buffer);
-        }
-        if (
-          result.richness &&
-          result.richness.buffer instanceof ArrayBuffer &&
-          result.richness.buffer !== result.depositTypes?.buffer
-        ) {
-          transfer.push(result.richness.buffer);
-        }
-        break;
-      }
-
-      case 'nation_logistics_match': {
-        result = computeLogisticsMatchKernel(payload);
-        if (result.assignedSource && result.assignedSource.buffer instanceof ArrayBuffer) {
-          transfer.push(result.assignedSource.buffer);
-        }
-        if (
-          result.distances &&
-          result.distances.buffer instanceof ArrayBuffer &&
-          result.distances.buffer !== result.assignedSource?.buffer
-        ) {
-          transfer.push(result.distances.buffer);
-        }
-        break;
-      }
-
-      case 'nation_workforce_catchment': {
-        result = computeWorkforceCatchmentKernel(payload);
-        if (result.reachableWorkers && result.reachableWorkers.buffer instanceof ArrayBuffer) {
-          transfer.push(result.reachableWorkers.buffer);
-        }
-        if (
-          result.avgCommute &&
-          result.avgCommute.buffer instanceof ArrayBuffer &&
-          result.avgCommute.buffer !== result.reachableWorkers?.buffer
-        ) {
-          transfer.push(result.avgCommute.buffer);
-        }
         break;
       }
 

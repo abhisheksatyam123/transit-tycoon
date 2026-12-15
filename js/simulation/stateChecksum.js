@@ -362,32 +362,6 @@ export function stateChecksum(state) {
     h = mixInt(h, Math.round((state.wasteNetwork.uncollected ?? state.wasteNetwork.backlog ?? 0) * 100));
   }
 
-  if (state.nationProgress && typeof state.nationProgress === 'object') {
-    h = mixInt(h, state.nationProgress.eraIndex || 0);
-    h = mixStr(h, state.nationProgress.activeTechId || '');
-    const nUnlocked = Array.isArray(state.nationProgress.unlocked) ? state.nationProgress.unlocked : [];
-    h = mixInt(h, nUnlocked.length);
-    for (let i = 0; i < nUnlocked.length; i++) h = mixStr(h, nUnlocked[i] || '');
-  }
-  if (Array.isArray(state.nationBuildings)) {
-    h = mixInt(h, state.nationBuildings.length);
-    for (let i = 0; i < state.nationBuildings.length; i++) {
-      const nb = state.nationBuildings[i];
-      if (!nb) continue;
-      h = mixInt(h, nb.id || 0);
-      h = mixStr(h, nb.type || nb.buildingId || '');
-      h = mixInt(h, nb.x || 0);
-      h = mixInt(h, nb.y || 0);
-      h = mixInt(h, Math.round((nb.progress || 0) * 100));
-    }
-  }
-  if (Array.isArray(state.nationCitizens)) {
-    h = mixInt(h, state.nationCitizens.length);
-  }
-  if (Array.isArray(state.nationChronicle)) {
-    h = mixInt(h, state.nationChronicle.length);
-  }
-
   h = mixInt(h, state.settings?.civRtsMode ? 1 : 0);
 
   if (Array.isArray(state.civFactions)) {

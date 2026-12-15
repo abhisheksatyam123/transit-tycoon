@@ -63,7 +63,7 @@ function campaignOnlyVehicleBlocked(state, entry) {
  * Registry entry for `category` + `id`, or null when the thing has no entry.
  * @param {string} category road | surface | rail | bridge | airport | vehicle | building
  * @param {string|number} id
- * @returns {{nation: string|null, ages: string|null, year: number, obsolete?: number, nationOnly?: boolean}|null}
+ * @returns {{ages: string|null, year: number, obsolete?: number, nationOnly?: boolean}|null}
  */
 export function unlockEntry(category, id) {
   const key = category + ':' + String(id);

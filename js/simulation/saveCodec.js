@@ -381,7 +381,7 @@ export function expandTile(t) {
  * @returns {Generator<void, void, void>}
  */
 export function* serializeStateSteps(state, sink, opts) {
-  // Strip legacy state.traffic and transient _* keys (_nationLogisticsCache, _nationCatchmentCache, _lastNationResearchEvent, _nationEvents)
+  // Strip legacy state.traffic and transient _* keys
   const saved = {};
   for (const k of Object.keys(state)) {
     if (k === 'traffic' || (k.startsWith('_') && k !== '_cityBuildingSeq')) continue;

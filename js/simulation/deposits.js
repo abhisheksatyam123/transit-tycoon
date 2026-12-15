@@ -1,5 +1,5 @@
 /**
- * Geological Deposits & Blank Frontier Nation Map (Track A).
+ * Geological Deposits (Track A).
  * Pure deterministic simulation module — ZERO DOM, ZERO Math.random, ZERO renderer/UI imports.
  */
 
@@ -278,10 +278,7 @@ function scoreDepositCandidate(seedInt, x, y, terrain, height, nearWater, typeId
  * @param {number|string} [seed=1]
  * @returns {object} map
  */
-export function generateDeposits(map, seed = 1, opts = null) {
-  // opts.frontier (Nation frontier map): fewer, smaller clusters; later-era types (eraMin >= 2) get one
-  // small cluster that prefers hills and sits away from the map centre (where the start tile goes).
-  const frontier = !!(opts && opts.frontier);
+export function generateDeposits(map, seed = 1) {
   if (!map || !Array.isArray(map.tiles)) return map;
   const W = map.width | 0;
   const H = map.height | 0;
@@ -327,16 +324,9 @@ export function generateDeposits(map, seed = 1, opts = null) {
     const typeId = dep.id;
     const salt = TYPE_SALTS[typeId];
     const isBio = typeId === 'timber' || typeId === 'fertile';
-    const late = frontier && dep.eraMin >= 2;
-    // frontier: smaller clusters (timber/fertile 2-3, stone-age others 2-3, later era 1-2)
-    const minR = late ? 1 : frontier ? 2 : isBio ? 3 : 2;
-    const maxR = late ? 2 : frontier ? 3 : isBio ? 4 : 3;
-    let clusterCount = isLargeMap && isBio ? baseClusters + 1 : baseClusters;
-    if (frontier) {
-      if (late) clusterCount = Math.max(1, Math.round(baseClusters / 3));
-      else if (typeId === 'timber') clusterCount = Math.max(2, baseClusters - 1);
-      else clusterCount = Math.max(1, baseClusters - 2);
-    }
+    const minR = isBio ? 3 : 2;
+    const maxR = isBio ? 4 : 3;
+    const clusterCount = isLargeMap && isBio ? baseClusters + 1 : baseClusters;
 
     for (let c = 0; c < clusterCount; c++) {
       let bestCand = null;
@@ -356,11 +346,6 @@ export function generateDeposits(map, seed = 1, opts = null) {
         );
 
         if (cand.tile.deposit) s -= 140;
-
-        if (late) {
-          if (cand.height >= 3) s += 25;
-          if (Math.abs(cand.x - (W - 1) / 2) < W / 4 && Math.abs(cand.y - (H - 1) / 2) < H / 4) s -= 40;
-        }
 
         let minCenterDist = Infinity;
         for (let p = 0; p < placedCenters.length; p++) {
