@@ -198,9 +198,9 @@
   box-sizing: border-box;
   max-height: 40vh;
   overflow: hidden;
-  gap: 12px;
+  gap: 10px;
   max-width: calc(100% - 236px);
-  padding: 10px 12px;
+  padding: 8px 10px;
   font-size: 12px;
   line-height: 1.35;
   background: var(--panel);
@@ -215,7 +215,7 @@
 .civ-cmd-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   min-width: 0;
   min-height: 0;
 }
@@ -227,10 +227,10 @@
 }
 
 .civ-cmd-section.civ-cmd-select {
-  flex: 0 1 264px;
-  min-width: 200px;
+  flex: 0 1 176px;
+  min-width: 168px;
   min-height: 0;
-  padding-left: 12px;
+  padding-left: 10px;
   border-left: 1px solid var(--border-strong, #464037);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -241,9 +241,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   flex: 0 0 auto;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--border-hairline, rgba(243, 237, 224, 0.09));
   font-size: 12px;
   font-weight: 600;
@@ -324,6 +325,61 @@
   color: var(--ink-muted, #a69d8f);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Selection header: keep the title on one line and let the quick
+ * hotbar wrap underneath in the narrower selection column. */
+.civ-cmd-select .civ-cmd-header {
+  row-gap: 4px;
+}
+
+.civ-cmd-select .civ-cmd-header > span:first-child {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.civ-cmd-select .civ-quick-btn {
+  padding: 2px 5px;
+}
+
+/* Campaign command bar: same content, one row each for the header
+ * (counter inline), tabs and actions, and all build cards in a
+ * single 5-across row. Scoped to campaign so the sandbox layout
+ * (many more actions/cards) keeps wrapping as before. */
+.civ-rts-cmdbar.is-campaign .civ-cmd-build {
+  flex: 1 1 364px;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-cmd-build .civ-cmd-header {
+  flex-wrap: nowrap;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-unified-counters {
+  flex-wrap: nowrap;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-unified-tabs,
+.civ-rts-cmdbar.is-campaign .civ-unified-actions {
+  flex-wrap: nowrap;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-cmd-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-cmd-btn {
+  padding: 5px 6px;
+  gap: 2px;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-cmd-name {
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.civ-rts-cmdbar.is-campaign .civ-cmd-cost {
+  font-size: 10.5px;
 }
 
 .civ-sel-summary {
@@ -1740,6 +1796,8 @@
 .civ-quick-hotbar {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
 }
 
@@ -2104,7 +2162,8 @@
 .civ-cg-strip {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 2px;
   margin-right: 4px;
 }
 
@@ -2120,7 +2179,7 @@
 .civ-cg-btn {
   border: none !important;
   border-radius: 0 !important;
-  padding: 2px 6px !important;
+  padding: 2px 4px !important;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2134,7 +2193,7 @@
   border: none !important;
   border-left: 1px solid rgba(243, 237, 224, 0.14) !important;
   border-radius: 0 !important;
-  padding: 2px 4px !important;
+  padding: 2px 3px !important;
   opacity: 0.72;
 }
 
@@ -2330,10 +2389,11 @@
 .civ-unified-tab {
   appearance: none;
   -webkit-appearance: none;
-  padding: 5px 10px;
-  font-size: 12px;
+  padding: 4px 8px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
+  white-space: nowrap;
   border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--panel-border);
   background: var(--panel-elev);
@@ -2358,17 +2418,15 @@
   flex-wrap: wrap;
   gap: 4px;
   flex: 0 0 auto;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-hairline, rgba(243, 237, 224, 0.09));
 }
 
 .civ-unified-action-btn {
   appearance: none;
   -webkit-appearance: none;
-  padding: 5px 9px;
-  font-size: 12px;
+  padding: 4px 8px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--panel-border);
   background: var(--panel-elev);

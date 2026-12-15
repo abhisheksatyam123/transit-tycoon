@@ -4078,6 +4078,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     // spline sandbox ('spawn a train / plane / ship') and its counters are hidden; military actions show up once the
     // building that trains them belongs to your era, and era-locked buildings are not listed.
     const inCampaign = !!currentGame?.state?.history10k?.enabled;
+    cmdbar.classList.toggle('is-campaign', inCampaign);
     if (inCampaign) {
       buildTitle.textContent = 'Civilization';
       unitCountEl.textContent = `Villagers ${playerVillagers} · Soldiers ${playerSoldiers}`;
