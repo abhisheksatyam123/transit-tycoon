@@ -106,6 +106,7 @@ export function migrate(state) {
   state.depots ??= [];
   state.company.negativeMonths ??= 0;
   if (state.scenario && state.scenario !== 'random' && !SCENARIO_IDS.includes(state.scenario)) throw new Error('Unsupported save: city scenarios (' + state.scenario + ') were removed from the game');
+  if (state.editor) throw new Error('Unsupported save: scenario editor maps were removed from the game');
   // curveLimit is NO_LIMIT (Infinity) on a straight path (loco/trainRealistic.js); JSON.stringify
   // writes Infinity as null, so restore it here instead of leaving null for numeric readers.
   if (Array.isArray(state.vehicles)) {

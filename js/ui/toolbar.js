@@ -17,7 +17,6 @@ import { isMuted, setMuted, play, unlockAudio, getAudioContext } from '../audio/
 import { AIRPORT_TOOL_TYPE } from './tools/airport.js';
 import { AIRPORT_TYPES } from '../simulation/airportTypes.js';
 import { isTechDrivenAges, isAirportTypeUnlocked, getTransportTechRequirement } from '../simulation/techTree.js';
-import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
 import { featureItemShown } from './featureUi.js';
 import { featureOn } from '../config/features.js';
 
@@ -934,31 +933,19 @@ export function createToolbar(root, app) {
   };
 
   /** Greys out airport tools whose type is not introduced yet (tooltip: available from <year>). */
-  /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. Also applies setting-based visibility. */
-  const applyEditorMode = () => {
+  /** Applies setting-based visibility to tool and window buttons. */
+  const applyToolVisibility = () => {
     const state = app.game && app.game.state;
-    const on = !!(state && state.editor);
     const itemId = (b) => b.dataset.tool || (b.dataset.win ? `win:${b.dataset.win}` : undefined);
-    const allowed = (b) => (!on || !b.dataset.tool || EDITOR_TOOLS.includes(b.dataset.tool)) && toolShownForSettings(state, itemId(b));
+    const allowed = (b) => toolShownForSettings(state, itemId(b));
     for (const g of groups) {
       if (g.id === 'lists') continue; // windows only
       for (const b of g.items) b.style.display = allowed(b) ? '' : 'none';
-      // a column whose tools are all hidden (editor mode, feature flags, settings) hides with its heading
+      // a column whose tools are all hidden (feature flags, settings) hides with its heading
       for (const x of g.sections || []) x.box.style.display = x.items.some(allowed) ? '' : 'none';
-      const hide = on && !g.items.some(allowed);
-      g.btn.style.display = hide ? 'none' : '';
-      if (hide && openGroup === g) closeFlyouts();
     }
     for (const b of toolBtns) b.style.display = allowed(b) ? '' : 'none';
     for (const b of winBtns) b.style.display = allowed(b) ? '' : 'none';
-    if (on) {
-      import('./windows/scenarioEditor.js')
-        .then((m) => m.syncEditorBanner(app.game, app))
-        .catch(() => {});
-    } else if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-      const b = document.getElementById('editor-banner');
-      if (b) b.remove();
-    }
   };
   const applyAirAvailability = () => {
     const year = calendarYearOf(app.game.state);
@@ -1011,7 +998,7 @@ export function createToolbar(root, app) {
     civWondersBtn.setAttribute('aria-pressed', String(wondersOn));
     if (wasCivVisible !== civOn) { fitToolbar(root); scrollHint(root); }
     applyAirAvailability();
-    applyEditorMode();
+    applyToolVisibility();
     for (const b of speedBtns) { const on = Number(b.dataset.speed) === app.speed; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
     const cur = app.tool ? app.tool.id : null;
     if (cur !== lastTool) {

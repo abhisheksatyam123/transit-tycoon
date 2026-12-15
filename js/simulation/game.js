@@ -15,7 +15,6 @@ import { tickSingularityCampaignMonthly } from './singularityCampaign.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
-import { isEditor, playScenario } from './scenarioEditor.js';
 import { buildHQ, estimateHQ } from './cmdHQ.js';
 import { acceptTakeover, createHumanRival } from './aiCompanies.js';
 import { companyById, RIVAL_OWNED } from './owner.js';
@@ -47,7 +46,6 @@ import { buildDock, buildShipDepot, buildBuoy } from './cmdShip.js';
 import { buildRailWaypoint, buildRoadWaypoint } from './cmdWaypoint.js';
 import { buildCanal, buildLock } from './cmdCanal.js';
 import { townAction, setTownRating, getTownRating } from './townAuthority.js';
-import { expandTown, deleteTown, demolishIndustry } from './cmdTownEdit.js';
 import * as vcmd from './cmdVehicle.js';
 import { renameStation, renameVehicle, renameTown, setTownText, setIndustryText, renameCompany, renameDepot, renameEngine, renamePresident, renameWaypoint, setCompanyManagerFace } from './cmdRename.js';
 import { setIndustryProduction } from './loco/industry.js';
@@ -170,27 +168,6 @@ function applyOptions(game, o) {
 }
 
 /**
- * Scenario editor map (see scenarioEditor.js): empty flat land, or generated terrain with no towns or industries.
- * Only reached with opts.editor, so normal games never get `state.editor`.
- */
-function createEditorGame(game, o) {
-  const state = game.state;
-  state.editor = { startYear: state.date.year };
-  if (!o.emptyFlat) {
-    const mg = mapgenOptions(o.mapgen);
-    if (Object.keys(mg).length) state.mapgen = mg;
-    generateTerrain(state.map, game.rng, { waterRatio: o.waterRatio, ...mg, seed: o.seed });
-  } else {
-    // flat land at height 1 (height 0 reads as sea level, so towns and industries would refuse it);
-    // no water at all: an empty flat map is land everywhere (OpenTTD flat-world editor map)
-    for (const t of state.map.tiles) { t.terrain = 'grass'; t.height = 1; }
-  }
-  recomputeAllAcceptance(state);
-  notify(game.ctx, `Scenario editor: build the landscape, towns and industries, then Play. Time is paused and editing is free.`, 'info', undefined, undefined, 'general');
-  return game;
-}
-
-/**
  * T34: keep only the explicit, non-default map generator options (terrain/seaLevel/rivers/smoothness/variety,
  * densities; climate + snowLine for sub-arctic; heightmapRotation for imported heightmaps, default 'none' = no
  * rotation and therefore stripped like every other default; waterBorders, default 'none' = no edge flooding).
@@ -264,7 +241,6 @@ export class Game {
     };
     const game = new Game(state);
     if (o.maxLoan > 0) state.company.maxLoan = Math.max(state.company.loan, Math.floor(o.maxLoan));
-    if (o.editor) return createEditorGame(game, o);
     // T29 opt-in settings must be set before generation (they change what the generator places)
     for (const k of ['extraIndustries', 'farmFields', 'buildingEras', 'spawnPrimaryIndustryOnly', 'townRoadTurns']) if (o.settings && o.settings[k]) setSetting(state, k, true);
     // snowRespread defaults to true: an explicit boolean (incl. false) is honoured, absent keeps the default
@@ -400,15 +376,6 @@ export class Game {
   clearDebt() { return clearDebtCheat(this.ctx.state); }
   acquireCompany(rivalId) { return acquireCompanyCheat(this.ctx, rivalId); }
   goals() { return randomGoalSnapshot(this.ctx); }
-
-  /** Scenario editor: leave editor mode and start the company (see scenarioEditor.js). */
-  playScenario() {
-    const r = playScenario(this.state);
-    if (r.ok) notify(this.ctx, `Scenario started: ${this.state.company.name} was founded in ${r.year}. Build the network and earn money.`, 'good', undefined, undefined, 'general');
-    return r;
-  }
-  /** True while the map is in scenario editor mode. */
-  isEditor() { return isEditor(this.state); }
 
   /** Subscribe to an event; returns unsubscribe fn. */
   on(event, fn) { return this.events.on(event, fn); }
@@ -740,10 +707,6 @@ export class Game {
   setTownRating(townId, companyId, rating, opts) { return setTownRating(this.ctx, townId, companyId, rating, opts); }
   /** OpenTTD CmdTownRating query: get a company's rating in a town. */
   getTownRating(townId, companyId) { return getTownRating(this.state, townId, companyId); }
-  /** Scenario editor (editor-only): OpenLoco town window 'Expand town' (8 growth steps), 'Delete town', industry 'Demolish'. See cmdTownEdit.js. */
-  expandTown(townId) { return expandTown(this, townId); }
-  deleteTown(townId) { return deleteTown(this, townId); }
-  demolishIndustry(industryId) { return demolishIndustry(this, industryId); }
   renameCompany(name, opts) { return renameCompany(this.ctx, name, opts); }
   /** Engine (model) rename, lazy state.engineNames; blank = model's own name. */
   renameEngine(modelId, name, opts) { return renameEngine(this.ctx, modelId, name, opts); }

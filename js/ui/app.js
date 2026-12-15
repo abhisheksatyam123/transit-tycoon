@@ -22,7 +22,6 @@ import { loadGamePrefs } from './gamePrefs.js';
 import { logger } from './logger.js';
 import { unlockAutosaveSlot } from './autosaveGuard.js';
 import { parseState } from '../simulation/save.js';
-import { openConfirm } from './modal.js';
 import { ISSUE_INVALIDATING_COMMANDS } from '../simulation/commandBus.js';
 import { subscribeAppEvents, unsubscribeAppEvents } from './appEvents.js';
 import { syncBuilderDock } from './builderDock.js';
@@ -54,9 +53,9 @@ function watchIssueCommands(game) {
   }
 }
 
-/** Speed a freshly attached game starts at: a scenario-editor map is paused (time does not run while editing). */
-export function startSpeed(game) {
-  return game && game.state && game.state.editor ? 0 : 1;
+/** Speed a freshly attached game starts at. */
+export function startSpeed() {
+  return 1;
 }
 
 export class App {
@@ -76,8 +75,8 @@ export class App {
     this.minimap = o.minimap;
     this.wm = new WindowManager(o.windowsEl);
     this.toasts = new Toasts(o.toastsEl);
-    /** simulation speed multiplier (0 = paused); a restored scenario-editor map starts paused like setGame */
-    this.speed = startSpeed(o.game);
+    /** simulation speed multiplier (0 = paused) */
+    this.speed = startSpeed();
     /** hold-Tab fast forward active (not saved) */
     this.fastForward = false;
     this.prevSpeed = 1;
@@ -182,8 +181,6 @@ export class App {
     this.subscribe();
     showPendingEnginePreview(this); // a preview offer saved mid-offer is shown again
     this.centerOnInterest();
-    // scenario editor maps start paused (time does not run while editing)
-    if (game.state && game.state.editor) this.speed = 0;
     if (this.mp && typeof this.mp.onGameReplaced === 'function') this.mp.onGameReplaced(game);
     for (const fn of Array.from(this._gameChangedListeners)) {
       fn(game, prevGame);
@@ -203,7 +200,7 @@ export class App {
     const game = await runWithLoading(buildingLabel(opts && opts.scenario), () => this.GameClass.create(opts));
     if (companyColour) game.setCompanyColour(companyColour);
     this.setGame(game);
-    if (loadGamePrefs().pauseOnNewGame && !game.state.editor) this.setSpeed(0); // OpenTTD pause_on_newgame (browser pref)
+    if (loadGamePrefs().pauseOnNewGame) this.setSpeed(0); // OpenTTD pause_on_newgame (browser pref)
     this.toast(`New game started (seed ${game.state.seed})`, 'good');
     if (game.state.history10k && game.state.history10k.enabled) this.open('history10k'); // Singularity campaign guide
   }
@@ -234,32 +231,9 @@ export class App {
   async loadFromString(data) {
     try {
       const game = await this.GameClass.deserializeAsync(data);
-      const fromEditor = !!game.state.editor;
       this.setGame(game);
       unlockAutosaveSlot(); // a successful load proves the session healthy again
-      if (fromEditor) {
-        if (typeof document !== 'undefined' && document.body && typeof openConfirm === 'function') {
-          openConfirm({
-            question: 'This save is a Scenario Editor map. Play Scenario as a fresh company, or Cancel to Continue Editing?',
-            yesText: 'Play Scenario',
-            onYes: () => {
-              const r = game.playScenario();
-              if (r && r.ok) {
-                this.setGame(game);
-                this.setSpeed(1);
-                this.toast('Scenario loaded: play mode, fresh company', 'good');
-              }
-            },
-          });
-        } else {
-          game.playScenario();
-          this.setGame(game);
-          this.setSpeed(1);
-          this.toast('Scenario loaded: play mode, fresh company', 'good');
-        }
-      } else {
-        this.toast('Game loaded', 'good');
-      }
+      this.toast('Game loaded', 'good');
       return true;
     } catch (err) {
       if (!logger.warn('app', 'Load failed', err)) console.warn('Load failed', err);
@@ -316,7 +290,6 @@ export class App {
    * @param {{fromNetwork?:boolean}} [opts]
    */
   setSpeed(s, opts = {}) {
-    if (this.game && this.game.state && this.game.state.editor) s = 0; // scenario editor: time stays paused
     if (!opts.fromNetwork && this.mp && typeof this.mp.isActiveGame === 'function' && this.mp.isActiveGame()) {
       this.mp.requestSpeed(s);
       return;
@@ -368,7 +341,7 @@ export class App {
       const spatial = typeof o.x === 'number' && typeof o.y === 'number' ? { x: o.x, y: o.y, minGain: 0.35 } : undefined;
       play(/** @type {any} */ (o.sound), spatial);
     }
-    if (!o.quiet && res.cost && typeof o.x === 'number' && !(this.game.state && this.game.state.editor)) {
+    if (!o.quiet && res.cost && typeof o.x === 'number') {
       this.renderer.addFloatingText(o.x, o.y, signedMoney(-res.cost), '#fca5a5');
     }
     this.minimap.lastBase = -Infinity;
