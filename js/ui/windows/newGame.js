@@ -7,7 +7,7 @@ import { date, money } from '../format.js';
 import { OBJECTIVE_TYPES } from '../../simulation/objective.js';
 import { mapgenOptions, MAPGEN_DEFAULTS } from '../../simulation/game.js';
 import { greyscaleFromPixels, heightsForMap, HEIGHTMAP_LEVELS, HEIGHTMAP_ROTATIONS } from '../../simulation/heightmap.js';
-import { loadNewGameSettings, newGameMapgenSelection, saveNewGameMapgen, saveNewGameSetting, loadPlayStyle, savePlayStyle, playStyleSettings } from '../newGamePrefs.js';
+import { loadNewGameSettings, newGameMapgenSelection, saveNewGameMapgen, saveNewGameSetting, loadPlayStyle, savePlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from '../newGamePrefs.js';
 import { DEFAULT_SETTINGS } from '../../simulation/settings.js';
 import { COMPANY_COLOURS, DEFAULT_PLAYER_COLOUR } from '../../simulation/companyColour.js';
 import { logger } from '../logger.js';
@@ -74,6 +74,7 @@ export function openNewGame(app) {
       const size = /** @type {HTMLSelectElement} */ (el('select.input', null,
         el('option', { value: '64', text: '64 × 64 (small)' }),
         el('option', { value: '96', text: '96 × 96 (medium)', selected: true }),
+        el('option', { value: '112', text: '112 × 112 (campaign)' }),
         el('option', { value: '128', text: '128 × 128 (large)' }),
         el('option', { value: '160', text: '160 × 160 (huge)' }),
         el('option', { value: '192', text: '192 × 192 (huge)' })));
@@ -91,7 +92,7 @@ export function openNewGame(app) {
       const scenario = /** @type {HTMLSelectElement} */ (el('select.input', null,
         el('option', { value: 'random', text: 'Random world' })));
       const desc = el('div.scenario-desc.ng-scenario-desc', { text: '' });
-      const SIZE_IDS = ['64', '96', '128', '160', '192'];
+      const SIZE_IDS = ['64', '96', '112', '128', '160', '192'];
       const SWAP_ROTATIONS = new Set(['rot90', 'rot270', 'transpose', 'antiTranspose']);
       let stressSizeOpt = null;
       const syncHeightmapRotation = () => {
@@ -223,7 +224,10 @@ export function openNewGame(app) {
         syncHeightmapRotation();
       };
       scenario.addEventListener('change', showScenario);
-      loadScenarios().then((list) => {
+      loadScenarios().then((all) => {
+        // One game: only the Singularity campaign is offered (other scenarios/play styles are not separate modes)
+        const only = all.filter((c) => c.id === SINGULARITY_SCENARIO_ID);
+        const list = only.length ? only : all;
         catalogue = list;
         scenario.textContent = '';
         /** @type {Record<string, HTMLElement>} */
@@ -568,17 +572,11 @@ export function openNewGame(app) {
       };
 
       body.append(
-        field('Scenario', scenario),
         desc,
-        styleField,
-        techDrivenAgesField,
-        manualTownEvoField,
         field('Seed', el('span.inline', null, seed, dice)),
         field('Map size', size),
         field('Map height', heightSel),
         hmField,
-        townsField,
-        field('Start year', year),
         adv);
       const start = el('button.btn.primary', { type: 'button', text: 'Start new game' });
       start.addEventListener('click', () => launchGame());

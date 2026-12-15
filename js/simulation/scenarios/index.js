@@ -1,7 +1,7 @@
 /**
  * Scenario registry: list of selectable worlds (authored narrative presets + stress tests).
  */
-import { CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS, WORKFORCE_MODE_SETTINGS, SINGULARITY_MODE_SETTINGS } from '../settings.js';
+import { CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS, WORKFORCE_MODE_SETTINGS, SINGULARITY_MODE_SETTINGS, CIV_RTS_MODE_SETTINGS } from '../settings.js';
 
 /** Stress-test preset: a big map filled with running vehicles (built by stress.js at game start). */
 function stress(id, size, vehicles, extraDesc) {
@@ -95,6 +95,8 @@ export const SCENARIOS = [
         realisticConstruction: true,
         materialConstruction: true,
         customs: true,
+        // One game: the Civ-RTS layer (villagers, buildings, armies, rival civilization) runs inside the campaign
+        ...CIV_RTS_MODE_SETTINGS,
       },
     },
   },

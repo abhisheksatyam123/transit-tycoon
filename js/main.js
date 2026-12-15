@@ -113,7 +113,8 @@ async function initialGame() {
   // Default play style 'singularity': the 10,000-year campaign. Under automation (navigator.webdriver) existing
   // e2e scripts keep the random-world boot unless the URL opts in with ?singularity=1.
   const q = new URLSearchParams(location.search);
-  if (playStyle === 'singularity' && (!navigator.webdriver || q.get('singularity') === '1')) {
+  // One game: a fresh boot always starts the Singularity campaign, whatever play style an older version remembered.
+  if (!navigator.webdriver || q.get('singularity') === '1') {
     const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 }));
     return { game, restored: false, bootLoadError, campaign: true };
   }

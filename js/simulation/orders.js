@@ -37,6 +37,7 @@ import { MODEL_BY_ID } from '../config/vehicles.js';
 import { updatePlatFit, loadingTicksFor } from './platformLength.js';
 import { gradualLoadingOn, loadAmountFor, gradualWaitTicks, plainParts } from './gradualLoad.js';
 import { recordSettlementDelivery } from './campaignIndustries.js';
+import { creditCampaignCivStockpile } from './campaignCiv.js';
 import { boardCitizensOntoVehicle, disembarkCitizensFromVehicle } from './civTransitBridge.js';
 
 /** OpenTTD feeder_payment_share (economy setting default 75%): share of a transfer leg's net income credited to the feeder. */
@@ -642,7 +643,10 @@ function deliverLoad(ctx, v, st) {
   if (getSetting(state, 'townGrowthModel') === 'ottd') st.lastUnload = state.tick; // OTTD time_since_unload (tt: no write)
   if (st.ownerId != null) st.delivered = 1; // rival stations only (player stations never use it); OL StationFlags::flag_8 (VehicleHead.cpp:3134): lifts the rival rating override
   const acceptingInd = creditDelivery(state, st, v.cargoId, load.amount);
-  if (!acceptingInd) recordSettlementDelivery(state, v.cargoId, load.amount); // Singularity campaign: feeds the people
+  if (!acceptingInd) { // Singularity campaign: feeds the people and fills the civilization's stockpile
+    recordSettlementDelivery(state, v.cargoId, load.amount);
+    creditCampaignCivStockpile(state, v.cargoId, load.amount);
+  }
   noteFirstDelivery(ctx, state, st, v.cargoId, acceptingInd);
   noteContractDelivery(ctx, v.cargoId, load.amount, st, v.ownerId);
   const amount = load.amount;

@@ -104,6 +104,7 @@ import { initNationLogistics, tickNationLogisticsDaily, getLogisticsSummary } fr
 import { initNationChronicle, evaluateNationChronicle } from './nationChronicle.js';
 import { isCivRtsMode, tickCivRts } from './civTick.js';
 import { bootstrapCivRtsWorld } from './civBootstrap.js';
+import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock } from './campaignCiv.js';
 import { createMassBattleScenario } from './civWarScenario.js';
 import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
 import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
@@ -327,7 +328,9 @@ export class Game {
     }
     if (o.civRtsMode) setSetting(state, 'civRtsMode', true);
     if (state.settings?.civRtsMode) {
-      bootstrapCivRtsWorld(state, o.civRtsOpts || {});
+      // Singularity campaign: the civilization is founded on the first settlement (no 8000 BCE chariot/bus/train)
+      bootstrapCivRtsWorld(state, o.wilderness10k ? campaignCivBootstrapOpts(state, o.civRtsOpts || {}) : (o.civRtsOpts || {}));
+      syncCampaignCivEra(state);
       initCivDiplomacy(state);
       rebuildCivTerritory(state);
     }
@@ -468,6 +471,8 @@ export class Game {
         if (this.state.date.month !== prevMonth) {
           tickAgricultureAndPopulation(this.state);
           const camp = tickSingularityCampaignMonthly(this.state);
+          const civEra = syncCampaignCivEra(this.state);
+          if (civEra) notify(this.ctx, 'Your civilization enters the ' + civEra + '.', 'good', undefined, undefined, 'general');
           for (const ev of (camp && camp.events) || []) {
             if (ev.type === 'aiStage') {
               notify(this.ctx, 'AI milestone: ' + ev.stage.name + '. ' + ev.stage.desc, 'good', undefined, undefined, 'general');
@@ -1290,6 +1295,8 @@ export class Game {
     return startCivResearch(this.state, factionId, techId);
   }
   civAdvanceEra(factionId = 1, opts) {
+    const blocked = campaignCivEraBlock(this.state, factionId);
+    if (blocked) return blocked;
     const res = advanceCivEra(this.state, factionId, opts);
     if (res && res.ok) this.state.civTerritoryDirty = true;
     return res;

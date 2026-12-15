@@ -6,10 +6,8 @@
 import { el } from './dom.js';
 import { nextFocusIndex } from './modal.js';
 import { loadSlotData } from './storage.js';
-import { SCENARIOS } from '../simulation/scenarios/index.js';
 import { confirmDiscardGame } from './discardGuard.js';
 import { titleHeroSvg, svgBox } from './illustrations.js';
-import { savePlayStyle, playStyleSettings } from './newGamePrefs.js';
 
 const TITLE_VERSION = '0.1.0';
 
@@ -79,82 +77,8 @@ export function openTitleMenu(app, opts = {}) {
     }), ' primary'));
   }
   rows.push(btn('New game', 'Start in 8000 BCE jungle: farm, grow your people, research, industrialize and build an AI Singularity', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
-  const civRtsBtn = btn(
-    '⚔️ Unified Civilization + Transit (Civ-RTS)',
-    'Roads, Trains, Ships, Planes, Chariots & 10,000-Year RTS — build one seamless empire from Stone Age to Singularity',
-    replacing(async () => {
-      const seed = Math.floor(Math.random() * 1e6) || 1;
-      savePlayStyle('unified');
-      await app.newGame({
-        seed,
-        width: 96,
-        height: 96,
-        settings: playStyleSettings('unified'),
-      });
-    }),
-    ' tm-btn-civ-rts',
-  );
-  rows.push(civRtsBtn);
+  // One game: Singularity. No separate Civ-RTS / Republic / Nation / scenario / stress-test entries.
   rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
-  const realisticBtn = btn(
-    'Realistic Republic',
-    'Command as Chief Planner: survive brutal winters, balance East/West customs, and build every brick by hand',
-    replacing(async () => {
-      const seed = Math.floor(Math.random() * 1e6) || 1;
-      savePlayStyle('realistic_republic');
-      await app.newGame({
-        seed,
-        width: 96,
-        height: 96,
-        settings: playStyleSettings('realistic_republic'),
-      });
-      app.open('goals');
-    }),
-    ' tm-btn-republic',
-  );
-  rows.push(realisticBtn);
-  const nationBtn = btn(
-    'New Nation (Stone Age)',
-    'Carve a civilization out of an empty wilderness — from timber camps to an autonomous modern metropolis',
-    replacing(async () => {
-      const seed = Math.floor(Math.random() * 1e6) || 1;
-      await app.newGame({ nationMode: true, frontier: true, seed, width: 96, height: 96 });
-      app.open('nationHub');
-    }),
-    ' tm-btn-nation',
-  );
-  rows.push(nationBtn);
-  rows.push(btn('Scenario editor', 'Sculpt custom landscapes, towns, and industries to author your own transport challenge', replacing(() => app.open('scenarioSetup'))));
-  const storyScenarios = SCENARIOS.filter((c) => c && c.id !== 'random' && !c.stress);
-  if (storyScenarios.length) {
-    const storyRow = el('div.tm-story-scenarios', null, el('span.tm-btn-hint', { text: 'Story Scenarios:' }));
-    for (const sc of storyScenarios) {
-      storyRow.appendChild(el('button.btn.sm', {
-        type: 'button',
-        title: sc.tagline ? `${sc.tagline} — ${sc.description}` : sc.description,
-        'data-scenario': sc.id,
-        text: sc.name,
-        onclick: replacing(async () => {
-          const d = sc.defaults || {};
-          await app.newGame({ ...d, scenario: sc.id });
-          if (d.nationMode) {
-            if (typeof app.game?.startNationMode === 'function' && !app.game?.state?.nation?.enabled) {
-              app.game.startNationMode({ frontier: d.frontier ?? true, seed: d.seed ?? 1 });
-            }
-            app.open('nationHub');
-          } else if (d.settings?.republicMode) {
-            app.open('goals');
-          }
-        }),
-      }));
-    }
-    rows.push(storyRow);
-  }
-  const stressRow = el('div.tm-stress', null, el('span.tm-btn-hint', { text: 'Stress test:' }));
-  for (const sc of SCENARIOS.filter((c) => c.stress)) {
-    stressRow.appendChild(el('button.btn.sm', { type: 'button', title: sc.description, 'data-scenario': sc.id, text: sc.stress.label || (sc.stress.size + ' / ' + sc.stress.vehicles), onclick: replacing(() => app.newGame({ scenario: sc.id })) }));
-  }
-  rows.push(stressRow);
   rows.push(btn('Load game', 'Load a saved game', then(() => app.open('load'))));
   rows.push(btn('Hall of fame', 'Top 10 finished games (this browser)', then(() => app.open('hallOfFame'))));
   rows.push(btn('Settings', 'Game options and interface', then(() => app.open('settings'))));

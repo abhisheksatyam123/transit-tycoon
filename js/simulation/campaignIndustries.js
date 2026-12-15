@@ -37,7 +37,7 @@ export const SETTLEMENT_ACCEPTS = Object.freeze(['WOOD', 'STON', 'GRAI', 'LVST',
 /** Tiles around a settlement centre that act as its marketplace (accept SETTLEMENT_ACCEPTS). */
 export const SETTLEMENT_RADIUS = 2;
 /** Food value of one unit delivered to a settlement. */
-const FOOD_VALUE = Object.freeze({ GRAI: 1, LVST: 1, FOOD: 2 });
+export const FOOD_VALUE = Object.freeze({ GRAI: 1, LVST: 1, FOOD: 2 });
 
 export function campaignActive(state) {
   return !!(state && state.history10k && state.history10k.enabled);

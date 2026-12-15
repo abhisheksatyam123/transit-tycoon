@@ -692,7 +692,7 @@ export function createToolbar(root, app) {
   });
   civRtsBtn.classList.add('tb-civ-rts-btn');
   civRtsBtn.dataset.action = 'civRts';
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(civRtsBtn, routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, /* one game: no separate 'start Civ RTS' toggle; the campaign always runs it */ winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
   // ---- Native Unified Civ-RTS & Spline Transit Toolbar Group (shown when civRtsMode is active) ----
   const runUnified = (actionId, fallbackFn) => {
