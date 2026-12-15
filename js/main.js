@@ -3,6 +3,7 @@ import { createCityHud } from './ui/cityHud.js';
 import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
 import { createSplineBuildTool } from './ui/tools/splineBuildTool.js';
 import { createCivRtsHud } from './ui/windows/civRtsHud.js';
+import { createCampaignTopBar } from './ui/windows/campaignTopBar.js';
 import { createToolActionBar } from './ui/toolActionBar.js';
 import { createLensDock } from './ui/lensDock.js';
 import { isSimCacheDue } from './ui/simCacheDue.js';
@@ -284,6 +285,8 @@ async function main() {
     onToolbarRefresh: () => app.ui?.refreshToolbar?.(),
   });
   app.civRtsHud = civRtsHud;
+  const campaignTopBar = createCampaignTopBar(app, $('viewport'));
+  app.campaignTopBar = campaignTopBar;
   app.startCivRtsMode = () => {
     const g = app.game;
     if (!g) return null;
@@ -372,6 +375,7 @@ async function main() {
     rtsController.setGame(nextGame);
     splineBuildTool.setGame(nextGame);
     civRtsHud.setGame(nextGame);
+    campaignTopBar.update();
     toolbar.refresh();
     if (nextGame?.state?.settings?.civRtsMode) {
       centerOnCivCapital(nextGame);
@@ -454,6 +458,7 @@ async function main() {
         cityHud.update();
         mpHud.update();
         civRtsHud.update();
+        campaignTopBar.update();
         app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({
@@ -527,6 +532,7 @@ async function main() {
     app.simWorkerPool?.destroy?.();
     renderer.destroy?.();
     civRtsHud?.destroy?.();
+    campaignTopBar?.destroy?.();
     app.destroy();
   };
   app.dispose = dispose;
