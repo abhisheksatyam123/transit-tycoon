@@ -46,27 +46,5 @@
       }
     }
   },
-  "units": {
-    "villager": {
-      "src": "assets/painted/stone/villager.svg",
-      "anchorX": 0.5,
-      "anchorY": 0.94,
-      "scale": 0.28,
-      "frames": 1,
-      "flipForFacing": true,
-      "sheets": {
-        "walk": {
-          "src": "assets/painted/stone/villager_walk.png",
-          "cellW": 96,
-          "cellH": 96,
-          "pivotX": 48,
-          "pivotY": 81,
-          "directions": 8,
-          "frames": 8,
-          "fps": 16,
-          "strideTiles": 1.1
-        }
-      }
-    }
-  }
+  "units": {}
 }
