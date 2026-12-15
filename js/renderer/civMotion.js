@@ -24,6 +24,14 @@ const STOP_TAU_MS = 40;
 const FACE_HYST_TILES = 0.05;
 /** Sim ticks of stillness before an idle unit re-faces from its tile-space dir (ignores brief pauses). */
 const IDLE_FACE_TICKS = 12;
+/** Time constant of the smoothed screen-motion vector used for 8-way direction (ms). */
+const SCREEN_DIR_TAU_MS = 60;
+/** A neighbouring 8-way direction must persist this long before switching (ms). */
+const DIR8_HYST_MS = 100;
+/** Sector half-width around a direction centre (degrees); boundaries sit at 22.5 deg. */
+const DIR8_BOUNDARY_DEG = 22.5;
+/** Turning more than this past the sector boundary switches immediately (deg). */
+const DIR8_FAST_PAST_BOUNDARY_DEG = 30;
 
 let boundState = null;
 /**
@@ -47,6 +55,31 @@ function facingFromDir(dir) {
   const a = dir * (Math.PI / 4);
   const sx = Math.cos(a) - Math.sin(a);
   return sx < -0.01 ? -1 : 1;
+}
+
+/**
+ * Clockwise screen angle from UP (N) in [0, 360) for a smoothed screen-motion vector
+ * (screen x grows right, screen y grows down).
+ */
+function screenAngleFromVec(vx, vy) {
+  let deg = (Math.atan2(vx, -vy) * 180) / Math.PI;
+  if (deg < 0) deg += 360;
+  return deg;
+}
+
+/** Convert a screen-space motion vector to an 8-way direction index (0 N, 1 NE, ... 7 NW). */
+function dir8FromScreenVec(vx, vy, fallback) {
+  if (!(Math.hypot(vx, vy) > 1e-9)) return fallback;
+  return Math.round(screenAngleFromVec(vx, vy) / 45) % 8;
+}
+
+/** Initial screen-space 8-way direction from the sim's tile-space dir index (iso projection). */
+function dir8FromTileDir(dir) {
+  if (!Number.isFinite(dir)) return 0;
+  const a = dir * (Math.PI / 4);
+  const sx = Math.cos(a) - Math.sin(a); // screen x ~ dx - dy
+  const sy = (Math.cos(a) + Math.sin(a)) / 2; // screen y ~ (dx + dy) / 2
+  return dir8FromScreenVec(sx, sy, 0);
 }
 
 /**
@@ -80,7 +113,12 @@ export function civMotionFrame(state, now = performance.now()) {
     if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
     let d = disp.get(u.id);
     if (!d) {
-      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0, face: facingFromDir(u.dir), fx: 0, idle: 0, dist: 0, seen: frameSerial, step: 0, pa: u.action };
+      const initDir8 = dir8FromTileDir(u.dir);
+      d = {
+        px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0,
+        face: facingFromDir(u.dir), fx: 0, idle: 0, dist: 0, seen: frameSerial, step: 0, pa: u.action,
+        svx: 0, svy: 0, dir8: initDir8, candDir: initDir8, candAt: now,
+      };
       disp.set(u.id, d);
       continue;
     }
@@ -92,6 +130,7 @@ export function civMotionFrame(state, now = performance.now()) {
       let ux = u.x, uy = u.y;
       if (Math.hypot(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
         d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0; d.sp = 0; d.cruise = 0; d.fx = 0; d.idle = 0;
+        d.svx = 0; d.svy = 0; d.candDir = d.dir8; d.candAt = now;
         continue;
       }
       const jump = Math.hypot(ux - d.tx, uy - d.ty);
@@ -120,7 +159,12 @@ export function civMotionFrame(state, now = performance.now()) {
     // advance the drawn position toward the latest sim position
     const lx = d.tx - d.px, ly = d.ty - d.py;
     const lag = Math.hypot(lx, ly);
-    if (lag < 1e-6) { d.px = d.tx; d.py = d.ty; continue; }
+    const svDecay = Math.exp(-dt / SCREEN_DIR_TAU_MS);
+    if (lag < 1e-6) {
+      d.px = d.tx; d.py = d.ty;
+      d.svx *= svDecay; d.svy *= svDecay;
+      continue;
+    }
     let adv = d.sp * dt;
     const catchingUp = d.step > 0 && lag > d.step * 2.5;
     if (catchingUp) adv = Math.max(adv, lag - d.step * 1.5); // fell behind: catch up
@@ -138,6 +182,11 @@ export function civMotionFrame(state, now = performance.now()) {
     const sx = lx * k, sy = ly * k;
     d.px += sx; d.py += sy;
     if (walking) d.dist += Math.hypot(sx, sy);
+    // Smoothed on-screen movement vector (iso screen x ~ dx - dy, screen y ~ (dx + dy) / 2).
+    const dsx = sx - sy;
+    const dsy = (sx + sy) / 2;
+    d.svx = d.svx * svDecay + dsx;
+    d.svy = d.svy * svDecay + dsy;
     // Facing from sustained drawn screen-x motion (screen x grows with x - y in the isometric projection).
     // Ignore residual stop/ease-out drift; require hysteresis before switching sides.
     if (walking && targetV > 0) {
@@ -145,6 +194,30 @@ export function civMotionFrame(state, now = performance.now()) {
       d.fx = clamp(d.fx + (sx - sy), -FACE_HYST_TILES, FACE_HYST_TILES);
       if (d.fx <= -FACE_HYST_TILES && d.face !== -1) { d.face = -1; d.fx = 0; }
       else if (d.fx >= FACE_HYST_TILES && d.face !== 1) { d.face = 1; d.fx = 0; }
+
+      // 8-way screen direction from the smoothed vector, with hysteresis:
+      // neighbouring sectors need ~100ms of persistence; large turns (>30 deg past the
+      // 22.5 deg boundary, i.e. >52.5 deg from the current centre) switch immediately.
+      if (Math.hypot(d.svx, d.svy) > 1e-9) {
+        const ang = screenAngleFromVec(d.svx, d.svy);
+        const newDir = Math.round(ang / 45) % 8;
+        if (newDir === d.dir8) {
+          d.candDir = newDir;
+        } else {
+          let diff = Math.abs(ang - d.dir8 * 45);
+          if (diff > 180) diff = 360 - diff;
+          const pastBoundary = diff > DIR8_BOUNDARY_DEG ? diff - DIR8_BOUNDARY_DEG : 0;
+          if (pastBoundary > DIR8_FAST_PAST_BOUNDARY_DEG) {
+            d.dir8 = newDir; d.candDir = newDir; d.candAt = now;
+          } else if (d.candDir === newDir) {
+            if (now - d.candAt >= DIR8_HYST_MS) {
+              d.dir8 = newDir; d.candDir = newDir; d.candAt = now;
+            }
+          } else {
+            d.candDir = newDir; d.candAt = now;
+          }
+        }
+      }
     }
   }
   if (newTick) {
@@ -171,6 +244,9 @@ export function civDisplayUnit(u, now = performance.now()) {
   const p = { x: d.px, y: d.py };
   const view = Object.create(u);
   view.screenFacing = d.face;
+  view.screenDir8 = d.dir8;
+  view.walkDist = d.dist;
+  view.sheetTimeSec = (Number.isFinite(now) ? now : performance.now()) / 1000;
   if (WALK_ACTIONS.has(u.action)) view.animTick = d.dist / STRIDE_TILES_PER_TICK;
   return { x: p.x, y: p.y, unit: view };
 }
