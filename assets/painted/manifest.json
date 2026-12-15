@@ -4,7 +4,7 @@
       "src": "assets/painted/stone/civic_center.svg",
       "anchorX": 0.5,
       "anchorY": 0.766,
-      "scale": 0.42,
+      "scale": 0.394,
       "eras": {
         "0": "assets/painted/stone/civic_center.svg"
       }
@@ -12,17 +12,17 @@
     "mud_hut": {
       "src": "assets/painted/stone/mud_hut.svg",
       "anchorX": 0.5,
-      "anchorY": 0.773,
-      "scale": 0.26,
+      "anchorY": 0.789,
+      "scale": 0.232,
       "eras": {
         "0": "assets/painted/stone/mud_hut.svg"
       }
     },
     "granary": {
       "src": "assets/painted/stone/granary.svg",
-      "anchorX": 0.461,
-      "anchorY": 0.797,
-      "scale": 0.26,
+      "anchorX": 0.5,
+      "anchorY": 0.766,
+      "scale": 0.27,
       "eras": {
         "0": "assets/painted/stone/granary.svg"
       }
@@ -30,8 +30,8 @@
     "lumber_camp": {
       "src": "assets/painted/stone/lumber_camp.svg",
       "anchorX": 0.5,
-      "anchorY": 0.781,
-      "scale": 0.27,
+      "anchorY": 0.742,
+      "scale": 0.276,
       "eras": {
         "0": "assets/painted/stone/lumber_camp.svg"
       }
@@ -39,8 +39,8 @@
     "barracks": {
       "src": "assets/painted/stone/barracks.svg",
       "anchorX": 0.5,
-      "anchorY": 0.789,
-      "scale": 0.28,
+      "anchorY": 0.727,
+      "scale": 0.283,
       "eras": {
         "0": "assets/painted/stone/barracks.svg"
       }
