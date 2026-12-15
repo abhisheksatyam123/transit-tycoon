@@ -122,17 +122,6 @@ export function collectCommandPaletteItems(app) {
     });
   }
 
-  if (app?.game?.isEditor?.()) {
-    items.push({
-      id: 'window:scenarioEditor',
-      category: 'Window',
-      title: 'Scenario Editor',
-      subtitle: 'Open the Scenario Editor window (Terrain, Cities & Industry, Publish)',
-      keywords: ['window', 'scenario', 'editor', 'terrain', 'towns', 'industries', 'publish', 'map'],
-      run: () => openAppWindow(app, 'scenarioEditor'),
-    });
-  }
-
   // 1b. Core Build Tools & Workflows
   items.push(
     {

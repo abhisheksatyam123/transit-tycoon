@@ -52,7 +52,6 @@ export function runWithLoading(text, fn) {
  * @returns {string}
  */
 export function buildingLabel(id) {
-  if (id && String(id).startsWith('stress_')) return 'Building stress world…';
   return id && id !== 'random' ? `Building ${scenarioTitle(id)}…` : 'Generating world…';
 }
 

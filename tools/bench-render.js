@@ -31,13 +31,12 @@ const SCENES = [
   { id: 'classic-z0.5', kind: 'classic', zoom: 0.5, speed: 0 },
   { id: 'classic-z1', kind: 'classic', zoom: 1, speed: 0 },
   { id: 'classic-z2', kind: 'classic', zoom: 2, speed: 0 },
-  { id: 'stress_m-z1', kind: 'stress', scenario: 'stress_m', zoom: 1, speed: 1 },
+  { id: 'campaign-z1', kind: 'campaign', zoom: 1, speed: 1 },
 ];
-if (big) SCENES.push({ id: 'stress_l-z1', kind: 'stress', scenario: 'stress_l', zoom: 1, speed: 1 });
 // pan scenes: camera moves `pan` tiles per frame along a serpentine over the whole map (rows `rowGap` tiles apart)
 if (big || opt('pan', false)) {
-  SCENES.push({ id: 'pan-stress_l', kind: 'stress', scenario: 'stress_l', zoom: 1, speed: 0, pan: 2, rowGap: 80, frames: 300 });
-  SCENES.push({ id: 'tour-stress_l', kind: 'stress', scenario: 'stress_l', zoom: 1, speed: 0, pan: 2, rowGap: 80, frames: 1700 });
+  SCENES.push({ id: 'pan-classic', kind: 'classic', zoom: 1, speed: 0, pan: 2, rowGap: 80, frames: 300 });
+  SCENES.push({ id: 'tour-classic', kind: 'classic', zoom: 1, speed: 0, pan: 2, rowGap: 80, frames: 1700 });
 }
 const only = opt('scene', null);
 const scenes = typeof only === 'string' ? SCENES.filter((s) => only.split(',').includes(s.id)) : SCENES;
@@ -77,7 +76,7 @@ try {
     const info = await page.evaluate(async (sc) => {
       const app = window.__app, R = window.__renderer;
       const Game = window.__game.constructor;
-      const g = sc.kind === 'stress' ? Game.create({ scenario: sc.scenario, seed: 1 }) : Game.create({ seed: 3, width: 256, height: 256 });
+      const g = sc.kind === 'campaign' ? Game.create({ scenario: 'human_history_10k', seed: 1 }) : Game.create({ seed: 3, width: 256, height: 256 });
       app.setGame(g);
       app.setSpeed(sc.speed);
       const town = g.state.towns.slice().sort((a, b) => b.population - a.population)[0];

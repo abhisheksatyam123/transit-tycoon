@@ -32,8 +32,6 @@ const LOADERS = {
   news: () => import('./news.js').then((m) => m.openNews),
   issues: () => import('./issues.js').then((m) => m.openIssues),
   newGame: () => import('./newGame.js').then((m) => m.openNewGame),
-  scenarioSetup: () => import('./scenarioEditor.js').then((m) => m.openScenarioSetup),
-  scenarioEditor: () => import('./scenarioEditor.js').then((m) => m.openScenarioEditor),
   help: () => import('./help.js').then((m) => m.openHelp),
   gettingStarted: () => import('./gettingStarted.js').then((m) => m.openGettingStarted),
   save: () => import('./saveLoad.js').then((m) => m.openSave),

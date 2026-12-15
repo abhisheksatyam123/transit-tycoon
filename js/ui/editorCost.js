@@ -1,6 +1,6 @@
 /**
- * Cost text for tool hints and previews. In the scenario editor every build is free: show "free"
- * instead of a price, so no hint or preview suggests money is spent (see simulation/scenarioEditor.js).
+ * Cost text for tool hints and previews. On a legacy editor map every build is free: show "free"
+ * instead of a price, so no hint or preview suggests money is spent.
  */
 import { money } from './format.js';
 

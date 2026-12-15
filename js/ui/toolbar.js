@@ -17,7 +17,6 @@ import { isMuted, setMuted, play, unlockAudio, getAudioContext } from '../audio/
 import { AIRPORT_TOOL_TYPE } from './tools/airport.js';
 import { AIRPORT_TYPES } from '../simulation/airportTypes.js';
 import { isTechDrivenAges, isAirportTypeUnlocked, getTransportTechRequirement } from '../simulation/techTree.js';
-import { EDITOR_TOOLS } from '../simulation/scenarioEditor.js';
 import { featureItemShown } from './featureUi.js';
 import { featureOn } from '../config/features.js';
 
@@ -676,21 +675,7 @@ export function createToolbar(root, app) {
   });
   routeWizardBtn.classList.add('tb-route-btn');
   routeWizardBtn.dataset.action = 'routeWizard';
-  const civRtsBtn = tbButton('goals', '⚔️ Civ RTS', 'Start Civilization + RTS Mode (Stone Age to AI Singularity)', () => {
-    play('click');
-    if (typeof app.startCivRtsMode === 'function') {
-      app.startCivRtsMode();
-    } else if (typeof app.game?.startCivRtsMode === 'function') {
-      app.game.startCivRtsMode();
-      const cc = app.game?.state?.civBuildings?.find((b) => b && b.factionId === 1 && b.typeId === 'civic_center');
-      if (cc && typeof app.centerOn === 'function') app.centerOn(cc.x + 1, cc.y + 1);
-      app.civRtsHud?.update?.();
-    }
-    refresh();
-  });
-  civRtsBtn.classList.add('tb-civ-rts-btn');
-  civRtsBtn.dataset.action = 'civRts';
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, /* one game: no separate 'start Civ RTS' toggle; the campaign always runs it */ winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
   // ---- Native Unified Civ-RTS & Spline Transit Toolbar Group (shown when civRtsMode is active) ----
   const runUnified = (actionId, fallbackFn) => {
@@ -891,8 +876,8 @@ export function createToolbar(root, app) {
   planDrawer(civDrawerGrid, civUnifiedBtns);
   winDrawer.items.push(...civUnifiedBtns);
     const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
-  planDrawer(winToolsGrid, [civRtsBtn, routeWizardBtn, ...winBtns]);
-  winDrawer.items.push(civRtsBtn, routeWizardBtn, ...winBtns);
+  planDrawer(winToolsGrid, [routeWizardBtn, ...winBtns]);
+  winDrawer.items.push(routeWizardBtn, ...winBtns);
   for (const gid of ['lists', 'stats', 'shots']) {
     const g = groupById(gid);
     if (!g || !g.items.length) continue;
@@ -934,31 +919,19 @@ export function createToolbar(root, app) {
   };
 
   /** Greys out airport tools whose type is not introduced yet (tooltip: available from <year>). */
-  /** Scenario editor: only landscape tools (terraform, trees, towns, industries, canals, objects) stay; the rest are hidden. Also applies setting-based visibility. */
-  const applyEditorMode = () => {
+  /** Applies setting-based visibility to tool and window buttons. */
+  const applyToolVisibility = () => {
     const state = app.game && app.game.state;
-    const on = !!(state && state.editor);
     const itemId = (b) => b.dataset.tool || (b.dataset.win ? `win:${b.dataset.win}` : undefined);
-    const allowed = (b) => (!on || !b.dataset.tool || EDITOR_TOOLS.includes(b.dataset.tool)) && toolShownForSettings(state, itemId(b));
+    const allowed = (b) => toolShownForSettings(state, itemId(b));
     for (const g of groups) {
       if (g.id === 'lists') continue; // windows only
       for (const b of g.items) b.style.display = allowed(b) ? '' : 'none';
-      // a column whose tools are all hidden (editor mode, feature flags, settings) hides with its heading
+      // a column whose tools are all hidden (feature flags, settings) hides with its heading
       for (const x of g.sections || []) x.box.style.display = x.items.some(allowed) ? '' : 'none';
-      const hide = on && !g.items.some(allowed);
-      g.btn.style.display = hide ? 'none' : '';
-      if (hide && openGroup === g) closeFlyouts();
     }
     for (const b of toolBtns) b.style.display = allowed(b) ? '' : 'none';
     for (const b of winBtns) b.style.display = allowed(b) ? '' : 'none';
-    if (on) {
-      import('./windows/scenarioEditor.js')
-        .then((m) => m.syncEditorBanner(app.game, app))
-        .catch(() => {});
-    } else if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
-      const b = document.getElementById('editor-banner');
-      if (b) b.remove();
-    }
   };
   const applyAirAvailability = () => {
     const year = calendarYearOf(app.game.state);
@@ -977,8 +950,6 @@ export function createToolbar(root, app) {
     syncUndo();
     syncSoundControls();
     const civOn = !!app.game?.state?.settings?.civRtsMode;
-    civRtsBtn.classList.toggle('active', civOn);
-    civRtsBtn.setAttribute('aria-pressed', String(civOn));
     const wasCivVisible = civUnifiedGroup.style.display !== 'none';
     civUnifiedSep.style.display = civOn ? '' : 'none';
     civUnifiedGroup.style.display = civOn ? '' : 'none';
@@ -1011,7 +982,7 @@ export function createToolbar(root, app) {
     civWondersBtn.setAttribute('aria-pressed', String(wondersOn));
     if (wasCivVisible !== civOn) { fitToolbar(root); scrollHint(root); }
     applyAirAvailability();
-    applyEditorMode();
+    applyToolVisibility();
     for (const b of speedBtns) { const on = Number(b.dataset.speed) === app.speed; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
     const cur = app.tool ? app.tool.id : null;
     if (cur !== lastTool) {

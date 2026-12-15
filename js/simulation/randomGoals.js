@@ -218,14 +218,11 @@ export function freightTotal(state) {
 }
 
 /**
- * Create the record (idempotent).
- * Allowed on random worlds and on non-stress scenarios that have no custom `state.goals` array
- * (so Story Scenarios like `iron_valley_1960`, `krasny_frostline`, and `delta_free_port` run FYP-01..08).
+ * Create the record (idempotent), unless the game already has a custom `state.goals` array.
  */
 export function ensureRandomGoals(state) {
   if (!state) return null;
   if (Array.isArray(state.goals) && state.goals.length > 0) return null;
-  if (state.scenario && String(state.scenario).startsWith('stress_')) return null;
   state.rgoals ??= { index: 0, done: [] };
   return state.rgoals;
 }

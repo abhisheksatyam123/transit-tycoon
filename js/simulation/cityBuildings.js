@@ -30,7 +30,6 @@ import { registerRailConstructionOffice } from './railConstruction.js';
 import { nearestTown } from './state.js';
 import { recomputePopulation, tileHasSpecialInfra } from './towns.js';
 import { recomputeAllAcceptance } from './stations.js';
-import { isEditor } from './scenarioEditor.js';
 
 /** Sync nearest town's population and station acceptance after a residential city building completes or is demolished. */
 function syncTownPopulationForBuilding(state, b, fallbackX, fallbackY) {
@@ -416,7 +415,7 @@ function placeCityBuildingCore(state, company, buildingId, cx, cy, rot = 0, opts
     };
   }
 
-  const free = !!opts.free || isEditor(state);
+  const free = !!opts.free || !!(state && state.editor);
   const cost = free ? 0 : v.cost;
   if (!free && company && !infiniteMoney(state) && company.money < cost) {
     return {

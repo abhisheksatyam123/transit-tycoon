@@ -15,7 +15,6 @@ import { tickSingularityCampaignMonthly } from './singularityCampaign.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
-import { isEditor, playScenario } from './scenarioEditor.js';
 import { buildHQ, estimateHQ } from './cmdHQ.js';
 import { acceptTakeover, createHumanRival } from './aiCompanies.js';
 import { companyById, RIVAL_OWNED } from './owner.js';
@@ -47,7 +46,6 @@ import { buildDock, buildShipDepot, buildBuoy } from './cmdShip.js';
 import { buildRailWaypoint, buildRoadWaypoint } from './cmdWaypoint.js';
 import { buildCanal, buildLock } from './cmdCanal.js';
 import { townAction, setTownRating, getTownRating } from './townAuthority.js';
-import { expandTown, deleteTown, demolishIndustry } from './cmdTownEdit.js';
 import * as vcmd from './cmdVehicle.js';
 import { renameStation, renameVehicle, renameTown, setTownText, setIndustryText, renameCompany, renameDepot, renameEngine, renamePresident, renameWaypoint, setCompanyManagerFace } from './cmdRename.js';
 import { setIndustryProduction } from './loco/industry.js';
@@ -56,7 +54,6 @@ import { placeSign, editSign, deleteSign, moveSign } from './cmdSign.js';
 import { setEngineHidden } from './cmdEngineVisibility.js';
 import { findStation, findVehicle } from './state.js';
 import { notify } from './news.js';
-import { emitFoundingDispatch, tickRepublicDispatches } from './republicDispatches.js';
 import { listModels, stationsNear, tileInfo } from './queries.js';
 import { parseState, serializeState, serializeStateAsync } from './save.js';
 import { saveHeld } from './saveHold.js';
@@ -65,7 +62,6 @@ import { tick as locoTick } from './loco/gameLoop.js';
 import { setSetting, getSetting, DEFAULT_SETTINGS } from './settings.js';
 import { createObjective } from './objective.js';
 import { SCENARIOS, SCENARIO_IDS } from './scenarios/index.js';
-import { buildStressWorld } from './scenarios/stress.js';
 import { setCompanyColour } from './companyColour.js';
 import { acceptContract as acceptContractCmd, listContracts as listContractsOf } from './contracts.js';
 import { upgradeHighway as upgradeHighwayCmd, buildRoundabout as buildRoundaboutCmd, buildInterchange as buildInterchangeCmd, setIntersectionControl as setIntersectionControlCmd } from './trafficInfra.js';
@@ -164,32 +160,10 @@ function applyOptions(game, o) {
   if (obj && obj.type && obj.type !== 'none') st.objective = createObjective(st, obj);
   if (
     o.scenario &&
-    !String(o.scenario).startsWith('stress_') &&
     (getSetting(st, 'techDrivenAges') === true || getSetting(st, 'republicMode') === true)
   ) {
     ensureRandomGoals(st);
   }
-}
-
-/**
- * Scenario editor map (see scenarioEditor.js): empty flat land, or generated terrain with no towns or industries.
- * Only reached with opts.editor, so normal games never get `state.editor`.
- */
-function createEditorGame(game, o) {
-  const state = game.state;
-  state.editor = { startYear: state.date.year };
-  if (!o.emptyFlat) {
-    const mg = mapgenOptions(o.mapgen);
-    if (Object.keys(mg).length) state.mapgen = mg;
-    generateTerrain(state.map, game.rng, { waterRatio: o.waterRatio, ...mg, seed: o.seed });
-  } else {
-    // flat land at height 1 (height 0 reads as sea level, so towns and industries would refuse it);
-    // no water at all: an empty flat map is land everywhere (OpenTTD flat-world editor map)
-    for (const t of state.map.tiles) { t.terrain = 'grass'; t.height = 1; }
-  }
-  recomputeAllAcceptance(state);
-  notify(game.ctx, `Scenario editor: build the landscape, towns and industries, then Play. Time is paused and editing is free.`, 'info', undefined, undefined, 'general');
-  return game;
 }
 
 /**
@@ -243,16 +217,13 @@ export class Game {
   static create(opts = {}) {
     const sc0 = opts.scenario && opts.scenario !== 'random' ? SCENARIOS.find((c) => c.id === opts.scenario) : null;
     if (opts.scenario && opts.scenario !== 'random' && !sc0) throw new Error('Unknown scenario: ' + opts.scenario);
-    const st0 = sc0 && sc0.stress ? sc0.stress : null;
-    const scDefaults = (!st0 && sc0 && sc0.defaults && typeof sc0.defaults === 'object') ? sc0.defaults : null;
+    const scDefaults = (sc0 && sc0.defaults && typeof sc0.defaults === 'object') ? sc0.defaults : null;
     const definedOpts = {};
     for (const k of Object.keys(opts)) if (opts[k] !== undefined) definedOpts[k] = opts[k];
     const o = {
       ...MAP_DEFAULTS,
       ...(scDefaults || {}),
-      ...(st0 ? { seed: st0.seed } : {}),
       ...definedOpts,
-      ...(st0 ? { width: st0.size, height: st0.size, townCount: Math.max(8, Math.round(st0.size * st0.size / 1200)), industryCount: Math.max(18, Math.round(st0.size * st0.size / 800)) } : {}),
     };
     if (scDefaults && (scDefaults.mapgen || definedOpts.mapgen)) {
       o.mapgen = { ...(scDefaults.mapgen || {}), ...(definedOpts.mapgen || {}) };
@@ -260,7 +231,6 @@ export class Game {
     if (scDefaults && (scDefaults.settings || definedOpts.settings)) {
       o.settings = { ...(scDefaults.settings || {}), ...(definedOpts.settings || {}) };
     }
-    if (st0) o.settings = { maxRoadVeh: 100000, maxTrains: 100000, maxAircraft: 100000, maxShips: 100000, ...(opts.settings || {}) };
     const state = {
       version: SAVE_VERSION, seed: o.seed, rngState: hashSeed(o.seed), tick: 0, dayCounter: 0,
       date: { year: o.startYear, month: 0, day: 1 },
@@ -270,7 +240,6 @@ export class Game {
     };
     const game = new Game(state);
     if (o.maxLoan > 0) state.company.maxLoan = Math.max(state.company.loan, Math.floor(o.maxLoan));
-    if (o.editor) return createEditorGame(game, o);
     // T29 opt-in settings must be set before generation (they change what the generator places)
     for (const k of ['extraIndustries', 'farmFields', 'buildingEras', 'spawnPrimaryIndustryOnly', 'townRoadTurns']) if (o.settings && o.settings[k]) setSetting(state, k, true);
     // snowRespread defaults to true: an explicit boolean (incl. false) is honoured, absent keeps the default
@@ -300,7 +269,6 @@ export class Game {
       notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     }
     applyOptions(game, o);
-    if (getSetting(state, 'republicMode') === true) emitFoundingDispatch(game.ctx);
     if (o.wilderness10k) {
       generateWildernessMap(state, o.seed);
       // Settlers' builders' camp: under realistic construction every road/site needs a Construction Office in range,
@@ -323,13 +291,8 @@ export class Game {
       initCivDiplomacy(state);
       rebuildCivTerritory(state);
     }
-    if (sc0 && !st0) {
+    if (sc0) {
       state.scenario = sc0.id;
-    }
-    if (st0) {
-      state.scenario = sc0.id;
-      const res = buildStressWorld(game, { size: st0.size, vehicles: st0.vehicles, progress: o.progress });
-      game.stressFocus = res.focus; // transient: the UI centres the camera here
     }
     return game;
   }
@@ -411,15 +374,6 @@ export class Game {
   clearDebt() { return clearDebtCheat(this.ctx.state); }
   acquireCompany(rivalId) { return acquireCompanyCheat(this.ctx, rivalId); }
   goals() { return randomGoalSnapshot(this.ctx); }
-
-  /** Scenario editor: leave editor mode and start the company (see scenarioEditor.js). */
-  playScenario() {
-    const r = playScenario(this.state);
-    if (r.ok) notify(this.ctx, `Scenario started: ${this.state.company.name} was founded in ${r.year}. Build the network and earn money.`, 'good', undefined, undefined, 'general');
-    return r;
-  }
-  /** True while the map is in scenario editor mode. */
-  isEditor() { return isEditor(this.state); }
 
   /** Subscribe to an event; returns unsubscribe fn. */
   on(event, fn) { return this.events.on(event, fn); }
@@ -515,9 +469,6 @@ export class Game {
     tickFuel(this.state); // R11 fuelSupply (opt-in, self-gated to once a day): burn + refuel; no-op when off
     if (this.state.hasZones) tickZoning(this.state);
     tickCityEvents(this.state);
-    if (getSetting(this.state, 'republicMode') === true && this.state.date && this.state.date.day !== prevDay) {
-      tickRepublicDispatches(this.state, (ev, p) => this.emit(ev, p));
-    }
   }
 
   /** Run whole game days: tick until the date has advanced `n` times. */
@@ -751,10 +702,6 @@ export class Game {
   setTownRating(townId, companyId, rating, opts) { return setTownRating(this.ctx, townId, companyId, rating, opts); }
   /** OpenTTD CmdTownRating query: get a company's rating in a town. */
   getTownRating(townId, companyId) { return getTownRating(this.state, townId, companyId); }
-  /** Scenario editor (editor-only): OpenLoco town window 'Expand town' (8 growth steps), 'Delete town', industry 'Demolish'. See cmdTownEdit.js. */
-  expandTown(townId) { return expandTown(this, townId); }
-  deleteTown(townId) { return deleteTown(this, townId); }
-  demolishIndustry(industryId) { return demolishIndustry(this, industryId); }
   renameCompany(name, opts) { return renameCompany(this.ctx, name, opts); }
   /** Engine (model) rename, lazy state.engineNames; blank = model's own name. */
   renameEngine(modelId, name, opts) { return renameEngine(this.ctx, modelId, name, opts); }
@@ -1056,14 +1003,6 @@ export class Game {
   getSupplyChainSnapshot() { return getSupplyChainSnapshotOf(this.state); }
   consumeBuildingMaterials(steelNeed, concreteNeed) { return consumeBuildingMaterialsCmd(this.state, steelNeed, concreteNeed); }
   getResearchSnapshot(companyId) { return getResearchSnapshotOf(this.state, companyId); }
-  /** Enable Civ+RTS mode, bootstrap the settlement/rivals, and build initial territory. */
-  startCivRtsMode(opts = {}) {
-    setSetting(this.state, 'civRtsMode', true);
-    const summary = bootstrapCivRtsWorld(this.state, opts);
-    initCivDiplomacy(this.state);
-    rebuildCivTerritory(this.state);
-    return { ok: true, ...summary };
-  }
   /** Validate and place a Civ+RTS building, dispatching the nearest idle/selected friendly villager. */
   civBuild(typeId, x, y, opts = {}) {
     const def = CIV_BUILDING_BY_ID[typeId];

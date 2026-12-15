@@ -83,7 +83,7 @@ function scenarioFromUrl() {
 async function initialGame() {
   const req = scenarioFromUrl();
   if (req) {
-    // ?scenario=stress_l[&seed=N]: build that world (skips the autosave; deterministic for a seed)
+    // ?scenario=<id>[&seed=N]: build that scenario (skips the autosave; deterministic for a seed)
     const game = await runWithLoading(buildingLabel(req.scenario), () => Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) }));
     return { game, restored: false, bootLoadError: null, scenario: true };
   }
@@ -316,16 +316,6 @@ async function main() {
   app.civRtsHud = civRtsHud;
   const campaignTopBar = createCampaignTopBar(app, $('viewport'));
   app.campaignTopBar = campaignTopBar;
-  app.startCivRtsMode = () => {
-    const g = app.game;
-    if (!g) return null;
-    const res = typeof g.startCivRtsMode === 'function' ? g.startCivRtsMode() : null;
-    centerOnCivCapital(g);
-    app.setTool(null);
-    civRtsHud.update();
-    app.ui.refreshToolbar();
-    return res;
-  };
   const toolActionBar = createToolActionBar($('viewport'), app);
   const lensDock = createLensDock($('viewport'), app);
   app.lensDock = lensDock;
@@ -577,7 +567,7 @@ async function main() {
     if (shouldShowTitle()) openTitleMenu(app, { loaded: true });
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');
   }
-  else if (fromUrl) app.toast('Stress world ready: ' + game.state.vehicles.length + ' vehicles', 'good');
+  else if (fromUrl) app.toast('Scenario ready: ' + game.state.vehicles.length + ' vehicles', 'good');
   else if (campaign && !shouldShowTitle()) app.open('history10k'); // Singularity campaign: open its guide
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
   else {

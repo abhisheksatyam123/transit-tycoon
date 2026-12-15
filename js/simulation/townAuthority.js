@@ -1,4 +1,3 @@
-import { isEditor } from './scenarioEditor.js';
 /**
  * Town (local authority) rating of the company and authority actions (T8, gap #8).
  *
@@ -299,7 +298,7 @@ function ratingKey(companyId) {
  * @returns {{ok:true,cost:0,rating:number}|{ok:false,error:string}}
  */
 function setTownRatingCmd(ctx, townId, companyId, rating, opts = {}) {
-  if (!isEditor(ctx.state)) return { ok: false, error: 'Scenario Editor only' };
+  if (!(ctx.state && ctx.state.editor)) return { ok: false, error: 'Scenario Editor only' };
   const town = (ctx.state.towns || []).find((t) => t.id === townId);
   if (!town) return { ok: false, error: 'Unknown town' };
   const v = Math.max(MIN_COMPANY_RATING, Math.min(MAX_COMPANY_RATING, Math.round(rating)));

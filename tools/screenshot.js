@@ -162,7 +162,7 @@ async function sceneInPage(name) {
       break;
     }
     case 'vehicles': case 'vehicles-road': case 'vehicles-ship': case 'vehicles-air': case 'vehicles-animals': {
-      // stress_m fleet (trains, buses, trucks, ships, aircraft); advance a few days so they move, then frame one kind
+      // vehicle fleet (trains, buses, trucks, ships, aircraft); advance a few days so they move, then frame one kind
       if (name === 'vehicles-animals') {
         g = Game.create({ seed: 4242, width: 96, height: 96, nationMode: true, frontier: true });
         app.setGame(g);
@@ -212,7 +212,7 @@ async function sceneInPage(name) {
         pts = [{ x: run.x + 4, y: run.y }]; zoom = 4;
         break;
       }
-      g = Game.create({ scenario: 'stress_m', seed: 1 });
+      g = Game.create({ scenario: 'human_history_10k', seed: 1 });
       app.setGame(g);
       if (g.stepDays) g.stepDays(3);
       const want = name === 'vehicles' ? 'train' : name === 'vehicles-road' ? 'road' : name === 'vehicles-ship' ? 'ship' : 'aircraft';
