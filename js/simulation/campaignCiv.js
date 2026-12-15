@@ -76,7 +76,7 @@ export function campaignCivActive(state) {
 /** Bootstrap options for the player's civilization on the campaign map. */
 export function campaignCivBootstrapOpts(state, base = {}) {
   const home = (state.towns || [])[0];
-  const opts = { seedChariot: false, skipTransitSeed: true, ...base, rivalCount: 0 };
+  const opts = { ...base, rivalCount: 0 };
   if (home && !opts.anchor) opts.anchor = { x: home.x + 3, y: home.y + 3 };
   if (home && !opts.playerName) opts.playerName = home.name;
   return opts;
