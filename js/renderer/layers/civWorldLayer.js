@@ -783,6 +783,20 @@ function drawUnifiedCraft(ctx, craft, sx, sy, groundSx, groundSy, zoom, factionC
   ctx.restore();
 }
 
+/** Offscreen layer for the depth-sorted pass, so occluder erasing only touches Civ buildings/units. */
+let occLayer = null;
+function getOccLayer(w, h) {
+  if (!occLayer) {
+    const canvas = document.createElement('canvas');
+    occLayer = { canvas, ctx: canvas.getContext('2d') };
+  }
+  if (occLayer.canvas.width !== w || occLayer.canvas.height !== h) {
+    occLayer.canvas.width = w;
+    occLayer.canvas.height = h;
+  }
+  return occLayer;
+}
+
 export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayState = null) {
   if (!ctx || !state?.settings?.civRtsMode || !camera) return;
 
@@ -1000,6 +1014,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     drawList.push({
       kind: 'unit',
       depth: du.x + du.y,
+      depthX: du.x,
+      depthY: du.y,
       sx: sp.x,
       sy: sp.y,
       entity: du.unit,
@@ -1041,6 +1057,30 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     }
   }
 
+  // Trees, houses and industries on tiles in front of a unit are drawn again over it (depth-sorted with the units),
+  // so villagers walk behind the forest instead of standing on top of the canopy. The world itself is a GPU layer
+  // under this overlay, so without this every unit covered everything.
+  const occluderAt = typeof viewport?.occluderAt === 'function' ? viewport.occluderAt : null;
+  if (occluderAt && zoom >= CIV_UNIT_LOD_THRESHOLD) {
+    const seenOcc = new Set();
+    const FRONT = [[1, 0], [0, 1], [1, 1], [2, 0], [0, 2]];
+    const n0 = drawList.length;
+    for (let i = 0; i < n0; i++) {
+      const it = drawList[i];
+      if (it.kind !== 'unit') continue;
+      const rx = Math.round(it.depthX), ry = Math.round(it.depthY);
+      for (let k = 0; k < FRONT.length; k++) {
+        const tx = rx + FRONT[k][0], ty = ry + FRONT[k][1];
+        const key = ty * 65536 + tx;
+        if (seenOcc.has(key)) continue;
+        seenOcc.add(key);
+        const occ = occluderAt(tx, ty);
+        if (!occ || !occ.canvas || !(occ.canvas.width > 0) || !occ.rec) continue;
+        const p0 = camera.worldToScreen(occ.rec.wx, occ.rec.wy);
+        drawList.push({ kind: 'occluder', depth: tx + ty, sx: p0.x, sy: p0.y, w: occ.rec.ww * zoom, h: occ.rec.wh * zoom, canvas: occ.canvas });
+      }
+    }
+  }
   drawList.sort((a, b) => a.depth - b.depth);
   const nightAlpha = computeNightAlpha(dayHour);
   const timeSec = tick / 60;
@@ -1053,9 +1093,27 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       ? Math.max(CIV_UNIT_LOD_THRESHOLD, 0.95)
       : CIV_UNIT_LOD_THRESHOLD;
 
+  const mainCtx = ctx;
+  const useOccLayer = drawList.some((it) => it.kind === 'occluder') && mainCtx.canvas && typeof document !== 'undefined';
+  if (useOccLayer) {
+    const off = getOccLayer(mainCtx.canvas.width, mainCtx.canvas.height);
+    off.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    off.ctx.clearRect(0, 0, off.canvas.width, off.canvas.height);
+    off.ctx.setTransform(mainCtx.getTransform());
+    ctx = off.ctx;
+  }
   for (let i = 0; i < drawList.length; i++) {
     const item = drawList[i];
     const factionColor = resolveFactionColor(item.factionId, factionColorById);
+    if (item.kind === 'occluder') {
+      // erase what is already drawn behind this tile's trees/house: the GPU world under the overlay shows through
+      // (with its own lighting); units in front are drawn after and stay visible
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.drawImage(item.canvas, item.sx, item.sy, item.w, item.h);
+      ctx.restore();
+      continue;
+    }
     if (item.kind === 'building') {
       if (item.isSelected) {
         ctx.save();
@@ -1095,6 +1153,14 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         : denseLodThreshold;
       drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold);
     }
+  }
+
+  if (useOccLayer) {
+    ctx = mainCtx;
+    mainCtx.save();
+    mainCtx.setTransform(1, 0, 0, 1, 0, 0);
+    mainCtx.drawImage(occLayer.canvas, 0, 0);
+    mainCtx.restore();
   }
 
   // -------------------------------------------------------------------------

@@ -582,7 +582,7 @@ export class BaseOverlayRenderer {
     }
     if (this.game?.state?.settings?.civRtsMode) {
       const _t = performance.now(), _a = this._ovOps;
-      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights }, this.overlay);
+      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, occluderAt: typeof this.civOccluderAt === 'function' ? (x, y) => this.civOccluderAt(x, y) : null }, this.overlay);
       this._ovAnimOps += this._ovOps - _a;
       ovp('civRtsWorld', _t);
     }

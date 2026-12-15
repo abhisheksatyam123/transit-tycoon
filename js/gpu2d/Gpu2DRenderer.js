@@ -279,6 +279,25 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._occluderCache.clear();
   }
 
+  /**
+   * Object sprite (trees, houses, industries) of one tile as a canvas + world rect, for the Civ overlay to draw in
+   * front of units. Null when the tile has no object or before the first GPU frame.
+   * @param {number} tx
+   * @param {number} ty
+   */
+  civOccluderAt(tx, ty) {
+    const a = this._occArgs;
+    const map = this.game?.state?.map;
+    if (!a || !map || tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return null;
+    const t = map.tiles[ty * map.width + tx];
+    if (!t) return null;
+    // trees: objects.js drawObject draws them for forest terrain or tiles with a tree count
+    const hasTrees = (t.terrain === 'forest' || (t.trees | 0) > 0) && !t.rail && !t.road && !t.building;
+    if (!hasTrees && !t.building && !t.object) return null;
+    if (t.building && t.building.type === 'field') return null;
+    return this._getOccluder(map, tx, ty, t, a.objKey, a.occScale, a.indLookup, a.waterAt, a.fieldAt, a.tr);
+  }
+
   _getOccluder(map, tx, ty, t, objKey, scale, indLookup, waterAt, fieldAt, tr) {
     const ti = ty * map.width + tx;
     const ver = getChunkVersion(map, tx >> 4, ty >> 4);
@@ -317,7 +336,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       rec: { wx: p.x - AX, wy: p.y - AY, ww: OCC_W, wh: OCC_H },
     };
     this._occluderCache.set(ti, entry);
-    if (this._occluderCache.size > 64) {
+    if (this._occluderCache.size > 192) { // shared by vehicle occluders (<=48) and Civ unit occluders
       let oldestKey = -1, oldestFrame = Infinity;
       for (const [k, v] of this._occluderCache) {
         if (v.lastUsed < oldestFrame) { oldestFrame = v.lastUsed; oldestKey = k; }
@@ -511,6 +530,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._depthOps.length = 0;
     this._frontByDiag.clear();
     const occScale = pixelScale <= 0.55 ? 0.5 : 1;
+    // remembered for civOccluderAt(): the overlay (drawn before this pass next frame) re-draws trees/buildings in
+    // front of Civ units so units walk behind them instead of on top of every tree
+    this._occArgs = { objKey, occScale, indLookup, waterAt, fieldAt, tr };
     const W = map.width;
     let occCount = 0;
     if (this._objCache.front && this._objCache.front.size > 0) {
