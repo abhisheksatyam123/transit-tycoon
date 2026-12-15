@@ -316,16 +316,6 @@ async function main() {
   app.civRtsHud = civRtsHud;
   const campaignTopBar = createCampaignTopBar(app, $('viewport'));
   app.campaignTopBar = campaignTopBar;
-  app.startCivRtsMode = () => {
-    const g = app.game;
-    if (!g) return null;
-    const res = typeof g.startCivRtsMode === 'function' ? g.startCivRtsMode() : null;
-    centerOnCivCapital(g);
-    app.setTool(null);
-    civRtsHud.update();
-    app.ui.refreshToolbar();
-    return res;
-  };
   const toolActionBar = createToolActionBar($('viewport'), app);
   const lensDock = createLensDock($('viewport'), app);
   app.lensDock = lensDock;

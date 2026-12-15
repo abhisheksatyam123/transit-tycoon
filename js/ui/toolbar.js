@@ -675,21 +675,7 @@ export function createToolbar(root, app) {
   });
   routeWizardBtn.classList.add('tb-route-btn');
   routeWizardBtn.dataset.action = 'routeWizard';
-  const civRtsBtn = tbButton('goals', '⚔️ Civ RTS', 'Start Civilization + RTS Mode (Stone Age to AI Singularity)', () => {
-    play('click');
-    if (typeof app.startCivRtsMode === 'function') {
-      app.startCivRtsMode();
-    } else if (typeof app.game?.startCivRtsMode === 'function') {
-      app.game.startCivRtsMode();
-      const cc = app.game?.state?.civBuildings?.find((b) => b && b.factionId === 1 && b.typeId === 'civic_center');
-      if (cc && typeof app.centerOn === 'function') app.centerOn(cc.x + 1, cc.y + 1);
-      app.civRtsHud?.update?.();
-    }
-    refresh();
-  });
-  civRtsBtn.classList.add('tb-civ-rts-btn');
-  civRtsBtn.dataset.action = 'civRts';
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, /* one game: no separate 'start Civ RTS' toggle; the campaign always runs it */ winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
 
   // ---- Native Unified Civ-RTS & Spline Transit Toolbar Group (shown when civRtsMode is active) ----
   const runUnified = (actionId, fallbackFn) => {
@@ -890,8 +876,8 @@ export function createToolbar(root, app) {
   planDrawer(civDrawerGrid, civUnifiedBtns);
   winDrawer.items.push(...civUnifiedBtns);
     const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
-  planDrawer(winToolsGrid, [civRtsBtn, routeWizardBtn, ...winBtns]);
-  winDrawer.items.push(civRtsBtn, routeWizardBtn, ...winBtns);
+  planDrawer(winToolsGrid, [routeWizardBtn, ...winBtns]);
+  winDrawer.items.push(routeWizardBtn, ...winBtns);
   for (const gid of ['lists', 'stats', 'shots']) {
     const g = groupById(gid);
     if (!g || !g.items.length) continue;
@@ -964,8 +950,6 @@ export function createToolbar(root, app) {
     syncUndo();
     syncSoundControls();
     const civOn = !!app.game?.state?.settings?.civRtsMode;
-    civRtsBtn.classList.toggle('active', civOn);
-    civRtsBtn.setAttribute('aria-pressed', String(civOn));
     const wasCivVisible = civUnifiedGroup.style.display !== 'none';
     civUnifiedSep.style.display = civOn ? '' : 'none';
     civUnifiedGroup.style.display = civOn ? '' : 'none';

@@ -1008,14 +1008,6 @@ export class Game {
   getSupplyChainSnapshot() { return getSupplyChainSnapshotOf(this.state); }
   consumeBuildingMaterials(steelNeed, concreteNeed) { return consumeBuildingMaterialsCmd(this.state, steelNeed, concreteNeed); }
   getResearchSnapshot(companyId) { return getResearchSnapshotOf(this.state, companyId); }
-  /** Enable Civ+RTS mode, bootstrap the settlement/rivals, and build initial territory. */
-  startCivRtsMode(opts = {}) {
-    setSetting(this.state, 'civRtsMode', true);
-    const summary = bootstrapCivRtsWorld(this.state, opts);
-    initCivDiplomacy(this.state);
-    rebuildCivTerritory(this.state);
-    return { ok: true, ...summary };
-  }
   /** Validate and place a Civ+RTS building, dispatching the nearest idle/selected friendly villager. */
   civBuild(typeId, x, y, opts = {}) {
     const def = CIV_BUILDING_BY_ID[typeId];
