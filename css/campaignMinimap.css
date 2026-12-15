@@ -13,6 +13,30 @@
   overflow: visible;
   padding: 12px 10px 8px;
   isolation: isolate;
+  /* Reference layout: minimap bottom-left (base main.css docks it bottom-right,
+   * where it collides with the campaign build menu). */
+  left: 10px;
+  right: auto;
+  bottom: 10px;
+}
+
+/* Campaign-scoped: keep the Quick Start guide clear of the bottom-left minimap. */
+#viewport:has(#minimap-wrap.cmm-campaign) .qs-guide:not(.is-collapsed) {
+  max-height: calc(100% - 236px);
+}
+
+/* Campaign-scoped: on medium screens the city HUD and tool action bar used to
+ * reserve room on the right for the minimap. The minimap is now bottom-left,
+ * so shift those bottom docks right instead. */
+@media (max-width: 900px) and (min-width: 641px) {
+  #viewport:has(#minimap-wrap.cmm-campaign) #city-hud {
+    left: 180px;
+    right: 8px;
+  }
+  #viewport:has(#minimap-wrap.cmm-campaign) #tool-action-bar {
+    left: 180px;
+    right: 10px;
+  }
 }
 
 /* Canvas sits above the decorative frame overlays. */
