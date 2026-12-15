@@ -154,6 +154,39 @@ function wireMinimapToggle(wrap, btn, signal) {
   }, signal ? { signal } : undefined);
 }
 
+/**
+ * Campaign-only minimap frame theme: adds/removes .cmm-campaign and the era
+ * material class (.cmm-theme-wood / -iron / -glass) on #minimap-wrap, driven
+ * by the player faction's eraIndex (0-1 wood, 2-4 iron, 5-7 glass). Outside
+ * the campaign all classes are removed, leaving the base minimap unchanged.
+ * @param {any} app
+ */
+let lastMinimapFrameKey = null;
+function syncCampaignMinimapFrame(app) {
+  const wrap = document.getElementById('minimap-wrap');
+  if (!wrap) return;
+  const state = app?.game?.state;
+  let theme = null;
+  if (state?.history10k?.enabled) {
+    const pf = Array.isArray(state.civFactions)
+      ? state.civFactions.find((f) => f && f.isPlayer)
+      : null;
+    const raw = Number(pf?.eraIndex);
+    const eraIndex = Number.isFinite(raw) ? Math.max(0, Math.trunc(raw)) : 0;
+    theme = eraIndex <= 1 ? 'wood' : eraIndex <= 4 ? 'iron' : 'glass';
+  }
+  const key = theme ? `campaign:${theme}` : 'off';
+  if (key === lastMinimapFrameKey && wrap.dataset.cmmTheme === (theme || '')) return;
+  lastMinimapFrameKey = key;
+  wrap.classList.remove('cmm-campaign', 'cmm-theme-wood', 'cmm-theme-iron', 'cmm-theme-glass');
+  if (theme) {
+    wrap.classList.add('cmm-campaign', `cmm-theme-${theme}`);
+    wrap.dataset.cmmTheme = theme;
+  } else {
+    delete wrap.dataset.cmmTheme;
+  }
+}
+
 /** Prefix a tool label unless the hint already starts with it ("Bus stop: click…" under "Bus Stop"). */
 function withLabel(label, hint) {
   const h = String(hint || '');
@@ -325,6 +358,7 @@ async function main() {
     app.toast('Autosave could not be loaded (' + msg + '). Starting a new game; the autosave slot will not be overwritten this session.', 'error', false, 12000);
   }
   wireMinimapToggle($('minimap-wrap'), $('minimap-toggle'), signal);
+  syncCampaignMinimapFrame(app);
   if (game?.state?.settings?.civRtsMode) {
     if (!centerOnCivCapital(game)) app.centerOnInterest();
     civRtsHud.update();
@@ -376,6 +410,7 @@ async function main() {
     splineBuildTool.setGame(nextGame);
     civRtsHud.setGame(nextGame);
     campaignTopBar.update();
+    syncCampaignMinimapFrame(app);
     toolbar.refresh();
     if (nextGame?.state?.settings?.civRtsMode) {
       centerOnCivCapital(nextGame);
@@ -459,6 +494,7 @@ async function main() {
         mpHud.update();
         civRtsHud.update();
         campaignTopBar.update();
+        syncCampaignMinimapFrame(app);
         app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({

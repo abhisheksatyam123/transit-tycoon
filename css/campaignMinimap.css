@@ -1,0 +1,263 @@
+/* Campaign minimap frame + legend (js/main.js toggles .cmm-campaign and
+ * .cmm-theme-* on #minimap-wrap only while state.history10k.enabled).
+ * Era material mapping (player faction eraIndex):
+ *   0-1 wood & rope, 2-4 riveted iron & brass, 5-7 dark navy glass & cyan.
+ * All effects are pure CSS gradients/borders (no images). Outside the campaign
+ * no class is present, so the base main.css minimap is unchanged.
+ */
+
+#minimap-legend { display: none; }
+
+#minimap-wrap.cmm-campaign {
+  box-sizing: border-box;
+  overflow: visible;
+  padding: 12px 10px 8px;
+  isolation: isolate;
+}
+
+/* Canvas sits above the decorative frame overlays. */
+#minimap-wrap.cmm-campaign #minimap {
+  position: relative;
+  z-index: 2;
+  border-radius: 2px;
+}
+#minimap-wrap.cmm-campaign #minimap-toggle {
+  position: relative;
+  z-index: 4;
+}
+#minimap-wrap.cmm-campaign .minimap-lens-bar { position: relative; z-index: 3; }
+#minimap-wrap.cmm-campaign #minimap-legend {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: 200px;
+  margin-top: 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+}
+.cmm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.cmm-swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 1px;
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+/* Match the colours the minimap uses: player faction (#2563eb), rival (#dc2626),
+ * and industry/resource sites (MINIMAP.industry #d05ad0). */
+.cmm-swatch--you { background: #2563eb; }
+.cmm-swatch--rival { background: #dc2626; }
+.cmm-swatch--res { background: #d05ad0; }
+
+/* Decorative overlay layer (corner lashes / rivets / brackets). */
+#minimap-wrap.cmm-campaign::before,
+#minimap-wrap.cmm-campaign::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* ---- Wood & rope (eraIndex 0-1) ---- */
+#minimap-wrap.cmm-theme-wood {
+  background:
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.2) 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(0deg, rgba(255, 220, 170, 0.04) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, #7a4f2a 0%, #5a3519 55%, #452611 100%);
+  border: 4px solid #8a5a30;
+  border-top-color: #a97341;
+  border-left-color: #966335;
+  border-right-color: #5e391a;
+  border-bottom-color: #3d2410;
+  border-radius: 8px;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(255, 220, 170, 0.16),
+    inset 0 0 0 4px rgba(46, 24, 8, 0.55),
+    0 0 0 1px #2c1708;
+  color: #f7e8c8;
+}
+#minimap-wrap.cmm-theme-wood::before {
+  /* Rope X-lashings across all four corners. */
+  inset: -5px;
+  border-radius: 8px;
+  background:
+    linear-gradient(45deg, transparent 43%, #d8b077 43% 51%, #8a6335 51% 56%, transparent 56%) top left / 26px 26px no-repeat,
+    linear-gradient(-45deg, transparent 43%, #d8b077 43% 51%, #8a6335 51% 56%, transparent 56%) top right / 26px 26px no-repeat,
+    linear-gradient(-45deg, transparent 43%, #c9a468 43% 51%, #7a552c 51% 56%, transparent 56%) bottom left / 26px 26px no-repeat,
+    linear-gradient(45deg, transparent 43%, #c9a468 43% 51%, #7a552c 51% 56%, transparent 56%) bottom right / 26px 26px no-repeat;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.65));
+}
+#minimap-wrap.cmm-theme-wood::after {
+  /* Twisted rope trim along the bottom edge. */
+  left: 12px;
+  right: 12px;
+  bottom: -4px;
+  height: 4px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(45deg, #c9a86a 0 5px, #8a6a35 5px 10px);
+  opacity: 0.9;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+#minimap-wrap.cmm-theme-wood #minimap {
+  border-color: rgba(36, 19, 4, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(255, 225, 180, 0.1), 0 0 0 1px #2c1708;
+}
+#minimap-wrap.cmm-theme-wood #minimap-legend { color: #f7e8c8; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.65); }
+#minimap-wrap.cmm-theme-wood #minimap-toggle {
+  background: linear-gradient(180deg, #5a3519 0%, #3d2410 100%);
+  border-color: #2c1708;
+  color: #f3e5c3;
+}
+#minimap-wrap.cmm-theme-wood #minimap-toggle:hover {
+  background: linear-gradient(180deg, #6d4322 0%, #4a2c14 100%);
+  border-color: #c9a468;
+  color: #fff3d6;
+}
+
+/* ---- Riveted dark iron & brass (eraIndex 2-4) ---- */
+#minimap-wrap.cmm-theme-iron {
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 4px),
+    linear-gradient(160deg, #3b424b 0%, #242930 48%, #171b20 100%);
+  border: 3px solid #4a525c;
+  border-top-color: #6c7682;
+  border-left-color: #5b6470;
+  border-right-color: #2c3239;
+  border-bottom-color: #1b1f24;
+  border-radius: 5px;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 1px rgba(216, 169, 60, 0.55),
+    inset 0 0 0 4px rgba(10, 12, 15, 0.5),
+    0 0 0 1px #090b0d;
+  color: #ece4cf;
+}
+#minimap-wrap.cmm-theme-iron::before {
+  /* Brass corner brackets. */
+  inset: 1px;
+  border-radius: 3px;
+  background:
+    linear-gradient(#d8a93c, #b9882a) top left / 16px 2px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) top left / 2px 16px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) top right / 16px 2px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) top right / 2px 16px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) bottom left / 16px 2px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) bottom left / 2px 16px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) bottom right / 16px 2px no-repeat,
+    linear-gradient(#d8a93c, #b9882a) bottom right / 2px 16px no-repeat;
+}
+#minimap-wrap.cmm-theme-iron::after {
+  /* Rivet rows along the top and bottom frame rails. */
+  inset: 0;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 4px 4px, #c3cad2 1.5px, #59616a 2.1px, transparent 2.7px) 4px 1px / 24px 8px repeat-x,
+    radial-gradient(circle at 4px 4px, #c3cad2 1.5px, #59616a 2.1px, transparent 2.7px) 4px calc(100% - 5px) / 24px 8px repeat-x;
+  opacity: 0.9;
+}
+#minimap-wrap.cmm-theme-iron #minimap {
+  border-color: #0b0d0f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(216, 169, 60, 0.35);
+}
+#minimap-wrap.cmm-theme-iron #minimap-legend { color: #ece4cf; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7); }
+#minimap-wrap.cmm-theme-iron #minimap-toggle {
+  background: linear-gradient(180deg, #3d434c 0%, #262b31 100%);
+  border-color: #59616a;
+  color: #ece4cf;
+}
+#minimap-wrap.cmm-theme-iron #minimap-toggle:hover {
+  background: linear-gradient(180deg, #4a525d 0%, #2e343b 100%);
+  border-color: #d8a93c;
+  color: #fff6dd;
+}
+
+/* ---- Dark navy glass & cyan glow (eraIndex 5-7) ---- */
+#minimap-wrap.cmm-theme-glass {
+  background: linear-gradient(160deg, rgba(13, 30, 54, 0.96) 0%, rgba(7, 16, 34, 0.97) 100%);
+  border: 2px solid rgba(56, 189, 248, 0.72);
+  border-radius: 7px;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.68),
+    0 0 18px rgba(34, 211, 238, 0.42),
+    inset 0 0 16px rgba(34, 211, 238, 0.18),
+    inset 0 1px 0 rgba(186, 230, 253, 0.35);
+  color: #d9f6ff;
+  backdrop-filter: blur(8px) saturate(1.2);
+  -webkit-backdrop-filter: blur(8px) saturate(1.2);
+}
+#minimap-wrap.cmm-theme-glass::before {
+  /* Cyan HUD corner brackets. */
+  inset: 3px;
+  border-radius: 4px;
+  background:
+    linear-gradient(#22d3ee, #0891b2) top left / 15px 2px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) top left / 2px 15px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) top right / 15px 2px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) top right / 2px 15px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) bottom left / 15px 2px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) bottom left / 2px 15px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) bottom right / 15px 2px no-repeat,
+    linear-gradient(#22d3ee, #0891b2) bottom right / 2px 15px no-repeat;
+  filter: drop-shadow(0 0 4px rgba(34, 211, 238, 0.7));
+}
+#minimap-wrap.cmm-theme-glass::after {
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.95), transparent);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.8);
+}
+#minimap-wrap.cmm-theme-glass #minimap {
+  border-color: rgba(34, 211, 238, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(125, 249, 255, 0.12), 0 0 12px rgba(34, 211, 238, 0.3);
+}
+#minimap-wrap.cmm-theme-glass #minimap-legend { color: #d9f6ff; text-shadow: 0 0 6px rgba(34, 211, 238, 0.55); }
+#minimap-wrap.cmm-theme-glass #minimap-toggle {
+  background: linear-gradient(180deg, rgba(20, 45, 78, 0.95) 0%, rgba(9, 24, 46, 0.96) 100%);
+  border-color: rgba(34, 211, 238, 0.55);
+  color: #d9f6ff;
+}
+#minimap-wrap.cmm-theme-glass #minimap-toggle:hover {
+  background: linear-gradient(180deg, rgba(26, 58, 98, 0.98) 0%, rgba(12, 32, 60, 0.98) 100%);
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+
+/* Collapsed toggle: strip the frame decoration back to just the button. */
+#minimap-wrap.cmm-campaign.collapsed {
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  color: inherit;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#minimap-wrap.cmm-campaign.collapsed::before,
+#minimap-wrap.cmm-campaign.collapsed::after { display: none; }
+#minimap-wrap.cmm-campaign.collapsed #minimap-legend { display: none; }
+
+/* Responsive canvas sizes from main.css: keep the legend aligned with the map. */
+@media (max-width: 900px) {
+  #minimap-wrap.cmm-campaign { padding: 10px 7px 6px; }
+  #minimap-wrap.cmm-campaign #minimap-legend { width: 140px; font-size: 8.5px; gap: 1px 5px; }
+}
+@media (max-width: 640px) {
+  #minimap-wrap.cmm-campaign { padding: 8px 5px 5px; }
+  #minimap-wrap.cmm-campaign #minimap-legend { width: 110px; font-size: 8px; gap: 1px 4px; }
+}

@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="css/diagrams.css">
   <link rel="stylesheet" href="css/civRts.css">
   <link rel="stylesheet" href="css/campaignTopBar.css">
+  <link rel="stylesheet" href="css/campaignMinimap.css">
 </head>
 <body>
   <div id="app">
@@ -31,7 +32,7 @@
     <main id="viewport">
       <canvas id="world" tabindex="0" aria-label="Game map"></canvas>
       <div id="tool-hint" hidden></div>
-      <div id="minimap-wrap"><button id="minimap-toggle" type="button" title="Hide/show the minimap" aria-expanded="true">Map ▾</button><canvas id="minimap" width="200" height="110"></canvas></div>
+      <div id="minimap-wrap"><button id="minimap-toggle" type="button" title="Hide/show the minimap" aria-expanded="true">Map ▾</button><canvas id="minimap" width="200" height="110"></canvas><div id="minimap-legend" aria-label="Minimap legend"><span class="cmm-legend-item"><span class="cmm-swatch cmm-swatch--you"></span>Your land</span><span class="cmm-legend-item"><span class="cmm-swatch cmm-swatch--rival"></span>Rival</span><span class="cmm-legend-item"><span class="cmm-swatch cmm-swatch--res"></span>Resources</span></div></div>
       <div id="windows"></div>
       <div id="toasts" aria-live="polite"></div>
     </main>
