@@ -121,10 +121,6 @@ async function initialGame() {
   }
   const settings = playStyleSettings(playStyle);
   const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
-  if (playStyle === 'nation') {
-    opts.nationMode = true;
-    opts.frontier = true;
-  }
   return { game: Game.create(opts), restored: false, bootLoadError };
 }
 

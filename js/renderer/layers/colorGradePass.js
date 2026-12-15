@@ -4,15 +4,13 @@
  * Pure Canvas 2D (zero DOM, zero Math.random, zero external state mutation).
  * Implements:
  *   1. `drawWarmEmissivePools` — world-space additive (`lighter`) warm light pools
- *      for lit nation buildings (with deterministic tick flicker) and active running
- *      trains/road vehicles (directional forward headlamp pools + rear red tailglows),
+ *      for active running trains/road vehicles (directional forward headlamp pools + rear red tailglows),
  *      culled to the visible tile range.
  *   2. `drawTimeOfDayColorGrade` — screen-space 4-layer Marco Bucci split-tone pass
  *      (cool ambient multiply foundation, directional warm soft-light key light, subtle
  *      soft-light harmony glaze, and multiply edge vignette).
  */
 import { tileToScreen, HALF_W, HALF_H } from '../iso.js';
-import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 import { drawParallelLightPolePools } from './lightPoles.js';
 import { classifyTrainTraction } from '../trainAnim.js';
 import { isReduceMotion } from '../vehicleFx.js';
@@ -291,11 +289,11 @@ function drawHeadlightConePool(ctx, sx, sy, ux, uy, isTrain, rgb, alpha, reachMu
 }
 
 /**
- * Draw world-space additive warm emissive key-light pools for visible lit nation
- * buildings and active running trains/road vehicles.
+ * Draw world-space additive warm emissive key-light pools for active running
+ * trains/road vehicles.
  *
  * @param {CanvasRenderingContext2D} ctx
- * @param {any} state Simulation state containing `map`, `nationBuildings`, `vehicles`
+ * @param {any} state Simulation state containing `map`, `vehicles`
  * @param {any} heights Heights helper, flat elevation array, or null
  * @param {{x0?:number,x1?:number,y0?:number,y1?:number,minX?:number,maxX?:number,minY?:number,maxY?:number}|null} range
  * @param {{emissiveStrength?:number}|null} grade
@@ -344,53 +342,6 @@ export function drawWarmEmissivePools(ctx, state, heights, range, grade, getEmis
 
     const powerByB = state.powerGrid && state.powerGrid.byBuilding ? state.powerGrid.byBuilding : null;
     const powerGridOn = Boolean(state.powerGrid || (state.settings && state.settings.powerGrid));
-
-    // 1. Lit nation buildings inside visible range (centered on footprint centroid with ±4 culling padding)
-    const buildings = state.nationBuildings;
-    if (Array.isArray(buildings) && typeof getEmissiveProfileFn === 'function') {
-      const padX0 = bounds.x0 - 4;
-      const padX1 = bounds.x1 + 4;
-      const padY0 = bounds.y0 - 4;
-      const padY1 = bounds.y1 + 4;
-      for (let i = 0; i < buildings.length; i++) {
-        const b = buildings[i];
-        if (!b) continue;
-        if (b.operational === false) continue;
-        const nbPwr = typeof b.powerRatio === 'number'
-          ? b.powerRatio
-          : (b.id != null && powerByB && typeof powerByB[b.id] === 'number' ? powerByB[b.id] : 1);
-        if (!(nbPwr > 0)) continue;
-        const bx = Number(b.x);
-        const by = Number(b.y);
-        if (!Number.isFinite(bx) || !Number.isFinite(by)) continue;
-
-        const bid = b.buildingId || b.id || '';
-        const fp =
-          (Array.isArray(b.footprint) ? b.footprint : null) ||
-          (bid && NATION_BUILDING_BY_ID[bid]?.footprint);
-        const fw = Array.isArray(fp) && Number.isFinite(fp[0]) && fp[0] > 0 ? fp[0] : 1;
-        const fh = Array.isArray(fp) && Number.isFinite(fp[1]) && fp[1] > 0 ? fp[1] : 1;
-        const cx = bx + (fw - 1) * 0.5;
-        const cy = by + (fh - 1) * 0.5;
-        if (cx < padX0 || cx > padX1 || cy < padY0 || cy > padY1) continue;
-
-        const profile = getEmissiveProfileFn(bid);
-        if (!profile || !(Number(profile.intensity) > 0) || !(Number(profile.radius) > 0)) continue;
-
-        const h = heightAt(heights, map, cx, cy);
-        const p = tileToScreen(cx, cy, h);
-        const flickerAmp = Number.isFinite(Number(profile.flicker)) ? Number(profile.flicker) : 0;
-        const seed = numericSeed(b.id, bx, by);
-        const flickerMult = isReduceMotion() ? 1 : (1 + Math.sin(safeTick * 0.23 + seed) * flickerAmp);
-        const alpha = clamp01(emissiveStrength * Number(profile.intensity) * flickerMult * 0.42);
-        const spanScale = 1 + ((fw + fh) * 0.5 - 1) * 0.25;
-        const radius = Number(profile.radius) * spanScale * 0.85;
-
-        if (drawRadialLightPool(ctx, p.x, p.y - 6, radius, profile.colorRgb, alpha)) {
-          poolsDrawn++;
-        }
-      }
-    }
 
     // 2. Active running trains and road vehicles inside visible range (headlight cones onto road/track)
     const leadSegments = opts && Array.isArray(opts.leadSegments) ? opts.leadSegments : null;

@@ -7,7 +7,7 @@ import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { TECH_TREE, TECH_BY_ID } from '../config/techTree.js';
 import { BUILDING_RECIPES } from '../config/supplyChain.js';
 import { getSetting } from './settings.js';
-import { isNationMode, isTechDrivenAges, isTechUnlocked } from './researchState.js';
+import { isTechDrivenAges, isTechUnlocked } from './researchState.js';
 import { researchUnlocked, unlockEntry } from './unlocks.js';
 import { computeEnvironmentMap, getTownEnvironmentReport } from './environment.js';
 import { inBounds, getTile } from './map.js';
@@ -260,10 +260,8 @@ export function getBuildingTechRequirement(buildingId) {
  * @returns {boolean}
  */
 export function isBuildingUnlocked(state, buildingId, companyId = undefined) {
-  if (!isNationMode(state)) {
-    const entry = unlockEntry('building', buildingId);
-    if (entry) return researchUnlocked(state, 'building', buildingId, companyId);
-  }
+  const entry = unlockEntry('building', buildingId);
+  if (entry) return researchUnlocked(state, 'building', buildingId, companyId);
   if (!getSetting(state, 'techTreeGating') && !isTechDrivenAges(state)) return true;
   const req = getBuildingTechRequirement(buildingId);
   if (!req) return true;

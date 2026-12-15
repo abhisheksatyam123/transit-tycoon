@@ -8,7 +8,6 @@ export const BUILDER_WINDOW_BY_TOOL = Object.freeze({
   road: 'roadBuilder',
   rail: 'railBuilder',
   cityBuilding: 'buildingCatalog',
-  nationBuilding: 'nationBuildPalette',
 });
 
 const ALL_BUILDER_WINDOWS = Object.values(BUILDER_WINDOW_BY_TOOL);

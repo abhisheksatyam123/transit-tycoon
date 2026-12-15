@@ -40,7 +40,6 @@ import {
   getTransportTechRequirement,
 } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
-import { isNationMode } from '../../simulation/nationProgress.js';
 import { localCompanyId } from '../localCompany.js';
 import { AIRPORT_TOOL_TYPE } from '../tools/airport.js';
 import { AIRPORT_TYPES } from '../../simulation/airportTypes.js';
@@ -675,7 +674,7 @@ export function openConstructionManager(app, arg) {
             }
             const btnRow = row.children[6];
             const localId = localCompanyId(app);
-            const techGatingOn = getSetting(state, 'techTreeGating') === true || getSetting(state, 'techDrivenAges') === true || isNationMode(state);
+            const techGatingOn = getSetting(state, 'techTreeGating') === true || getSetting(state, 'techDrivenAges') === true;
             OFFICE_MACHINERY_BUTTONS.forEach(([vType, baseLabel], idx) => {
               const btn = btnRow.children[idx];
               if (!btn) return;

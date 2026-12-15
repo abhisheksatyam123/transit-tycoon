@@ -3,20 +3,18 @@
  * Data lives in config/unlocks.js (edit the table there). Pure: never mutates `state`.
  *
  * Progression modes (first match wins, same order as the legacy gates):
- *  - 'nation'   : Nation Mode. Tech = entry.nation; no calendar years.
  *  - 'ages'     : Tech-Driven Ages. Tech = entry.ages; no calendar years.
  *  - 'gated'    : techTreeGating only. Calendar year window AND entry.ages tech
  *                 (bridges: year only, as isBridgeTypeUnlocked has always done).
  *  - 'calendar' : Classic. Calendar year window only (vehicles also honour obsoleteYear).
  *
  * Import rule: depends on config/ and simulation/researchState.js + settings.js only.
- * Must NOT import techTree.js / nationProgress.js (those import this module).
+ * Must NOT import techTree.js (that imports this module).
  */
-import { UNLOCKS, NATION_TRANSPORT_UNLOCKS } from '../config/unlocks.js';
-import { NATION_TECH_BY_ID } from '../config/nationEras.js';
+import { UNLOCKS } from '../config/unlocks.js';
 import { TECH_BY_ID } from '../config/techTree.js';
 import { getSetting } from './settings.js';
-import { isNationMode, isNationTechUnlocked, isTechDrivenAges, isTechUnlocked } from './researchState.js';
+import { isTechDrivenAges, isTechUnlocked } from './researchState.js';
 
 /** Catalog categories a bare transport key may name (catalog ids need no alias). */
 const TRANSPORT_CATEGORIES = ['vehicle', 'airport', 'bridge', 'road'];
@@ -44,20 +42,28 @@ export const UNLOCK_ALIASES = Object.freeze({
 /**
  * Active progression for `state`.
  * @param {object} state game state
- * @returns {'nation'|'ages'|'gated'|'calendar'}
+ * @returns {'ages'|'gated'|'calendar'}
  */
 export function progressionOf(state) {
-  if (isNationMode(state)) return 'nation';
   if (isTechDrivenAges(state)) return 'ages';
   if (getSetting(state, 'techTreeGating') === true) return 'gated';
   return 'calendar';
 }
 
 /**
+ * Campaign-only vehicles (config `nationOnly: true` on animal carts): purchasable only in the
+ * 10,000-year campaign, matching `modelAvailable` in vehicles.js. The flag's historical name
+ * predates the unified campaign, which is now its only surviving user.
+ */
+function campaignOnlyVehicleBlocked(state, entry) {
+  return entry.nationOnly === true && !(state && state.history10k && state.history10k.enabled);
+}
+
+/**
  * Registry entry for `category` + `id`, or null when the thing has no entry.
  * @param {string} category road | surface | rail | bridge | airport | vehicle | building
  * @param {string|number} id
- * @returns {{nation: string|null, ages: string|null, year: number, obsolete?: number, nationOnly?: boolean}|null}
+ * @returns {{ages: string|null, year: number, obsolete?: number, nationOnly?: boolean}|null}
  */
 export function unlockEntry(category, id) {
   const key = category + ':' + String(id);
@@ -104,7 +110,6 @@ function inYearWindow(state, category, entry, neverExpire) {
  * `skipBridgeGate`: in 'gated' mode bridges are gated by year only (calendar isUnlocked path).
  */
 function techRuleOf(prog, category, entry, skipBridgeGate) {
-  if (prog === 'nation') return entry.nation || null;
   if (prog === 'ages') return entry.ages || null;
   if (prog === 'gated') {
     if (skipBridgeGate && category === 'bridge') return null;
@@ -116,10 +121,9 @@ function techRuleOf(prog, category, entry, skipBridgeGate) {
 /** Tech-rule check (no calendar window) for an entry. */
 function researchOk(state, category, entry, companyId, skipBridgeGate) {
   const prog = progressionOf(state);
-  if (category === 'vehicle' && entry.nationOnly === true && prog !== 'nation') return false;
+  if (category === 'vehicle' && campaignOnlyVehicleBlocked(state, entry)) return false;
   const tech = techRuleOf(prog, category, entry, skipBridgeGate);
   if (!tech) return true;
-  if (prog === 'nation') return isNationTechUnlocked(state, tech);
   return isTechUnlocked(state, tech, companyId);
 }
 
@@ -138,7 +142,7 @@ export function isUnlocked(state, category, id, companyId = undefined, opts = {}
   const entry = unlockEntry(category, id);
   if (!entry) return false;
   const prog = progressionOf(state);
-  if (category === 'vehicle' && entry.nationOnly === true && prog !== 'nation') return false;
+  if (category === 'vehicle' && campaignOnlyVehicleBlocked(state, entry)) return false;
   if (prog === 'calendar') return inYearWindow(state, category, entry, opts.neverExpire);
   if (prog === 'gated' && !inYearWindow(state, category, entry, opts.neverExpire)) return false;
   return researchOk(state, category, entry, companyId, true);
@@ -176,28 +180,7 @@ export function requirementOf(state, category, id) {
   const prog = progressionOf(state);
   const tech = techRuleOf(prog, category, entry, false);
   if (!tech) return null;
-  const def = prog === 'nation' ? NATION_TECH_BY_ID[tech] : TECH_BY_ID[tech];
+  const def = TECH_BY_ID[tech];
   return { id: tech, name: def ? def.name : tech };
-}
-
-/**
- * Check whether a Nation Mode transport infrastructure key (from `NATION_TRANSPORT_UNLOCKS`)
- * is unlocked. Always returns `true` outside Nation Mode or for unknown keys.
- *
- * @param {object} state game state
- * @param {string} transportKey
- * @returns {boolean}
- */
-export function nationTransportUnlocked(state, transportKey) {
-  if (!isNationMode(state)) return true;
-  if (!transportKey || typeof transportKey !== 'string') return true;
-  if (!Object.prototype.hasOwnProperty.call(NATION_TRANSPORT_UNLOCKS, transportKey)) return true;
-  const target = NATION_TRANSPORT_UNLOCKS[transportKey];
-  if (typeof target === 'string') {
-    const at = target.indexOf(':');
-    return researchUnlocked(state, target.slice(0, at), target.slice(at + 1));
-  }
-  const tech = target && target.nation ? target.nation : null;
-  return tech ? isNationTechUnlocked(state, tech) : true;
 }
 

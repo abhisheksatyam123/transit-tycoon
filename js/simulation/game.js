@@ -96,12 +96,7 @@ import * as techTreeMod from './techTree.js';
 import { tickResearch, selectResearch as selectResearchCmd, unlockTech as unlockTechCmd, isTechUnlocked as isTechUnlockedOf, getTechBonuses as getTechBonusesOf, getResearchSnapshot as getResearchSnapshotOf, getCurrentTechAge, AUTO_TOWN_EVOLUTION_TECH_AGE_INDEX } from './techTree.js';
 import { TECH_BY_ID } from '../config/techTree.js';
 import { buyImportsForSite as buyImportsForSiteCmd } from './constructionSites.js';
-import { isNationMode, initNationProgress, getCurrentNationEra, startNationResearch as startNationResearchCmd, tickNationResearchDaily } from './nationProgress.js';
-import { generateDeposits, createFrontierNationMap, getDepositStats as getDepositStatsOf } from './deposits.js';
-import { initNationConstruction, startNationConstruction as startNationConstructionCmd, deliverMaterialsToSite as deliverMaterialsToSiteCmd, tickNationConstructionDaily, NATION_BUILDING_BY_ID } from './nationConstruction.js';
-import { initNationPopulation, tickNationCitizensDaily } from './nationCitizens.js';
-import { initNationLogistics, tickNationLogisticsDaily, getLogisticsSummary } from './nationLogistics.js';
-import { initNationChronicle, evaluateNationChronicle } from './nationChronicle.js';
+import { generateDeposits, getDepositStats as getDepositStatsOf } from './deposits.js';
 import { isCivRtsMode, tickCivRts } from './civTick.js';
 import { bootstrapCivRtsWorld } from './civBootstrap.js';
 import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock, feedCampaignResearchFromCivScience } from './campaignCiv.js';
@@ -170,8 +165,6 @@ function applyOptions(game, o) {
   if (
     o.scenario &&
     !String(o.scenario).startsWith('stress_') &&
-    !o.nationMode &&
-    !(st.nation && st.nation.enabled) &&
     (getSetting(st, 'techDrivenAges') === true || getSetting(st, 'republicMode') === true)
   ) {
     ensureRandomGoals(st);
@@ -285,8 +278,7 @@ export class Game {
     // town generator numbers (larger_towns, initial_city_size): stored only when non-default
     for (const k of ['largerTowns', 'initialCitySize', 'townMinDistance']) if (o.settings && o.settings[k] !== undefined && o.settings[k] !== DEFAULT_SETTINGS[k]) setSetting(state, k, o.settings[k]);
     // T34 map generator options: stored only when non-default so default saves are unchanged
-    // Nation Mode frontier: flowing rivers + few lakes by default (explicit rivers/lakes choices still win; 'flowing' gives 3-6x the river tiles of 'few')
-    const mg = mapgenOptions(o.nationMode ? { ...o.mapgen, rivers: o.mapgen?.rivers ?? 'flowing', lakes: o.mapgen?.lakes ?? 'few' } : o.mapgen);
+    const mg = mapgenOptions(o.mapgen);
     if (Object.keys(mg).length) state.mapgen = mg;
     // The New Game town-layout choice is mirrored into the townLayout setting so the Settings window
     // shows what this map was generated with. The generator itself still reads state.mapgen only.
@@ -304,7 +296,7 @@ export class Game {
     repairTownRoads(state);
     industriesMonthStart(state, game.rng);
     recomputeAllAcceptance(state);
-    if (!o.nationMode && !o.wilderness10k) { // those modes post their own opening message
+    if (!o.wilderness10k) { // the wilderness campaign posts its own opening message
       notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     }
     applyOptions(game, o);
@@ -322,9 +314,6 @@ export class Game {
         if (!Array.isArray(t.houses)) t.houses = [];
       }
       notify(game.ctx, `8000 BCE — Untamed Wilderness: clear jungle into fertile farmland to feed and grow your people before industrializing.`, 'good', undefined, undefined, 'general');
-    } else if (o.nationMode) {
-      game.startNationMode({ frontier: o.frontier !== false, seed: o.seed });
-      notify(game.ctx, `Stone Age Frontier: ${state.company.name} begins with raw timber, stone, and clay. Build extractors, shelter, and an Elder Circle to advance through the eras.`, 'good', undefined, undefined, 'general');
     }
     if (o.civRtsMode) setSetting(state, 'civRtsMode', true);
     if (state.settings?.civRtsMode) {
@@ -489,73 +478,11 @@ export class Game {
     }
     if (this.state.splineNet?.vehicles?.length > 0) tickSplineVehicles(this.state);
     if (isCivRtsMode(this.state)) tickCivRts(this.state);
-    if (isNationMode(this.state) && this.state.date && this.state.date.day !== prevDay) {
-      const prevPowerRatio = (this.state.nationPower && typeof this.state.nationPower.ratio === 'number')
-        ? this.state.nationPower.ratio
-        : 1;
-      tickNationCitizensDaily(this.state, NATION_BUILDING_BY_ID);
-      const hub = this.state.nation && this.state.nation.startTile;
-      const logisticsOpts = hub && Number.isFinite(hub.x) && Number.isFinite(hub.y)
-        ? { hubX: hub.x, hubY: hub.y }
-        : undefined;
-      tickNationLogisticsDaily(this.state, logisticsOpts);
-      const constructionResult = tickNationConstructionDaily(this.state, {
-        staffingByBuildingId: this.state.nationPop?.staffingByBuildingId,
-        pullFromStockpile: false,
-      });
-      const nationRes = tickNationResearchDaily(this.state);
-      if (nationRes && (nationRes.unlockedTech || nationRes.newEra)) {
-        const curEra = nationRes.newEra ? getCurrentNationEra(this.state) : null;
-        const autoTownEvolutionUnlocked = Boolean(
-          nationRes.newEra === 'information_age' &&
-          getSetting(this.state, 'manualTownEvolutionUntilInfoAge') === true,
-        );
-        this.state._lastNationResearchEvent = {
-          unlockedTech: nationRes.unlockedTech || null,
-          newEra: curEra,
-          tick: this.state.tick,
-          ...(autoTownEvolutionUnlocked ? { autoTownEvolutionUnlocked: true } : {}),
-        };
-        if (autoTownEvolutionUnlocked) {
-          this.emit('ageUp', { age: curEra, companyId: null, autoTownEvolutionUnlocked: true });
-          notify(this.ctx, `Entered ${curEra ? curEra.name : 'Information Age'}! Automatic town evolution is now unlocked!`, 'good', undefined, undefined, 'general');
-        }
-      }
-      const newMilestones = evaluateNationChronicle(this.state);
-      const pushNationEvent = (ev) => {
-        if (!Array.isArray(this.state._nationEvents)) this.state._nationEvents = [];
-        this.state._nationEvents.push(ev);
-      };
-      if (constructionResult && Array.isArray(constructionResult.completed) && constructionResult.completed.length > 0) {
-        pushNationEvent({
-          type: 'construction_completed',
-          buildings: constructionResult.completed.map((b) => ({ id: b.id, buildingId: b.buildingId, x: b.x, y: b.y })),
-          tick: this.state.tick,
-        });
-      }
-      const curPower = this.state.nationPower;
-      if (curPower && curPower.demandMW > 0 && curPower.ratio < 1 && prevPowerRatio >= 1) {
-        pushNationEvent({
-          type: 'power_brownout',
-          generatedMW: curPower.generatedMW,
-          demandMW: curPower.demandMW,
-          ratio: curPower.ratio,
-          tick: this.state.tick,
-        });
-      }
-      if (Array.isArray(newMilestones) && newMilestones.length > 0) {
-        pushNationEvent({
-          type: 'milestones_unlocked',
-          milestones: newMilestones.map((m) => ({ id: m.id, title: m.title, rpBonus: m.rpBonus })),
-          tick: this.state.tick,
-        });
-      }
-    }
     const hasCityBuildings = !!(this.state.cityBuildings && this.state.cityBuildings.length);
     if (hasCityBuildings) {
       tickCityBuildingConstruction(this.state);
     }
-    if ((hasCityBuildings || getSetting(this.state, 'techDrivenAges') === true) && !isNationMode(this.state)) {
+    if (hasCityBuildings || getSetting(this.state, 'techDrivenAges') === true) {
       const prevAge = getCurrentTechAge(this.state, null);
       const researchRes = tickResearch(this.state);
       if (researchRes && researchRes.unlockedTechId) {
@@ -1129,41 +1056,6 @@ export class Game {
   getSupplyChainSnapshot() { return getSupplyChainSnapshotOf(this.state); }
   consumeBuildingMaterials(steelNeed, concreteNeed) { return consumeBuildingMaterialsCmd(this.state, steelNeed, concreteNeed); }
   getResearchSnapshot(companyId) { return getResearchSnapshotOf(this.state, companyId); }
-  /** Enable Stone-Age Nation Mode (optionally resetting to a blank raw-resource frontier map). */
-  startNationMode(opts = {}) {
-    const seed = opts.seed ?? this.state.seed ?? 1;
-    let frontier = null;
-    if (opts.frontier) {
-      frontier = createFrontierNationMap(this.state.map, seed);
-      this.state.towns = [];
-      this.state.industries = [];
-      this.state.cityBuildings = [];
-    } else {
-      generateDeposits(this.state.map, seed);
-    }
-    const nation = initNationProgress(this.state);
-    if (frontier && frontier.startTile) {
-      nation.startTile = { x: frontier.startTile.x, y: frontier.startTile.y };
-    } else if (!nation.startTile) {
-      const firstTown = Array.isArray(this.state.towns) && this.state.towns.length > 0 ? this.state.towns[0] : null;
-      if (firstTown && Number.isFinite(firstTown.x) && Number.isFinite(firstTown.y)) {
-        nation.startTile = { x: Math.floor(firstTown.x), y: Math.floor(firstTown.y) };
-      } else if (this.state.map && Number.isFinite(this.state.map.width) && Number.isFinite(this.state.map.height)) {
-        nation.startTile = {
-          x: Math.floor(this.state.map.width / 2),
-          y: Math.floor(this.state.map.height / 2),
-        };
-      }
-    }
-    initNationConstruction(this.state);
-    initNationPopulation(this.state);
-    initNationLogistics(this.state);
-    initNationChronicle(this.state);
-    return { ok: true, nation, frontier };
-  }
-  startNationResearch(techId) { return startNationResearchCmd(this.state, techId); }
-  startNationConstruction(buildingId, x, y, opts = {}) { return startNationConstructionCmd(this.state, buildingId, x, y, opts); }
-  deliverNationMaterials(siteId, resourceId, qty) { return deliverMaterialsToSiteCmd(this.state, siteId, resourceId, qty); }
   /** Enable Civ+RTS mode, bootstrap the settlement/rivals, and build initial territory. */
   startCivRtsMode(opts = {}) {
     setSetting(this.state, 'civRtsMode', true);
@@ -1456,7 +1348,6 @@ export class Game {
   spawnUnifiedAirOrNavalCraft(craftType, factionId = 1, opts = {}) {
     return spawnUnifiedAirOrNavalCraft(this.state, craftType, factionId, opts);
   }
-  getNationLogisticsSummary() { return getLogisticsSummary(this.state); }
   getDepositStats() { return getDepositStatsOf(this.state.map); }
   selectResearch(techId) { return selectResearchCmd(this.state, techId); }
   _notifyTechProgress(techId, tech, prevAge, nextAge, companyId = null) {

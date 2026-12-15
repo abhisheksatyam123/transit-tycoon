@@ -17,9 +17,6 @@ export const IPC_THRESHOLDS = Object.freeze({
   environment_band: Object.freeze({ minUnits: 4096, minWorkers: 2, maxIpcRatio: 0.45 }),
   route_batch: Object.freeze({ minUnits: 6, minWorkers: 2, maxIpcRatio: 0.50 }),
   town_env_batch: Object.freeze({ minUnits: 8, minWorkers: 2, maxIpcRatio: 0.45 }),
-  nation_deposit_band: Object.freeze({ minUnits: 4096, minWorkers: 2, maxIpcRatio: 0.45 }),
-  nation_logistics_match: Object.freeze({ minUnits: 256, minWorkers: 2, maxIpcRatio: 0.50 }),
-  nation_workforce_catchment: Object.freeze({ minUnits: 256, minWorkers: 2, maxIpcRatio: 0.50 }),
 });
 
 /**

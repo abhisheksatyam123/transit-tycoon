@@ -17,7 +17,6 @@ export const GAME_MODES = Object.freeze({
   CITY: 'city',
   REPUBLIC: 'republic',
   REALISTIC_REPUBLIC: 'realistic_republic',
-  NATION: 'nation',
 });
 
 export const CLIENT_MSG = Object.freeze({

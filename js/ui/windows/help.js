@@ -110,17 +110,6 @@ export function openHelp(app) {
         ),
       ));
 
-      body.appendChild(el('details.help-section', null,
-        el('summary.win-h.help-summary', { text: 'Nation mode' }),
-        diagramCard('Nation Frontier Progression', 'nation_day1'),
-        el('p.lead', { text: 'In Nation Mode, guide a frontier settlement from the Stone Age to the Modern Era through resource extraction and research.' }),
-        el('ul.help-tips', null,
-          el('li', null, el('b', { text: 'Geological Deposits. ' }), 'Toggle the Deposits Lens (Alt+5) to locate timber, stone, clay, and ore seams.'),
-          el('li', null, el('b', { text: 'Extractors & Shelter. ' }), 'Place starter extractors and Mudbrick Huts so citizens can harvest raw materials.'),
-          el('li', null, el('b', { text: 'Elder Circle & Eras. ' }), 'Build an Elder Circle to generate Research Points and advance through historical eras in the Nation Hub.'),
-        ),
-      ));
-
       // Controls: scannable key/value table, same content as before, folded so the
       // reference window opens small instead of showing a 790px wall of text.
       const grid = el('div.kv-grid.keys');

@@ -4,7 +4,6 @@
 import { manhattan, allocId, nearestTown } from './state.js';
 import { townName } from './naming.js';
 import { linkTiles } from './network.js';
-import { stampTownRoadSurface } from './roadSurface.js';
 import { neighbours } from './map.js';
 import { LAYOUTS } from './townLayout.js';
 import { erasEnabled, pickEraHouseForState } from './buildingEras.js';
@@ -138,7 +137,6 @@ export function layStreet(state, points) {
     prev = p;
     count++;
   }
-  stampTownRoadSurface(state, points.slice(0, count));
   // a lone tile without links is not a street
   if (count === 1 && prev) {
     const t = map.tiles[prev.y * map.width + prev.x];

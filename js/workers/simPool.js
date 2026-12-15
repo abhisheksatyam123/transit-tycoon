@@ -11,11 +11,6 @@ import {
   packNavGraph,
   solveRouteBatch,
 } from './simKernels.js';
-import {
-  computeDepositBandKernel,
-  computeLogisticsMatchKernel,
-  computeWorkforceCatchmentKernel,
-} from './nationKernels.js';
 import { shouldOffloadBatch } from './workThreshold.js';
 
 function clamp(val, min, max) {
@@ -61,12 +56,6 @@ function runKernelLocally(task, payload, pool) {
       const graph = (payload && payload.graph) || (pool ? pool._localNavGraph : null);
       return solveRouteBatch({ graph, requests: (payload && payload.requests) || [] });
     }
-    case 'nation_deposit_band':
-      return computeDepositBandKernel(payload);
-    case 'nation_logistics_match':
-      return computeLogisticsMatchKernel(payload);
-    case 'nation_workforce_catchment':
-      return computeWorkforceCatchmentKernel(payload);
     default:
       throw new Error(`Unknown simulation task: ${String(task)}`);
   }

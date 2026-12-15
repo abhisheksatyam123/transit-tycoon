@@ -35,14 +35,13 @@ function computeNightAlpha(state) {
 }
 
 /**
- * Resolve the current player/nation era index (0..7) safely from state.
+ * Resolve the current player era index (0..7) safely from state.
  */
 function resolveEraIndex(state) {
   if (Array.isArray(state?.civFactions) && state.civFactions.length > 0) {
     const player = state.civFactions.find((f) => f && f.isPlayer) || state.civFactions[0];
     if (Number.isFinite(player?.eraIndex)) return player.eraIndex;
   }
-  if (Number.isFinite(state?.nation?.eraIndex)) return state.nation.eraIndex;
   if (Number.isFinite(state?.eraIndex)) return state.eraIndex;
   return 0;
 }

@@ -225,7 +225,6 @@ export function freightTotal(state) {
 export function ensureRandomGoals(state) {
   if (!state) return null;
   if (Array.isArray(state.goals) && state.goals.length > 0) return null;
-  if (state.nation && state.nation.enabled) return null;
   if (state.scenario && String(state.scenario).startsWith('stress_')) return null;
   state.rgoals ??= { index: 0, done: [] };
   return state.rgoals;

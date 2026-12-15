@@ -12,7 +12,6 @@ import { money } from '../format.js';
 import { RAIL_TYPES, selectorTrack, trackTypeAvailable, railBuildCost } from '../../config/railTypes.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
-import { isNationMode } from '../../simulation/nationProgress.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import {

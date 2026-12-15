@@ -6,17 +6,15 @@
  */
 import { tileToScreen, HALF_W, HALF_H, TILE_H } from '../iso.js';
 import { DEPOSIT_BY_ID } from '../../simulation/deposits.js';
-import { getCurrentNationEra } from '../../simulation/nationProgress.js';
 
 /**
- * Nation Mode era gating for deposits (T5): the current era index, or null outside Nation Mode (show all).
+ * Deposit reveal era: null = show all deposits (no era gating in the unified game).
+ * Kept as the single reveal-era query for the overlay caller; always null now.
  * @param {object} state
  * @returns {number|null}
  */
 export function depositRevealEra(state) {
-  if (!state || !state.nation || !state.nation.enabled) return null;
-  const era = getCurrentNationEra(state);
-  return era && Number.isFinite(era.index) ? era.index : 0;
+  return null;
 }
 
 /** True when a deposit's era (DEPOSIT_TYPES eraMin) is already reached; null era = everything shown. */
@@ -63,7 +61,7 @@ function traceDiamond(ctx, cx, cy, scale = 1) {
  * @param {{centerH?:(x:number,y:number)=>number,tileH?:(x:number,y:number)=>number}|((x:number,y:number)=>number)|null} [heights]
  * @param {string|null} [filterType=null] optional deposit type id to filter by
  * @param {number|null} [zoom=null] optional camera zoom (skips badges when < 0.55)
- * @param {number|null} [eraIndex=null] Nation era index: deposits of later eras are hidden, the next era's
+ * @param {number|null} [eraIndex=null] Reveal era index: deposits of later eras are hidden, the next era's
  *   deposits are drawn as faint prospects (no badge). null = show all (classic games).
  */
 export function drawDepositsOverlay(ctx, map, range, heights, filterType = null, zoom = null, eraIndex = null) {

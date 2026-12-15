@@ -75,7 +75,6 @@ const PATHS = {
   soundOff: '<path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/>',
   building: '<path d="M3 20h18M5 20V9l7-5 7 5v11M9 20v-6h6v6M9 11h6"/>',
   view: '<path d="M3 17h18M6 17a6 6 0 0112 0M12 4v3M5.6 7.6l2.1 2.1M18.4 7.6l-2.1 2.1M2 20h20"/>',
-  nation: '<path d="M4 21V4M4 5h12l-2 4 2 4H4"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>',
   utility_link: '<path d="M12 2v19M7 7h10M8 12h8M9 21l3-19 3 19M4 7l3 2M20 7l-3 2"/>',
   conduit: '<rect x="3" y="7" width="18" height="7" rx="3.5"/><circle cx="7" cy="10.5" r="1.2"/><circle cx="12" cy="10.5" r="1.2"/><circle cx="17" cy="10.5" r="1.2"/><path d="M5 18h14M16 15.5L19 18l-3 2.5"/>',

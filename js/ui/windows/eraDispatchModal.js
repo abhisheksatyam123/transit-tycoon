@@ -167,12 +167,7 @@ export function openEraDispatchModal(app, payload) {
 
   const openTechTree = () => {
     close();
-    const isNation = Boolean(app?.game?.state?.nation?.enabled);
-    if (isNation) {
-      app?.open?.('nationHub');
-    } else {
-      app?.open?.('supplyChain', 'research');
-    }
+    app?.open?.('supplyChain', 'research');
   };
 
   const mastheadRow = el(

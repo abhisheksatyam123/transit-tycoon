@@ -35,7 +35,6 @@ import {
   getProgressionRequirement,
   isProgressionGated,
 } from './techTree.js';
-import { isNationMode } from './nationProgress.js';
 import { getSetting } from './settings.js';
 
 /** Maximum elevation levels above terrain or water for an elevated viaduct/bridge. */
@@ -374,7 +373,7 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
     btype = opts.bridgeType === 'auto' ? autoBridgeTypeForState(state, geom.steps.length + 2) : lookupBridgeType(opts.bridgeType);
     if (!btype) return { ok: false, error: 'Unknown bridge type' };
     if (!isBridgeTypeUnlocked(state, btype)) {
-      if (isTechDrivenAges(state) || isNationMode(state)) {
+      if (isTechDrivenAges(state)) {
         const req = getProgressionRequirement(state, btype.id);
         const msg = req ? `Requires research: ${req.name}` : `${btype.name} bridge not yet available`;
         return { ok: false, error: msg, reason: msg };
@@ -388,7 +387,7 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (layer === 'rail' && !isTrackTypeUnlocked(state, trk, !!opts.electric)) {
     if (isProgressionGated(state)) {
-      const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : (trk === 0 && !opts.electric && isNationMode(state)) ? 'steam_rail' : 'electric_rail';
+      const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail';
       const req = getProgressionRequirement(state, key);
       const msg = req ? `Requires research: ${req.name}` : 'Track type not yet available';
       return { ok: false, error: msg, reason: msg };

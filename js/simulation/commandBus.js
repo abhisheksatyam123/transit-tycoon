@@ -175,7 +175,7 @@ export const COMMAND_META = Object.freeze({
   tradeShare: meta(-1, false, false),
   acceptContract: meta(-1, false, false),
 
-  // City, Republic, and Nation modes
+  // City and Republic modes
   placeCityBuilding: meta(4, false, true),
   demolishCityBuilding: meta(-1, false, false),
   buyImportsForSite: meta(-1, false, false),
@@ -183,10 +183,6 @@ export const COMMAND_META = Object.freeze({
   paintZoneRect: meta(-1, false, false),
   selectResearch: meta(-1, false, false),
   unlockTech: meta(1, false, false),
-  startNationMode: meta(-1, false, false),
-  startNationResearch: meta(-1, false, false),
-  startNationConstruction: meta(3, false, false),
-  deliverNationMaterials: meta(-1, false, false),
   startCivRtsMode: meta(-1, false, false),
   civSpawnMassWar: meta(-1, false, false),
   civEmbarkUnit: meta(-1, false, false),
@@ -275,7 +271,6 @@ export function supportsDryRun(name) {
 /** Commands restricted to the host player (companyId === null) in competitive multiplayer. */
 export const HOST_ONLY_COMMANDS = new Set([
   'setSetting',
-  'startNationMode',
   'startCivRtsMode',
   'civSpawnMassWar',
   'civLoadSkirmishPreset',

@@ -20,8 +20,6 @@ import { drawTrafficControl } from './layers/trafficControl.js';
 import { drawConstructionSites } from './layers/construction.js';
 import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from './layers/depositsOverlay.js';
-import { drawNationPlacementOverlay } from './layers/nationBuildingsLayer.js';
-import { NATION_BUILDING_BY_ID } from '../simulation/nationConstruction.js';
 import { getActiveLightingHour, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
 import { drawSplineNetLayer } from './layers/splineNetLayer.js';
 import { drawCivRtsWorld } from './layers/civWorldLayer.js';
@@ -58,16 +56,6 @@ import { loadLabelPrefs } from './labels.js';
 import { loadTransparency } from './transparency.js';
 import { drawLinkOverlay } from './layers/linkOverlay.js';
 import { fuelActive, vehicleFuelRatio, vehicleUsesLiquidFuel } from '../simulation/fuel.js';
-
-export function resolveNationFootprint(buildingId, entity) {
-  const fp =
-    (entity && Array.isArray(entity.footprint) && entity.footprint.length >= 2 ? entity.footprint : null) ||
-    (buildingId && NATION_BUILDING_BY_ID[buildingId]?.footprint) ||
-    null;
-  const fw = fp && Number.isFinite(fp[0]) && fp[0] > 0 ? fp[0] : 1;
-  const fh = fp && Number.isFinite(fp[1]) && fp[1] > 0 ? fp[1] : 1;
-  return [fw, fh];
-}
 
 export function ovp(name, t0) {
   const prof = globalThis.__ovProf;
@@ -558,10 +546,9 @@ export class BaseOverlayRenderer {
     { const _t = performance.now(), _a = this._ovOps; this.smoke.draw(ctx, simDt, r, { windX, windY, nightEmissive: segEmissiveStrength }); this._ovAnimOps += this._ovOps - _a; ovp('smoke', _t); }
   }
 
-  /** Shared late world-space overlays (build ghost, nation preview, utility overlays, tile overlays, alert badges). */
+  /** Shared late world-space overlays (build ghost, utility overlays, tile overlays, alert badges). */
   _renderLateOverlays(ctx, map, state, range, cam, paused) {
     const ghostOn = !!this.overlay.preview && drawPreviewGhost(ctx, map, this.heights, this.overlay.preview, range);
-    { const _a = this._ovOps; if (this.overlay.nationPreview) drawNationPlacementOverlay(ctx, this.overlay.nationPreview, this.heights, map, state.tick || 0); this._ovAnimOps += this._ovOps - _a; }
     const utilityMode = getUtilityOverlayMode(this);
     if (utilityMode === 'power' || utilityMode === 'water' || utilityMode === 'heating') {
       drawUtilityConduits(ctx, state, this.heights, range, { mode: utilityMode, zoom: cam.zoom });
@@ -718,8 +705,6 @@ export class BaseOverlayRenderer {
     }
     const bp = ov.buildingPreview;
     const bpKey = bp ? `${bp.id || bp.buildingId || ''},${bp.x},${bp.y},${bp.ok ? 1 : 0},${bp.rot || 0}` : '';
-    const np = ov.nationPreview;
-    const npKey = np ? `${np.buildingId || np.id || ''},${np.x},${np.y},${np.ok ? 1 : 0}` : '';
     const hov = ov.hover;
     const hovKey = hov ? `${hov.x},${hov.y}` : '';
     const cat = ov.catchment;
@@ -743,7 +728,7 @@ export class BaseOverlayRenderer {
       state.signs ? state.signs.length : 0,
       getUtilityOverlayMode(this) || '',
       trKey,
-      hovKey, pvKey, bpKey, npKey, catKey, selKey,
+      hovKey, pvKey, bpKey, catKey, selKey,
       ov.selectedVehicleId ?? '',
       ov.colorGradeEnabled !== false ? 1 : 0,
       ov.timeOfDayOverride ?? '',
@@ -944,7 +929,6 @@ export class BaseOverlayRenderer {
         }
       };
       collectHeat(state.cityBuildings);
-      collectHeat(state.nationBuildings);
     }
 
     const isHomeUnheated = (b, ox, oy) => {
@@ -1014,55 +998,7 @@ export class BaseOverlayRenderer {
       }
     }
 
-    // 2. Operational Nation buildings (wired to powerByB / waterByB + winter heating check)
-    const nationBuildings = state.nationBuildings;
-    if (Array.isArray(nationBuildings) && nationBuildings.length) {
-      for (let i = 0; i < nationBuildings.length; i++) {
-        const b = nationBuildings[i];
-        if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
-        const [fw, fh] = resolveNationFootprint(b.buildingId || b.id || '', b);
-        if (b.x + fw < x0 || b.x > x1 || b.y + fh < y0 || b.y > y1) continue;
-        const pwr = typeof b.powerRatio === 'number'
-          ? b.powerRatio
-          : (powerByB && typeof powerByB[b.id] === 'number' ? powerByB[b.id] : 1);
-        const wat = typeof b.waterRatio === 'number'
-          ? b.waterRatio
-          : (waterByB && typeof waterByB[b.id] === 'number' ? waterByB[b.id] : 1);
-        const badges = [];
-        if (pwr === 0) badges.push({ kind: 'power', border: CRIT_BORDER, bg: CRIT_BG });
-        if (wat === 0) badges.push({ kind: 'water', border: CRIT_BORDER, bg: CRIT_BG });
-        if (b.bottleneck === 'storage_full') badges.push({ kind: 'storage', border: WARN_BORDER, bg: WARN_BG });
-        if (isHomeUnheated(b, b.x, b.y)) badges.push({ kind: 'cold', border: COLD_BORDER, bg: COLD_BG });
-        if (!badges.length) continue;
-
-        const cx = b.x + (fw - 1) * 0.5;
-        const cy = b.y + (fh - 1) * 0.5;
-        const p = tileToScreen(cx, cy, hAt(cx, cy));
-        const bob = reduceMotion ? 0 : Math.sin(now * 0.005 + b.x * 0.7 + b.y * 1.3) * 2.2;
-        const baseY = p.y - 28 + bob;
-        const count = Math.min(badges.length, 3);
-        for (let k = 0; k < count; k++) {
-          const offX = (k - (count - 1) * 0.5) * 20;
-          drawPill(p.x + offX, baseY, badges[k].kind, badges[k].border, badges[k].bg, 0.96);
-        }
-      }
-    }
-
-    // 3. Stalled Nation construction sites & Construction Manager jobs
-    const nationSites = state.nationConstructionSites;
-    if (Array.isArray(nationSites) && nationSites.length) {
-      for (let i = 0; i < nationSites.length; i++) {
-        const s = nationSites[i];
-        if (!s || !s.stallReason || !Number.isFinite(s.x) || !Number.isFinite(s.y)) continue;
-        const [fw, fh] = resolveNationFootprint(s.buildingId || s.id || '', s);
-        if (s.x + fw < x0 || s.x > x1 || s.y + fh < y0 || s.y > y1) continue;
-        const cx = s.x + (fw - 1) * 0.5;
-        const cy = s.y + (fh - 1) * 0.5;
-        const p = tileToScreen(cx, cy, hAt(cx, cy));
-        const bob = reduceMotion ? 0 : Math.sin(now * 0.005 + s.x * 0.7 + s.y * 1.3) * 2.2;
-        drawPill(p.x, p.y - 24 + bob, 'stall', WARN_BORDER, WARN_BG, 0.96);
-      }
-    }
+    // 2. Stalled Construction Manager jobs
     const jobs = state.construction && Array.isArray(state.construction.jobs) ? state.construction.jobs : null;
     if (jobs && jobs.length) {
       for (let i = 0; i < jobs.length; i++) {
@@ -1076,7 +1012,7 @@ export class BaseOverlayRenderer {
       }
     }
 
-    // 4. Low / empty fuel badges on visible liquid-fuel vehicles (read-only: never lazily mutates state)
+    // 3. Low / empty fuel badges on visible liquid-fuel vehicles (read-only: never lazily mutates state)
     if (state.fuelNetwork && fuelActive(state) && Array.isArray(state.vehicles) && state.vehicles.length) {
       for (let i = 0; i < state.vehicles.length; i++) {
         const v = state.vehicles[i];

@@ -33,7 +33,6 @@ export function openObjective(app) {
             };
             if (st.mapgen && Object.keys(st.mapgen).length) retryOpts.mapgen = { ...st.mapgen };
             if (st.settings && Object.keys(st.settings).length) retryOpts.settings = { ...st.settings };
-            if (st.nation && st.nation.enabled) retryOpts.nationMode = true;
             if (typeof app.newGame === 'function') app.newGame(retryOpts);
           },
         }));
