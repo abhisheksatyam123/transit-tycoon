@@ -25,6 +25,11 @@ import {
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
 import {
+  appendCivWildlife,
+  drawCivWildlife,
+  drawCivWildlifeBirds,
+} from '../civWildlife.js';
+import {
   drawSelectedUnitGroundEllipse,
   drawUnitHpBar,
   drawBuildingFeedback,
@@ -1065,6 +1070,25 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     }
   }
 
+  // Ambient wildlife (deer herds, boars, birds) in the campaign world:
+  // ground animals join the depth-sorted drawList so trees/units sort with them.
+  const wildlifeTimeSec = frameNow / 1000;
+  const wildlifeBirds =
+    state.history10k?.enabled === true && zoom >= CIV_UNIT_LOD_THRESHOLD
+      ? appendCivWildlife(state, drawList, {
+          camera,
+          heights,
+          tileBounds,
+          viewW,
+          viewH,
+          zoom,
+          timeSec: wildlifeTimeSec,
+          units,
+          buildings,
+          project: (tx, ty) => projectTile(state, camera, heights, tx, ty),
+        })
+      : [];
+
   // Trees, houses and industries on tiles in front of a unit are drawn again over it (depth-sorted with the units),
   // so villagers walk behind the forest instead of standing on top of the canopy. The world itself is a GPU layer
   // under this overlay, so without this every unit covered everything.
@@ -1075,7 +1099,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     const n0 = drawList.length;
     for (let i = 0; i < n0; i++) {
       const it = drawList[i];
-      if (it.kind !== 'unit') continue;
+      if (it.kind !== 'unit' && it.kind !== 'wildlife') continue;
       const rx = Math.round(it.depthX), ry = Math.round(it.depthY);
       for (let k = 0; k < FRONT.length; k++) {
         const tx = rx + FRONT[k][0], ty = ry + FRONT[k][1];
@@ -1120,6 +1144,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       ctx.globalCompositeOperation = 'destination-out';
       ctx.drawImage(item.canvas, item.sx, item.sy, item.w, item.h);
       ctx.restore();
+      continue;
+    }
+    if (item.kind === 'wildlife') {
+      drawCivWildlife(ctx, item.sx, item.sy, zoom, item.animal, nightAlpha);
       continue;
     }
     if (item.kind === 'building') {
@@ -1167,6 +1195,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         : denseLodThreshold;
       drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold);
     }
+  }
+
+  if (wildlifeBirds.length > 0) {
+    drawCivWildlifeBirds(ctx, wildlifeBirds, zoom, nightAlpha);
   }
 
   if (useOccLayer) {
