@@ -3873,7 +3873,11 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   function update() {
     const state = currentGame?.state;
     const active = Boolean(state?.settings?.civRtsMode);
+    const inCampaign = !!currentGame?.state?.history10k?.enabled;
     root.hidden = !active;
+    root.classList.toggle('is-campaign', inCampaign);
+    // In the campaign the campaignTopBar already shows resources/pop/military/era/research.
+    topbar.hidden = inCampaign;
     if (typeof document !== 'undefined' && document.body?.classList) {
       document.body.classList.toggle('civ-rts-active', active);
     }
@@ -4077,7 +4081,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     // Singularity campaign: transport is the tile network (carts, roads, rail from the main toolbar), so the free-form
     // spline sandbox ('spawn a train / plane / ship') and its counters are hidden; military actions show up once the
     // building that trains them belongs to your era, and era-locked buildings are not listed.
-    const inCampaign = !!currentGame?.state?.history10k?.enabled;
     cmdbar.classList.toggle('is-campaign', inCampaign);
     if (inCampaign) {
       buildTitle.textContent = 'Civilization';
