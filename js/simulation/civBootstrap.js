@@ -255,7 +255,7 @@ function createFactionRecord({ id, name, color, isPlayer, capitalX, capitalY, st
 }
 
 /**
- * Place a settlement's Civic Center and 2 Mud Huts around `anchor`.
+ * Place a settlement's Civic Center and 1 Mud Hut around `anchor`.
  * @param {object} state
  * @param {number} factionId
  * @param {{ x: number, y: number }} anchor
@@ -276,10 +276,7 @@ function buildSettlementCore(state, factionId, anchor) {
   civicCenter.w = ccW;
   civicCenter.h = ccH;
 
-  const hutOffsets = [
-    { dx: -3, dy: 2 },
-    { dx: ccW + 2, dy: 2 },
-  ];
+  const hutOffsets = [{ dx: -3, dy: 2 }];
   const huts = [];
   for (let i = 0; i < hutOffsets.length; i++) {
     const spot = findNearbyLandTile(
@@ -375,17 +372,17 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
   });
   state.civFactions.push(playerFaction);
 
-  // 2. Player Civic Center + 2 Mud Huts
+  // 2. Player Civic Center + 1 Mud Hut
   const { civicCenter: playerCC, huts: playerHuts } = buildSettlementCore(
     state,
     playerFaction.id,
     playerAnchor,
   );
 
-  // 3. Player Initial 6 Villagers assigned to the 2 Mud Huts
+  // 3. Player Initial 5 Villagers assigned to the Mud Hut
   const playerVillagers = [];
-  for (let i = 0; i < 6; i++) {
-    const angle = (i / 6) * Math.PI * 2;
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
     const vx = playerAnchor.x + 1.5 + Math.cos(angle) * 2.5;
     const vy = playerAnchor.y + 1.5 + Math.sin(angle) * 2.5;
     const hut = playerHuts[i % playerHuts.length];

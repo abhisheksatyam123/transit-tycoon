@@ -1035,6 +1035,10 @@ export function tickCivRivalAi(state) {
   const nowTick = Number(state.tick) || 0;
   if (nowTick % AI_TICK_INTERVAL !== 0) return;
 
+  // No rival faction (fresh Stone Age start): nothing for the rival AI to drive.
+  // Mass-war / skirmish presets spawn their own opposing faction, after which this runs again.
+  if (!Array.isArray(state.civFactions) || !state.civFactions.some((f) => f && !f.isPlayer)) return;
+
   initCivState(state);
 
   // Pre-compute military and total alive unit counts per faction.
