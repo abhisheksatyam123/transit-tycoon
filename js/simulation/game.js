@@ -65,7 +65,6 @@ import { tick as locoTick } from './loco/gameLoop.js';
 import { setSetting, getSetting, DEFAULT_SETTINGS } from './settings.js';
 import { createObjective } from './objective.js';
 import { SCENARIOS, SCENARIO_IDS } from './scenarios/index.js';
-import { buildStressWorld } from './scenarios/stress.js';
 import { setCompanyColour } from './companyColour.js';
 import { acceptContract as acceptContractCmd, listContracts as listContractsOf } from './contracts.js';
 import { upgradeHighway as upgradeHighwayCmd, buildRoundabout as buildRoundaboutCmd, buildInterchange as buildInterchangeCmd, setIntersectionControl as setIntersectionControlCmd } from './trafficInfra.js';
@@ -164,7 +163,6 @@ function applyOptions(game, o) {
   if (obj && obj.type && obj.type !== 'none') st.objective = createObjective(st, obj);
   if (
     o.scenario &&
-    !String(o.scenario).startsWith('stress_') &&
     (getSetting(st, 'techDrivenAges') === true || getSetting(st, 'republicMode') === true)
   ) {
     ensureRandomGoals(st);
@@ -243,16 +241,13 @@ export class Game {
   static create(opts = {}) {
     const sc0 = opts.scenario && opts.scenario !== 'random' ? SCENARIOS.find((c) => c.id === opts.scenario) : null;
     if (opts.scenario && opts.scenario !== 'random' && !sc0) throw new Error('Unknown scenario: ' + opts.scenario);
-    const st0 = sc0 && sc0.stress ? sc0.stress : null;
-    const scDefaults = (!st0 && sc0 && sc0.defaults && typeof sc0.defaults === 'object') ? sc0.defaults : null;
+    const scDefaults = (sc0 && sc0.defaults && typeof sc0.defaults === 'object') ? sc0.defaults : null;
     const definedOpts = {};
     for (const k of Object.keys(opts)) if (opts[k] !== undefined) definedOpts[k] = opts[k];
     const o = {
       ...MAP_DEFAULTS,
       ...(scDefaults || {}),
-      ...(st0 ? { seed: st0.seed } : {}),
       ...definedOpts,
-      ...(st0 ? { width: st0.size, height: st0.size, townCount: Math.max(8, Math.round(st0.size * st0.size / 1200)), industryCount: Math.max(18, Math.round(st0.size * st0.size / 800)) } : {}),
     };
     if (scDefaults && (scDefaults.mapgen || definedOpts.mapgen)) {
       o.mapgen = { ...(scDefaults.mapgen || {}), ...(definedOpts.mapgen || {}) };
@@ -260,7 +255,6 @@ export class Game {
     if (scDefaults && (scDefaults.settings || definedOpts.settings)) {
       o.settings = { ...(scDefaults.settings || {}), ...(definedOpts.settings || {}) };
     }
-    if (st0) o.settings = { maxRoadVeh: 100000, maxTrains: 100000, maxAircraft: 100000, maxShips: 100000, ...(opts.settings || {}) };
     const state = {
       version: SAVE_VERSION, seed: o.seed, rngState: hashSeed(o.seed), tick: 0, dayCounter: 0,
       date: { year: o.startYear, month: 0, day: 1 },
@@ -323,13 +317,8 @@ export class Game {
       initCivDiplomacy(state);
       rebuildCivTerritory(state);
     }
-    if (sc0 && !st0) {
+    if (sc0) {
       state.scenario = sc0.id;
-    }
-    if (st0) {
-      state.scenario = sc0.id;
-      const res = buildStressWorld(game, { size: st0.size, vehicles: st0.vehicles, progress: o.progress });
-      game.stressFocus = res.focus; // transient: the UI centres the camera here
     }
     return game;
   }
