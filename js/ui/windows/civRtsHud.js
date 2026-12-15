@@ -375,6 +375,57 @@ function formatCostCompact(cost) {
   return parts.length ? parts.join(' ') : 'Free';
 }
 
+/** Campaign build-menu categories (bottom-right panel tabs), in display order. */
+const CAMPAIGN_BUILD_TABS = Object.freeze([
+  Object.freeze({ id: 'shelters', label: 'Shelters' }),
+  Object.freeze({ id: 'workshops', label: 'Workshops' }),
+  Object.freeze({ id: 'forage', label: 'Forage & Hunt' }),
+  Object.freeze({ id: 'defense', label: 'Defense' }),
+  Object.freeze({ id: 'ceremony', label: 'Ceremony' }),
+]);
+
+/**
+ * Map a building definition onto a campaign build-menu tab by its
+ * category/role: housing -> Shelters, gathering/storage camps (economy
+ * dropoffs) -> Forage & Hunt, military/defense -> Defense,
+ * wonders/temples/monuments -> Ceremony, everything else (civic,
+ * science and other production buildings) -> Workshops.
+ */
+function campaignBuildCategoryFor(b) {
+  if (!b) return 'workshops';
+  const id = String(b.id || '');
+  if (b.isWonder || b.category === 'wonder' || id.startsWith('wonder_') || b.triggersVictory) return 'ceremony';
+  if (/(temple|monaster|shrine|altar|ceremon)/.test(id)) return 'ceremony';
+  if (b.category === 'housing') return 'shelters';
+  if (b.category === 'defense' || b.category === 'military') return 'defense';
+  if (b.category === 'economy' && id !== 'market') return 'forage';
+  return 'workshops';
+}
+
+/** Small inline SVG silhouette per campaign build category (stroke = currentColor). */
+function campaignBuildingIconSvg(category) {
+  const paths = {
+    shelters: '<path d="M3 17 18 6l15 11"/><path d="M7 15v10h22V15"/><path d="M15 25v-6a3 3 0 0 1 6 0v6"/>',
+    workshops: '<path d="M5 26V12l9-6 9 6v14"/><path d="M23 26V7h6v19"/><path d="M9 26v-6h6v6"/>',
+    forage: '<path d="M18 3l6 9h-3l4 6H11l4-6h-3z"/><path d="M18 18v7M12 25h12"/><circle cx="7.5" cy="22.5" r="2.6"/><circle cx="28.5" cy="22.5" r="2.6"/>',
+    defense: '<path d="M10 27V9h3.5v3h4V9H21v3h5v15"/><path d="M18 9V4M18 4h6l-2 2.5L24 9h-6"/><path d="M15 27v-6a3 3 0 0 1 6 0v6"/>',
+    ceremony: '<path d="M4 10 18 4l14 6"/><path d="M6 13.5h24M8 13.5V23M15 13.5V23M21 13.5V23M28 13.5V23M5 26.5h26M5 23h26"/>',
+  };
+  return `<svg viewBox="0 0 36 30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[category] || paths.workshops}</svg>`;
+}
+
+/** Small inline SVG icons for the campaign selection command buttons. */
+function campaignCommandIconSvg(kind) {
+  const paths = {
+    move: '<path d="M4 20 19 5"/><path d="M11 5h8v8"/><circle cx="4" cy="20" r="1.6"/>',
+    gather: '<path d="M5 11h14l-2 9H7z"/><path d="M8 11c0-3 2-5 4-5s4 2 4 5"/><circle cx="12" cy="6.5" r="1.4"/><path d="M9 16h6"/>',
+    construct: '<path d="M14 3l7 7-4 1-4-4z"/><path d="M12.5 9.5 5 17l-2 5 5-2 7.5-7.5"/>',
+    retreat: '<path d="M4 12 12 5l8 7"/><path d="M7 10v10h10V10"/><path d="M12 20v-5"/>',
+    'gather-point': '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+  };
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[kind] || ''}</svg>`;
+}
+
 /** Check if a stockpile covers all entries in a cost map. */
 function canAfford(stockpile, cost) {
   if (!cost || typeof cost !== 'object') return true;
@@ -775,6 +826,12 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let victorySummaryModalOpen = false;
   let victorySummaryAutoOpened = false;
   let lastSelSignature = '';
+  // Campaign split panels: active build-menu tab, plus a selection harvested
+  // from state.civSelectedUnitIds / unit.selected flags (the campaign
+  // verification path sets those directly, bypassing the RTS controller).
+  let activeCampaignBuildTab = 'shelters';
+  let campaignExternalSelIds = [];
+  let campaignArmedOrder = null;
   let lastTechSignature = '';
   let lastDiploSignature = '';
   let lastWarStatsSignature = '';
@@ -1538,7 +1595,15 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const costEl = document.createElement('span');
     costEl.className = 'civ-cmd-cost';
     costEl.textContent = formatCostCompact(b.cost);
-    btn.append(headRow, costEl);
+    // Campaign build tile: category tab + drawn icon on top (icon only
+    // rendered visually inside the campaign split layout; see CSS).
+    const campCat = campaignBuildCategoryFor(b);
+    btn.dataset.campaignCategory = campCat;
+    const iconEl = document.createElement('span');
+    iconEl.className = 'civ-campaign-build-icon';
+    iconEl.setAttribute('aria-hidden', 'true');
+    iconEl.innerHTML = campaignBuildingIconSvg(campCat);
+    btn.append(iconEl, headRow, costEl);
     btn.addEventListener('click', () => {
       splineBuildTool?.disarm?.();
       const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
@@ -1551,7 +1616,43 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     buildGrid.appendChild(btn);
     buildBtns.set(b.id, btn);
   }
-  buildSection.append(buildHeader, unifiedTabsBar, unifiedActionsRow, buildGrid);
+  // Campaign bottom-right build menu: category tabs across the top. These
+  // filter the same building buttons by campaignBuildCategoryFor(); the row
+  // is only displayed in campaign mode (see CSS) and empty tabs are hidden
+  // by update() whenever the active lists change.
+  const campaignBuildTabs = document.createElement('div');
+  campaignBuildTabs.className = 'civ-campaign-build-tabs';
+  campaignBuildTabs.setAttribute('role', 'tablist');
+  campaignBuildTabs.setAttribute('aria-label', 'Build categories');
+  /** @type {Map<string, HTMLButtonElement>} */
+  const campaignBuildTabBtns = new Map();
+  function setCampaignBuildTab(tabId) {
+    activeCampaignBuildTab = tabId;
+    for (const [id, btn] of campaignBuildTabBtns.entries()) {
+      const on = id === tabId;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    update();
+  }
+  for (let i = 0; i < CAMPAIGN_BUILD_TABS.length; i++) {
+    const td = CAMPAIGN_BUILD_TABS[i];
+    const tb = document.createElement('button');
+    tb.type = 'button';
+    tb.role = 'tab';
+    tb.className = td.id === activeCampaignBuildTab ? 'civ-campaign-build-tab is-active' : 'civ-campaign-build-tab';
+    tb.dataset.campaignBuildTab = td.id;
+    tb.setAttribute('aria-selected', td.id === activeCampaignBuildTab ? 'true' : 'false');
+    tb.textContent = td.label;
+    tb.addEventListener('click', () => {
+      playCivSfx('select');
+      setCampaignBuildTab(td.id);
+    });
+    campaignBuildTabs.appendChild(tb);
+    campaignBuildTabBtns.set(td.id, tb);
+  }
+
+  buildSection.append(buildHeader, campaignBuildTabs, unifiedTabsBar, unifiedActionsRow, buildGrid);
 
   const selSection = document.createElement('div');
   selSection.className = 'civ-cmd-section civ-cmd-select';
@@ -1716,6 +1817,90 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   selSection.append(selHeader, selBody);
 
   cmdbar.append(buildSection, selSection);
+
+  // Campaign selection commands that need a destination tile (Move and
+  // Set Gathering Point) arm a map-click catcher: the next click on the
+  // world issues exactly the same civOrder / civSetRally call that the
+  // RTS right-click handler in rtsSelectTool.js uses for those orders.
+  const armCatcher = document.createElement('div');
+  armCatcher.className = 'campaign-arm-catcher';
+  armCatcher.hidden = true;
+
+  function disarmCampaignOrder() {
+    campaignArmedOrder = null;
+    armCatcher.hidden = true;
+    armCatcher.textContent = '';
+  }
+
+  function armCampaignOrder(order) {
+    if (!order) return;
+    campaignArmedOrder = order;
+    armCatcher.hidden = false;
+    armCatcher.textContent = order.kind === 'gather-point'
+      ? 'Click the map to set the gathering point — right-click or Esc to cancel'
+      : 'Click the map destination — right-click or Esc to cancel';
+    playCivSfx('select');
+  }
+
+  function campaignTileFromClient(clientX, clientY) {
+    const canvasEl = renderer?.canvas;
+    const rect = (canvasEl && typeof canvasEl.getBoundingClientRect === 'function')
+      ? canvasEl.getBoundingClientRect()
+      : armCatcher.getBoundingClientRect();
+    if (!rect) return null;
+    if (typeof renderer?.pickTile !== 'function') return null;
+    const tile = renderer.pickTile(clientX - rect.left, clientY - rect.top);
+    if (!tile || !Number.isFinite(tile.x) || !Number.isFinite(tile.y)) return null;
+    return { x: tile.x, y: tile.y };
+  }
+
+  function issueCampaignCivOrder(unitIds, order) {
+    if (!Array.isArray(unitIds) || unitIds.length === 0 || !order) return false;
+    if (typeof currentGame?.civOrder === 'function') {
+      currentGame.civOrder(unitIds.slice(), order);
+    } else if (typeof currentGame?.dispatch === 'function') {
+      currentGame.dispatch('civOrder', { unitIds: unitIds.slice(), ...order });
+    } else {
+      return false;
+    }
+    playCivSfx('order');
+    lastSelSignature = '';
+    return true;
+  }
+
+  armCatcher.addEventListener('click', (e) => {
+    const armed = campaignArmedOrder;
+    if (!armed) return;
+    disarmCampaignOrder();
+    const tile = campaignTileFromClient(e.clientX, e.clientY);
+    if (!tile) return;
+    if (armed.kind === 'gather-point' && armed.buildingId != null) {
+      const bx = Math.round(tile.x);
+      const by = Math.round(tile.y);
+      if (typeof currentGame?.civSetRally === 'function') {
+        currentGame.civSetRally(armed.buildingId, bx, by);
+        playCivSfx('order');
+      } else if (typeof currentGame?.dispatch === 'function') {
+        currentGame.dispatch('civSetRally', { buildingId: armed.buildingId, x: bx, y: by });
+        playCivSfx('order');
+      }
+      lastSelSignature = '';
+    } else if (armed.kind === 'gather-point') {
+      issueCampaignCivOrder(armed.unitIds, { type: 'gather', x: tile.x, y: tile.y });
+    } else {
+      issueCampaignCivOrder(armed.unitIds, {
+        type: 'move',
+        x: tile.x,
+        y: tile.y,
+        formation: rtsController?.getSelection?.()?.activeFormation || 'line',
+      });
+    }
+    update();
+  });
+  armCatcher.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    disarmCampaignOrder();
+  });
 
   // ---- 3. 8-Era Industrial Tech Tree Modal ----
   const techModal = document.createElement('div');
@@ -1952,7 +2137,11 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
-      if (isCivModelViewerOpen()) {
+      if (campaignArmedOrder) {
+        e.preventDefault();
+        e.stopPropagation();
+        disarmCampaignOrder();
+      } else if (isCivModelViewerOpen()) {
         e.preventDefault();
         e.stopPropagation();
         closeCivModelViewer();
@@ -2076,9 +2265,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   if (minimapDock) {
-    root.append(topbar, chroniclePopover, minimapDock, cmdbar, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
+    root.append(topbar, chroniclePopover, minimapDock, cmdbar, armCatcher, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
   } else {
-    root.append(topbar, chroniclePopover, cmdbar, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
+    root.append(topbar, chroniclePopover, cmdbar, armCatcher, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
   }
   if (container && typeof container.appendChild === 'function') {
     container.appendChild(root);
@@ -2604,6 +2793,191 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     parent.appendChild(block);
   }
 
+  function makeCampaignCommandButton(actionId, label, title, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'civ-campaign-cmd-btn';
+    btn.dataset.campaignAction = actionId;
+    btn.title = title;
+    const ic = document.createElement('span');
+    ic.className = 'campaign-cmd-icon';
+    ic.setAttribute('aria-hidden', 'true');
+    ic.innerHTML = campaignCommandIconSvg(actionId);
+    const lb = document.createElement('span');
+    lb.className = 'campaign-cmd-label';
+    lb.textContent = label;
+    btn.append(ic, lb);
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  /**
+   * Campaign bottom-centre selection header for selected units: title,
+   * portrait tiles, "Task: ..." line and the command buttons. Every button
+   * is wired to the same order functions the RTS selection controls use
+   * (`currentGame.civOrder(...)` for move/gather/build/return_home, and
+   * `civSetRally` for a building gathering point) — buttons whose target
+   * does not exist right now are disabled with an explanatory tooltip
+   * rather than faked. Only rendered in campaign mode.
+   */
+  function appendCampaignUnitSelectionHeader(parent, selectedUnits, state, faction) {
+    if (!Array.isArray(selectedUnits) || selectedUnits.length === 0) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'campaign-sel-unit-head';
+
+    const allVillagers = selectedUnits.every((u) => u.typeId === 'villager' || u.typeId === 'citizen');
+    const title = document.createElement('div');
+    title.className = 'campaign-sel-title';
+    title.textContent = allVillagers
+      ? `Forager Team · ${selectedUnits.length}`
+      : `Selected: ${selectedUnits.length} unit${selectedUnits.length === 1 ? '' : 's'}`;
+    wrap.appendChild(title);
+
+    // Portrait tiles: circle with the unit-type initial in faction colour.
+    const portraits = document.createElement('div');
+    portraits.className = 'campaign-sel-portraits';
+    const shown = selectedUnits.slice(0, 18);
+    for (let i = 0; i < shown.length; i++) {
+      const u = shown[i];
+      const uDef = UNIT_BY_ID[u.typeId];
+      const defName = uDef?.name || String(u.typeId || '?');
+      const uFaction = (Array.isArray(state?.civFactions) ? state.civFactions : []).find((f) => f && f.id === u.factionId) || null;
+      const color = uFaction?.color || getFactionBadgeMeta(u.factionId).color;
+      const maxHp = Number(u.maxHp ?? uDef?.hp) || 0;
+      const tile = document.createElement('div');
+      tile.className = 'campaign-unit-portrait';
+      tile.style.background = color;
+      tile.style.borderColor = color;
+      tile.title = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${Math.max(0, Math.round(Number(u.hp ?? maxHp)))}/${maxHp}` : ''}`;
+      tile.textContent = defName.charAt(0).toUpperCase() || '?';
+      portraits.appendChild(tile);
+    }
+    if (selectedUnits.length > shown.length) {
+      const more = document.createElement('div');
+      more.className = 'campaign-unit-portrait campaign-unit-portrait-more';
+      more.title = `${selectedUnits.length - shown.length} more selected`;
+      more.textContent = `+${selectedUnits.length - shown.length}`;
+      portraits.appendChild(more);
+    }
+    wrap.appendChild(portraits);
+
+    const taskLine = document.createElement('div');
+    taskLine.className = 'campaign-sel-task';
+    taskLine.textContent = `Task: ${formatUnitAction(selectedUnits[0])}`;
+    wrap.appendChild(taskLine);
+
+    const hasOrderHandler = typeof currentGame?.civOrder === 'function' || typeof currentGame?.dispatch === 'function';
+    if (hasOrderHandler) {
+      const ids = selectedUnits.map((u) => u.id).filter((id) => Number.isFinite(Number(id)));
+      const anchor = selectedUnits[0];
+      const playerFid = faction?.id ?? PLAYER_FACTION_ID;
+      const distTo = (x, y) => Math.hypot((Number(x) || 0) - (Number(anchor?.x) || 0), (Number(y) || 0) - (Number(anchor?.y) || 0));
+
+      // Nearest live resource node to the first selected unit (same
+      // search the right-click gather order performs around the click).
+      let nearestRes = null;
+      let nearestResDist = Infinity;
+      const resList = Array.isArray(state?.civResources) ? state.civResources : [];
+      for (let i = 0; i < resList.length; i++) {
+        const r = resList[i];
+        if (!r || (Number.isFinite(r.amount) && r.amount <= 0)) continue;
+        const d = distTo(r.x, r.y);
+        if (d < nearestResDist) { nearestResDist = d; nearestRes = r; }
+      }
+
+      // Nearest friendly building still under construction.
+      let nearestSite = null;
+      let nearestSiteDist = Infinity;
+      const bldList = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
+      for (let i = 0; i < bldList.length; i++) {
+        const b = bldList[i];
+        if (!b || b.factionId !== playerFid || b.completed || (b.hp !== undefined && b.hp <= 0)) continue;
+        const d = distTo((Number(b.x) || 0) + ((Number(b.w) || 2) * 0.5), (Number(b.y) || 0) + ((Number(b.h) || 2) * 0.5));
+        if (d < nearestSiteDist) { nearestSiteDist = d; nearestSite = b; }
+      }
+
+      // Retreat destination: the unit's home building if it has one, else
+      // the nearest friendly building, else the faction capital.
+      let retreatX = null;
+      let retreatY = null;
+      const homeBld = anchor?.homeBuildingId != null
+        ? bldList.find((b) => b && b.id === anchor.homeBuildingId) || null
+        : null;
+      if (homeBld) {
+        retreatX = (Number(homeBld.x) || 0) + ((Number(homeBld.w) || 2) * 0.5);
+        retreatY = (Number(homeBld.y) || 0) + ((Number(homeBld.h) || 2) * 0.5);
+      } else {
+        let nearestFriendly = null;
+        let nearestFriendlyDist = Infinity;
+        for (let i = 0; i < bldList.length; i++) {
+          const b = bldList[i];
+          if (!b || b.factionId !== playerFid || (b.hp !== undefined && b.hp <= 0)) continue;
+          const bx = (Number(b.x) || 0) + ((Number(b.w) || 2) * 0.5);
+          const by = (Number(b.y) || 0) + ((Number(b.h) || 2) * 0.5);
+          const d = distTo(bx, by);
+          if (d < nearestFriendlyDist) { nearestFriendlyDist = d; retreatX = bx; retreatY = by; }
+        }
+        if (retreatX == null && Number.isFinite(faction?.capitalX) && Number.isFinite(faction?.capitalY)) {
+          retreatX = Number(faction.capitalX);
+          retreatY = Number(faction.capitalY);
+        }
+      }
+
+      const cmdRow = document.createElement('div');
+      cmdRow.className = 'campaign-sel-commands';
+
+      cmdRow.appendChild(makeCampaignCommandButton('move', 'Move', 'Move — then click a destination on the map', () => {
+        armCampaignOrder({ kind: 'move', unitIds: ids.slice() });
+      }));
+
+      const gatherBtn = makeCampaignCommandButton(
+        'gather',
+        'Gather',
+        nearestRes ? `Gather the nearest ${nearestRes.type || nearestRes.resourceType || 'resource'} node` : 'No resource node found to gather',
+        () => {
+          if (!nearestRes) return;
+          if (issueCampaignCivOrder(ids, { type: 'gather', resourceId: nearestRes.id })) update();
+        },
+      );
+      gatherBtn.disabled = !nearestRes;
+      cmdRow.appendChild(gatherBtn);
+
+      const constructBtn = makeCampaignCommandButton(
+        'construct',
+        'Construct',
+        nearestSite
+          ? `Construct the nearest unfinished ${BUILDING_BY_ID[nearestSite.typeId]?.name || nearestSite.typeId}`
+          : 'No friendly building under construction',
+        () => {
+          if (!nearestSite) return;
+          if (issueCampaignCivOrder(ids, { type: 'build', buildingId: nearestSite.id })) update();
+        },
+      );
+      constructBtn.disabled = !nearestSite;
+      cmdRow.appendChild(constructBtn);
+
+      const retreatBtn = makeCampaignCommandButton(
+        'retreat',
+        'Retreat',
+        retreatX != null ? 'Retreat home' : 'No home building or capital to retreat to',
+        () => {
+          if (retreatX == null) return;
+          if (issueCampaignCivOrder(ids, { type: 'return_home', x: retreatX, y: retreatY })) update();
+        },
+      );
+      retreatBtn.disabled = retreatX == null;
+      cmdRow.appendChild(retreatBtn);
+
+      cmdRow.appendChild(makeCampaignCommandButton('gather-point', 'Set Gathering Point', 'Set Gathering Point — then click the map where the units should gather', () => {
+        armCampaignOrder({ kind: 'gather-point', unitIds: ids.slice() });
+      }));
+
+      wrap.appendChild(cmdRow);
+    }
+
+    parent.appendChild(wrap);
+  }
+
   function renderSelectionPanel(state, faction) {
     const sel = rtsController?.getSelection?.() || {
       selectedUnitIds: [],
@@ -2616,16 +2990,37 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
     const eraIdx = Number(faction?.eraIndex) || 0;
 
+    // Campaign: the bottom-centre panel follows the controller selection,
+    // but also honours a selection placed directly on state (harvested in
+    // update() into campaignExternalSelIds) so externally-set selections
+    // show up exactly like controller selections.
+    const isCampaignSel = !!state?.history10k?.enabled;
+    const effectiveUnitIds = (isCampaignSel && campaignExternalSelIds.length > 0)
+      ? campaignExternalSelIds.slice()
+      : (Array.isArray(sel.selectedUnitIds) ? sel.selectedUnitIds : []);
+
     let bld = null;
     if (sel.selectedBuildingId != null && Array.isArray(state?.civBuildings)) {
       bld = state.civBuildings.find((b) => b && b.id === sel.selectedBuildingId) || null;
     }
 
     const allUnits = Array.isArray(state?.civUnits) ? state.civUnits : [];
-    const selSet = new Set(sel.selectedUnitIds);
-    const selectedUnits = sel.selectedUnitIds.length > 0
+    const selSet = new Set(effectiveUnitIds);
+    const selectedUnits = effectiveUnitIds.length > 0
       ? allUnits.filter((u) => u && selSet.has(u.id))
       : [];
+
+    // Campaign split layout: the selection panel only exists while units,
+    // a building, or a placement are active.
+    if (isCampaignSel) {
+      const hasCampaignSel = Boolean(sel.pendingBuildTypeId) || Boolean(bld) || selectedUnits.length > 0;
+      selSection.hidden = !hasCampaignSel;
+      selSection.classList.toggle('campaign-sel-empty', !hasCampaignSel);
+      if (!hasCampaignSel && campaignArmedOrder) disarmCampaignOrder();
+    } else {
+      selSection.hidden = false;
+      selSection.classList.remove('campaign-sel-empty');
+    }
 
     const singleUnit = selectedUnits.length === 1 ? selectedUnits[0] : null;
     const passengerSig = singleUnit
@@ -2655,7 +3050,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const sig = [
       sel.selectedBuildingId ?? '',
       bld ? `${Math.round(bld.hp ?? 0)}:${bld.completed ? 1 : 0}:${Math.round(bld.buildProgress ?? 0)}:${Math.max(0, Math.ceil(Number(bld.missileCooldownUntilTick != null ? Number(bld.missileCooldownUntilTick) - curTick : (bld.missileCooldown ?? bld.cooldown ?? bld.cooldownTicks)) || 0))}:${queueSig}:${rallySig}:${(bld.typeId === 'train_station' || bld.typeId === 'bus_depot' || bld.typeId === 'market') ? `${state?.splineNet?.segments?.length || 0}:${state?.splineNet?.vehicles?.length || 0}:${state?.civStats?.transitDeliveries || 0}` : ''}` : '',
-      sel.selectedUnitIds.join(','),
+      effectiveUnitIds.join(','),
+      isCampaignSel ? 1 : 0,
       singleSig,
       sel.pendingBuildTypeId ?? '',
       sel.attackMoveArmed ? 1 : 0,
@@ -2714,6 +3110,21 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         stEl.textContent = `Under construction (${pct}%) — Right-click with villagers to build.`;
         selBody.appendChild(stEl);
         return;
+      }
+
+      // Campaign: set this building's gathering (rally) point by clicking
+      // the map next — the same civSetRally call the right-click rally
+      // order uses, so newly trained units gather there.
+      if (isCampaignSel && (typeof currentGame?.civSetRally === 'function' || typeof currentGame?.dispatch === 'function')) {
+        const gpRow = document.createElement('div');
+        gpRow.className = 'campaign-sel-commands';
+        gpRow.appendChild(makeCampaignCommandButton(
+          'gather-point',
+          'Set Gathering Point',
+          'Set Gathering Point — then click the map where new units should gather',
+          () => armCampaignOrder({ kind: 'gather-point', buildingId: bld.id, unitIds: [] }),
+        ));
+        selBody.appendChild(gpRow);
       }
 
       const isProdBld = (Array.isArray(def?.trainsUnits) && def.trainsUnits.length > 0) ||
@@ -2938,6 +3349,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const maxHp = Number(singleUnit.maxHp ?? uDef?.hp) || 50;
       const curHp = Math.max(0, Math.round(Number(singleUnit.hp ?? maxHp)));
       const hpPct = Math.max(0, Math.min(100, (curHp / Math.max(1, maxHp)) * 100));
+
+      if (isCampaignSel) appendCampaignUnitSelectionHeader(selBody, selectedUnits, state, faction);
 
       const insp = document.createElement('div');
       insp.className = 'civ-inspector';
@@ -3230,6 +3643,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const breakdown = Array.from(counts.entries())
         .map(([tid, cnt]) => `${cnt}× ${UNIT_BY_ID[tid]?.name || tid}`)
         .join(', ');
+      if (isCampaignSel) appendCampaignUnitSelectionHeader(selBody, selectedUnits, state, faction);
+
       const sum = document.createElement('div');
       sum.className = 'civ-sel-summary';
       sum.textContent = `Selected (${selectedUnits.length}): ${breakdown}`;
@@ -3895,7 +4310,42 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     }
 
     drainSfxQueue(state);
-    rtsController?.syncSelection?.();
+    // Campaign: harvest a selection placed directly on state
+    // (state.civSelectedUnitIds / unit.selected) BEFORE the controller
+    // sync overwrites it from its own internal list. When present it
+    // drives the campaign selection panel (see renderSelectionPanel);
+    // the controller sync is skipped so the harvested ids survive.
+    campaignExternalSelIds = [];
+    if (inCampaign && state) {
+      const pfId = (Array.isArray(state.civFactions)
+        ? state.civFactions.find((f) => f && f.isPlayer)?.id
+        : undefined) ?? PLAYER_FACTION_ID;
+      const aliveById = new Map();
+      const stateUnits = Array.isArray(state.civUnits) ? state.civUnits : [];
+      for (let i = 0; i < stateUnits.length; i++) {
+        const u = stateUnits[i];
+        if (!u || u.action === 'dead') continue;
+        if (u.factionId === pfId || u.factionId === PLAYER_FACTION_ID) aliveById.set(u.id, u);
+      }
+      const seen = new Set();
+      const harvested = [];
+      const pushAlive = (id) => {
+        if (seen.has(id) || !aliveById.has(id)) return;
+        seen.add(id);
+        harvested.push(id);
+      };
+      if (Array.isArray(state.civSelectedUnitIds)) {
+        for (let i = 0; i < state.civSelectedUnitIds.length; i++) pushAlive(state.civSelectedUnitIds[i]);
+      }
+      for (let i = 0; i < stateUnits.length; i++) {
+        const u = stateUnits[i];
+        if (u && u.selected) pushAlive(u.id);
+      }
+      campaignExternalSelIds = harvested;
+    }
+    if (campaignExternalSelIds.length === 0) {
+      rtsController?.syncSelection?.();
+    }
 
     const faction = getPlayerFaction();
     const stockpile = faction?.stockpile || {};
@@ -4082,6 +4532,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     // spline sandbox ('spawn a train / plane / ship') and its counters are hidden; military actions show up once the
     // building that trains them belongs to your era, and era-locked buildings are not listed.
     cmdbar.classList.toggle('is-campaign', inCampaign);
+    // Frame material for the campaign split panels follows the player
+    // faction era exactly like the campaign top bar's ctb-theme-* classes:
+    // eras 0-1 wood/rope, 2-3 riveted iron, 4+ sci-fi glass.
+    const campTheme = eraIdx <= 1 ? 'wood' : eraIdx <= 3 ? 'iron' : 'glass';
+    for (const panelEl of [buildSection, selSection]) {
+      panelEl.classList.toggle('ctb-theme-wood', campTheme === 'wood');
+      panelEl.classList.toggle('ctb-theme-iron', campTheme === 'iron');
+      panelEl.classList.toggle('ctb-theme-glass', campTheme === 'glass');
+    }
+    cmdbar.dataset.campaignTheme = campTheme;
     if (inCampaign) {
       buildTitle.textContent = 'Civilization';
       unitCountEl.textContent = `Villagers ${playerVillagers} · Soldiers ${playerSoldiers}`;
@@ -4101,6 +4561,27 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       if (!eraOkFor('gatehouse')) uBuildGatehouseBtn.hidden = true;
     }
     cancelBuildBtn.hidden = !pendingBuild && !armedSplineKind;
+    if (inCampaign) {
+      // Hide campaign build tabs with no era-available buildings, and fall
+      // back to the first non-empty tab when the active one empties out.
+      const campCounts = {};
+      for (let i = 0; i < HUD_BUILDINGS.length; i++) {
+        const b = HUD_BUILDINGS[i];
+        if (eraIdx < (ERA_BY_ID[b.eraId]?.index ?? 0)) continue;
+        const cat = campaignBuildCategoryFor(b);
+        campCounts[cat] = (campCounts[cat] || 0) + 1;
+      }
+      if (!campCounts[activeCampaignBuildTab]) {
+        const firstNonEmpty = CAMPAIGN_BUILD_TABS.find((t) => campCounts[t.id] > 0);
+        if (firstNonEmpty) activeCampaignBuildTab = firstNonEmpty.id;
+      }
+      for (const [tabId, tabBtn] of campaignBuildTabBtns.entries()) {
+        tabBtn.hidden = !campCounts[tabId];
+        const on = tabId === activeCampaignBuildTab;
+        tabBtn.classList.toggle('is-active', on);
+        tabBtn.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    }
     for (let i = 0; i < HUD_BUILDINGS.length; i++) {
       const b = HUD_BUILDINGS[i];
       const btn = buildBtns.get(b.id);
@@ -4111,7 +4592,10 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const affordOk = canAfford(stockpile, b.cost);
       const isWonder = isBuildingDefWonder(b);
       let tabOk = true;
-      if (activeUnifiedTab === 'transit') tabOk = false;
+      if (inCampaign) {
+        const campCat = btn.dataset.campaignCategory || campaignBuildCategoryFor(b);
+        tabOk = campCat === activeCampaignBuildTab;
+      } else if (activeUnifiedTab === 'transit') tabOk = false;
       else if (activeUnifiedTab === 'wonders') tabOk = isWonder;
       else if (activeUnifiedTab === 'civ') tabOk = !isWonder;
       if (inCampaign) {
