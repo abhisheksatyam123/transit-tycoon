@@ -24,7 +24,7 @@ export const SCENARIOS = [
         realisticConstruction: true,
         materialConstruction: true,
         customs: true,
-        // One game: the Civ-RTS layer (villagers, buildings, armies, rival civilization) runs inside the campaign
+        // One game: the Civ-RTS layer (villagers, buildings, armies) runs inside the campaign; no rival civilization
         ...CIV_RTS_MODE_SETTINGS,
         // A Civ day of 480 ticks lasted 12 s at normal speed: villagers ran home and the map went dark every 12 s.
         dayCycleTicks: 2400,
