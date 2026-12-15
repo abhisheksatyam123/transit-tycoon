@@ -127,7 +127,7 @@ export function coordsOk(map, ...coords) {
  * @returns {{ok:false,error:string}|null}
  */
 export function checkMoney(state, cost, company = state.company) {
-  if (state.editor) return null; // scenario editor is free (scenarioEditor.js)
+  if (state.editor) return null; // editor maps are free (legacy saves only; editor removed)
   if (!infiniteMoney(state) && cost > company.money) return { ok: false, error: ERR.money };
   return null;
 }
