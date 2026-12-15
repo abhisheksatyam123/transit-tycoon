@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="groundShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1b120a" stop-opacity="0.42"/>
+      <stop offset="65%" stop-color="#1b120a" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#1b120a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mudWall" x1="0" y1="0" x2="1" y2="0.4">
+      <stop offset="0%" stop-color="#d8ad76"/>
+      <stop offset="45%" stop-color="#bd8b57"/>
+      <stop offset="100%" stop-color="#8c5f38"/>
+    </linearGradient>
+    <linearGradient id="thatch" x1="0.25" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#f0d27a"/>
+      <stop offset="45%" stop-color="#d3a748"/>
+      <stop offset="100%" stop-color="#96692a"/>
+    </linearGradient>
+    <linearGradient id="thatchShade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b98535" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#5c3a16" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="doorGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2a180c"/>
+      <stop offset="70%" stop-color="#3d2410"/>
+      <stop offset="100%" stop-color="#1a0e06"/>
+    </linearGradient>
+  </defs>
+
+  <!-- soft ground contact shadow (transparent background) -->
+  <ellipse cx="32" cy="54" rx="25" ry="8.5" fill="url(#groundShadow)"/>
+
+  <!-- scattered stones & grass tufts on the ground -->
+  <ellipse cx="14.5" cy="54.2" rx="3.4" ry="1.6" fill="#9b8b77"/>
+  <ellipse cx="14" cy="53.6" rx="2.3" ry="1" fill="#c0b09a"/>
+  <ellipse cx="49.5" cy="55.4" rx="3.1" ry="1.4" fill="#8f7f6c"/>
+  <ellipse cx="49" cy="54.9" rx="2.1" ry="0.9" fill="#b9a88f"/>
+  <path d="M9 53.5 q1.5-4 3-1 q2-3.5 3.4 0.5 q1.6-2.4 2.4 0.7" fill="none" stroke="#6f8f3a" stroke-width="1.05" stroke-linecap="round" opacity="0.85"/>
+  <path d="M51 52.8 q1.4-3.6 2.8-0.8 q2-3 3.1 0.8 q1.4-2 2 .5" fill="none" stroke="#7c9a41" stroke-width="1" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- wooden corner posts peeking under the thatch -->
+  <path d="M14.2 36.5 L13.6 50.2" stroke="#6b4423" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M49.2 36.5 L50 49.6" stroke="#5a381c" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M13.4 42.5 L14.2 37" stroke="#a37442" stroke-width="0.8" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- mud-brick wall body -->
+  <path d="M15 34.5 L15 46.8 C15 50.6 22.6 53.6 32 53.6 C41.4 53.6 49 50.6 49 46.8 L49 34.5 Z" fill="url(#mudWall)"/>
+  <!-- wall painterly dabs and mud texture -->
+  <path d="M17.5 39.2 q3.2-2 6.4 0.2 M35.5 46.8 q4-1.8 7.6 0.4 M20 49.5 q3 1.3 5.8 0.3 M38.6 39.4 q2.8 1.5 5.8 0.2" fill="none" stroke="#94663c" stroke-width="1.3" stroke-linecap="round" opacity="0.55"/>
+  <path d="M17.8 42.4 q2.4-1.4 4.4-0.1 M39 45.6 q3-1.2 5.6 0.2 M25.5 50.8 q2.4 1 4.8 0.4" fill="none" stroke="#e3bd8a" stroke-width="1.15" stroke-linecap="round" opacity="0.5"/>
+  <path d="M22.5 36.5 l1.4 2.6 M46.2 44 l-1.2 2.2 M36.4 49.6 l0.9 1.5" fill="none" stroke="#6d482a" stroke-width="0.75" stroke-linecap="round" opacity="0.5"/>
+
+  <!-- arched doorway with wooden lintel -->
+  <path d="M22.7 53.3 L22.7 44.2 C22.7 39.2 27.2 37.1 29.8 39.4 C31.6 41 31.9 43.2 31.9 45.2 L31.9 53.6 C31 53.8 29.8 54 28.6 54 Z" fill="url(#doorGlow)"/>
+  <path d="M21.4 43.9 Q27.4 39.3 33.2 44.1" fill="none" stroke="#6e4525" stroke-width="1.9" stroke-linecap="round"/>
+  <path d="M22.2 43.3 Q27.4 39.4 32.4 43.4" fill="none" stroke="#b68853" stroke-width="0.75" stroke-linecap="round" opacity="0.75"/>
+  <path d="M25.2 50.2 q1.2-1.4 2.4 0.1" fill="none" stroke="#e8bd68" stroke-width="0.9" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- small round side window -->
+  <circle cx="41.2" cy="44.1" r="2.65" fill="#33200f"/>
+  <circle cx="41.2" cy="44.1" r="2.65" fill="none" stroke="#6c4524" stroke-width="1.05"/>
+  <path d="M38.9 43.6 q2.1-2.2 4.5 0" fill="none" stroke="#d6ac6f" stroke-width="0.6" opacity="0.7"/>
+
+  <!-- conical thatched roof -->
+  <path d="M32 7.6 C26.8 16.4 16.8 26.4 6.6 36.8 C14.2 41.5 23 43.9 32 43.9 C41 43.9 49.8 41.5 57.4 36.8 C47.2 26.4 37.2 16.4 32 7.6 Z" fill="url(#thatch)"/>
+  <path d="M32 7.6 C37.2 16.4 47.2 26.4 57.4 36.8 C49.8 41.5 41 43.9 32 43.9 C38.4 36.8 37.2 20.4 32 7.6 Z" fill="url(#thatchShade)" opacity="0.75"/>
+
+  <!-- layered thatch strands from apex -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M31.6 9.2 C27.8 18 20.4 27.2 11.8 35.6" stroke="#f5dc8e" stroke-width="1.15" opacity="0.75"/>
+    <path d="M30.4 12 C25.6 20.4 18.8 28.2 11.2 34.2" stroke="#9b6d2b" stroke-width="0.85" opacity="0.55"/>
+    <path d="M32.4 10.5 C30.6 20 26.6 29 20.8 36.8" stroke="#a67831" stroke-width="0.85" opacity="0.55"/>
+    <path d="M29.2 16.6 C26.4 23 22.8 29 18.2 34.6" stroke="#f1d380" stroke-width="0.95" opacity="0.65"/>
+    <path d="M33.4 12.2 C33.8 21.5 32.8 30.6 30.4 39.4" stroke="#8f6328" stroke-width="0.9" opacity="0.55"/>
+    <path d="M31.2 17.2 C30.8 25 29.2 32.6 26.4 38.6" stroke="#f0cf77" stroke-width="1.05" opacity="0.65"/>
+    <path d="M34.2 15.8 C36 24 38.2 31.6 42 38.6" stroke="#8b5f26" stroke-width="0.95" opacity="0.6"/>
+    <path d="M35.6 11.4 C39.6 19.8 44.2 27.8 50.6 35.2" stroke="#f2d581" stroke-width="1.05" opacity="0.65"/>
+    <path d="M37 14.6 C41.4 21.6 46 28.2 52 34.4" stroke="#996a29" stroke-width="0.85" opacity="0.55"/>
+    <path d="M38.2 12.2 C44.2 20.6 50.6 28.4 55.4 35" stroke="#e3bf68" stroke-width="0.9" opacity="0.55"/>
+    <path d="M25.2 22.4 C21 28.4 16.8 33 12.4 36.2" stroke="#e7c36c" stroke-width="0.9" opacity="0.55"/>
+  </g>
+
+  <!-- ragged thatch fringe along lower eave -->
+  <path d="M7.2 36.8 l2.2 0.4 l1.2 2.3 l2.4-1.4 l1.8 2.1 l2.6-1.3 l2 1.9 l2.5-1.1 l2.3 1.7 l2.6-0.9 l2.2 1.5 l2.6-0.8 l2.2 1.3 l2.3-1.2 l2.4 1.1 l2.2-1.4 l2.5 1.2 l2.4-1.6 l2.3 1.2 l2.4-1.8 l2.2 1 l2.3-2 l2.2 0.9 l2-2.2 l2 0.6" fill="none" stroke="#7d551f" stroke-width="0.85" stroke-linejoin="round" stroke-linecap="round" opacity="0.7"/>
+  <path d="M9.4 38.2 C16.6 41.8 24 43.6 32 43.6 C40 43.6 47.4 41.8 54.6 38.2" fill="none" stroke="#f0d27a" stroke-width="0.85" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- top knot & rope binding -->
+  <path d="M29.6 9.4 q2.4-3.4 4.8 0 q-1 2.4-2.4 2.4 q-1.6 0-2.4-2.4 Z" fill="#b18238"/>
+  <path d="M30.2 9.4 q1.8-1.4 3.6 0" fill="none" stroke="#f0d27a" stroke-width="0.85" stroke-linecap="round"/>
+  <path d="M29.6 10.8 q2.4 1.5 4.8 0" fill="none" stroke="#7c5523" stroke-width="0.75" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- warm rim light on left roof edge and doorway hearth hint -->
+  <path d="M31.2 9 C26.2 17.6 17 26.8 8 35.8" fill="none" stroke="#fbe6a8" stroke-width="0.8" stroke-linecap="round" opacity="0.55"/>
+  <ellipse cx="27.4" cy="49.2" rx="1.9" ry="1.1" fill="#e6a84a" opacity="0.32"/>
+</svg>
