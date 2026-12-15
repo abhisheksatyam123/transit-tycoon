@@ -9,6 +9,7 @@ import { computeUnitPose } from './civAnim.js';
 import { drawCivUnitModel } from './civUnitModels.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
 import { getPaintedUnit, drawPaintedUnit } from './paintedSprites.js';
+import { drawVectorUnit, vectorKindForTypeId } from './civVectorUnits.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1677,9 +1678,15 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   if (pose.alpha <= 0.01) return;
 
   const typeId = unit.typeId || pose.typeId || 'villager';
+  // Procedural vector Stone Age units (civVectorUnits.js): villager / clubman /
+  // spearman are drawn from the cached vector rig and skip the old model (and
+  // the painted sheet). Selection ring / HP / badge overlays below unchanged.
+  const vectorDrawn = vectorKindForTypeId(typeId)
+    ? drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, pose.alpha)
+    : false;
   // Painted-art drop-in hook: ready painted sprite replaces the procedural unit model;
   // overlays (HP, unsupplied, veterancy) below still render. Falls through otherwise.
-  const paintedEntry = getPaintedUnit(typeId);
+  const paintedEntry = vectorDrawn ? null : getPaintedUnit(typeId);
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
   const isLarge =
     typeId === 'battle_tank' ||
@@ -1697,7 +1704,9 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
     typeId === 'galley' ||
     typeId === 'fighter_jet';
 
-  if (paintedEntry) {
+  if (vectorDrawn) {
+    // Vector rig already drawn above; fall through to the overlays below.
+  } else if (paintedEntry) {
     drawPaintedUnit(ctx, paintedEntry, { sx, sy, zoom, unit, tick, alpha: pose.alpha });
   } else {
     // Delegate 2.5D unit & citizen model rendering to civUnitModels.js
