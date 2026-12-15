@@ -1,6 +1,6 @@
 /**
  * Utility & Bottleneck Map Overlays + Physical Utility Conduits (render-only; never mutates state).
- * Supports five Republic/Nation utility & bottleneck modes:
+ * Supports five utility & bottleneck modes:
  *  - 'power': power plants, substations, and consumer blackout/brownout states
  *  - 'water': water pumps, towers, sewage plants, and dry/overflow states
  *  - 'storage': building storage fill levels and storage_full backpressure
@@ -27,7 +27,6 @@ import {
   HEAT_PIPE_LINK_RANGE,
 } from '../../simulation/heatingNetwork.js';
 import { deriveAutoUtilityLinks } from '../../simulation/utilityLinks.js';
-import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import {
   POWER_BUILDING_BY_ID,
@@ -93,10 +92,7 @@ function buildingTiles(b) {
   if (!o) return [];
   const tid = buildingTypeId(b);
   const spec = buildingSpec(tid);
-  const nationDef = tid ? NATION_BUILDING_BY_ID[tid] : null;
-  const fp = (Array.isArray(b.footprint) && b.footprint.length >= 2)
-    ? b.footprint
-    : (nationDef && Array.isArray(nationDef.footprint) && nationDef.footprint.length >= 2 ? nationDef.footprint : null);
+  const fp = (Array.isArray(b.footprint) && b.footprint.length >= 2) ? b.footprint : null;
   const fw = fp ? Math.max(1, Math.round(Number(fp[0]) || 1)) : Math.max(1, Math.round(Number(b.w || spec?.w) || 1));
   const fh = fp ? Math.max(1, Math.round(Number(fp[1]) || 1)) : Math.max(1, Math.round(Number(b.h || spec?.h) || 1));
   if (fw === 1 && fh === 1) return [o];
@@ -112,18 +108,16 @@ function buildingTiles(b) {
 function buildingJobsCount(b) {
   const tid = buildingTypeId(b);
   const spec = buildingSpec(tid);
-  const nSpec = tid ? NATION_BUILDING_BY_ID[tid] : null;
   if (typeof b?.jobs === 'number') return b.jobs;
-  return Number(spec?.jobs) || Number(nSpec?.jobs) || 0;
+  return Number(spec?.jobs) || 0;
 }
 
 function buildingPopCount(b) {
   const tid = buildingTypeId(b);
   const spec = buildingSpec(tid);
-  const nSpec = tid ? NATION_BUILDING_BY_ID[tid] : null;
   if (typeof b?.pop === 'number') return b.pop;
   if (typeof b?.housingCap === 'number') return b.housingCap;
-  return Number(spec?.pop) || Number(nSpec?.housingCap) || 0;
+  return Number(spec?.pop) || 0;
 }
 
 function isHeatExchangerBuilding(b) {
@@ -140,8 +134,6 @@ function isHeatingPlantBuilding(b) {
   if (typeof b?.heatingCapacity === 'number' && b.heatingCapacity > 0) return true;
   const spec = buildingSpec(tid);
   if (spec && typeof spec.heatingCapacity === 'number' && spec.heatingCapacity > 0) return true;
-  const nSpec = tid ? NATION_BUILDING_BY_ID[tid] : null;
-  if (nSpec && typeof nSpec.heatingCapacity === 'number' && nSpec.heatingCapacity > 0) return true;
   return false;
 }
 
@@ -158,11 +150,7 @@ function isWinterState(state) {
 }
 
 function collectAllBuildings(state) {
-  const city = Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
-  const nation = Array.isArray(state.nationBuildings) ? state.nationBuildings : [];
-  if (nation.length === 0) return city;
-  if (city.length === 0) return nation;
-  return [...city, ...nation];
+  return Array.isArray(state.cityBuildings) ? state.cityBuildings : [];
 }
 
 function storageCapacityFor(b) {
@@ -226,8 +214,7 @@ export function collectUtilityOverlayItems(state, mode) {
       if (!o) continue;
       const tid = buildingTypeId(b);
       const pSpec = POWER_BUILDING_BY_ID[tid] || CLEAN_POWER_PLANTS[tid];
-      const nSpec = NATION_BUILDING_BY_ID[tid];
-      const powerNode = (pSpec && pSpec.powerNode) || (nSpec && nSpec.powerOutput > 0 ? 'plant' : null);
+      const powerNode = (pSpec && pSpec.powerNode) || null;
       if (powerNode) {
         const active = powerNode === 'plant'
           ? (pSpec && pSpec.fuelFree ? b.operational !== false : b.lastRan !== false)
@@ -282,8 +269,7 @@ export function collectUtilityOverlayItems(state, mode) {
       if (!o) continue;
       const tid = buildingTypeId(b);
       const wSpec = WATER_BUILDING_BY_ID[tid];
-      const nSpec = NATION_BUILDING_BY_ID[tid];
-      const waterNode = (wSpec && wSpec.waterNode) || (nSpec && nSpec.waterOutput > 0 ? 'pump' : null);
+      const waterNode = (wSpec && wSpec.waterNode) || null;
       if (waterNode) {
         const isOverflow = overflowNodes.has(b.id) || (typeof b.sewageRatio === 'number' && b.sewageRatio < 1);
         items.push({
@@ -389,11 +375,9 @@ export function collectUtilityOverlayItems(state, mode) {
       if (!o) continue;
       const tid = buildingTypeId(b);
       const spec = buildingSpec(tid);
-      const nSpec = tid ? NATION_BUILDING_BY_ID[tid] : null;
       const radius =
         (typeof b.heatingRadius === 'number' && b.heatingRadius > 0 ? b.heatingRadius : 0) ||
         (spec && typeof spec.heatingRadius === 'number' && spec.heatingRadius > 0 ? spec.heatingRadius : 0) ||
-        (nSpec && typeof nSpec.heatingRadius === 'number' && nSpec.heatingRadius > 0 ? nSpec.heatingRadius : 0) ||
         (tid === 'coal_power_plant' ? COAL_PLANT_HEATING_RADIUS : HEATING_PLANT_RADIUS);
       const active = b.lastRan !== false;
       if (active) {
@@ -656,7 +640,7 @@ function drawThermalCoverageRing(ctx, ox, oy, radius, hAt) {
 }
 
 /**
- * Pure canvas overlay renderer for Republic/Nation utility & bottleneck modes.
+ * Pure canvas overlay renderer for utility & bottleneck modes.
  * Zero state mutation.
  *
  * @param {CanvasRenderingContext2D} ctx

@@ -23,7 +23,6 @@ import { getPoseMap, smoothPose, angleFromBit, poseCovered, poseAtArc, curvature
 import { HALF_W, HALF_H } from '../iso.js';
 import { roadLaneOffset, roadSideSign } from '../../config/roadSide.js';
 import { OVERTAKE_TIMEOUT_TICKS } from '../../simulation/roadOvertake.js';
-import { NATION_BUILDING_BY_ID } from '../../simulation/nationConstruction.js';
 
 /** Ticks to ease the overtaking lane shift in and out (render only). */
 const OVERTAKE_EASE_TICKS = 4;
@@ -472,92 +471,6 @@ export function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
 }
 
 /**
- * Build a fast tile-index Set (`y * map.width + x`) and lightweight change signature for all
- * tiles occupied by placed buildings in `state.nationBuildings` or active sites in
- * `state.nationConstructionSites` (respecting `[fw, fh]` footprints).
- * @param {any} state
- * @param {{width:number,height:number}} map
- * @param {{key:string,tiles:Set<number>}|null} [cache]
- * @returns {{key:string,tiles:Set<number>,changed:boolean}}
- */
-export function syncNationOccupancy(state, map, cache = null) {
-  const out = cache || { key: '', tiles: new Set() };
-  if (!state || !map) {
-    const changed = out.key !== '';
-    out.key = '';
-    out.tiles.clear();
-    return { key: out.key, tiles: out.tiles, changed };
-  }
-  const W = map.width | 0;
-  const H = map.height | 0;
-  const buildings = Array.isArray(state.nationBuildings) ? state.nationBuildings : null;
-  const sites = Array.isArray(state.nationConstructionSites) ? state.nationConstructionSites : null;
-  const bLen = buildings ? buildings.length : 0;
-  const sLen = sites ? sites.length : 0;
-  if (bLen === 0 && sLen === 0) {
-    const changed = out.key !== '';
-    out.key = '';
-    if (out.tiles.size) out.tiles.clear();
-    return { key: out.key, tiles: out.tiles, changed };
-  }
-
-  const nextTiles = new Set();
-  const markList = (list) => {
-    for (let i = 0; i < list.length; i++) {
-      const item = list[i];
-      if (!item || !Number.isFinite(item.x) || !Number.isFinite(item.y)) continue;
-      const ix = item.x | 0;
-      const iy = item.y | 0;
-      const fp = Array.isArray(item.footprint) && item.footprint.length >= 2
-        ? item.footprint
-        : (NATION_BUILDING_BY_ID[item.buildingId]?.footprint || null);
-      const fw = fp && Number.isFinite(fp[0]) && fp[0] > 0 ? (fp[0] | 0) : 1;
-      const fh = fp && Number.isFinite(fp[1]) && fp[1] > 0 ? (fp[1] | 0) : 1;
-      for (let dy = 0; dy < fh; dy++) {
-        const ty = iy + dy;
-        if (ty < 0 || ty >= H) continue;
-        const row = ty * W;
-        for (let dx = 0; dx < fw; dx++) {
-          const tx = ix + dx;
-          if (tx < 0 || tx >= W) continue;
-          nextTiles.add(row + tx);
-        }
-      }
-    }
-  };
-  if (buildings) markList(buildings);
-  if (sites) markList(sites);
-
-  let hSum = 0;
-  let hXor = 0;
-  for (const idx of nextTiles) {
-    let v = Math.imul(idx ^ 0x9e3779b9, 0x85ebca6b);
-    v = Math.imul(v ^ (v >>> 13), 0xc2b2ae35);
-    v ^= v >>> 16;
-    hSum = (hSum + v) | 0;
-    hXor ^= v;
-  }
-
-  const key = nextTiles.size > 0 ? `${W}x${H}:${nextTiles.size}:${hSum}:${hXor}` : '';
-  let same = key === out.key && out.tiles.size === nextTiles.size;
-  if (same) {
-    for (const idx of nextTiles) {
-      if (!out.tiles.has(idx)) { same = false; break; }
-    }
-  }
-  if (same) {
-    return { key: out.key, tiles: out.tiles, changed: false };
-  }
-
-  out.key = key;
-  out.tiles.clear();
-  for (const idx of nextTiles) out.tiles.add(idx);
-
-  return { key: out.key, tiles: out.tiles, changed: true };
-}
-
-
-/**
  * Deterministic forest-floor undergrowth & dappled canopy shadow base drawn before trees.
  * Renders soft multi-lobe canopy shadows and fern/moss/leaf-litter flecks (or snow-drifted floor when winterBlend > 0).
  */
@@ -745,7 +658,7 @@ export function drawWinterFrostCap(ctx, sx, sy, hash, winterBlend) {
   }
 }
 
-export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField, nationOccupiedAt) {
+export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField) {
   const b = tile.building;
   // vector house art (svg/buildingSvg.js): ordinary 1x1 town houses
   // houses and multi-tile footprints take precedence over the pack / procedural sprites.
@@ -785,8 +698,6 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     if (r !== false) return r;
   }
   if (!b) {
-    const nationOccupied = typeof nationOccupiedAt === 'function' ? !!nationOccupiedAt(x, y) : false;
-    if (nationOccupied) return null;
     if (tile.object) { drawObjectTile(ctx, tile.object, x, y, sx, sy); return null; } // cmdObject.js objects
     if (tile.field !== undefined && !tile.rail && !tile.road) { // T29 farm field (opt-in farmFields)
       if ((groundSvgReady() || packActive()) && fieldIsField && drawOgfxField(ctx, x, y, sx, sy, fieldIsField)) return null;
