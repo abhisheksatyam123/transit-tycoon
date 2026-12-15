@@ -388,6 +388,213 @@ export function stateChecksum(state) {
     h = mixInt(h, state.nationChronicle.length);
   }
 
+  h = mixInt(h, state.settings?.civRtsMode ? 1 : 0);
+
+  if (Array.isArray(state.civFactions)) {
+    const cf = state.civFactions;
+    h = mixInt(h, cf.length);
+    for (let i = 0; i < cf.length; i++) {
+      const f = cf[i];
+      if (!f) continue;
+      h = mixInt(h, Number(f.id) || 0);
+      h = mixInt(h, Number(f.eraIndex) || 0);
+      h = mixInt(h, Number(f.transitDeliveries) || 0);
+      const techs = Array.isArray(f.unlockedTechs) ? f.unlockedTechs.slice().sort() : [];
+      h = mixInt(h, techs.length);
+      for (let t = 0; t < techs.length; t++) {
+        h = mixStr(h, String(techs[t] || ''));
+      }
+      const sp = f.stockpile;
+      if (sp) {
+        h = mixInt(h, Math.round((Number(sp.wood) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.food) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.stone) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.gold) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.iron) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.oil) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.science) || 0) * 10));
+        h = mixInt(h, Math.round((Number(sp.compute) || 0) * 10));
+      }
+    }
+  }
+
+  if (Array.isArray(state.civBuildings)) {
+    const cb = state.civBuildings;
+    h = mixInt(h, cb.length);
+    for (let i = 0; i < cb.length; i++) {
+      const b = cb[i];
+      if (!b) continue;
+      h = mixInt(h, Number(b.id) || 0);
+      h = mixInt(h, Number(b.factionId) || 0);
+      h = mixStr(h, b.typeId || '');
+      h = mixInt(h, Math.round((Number(b.x) || 0) * 10));
+      h = mixInt(h, Math.round((Number(b.y) || 0) * 10));
+      h = mixInt(h, Math.round((Number(b.hp) || 0) * 10));
+      h = mixInt(h, b.completed ? 1 : 0);
+    }
+  }
+
+  if (Array.isArray(state.civUnits)) {
+    const cu = state.civUnits;
+    h = mixInt(h, cu.length);
+    for (let i = 0; i < cu.length; i++) {
+      const u = cu[i];
+      if (!u) continue;
+      h = mixInt(h, Number(u.id) || 0);
+      h = mixInt(h, Number(u.factionId) || 0);
+      h = mixStr(h, u.typeId || '');
+      h = mixStr(h, u.action || '');
+      h = mixInt(h, Math.round((Number(u.x) || 0) * 100));
+      h = mixInt(h, Math.round((Number(u.y) || 0) * 100));
+      h = mixInt(h, Math.round((Number(u.hp) || 0) * 10));
+      h = mixInt(h, Number(u.kills) || 0);
+      h = mixInt(h, Number(u.veterancyRank) || 0);
+      h = mixInt(h, Math.round((Number(u.attackCooldown) || 0) * 10));
+      h = mixInt(h, u.embarkedIn == null ? -1 : Number(u.embarkedIn) || 0);
+      h = mixInt(h, u.ridingSplineVehicleId == null ? -1 : Number(u.ridingSplineVehicleId) || 0);
+      h = mixInt(h, u.insideBuildingId == null ? -1 : Number(u.insideBuildingId) || 0);
+      h = mixInt(h, u.isSubmerged ? 1 : 0);
+    }
+  }
+
+  if (state.civDiplomacy && typeof state.civDiplomacy === 'object') {
+    const dKeys = Object.keys(state.civDiplomacy).sort();
+    h = mixInt(h, dKeys.length);
+    for (let i = 0; i < dKeys.length; i++) {
+      const k = dKeys[i];
+      const val = state.civDiplomacy[k];
+      h = mixStr(h, k);
+      if (val && typeof val === 'object') {
+        h = mixStr(h, String(val.state || val.status || ''));
+        h = mixInt(h, Number(val.sinceTick ?? val.untilTick ?? 0));
+      } else {
+        h = mixStr(h, String(val || ''));
+      }
+    }
+  }
+
+  if (Array.isArray(state.civResources)) {
+    const cr = state.civResources;
+    h = mixInt(h, cr.length);
+    for (let i = 0; i < cr.length; i++) {
+      const r = cr[i];
+      if (!r) continue;
+      h = mixInt(h, Number(r.id) || 0);
+      h = mixStr(h, r.type || r.resourceType || '');
+      h = mixInt(h, Math.round((Number(r.amount) || 0) * 10));
+    }
+  }
+
+  if (Array.isArray(state.civProjectiles)) {
+    const cp = state.civProjectiles;
+    h = mixInt(h, cp.length);
+    for (let i = 0; i < cp.length; i++) {
+      const p = cp[i];
+      if (!p) continue;
+      h = mixInt(h, Number(p.id) || 0);
+      h = mixInt(h, Number(p.factionId) || 0);
+      h = mixInt(h, Math.round((Number(p.x) || 0) * 100));
+      h = mixInt(h, Math.round((Number(p.y) || 0) * 100));
+      h = mixInt(h, Math.round((Number(p.damage) || 0) * 10));
+    }
+  }
+
+  if (state.civRts && Array.isArray(state.civRts.missiles)) {
+    const ms = state.civRts.missiles;
+    h = mixInt(h, ms.length);
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (!m) continue;
+      h = mixInt(h, Number(m.id) || 0);
+      h = mixInt(h, Number(m.factionId) || 0);
+      h = mixInt(h, Math.round((Number(m.x) || 0) * 100));
+      h = mixInt(h, Math.round((Number(m.y) || 0) * 100));
+      h = mixInt(h, Math.round((Number(m.progress) || 0) * 1000));
+    }
+  }
+
+  if (state.civVictory && typeof state.civVictory === 'object') {
+    const cv = state.civVictory;
+    h = mixInt(h, cv.over || cv.achieved ? 1 : 0);
+    h = mixInt(h, cv.winner == null ? -1 : Number(cv.winner) || 0);
+    h = mixStr(h, String(cv.winnerName || ''));
+    h = mixStr(h, String(cv.reason || cv.type || ''));
+    h = mixInt(h, Number(cv.tick) || 0);
+    if (cv.wonderTimers && typeof cv.wonderTimers === 'object') {
+      const wtKeys = Object.keys(cv.wonderTimers).sort();
+      h = mixInt(h, wtKeys.length);
+      for (let i = 0; i < wtKeys.length; i++) {
+        h = mixStr(h, wtKeys[i]);
+        h = mixInt(h, Number(cv.wonderTimers[wtKeys[i]]) || 0);
+      }
+    }
+  }
+
+  if (state.wonderTimers && typeof state.wonderTimers === 'object') {
+    const wtKeys = Object.keys(state.wonderTimers).sort();
+    h = mixInt(h, wtKeys.length);
+    for (let i = 0; i < wtKeys.length; i++) {
+      h = mixStr(h, wtKeys[i]);
+      h = mixInt(h, Number(state.wonderTimers[wtKeys[i]]) || 0);
+    }
+  }
+
+  if (state.civRts && Array.isArray(state.civRts.unifiedCrafts)) {
+    const uc = state.civRts.unifiedCrafts;
+    h = mixInt(h, uc.length);
+    for (let i = 0; i < uc.length; i++) {
+      const c = uc[i];
+      if (!c) continue;
+      h = mixInt(h, Number(c.id) || 0);
+      h = mixInt(h, Number(c.factionId) || 0);
+      h = mixStr(h, c.craftType || '');
+      h = mixInt(h, Math.round((Number(c.x) || 0) * 100));
+      h = mixInt(h, Math.round((Number(c.y) || 0) * 100));
+      h = mixInt(h, Number(c.totalTrips) || 0);
+    }
+  }
+
+  if (state.splineNet && typeof state.splineNet === 'object') {
+    const snNodes = state.splineNet.nodes;
+    if (Array.isArray(snNodes)) {
+      h = mixInt(h, snNodes.length);
+      for (let i = 0; i < snNodes.length; i++) {
+        const n = snNodes[i];
+        if (!n) continue;
+        h = mixInt(h, Number(n.id) || 0);
+        h = mixInt(h, Math.round((Number(n.x) || 0) * 100));
+        h = mixInt(h, Math.round((Number(n.y) || 0) * 100));
+      }
+    }
+    const snSegs = state.splineNet.segments;
+    if (Array.isArray(snSegs)) {
+      h = mixInt(h, snSegs.length);
+      for (let i = 0; i < snSegs.length; i++) {
+        const s = snSegs[i];
+        if (!s) continue;
+        h = mixInt(h, Number(s.id) || 0);
+        h = mixInt(h, Number(s.fromNodeId ?? s.a) || 0);
+        h = mixInt(h, Number(s.toNodeId ?? s.b) || 0);
+        h = mixStr(h, s.kind || 'road');
+        h = mixInt(h, s.isBridge ? 1 : 0);
+      }
+    }
+    const snVehs = state.splineNet.vehicles;
+    if (Array.isArray(snVehs)) {
+      h = mixInt(h, snVehs.length);
+      for (let i = 0; i < snVehs.length; i++) {
+        const v = snVehs[i];
+        if (!v) continue;
+        h = mixInt(h, Number(v.id) || 0);
+        h = mixInt(h, Number(v.factionId) || 0);
+        h = mixStr(h, v.vehicleType || v.kind || '');
+        h = mixInt(h, Math.round((Number(v.x) || 0) * 100));
+        h = mixInt(h, Math.round((Number(v.y) || 0) * 100));
+        h = mixInt(h, Number(v.totalTrips) || 0);
+      }
+    }
+  }
+
   if (state.map && Array.isArray(state.map.tiles)) {
     const tiles = state.map.tiles;
     h = mixInt(h, tiles.length);

@@ -5,6 +5,7 @@ import { SAVE_VERSION } from './constants.js';
 import { hashSeed } from './rng.js';
 import { SCENARIO_IDS } from './scenarios/index.js';
 import { NATION_BUILDING_BY_ID } from './nationConstruction.js';
+import { getDefaultUnitInventory, UNIT_INVENTORY_SLOTS } from '../config/civUnitInventory.js';
 
 /**
  * Save revision (OpenTTD SaveLoadVersion, simplified): bump SAVE_REVISION when a change needs an explicit
@@ -93,6 +94,10 @@ export function migrate(state) {
   for (const k of Object.keys(state)) {
     if (k.startsWith('_') && k !== '_cityBuildingSeq') delete state[k];
   }
+  delete state._civSpatialHash;
+  delete state._civTransitGraph;
+  delete state._civPathCache;
+  delete state._civPathBudget;
   // private-car traffic was removed: drop its state and the settings that only drove it (old saves carry them)
   delete state.traffic;
   if (state.settings && typeof state.settings === 'object') {
@@ -733,6 +738,520 @@ export function migrate(state) {
       for (let i = 0; i < state.nationConstructionSites.length; i++) {
         restoreFootprint(state.nationConstructionSites[i], 'nation_site');
       }
+    }
+  }
+  // Harden Civ+RTS state only when present (keeps classic/City/Republic saves byte-identical).
+  const hasCivRts = Boolean(
+    state.settings?.civRtsMode ||
+    (state.civRts && typeof state.civRts === 'object') ||
+    Array.isArray(state.civFactions) ||
+    Array.isArray(state.civBuildings) ||
+    Array.isArray(state.civUnits) ||
+    Array.isArray(state.civResources) ||
+    Array.isArray(state.civProjectiles) ||
+    Array.isArray(state.civTerritory) ||
+    (state.civStats && typeof state.civStats === 'object') ||
+    (state.civDiplomacy && typeof state.civDiplomacy === 'object') ||
+    (state.civVictory && typeof state.civVictory === 'object') ||
+    Array.isArray(state.civChronicle)
+  );
+  // Pre-collect valid spline vehicle IDs if splineNet is present for cross-reference validation.
+  const validSplineVehIds = new Set();
+  const hasSplineNet = state.splineNet !== undefined && state.splineNet !== null;
+  if (hasSplineNet && typeof state.splineNet === 'object' && !Array.isArray(state.splineNet) && Array.isArray(state.splineNet.vehicles)) {
+    for (let i = 0; i < state.splineNet.vehicles.length; i++) {
+      const v = state.splineNet.vehicles[i];
+      if (v && (typeof v.id === 'number' ? Number.isFinite(v.id) : typeof v.id === 'string' && v.id.length > 0)) {
+        validSplineVehIds.add(v.id);
+      }
+    }
+  }
+  if (hasCivRts) {
+    if (!Array.isArray(state.civFactions)) state.civFactions = [];
+    if (!Array.isArray(state.civBuildings)) state.civBuildings = [];
+    if (!Array.isArray(state.civUnits)) state.civUnits = [];
+    if (!Array.isArray(state.civResources)) state.civResources = [];
+    if (!Array.isArray(state.civProjectiles)) state.civProjectiles = [];
+    if (!state.civRts || typeof state.civRts !== 'object' || Array.isArray(state.civRts)) {
+      state.civRts = {};
+    }
+    if (!state.civRts.wonderTimers || typeof state.civRts.wonderTimers !== 'object' || Array.isArray(state.civRts.wonderTimers)) {
+      state.civRts.wonderTimers = {};
+    } else {
+      for (const wk of Object.keys(state.civRts.wonderTimers)) {
+        const val = state.civRts.wonderTimers[wk];
+        if (typeof val === 'number') {
+          if (!Number.isFinite(val) || val < 0) state.civRts.wonderTimers[wk] = 0;
+        } else if (val && typeof val === 'object' && !Array.isArray(val)) {
+          for (const tk of Object.keys(val)) {
+            if (typeof val[tk] === 'number' && (!Number.isFinite(val[tk]) || val[tk] < 0)) {
+              val[tk] = 0;
+            }
+          }
+        } else if (val === null || val === undefined) {
+          delete state.civRts.wonderTimers[wk];
+        }
+      }
+    }
+    if (state.civFloatingEvents !== undefined && !Array.isArray(state.civFloatingEvents)) {
+      state.civFloatingEvents = [];
+    }
+    if (state.civSelectedUnitIds !== undefined && !Array.isArray(state.civSelectedUnitIds)) {
+      state.civSelectedUnitIds = [];
+    }
+    if (typeof state.civRts.activePreset === 'string' && state.civRts.activePreset.trim().length > 0) {
+      state.civRts.activePreset = state.civRts.activePreset.trim();
+    } else {
+      state.civRts.activePreset = null;
+    }
+    if (state.civDiplomacy !== undefined && (state.civDiplomacy === null || typeof state.civDiplomacy !== 'object' || Array.isArray(state.civDiplomacy))) {
+      state.civDiplomacy = {};
+    } else if (state.civDiplomacy && typeof state.civDiplomacy === 'object' && !Array.isArray(state.civDiplomacy)) {
+      for (const dk of Object.keys(state.civDiplomacy)) {
+        const rec = state.civDiplomacy[dk];
+        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) continue;
+        if (rec.relationScore !== undefined) {
+          if (typeof rec.relationScore === 'number' && Number.isFinite(rec.relationScore)) {
+            rec.relationScore = Math.max(-100, Math.min(100, rec.relationScore));
+          } else {
+            rec.relationScore = 0;
+          }
+        }
+      }
+    }
+    if (state.civVictory !== undefined && state.civVictory !== null && (typeof state.civVictory !== 'object' || Array.isArray(state.civVictory))) {
+      state.civVictory = null;
+    }
+    if (state.civChronicle !== undefined && !Array.isArray(state.civChronicle)) {
+      state.civChronicle = [];
+    }
+    if (state.civRts.chronicle !== undefined) {
+      if (!Array.isArray(state.civRts.chronicle)) {
+        state.civRts.chronicle = [];
+      } else {
+        const cleanedChronicle = [];
+        for (let i = 0; i < state.civRts.chronicle.length; i++) {
+          const c = state.civRts.chronicle[i];
+          if (!c || typeof c !== 'object') continue;
+          const kind = typeof c.kind === 'string' && c.kind.trim() ? c.kind.trim() : null;
+          const text = typeof c.text === 'string' && c.text.trim() ? c.text : null;
+          if (!kind || !text) continue;
+          const tick = typeof c.tick === 'number' && Number.isFinite(c.tick) && c.tick >= 0
+            ? Math.floor(c.tick)
+            : 0;
+          const factionId = c.factionId !== undefined ? c.factionId : null;
+          cleanedChronicle.push({ tick, kind, text, factionId });
+        }
+        state.civRts.chronicle = cleanedChronicle.length > 50
+          ? cleanedChronicle.slice(cleanedChronicle.length - 50)
+          : cleanedChronicle;
+      }
+    }
+    if (state.civRts.missiles !== undefined && !Array.isArray(state.civRts.missiles)) {
+      state.civRts.missiles = [];
+    } else if (Array.isArray(state.civRts.missiles)) {
+      state.civRts.missiles = state.civRts.missiles.filter(
+        (m) => m && typeof m === 'object' && Number.isFinite(m.x) && Number.isFinite(m.y) && Number.isFinite(m.targetX) && Number.isFinite(m.targetY),
+      );
+    }
+    if (state.civRts.lockedDiplomacy !== undefined) {
+      state.civRts.lockedDiplomacy = Boolean(state.civRts.lockedDiplomacy);
+    }
+    if (state.civRts.unifiedCrafts !== undefined) {
+      if (!Array.isArray(state.civRts.unifiedCrafts)) {
+        state.civRts.unifiedCrafts = [];
+      } else {
+        const cleanedCrafts = [];
+        for (let i = 0; i < state.civRts.unifiedCrafts.length; i++) {
+          const c = state.civRts.unifiedCrafts[i];
+          if (!c || typeof c !== 'object') continue;
+          if (
+            !Number.isFinite(c.x) ||
+            !Number.isFinite(c.y) ||
+            !c.origin || typeof c.origin !== 'object' || !Number.isFinite(c.origin.x) || !Number.isFinite(c.origin.y) ||
+            !c.dest || typeof c.dest !== 'object' || !Number.isFinite(c.dest.x) || !Number.isFinite(c.dest.y)
+          ) {
+            continue;
+          }
+          c.z = Number.isFinite(c.z) ? c.z : 0;
+          c.speed = Number.isFinite(c.speed) && c.speed > 0 ? c.speed : 0.25;
+          c.leg = c.leg === 'return' ? 'return' : 'outbound';
+          c.totalTrips = typeof c.totalTrips === 'number' && Number.isFinite(c.totalTrips) && c.totalTrips >= 0
+            ? Math.floor(c.totalTrips)
+            : 0;
+          cleanedCrafts.push(c);
+        }
+        state.civRts.unifiedCrafts = cleanedCrafts;
+      }
+    }
+    if (state.civRts.controlGroups !== undefined) {
+      if (!state.civRts.controlGroups || typeof state.civRts.controlGroups !== 'object' || Array.isArray(state.civRts.controlGroups)) {
+        state.civRts.controlGroups = {};
+      } else {
+        const aliveUnitIds = new Set();
+        for (let i = 0; i < state.civUnits.length; i++) {
+          const u = state.civUnits[i];
+          if (u && u.action !== 'dead' && (Number(u.hp) || 0) > 0 && u.id != null) {
+            aliveUnitIds.add(u.id);
+          }
+        }
+        const cleanedGroups = {};
+        for (let g = 1; g <= 9; g++) {
+          const key = String(g);
+          const list = state.civRts.controlGroups[key];
+          if (Array.isArray(list)) {
+            const filtered = [];
+            const seen = new Set();
+            for (let j = 0; j < list.length; j++) {
+              const uid = list[j];
+              if (aliveUnitIds.has(uid) && !seen.has(uid)) {
+                seen.add(uid);
+                filtered.push(uid);
+              }
+            }
+            if (filtered.length > 0) cleanedGroups[key] = filtered;
+          }
+        }
+        state.civRts.controlGroups = cleanedGroups;
+      }
+    }
+    const factionEraById = new Map();
+    for (let i = 0; i < state.civFactions.length; i++) {
+      const f = state.civFactions[i];
+      if (!f || typeof f !== 'object') continue;
+      const eraIdx = typeof f.eraIndex === 'number' && Number.isFinite(f.eraIndex) && f.eraIndex >= 0
+        ? Math.floor(f.eraIndex)
+        : 0;
+      factionEraById.set(f.id, eraIdx);
+      if (!f.stockpile || typeof f.stockpile !== 'object' || Array.isArray(f.stockpile)) {
+        f.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
+      } else {
+        for (const rk of ['wood', 'food', 'stone', 'gold', 'iron', 'oil', 'science', 'compute']) {
+          if (typeof f.stockpile[rk] !== 'number' || !Number.isFinite(f.stockpile[rk]) || f.stockpile[rk] < 0) {
+            f.stockpile[rk] = 0;
+          }
+        }
+      }
+      if (typeof f.transitDeliveries !== 'number' || !Number.isFinite(f.transitDeliveries) || f.transitDeliveries < 0) {
+        f.transitDeliveries = 0;
+      } else {
+        f.transitDeliveries = Math.max(0, Math.floor(f.transitDeliveries));
+      }
+      if (typeof f.wonderPoints !== 'number' || !Number.isFinite(f.wonderPoints) || f.wonderPoints < 0) {
+        f.wonderPoints = 0;
+      }
+      if (!f.wonderTimers || typeof f.wonderTimers !== 'object' || Array.isArray(f.wonderTimers)) {
+        f.wonderTimers = { terracottaSec: 0 };
+      } else {
+        if (typeof f.wonderTimers.terracottaSec !== 'number' || !Number.isFinite(f.wonderTimers.terracottaSec) || f.wonderTimers.terracottaSec < 0) {
+          f.wonderTimers.terracottaSec = 0;
+        }
+      }
+    }
+    const validAliveCivUnitIdsInSim = new Set();
+    const validAliveTransportIds = new Set();
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const u = state.civUnits[i];
+      if (!u || typeof u !== 'object' || u.id == null) continue;
+      const alive = u.action !== 'dead' && (typeof u.hp !== 'number' || u.hp > 0);
+      if (alive) {
+        validAliveCivUnitIdsInSim.add(u.id);
+        if (u.typeId === 'transport_ship') validAliveTransportIds.add(u.id);
+      }
+    }
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const u = state.civUnits[i];
+      if (!u || typeof u !== 'object') continue;
+      if (u.formation !== undefined && u.formation !== 'line' && u.formation !== 'wedge' && u.formation !== 'box' && u.formation !== 'scattered') {
+        u.formation = 'box';
+      }
+      if (!u.inventory || typeof u.inventory !== 'object' || Array.isArray(u.inventory)) {
+        const eraIdx = factionEraById.get(u.factionId) ?? 0;
+        u.inventory = getDefaultUnitInventory(u.typeId, eraIdx);
+      } else {
+        for (let s = 0; s < UNIT_INVENTORY_SLOTS.length; s++) {
+          const slot = UNIT_INVENTORY_SLOTS[s];
+          if (u.inventory[slot] !== undefined && u.inventory[slot] !== null && typeof u.inventory[slot] !== 'string') {
+            delete u.inventory[slot];
+          }
+        }
+      }
+      if (u.typeId === 'transport_ship') {
+        if (!Array.isArray(u.passengers)) {
+          u.passengers = [];
+        } else {
+          const seenP = new Set();
+          const cleanedP = [];
+          for (let p = 0; p < u.passengers.length; p++) {
+            const pid = u.passengers[p];
+            const okId = (typeof pid === 'number' && Number.isFinite(pid)) || (typeof pid === 'string' && pid.length > 0);
+            if (!okId || pid === u.id || seenP.has(pid) || !validAliveCivUnitIdsInSim.has(pid)) continue;
+            seenP.add(pid);
+            cleanedP.push(pid);
+          }
+          u.passengers = cleanedP;
+        }
+      }
+      if (u.embarkedIn === undefined) {
+        u.embarkedIn = null;
+      } else if (u.embarkedIn !== null && !validAliveTransportIds.has(u.embarkedIn)) {
+        u.embarkedIn = null;
+        if (u.action === 'riding' && u.vehicleId == null && u.ridingSplineVehicleId == null) {
+          u.action = 'idle';
+        }
+      }
+      if (u.kills !== undefined) {
+        u.kills = typeof u.kills === 'number' && Number.isFinite(u.kills) && u.kills >= 0 ? Math.floor(u.kills) : 0;
+      }
+      if (u.veterancyRank !== undefined) {
+        u.veterancyRank =
+          typeof u.veterancyRank === 'number' && Number.isFinite(u.veterancyRank)
+            ? Math.max(0, Math.min(2, Math.floor(u.veterancyRank)))
+            : 0;
+      }
+      if (u.ridingSplineVehicleId === undefined) {
+        u.ridingSplineVehicleId = null;
+      } else if (u.ridingSplineVehicleId !== null) {
+        const idValid =
+          (typeof u.ridingSplineVehicleId === 'number' && Number.isFinite(u.ridingSplineVehicleId)) ||
+          (typeof u.ridingSplineVehicleId === 'string' && u.ridingSplineVehicleId.length > 0);
+        if (!idValid || (hasSplineNet && !validSplineVehIds.has(u.ridingSplineVehicleId))) {
+          u.ridingSplineVehicleId = null;
+          if (u.action === 'riding' && u.vehicleId == null && u.embarkedIn == null) {
+            u.action = 'idle';
+          }
+        }
+      }
+      if (u.tradeRoute !== undefined && u.tradeRoute !== null) {
+        if (typeof u.tradeRoute !== 'object' || Array.isArray(u.tradeRoute)) {
+          u.tradeRoute = null;
+        } else {
+          const tr = u.tradeRoute;
+          const fromOk = (typeof tr.fromId === 'number' && Number.isFinite(tr.fromId)) || (typeof tr.fromId === 'string' && tr.fromId.length > 0);
+          const toOk = (typeof tr.toId === 'number' && Number.isFinite(tr.toId)) || (typeof tr.toId === 'string' && tr.toId.length > 0);
+          if (!fromOk || !toOk) {
+            u.tradeRoute = null;
+          } else {
+            u.tradeRoute = {
+              fromId: tr.fromId,
+              toId: tr.toId,
+              leg: tr.leg === 'return' ? 'return' : 'outbound',
+              goldEarned: typeof tr.goldEarned === 'number' && Number.isFinite(tr.goldEarned) && tr.goldEarned >= 0 ? tr.goldEarned : 0,
+            };
+          }
+        }
+      }
+      if (u.isSubmerged !== undefined) {
+        u.isSubmerged = Boolean(u.isSubmerged);
+      }
+      for (const tk of ['revealedUntilTick', 'spyCooldownUntilTick', 'sortieCooldownUntilTick']) {
+        if (u[tk] !== undefined) {
+          u[tk] = typeof u[tk] === 'number' && Number.isFinite(u[tk]) && u[tk] >= 0 ? Math.floor(u[tk]) : 0;
+        }
+      }
+    }
+    for (let i = 0; i < state.civBuildings.length; i++) {
+      const b = state.civBuildings[i];
+      if (!b || typeof b !== 'object') continue;
+      for (const bk of ['sabotagedUntilTick', 'productionStunTicks', 'missileCooldownUntilTick']) {
+        if (b[bk] !== undefined) {
+          b[bk] = typeof b[bk] === 'number' && Number.isFinite(b[bk]) && b[bk] >= 0 ? Math.floor(b[bk]) : 0;
+        }
+      }
+      if (b.rallyPoint !== undefined) {
+        if (
+          b.rallyPoint &&
+          typeof b.rallyPoint === 'object' &&
+          Number.isFinite(b.rallyPoint.x) &&
+          Number.isFinite(b.rallyPoint.y)
+        ) {
+          b.rallyPoint = { x: b.rallyPoint.x, y: b.rallyPoint.y };
+        } else {
+          delete b.rallyPoint;
+        }
+      }
+    }
+    const expectedTerrLen = state.map && Number.isInteger(state.map.width) && Number.isInteger(state.map.height)
+      ? state.map.width * state.map.height
+      : 0;
+    if (state.civTerritory !== undefined) {
+      if (!Array.isArray(state.civTerritory) || (expectedTerrLen > 0 && state.civTerritory.length !== expectedTerrLen)) {
+        state.civTerritory = null;
+        state.civTerritoryDirty = true;
+      }
+    }
+    if (state.civStats !== undefined && state.civStats !== null) {
+      if (typeof state.civStats !== 'object' || Array.isArray(state.civStats)) {
+        state.civStats = {
+          transitBoardings: 0,
+          transitDeliveries: 0,
+          transitCommerceGold: 0,
+          transitCargoDelivered: 0,
+          resourcesGathered: 0,
+          unitsTrained: 0,
+          battlesWon: 0,
+          tradeGoldEarned: 0,
+        };
+      } else {
+        for (const sk of [
+          'transitBoardings',
+          'transitDeliveries',
+          'transitCommerceGold',
+          'transitCargoDelivered',
+          'resourcesGathered',
+          'unitsTrained',
+          'battlesWon',
+          'tradeGoldEarned',
+        ]) {
+          if (state.civStats[sk] !== undefined && (typeof state.civStats[sk] !== 'number' || !Number.isFinite(state.civStats[sk]) || state.civStats[sk] < 0)) {
+            state.civStats[sk] = 0;
+          }
+        }
+      }
+    }
+    let maxCivId = 0;
+    const idSources = [state.civFactions, state.civBuildings, state.civUnits, state.civResources, state.civProjectiles];
+    if (Array.isArray(state.civRts.unifiedCrafts)) idSources.push(state.civRts.unifiedCrafts);
+    for (const arr of idSources) {
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
+        if (item && typeof item.id === 'number' && Number.isFinite(item.id) && item.id > maxCivId) {
+          maxCivId = Math.floor(item.id);
+        }
+      }
+    }
+    const curNextCivId = typeof state.nextCivId === 'number' && Number.isFinite(state.nextCivId)
+      ? Math.floor(state.nextCivId)
+      : 1;
+    state.nextCivId = Math.max(1, curNextCivId, maxCivId + 1);
+  }
+  // Harden Layer 2 free-form spline road/rail network only when present.
+  if (hasSplineNet) {
+    if (typeof state.splineNet !== 'object' || Array.isArray(state.splineNet)) {
+      state.splineNet = { nodes: [], segments: [], vehicles: [], nextNodeId: 1, nextSegId: 1, nextVehId: 1 };
+    } else {
+      const sn = state.splineNet;
+      if (!Array.isArray(sn.nodes)) sn.nodes = [];
+      if (!Array.isArray(sn.segments)) sn.segments = [];
+      if (!Array.isArray(sn.vehicles)) sn.vehicles = [];
+      let maxNodeId = 0;
+      const validNodeIds = new Set();
+      const cleanNodes = [];
+      for (let i = 0; i < sn.nodes.length; i++) {
+        const n = sn.nodes[i];
+        if (!n || typeof n !== 'object') continue;
+        if (typeof n.id !== 'number' || !Number.isFinite(n.id)) continue;
+        if (typeof n.x !== 'number' || !Number.isFinite(n.x)) continue;
+        if (typeof n.y !== 'number' || !Number.isFinite(n.y)) continue;
+        const nid = Math.floor(n.id);
+        if (validNodeIds.has(nid)) continue;
+        n.id = nid;
+        n.z = typeof n.z === 'number' && Number.isFinite(n.z) ? n.z : 0;
+        if (!Array.isArray(n.segIds)) n.segIds = [];
+        validNodeIds.add(nid);
+        cleanNodes.push(n);
+        if (nid > maxNodeId) maxNodeId = nid;
+      }
+      sn.nodes = cleanNodes;
+
+      let maxSegId = 0;
+      const validSegIds = new Set();
+      const cleanSegments = [];
+      for (let i = 0; i < sn.segments.length; i++) {
+        const s = sn.segments[i];
+        if (!s || typeof s !== 'object') continue;
+        if (typeof s.id !== 'number' || !Number.isFinite(s.id)) continue;
+        const sid = Math.floor(s.id);
+        if (validSegIds.has(sid)) continue;
+        const fromId = s.fromNodeId ?? s.a;
+        const toId = s.toNodeId ?? s.b;
+        if (!validNodeIds.has(fromId) || !validNodeIds.has(toId) || fromId === toId) continue;
+        s.id = sid;
+        s.fromNodeId = fromId;
+        s.toNodeId = toId;
+        if (s.isBridge !== undefined) s.isBridge = Boolean(s.isBridge);
+        if (s.elevated !== undefined) s.elevated = Boolean(s.elevated);
+        validSegIds.add(sid);
+        cleanSegments.push(s);
+        if (sid > maxSegId) maxSegId = sid;
+      }
+      sn.segments = cleanSegments;
+
+      for (let i = 0; i < sn.nodes.length; i++) {
+        sn.nodes[i].segIds = sn.nodes[i].segIds.filter((sid) => validSegIds.has(sid));
+      }
+
+      let validAliveCivUnitIds = null;
+      if (hasCivRts && Array.isArray(state.civUnits)) {
+        validAliveCivUnitIds = new Set();
+        for (let i = 0; i < state.civUnits.length; i++) {
+          const u = state.civUnits[i];
+          if (u && u.action !== 'dead' && u.id != null) validAliveCivUnitIds.add(u.id);
+        }
+      }
+      let maxVehId = 0;
+      const cleanVehicles = [];
+      for (let i = 0; i < sn.vehicles.length; i++) {
+        const v = sn.vehicles[i];
+        if (!v || typeof v !== 'object') continue;
+        if (typeof v.id === 'number' && Number.isFinite(v.id) && v.id > maxVehId) maxVehId = Math.floor(v.id);
+        v.x = typeof v.x === 'number' && Number.isFinite(v.x) ? v.x : 0;
+        v.y = typeof v.y === 'number' && Number.isFinite(v.y) ? v.y : 0;
+        v.speed = typeof v.speed === 'number' && Number.isFinite(v.speed) && v.speed > 0 ? v.speed : 0.12;
+        v.distOnHop = typeof v.distOnHop === 'number' && Number.isFinite(v.distOnHop) && v.distOnHop >= 0 ? v.distOnHop : 0;
+        v.hopIndex = typeof v.hopIndex === 'number' && Number.isFinite(v.hopIndex) && v.hopIndex >= 0 ? Math.floor(v.hopIndex) : 0;
+        if (Array.isArray(v.routeNodeIds)) {
+          v.routeNodeIds = v.routeNodeIds.filter((nid) => validNodeIds.has(nid));
+        } else {
+          v.routeNodeIds = [];
+        }
+        if (Array.isArray(v.hops)) {
+          const hasBrokenHop = v.hops.some((h) => !h || typeof h !== 'object' || !validSegIds.has(h.segmentId));
+          if (hasBrokenHop) {
+            v.hops = [];
+            v.hopIndex = 0;
+            v.distOnHop = 0;
+          }
+        } else {
+          v.hops = [];
+          v.hopIndex = 0;
+          v.distOnHop = 0;
+        }
+        if (v._arrivalsPending !== undefined) {
+          v._arrivalsPending =
+            typeof v._arrivalsPending === 'number' && Number.isFinite(v._arrivalsPending) && v._arrivalsPending >= 0
+              ? Math.floor(v._arrivalsPending)
+              : 0;
+        }
+        if (v.factionId !== undefined && v.factionId !== null) {
+          const okFid =
+            (typeof v.factionId === 'number' && Number.isFinite(v.factionId)) ||
+            (typeof v.factionId === 'string' && v.factionId.length > 0);
+          if (!okFid) v.factionId = 1;
+        }
+        if (!Array.isArray(v.passengers)) {
+          v.passengers = [];
+        } else {
+          const seen = new Set();
+          const cleaned = [];
+          for (let p = 0; p < v.passengers.length; p++) {
+            const pid = v.passengers[p];
+            const validId =
+              (typeof pid === 'number' && Number.isFinite(pid)) ||
+              (typeof pid === 'string' && pid.length > 0);
+            if (!validId || seen.has(pid)) continue;
+            if (validAliveCivUnitIds && !validAliveCivUnitIds.has(pid)) continue;
+            seen.add(pid);
+            cleaned.push(pid);
+          }
+          v.passengers = cleaned;
+        }
+        cleanVehicles.push(v);
+      }
+      sn.vehicles = cleanVehicles;
+      sn.nextNodeId = Math.max(1, Number.isFinite(sn.nextNodeId) ? Math.floor(sn.nextNodeId) : 1, maxNodeId + 1);
+      sn.nextSegId = Math.max(1, Number.isFinite(sn.nextSegId) ? Math.floor(sn.nextSegId) : 1, maxSegId + 1);
+      sn.nextVehId = Math.max(1, Number.isFinite(sn.nextVehId) ? Math.floor(sn.nextVehId) : 1, maxVehId + 1);
     }
   }
   if (!state.hasZones) {

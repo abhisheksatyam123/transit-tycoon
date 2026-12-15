@@ -678,7 +678,133 @@ export function createToolbar(root, app) {
   });
   routeWizardBtn.classList.add('tb-route-btn');
   routeWizardBtn.dataset.action = 'routeWizard';
-  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+  const civRtsBtn = tbButton('goals', '⚔️ Civ RTS', 'Start Civilization + RTS Mode (Stone Age to AI Singularity)', () => {
+    play('click');
+    if (typeof app.startCivRtsMode === 'function') {
+      app.startCivRtsMode();
+    } else if (typeof app.game?.startCivRtsMode === 'function') {
+      app.game.startCivRtsMode();
+      const cc = app.game?.state?.civBuildings?.find((b) => b && b.factionId === 1 && b.typeId === 'civic_center');
+      if (cc && typeof app.centerOn === 'function') app.centerOn(cc.x + 1, cc.y + 1);
+      app.civRtsHud?.update?.();
+    }
+    refresh();
+  });
+  civRtsBtn.classList.add('tb-civ-rts-btn');
+  civRtsBtn.dataset.action = 'civRts';
+  root.appendChild(el('div.tb-group', { 'aria-label': 'Windows' }, cat(civRtsBtn, routeWizardBtn, winBtns.slice(0, 2), groupBtn('lists'), groupBtn('stats'), groupBtn('shots'), winBtns.slice(2), cmdBtn, sound, volSlider)));
+
+  // ---- Native Unified Civ-RTS & Spline Transit Toolbar Group (shown when civRtsMode is active) ----
+  const runUnified = (actionId, fallbackFn) => {
+    play('click');
+    if (typeof app.civRtsHud?.triggerUnifiedAction === 'function' && app.civRtsHud.triggerUnifiedAction(actionId)) {
+      refresh();
+      return;
+    }
+    if (typeof fallbackFn === 'function') fallbackFn();
+    app.civRtsHud?.update?.();
+    refresh();
+  };
+  const armSpline = (kind, opts) => {
+    play('click');
+    app.setTool(null);
+    app.rtsController?.setPendingBuild?.(null);
+    const sbt = app.splineBuildTool;
+    if (sbt && typeof sbt.arm === 'function') {
+      const wantBridge = Boolean(opts && opts.isBridge);
+      const curBridge = typeof sbt.isBridge === 'function' ? sbt.isBridge() : false;
+      if (sbt.isArmed?.() && sbt.getKind?.() === kind && curBridge === wantBridge) {
+        sbt.disarm();
+      } else {
+        sbt.arm(kind, opts);
+      }
+    } else if (kind === 'rail') {
+      app.setTool('rail');
+    } else if (opts?.isBridge) {
+      app.setTool('viaduct');
+    } else {
+      app.setTool('road');
+    }
+    app.civRtsHud?.update?.();
+    refresh();
+  };
+  const makeUnifiedTbBtn = (actionId, ic, label, title, onClick) => {
+    const b = tbButton(ic, label, title, onClick);
+    b.classList.add('tb-civ-unified-btn');
+    b.dataset.civAction = actionId;
+    return b;
+  };
+  const makeUnifiedFlyout = (id, label, iconName, entries) => {
+    const panel = el('div.tb-flyout', {
+      id: 'tb-flyout-' + id, role: 'menu', 'data-group': id, 'aria-label': label,
+    });
+    const items = [];
+    for (const [actionId, ic, text, title, handler] of entries) {
+      const item = flyItem(ic, text, '', () => {
+        closeFlyouts(false);
+        handler();
+      });
+      item.title = title;
+      item.dataset.civAction = actionId;
+      panel.appendChild(item);
+      items.push(item);
+    }
+    document.body.appendChild(panel);
+    /** @type {any} */
+    const g = { id, btn: null, panel, icon: iconName, shown: iconName, items, tools: [] };
+    const btn = tbButton(iconName, label, `${label} ▾`, (ev) => {
+      if (openGroup === g) { closeFlyouts(); return; }
+      openFlyout(g, ev && ev.detail === 0 ? 0 : undefined);
+    });
+    btn.classList.add('tb-grp', 'tb-civ-unified-btn');
+    btn.dataset.group = id;
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', panel.id);
+    btn.appendChild(el('span.tb-caret', { text: '▾' }));
+    g.btn = btn;
+    groups.push(g);
+    return { g, btn, items };
+  };
+
+  // Top-level primary Unified Civ-RTS buttons (keeps #toolbar single-row at 1024px-1440px)
+  const civSplineRoadBtn = makeUnifiedTbBtn('build-road', 'road', 'Sp.Road', 'Draw free-form Spline Road', () => armSpline('road'));
+  const civSplineRailBtn = makeUnifiedTbBtn('build-rail', 'rail', 'Sp.Rail', 'Draw free-form Spline Railway', () => armSpline('rail'));
+  const civSplineBridgeBtn = makeUnifiedTbBtn('build-bridge', 'interchange', 'Bridge', 'Build a Spline Bridge across water', () => armSpline('road', { isBridge: true, elevated: true }));
+  const civBuildingsBtn = makeUnifiedTbBtn('build-structures', 'towns', 'Civ Build', 'Show Civilization & Military Buildings', () => runUnified('build-structures'));
+
+  // Native flyout 1: Fleet & Army spawns
+  const civFleetFlyout = makeUnifiedFlyout('civ-fleet', 'Fleet', 'vehicles', [
+    ['spawn-train', 'railDepot', 'Train', 'Quick-spawn a Train on your spline railway', () => runUnified('spawn-train')],
+    ['spawn-bus', 'bus', 'Bus', 'Quick-spawn a Bus on your spline road', () => runUnified('spawn-bus')],
+    ['spawn-truck', 'truck', 'Truck', 'Quick-spawn a Cargo Truck on your spline road', () => runUnified('spawn-truck')],
+    ['spawn-car', 'roadDepot', 'Car', 'Quick-spawn a Car on your spline road', () => runUnified('spawn-car')],
+    ['spawn-cargo-plane', 'airport', 'Plane', 'Quick-spawn a Cargo Plane', () => runUnified('spawn-cargo-plane', () => app.game?.spawnUnifiedAirOrNavalCraft?.({ kind: 'air', craftType: 'cargo_plane', factionId: 1 }))],
+    ['spawn-cargo-ship', 'dock', 'Ship', 'Quick-spawn a Cargo Ship', () => runUnified('spawn-cargo-ship', () => app.game?.spawnUnifiedAirOrNavalCraft?.({ kind: 'naval', craftType: 'cargo_ship', factionId: 1 }))],
+    ['train-chariot', 'vehicles', 'Chariot', 'Train a War Chariot', () => runUnified('train-chariot')],
+    ['train-infantry', 'goals', 'Army', 'Train best unlocked Infantry / Army unit', () => runUnified('train-infantry')],
+  ]);
+
+  // Native flyout 2: Civ Windows & Info
+  const civInfoFlyout = makeUnifiedFlyout('civ-info', 'Civ', 'hq', [
+    ['diplomacy', 'news', 'Diplomacy', 'Open Diplomacy & Victory Paths', () => runUnified('diplomacy', () => app.civRtsHud?.toggleDiplomacy?.())],
+    ['skirmish', 'map', 'Skirmish', 'Open Skirmish Map & Faction Presets', () => runUnified('skirmish', () => app.civRtsHud?.toggleSkirmish?.())],
+    ['wonders', 'hq', 'Wonders', 'Show World Wonders in build palette', () => runUnified('wonders')],
+    ['models', 'objects', 'Models', 'Open Unit & Vehicle Model Viewer', () => runUnified('models', () => app.civRtsHud?.openModelViewer?.())],
+  ]);
+  const [civDiplomacyBtn, civSkirmishBtn, civWondersBtn] = civInfoFlyout.items;
+
+  const civUnifiedBtns = [
+    civSplineRoadBtn, civSplineRailBtn, civSplineBridgeBtn, civBuildingsBtn,
+    civFleetFlyout.btn, civInfoFlyout.btn,
+  ];
+  const civUnifiedSep = sep();
+  civUnifiedSep.classList.add('tb-civ-unified-sep');
+  const civUnifiedGroup = el('div.tb-group.tb-civ-unified-group', { 'aria-label': 'Unified Civ & Transit' }, civUnifiedBtns);
+  civUnifiedSep.style.display = 'none';
+  civUnifiedGroup.style.display = 'none';
+  root.appendChild(civUnifiedSep);
+  root.appendChild(civUnifiedGroup);
 
   // ---- compact screens (phones / short landscape): two drawer buttons replace the long tool row ----
   // "Build" and "Windows" open bottom-sheet grids built from the *same* buttons (moved, not cloned, so
@@ -763,9 +889,12 @@ export function createToolbar(root, app) {
   buildDrawer.items.push(...toolBtns, undoBtn);
   const winDrawer = makeDrawer('windows', 'Windows', 'settings');
   winDrawer.panel.classList.add('tb-drawer-win');
-  const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
-  planDrawer(winToolsGrid, [routeWizardBtn, ...winBtns]);
-  winDrawer.items.push(routeWizardBtn, ...winBtns);
+  const civDrawerGrid = drawerSection(winDrawer.panel, 'Unified Civ & Transit');
+  planDrawer(civDrawerGrid, civUnifiedBtns);
+  winDrawer.items.push(...civUnifiedBtns);
+    const winToolsGrid = drawerSection(winDrawer.panel, 'Windows');
+  planDrawer(winToolsGrid, [civRtsBtn, routeWizardBtn, ...winBtns]);
+  winDrawer.items.push(civRtsBtn, routeWizardBtn, ...winBtns);
   for (const gid of ['lists', 'stats', 'shots']) {
     const g = groupById(gid);
     if (!g || !g.items.length) continue;
@@ -849,6 +978,40 @@ export function createToolbar(root, app) {
   const refresh = () => {
     syncUndo();
     syncSoundControls();
+    const civOn = !!app.game?.state?.settings?.civRtsMode;
+    civRtsBtn.classList.toggle('active', civOn);
+    civRtsBtn.setAttribute('aria-pressed', String(civOn));
+    const wasCivVisible = civUnifiedGroup.style.display !== 'none';
+    civUnifiedSep.style.display = civOn ? '' : 'none';
+    civUnifiedGroup.style.display = civOn ? '' : 'none';
+    const sbt = app.splineBuildTool;
+    const sbtArmed = !!sbt?.isArmed?.();
+    const sbtKind = sbtArmed ? sbt.getKind?.() : null;
+    const sbtBridge = sbtArmed && typeof sbt?.isBridge === 'function' ? !!sbt.isBridge() : false;
+    if (civDrawerGrid.parentElement) civDrawerGrid.parentElement.style.display = civOn ? '' : 'none';
+    const roadOn = sbtArmed && sbtKind === 'road' && !sbtBridge;
+    const railOn = sbtArmed && sbtKind === 'rail' && !sbtBridge;
+    civSplineRoadBtn.classList.toggle('active', roadOn);
+    civSplineRoadBtn.setAttribute('aria-pressed', String(roadOn));
+    civSplineRailBtn.classList.toggle('active', railOn);
+    civSplineRailBtn.setAttribute('aria-pressed', String(railOn));
+    civSplineBridgeBtn.classList.toggle('active', sbtArmed && sbtBridge);
+    civSplineBridgeBtn.setAttribute('aria-pressed', String(sbtArmed && sbtBridge));
+    const hud = app.civRtsHud;
+    const activeTab = typeof hud?.getActiveUnifiedTab === 'function' ? hud.getActiveUnifiedTab() : null;
+    const buildOn = civOn && activeTab === 'civ';
+    const wondersOn = civOn && activeTab === 'wonders';
+    const diploOn = civOn && !!hud?.isDiplomacyOpen?.();
+    const skirmOn = civOn && !!hud?.isSkirmishOpen?.();
+    civBuildingsBtn.classList.toggle('active', buildOn);
+    civBuildingsBtn.setAttribute('aria-pressed', String(buildOn));
+    civDiplomacyBtn.classList.toggle('active', diploOn);
+    civDiplomacyBtn.setAttribute('aria-pressed', String(diploOn));
+    civSkirmishBtn.classList.toggle('active', skirmOn);
+    civSkirmishBtn.setAttribute('aria-pressed', String(skirmOn));
+    civWondersBtn.classList.toggle('active', wondersOn);
+    civWondersBtn.setAttribute('aria-pressed', String(wondersOn));
+    if (wasCivVisible !== civOn) { fitToolbar(root); scrollHint(root); }
     applyAirAvailability();
     applyEditorMode();
     for (const b of speedBtns) { const on = Number(b.dataset.speed) === app.speed; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); }
@@ -874,6 +1037,8 @@ export function createToolbar(root, app) {
         g.shown = want;
       }
     }
+    civInfoFlyout.btn.classList.toggle('active', diploOn || skirmOn || wondersOn);
+    civInfoFlyout.btn.setAttribute('aria-pressed', String(diploOn || skirmOn || wondersOn));
   };
   refresh();
   setInterval(() => { applyAirAvailability(); syncUndo(); }, 1000)?.unref?.(); // cheap; picks up year & undo stack changes within a second

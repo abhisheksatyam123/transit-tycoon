@@ -5,7 +5,7 @@
  * 'tt.newGameMapgen': the New Game dialog's map-generator select choices (see below).
  */
 import { SETTING_META } from './settingsGroups.js';
-import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS } from '../simulation/settings.js';
+import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS, CIV_RTS_MODE_SETTINGS } from '../simulation/settings.js';
 import { MAPGEN_DEFAULTS } from '../simulation/game.js';
 import { HEIGHTMAP_ROTATIONS } from '../simulation/heightmap.js';
 
@@ -181,7 +181,7 @@ export function carryOverNewGameSettings(opts, remembered) {
 /** Browser key of the remembered play style ('singularity' | 'city' | 'classic' | 'republic' | 'realistic_republic' | 'nation'). */
 export const PLAY_STYLE_KEY = 'tt.playStyle';
 /** Play styles: 'singularity' = the 10,000-year campaign (Stone Age jungle -> AI Singularity, scenario SINGULARITY_SCENARIO_ID), 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS), 'realistic_republic' = W&R hardcore state economy (REALISTIC_REPUBLIC_SETTINGS), 'nation' = Nation Builder frontier mode. */
-export const PLAY_STYLES = Object.freeze(['singularity', 'city', 'classic', 'republic', 'realistic_republic', 'nation']);
+export const PLAY_STYLES = Object.freeze(['singularity', 'city', 'classic', 'republic', 'realistic_republic', 'nation', 'unified']);
 /** Scenario that a 'singularity' game starts (js/simulation/scenarios/index.js). */
 export const SINGULARITY_SCENARIO_ID = 'human_history_10k';
 /** Play style used when none is remembered. */
@@ -218,5 +218,6 @@ export function playStyleSettings(style) {
   if (style === 'singularity') return {}; // the scenario supplies its own settings
   if (style === 'realistic_republic') return { ...REALISTIC_REPUBLIC_SETTINGS };
   if (style === 'republic') return { ...REPUBLIC_MODE_SETTINGS };
+  if (style === 'unified') return { ...CIV_RTS_MODE_SETTINGS };
   return { ...CITY_MODE_SETTINGS };
 }

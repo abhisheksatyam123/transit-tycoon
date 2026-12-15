@@ -79,6 +79,22 @@ export function openTitleMenu(app, opts = {}) {
     }), ' primary'));
   }
   rows.push(btn('New game', 'Start in 8000 BCE jungle: farm, grow your people, research, industrialize and build an AI Singularity', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
+  const civRtsBtn = btn(
+    '⚔️ Unified Civilization + Transit (Civ-RTS)',
+    'Roads, Trains, Ships, Planes, Chariots & 10,000-Year RTS — build one seamless empire from Stone Age to Singularity',
+    replacing(async () => {
+      const seed = Math.floor(Math.random() * 1e6) || 1;
+      savePlayStyle('unified');
+      await app.newGame({
+        seed,
+        width: 96,
+        height: 96,
+        settings: playStyleSettings('unified'),
+      });
+    }),
+    ' tm-btn-civ-rts',
+  );
+  rows.push(civRtsBtn);
   rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
   const realisticBtn = btn(
     'Realistic Republic',

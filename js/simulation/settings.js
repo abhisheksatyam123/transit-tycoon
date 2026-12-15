@@ -450,6 +450,10 @@ export const DEFAULT_SETTINGS = {
   factoryConduits: false,
   /** Rail Construction Office & tracklayers (railConstruction.js): route rail/catenary construction jobs through connected RCO tracklayers. Off = unchanged. */
   railConstructionOffice: false,
+  /** Civ+RTS mode (civTick.js): real-time civilization units, gathering, territory, combat, rival AI, and transit commutes. Off = unchanged. */
+  civRtsMode: false,
+  /** Number of simulation ticks per Civ+RTS day/night cycle. */
+  dayCycleTicks: 480,
 };
 
 /**
@@ -553,6 +557,14 @@ export const WORKFORCE_MODE_SETTINGS = Object.freeze({
 export const SINGULARITY_MODE_SETTINGS = Object.freeze({
   ...WORKFORCE_MODE_SETTINGS,
   singularityMode: true,
+});
+
+/**
+ * "Civ+RTS" play style: real-time civilization building, unit orders, gathering, territory, combat, and transit commutes.
+ */
+export const CIV_RTS_MODE_SETTINGS = Object.freeze({
+  civRtsMode: true,
+  dayCycleTicks: 480,
 });
 
 /** True when the focused Workforce Economy mode is enabled. */

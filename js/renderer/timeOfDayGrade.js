@@ -19,6 +19,8 @@
  *  - 100% pure deterministic math (ZERO DOM, ZERO Math.random, ZERO external imports).
  */
 
+import { getDayHour } from '../simulation/dayCycle.js';
+
 const HOURS_PER_DAY = 24;
 const DEFAULT_TICKS_PER_DAY = 240;
 const TWO_PI = Math.PI * 2;
@@ -455,6 +457,12 @@ function normalizeHour(hour) {
  * @returns {number} hour in `[0, 24)`
  */
 export function hourFromTick(tick, ticksPerDay = DEFAULT_TICKS_PER_DAY) {
+  if (tick && typeof tick === 'object') {
+    if (tick.settings?.civRtsMode) {
+      return normalizeHour(getDayHour(tick));
+    }
+    return hourFromTick(tick.tick || 0, ticksPerDay);
+  }
   const safeTick = typeof tick === 'number' && Number.isFinite(tick) ? tick : 0;
   const safeSpan =
     typeof ticksPerDay === 'number' && Number.isFinite(ticksPerDay) && ticksPerDay > 0
@@ -463,6 +471,24 @@ export function hourFromTick(tick, ticksPerDay = DEFAULT_TICKS_PER_DAY) {
   const wrapped = ((safeTick % safeSpan) + safeSpan) % safeSpan;
   const hour = (wrapped / safeSpan) * HOURS_PER_DAY;
   return hour >= HOURS_PER_DAY ? 0 : hour;
+}
+
+/**
+ * Compute the active lighting hour in `[0, 24)` for a game state.
+ * When `state?.settings?.civRtsMode` is true, returns `getDayHour(state)` so
+ * world sky grading and emissive building windows synchronize with citizens'
+ * 24-hour sleep/commute cycle. Preserves non-Civ tick progression otherwise.
+ *
+ * @param {object} state
+ * @param {number} [ticksPerDay=4800]
+ * @param {number} [hourOffset=8.5]
+ * @returns {number}
+ */
+export function getActiveLightingHour(state, ticksPerDay = 4800, hourOffset = 8.5) {
+  if (state?.settings?.civRtsMode) {
+    return normalizeHour(getDayHour(state));
+  }
+  return normalizeHour(hourFromTick(state?.tick || 0, ticksPerDay) + hourOffset);
 }
 
 /**

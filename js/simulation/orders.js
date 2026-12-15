@@ -37,6 +37,7 @@ import { MODEL_BY_ID } from '../config/vehicles.js';
 import { updatePlatFit, loadingTicksFor } from './platformLength.js';
 import { gradualLoadingOn, loadAmountFor, gradualWaitTicks, plainParts } from './gradualLoad.js';
 import { recordSettlementDelivery } from './campaignIndustries.js';
+import { boardCitizensOntoVehicle, disembarkCitizensFromVehicle } from './civTransitBridge.js';
 
 /** OpenTTD feeder_payment_share (economy setting default 75%): share of a transfer leg's net income credited to the feeder. */
 export const FEEDER_PAYMENT_SHARE = 75;
@@ -206,6 +207,7 @@ export function advanceOrder(v) {
  * @returns {number} cash income earned (transfer credits are not cash)
  */
 export function unload(ctx, v, st) {
+  if (ctx?.state?.settings?.civRtsMode) disembarkCitizensFromVehicle(ctx.state, v, st);
   if (v.platFit != null && !v.consist) return inPlatform(v, () => unloadSlice(ctx, v, st));
   if (!v.consist) return unloadSlice(ctx, v, st);
   let income = 0;
@@ -656,6 +658,21 @@ function deliverLoad(ctx, v, st) {
     // per-kind sums equal the month's income. Player-only (rival ledgers stay untouched); sparse: creates
     // ledger.current.byKind only on the first payment.
     if (payee === state.company) noteRevenueKind(payee, revenueKindOfModel(vehicleModel(v)), pay);
+    if (state.settings?.civRtsMode && payee === state.company && Array.isArray(state.civFactions)) {
+      const playerFaction = state.civFactions.find((f) => f && (f.isPlayer || f.id === 1));
+      if (playerFaction) {
+        if (!playerFaction.stockpile || typeof playerFaction.stockpile !== 'object') {
+          playerFaction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
+        }
+        const goldCredit = Math.max(1, Math.round(pay / 10));
+        playerFaction.stockpile.gold = (Number(playerFaction.stockpile.gold) || 0) + goldCredit;
+        playerFaction.transitDeliveries = (Number(playerFaction.transitDeliveries) || 0) + 1;
+        if (!state.civStats || typeof state.civStats !== 'object') {
+          state.civStats = { transitDeliveries: 0, transitCommerceGold: 0, transitCargoDelivered: 0 };
+        }
+        state.civStats.transitDeliveries = (Number(state.civStats.transitDeliveries) || 0) + 1;
+      }
+    }
     v.profitThisYear += pay - feeder;
     ctx.emit('income', { amount: pay, x: st.x, y: st.y, vehicleId: v.id, cargoId: v.cargoId, units: amount });
   } else if (feeder) {
@@ -778,6 +795,7 @@ function cutUnload(ctx, v, st, budget) {
  * @returns {{took:number, filled:boolean}} filled = the cycle used its whole allowance (unload again).
  */
 export function unloadCargoCycle(ctx, v, st) {
+  if (ctx?.state?.settings?.civRtsMode) disembarkCitizensFromVehicle(ctx.state, v, st);
   if (!v.consist) {
     const budget = loadAmountFor(v, v.cargoId) * plainParts(v);
     return v.platFit != null ? inPlatform(v, () => cutUnload(ctx, v, st, budget)) : cutUnload(ctx, v, st, budget);
@@ -799,6 +817,7 @@ export function unloadCargoCycle(ctx, v, st) {
  */
 export function loadCargoCycle(ctx, v, st) {
   const cyc = { limit: 0, got: 0, filled: false, held: false };
+  if (ctx?.state?.settings?.civRtsMode) boardCitizensOntoVehicle(ctx.state, v, st);
   if (!v.consist) {
     cyc.limit = loadAmountFor(v, v.cargoId) * plainParts(v);
     cyc.got = v.platFit != null ? inPlatform(v, () => loadSlice(ctx, v, st, cyc)) : loadSlice(ctx, v, st, cyc);
@@ -1020,7 +1039,10 @@ export function loadingTick(ctx, v) {
   let cyc = null;
   if (!order || (order.load !== 'none' && !dropped)) {
     if (gradualLoadingOn(state)) cyc = loadCargoCycle(ctx, v, st);
-    else loadCargo(ctx, v, st);
+    else {
+      loadCargo(ctx, v, st);
+      if (state.settings?.civRtsMode) boardCitizensOntoVehicle(state, v, st);
+    }
   }
   if (typeof fuelMod.refuelVehicleNearTile === 'function') fuelMod.refuelVehicleNearTile(state, v, st.x, st.y);
   // gradual loading: keep cycling while a part filled its allowance or improved load holds it back

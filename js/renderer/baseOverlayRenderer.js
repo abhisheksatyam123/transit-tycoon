@@ -22,7 +22,9 @@ import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from './layers/depositsOverlay.js';
 import { drawNationPlacementOverlay } from './layers/nationBuildingsLayer.js';
 import { NATION_BUILDING_BY_ID } from '../simulation/nationConstruction.js';
-import { hourFromTick, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
+import { getActiveLightingHour, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
+import { drawSplineNetLayer } from './layers/splineNetLayer.js';
+import { drawCivRtsWorld } from './layers/civWorldLayer.js';
 import { nightEmissiveFactor } from './layers/colorGradePass.js';
 import { getWeatherState } from '../simulation/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
@@ -38,7 +40,8 @@ import {
 } from './layers/overlays.js';
 import { setPlayerColour } from './palette.js';
 import { roadSideSign } from '../config/roadSide.js';
-import { getSetting } from '../simulation/settings.js';
+import { getSetting, shouldHidePeopleSprites } from '../simulation/settings.js';
+import { setHidePeopleSprites } from './layers/streetLife.js';
 import { Smoke } from './particles.js';
 import { VehicleFx, isReduceMotion } from './vehicleFx.js';
 import { HEATING_PLANT_RADIUS, COAL_PLANT_HEATING_RADIUS, isWinterMonth } from '../simulation/citizenNeeds.js';
@@ -184,6 +187,7 @@ export class BaseOverlayRenderer {
     this.showMetro = !!(game && game.state && game.state.metro && game.state.metro.lines && game.state.metro.lines.length);
     invalidateMetro();
     this.game = game;
+    setHidePeopleSprites(shouldHidePeopleSprites(game?.state) || Boolean(game?.state?.settings?.civRtsMode));
     const m = game.state.map;
     this.camera.setMap(m.width, m.height);
     this._indLen = -1;
@@ -567,9 +571,21 @@ export class BaseOverlayRenderer {
     { const _t = performance.now(), _a = this._ovOps; this.drawCriticalAlertBadges(ctx, state, range, cam, paused); this._ovAnimOps += this._ovOps - _a; ovp('badges', _t); }
   }
 
-  /** Shared screen-space HUD pass (link graph, floating texts, name labels, preview cost label). */
+  /** Shared screen-space HUD pass (Civ+RTS world layer, link graph, floating texts, name labels, preview cost label). */
   _renderScreenSpaceHud(ctx, cam, simDt, tr) {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.game?.state?.splineNet?.segments?.length || this.overlay?.splinePreview) {
+      const _t = performance.now(), _a = this._ovOps;
+      drawSplineNetLayer(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights }, this.overlay);
+      this._ovAnimOps += this._ovOps - _a;
+      ovp('splineNet', _t);
+    }
+    if (this.game?.state?.settings?.civRtsMode) {
+      const _t = performance.now(), _a = this._ovOps;
+      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights }, this.overlay);
+      this._ovAnimOps += this._ovOps - _a;
+      ovp('civRtsWorld', _t);
+    }
     { const _t = performance.now(), _a = this._ovOps; if (this.showLinks) drawLinkOverlay(ctx, this, cam); this._ovAnimOps += this._ovOps - _a; ovp('linkOverlay', _t); }
     { const _t = performance.now(), _a = this._ovOps; this.floating.draw(ctx, simDt, cam, !!(tr && tr.text)); this._ovAnimOps += this._ovOps - _a; ovp('floating', _t); }
     { const _t = performance.now(); drawLabels(ctx, this, cam); ovp('labels', _t); }
@@ -599,6 +615,7 @@ export class BaseOverlayRenderer {
     this.animFrame = animFrame;
     const map = state.map;
     setPoseMap(map);
+    setHidePeopleSprites(shouldHidePeopleSprites(state) || Boolean(state?.settings?.civRtsMode));
     roadSideSign.value = getSetting(state, 'roadSide') === 'left' ? -1 : 1;
     signalPostSideSign.value = signalPostSide(getSetting(state, 'trainSignalSide'), getSetting(state, 'roadSide'));
     this.vfx.smokeAmount = Number(getSetting(state, 'smokeAmount')) || 0;
@@ -609,7 +626,7 @@ export class BaseOverlayRenderer {
     const z = cam.zoom * this.dpr;
     const todHour = this.overlay.timeOfDayOverride != null
       ? this.overlay.timeOfDayOverride
-      : (hourFromTick(state.tick || 0, 4800) + 8.5) % 24;
+      : getActiveLightingHour(state, 4800, 8.5);
     const todGrade = sampleTimeOfDayGrade(todHour);
     this.colorGrade = todGrade;
     const colorGradeOn = this.overlay.colorGradeEnabled !== false;
@@ -745,6 +762,7 @@ export class BaseOverlayRenderer {
 
   /** @returns {boolean} true when the previous overlay pixels are still valid (skip the redraw). */
   _overlaySkip(cam, state, paused) {
+    if (state?.settings?.civRtsMode || this.overlay?.rtsMarquee) return false;
     const key = this._overlayKey(cam, state);
     this._ovKeyNext = key;
     if (this._ovForce || this._ovAnim || key === null || key !== this._ovKey) return false;

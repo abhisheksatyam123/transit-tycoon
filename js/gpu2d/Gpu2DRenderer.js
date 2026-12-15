@@ -28,7 +28,7 @@ import { vectorShipSprite } from '../renderer/svg/vehicles/shipSvg.js';
 import { angleToBin, resolveHeadingAngle } from '../renderer/svg/isoAngle.js';
 import { playerVehicleColour } from '../renderer/palette.js';
 import { getSeason, getWinterBlend } from '../renderer/svg/infrastructure/groundSvg.js';
-import { hourFromTick, sampleTimeOfDayGrade } from '../renderer/timeOfDayGrade.js';
+import { getActiveLightingHour, hourFromTick, sampleTimeOfDayGrade } from '../renderer/timeOfDayGrade.js';
 import { nightEmissiveFactor } from '../renderer/layers/colorGradePass.js';
 import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from '../renderer/net/index.js';
 import { setPoseMap, smoothPose, poseCovered, angleFromBit } from '../renderer/net/pose.js';
@@ -45,6 +45,7 @@ import { HALF_W, HALF_H, HEIGHT_STEP, tileToScreen } from '../renderer/iso.js';
 import { QuadBatch, FLOATS_PER_QUAD } from './quadBatch.js';
 import { getChunkVersion } from '../simulation/map.js';
 import { SpriteAtlas } from './spriteAtlas.js';
+import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.js';
 import { ChunkTextureCache } from './chunkTextureCache.js';
 import { createWebGpu2DBackend } from './webgpuBackend.js';
 
@@ -149,6 +150,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._objCache = new ObjectChunkCache();
     this._chunkQuad = new QuadBatch(1);
     this._vehicleBatch = new QuadBatch(1024);
+    this._civBatch = new QuadBatch(512);
     this._visGround = [];
     this._visObj = [];
     this._depthOps = [];
@@ -255,7 +257,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (!st?.map) return;
     setPoseMap(st.map);
     const cli = st.climate;
-    setHidePeopleSprites(shouldHidePeopleSprites(st));
+    setHidePeopleSprites(shouldHidePeopleSprites(st) || Boolean(st?.settings?.civRtsMode));
     setArcticClimate(isArctic(cli), snowLineOf(st));
     setTropicClimate(isTropic(cli));
     setToylandClimate(isToyland(cli));
@@ -428,7 +430,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
     // Time-of-day color grade computed once and executed in GPU fragment shader
     const colorGradeOn = this.overlay.dayNight !== false && this.overlay.colorGradeEnabled !== false;
-    const hour = colorGradeOn ? hourFromTick(tick) : 12;
+    const hour = colorGradeOn
+      ? (this.overlay.timeOfDayOverride != null
+          ? this.overlay.timeOfDayOverride
+          : (state?.settings?.civRtsMode ? getActiveLightingHour(state) : hourFromTick(tick)))
+      : 12;
     const todGrade = colorGradeOn ? sampleTimeOfDayGrade(hour) : null;
     const emissive = colorGradeOn ? nightEmissiveFactor(hour) : 0;
     const gradeTint = todGrade ? hexToRgb01(todGrade.tintHex || todGrade.ambientHex, [1, 1, 1]) : [1, 1, 1];
@@ -640,6 +646,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
     }
     const vehMs = performance.now() - tVeh0;
+    if (state?.settings?.civRtsMode) {
+      prepareCivGpuBatch(this, state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights });
+    }
 
     // Phase 2: Pure WebGPU render pass (ground chunks -> object chunks -> depth-interleaved vehicles & foreground buildings)
     const tGpu0 = performance.now();
@@ -681,6 +690,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       }
     }
 
+    if (state?.settings?.civRtsMode) {
+      submitPreparedCivGpuBatch(this);
+    }
     this._gpuBackend.endFrame();
     this._chunkTex.flushDestroyed();
     const gpuPassMs = performance.now() - tGpu0;
