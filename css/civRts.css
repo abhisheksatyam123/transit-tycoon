@@ -195,9 +195,14 @@
   z-index: 14;
   display: flex;
   align-items: stretch;
-  gap: 10px;
+  box-sizing: border-box;
+  max-height: 40vh;
+  overflow: hidden;
+  gap: 12px;
   max-width: calc(100% - 236px);
-  padding: 7px 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.35;
   background: var(--panel);
   border: 1px solid var(--panel-border);
   border-top: 2px solid var(--accent);
@@ -210,19 +215,26 @@
 .civ-cmd-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  min-height: 0;
 }
 
 .civ-cmd-section.civ-cmd-build {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .civ-cmd-section.civ-cmd-select {
-  flex: 0 1 300px;
-  min-width: 220px;
-  padding-left: 10px;
+  flex: 0 1 264px;
+  min-width: 200px;
+  min-height: 0;
+  padding-left: 12px;
   border-left: 1px solid var(--border-strong, #464037);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .civ-cmd-header {
@@ -230,17 +242,35 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  flex: 0 0 auto;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-hairline, rgba(243, 237, 224, 0.09));
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
   color: var(--ink-muted, #a69d8f);
 }
 
+.civ-cmd-header > span:first-child {
+  color: var(--ink, #f3ede0);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.civ-cmd-header .civ-rts-btn {
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .civ-cmd-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 6px;
+  align-items: stretch;
+  align-content: start;
+  min-height: 0;
 }
 
 .civ-cmd-btn {
@@ -249,9 +279,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  min-width: 86px;
-  padding: 5px 7px;
+  gap: 3px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+  padding: 6px 8px;
   border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--btn-border, #464037);
   background: linear-gradient(180deg, #2e2b26 0%, #201d19 100%);
@@ -278,27 +310,30 @@
 }
 
 .civ-cmd-name {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.15;
-  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: break-word;
 }
 
 .civ-cmd-cost {
-  font-size: 9.5px;
+  margin-top: auto;
+  font-size: 11px;
   color: var(--ink-muted, #a69d8f);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .civ-sel-summary {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ink, #f3ede0);
   line-height: 1.35;
 }
 
 .civ-sel-hint {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--ink-muted, #a69d8f);
 }
 
@@ -1345,6 +1380,13 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.civ-cmd-head .civ-hud-badge,
+.civ-cmd-head .civ-unit-badge {
+  flex-shrink: 0;
 }
 
 .civ-tech-unlocks {
@@ -1370,8 +1412,11 @@
 
 /* ---- Wave 13E: Scrollable 23-Building Build Bar & Training VFX Toggle ---- */
 .civ-cmd-build .civ-cmd-grid {
-  max-height: 124px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding-right: 2px;
 }
 
@@ -2258,8 +2303,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -2271,6 +2316,7 @@
   background: var(--panel-elev);
   border: 1px solid var(--panel-border);
   color: var(--ink);
+  line-height: 1.3;
   white-space: nowrap;
 }
 
@@ -2278,14 +2324,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  flex: 0 0 auto;
 }
 
 .civ-unified-tab {
   appearance: none;
   -webkit-appearance: none;
-  padding: 3px 8px;
-  font-size: 10.5px;
+  padding: 5px 10px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.3;
   border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--panel-border);
   background: var(--panel-elev);
@@ -2309,14 +2357,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  flex: 0 0 auto;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-hairline, rgba(243, 237, 224, 0.09));
 }
 
 .civ-unified-action-btn {
   appearance: none;
   -webkit-appearance: none;
-  padding: 4px 8px;
-  font-size: 10.5px;
+  padding: 5px 9px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.3;
   border-radius: var(--radius-sm, 4px);
   border: 1px solid var(--panel-border);
   background: var(--panel-elev);

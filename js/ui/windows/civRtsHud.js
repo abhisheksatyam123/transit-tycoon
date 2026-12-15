@@ -1121,7 +1121,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const cancelBuildBtn = document.createElement('button');
   cancelBuildBtn.type = 'button';
   cancelBuildBtn.className = 'civ-rts-btn';
-  cancelBuildBtn.textContent = '✕ Cancel Build';
+  cancelBuildBtn.textContent = 'Cancel Build';
   cancelBuildBtn.hidden = true;
   cancelBuildBtn.addEventListener('click', () => {
     rtsController?.setPendingBuild?.(null);
@@ -1137,10 +1137,10 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   unifiedTabsBar.setAttribute('role', 'tablist');
 
   const unifiedTabDefs = [
-    { id: 'all', label: '🌐 All' },
-    { id: 'transit', label: '🚆 Transit' },
-    { id: 'civ', label: '⚔️ Civ & Military' },
-    { id: 'wonders', label: '🏛️ Wonders & Tech' },
+    { id: 'all', label: 'All' },
+    { id: 'transit', label: 'Transit' },
+    { id: 'civ', label: 'Civ & Military' },
+    { id: 'wonders', label: 'Wonders & Tech' },
   ];
   /** @type {Map<string, HTMLButtonElement>} */
   const unifiedTabBtns = new Map();
@@ -1282,7 +1282,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   // Transit actions
-  const uBuildRoadBtn = makeUnifiedActionBtn('build-road', 'transit', '〰️ Build Road', 'Draw free-form spline road', () => {
+  const uBuildRoadBtn = makeUnifiedActionBtn('build-road', 'transit', 'Build Road', 'Draw free-form spline road', () => {
     onToolClear?.();
     rtsController?.setPendingBuild?.(null);
     const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
@@ -1293,7 +1293,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     update();
     onToolbarRefresh?.();
   });
-  const uBuildRailBtn = makeUnifiedActionBtn('build-rail', 'transit', '〰️ Build Rail', 'Draw free-form spline railway', () => {
+  const uBuildRailBtn = makeUnifiedActionBtn('build-rail', 'transit', 'Build Rail', 'Draw free-form spline railway', () => {
     onToolClear?.();
     rtsController?.setPendingBuild?.(null);
     const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
@@ -1304,20 +1304,20 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     update();
     onToolbarRefresh?.();
   });
-  const uSpawnTrainBtn = makeUnifiedActionBtn('spawn-train', 'transit', '🚆 Spawn Train', 'Spawn a multi-car train on your spline railway', () => {
+  const uSpawnTrainBtn = makeUnifiedActionBtn('spawn-train', 'transit', 'Spawn Train', 'Spawn a multi-car train on your spline railway', () => {
     spawnUnifiedSplineVehicle('rail', 'train', null, 'Express Train', { cars: 3, speed: 0.16, capacity: 48 });
   });
-  const uSpawnBusBtn = makeUnifiedActionBtn('spawn-bus', 'transit', '🚌 Spawn Bus', 'Spawn a city bus on your spline road', () => {
+  const uSpawnBusBtn = makeUnifiedActionBtn('spawn-bus', 'transit', 'Spawn Bus', 'Spawn a city bus on your spline road', () => {
     const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
     spawnUnifiedSplineVehicle('road', 'bus', eraIdx >= 5 ? 'articulated_bus' : 'city_bus', 'City Bus', { cars: 1, speed: 0.13, capacity: 28 });
   });
-  const uSpawnTruckBtn = makeUnifiedActionBtn('spawn-truck', 'transit', '🚚 Spawn Truck', 'Spawn a cargo truck on your spline road', () => {
+  const uSpawnTruckBtn = makeUnifiedActionBtn('spawn-truck', 'transit', 'Spawn Truck', 'Spawn a cargo truck on your spline road', () => {
     spawnUnifiedSplineVehicle('road', 'truck', 'cargo_truck', 'Cargo Truck', { cars: 1, speed: 0.11, capacity: 20 });
   });
-  const uSpawnCarBtn = makeUnifiedActionBtn('spawn-car', 'transit', '🚗 Spawn Car', 'Spawn a road car / shuttle on your spline road', () => {
+  const uSpawnCarBtn = makeUnifiedActionBtn('spawn-car', 'transit', 'Spawn Car', 'Spawn a road car / shuttle on your spline road', () => {
     spawnUnifiedSplineVehicle('road', 'car', 'city_car', 'City Car', { cars: 1, speed: 0.16, capacity: 4 });
   });
-  const uBuildBridgeBtn = makeUnifiedActionBtn('build-bridge', 'transit', '🌉 Build Bridge', 'Build a road/rail bridge across water or arm bridge placement', () => {
+  const uBuildBridgeBtn = makeUnifiedActionBtn('build-bridge', 'transit', 'Build Bridge', 'Build a road/rail bridge across water or arm bridge placement', () => {
     onToolClear?.();
     rtsController?.setPendingBuild?.(null);
     if (typeof splineBuildTool?.arm === 'function') {
@@ -1351,7 +1351,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     playCivSfx('select');
     update();
   });
-  const uSpawnPlaneBtn = makeUnifiedActionBtn('spawn-cargo-plane', 'transit', '✈️ Spawn Cargo Plane', 'Spawn a Cargo Plane or arm Airfield/Airport placement', () => {
+  const uSpawnPlaneBtn = makeUnifiedActionBtn('spawn-cargo-plane', 'transit', 'Spawn Cargo Plane', 'Spawn a Cargo Plane or arm Airfield/Airport placement', () => {
     if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
       const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'air', craftType: 'cargo_plane', factionId: PLAYER_FACTION_ID });
       if (res && res.ok !== false) {
@@ -1373,7 +1373,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     playCivSfx('select');
     update();
   });
-  const uSpawnShipBtn = makeUnifiedActionBtn('spawn-cargo-ship', 'transit', '🚢 Spawn Cargo Ship', 'Spawn a Cargo Ship or arm Shipyard/Dock placement', () => {
+  const uSpawnShipBtn = makeUnifiedActionBtn('spawn-cargo-ship', 'transit', 'Spawn Cargo Ship', 'Spawn a Cargo Ship or arm Shipyard/Dock placement', () => {
     if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
       const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'naval', craftType: 'cargo_ship', factionId: PLAYER_FACTION_ID });
       if (res && res.ok !== false) {
@@ -1403,16 +1403,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   });
 
   // Civ & Military actions
-  const uTrainChariotBtn = makeUnifiedActionBtn('train-chariot', 'civ', '🛞 Train Chariot', 'Train a War Chariot at Chariot Stable', () => {
+  const uTrainChariotBtn = makeUnifiedActionBtn('train-chariot', 'civ', 'Train Chariot', 'Train a War Chariot at Chariot Stable', () => {
     trainUnifiedCivUnit(['war_chariot'], ['chariot_stable', 'civic_center'], 'chariot_stable');
   });
-  const uTrainInfantryBtn = makeUnifiedActionBtn('train-infantry', 'civ', '⚔️ Train Infantry', 'Train best unlocked Infantry at Barracks', () => {
+  const uTrainInfantryBtn = makeUnifiedActionBtn('train-infantry', 'civ', 'Train Infantry', 'Train best unlocked Infantry at Barracks', () => {
     trainUnifiedCivUnit(['musketeer', 'swordsman', 'spearman', 'militia'], ['barracks', 'civic_center'], 'barracks');
   });
-  const uTrainArchersBtn = makeUnifiedActionBtn('train-archers', 'civ', '🏹 Train Archers', 'Train Archers / Horse Archers at Archery Range', () => {
+  const uTrainArchersBtn = makeUnifiedActionBtn('train-archers', 'civ', 'Train Archers', 'Train Archers / Horse Archers at Archery Range', () => {
     trainUnifiedCivUnit(['horse_archer', 'archer'], ['archery_range', 'chariot_stable', 'barracks', 'civic_center'], 'archery_range');
   });
-  const uBuildGatehouseBtn = makeUnifiedActionBtn('build-gatehouse', 'civ', '⛩️ Gatehouse', 'Place a fortified Gatehouse defense structure', () => {
+  const uBuildGatehouseBtn = makeUnifiedActionBtn('build-gatehouse', 'civ', 'Gatehouse', 'Place a fortified Gatehouse defense structure', () => {
     splineBuildTool?.disarm?.();
     const targetId = BUILDING_BY_ID.gatehouse ? 'gatehouse' : (HUD_BUILDING_BY_ID.gatehouse ? 'gatehouse' : 'watchtower');
     const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
@@ -1422,15 +1422,15 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     playCivSfx('select');
     update();
   });
-  const uBuildStructuresBtn = makeUnifiedActionBtn('build-structures', 'civ', '🏗️ Build Structures', 'Show Civ & Military structures in build palette', () => {
+  const uBuildStructuresBtn = makeUnifiedActionBtn('build-structures', 'civ', 'Build Structures', 'Show Civ & Military structures in build palette', () => {
     playCivSfx('select');
     setUnifiedTab('civ');
   });
-  const uWondersBtn = makeUnifiedActionBtn('wonders', 'wonders', '🏛️ Wonders', 'Show World Wonders in build palette', () => {
+  const uWondersBtn = makeUnifiedActionBtn('wonders', 'wonders', 'Wonders', 'Show World Wonders in build palette', () => {
     playCivSfx('select');
     setUnifiedTab('wonders');
   });
-  const uTechBtn = makeUnifiedActionBtn('tech', 'wonders', '🔬 Tech', 'Open 8-Era Industrial Tech Tree', () => {
+  const uTechBtn = makeUnifiedActionBtn('tech', 'wonders', 'Tech', 'Open 8-Era Industrial Tech Tree', () => {
     playCivSfx('select');
     toggleTechTree();
   });
@@ -1466,8 +1466,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     });
     return btn;
   };
-  const splineRoadBtn = makeSplineBtn('road', '〰️ Spline Road', 'Draw smooth free-form curved roads (Shift for elevated bridge, Right-click/Esc to finish)');
-  const splineRailBtn = makeSplineBtn('rail', '〰️ Spline Rail', 'Draw smooth free-form curved railways (Shift for elevated viaduct, Right-click/Esc to finish)');
+  const splineRoadBtn = makeSplineBtn('road', 'Spline Road', 'Draw smooth free-form curved roads (Shift for elevated bridge, Right-click/Esc to finish)');
+  const splineRailBtn = makeSplineBtn('rail', 'Spline Rail', 'Draw smooth free-form curved railways (Shift for elevated viaduct, Right-click/Esc to finish)');
   buildGrid.append(splineRoadBtn, splineRailBtn);
 
   /** @type {Map<string, HTMLButtonElement>} */
@@ -3958,6 +3958,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     let idleCount = 0;
     let playerChariots = 0;
     let playerUnits = 0;
+    let playerVillagers = 0;
+    let playerSoldiers = 0;
     /** @type {Map<number, number>} */
     const milByFaction = new Map();
     for (let i = 0; i < units.length; i++) {
@@ -3974,6 +3976,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       }
       if (u.factionId === PLAYER_FACTION_ID) {
         playerUnits++;
+        if (uRole === 'civilian') playerVillagers++;
+        else playerSoldiers++;
         if (u.typeId === 'war_chariot' || u.animProfile === 'chariot') {
           playerChariots++;
         }
@@ -4076,6 +4080,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const inCampaign = !!currentGame?.state?.history10k?.enabled;
     if (inCampaign) {
       buildTitle.textContent = 'Civilization';
+      unitCountEl.textContent = `Villagers ${playerVillagers} · Soldiers ${playerSoldiers}`;
       for (const el of [trainCountEl, roadVehCountEl, planeCountEl, shipCountEl]) el.hidden = true;
       for (let i = 0; i < actionBtns.length; i++) if (actionBtns[i].dataset.unifiedGroup === 'transit') actionBtns[i].hidden = true;
       splineRoadBtn.hidden = true;
