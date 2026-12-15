@@ -111,13 +111,10 @@ export function openNewGame(app) {
       /** @type {Array<{id:string,name:string,description?:string,defaults?:any}>} */
       let catalogue = FALLBACK_SCENARIOS;
       const isScenarioStyleLocked = (sc) => !!(sc && (
-        (sc.stress && sc.stress.nation) ||
-        (sc.defaults && sc.defaults.nationMode) ||
         (sc.defaults && sc.defaults.settings && Object.keys(sc.defaults.settings).length > 0)
       ));
       const inferScenarioPlayStyle = (sc) => {
         const d = (sc && sc.defaults) || {};
-        if (d.nationMode || (sc && sc.stress && sc.stress.nation)) return 'nation';
         const s = d.settings || {};
         if (s.civRtsMode) return 'unified';
         if (s.republicMode) {
@@ -243,8 +240,7 @@ export function openNewGame(app) {
         showScenario();
       });
       const towns = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1', max: '30', value: '8' }));
-      const townsNote = el('small.muted.ng-field-note.is-hidden', { text: '' });
-      const townsField = el('label.field', null, el('span.field-label', { text: 'Towns' }), towns, townsNote);
+      const townsField = el('label.field', null, el('span.field-label', { text: 'Towns' }), towns);
       const year = /** @type {HTMLInputElement} */ (el('input.input.mono', { type: 'number', min: '1920', max: '2050', value: '1950' }));
       const dice = el('button.btn.sm', { type: 'button', text: '🎲', title: 'Random seed', onclick: () => { seed.value = String(Math.floor(Math.random() * 1e6)); } });
       const objType = /** @type {HTMLSelectElement} */ (el('select.input', null,
@@ -273,12 +269,11 @@ export function openNewGame(app) {
         el('option', { value: 'default', text: 'Off (default)' }), el('option', { value: 'on', text: 'On' })));
       // Play style: 'city' turns on environment, events, contracts and happiness-driven growth
       const style = /** @type {HTMLSelectElement} */ (el('select.input', { 'aria-label': 'Play style',
-        title: 'City sim: noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster. Classic: transport only. Republic: state economy with Tech-Driven Ages & Unlocks, without rivals, subsidies, or autonomous town growth. Realistic Republic: W&R hardcore mode with Tech-Driven Ages & Unlocks, dual-bloc physical customs, phased construction (no instant build), utilities, and strict cargo classes. Nation Builder: frontier Stone-Age start with 0 pre-built towns/industries and era-gated progression.' },
+        title: 'City sim: noise and pollution, city events, contracts, and happy towns (clinics, schools, parks) grow faster. Classic: transport only. Republic: state economy with Tech-Driven Ages & Unlocks, without rivals, subsidies, or autonomous town growth. Realistic Republic: W&R hardcore mode with Tech-Driven Ages & Unlocks, dual-bloc physical customs, phased construction (no instant build), utilities, and strict cargo classes.' },
         el('option', { value: 'city', text: 'City sim (recommended)' }),
         el('option', { value: 'classic', text: 'Classic transport' }),
         el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' }),
         el('option', { value: 'realistic_republic', text: 'Realistic Republic (W&R Hardcore)' }),
-        el('option', { value: 'nation', text: 'Nation Builder (Stone → Modern)' }),
         el('option', { value: 'unified', text: 'Unified Civ-RTS + Transit (Stone → Singularity)' })));
       // 'singularity' is chosen in the Scenario list (Singularity campaign); this select only styles random worlds
       style.value = loadPlayStyle() === 'singularity' ? 'city' : loadPlayStyle();
@@ -436,18 +431,8 @@ export function openNewGame(app) {
         const sc = catalogue.find((c) => c.id === scenario.value) || catalogue[0];
         const locked = isScenarioStyleLocked(sc);
         style.disabled = locked;
-        const isScenarioNation = Boolean(sc && ((sc.defaults && sc.defaults.nationMode) || (sc.stress && sc.stress.nation)));
-        const isNation = isScenarioNation || (!locked && style.value === 'nation');
         const isRepublic = !locked && style.value === 'republic';
         const isRealisticRepublic = !locked && style.value === 'realistic_republic';
-        towns.disabled = isNation;
-        towns.title = isNation
-          ? 'Nation Builder starts on an unsettled frontier (0 towns and industries — Stone Age start).'
-          : '';
-        townsNote.textContent = isNation
-          ? 'Frontier mode clears towns & industries for a Stone-Age start.'
-          : '';
-        townsNote.classList.toggle('is-hidden', !isNation);
         if (locked) {
           styleNote.textContent = 'This scenario uses its own fixed play style.';
           styleNote.classList.remove('is-hidden');
@@ -461,7 +446,7 @@ export function openNewGame(app) {
           styleNote.textContent = '';
           styleNote.classList.add('is-hidden');
         }
-        techDrivenAgesChk.disabled = locked || isNation;
+        techDrivenAgesChk.disabled = locked;
         manualTownEvoChk.disabled = locked;
         if (!locked) {
           if (isRepublic || isRealisticRepublic) {
@@ -470,7 +455,7 @@ export function openNewGame(app) {
             manualTownEvoChk.checked = true;
             userToggledManualTownEvo = false;
           } else {
-            if (!isNation && !userToggledTechAges) techDrivenAgesChk.checked = !!remembered.techDrivenAges;
+            if (!userToggledTechAges) techDrivenAgesChk.checked = !!remembered.techDrivenAges;
             if (!userToggledManualTownEvo) manualTownEvoChk.checked = !!remembered.manualTownEvolutionUntilInfoAge;
           }
         }
@@ -501,26 +486,16 @@ export function openNewGame(app) {
         // Play style
         const scDefaults = (sc && sc.defaults) || {};
         const lockedStyle = isScenarioStyleLocked(sc);
-        const isScenarioNation = Boolean(scDefaults.nationMode || (sc && sc.stress && sc.stress.nation));
-        const isNation = isScenarioNation || (!lockedStyle && style.value === 'nation');
         if (!lockedStyle) savePlayStyle(style.value);
-        if (isNation) {
-          opts.nationMode = true;
-          opts.frontier = scDefaults.frontier ?? true;
-        }
         if (!opts.objective && scDefaults.objective && objType.value === 'default') {
           opts.objective = { ...scDefaults.objective };
         }
         const scenarioSettings = (scDefaults && scDefaults.settings) || {};
-        const settings = isNation
+        const settings = lockedStyle
           ? { ...scenarioSettings }
-          : lockedStyle
-            ? { ...scenarioSettings }
-            : { ...playStyleSettings(style.value), ...scenarioSettings };
+          : { ...playStyleSettings(style.value), ...scenarioSettings };
         if (!lockedStyle) {
-          if (!isNation) {
-            settings.techDrivenAges = !!techDrivenAgesChk.checked;
-          }
+          settings.techDrivenAges = !!techDrivenAgesChk.checked;
           const isRepStyle = style.value === 'republic' || style.value === 'realistic_republic';
           if (manualTownEvoChk.checked || remembered.manualTownEvolutionUntilInfoAge || isRepStyle) {
             settings.manualTownEvolutionUntilInfoAge = !!manualTownEvoChk.checked;
@@ -561,12 +536,7 @@ export function openNewGame(app) {
         if (hm) opts.heightmap = heightsForMap(hm.grey, hm.w, hm.h, s, mapH, 'none', Number(hmHeight.value), hmAspect.value);
         win.close();
         await app.newGame(opts);
-        if (isNation) {
-          if (typeof app.game?.startNationMode === 'function' && !app.game?.state?.nation?.enabled) {
-            app.game.startNationMode({ frontier: opts.frontier ?? true, seed: opts.seed });
-          }
-          app.open('nationHub');
-        } else if (settings.republicMode || (!lockedStyle && (style.value === 'republic' || style.value === 'realistic_republic'))) {
+        if (settings.republicMode || (!lockedStyle && (style.value === 'republic' || style.value === 'realistic_republic'))) {
           app.open('goals');
         }
       };

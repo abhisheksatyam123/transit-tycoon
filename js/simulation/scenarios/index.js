@@ -62,21 +62,6 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'frontier_dawn',
-    group: 'Story Scenarios',
-    name: 'Frontier Dawn',
-    tagline: 'From timber camp to modern republic',
-    description: 'Begin on an untouched raw-resource frontier with zero pre-built towns. Gather timber, stone, and clay, raise your Elder Circle, and guide a fledgling nation from the Stone Age to the Information Age.',
-    defaults: {
-      width: 96,
-      height: 96,
-      startYear: 1950,
-      seed: 1001,
-      nationMode: true,
-      frontier: true,
-    },
-  },
-  {
     id: 'human_history_10k',
     group: 'Workforce Scenarios',
     name: '10,000 Years to Singularity',
@@ -199,14 +184,6 @@ export const SCENARIOS = [
   },
   stress('stress_s', 192, 1000), stress('stress_m', 192, 4000), stress('stress_l', 512, 4000),
   stress('stress_xl', 512, 8000, 'A 512x512 showcase world with up to 8000 running vehicles across all transport types: buses, mail and freight trucks, double-track signalled passenger and freight trains (steam, diesel, electric, HST, monorail, maglev), ships, planes and helicopters.'),
-  {
-    id: 'stress_nation',
-    group: 'Stress tests',
-    name: 'Stress test: 192 map, Republic + 1200 vehicles',
-    description: 'A 192x192 Nation/Republic + multi-modal transit stress scenario: geological deposits, multi-era Nation buildings, active construction sites, twin parallel signalled rail corridors, road fleets, ships and aircraft.',
-    defaults: {},
-    stress: { size: 192, vehicles: 1200, seed: 42, nation: true, label: '192 / Republic' },
-  },
 ];
 
 /** Scenario ids. */
