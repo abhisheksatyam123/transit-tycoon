@@ -21,9 +21,9 @@ import { buildInviteUrl, getRoomCodeFromUrl } from '../../net/protocol.js';
 const STORAGE_NAME_KEY = 'tt.mp.playerName';
 const STORAGE_COLOUR_KEY = 'tt.mp.playerColour';
 
-// One game: multiplayer always plays the Singularity campaign (8000 BCE jungle -> AI Singularity).
+// One game: multiplayer always plays the Stone Age scenario (seed supplied by the host config below).
 const GAME_MODES = [
-  { id: 'singularity', label: 'Singularity (8000 BCE → AI)' },
+  { id: 'singularity', label: 'Stone Age' },
 ];
 
 const MAP_SIZES = [96, 112, 128];
@@ -302,7 +302,7 @@ export function openMpLobby(app, arg) {
         render();
 
         try {
-          // Every room plays the Singularity campaign; its scenario supplies the settings, start date and wilderness map.
+          // Every room plays the Stone Age scenario; its scenario supplies the settings, start date and wilderness map.
           const mapSize = MAP_SIZES.includes(Number(cfg.mapSize)) ? Number(cfg.mapSize) : CAMPAIGN_MAP_SIZE;
           const seed = Number.isFinite(Number(cfg.seed)) && Number(cfg.seed) > 0
             ? Math.floor(Number(cfg.seed))

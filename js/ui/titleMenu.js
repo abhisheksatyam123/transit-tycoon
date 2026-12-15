@@ -76,7 +76,7 @@ export function openTitleMenu(app, opts = {}) {
       if (!(d && await app.loadFromString(d))) app.toast('Autosave could not be loaded', 'error');
     }), ' primary'));
   }
-  rows.push(btn('New game', 'Start in 8000 BCE jungle: farm, grow your people, research, industrialize and build an AI Singularity', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
+  rows.push(btn('New game', 'Stone Age: start with a small settlement and grow', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
   // One game: Singularity. No separate Civ-RTS / Republic / Nation / scenario / stress-test entries.
   rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
   rows.push(btn('Load game', 'Load a saved game', then(() => app.open('load'))));

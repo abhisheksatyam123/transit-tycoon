@@ -1,5 +1,5 @@
 /**
- * New Game window: the one game — the 10,000-year campaign. Seed, map size, Start;
+ * New Game window: the one game — the Stone Age scenario. Seed, map size, Start;
  * "Continue" resumes the autosave.
  */
 import { el } from '../dom.js';
@@ -37,7 +37,7 @@ export function openNewGame(app) {
         el('option', { value: '160', text: '160 × 160 (huge)' }),
         el('option', { value: '192', text: '192 × 192 (huge)' })));
       size.value = '112';
-      const desc = el('div.scenario-desc.ng-scenario-desc', { text: '10,000 Years to Singularity: simulate 10,000 years of human history. Begin in 8000 BCE jungle, clear forest into agriculture to feed and grow your people, industrialize, trade via border customs, and achieve the Singularity.' });
+      const desc = el('div.scenario-desc.ng-scenario-desc', { text: 'Stone Age: start with a small settlement and grow.' });
 
       const launchGame = async () => {
         const s = Number(size.value);

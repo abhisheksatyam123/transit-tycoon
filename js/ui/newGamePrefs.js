@@ -180,7 +180,7 @@ export function carryOverNewGameSettings(opts, remembered) {
 
 /** Browser key of the remembered play style (only 'singularity' remains: the one game). */
 export const PLAY_STYLE_KEY = 'tt.playStyle';
-/** Play styles: 'singularity' = the 10,000-year campaign (Stone Age jungle -> AI Singularity, scenario SINGULARITY_SCENARIO_ID). */
+/** Play styles: 'singularity' = the Stone Age game (scenario SINGULARITY_SCENARIO_ID). */
 export const PLAY_STYLES = Object.freeze(['singularity']);
 /** Scenario that a 'singularity' game starts (js/simulation/scenarios/index.js). */
 export const SINGULARITY_SCENARIO_ID = 'human_history_10k';
