@@ -1,8 +1,10 @@
 /* Campaign top bar (js/ui/windows/campaignTopBar.js).
  * Full-width strip at the top of #viewport, below the main #toolbar
  * (a separate grid row above the viewport, so this never covers it).
- * Height 52px (<= 56px): resource name label sits above its amount, and
- * the Tech Tree / Industries / Events shortcuts sit at the right end.
+ * Height 46px, single row: "SINGULARITY | <era>", icon+amount resource
+ * chips (names in tooltips), population, idle villagers, the elapsed
+ * game clock, and small Tech Tree / Industries / Events shortcuts at the
+ * far right.
  * The bar itself is the only element taking pointer events, so map
  * clicks outside it still reach the canvas.
  * Frame material follows the era index (set via data-era-theme):
@@ -16,7 +18,7 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 52px;
+  height: 46px;
   z-index: 18; /* above canvas/HUD bars, below floating windows (#windows 30) */
   display: flex;
   align-items: center;
@@ -141,31 +143,28 @@
   color: inherit;
 }
 
+.ctb-brand-sep {
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.55;
+  flex: 0 0 auto;
+}
+
 .ctb-era-block {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
   min-width: 0;
-  padding-left: 10px;
-  border-left: 1px solid currentColor;
   line-height: 1.18;
 }
 
 .ctb-era-name {
   font-size: 12.5px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.ctb-date {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  opacity: 0.82;
 }
 
 /* ---- Separators ---- */
@@ -183,7 +182,7 @@
 .ctb-resources {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
@@ -217,15 +216,14 @@
   display: none !important;
 }
 
-/* Resource pill: small name label above the amount (two short lines,
- * sized to keep the whole bar at 52px). */
+/* Resource chip: icon + amount on one line (name in the tooltip). */
 .ctb-res {
-  flex-direction: column;
-  align-items: flex-start;
+  flex-direction: row;
+  align-items: center;
   justify-content: center;
-  gap: 1px;
-  padding: 3px 8px 4px;
-  line-height: 1.15;
+  gap: 5px;
+  padding: 4px 8px;
+  line-height: 1.2;
 }
 
 .ctb-res-top,
@@ -348,22 +346,22 @@
 
 /* The Civ-RTS top bar also sits at the viewport top; stack it underneath. */
 #viewport:has(.campaign-topbar:not([hidden])) .civ-rts-topbar {
-  top: 60px;
+  top: 54px;
 }
 
 /* Centred tool hint / cost readout: below the campaign bar (and below the
  * Civ-RTS bar as well when that HUD is active). */
 #viewport:has(.campaign-topbar:not([hidden])) #tool-hint {
-  top: 60px;
+  top: 54px;
 }
 #viewport:has(.campaign-topbar:not([hidden])) #cost-readout {
-  top: 98px;
+  top: 92px;
 }
 body.civ-rts-active #viewport:has(.campaign-topbar:not([hidden])) #tool-hint {
-  top: 126px;
+  top: 120px;
 }
 body.civ-rts-active #viewport:has(.campaign-topbar:not([hidden])) #cost-readout {
-  top: 164px;
+  top: 158px;
 }
 
 /* Floating windows default to the top of the viewport; nudge them below the
@@ -450,4 +448,35 @@ html.hc .ctb-res-rate.is-pos {
 }
 html.hc .ctb-res-rate.is-neg {
   color: #ff6b6b;
+}
+
+/* ---- Simplified single-row bar (Task C): clock at the right, small
+ * far-right shortcuts, idle-villager highlight when villagers are free. ---- */
+
+.campaign-topbar .ctb-clock {
+  margin-left: auto;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.campaign-topbar .ctb-idle.has-idle {
+  border-color: rgba(245, 158, 11, 0.85);
+  background: rgba(217, 119, 6, 0.32);
+  color: #fde68a;
+}
+.campaign-topbar.ctb-theme-iron .ctb-idle.has-idle {
+  border-color: rgba(245, 158, 11, 0.85);
+  color: #fde68a;
+}
+.campaign-topbar.ctb-theme-glass .ctb-idle.has-idle {
+  border-color: rgba(245, 158, 11, 0.9);
+  color: #fde68a;
+}
+
+.campaign-topbar .ctb-action {
+  font-size: 10.5px;
+  padding: 3px 7px;
+  border-radius: 5px;
 }

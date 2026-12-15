@@ -418,9 +418,14 @@ function campaignBuildingIconSvg(category) {
 function campaignCommandIconSvg(kind) {
   const paths = {
     move: '<path d="M4 20 19 5"/><path d="M11 5h8v8"/><circle cx="4" cy="20" r="1.6"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    attack: '<path d="M4 4l10 10M20 4L10 14"/><path d="M13.5 4.5l5-1 1 5M4.5 13.5l-1 5 5 1"/><circle cx="9" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/>',
     gather: '<path d="M5 11h14l-2 9H7z"/><path d="M8 11c0-3 2-5 4-5s4 2 4 5"/><circle cx="12" cy="6.5" r="1.4"/><path d="M9 16h6"/>',
     construct: '<path d="M14 3l7 7-4 1-4-4z"/><path d="M12.5 9.5 5 17l-2 5 5-2 7.5-7.5"/>',
+    'build-economic': '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
+    'build-military': '<path d="M12 3l7 2.8V11c0 4.8-3 7.9-7 10-4-2.1-7-5.2-7-10V5.8z"/><path d="M12 7v6M9.5 10h5"/>',
     retreat: '<path d="M4 12 12 5l8 7"/><path d="M7 10v10h10V10"/><path d="M12 20v-5"/>',
+    unload: '<path d="M4 13h16l-2 7H6z"/><path d="M12 3v8M8.5 7.5 12 11l3.5-3.5"/>',
     'gather-point': '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[kind] || ''}</svg>`;
@@ -2822,15 +2827,24 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
    */
   function appendCampaignUnitSelectionHeader(parent, selectedUnits, state, faction) {
     if (!Array.isArray(selectedUnits) || selectedUnits.length === 0) return;
+    const isSingleSel = selectedUnits.length === 1;
     const wrap = document.createElement('div');
-    wrap.className = 'campaign-sel-unit-head';
+    wrap.className = `campaign-sel-unit-head ${isSingleSel ? 'campaign-sel-single' : 'campaign-sel-multi'}`;
 
     const allVillagers = selectedUnits.every((u) => u.typeId === 'villager' || u.typeId === 'citizen');
+    const firstUnit = selectedUnits[0];
+    const firstDef = UNIT_BY_ID[firstUnit?.typeId];
+    const firstDefName = firstDef?.name || String(firstUnit?.typeId || '?');
     const title = document.createElement('div');
-    title.className = 'campaign-sel-title';
-    title.textContent = allVillagers
-      ? `Forager Team · ${selectedUnits.length}`
-      : `Selected: ${selectedUnits.length} unit${selectedUnits.length === 1 ? '' : 's'}`;
+    title.className = 'campaign-sel-title campaign-sel-name';
+    // Single selection: the unit NAME in caps (e.g. "VILLAGER"); a group
+    // keeps the team/count summary.
+    title.textContent = isSingleSel
+      ? firstDefName.toUpperCase()
+      : allVillagers
+        ? `Forager Team · ${selectedUnits.length}`
+        : `Selected: ${selectedUnits.length} unit${selectedUnits.length === 1 ? '' : 's'}`;
+    if (isSingleSel) title.title = `${firstDefName} #${firstUnit.id}`;
     wrap.appendChild(title);
 
     // Portrait tiles: circle with the unit-type initial in faction colour.
@@ -2845,7 +2859,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const color = uFaction?.color || getFactionBadgeMeta(u.factionId).color;
       const maxHp = Number(u.maxHp ?? uDef?.hp) || 0;
       const tile = document.createElement('div');
-      tile.className = 'campaign-unit-portrait';
+      tile.className = 'campaign-unit-portrait campaign-sel-portrait-square';
       tile.style.background = color;
       tile.style.borderColor = color;
       tile.title = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${Math.max(0, Math.round(Number(u.hp ?? maxHp)))}/${maxHp}` : ''}`;
@@ -2860,6 +2874,53 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       portraits.appendChild(more);
     }
     wrap.appendChild(portraits);
+
+    // Single-unit detail lines (campaign bottom-bar selection card):
+    // green HP bar with "cur/max" text, the carried-inventory line when
+    // the unit actually carries something, and an attack/armor/range
+    // stats row. Group selections keep just title/portraits/task.
+    if (isSingleSel && firstUnit) {
+      const maxHpSel = Number(firstUnit.maxHp ?? firstDef?.hp) || 0;
+      if (maxHpSel > 0) {
+        const curHpSel = Math.max(0, Math.round(Number(firstUnit.hp ?? maxHpSel)));
+        const hpRow = document.createElement('div');
+        hpRow.className = 'campaign-sel-hp-row';
+        const hpBarSel = document.createElement('div');
+        hpBarSel.className = 'civ-hp-bar campaign-sel-hp-bar';
+        const hpFillSel = document.createElement('div');
+        hpFillSel.className = 'civ-hp-fill';
+        hpFillSel.style.width = `${Math.max(0, Math.min(100, (curHpSel / Math.max(1, maxHpSel)) * 100)).toFixed(1)}%`;
+        hpBarSel.appendChild(hpFillSel);
+        const hpTextSel = document.createElement('span');
+        hpTextSel.className = 'campaign-sel-hp-text';
+        hpTextSel.textContent = `${curHpSel}/${maxHpSel}`;
+        hpRow.append(hpBarSel, hpTextSel);
+        wrap.appendChild(hpRow);
+      }
+
+      const carryAmtSel = Math.floor(Number(firstUnit.carryAmt) || 0);
+      if (carryAmtSel > 0 || firstUnit.carryType) {
+        const carryCapSel = Number(firstUnit.carryCap ?? firstDef?.carryCap) || 10;
+        const invIcon = firstUnit.carryType ? (RES_ICON_BY_ID[firstUnit.carryType] || '') : '🎒';
+        const invType = firstUnit.carryType ? capitalize(String(firstUnit.carryType)) : 'Resources';
+        const invLine = document.createElement('div');
+        invLine.className = 'campaign-sel-inventory';
+        invLine.textContent = `${invIcon ? `${invIcon} ` : ''}${carryAmtSel}/${carryCapSel} ${invType}`;
+        wrap.appendChild(invLine);
+      }
+
+      const atkSel = Number(firstUnit.attack ?? firstDef?.attack);
+      const armSel = Number(firstUnit.armor ?? firstDef?.armor);
+      const rngSel = Number(firstUnit.range ?? firstDef?.range);
+      if (Number.isFinite(atkSel) || Number.isFinite(armSel) || Number.isFinite(rngSel)) {
+        const fmtStat = (/** @type {number} */ v) => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '—');
+        const statsLine = document.createElement('div');
+        statsLine.className = 'campaign-sel-stats';
+        statsLine.title = 'Attack / Armor / Range';
+        statsLine.textContent = `⚔ ${fmtStat(atkSel)} · 🛡 ${fmtStat(armSel)} · ➶ ${fmtStat(rngSel)}`;
+        wrap.appendChild(statsLine);
+      }
+    }
 
     const taskLine = document.createElement('div');
     taskLine.className = 'campaign-sel-task';
@@ -2923,12 +2984,51 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         }
       }
 
+      // Nearest enemy target for the Attack command (unit first, then
+      // building, by distance to the first selected unit).
+      let attackTarget = null;
+      {
+        let bestEnemyDist = Infinity;
+        const enemyUnits = Array.isArray(state?.civUnits) ? state.civUnits : [];
+        for (let i = 0; i < enemyUnits.length; i++) {
+          const u = enemyUnits[i];
+          if (!u || u.factionId === playerFid || u.action === 'dead') continue;
+          const d = distTo(u.x, u.y);
+          if (d < bestEnemyDist) { bestEnemyDist = d; attackTarget = { kind: 'unit', id: u.id, label: UNIT_BY_ID[u.typeId]?.name || u.typeId }; }
+        }
+        for (let i = 0; i < bldList.length; i++) {
+          const b = bldList[i];
+          if (!b || b.factionId === playerFid || (b.hp !== undefined && b.hp <= 0)) continue;
+          const d = distTo((Number(b.x) || 0) + ((Number(b.w) || 2) * 0.5), (Number(b.y) || 0) + ((Number(b.h) || 2) * 0.5));
+          if (d < bestEnemyDist) { bestEnemyDist = d; attackTarget = { kind: 'building', id: b.id, label: BUILDING_BY_ID[b.typeId]?.name || b.typeId }; }
+        }
+      }
+
       const cmdRow = document.createElement('div');
-      cmdRow.className = 'campaign-sel-commands';
+      cmdRow.className = 'campaign-sel-commands campaign-cmd-grid';
 
       cmdRow.appendChild(makeCampaignCommandButton('move', 'Move', 'Move — then click a destination on the map', () => {
         armCampaignOrder({ kind: 'move', unitIds: ids.slice() });
       }));
+
+      cmdRow.appendChild(makeCampaignCommandButton('stop', 'Stop', 'Stop — halt and stand idle', () => {
+        if (issueCampaignCivOrder(ids, { type: 'stop' })) update();
+      }));
+
+      const attackBtn = makeCampaignCommandButton(
+        'attack',
+        'Attack',
+        attackTarget ? `Attack the nearest enemy ${attackTarget.label}` : 'No enemy unit or building found to attack',
+        () => {
+          if (!attackTarget) return;
+          const order = attackTarget.kind === 'unit'
+            ? { type: 'attack', unitId: attackTarget.id }
+            : { type: 'attack', buildingId: attackTarget.id };
+          if (issueCampaignCivOrder(ids, order)) update();
+        },
+      );
+      attackBtn.disabled = !attackTarget;
+      cmdRow.appendChild(attackBtn);
 
       const gatherBtn = makeCampaignCommandButton(
         'gather',
@@ -2956,6 +3056,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       constructBtn.disabled = !nearestSite;
       cmdRow.appendChild(constructBtn);
 
+      // Build Economic / Build Military switch the right-hand build menu
+      // to its workshops (economic) or defense (military) tab — the same
+      // tab handler the build-menu category tabs use.
+      cmdRow.appendChild(makeCampaignCommandButton('build-economic', 'Build Economic', 'Build Economic — show Workshops in the build menu', () => {
+        setCampaignBuildTab('workshops');
+      }));
+      cmdRow.appendChild(makeCampaignCommandButton('build-military', 'Build Military', 'Build Military — show Defense in the build menu', () => {
+        setCampaignBuildTab('defense');
+      }));
+
       const retreatBtn = makeCampaignCommandButton(
         'retreat',
         'Retreat',
@@ -2971,6 +3081,34 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       cmdRow.appendChild(makeCampaignCommandButton('gather-point', 'Set Gathering Point', 'Set Gathering Point — then click the map where the units should gather', () => {
         armCampaignOrder({ kind: 'gather-point', unitIds: ids.slice() });
       }));
+
+      // Unload only exists for a selected transport ship: reuse the
+      // inspector's disembark dispatch (civDisembarkTransport). There is
+      // no repair order in the simulation, so no Repair button is shown.
+      if (isSingleSel && firstUnit?.typeId === 'transport_ship') {
+        const passengerCount = Array.isArray(firstUnit.passengers)
+          ? firstUnit.passengers.length
+          : (Number(firstUnit.passengerCount) || 0);
+        const unloadBtn = makeCampaignCommandButton(
+          'unload',
+          'Unload',
+          passengerCount > 0 ? 'Unload all passengers onto nearby shore' : 'No passengers to unload',
+          () => {
+            if (typeof currentGame?.dispatch === 'function') {
+              currentGame.dispatch('civDisembarkTransport', { transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
+            } else if (typeof currentGame?.civDisembarkTransport === 'function') {
+              currentGame.civDisembarkTransport({ transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
+            } else {
+              return;
+            }
+            playCivSfx('order');
+            lastSelSignature = '';
+            update();
+          },
+        );
+        unloadBtn.disabled = passengerCount <= 0;
+        cmdRow.appendChild(unloadBtn);
+      }
 
       wrap.appendChild(cmdRow);
     }

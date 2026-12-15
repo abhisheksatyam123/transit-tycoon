@@ -2,11 +2,12 @@
  * Campaign top bar (Singularity 10,000-year campaign HUD).
  *
  * A full-width strip at the top of `#viewport` (below the main `#toolbar`,
- * which sits in its own grid row above the viewport): SINGULARITY logo,
- * era name + historical date, the player civilization's resource stockpile
- * (name label over amount, change over the last game month), population /
- * military counts, campaign research points and shortcut buttons to the
- * tech tree / industry / news windows. Rendered only while
+ * which sits in its own grid row above the viewport): "SINGULARITY | <era
+ * name>" at the left, the player civilization's resource chips (icon +
+ * amount only; the name and monthly change live in the tooltip), civilian
+ * population (x/y), idle-villager count, the elapsed game clock
+ * (hh:mm:ss) at the right, and small shortcut buttons to the tech tree /
+ * industry / news windows at the far right. Rendered only while
  * `state.history10k.enabled` is true.
  *
  * The frame material follows the era (HISTORY_10K_ERAS index):
@@ -32,6 +33,7 @@ const ICON_PATHS = Object.freeze({
   science: '<path d="M6.4 2.4h3.2M7 2.4v4.1L4.2 11a1.7 1.7 0 0 0 1.5 2.6h4.6A1.7 1.7 0 0 0 11.8 11L9 6.5V2.4"/><path d="M5.9 9.9h4.2"/><circle cx="8" cy="12" r=".5" fill="currentColor" stroke="none"/>',
   compute: '<rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1"/><rect x="6.9" y="6.9" width="2.2" height="2.2"/><path d="M6.4 4.6V2.7M9.6 4.6V2.7M6.4 13.3v-1.9M9.6 13.3v-1.9M4.6 6.4H2.7M4.6 9.6H2.7M13.3 6.4h-1.9M13.3 9.6h-1.9"/>',
   population: '<circle cx="8" cy="5.2" r="2.5"/><path d="M3.2 13.8c.7-2.6 2.5-4 4.8-4s4.1 1.4 4.8 4"/>',
+  villager: '<circle cx="7" cy="4.6" r="2.3"/><path d="M7 7v4.2M4.6 13.6 7 11.2l2.4 2.4M4.4 8.8h5.2M13.4 2.8v10.6M13.4 2.8l-2-.7M13.4 5.4l-1.8-.6"/>',
   military: '<path d="M8 2.3 12.8 4v4.1c0 3.1-2 4.9-4.8 5.9-2.8-1-4.8-2.8-4.8-5.9V4z"/><path d="M8 5.2v3.6M6.2 7h3.6"/>',
   research: '<circle cx="8" cy="8" r="1.3"/><ellipse cx="8" cy="8" rx="5.6" ry="2.2"/><ellipse cx="8" cy="8" rx="5.6" ry="2.2" transform="rotate(60 8 8)"/><ellipse cx="8" cy="8" rx="5.6" ry="2.2" transform="rotate(120 8 8)"/>',
 });
@@ -88,16 +90,20 @@ function formatResearch(value) {
   return formatAmount(n);
 }
 
-/** 1 -> "I", 2 -> "II", … (era numerals; falls back to plain digits out of range). */
-function toRoman(n) {
-  const table = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
-  let out = '';
-  let rest = Math.floor(Number(n) || 0);
-  if (rest <= 0) return String(rest);
-  for (const [v, s] of table) {
-    while (rest >= v) { out += s; rest -= v; }
-  }
-  return out || String(n);
+/**
+ * Elapsed game time as hh:mm:ss. The simulation advances one tick per
+ * 1/20 s at 1x speed (the same conversion civRtsHud uses for match
+ * durations), so game seconds = tick / 20; hours keep counting past 24.
+ * @param {number} tick
+ * @returns {string}
+ */
+function formatGameClock(tick) {
+  const totalSeconds = Math.max(0, Math.floor((Number(tick) || 0) / 20));
+  const hh = Math.floor(totalSeconds / 3600);
+  const mm = Math.floor((totalSeconds % 3600) / 60);
+  const ss = totalSeconds % 60;
+  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
 }
 
 /** Era frame material: 0-1 wood/rope, 2-3 riveted iron, 4-5 sci-fi glass. */
@@ -134,37 +140,32 @@ export function createCampaignTopBar(app, container = null) {
   });
   root.hidden = true;
 
-  const logoEl = el('span.ctb-logo', { text: 'SINGULARITY' });
+  const logoEl = el('span.ctb-logo', { text: 'SINGULARITY ' });
+  const brandSepEl = el('span.ctb-brand-sep', { text: '| ', 'aria-hidden': 'true' });
   const eraNameEl = el('span.ctb-era-name', { text: '' });
-  const dateEl = el('span.ctb-date', { text: '' });
-  const eraBlock = el('span.ctb-era-block', null, eraNameEl, dateEl);
-  const brand = el('div.ctb-brand', null, logoEl, eraBlock);
+  const eraBlock = el('span.ctb-era-block', null, eraNameEl);
+  const brand = el('div.ctb-brand', null, logoEl, brandSepEl, eraBlock);
 
   const resourcesEl = el('div.ctb-resources', { 'aria-label': 'Resource stockpiles' });
-  /** @type {Record<string,{pill:HTMLElement,amount:HTMLElement,rate:HTMLElement}>} */
+  /** @type {Record<string,{pill:HTMLElement,amount:HTMLElement}>} */
   const resEls = {};
   for (const def of RESOURCE_DEFS) {
-    // Name label above the amount, as in the reference:
-    //   Wood:
-    //   1,420 (+18/m)
-    const label = el('span.ctb-res-label', { text: `${def.label}:` });
-    const topRow = el('span.ctb-res-top', null, iconSpan(def.id, def.color), label);
+    // Icon + amount only, as in the reference; the resource name (and the
+    // monthly change, once sampled) live in the pill's tooltip.
     const amount = el('span.ctb-res-amount', { text: '0' });
-    const rate = el('span.ctb-res-rate', { text: '' });
-    rate.hidden = true;
-    const valueRow = el('span.ctb-res-value', null, amount, rate);
-    const pill = el('span.ctb-res', { title: def.label, 'data-res': def.id }, topRow, valueRow);
+    const pill = el('span.ctb-res', { title: def.label, 'data-res': def.id }, iconSpan(def.id, def.color), amount);
     resourcesEl.appendChild(pill);
-    resEls[def.id] = { pill, amount, rate };
+    resEls[def.id] = { pill, amount };
   }
 
-  const popText = el('span.ctb-meta-text', { text: 'Population: 0/0' });
-  const popPill = el('span.ctb-meta.ctb-pop', { title: 'Civilian population' }, iconSpan('population'), popText);
-  const milText = el('span.ctb-meta-text', { text: 'Military: 0' });
-  const milPill = el('span.ctb-meta.ctb-military', { title: 'Military units' }, iconSpan('military'), milText);
-  const researchText = el('span.ctb-meta-text', { text: 'Research: 0' });
-  const researchPill = el('span.ctb-meta.ctb-research', { title: 'Campaign research points' }, iconSpan('research'), researchText);
-  const metaEl = el('div.ctb-meta-group', null, popPill, milPill, researchPill);
+  const popText = el('span.ctb-meta-text', { text: '0/0' });
+  const popPill = el('span.ctb-meta.ctb-pop', { title: 'Population: 0/0' }, iconSpan('population'), popText);
+  const idleText = el('span.ctb-meta-text', { text: '0' });
+  const idlePill = el('span.ctb-meta.ctb-idle', { title: 'Idle villagers: 0' }, iconSpan('villager'), idleText);
+  const metaEl = el('div.ctb-meta-group', null, popPill, idlePill);
+
+  const clockText = el('span.ctb-meta-text.ctb-clock-text', { text: '00:00:00' });
+  const clockPill = el('span.ctb-meta.ctb-clock', { title: 'Elapsed game time: 00:00:00' }, clockText);
 
   // Secondary shortcuts on the right. All three window ids are registered
   // in js/ui/windows/index.js (LOADERS: history10k, fundIndustry, news).
@@ -190,8 +191,7 @@ export function createCampaignTopBar(app, container = null) {
   if (typeof app?.open !== 'function') actionsEl.hidden = true;
 
   const sep1 = el('div.ctb-sep', { 'aria-hidden': 'true' });
-  const sep2 = el('div.ctb-sep', { 'aria-hidden': 'true' });
-  root.append(brand, sep1, resourcesEl, sep2, metaEl, actionsEl);
+  root.append(brand, sep1, resourcesEl, metaEl, clockPill, actionsEl);
   host.appendChild(root);
 
   // ---- Monthly-change sampling state ----
@@ -254,22 +254,17 @@ export function createCampaignTopBar(app, container = null) {
         root.dataset.eraTheme = theme;
         root.className = `campaign-topbar ctb-theme-${theme}`;
       }
-      setText(eraNameEl, `ERA ${toRoman(eraIndex + 1)}: ${era?.name || ''}`);
+      setText(eraNameEl, era?.name || '');
       const yearVal = Number.isFinite(h10.historicalYear)
         ? h10.historicalYear
         : (Number.isFinite(era?.startYear) ? era.startYear : -8000);
       const yearText = formatHistoryYear(yearVal);
-      // "8000 BCE · Day 142": historical year over the transport calendar's
-      // day of year (state.date.month is 0..11, day 1..31 -> month*30+day).
+      // The transport calendar only feeds the monthly-change sampling
+      // behind the resource tooltips (state.date.month is 0..11).
       const gameDate = state.date && typeof state.date === 'object' ? state.date : null;
       const gameMonthRaw = Number(gameDate?.month);
       const hasGameMonth = gameDate !== null && Number.isFinite(gameMonthRaw);
       const gameMonth = hasGameMonth ? Math.min(11, Math.max(0, Math.trunc(gameMonthRaw))) : 0;
-      const gameDayRaw = Number(gameDate?.day);
-      const dayOfYear = hasGameMonth && Number.isFinite(gameDayRaw)
-        ? gameMonth * 30 + Math.trunc(gameDayRaw)
-        : null;
-      setText(dateEl, dayOfYear !== null ? `${yearText} · Day ${dayOfYear}` : yearText);
       const gameYearRaw = Number(gameDate?.year);
       const monthIndex = hasGameMonth
         ? (Number.isFinite(gameYearRaw) ? Math.trunc(gameYearRaw) * 12 + gameMonth : gameMonth)
@@ -323,39 +318,48 @@ export function createCampaignTopBar(app, container = null) {
         const rateText = delta !== 0
           ? `(${delta > 0 ? '+' : '-'}${formatAmount(Math.abs(delta))}/m)`
           : '';
-        rec.rate.hidden = !rateText;
-        setText(rec.rate, rateText);
-        rec.rate.classList.toggle('is-pos', delta > 0);
-        rec.rate.classList.toggle('is-neg', delta < 0);
         const tip = `${def.label}: ${Math.trunc(raw).toLocaleString('en-US')}${rateText ? ` ${rateText}` : ''}`;
         if (rec.pill.title !== tip) rec.pill.title = tip;
       }
 
-      // Population (civilians) + military (everyone else) for the player civ
+      // Population (civilians) + idle villagers for the player civ
       let civilians = 0;
-      let military = 0;
+      let idleVillagers = 0;
       if (pf) {
         const units = Array.isArray(state.civUnits) ? state.civUnits : [];
         for (const u of units) {
           if (!u || u.factionId !== pf.id || u.action === 'dead') continue;
-          if (u.role === 'civilian') civilians++;
-          else military++;
+          if (u.role === 'civilian' || u.typeId === 'villager') {
+            civilians++;
+            if (u.action === 'idle') idleVillagers++;
+          }
         }
       }
       const popCap = Math.max(0, Math.trunc(Number(pf?.popCap) || 0));
-      setText(popText, `Population: ${civilians}/${popCap}`);
-      setText(milText, `Military: ${military}`);
+      setText(popText, `${civilians}/${popCap}`);
+      const popTip = `Population: ${civilians}/${popCap}`;
+      if (popPill.title !== popTip) popPill.title = popTip;
+      setText(idleText, String(idleVillagers));
+      idlePill.classList.toggle('has-idle', idleVillagers > 0);
+      const idleTip = `Idle villagers: ${idleVillagers}`;
+      if (idlePill.title !== idleTip) idlePill.title = idleTip;
 
-      // Campaign research points + monthly rate
+      // Elapsed game clock (hh:mm:ss of game time since tick 0)
+      const clockLabel = formatGameClock(state.tick);
+      setText(clockText, clockLabel);
+      const clockTip = `Elapsed game time: ${clockLabel}`;
+      if (clockPill.title !== clockTip) clockPill.title = clockTip;
+
+      // Campaign research points stay visible in the Tech Tree button's
+      // tooltip (the simplified bar has no research pill of its own).
       const rpRaw = Number(h10.researchPoints);
       const rp = Number.isFinite(rpRaw) ? rpRaw : 0;
       const rpRateRaw = Number(h10.campaign?.researchPerMonth);
       const rpRate = Number.isFinite(rpRateRaw) ? Math.max(0, rpRateRaw) : 0;
       const rpRateText = `+${formatResearch(rpRate)}/mo`;
-      setText(researchText, `Research: ${formatResearch(rp)} (${rpRateText})`);
       const unlocked = Array.isArray(h10.unlockedTechs) ? h10.unlockedTechs.length : 0;
-      const rpTip = `Campaign research points: ${Math.trunc(rp).toLocaleString('en-US')} (${rpRateText})${unlocked ? ` · ${unlocked} tech${unlocked === 1 ? '' : 's'} unlocked` : ''}`;
-      if (researchPill.title !== rpTip) researchPill.title = rpTip;
+      const rpTip = `Open the campaign tech tree — Research: ${formatResearch(rp)} (${rpRateText})${unlocked ? ` · ${unlocked} tech${unlocked === 1 ? '' : 's'} unlocked` : ''}`;
+      if (techTreeBtn.title !== rpTip) techTreeBtn.title = rpTip;
     } catch {
       // A HUD must never break the game loop that polls it.
       root.hidden = true;
