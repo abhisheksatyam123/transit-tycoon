@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="96" viewBox="0 0 64 96">
+  <defs>
+    <radialGradient id="vShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1b120a" stop-opacity="0.42"/>
+      <stop offset="65%" stop-color="#1b120a" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#1b120a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="vSkin" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#d29a68"/>
+      <stop offset="100%" stop-color="#a9713f"/>
+    </linearGradient>
+    <linearGradient id="vHide" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#a97c4c"/>
+      <stop offset="100%" stop-color="#73502f"/>
+    </linearGradient>
+    <linearGradient id="vBasket" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c99a5b"/>
+      <stop offset="100%" stop-color="#8f683a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- soft ground shadow at the feet -->
+  <ellipse cx="31" cy="90" rx="14" ry="3.6" fill="url(#vShadow)"/>
+
+  <!-- back arm swinging behind the body -->
+  <path d="M26 33 L19 43 L16.5 52 L20.5 53.5 L24 46 L28.5 38 Z" fill="url(#vSkin)"/>
+  <circle cx="17.8" cy="53.6" r="2.7" fill="#bd8552"/>
+  <path d="M24 33 q-3 1-4.4 4 l2 2 q1.6-2.6 3.4-3.4 Z" fill="#73502f"/>
+
+  <!-- legs in mid-stride, bare feet on the ground -->
+  <path d="M24 56 L30 57 L23 72 L19 86 L14.6 85 L18.6 70 Z" fill="url(#vSkin)"/>
+  <path d="M34 56 L41 57.5 L44 70 L45 86 L40 86.4 L37.6 71 Z" fill="url(#vSkin)"/>
+  <path d="M27 58 L22 71 L18.4 84" fill="none" stroke="#8a5a33" stroke-width="1.1" opacity="0.55"/>
+  <path d="M38 59 L41.4 71 L42.6 84" fill="none" stroke="#8a5a33" stroke-width="1.1" opacity="0.5"/>
+  <path d="M13.5 88.4 L22 88.2 L23 90.6 L13.8 90.8 Z" fill="#bd8552"/>
+  <path d="M39 88.2 L48.5 88 L49.6 90.6 L39.2 90.8 Z" fill="#c98a5e"/>
+  <path d="M13.8 90.4 L23 90.2 M39.2 90.4 L49.6 90.2" stroke="#6e4525" stroke-width="0.9" opacity="0.7"/>
+
+  <!-- neck -->
+  <path d="M28.5 26 L34 26 L34.4 32 L28.8 32 Z" fill="#bd8552"/>
+
+  <!-- hide tunic with fringed skirt -->
+  <path d="M24 32 C26 29.6 37 29.6 39.4 32.6 L42 47 L45.4 56.4 L42.6 59.4 L40 56.8 L37.2 59.8 L34.4 56.8 L31.6 59.8 L28.8 56.8 L26 59.6 L23.2 56.8 L20.4 59.4 L19.4 56.2 L22.6 46.6 Z" fill="url(#vHide)"/>
+  <path d="M39.4 32.6 L42 47 L45.4 56.4 L43 57 L39.6 47.4 L37.2 34 Z" fill="#54340f" opacity="0.28"/>
+  <path d="M24 32 C26 29.6 37 29.6 39.4 32.6 L40.4 37 C35 34.6 28 34.6 23 37 Z" fill="#8a6238" opacity="0.55"/>
+  <!-- diagonal chest strap -->
+  <path d="M25.4 32.4 L38.6 45 L36.4 48.4 L23.6 36 Z" fill="#6e4525" opacity="0.85"/>
+  <path d="M26 34.6 L36.8 45.4" stroke="#d9b57e" stroke-width="0.9" stroke-dasharray="1.6 1.4" opacity="0.7"/>
+  <!-- rope belt with knot and tassels -->
+  <path d="M22.4 46.4 Q32 49.4 42.4 46.2" fill="none" stroke="#54340f" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="32" cy="48.4" r="2" fill="#6e4525"/>
+  <path d="M31 50 L30.2 55 M33.4 50.2 L34 55.4" stroke="#54340f" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- hide texture + stitched hem -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M26 40 q3 1.4 6 0.4 M30 52 q3 1.2 6 0.2 M24 50 q2.6 1 5 0.4" stroke="#5d3c1c" stroke-width="1.1" opacity="0.5"/>
+    <path d="M28 36 q3 1.2 6 0.4 M25 44 q3 1 6 0.2" stroke="#d9b57e" stroke-width="1" opacity="0.55"/>
+    <path d="M22 54.4 Q32 57 43 53.8" stroke="#e0bd85" stroke-width="1" stroke-dasharray="2 1.6" opacity="0.75"/>
+  </g>
+
+  <!-- head: hair bun, ochre headband, face in three-quarter view -->
+  <circle cx="31" cy="19.5" r="8.6" fill="url(#vSkin)"/>
+  <path d="M22.6 18.5 C22.4 10.8 27.6 7.2 32.8 8.8 C38 10.4 40 14.4 39.2 17.4 C34.4 13.4 26.4 13.2 23.4 19.4 Z" fill="#3a2412"/>
+  <circle cx="21.8" cy="12.2" r="4" fill="#3a2412"/>
+  <path d="M19.6 10.6 q2.2-2.2 4.6-1.2" fill="none" stroke="#6e4a28" stroke-width="1.1" opacity="0.8"/>
+  <path d="M24.2 15.2 Q31 11.8 38.4 15" fill="none" stroke="#b5502e" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M24.6 14.4 Q31 11.4 37.8 14.2" fill="none" stroke="#e08a5a" stroke-width="0.9" opacity="0.8"/>
+  <path d="M23.2 13.8 l-2.6 -3.4 M25 12.4 l-1.2 -4" stroke="#3a2412" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="28" cy="20.4" r="2" fill="#bd8552"/>
+  <path d="M33.2 16.6 q2 .8 3.6 0" fill="none" stroke="#3a2412" stroke-width="1.1" stroke-linecap="round"/>
+  <circle cx="35" cy="19.6" r="1.35" fill="#241206"/>
+  <path d="M39.2 19.6 q1.8 1.4 1.4 3 q-0.8 1.2 -2 1" fill="none" stroke="#8a5a33" stroke-width="1.1" stroke-linecap="round"/>
+  <path d="M35.4 25.2 q1.6 0.8 3 .2" fill="none" stroke="#8a5a33" stroke-width="1" stroke-linecap="round"/>
+  <path d="M36.8 23.4 q0.8 0.6 0.4 1.4" fill="none" stroke="#bd8552" stroke-width="0.9" opacity="0.8"/>
+
+  <!-- front arm reaching forward, hand gripping the basket handle -->
+  <path d="M37 33 L44 42 L47.4 51 L43.4 53.4 L39 45 L34.4 38.4 Z" fill="url(#vSkin)"/>
+  <path d="M37.6 34 q2.6 0.8 4 3 l-1.8 1.6 q-1.4-2.2-3-3 Z" fill="#73502f"/>
+  <circle cx="46.6" cy="52.8" r="2.8" fill="#c98a5e"/>
+  <path d="M45 51.4 q1.6 1 3.2 0.4" fill="none" stroke="#8a5a33" stroke-width="0.9"/>
+
+  <!-- woven basket of grain and berries, hanging from the front hand -->
+  <g>
+    <path d="M46.6 52.8 Q50 59 55.6 61.4" fill="none" stroke="#6e4a24" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M46.6 52.8 Q48 57 51 59.4" fill="none" stroke="#8a6238" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M41.4 62 Q50 55.4 58.6 62 Q52 65 41.4 62 Z" fill="#e8c66a"/>
+    <path d="M45 60.4 Q50 56.4 55 60.2" fill="none" stroke="#f7e3a1" stroke-width="1.6" opacity="0.9"/>
+    <g fill="#c2402e"><circle cx="46" cy="59.6" r="1.5"/><circle cx="51" cy="58.2" r="1.5"/><circle cx="55.4" cy="59.8" r="1.4"/></g>
+    <g fill="#d95f43"><circle cx="48.6" cy="60.6" r="1.1"/><circle cx="53.2" cy="60" r="1.1"/></g>
+    <path d="M44 58.4 q-1.6-2.4-3.4-2 M54 58 q1.8-2.2 3.6-1.8" fill="none" stroke="#6f8f3a" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M40 62 L43 78 Q50 82.6 57 78 L60 62 Q50 57.6 40 62 Z" fill="url(#vBasket)"/>
+    <path d="M40 62 Q50 57.6 60 62 Q50 66.4 40 62 Z" fill="#6e4a24"/>
+    <path d="M40 62 Q50 57.6 60 62 Q50 64.6 40 62 Z" fill="#54340f"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M41.6 67.4 Q50 71 58.4 67.4 M42.8 72.6 Q50 76 57.2 72.6 M44.2 77.4 Q50 80 55.8 77.4" stroke="#7c5a30" stroke-width="1.4" opacity="0.75"/>
+      <path d="M45.4 62.4 L47 79.6 M50 61.4 L50 81 M54.6 62.4 L53 79.6" stroke="#7c5a30" stroke-width="1.2" opacity="0.6"/>
+      <path d="M43 65.4 Q50 68.6 57 65.4" stroke="#e0bd85" stroke-width="1.1" opacity="0.6"/>
+    </g>
+    <path d="M40 62 L43 78 Q50 82.6 57 78 L60 62" fill="none" stroke="#54340f" stroke-width="1.4" opacity="0.65"/>
+    <ellipse cx="45" cy="72" rx="3" ry="6" fill="#54340f" opacity="0.1"/>
+  </g>
+
+  <!-- grass tuft + pebble at the feet -->
+  <path d="M10 88.6 q1-3.4 2.6-0.8 q1.4-2.8 2.8 0.2 q1.2-2 2 0.4" fill="none" stroke="#6f8f3a" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+  <ellipse cx="54" cy="89.4" rx="2.2" ry="1.1" fill="#9b8b77"/>
+</svg>

@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="ccShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1b120a" stop-opacity="0.42"/>
+      <stop offset="62%" stop-color="#1b120a" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#1b120a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ccPlaza" x1="0" y1="0" x2="0.7" y2="1">
+      <stop offset="0%" stop-color="#cdb083"/>
+      <stop offset="55%" stop-color="#b28d5a"/>
+      <stop offset="100%" stop-color="#97703f"/>
+    </linearGradient>
+    <linearGradient id="ccWallL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dcb47e"/>
+      <stop offset="100%" stop-color="#b0824f"/>
+    </linearGradient>
+    <linearGradient id="ccWallR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bd8b57"/>
+      <stop offset="100%" stop-color="#8a5f36"/>
+    </linearGradient>
+    <linearGradient id="ccThatchL" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0%" stop-color="#f0d27a"/>
+      <stop offset="50%" stop-color="#d3a748"/>
+      <stop offset="100%" stop-color="#a1762f"/>
+    </linearGradient>
+    <linearGradient id="ccThatchR" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#c99a3f"/>
+      <stop offset="100%" stop-color="#7d551f"/>
+    </linearGradient>
+    <linearGradient id="ccWood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8a5a33"/>
+      <stop offset="100%" stop-color="#5f3c1e"/>
+    </linearGradient>
+    <linearGradient id="ccDoor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3a2311"/>
+      <stop offset="100%" stop-color="#1a0e05"/>
+    </linearGradient>
+    <radialGradient id="ccGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffb703" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffb703" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ccTotem" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9a6b3d"/>
+      <stop offset="55%" stop-color="#7c5228"/>
+      <stop offset="100%" stop-color="#54350f"/>
+    </linearGradient>
+  </defs>
+
+  <!-- soft ground shadow -->
+  <ellipse cx="128" cy="216" rx="106" ry="34" fill="url(#ccShadow)"/>
+
+  <!-- stone-and-earth plaza the longhouse stands on -->
+  <g>
+    <path d="M32 184 L136 236 L136 244 L32 192 Z" fill="#7d5a33"/>
+    <path d="M136 236 L224 192 L224 200 L136 244 Z" fill="#6b4a29"/>
+    <path d="M120 140 L224 192 L136 236 L32 184 Z" fill="url(#ccPlaza)"/>
+    <path d="M121 149 L207 193 L135 227 L49 185 Z" fill="none" stroke="#8a683d" stroke-width="2" opacity="0.55"/>
+    <path d="M128 188 L121 149 M128 188 L207 193 M128 188 L135 227 M128 188 L49 185" stroke="#96703f" stroke-width="1.6" opacity="0.4"/>
+    <g fill="#8a683d" opacity="0.5">
+      <ellipse cx="70" cy="180" rx="4" ry="1.6"/><ellipse cx="96" cy="166" rx="3.4" ry="1.3"/>
+      <ellipse cx="168" cy="168" rx="4.2" ry="1.6"/><ellipse cx="196" cy="186" rx="3.4" ry="1.3"/>
+      <ellipse cx="88" cy="210" rx="3.6" ry="1.4"/><ellipse cx="118" cy="222" rx="3" ry="1.2"/>
+      <ellipse cx="204" cy="202" rx="3" ry="1.2"/><ellipse cx="62" cy="196" rx="2.8" ry="1.1"/>
+    </g>
+    <g fill="#e0bd85" opacity="0.5">
+      <ellipse cx="82" cy="188" rx="3" ry="1.1"/><ellipse cx="150" cy="158" rx="3.2" ry="1.2"/>
+      <ellipse cx="184" cy="176" rx="2.8" ry="1.1"/><ellipse cx="104" cy="218" rx="2.8" ry="1.1"/>
+      <ellipse cx="128" cy="176" rx="3" ry="1.1"/><ellipse cx="214" cy="196" rx="2.6" ry="1"/>
+    </g>
+    <path d="M76 172 q8 6 16 4 M176 162 q7 5 14 3 M92 222 q7 3 13 1" fill="none" stroke="#7d5a33" stroke-width="1.4" opacity="0.45"/>
+  </g>
+
+  <!-- longhouse walls: mud-and-timber, left face lit, right face shaded (raised onto the plaza top) -->
+  <g transform="translate(0,-8)">
+  <path d="M56 192 L136 232 L136 202 L56 162 Z" fill="url(#ccWallL)"/>
+  <path d="M136 232 L200 200 L200 170 L136 202 Z" fill="url(#ccWallR)"/>
+  <path d="M136 202 L200 170 L200 200 L136 232 Z" fill="#54350f" opacity="0.12"/>
+  <!-- wall texture dabs -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M64 182 q9-4 18-1 M96 204 q9-3 17 0 M70 198 q7-2 13 0 M108 216 q8-2 15 1" stroke="#96683d" stroke-width="2.2" opacity="0.5"/>
+    <path d="M66 188 q7-3 14-1 M100 210 q7-2 13 0" stroke="#eccf9c" stroke-width="1.9" opacity="0.5"/>
+    <path d="M148 214 q8-4 15-6 M168 194 q7-3 13-4 M144 208 q7-3 13-5" stroke="#6d482a" stroke-width="2" opacity="0.5"/>
+    <path d="M150 220 q7-3 13-5 M170 200 q6-2 11-3" stroke="#c79a5f" stroke-width="1.8" opacity="0.45"/>
+  </g>
+  <!-- timber framing: corner posts, top beams, mid rails -->
+  <g stroke-linecap="round">
+    <path d="M56 192 L56 162" stroke="#67421f" stroke-width="6"/>
+    <path d="M136 232 L136 202" stroke="#54340f" stroke-width="6"/>
+    <path d="M200 200 L200 170" stroke="#54340f" stroke-width="6"/>
+    <path d="M58 164 L134 204 M138 204 L198 172" stroke="#7c5228" stroke-width="5"/>
+    <path d="M58 164 L134 204 M138 204 L198 172" stroke="#5d3c1c" stroke-width="1.6" opacity="0.7"/>
+    <path d="M57 178 L135 217 M137 217 L199 186" stroke="#8a5f36" stroke-width="2.6" opacity="0.85"/>
+    <path d="M62 190 L94 175 M170 206 L192 195" stroke="#7c5228" stroke-width="3" opacity="0.8"/>
+  </g>
+
+  <!-- door on the shaded (south-east) face, with stone step -->
+  <circle cx="157" cy="212" r="20" fill="url(#ccGlow)"/>
+  <path d="M140 234 L174 218 L180 224 L146 240 Z" fill="#9b8b77"/>
+  <path d="M143 233 L177 217 L180 221 L146 237 Z" fill="#b9a88f" opacity="0.8"/>
+  <path d="M146 227 L168 216 L168 188 Q157 180 146 198 Z" fill="url(#ccDoor)"/>
+  <path d="M153 223.5 L153 194 M160 220 L160 191" stroke="#54350f" stroke-width="1.6" opacity="0.8"/>
+  <path d="M143 196 L171 182" stroke="#6e4525" stroke-width="5" stroke-linecap="round"/>
+  <path d="M144 194.8 L170 181.2" stroke="#a37442" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- windows: warm glow, wooden cross bars -->
+  <g>
+    <path d="M82 205 L96 212 L96 196 L82 189 Z" fill="#3a2311"/>
+    <path d="M82 205 L96 212 L96 196 L82 189 Z" fill="none" stroke="#6e4525" stroke-width="2.2"/>
+    <path d="M89 208.5 L89 192.5 M82 197 L96 204" stroke="#6e4525" stroke-width="1.6"/>
+    <ellipse cx="89" cy="200" rx="4.5" ry="3" fill="#e6a84a" opacity="0.5"/>
+    <path d="M176 198 L186 193 L186 207 L176 212 Z" fill="#3a2311"/>
+    <path d="M176 198 L186 193 L186 207 L176 212 Z" fill="none" stroke="#6e4525" stroke-width="2"/>
+    <path d="M181 195.5 L181 209.5" stroke="#6e4525" stroke-width="1.4"/>
+    <ellipse cx="181" cy="202" rx="3.4" ry="2.4" fill="#e6a84a" opacity="0.45"/>
+  </g>
+
+  <!-- gabled thatch roof: lit front-left slope, shaded back-right slope, gable end -->
+  <path d="M82 119 L119 125 L210 171 L174 165 Z" fill="url(#ccThatchR)"/>
+  <path d="M82 119 L46 161 L137 207 L174 165 Z" fill="url(#ccThatchL)"/>
+  <path d="M137 207 L210 171 L174 165 Z" fill="#a97c3c"/>
+  <path d="M137 207 L210 171 L174 165 Z" fill="#54350f" opacity="0.18"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M96 126 C84 140 72 154 60 168" stroke="#f7e3a1" stroke-width="2.2" opacity="0.75"/>
+    <path d="M114 135 C102 149 90 163 78 177" stroke="#96692a" stroke-width="1.9" opacity="0.6"/>
+    <path d="M133 144 C121 158 108 172 96 187" stroke="#f2d47e" stroke-width="2.1" opacity="0.7"/>
+    <path d="M151 153 C139 167 126 181 114 196" stroke="#96692a" stroke-width="1.9" opacity="0.55"/>
+    <path d="M164 160 C152 174 140 188 128 202" stroke="#f2d47e" stroke-width="2" opacity="0.65"/>
+    <path d="M96 126 C109 128 121 130 133 132" stroke="#e8c66a" stroke-width="1.9" opacity="0.6"/>
+    <path d="M114 135 C126 137 139 139 151 141" stroke="#7d551f" stroke-width="1.8" opacity="0.55"/>
+    <path d="M133 144 C145 146 157 148 169 150" stroke="#96692a" stroke-width="1.8" opacity="0.5"/>
+    <path d="M151 153 C162 155 175 157 187 159" stroke="#e8c66a" stroke-width="1.8" opacity="0.5"/>
+    <path d="M164 160 C176 162 189 164 201 166" stroke="#7d551f" stroke-width="1.7" opacity="0.45"/>
+  </g>
+  <!-- gable round window + carving -->
+  <circle cx="174" cy="184" r="6" fill="#33200f"/>
+  <circle cx="174" cy="184" r="6" fill="none" stroke="#6e4525" stroke-width="2"/>
+  <circle cx="174" cy="184" r="2" fill="#e6a84a" opacity="0.8"/>
+  <path d="M152 196 q8-3 16-5 M160 203 q7-2 13-4" stroke="#7c5228" stroke-width="1.6" fill="none" opacity="0.7"/>
+  <!-- ragged fringe along both eaves -->
+  <path d="M46 161 L52 168 L61 169 L67 176 L76 177 L82 183 L92 184 L98 191 L107 192 L113 199 L122 199 L128 206 L137 207" fill="none" stroke="#7d551f" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+  <path d="M119 125 L125 132 L134 133 L140 139 L149 140 L155 147 L164 148 L171 154 L180 155 L186 162 L195 163 L201 170 L210 171" fill="none" stroke="#6e4a18" stroke-width="1.7" stroke-linecap="round" opacity="0.7"/>
+  <!-- ridge cap -->
+  <path d="M82 119 L174 165" stroke="#8a5f24" stroke-width="6.5" stroke-linecap="round"/>
+  <path d="M83 117.4 L173 163.4" stroke="#e8c66a" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+
+  </g>
+
+  <!-- fire pit at the foot of the plaza, right of the door -->
+  <g>
+    <circle cx="178" cy="200" r="4" fill="#8a8a86" opacity="0.26"/>
+    <circle cx="172" cy="192" r="5.5" fill="#9a9a94" opacity="0.2"/>
+    <circle cx="175" cy="184" r="7" fill="#b0aca2" opacity="0.14"/>
+    <ellipse cx="182" cy="233" rx="17" ry="7" fill="#1b120a" opacity="0.35"/>
+    <ellipse cx="182" cy="231" rx="15" ry="6" fill="#4a3520"/>
+    <g fill="#9b8b77">
+      <ellipse cx="168" cy="229" rx="3.4" ry="2.4"/><ellipse cx="174" cy="226" rx="3" ry="2.2"/>
+      <ellipse cx="182" cy="225.4" rx="3.2" ry="2.2"/><ellipse cx="190" cy="226" rx="3" ry="2.2"/>
+      <ellipse cx="196" cy="229" rx="3.4" ry="2.4"/>
+    </g>
+    <path d="M174 231 L190 225 M176 225 L192 230" stroke="#6e4525" stroke-width="3" stroke-linecap="round"/>
+    <path d="M182 226 C178 218 179 212 183 207 C187 212 188 219 184 226 Z" fill="#e8590c"/>
+    <path d="M182 225 C180 220 181 215 183 212 C185 215 186 220 184 225 Z" fill="#fab005"/>
+    <path d="M182 224 C181.4 221 182 218.6 183 217 C184 219 184.4 221.6 183.6 224 Z" fill="#fff3bf"/>
+  </g>
+
+  <!-- clay pots beside the fire -->
+  <g>
+    <path d="M196 224 q-3 8 2 12 q5 4 11 0 q5-4 2-12 q-7-3-15 0 Z" fill="#9a5b3a"/>
+    <path d="M196 224 q7-4 15 0 q-1 3-7 3 q-7 0-8-3 Z" fill="#6e3d24"/>
+    <path d="M214 242 q-2 6 1.4 9 q4 3 8.6 0 q3.4-3 1.4-9 q-5.4-2.4-11.4 0 Z" fill="#7c4a2d"/>
+    <path d="M214 242 q5.4-3 11.4 0 q-1 2.4-5.6 2.4 q-5 0-5.8-2.4 Z" fill="#54340f"/>
+  </g>
+
+  <!-- spear rack at the front-right corner -->
+  <g stroke-linecap="round">
+    <path d="M192 216 L192 196 M206 209 L206 189" stroke="#67421f" stroke-width="3.4"/>
+    <path d="M190 197 L208 188" stroke="#7c5228" stroke-width="3"/>
+    <path d="M196 214 L188 184 M201 211 L196 182 M206 208 L203 180" stroke="#8a5f36" stroke-width="2.2"/>
+    <path d="M188 184 l-3 -8 l6 6 Z M196 182 l-2 -8 l5 7 Z M203 180 l-1 -8 l5 7 Z" fill="#b9a88f" stroke="none"/>
+  </g>
+
+  <!-- firewood stack against the front corner -->
+  <g transform="translate(0,-8)">
+    <path d="M98 226 L126 240 L124 246 L96 232 Z" fill="#7c5228"/>
+    <path d="M102 220 L128 233 L126 238 L100 226 Z" fill="#8f6234"/>
+    <ellipse cx="100" cy="229" rx="3.2" ry="3.2" fill="#d9b57e"/>
+    <ellipse cx="100" cy="229" rx="1.6" ry="1.6" fill="#a37c46"/>
+    <ellipse cx="104" cy="223" rx="3" ry="3" fill="#e2c28c"/>
+    <ellipse cx="104" cy="223" rx="1.5" ry="1.5" fill="#a37c46"/>
+  </g>
+
+  <!-- carved totem pole at the front-left of the plaza -->
+  <g transform="translate(-8,4)">
+    <ellipse cx="48" cy="216" rx="13" ry="4" fill="#1b120a" opacity="0.35"/>
+    <path d="M41 214 L44 152 L54 151 L56 214 Z" fill="url(#ccTotem)"/>
+    <path d="M48 151.6 L54 151 L56 214 L48 214 Z" fill="#54350f" opacity="0.35"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M42.2 196 L55.4 195.4" stroke="#c8552e" stroke-width="3.4"/>
+      <path d="M43 178 L55 177.4" stroke="#2e7d6b" stroke-width="3.2"/>
+      <path d="M43.8 163 L54.6 162.4" stroke="#d9a441" stroke-width="3"/>
+    </g>
+    <circle cx="49" cy="187" r="2.2" fill="#e8c66a"/>
+    <circle cx="49" cy="169.6" r="2.2" fill="#e8c66a"/>
+    <!-- folded wings hugging the pole -->
+    <path d="M45 144 C37 152 36 166 41 180 C47 170 48 156 45 144 Z" fill="#6e4525"/>
+    <path d="M53 144 C61 152 62 166 57 180 C51 170 50 156 53 144 Z" fill="#54340f"/>
+    <path d="M42.6 156 q2 6 1 12 M55.4 156 q-2 6 -1 12" fill="none" stroke="#9a6b3d" stroke-width="1.6" opacity="0.8"/>
+    <!-- eagle head, front-facing, with crest feathers -->
+    <path d="M40 133 l-3 -8 M45 130.6 l-1 -9 M50 130.4 l1 -9 M55 131.4 l3 -8" stroke="#54350f" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="49" cy="141" r="9.5" fill="#8a5f36"/>
+    <circle cx="49" cy="141" r="9.5" fill="none" stroke="#54340f" stroke-width="1.6" opacity="0.6"/>
+    <circle cx="45.4" cy="139.4" r="1.7" fill="#241206"/>
+    <circle cx="52.6" cy="139.4" r="1.7" fill="#241206"/>
+    <path d="M42.6 136.4 q2.8-1.6 5.4-0.4 M50 136 q2.6-1.2 5.4 0.4" fill="none" stroke="#54340f" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M45 144.4 L53 144.4 L49 153.4 Z" fill="#d9a441"/>
+    <path d="M45.8 144.6 L49 151 L52.2 144.6" fill="none" stroke="#8a5f24" stroke-width="1.2"/>
+    <ellipse cx="49" cy="161" rx="6" ry="7.4" fill="#9a6b3d"/>
+    <circle cx="49" cy="159.6" r="3" fill="#c8552e"/>
+    <path d="M44 214 L44 204 M49 215 L49 205 M54 214 L54 204" stroke="#54350f" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="36" cy="216" rx="3.6" ry="2" fill="#9b8b77"/><ellipse cx="62" cy="217" rx="3.2" ry="1.8" fill="#8f7f6c"/>
+  </g>
+
+  <!-- grass tufts & stones around the plaza -->
+  <path d="M26 206 q2-6 4.5-1.5 q2.6-5 5 0.5 q2.2-3.6 3.4 1" fill="none" stroke="#6f8f3a" stroke-width="1.9" stroke-linecap="round" opacity="0.9"/>
+  <path d="M224 222 q1.8-5.4 4.2-1.2 q2.4-4.4 4.6 0.6 q2-3.2 3.2 0.8" fill="none" stroke="#7c9a41" stroke-width="1.9" stroke-linecap="round" opacity="0.9"/>
+  <path d="M116 250 q1.8-4.6 4-1 q2.2-3.8 4.2 0.6 q1.8-2.8 3 0.8" fill="none" stroke="#6f8f3a" stroke-width="1.7" stroke-linecap="round" opacity="0.85"/>
+  <ellipse cx="238" cy="212" rx="4" ry="2" fill="#9b8b77"/><ellipse cx="237" cy="211" rx="2.6" ry="1.3" fill="#c0b09a"/>
+</svg>
