@@ -10,7 +10,6 @@ import { el, setText, clear } from '../dom.js';
 import { longestPlatform, maxTrainLengthTiles } from '../../simulation/platformLength.js';
 import { getSetting } from '../../simulation/settings.js';
 import { isTransportUnlocked, isVehicleUnlocked, isTechDrivenAges, getTransportTechRequirement, isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
-import { isNationMode } from '../../simulation/nationProgress.js';
 import { money, num, kmhText } from '../format.js';
 import { cargoName } from '../cargo.js';
 import { chooseBuyDefaults } from '../buyDefaults.js';
@@ -32,7 +31,7 @@ import { airportTypeId, vehicleFitsAirport } from '../../simulation/airportTypes
 function techLockInfo(state, model, companyId = null) {
   if (!model) return null;
   if (!isProgressionGated(state)) return null;
-  const techAges = isTechDrivenAges(state) || isNationMode(state);
+  const techAges = isTechDrivenAges(state);
   const unlocked = techAges
     ? isVehicleUnlocked(state, model, getSetting(state, 'neverExpireVehicles'), companyId)
     : isTransportUnlocked(state, model, companyId);
@@ -157,7 +156,7 @@ function stats(m, state = null) {
   if (te != null) parts.push(`${te} kN`);
   parts.push(`run ${money(m.running)}/yr`);
   if (m.reliability) parts.push(`rel ${Math.round(m.reliability * 100)}%`);
-  if (state && (isTechDrivenAges(state) || isNationMode(state))) {
+  if (state && isTechDrivenAges(state)) {
     const req = getProgressionRequirement(state, m);
     parts.push(req ? `Tech: ${req.name || req.id}` : 'Age I (Starter)');
   } else {

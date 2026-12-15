@@ -12,7 +12,6 @@ import { money } from '../format.js';
 import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, WORKFORCE_ROAD_TIERS, isSingleCarriagewayMode } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isRoadTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
-import { isNationMode } from '../../simulation/nationProgress.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { featureItemShown } from '../featureUi.js';

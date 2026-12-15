@@ -326,9 +326,8 @@ export function openTown(app, id) {
         );
         const autoEvoBlocked = isManualTownEvolutionBlocked(app.game.state);
         const noGrowth = getSetting(app.game.state, 'republicMode') === true || getSetting(app.game.state, 'townGrowthRate') === 'none';
-        const nationMode = Boolean(app.game.state?.settings?.nationMode || app.game.state?.nation?.enabled);
-        const unlockEraLabel = nationMode ? 'Era VI: Information Age' : 'Age V: Information Age';
-        const manualRangeLabel = nationMode ? 'Eras I–V' : 'Ages I–IV';
+        const unlockEraLabel = 'Age V: Information Age';
+        const manualRangeLabel = 'Ages I–IV';
         const growthCell = set.cells && set.cells['Growth'];
         if (noGrowth) {
           // Republic mode / townGrowthRate 'none': towns never grow on their own; the player builds all housing

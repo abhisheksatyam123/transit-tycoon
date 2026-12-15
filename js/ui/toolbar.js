@@ -130,8 +130,6 @@ const WINDOW_BUTTONS = [
   ['roadBuilder', 'Road Builder', 'road', ''],
   ['railBuilder', 'Rail Builder', 'rail', ''],
   ['routeWizard', 'New Route', 'vehicles', ''],
-  ['nationHub', 'Nation', 'goals', ''],
-  ['nationBuildPalette', 'Blueprints', 'building', ''],
   ['lightingStudio', 'Atmosphere', 'view', ''],
   ['buildingCatalog', 'Buildings', 'towns', ''],
   ['metro', 'Metro', 'metro', 'U'],
@@ -175,7 +173,7 @@ export function terminalToolShown(state, id) {
   return toolShownForSettings(state, id);
 }
 /** Windows shown as top-level buttons; the rest live in flyout groups. */
-export const TOP_WINDOWS = ['nationHub', 'nationBuildPalette', 'lightingStudio', 'buildingCatalog', 'vehicles', 'finances', 'trade', 'budget', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
+export const TOP_WINDOWS = ['lightingStudio', 'buildingCatalog', 'vehicles', 'finances', 'trade', 'budget', 'issues', 'settings', 'save', 'load', 'help', 'newGame'];
 
 /**
  * Sections of the mode groups: [heading, member ids]. The flyout shows one column per section;

@@ -1,5 +1,5 @@
 /**
- * Getting started: the small first-run hint window (mode-aware for Classic, Republic, and Nation).
+ * Getting started: the small first-run hint window (mode-aware for Classic and Republic).
  *
  * This is deliberately a short reference, not a tutorial: the Quick Start card
  * (js/ui/quickStartGuide.js) already tracks the step-by-step first route. Each row
@@ -20,40 +20,11 @@ const kl = (hk, id) => keyLabel(hk[id]) || '—';
 /**
  * Short first-run rows. `action` is optional: when it exists the row gets a "Show me" button.
  * Keys are resolved at call time so they follow the player's bindings.
- * Branches on `republicMode` and `nationMode` when `state` is supplied; defaults to Classic steps.
+ * Branches on `republicMode` when `state` is supplied; defaults to Classic steps.
  * @param {any} hk effectiveKeys(currentOverrides())
  * @param {object|null} [state]
  */
 export function gettingStartedSteps(hk, state = null) {
-  if (state && state.nation && state.nation.enabled) {
-    return [
-      {
-        id: 'nation_hub',
-        title: 'Open the Nation Hub',
-        hint: 'Track raw timber, stone, and clay stockpiles, citizen needs, and your current Era progress.',
-        action: (app) => app.open('nationHub'),
-      },
-      {
-        id: 'nation_extractors',
-        title: 'Build Starter Extractors & Shelter',
-        hint: 'Open the Nation Build Palette to place a Lumber Camp, Quarry, and starter housing near your frontier hub.',
-        action: (app) => app.open('nationBuildPalette'),
-      },
-      {
-        id: 'nation_elder',
-        title: 'Raise an Elder Circle & Begin Research',
-        hint: 'Researching early technologies unlocks agriculture, metallurgy, roads, and higher eras.',
-        action: (app) => app.open('nationHub'),
-      },
-      {
-        id: 'nation_roads',
-        title: `Connect stockpiles (${kl(hk, 'tool:road')})`,
-        hint: 'Lay starter tracks and roads so logistics haulers deliver materials to active construction sites.',
-        action: (app) => app.setTool('road'),
-      },
-    ];
-  }
-
   if (state && getSetting(state, 'republicMode') === true) {
     return [
       {
@@ -160,16 +131,13 @@ export function isCompactScreen(mq = globalThis.window?.matchMedia) {
  */
 export function openGettingStarted(app) {
   const state = app?.game?.state || null;
-  const isNation = Boolean(state && state.nation && state.nation.enabled);
   const isRepublic = Boolean(state && getSetting(state, 'republicMode') === true);
-  const leadText = isNation
-    ? 'Chief Founder briefing: carve a civilization out of raw wilderness from the Stone Age to the Modern Era.'
-    : isRepublic
-      ? 'Chief Planner briefing: secure border customs, utilities, and heating before winter arrives.'
-      : 'A short tour. The Quick Start card (bottom right) tracks your first route automatically.';
+  const leadText = isRepublic
+    ? 'Chief Planner briefing: secure border customs, utilities, and heating before winter arrives.'
+    : 'A short tour. The Quick Start card (bottom right) tracks your first route automatically.';
 
   const win = app.wm.open('gettingStarted', {
-    title: isNation ? 'Frontier Briefing' : isRepublic ? 'Chief Planner Briefing' : 'Getting started',
+    title: isRepublic ? 'Chief Planner Briefing' : 'Getting started',
     width: 360,
     className: 'getting-started',
     build(body) {
@@ -193,12 +161,10 @@ export function openGettingStarted(app) {
           el('p.gs-step-hint', { text: step.hint }),
         ));
       }
-      const diagramKind = isNation ? 'nation_day1' : isRepublic ? 'republic_day1' : 'first_route';
-      const diagramTitle = isNation
-        ? 'Nation Frontier Flow'
-        : isRepublic
-          ? 'Republic Day-1 Flow'
-          : 'First Route Schematic';
+      const diagramKind = isRepublic ? 'republic_day1' : 'first_route';
+      const diagramTitle = isRepublic
+        ? 'Republic Day-1 Flow'
+        : 'First Route Schematic';
       const diagramCard = el('div.ui-diagram-card', null,
         el('div.ui-diagram-card-title', { text: diagramTitle }),
         svgBox('ui-diagram-box', helpDiagramSvg(diagramKind)),

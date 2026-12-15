@@ -11,7 +11,6 @@ import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/r
 import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/roadTypes.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
 import { isProgressionGated } from '../../simulation/techTree.js';
-import { isNationMode } from '../../simulation/nationProgress.js';
 
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */
 const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });

@@ -11,7 +11,6 @@ import { createTools } from './tools/index.js';
 import { openWindow } from './windows/index.js';
 import { signedMoney } from './format.js';
 import { play } from '../audio/sfx.js';
-import * as nationConstruction from '../simulation/nationConstruction.js';
 import { runWithLoading, buildingLabel } from './loading.js';
 import { showPendingEnginePreview } from './enginePreviewDialog.js';
 import { touchIssues } from './diagCache.js';
@@ -27,7 +26,6 @@ import { openConfirm } from './modal.js';
 import { ISSUE_INVALIDATING_COMMANDS } from '../simulation/commandBus.js';
 import { subscribeAppEvents, unsubscribeAppEvents } from './appEvents.js';
 import { syncBuilderDock } from './builderDock.js';
-import { findNationStructureAt, checkNationAudioEvents } from './nationEventBridge.js';
 
 /** Speed while Tab is held (OpenTTD fast forward = the fastest speed). */
 const FAST_FORWARD_SPEED = 4;
@@ -99,7 +97,6 @@ export class App {
     /** @type {Set<(speed:number, opts:any)=>void>} */
     this._speedChangedListeners = new Set();
     this._destroyed = false;
-    this._lastPlayedNationEventTick = -1;
     this._newsLimiter = createNewsRateLimiter();
     this._lastIncomeSoundAt = -Infinity;
     this.mp = null;
@@ -165,7 +162,6 @@ export class App {
   setGame(game) {
     const prevGame = this.game;
     this.setTool(null);
-    this.selectedNationBuildingId = null;
     this.wm.closeAll({ includeSticky: true }); // pinned windows too: they would show the previous game's data
     this.unsubscribe();
     this.game = game;
@@ -176,7 +172,6 @@ export class App {
     this.renderer.overlay.selectedVehicleId = null;
     this.followId = null;
     this.selectedStationId = null;
-    this._lastPlayedNationEventTick = -1;
     this._newsLimiter.reset();
     this._lastIncomeSoundAt = -Infinity;
     this.minimap.lastBase = -Infinity;
@@ -274,14 +269,12 @@ export class App {
     }
   }
 
-  /** Centre the camera on the largest town, nation startTile, else the map centre. */
+  /** Centre the camera on the largest town, else the map centre. */
   centerOnInterest() {
     const s = this.game.state;
     const towns = Array.isArray(s.towns) ? s.towns.slice().sort((a, b) => b.population - a.population) : [];
     if (towns.length) this.centerOn(towns[0].x, towns[0].y);
-    else if (s.nation?.startTile && Number.isFinite(s.nation.startTile.x) && Number.isFinite(s.nation.startTile.y)) {
-      this.centerOn(s.nation.startTile.x, s.nation.startTile.y);
-    } else this.centerOn(s.map.width / 2, s.map.height / 2);
+    else this.centerOn(s.map.width / 2, s.map.height / 2);
   }
 
   /**
@@ -292,26 +285,6 @@ export class App {
   centerOn(x, y) {
     const t = this.game.inBounds(Math.round(x), Math.round(y)) ? this.game.tile(Math.round(x), Math.round(y)) : null;
     this.renderer.camera.centerOn(x, y, t ? t.height : 0);
-  }
-
-  /**
-   * Arm a Nation building blueprint for on-map placement.
-   * @param {string|null} buildingId
-   */
-  onSelectNationBuilding(buildingId) {
-    this.selectedNationBuildingId = buildingId || null;
-    const hover = this.renderer?.overlay?.hover || null;
-    if (buildingId) {
-      if (this.tool?.id === 'nationBuilding') {
-        this.tool.selectBuilding?.(buildingId);
-        if (hover) this.tool.move?.(hover);
-        this.ui?.updateHint?.();
-      } else {
-        this.setTool('nationBuilding');
-      }
-    } else if (this.tool?.id === 'nationBuilding') {
-      this.setTool(null);
-    }
   }
 
   /**
@@ -471,74 +444,6 @@ export class App {
   }
 
   /**
-   * Hit-test Nation buildings and construction sites covering tile `(x, y)`.
-   * @param {number} x
-   * @param {number} y
-   * @returns {{kind:'building'|'site', item:any, def:any}|null}
-   */
-  findNationStructureAt(x, y) {
-    return findNationStructureAt(this.game?.state, x, y);
-  }
-
-  /**
-   * Demolish a Nation building or construction site by id, show toast, and refresh UI/map.
-   * Delegates to `nationConstruction.demolishNationStructure(state, id)` when exported.
-   * @param {number|string} id
-   */
-  demolishNationStructure(id) {
-    const state = this.game?.state;
-    if (!state || id == null) {
-      return { ok: false, reason: 'invalid_state', error: 'Missing game state or structure id' };
-    }
-    const preBuilding = Array.isArray(state.nationBuildings)
-      ? state.nationBuildings.find((b) => b && b.id === id)
-      : null;
-    const preSite = !preBuilding && Array.isArray(state.nationConstructionSites)
-      ? state.nationConstructionSites.find((s) => s && s.id === id)
-      : null;
-    const preItem = preBuilding || preSite || null;
-
-    let res;
-    if (typeof nationConstruction.demolishNationStructure === 'function') {
-      res = nationConstruction.demolishNationStructure(state, id);
-    } else {
-      let removed = null;
-      let kind = null;
-      const bList = Array.isArray(state.nationBuildings) ? state.nationBuildings : [];
-      const bi = bList.findIndex((b) => b && b.id === id);
-      if (bi >= 0) {
-        removed = bList.splice(bi, 1)[0];
-        kind = 'nation';
-      } else {
-        const sList = Array.isArray(state.nationConstructionSites) ? state.nationConstructionSites : [];
-        const si = sList.findIndex((s) => s && s.id === id);
-        if (si >= 0) {
-          removed = sList.splice(si, 1)[0];
-          kind = 'nation_site';
-        }
-      }
-      res = removed
-        ? { ok: true, kind, removed }
-        : { ok: false, reason: 'not_found', error: 'Nation structure not found' };
-    }
-
-    if (res && res.ok) {
-      const removed = res.removed || res.building || res.site || preItem || null;
-      const bid = res.buildingId || removed?.buildingId;
-      const name = (bid && nationConstruction.NATION_BUILDING_BY_ID?.[bid]?.name) || bid || 'Nation structure';
-      const isSite = res.kind === 'nation_site' || (!res.kind && Boolean(preSite || res.site));
-      const defaultMsg = isSite ? `Cancelled ${name} site` : `Demolished ${name}`;
-      this.toast(res.message || defaultMsg, 'info');
-      if (this.minimap) this.minimap.lastBase = -Infinity;
-      this.renderer?.invalidateGround?.();
-      this.refreshWindows();
-    } else {
-      this.toast((res && (res.message || res.error)) || 'Could not demolish structure', 'error');
-    }
-    return res;
-  }
-
-  /**
    * Open a named window (see windows/index.js).
    * Returns the FloatingWindow synchronously when cached, a Promise while lazy-loading,
    * or null if unknown.
@@ -551,7 +456,7 @@ export class App {
   }
 
   /**
-   * Inspect a tile: depots/stations open directly; Nation buildings/sites and other tiles open tileInfo.
+   * Inspect a tile: depots/stations open directly; other tiles open tileInfo.
    * @param {number} x
    * @param {number} y
    * @param {boolean} [forceInfo] always open the info window (Query tool)
@@ -566,10 +471,6 @@ export class App {
       if (b.type === 'station' && b.kind === 'waypoint') return this.open('waypoint', b.stationId);
       if (b.type === 'station') return this.open('station', b.stationId);
       if (b.type === 'industry') return this.open('industry', b.industryId);
-    }
-    const nationHit = this.findNationStructureAt(x, y);
-    if (nationHit) {
-      return this.open('tileInfo', { x, y, nationStructure: nationHit });
     }
     return this.open('tileInfo', { x, y });
   }
@@ -607,18 +508,9 @@ export class App {
     this.renderer.overlay.selectedVehicleId = id;
   }
 
-  /** Refresh all open windows and trigger Nation Mode audio/toast events if new. */
+  /** Refresh all open windows. */
   refreshWindows() {
     this.wm?.updateAll?.();
-    this.checkNationAudioEvents();
-  }
-
-  /**
-   * Play Nation Mode era fanfare, research chime, construction foley, and toasts for
-   * `_lastNationResearchEvent` and any queued entries in `state._nationEvents`.
-   */
-  checkNationAudioEvents() {
-    checkNationAudioEvents(this);
   }
 
   /** Per-frame camera follow update. */

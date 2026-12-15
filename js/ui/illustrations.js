@@ -469,12 +469,6 @@ export function quickStartStepSvg(stepId) {
     case 'rep_deposits_trade':
       inner = '<polygon points="6,18 9,10 14,8 18,12 17,18" fill="#5a86a8" stroke="#93c5fd" stroke-width="0.8"/><circle cx="11" cy="14" r="1.4" fill="#e0a12b"/><path d="M19 13h5M22 10.5l2.5 2.5-2.5 2.5" stroke="#f3ede0" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="29" cy="13" r="4.5" fill="#e0a12b"/><text x="29" y="15.5" text-anchor="middle" font-size="6.5" font-weight="700" fill="#181613">$</text>';
       break;
-    case 'nat_deposits':
-      inner = '<circle cx="17" cy="12" r="7.5" fill="none" stroke="#5a86a8" stroke-width="1.3" stroke-dasharray="2.5 1.5"/><polygon points="17,7.5 21.5,12 17,16.5 12.5,12" fill="#e0a12b" stroke="#f3ede0" stroke-width="0.8"/><path d="M22.5 17.5l4 3" stroke="#cbbda6" stroke-width="1.8" stroke-linecap="round"/>';
-      break;
-    case 'nat_research':
-      inner = '<circle cx="18" cy="14" r="6.5" fill="none" stroke="#a69882" stroke-width="1.4" stroke-dasharray="3 2"/><circle cx="18" cy="14" r="2.6" fill="#e0a12b"/><path d="M18 5v3M12 7.5l2 2M24 7.5l-2 2" stroke="#f2c66d" stroke-width="1.3" stroke-linecap="round"/>';
-      break;
     default:
       inner = '<rect x="5" y="5" width="26" height="14" rx="3" fill="#26211c" stroke="#e0a12b" stroke-width="1.2"/><text x="18" y="15" text-anchor="middle" font-size="7.5" font-weight="700" fill="#f3ede0">⌘K</text>';
       break;
@@ -485,7 +479,7 @@ export function quickStartStepSvg(stepId) {
 /**
  * Clean, annotated horizontal SVG schematic (340x86) for Help & Getting Started windows.
  * Styled in the warm "Railhead Dispatch" palette, crisp at any DPR.
- * Supported kinds: `'first_route'`, `'city_loop'`, `'republic_day1'`, `'nation_day1'`.
+ * Supported kinds: `'first_route'`, `'city_loop'`, `'republic_day1'`.
  * @param {string} kind
  * @returns {string} inline SVG markup
  */
@@ -593,51 +587,6 @@ export function helpDiagramSvg(kind) {
         <text x="285" y="64" text-anchor="middle" font-size="6.2" fill="#8fd1a8" ${font}>Ready before frost</text>
 
         <text x="170" y="80" text-anchor="middle" font-size="6.4" fill="#a69882" ${font}>Republic Day-1 Survival Sequence · Watch Utility Lenses (Alt+1..6)</text>`;
-      break;
-
-    case 'nation_day1':
-      inner = `
-        <!-- Stage 1: Geological Deposits -->
-        <rect x="8" y="14" width="76" height="52" rx="5" fill="#26211c" stroke="#5a86a8" stroke-width="1"/>
-        <circle cx="46" cy="31" r="10" fill="#5a86a8" fill-opacity="0.18" stroke="#60a5fa" stroke-width="1.2" stroke-dasharray="3 2"/>
-        <polygon points="46,24 52,31 46,38 40,31" fill="#e0a12b" stroke="#f3ede0" stroke-width="0.8"/>
-        <text x="46" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Deposits</text>
-        <text x="46" y="62" text-anchor="middle" font-size="6.1" fill="#93c5fd" ${font}>Alt+5 Lens</text>
-
-        <!-- Arrow 1 -->
-        <path d="M86 40h11M94 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-
-        <!-- Stage 2: Extractors + Shelter -->
-        <rect x="99" y="14" width="84" height="52" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
-        <polygon points="113,38 122,23 131,38" fill="#8c4a1c" stroke="#cbbda6" stroke-width="0.9"/>
-        <rect x="142" y="27" width="18" height="11" rx="1.5" fill="#a67c52" stroke="#f3ede0" stroke-width="0.8"/>
-        <path d="M140 27l11-6 11 6Z" fill="#6e3b26"/>
-        <rect x="149" y="32" width="4" height="6" fill="#181613"/>
-        <text x="141" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Extractors + Shelter</text>
-        <text x="141" y="62" text-anchor="middle" font-size="6.1" fill="#cbbda6" ${font}>Timber · Stone · Huts</text>
-
-        <!-- Arrow 2 -->
-        <path d="M185 40h11M193 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-
-        <!-- Stage 3: Elder Circle -->
-        <rect x="198" y="14" width="66" height="52" rx="5" fill="#26211c" stroke="#e0a12b" stroke-width="1"/>
-        <circle cx="231" cy="31" r="9" fill="none" stroke="#a69882" stroke-width="1.5" stroke-dasharray="3.5 2"/>
-        <circle cx="231" cy="31" r="3.5" fill="#e0a12b"/>
-        <path d="M231 19v3M223 22l2 2M239 22l-2 2" stroke="#f2c66d" stroke-width="1.2" stroke-linecap="round"/>
-        <text x="231" y="53" text-anchor="middle" font-size="7.2" font-weight="700" fill="#f3ede0" ${font}>Elder Circle</text>
-        <text x="231" y="62" text-anchor="middle" font-size="6.1" fill="#f2c66d" ${font}>Research Pts</text>
-
-        <!-- Arrow 3 -->
-        <path d="M266 40h11M274 36.5l3.5 3.5-3.5 3.5" fill="none" stroke="#e0a12b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-
-        <!-- Stage 4: Era Up -->
-        <rect x="279" y="14" width="53" height="52" rx="5" fill="#26211c" stroke="#2e9b63" stroke-width="1"/>
-        <path d="M294 37l11-12 11 12" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M298 39l7-8 7 8" fill="none" stroke="#e0a12b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-        <text x="305" y="53" text-anchor="middle" font-size="7.4" font-weight="700" fill="#f3ede0" ${font}>Era Up</text>
-        <text x="305" y="62" text-anchor="middle" font-size="6.1" fill="#8fd1a8" ${font}>New Tech</text>
-
-        <text x="170" y="79" text-anchor="middle" font-size="6.4" fill="#a69882" ${font}>Stone Age → Bronze Age → Modern Era via Nation Command Hub</text>`;
       break;
 
     case 'first_route':

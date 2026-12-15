@@ -4,16 +4,12 @@
  * - Classic Mode: classic Story Book chapters (read state in localStorage 'tt-story-v1') + live Town Milestones.
  * - Republic / Tech-Driven Mode: unlocked Era I–VI broadsheet chapters, Five-Year Plan Directives ledger,
  *   and top named town milestones directly from `state`.
- * - Nation Mode: Nation Era chapters & unlocked Chronicle milestones + settlements.
  */
 import { el, setText, clear } from '../dom.js';
 import { TECH_AGES } from '../../config/techTree.js';
-import { NATION_ERAS } from '../../config/nationEras.js';
 import { REPUBLIC_FIVE_YEAR_GOALS } from '../../simulation/randomGoals.js';
 import { getSetting } from '../../simulation/settings.js';
 import { getCurrentTechAge } from '../../simulation/techTree.js';
-import { getCurrentNationEra } from '../../simulation/nationProgress.js';
-import { NATION_MILESTONES } from '../../simulation/nationChronicle.js';
 
 const LS_KEY = 'tt-story-v1';
 
@@ -185,99 +181,16 @@ function buildChronicleView(body, app) {
   return render;
 }
 
-/** Build the Nation Mode live Chronicle view (Nation Eras + unlocked Chronicle milestones). */
-function buildNationChronicleView(body, app) {
-  const list = el('div.story-list');
-  const masthead = el('div.small.muted', { style: 'text-transform:uppercase;letter-spacing:0.08em;font-size:10px;margin-bottom:4px;' });
-  const head = el('h3.story-title');
-  const text = el('p.story-text');
-  const facilityNote = el('p.small.muted');
-  const milestonesBox = el('div.story-milestones');
-  const townsBox = el('div.story-towns-box');
-  body.append(el('div.story-wrap', null, list, el('div.story-page', null, masthead, head, text, facilityNote, milestonesBox, townsBox)));
-
-  let selectedEraId = NATION_ERAS[0].id;
-  let sig = '';
-
-  const render = () => {
-    const st = app?.game?.state;
-    const curEra = getCurrentNationEra(st) || NATION_ERAS[0];
-    const entries = Array.isArray(st?.nationChronicle) ? st.nationChronicle : [];
-    const unlockedIds = new Set(entries.map((e) => e && e.id).filter(Boolean));
-    if (Array.isArray(st?.nationMilestonesUnlocked)) {
-      for (const m of st.nationMilestonesUnlocked) {
-        if (typeof m === 'string') unlockedIds.add(m);
-        else if (m && m.id) unlockedIds.add(m.id);
-      }
-    }
-    const townKey = (st?.towns || []).slice(0, 5).map((t) => `${t.name}:${t.population}`).join(',');
-    const k = `${curEra.id}|${selectedEraId}|${entries.length}|${unlockedIds.size}|${townKey}`;
-    if (k === sig) return;
-    sig = k;
-
-    clear(list);
-    for (const era of NATION_ERAS) {
-      const unlocked = era.index <= curEra.index;
-      list.appendChild(el('button.btn.story-item' + (era.id === selectedEraId ? '.active' : '') + (unlocked ? '' : '.locked'), {
-        type: 'button',
-        disabled: unlocked ? null : true,
-        text: unlocked ? `Era ${era.index + 1}: ${era.shortName}` : `🔒 Era ${era.index + 1}: ${era.shortName}`,
-        onclick: () => { selectedEraId = era.id; sig = ''; render(); },
-      }));
-    }
-
-    const era = NATION_ERAS.find((e) => e.id === selectedEraId) || curEra;
-    const isUnlocked = era.index <= curEra.index;
-    setText(masthead, isUnlocked ? `NATION ERA ${era.index + 1} · ${era.name.toUpperCase()}` : `LOCKED · NATION ERA ${era.index + 1}`);
-    setText(head, era.name);
-    setText(text, isUnlocked ? era.desc : 'Advance your national research in the Nation Hub to unlock this Era chronicle.');
-    setText(facilityNote, isUnlocked && era.facility ? `Key Research Facility: ${era.facility.replace(/_/g, ' ')}` : '');
-
-    clear(milestonesBox);
-    milestonesBox.appendChild(el('h4', {
-      text: `Chronicle Milestones (${unlockedIds.size} / ${NATION_MILESTONES.length})`,
-      style: 'margin:12px 0 6px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted,#b9af9b);',
-    }));
-    const unlockedMilestones = NATION_MILESTONES.filter((m) => unlockedIds.has(m.id));
-    if (unlockedMilestones.length === 0) {
-      milestonesBox.appendChild(el('p.small.muted', {
-        text: 'Construct your first extractor, shelter citizens, or advance your era to log entries in the national chronicle.',
-      }));
-    } else {
-      for (const m of unlockedMilestones.slice(-6)) {
-        milestonesBox.appendChild(el('div.small', {
-          text: `✔ ${m.title}${m.rpBonus ? ` (+${m.rpBonus} RP)` : ''}`,
-          title: m.summary || '',
-          style: 'margin-bottom:3px;color:var(--good,#4ade80);',
-        }));
-      }
-      const nextMilestone = NATION_MILESTONES.find((m) => !unlockedIds.has(m.id));
-      if (nextMilestone) {
-        milestonesBox.appendChild(el('div.small.muted', {
-          text: `Next milestone: ${nextMilestone.title}`,
-          style: 'margin-top:4px;',
-        }));
-      }
-    }
-
-    renderTownMilestones(townsBox, app);
-  };
-  render();
-  return render;
-}
-
 export function openStoryBook(app) {
   const st = app?.game?.state;
-  const isNationMode = Boolean(st?.nation?.enabled);
-  const isChronicleMode = !isNationMode && Boolean(
+  const isChronicleMode = Boolean(
     getSetting(st, 'republicMode') === true ||
     getSetting(st, 'techDrivenAges') === true,
   );
   return app.wm.open('storyBook', {
-    title: isNationMode ? 'Nation Chronicle' : isChronicleMode ? 'Republic Chronicle' : 'Story Book',
+    title: isChronicleMode ? 'Republic Chronicle' : 'Story Book',
     width: 560,
     build(body) {
-      if (isNationMode) return buildNationChronicleView(body, app);
       if (isChronicleMode) return buildChronicleView(body, app);
 
       const progress = loadStoryProgress();

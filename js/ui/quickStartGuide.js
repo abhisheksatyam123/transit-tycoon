@@ -13,7 +13,6 @@ import { getSetting } from '../simulation/settings.js';
 
 export const QUICK_START_STORAGE_KEY = 'tt.quickStart.v1';
 export const REPUBLIC_QUICK_START_STORAGE_KEY = 'tt.quickStart.republic.v1';
-export const NATION_QUICK_START_STORAGE_KEY = 'tt.quickStart.nation.v1';
 
 const DEPOSIT_EXTRACTOR_IDS = new Set([
   'iron_mine',
@@ -128,26 +127,9 @@ function hasRepublicStarterUtilities(state) {
   return hasHousing && hasPower && hasWater && hasHeat;
 }
 
-/** True when Nation Mode is active on the game state. */
-export function isNationQuickStart(game) {
-  return Boolean(game?.state?.nation?.enabled);
-}
-
-/** True when Republic Mode is active on the game state (and not Nation Mode). */
+/** True when Republic Mode is active on the game state. */
 export function isRepublicQuickStart(game) {
-  return !isNationQuickStart(game) && getSetting(game?.state, 'republicMode') === true;
-}
-
-function nationBuildingsOf(state) {
-  return state && Array.isArray(state.nationBuildings) ? state.nationBuildings : [];
-}
-
-function hasNationBuildingMatching(state, re) {
-  return nationBuildingsOf(state).some((b) => {
-    if (!b) return false;
-    const id = String(b.buildingId || b.type || b.defId || '');
-    return re.test(id) || re.test(String(b.category || ''));
-  });
+  return getSetting(game?.state, 'republicMode') === true;
 }
 
 /**
@@ -334,82 +316,9 @@ export const REPUBLIC_QUICK_START_STEPS = Object.freeze([
   }),
 ]);
 
-/**
- * Nation Builder Frontier Checklist (shown when `state.nation.enabled === true`).
- * @type {ReadonlyArray<{id:string, label:string, hint:string, svgId?:string, manual?:boolean,
- *   action:(app:any)=>void, detect?:(game:any)=>boolean}>}
- */
-export const NATION_QUICK_START_STEPS = Object.freeze([
-  Object.freeze({
-    id: 'nat_deposits',
-    svgId: 'nat_deposits',
-    label: 'Inspect Resource Deposits (Alt+5)',
-    hint: 'Toggle the Deposits Lens (Alt+5) to locate timber, stone, clay, and ore seams before placing camps.',
-    manual: true,
-    action(app) {
-      if (app?.renderer) {
-        if (!app.renderer.overlay) app.renderer.overlay = {};
-        app.renderer.overlay.deposits = true;
-      }
-      app?.lensDock?.sync?.();
-      app?.lensDock?.update?.();
-    },
-  }),
-  Object.freeze({
-    id: 'nat_extractor',
-    svgId: 'build_track',
-    label: 'Build your first Resource Extractor',
-    hint: 'Place a Timber Camp, Flint Quarry, or Clay Pit to start harvesting raw materials.',
-    action(app) {
-      if (typeof app?.open === 'function') app.open('nationHub');
-      else app?.setTool?.('nationBuild');
-    },
-    detect(game) {
-      return hasNationBuildingMatching(game?.state, /timber_camp|flint_quarry|clay_pit|mine|quarry|derrick|extractor|extraction/i);
-    },
-  }),
-  Object.freeze({
-    id: 'nat_housing',
-    svgId: 'build_civic',
-    label: 'Shelter your Citizens',
-    hint: 'Construct Mudbrick Huts or Housing so your frontier settlement can attract workers.',
-    action(app) {
-      if (typeof app?.open === 'function') app.open('nationHub');
-      else app?.setTool?.('nationBuild');
-    },
-    detect(game) {
-      return hasNationBuildingMatching(game?.state, /mudbrick_huts|housing|apartments|cottage|residential|huts/i);
-    },
-  }),
-  Object.freeze({
-    id: 'nat_research',
-    svgId: 'nat_research',
-    label: 'Establish Research (Elder Circle)',
-    hint: 'Build an Elder Circle or Research Facility to generate Research Points and unlock the Bronze & Iron Age.',
-    action(app) {
-      if (typeof app?.open === 'function') app.open('nationHub');
-    },
-    detect(game) {
-      return hasNationBuildingMatching(game?.state, /elder_circle|elder_hut|scribe_hall|school|university|research/i)
-        || (Array.isArray(game?.state?.nation?.unlocked) && game.state.nation.unlocked.length > 1);
-    },
-  }),
-  Object.freeze({
-    id: 'nat_hub',
-    svgId: 'open_palette',
-    label: 'Open Nation Command Hub',
-    hint: 'Track era progression, national stockpiles, and historical Chronicle milestones in the Nation Hub.',
-    manual: true,
-    action(app) {
-      app?.open?.('nationHub');
-    },
-  }),
-]);
-
 export const VALID_STEP_IDS = new Set([
   ...QUICK_START_STEPS.map((s) => s.id),
   ...REPUBLIC_QUICK_START_STEPS.map((s) => s.id),
-  ...NATION_QUICK_START_STEPS.map((s) => s.id),
 ]);
 
 /**
@@ -417,7 +326,6 @@ export const VALID_STEP_IDS = new Set([
  * @param {any} game
  */
 export function getQuickStartSteps(game) {
-  if (isNationQuickStart(game)) return NATION_QUICK_START_STEPS;
   if (isRepublicQuickStart(game)) return REPUBLIC_QUICK_START_STEPS;
   return QUICK_START_STEPS;
 }
@@ -491,16 +399,6 @@ function writePersistedState(storageKey, completedSet, dismissed) {
  * }}
  */
 function modeConfigFor(game) {
-  if (isNationQuickStart(game)) {
-    return {
-      mode: 'nation',
-      steps: NATION_QUICK_START_STEPS,
-      storageKey: NATION_QUICK_START_STORAGE_KEY,
-      title: 'Nation Start',
-      ariaLabel: 'Nation Frontier Checklist',
-      doneBadge: 'Nation Start ✓',
-    };
-  }
   if (isRepublicQuickStart(game)) {
     return {
       mode: 'republic',

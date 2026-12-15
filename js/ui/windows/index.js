@@ -51,8 +51,6 @@ const LOADERS = {
   trade: () => import('./trade.js').then((m) => m.openTrade), // R12 customs (Trade window)
   budget: () => import('./budget.js').then((m) => m.openBudget), // R13 state budget (Budget window)
   simWorkers: () => import('./simWorkers.js').then((m) => m.openSimWorkersWindow),
-  nationHub: () => import('./nationHub.js').then((m) => m.openNationHub),
-  nationBuildPalette: () => import('./nationBuildPalette.js').then((m) => m.openNationBuildPalette),
   lightingStudio: () => import('./lightingStudio.js').then((m) => m.openLightingStudio),
   cityAnalytics: () => import('./cityAnalytics.js').then((m) => m.openCityAnalyticsWindow),
   construction: () => import('./constructionManager.js').then((m) => m.openConstructionManager),
