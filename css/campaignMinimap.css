@@ -285,3 +285,72 @@
   #minimap-wrap.cmm-campaign { padding: 8px 5px 5px; }
   #minimap-wrap.cmm-campaign #minimap-legend { width: 110px; font-size: 8px; gap: 1px 4px; }
 }
+
+/* ======================================================================
+ * Task C — minimap docked inside the unified campaign bottom bar
+ * (civRts.css): diamond/iso chamfered wood frame at the bar's left end,
+ * sized to fit the bar's 140px height. The legend and the transport
+ * lens bar are dropped in campaign (they no longer fit, and the bar's
+ * left padding in civRts.css reserves exactly this box's slot).
+ * ====================================================================== */
+
+#minimap-wrap.cmm-campaign {
+  left: 10px;
+  bottom: 12px;
+  /* Above the bar (cmdbar z-index 14) so the wood bar paints behind it. */
+  z-index: 15;
+  width: 196px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  clip-path: polygon(22px 0, calc(100% - 22px) 0, 100% 22px, 100% calc(100% - 22px), calc(100% - 22px) 100%, 22px 100%, 0 calc(100% - 22px), 0 22px);
+}
+#minimap-wrap.cmm-campaign #minimap {
+  width: 168px;
+  height: 92px;
+}
+#minimap-wrap.cmm-campaign #minimap-legend,
+#minimap-wrap.cmm-campaign .minimap-lens-bar {
+  display: none !important;
+}
+#minimap-wrap.cmm-campaign #minimap-toggle {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  height: 19px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+/* Collapsed: just the toggle pill sitting in the bar's left slot. */
+#minimap-wrap.cmm-campaign.collapsed {
+  width: auto;
+  clip-path: none;
+}
+#minimap-wrap.cmm-campaign.collapsed #minimap-toggle {
+  position: static;
+  transform: none;
+}
+
+@media (max-width: 1100px) {
+  #minimap-wrap.cmm-campaign {
+    width: 170px;
+    padding: 7px 8px;
+  }
+  #minimap-wrap.cmm-campaign #minimap {
+    width: 146px;
+    height: 82px;
+  }
+}
+@media (max-width: 900px) {
+  #minimap-wrap.cmm-campaign {
+    width: 136px;
+    padding: 6px 7px;
+  }
+  #minimap-wrap.cmm-campaign #minimap {
+    width: 114px;
+    height: 66px;
+  }
+}
