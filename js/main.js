@@ -1,5 +1,8 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
 import { createCityHud } from './ui/cityHud.js';
+import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
+import { createSplineBuildTool } from './ui/tools/splineBuildTool.js';
+import { createCivRtsHud } from './ui/windows/civRtsHud.js';
 import { createToolActionBar } from './ui/toolActionBar.js';
 import { createLensDock } from './ui/lensDock.js';
 import { isSimCacheDue } from './ui/simCacheDue.js';
@@ -230,6 +233,59 @@ async function main() {
   const mpHud = createMpHud(app, $('viewport'));
   app.mpHud = mpHud;
   const cityHud = createCityHud(app, $('viewport'));
+  let civRtsHud = null;
+  const rtsController = createRtsSelectController({
+    game,
+    renderer,
+    onSelectionChange: () => civRtsHud?.update?.(),
+  });
+  app.rtsController = rtsController;
+  const splineBuildTool = createSplineBuildTool({
+    game,
+    renderer,
+    onBuilt: () => civRtsHud?.update?.(),
+  });
+  app.splineBuildTool = splineBuildTool;
+  const centerOnCivCapital = (targetGame) => {
+    const st = targetGame?.state;
+    if (!st) return false;
+    const pf = Array.isArray(st.civFactions)
+      ? st.civFactions.find((f) => f && (f.isPlayer || f.id === 1 || f.id === 'player'))
+      : null;
+    const playerFid = pf?.id ?? 1;
+    const cc = Array.isArray(st.civBuildings)
+      ? st.civBuildings.find((b) => b && (b.factionId === playerFid || b.factionId === 1 || b.factionId === 'player') && b.typeId === 'civic_center')
+      : null;
+    if (cc) {
+      app.centerOn(cc.x + (Number(cc.w) || 3) * 0.5, cc.y + (Number(cc.h) || 3) * 0.5);
+      return true;
+    }
+    if (pf && Number.isFinite(pf.capitalX) && Number.isFinite(pf.capitalY)) {
+      app.centerOn(pf.capitalX, pf.capitalY);
+      return true;
+    }
+    return false;
+  };
+  civRtsHud = createCivRtsHud({
+    game,
+    renderer,
+    rtsController,
+    splineBuildTool,
+    container: $('viewport'),
+    onToolClear: () => app.setTool(null),
+    onToolbarRefresh: () => app.ui?.refreshToolbar?.(),
+  });
+  app.civRtsHud = civRtsHud;
+  app.startCivRtsMode = () => {
+    const g = app.game;
+    if (!g) return null;
+    const res = typeof g.startCivRtsMode === 'function' ? g.startCivRtsMode() : null;
+    centerOnCivCapital(g);
+    app.setTool(null);
+    civRtsHud.update();
+    app.ui.refreshToolbar();
+    return res;
+  };
   const toolActionBar = createToolActionBar($('viewport'), app);
   const lensDock = createLensDock($('viewport'), app);
   app.lensDock = lensDock;
@@ -258,7 +314,12 @@ async function main() {
     app.toast('Autosave could not be loaded (' + msg + '). Starting a new game; the autosave slot will not be overwritten this session.', 'error', false, 12000);
   }
   wireMinimapToggle($('minimap-wrap'), $('minimap-toggle'), signal);
-  app.centerOnInterest();
+  if (game?.state?.settings?.civRtsMode) {
+    if (!centerOnCivCapital(game)) app.centerOnInterest();
+    civRtsHud.update();
+  } else {
+    app.centerOnInterest();
+  }
   initPack(renderer);
 
   applyA11y();
@@ -300,6 +361,14 @@ async function main() {
   app.onMonth = () => autosave.onMonth();
 
   const unsubGameChanged = app.onGameChanged((nextGame) => {
+    rtsController.setGame(nextGame);
+    splineBuildTool.setGame(nextGame);
+    civRtsHud.setGame(nextGame);
+    toolbar.refresh();
+    if (nextGame?.state?.settings?.civRtsMode) {
+      centerOnCivCapital(nextGame);
+      civRtsHud.update();
+    }
     if (app.simWorkerPool && typeof app.simWorkerPool.reset === 'function') {
       app.simWorkerPool.reset();
     }
@@ -376,6 +445,7 @@ async function main() {
         app.simCache.hudAt = now;
         cityHud.update();
         mpHud.update();
+        civRtsHud.update();
         app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({
@@ -448,6 +518,7 @@ async function main() {
     app.simPool?.destroy?.();
     app.simWorkerPool?.destroy?.();
     renderer.destroy?.();
+    civRtsHud?.destroy?.();
     app.destroy();
   };
   app.dispose = dispose;

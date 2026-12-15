@@ -78,7 +78,23 @@ export function openTitleMenu(app, opts = {}) {
       if (!(d && await app.loadFromString(d))) app.toast('Autosave could not be loaded', 'error');
     }), ' primary'));
   }
-  rows.push(btn('New game', 'Found a transport empire — connect towns, master freight, and shape a thriving skyline', replacing(() => app.open('newGame')), hadAutosave ? '' : ' primary'));
+  const civRtsBtn = btn(
+    '⚔️ Unified Civilization + Transit (Civ-RTS)',
+    'Roads, Trains, Ships, Planes, Chariots & 10,000-Year RTS — build one seamless empire from Stone Age to Singularity',
+    replacing(async () => {
+      const seed = Math.floor(Math.random() * 1e6) || 1;
+      savePlayStyle('unified');
+      await app.newGame({
+        seed,
+        width: 96,
+        height: 96,
+        settings: playStyleSettings('unified'),
+      });
+    }),
+    hadAutosave ? ' tm-btn-civ-rts' : ' primary tm-btn-civ-rts',
+  );
+  rows.push(civRtsBtn);
+  rows.push(btn('New game', 'Found a transport empire — connect towns, master freight, and shape a thriving skyline', replacing(() => app.open('newGame'))));
   rows.push(btn('Play with Friends', 'Compete or cooperate in a live multiplayer world to dominate the region', then(() => app.open('mpLobby')), ' tm-btn-mp'));
   const realisticBtn = btn(
     'Realistic Republic',

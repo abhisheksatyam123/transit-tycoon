@@ -101,6 +101,28 @@ import { initNationConstruction, startNationConstruction as startNationConstruct
 import { initNationPopulation, tickNationCitizensDaily } from './nationCitizens.js';
 import { initNationLogistics, tickNationLogisticsDaily, getLogisticsSummary } from './nationLogistics.js';
 import { initNationChronicle, evaluateNationChronicle } from './nationChronicle.js';
+import { isCivRtsMode, tickCivRts } from './civTick.js';
+import { bootstrapCivRtsWorld } from './civBootstrap.js';
+import { createMassBattleScenario } from './civWarScenario.js';
+import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
+import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
+import { launchSiloMissile, launchCarrierSortie } from './civAirMissile.js';
+import { rebuildCivTerritory } from './civTerritory.js';
+import { getCivFaction, canAffordCost, spendCost, placeCivBuilding, trainCivUnit, issueUnitOrder, setUnitStance, setUnitFormation, startCivResearch, advanceCivEra, setBuildingRally, setBuildingRallyPoint, computeFactionPopStats } from './civUnits.js';
+import { initCivDiplomacy, setDiplomacyState, setCivDiplomaticStance, sendCivTribute, executeSpyAction, toggleTradePact } from './civDiplomacy.js';
+import { evaluateCivVictory } from './civVictory.js';
+import { isWonderAlreadyBuilt, getFactionWonderBonuses } from './civWonders.js';
+import { buildSplineChain, initSplineNet } from './splineNet.js';
+import { spawnSplineVehicle, tickSplineVehicles } from './splineVehicles.js';
+import {
+  buildUnifiedSplineRoad,
+  buildUnifiedSplineRail,
+  spawnUnifiedTransitVehicle,
+  buildUnifiedBridgeSegment,
+  spawnUnifiedAirOrNavalCraft,
+} from './civTransitBridge.js';
+import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { CIV_ERA_BY_ID, CIV_TECH_BY_ID } from '../config/civRtsEras.js';
 import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness as computeCityHappinessOf, getBuildingInspection as getBuildingInspectionOf, isBuildingUnlocked as isBuildingUnlockedOf } from './cityServices.js';
 import { getTimeOfDay as getTimeOfDayOf, getWeatherState as getWeatherStateOf } from './atmosphere.js';
@@ -295,6 +317,12 @@ export class Game {
       game.startNationMode({ frontier: o.frontier !== false, seed: o.seed });
       notify(game.ctx, `Stone Age Frontier: ${state.company.name} begins with raw timber, stone, and clay. Build extractors, shelter, and an Elder Circle to advance through the eras.`, 'good', undefined, undefined, 'general');
     }
+    if (o.civRtsMode) setSetting(state, 'civRtsMode', true);
+    if (state.settings?.civRtsMode) {
+      bootstrapCivRtsWorld(state, o.civRtsOpts || {});
+      initCivDiplomacy(state);
+      rebuildCivTerritory(state);
+    }
     if (sc0 && !st0) {
       state.scenario = sc0.id;
     }
@@ -437,6 +465,8 @@ export class Game {
         }
       }
     }
+    if (this.state.splineNet?.vehicles?.length > 0) tickSplineVehicles(this.state);
+    if (isCivRtsMode(this.state)) tickCivRts(this.state);
     if (isNationMode(this.state) && this.state.date && this.state.date.day !== prevDay) {
       const prevPowerRatio = (this.state.nationPower && typeof this.state.nationPower.ratio === 'number')
         ? this.state.nationPower.ratio
@@ -1112,6 +1142,296 @@ export class Game {
   startNationResearch(techId) { return startNationResearchCmd(this.state, techId); }
   startNationConstruction(buildingId, x, y, opts = {}) { return startNationConstructionCmd(this.state, buildingId, x, y, opts); }
   deliverNationMaterials(siteId, resourceId, qty) { return deliverMaterialsToSiteCmd(this.state, siteId, resourceId, qty); }
+  /** Enable Civ+RTS mode, bootstrap the settlement/rivals, and build initial territory. */
+  startCivRtsMode(opts = {}) {
+    setSetting(this.state, 'civRtsMode', true);
+    const summary = bootstrapCivRtsWorld(this.state, opts);
+    initCivDiplomacy(this.state);
+    rebuildCivTerritory(this.state);
+    return { ok: true, ...summary };
+  }
+  /** Validate and place a Civ+RTS building, dispatching the nearest idle/selected friendly villager. */
+  civBuild(typeId, x, y, opts = {}) {
+    const def = CIV_BUILDING_BY_ID[typeId];
+    if (!def) return { ok: false, reason: 'unknown_building' };
+    if (def.isWonder && isWonderAlreadyBuilt(this.state, typeId)) {
+      return { ok: false, reason: 'Wonder already claimed by a civilization' };
+    }
+    const factionId = opts.factionId ?? 1;
+    const faction = getCivFaction(this.state, factionId);
+    if (!faction) return { ok: false, reason: 'unknown_faction' };
+    const reqEra = def.eraId ? CIV_ERA_BY_ID[def.eraId] : null;
+    const reqEraIndex = typeof def.eraIndex === 'number' ? def.eraIndex : (reqEra ? reqEra.index : 0);
+    if ((faction.eraIndex || 0) < reqEraIndex) {
+      return { ok: false, reason: 'era_locked' };
+    }
+    const reqTech = def.techReq ?? def.requiresTech ?? def.requiredTech ?? null;
+    if (reqTech && (!Array.isArray(faction.unlockedTechs) || !faction.unlockedTechs.includes(reqTech))) {
+      return { ok: false, reason: 'tech_locked' };
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      return { ok: false, reason: 'out_of_bounds' };
+    }
+    const bx = Math.floor(x);
+    const by = Math.floor(y);
+    const bw = Math.max(1, Math.floor(Number(def.footprint?.w ?? def.w) || 1));
+    const bh = Math.max(1, Math.floor(Number(def.footprint?.h ?? def.h) || 1));
+    const map = this.state.map;
+    if (map && Number.isInteger(map.width) && Number.isInteger(map.height)) {
+      if (bx < 0 || by < 0 || bx + bw > map.width || by + bh > map.height) {
+        return { ok: false, reason: 'out_of_bounds' };
+      }
+      if (Array.isArray(map.tiles) && map.tiles.length >= map.width * map.height) {
+        if (!def.waterOnly) {
+          for (let dy = 0; dy < bh; dy++) {
+            for (let dx = 0; dx < bw; dx++) {
+              const tile = map.tiles[(by + dy) * map.width + (bx + dx)];
+              if (tile && tile.terrain === 'water') {
+                return { ok: false, reason: 'invalid_terrain' };
+              }
+            }
+          }
+        }
+        if (def.requiresNearWater) {
+          let mapHasWater = false;
+          for (let i = 0; i < map.tiles.length; i++) {
+            if (map.tiles[i] && map.tiles[i].terrain === 'water') {
+              mapHasWater = true;
+              break;
+            }
+          }
+          if (mapHasWater) {
+            let nearWater = false;
+            const minX = Math.max(0, bx - 2);
+            const maxX = Math.min(map.width - 1, bx + bw + 1);
+            const minY = Math.max(0, by - 2);
+            const maxY = Math.min(map.height - 1, by + bh + 1);
+            for (let ty = minY; ty <= maxY && !nearWater; ty++) {
+              for (let tx = minX; tx <= maxX; tx++) {
+                const tile = map.tiles[ty * map.width + tx];
+                if (tile && tile.terrain === 'water') {
+                  nearWater = true;
+                  break;
+                }
+              }
+            }
+            if (!nearWater) {
+              return { ok: false, reason: 'requires_near_water' };
+            }
+          }
+        }
+      }
+    }
+    const existingBuildings = Array.isArray(this.state.civBuildings) ? this.state.civBuildings : [];
+    for (let i = 0; i < existingBuildings.length; i++) {
+      const eb = existingBuildings[i];
+      if (!eb || (Number(eb.hp) || 0) <= 0) continue;
+      const ebw = Math.max(1, Math.floor(Number(eb.w) || 1));
+      const ebh = Math.max(1, Math.floor(Number(eb.h) || 1));
+      if (bx < eb.x + ebw && bx + bw > eb.x && by < eb.y + ebh && by + bh > eb.y) {
+        return { ok: false, reason: 'overlap' };
+      }
+    }
+    if (!canAffordCost(faction.stockpile, def.cost)) {
+      return { ok: false, reason: 'insufficient_resources' };
+    }
+    if (opts.dryRun) {
+      return { ok: true, cost: def.cost };
+    }
+    spendCost(faction.stockpile, def.cost);
+    const b = placeCivBuilding(this.state, { factionId, typeId, x, y, completed: false });
+    const units = Array.isArray(this.state.civUnits) ? this.state.civUnits : [];
+    const selectedSet = new Set(Array.isArray(this.state.civSelectedUnitIds) ? this.state.civSelectedUnitIds : []);
+    let bestVillager = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.factionId !== factionId || u.action === 'dead') continue;
+      if (u.role !== 'villager' && u.typeId !== 'villager') continue;
+      if (u.action !== 'idle' && !selectedSet.has(u.id)) continue;
+      const dx = (Number(u.x) || 0) - x;
+      const dy = (Number(u.y) || 0) - y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestVillager = u;
+      }
+    }
+    if (bestVillager) {
+      bestVillager.targetBuildingId = b.id;
+      bestVillager.targetResourceId = null;
+      bestVillager.targetUnitId = null;
+      bestVillager.action = 'walk';
+      bestVillager.targetX = x;
+      bestVillager.targetY = y;
+    }
+    this.state.civTerritoryDirty = true;
+    return { ok: true, building: b };
+  }
+  civTrain(buildingId, typeId) { return trainCivUnit(this.state, buildingId, typeId); }
+  civOrder(unitIds, order) { return issueUnitOrder(this.state, unitIds, order); }
+  civResearch(techId, factionId = 1) {
+    return startCivResearch(this.state, factionId, techId);
+  }
+  civAdvanceEra(factionId = 1, opts) {
+    const res = advanceCivEra(this.state, factionId, opts);
+    if (res && res.ok) this.state.civTerritoryDirty = true;
+    return res;
+  }
+  civSetRally(buildingId, rx, ry) { return setBuildingRally(this.state, buildingId, rx, ry); }
+  /** Set a production building's rally point `{ x, y }` so newly trained units march there. */
+  civSetRallyPoint(buildingIdOrOpts = {}, x, y) {
+    if (buildingIdOrOpts && typeof buildingIdOrOpts === 'object') {
+      return setBuildingRallyPoint(this.state, buildingIdOrOpts.buildingId, buildingIdOrOpts.x, buildingIdOrOpts.y);
+    }
+    return setBuildingRallyPoint(this.state, buildingIdOrOpts, x, y);
+  }
+  civPopStats(factionId = 1) { return computeFactionPopStats(this.state, factionId); }
+  civSetStance(unitIdsOrOpts, stance) {
+    if (unitIdsOrOpts && typeof unitIdsOrOpts === 'object' && !Array.isArray(unitIdsOrOpts)) {
+      const ids = unitIdsOrOpts.unitIds ?? this.state.civSelectedUnitIds ?? [];
+      return setUnitStance(this.state, ids, unitIdsOrOpts.stance);
+    }
+    return setUnitStance(this.state, unitIdsOrOpts, stance);
+  }
+  civSetFormation(unitIdsOrOpts, formation) {
+    if (unitIdsOrOpts && typeof unitIdsOrOpts === 'object' && !Array.isArray(unitIdsOrOpts)) {
+      const ids = unitIdsOrOpts.unitIds ?? this.state.civSelectedUnitIds ?? [];
+      return setUnitFormation(this.state, ids, unitIdsOrOpts.formation);
+    }
+    return setUnitFormation(this.state, unitIdsOrOpts, formation);
+  }
+  civSetDiplomacy(factionA, factionB, nextState, opts = {}) {
+    if (factionA && typeof factionA === 'object') {
+      const o = factionA;
+      const fa = o.factionA ?? o.factionId;
+      const fb = o.factionB ?? o.targetFactionId;
+      const st = o.stance ?? o.state ?? o.nextState;
+      return setCivDiplomaticStance(this.state, fa, fb, st, { bypassLock: Boolean(o.bypassLock) });
+    }
+    if (nextState === 'ally') {
+      return setCivDiplomaticStance(this.state, factionA, factionB, nextState, opts);
+    }
+    return setDiplomacyState(this.state, factionA, factionB, nextState, opts);
+  }
+  civSendTribute(fromFactionId, toFactionId, resource, amount) {
+    if (fromFactionId && typeof fromFactionId === 'object') {
+      const o = fromFactionId;
+      return sendCivTribute(this.state, o.fromFactionId, o.toFactionId, o.resource, o.amount);
+    }
+    return sendCivTribute(this.state, fromFactionId, toFactionId, resource, amount);
+  }
+  civSpyAction(spyId, action, targetId) {
+    if (spyId && typeof spyId === 'object') {
+      const o = spyId;
+      const resolvedTargetId =
+        o.targetId ??
+        (o.action === 'sabotage'
+          ? (o.targetBuildingId ?? o.targetFactionId)
+          : o.action === 'bribe'
+            ? (o.targetUnitId ?? o.targetFactionId)
+            : (o.targetFactionId ?? o.targetBuildingId ?? o.targetUnitId));
+      return executeSpyAction(this.state, o.spyId, o.action, resolvedTargetId);
+    }
+    return executeSpyAction(this.state, spyId, action, targetId);
+  }
+  civToggleTradePact(factionA, factionB, active) { return toggleTradePact(this.state, factionA, factionB, active); }
+  civVictoryStatus() { return evaluateCivVictory(this.state); }
+  /** Spawn a 500 vs 500 combined-arms mass war scenario between Blue Coalition and Red Dominion. */
+  civSpawnMassWar(opts = {}) { return createMassBattleScenario(this.state, opts); }
+  /** Embark a land unit into a nearby friendly transport ship. */
+  civEmbarkUnit(unitIdOrOpts = {}, transportId) {
+    if (unitIdOrOpts && typeof unitIdOrOpts === 'object') {
+      return embarkUnitIntoTransport(this.state, unitIdOrOpts.unitId, unitIdOrOpts.transportId);
+    }
+    return embarkUnitIntoTransport(this.state, unitIdOrOpts, transportId);
+  }
+  /** Disembark all passengers from a transport ship onto passable land. */
+  civDisembarkTransport(transportIdOrOpts = {}, x, y) {
+    if (transportIdOrOpts && typeof transportIdOrOpts === 'object') {
+      return disembarkTransport(this.state, transportIdOrOpts.transportId, transportIdOrOpts.x, transportIdOrOpts.y);
+    }
+    return disembarkTransport(this.state, transportIdOrOpts, x, y);
+  }
+  /** Load a tactical Civ+RTS skirmish map preset (`continental_divide`, `archipelago_straits`, `highland_crossroads`, `mass_war_arena`). */
+  civLoadSkirmishPreset(opts = {}) {
+    const presetId = typeof opts === 'string' ? opts : opts?.presetId;
+    return applyCivSkirmishPreset(this.state, presetId);
+  }
+  /** Launch a strategic missile from a completed missile silo toward (x, y). */
+  civLaunchMissile(siloIdOrOpts = {}, x, y) {
+    if (siloIdOrOpts && typeof siloIdOrOpts === 'object') {
+      return launchSiloMissile(this.state, siloIdOrOpts.siloId, siloIdOrOpts.x, siloIdOrOpts.y);
+    }
+    return launchSiloMissile(this.state, siloIdOrOpts, x, y);
+  }
+  /** Launch an air sortie from an alive aircraft carrier toward (x, y). */
+  civCarrierSortie(carrierIdOrOpts = {}, x, y) {
+    if (carrierIdOrOpts && typeof carrierIdOrOpts === 'object') {
+      return launchCarrierSortie(this.state, carrierIdOrOpts.carrierId, carrierIdOrOpts.x, carrierIdOrOpts.y);
+    }
+    return launchCarrierSortie(this.state, carrierIdOrOpts, x, y);
+  }
+  buildSplineTrack(points, opts = {}) {
+    if (!this.state.splineNet) initSplineNet(this.state);
+    return buildSplineChain(this.state, points, opts);
+  }
+  spawnSplineTrainOrBus(spec) {
+    return spawnSplineVehicle(this.state, spec);
+  }
+  buildUnifiedSplineRoad(points, opts = {}) {
+    return buildUnifiedSplineRoad(this.state, points, opts);
+  }
+  buildUnifiedSplineRail(points, opts = {}) {
+    return buildUnifiedSplineRail(this.state, points, opts);
+  }
+  spawnUnifiedTransitVehicle(spec = {}) {
+    return spawnUnifiedTransitVehicle(this.state, spec);
+  }
+  buildUnifiedBridgeSegment(startOrOpts, end, opts = {}) {
+    if (
+      startOrOpts &&
+      typeof startOrOpts === 'object' &&
+      !Number.isFinite(startOrOpts.x) &&
+      !Number.isFinite(startOrOpts.y)
+    ) {
+      const o = startOrOpts;
+      let start = o.start;
+      let finish = o.end;
+      if (!start || !finish) {
+        const map = this.state?.map || this.state?.grid;
+        const w = Number.isInteger(map?.width) ? map.width : 64;
+        const h = Number.isInteger(map?.height) ? map.height : 64;
+        const midX = Math.floor(w * 0.5);
+        const midY = Math.floor(h * 0.5);
+        let waterX = midX;
+        let waterY = midY;
+        if (Array.isArray(map?.tiles) && map.tiles.length === w * h) {
+          let bestDistSq = Infinity;
+          for (let ty = 2; ty < h - 2; ty++) {
+            for (let tx = 2; tx < w - 2; tx++) {
+              const t = map.tiles[ty * w + tx];
+              if (t && (t.isWater || t.terrain === 'water')) {
+                const dSq = (tx - midX) * (tx - midX) + (ty - midY) * (ty - midY);
+                if (dSq < bestDistSq) {
+                  bestDistSq = dSq;
+                  waterX = tx;
+                  waterY = ty;
+                }
+              }
+            }
+          }
+        }
+        start = { x: Math.max(1, waterX - 4), y: waterY };
+        finish = { x: Math.min(w - 2, waterX + 4), y: waterY };
+      }
+      return buildUnifiedBridgeSegment(this.state, start, finish, o);
+    }
+    return buildUnifiedBridgeSegment(this.state, startOrOpts, end, opts);
+  }
+  spawnUnifiedAirOrNavalCraft(craftType, factionId = 1, opts = {}) {
+    return spawnUnifiedAirOrNavalCraft(this.state, craftType, factionId, opts);
+  }
   getNationLogisticsSummary() { return getLogisticsSummary(this.state); }
   getDepositStats() { return getDepositStatsOf(this.state.map); }
   selectResearch(techId) { return selectResearchCmd(this.state, techId); }

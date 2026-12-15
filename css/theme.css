@@ -73,6 +73,7 @@
 #toolbar .tb-group[aria-label="Speed"] { --g: var(--g-speed); }
 #toolbar .tb-group[aria-label="Build tools"] { --g: var(--g-build); }
 #toolbar .tb-group[aria-label="Windows"] { --g: var(--g-win); }
+#toolbar .tb-group[aria-label="Unified Civ & Transit"] { --g: var(--g-speed); }
 #toolbar .tb-sep {
   width: 1px;
   height: 28px;
@@ -164,7 +165,9 @@ html.hc #toolbar .tb-group { background: none; border-color: #ffffff; border-top
 #toolbar.tb-compact .tb-sep,
 #toolbar.tb-compact .tb-group[aria-label="Build tools"],
 #toolbar.tb-compact .tb-group[aria-label="Windows"],
-#toolbar.tb-compact .tb-grp:not(.tb-drawer-btn) { display: none !important; }
+#toolbar.tb-compact .tb-grp:not(.tb-drawer-btn),
+#toolbar.tb-compact .tb-civ-unified-group,
+#toolbar.tb-compact .tb-civ-unified-sep { display: none !important; }
 #toolbar.tb-compact .tb-drawer-btn { min-width: 44px; }
 #toolbar.tb-compact .tb-drawer-btn .tb-label { display: block; font-size: 9px; }
 

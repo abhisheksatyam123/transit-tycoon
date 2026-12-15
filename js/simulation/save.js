@@ -57,9 +57,10 @@ export function serializeState(state, opts) {
  * @param {{pack?:boolean}} [opts]
  * @returns {Promise<string|number>}
  */
-export async function serializeStateAsync(state, stats, onChunk, opts) {
+export async function serializeStateAsync(state, stats, onChunk, opts, nowFn) {
+  const clock = typeof nowFn === 'function' ? nowFn : (typeof opts?.nowFn === 'function' ? opts.nowFn : Date.now);
   const sliceMs = SAVE_SLICE_MS;
-  const t0 = performance.now();
+  const t0 = clock();
   let maxSlice = 0, slices = 0, maxStep = 0, total = 0;
   const sink = new Sink();
   const gen = serializeStateSteps(state, sink, opts);
@@ -73,27 +74,27 @@ export async function serializeStateAsync(state, stats, onChunk, opts) {
       if (onChunk) onChunk(piece); else sink.keep.push(piece);
     }
   };
-  let sliceStart = performance.now();
+  let sliceStart = clock();
   for (;;) {
-    const ts = performance.now();
+    const ts = clock();
     const r = gen.next();
-    maxStep = Math.max(maxStep, performance.now() - ts);
+    maxStep = Math.max(maxStep, clock() - ts);
     if (r.done) {
       sink.done = true;
       flush();
-      const end = performance.now();
+      const end = clock();
       maxSlice = Math.max(maxSlice, end - sliceStart);
       slices++;
       if (stats) Object.assign(stats, { maxSliceMs: maxSlice, maxStepMs: maxStep, slices, totalMs: end - t0, sliceMs });
       return onChunk ? total : sink.keep.join('');
     }
     flush();
-    const now = performance.now();
+    const now = clock();
     if (now - sliceStart >= sliceMs) {
       maxSlice = Math.max(maxSlice, now - sliceStart);
       slices++;
       await nextTurn();
-      sliceStart = performance.now();
+      sliceStart = clock();
     }
   }
 }

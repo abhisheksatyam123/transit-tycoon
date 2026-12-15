@@ -118,6 +118,7 @@ export function openNewGame(app) {
         const d = (sc && sc.defaults) || {};
         if (d.nationMode || (sc && sc.stress && sc.stress.nation)) return 'nation';
         const s = d.settings || {};
+        if (s.civRtsMode) return 'unified';
         if (s.republicMode) {
           if (
             s.realisticConstruction ||
@@ -273,7 +274,8 @@ export function openNewGame(app) {
         el('option', { value: 'classic', text: 'Classic transport' }),
         el('option', { value: 'republic', text: 'Republic (Workers & Resources style)' }),
         el('option', { value: 'realistic_republic', text: 'Realistic Republic (W&R Hardcore)' }),
-        el('option', { value: 'nation', text: 'Nation Builder (Stone → Modern)' })));
+        el('option', { value: 'nation', text: 'Nation Builder (Stone → Modern)' }),
+        el('option', { value: 'unified', text: 'Unified Civ-RTS + Transit (Stone → Singularity)' })));
       style.value = loadPlayStyle();
       const styleNote = el('small.muted.ng-field-note.is-hidden', { text: '' });
       const styleField = el('label.field', null, el('span.field-label', { text: 'Play style' }), style, styleNote);

@@ -321,6 +321,11 @@ export class App {
     const next = typeof t === 'string' ? this.tools[t] : t;
     if (this.tool) this.tool.cancel();
     this.tool = next && next !== this.tool ? next : null;
+    if (this.tool) {
+      this.splineBuildTool?.disarm?.();
+      this.rtsController?.setPendingBuild?.(null);
+      this.civRtsHud?.update?.();
+    }
     if (this.tool && typeof this.tool.activate === 'function') this.tool.activate();
     syncBuilderDock(this, this.tool?.id ?? null);
     const ov = this.renderer.overlay;

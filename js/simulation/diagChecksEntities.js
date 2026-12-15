@@ -119,6 +119,39 @@ export function checkStations(state) {
   const out = [];
   const targeted = new Set();
   for (const v of state.vehicles) for (const o of v.orders || []) targeted.add(o.stationId);
+  const splineVehs = state.splineNet?.vehicles;
+  const splineNodes = state.splineNet?.nodes;
+  if (Array.isArray(splineVehs) && splineVehs.length > 0) {
+    const nodeById = new Map();
+    if (Array.isArray(splineNodes)) {
+      for (const n of splineNodes) if (n && n.id != null) nodeById.set(n.id, n);
+    }
+    const activeNodeIds = new Set();
+    for (const sv of splineVehs) {
+      if (!sv) continue;
+      if (sv.stationId != null) targeted.add(sv.stationId);
+      if (sv.originStationId != null) targeted.add(sv.originStationId);
+      if (sv.destStationId != null) targeted.add(sv.destStationId);
+      for (const o of sv.orders || []) if (o?.stationId != null) targeted.add(o.stationId);
+      if (sv.startNodeId != null) activeNodeIds.add(sv.startNodeId);
+      if (sv.destNodeId != null) activeNodeIds.add(sv.destNodeId);
+      if (Array.isArray(sv.routeNodeIds)) {
+        for (const nid of sv.routeNodeIds) activeNodeIds.add(nid);
+      }
+    }
+    if (activeNodeIds.size > 0 && Array.isArray(state.stations)) {
+      for (const st of state.stations) {
+        if (!st || targeted.has(st.id)) continue;
+        for (const nid of activeNodeIds) {
+          const n = nodeById.get(nid);
+          if (n && Number.isFinite(n.x) && Number.isFinite(n.y) && Math.hypot(n.x - st.x, n.y - st.y) <= 2.5) {
+            targeted.add(st.id);
+            break;
+          }
+        }
+      }
+    }
+  }
   for (const st of state.stations) {
     if (!targeted.has(st.id)) {
       out.push(mkIssue(`station-unused:${st.id}`, 'info', 'station',
@@ -151,6 +184,7 @@ export function checkStations(state) {
  */
 export function checkFinance(state) {
   const out = [];
+  if (state?.settings?.civRtsMode) return out;
   const c = state.company;
   if (!c || !Number.isFinite(c.money)) return out;
   if (c.money < 0) {
@@ -163,3 +197,188 @@ export function checkFinance(state) {
   return out;
 }
 
+
+/**
+ * Civ-RTS & Layer 2 SplineNet invariant diagnostics:
+ * validates finite coordinates/HP/IDs on civUnits, civBuildings, unifiedCrafts, missiles,
+ * finite stockpiles on civFactions, and referential integrity of splineNet nodes/segments/vehicles.
+ * @param {object} state
+ * @returns {object[]} Issues
+ */
+export function checkCivAndSplineInvariants(state) {
+  const out = [];
+  if (!state || typeof state !== 'object') return out;
+
+  if (Array.isArray(state.civFactions)) {
+    for (let i = 0; i < state.civFactions.length; i++) {
+      const f = state.civFactions[i];
+      if (!f || typeof f !== 'object') continue;
+      const sp = f.stockpile;
+      if (sp && typeof sp === 'object') {
+        for (const [rk, val] of Object.entries(sp)) {
+          if (typeof val !== 'number' || !Number.isFinite(val)) {
+            out.push(mkIssue(
+              `civ-faction-stockpile-nan:${f.id}:${rk}`,
+              'error',
+              'invariant',
+              `faction ${f.id} stockpile.${rk} is non-finite (${val})`,
+            ));
+          }
+        }
+      }
+    }
+  }
+
+  if (Array.isArray(state.civUnits)) {
+    const seenUnitIds = new Set();
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const u = state.civUnits[i];
+      if (!u || typeof u !== 'object') continue;
+      if (u.id == null) {
+        out.push(mkIssue(`civ-unit-invalid:idx${i}`, 'error', 'invariant', `civUnit at index ${i} has missing id`));
+      } else if (seenUnitIds.has(u.id)) {
+        out.push(mkIssue(`civ-unit-dup-id:${u.id}`, 'error', 'invariant', `duplicate civUnit id ${u.id}`));
+      } else {
+        seenUnitIds.add(u.id);
+      }
+      if (!Number.isFinite(u.x) || !Number.isFinite(u.y) || (u.hp !== undefined && !Number.isFinite(u.hp))) {
+        out.push(mkIssue(
+          `civ-unit-invalid:${u.id ?? i}`,
+          'error',
+          'invariant',
+          `civUnit ${u.id ?? i} (${u.typeId || 'unknown'}) has non-finite x/y/hp`,
+        ));
+      }
+    }
+  }
+
+  if (Array.isArray(state.civBuildings)) {
+    const seenBldgIds = new Set();
+    for (let i = 0; i < state.civBuildings.length; i++) {
+      const b = state.civBuildings[i];
+      if (!b || typeof b !== 'object') continue;
+      if (b.id == null) {
+        out.push(mkIssue(`civ-building-invalid:idx${i}`, 'error', 'invariant', `civBuilding at index ${i} has missing id`));
+      } else if (seenBldgIds.has(b.id)) {
+        out.push(mkIssue(`civ-building-dup-id:${b.id}`, 'error', 'invariant', `duplicate civBuilding id ${b.id}`, { buildingId: b.id }));
+      } else {
+        seenBldgIds.add(b.id);
+      }
+      if (!Number.isFinite(b.x) || !Number.isFinite(b.y) || (b.hp !== undefined && !Number.isFinite(b.hp))) {
+        out.push(mkIssue(
+          `civ-building-invalid:${b.id ?? i}`,
+          'error',
+          'invariant',
+          `civBuilding ${b.id ?? i} (${b.typeId || 'unknown'}) has non-finite x/y/hp`,
+          typeof b.id === 'number' ? { buildingId: b.id } : {},
+        ));
+      }
+    }
+  }
+
+  const crafts = state.civRts?.unifiedCrafts;
+  if (Array.isArray(crafts)) {
+    for (let i = 0; i < crafts.length; i++) {
+      const c = crafts[i];
+      if (!c || typeof c !== 'object') continue;
+      if (c.id == null || !Number.isFinite(c.x) || !Number.isFinite(c.y)) {
+        out.push(mkIssue(
+          `civ-craft-invalid:${c.id ?? i}`,
+          'error',
+          'invariant',
+          `unifiedCraft ${c.id ?? i} (${c.craftType || 'unknown'}) has invalid id or non-finite coords`,
+        ));
+      }
+    }
+  }
+
+  const missileLists = [];
+  if (Array.isArray(state.civMissiles)) missileLists.push(state.civMissiles);
+  if (Array.isArray(state.civRts?.missiles)) missileLists.push(state.civRts.missiles);
+  for (const list of missileLists) {
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m || typeof m !== 'object') continue;
+      if (
+        !Number.isFinite(m.x) ||
+        !Number.isFinite(m.y) ||
+        (m.targetX !== undefined && !Number.isFinite(m.targetX)) ||
+        (m.targetY !== undefined && !Number.isFinite(m.targetY))
+      ) {
+        out.push(mkIssue(
+          `civ-missile-invalid:${m.id ?? i}`,
+          'error',
+          'invariant',
+          `civMissile ${m.id ?? i} has non-finite coordinates`,
+        ));
+      }
+    }
+  }
+
+  const sn = state.splineNet;
+  if (sn && typeof sn === 'object') {
+    const nodeIds = new Set();
+    if (Array.isArray(sn.nodes)) {
+      for (let i = 0; i < sn.nodes.length; i++) {
+        const n = sn.nodes[i];
+        if (!n || typeof n !== 'object') continue;
+        if (n.id == null || !Number.isFinite(n.x) || !Number.isFinite(n.y)) {
+          out.push(mkIssue(
+            `spline-node-invalid:${n.id ?? i}`,
+            'error',
+            'invariant',
+            `splineNet node ${n.id ?? i} has invalid id or non-finite coords`,
+          ));
+        } else if (nodeIds.has(n.id)) {
+          out.push(mkIssue(
+            `spline-node-invalid:${n.id}`,
+            'error',
+            'invariant',
+            `duplicate splineNet node id ${n.id}`,
+          ));
+        } else {
+          nodeIds.add(n.id);
+        }
+      }
+    }
+
+    if (Array.isArray(sn.segments)) {
+      for (let i = 0; i < sn.segments.length; i++) {
+        const s = sn.segments[i];
+        if (!s || typeof s !== 'object') continue;
+        const fromId = s.fromNodeId ?? s.a;
+        const toId = s.toNodeId ?? s.b;
+        if (!nodeIds.has(fromId) || !nodeIds.has(toId)) {
+          out.push(mkIssue(
+            `spline-segment-orphan:${s.id ?? i}`,
+            'error',
+            'invariant',
+            `splineNet segment ${s.id ?? i} references missing node (${fromId} -> ${toId})`,
+          ));
+        }
+      }
+    }
+
+    if (Array.isArray(sn.vehicles)) {
+      for (let i = 0; i < sn.vehicles.length; i++) {
+        const v = sn.vehicles[i];
+        if (!v || typeof v !== 'object') continue;
+        const badCoord = (v.x !== undefined && !Number.isFinite(v.x)) || (v.y !== undefined && !Number.isFinite(v.y));
+        const badStart = v.startNodeId != null && !nodeIds.has(v.startNodeId);
+        const badDest = v.destNodeId != null && !nodeIds.has(v.destNodeId);
+        const badRoute = Array.isArray(v.routeNodeIds) && v.routeNodeIds.some((nid) => !nodeIds.has(nid));
+        if (badCoord || badStart || badDest || badRoute) {
+          out.push(mkIssue(
+            `spline-vehicle-invalid:${v.id ?? i}`,
+            'error',
+            'invariant',
+            `splineNet vehicle ${v.id ?? i} has non-finite coords or dangling node reference`,
+            typeof v.id === 'number' ? { vehicleId: v.id } : {},
+          ));
+        }
+      }
+    }
+  }
+
+  return out;
+}

@@ -1,0 +1,4236 @@
+/**
+ * Civilization + RTS HUD, Command Bar, Live Unit Inspector,
+ * 8-Era Industrial Tech Tree Modal, and Diplomacy & Victory Modal.
+ *
+ * Pure UI module (named exports only).
+ */
+
+import {
+  CIV_ERAS,
+  CIV_TECHS,
+  CIV_RESOURCES,
+  canResearchCivTech,
+} from '../../config/civRtsEras.js';
+import {
+  CIV_BUILDINGS,
+  CIV_UNIT_TYPES,
+} from '../../config/civUnits.js';
+import {
+  getDayHour,
+  getDayPhase,
+  formatClockTime,
+} from '../../simulation/dayCycle.js';
+import { playCivSfx } from '../../audio/civSfx.js';
+import { openCivModelViewer, closeCivModelViewer, isCivModelViewerOpen } from './civModelViewer.js';
+import { createCivMinimap } from './civMinimap.js';
+
+const PLAYER_FACTION_ID = 1;
+
+const FACTION_BADGE_META = Object.freeze({
+  1: { name: 'Blue', badge: '🔵', color: '#2563eb' },
+  2: { name: 'Red', badge: '🔴', color: '#dc2626' },
+  3: { name: 'Green', badge: '🟢', color: '#16a34a' },
+  4: { name: 'Amber', badge: '🟡', color: '#d97706' },
+});
+
+function getFactionBadgeMeta(factionId, explicitColor = null) {
+  const fid = Number(factionId) || 1;
+  const base = FACTION_BADGE_META[fid] || { name: `Faction ${fid}`, badge: '🏳️', color: '#64748b' };
+  return {
+    name: base.name,
+    badge: base.badge,
+    color: explicitColor || base.color,
+  };
+}
+
+const SKIRMISH_PRESETS = Object.freeze([
+  {
+    id: 'continental_divide',
+    name: 'Continental Divide',
+    tag: '🏔️ Land & Choke',
+    desc: 'Twin landmasses separated by a contested central valley and resource-rich borderlands.',
+    factions: [1, 2],
+  },
+  {
+    id: 'archipelago_straits',
+    name: 'Archipelago Straits',
+    tag: '🌊 Naval & Air',
+    desc: 'Island chains and deep-water channels built for warships, amphibious landings, and carriers.',
+    factions: [1, 2],
+  },
+  {
+    id: 'highland_crossroads',
+    name: 'Highland Crossroads',
+    tag: '🛤️ Transit & Siege',
+    desc: 'Elevated plateaus linked by natural passes ideal for spline roads, railways, and artillery.',
+    factions: [1, 2],
+  },
+  {
+    id: 'mass_war_arena',
+    name: 'Mass War Arena',
+    tag: '⚔️ 500v500 Pitched',
+    desc: 'Wide open battleground primed for massive multi-era combined-arms clashes.',
+    factions: [1, 2],
+  },
+  {
+    id: 'two_v_two_alliance',
+    name: '2v2 Grand Alliance',
+    tag: '🤝 2v2 Teams',
+    desc: 'Blue & Green allied kingdoms clash against Red & Amber across fortified valleys and trade roads.',
+    factions: [1, 3, 2, 4],
+    teamsLabel: '🔵 Blue + 🟢 Green vs 🔴 Red + 🟡 Amber',
+  },
+  {
+    id: 'four_kingdoms_ffa',
+    name: 'Four Kingdoms FFA',
+    tag: '👑 4-Way FFA',
+    desc: 'Four rival empires (Blue, Red, Green, Amber) battle for territory, Wonders, and central gold.',
+    factions: [1, 2, 3, 4],
+    teamsLabel: '🔵 Blue · 🔴 Red · 🟢 Green · 🟡 Amber',
+  },
+]);
+
+const WAR_UNIT_CLASSES = Object.freeze([
+  { id: 'infantry', label: 'Infantry' },
+  { id: 'ranged', label: 'Ranged' },
+  { id: 'firearms', label: 'Firearms' },
+  { id: 'mounted', label: 'Mounted' },
+  { id: 'siege', label: 'Siege' },
+  { id: 'air', label: 'Air' },
+  { id: 'naval', label: 'Naval' },
+]);
+
+let warStatsModPromise = null;
+let warStatsMod = null;
+function ensureWarStatsModule(onReady) {
+  if (warStatsMod) return;
+  if (!warStatsModPromise) {
+    warStatsModPromise = import('../../simulation/civWarStats.js')
+      .then((m) => {
+        warStatsMod = m;
+        if (typeof onReady === 'function') onReady();
+        return m;
+      })
+      .catch(() => null);
+  }
+}
+
+function readWarStatsFallback(state) {
+  const raw = state?.civWarStats;
+  const factions = Array.isArray(state?.civFactions) ? state.civFactions : [];
+  const byId = raw?.factions || raw?.byFaction || raw || {};
+  const list = [];
+  for (let i = 0; i < factions.length; i++) {
+    const f = factions[i];
+    if (!f) continue;
+    const rec = byId[f.id] || byId[String(f.id)] || {};
+    list.push({
+      factionId: f.id,
+      name: f.name || (f.id === PLAYER_FACTION_ID ? 'Player' : `Faction #${f.id}`),
+      color: getFactionBadgeMeta(f.id, f.color).color,
+      kills: Number(rec.kills) || 0,
+      deaths: Number(rec.deaths) || 0,
+      damageDealt: Number(rec.damageDealt) || 0,
+      healingDone: Number(rec.healingDone) || 0,
+      attritionBlocked: Number(rec.attritionBlocked) || 0,
+      buildingsCaptured: Number(rec.buildingsCaptured) || 0,
+      killsByClass: rec.killsByClass && typeof rec.killsByClass === 'object' ? rec.killsByClass : {},
+    });
+  }
+  return { factions: list };
+}
+
+let civVictoryModPromise = null;
+let civVictoryMod = null;
+function ensureCivVictoryModule(onReady) {
+  if (civVictoryMod) return;
+  if (!civVictoryModPromise) {
+    civVictoryModPromise = import('../../simulation/civVictory.js')
+      .then((m) => {
+        civVictoryMod = m;
+        if (typeof onReady === 'function') onReady();
+        return m;
+      })
+      .catch(() => null);
+  }
+}
+
+function formatVictoryDuration(ticks, durationSeconds) {
+  const secs = Number.isFinite(durationSeconds)
+    ? Math.max(0, Math.round(durationSeconds))
+    : Math.max(0, Math.round((Number(ticks) || 0) / 20));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return `${mins}m ${String(rem).padStart(2, '0')}s`;
+}
+
+function readObjectivesSnapshot(state) {
+  if (civVictoryMod && typeof civVictoryMod.getCivScenarioObjectives === 'function') {
+    try {
+      const res = civVictoryMod.getCivScenarioObjectives(state);
+      if (Array.isArray(res)) return { objectives: res };
+      if (res && Array.isArray(res.objectives)) return res;
+    } catch (_) {
+      // fall back below
+    }
+  }
+  const evalData = civVictoryMod && typeof civVictoryMod.evaluateCivVictory === 'function'
+    ? civVictoryMod.evaluateCivVictory(state)
+    : null;
+  const presetId = state?.skirmishPresetId || state?.settings?.skirmishPresetId || null;
+  const custom = Array.isArray(state?.civObjectives) ? state.civObjectives : null;
+  if (custom && custom.length > 0) {
+    return { presetId, objectives: custom };
+  }
+  const singPct = Math.round(Number(evalData?.singularityPct) || 0);
+  const conqPct = Math.round(Number(evalData?.conquestPct) || 0);
+  const terrPct = Math.round(Number(evalData?.territoryPct) || 0);
+  const econPct = Math.round(Number(evalData?.economicPct) || 0);
+  const wondPts = Number(evalData?.wonderPoints) || 0;
+  const wondTarget = Number(evalData?.wonderTarget) || 8;
+  const wondPct = Math.round(Number(evalData?.wonderPct) || Math.min(100, (wondPts / Math.max(1, wondTarget)) * 100));
+  return {
+    presetId,
+    objectives: [
+      { id: 'conquest', title: 'Conquest Victory', description: 'Eliminate all rival Civic Centers and military units', pct: conqPct, done: conqPct >= 100 },
+      { id: 'wonder', title: 'Wonder Victory', description: `Accumulate ${wondTarget} Wonder Points`, progress: wondPts, target: wondTarget, pct: wondPct, done: wondPct >= 100 },
+      { id: 'territory', title: 'Territory Victory', description: 'Control 65% of claimable territory', pct: terrPct, done: terrPct >= 100 },
+      { id: 'economic', title: 'Economic Hegemony', description: 'Reach 5,000 Gold & 50 Deliveries (or 3,000 Science in Era 7)', pct: econPct, done: econPct >= 100 },
+      { id: 'singularity', title: 'Singularity Victory', description: 'Reach Singularity Age & complete Singularity Core', pct: singPct, done: singPct >= 100 },
+    ],
+  };
+}
+
+function readVictorySummarySnapshot(state) {
+  if (civVictoryMod && typeof civVictoryMod.getCivVictorySummary === 'function') {
+    try {
+      const res = civVictoryMod.getCivVictorySummary(state);
+      if (res && typeof res === 'object') return res;
+    } catch (_) {
+      // fall back below
+    }
+  }
+  const v = state?.civVictory || null;
+  const factions = Array.isArray(state?.civFactions) ? state.civFactions : [];
+  const war = warStatsMod && typeof warStatsMod.getWarStatsSnapshot === 'function'
+    ? warStatsMod.getWarStatsSnapshot(state)
+    : readWarStatsFallback(state);
+  const warFactions = Array.isArray(war?.factions) ? war.factions : [];
+  const winnerFaction = v
+    ? factions.find((f) => f && f.id === v.winnerFactionId) || null
+    : null;
+  const ticks = Number(v?.tick ?? state?.tick) || 0;
+  return {
+    over: Boolean(v),
+    winnerFactionId: v?.winnerFactionId ?? null,
+    winnerName: winnerFaction?.name || (v?.winnerFactionId === PLAYER_FACTION_ID ? 'Player' : v?.winnerFactionId != null ? `Faction #${v.winnerFactionId}` : null),
+    winnerColor: winnerFaction?.color || '#fde047',
+    victoryType: v?.victoryType || null,
+    summary: v?.summary || '',
+    tick: ticks,
+    durationText: formatVictoryDuration(ticks),
+    factions: warFactions.map((f) => {
+      const kills = Number(f.kills) || 0;
+      const deaths = Number(f.deaths) || 0;
+      return {
+        factionId: f.factionId,
+        name: f.name,
+        color: f.color,
+        kills,
+        deaths,
+        kd: deaths > 0 ? (kills / deaths).toFixed(2) : kills > 0 ? `${kills}.00` : '0.00',
+        damageDealt: Number(f.damageDealt) || 0,
+        healingDone: Number(f.healingDone) || 0,
+        interceptions: Number(f.interceptions ?? f.attritionBlocked) || 0,
+        captures: Number(f.captures ?? f.buildingsCaptured) || 0,
+      };
+    }),
+  };
+}
+
+const BUILDING_BY_ID = Object.fromEntries(CIV_BUILDINGS.map((b) => [b.id, b]));
+const UNIT_BY_ID = Object.fromEntries(CIV_UNIT_TYPES.map((u) => [u.id, u]));
+const TECH_BY_ID = Object.fromEntries(CIV_TECHS.map((t) => [t.id, t]));
+const ERA_BY_ID = Object.fromEntries(CIV_ERAS.map((e) => [e.id, e]));
+const RES_ICON_BY_ID = Object.fromEntries(CIV_RESOURCES.map((r) => [r.id, r.icon]));
+
+/** Extra Naval, Air, and Singularity building/unit fallbacks for forward-compatibility. */
+const EXTRA_TRAIN_UNITS_BY_BUILDING = Object.freeze({
+  shipyard: ['galley', 'frigate', 'battleship'],
+  military_airfield: ['fighter_jet', 'stealth_bomber'],
+});
+
+const EXTRA_BUILDING_IDS = new Set(['shipyard', 'military_airfield', 'singularity_core_site']);
+const EXTRA_UNIT_IDS = new Set(['galley', 'frigate', 'battleship', 'fighter_jet', 'stealth_bomber']);
+
+const FIREARMS_UNIT_IDS = new Set([
+  'hand_cannoneer',
+  'musketeer',
+  'musketman',
+  'rifleman',
+  'sniper',
+  'machine_gunner',
+  'rail_sniper',
+  'dragoon',
+  'mounted_rifleman',
+  'mechanized_infantry',
+]);
+
+const MOUNTED_UNIT_IDS = new Set([
+  'war_chariot',
+  'horse_archer',
+  'cavalry',
+  'knight',
+  'dragoon',
+  'mounted_rifleman',
+  'mechanized_infantry',
+  'hover_cavalry',
+]);
+
+function isUnitDefMounted(uDef) {
+  if (!uDef) return false;
+  if (typeof uDef.mounted === 'boolean') return uDef.mounted;
+  if (MOUNTED_UNIT_IDS.has(uDef.id)) return true;
+  if (uDef.animProfile === 'mounted' || uDef.animProfile === 'chariot') return true;
+  if (uDef.role === 'cavalry') return true;
+  return false;
+}
+
+function isUnitDefFirearms(uDef) {
+  if (!uDef) return false;
+  if (FIREARMS_UNIT_IDS.has(uDef.id)) return true;
+  const cls = String(uDef.unitClass || '').toLowerCase();
+  if (cls.includes('firearm') || cls.includes('sniper') || cls.includes('gun')) return true;
+  if (uDef.projectileType === 'bullet' && uDef.role !== 'armor' && !uDef.isNaval && !uDef.isAir) return true;
+  return false;
+}
+
+/** Precomputed map: techId -> array of unlocked unit/building defs. */
+const UNITS_BY_TECH_REQ = new Map();
+for (let i = 0; i < CIV_UNIT_TYPES.length; i++) {
+  const u = CIV_UNIT_TYPES[i];
+  if (!u.techReq) continue;
+  let arr = UNITS_BY_TECH_REQ.get(u.techReq);
+  if (!arr) {
+    arr = [];
+    UNITS_BY_TECH_REQ.set(u.techReq, arr);
+  }
+  arr.push(u);
+}
+
+const BUILDINGS_BY_TECH_REQ = new Map();
+for (let i = 0; i < CIV_BUILDINGS.length; i++) {
+  const b = CIV_BUILDINGS[i];
+  if (!b.techReq) continue;
+  let arr = BUILDINGS_BY_TECH_REQ.get(b.techReq);
+  if (!arr) {
+    arr = [];
+    BUILDINGS_BY_TECH_REQ.set(b.techReq, arr);
+  }
+  arr.push(b);
+}
+
+const FORMATION_OPTIONS = Object.freeze([
+  { id: 'line', label: 'Line' },
+  { id: 'wedge', label: 'Wedge' },
+  { id: 'box', label: 'Box' },
+  { id: 'scattered', label: 'Scattered' },
+]);
+
+const STANCE_OPTIONS = Object.freeze([
+  { id: 'aggressive', label: 'Aggressive' },
+  { id: 'defensive', label: 'Defensive' },
+  { id: 'stand_ground', label: 'Stand Ground' },
+]);
+
+const PHASE_ICON = Object.freeze({
+  dawn: '🌅',
+  day: '☀️',
+  dusk: '🌇',
+  night: '🌙',
+});
+
+const PHASE_LABEL = Object.freeze({
+  dawn: 'Dawn',
+  day: 'Day',
+  dusk: 'Dusk',
+  night: 'Night',
+});
+
+function capitalize(str) {
+  if (typeof str !== 'string' || !str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+/** Format a resource cost object compactly, e.g. "🪵60 🪨25". */
+function formatCostCompact(cost) {
+  if (!cost || typeof cost !== 'object') return 'Free';
+  const parts = [];
+  for (const [resId, amt] of Object.entries(cost)) {
+    const n = Number(amt);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    const ic = RES_ICON_BY_ID[resId] || resId;
+    parts.push(`${ic}${Math.round(n)}`);
+  }
+  return parts.length ? parts.join(' ') : 'Free';
+}
+
+/** Check if a stockpile covers all entries in a cost map. */
+function canAfford(stockpile, cost) {
+  if (!cost || typeof cost !== 'object') return true;
+  if (!stockpile || typeof stockpile !== 'object') return false;
+  for (const [resId, amt] of Object.entries(cost)) {
+    const req = Number(amt) || 0;
+    if (req > 0 && (Number(stockpile[resId]) || 0) < req) return false;
+  }
+  return true;
+}
+
+/** Format historical year (-8000 -> "8000 BCE", 1760 -> "1760 CE"). */
+function formatEraYear(year) {
+  if (!Number.isFinite(year)) return '';
+  return year < 0 ? `${Math.abs(year)} BCE` : `${year} CE`;
+}
+
+/** Format a human-readable live status string for a single selected unit. */
+function formatUnitAction(u) {
+  if (!u) return 'Idle';
+  const act = String(u.action || 'idle');
+  switch (act) {
+    case 'chop': return 'Chopping Wood';
+    case 'mine': return 'Mining';
+    case 'forage': return 'Foraging Food';
+    case 'build': return 'Building';
+    case 'haul': {
+      const resLabel = u.carryType ? capitalize(String(u.carryType)) : 'Resources';
+      return `Hauling ${resLabel}`;
+    }
+    case 'wait_transit': return 'Waiting at Bus Stop';
+    case 'riding': {
+      const vid = u.vehicleId ?? u.transit?.vehicleId;
+      return vid != null ? `Riding Vehicle #${vid}` : 'Riding Vehicle';
+    }
+    case 'sleep': return 'Sleeping at Home';
+    case 'attack': return 'Attacking';
+    case 'walk': return 'Moving';
+    case 'dead': return 'Fallen';
+    default: return 'Idle';
+  }
+}
+
+/** Check whether a unit is a military (non-civilian) unit. */
+function isMilitaryUnit(u) {
+  if (!u) return false;
+  const def = UNIT_BY_ID[u.typeId];
+  const role = u.role || def?.role || '';
+  return role !== 'civilian' && u.typeId !== 'villager';
+}
+
+/** Determine whether a unit is supplied or low on supply. */
+function isUnitLowSupply(u) {
+  if (!u) return false;
+  if (u.outOfSupply === true || u.supplied === false) return true;
+  if (typeof u.supplyStatus === 'string' && u.supplyStatus.toLowerCase().includes('low')) return true;
+  if (Number.isFinite(u.supply) && u.supply <= 0) return true;
+  return false;
+}
+
+/** Find the best enemy target coordinates for Missile Silo or Aircraft Carrier strikes. */
+function findBestEnemyTarget(state, originX, originY, { preferPriorityBuilding = false } = {}) {
+  const blds = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+
+  if (preferPriorityBuilding) {
+    let bestPriority = null;
+    let bestPriorityDist = Infinity;
+    let bestAnyBld = null;
+    let bestAnyBldDist = Infinity;
+    for (let i = 0; i < blds.length; i++) {
+      const b = blds[i];
+      if (!b || b.factionId === PLAYER_FACTION_ID || (b.hp !== undefined && b.hp <= 0)) continue;
+      const d = Math.hypot((b.x || 0) - originX, (b.y || 0) - originY);
+      const bDef = BUILDING_BY_ID[b.typeId];
+      const isPriority = b.typeId === 'civic_center'
+        || Boolean(bDef?.isWonder || bDef?.category === 'wonder' || String(b.typeId || '').startsWith('wonder_'));
+      if (isPriority && d < bestPriorityDist) {
+        bestPriorityDist = d;
+        bestPriority = b;
+      }
+      if (d < bestAnyBldDist) {
+        bestAnyBldDist = d;
+        bestAnyBld = b;
+      }
+    }
+    const chosenBld = bestPriority || bestAnyBld;
+    if (chosenBld) {
+      return {
+        x: Math.round(Number(chosenBld.x) || 0),
+        y: Math.round(Number(chosenBld.y) || 0),
+        label: BUILDING_BY_ID[chosenBld.typeId]?.name || chosenBld.typeId,
+      };
+    }
+  }
+
+  let bestUnit = null;
+  let bestUnitDist = Infinity;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.factionId === PLAYER_FACTION_ID || u.action === 'dead') continue;
+    const d = Math.hypot((u.x || 0) - originX, (u.y || 0) - originY);
+    if (d < bestUnitDist) {
+      bestUnitDist = d;
+      bestUnit = u;
+    }
+  }
+
+  let bestBld = null;
+  let bestBldDist = Infinity;
+  for (let i = 0; i < blds.length; i++) {
+    const b = blds[i];
+    if (!b || b.factionId === PLAYER_FACTION_ID || (b.hp !== undefined && b.hp <= 0)) continue;
+    const d = Math.hypot((b.x || 0) - originX, (b.y || 0) - originY);
+    if (d < bestBldDist) {
+      bestBldDist = d;
+      bestBld = b;
+    }
+  }
+
+  if (bestUnit && (!bestBld || bestUnitDist <= bestBldDist)) {
+    return {
+      x: Math.round(Number(bestUnit.x) || 0),
+      y: Math.round(Number(bestUnit.y) || 0),
+      label: UNIT_BY_ID[bestUnit.typeId]?.name || bestUnit.typeId,
+    };
+  }
+  if (bestBld) {
+    return {
+      x: Math.round(Number(bestBld.x) || 0),
+      y: Math.round(Number(bestBld.y) || 0),
+      label: BUILDING_BY_ID[bestBld.typeId]?.name || bestBld.typeId,
+    };
+  }
+  return null;
+}
+
+/** Compute player population and pop cap from state without importing simulation internals. */
+function computePlayerPop(state, faction) {
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+  const buildings = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
+  let pop = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.factionId !== PLAYER_FACTION_ID || u.action === 'dead') continue;
+    const def = UNIT_BY_ID[u.typeId];
+    pop += Number(def?.popCost) || 1;
+  }
+
+  let cap = 0;
+  const eraIdx = Number(faction?.eraIndex) || 0;
+  for (let i = 0; i <= eraIdx && i < CIV_ERAS.length; i++) {
+    cap += Number(CIV_ERAS[i]?.popCapBonus) || 0;
+  }
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || b.factionId !== PLAYER_FACTION_ID || !b.completed) continue;
+    if (b.hp !== undefined && b.hp <= 0) continue;
+    const def = BUILDING_BY_ID[b.typeId];
+    cap += Number(def?.popCap) || 0;
+  }
+  const unlocked = Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : [];
+  for (let i = 0; i < unlocked.length; i++) {
+    const tech = TECH_BY_ID[unlocked[i]];
+    if (tech?.effects?.popCapBonus) cap += Number(tech.effects.popCapBonus) || 0;
+  }
+  if (Number.isFinite(faction?.popCap) && faction.popCap > cap) {
+    cap = faction.popCap;
+  }
+  return { pop, popCap: Math.max(10, Math.round(cap)) };
+}
+
+/** Count unlocked techs belonging to a specific era id. */
+function countUnlockedInEra(unlockedSet, eraId) {
+  let n = 0;
+  for (let i = 0; i < CIV_TECHS.length; i++) {
+    const t = CIV_TECHS[i];
+    if (t.eraId === eraId && unlockedSet.has(t.id)) n++;
+  }
+  return n;
+}
+
+/** Read the diplomatic status and trade pact state between the player and a rival faction. */
+function readDiplomacyRelation(state, rival) {
+  const rid = rival?.id;
+  const diplo = state?.civDiplomacy;
+  const keyA = `${PLAYER_FACTION_ID}:${rid}`;
+  const keyB = `${rid}:${PLAYER_FACTION_ID}`;
+  const keyMinMax = PLAYER_FACTION_ID < rid ? keyA : keyB;
+
+  let status = 'neutral';
+  let tradePact = false;
+  let score = Number(
+    diplo?.scores?.[keyMinMax] ??
+    diplo?.scores?.[keyA] ??
+    diplo?.scores?.[rid] ??
+    0,
+  ) || 0;
+
+  const rec =
+    diplo?.relations?.[keyMinMax] ??
+    diplo?.relations?.[keyA] ??
+    diplo?.relations?.[keyB] ??
+    diplo?.[keyMinMax] ??
+    diplo?.[keyA] ??
+    diplo?.[rid] ??
+    rival?.diplomacy?.[PLAYER_FACTION_ID] ??
+    null;
+
+  if (typeof rec === 'string') {
+    status = rec;
+  } else if (rec && typeof rec === 'object') {
+    status = String(rec.state ?? rec.status ?? rec.relation ?? 'neutral');
+    tradePact = Boolean(rec.tradePact ?? rec.trade ?? false);
+    const recScore = Number(rec.score ?? rec.relationScore ?? rec.trust);
+    if (Number.isFinite(recScore)) score = recScore;
+  }
+
+  let normalized = status.toLowerCase();
+  if (normalized === 'ally') normalized = 'alliance';
+  if (diplo?.tradePacts) {
+    if (diplo.tradePacts instanceof Set) {
+      if (diplo.tradePacts.has(keyMinMax) || diplo.tradePacts.has(keyA) || diplo.tradePacts.has(rid)) tradePact = true;
+    } else if (typeof diplo.tradePacts === 'object') {
+      if (diplo.tradePacts[keyMinMax] || diplo.tradePacts[keyA] || diplo.tradePacts[rid]) tradePact = true;
+    }
+  }
+
+  const safeStatus = ['war', 'neutral', 'peace', 'alliance'].includes(normalized) ? normalized : 'neutral';
+  return { status: safeStatus, tradePact, score: Math.round(score) };
+}
+
+/** Compute live progress (0..100) for the 4 Civ+RTS Victory Paths. */
+function computeVictoryPaths(state, faction) {
+  const vic = state?.civVictory || {};
+  const factions = Array.isArray(state?.civFactions) ? state.civFactions : [];
+  const buildings = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
+  const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
+
+  // 1. Singularity Core
+  let singPct = Number(vic.singularityPct ?? vic.progress?.singularity);
+  let singSub = 'Research Singularity Core & complete Singularity Core Site';
+  if (!Number.isFinite(singPct)) {
+    const hasTech = unlockedSet.has('singularity_core');
+    const site = buildings.find((b) => b && b.factionId === PLAYER_FACTION_ID && b.typeId === 'singularity_core_site');
+    if (site && site.completed) {
+      singPct = 100;
+      singSub = 'Singularity Core online!';
+    } else if (site) {
+      const work = Number(BUILDING_BY_ID.singularity_core_site?.buildWork) || 1200;
+      const bPct = Math.min(100, Math.round(((Number(site.buildProgress) || 0) / Math.max(1, work)) * 100));
+      singPct = Math.min(99, 50 + Math.round(bPct * 0.5));
+      singSub = `Core site constructing (${bPct}%)`;
+    } else if (hasTech) {
+      singPct = 50;
+      singSub = 'Tech unlocked — construct Singularity Core Site';
+    } else {
+      singPct = Math.min(45, Math.round((unlockedSet.size / Math.max(1, CIV_TECHS.length)) * 45));
+      singSub = `${unlockedSet.size}/${CIV_TECHS.length} techs unlocked`;
+    }
+  }
+
+  // 2. Military Conquest
+  let conqPct = Number(vic.conquestPct ?? vic.progress?.conquest);
+  let conqSub = 'Defeat all rival Civic Centers';
+  if (!Number.isFinite(conqPct)) {
+    const rivals = factions.filter((f) => {
+      if (!f || f.id === PLAYER_FACTION_ID || f.isPlayer) return false;
+      const diploInfo = getDiplomacyInfo(state, f.id);
+      return diploInfo.status !== 'alliance';
+    });
+    if (rivals.length === 0) {
+      conqPct = 0;
+      conqSub = 'No active rival civilizations';
+    } else {
+      let defeated = 0;
+      for (let i = 0; i < rivals.length; i++) {
+        const rid = rivals[i].id;
+        const aliveCC = buildings.some(
+          (b) => b && b.factionId === rid && b.typeId === 'civic_center' && (b.hp === undefined || b.hp > 0),
+        );
+        if (!aliveCC) defeated++;
+      }
+      conqPct = Math.round((defeated / rivals.length) * 100);
+      conqSub = `${defeated} / ${rivals.length} rival capitals defeated`;
+    }
+  }
+
+  // 3. 65% Territory Domination
+  let terrPct = Number(vic.territoryPct ?? vic.progress?.territory);
+  let terrSub = 'Control 65% of map territory';
+  if (!Number.isFinite(terrPct)) {
+    const owners = state?.civTerritory?.owners;
+    if (owners && typeof owners.length === 'number' && owners.length > 0) {
+      let playerTiles = 0;
+      for (let i = 0; i < owners.length; i++) {
+        if (owners[i] === PLAYER_FACTION_ID) playerTiles++;
+      }
+      const share = (playerTiles / owners.length) * 100;
+      terrPct = Math.min(100, Math.round((share / 65) * 100));
+      terrSub = `${share.toFixed(1)}% / 65.0% territory owned`;
+    } else {
+      terrPct = 0;
+      terrSub = '0.0% / 65.0% territory owned';
+    }
+  }
+
+  // 4. Economic / Transit Dominance
+  let econPct = Number(vic.economicPct ?? vic.progress?.economic);
+  let econSub = 'Reach 5000 Gold + 50 Transit Deliveries (or 3000 Science + Era 6)';
+  if (!Number.isFinite(econPct)) {
+    const sp = faction?.stockpile || {};
+    const gold = Number(sp.gold) || 0;
+    const science = Number(sp.science) || 0;
+    const deliveries = Number(state?.civStats?.transitDeliveries) || 0;
+    const eraIndex = Number(faction?.eraIndex) || 0;
+    const tradeScore = (Math.min(1, gold / 5000) + Math.min(1, deliveries / 50)) * 50;
+    const sciScore = (Math.min(1, science / 3000) + Math.min(1, eraIndex / 6)) * 50;
+    econPct = Math.min(100, Math.round(Math.max(tradeScore, sciScore)));
+    econSub = `Deliveries: ${deliveries}/50 • Gold: ${Math.floor(gold)}/5000`;
+  }
+
+  const winnerId = vic.winnerFactionId ?? vic.winner ?? null;
+  const winnerFaction = winnerId != null ? factions.find((f) => f && f.id === winnerId) : null;
+  const winnerName = vic.winnerName || winnerFaction?.name || (winnerId != null ? `Faction #${winnerId}` : null);
+  const victoryType = vic.victoryType || vic.type || vic.path || null;
+
+  // 5. Wonder Victory (wonderPoints / wonderTarget)
+  const rawWonderTarget = Number(vic.wonderTarget ?? vic.progress?.wonderTarget ?? vic.factions?.[PLAYER_FACTION_ID]?.wonderTarget);
+  const wonderTarget = Number.isFinite(rawWonderTarget) && rawWonderTarget > 0 ? rawWonderTarget : 6;
+  let wonderPoints = Number(vic.wonderPoints ?? vic.progress?.wonderPoints ?? vic.factions?.[PLAYER_FACTION_ID]?.wonderPoints);
+  if (!Number.isFinite(wonderPoints)) {
+    wonderPoints = 0;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.factionId !== PLAYER_FACTION_ID || !b.completed) continue;
+      if (b.hp !== undefined && b.hp <= 0) continue;
+      const bDef = BUILDING_BY_ID[b.typeId];
+      if (bDef?.isWonder || bDef?.category === 'wonder' || String(b.typeId || '').startsWith('wonder_')) {
+        wonderPoints += Number(bDef?.wonderPoints) || 1;
+      }
+    }
+  }
+  const explicitWonderPct = Number(vic.wonderPct ?? vic.progress?.wonder);
+  const wonderPct = Number.isFinite(explicitWonderPct)
+    ? explicitWonderPct
+    : Math.min(100, Math.round((wonderPoints / Math.max(1, wonderTarget)) * 100));
+  const wonderSub = wonderPoints >= wonderTarget
+    ? `${wonderPoints} / ${wonderTarget} Wonder Points — Wonder Victory ready!`
+    : `${wonderPoints} / ${wonderTarget} Wonder Points built`;
+
+  return {
+    winnerId,
+    winnerName,
+    victoryType,
+    paths: [
+      { id: 'wonder', name: '🏛️ Wonder Victory', pct: Math.max(0, Math.min(100, Math.round(wonderPct))), sub: wonderSub },
+      { id: 'singularity', name: 'Singularity Core', pct: Math.max(0, Math.min(100, Math.round(singPct))), sub: singSub },
+      { id: 'conquest', name: 'Military Conquest', pct: Math.max(0, Math.min(100, Math.round(conqPct))), sub: conqSub },
+      { id: 'territory', name: '65% Territory Domination', pct: Math.max(0, Math.min(100, Math.round(terrPct))), sub: terrSub },
+      { id: 'economic', name: 'Economic & Transit Dominance', pct: Math.max(0, Math.min(100, Math.round(econPct))), sub: econSub },
+    ],
+  };
+}
+
+/** Center the renderer camera on a map tile `(x, y)`. */
+function focusCameraOnTile(game, renderer, x, y) {
+  if (!renderer?.camera || typeof renderer.camera.centerOn !== 'function') return;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  let h = 0;
+  if (game && typeof game.inBounds === 'function' && game.inBounds(rx, ry) && typeof game.tile === 'function') {
+    const tile = game.tile(rx, ry);
+    if (tile && Number.isFinite(tile.height)) h = tile.height;
+  }
+  renderer.camera.centerOn(x, y, h);
+}
+
+/**
+ * Create the Civilization + RTS HUD overlay, command bar, live inspector,
+ * Industrial Tech Tree modal, and Diplomacy & Victory modal.
+ *
+ * @param {{
+ *   game: any,
+ *   renderer: any,
+ *   rtsController: any,
+ *   container?: HTMLElement | null,
+ * }} opts
+ */
+export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool, container, onToolClear, onToolbarRefresh } = {}) {
+  let currentGame = game || null;
+  let idleCycleIndex = 0;
+  let techModalOpen = false;
+  let diploModalOpen = false;
+  let warStatsModalOpen = false;
+  let skirmishModalOpen = false;
+  let objectivesModalOpen = false;
+  let victorySummaryModalOpen = false;
+  let victorySummaryAutoOpened = false;
+  let lastSelSignature = '';
+  let lastTechSignature = '';
+  let lastDiploSignature = '';
+  let lastWarStatsSignature = '';
+  let lastObjectivesSignature = '';
+  let lastVictorySummarySignature = '';
+
+  const hasDom = typeof document !== 'undefined' && typeof document.createElement === 'function';
+  if (!hasDom) {
+    return {
+      el: null,
+      update() {
+        drainSfxQueue(currentGame?.state);
+      },
+      setGame(nextGame) { currentGame = nextGame || null; },
+      openTechTree() { techModalOpen = true; },
+      closeTechTree() { techModalOpen = false; },
+      toggleTechTree() { techModalOpen = !techModalOpen; },
+      openDiplomacy() { diploModalOpen = true; },
+      closeDiplomacy() { diploModalOpen = false; },
+      toggleDiplomacy() { diploModalOpen = !diploModalOpen; },
+      openWarStats() { warStatsModalOpen = true; },
+      closeWarStats() { warStatsModalOpen = false; },
+      toggleWarStats() { warStatsModalOpen = !warStatsModalOpen; },
+      openSkirmish() { skirmishModalOpen = true; },
+      closeSkirmish() { skirmishModalOpen = false; },
+      toggleSkirmish() { skirmishModalOpen = !skirmishModalOpen; },
+      openObjectives() { objectivesModalOpen = true; },
+      closeObjectives() { objectivesModalOpen = false; },
+      toggleObjectives() { objectivesModalOpen = !objectivesModalOpen; },
+      openVictorySummary() { victorySummaryModalOpen = true; },
+      closeVictorySummary() { victorySummaryModalOpen = false; },
+      toggleVictorySummary() { victorySummaryModalOpen = !victorySummaryModalOpen; },
+      destroy() {},
+    };
+  }
+
+  /** Drain `state.civSfxQueue` and trigger procedural Web Audio SFX. */
+  function drainSfxQueue(state) {
+    const queue = state?.civSfxQueue;
+    if (!Array.isArray(queue) || queue.length === 0) return;
+    const batch = queue.splice(0, queue.length);
+    for (let i = 0; i < batch.length; i++) {
+      const item = batch[i];
+      if (typeof item === 'string') {
+        playCivSfx(item);
+      } else if (item && typeof item === 'object' && typeof item.kind === 'string') {
+        playCivSfx(item.kind, item);
+      }
+    }
+  }
+
+  const getPlayerFaction = () => {
+    const factions = currentGame?.state?.civFactions;
+    if (!Array.isArray(factions)) return null;
+    return factions.find((f) => f && (f.id === PLAYER_FACTION_ID || f.isPlayer)) || factions[0] || null;
+  };
+
+  // ---- Root Container ----
+  const root = document.createElement('div');
+  root.className = 'civ-rts-hud';
+  root.hidden = true;
+
+  // ---- 1. Top Resource / Era / Day-Night Bar ----
+  const topbar = document.createElement('div');
+  topbar.className = 'civ-rts-topbar';
+
+  const resGroup = document.createElement('div');
+  resGroup.className = 'civ-rts-res-group';
+  /** @type {Record<string, HTMLElement>} */
+  const resValEls = {};
+  for (let i = 0; i < CIV_RESOURCES.length; i++) {
+    const res = CIV_RESOURCES[i];
+    const pill = document.createElement('div');
+    pill.className = 'civ-rts-pill';
+    pill.title = res.name;
+    pill.dataset.res = res.id;
+    const ic = document.createElement('span');
+    ic.className = 'civ-res-icon';
+    ic.textContent = res.icon;
+    const val = document.createElement('span');
+    val.className = 'civ-res-val';
+    val.textContent = '0';
+    pill.append(ic, val);
+    resGroup.appendChild(pill);
+    resValEls[res.id] = val;
+  }
+
+  const sep1 = document.createElement('div');
+  sep1.className = 'civ-rts-sep';
+
+  const metaGroup = document.createElement('div');
+  metaGroup.className = 'civ-rts-meta-group';
+
+  const popPill = document.createElement('div');
+  popPill.className = 'civ-rts-pill';
+  popPill.title = 'Population / Capacity';
+  popPill.textContent = '👥 0/15';
+
+  const eraPill = document.createElement('div');
+  eraPill.className = 'civ-rts-pill civ-era-pill';
+  eraPill.title = 'Current Civilization Era';
+  eraPill.textContent = 'Stone Age';
+
+  const clockPill = document.createElement('div');
+  clockPill.className = 'civ-rts-pill civ-clock-pill';
+  clockPill.title = '24-Hour Day/Night Cycle';
+  clockPill.textContent = '☀️ 07:00 Day';
+
+  const transitPill = document.createElement('div');
+  transitPill.className = 'civ-rts-pill civ-transit-pill';
+  transitPill.title = 'Transit Boardings & Completed Transit Deliveries';
+  transitPill.textContent = '🚌 0 • 📦 0';
+
+  const fleetPill = document.createElement('div');
+  fleetPill.className = 'civ-rts-pill civ-fleet-pill';
+  fleetPill.dataset.control = 'unified-fleet-counters';
+  fleetPill.title = 'Active Trains, Buses/Trucks/Cars, Planes, Ships, and Chariots/Units';
+  fleetPill.textContent = '🚆 0 · 🚌 0 · ✈️ 0 · 🚢 0 · 🛞 0/0';
+
+  const battlePill = document.createElement('div');
+  battlePill.className = 'civ-rts-pill civ-battle-pill';
+  battlePill.dataset.control = 'battle-tracker';
+  battlePill.title = 'Live Battle Strength (Blue vs Red active military units)';
+  battlePill.hidden = true;
+
+  metaGroup.append(popPill, eraPill, clockPill, transitPill, fleetPill, battlePill);
+
+  const sep2 = document.createElement('div');
+  sep2.className = 'civ-rts-sep';
+
+  const actGroup = document.createElement('div');
+  actGroup.className = 'civ-rts-act-group';
+
+  // Idle Villager focus button
+  const idleBtn = document.createElement('button');
+  idleBtn.type = 'button';
+  idleBtn.className = 'civ-rts-btn civ-btn-idle';
+  idleBtn.title = 'Select and focus next idle villager (.)';
+  const idleLabel = document.createElement('span');
+  idleLabel.textContent = 'Idle';
+  const idleBadge = document.createElement('span');
+  idleBadge.className = 'civ-rts-badge';
+  idleBadge.textContent = '0';
+  idleBtn.append(idleLabel, idleBadge);
+  idleBtn.addEventListener('click', () => {
+    if (typeof rtsController?.focusNextIdleVillager === 'function') {
+      rtsController.focusNextIdleVillager();
+      update();
+      return;
+    }
+    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const idleVillagers = units.filter(
+      (u) => u && u.factionId === PLAYER_FACTION_ID && u.typeId === 'villager' && u.action === 'idle',
+    );
+    if (idleVillagers.length === 0) return;
+    const target = idleVillagers[idleCycleIndex % idleVillagers.length];
+    idleCycleIndex = (idleCycleIndex + 1) % idleVillagers.length;
+    rtsController?.selectUnits?.([target.id]);
+    focusCameraOnTile(currentGame, renderer, target.x, target.y);
+    update();
+  });
+
+  // Tech Tree button
+  const techBtn = document.createElement('button');
+  techBtn.type = 'button';
+  techBtn.className = 'civ-rts-btn';
+  techBtn.textContent = '🔬 Tech Tree';
+  techBtn.title = 'Open 8-Era Industrial Tech Tree (44 Technologies)';
+  techBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleTechTree();
+  });
+
+  // Diplomacy & Tribute / Victory button
+  const diploBtn = document.createElement('button');
+  diploBtn.type = 'button';
+  diploBtn.className = 'civ-rts-btn';
+  diploBtn.dataset.action = 'diplomacy';
+  diploBtn.textContent = '🤝 Diplomacy';
+  diploBtn.title = 'Manage Diplomacy, Tributes, Trade Pacts, and Victory Paths';
+  diploBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleDiplomacy();
+  });
+
+  // Model Showcase / Codex button
+  const modelsBtn = document.createElement('button');
+  modelsBtn.type = 'button';
+  modelsBtn.className = 'civ-rts-btn';
+  modelsBtn.textContent = '🎨 Models';
+  modelsBtn.title = 'Open Model Showcase & Animation Codex (Units, Buildings, Spline Vehicles)';
+  modelsBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    openCivModelViewer(currentGame);
+  });
+
+  // Advance Era button
+  const eraAdvBtn = document.createElement('button');
+  eraAdvBtn.type = 'button';
+  eraAdvBtn.className = 'civ-rts-btn civ-btn-brass';
+  eraAdvBtn.textContent = '⬆️ Advance Era';
+  eraAdvBtn.addEventListener('click', () => {
+    if (!currentGame) return;
+    const fn = currentGame.civAdvanceEra;
+    if (typeof fn !== 'function') return;
+    const res = fn.length >= 1 ? fn.call(currentGame, PLAYER_FACTION_ID) : fn.call(currentGame);
+    if (res && res.ok !== false) {
+      const idx = Number(res.eraIndex ?? getPlayerFaction()?.eraIndex) || 0;
+      playCivSfx('era_up', { eraIndex: idx });
+      lastTechSignature = '';
+      lastDiploSignature = '';
+    lastWarStatsSignature = '';
+      update();
+    }
+  });
+
+  // 500 vs 500 Mass War Launch button
+  const massWarBtn = document.createElement('button');
+  massWarBtn.type = 'button';
+  massWarBtn.className = 'civ-rts-btn civ-btn-war';
+  massWarBtn.dataset.action = 'spawn-mass-war';
+  massWarBtn.textContent = '⚔️ 500v500 War';
+  massWarBtn.title = 'Launch a 500 vs 500 multi-era pitched battle';
+  massWarBtn.addEventListener('click', () => {
+    if (!currentGame) return;
+    if (typeof currentGame.dispatch === 'function') {
+      currentGame.dispatch('civSpawnMassWar', { perSide: 500 });
+    } else if (typeof currentGame.civSpawnMassWar === 'function') {
+      currentGame.civSpawnMassWar({ perSide: 500 });
+    } else {
+      return;
+    }
+    playCivSfx('order');
+    lastSelSignature = '';
+    update();
+  });
+
+  // War Analytics & Battle Telemetry button
+  const warStatsBtn = document.createElement('button');
+  warStatsBtn.type = 'button';
+  warStatsBtn.className = 'civ-rts-btn';
+  warStatsBtn.dataset.action = 'war-stats';
+  warStatsBtn.textContent = '📊 War Stats';
+  warStatsBtn.title = 'Open Live War Analytics & Battle Telemetry';
+  warStatsBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleWarStats();
+  });
+
+  // Skirmish Map Preset Picker button
+  const skirmishBtn = document.createElement('button');
+  skirmishBtn.type = 'button';
+  skirmishBtn.className = 'civ-rts-btn';
+  skirmishBtn.dataset.action = 'skirmish';
+  skirmishBtn.textContent = '🗺️ Skirmish';
+  skirmishBtn.title = 'Choose and launch a Skirmish Map Preset';
+  skirmishBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleSkirmish();
+  });
+
+  // Objectives Tracker button
+  const objectivesBtn = document.createElement('button');
+  objectivesBtn.type = 'button';
+  objectivesBtn.className = 'civ-rts-btn';
+  objectivesBtn.dataset.action = 'objectives';
+  objectivesBtn.textContent = '🎯 Objectives';
+  objectivesBtn.title = 'View Scenario Objectives & Victory Progress';
+  objectivesBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleObjectives();
+  });
+
+  // Victory Summary button
+  const summaryBtn = document.createElement('button');
+  summaryBtn.type = 'button';
+  summaryBtn.className = 'civ-rts-btn';
+  summaryBtn.dataset.action = 'victory-summary';
+  summaryBtn.textContent = '🏆 Summary';
+  summaryBtn.title = 'Open Match Victory Summary & Faction Breakdown';
+  summaryBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    toggleVictorySummary();
+  });
+
+  let chronicleOpen = false;
+  let lastChronicleSignature = '';
+
+  const chronicleBtn = document.createElement('button');
+  chronicleBtn.type = 'button';
+  chronicleBtn.className = 'civ-rts-btn civ-chronicle-btn';
+  chronicleBtn.dataset.action = 'chronicle';
+  chronicleBtn.textContent = '📜 Chronicle';
+  chronicleBtn.title = 'Toggle Civilization Chronicle Log';
+  chronicleBtn.addEventListener('click', () => {
+    playCivSfx('select');
+    chronicleOpen = !chronicleOpen;
+    chroniclePopover.hidden = !chronicleOpen;
+    if (chronicleOpen) {
+      lastChronicleSignature = '';
+      renderChroniclePopover(currentGame?.state);
+    }
+  });
+
+  actGroup.append(idleBtn, techBtn, diploBtn, modelsBtn, skirmishBtn, objectivesBtn, summaryBtn, chronicleBtn, massWarBtn, warStatsBtn, eraAdvBtn);
+  topbar.append(resGroup, sep1, metaGroup, sep2, actGroup);
+
+  // ---- 2. Bottom RTS Command Bar (Build + Selected Building Train Queue + Inspector) ----
+  const cmdbar = document.createElement('div');
+  cmdbar.className = 'civ-rts-cmdbar';
+
+  const buildSection = document.createElement('div');
+  buildSection.className = 'civ-cmd-section civ-cmd-build';
+
+  const buildHeader = document.createElement('div');
+  buildHeader.className = 'civ-cmd-header';
+  const buildTitle = document.createElement('span');
+  buildTitle.textContent = 'Unified Transit & Civ';
+
+  const unifiedCounters = document.createElement('div');
+  unifiedCounters.className = 'civ-unified-counters';
+  const trainCountEl = document.createElement('span');
+  trainCountEl.className = 'civ-unified-counter';
+  trainCountEl.dataset.counter = 'trains';
+  trainCountEl.textContent = '🚆 Trains: 0';
+  const roadVehCountEl = document.createElement('span');
+  roadVehCountEl.className = 'civ-unified-counter';
+  roadVehCountEl.dataset.counter = 'road-vehicles';
+  roadVehCountEl.textContent = '🚌 Bus/Truck/Car: 0';
+  const planeCountEl = document.createElement('span');
+  planeCountEl.className = 'civ-unified-counter';
+  planeCountEl.dataset.counter = 'planes';
+  planeCountEl.textContent = '✈️ Planes: 0';
+  const shipCountEl = document.createElement('span');
+  shipCountEl.className = 'civ-unified-counter';
+  shipCountEl.dataset.counter = 'ships';
+  shipCountEl.textContent = '🚢 Ships: 0';
+  const unitCountEl = document.createElement('span');
+  unitCountEl.className = 'civ-unified-counter';
+  unitCountEl.dataset.counter = 'chariots-units';
+  unitCountEl.textContent = '🛞 Chariots: 0 · ⚔️ Units: 0';
+  unifiedCounters.append(trainCountEl, roadVehCountEl, planeCountEl, shipCountEl, unitCountEl);
+
+  const cancelBuildBtn = document.createElement('button');
+  cancelBuildBtn.type = 'button';
+  cancelBuildBtn.className = 'civ-rts-btn';
+  cancelBuildBtn.textContent = '✕ Cancel Build';
+  cancelBuildBtn.hidden = true;
+  cancelBuildBtn.addEventListener('click', () => {
+    rtsController?.setPendingBuild?.(null);
+    splineBuildTool?.disarm?.();
+    update();
+  });
+  buildHeader.append(buildTitle, unifiedCounters, cancelBuildBtn);
+
+  // Unified Transit & Civ Tabs + Direct Action Strip
+  let activeUnifiedTab = 'all';
+  const unifiedTabsBar = document.createElement('div');
+  unifiedTabsBar.className = 'civ-unified-tabs';
+  unifiedTabsBar.setAttribute('role', 'tablist');
+
+  const unifiedTabDefs = [
+    { id: 'all', label: '🌐 All' },
+    { id: 'transit', label: '🚆 Transit' },
+    { id: 'civ', label: '⚔️ Civ & Military' },
+    { id: 'wonders', label: '🏛️ Wonders & Tech' },
+  ];
+  /** @type {Map<string, HTMLButtonElement>} */
+  const unifiedTabBtns = new Map();
+
+  const unifiedActionsRow = document.createElement('div');
+  unifiedActionsRow.className = 'civ-unified-actions';
+
+  function setUnifiedTab(tabId) {
+    activeUnifiedTab = tabId;
+    for (const [id, btn] of unifiedTabBtns.entries()) {
+      const on = id === tabId;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    update();
+  }
+
+  for (let i = 0; i < unifiedTabDefs.length; i++) {
+    const td = unifiedTabDefs[i];
+    const tb = document.createElement('button');
+    tb.type = 'button';
+    tb.role = 'tab';
+    tb.className = td.id === activeUnifiedTab ? 'civ-unified-tab is-active' : 'civ-unified-tab';
+    tb.dataset.unifiedTab = td.id;
+    tb.setAttribute('aria-selected', td.id === activeUnifiedTab ? 'true' : 'false');
+    tb.textContent = td.label;
+    tb.addEventListener('click', () => {
+      playCivSfx('select');
+      setUnifiedTab(td.id);
+    });
+    unifiedTabsBar.appendChild(tb);
+    unifiedTabBtns.set(td.id, tb);
+  }
+
+  function spawnUnifiedSplineVehicle(kind, vehicleType, modelId, label, opts = {}) {
+    const state = currentGame?.state;
+    if (!state) return;
+    const segs = Array.isArray(state?.splineNet?.segments) ? state.splineNet.segments : [];
+    const seg = segs.find((s) => s && s.kind === kind) || null;
+    if (!seg) {
+      // No matching spline road/rail built yet — arm the appropriate spline build tool
+      rtsController?.setPendingBuild?.(null);
+      splineBuildTool?.arm?.(kind);
+      playCivSfx('select');
+      update();
+      return;
+    }
+    const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
+    const resolvedModelId = modelId || (kind === 'rail'
+      ? (eraIdx <= 4 ? 'steam_train' : eraIdx === 5 ? 'diesel_train' : eraIdx === 6 ? 'bullet_train' : 'maglev_train')
+      : (eraIdx <= 3 ? 'carriage' : eraIdx === 4 ? 'city_bus' : eraIdx === 5 ? 'articulated_bus' : 'auto_shuttle'));
+    const spec = {
+      kind,
+      vehicleType,
+      modelId: resolvedModelId,
+      factionId: PLAYER_FACTION_ID,
+      name: label,
+      startNodeId: seg.fromNodeId ?? seg.a,
+      destNodeId: seg.toNodeId ?? seg.b,
+      cars: Number.isFinite(opts.cars) ? opts.cars : (kind === 'rail' ? 3 : 1),
+      speed: Number.isFinite(opts.speed) ? opts.speed : (kind === 'rail' ? 0.16 : 0.13),
+      capacity: Number.isFinite(opts.capacity) ? opts.capacity : (kind === 'rail' ? 48 : vehicleType === 'bus' ? 24 : vehicleType === 'truck' ? 16 : 4),
+    };
+    if (typeof currentGame?.spawnUnifiedTransitVehicle === 'function') {
+      currentGame.spawnUnifiedTransitVehicle(spec);
+    } else if (typeof currentGame?.dispatch === 'function') {
+      currentGame.dispatch('spawnUnifiedTransitVehicle', spec);
+    } else if (typeof currentGame?.spawnSplineTrainOrBus === 'function') {
+      currentGame.spawnSplineTrainOrBus(spec);
+    }
+    playCivSfx('order');
+    update();
+  }
+
+  function trainUnifiedCivUnit(candidateTypeIds, preferredBuildingIds, fallbackBuildId) {
+    const state = currentGame?.state;
+    const faction = getPlayerFaction();
+    if (!state || !faction) return;
+    const eraIdx = Number(faction.eraIndex) || 0;
+    const unlockedSet = new Set(Array.isArray(faction.unlockedTechs) ? faction.unlockedTechs : []);
+    const buildings = Array.isArray(state.civBuildings) ? state.civBuildings : [];
+    const playerBuildings = buildings.filter(
+      (b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0,
+    );
+
+    let chosenTypeId = null;
+    for (let i = 0; i < candidateTypeIds.length; i++) {
+      const uDef = UNIT_BY_ID[candidateTypeIds[i]];
+      if (!uDef) continue;
+      const reqEra = uDef.eraIndex ?? uDef.era ?? 0;
+      const reqTech = uDef.techReq ?? uDef.techRequired ?? uDef.requiresTech ?? null;
+      if (eraIdx >= reqEra && (!reqTech || unlockedSet.has(reqTech))) {
+        chosenTypeId = uDef.id;
+        break;
+      }
+    }
+    if (!chosenTypeId) chosenTypeId = candidateTypeIds[candidateTypeIds.length - 1];
+
+    let trainer = null;
+    for (let i = 0; i < preferredBuildingIds.length && !trainer; i++) {
+      trainer = playerBuildings.find((b) => b.typeId === preferredBuildingIds[i]) || null;
+    }
+    if (!trainer) {
+      trainer = playerBuildings.find((b) => b.typeId === 'civic_center') || playerBuildings[0] || null;
+    }
+    if (!trainer) {
+      if (fallbackBuildId) {
+        splineBuildTool?.disarm?.();
+        rtsController?.setPendingBuild?.(fallbackBuildId);
+      }
+      playCivSfx('select');
+      update();
+      return;
+    }
+
+    const res = currentGame?.civTrain?.(trainer.id, chosenTypeId);
+    if (res && res.ok !== false) {
+      playCivSfx('order');
+    } else if (fallbackBuildId && res?.reason === 'invalid_building') {
+      splineBuildTool?.disarm?.();
+      rtsController?.setPendingBuild?.(fallbackBuildId);
+      playCivSfx('select');
+    }
+    lastSelSignature = '';
+    update();
+  }
+
+  function makeUnifiedActionBtn(actionId, group, label, title, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'civ-unified-action-btn';
+    btn.dataset.unifiedAction = actionId;
+    btn.dataset.unifiedGroup = group;
+    btn.title = title;
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    unifiedActionsRow.appendChild(btn);
+    return btn;
+  }
+
+  // Transit actions
+  const uBuildRoadBtn = makeUnifiedActionBtn('build-road', 'transit', '〰️ Build Road', 'Draw free-form spline road', () => {
+    onToolClear?.();
+    rtsController?.setPendingBuild?.(null);
+    const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
+    if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'road' && !curBridge) splineBuildTool.disarm();
+    else if (splineBuildTool?.arm) splineBuildTool.arm('road');
+    else currentGame?.setTool?.('road');
+    playCivSfx('select');
+    update();
+    onToolbarRefresh?.();
+  });
+  const uBuildRailBtn = makeUnifiedActionBtn('build-rail', 'transit', '〰️ Build Rail', 'Draw free-form spline railway', () => {
+    onToolClear?.();
+    rtsController?.setPendingBuild?.(null);
+    const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
+    if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'rail' && !curBridge) splineBuildTool.disarm();
+    else if (splineBuildTool?.arm) splineBuildTool.arm('rail');
+    else currentGame?.setTool?.('rail');
+    playCivSfx('select');
+    update();
+    onToolbarRefresh?.();
+  });
+  const uSpawnTrainBtn = makeUnifiedActionBtn('spawn-train', 'transit', '🚆 Spawn Train', 'Spawn a multi-car train on your spline railway', () => {
+    spawnUnifiedSplineVehicle('rail', 'train', null, 'Express Train', { cars: 3, speed: 0.16, capacity: 48 });
+  });
+  const uSpawnBusBtn = makeUnifiedActionBtn('spawn-bus', 'transit', '🚌 Spawn Bus', 'Spawn a city bus on your spline road', () => {
+    const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
+    spawnUnifiedSplineVehicle('road', 'bus', eraIdx >= 5 ? 'articulated_bus' : 'city_bus', 'City Bus', { cars: 1, speed: 0.13, capacity: 28 });
+  });
+  const uSpawnTruckBtn = makeUnifiedActionBtn('spawn-truck', 'transit', '🚚 Spawn Truck', 'Spawn a cargo truck on your spline road', () => {
+    spawnUnifiedSplineVehicle('road', 'truck', 'cargo_truck', 'Cargo Truck', { cars: 1, speed: 0.11, capacity: 20 });
+  });
+  const uSpawnCarBtn = makeUnifiedActionBtn('spawn-car', 'transit', '🚗 Spawn Car', 'Spawn a road car / shuttle on your spline road', () => {
+    spawnUnifiedSplineVehicle('road', 'car', 'city_car', 'City Car', { cars: 1, speed: 0.16, capacity: 4 });
+  });
+  const uBuildBridgeBtn = makeUnifiedActionBtn('build-bridge', 'transit', '🌉 Build Bridge', 'Build a road/rail bridge across water or arm bridge placement', () => {
+    onToolClear?.();
+    rtsController?.setPendingBuild?.(null);
+    if (typeof splineBuildTool?.arm === 'function') {
+      const curBridge = typeof splineBuildTool.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
+      if (splineBuildTool.isArmed?.() && curBridge) {
+        splineBuildTool.disarm();
+      } else {
+        splineBuildTool.arm('road', { isBridge: true, elevated: true });
+      }
+      playCivSfx('select');
+      update();
+      onToolbarRefresh?.();
+      return;
+    }
+    if (typeof currentGame?.buildUnifiedBridgeSegment === 'function') {
+      const faction = getPlayerFaction();
+      const cx = Number.isFinite(faction?.capitalX) ? faction.capitalX : 24;
+      const cy = Number.isFinite(faction?.capitalY) ? faction.capitalY : 24;
+      const res = currentGame.buildUnifiedBridgeSegment(
+        { x: cx - 3, y: cy, z: 1 },
+        { x: cx + 3, y: cy, z: 1 },
+        { kind: 'road', isBridge: true, elevated: true, factionId: PLAYER_FACTION_ID },
+      );
+      if (res && res.ok !== false) {
+        playCivSfx('order');
+        update();
+        return;
+      }
+    }
+    currentGame?.setTool?.('viaduct');
+    playCivSfx('select');
+    update();
+  });
+  const uSpawnPlaneBtn = makeUnifiedActionBtn('spawn-cargo-plane', 'transit', '✈️ Spawn Cargo Plane', 'Spawn a Cargo Plane or arm Airfield/Airport placement', () => {
+    if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
+      const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'air', craftType: 'cargo_plane', factionId: PLAYER_FACTION_ID });
+      if (res && res.ok !== false) {
+        playCivSfx('order');
+        update();
+        return;
+      }
+    }
+    splineBuildTool?.disarm?.();
+    const blds = Array.isArray(currentGame?.state?.civBuildings) ? currentGame.state.civBuildings : [];
+    const hasAirfield = blds.some((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'military_airfield');
+    if (hasAirfield || (Array.isArray(currentGame?.state?.airports) && currentGame.state.airports.length > 0)) {
+      currentGame?.setTool?.('airport');
+    } else if (BUILDING_BY_ID.military_airfield) {
+      rtsController?.setPendingBuild?.('military_airfield');
+    } else {
+      currentGame?.setTool?.('airport');
+    }
+    playCivSfx('select');
+    update();
+  });
+  const uSpawnShipBtn = makeUnifiedActionBtn('spawn-cargo-ship', 'transit', '🚢 Spawn Cargo Ship', 'Spawn a Cargo Ship or arm Shipyard/Dock placement', () => {
+    if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
+      const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'naval', craftType: 'cargo_ship', factionId: PLAYER_FACTION_ID });
+      if (res && res.ok !== false) {
+        playCivSfx('order');
+        update();
+        return;
+      }
+    }
+    splineBuildTool?.disarm?.();
+    const blds = Array.isArray(currentGame?.state?.civBuildings) ? currentGame.state.civBuildings : [];
+    const shipyard = blds.find((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'shipyard');
+    if (shipyard && typeof currentGame?.civTrain === 'function') {
+      const res = currentGame.civTrain(shipyard.id, 'transport_ship');
+      if (res && res.ok !== false) {
+        playCivSfx('order');
+        update();
+        return;
+      }
+    }
+    if (BUILDING_BY_ID.shipyard && !shipyard) {
+      rtsController?.setPendingBuild?.('shipyard');
+    } else {
+      currentGame?.setTool?.('dock');
+    }
+    playCivSfx('select');
+    update();
+  });
+
+  // Civ & Military actions
+  const uTrainChariotBtn = makeUnifiedActionBtn('train-chariot', 'civ', '🛞 Train Chariot', 'Train a War Chariot at Chariot Stable', () => {
+    trainUnifiedCivUnit(['war_chariot'], ['chariot_stable', 'civic_center'], 'chariot_stable');
+  });
+  const uTrainInfantryBtn = makeUnifiedActionBtn('train-infantry', 'civ', '⚔️ Train Infantry', 'Train best unlocked Infantry at Barracks', () => {
+    trainUnifiedCivUnit(['musketeer', 'swordsman', 'spearman', 'militia'], ['barracks', 'civic_center'], 'barracks');
+  });
+  const uTrainArchersBtn = makeUnifiedActionBtn('train-archers', 'civ', '🏹 Train Archers', 'Train Archers / Horse Archers at Archery Range', () => {
+    trainUnifiedCivUnit(['horse_archer', 'archer'], ['archery_range', 'chariot_stable', 'barracks', 'civic_center'], 'archery_range');
+  });
+  const uBuildGatehouseBtn = makeUnifiedActionBtn('build-gatehouse', 'civ', '⛩️ Gatehouse', 'Place a fortified Gatehouse defense structure', () => {
+    splineBuildTool?.disarm?.();
+    const targetId = BUILDING_BY_ID.gatehouse ? 'gatehouse' : (HUD_BUILDING_BY_ID.gatehouse ? 'gatehouse' : 'watchtower');
+    const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
+    onToolClear?.();
+    rtsController?.setPendingBuild?.(curPending === targetId ? null : targetId);
+    onToolbarRefresh?.();
+    playCivSfx('select');
+    update();
+  });
+  const uBuildStructuresBtn = makeUnifiedActionBtn('build-structures', 'civ', '🏗️ Build Structures', 'Show Civ & Military structures in build palette', () => {
+    playCivSfx('select');
+    setUnifiedTab('civ');
+  });
+  const uWondersBtn = makeUnifiedActionBtn('wonders', 'wonders', '🏛️ Wonders', 'Show World Wonders in build palette', () => {
+    playCivSfx('select');
+    setUnifiedTab('wonders');
+  });
+  const uTechBtn = makeUnifiedActionBtn('tech', 'wonders', '🔬 Tech', 'Open 8-Era Industrial Tech Tree', () => {
+    playCivSfx('select');
+    toggleTechTree();
+  });
+
+  const buildGrid = document.createElement('div');
+  buildGrid.className = 'civ-cmd-grid';
+
+  const makeSplineBtn = (kind, label, tip) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'civ-cmd-btn';
+    btn.dataset.splineKind = kind;
+    btn.title = tip;
+    const nameEl = document.createElement('span');
+    nameEl.className = 'civ-cmd-name';
+    nameEl.textContent = label;
+    const costEl = document.createElement('span');
+    costEl.className = 'civ-cmd-cost';
+    costEl.textContent = 'Free-Form';
+    btn.append(nameEl, costEl);
+    btn.addEventListener('click', () => {
+      onToolClear?.();
+      rtsController?.setPendingBuild?.(null);
+      const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
+      if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === kind && !curBridge) {
+        splineBuildTool.disarm();
+      } else {
+        splineBuildTool?.arm?.(kind);
+      }
+      playCivSfx('select');
+      update();
+      onToolbarRefresh?.();
+    });
+    return btn;
+  };
+  const splineRoadBtn = makeSplineBtn('road', '〰️ Spline Road', 'Draw smooth free-form curved roads (Shift for elevated bridge, Right-click/Esc to finish)');
+  const splineRailBtn = makeSplineBtn('rail', '〰️ Spline Rail', 'Draw smooth free-form curved railways (Shift for elevated viaduct, Right-click/Esc to finish)');
+  buildGrid.append(splineRoadBtn, splineRailBtn);
+
+  /** @type {Map<string, HTMLButtonElement>} */
+  const buildBtns = new Map();
+  const getBuildingTrainNames = (b) => {
+    const ids = [];
+    if (Array.isArray(b?.trainsUnits)) {
+      for (let ti = 0; ti < b.trainsUnits.length; ti++) {
+        if (b.trainsUnits[ti] && !ids.includes(b.trainsUnits[ti])) ids.push(b.trainsUnits[ti]);
+      }
+    }
+    for (let ti = 0; ti < CIV_UNIT_TYPES.length; ti++) {
+      const u = CIV_UNIT_TYPES[ti];
+      if (u && u.trainBuilding === b?.id && !ids.includes(u.id)) ids.push(u.id);
+    }
+    return ids.map((uid) => UNIT_BY_ID[uid]?.name || uid);
+  };
+
+  const isBuildingDefWonder = (b) => Boolean(
+    b?.isWonder || b?.category === 'wonder' || String(b?.id || '').startsWith('wonder_'),
+  );
+
+  const HUD_BUILDINGS = BUILDING_BY_ID.gatehouse
+    ? CIV_BUILDINGS
+    : [
+        ...CIV_BUILDINGS,
+        {
+          id: 'gatehouse',
+          name: 'Gatehouse',
+          eraId: 'bronze',
+          category: 'defense',
+          cost: { wood: 45, stone: 40 },
+          hp: 650,
+          buildWork: 90,
+          desc: 'Fortified defensive gatehouse that blocks enemy advances and fires garrisoned arrows.',
+        },
+      ];
+  const HUD_BUILDING_BY_ID = Object.fromEntries(HUD_BUILDINGS.map((b) => [b.id, b]));
+
+  for (let i = 0; i < HUD_BUILDINGS.length; i++) {
+    const b = HUD_BUILDINGS[i];
+    const isWonder = isBuildingDefWonder(b);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = isWonder ? 'civ-cmd-btn is-wonder-btn' : 'civ-cmd-btn';
+    btn.dataset.buildingId = b.id;
+    if (isWonder) btn.dataset.wonder = 'true';
+    const trains = getBuildingTrainNames(b);
+    const trainsNote = trains.length ? ` • Trains: ${trains.join(', ')}` : '';
+    const wonderNote = isWonder
+      ? ` • 🏛️ Wonder${Number(b.wonderPoints) > 0 ? ` (+${b.wonderPoints} WP)` : ''}${b.wonderBonus ? `: ${b.wonderBonus}` : ''}`
+      : '';
+    btn.title = `${b.name}${wonderNote}${trainsNote} — ${b.desc}`;
+
+    const headRow = document.createElement('span');
+    headRow.className = 'civ-cmd-head';
+    if (isWonder) {
+      const wb = document.createElement('span');
+      wb.className = 'civ-hud-badge is-wonder';
+      wb.textContent = Number(b.wonderPoints) > 0 ? `🏛️ +${b.wonderPoints}` : '🏛️';
+      headRow.appendChild(wb);
+    }
+    const nameEl = document.createElement('span');
+    nameEl.className = 'civ-cmd-name';
+    nameEl.textContent = b.name;
+    headRow.appendChild(nameEl);
+
+    const costEl = document.createElement('span');
+    costEl.className = 'civ-cmd-cost';
+    costEl.textContent = formatCostCompact(b.cost);
+    btn.append(headRow, costEl);
+    btn.addEventListener('click', () => {
+      splineBuildTool?.disarm?.();
+      const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
+      onToolClear?.();
+      rtsController?.setPendingBuild?.(curPending === b.id ? null : b.id);
+      onToolbarRefresh?.();
+      playCivSfx('select');
+      update();
+    });
+    buildGrid.appendChild(btn);
+    buildBtns.set(b.id, btn);
+  }
+  buildSection.append(buildHeader, unifiedTabsBar, unifiedActionsRow, buildGrid);
+
+  const selSection = document.createElement('div');
+  selSection.className = 'civ-cmd-section civ-cmd-select';
+  const selHeader = document.createElement('div');
+  selHeader.className = 'civ-cmd-header';
+  const selTitle = document.createElement('span');
+  selTitle.textContent = 'Selection & Training';
+  const quickHotbar = document.createElement('div');
+  quickHotbar.className = 'civ-quick-hotbar';
+
+  const allArmyBtn = document.createElement('button');
+  allArmyBtn.type = 'button';
+  allArmyBtn.className = 'civ-mini-btn civ-quick-btn';
+  allArmyBtn.dataset.action = 'select-all-army';
+  allArmyBtn.textContent = '⚔️ All Army';
+  allArmyBtn.title = 'Select all living player military units';
+  allArmyBtn.addEventListener('click', () => {
+    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const armyIds = [];
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.factionId !== PLAYER_FACTION_ID || u.action === 'dead') continue;
+      if (isMilitaryUnit(u)) armyIds.push(u.id);
+    }
+    if (armyIds.length === 0) return;
+    rtsController?.selectUnits?.(armyIds);
+    playCivSfx('select');
+    lastSelSignature = '';
+    update();
+  });
+
+  const idleVillBtn = document.createElement('button');
+  idleVillBtn.type = 'button';
+  idleVillBtn.className = 'civ-mini-btn civ-quick-btn';
+  idleVillBtn.dataset.action = 'select-idle-villagers';
+  idleVillBtn.textContent = '👷 Idle Villagers';
+  idleVillBtn.title = 'Focus next idle villager (.)';
+  idleVillBtn.addEventListener('click', () => {
+    if (typeof rtsController?.focusNextIdleVillager === 'function') {
+      rtsController.focusNextIdleVillager();
+      playCivSfx('select');
+      lastSelSignature = '';
+      update();
+      return;
+    }
+    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const idleVillagers = units.filter(
+      (u) => u && u.factionId === PLAYER_FACTION_ID && u.typeId === 'villager' && u.action === 'idle',
+    );
+    if (idleVillagers.length === 0) return;
+    const target = idleVillagers[idleCycleIndex % idleVillagers.length];
+    idleCycleIndex = (idleCycleIndex + 1) % idleVillagers.length;
+    rtsController?.selectUnits?.([target.id]);
+    focusCameraOnTile(currentGame, renderer, target.x, target.y);
+    playCivSfx('select');
+    lastSelSignature = '';
+    update();
+  });
+
+  const cgStrip = document.createElement('div');
+  cgStrip.className = 'civ-cg-strip';
+  const cgButtons = new Map();
+
+  function getControlGroupsStore(state, createIfMissing = false) {
+    if (!state) return null;
+    if (!state.civRts && createIfMissing) state.civRts = {};
+    if (!state.civRts) return null;
+    if (!state.civRts.controlGroups && createIfMissing) {
+      state.civRts.controlGroups = {};
+    }
+    return state.civRts.controlGroups || null;
+  }
+
+  function assignControlGroup(groupNum) {
+    const state = currentGame?.state;
+    if (!state) return;
+    const sel = rtsController?.getSelection?.();
+    const ids = Array.isArray(sel?.selectedUnitIds) ? sel.selectedUnitIds : [];
+    const units = Array.isArray(state.civUnits) ? state.civUnits : [];
+    const aliveSet = new Set(
+      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
+    );
+    const cleanIds = ids.filter((id) => aliveSet.has(id));
+    if (cleanIds.length === 0) return;
+    const store = getControlGroupsStore(state, true);
+    store[String(groupNum)] = cleanIds;
+    playCivSfx('select');
+    updateControlGroupStrip(state);
+  }
+
+  function recallControlGroup(groupNum) {
+    const state = currentGame?.state;
+    if (!state) return;
+    const store = getControlGroupsStore(state, false);
+    const rawIds = Array.isArray(store?.[String(groupNum)]) ? store[String(groupNum)] : [];
+    const units = Array.isArray(state.civUnits) ? state.civUnits : [];
+    const aliveSet = new Set(
+      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
+    );
+    const aliveIds = rawIds.filter((id) => aliveSet.has(id));
+    if (store && aliveIds.length !== rawIds.length) {
+      store[String(groupNum)] = aliveIds;
+    }
+    if (aliveIds.length === 0) return;
+    rtsController?.selectUnits?.(aliveIds);
+    playCivSfx('select');
+    lastSelSignature = '';
+    update();
+  }
+
+  function updateControlGroupStrip(state) {
+    const store = getControlGroupsStore(state, false);
+    const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+    const aliveSet = new Set(
+      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
+    );
+    for (let g = 1; g <= 5; g++) {
+      const entry = cgButtons.get(g);
+      if (!entry) continue;
+      const rawIds = Array.isArray(store?.[String(g)]) ? store[String(g)] : [];
+      const count = rawIds.filter((id) => aliveSet.has(id)).length;
+      entry.btn.textContent = count > 0 ? `${g}·${count}` : String(g);
+      entry.btn.classList.toggle('has-units', count > 0);
+      entry.btn.title = count > 0
+        ? `Group ${g} (${count} units) — Click or press ${g} to select, Ctrl+${g} or + to assign`
+        : `Group ${g} (empty) — Ctrl+Click or + to assign selected units`;
+    }
+  }
+
+  for (let g = 1; g <= 5; g++) {
+    const pill = document.createElement('div');
+    pill.className = 'civ-cg-pill';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'civ-mini-btn civ-cg-btn';
+    btn.dataset.controlGroup = String(g);
+    btn.textContent = String(g);
+    btn.addEventListener('click', (e) => {
+      if (e.ctrlKey || e.metaKey) assignControlGroup(g);
+      else recallControlGroup(g);
+    });
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'civ-mini-btn civ-cg-add';
+    addBtn.dataset.assignGroup = String(g);
+    addBtn.textContent = '+';
+    addBtn.title = `Assign selected units to Group ${g} (Ctrl+${g})`;
+    addBtn.addEventListener('click', () => assignControlGroup(g));
+
+    pill.append(btn, addBtn);
+    cgStrip.appendChild(pill);
+    cgButtons.set(g, { pill, btn, addBtn });
+  }
+
+  quickHotbar.append(cgStrip, allArmyBtn, idleVillBtn);
+  selHeader.append(selTitle, quickHotbar);
+
+  const selBody = document.createElement('div');
+  selBody.className = 'civ-sel-body';
+  selSection.append(selHeader, selBody);
+
+  cmdbar.append(buildSection, selSection);
+
+  // ---- 3. 8-Era Industrial Tech Tree Modal ----
+  const techModal = document.createElement('div');
+  techModal.className = 'civ-tech-modal';
+  techModal.hidden = true;
+  techModal.setAttribute('role', 'dialog');
+  techModal.setAttribute('aria-modal', 'true');
+  techModal.setAttribute('aria-label', 'Industrial Tech Tree');
+
+  const techDialog = document.createElement('div');
+  techDialog.className = 'civ-tech-dialog';
+
+  const techHeader = document.createElement('div');
+  techHeader.className = 'civ-tech-header';
+  const techTitleWrap = document.createElement('div');
+  techTitleWrap.className = 'civ-tech-title-wrap';
+  const techTitle = document.createElement('h2');
+  techTitle.className = 'civ-tech-title';
+  techTitle.textContent = 'Industrial Tech Tree — Stone Age to Singularity';
+  const techSubtitle = document.createElement('div');
+  techSubtitle.className = 'civ-tech-subtitle';
+  techTitleWrap.append(techTitle, techSubtitle);
+
+  const techCloseBtn = document.createElement('button');
+  techCloseBtn.type = 'button';
+  techCloseBtn.className = 'civ-rts-btn';
+  techCloseBtn.textContent = '✕ Close';
+  techCloseBtn.addEventListener('click', () => closeTechTree());
+  techHeader.append(techTitleWrap, techCloseBtn);
+
+  const techBody = document.createElement('div');
+  techBody.className = 'civ-tech-body';
+
+  techDialog.append(techHeader, techBody);
+  techModal.appendChild(techDialog);
+  techModal.addEventListener('click', (e) => {
+    if (e.target === techModal) closeTechTree();
+  });
+
+  // ---- 4. Diplomacy & Victory Modal ----
+  const diploModal = document.createElement('div');
+  diploModal.className = 'civ-diplo-modal';
+  diploModal.hidden = true;
+  diploModal.setAttribute('role', 'dialog');
+  diploModal.setAttribute('aria-modal', 'true');
+  diploModal.setAttribute('aria-label', 'Diplomacy and Victory');
+
+  const diploDialog = document.createElement('div');
+  diploDialog.className = 'civ-diplo-dialog';
+
+  const diploHeader = document.createElement('div');
+  diploHeader.className = 'civ-tech-header';
+  const diploTitleWrap = document.createElement('div');
+  diploTitleWrap.className = 'civ-tech-title-wrap';
+  const diploTitle = document.createElement('h2');
+  diploTitle.className = 'civ-tech-title';
+  diploTitle.textContent = 'Diplomacy & Victory Paths';
+  const diploSubtitle = document.createElement('div');
+  diploSubtitle.className = 'civ-tech-subtitle';
+  diploSubtitle.textContent = 'Manage rival treaties, trade pacts, and track the 5 paths to victory';
+  diploTitleWrap.append(diploTitle, diploSubtitle);
+
+  const diploCloseBtn = document.createElement('button');
+  diploCloseBtn.type = 'button';
+  diploCloseBtn.className = 'civ-rts-btn';
+  diploCloseBtn.textContent = '✕ Close';
+  diploCloseBtn.addEventListener('click', () => closeDiplomacy());
+  diploHeader.append(diploTitleWrap, diploCloseBtn);
+
+  const diploBody = document.createElement('div');
+  diploBody.className = 'civ-diplo-body';
+
+  diploDialog.append(diploHeader, diploBody);
+  diploModal.appendChild(diploDialog);
+  diploModal.addEventListener('click', (e) => {
+    if (e.target === diploModal) closeDiplomacy();
+  });
+
+  // ---- 5. War Analytics & Battle Telemetry Modal ----
+  const warStatsModal = document.createElement('div');
+  warStatsModal.className = 'civ-war-modal';
+  warStatsModal.hidden = true;
+  warStatsModal.setAttribute('role', 'dialog');
+  warStatsModal.setAttribute('aria-modal', 'true');
+  warStatsModal.setAttribute('aria-label', 'War Analytics and Battle Telemetry');
+
+  const warStatsDialog = document.createElement('div');
+  warStatsDialog.className = 'civ-war-dialog';
+
+  const warStatsHeader = document.createElement('div');
+  warStatsHeader.className = 'civ-tech-header';
+  const warStatsTitleWrap = document.createElement('div');
+  warStatsTitleWrap.className = 'civ-tech-title-wrap';
+  const warStatsTitle = document.createElement('h2');
+  warStatsTitle.className = 'civ-tech-title';
+  warStatsTitle.textContent = '📊 War Analytics & Battle Telemetry';
+  const warStatsSubtitle = document.createElement('div');
+  warStatsSubtitle.className = 'civ-tech-subtitle';
+  warStatsSubtitle.textContent = 'Live per-faction combat metrics, logistics protection, and kills by unit class';
+  warStatsTitleWrap.append(warStatsTitle, warStatsSubtitle);
+
+  const warStatsCloseBtn = document.createElement('button');
+  warStatsCloseBtn.type = 'button';
+  warStatsCloseBtn.className = 'civ-rts-btn';
+  warStatsCloseBtn.textContent = '✕ Close';
+  warStatsCloseBtn.addEventListener('click', () => closeWarStats());
+  warStatsHeader.append(warStatsTitleWrap, warStatsCloseBtn);
+
+  const warStatsBody = document.createElement('div');
+  warStatsBody.className = 'civ-war-body';
+
+  warStatsDialog.append(warStatsHeader, warStatsBody);
+  warStatsModal.appendChild(warStatsDialog);
+  warStatsModal.addEventListener('click', (e) => {
+    if (e.target === warStatsModal) closeWarStats();
+  });
+
+  // ---- 6. Skirmish Map Preset Picker Modal ----
+  const skirmishModal = document.createElement('div');
+  skirmishModal.className = 'civ-skirmish-modal';
+  skirmishModal.hidden = true;
+  skirmishModal.setAttribute('role', 'dialog');
+  skirmishModal.setAttribute('aria-modal', 'true');
+  skirmishModal.setAttribute('aria-label', 'Skirmish Map Presets');
+
+  const skirmishDialog = document.createElement('div');
+  skirmishDialog.className = 'civ-skirmish-dialog';
+
+  const skirmishHeader = document.createElement('div');
+  skirmishHeader.className = 'civ-tech-header';
+  const skirmishTitleWrap = document.createElement('div');
+  skirmishTitleWrap.className = 'civ-tech-title-wrap';
+  const skirmishTitle = document.createElement('h2');
+  skirmishTitle.className = 'civ-tech-title';
+  skirmishTitle.textContent = '🗺️ Skirmish Map Presets';
+  const skirmishSubtitle = document.createElement('div');
+  skirmishSubtitle.className = 'civ-tech-subtitle';
+  skirmishSubtitle.textContent = 'Select a tactical battlefield layout to generate and launch immediately';
+  skirmishTitleWrap.append(skirmishTitle, skirmishSubtitle);
+
+  const skirmishCloseBtn = document.createElement('button');
+  skirmishCloseBtn.type = 'button';
+  skirmishCloseBtn.className = 'civ-rts-btn';
+  skirmishCloseBtn.textContent = '✕ Close';
+  skirmishCloseBtn.addEventListener('click', () => closeSkirmish());
+  skirmishHeader.append(skirmishTitleWrap, skirmishCloseBtn);
+
+  const skirmishBody = document.createElement('div');
+  skirmishBody.className = 'civ-skirmish-body';
+
+  skirmishDialog.append(skirmishHeader, skirmishBody);
+  skirmishModal.appendChild(skirmishDialog);
+  skirmishModal.addEventListener('click', (e) => {
+    if (e.target === skirmishModal) closeSkirmish();
+  });
+
+  // ---- 7. Objectives & Victory Progress Modal ----
+  const objectivesModal = document.createElement('div');
+  objectivesModal.className = 'civ-obj-modal';
+  objectivesModal.hidden = true;
+  objectivesModal.setAttribute('role', 'dialog');
+  objectivesModal.setAttribute('aria-modal', 'true');
+  objectivesModal.setAttribute('aria-label', 'Objectives and Victory Progress');
+
+  const objectivesDialog = document.createElement('div');
+  objectivesDialog.className = 'civ-obj-dialog';
+
+  const objectivesHeader = document.createElement('div');
+  objectivesHeader.className = 'civ-tech-header';
+  const objectivesTitleWrap = document.createElement('div');
+  objectivesTitleWrap.className = 'civ-tech-title-wrap';
+  const objectivesTitle = document.createElement('h2');
+  objectivesTitle.className = 'civ-tech-title';
+  objectivesTitle.textContent = '🎯 Objectives & Victory Progress';
+  const objectivesSubtitle = document.createElement('div');
+  objectivesSubtitle.className = 'civ-tech-subtitle';
+  objectivesSubtitle.textContent = 'Live scenario milestones and victory path progress';
+  objectivesTitleWrap.append(objectivesTitle, objectivesSubtitle);
+
+  const objectivesCloseBtn = document.createElement('button');
+  objectivesCloseBtn.type = 'button';
+  objectivesCloseBtn.className = 'civ-rts-btn';
+  objectivesCloseBtn.textContent = '✕ Close';
+  objectivesCloseBtn.addEventListener('click', () => closeObjectives());
+  objectivesHeader.append(objectivesTitleWrap, objectivesCloseBtn);
+
+  const objectivesBody = document.createElement('div');
+  objectivesBody.className = 'civ-obj-body';
+
+  objectivesDialog.append(objectivesHeader, objectivesBody);
+  objectivesModal.appendChild(objectivesDialog);
+  objectivesModal.addEventListener('click', (e) => {
+    if (e.target === objectivesModal) closeObjectives();
+  });
+
+  // ---- 8. Victory Summary Modal ----
+  const victorySummaryModal = document.createElement('div');
+  victorySummaryModal.className = 'civ-summary-modal';
+  victorySummaryModal.hidden = true;
+  victorySummaryModal.setAttribute('role', 'dialog');
+  victorySummaryModal.setAttribute('aria-modal', 'true');
+  victorySummaryModal.setAttribute('aria-label', 'Victory Summary');
+
+  const victorySummaryDialog = document.createElement('div');
+  victorySummaryDialog.className = 'civ-summary-dialog';
+
+  const victorySummaryHeader = document.createElement('div');
+  victorySummaryHeader.className = 'civ-tech-header';
+  const victorySummaryTitleWrap = document.createElement('div');
+  victorySummaryTitleWrap.className = 'civ-tech-title-wrap';
+  const victorySummaryTitle = document.createElement('h2');
+  victorySummaryTitle.className = 'civ-tech-title';
+  victorySummaryTitle.textContent = '🏆 Victory Summary';
+  const victorySummarySubtitle = document.createElement('div');
+  victorySummarySubtitle.className = 'civ-tech-subtitle';
+  victorySummarySubtitle.textContent = 'Match outcome, duration, and per-faction battle performance';
+  victorySummaryTitleWrap.append(victorySummaryTitle, victorySummarySubtitle);
+
+  const victorySummaryCloseBtn = document.createElement('button');
+  victorySummaryCloseBtn.type = 'button';
+  victorySummaryCloseBtn.className = 'civ-rts-btn';
+  victorySummaryCloseBtn.textContent = '✕ Close';
+  victorySummaryCloseBtn.addEventListener('click', () => closeVictorySummary());
+  victorySummaryHeader.append(victorySummaryTitleWrap, victorySummaryCloseBtn);
+
+  const victorySummaryBody = document.createElement('div');
+  victorySummaryBody.className = 'civ-summary-body';
+
+  victorySummaryDialog.append(victorySummaryHeader, victorySummaryBody);
+  victorySummaryModal.appendChild(victorySummaryDialog);
+  victorySummaryModal.addEventListener('click', (e) => {
+    if (e.target === victorySummaryModal) closeVictorySummary();
+  });
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      if (isCivModelViewerOpen()) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCivModelViewer();
+      } else if (chronicleOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        chronicleOpen = false;
+        chroniclePopover.hidden = true;
+      } else if (victorySummaryModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeVictorySummary();
+      } else if (objectivesModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeObjectives();
+      } else if (skirmishModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSkirmish();
+      } else if (warStatsModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeWarStats();
+      } else if (diploModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDiplomacy();
+      } else if (techModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTechTree();
+      }
+    }
+  };
+  window.addEventListener('keydown', onKeyDown, true);
+
+  const hasNativeMinimap = typeof document !== 'undefined' && typeof document.getElementById === 'function' && Boolean(document.getElementById('minimap-wrap'));
+  let minimapDock = null;
+  let minimap = null;
+  if (!hasNativeMinimap) {
+    minimapDock = document.createElement('div');
+    minimapDock.className = 'civ-minimap-dock';
+    minimap = createCivMinimap(minimapDock, currentGame, renderer);
+  }
+
+  const chroniclePopover = document.createElement('div');
+  chroniclePopover.className = 'civ-chronicle-popover';
+  chroniclePopover.hidden = true;
+  chroniclePopover.setAttribute('role', 'region');
+  chroniclePopover.setAttribute('aria-label', 'Civilization Chronicle');
+
+  const chronicleHead = document.createElement('div');
+  chronicleHead.className = 'civ-chronicle-head';
+  const chronicleTitle = document.createElement('span');
+  chronicleTitle.textContent = '📜 Civilization Chronicle';
+  const chronicleClose = document.createElement('button');
+  chronicleClose.type = 'button';
+  chronicleClose.className = 'civ-mini-btn';
+  chronicleClose.textContent = '✕';
+  chronicleClose.addEventListener('click', () => {
+    chronicleOpen = false;
+    chroniclePopover.hidden = true;
+  });
+  chronicleHead.append(chronicleTitle, chronicleClose);
+
+  const chronicleList = document.createElement('div');
+  chronicleList.className = 'civ-chronicle-list';
+  chroniclePopover.append(chronicleHead, chronicleList);
+
+  function readChronicleEntries(state) {
+    const raw = state?.civRts?.chronicle ?? state?.civChronicle;
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (!item) continue;
+      if (typeof item === 'string') {
+        out.push({ text: item, tick: null });
+      } else if (typeof item === 'object') {
+        const text = item.text || item.message || item.title || item.summary || '';
+        if (text) out.push({ text: String(text), tick: Number.isFinite(item.tick) ? item.tick : null });
+      }
+    }
+    return out;
+  }
+
+  function renderChroniclePopover(state) {
+    const entries = readChronicleEntries(state);
+    const latest = entries.length > 0 ? entries[entries.length - 1] : null;
+    if (latest) {
+      const shortTxt = latest.text.length > 34 ? latest.text.slice(0, 31) + '…' : latest.text;
+      chronicleBtn.textContent = `📜 ${shortTxt}`;
+      chronicleBtn.title = `Latest: ${latest.text} (Click to toggle Chronicle)`;
+    } else {
+      chronicleBtn.textContent = '📜 Chronicle';
+      chronicleBtn.title = 'Toggle Civilization Chronicle Log';
+    }
+
+    if (!chronicleOpen) return;
+    const sig = JSON.stringify(entries.slice(-15));
+    if (sig === lastChronicleSignature) return;
+    lastChronicleSignature = sig;
+
+    chronicleList.replaceChildren();
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'civ-chronicle-empty';
+      empty.textContent = 'No chronicle events recorded yet.';
+      chronicleList.appendChild(empty);
+      return;
+    }
+    const recent = entries.slice(-15).reverse();
+    for (let i = 0; i < recent.length; i++) {
+      const e = recent[i];
+      const row = document.createElement('div');
+      row.className = 'civ-chronicle-row';
+      row.textContent = e.tick != null ? `[T${e.tick}] ${e.text}` : e.text;
+      chronicleList.appendChild(row);
+    }
+  }
+
+  if (minimapDock) {
+    root.append(topbar, chroniclePopover, minimapDock, cmdbar, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
+  } else {
+    root.append(topbar, chroniclePopover, cmdbar, techModal, diploModal, warStatsModal, skirmishModal, objectivesModal, victorySummaryModal);
+  }
+  if (container && typeof container.appendChild === 'function') {
+    container.appendChild(root);
+  }
+
+  function openTechTree() {
+    diploModalOpen = false;
+    diploModal.hidden = true;
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+    techModalOpen = true;
+    techModal.hidden = false;
+    lastTechSignature = '';
+    renderTechTree();
+  }
+
+  function closeTechTree() {
+    techModalOpen = false;
+    techModal.hidden = true;
+  }
+
+  function toggleTechTree() {
+    if (techModalOpen) closeTechTree();
+    else openTechTree();
+  }
+
+  function openDiplomacy() {
+    techModalOpen = false;
+    techModal.hidden = true;
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+    diploModalOpen = true;
+    diploModal.hidden = false;
+    lastDiploSignature = '';
+    renderDiplomacyModal();
+  }
+
+  function closeDiplomacy() {
+    diploModalOpen = false;
+    diploModal.hidden = true;
+  }
+
+  function toggleDiplomacy() {
+    if (diploModalOpen) closeDiplomacy();
+    else openDiplomacy();
+  }
+
+  function openWarStats() {
+    techModalOpen = false;
+    techModal.hidden = true;
+    diploModalOpen = false;
+    diploModal.hidden = true;
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+    warStatsModalOpen = true;
+    warStatsModal.hidden = false;
+    lastWarStatsSignature = '';
+    ensureWarStatsModule(() => {
+      if (warStatsModalOpen) {
+        lastWarStatsSignature = '';
+        renderWarStatsModal();
+      }
+    });
+    renderWarStatsModal();
+  }
+
+  function closeWarStats() {
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+  }
+
+  function toggleWarStats() {
+    if (warStatsModalOpen) closeWarStats();
+    else openWarStats();
+  }
+
+  function renderSkirmishModal() {
+    if (!skirmishModalOpen) return;
+    const activePresetId = currentGame?.state?.civRts?.activePreset || currentGame?.state?.civRts?.activeSkirmishPreset || currentGame?.state?.skirmishPresetId || currentGame?.state?.settings?.skirmishPresetId || null;
+    skirmishBody.replaceChildren();
+
+    const grid = document.createElement('div');
+    grid.className = 'civ-skirmish-grid';
+
+    for (let i = 0; i < SKIRMISH_PRESETS.length; i++) {
+      const preset = SKIRMISH_PRESETS[i];
+      const isCurrent = activePresetId === preset.id;
+
+      const card = document.createElement('div');
+      card.className = `civ-skirmish-card${isCurrent ? ' is-active' : ''}`;
+      card.dataset.presetId = preset.id;
+
+      const top = document.createElement('div');
+      top.className = 'civ-skirmish-card-top';
+      const tag = document.createElement('span');
+      tag.className = 'civ-skirmish-tag';
+      tag.textContent = preset.tag;
+      top.appendChild(tag);
+
+      if (isCurrent) {
+        const curBadge = document.createElement('span');
+        curBadge.className = 'civ-hud-badge is-mounted';
+        curBadge.textContent = 'Active';
+        top.appendChild(curBadge);
+      }
+
+      const name = document.createElement('div');
+      name.className = 'civ-skirmish-name';
+      name.textContent = preset.name;
+
+      const desc = document.createElement('div');
+      desc.className = 'civ-skirmish-desc';
+      desc.textContent = preset.desc;
+
+      const factionRow = document.createElement('div');
+      factionRow.className = 'civ-skirmish-factions';
+      const factionIds = Array.isArray(preset.factions) && preset.factions.length > 0 ? preset.factions : [1, 2];
+      for (let fi = 0; fi < factionIds.length; fi++) {
+        const meta = getFactionBadgeMeta(factionIds[fi]);
+        const fPill = document.createElement('span');
+        fPill.className = 'civ-skirmish-faction-badge';
+        fPill.style.borderColor = meta.color;
+        fPill.style.color = meta.color;
+        fPill.textContent = `${meta.badge} ${meta.name}`;
+        factionRow.appendChild(fPill);
+      }
+      if (preset.teamsLabel) {
+        const tHint = document.createElement('span');
+        tHint.className = 'civ-skirmish-teams-hint';
+        tHint.textContent = preset.teamsLabel;
+        factionRow.appendChild(tHint);
+      }
+
+      const launchBtn = document.createElement('button');
+      launchBtn.type = 'button';
+      launchBtn.className = 'civ-rts-btn civ-btn-brass civ-skirmish-launch';
+      launchBtn.dataset.launchPreset = preset.id;
+      launchBtn.textContent = isCurrent ? '↻ Relaunch Map' : '🚀 Launch Preset';
+      launchBtn.addEventListener('click', () => {
+        if (!currentGame) return;
+        if (typeof currentGame.dispatch === 'function') {
+          currentGame.dispatch('civLoadSkirmishPreset', { presetId: preset.id });
+        } else if (typeof currentGame.civLoadSkirmishPreset === 'function') {
+          currentGame.civLoadSkirmishPreset({ presetId: preset.id });
+        } else {
+          return;
+        }
+        playCivSfx('select');
+        closeSkirmish();
+        lastSelSignature = '';
+        lastTechSignature = '';
+        lastDiploSignature = '';
+        lastWarStatsSignature = '';
+        minimap?.setGame?.(currentGame, renderer);
+        update();
+      });
+
+      card.append(top, name, desc, factionRow, launchBtn);
+      grid.appendChild(card);
+    }
+
+    skirmishBody.appendChild(grid);
+  }
+
+  function openSkirmish() {
+    techModalOpen = false;
+    techModal.hidden = true;
+    diploModalOpen = false;
+    diploModal.hidden = true;
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+    skirmishModalOpen = true;
+    skirmishModal.hidden = false;
+    renderSkirmishModal();
+  }
+
+  function closeSkirmish() {
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+  }
+
+  function toggleSkirmish() {
+    if (skirmishModalOpen) closeSkirmish();
+    else openSkirmish();
+  }
+
+  function renderObjectivesModal() {
+    if (!objectivesModalOpen) return;
+    const state = currentGame?.state;
+    const snap = readObjectivesSnapshot(state);
+    const list = Array.isArray(snap?.objectives) ? snap.objectives : [];
+    const sig = JSON.stringify(list);
+    if (sig === lastObjectivesSignature) return;
+    lastObjectivesSignature = sig;
+
+    objectivesBody.replaceChildren();
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'civ-war-empty';
+      empty.textContent = 'No active scenario objectives yet.';
+      objectivesBody.appendChild(empty);
+      return;
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'civ-obj-list';
+    for (let i = 0; i < list.length; i++) {
+      const obj = list[i];
+      if (!obj) continue;
+      const done = Boolean(obj.done || obj.completed);
+      const pct = Math.max(0, Math.min(100, Math.round(Number(obj.pct ?? (obj.target > 0 ? ((Number(obj.progress) || 0) / obj.target) * 100 : (done ? 100 : 0))) || 0)));
+
+      const row = document.createElement('div');
+      row.className = `civ-obj-row${done ? ' is-done' : ''}`;
+
+      const head = document.createElement('div');
+      head.className = 'civ-obj-row-head';
+
+      const check = document.createElement('span');
+      check.className = 'civ-obj-check';
+      check.textContent = done ? '☑' : '☐';
+
+      const title = document.createElement('span');
+      title.className = 'civ-obj-title';
+      title.textContent = obj.title || obj.label || obj.id || `Objective ${i + 1}`;
+
+      const metric = document.createElement('span');
+      metric.className = 'civ-obj-metric';
+      if (obj.target != null && obj.progress != null) {
+        metric.textContent = `${obj.progress} / ${obj.target} (${pct}%)`;
+      } else {
+        metric.textContent = `${pct}%`;
+      }
+
+      head.append(check, title, metric);
+      row.appendChild(head);
+
+      if (obj.description || obj.desc) {
+        const desc = document.createElement('div');
+        desc.className = 'civ-obj-desc';
+        desc.textContent = obj.description || obj.desc;
+        row.appendChild(desc);
+      }
+
+      const bar = document.createElement('div');
+      bar.className = 'civ-obj-bar';
+      const fill = document.createElement('div');
+      fill.className = 'civ-obj-bar-fill';
+      fill.style.width = `${pct}%`;
+      bar.appendChild(fill);
+      row.appendChild(bar);
+
+      wrap.appendChild(row);
+    }
+    objectivesBody.appendChild(wrap);
+  }
+
+  function openObjectives() {
+    techModalOpen = false;
+    techModal.hidden = true;
+    diploModalOpen = false;
+    diploModal.hidden = true;
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+    objectivesModalOpen = true;
+    objectivesModal.hidden = false;
+    lastObjectivesSignature = '';
+    ensureCivVictoryModule(() => {
+      if (objectivesModalOpen) {
+        lastObjectivesSignature = '';
+        renderObjectivesModal();
+      }
+    });
+    renderObjectivesModal();
+  }
+
+  function closeObjectives() {
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+  }
+
+  function toggleObjectives() {
+    if (objectivesModalOpen) closeObjectives();
+    else openObjectives();
+  }
+
+  function renderVictorySummaryModal() {
+    if (!victorySummaryModalOpen) return;
+    const state = currentGame?.state;
+    const sum = readVictorySummarySnapshot(state);
+    const sig = JSON.stringify(sum);
+    if (sig === lastVictorySummarySignature) return;
+    lastVictorySummarySignature = sig;
+
+    victorySummaryBody.replaceChildren();
+
+    const banner = document.createElement('div');
+    banner.className = `civ-summary-banner${sum.over ? ' is-over' : ''}`;
+
+    const winnerRow = document.createElement('div');
+    winnerRow.className = 'civ-summary-winner';
+    const dot = document.createElement('span');
+    dot.className = 'civ-war-dot';
+    dot.style.background = sum.winnerColor || '#fde047';
+    const winnerText = document.createElement('span');
+    winnerText.textContent = sum.over
+      ? `Winner: ${sum.winnerName || 'Unknown'}`
+      : 'Match In Progress';
+    winnerRow.append(dot, winnerText);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'civ-summary-meta';
+    const pathLabel = sum.victoryPath || sum.victoryType || (sum.over ? 'Victory' : 'Undecided');
+    const durLabel = sum.durationLabel || sum.durationText || formatVictoryDuration(sum.tick, sum.durationSeconds);
+    metaRow.textContent = `Path: ${String(pathLabel).toUpperCase()} • Duration: ${durLabel}`;
+
+    banner.append(winnerRow, metaRow);
+    if (sum.summary) {
+      const note = document.createElement('div');
+      note.className = 'civ-summary-note';
+      note.textContent = sum.summary;
+      banner.appendChild(note);
+    }
+    victorySummaryBody.appendChild(banner);
+
+    const factions = Array.isArray(sum.factions) ? sum.factions : [];
+    if (factions.length > 0) {
+      const grid = document.createElement('div');
+      grid.className = 'civ-summary-grid';
+
+      for (let i = 0; i < factions.length; i++) {
+        const f = factions[i];
+        if (!f) continue;
+        const card = document.createElement('div');
+        card.className = `civ-summary-card${sum.over && f.factionId === sum.winnerFactionId ? ' is-winner' : ''}`;
+
+        const cardHead = document.createElement('div');
+        cardHead.className = 'civ-war-card-head';
+        const fDot = document.createElement('span');
+        fDot.className = 'civ-war-dot';
+        fDot.style.background = f.color || '#94a3b8';
+        const fName = document.createElement('span');
+        fName.className = 'civ-war-faction-name';
+        fName.textContent = f.name || `Faction #${f.factionId}`;
+        const fKd = document.createElement('span');
+        fKd.className = 'civ-war-kd';
+        const kdVal = f.kd != null ? f.kd : (Number(f.deaths) > 0 ? (Number(f.kills) / Number(f.deaths)).toFixed(2) : `${Number(f.kills) || 0}.00`);
+        fKd.textContent = `K/D ${kdVal}`;
+        cardHead.append(fDot, fName, fKd);
+
+        const stats = document.createElement('div');
+        stats.className = 'civ-war-stats-grid';
+        const items = [
+          ['Kills', String(Number(f.kills) || 0)],
+          ['Deaths', String(Number(f.deaths) || 0)],
+          ['Damage', String(Math.round(Number(f.damageDealt) || 0))],
+          ['Heals', String(Math.round(Number(f.healingDone) || 0))],
+          ['Interceptions', String(Number(f.interceptions ?? f.attritionBlocked) || 0)],
+          ['Captures', String(Number(f.captures ?? f.buildingsCaptured) || 0)],
+        ];
+        for (let k = 0; k < items.length; k++) {
+          const statEl = document.createElement('div');
+          statEl.className = 'civ-war-stat';
+          const lbl = document.createElement('span');
+          lbl.className = 'civ-war-stat-lbl';
+          lbl.textContent = items[k][0];
+          const val = document.createElement('span');
+          val.className = 'civ-war-stat-val';
+          val.textContent = items[k][1];
+          statEl.append(lbl, val);
+          stats.appendChild(statEl);
+        }
+
+        card.append(cardHead, stats);
+        grid.appendChild(card);
+      }
+
+      victorySummaryBody.appendChild(grid);
+    }
+
+    const footer = document.createElement('div');
+    footer.className = 'civ-summary-footer';
+    const newSkirmishBtn = document.createElement('button');
+    newSkirmishBtn.type = 'button';
+    newSkirmishBtn.className = 'civ-rts-btn civ-btn-era';
+    newSkirmishBtn.dataset.action = 'new-skirmish';
+    newSkirmishBtn.textContent = '🗺️ New Skirmish';
+    newSkirmishBtn.addEventListener('click', () => {
+      playCivSfx('select');
+      closeVictorySummary();
+      openSkirmish();
+    });
+    footer.appendChild(newSkirmishBtn);
+    victorySummaryBody.appendChild(footer);
+  }
+
+  function openVictorySummary() {
+    techModalOpen = false;
+    techModal.hidden = true;
+    diploModalOpen = false;
+    diploModal.hidden = true;
+    warStatsModalOpen = false;
+    warStatsModal.hidden = true;
+    skirmishModalOpen = false;
+    skirmishModal.hidden = true;
+    objectivesModalOpen = false;
+    objectivesModal.hidden = true;
+    victorySummaryModalOpen = true;
+    victorySummaryModal.hidden = false;
+    lastVictorySummarySignature = '';
+    ensureCivVictoryModule(() => {
+      if (victorySummaryModalOpen) {
+        lastVictorySummarySignature = '';
+        renderVictorySummaryModal();
+      }
+    });
+    renderVictorySummaryModal();
+  }
+
+  function closeVictorySummary() {
+    victorySummaryModalOpen = false;
+    victorySummaryModal.hidden = true;
+  }
+
+  function toggleVictorySummary() {
+    if (victorySummaryModalOpen) closeVictorySummary();
+    else openVictorySummary();
+  }
+
+  /** Render Formation (Line/Wedge/Box) & Stance (Aggressive/Defensive/Stand Ground) controls. */
+  function appendFormationAndStanceControls(parent, selectedUnits) {
+    const milUnits = selectedUnits.filter((u) => isMilitaryUnit(u));
+    if (milUnits.length === 0) return;
+
+    const block = document.createElement('div');
+    block.className = 'civ-stance-block';
+
+    const activeFormation = rtsController?.activeFormation || 'line';
+    const fRow = document.createElement('div');
+    fRow.className = 'civ-stance-row';
+    const fLbl = document.createElement('span');
+    fLbl.className = 'civ-stance-label';
+    fLbl.textContent = 'Formation';
+    fRow.appendChild(fLbl);
+    for (let i = 0; i < FORMATION_OPTIONS.length; i++) {
+      const opt = FORMATION_OPTIONS[i];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'civ-mini-btn';
+      b.dataset.formation = opt.id;
+      b.classList.toggle('active', activeFormation === opt.id);
+      b.textContent = opt.label;
+      b.addEventListener('click', () => {
+        rtsController?.setFormation?.(opt.id);
+        const unitIds = milUnits.map((u) => u.id);
+        if (typeof currentGame?.dispatch === 'function') {
+          currentGame.dispatch('civSetFormation', { unitIds, formation: opt.id });
+        } else if (typeof currentGame?.civSetFormation === 'function') {
+          currentGame.civSetFormation(unitIds, opt.id);
+        }
+        playCivSfx('select');
+        lastSelSignature = '';
+        update();
+      });
+      fRow.appendChild(b);
+    }
+
+    const activeStance = milUnits[0]?.stance || 'aggressive';
+    const sRow = document.createElement('div');
+    sRow.className = 'civ-stance-row';
+    const sLbl = document.createElement('span');
+    sLbl.className = 'civ-stance-label';
+    sLbl.textContent = 'Stance';
+    sRow.appendChild(sLbl);
+    for (let i = 0; i < STANCE_OPTIONS.length; i++) {
+      const opt = STANCE_OPTIONS[i];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'civ-mini-btn';
+      b.dataset.stance = opt.id;
+      b.classList.toggle('active', activeStance === opt.id);
+      b.textContent = opt.label;
+      b.addEventListener('click', () => {
+        rtsController?.setSelectedStance?.(opt.id);
+        const unitIds = milUnits.map((u) => u.id);
+        if (typeof currentGame?.dispatch === 'function') {
+          currentGame.dispatch('civSetStance', { unitIds, stance: opt.id });
+        } else if (typeof currentGame?.civSetStance === 'function') {
+          currentGame.civSetStance(unitIds, opt.id);
+        }
+        playCivSfx('select');
+        lastSelSignature = '';
+        update();
+      });
+      sRow.appendChild(b);
+    }
+
+    block.append(fRow, sRow);
+    parent.appendChild(block);
+  }
+
+  function renderSelectionPanel(state, faction) {
+    const sel = rtsController?.getSelection?.() || {
+      selectedUnitIds: [],
+      selectedBuildingId: null,
+      pendingBuildTypeId: null,
+      attackMoveArmed: false,
+      activeFormation: 'line',
+    };
+    const stockpile = faction?.stockpile || {};
+    const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
+    const eraIdx = Number(faction?.eraIndex) || 0;
+
+    let bld = null;
+    if (sel.selectedBuildingId != null && Array.isArray(state?.civBuildings)) {
+      bld = state.civBuildings.find((b) => b && b.id === sel.selectedBuildingId) || null;
+    }
+
+    const allUnits = Array.isArray(state?.civUnits) ? state.civUnits : [];
+    const selSet = new Set(sel.selectedUnitIds);
+    const selectedUnits = sel.selectedUnitIds.length > 0
+      ? allUnits.filter((u) => u && selSet.has(u.id))
+      : [];
+
+    const singleUnit = selectedUnits.length === 1 ? selectedUnits[0] : null;
+    const passengerSig = singleUnit
+      ? (Array.isArray(singleUnit.passengers) ? singleUnit.passengers.length : (Number(singleUnit.passengerCount) || 0))
+      : 0;
+    const curTick = Number(state?.tick) || 0;
+    const sortieCdSig = singleUnit
+      ? Math.max(0, Math.ceil(Number(
+        singleUnit.sortieCooldownUntilTick != null
+          ? Number(singleUnit.sortieCooldownUntilTick) - curTick
+          : (singleUnit.sortieCooldown ?? singleUnit.cooldown ?? singleUnit.cooldownTicks)
+      ) || 0))
+      : 0;
+    const singleSig = singleUnit
+      ? `${singleUnit.id}:${Math.round(singleUnit.hp ?? 0)}:${singleUnit.action}:${singleUnit.carryType ?? ''}:${Math.floor(singleUnit.carryAmt ?? 0)}:${singleUnit.homeBuildingId ?? ''}:${singleUnit.vehicleId ?? ''}:${singleUnit.stance ?? ''}:${isUnitLowSupply(singleUnit) ? 1 : 0}:${passengerSig}:${sortieCdSig}`
+      : '';
+
+    const queueSig = bld && Array.isArray(bld.trainQueue)
+      ? bld.trainQueue.map((q) => `${q.typeId}:${Math.round(q.remainingTicks)}`).join(',')
+      : '';
+    const rallyXVal = bld?.rallyPoint?.x ?? bld?.rallyX;
+    const rallyYVal = bld?.rallyPoint?.y ?? bld?.rallyY;
+    const rallySig = bld && Number.isFinite(rallyXVal) && Number.isFinite(rallyYVal)
+      ? `${Math.round(rallyXVal)},${Math.round(rallyYVal)}`
+      : '';
+
+    const sig = [
+      sel.selectedBuildingId ?? '',
+      bld ? `${Math.round(bld.hp ?? 0)}:${bld.completed ? 1 : 0}:${Math.round(bld.buildProgress ?? 0)}:${Math.max(0, Math.ceil(Number(bld.missileCooldownUntilTick != null ? Number(bld.missileCooldownUntilTick) - curTick : (bld.missileCooldown ?? bld.cooldown ?? bld.cooldownTicks)) || 0))}:${queueSig}:${rallySig}:${(bld.typeId === 'train_station' || bld.typeId === 'bus_depot' || bld.typeId === 'market') ? `${state?.splineNet?.segments?.length || 0}:${state?.splineNet?.vehicles?.length || 0}:${state?.civStats?.transitDeliveries || 0}` : ''}` : '',
+      sel.selectedUnitIds.join(','),
+      singleSig,
+      sel.pendingBuildTypeId ?? '',
+      sel.attackMoveArmed ? 1 : 0,
+      sel.activeFormation || 'line',
+      selectedUnits[0]?.stance || '',
+      eraIdx,
+      unlockedSet.size,
+      Math.floor(stockpile.food || 0),
+      Math.floor(stockpile.wood || 0),
+      Math.floor(stockpile.gold || 0),
+      Math.floor(stockpile.iron || 0),
+      Math.floor(stockpile.oil || 0),
+      Math.floor(stockpile.compute || 0),
+    ].join('|');
+
+    if (sig === lastSelSignature) return;
+    lastSelSignature = sig;
+    selBody.replaceChildren();
+
+    if (sel.pendingBuildTypeId) {
+      const bDef = BUILDING_BY_ID[sel.pendingBuildTypeId];
+      const msg = document.createElement('div');
+      msg.className = 'civ-sel-summary';
+      msg.textContent = `Placing: ${bDef ? bDef.name : sel.pendingBuildTypeId}`;
+      const hint = document.createElement('div');
+      hint.className = 'civ-sel-hint';
+      hint.textContent = 'Left-click on land to place (Shift+click to keep placing, Right-click or Esc to cancel).';
+      selBody.append(msg, hint);
+      return;
+    }
+
+    if (bld) {
+      const def = BUILDING_BY_ID[bld.typeId];
+      const maxHp = Number(bld.maxHp ?? def?.hp) || 100;
+      const curHp = Math.max(0, Math.round(Number(bld.hp ?? maxHp)));
+      const hpPct = Math.max(0, Math.min(100, (curHp / Math.max(1, maxHp)) * 100));
+
+      const title = document.createElement('div');
+      title.className = 'civ-sel-summary';
+      title.textContent = `${def ? def.name : bld.typeId} — HP ${curHp}/${maxHp}`;
+      selBody.appendChild(title);
+
+      const hpBar = document.createElement('div');
+      hpBar.className = 'civ-hp-bar';
+      const hpFill = document.createElement('div');
+      hpFill.className = 'civ-hp-fill';
+      hpFill.style.width = `${hpPct.toFixed(1)}%`;
+      hpBar.appendChild(hpFill);
+      selBody.appendChild(hpBar);
+
+      if (!bld.completed) {
+        const work = Number(def?.buildWork) || 100;
+        const pct = Math.min(100, Math.round(((Number(bld.buildProgress) || 0) / Math.max(1, work)) * 100));
+        const stEl = document.createElement('div');
+        stEl.className = 'civ-sel-hint';
+        stEl.textContent = `Under construction (${pct}%) — Right-click with villagers to build.`;
+        selBody.appendChild(stEl);
+        return;
+      }
+
+      const isProdBld = (Array.isArray(def?.trainsUnits) && def.trainsUnits.length > 0) ||
+        (EXTRA_TRAIN_UNITS_BY_BUILDING[bld.typeId]?.length > 0);
+      const rx = bld.rallyPoint?.x ?? bld.rallyX;
+      const ry = bld.rallyPoint?.y ?? bld.rallyY;
+      if (isProdBld || (Number.isFinite(rx) && Number.isFinite(ry))) {
+        const rallyEl = document.createElement('div');
+        rallyEl.className = 'civ-sel-hint civ-rally-line';
+        rallyEl.textContent = Number.isFinite(rx) && Number.isFinite(ry)
+          ? `🚩 Rally: (${Math.round(rx)}, ${Math.round(ry)})`
+          : '🚩 Rally: Default';
+        selBody.appendChild(rallyEl);
+      }
+
+      if (Array.isArray(bld.trainQueue) && bld.trainQueue.length > 0) {
+        const qRow = document.createElement('div');
+        qRow.className = 'civ-queue-row';
+        for (let i = 0; i < bld.trainQueue.length; i++) {
+          const q = bld.trainQueue[i];
+          const uDef = UNIT_BY_ID[q.typeId];
+          const chip = document.createElement('span');
+          chip.className = 'civ-queue-chip';
+          if (i === 0 && q.totalTicks > 0) {
+            const pct = Math.max(0, Math.min(100, Math.round((1 - q.remainingTicks / q.totalTicks) * 100)));
+            chip.textContent = `${uDef ? uDef.name : q.typeId} ${pct}%`;
+          } else {
+            chip.textContent = uDef ? uDef.name : q.typeId;
+          }
+          qRow.appendChild(chip);
+        }
+        selBody.appendChild(qRow);
+      }
+
+      // Dynamically gather trainable units including Naval & Air units when defined/unlocked
+      const baseTrainable = Array.isArray(def?.trainsUnits)
+        ? def.trainsUnits
+        : (EXTRA_TRAIN_UNITS_BY_BUILDING[bld.typeId] || []);
+      const extraForBld = CIV_UNIT_TYPES
+        .filter((u) => u.trainBuilding === bld.typeId && !baseTrainable.includes(u.id))
+        .map((u) => u.id);
+      const trainable = [...baseTrainable, ...extraForBld];
+
+      if (bld.typeId === 'train_station' || bld.typeId === 'bus_depot' || bld.typeId === 'market') {
+        const segs = Array.isArray(state?.splineNet?.segments) ? state.splineNet.segments : [];
+        const vehs = Array.isArray(state?.splineNet?.vehicles) ? state.splineNet.vehicles : [];
+        const wantKind = bld.typeId === 'train_station' ? 'rail' : (bld.typeId === 'bus_depot' ? 'road' : null);
+        const activeSegs = wantKind ? segs.filter((s) => s && s.kind === wantKind).length : segs.length;
+        const connectedVehs = wantKind ? vehs.filter((v) => v && v.kind === wantKind) : vehs;
+        const tradeUnits = bld.typeId === 'market'
+          ? allUnits.filter((u) => u && u.factionId === bld.factionId && u.action !== 'dead' && (u.typeId === 'trade_cart' || u.typeId === 'bullock_cart' || u.typeId === 'merchant_truck')).length
+          : 0;
+        const totalConnected = connectedVehs.length + tradeUnits;
+        let onboard = 0;
+        for (let vi = 0; vi < connectedVehs.length; vi++) {
+          const v = connectedVehs[vi];
+          onboard += Array.isArray(v?.passengers) ? v.passengers.length : (Number(v?.passengerCount) || 0);
+        }
+        const explicitRate = Number(bld.goldPerMin ?? bld.cargoRate ?? bld.transitGoldRate);
+        const goldCargoRate = Number.isFinite(explicitRate) && explicitRate > 0
+          ? Math.round(explicitRate)
+          : (connectedVehs.length * (wantKind === 'rail' ? 18 : 10) + tradeUnits * 12 + onboard * 2);
+
+        const routeCard = document.createElement('div');
+        routeCard.className = 'civ-transit-route-summary';
+        routeCard.dataset.buildingType = bld.typeId;
+
+        const rHead = document.createElement('div');
+        rHead.className = 'civ-transit-route-head';
+        rHead.textContent = '🛤️ Transit Route Summary';
+
+        const rGrid = document.createElement('div');
+        rGrid.className = 'civ-transit-route-grid';
+        const segStat = document.createElement('span');
+        segStat.textContent = `Segments: ${activeSegs}`;
+        const vehStat = document.createElement('span');
+        vehStat.textContent = `Vehicles: ${totalConnected}`;
+        const rateStat = document.createElement('span');
+        rateStat.textContent = `Rate: +${goldCargoRate} 🪙/min`;
+        rGrid.append(segStat, vehStat, rateStat);
+
+        routeCard.append(rHead, rGrid);
+        selBody.appendChild(routeCard);
+      }
+
+      if (bld.typeId === 'missile_silo') {
+        const missileCd = Math.max(0, Math.ceil(Number(
+          bld.missileCooldownUntilTick != null
+            ? Number(bld.missileCooldownUntilTick) - curTick
+            : (bld.missileCooldown ?? bld.cooldown ?? bld.cooldownTicks)
+        ) || 0));
+        const missileCost = def?.missileCost || { gold: 150, iron: 100 };
+        const affordOk = canAfford(stockpile, missileCost);
+        const target = findBestEnemyTarget(state, Number(bld.x) || 0, Number(bld.y) || 0, { preferPriorityBuilding: true });
+
+        const siloBar = document.createElement('div');
+        siloBar.className = 'civ-context-actions';
+        siloBar.dataset.control = 'missile-silo-actions';
+
+        const statusChip = document.createElement('span');
+        statusChip.className = `civ-meta-tag ${missileCd > 0 ? 'civ-supply-low' : 'civ-supply-ok'}`;
+        statusChip.dataset.control = 'missile-silo-status';
+        statusChip.textContent = missileCd > 0
+          ? `⏳ Cooldown: ${missileCd}`
+          : `Ready • Cost: ${formatCostCompact(missileCost)}`;
+
+        const launchBtn = document.createElement('button');
+        launchBtn.type = 'button';
+        launchBtn.className = 'civ-mini-btn civ-context-btn';
+        launchBtn.dataset.siloAction = 'launch-missile';
+        launchBtn.textContent = '🚀 Launch Missile';
+        launchBtn.disabled = missileCd > 0 || !target || !affordOk;
+        launchBtn.title = !target
+          ? 'No enemy target detected'
+          : missileCd > 0
+            ? `Silo reloading (${missileCd} ticks remaining)`
+            : !affordOk
+              ? `Requires ${formatCostCompact(missileCost)}`
+              : `Strike ${target.label} at (${target.x}, ${target.y})`;
+        launchBtn.addEventListener('click', () => {
+          if (!target) return;
+          if (typeof currentGame?.dispatch === 'function') {
+            currentGame.dispatch('civLaunchMissile', { siloId: bld.id, x: target.x, y: target.y });
+          } else if (typeof currentGame?.civLaunchMissile === 'function') {
+            currentGame.civLaunchMissile(bld.id, target.x, target.y);
+          } else {
+            return;
+          }
+          playCivSfx('order');
+          lastSelSignature = '';
+          update();
+        });
+
+        siloBar.append(statusChip, launchBtn);
+        selBody.appendChild(siloBar);
+      }
+
+      if (trainable.length > 0) {
+        const trainGrid = document.createElement('div');
+        trainGrid.className = 'civ-cmd-grid';
+        trainGrid.style.marginTop = '6px';
+        for (let i = 0; i < trainable.length; i++) {
+          const uid = trainable[i];
+          const uDef = UNIT_BY_ID[uid];
+          if (!uDef) continue;
+          const reqEra = ERA_BY_ID[uDef.eraId]?.index ?? 0;
+          const eraOk = eraIdx >= reqEra;
+          const techOk = !uDef.techReq || unlockedSet.has(uDef.techReq);
+          // Hide future Naval/Air units until their era/tech unlocks, keeping palette clean
+          if (EXTRA_UNIT_IDS.has(uid) && !(eraOk && techOk)) continue;
+          const affordOk = canAfford(stockpile, uDef.cost);
+
+          const tBtn = document.createElement('button');
+          tBtn.type = 'button';
+          tBtn.className = 'civ-cmd-btn';
+          tBtn.dataset.unitId = uDef.id;
+          tBtn.disabled = !(eraOk && techOk && affordOk);
+          const isMounted = isUnitDefMounted(uDef);
+          const isFirearms = isUnitDefFirearms(uDef);
+          const reqTechDef = uDef.techReq ? TECH_BY_ID[uDef.techReq] : null;
+          const reqEraName = ERA_BY_ID[uDef.eraId]?.name || uDef.eraId;
+          const tagParts = [];
+          if (isMounted) tagParts.push('Mounted');
+          if (isFirearms) tagParts.push('Firearms');
+          const tagSuffix = tagParts.length ? ` [${tagParts.join(' • ')}]` : '';
+
+          if (!eraOk) {
+            tBtn.title = `${uDef.name}${tagSuffix} — Locked: Requires ${reqEraName}${reqTechDef ? ` & Tech: ${reqTechDef.name}` : ''}`;
+          } else if (!techOk) {
+            tBtn.title = `${uDef.name}${tagSuffix} — Locked: Research ${reqTechDef?.name || uDef.techReq}${reqTechDef?.desc ? ` (${reqTechDef.desc})` : ''}`;
+          } else {
+            tBtn.title = `${uDef.name}${tagSuffix} (Pop ${uDef.popCost}${reqTechDef ? ` • Unlocked by ${reqTechDef.name}` : ''}) — ${uDef.desc}`;
+          }
+
+          const headRow = document.createElement('span');
+          headRow.className = 'civ-cmd-head';
+          const nEl = document.createElement('span');
+          nEl.className = 'civ-cmd-name';
+          nEl.textContent = `Train ${uDef.name}`;
+          headRow.appendChild(nEl);
+
+          if (isMounted) {
+            const mb = document.createElement('span');
+            mb.className = 'civ-hud-badge is-mounted';
+            mb.textContent = 'Mounted';
+            headRow.appendChild(mb);
+          }
+          if (isFirearms) {
+            const fb = document.createElement('span');
+            fb.className = 'civ-hud-badge is-firearms';
+            fb.textContent = 'Firearms';
+            headRow.appendChild(fb);
+          }
+
+          const cEl = document.createElement('span');
+          cEl.className = 'civ-cmd-cost';
+          cEl.textContent = formatCostCompact(uDef.cost);
+          tBtn.append(headRow, cEl);
+          tBtn.addEventListener('click', () => {
+            const res = currentGame?.civTrain?.(bld.id, uDef.id);
+            if (res && res.ok !== false) {
+              playCivSfx('select');
+              lastSelSignature = '';
+              update();
+            }
+          });
+          trainGrid.appendChild(tBtn);
+        }
+        selBody.appendChild(trainGrid);
+      } else {
+        const hint = document.createElement('div');
+        hint.className = 'civ-sel-hint';
+        hint.textContent = def?.desc || 'Civilization structure.';
+        selBody.appendChild(hint);
+      }
+      return;
+    }
+
+    // Live Citizen / Unit Inspector when exactly 1 unit is selected
+    if (singleUnit) {
+      const uDef = UNIT_BY_ID[singleUnit.typeId];
+      const maxHp = Number(singleUnit.maxHp ?? uDef?.hp) || 50;
+      const curHp = Math.max(0, Math.round(Number(singleUnit.hp ?? maxHp)));
+      const hpPct = Math.max(0, Math.min(100, (curHp / Math.max(1, maxHp)) * 100));
+
+      const insp = document.createElement('div');
+      insp.className = 'civ-inspector';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'civ-inspector-top';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'civ-sel-summary';
+      nameEl.textContent = `${uDef ? uDef.name : singleUnit.typeId} #${singleUnit.id} — HP ${curHp}/${maxHp}`;
+      topRow.appendChild(nameEl);
+      insp.appendChild(topRow);
+
+      const hpBar = document.createElement('div');
+      hpBar.className = 'civ-hp-bar';
+      const hpFill = document.createElement('div');
+      hpFill.className = 'civ-hp-fill';
+      hpFill.style.width = `${hpPct.toFixed(1)}%`;
+      hpBar.appendChild(hpFill);
+      insp.appendChild(hpBar);
+
+      const actEl = document.createElement('div');
+      actEl.className = 'civ-inspector-action';
+      actEl.textContent = `Status: ${formatUnitAction(singleUnit)}`;
+      insp.appendChild(actEl);
+
+      const metaRow = document.createElement('div');
+      metaRow.className = 'civ-inspector-meta';
+
+      // Home Hut tag
+      const homeTag = document.createElement('span');
+      homeTag.className = 'civ-meta-tag';
+      homeTag.textContent = singleUnit.homeBuildingId != null
+        ? `🏠 Home #${singleUnit.homeBuildingId}`
+        : '🏠 No Home Hut';
+      metaRow.appendChild(homeTag);
+
+      // Supply Status tag
+      const lowSupply = isUnitLowSupply(singleUnit);
+      const supTag = document.createElement('span');
+      supTag.className = `civ-meta-tag ${lowSupply ? 'civ-supply-low' : 'civ-supply-ok'}`;
+      supTag.textContent = lowSupply ? '⚠ Low Supply' : '✓ Supplied';
+      metaRow.appendChild(supTag);
+
+      // Carry load tag
+      const carryAmt = Math.floor(Number(singleUnit.carryAmt) || 0);
+      if (carryAmt > 0 || !isMilitaryUnit(singleUnit)) {
+        const carryCap = Number(uDef?.carryCap) || 10;
+        const cIcon = singleUnit.carryType ? (RES_ICON_BY_ID[singleUnit.carryType] || '') : '🎒';
+        const cType = singleUnit.carryType ? ` ${capitalize(String(singleUnit.carryType))}` : '';
+        const carryTag = document.createElement('span');
+        carryTag.className = 'civ-meta-tag';
+        carryTag.textContent = `${cIcon} Carry: ${carryAmt}/${carryCap}${cType}`;
+        metaRow.appendChild(carryTag);
+      }
+
+      if (isUnitDefMounted(uDef)) {
+        const mTag = document.createElement('span');
+        mTag.className = 'civ-hud-badge is-mounted';
+        mTag.textContent = 'Mounted';
+        metaRow.appendChild(mTag);
+      }
+      if (isUnitDefFirearms(uDef)) {
+        const fTag = document.createElement('span');
+        fTag.className = 'civ-hud-badge is-firearms';
+        fTag.textContent = 'Firearms';
+        metaRow.appendChild(fTag);
+      }
+
+      if (singleUnit.typeId === 'transport_ship') {
+        const pCount = Array.isArray(singleUnit.passengers)
+          ? singleUnit.passengers.length
+          : (Number(singleUnit.passengerCount) || 0);
+        const pCap = Number(singleUnit.passengerCap ?? uDef?.passengerCap) || 6;
+        const pTag = document.createElement('span');
+        pTag.className = 'civ-meta-tag';
+        pTag.dataset.control = 'transport-passengers';
+        pTag.textContent = `⛵ Passengers: ${pCount}/${pCap}`;
+        metaRow.appendChild(pTag);
+      }
+
+      insp.appendChild(metaRow);
+
+      // Contextual Spy Actions: Sabotage, Bribe, Steal Tech
+      if (singleUnit.typeId === 'spy') {
+        const allBlds = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
+        let nearestEnemyBld = null;
+        let bestBldDist = Infinity;
+        for (let i = 0; i < allBlds.length; i++) {
+          const b = allBlds[i];
+          if (!b || b.factionId === PLAYER_FACTION_ID || (b.hp !== undefined && b.hp <= 0)) continue;
+          const d = Math.hypot((b.x || 0) - (singleUnit.x || 0), (b.y || 0) - (singleUnit.y || 0));
+          if (d < bestBldDist) { bestBldDist = d; nearestEnemyBld = b; }
+        }
+        let nearestEnemyUnit = null;
+        let bestUnitDist = Infinity;
+        for (let i = 0; i < allUnits.length; i++) {
+          const u = allUnits[i];
+          if (!u || u.factionId === PLAYER_FACTION_ID || u.action === 'dead') continue;
+          const d = Math.hypot((u.x || 0) - (singleUnit.x || 0), (u.y || 0) - (singleUnit.y || 0));
+          if (d < bestUnitDist) { bestUnitDist = d; nearestEnemyUnit = u; }
+        }
+        const rivalFactions = Array.isArray(state?.civFactions)
+          ? state.civFactions.filter((f) => f && f.id !== PLAYER_FACTION_ID && !f.isPlayer)
+          : [];
+        const targetFactionId = nearestEnemyBld?.factionId ?? nearestEnemyUnit?.factionId ?? rivalFactions[0]?.id ?? null;
+
+        const spyBar = document.createElement('div');
+        spyBar.className = 'civ-context-actions';
+        spyBar.dataset.control = 'spy-actions';
+
+        const dispatchSpy = (action) => {
+          const targetId =
+            action === 'sabotage'
+              ? (nearestEnemyBld?.id ?? targetFactionId)
+              : action === 'bribe'
+                ? (nearestEnemyUnit?.id ?? targetFactionId)
+                : targetFactionId;
+          const payload = {
+            spyId: singleUnit.id,
+            action,
+            targetId,
+            targetBuildingId: nearestEnemyBld?.id ?? null,
+            targetUnitId: nearestEnemyUnit?.id ?? null,
+            targetFactionId,
+          };
+          if (typeof currentGame?.dispatch === 'function') {
+            currentGame.dispatch('civSpyAction', payload);
+          } else if (typeof currentGame?.civSpyAction === 'function') {
+            currentGame.civSpyAction(payload);
+          } else {
+            return;
+          }
+          playCivSfx('order');
+          lastSelSignature = '';
+          update();
+        };
+
+        const spyDefs = [
+          ['sabotage', '💣 Sabotage', !nearestEnemyBld && targetFactionId == null, 'Sabotage nearest enemy building'],
+          ['bribe', '💰 Bribe', !nearestEnemyUnit && targetFactionId == null, 'Bribe nearest enemy unit'],
+          ['steal_tech', '🧪 Steal Tech', targetFactionId == null, 'Steal technology from rival faction'],
+        ];
+        for (const [act, label, disabled, tip] of spyDefs) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'civ-mini-btn civ-context-btn';
+          btn.dataset.spyAction = act;
+          btn.textContent = label;
+          btn.title = tip;
+          btn.disabled = disabled;
+          btn.addEventListener('click', () => dispatchSpy(act));
+          spyBar.appendChild(btn);
+        }
+        insp.appendChild(spyBar);
+      }
+
+      // Contextual Transport Ship Actions: Embark Nearby & Disembark
+      if (singleUnit.typeId === 'transport_ship') {
+        const pCount = Array.isArray(singleUnit.passengers)
+          ? singleUnit.passengers.length
+          : (Number(singleUnit.passengerCount) || 0);
+        const pCap = Number(singleUnit.passengerCap ?? uDef?.passengerCap) || 6;
+
+        let nearestFriendly = null;
+        let bestFriendDist = Infinity;
+        for (let i = 0; i < allUnits.length; i++) {
+          const u = allUnits[i];
+          if (!u || u.id === singleUnit.id || u.factionId !== PLAYER_FACTION_ID || u.action === 'dead') continue;
+          const uTypeDef = UNIT_BY_ID[u.typeId];
+          if (uTypeDef?.isNaval || uTypeDef?.isAir) continue;
+          const d = Math.hypot((u.x || 0) - (singleUnit.x || 0), (u.y || 0) - (singleUnit.y || 0));
+          if (d < bestFriendDist) { bestFriendDist = d; nearestFriendly = u; }
+        }
+
+        const shipBar = document.createElement('div');
+        shipBar.className = 'civ-context-actions';
+        shipBar.dataset.control = 'transport-actions';
+
+        const embarkBtn = document.createElement('button');
+        embarkBtn.type = 'button';
+        embarkBtn.className = 'civ-mini-btn civ-context-btn';
+        embarkBtn.dataset.transportAction = 'embark';
+        embarkBtn.textContent = '⬆️ Embark Nearby';
+        embarkBtn.title = 'Load nearest friendly land unit onto this transport ship';
+        embarkBtn.disabled = pCount >= pCap || !nearestFriendly;
+        embarkBtn.addEventListener('click', () => {
+          if (!nearestFriendly) return;
+          if (typeof currentGame?.dispatch === 'function') {
+            currentGame.dispatch('civEmbarkUnit', { transportId: singleUnit.id, unitId: nearestFriendly.id });
+          } else if (typeof currentGame?.civEmbarkUnit === 'function') {
+            currentGame.civEmbarkUnit({ transportId: singleUnit.id, unitId: nearestFriendly.id });
+          } else {
+            return;
+          }
+          playCivSfx('order');
+          lastSelSignature = '';
+          update();
+        });
+
+        const disembarkBtn = document.createElement('button');
+        disembarkBtn.type = 'button';
+        disembarkBtn.className = 'civ-mini-btn civ-context-btn';
+        disembarkBtn.dataset.transportAction = 'disembark';
+        disembarkBtn.textContent = '⬇️ Disembark';
+        disembarkBtn.title = 'Unload all passengers onto nearby shore';
+        disembarkBtn.disabled = pCount <= 0;
+        disembarkBtn.addEventListener('click', () => {
+          if (typeof currentGame?.dispatch === 'function') {
+            currentGame.dispatch('civDisembarkTransport', { transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
+          } else if (typeof currentGame?.civDisembarkTransport === 'function') {
+            currentGame.civDisembarkTransport({ transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
+          } else {
+            return;
+          }
+          playCivSfx('order');
+          lastSelSignature = '';
+          update();
+        });
+
+        shipBar.append(embarkBtn, disembarkBtn);
+        insp.appendChild(shipBar);
+      }
+
+      // Contextual Aircraft Carrier Action: Launch Air Sortie
+      if (singleUnit.typeId === 'aircraft_carrier') {
+        const sortieCd = Math.max(0, Math.ceil(Number(
+          singleUnit.sortieCooldownUntilTick != null
+            ? Number(singleUnit.sortieCooldownUntilTick) - curTick
+            : (singleUnit.sortieCooldown ?? singleUnit.cooldown ?? singleUnit.cooldownTicks)
+        ) || 0));
+        const target = findBestEnemyTarget(state, Number(singleUnit.x) || 0, Number(singleUnit.y) || 0);
+
+        const carrierBar = document.createElement('div');
+        carrierBar.className = 'civ-context-actions';
+        carrierBar.dataset.control = 'carrier-actions';
+
+        const cdChip = document.createElement('span');
+        cdChip.className = `civ-meta-tag ${sortieCd > 0 ? 'civ-supply-low' : 'civ-supply-ok'}`;
+        cdChip.dataset.control = 'carrier-sortie-status';
+        cdChip.textContent = sortieCd > 0 ? `⏳ Sortie CD: ${sortieCd}` : '✈️ Air Wing Ready';
+
+        const sortieBtn = document.createElement('button');
+        sortieBtn.type = 'button';
+        sortieBtn.className = 'civ-mini-btn civ-context-btn';
+        sortieBtn.dataset.carrierAction = 'air-sortie';
+        sortieBtn.textContent = '✈️ Launch Air Sortie';
+        sortieBtn.disabled = sortieCd > 0 || !target;
+        sortieBtn.title = !target
+          ? 'No enemy target detected'
+          : sortieCd > 0
+            ? `Air wing rearming (${sortieCd} ticks remaining)`
+            : `Launch air sortie against ${target.label} at (${target.x}, ${target.y})`;
+        sortieBtn.addEventListener('click', () => {
+          if (!target) return;
+          if (typeof currentGame?.dispatch === 'function') {
+            currentGame.dispatch('civCarrierSortie', { carrierId: singleUnit.id, x: target.x, y: target.y });
+          } else if (typeof currentGame?.civCarrierSortie === 'function') {
+            currentGame.civCarrierSortie(singleUnit.id, target.x, target.y);
+          } else {
+            return;
+          }
+          playCivSfx('order');
+          lastSelSignature = '';
+          update();
+        });
+
+        carrierBar.append(cdChip, sortieBtn);
+        insp.appendChild(carrierBar);
+      }
+
+      selBody.appendChild(insp);
+
+      if (sel.attackMoveArmed) {
+        const am = document.createElement('div');
+        am.className = 'civ-attack-move-badge';
+        am.textContent = '⚔️ Attack-Move Armed — Click destination (Esc to cancel)';
+        selBody.appendChild(am);
+      }
+
+      appendFormationAndStanceControls(selBody, selectedUnits);
+      return;
+    }
+
+    if (selectedUnits.length > 1) {
+      const counts = new Map();
+      for (let i = 0; i < selectedUnits.length; i++) {
+        const u = selectedUnits[i];
+        counts.set(u.typeId, (counts.get(u.typeId) || 0) + 1);
+      }
+      const breakdown = Array.from(counts.entries())
+        .map(([tid, cnt]) => `${cnt}× ${UNIT_BY_ID[tid]?.name || tid}`)
+        .join(', ');
+      const sum = document.createElement('div');
+      sum.className = 'civ-sel-summary';
+      sum.textContent = `Selected (${selectedUnits.length}): ${breakdown}`;
+      const hint = document.createElement('div');
+      hint.className = 'civ-sel-hint';
+      hint.textContent = 'Right-click: Move/Gather/Attack • A: Attack-Move • S: Stop • Ctrl+1..9: Group';
+      selBody.append(sum, hint);
+
+      if (sel.attackMoveArmed) {
+        const am = document.createElement('div');
+        am.className = 'civ-attack-move-badge';
+        am.textContent = '⚔️ Attack-Move Armed — Click destination (Esc to cancel)';
+        selBody.appendChild(am);
+      }
+
+      appendFormationAndStanceControls(selBody, selectedUnits);
+      return;
+    }
+
+    const empty = document.createElement('div');
+    empty.className = 'civ-sel-hint';
+    empty.textContent = 'Click/drag units (double-click = all of type), press (.) for idle villager, or click a building to train & set rally.';
+    selBody.appendChild(empty);
+  }
+
+  function renderTechTree() {
+    if (!techModalOpen) return;
+    const faction = getPlayerFaction();
+    const eraIdx = Number(faction?.eraIndex) || 0;
+    const unlockedList = Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : [];
+    const unlockedSet = new Set(unlockedList);
+    const activeRes = faction?.activeResearch || null;
+    const stockpile = faction?.stockpile || {};
+
+    const progressPct = activeRes && activeRes.required > 0
+      ? Math.min(100, Math.round(((Number(activeRes.progress) || 0) / activeRes.required) * 100))
+      : 0;
+
+    const sig = [
+      eraIdx,
+      unlockedList.length,
+      activeRes ? `${activeRes.techId}:${progressPct}` : '',
+      Math.floor(stockpile.science || 0),
+      Math.floor(stockpile.compute || 0),
+      Math.floor(stockpile.gold || 0),
+    ].join('|');
+    if (sig === lastTechSignature) return;
+    lastTechSignature = sig;
+
+    const curEra = CIV_ERAS[eraIdx] || CIV_ERAS[0];
+    const activeTechName = activeRes?.techId ? (TECH_BY_ID[activeRes.techId]?.name || activeRes.techId) : null;
+    techSubtitle.textContent = activeTechName
+      ? `Current Era: ${curEra.name} • Unlocked ${unlockedSet.size}/${CIV_TECHS.length} • Researching: ${activeTechName} (${progressPct}%)`
+      : `Current Era: ${curEra.name} • Unlocked ${unlockedSet.size}/${CIV_TECHS.length} • Click an available technology to begin research`;
+
+    techBody.replaceChildren();
+
+    for (let eIdx = 0; eIdx < CIV_ERAS.length; eIdx++) {
+      const era = CIV_ERAS[eIdx];
+      const eraTechs = CIV_TECHS.filter((t) => t.eraId === era.id);
+      const unlockedInEra = countUnlockedInEra(unlockedSet, era.id);
+
+      const sec = document.createElement('section');
+      sec.className = 'civ-era-section';
+      if (eIdx === eraIdx) sec.classList.add('is-current');
+      else if (eIdx > eraIdx) sec.classList.add('is-future');
+
+      const head = document.createElement('div');
+      head.className = 'civ-era-head';
+
+      const headLeft = document.createElement('div');
+      headLeft.className = 'civ-era-head-left';
+      const numEl = document.createElement('span');
+      numEl.className = 'civ-era-num';
+      numEl.textContent = `Era ${eIdx + 1}`;
+      const nameEl = document.createElement('span');
+      nameEl.className = 'civ-era-name';
+      nameEl.textContent = era.name;
+      const yearEl = document.createElement('span');
+      yearEl.className = 'civ-era-year';
+      yearEl.textContent = formatEraYear(era.startYear);
+      headLeft.append(numEl, nameEl, yearEl);
+
+      const countEl = document.createElement('span');
+      countEl.className = 'civ-era-count';
+      countEl.textContent = `${unlockedInEra} / ${eraTechs.length} unlocked`;
+      head.append(headLeft, countEl);
+
+      const grid = document.createElement('div');
+      grid.className = 'civ-tech-grid';
+
+      for (let ti = 0; ti < eraTechs.length; ti++) {
+        const tech = eraTechs[ti];
+        const isUnlocked = unlockedSet.has(tech.id);
+        const isResearching = activeRes?.techId === tech.id;
+        const isEligible = !isUnlocked && !isResearching && canResearchCivTech(tech.id, unlockedSet, eraIdx);
+        const status = isUnlocked
+          ? 'unlocked'
+          : isResearching
+            ? 'researching'
+            : isEligible
+              ? 'available'
+              : 'locked';
+
+        const card = document.createElement(status === 'available' ? 'button' : 'div');
+        if (card.tagName === 'BUTTON') /** @type {HTMLButtonElement} */ (card).type = 'button';
+        card.className = `civ-tech-card status-${status}`;
+        card.dataset.techId = tech.id;
+
+        const top = document.createElement('div');
+        top.className = 'civ-tech-card-top';
+        const catEl = document.createElement('span');
+        catEl.className = 'civ-tech-cat';
+        catEl.textContent = tech.category;
+        const stEl = document.createElement('span');
+        stEl.className = 'civ-tech-status';
+        stEl.textContent = status === 'unlocked'
+          ? '✓ Unlocked'
+          : status === 'researching'
+            ? `Researching ${progressPct}%`
+            : status === 'available'
+              ? 'Available'
+              : 'Locked';
+        top.append(catEl, stEl);
+
+        const tName = document.createElement('div');
+        tName.className = 'civ-tech-name';
+        tName.textContent = tech.name;
+
+        const tDesc = document.createElement('div');
+        tDesc.className = 'civ-tech-desc';
+        tDesc.textContent = tech.desc;
+
+        const unlockedUnits = UNITS_BY_TECH_REQ.get(tech.id) || [];
+        const unlockedBlds = BUILDINGS_BY_TECH_REQ.get(tech.id) || [];
+        const hasMountedUnlock = unlockedUnits.some((u) => isUnitDefMounted(u))
+          || /cavalry|chariot|stirrup|knight|dragoon|mounted|horse|hover/i.test(`${tech.id} ${tech.name}`);
+        const hasFirearmsUnlock = unlockedUnits.some((u) => isUnitDefFirearms(u))
+          || /powder|musket|rifle|sniper|firearm|gun|flintlock|breech|railgun|ballistic/i.test(`${tech.id} ${tech.name}`);
+
+        const tooltipParts = [`${tech.name} (${era.name})`];
+        if (unlockedUnits.length > 0) {
+          tooltipParts.push(
+            `Unlocks units: ${unlockedUnits.map((u) => {
+              const t = [];
+              if (isUnitDefMounted(u)) t.push('Mounted');
+              if (isUnitDefFirearms(u)) t.push('Firearms');
+              return t.length ? `${u.name} [${t.join('/')}]` : u.name;
+            }).join(', ')}`,
+          );
+        }
+        if (unlockedBlds.length > 0) {
+          tooltipParts.push(`Unlocks buildings: ${unlockedBlds.map((b) => b.name).join(', ')}`);
+        }
+        if (Array.isArray(tech.prereqs) && tech.prereqs.length > 0) {
+          tooltipParts.push(`Prereqs: ${tech.prereqs.map((pid) => TECH_BY_ID[pid]?.name || pid).join(', ')}`);
+        }
+        card.title = tooltipParts.join(' • ');
+
+        card.append(top, tName, tDesc);
+
+        if (hasMountedUnlock || hasFirearmsUnlock || unlockedUnits.length > 0 || unlockedBlds.length > 0) {
+          const unlockWrap = document.createElement('div');
+          unlockWrap.className = 'civ-tech-unlocks';
+
+          if (hasMountedUnlock || hasFirearmsUnlock) {
+            const bRow = document.createElement('div');
+            bRow.className = 'civ-tech-badges';
+            if (hasMountedUnlock) {
+              const mb = document.createElement('span');
+              mb.className = 'civ-hud-badge is-mounted';
+              mb.textContent = 'Mounted';
+              bRow.appendChild(mb);
+            }
+            if (hasFirearmsUnlock) {
+              const fb = document.createElement('span');
+              fb.className = 'civ-hud-badge is-firearms';
+              fb.textContent = 'Firearms';
+              bRow.appendChild(fb);
+            }
+            unlockWrap.appendChild(bRow);
+          }
+
+          const unlockNames = [
+            ...unlockedUnits.map((u) => u.name),
+            ...unlockedBlds.map((b) => b.name),
+          ];
+          if (unlockNames.length > 0) {
+            const uLine = document.createElement('div');
+            uLine.className = 'civ-tech-unlock-list';
+            uLine.textContent = `Unlocks: ${unlockNames.join(', ')}`;
+            unlockWrap.appendChild(uLine);
+          }
+          card.appendChild(unlockWrap);
+        }
+
+        if (status === 'researching') {
+          const bar = document.createElement('div');
+          bar.className = 'civ-tech-progress';
+          const fill = document.createElement('div');
+          fill.className = 'civ-tech-progress-fill';
+          fill.style.width = `${progressPct}%`;
+          bar.appendChild(fill);
+          card.appendChild(bar);
+        }
+
+        if (status === 'locked' && Array.isArray(tech.prereqs) && tech.prereqs.length > 0) {
+          const missing = tech.prereqs
+            .filter((pid) => !unlockedSet.has(pid))
+            .map((pid) => TECH_BY_ID[pid]?.name || pid);
+          if (missing.length > 0) {
+            const pre = document.createElement('div');
+            pre.className = 'civ-tech-prereq';
+            pre.textContent = `Requires: ${missing.join(', ')}`;
+            card.appendChild(pre);
+          }
+        }
+
+        const costRow = document.createElement('div');
+        costRow.className = 'civ-tech-cost-row';
+        costRow.textContent = formatCostCompact(tech.cost);
+        card.appendChild(costRow);
+
+        if (status === 'available') {
+          card.addEventListener('click', () => {
+            const fn = currentGame?.civResearch;
+            if (typeof fn !== 'function') return;
+            const res = fn.call(currentGame, tech.id);
+            if (res && res.ok !== false) {
+              playCivSfx('select');
+              lastTechSignature = '';
+              update();
+            }
+          });
+        }
+
+        grid.appendChild(card);
+      }
+
+      sec.append(head, grid);
+      techBody.appendChild(sec);
+    }
+  }
+
+  function renderDiplomacyModal() {
+    if (!diploModalOpen) return;
+    const state = currentGame?.state;
+    const faction = getPlayerFaction();
+    const factions = Array.isArray(state?.civFactions) ? state.civFactions : [];
+    const rivals = factions.filter((f) => f && f.id !== PLAYER_FACTION_ID && !f.isPlayer);
+    const victory = computeVictoryPaths(state, faction);
+
+    const pStock = faction?.stockpile || {};
+    const rivalSig = rivals
+      .map((r) => {
+        const rel = readDiplomacyRelation(state, r);
+        return `${r.id}:${r.eraIndex ?? 0}:${rel.status}:${rel.score}:${rel.tradePact ? 1 : 0}`;
+      })
+      .join(',') + `|${Math.floor(pStock.gold || 0)}:${Math.floor(pStock.food || 0)}:${Math.floor(pStock.wood || 0)}`;
+    const vicSig = `${victory.winnerId ?? ''}|${victory.paths.map((p) => `${p.id}:${p.pct}`).join(',')}`;
+    const sig = `${vicSig}||${rivalSig}`;
+    if (sig === lastDiploSignature) return;
+    lastDiploSignature = sig;
+
+    diploBody.replaceChildren();
+
+    // Winner celebration banner
+    if (victory.winnerId != null) {
+      const banner = document.createElement('div');
+      banner.className = 'civ-victory-banner';
+      const vLabel = victory.victoryType ? ` via ${capitalize(String(victory.victoryType))} Victory` : '';
+      banner.textContent = `🏆 ${victory.winnerName} has achieved Victory${vLabel}!`;
+      diploBody.appendChild(banner);
+    }
+
+    // 4 Victory Paths section
+    const vicSec = document.createElement('section');
+    const vicHeading = document.createElement('h3');
+    vicHeading.className = 'civ-section-title';
+    vicHeading.textContent = 'Victory Progress (5 Paths)';
+    const vicGrid = document.createElement('div');
+    vicGrid.className = 'civ-victory-grid';
+
+    for (let i = 0; i < victory.paths.length; i++) {
+      const p = victory.paths[i];
+      const card = document.createElement('div');
+      card.className = 'civ-victory-card';
+      card.dataset.victoryPath = p.id;
+
+      const top = document.createElement('div');
+      top.className = 'civ-victory-card-top';
+      const nm = document.createElement('span');
+      nm.textContent = p.name;
+      const pctEl = document.createElement('span');
+      pctEl.className = 'civ-victory-pct';
+      pctEl.textContent = `${p.pct}%`;
+      top.append(nm, pctEl);
+
+      const bar = document.createElement('div');
+      bar.className = 'civ-victory-bar';
+      const fill = document.createElement('div');
+      fill.className = `civ-victory-fill${p.pct >= 100 ? ' done' : ''}`;
+      fill.style.width = `${p.pct}%`;
+      bar.appendChild(fill);
+
+      const sub = document.createElement('div');
+      sub.className = 'civ-victory-sub';
+      sub.textContent = p.sub;
+
+      card.append(top, bar, sub);
+      vicGrid.appendChild(card);
+    }
+    vicSec.append(vicHeading, vicGrid);
+    diploBody.appendChild(vicSec);
+
+    // Rival Civilizations Diplomacy section
+    const dipSec = document.createElement('section');
+    const dipHeading = document.createElement('h3');
+    dipHeading.className = 'civ-section-title';
+    dipHeading.textContent = 'Rival Civilizations & Treaties';
+    const dipList = document.createElement('div');
+    dipList.className = 'civ-diplo-list';
+
+    if (rivals.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'civ-sel-hint';
+      empty.textContent = 'No rival civilizations detected on this map.';
+      dipList.appendChild(empty);
+    } else {
+      for (let i = 0; i < rivals.length; i++) {
+        const rival = rivals[i];
+        const rel = readDiplomacyRelation(state, rival);
+        const rEra = CIV_ERAS[Number(rival.eraIndex) || 0] || CIV_ERAS[0];
+
+        const card = document.createElement('div');
+        card.className = 'civ-diplo-card';
+        card.dataset.factionId = String(rival.id);
+
+        const info = document.createElement('div');
+        info.className = 'civ-diplo-info';
+        const swatch = document.createElement('span');
+        swatch.className = 'civ-diplo-swatch';
+        swatch.style.background = getFactionBadgeMeta(rival.id, rival.color).color;
+        const nameWrap = document.createElement('div');
+        const nameEl = document.createElement('div');
+        nameEl.className = 'civ-diplo-name';
+        nameEl.textContent = rival.name || `Rival #${rival.id}`;
+        const eraEl = document.createElement('div');
+        eraEl.className = 'civ-diplo-era';
+        eraEl.textContent = rEra.name;
+        nameWrap.append(nameEl, eraEl);
+        info.append(swatch, nameWrap);
+
+        const badges = document.createElement('div');
+        badges.className = 'civ-diplo-badges';
+        const stateBadge = document.createElement('span');
+        stateBadge.className = `civ-diplo-state state-${rel.status}`;
+        stateBadge.textContent = rel.status === 'alliance' ? 'Ally' : capitalize(rel.status);
+        badges.appendChild(stateBadge);
+
+        const scoreBadge = document.createElement('span');
+        scoreBadge.className = `civ-diplo-score ${rel.score > 0 ? 'is-pos' : rel.score < 0 ? 'is-neg' : ''}`;
+        scoreBadge.textContent = `Rel: ${rel.score > 0 ? '+' : ''}${rel.score}`;
+        badges.appendChild(scoreBadge);
+
+        if (rel.tradePact) {
+          const tradeBadge = document.createElement('span');
+          tradeBadge.className = 'civ-trade-badge';
+          tradeBadge.textContent = '🤝 Trade Pact';
+          badges.appendChild(tradeBadge);
+        }
+
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'civ-diplo-actions-wrap';
+
+        const actions = document.createElement('div');
+        actions.className = 'civ-diplo-actions';
+
+        const makeActionBtn = (label, onClick, disabled = false, dataset = null) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'civ-rts-btn';
+          btn.textContent = label;
+          btn.disabled = disabled;
+          if (dataset) Object.assign(btn.dataset, dataset);
+          btn.addEventListener('click', () => {
+            onClick();
+            playCivSfx('select');
+            lastDiploSignature = '';
+            update();
+          });
+          return btn;
+        };
+
+        const canDispatch = typeof currentGame?.dispatch === 'function';
+        const canSetDiplo = canDispatch || typeof currentGame?.civSetDiplomacy === 'function';
+        const canToggleTrade = typeof currentGame?.civToggleTradePact === 'function';
+        const canSendTribute = canDispatch || typeof currentGame?.civSendTribute === 'function';
+
+        const setDiploState = (nextState) => {
+          if (canDispatch) {
+            currentGame.dispatch('civSetDiplomacy', {
+              factionA: PLAYER_FACTION_ID,
+              factionB: rival.id,
+              factionId: PLAYER_FACTION_ID,
+              targetFactionId: rival.id,
+              stance: nextState,
+              state: nextState,
+            });
+          } else {
+            currentGame?.civSetDiplomacy?.(PLAYER_FACTION_ID, rival.id, nextState);
+          }
+        };
+
+        const sendTribute = (resource, amount = 100) => {
+          if (canDispatch) {
+            currentGame.dispatch('civSendTribute', {
+              fromFactionId: PLAYER_FACTION_ID,
+              toFactionId: rival.id,
+              resource,
+              amount,
+            });
+          } else {
+            currentGame?.civSendTribute?.(PLAYER_FACTION_ID, rival.id, resource, amount);
+          }
+        };
+
+        actions.append(
+          makeActionBtn('Declare War', () => setDiploState('war'), !canSetDiplo || rel.status === 'war', { diploAction: 'war' }),
+          makeActionBtn('Make Peace', () => setDiploState('peace'), !canSetDiplo || rel.status === 'peace', { diploAction: 'peace' }),
+          makeActionBtn('Ally', () => setDiploState('alliance'), !canSetDiplo || rel.status === 'alliance', { diploAction: 'ally' }),
+          makeActionBtn(
+            rel.tradePact ? 'End Trade Pact' : 'Toggle Trade Pact',
+            () => currentGame?.civToggleTradePact?.(PLAYER_FACTION_ID, rival.id),
+            !canToggleTrade || rel.status === 'war',
+          ),
+        );
+
+        const tributeRow = document.createElement('div');
+        tributeRow.className = 'civ-tribute-row';
+        const tLabel = document.createElement('span');
+        tLabel.className = 'civ-tribute-label';
+        tLabel.textContent = 'Tribute:';
+        tributeRow.appendChild(tLabel);
+
+        const tributeDefs = [
+          ['gold', '🪙 Send 100 Gold'],
+          ['food', '🌾 Send 100 Food'],
+          ['wood', '🪵 Send 100 Wood'],
+        ];
+        for (const [resId, lbl] of tributeDefs) {
+          const hasEnough = (Number(pStock[resId]) || 0) >= 100;
+          tributeRow.appendChild(
+            makeActionBtn(lbl, () => sendTribute(resId, 100), !canSendTribute || !hasEnough, { tributeResource: resId }),
+          );
+        }
+
+        actionsWrap.append(actions, tributeRow);
+        card.append(info, badges, actionsWrap);
+        dipList.appendChild(card);
+      }
+    }
+
+    dipSec.append(dipHeading, dipList);
+    diploBody.appendChild(dipSec);
+  }
+
+  function renderWarStatsModal() {
+    if (!warStatsModalOpen) return;
+    const state = currentGame?.state;
+    const snapshot = typeof warStatsMod?.getWarStatsSnapshot === 'function'
+      ? warStatsMod.getWarStatsSnapshot(state)
+      : readWarStatsFallback(state);
+    const factions = Array.isArray(snapshot?.factions) ? snapshot.factions : [];
+
+    const sig = factions.map((f) => {
+      const clsSig = WAR_UNIT_CLASSES.map((c) => Number(f.killsByClass?.[c.id]) || 0).join(',');
+      return `${f.factionId}:${f.kills}:${f.deaths}:${Math.round(f.damageDealt)}:${Math.round(f.healingDone)}:${Math.round(f.attritionBlocked)}:${f.buildingsCaptured}:${clsSig}`;
+    }).join('|');
+    if (sig === lastWarStatsSignature) return;
+    lastWarStatsSignature = sig;
+
+    warStatsBody.replaceChildren();
+
+    const hasAnyActivity = factions.some((f) => (
+      (Number(f.kills) || 0) > 0
+      || (Number(f.deaths) || 0) > 0
+      || (Number(f.damageDealt) || 0) > 0
+      || (Number(f.healingDone) || 0) > 0
+      || (Number(f.attritionBlocked) || 0) > 0
+      || (Number(f.buildingsCaptured) || 0) > 0
+    ));
+
+    if (!hasAnyActivity) {
+      const empty = document.createElement('div');
+      empty.className = 'civ-war-empty';
+      empty.textContent = 'No battle telemetry recorded yet. Engage enemy forces or launch ⚔️ 500v500 War to track live combat stats.';
+      warStatsBody.appendChild(empty);
+      return;
+    }
+
+    // 1. Per-Faction Battle Summary Cards
+    const facSec = document.createElement('section');
+    const facHeading = document.createElement('h3');
+    facHeading.className = 'civ-section-title';
+    facHeading.textContent = 'Faction Battle Summary';
+    const facGrid = document.createElement('div');
+    facGrid.className = 'civ-war-factions-grid';
+
+    for (let i = 0; i < factions.length; i++) {
+      const f = factions[i];
+      const kills = Math.round(Number(f.kills) || 0);
+      const deaths = Math.round(Number(f.deaths) || 0);
+      const kd = deaths > 0 ? (kills / deaths).toFixed(2) : (kills > 0 ? `${kills}.00` : '0.00');
+
+      const card = document.createElement('div');
+      card.className = 'civ-war-faction-card';
+      card.dataset.factionId = String(f.factionId);
+
+      const head = document.createElement('div');
+      head.className = 'civ-war-faction-head';
+      const titleLeft = document.createElement('div');
+      titleLeft.className = 'civ-diplo-info';
+      const swatch = document.createElement('span');
+      swatch.className = 'civ-diplo-swatch';
+      swatch.style.background = getFactionBadgeMeta(f.factionId, f.color).color;
+      const nameEl = document.createElement('span');
+      nameEl.className = 'civ-diplo-name';
+      nameEl.textContent = f.name || `Faction #${f.factionId}`;
+      titleLeft.append(swatch, nameEl);
+
+      const kdBadge = document.createElement('span');
+      kdBadge.className = 'civ-war-kd-badge';
+      kdBadge.textContent = `K/D ${kd}`;
+      head.append(titleLeft, kdBadge);
+
+      const metrics = document.createElement('div');
+      metrics.className = 'civ-war-metrics-grid';
+      const metricDefs = [
+        ['Kills', kills.toLocaleString()],
+        ['Deaths', deaths.toLocaleString()],
+        ['Damage Dealt', Math.round(Number(f.damageDealt) || 0).toLocaleString()],
+        ['Healing Done', Math.round(Number(f.healingDone) || 0).toLocaleString()],
+        ['Attrition Blocked', Math.round(Number(f.attritionBlocked) || 0).toLocaleString()],
+        ['Cities Captured', Math.round(Number(f.buildingsCaptured) || 0).toLocaleString()],
+      ];
+      for (let m = 0; m < metricDefs.length; m++) {
+        const [lbl, val] = metricDefs[m];
+        const cell = document.createElement('div');
+        cell.className = 'civ-war-metric';
+        const lEl = document.createElement('span');
+        lEl.className = 'civ-war-metric-k';
+        lEl.textContent = lbl;
+        const vEl = document.createElement('span');
+        vEl.className = 'civ-war-metric-v';
+        vEl.textContent = val;
+        cell.append(lEl, vEl);
+        metrics.appendChild(cell);
+      }
+
+      card.append(head, metrics);
+      facGrid.appendChild(card);
+    }
+
+    facSec.append(facHeading, facGrid);
+    warStatsBody.appendChild(facSec);
+
+    // 2. Kills by Unit Class Breakdown
+    const clsSec = document.createElement('section');
+    const clsHeading = document.createElement('h3');
+    clsHeading.className = 'civ-section-title';
+    clsHeading.textContent = 'Kills by Unit Class';
+    const clsList = document.createElement('div');
+    clsList.className = 'civ-war-class-list';
+
+    let maxClassKills = 1;
+    for (let c = 0; c < WAR_UNIT_CLASSES.length; c++) {
+      const cid = WAR_UNIT_CLASSES[c].id;
+      let sum = 0;
+      for (let i = 0; i < factions.length; i++) {
+        sum += Number(factions[i].killsByClass?.[cid]) || 0;
+      }
+      if (sum > maxClassKills) maxClassKills = sum;
+    }
+
+    for (let c = 0; c < WAR_UNIT_CLASSES.length; c++) {
+      const cls = WAR_UNIT_CLASSES[c];
+      const row = document.createElement('div');
+      row.className = 'civ-war-class-row';
+      row.dataset.unitClass = cls.id;
+
+      let totalForClass = 0;
+      const perFactionCounts = factions.map((f) => {
+        const cnt = Math.round(Number(f.killsByClass?.[cls.id]) || 0);
+        totalForClass += cnt;
+        return { faction: f, count: cnt };
+      });
+
+      const top = document.createElement('div');
+      top.className = 'civ-war-class-top';
+      const lbl = document.createElement('span');
+      lbl.className = 'civ-war-class-name';
+      lbl.textContent = cls.label;
+
+      const right = document.createElement('div');
+      right.className = 'civ-war-class-counts';
+      for (let i = 0; i < perFactionCounts.length; i++) {
+        const { faction, count } = perFactionCounts[i];
+        const pill = document.createElement('span');
+        pill.className = 'civ-war-class-pill';
+        pill.style.borderColor = faction.color || '#94a3b8';
+        pill.textContent = `${faction.name || `F${faction.factionId}`}: ${count}`;
+        right.appendChild(pill);
+      }
+      const totEl = document.createElement('span');
+      totEl.className = 'civ-war-class-total';
+      totEl.textContent = `${totalForClass} total`;
+      right.appendChild(totEl);
+      top.append(lbl, right);
+
+      const bar = document.createElement('div');
+      bar.className = 'civ-war-class-bar';
+      for (let i = 0; i < perFactionCounts.length; i++) {
+        const { faction, count } = perFactionCounts[i];
+        if (count <= 0) continue;
+        const seg = document.createElement('div');
+        seg.className = 'civ-war-class-fill';
+        seg.style.width = `${((count / maxClassKills) * 100).toFixed(1)}%`;
+        seg.style.background = faction.color || '#e0a12b';
+        bar.appendChild(seg);
+      }
+
+      row.append(top, bar);
+      clsList.appendChild(row);
+    }
+
+    clsSec.append(clsHeading, clsList);
+    warStatsBody.appendChild(clsSec);
+  }
+
+  function update() {
+    const state = currentGame?.state;
+    const active = Boolean(state?.settings?.civRtsMode);
+    root.hidden = !active;
+    if (typeof document !== 'undefined' && document.body?.classList) {
+      document.body.classList.toggle('civ-rts-active', active);
+    }
+
+    if (!active) {
+      if (techModalOpen) closeTechTree();
+      if (diploModalOpen) closeDiplomacy();
+      if (warStatsModalOpen) closeWarStats();
+      if (skirmishModalOpen) closeSkirmish();
+      if (objectivesModalOpen) closeObjectives();
+      if (victorySummaryModalOpen) closeVictorySummary();
+      if (chronicleOpen) { chronicleOpen = false; chroniclePopover.hidden = true; }
+      closeCivModelViewer();
+      return;
+    }
+
+    drainSfxQueue(state);
+    rtsController?.syncSelection?.();
+
+    const faction = getPlayerFaction();
+    const stockpile = faction?.stockpile || {};
+
+    // 1. Update resource stockpile pills
+    for (let i = 0; i < CIV_RESOURCES.length; i++) {
+      const res = CIV_RESOURCES[i];
+      const elVal = resValEls[res.id];
+      if (elVal) {
+        elVal.textContent = String(Math.floor(Number(stockpile[res.id]) || 0));
+      }
+    }
+
+    // 2. Pop, Era, 24h Day/Night clock, Transit Riders
+    const { pop, popCap } = computePlayerPop(state, faction);
+    popPill.textContent = `👥 ${pop}/${popCap}`;
+
+    const eraIdx = Number(faction?.eraIndex) || 0;
+    const curEra = CIV_ERAS[eraIdx] || CIV_ERAS[0];
+    eraPill.textContent = curEra.name;
+
+    const hour = getDayHour(state);
+    const phase = getDayPhase(state);
+    clockPill.dataset.phase = phase;
+    clockPill.textContent = `${PHASE_ICON[phase] || '☀️'} ${formatClockTime(hour)} ${PHASE_LABEL[phase] || ''}`;
+
+    const riders = Number(state?.civStats?.transitBoardings) || 0;
+    const deliveries = Number(state?.civStats?.transitDeliveries) || 0;
+    transitPill.textContent = `🚌 ${riders} • 📦 ${deliveries}`;
+
+    // Unified fleet & unit counters (SplineNet + legacy vehicles + CivRTS units)
+    const splineVehs = Array.isArray(state?.splineNet?.vehicles) ? state.splineNet.vehicles : [];
+    const tileVehs = Array.isArray(state?.vehicles) ? state.vehicles : [];
+    let activeTrains = 0;
+    let activeRoadVehs = 0;
+    let activePlanes = 0;
+    let activeShips = 0;
+    for (let i = 0; i < splineVehs.length; i++) {
+      const sv = splineVehs[i];
+      if (!sv) continue;
+      if (sv.kind === 'air' || sv.vehicleType === 'plane' || sv.vehicleType === 'cargo_plane') activePlanes++;
+      else if (sv.kind === 'naval' || sv.kind === 'water' || sv.vehicleType === 'ship' || sv.vehicleType === 'cargo_ship') activeShips++;
+      else if (sv.kind === 'rail' || sv.vehicleType === 'train') activeTrains++;
+      else activeRoadVehs++;
+    }
+    for (let i = 0; i < tileVehs.length; i++) {
+      const tv = tileVehs[i];
+      if (!tv) continue;
+      if (tv.type === 'air') activePlanes++;
+      else if (tv.type === 'water') activeShips++;
+      else if (tv.type === 'rail') activeTrains++;
+      else if (tv.type === 'road') activeRoadVehs++;
+    }
+    const unifiedCrafts = Array.isArray(state?.civRts?.unifiedCrafts) ? state.civRts.unifiedCrafts : [];
+    for (let i = 0; i < unifiedCrafts.length; i++) {
+      const c = unifiedCrafts[i];
+      if (!c) continue;
+      if (c.domain === 'air' || c.craftType === 'cargo_plane' || c.craftType === 'fighter_jet') activePlanes++;
+      else activeShips++;
+    }
+
+    // 3. Idle Villager button & Live Battle Strength Tracker
+    const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+    let idleCount = 0;
+    let playerChariots = 0;
+    let playerUnits = 0;
+    /** @type {Map<number, number>} */
+    const milByFaction = new Map();
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.action === 'dead') continue;
+      const uDef = UNIT_BY_ID[u.typeId];
+      const uRole = u.role || uDef?.role;
+      const uClass = u.unitClass || uDef?.unitClass;
+      const uAnim = u.animProfile || uDef?.animProfile;
+      if (uRole === 'air_ai' || uClass === 'air' || uAnim === 'aircraft' || uAnim === 'bomber') {
+        activePlanes++;
+      } else if (uRole === 'naval' || uClass === 'naval' || uAnim === 'naval_oar' || uAnim === 'naval_sail' || uAnim === 'naval_steel') {
+        activeShips++;
+      }
+      if (u.factionId === PLAYER_FACTION_ID) {
+        playerUnits++;
+        if (u.typeId === 'war_chariot' || u.animProfile === 'chariot') {
+          playerChariots++;
+        }
+        if (u.typeId === 'villager' && u.action === 'idle') {
+          idleCount++;
+        }
+      }
+      if (isMilitaryUnit(u)) {
+        const fid = Number(u.factionId) || 0;
+        milByFaction.set(fid, (milByFaction.get(fid) || 0) + 1);
+      }
+    }
+    fleetPill.textContent = `🚆 ${activeTrains} · 🚌 ${activeRoadVehs} · ✈️ ${activePlanes} · 🚢 ${activeShips} · 🛞 ${playerChariots}/${playerUnits}`;
+    trainCountEl.textContent = `🚆 Trains: ${activeTrains}`;
+    roadVehCountEl.textContent = `🚌 Bus/Truck/Car: ${activeRoadVehs}`;
+    planeCountEl.textContent = `✈️ Planes: ${activePlanes}`;
+    shipCountEl.textContent = `🚢 Ships: ${activeShips}`;
+    unitCountEl.textContent = `🛞 Chariots: ${playerChariots} · ⚔️ Units: ${playerUnits}`;
+
+    const activeMilFactions = Array.from(milByFaction.entries()).filter(([, cnt]) => cnt > 0);
+    if (activeMilFactions.length >= 2) {
+      battlePill.hidden = false;
+      if (activeMilFactions.length === 2) {
+        const blueCount = milByFaction.get(PLAYER_FACTION_ID) || 0;
+        const rival = activeMilFactions.find(([fid]) => fid !== PLAYER_FACTION_ID);
+        const rivalMeta = getFactionBadgeMeta(rival?.[0] ?? 2);
+        battlePill.textContent = `🔵 ${blueCount} vs ${rivalMeta.badge} ${rival?.[1] || 0}`;
+      } else {
+        battlePill.textContent = activeMilFactions
+          .sort((a, b) => a[0] - b[0])
+          .map(([fid, cnt]) => `${getFactionBadgeMeta(fid).badge} ${cnt}`)
+          .join(' · ');
+      }
+    } else {
+      battlePill.hidden = true;
+    }
+    idleBadge.textContent = String(idleCount);
+    idleBtn.classList.toggle('has-idle', idleCount > 0);
+    idleBtn.disabled = idleCount === 0;
+
+    // 4. Tech Tree button active research label
+    const activeRes = faction?.activeResearch || null;
+    if (activeRes && activeRes.techId) {
+      const pct = activeRes.required > 0
+        ? Math.min(100, Math.round(((Number(activeRes.progress) || 0) / activeRes.required) * 100))
+        : 0;
+      const tName = TECH_BY_ID[activeRes.techId]?.name || activeRes.techId;
+      techBtn.textContent = `🔬 ${tName} ${pct}%`;
+    } else {
+      techBtn.textContent = '🔬 Tech Tree';
+    }
+
+    // 5. Advance Era button
+    const nextEra = CIV_ERAS[eraIdx + 1] || null;
+    const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
+    if (!nextEra) {
+      eraAdvBtn.textContent = '✨ Max Era';
+      eraAdvBtn.disabled = true;
+      eraAdvBtn.title = 'You have reached the AI & Singularity Age';
+    } else {
+      const reqTechCount = Number(nextEra.requiredTechs) || 0;
+      const eraTechsDone = countUnlockedInEra(unlockedSet, curEra.id);
+      const techsOk = eraTechsDone >= reqTechCount;
+      const affordOk = canAfford(stockpile, nextEra.advanceCost);
+      eraAdvBtn.textContent = `⬆️ ${nextEra.name}`;
+      eraAdvBtn.disabled = !(techsOk && affordOk);
+      eraAdvBtn.title = `Advance to ${nextEra.name} — Cost: ${formatCostCompact(nextEra.advanceCost)} (Era techs: ${eraTechsDone}/${reqTechCount})`;
+    }
+
+    // 6. Build palette buttons & Unified Transit/Civ tab visibility
+    const pendingBuild = rtsController?.getSelection?.()?.pendingBuildTypeId || null;
+    const armedSplineKind = splineBuildTool?.isArmed?.() ? splineBuildTool.getKind?.() : null;
+    const armedSplineBridge = Boolean(splineBuildTool?.isArmed?.() && typeof splineBuildTool.isBridge === 'function' && splineBuildTool.isBridge());
+    splineRoadBtn.classList.toggle('is-active', armedSplineKind === 'road' && !armedSplineBridge);
+    splineRailBtn.classList.toggle('is-active', armedSplineKind === 'rail' && !armedSplineBridge);
+    uBuildRoadBtn.classList.toggle('is-active', armedSplineKind === 'road' && !armedSplineBridge);
+    uBuildRailBtn.classList.toggle('is-active', armedSplineKind === 'rail' && !armedSplineBridge);
+    uBuildBridgeBtn.classList.toggle('is-active', armedSplineBridge);
+    uBuildGatehouseBtn.classList.toggle('is-active', pendingBuild === 'gatehouse');
+    uBuildStructuresBtn.classList.toggle('is-active', activeUnifiedTab === 'civ');
+    uWondersBtn.classList.toggle('is-active', activeUnifiedTab === 'wonders');
+    uTechBtn.classList.toggle('is-active', techModalOpen);
+
+    // Filter unified action buttons by active tab
+    const actionBtns = unifiedActionsRow.children;
+    for (let i = 0; i < actionBtns.length; i++) {
+      const ab = actionBtns[i];
+      const grp = ab.dataset.unifiedGroup;
+      ab.hidden = activeUnifiedTab !== 'all' && grp !== activeUnifiedTab;
+    }
+
+    // Spline road/rail quick buttons in buildGrid
+    const showTransitInGrid = activeUnifiedTab === 'all' || activeUnifiedTab === 'transit';
+    splineRoadBtn.hidden = !showTransitInGrid;
+    splineRailBtn.hidden = !showTransitInGrid;
+
+    cancelBuildBtn.hidden = !pendingBuild && !armedSplineKind;
+    for (let i = 0; i < HUD_BUILDINGS.length; i++) {
+      const b = HUD_BUILDINGS[i];
+      const btn = buildBtns.get(b.id);
+      if (!btn) continue;
+      const reqEraIdx = ERA_BY_ID[b.eraId]?.index ?? 0;
+      const eraOk = eraIdx >= reqEraIdx;
+      const techOk = !b.techReq || unlockedSet.has(b.techReq);
+      const affordOk = canAfford(stockpile, b.cost);
+      const isWonder = isBuildingDefWonder(b);
+      let tabOk = true;
+      if (activeUnifiedTab === 'transit') tabOk = false;
+      else if (activeUnifiedTab === 'wonders') tabOk = isWonder;
+      else if (activeUnifiedTab === 'civ') tabOk = !isWonder;
+      if (EXTRA_BUILDING_IDS.has(b.id)) {
+        btn.hidden = !tabOk || !(eraOk && techOk);
+      } else {
+        btn.hidden = !tabOk;
+      }
+      const reqEraName = ERA_BY_ID[b.eraId]?.name || b.eraId;
+      const reqTechName = b.techReq ? (TECH_BY_ID[b.techReq]?.name || b.techReq) : null;
+      const trains = getBuildingTrainNames(b);
+      const trainsNote = trains.length ? ` • Trains: ${trains.join(', ')}` : '';
+      const wonderNote = isWonder
+        ? ` • 🏛️ Wonder${Number(b.wonderPoints) > 0 ? ` (+${b.wonderPoints} WP)` : ''}${b.wonderBonus ? `: ${b.wonderBonus}` : ''}`
+        : '';
+      if (!eraOk) {
+        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Requires ${reqEraName}${reqTechName ? ` & Tech: ${reqTechName}` : ''}`;
+      } else if (!techOk) {
+        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Research ${reqTechName}`;
+      } else {
+        btn.title = `${b.name}${wonderNote}${trainsNote} — ${b.desc}`;
+      }
+      btn.disabled = !(eraOk && techOk && affordOk);
+      btn.classList.toggle('active', pendingBuild === b.id);
+    }
+
+    // 7. Selection, Control Groups, Chronicle Ticker, Live Inspector & Train panel
+    renderChroniclePopover(state);
+    updateControlGroupStrip(state);
+    renderSelectionPanel(state, faction);
+
+    // 7b. Tactical Minimap
+    minimap?.update?.(state);
+
+    // 8. Auto-open Victory Summary once when match ends, and render open modals
+    ensureCivVictoryModule();
+    const victorySnap = readVictorySummarySnapshot(state);
+    const isMatchOver = Boolean(victorySnap?.over || state?.civVictory);
+    if (isMatchOver && !victorySummaryAutoOpened) {
+      victorySummaryAutoOpened = true;
+      openVictorySummary();
+    } else if (!isMatchOver && victorySummaryAutoOpened) {
+      victorySummaryAutoOpened = false;
+    }
+
+    if (techModalOpen) {
+      renderTechTree();
+    }
+    if (diploModalOpen) {
+      renderDiplomacyModal();
+    }
+    if (warStatsModalOpen) {
+      renderWarStatsModal();
+    }
+    if (objectivesModalOpen) {
+      renderObjectivesModal();
+    }
+    if (victorySummaryModalOpen) {
+      renderVictorySummaryModal();
+    }
+  }
+
+  function setGame(nextGame) {
+    currentGame = nextGame || null;
+    idleCycleIndex = 0;
+    victorySummaryAutoOpened = false;
+    lastSelSignature = '';
+    lastTechSignature = '';
+    lastDiploSignature = '';
+    lastWarStatsSignature = '';
+    lastObjectivesSignature = '';
+    lastVictorySummarySignature = '';
+    minimap?.setGame?.(currentGame, renderer);
+    update();
+  }
+
+  function destroy() {
+    if (typeof document !== 'undefined' && document.body?.classList) {
+      document.body.classList.remove('civ-rts-active');
+    }
+    minimap?.destroy?.();
+    closeCivModelViewer();
+    window.removeEventListener('keydown', onKeyDown, true);
+    if (root.parentNode) root.parentNode.removeChild(root);
+  }
+
+  const unifiedActionHandlers = {
+    'build-road': () => uBuildRoadBtn.click(),
+    'build-rail': () => uBuildRailBtn.click(),
+    'build-bridge': () => uBuildBridgeBtn.click(),
+    'spawn-train': () => uSpawnTrainBtn.click(),
+    'spawn-bus': () => uSpawnBusBtn.click(),
+    'spawn-truck': () => uSpawnTruckBtn.click(),
+    'spawn-car': () => uSpawnCarBtn.click(),
+    'spawn-cargo-plane': () => uSpawnPlaneBtn.click(),
+    'spawn-cargo-ship': () => uSpawnShipBtn.click(),
+    'train-chariot': () => uTrainChariotBtn.click(),
+    'train-infantry': () => uTrainInfantryBtn.click(),
+    'train-archers': () => uTrainArchersBtn.click(),
+    'build-gatehouse': () => uBuildGatehouseBtn.click(),
+    'build-structures': () => uBuildStructuresBtn.click(),
+    wonders: () => uWondersBtn.click(),
+    tech: () => uTechBtn.click(),
+    diplomacy: () => toggleDiplomacy(),
+    skirmish: () => toggleSkirmish(),
+    models: () => openCivModelViewer(currentGame),
+  };
+
+  function triggerUnifiedAction(actionId) {
+    const fn = unifiedActionHandlers[actionId];
+    if (typeof fn === 'function') {
+      fn();
+      return true;
+    }
+    return false;
+  }
+
+  function openModelViewer() {
+    openCivModelViewer(currentGame);
+  }
+
+  return {
+    el: root,
+    update,
+    setGame,
+    triggerUnifiedAction,
+    openModelViewer,
+    setUnifiedTab,
+    getActiveUnifiedTab: () => activeUnifiedTab,
+    isTechTreeOpen: () => techModalOpen,
+    isDiplomacyOpen: () => diploModalOpen,
+    isSkirmishOpen: () => skirmishModalOpen,
+    openTechTree,
+    closeTechTree,
+    toggleTechTree,
+    openDiplomacy,
+    closeDiplomacy,
+    toggleDiplomacy,
+    openWarStats,
+    closeWarStats,
+    toggleWarStats,
+    openSkirmish,
+    closeSkirmish,
+    toggleSkirmish,
+    openObjectives,
+    closeObjectives,
+    toggleObjectives,
+    openVictorySummary,
+    closeVictorySummary,
+    toggleVictorySummary,
+    destroy,
+  };
+}

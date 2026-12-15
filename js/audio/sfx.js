@@ -19,6 +19,8 @@ export const SFX_VOLUME_DEFAULT = 100;
 let ctx = null;
 /** @type {GainNode|null} */
 let master = null;
+/** @type {DynamicsCompressorNode|null} */
+let limiter = null;
 /** @type {AudioContext|null} */
 let noiseBufCtx = null;
 /** @type {AudioBuffer|null} */
@@ -30,6 +32,7 @@ const spatialBusCleanups = new WeakMap();
 export function resetAudioForTests() {
   ctx = null;
   master = null;
+  limiter = null;
   noiseBufCtx = null;
   noiseBuf = null;
   for (const k of Object.keys(lastPlayed)) delete lastPlayed[k];
@@ -42,6 +45,12 @@ export function getAudioContext() {
 }
 
 /** Return the shared master GainNode (or null before unlock). */
+/** Return the shared master DynamicsCompressorNode limiter (or ctx.destination fallback). */
+export function getMasterLimiter() {
+  if (!ctx || ctx.state === 'closed') return null;
+  return limiter || ctx.destination || null;
+}
+
 export function getMasterGain() {
   return master;
 }
@@ -128,6 +137,7 @@ export function unlockAudio() {
   if (ctx && ctx.state === 'closed') {
     ctx = null;
     master = null;
+    limiter = null;
     noiseBuf = null;
     noiseBufCtx = null;
   }
@@ -138,7 +148,19 @@ export function unlockAudio() {
     ctx = new AC();
     master = ctx.createGain();
     master.gain.value = effectiveGain(volume, muted);
-    master.connect(ctx.destination);
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      limiter = ctx.createDynamicsCompressor();
+      if (limiter.threshold) limiter.threshold.value = -10;
+      if (limiter.knee) limiter.knee.value = 12;
+      if (limiter.ratio) limiter.ratio.value = 12;
+      if (limiter.attack) limiter.attack.value = 0.003;
+      if (limiter.release) limiter.release.value = 0.12;
+      master.connect(limiter);
+      limiter.connect(ctx.destination);
+    } else {
+      limiter = null;
+      master.connect(ctx.destination);
+    }
     if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
       const p = ctx.resume();
       if (p && typeof p.then === 'function') {
@@ -149,6 +171,7 @@ export function unlockAudio() {
   } catch {
     ctx = null;
     master = null;
+    limiter = null;
     return null;
   }
   return Promise.resolve();

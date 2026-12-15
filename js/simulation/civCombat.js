@@ -1,0 +1,1196 @@
+/**
+ * Pure Civ+RTS combat, projectile, AoE/RoN counter-multiplier, General/Monk auras,
+ * stance, supply-penalty, diplomacy-hostility, and RoN city capture simulation module.
+ *
+ * O(N) spatial-hash-backed implementation for 1,000+ unit battles.
+ * Zero DOM, zero `performance.now`, zero renderer/UI imports.
+ */
+
+import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { getFactionTechModifiers } from '../config/civRtsEras.js';
+import {
+  initCivState,
+  allocCivId,
+  getFactionTechMultipliers,
+} from './civUnits.js';
+import {
+  createCivSpatialHash,
+  rebuildCivSpatialHash,
+  queryUnitsInRadius,
+} from './civSpatialHash.js';
+import {
+  recordWarDamage,
+  recordWarHeal,
+  recordCityCapture,
+} from './civWarStats.js';
+import { isUnitStealthedTo } from './civNaval.js';
+import { invalidateCivPathCache } from './civPathfinder.js';
+
+const MAX_SFX_QUEUE = 20;
+const MAX_FLOATING_EVENTS = 40;
+const MAX_VFX_EVENTS = 120;
+const VFX_TICK_DT_SEC = 1 / 20;
+const DEFENSIVE_PURSUIT_RADIUS = 5;
+const UNSUPPLIED_ATTACK_MULT = 0.75;
+
+const GENERAL_AURA_RADIUS = 5.0;
+const GENERAL_DAMAGE_DEALT_MULT = 1.15;
+const GENERAL_DAMAGE_TAKEN_MULT = 0.75;
+
+const MONK_HEAL_RADIUS = 4.5;
+const MONK_HEAL_PER_TICK = 6 / 20; // +6 HP/sec at 20 ticks/sec
+
+const WAR_ELEPHANT_SPLASH_RADIUS = 1.4;
+const WAR_ELEPHANT_SPLASH_RATIO = 0.35;
+
+const CITY_CAPTURE_RESTORE_RATIO = 0.35;
+
+const ANTI_BUILDING_UNITS = new Set([
+  'flamethrower',
+  'battering_ram',
+  'trebuchet',
+  'mangonel',
+  'bombard_cannon',
+]);
+
+const ARMOR_PIERCING_UNITS = new Set(['sniper', 'rail_sniper', 'commando']);
+const SKIRMISHER_TARGETS = new Set(['archer', 'crossbowman']);
+const EXPLOSIVE_UNITS = new Set([
+  'trebuchet',
+  'mangonel',
+  'bombard_cannon',
+  'field_cannon',
+  'battle_tank',
+  'artillery',
+  'anti_tank_squad',
+  'grenadier',
+  'stealth_bomber',
+  'attack_helicopter',
+]);
+const EXPLOSIVE_PROJECTILE_TYPES = new Set([
+  'cannonball',
+  'tank_shell',
+  'artillery_shell',
+  'bomb',
+  'missile',
+  'rocket',
+]);
+
+/**
+ * Push a sound-effect cue onto `state.civSfxQueue`, keeping it capped at 20 entries.
+ * @param {object} state
+ * @param {string} sfx
+ */
+function queueSfx(state, sfx) {
+  if (!Array.isArray(state.civSfxQueue)) state.civSfxQueue = [];
+  state.civSfxQueue.push(sfx);
+  if (state.civSfxQueue.length > MAX_SFX_QUEUE) {
+    state.civSfxQueue.splice(0, state.civSfxQueue.length - MAX_SFX_QUEUE);
+  }
+}
+
+/**
+ * Push a floating event onto `state.civFloatingEvents`, keeping it capped at 40 entries.
+ * @param {object} state
+ * @param {object} event
+ */
+function pushFloatingEvent(state, event) {
+  if (!Array.isArray(state.civFloatingEvents)) state.civFloatingEvents = [];
+  state.civFloatingEvents.push({
+    ttl: 90,
+    tick: Number.isFinite(state.tick) ? state.tick : 0,
+    ...event,
+  });
+  if (state.civFloatingEvents.length > MAX_FLOATING_EVENTS) {
+    state.civFloatingEvents.splice(0, state.civFloatingEvents.length - MAX_FLOATING_EVENTS);
+  }
+}
+
+/**
+ * Push a lightweight battle VFX event onto `state.civRts.vfxEvents`, capped at 120 entries.
+ * @param {object} state
+ * @param {'explosion'|'hit_spark'|'heal_pulse'|'city_capture'|'arrow'} kind
+ * @param {number} x
+ * @param {number} y
+ * @param {string} color
+ * @param {number} radius
+ * @param {number} maxTtl
+ */
+function pushVfxEvent(state, kind, x, y, color, radius, maxTtl) {
+  if (!state.civRts || typeof state.civRts !== 'object') state.civRts = {};
+  if (!Array.isArray(state.civRts.vfxEvents)) state.civRts.vfxEvents = [];
+  if (state.civRts.vfxEvents.length >= MAX_VFX_EVENTS) return;
+  state.civRts.vfxEvents.push({
+    id: allocCivId(state),
+    kind,
+    x: Number.isFinite(x) ? x : 0,
+    y: Number.isFinite(y) ? y : 0,
+    color,
+    radius,
+    ttl: maxTtl,
+    maxTtl,
+  });
+}
+
+/**
+ * Tick down and prune expired battle VFX events once per combat tick.
+ * @param {object} state
+ * @param {number} [dtSec=VFX_TICK_DT_SEC]
+ */
+function tickVfxEvents(state, dtSec = VFX_TICK_DT_SEC) {
+  if (!state.civRts || typeof state.civRts !== 'object') state.civRts = {};
+  if (!Array.isArray(state.civRts.vfxEvents)) {
+    state.civRts.vfxEvents = [];
+    return;
+  }
+  const list = state.civRts.vfxEvents;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const evt = list[i];
+    if (!evt) {
+      list.splice(i, 1);
+      continue;
+    }
+    evt.ttl -= dtSec;
+    if (evt.ttl <= 0) {
+      list.splice(i, 1);
+    }
+  }
+}
+
+/**
+ * Resolve the diplomatic relation between two factions directly from `state.civDiplomacy`
+ * without importing `civDiplomacy.js` (prevents circular dependencies).
+ * @param {object} state
+ * @param {number|string} factionA
+ * @param {number|string} factionB
+ * @returns {boolean} True if `factionA` may attack `factionB`.
+ */
+function isHostileFaction(state, factionA, factionB) {
+  if (factionA === factionB) return false;
+  const dip = state?.civDiplomacy;
+  if (!dip || typeof dip !== 'object') return true;
+
+  const a = String(factionA);
+  const b = String(factionB);
+  const entry =
+    dip[`${a}:${b}`] ??
+    dip[`${b}:${a}`] ??
+    dip[`${a}-${b}`] ??
+    dip[`${b}-${a}`] ??
+    dip[`${a}_${b}`] ??
+    dip[`${b}_${a}`] ??
+    dip[`${a},${b}`] ??
+    dip[`${b},${a}`] ??
+    dip[a]?.[b] ??
+    dip[b]?.[a] ??
+    null;
+
+  const status = typeof entry === 'string' ? entry : (entry?.status ?? entry?.state ?? null);
+  return status !== 'peace' && status !== 'alliance' && status !== 'allied';
+}
+
+/**
+ * Resolve the 8-way facing direction (0..7) from `(x0, y0)` toward `(x1, y1)`.
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @returns {number}
+ */
+function facingDirection(x0, y0, x1, y1) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  if (dx === 0 && dy === 0) return 0;
+  return ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+/**
+ * Map a projectile type (and optional unit animation profile) to its combat SFX cue.
+ * @param {string} projectileType
+ * @param {string|null|undefined} animProfile
+ * @returns {'arrow'|'cannon'|'tank_fire'|'laser'|'chariot'}
+ */
+function sfxForProjectile(projectileType, animProfile) {
+  if (projectileType === 'laser') return 'laser';
+  if (projectileType === 'tank_shell') return 'tank_fire';
+  if (
+    projectileType === 'cannonball' ||
+    projectileType === 'artillery_shell' ||
+    projectileType === 'bullet'
+  ) {
+    return 'cannon';
+  }
+  if (projectileType === 'javelin' || animProfile === 'chariot') return 'chariot';
+  return 'arrow';
+}
+
+/**
+ * Return projectile progress increment per tick by projectile type.
+ * @param {string} projectileType
+ * @returns {number}
+ */
+function projectileSpeedForType(projectileType) {
+  switch (projectileType) {
+    case 'laser':
+      return 0.45;
+    case 'bullet':
+      return 0.35;
+    case 'tank_shell':
+      return 0.28;
+    case 'cannonball':
+      return 0.18;
+    case 'artillery_shell':
+      return 0.14;
+    case 'javelin':
+      return 0.16;
+    case 'arrow':
+    default:
+      return 0.15;
+  }
+}
+
+/**
+ * Compute Euclidean distance from `(x, y)` to the nearest edge of a building footprint.
+ * @param {number} x
+ * @param {number} y
+ * @param {object} b
+ * @returns {number}
+ */
+function distanceToBuilding(x, y, b) {
+  const bw = Number(b.w) || 1;
+  const bh = Number(b.h) || 1;
+  const cx = (Number(b.x) || 0) + bw * 0.5;
+  const cy = (Number(b.y) || 0) + bh * 0.5;
+  const centerDist = Math.hypot(cx - x, cy - y);
+  return Math.max(0, centerDist - Math.max(bw, bh) * 0.5);
+}
+
+/**
+ * Return a valid spatial hash for this tick, reusing `spatialHash` if valid or
+ * building a cached non-enumerable hash on `state` once per tick (O(N)).
+ * @param {object} state
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
+ * @returns {{ cellSize: number, buckets: Map<string, object[]> }}
+ */
+function resolveSpatialHash(state, spatialHash) {
+  if (spatialHash && spatialHash.buckets instanceof Map) {
+    return spatialHash;
+  }
+  if (!state._combatSpatialHash || !(state._combatSpatialHash.buckets instanceof Map)) {
+    Object.defineProperty(state, '_combatSpatialHash', {
+      value: createCivSpatialHash(),
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+  }
+  return rebuildCivSpatialHash(state._combatSpatialHash, state.civUnits);
+}
+
+/**
+ * Find the nearest hostile living unit within `radius` of `(x, y)` using direct
+ * spatial-hash cell iteration (zero intermediate array allocations).
+ * @param {object} state
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }} spatialHash
+ * @param {number} x
+ * @param {number} y
+ * @param {number} radius
+ * @param {number|string} attackerFactionId
+ * @returns {object|null}
+ */
+function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionId) {
+  const cs = Number(spatialHash.cellSize) > 0 ? Number(spatialHash.cellSize) : 8;
+  const r2 = radius * radius;
+  const minCx = Math.floor((x - radius) / cs);
+  const maxCx = Math.floor((x + radius) / cs);
+  const minCy = Math.floor((y - radius) / cs);
+  const maxCy = Math.floor((y + radius) / cs);
+
+  let best = null;
+  let bestD2 = r2;
+
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const bucket = spatialHash.buckets.get(`${cx},${cy}`);
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const other = bucket[i];
+        if (!other || other.action === 'dead') continue;
+        if (!isHostileFaction(state, attackerFactionId, other.factionId)) continue;
+        if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
+        const dx = other.x - x;
+        const dy = other.y - y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 <= bestD2) {
+          bestD2 = d2;
+          best = other;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Find the nearest living hostile enemy building within `maxDist` of `(x, y)`.
+ * @param {object} state
+ * @param {number} x
+ * @param {number} y
+ * @param {number} maxDist
+ * @param {number|string} attackerFactionId
+ * @returns {object|null}
+ */
+function findNearestEnemyBuilding(state, x, y, maxDist, attackerFactionId) {
+  const buildings = state.civBuildings;
+  if (!Array.isArray(buildings)) return null;
+
+  let best = null;
+  let bestDist = maxDist;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b || (Number(b.hp) || 0) <= 0) continue;
+    if (!isHostileFaction(state, attackerFactionId, b.factionId)) continue;
+    const d = distanceToBuilding(x, y, b);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/**
+ * Apply damage to a unit, incorporating General Command Aura defense reduction (`0.75×`),
+ * death cleanup, and O(1) attacker battle stats update.
+ * @param {object} state
+ * @param {object} targetUnit
+ * @param {number} damage
+ * @param {number|string} attackerFactionId
+ * @param {Set<number>} generalAuraUnitIds
+ * @param {Map<number|string, object>} factionById
+ * @param {Map<number, object>} buildingById
+ */
+/**
+ * Compute a unit's veterancy rank, label, attack multiplier, and max-HP bonus from `unit.kills`.
+ * - 0..2 kills -> rank 0 (Recruit, 1.0x attack, +0% maxHp)
+ * - 3..7 kills -> rank 1 (Veteran, 1.15x attack, +15% maxHp)
+ * - 8+ kills   -> rank 2 (Elite, 1.30x attack, +30% maxHp)
+ *
+ * @param {object|null|undefined} unit
+ * @returns {{ rank: 0|1|2, label: 'Recruit'|'Veteran'|'Elite', attackMult: number, hpBonus: number, kills: number }}
+ */
+export function getUnitVeterancy(unit) {
+  const kills = Math.max(0, Math.floor(Number(unit?.kills) || 0));
+  if (kills >= 8) {
+    return { rank: 2, label: 'Elite', attackMult: 1.3, hpBonus: 0.3, kills };
+  }
+  if (kills >= 3) {
+    return { rank: 1, label: 'Veteran', attackMult: 1.15, hpBonus: 0.15, kills };
+  }
+  return { rank: 0, label: 'Recruit', attackMult: 1.0, hpBonus: 0, kills };
+}
+
+/**
+ * Increment `attackerUnit.kills`, promote veterancyRank on thresholds (3 and 8 kills),
+ * apply maxHp/heal bump, and emit a floating promotion event.
+ * @param {object} state
+ * @param {object|null|undefined} attackerUnit
+ */
+function awardUnitKill(state, attackerUnit) {
+  if (!attackerUnit || attackerUnit.action === 'dead' || (Number(attackerUnit.hp) || 0) <= 0) return;
+  const prevRank = Math.max(0, Math.min(2, Math.floor(Number(attackerUnit.veterancyRank) || 0)));
+  attackerUnit.kills = Math.max(0, Math.floor(Number(attackerUnit.kills) || 0)) + 1;
+  const vet = getUnitVeterancy(attackerUnit);
+
+  if (vet.rank > prevRank) {
+    attackerUnit.veterancyRank = vet.rank;
+    const prevMaxHp = Number(attackerUnit.maxHp) || 50;
+    const prevBonus = prevRank === 2 ? 0.3 : prevRank === 1 ? 0.15 : 0;
+    const newMaxHp = Math.max(prevMaxHp, Math.round(prevMaxHp * ((1 + vet.hpBonus) / (1 + prevBonus))));
+    const hpBump = Math.max(1, newMaxHp - prevMaxHp);
+    attackerUnit.maxHp = newMaxHp;
+    attackerUnit.hp = Math.min(newMaxHp, (Number(attackerUnit.hp) || 0) + hpBump);
+
+    pushFloatingEvent(state, {
+      type: 'promotion',
+      factionId: attackerUnit.factionId,
+      unitId: attackerUnit.id,
+      text: vet.rank === 2 ? '★★ Elite!' : '★ Veteran!',
+      x: attackerUnit.x,
+      y: attackerUnit.y,
+      ttl: 90,
+    });
+  } else if (attackerUnit.veterancyRank === undefined) {
+    attackerUnit.veterancyRank = vet.rank;
+  }
+}
+
+function applyUnitDamage(
+  state,
+  targetUnit,
+  damage,
+  attackerFactionId,
+  generalAuraUnitIds,
+  factionById,
+  buildingById,
+  attackerUnit = null,
+) {
+  if (!targetUnit || targetUnit.action === 'dead') return;
+
+  let effectiveDamage = Number(damage) || 1;
+  if (generalAuraUnitIds && generalAuraUnitIds.has(targetUnit.id)) {
+    effectiveDamage = Math.max(1, Math.round(effectiveDamage * GENERAL_DAMAGE_TAKEN_MULT));
+  }
+
+  const prevHp = Number(targetUnit.hp) || 0;
+  const dealt = Math.min(prevHp, effectiveDamage);
+  targetUnit.hp = prevHp - effectiveDamage;
+  const isKill = prevHp > 0 && targetUnit.hp <= 0;
+
+  recordWarDamage(
+    state,
+    attackerFactionId,
+    targetUnit.factionId,
+    dealt,
+    isKill,
+    targetUnit.role || targetUnit.typeId || 'unknown',
+  );
+
+  if (targetUnit.hp <= 0) {
+    targetUnit.hp = 0;
+    targetUnit.action = 'dead';
+    targetUnit.deadTicks = 0;
+    targetUnit.vx = 0;
+    targetUnit.vy = 0;
+    targetUnit.selected = false;
+    targetUnit.insideBuildingId = null;
+
+    if (targetUnit.homeBuildingId != null) {
+      const home = buildingById.get(targetUnit.homeBuildingId);
+      if (home && Array.isArray(home.residentIds)) {
+        const idx = home.residentIds.indexOf(targetUnit.id);
+        if (idx !== -1) home.residentIds.splice(idx, 1);
+      }
+      targetUnit.homeBuildingId = null;
+    }
+
+    if (isKill && attackerUnit) {
+      awardUnitKill(state, attackerUnit);
+    }
+
+    const attackerFaction = factionById.get(attackerFactionId);
+    if (attackerFaction) {
+      attackerFaction.battlesWon = (Number(attackerFaction.battlesWon) || 0) + 1;
+      if (attackerFaction.stats && typeof attackerFaction.stats === 'object') {
+        attackerFaction.stats.battlesWon = (Number(attackerFaction.stats.battlesWon) || 0) + 1;
+      }
+    }
+  }
+}
+
+/**
+ * Apply War Elephant trample splash damage (`35%`) to other hostile living units within
+ * `1.4` tiles of the primary target via spatial hash radius query.
+ * @param {object} state
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }} spatialHash
+ * @param {object} primaryTarget
+ * @param {number} baseDamage
+ * @param {number|string} attackerFactionId
+ * @param {Set<number>} generalAuraUnitIds
+ * @param {Map<number|string, object>} factionById
+ * @param {Map<number, object>} buildingById
+ */
+function applyWarElephantSplash(
+  state,
+  spatialHash,
+  primaryTarget,
+  baseDamage,
+  attackerFactionId,
+  generalAuraUnitIds,
+  factionById,
+  buildingById,
+) {
+  const splashDamage = Math.max(1, Math.round(baseDamage * WAR_ELEPHANT_SPLASH_RATIO));
+  const nearby = queryUnitsInRadius(
+    spatialHash,
+    primaryTarget.x,
+    primaryTarget.y,
+    WAR_ELEPHANT_SPLASH_RADIUS,
+    (other) =>
+      other &&
+      other.id !== primaryTarget.id &&
+      other.action !== 'dead' &&
+      isHostileFaction(state, attackerFactionId, other.factionId),
+  );
+  for (let i = 0; i < nearby.length; i++) {
+    applyUnitDamage(
+      state,
+      nearby[i],
+      splashDamage,
+      attackerFactionId,
+      generalAuraUnitIds,
+      factionById,
+      buildingById,
+    );
+  }
+}
+
+/**
+ * Apply damage to a building, capturing Civic Centers (Rise of Nations style: flip
+ * `factionId`, restore `35%` of `maxHp`, mark territory dirty) or removing destroyed structures.
+ * @param {object} state
+ * @param {object} building
+ * @param {number} damage
+ * @param {number|string} attackerFactionId
+ * @param {Map<number, object>} buildingById
+ */
+function applyBuildingDamage(state, building, damage, attackerFactionId, buildingById) {
+  if (!building || (Number(building.hp) || 0) <= 0) return;
+  building.hp = (Number(building.hp) || 0) - damage;
+
+  if (building.hp <= 0) {
+    if (building.typeId === 'civic_center') {
+      building.factionId = attackerFactionId;
+      building.hp = Math.max(
+        1,
+        Math.round((Number(building.maxHp) || 1500) * CITY_CAPTURE_RESTORE_RATIO),
+      );
+      if (Array.isArray(building.trainQueue)) building.trainQueue.length = 0;
+      state.civTerritoryDirty = true;
+      if (!state.civRts || typeof state.civRts !== 'object') state.civRts = {};
+      state.civRts.territoryDirty = true;
+      recordCityCapture(state, attackerFactionId);
+      pushVfxEvent(
+        state,
+        'city_capture',
+        (Number(building.x) || 0) + (Number(building.w) || 3) * 0.5,
+        (Number(building.y) || 0) + (Number(building.h) || 3) * 0.5,
+        '#38bdf8',
+        4.5,
+        1.4,
+      );
+
+      pushFloatingEvent(state, {
+        type: 'capture',
+        factionId: attackerFactionId,
+        text: 'Civic Center Captured!',
+        x: (Number(building.x) || 0) + (Number(building.w) || 3) * 0.5,
+        y: (Number(building.y) || 0) + (Number(building.h) || 3) * 0.5,
+        ttl: 90,
+      });
+    } else {
+      buildingById.delete(building.id);
+      const idx = state.civBuildings.indexOf(building);
+      if (idx !== -1) {
+        state.civBuildings.splice(idx, 1);
+        invalidateCivPathCache(state);
+      }
+      for (let i = 0; i < state.civUnits.length; i++) {
+        const u = state.civUnits[i];
+        if (!u) continue;
+        if (u.homeBuildingId === building.id) {
+          u.homeBuildingId = null;
+        }
+        if (u.insideBuildingId === building.id) {
+          u.insideBuildingId = null;
+          u.x = Number(building.x) || u.x;
+          u.y = Number(building.y) || u.y;
+          if (u.action !== 'dead') u.action = 'idle';
+        }
+      }
+      state.civTerritoryDirty = true;
+      if (state.civRts && typeof state.civRts === 'object') {
+        state.civRts.territoryDirty = true;
+      }
+    }
+  }
+}
+
+/**
+ * Return the rock-paper-scissors combat counter multiplier for an attacker unit type
+ * fighting a target of `defenderRole` (and optional `defenderTypeId` for AoE/RoN
+ * unit-specific counter rules).
+ *
+ * @param {string} attackerTypeId
+ * @param {string} defenderRole
+ * @param {string|null} [defenderTypeId=null]
+ * @returns {number}
+ */
+export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderTypeId = null) {
+  const defenderDef = defenderTypeId ? CIV_UNIT_BY_ID[defenderTypeId] : null;
+
+  if (attackerTypeId === 'pikeman' && (defenderDef?.mounted === true || defenderRole === 'cavalry')) {
+    return 1.8;
+  }
+  if (attackerTypeId === 'skirmisher' && defenderTypeId && SKIRMISHER_TARGETS.has(defenderTypeId)) {
+    return 1.6;
+  }
+  if (attackerTypeId === 'aa_gun' && (defenderDef?.domain === 'air' || defenderRole === 'air_ai')) {
+    return 2.2;
+  }
+  if (defenderRole === 'building' && ANTI_BUILDING_UNITS.has(attackerTypeId)) {
+    return 2.0;
+  }
+
+  return CIV_UNIT_BY_ID[attackerTypeId]?.bonusVs?.[defenderRole] ?? 1.0;
+}
+
+/**
+ * Advance one simulation tick of Civ+RTS combat in O(N) time using spatial hashing
+ * and per-tick O(1) entity/aura indices:
+ * - Pre-indexes units, buildings, factions, Generals, and Monks once per tick
+ * - Monk healing aura (+6 HP/sec within 4.5 tiles)
+ * - General command aura (+15% dealt, 0.75× taken within 5 tiles)
+ * - AoE/RoN counter multipliers, armor-piercing units, War Elephant splash
+ * - Stances (`aggressive`, `defensive`, `stand_ground`), diplomacy hostility, supply penalty
+ * - Projectile flight and Rise of Nations Civic Center capture
+ *
+ * @param {object} state
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
+ */
+export function tickCivCombat(state, spatialHash) {
+  initCivState(state);
+  tickVfxEvents(state);
+  if (!Array.isArray(state.civSfxQueue)) state.civSfxQueue = [];
+  if (state.civSfxQueue.length > MAX_SFX_QUEUE) {
+    state.civSfxQueue.splice(0, state.civSfxQueue.length - MAX_SFX_QUEUE);
+  }
+
+  const activeHash = resolveSpatialHash(state, spatialHash);
+
+  // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
+  const unitById = new Map();
+  const generalsByFaction = new Map();
+  const monksByFaction = new Map();
+
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const u = state.civUnits[i];
+    if (!u) continue;
+    unitById.set(u.id, u);
+    if (u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
+
+    if (u.typeId === 'general') {
+      let list = generalsByFaction.get(u.factionId);
+      if (!list) {
+        list = [];
+        generalsByFaction.set(u.factionId, list);
+      }
+      list.push(u);
+    } else if (u.typeId === 'monk') {
+      let list = monksByFaction.get(u.factionId);
+      if (!list) {
+        list = [];
+        monksByFaction.set(u.factionId, list);
+      }
+      list.push(u);
+    }
+  }
+
+  const buildingById = new Map();
+  for (let i = 0; i < state.civBuildings.length; i++) {
+    const b = state.civBuildings[i];
+    if (b) buildingById.set(b.id, b);
+  }
+
+  const factionById = new Map();
+  for (let i = 0; i < state.civFactions.length; i++) {
+    const f = state.civFactions[i];
+    if (f) factionById.set(f.id, f);
+  }
+
+  const techModCache = new Map();
+  const getTechMods = (factionId) => {
+    let tm = techModCache.get(factionId);
+    if (!tm) {
+      tm = getFactionTechModifiers(factionById.get(factionId));
+      techModCache.set(factionId, tm);
+    }
+    return tm;
+  };
+  const multCache = new Map();
+  const getMults = (factionId) => {
+    let m = multCache.get(factionId);
+    if (!m) {
+      m = getFactionTechMultipliers(state, factionId);
+      multCache.set(factionId, m);
+    }
+    return m;
+  };
+
+  // Pre-compute General Command Aura buffed unit IDs via spatial hash (O(G * k)).
+  const generalAuraUnitIds = new Set();
+  for (const [factionId, generals] of generalsByFaction) {
+    for (let g = 0; g < generals.length; g++) {
+      const gen = generals[g];
+      const buffed = queryUnitsInRadius(
+        activeHash,
+        gen.x,
+        gen.y,
+        GENERAL_AURA_RADIUS,
+        (other) => other && other.factionId === factionId && other.action !== 'dead',
+      );
+      for (let j = 0; j < buffed.length; j++) {
+        generalAuraUnitIds.add(buffed[j].id);
+      }
+    }
+  }
+
+  // 0. Monk healing aura (+6 HP/sec to injured friendly units within 4.5 tiles).
+  const monkHealedThisTick = new Set();
+  for (const [factionId, monks] of monksByFaction) {
+    for (let i = 0; i < monks.length; i++) {
+      const m = monks[i];
+      const injured = queryUnitsInRadius(
+        activeHash,
+        m.x,
+        m.y,
+        MONK_HEAL_RADIUS,
+        (other) =>
+          other &&
+          other.id !== m.id &&
+          other.factionId === factionId &&
+          other.action !== 'dead' &&
+          other.insideBuildingId == null &&
+          (Number(other.maxHp) || 0) > 0 &&
+          (Number(other.hp) || 0) < Number(other.maxHp),
+      );
+      for (let j = 0; j < injured.length; j++) {
+        const patient = injured[j];
+        if (monkHealedThisTick.has(patient.id)) continue;
+        monkHealedThisTick.add(patient.id);
+        const prevHp = Number(patient.hp) || 0;
+        const nextHp = Math.min(Number(patient.maxHp), prevHp + MONK_HEAL_PER_TICK);
+        patient.hp = nextHp;
+        if (nextHp > prevHp) {
+          recordWarHeal(state, factionId, nextHp - prevHp);
+          pushVfxEvent(state, 'heal_pulse', patient.x, patient.y, '#4ade80', 1.1, 0.55);
+        }
+      }
+    }
+  }
+
+  // 1. Military units combat loop.
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const u = state.civUnits[i];
+    if (!u || u.role === 'civilian' || u.action === 'dead') continue;
+    if (u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
+
+    if (u.attackCooldown > 0) u.attackCooldown -= 1;
+
+    const def =
+      CIV_UNIT_BY_ID[u.typeId] ??
+      (u.typeId === 'submarine'
+        ? { id: 'submarine', role: 'naval', attack: 58, range: 6.5, attackCooldown: 30, projectileType: 'torpedo' }
+        : null);
+    if ((Number(def?.attack) || 0) <= 0) continue;
+
+    const range = Number(def?.range) || 1.2;
+    const stance = u.stance || 'aggressive';
+    const postX = Number.isFinite(u.postX) ? u.postX : u.x;
+    const postY = Number.isFinite(u.postY) ? u.postY : u.y;
+    const aggroRadius =
+      stance === 'stand_ground'
+        ? range
+        : stance === 'defensive'
+          ? Math.max(range, DEFENSIVE_PURSUIT_RADIUS)
+          : Math.max(range + 4, 7);
+
+    let targetUnit = null;
+    let targetBuilding = null;
+
+    if (u.targetUnitId != null) {
+      const explicitUnit = unitById.get(u.targetUnitId);
+      if (
+        explicitUnit &&
+        explicitUnit.action !== 'dead' &&
+        isHostileFaction(state, u.factionId, explicitUnit.factionId) &&
+        explicitUnit.insideBuildingId == null &&
+        !isUnitStealthedTo(explicitUnit, u.factionId, state)
+      ) {
+        targetUnit = explicitUnit;
+      } else {
+        u.targetUnitId = null;
+      }
+    }
+
+    if (!targetUnit && u.targetBuildingId != null) {
+      const explicitBuilding = buildingById.get(u.targetBuildingId);
+      if (
+        explicitBuilding &&
+        (Number(explicitBuilding.hp) || 0) > 0 &&
+        isHostileFaction(state, u.factionId, explicitBuilding.factionId)
+      ) {
+        targetBuilding = explicitBuilding;
+      } else {
+        u.targetBuildingId = null;
+      }
+    }
+
+    if (!targetUnit && !targetBuilding) {
+      targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
+      if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
+        targetBuilding = findNearestEnemyBuilding(
+          state,
+          u.x,
+          u.y,
+          u.attackMove ? aggroRadius : range,
+          u.factionId,
+        );
+      }
+    }
+
+    if (!targetUnit && !targetBuilding) {
+      if (stance === 'defensive' && u.action === 'idle') {
+        const distFromPost = Math.hypot(u.x - postX, u.y - postY);
+        if (distFromPost > 0.75) {
+          u.targetX = postX;
+          u.targetY = postY;
+          u.action = 'walk';
+        }
+      }
+      continue;
+    }
+
+    let tx;
+    let ty;
+    let dist;
+    if (targetUnit) {
+      tx = targetUnit.x;
+      ty = targetUnit.y;
+      dist = Math.hypot(tx - u.x, ty - u.y);
+    } else {
+      tx = (Number(targetBuilding.x) || 0) + (Number(targetBuilding.w) || 1) * 0.5;
+      ty = (Number(targetBuilding.y) || 0) + (Number(targetBuilding.h) || 1) * 0.5;
+      dist = distanceToBuilding(u.x, u.y, targetBuilding);
+    }
+
+    if (dist > range) {
+      if (stance === 'stand_ground') {
+        continue;
+      }
+      if (stance === 'defensive') {
+        const targetDistFromPost = Math.hypot(tx - postX, ty - postY);
+        const unitDistFromPost = Math.hypot(u.x - postX, u.y - postY);
+        if (
+          targetDistFromPost > DEFENSIVE_PURSUIT_RADIUS ||
+          unitDistFromPost > DEFENSIVE_PURSUIT_RADIUS
+        ) {
+          u.targetUnitId = null;
+          u.targetBuildingId = null;
+          if (unitDistFromPost > 0.75) {
+            u.targetX = postX;
+            u.targetY = postY;
+            u.action = 'walk';
+          } else {
+            u.action = 'idle';
+          }
+          continue;
+        }
+      }
+      u.dir = facingDirection(u.x, u.y, tx, ty);
+      u.targetX = tx;
+      u.targetY = ty;
+      u.action = 'walk';
+      continue;
+    }
+
+    u.dir = facingDirection(u.x, u.y, tx, ty);
+
+    if (u.attackCooldown <= 0) {
+      u.action = 'attack';
+      u.vx = 0;
+      u.vy = 0;
+      u.attackCooldown = Math.max(1, Number(def?.attackCooldown) || 24);
+      if (u.typeId === 'submarine') {
+        u.revealedUntilTick = (Number.isFinite(state.tick) ? state.tick : 0) + 45;
+      }
+
+      const attackerMult = getMults(u.factionId);
+      const baseAttack = Number(def?.attack) || 5;
+      const counterMult = targetUnit
+        ? getUnitCounterMultiplier(u.typeId, targetUnit.role, targetUnit.typeId)
+        : getUnitCounterMultiplier(u.typeId, 'building', null);
+      const supplyMult = u.supplied === false ? UNSUPPLIED_ATTACK_MULT : 1.0;
+      const generalOffenseMult = generalAuraUnitIds.has(u.id) ? GENERAL_DAMAGE_DEALT_MULT : 1.0;
+      const veterancyMult = getUnitVeterancy(u).attackMult;
+
+      let targetArmor = 0;
+      if (!ARMOR_PIERCING_UNITS.has(u.typeId)) {
+        if (targetUnit) {
+          const targetDef = CIV_UNIT_BY_ID[targetUnit.typeId];
+          targetArmor = (Number(targetDef?.armor) || 0) + getMults(targetUnit.factionId).armorBonus;
+        } else if (targetBuilding) {
+          targetArmor = getMults(targetBuilding.factionId).armorBonus;
+        }
+      }
+
+      const attackerTechMods = getTechMods(u.factionId);
+      const defenderTechMods = targetUnit ? getTechMods(targetUnit.factionId) : getTechMods(targetBuilding?.factionId);
+      const armorMitigation = ARMOR_PIERCING_UNITS.has(u.typeId) ? 1 : (defenderTechMods?.militaryArmorMult || 1);
+      const damage = Math.max(
+        1,
+        Math.round(
+          (baseAttack *
+            attackerMult.attackMult *
+            attackerTechMods.militaryAttackMult *
+            counterMult *
+            supplyMult *
+            generalOffenseMult *
+            veterancyMult -
+            targetArmor) /
+            armorMitigation,
+        ),
+      );
+
+      if (def?.projectileType) {
+        state.civProjectiles.push({
+          id: allocCivId(state),
+          factionId: u.factionId,
+          attackerId: u.id,
+          attackerTypeId: u.typeId,
+          type: def.projectileType,
+          fromX: u.x,
+          fromY: u.y,
+          toX: tx,
+          toY: ty,
+          progress: 0,
+          speed: projectileSpeedForType(def.projectileType),
+          damage,
+          targetUnitId: targetUnit ? targetUnit.id : null,
+          targetBuildingId: targetBuilding ? targetBuilding.id : null,
+        });
+        queueSfx(state, sfxForProjectile(def.projectileType, def.animProfile));
+      } else {
+        if (targetUnit) {
+          applyUnitDamage(
+            state,
+            targetUnit,
+            damage,
+            u.factionId,
+            generalAuraUnitIds,
+            factionById,
+            buildingById,
+            u,
+          );
+          if (EXPLOSIVE_UNITS.has(u.typeId)) {
+            pushVfxEvent(state, 'explosion', targetUnit.x, targetUnit.y, '#f97316', 1.6, 0.45);
+          } else {
+            pushVfxEvent(state, 'hit_spark', targetUnit.x, targetUnit.y, '#fde047', 0.65, 0.25);
+          }
+          if (u.typeId === 'war_elephant') {
+            applyWarElephantSplash(
+              state,
+              activeHash,
+              targetUnit,
+              damage,
+              u.factionId,
+              generalAuraUnitIds,
+              factionById,
+              buildingById,
+            );
+          }
+        } else if (targetBuilding) {
+          applyBuildingDamage(state, targetBuilding, damage, u.factionId, buildingById);
+          if (EXPLOSIVE_UNITS.has(u.typeId)) {
+            pushVfxEvent(state, 'explosion', tx, ty, '#f97316', 1.6, 0.45);
+          } else {
+            pushVfxEvent(state, 'hit_spark', tx, ty, '#fde047', 0.65, 0.25);
+          }
+        }
+        queueSfx(state, 'melee');
+      }
+    }
+  }
+
+  // 2. Watchtower, Castle & Civic Center defensive arrow volleys.
+  const nowTick = Number.isFinite(state.tick) ? state.tick : 0;
+  tickDefensiveBuildingVolleys(state, activeHash, nowTick, { getMults });
+
+  // 3. Advance all in-flight projectiles and resolve impacts.
+  for (let i = state.civProjectiles.length - 1; i >= 0; i--) {
+    const p = state.civProjectiles[i];
+    if (!p) {
+      state.civProjectiles.splice(i, 1);
+      continue;
+    }
+
+    const speed = Number(p.speed) > 0 ? Number(p.speed) : 0.15;
+    p.progress = (Number(p.progress) || 0) + speed;
+
+    if (p.targetUnitId != null) {
+      const tu = unitById.get(p.targetUnitId);
+      if (tu && tu.action !== 'dead') {
+        p.toX = tu.x;
+        p.toY = tu.y;
+      }
+    }
+
+    if (p.progress >= 1) {
+      let didHit = false;
+      if (p.targetUnitId != null) {
+        const tu = unitById.get(p.targetUnitId);
+        if (tu && tu.action !== 'dead') {
+          const attackerUnit = p.attackerId != null ? unitById.get(p.attackerId) : null;
+          applyUnitDamage(
+            state,
+            tu,
+            Number(p.damage) || 1,
+            p.factionId,
+            generalAuraUnitIds,
+            factionById,
+            buildingById,
+            attackerUnit,
+          );
+          didHit = true;
+        }
+      } else if (p.targetBuildingId != null) {
+        const tb = buildingById.get(p.targetBuildingId);
+        if (tb && (Number(tb.hp) || 0) > 0) {
+          applyBuildingDamage(state, tb, Number(p.damage) || 1, p.factionId, buildingById);
+          didHit = true;
+        }
+      }
+      if (didHit) {
+        const isExplosive =
+          EXPLOSIVE_UNITS.has(p.attackerTypeId) || EXPLOSIVE_PROJECTILE_TYPES.has(p.type);
+        if (isExplosive) {
+          pushVfxEvent(state, 'explosion', p.toX, p.toY, '#f97316', 1.8, 0.45);
+        } else {
+          pushVfxEvent(state, 'hit_spark', p.toX, p.toY, '#fde047', 0.65, 0.25);
+        }
+      }
+      state.civProjectiles.splice(i, 1);
+    }
+  }
+}
+
+
+const DEFENSIVE_VOLLEY_SPECS = Object.freeze({
+  watchtower: Object.freeze({ range: 7.0, baseArrows: 1, baseAttack: 14 }),
+  gatehouse: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 18 }),
+  castle: Object.freeze({ range: 9.0, baseArrows: 3, baseAttack: 22 }),
+  civic_center: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 16 }),
+});
+const DEFENSIVE_VOLLEY_INTERVAL_TICKS = 24;
+const GARRISON_SUPPORT_RADIUS = 3.5;
+
+/**
+ * Fire defensive arrow volleys from completed, alive, non-sabotaged `watchtower`,
+ * `castle`, and `civic_center` buildings using the O(N) `unitGrid` spatial hash.
+ *
+ * Nearby friendly `villager` or `archer`/ranged units within 3.5 tiles grant +1 to +2
+ * bonus garrison arrows. Emits `'arrow'` VFX events and queues `'arrow'` projectiles
+ * whose impacts record damage and kills in `civWarStats`.
+ *
+ * @param {object} state
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} unitGrid
+ * @param {number} [nowTick]
+ * @param {{ getMults?: (factionId: number|string) => object }} [opts]
+ */
+export function tickDefensiveBuildingVolleys(state, unitGrid, nowTick, opts) {
+  if (!state || !Array.isArray(state.civBuildings) || state.civBuildings.length === 0) return;
+  initCivState(state);
+
+  const tick = Number.isFinite(nowTick) ? nowTick : (Number.isFinite(state.tick) ? state.tick : 0);
+  const grid = resolveSpatialHash(state, unitGrid);
+
+  let getMultsFn = opts?.getMults;
+  if (typeof getMultsFn !== 'function') {
+    const factionById = new Map();
+    for (let i = 0; i < state.civFactions.length; i++) {
+      const f = state.civFactions[i];
+      if (f) factionById.set(f.id, f);
+    }
+    const multCache = new Map();
+    getMultsFn = (fid) => {
+      let cached = multCache.get(fid);
+      if (!cached) {
+        cached = getFactionTechMultipliers(state, fid);
+        multCache.set(fid, cached);
+      }
+      return cached;
+    };
+  }
+
+  for (let i = 0; i < state.civBuildings.length; i++) {
+    const b = state.civBuildings[i];
+    if (!b || !b.completed || (Number(b.hp) || 0) <= 0) continue;
+    if (Number.isFinite(b.sabotagedUntilTick) && tick < b.sabotagedUntilTick) continue;
+
+    const spec = DEFENSIVE_VOLLEY_SPECS[b.typeId];
+    const bDef = CIV_BUILDING_BY_ID[b.typeId] ?? null;
+    const baseAttack = spec ? spec.baseAttack : (Number(bDef?.attack) || 0);
+    if (baseAttack <= 0) continue;
+    if (!spec && bDef?.antiAir) continue;
+
+    if (b.attackCooldown > 0) b.attackCooldown -= 1;
+    if ((Number(b.attackCooldown) || 0) > 0) continue;
+
+    const bx = (Number(b.x) || 0) + (Number(b.w) || 1) * 0.5;
+    const by = (Number(b.y) || 0) + (Number(b.h) || 1) * 0.5;
+    const range = spec ? spec.range : (Number(bDef?.attackRange) || 6.0);
+
+    const enemies = queryUnitsInRadius(grid, bx, by, range, (u) => {
+      if (!u || u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
+        return false;
+      }
+      return (Number(u.hp) || 0) > 0 && isHostileFaction(state, b.factionId, u.factionId);
+    });
+    if (enemies.length === 0) continue;
+
+    // Sort enemies closest-first so volleys prioritize nearest threats
+    enemies.sort((a, c) => {
+      const da = (a.x - bx) * (a.x - bx) + (a.y - by) * (a.y - by);
+      const dc = (c.x - bx) * (c.x - bx) + (c.y - by) * (c.y - by);
+      return da - dc;
+    });
+
+    let totalArrows = spec ? spec.baseArrows : 1;
+    if (spec) {
+      const garrisonUnits = queryUnitsInRadius(grid, bx, by, GARRISON_SUPPORT_RADIUS, (u) => {
+        if (!u || u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
+          return false;
+        }
+        if ((Number(u.hp) || 0) <= 0 || u.factionId !== b.factionId) return false;
+        const uDef = CIV_UNIT_BY_ID[u.typeId];
+        return (
+          u.typeId === 'villager' ||
+          u.role === 'villager' ||
+          u.typeId === 'archer' ||
+          uDef?.unitClass === 'ranged' ||
+          uDef?.role === 'ranged'
+        );
+      });
+      const bonusArrows = garrisonUnits.length >= 3 ? 2 : garrisonUnits.length >= 1 ? 1 : 0;
+      totalArrows += bonusArrows;
+    }
+
+    b.attackCooldown = spec ? DEFENSIVE_VOLLEY_INTERVAL_TICKS : Math.max(1, Number(bDef?.attackCooldown) || 30);
+
+    const attackerMult = getMultsFn(b.factionId);
+    for (let a = 0; a < totalArrows; a++) {
+      const targetUnit = enemies[a % enemies.length];
+      const targetDef = CIV_UNIT_BY_ID[targetUnit.typeId];
+      const targetArmor = (Number(targetDef?.armor) || 0) + getMultsFn(targetUnit.factionId).armorBonus;
+      const damage = Math.max(1, Math.round(baseAttack * attackerMult.attackMult - targetArmor));
+
+      state.civProjectiles.push({
+        id: allocCivId(state),
+        factionId: b.factionId,
+        type: 'arrow',
+        fromX: bx,
+        fromY: by,
+        toX: targetUnit.x,
+        toY: targetUnit.y,
+        progress: 0,
+        speed: projectileSpeedForType('arrow'),
+        damage,
+        targetUnitId: targetUnit.id,
+        targetBuildingId: null,
+      });
+    }
+
+    pushVfxEvent(state, 'arrow', bx, by, '#fde047', 1.2, 0.32);
+    queueSfx(state, 'arrow');
+  }
+}

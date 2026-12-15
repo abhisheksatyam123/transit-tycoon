@@ -3,7 +3,7 @@
  * Pure: reads game.state; never mutates.
  */
 import { checkTrackBits, checkTownRoads, checkDeadEnds } from './diagChecksMap.js';
-import { checkInvariants, checkVehicles, checkOrderAcceptance, checkStations, checkFinance } from './diagChecksEntities.js';
+import { checkInvariants, checkVehicles, checkOrderAcceptance, checkStations, checkFinance, checkCivAndSplineInvariants } from './diagChecksEntities.js';
 import { checkRepublicBottlenecks } from './diagChecksRepublic.js';
 
 /** Severity order used for display. */
@@ -36,6 +36,7 @@ export function diagStages() {
     (g) => checkStations(g.state),
     (g) => checkFinance(g.state),
     (g) => checkRepublicBottlenecks(g.state),
+    (g) => checkCivAndSplineInvariants(g.state),
   ];
 }
 
@@ -64,6 +65,16 @@ export function issueFamily(issue) {
   if (id.startsWith('invariant-tile-station:')) return 'invariant-tile-station';
   if (id.startsWith('invariant-tile-depot:')) return 'invariant-tile-depot';
   if (id.startsWith('invariant-station-tile:')) return 'invariant-station-tile';
+  if (id.startsWith('civ-unit-invalid:')) return 'civ-unit-invalid';
+  if (id.startsWith('civ-unit-dup-id:')) return 'civ-unit-dup-id';
+  if (id.startsWith('civ-building-invalid:')) return 'civ-building-invalid';
+  if (id.startsWith('civ-building-dup-id:')) return 'civ-building-dup-id';
+  if (id.startsWith('civ-craft-invalid:')) return 'civ-craft-invalid';
+  if (id.startsWith('civ-missile-invalid:')) return 'civ-missile-invalid';
+  if (id.startsWith('civ-faction-stockpile-nan:')) return 'civ-faction-stockpile-nan';
+  if (id.startsWith('spline-node-invalid:')) return 'spline-node-invalid';
+  if (id.startsWith('spline-segment-orphan:')) return 'spline-segment-orphan';
+  if (id.startsWith('spline-vehicle-invalid:')) return 'spline-vehicle-invalid';
   // Republic root-cause families
   if (id.startsWith('republic-blackout:')) return 'republic-blackout';
   if (id.startsWith('republic-water-dry:')) return 'republic-water-dry';

@@ -127,6 +127,21 @@ export function updateMonthly1(game) {
     }
   }
 
+  // Unified Civ-RTS economy bridge: auto-convert surplus player stockpile gold (1 gold = 10 money)
+  // to cover negative company cash balances before monthly bankruptcy checks.
+  if (!c.bankrupt && s.settings?.civRtsMode && !infiniteMoney(s) && c.money < 0 && Array.isArray(s.civFactions)) {
+    const playerFaction = s.civFactions.find((f) => f && (f.isPlayer || f.id === 1));
+    const availGold = Math.floor(Number(playerFaction?.stockpile?.gold) || 0);
+    if (playerFaction && availGold > 0) {
+      const neededGold = Math.ceil(-c.money / 10);
+      const usedGold = Math.min(availGold, neededGold);
+      if (usedGold > 0) {
+        playerFaction.stockpile.gold = (Number(playerFaction.stockpile.gold) || 0) - usedGold;
+        c.money += usedGold * 10;
+      }
+    }
+  }
+
   // bankruptcy: 3 / 6 months warnings, 9 months declared
   if (!c.bankrupt) {
     // default: any negative balance is trouble. bankruptcyNegativeLoanRule (OpenTTD economy.cpp:557): only when money - loan < -maxLoan
@@ -164,9 +179,34 @@ export function updateMonthly1(game) {
   c.pendingLedger = ended;
 }
 
+function isCivRtsPlayerAlive(state) {
+  if (!state || !state.settings?.civRtsMode) return false;
+  const pf = Array.isArray(state.civFactions)
+    ? state.civFactions.find((f) => f && (f.isPlayer || f.id === 1))
+    : null;
+  const fid = pf ? pf.id : 1;
+  if (Array.isArray(state.civBuildings)) {
+    for (let i = 0; i < state.civBuildings.length; i++) {
+      const b = state.civBuildings[i];
+      if (b && b.factionId === fid && (Number(b.hp) || 0) > 0) return true;
+    }
+  }
+  if (Array.isArray(state.civUnits)) {
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const u = state.civUnits[i];
+      if (u && u.factionId === fid && u.action !== 'dead' && (Number(u.hp) || 0) > 0) return true;
+    }
+  }
+  return false;
+}
+
 /** Bankruptcy: flag the company and stop every vehicle (stopAllCompanyVehicles). */
 export function declareBankrupt(game, c) {
   const isHost = c === game.state.company || c.id == null;
+  // Unified Civ-RTS mode: never bankrupt the player while their civilization is still alive.
+  if (isHost && isCivRtsPlayerAlive(game.state)) {
+    return;
+  }
   // bankruptcySinglePlayerContinue (OpenTTD economy.cpp:600-612): the local company keeps playing; warn only, no game over
   if (isHost && getSetting(game.state, 'bankruptcySinglePlayerContinue')) {
     notify(game.ctx, `${c.name} is bankrupt, but the game goes on (single-player rule).`, 'bad', undefined, undefined, 'company');

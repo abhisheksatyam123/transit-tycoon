@@ -34,6 +34,7 @@ export function setupInput(app, canvas, shortcuts) {
   const held = new Set();
   let panning = false, rightPan = false, panX = 0, panY = 0, panMoved = 0;
   let leftDown = false;
+  let rtsDrag = false;
   // Set at press when a tool owned the drag; if the tool is cancelled mid-drag (Esc, right-click, setGame),
   // the matching release must not fall through to the no-tool click (inspect/open window).
   let downWithTool = false;
@@ -49,6 +50,11 @@ export function setupInput(app, canvas, shortcuts) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const inMap = (t) => app.game.inBounds(t.x, t.y);
+  const pickSplineWorld = (p) => {
+    const t = app.renderer.pickTile(p.x, p.y);
+    if (!t || !inMap(t)) return null;
+    return { x: t.x + 0.5, y: t.y + 0.5 };
+  };
 
   const hover = (p, ctrl = false) => {
     const t = app.renderer.pickTile(p.x, p.y);
@@ -113,6 +119,20 @@ export function setupInput(app, canvas, shortcuts) {
       return;
     }
     if (e.button !== 0) return;
+    if (app.splineBuildTool?.isArmed?.()) {
+      const w = pickSplineWorld(p);
+      if (w) {
+        app.splineBuildTool.onClick(w.x, w.y, { shiftKey: !!e.shiftKey });
+        app.civRtsHud?.update?.();
+      }
+      return;
+    }
+    if (!app.tool && app.rtsController?.isActive?.()) {
+      if (app.rtsController.handlePointerDown(p, e)) {
+        rtsDrag = true;
+        return;
+      }
+    }
     const t = hover(p, !!(e.ctrlKey || e.metaKey));
     if (!t) return;
     leftDown = true;
@@ -145,6 +165,15 @@ export function setupInput(app, canvas, shortcuts) {
       if (panMoved > 4) app.follow(null);
       return;
     }
+    if (app.splineBuildTool?.isArmed?.()) {
+      const w = pickSplineWorld(p);
+      if (w) app.splineBuildTool.onPointerMove(w.x, w.y, { shiftKey: !!e.shiftKey });
+      return;
+    }
+    if (rtsDrag) {
+      app.rtsController?.handlePointerMove?.(p, e);
+      return;
+    }
     hover(p, !!(e.ctrlKey || e.metaKey));
     if (leftDown && app.tool && app.tool.drag) app.tool.drag(p); // vertical-drag tools (terraform brush)
   });
@@ -171,15 +200,31 @@ export function setupInput(app, canvas, shortcuts) {
     try {
       const p = local(e);
       if (panning) {
+        const wasRightClickSpline = rightPan && panMoved < 4 && !!app.splineBuildTool?.isArmed?.();
         const wasRightClickCancel = rightPan && panMoved < 4 && !!app.tool;
+        const wasRightClickRts = rightPan && panMoved < 4 && !app.tool && !!app.rtsController?.isActive?.();
         const wasClick = panMoved < 4 && e.pointerType === 'touch' && !app.tool;
         panning = false;
         rightPan = false;
+        if (wasRightClickSpline) {
+          app.splineBuildTool.onRightClick();
+          app.civRtsHud?.update?.();
+          app.ui?.refreshToolbar?.();
+          return;
+        }
         if (wasRightClickCancel) {
           app.setTool(null);
           return;
         }
+        if (wasRightClickRts && app.rtsController.handleRightClick(p, e)) {
+          return;
+        }
         if (wasClick) click(p);
+        return;
+      }
+      if (rtsDrag) {
+        rtsDrag = false;
+        app.rtsController?.handlePointerUp?.(p, e);
         return;
       }
       if (!leftDown) return;
@@ -207,7 +252,9 @@ export function setupInput(app, canvas, shortcuts) {
     panning = false;
     rightPan = false;
     leftDown = false;
+    rtsDrag = false;
     downWithTool = false;
+    app.rtsController?.cancel?.();
     if (e.pointerType === 'touch' && touches.size === 0 && app.renderer?.overlay) {
       app.renderer.overlay.hover = null;
     }
@@ -241,6 +288,10 @@ export function setupInput(app, canvas, shortcuts) {
   window.addEventListener('keydown', (e) => {
     const target = /** @type {HTMLElement} */ (e.target);
     if (isEditableTarget(target)) return;
+    if (e.key !== 'Escape' && !app.tool && app.rtsController?.isActive?.() && app.rtsController.handleKeyDown?.(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.ctrlKey && e.altKey && !e.metaKey && e.key.toLowerCase() === 'c') { // hidden cheats window (OpenTTD cheat_gui)
       e.preventDefault(); app.open('cheats'); return;
     }
@@ -281,8 +332,14 @@ export function setupInput(app, canvas, shortcuts) {
         else if (age6Banner.parentNode) age6Banner.parentNode.removeChild(age6Banner);
       } else if (dismissTopToast(app.toasts)) {
         // Dismissed active toast before closing windows
+      } else if (app.splineBuildTool?.isArmed?.()) {
+        app.splineBuildTool.disarm();
+        app.civRtsHud?.update?.();
+        app.ui?.refreshToolbar?.();
       } else if (app.tool) {
         app.setTool(null);
+      } else if (app.rtsController?.isActive?.() && app.rtsController.cancel()) {
+        // Cancelled pending Civ+RTS build placement
       } else if (!app.wm.closeTop()) {
         app.selectStation(null);
       }
@@ -333,7 +390,8 @@ export function setupInput(app, canvas, shortcuts) {
     if (app.fastForward) app.setFastForward?.(false);
     // a window switch mid-drag must not leave a panning/left-down state (or a stale tool preview) behind
     panning = false; rightPan = false; panMoved = 0;
-    leftDown = false; downWithTool = false;
+    leftDown = false; rtsDrag = false; downWithTool = false;
+    app.rtsController?.cancel?.();
     touches.clear(); pinchDist = 0;
     app.tool?.cancel?.();
   });

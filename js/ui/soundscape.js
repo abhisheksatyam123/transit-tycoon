@@ -10,7 +10,7 @@
  *  - Caps master gain at MASTER_GAIN (0.35) so ambient beds blend cleanly with SFX
  */
 
-import { isMuted as isSfxMuted, MASTER_GAIN, getAudioContext } from '../audio/sfx.js';
+import { isMuted as isSfxMuted, MASTER_GAIN, getAudioContext, getMasterLimiter, unlockAudio } from '../audio/sfx.js';
 import { LocalAmbienceMixer, sampleViewportAmbience } from '../audio/localAmbience.js';
 
 /** Supported milestone chime identifiers. */
@@ -193,6 +193,8 @@ export class CitySoundscape {
     };
 
     // Audio graph nodes (created lazily on unlock)
+    if (this._localLimiter && typeof this._localLimiter.disconnect === 'function') { try { this._localLimiter.disconnect(); } catch {} }
+    this._localLimiter = null;
     this._masterGain = null;
     this._weatherSrc = null;
     this._weatherFilter = null;
@@ -287,7 +289,11 @@ export class CitySoundscape {
     let ctx = this._providedCtx && this._providedCtx.state !== 'closed' ? this._providedCtx : null;
     let owns = false;
     if (!ctx) {
-      const shared = getAudioContext();
+      let shared = getAudioContext();
+      if (!shared || shared.state === 'closed') {
+        unlockAudio();
+        shared = getAudioContext();
+      }
       if (shared && shared.state !== 'closed') {
         ctx = shared;
       }
@@ -327,10 +333,28 @@ export class CitySoundscape {
   _buildGraph(ctx) {
     const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
 
-    // Master bus
+    // Master bus routed through shared master limiter (or local compressor on private context)
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0;
-    masterGain.connect(ctx.destination);
+    const sharedCtx = getAudioContext();
+    const sharedLimiter = sharedCtx && ctx === sharedCtx ? getMasterLimiter() : null;
+    if (sharedLimiter) {
+      masterGain.connect(sharedLimiter);
+      this._localLimiter = null;
+    } else if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      if (comp.threshold) comp.threshold.value = -10;
+      if (comp.knee) comp.knee.value = 12;
+      if (comp.ratio) comp.ratio.value = 12;
+      if (comp.attack) comp.attack.value = 0.003;
+      if (comp.release) comp.release.value = 0.12;
+      masterGain.connect(comp);
+      comp.connect(ctx.destination);
+      this._localLimiter = comp;
+    } else {
+      masterGain.connect(ctx.destination);
+      this._localLimiter = null;
+    }
     this._masterGain = masterGain;
 
     // Weather bed: 2-second pink-weighted noise loop -> BiquadFilter -> Gain -> Master

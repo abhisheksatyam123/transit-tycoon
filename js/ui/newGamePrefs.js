@@ -5,7 +5,7 @@
  * 'tt.newGameMapgen': the New Game dialog's map-generator select choices (see below).
  */
 import { SETTING_META } from './settingsGroups.js';
-import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS } from '../simulation/settings.js';
+import { DEFAULT_SETTINGS, CITY_MODE_SETTINGS, REPUBLIC_MODE_SETTINGS, REALISTIC_REPUBLIC_SETTINGS, CIV_RTS_MODE_SETTINGS } from '../simulation/settings.js';
 import { MAPGEN_DEFAULTS } from '../simulation/game.js';
 import { HEIGHTMAP_ROTATIONS } from '../simulation/heightmap.js';
 
@@ -181,7 +181,7 @@ export function carryOverNewGameSettings(opts, remembered) {
 /** Browser key of the remembered play style ('city' | 'classic' | 'republic' | 'realistic_republic' | 'nation'). */
 export const PLAY_STYLE_KEY = 'tt.playStyle';
 /** Play styles: 'city' turns on the city systems (CITY_MODE_SETTINGS), 'classic' = plain transport game, 'republic' = state economy (REPUBLIC_MODE_SETTINGS), 'realistic_republic' = W&R hardcore state economy (REALISTIC_REPUBLIC_SETTINGS), 'nation' = Nation Builder frontier mode. */
-export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic', 'realistic_republic', 'nation']);
+export const PLAY_STYLES = Object.freeze(['city', 'classic', 'republic', 'realistic_republic', 'nation', 'unified']);
 /** Play style used when none is remembered. */
 export const DEFAULT_PLAY_STYLE = 'city';
 
@@ -215,5 +215,6 @@ export function playStyleSettings(style) {
   if (style === 'nation') return {};
   if (style === 'realistic_republic') return { ...REALISTIC_REPUBLIC_SETTINGS };
   if (style === 'republic') return { ...REPUBLIC_MODE_SETTINGS };
+  if (style === 'unified') return { ...CIV_RTS_MODE_SETTINGS };
   return { ...CITY_MODE_SETTINGS };
 }

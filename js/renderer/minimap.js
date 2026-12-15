@@ -8,6 +8,54 @@ import { HALF_W } from './iso.js';
 import { metroData } from './layers/metro.js';
 import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
 import { isReduceMotion } from './vehicleFx.js';
+import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { isUnitStealthedTo } from '../simulation/civNaval.js';
+
+const PLAYER_FACTION_ID = 1;
+const CIV_FACTION_DEFAULT_COLORS = Object.freeze({
+  1: '#3b82f6',
+  2: '#ef4444',
+  3: '#10b981',
+  4: '#f59e0b',
+  5: '#a855f7',
+  6: '#06b6d4',
+  player: '#3b82f6',
+  blue: '#3b82f6',
+  red: '#ef4444',
+  green: '#10b981',
+  amber: '#f59e0b',
+});
+
+function resolveCivFactionColor(factionId, factionMap) {
+  const f = factionMap.get(factionId);
+  if (f && typeof f.color === 'string' && f.color) return f.color;
+  if (factionId != null && CIV_FACTION_DEFAULT_COLORS[factionId]) return CIV_FACTION_DEFAULT_COLORS[factionId];
+  if (typeof factionId === 'string') {
+    const k = factionId.toLowerCase();
+    if (CIV_FACTION_DEFAULT_COLORS[k]) return CIV_FACTION_DEFAULT_COLORS[k];
+  }
+  return '#e2e8f0';
+}
+
+function drawMinimapWonderStar(ctx, cx, cy, r) {
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const ang = (i * Math.PI) / 4 - Math.PI / 2;
+    const px = cx + Math.cos(ang) * rad;
+    const py = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#fbbf24';
+  ctx.fill();
+  ctx.strokeStyle = '#fffbeb';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.restore();
+}
 
 /** Compute the isometric diamond transform parameters `{ s, ox, oy }` for a minimap canvas. */
 export function minimapTransform(mapW, mapH, canvasW, canvasH) {
@@ -183,9 +231,17 @@ export class Minimap {
     const pings = R.overlay && Array.isArray(R.overlay.mapPings) ? R.overlay.mapPings : null;
     const hasPings = !!(pings && pings.length > 0);
     const reduceMotion = isReduceMotion();
+    const splineSegs = Array.isArray(st.splineNet?.segments) ? st.splineNet.segments : null;
+    const splineVehs = Array.isArray(st.splineNet?.vehicles) ? st.splineNet.vehicles : null;
+    const civBlds = Array.isArray(st.civBuildings) ? st.civBuildings : null;
+    const civUnits = Array.isArray(st.civUnits) ? st.civUnits : null;
+    const unifiedCrafts = Array.isArray(st.civRts?.unifiedCrafts) ? st.civRts.unifiedCrafts : null;
     const key = [st.tick, cam.x, cam.y, cam.zoom, cam.viewW, cam.viewH, canvas.width, canvas.height,
       R.showMetro ? 1 : 0, R.showLinks ? 1 : 0, R.linkCargos, this.lens, this.base.width,
-      pings ? pings.length : 0, reduceMotion ? 1 : 0, Math.round(emissive * 10)].join('|');
+      pings ? pings.length : 0, reduceMotion ? 1 : 0, Math.round(emissive * 10),
+      splineSegs ? splineSegs.length : 0, splineVehs ? splineVehs.length : 0,
+      civBlds ? civBlds.length : 0, civUnits ? civUnits.length : 0,
+      unifiedCrafts ? unifiedCrafts.length : 0].join('|');
     // the key misses edits made while paused (tick unchanged): repaint at least every 250 ms
     // bypass repaint skip while mapPings are active so ping pulses animate smoothly (unless reduceMotion is on)
     if ((!hasPings || reduceMotion) && key === this._key && st === this._state && now - this._paintT < 250) return;
@@ -268,8 +324,170 @@ export class Minimap {
       if (v.state === 'depot') continue;
       ctx.fillRect(v.tx - 0.5, v.ty - 0.5, 1.2, 1.2);
     }
+    // Layer 2 spline network segments (roads, rails, bridges)
+    if (splineSegs && splineSegs.length > 0 && typeof ctx.beginPath === 'function') {
+      const nodeMap = new Map();
+      const rawNodes = st.splineNet?.nodes;
+      if (Array.isArray(rawNodes)) {
+        for (let i = 0; i < rawNodes.length; i++) {
+          const nd = rawNodes[i];
+          if (nd && nd.id != null) nodeMap.set(nd.id, nd);
+        }
+      } else if (rawNodes && typeof rawNodes === 'object') {
+        for (const k of Object.keys(rawNodes)) {
+          const nd = rawNodes[k];
+          if (nd) nodeMap.set(nd.id ?? k, nd);
+        }
+      }
+      ctx.lineCap = 'round';
+      for (let i = 0; i < splineSegs.length; i++) {
+        const seg = splineSegs[i];
+        if (!seg) continue;
+        const pts = Array.isArray(seg.points) ? seg.points : (Array.isArray(seg.samples) ? seg.samples : null);
+        ctx.beginPath();
+        if (pts && pts.length >= 2) {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+        } else if (seg.p0 && seg.p1) {
+          ctx.moveTo(seg.p0.x, seg.p0.y);
+          ctx.lineTo(seg.p1.x, seg.p1.y);
+        } else if (Number.isFinite(seg.x0) && Number.isFinite(seg.y0) && Number.isFinite(seg.x1) && Number.isFinite(seg.y1)) {
+          ctx.moveTo(seg.x0, seg.y0);
+          ctx.lineTo(seg.x1, seg.y1);
+        } else {
+          const a = nodeMap.get(seg.fromNodeId ?? seg.a);
+          const b = nodeMap.get(seg.toNodeId ?? seg.b);
+          if (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x)) continue;
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
+        const isBridge = Boolean(seg.isBridge || seg.elevated);
+        const isRail = seg.kind === 'rail' || seg.type === 'rail';
+        ctx.strokeStyle = isBridge
+          ? 'rgba(34, 211, 238, 0.92)'
+          : isRail
+            ? 'rgba(251, 191, 36, 0.86)'
+            : 'rgba(214, 195, 165, 0.72)';
+        ctx.lineWidth = isBridge ? 1.55 : isRail ? 1.25 : 0.95;
+        ctx.stroke();
+      }
+    }
+
+    // Layer 2 spline vehicles (trains, buses, trucks, cars)
+    if (splineVehs && splineVehs.length > 0) {
+      for (let i = 0; i < splineVehs.length; i++) {
+        const sv = splineVehs[i];
+        if (!sv) continue;
+        const vx = Number.isFinite(sv.x) ? sv.x : Number(sv.tx);
+        const vy = Number.isFinite(sv.y) ? sv.y : Number(sv.ty);
+        if (!Number.isFinite(vx) || !Number.isFinite(vy)) continue;
+        const isRail = sv.kind === 'rail' || sv.vehicleType === 'train';
+        ctx.fillStyle = 'rgba(14, 13, 11, 0.85)';
+        ctx.fillRect(vx - 0.95, vy - 0.95, 1.9, 1.9);
+        ctx.fillStyle = isRail ? '#f5c451' : '#4ade80';
+        ctx.fillRect(vx - 0.6, vy - 0.6, 1.2, 1.2);
+      }
+    }
+
+    // Civ-RTS faction lookup (shared by buildings, units & unifiedCrafts)
+    let civFactionMap = null;
+    if ((civBlds && civBlds.length > 0) || (civUnits && civUnits.length > 0) || (unifiedCrafts && unifiedCrafts.length > 0)) {
+      civFactionMap = new Map();
+      const flist = Array.isArray(st.civFactions) ? st.civFactions : [];
+      for (let i = 0; i < flist.length; i++) {
+        if (flist[i]) civFactionMap.set(flist[i].id, flist[i]);
+      }
+    }
+
+    // Dynamic viewer faction ID (player faction)
+    const viewerFactionId = (Array.isArray(st.civFactions) ? st.civFactions.find((f) => f && f.isPlayer)?.id : null) ?? PLAYER_FACTION_ID;
+
+    // Civ-RTS buildings (centered on footprint in tile space; Wonders deferred to crisp screen space)
+    const wonderSpots = [];
+    if (civBlds && civBlds.length > 0 && civFactionMap) {
+      for (let i = 0; i < civBlds.length; i++) {
+        const b = civBlds[i];
+        if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
+        const bx0 = Number(b.x);
+        const by0 = Number(b.y);
+        if (!Number.isFinite(bx0) || !Number.isFinite(by0)) continue;
+        const bx = bx0 + (Number(b.w) || 2) * 0.5;
+        const by = by0 + (Number(b.h) || 2) * 0.5;
+        const def = CIV_BUILDING_BY_ID[b.typeId];
+        const isWonder = Boolean(def?.isWonder || def?.category === 'wonder' || String(b.typeId || '').startsWith('wonder_'));
+        if (isWonder) {
+          wonderSpots.push({ x: bx, y: by });
+          continue;
+        }
+        const sz = b.typeId === 'civic_center' ? 2.4 : 1.65;
+        ctx.fillStyle = 'rgba(14, 13, 11, 0.82)';
+        ctx.fillRect(bx - sz * 0.5 - 0.35, by - sz * 0.5 - 0.35, sz + 0.7, sz + 0.7);
+        ctx.fillStyle = resolveCivFactionColor(b.factionId, civFactionMap);
+        ctx.fillRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
+      }
+    }
+
+    // Civ-RTS units (respecting isUnitStealthedTo for enemy submerged submarines)
+    if (civUnits && civUnits.length > 0 && civFactionMap) {
+      for (let i = 0; i < civUnits.length; i++) {
+        const u = civUnits[i];
+        if (!u || u.action === 'dead' || (u.hp !== undefined && u.hp <= 0)) continue;
+        if (u.factionId !== viewerFactionId && u.factionId !== 'player' && isUnitStealthedTo(u, viewerFactionId, st)) continue;
+        const ux = Number(u.x);
+        const uy = Number(u.y);
+        if (!Number.isFinite(ux) || !Number.isFinite(uy)) continue;
+        ctx.fillStyle = 'rgba(14, 13, 11, 0.75)';
+        ctx.fillRect(ux - 0.85, uy - 0.85, 1.7, 1.7);
+        ctx.fillStyle = resolveCivFactionColor(u.factionId, civFactionMap);
+        ctx.fillRect(ux - 0.55, uy - 0.55, 1.1, 1.1);
+      }
+    }
+
     // viewport rectangle: world-screen -> minimap is a uniform scale k = s / HALF_W
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    // Crisp screen-space World Wonder stars
+    if (wonderSpots.length > 0 && typeof ctx.beginPath === 'function') {
+      for (let i = 0; i < wonderSpots.length; i++) {
+        const w = wonderSpots[i];
+        const px = ox + (w.x - w.y) * s;
+        const py = oy + (w.x + w.y) * (s / 2);
+        drawMinimapWonderStar(ctx, px, py, 4.2);
+      }
+    }
+
+    // Crisp screen-space Unified Air & Naval Crafts (planes as diamonds, ships as hulls)
+    if (unifiedCrafts && unifiedCrafts.length > 0 && civFactionMap) {
+      for (let i = 0; i < unifiedCrafts.length; i++) {
+        const c = unifiedCrafts[i];
+        if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+        const px = ox + (c.x - c.y) * s;
+        const py = oy + (c.x + c.y) * (s / 2);
+        const isAir = c.domain === 'air' || c.craftType === 'cargo_plane' || c.craftType === 'fighter_jet';
+        ctx.fillStyle = resolveCivFactionColor(c.factionId, civFactionMap);
+        if (isAir && typeof ctx.beginPath === 'function') {
+          ctx.beginPath();
+          ctx.moveTo(px, py - 2.8);
+          ctx.lineTo(px + 2.8, py);
+          ctx.lineTo(px, py + 2.8);
+          ctx.lineTo(px - 2.8, py);
+          if (typeof ctx.closePath === 'function') ctx.closePath();
+          if (typeof ctx.fill === 'function') ctx.fill();
+          if (typeof ctx.stroke === 'function') {
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 0.75;
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillRect(px - 2.3, py - 1.3, 4.6, 2.6);
+          if (typeof ctx.strokeRect === 'function') {
+            ctx.strokeStyle = '#bae6fd';
+            ctx.lineWidth = 0.65;
+            ctx.strokeRect(px - 2.3, py - 1.3, 4.6, 2.6);
+          }
+        }
+      }
+    }
     if (this.lensOverlayDraw) this.lensOverlayDraw(ctx, st, this.lens, canvas.width, canvas.height, st.tick);
     // pulsing multiplayer map_ping beacons
     if (hasPings) {

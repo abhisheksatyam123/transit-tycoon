@@ -103,7 +103,9 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
   if (!st) return;
 
   const stType = String(st.stationType || st.kind || st.type || 'rail').toLowerCase();
-  const hidePeople = opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites;
+  const isCivRts = Boolean(opts?.state?.settings?.civRtsMode || opts?.civRtsMode);
+  const hidePeople =
+    isCivRts || (opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites);
   const reduce = isReduceMotion();
   const t = reduce ? 0 : (Number(animFrame) || 0);
   const h = hash2d(x, y, 101);
@@ -130,6 +132,11 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
   }
 
   // Waiting passengers on rail/bus/tram/metro platform
+  if (isCivRts) {
+    // Civ-RTS mode renders real simulated citizens and commuter badges in civWorldLayer.js.
+    ctx.restore();
+    return;
+  }
   if (hidePeople) {
     // Aggregate resource mode: never render individual people sprites; show a compact waiting count badge if waiting > 0.
     const waiting = Number(st.waiting?.PASS ?? st.waitingPassengers ?? 0) | 0;
@@ -203,7 +210,9 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
  * @param {any} [map=null]
  */
 export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, map = null, opts = null) {
-  const hidePeople = opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites;
+  const isCivRts = Boolean(opts?.state?.settings?.civRtsMode || opts?.civRtsMode);
+  const hidePeople =
+    isCivRts || (opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites);
   if (hidePeople) return;
   if (!ctx || !tile || !tile.road || (Number.isFinite(zoom) && zoom < 0.65)) return;
   if (!hasAdjacentUrban(tile, x, y, map)) return;
