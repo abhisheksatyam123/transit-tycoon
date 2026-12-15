@@ -24,6 +24,14 @@ import {
 } from '../models/civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
+import {
+  drawSelectedUnitGroundEllipse,
+  drawUnitHpBar,
+  drawBuildingFeedback,
+  estimateBuildingRoofHeight,
+  getFloatingResourceInfo,
+  drawFloatingResourcePill,
+} from '../civMarkers.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
@@ -1020,7 +1028,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       sy: sp.y,
       entity: du.unit,
       factionId: u.factionId,
-      isSelected: false,
+      isSelected: Boolean(u.selected),
     });
   }
 
@@ -1144,6 +1152,12 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     } else if (item.kind === 'naval_craft') {
       drawUnifiedCraft(ctx, item.entity, item.sx, item.sy, item.groundSx, item.groundSy, zoom, factionColor, tick);
     } else {
+      if (
+        zoom >= CIV_UNIT_LOD_THRESHOLD &&
+        (item.isSelected || Boolean(item.entity?.selected))
+      ) {
+        drawSelectedUnitGroundEllipse(ctx, item.sx, item.sy, zoom, timeSec);
+      }
       if (item.entity.typeId === 'destroyer' || item.entity.typeId === 'aircraft_carrier') {
         const sonarR = (item.entity.typeId === 'aircraft_carrier' ? 54 : 42) * zoom;
         drawSonarSweep(ctx, item.sx, item.sy + 2 * zoom, sonarR, timeSec);
@@ -1161,6 +1175,59 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     mainCtx.setTransform(1, 0, 0, 1, 0, 0);
     mainCtx.drawImage(occLayer.canvas, 0, 0);
     mainCtx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Pass 3.5 — In-World Feedback Markers (above units & buildings)
+  // -------------------------------------------------------------------------
+  const markersEnabled = zoom >= CIV_UNIT_LOD_THRESHOLD;
+  for (let i = 0; i < drawList.length; i++) {
+    const item = drawList[i];
+    if (item.kind === 'building') {
+      if (!markersEnabled) continue;
+      const b = item.entity;
+      if (!b) continue;
+      const hpFinite = Number.isFinite(b.hp) && Number.isFinite(b.maxHp) && b.maxHp > 0;
+      const damaged = hpFinite && b.hp < b.maxHp;
+      const showHp = hpFinite && (damaged || item.isSelected);
+      const showConstruction = b.completed === false;
+      if (!showHp && !showConstruction) continue;
+
+      const roofHeight = estimateBuildingRoofHeight(
+        b.typeId || b.id,
+        item.eraIndex,
+        item.constructionPct ?? 1,
+      );
+      const hpRatio = hpFinite ? clamp(b.hp / b.maxHp, 0, 1) : 1;
+      let constructionPct = clamp(item.constructionPct ?? 0, 0, 1);
+      if (
+        Number.isFinite(b.buildProgress) &&
+        Number.isFinite(b.buildWork) &&
+        b.buildWork > 0
+      ) {
+        constructionPct = clamp(b.buildProgress / b.buildWork, 0, 1);
+      }
+
+      drawBuildingFeedback(ctx, item.sx, item.sy, zoom, {
+        roofHeight,
+        showHp,
+        hpRatio,
+        showConstruction,
+        constructionPct,
+      });
+    } else if (item.kind === 'unit') {
+      const u = item.entity;
+      if (!u || u.action === 'dead') continue;
+      if (!Number.isFinite(u.hp) || !Number.isFinite(u.maxHp) || !(u.maxHp > 0)) continue;
+      const damaged = u.hp < u.maxHp;
+      if (!markersEnabled) {
+        // Below unit LOD, only keep HP bars for damaged units.
+        if (damaged) drawUnitHpBar(ctx, item.sx, item.sy, zoom, u);
+        continue;
+      }
+      const selected = Boolean(item.isSelected || u.selected);
+      if (damaged || selected) drawUnitHpBar(ctx, item.sx, item.sy, zoom, u);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1301,6 +1368,14 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       const fadeIn = clamp(elapsed / 0.12, 0, 1);
       const fadeOut = clamp(life / 0.5, 0, 1);
       const fade = Math.min(fadeIn, fadeOut);
+      const info = getFloatingResourceInfo(evt);
+      if (info && zoom >= CIV_UNIT_LOD_THRESHOLD) {
+        ctx.save();
+        ctx.globalAlpha = fade * fade * (3 - 2 * fade);
+        drawFloatingResourcePill(ctx, sp.x, riseY, info.label, info.resource, zoom);
+        ctx.restore();
+        continue;
+      }
       ctx.globalAlpha = fade * fade * (3 - 2 * fade);
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
