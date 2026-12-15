@@ -4,8 +4,10 @@
  * A full-width strip at the top of `#viewport` (below the main `#toolbar`,
  * which sits in its own grid row above the viewport): SINGULARITY logo,
  * era name + historical date, the player civilization's resource stockpile
- * with per-minute trend, population / military counts and campaign
- * research points. Rendered only while `state.history10k.enabled` is true.
+ * (name label over amount, change over the last game month), population /
+ * military counts, campaign research points and shortcut buttons to the
+ * tech tree / industry / news windows. Rendered only while
+ * `state.history10k.enabled` is true.
  *
  * The frame material follows the era (HISTORY_10K_ERAS index):
  *   0-1 wood & rope, 2-3 riveted iron & brass, 4-5 sci-fi glass & cyan.
@@ -18,9 +20,6 @@ import { HISTORY_10K_ERAS, formatHistoryYear, historyEraForYear } from '../../co
 import { el, setText } from '../dom.js';
 
 const REFRESH_MS = 250;
-const SAMPLE_WINDOW_MS = 60000;
-const SAMPLE_INTERVAL_MS = 1000;
-const MIN_RATE_WINDOW_MS = 5000;
 
 /** Inline 16x16 stroke-icon paths (24-ish viewBox scaled down), currentColor. */
 const ICON_PATHS = Object.freeze({
@@ -98,13 +97,6 @@ function themeForEraIndex(eraIndex) {
   return 'glass';
 }
 
-/** Monotonic clock for rate sampling (UI only; never used by the simulation). */
-function nowMs() {
-  return typeof performance !== 'undefined' && typeof performance.now === 'function'
-    ? performance.now()
-    : Date.now();
-}
-
 /**
  * Create the campaign top bar inside `container` (the viewport element).
  * @param {any} app App controller (`app.game.state` is read on every update)
@@ -142,10 +134,16 @@ export function createCampaignTopBar(app, container = null) {
   /** @type {Record<string,{pill:HTMLElement,amount:HTMLElement,rate:HTMLElement}>} */
   const resEls = {};
   for (const def of RESOURCE_DEFS) {
+    // Name label above the amount, as in the reference:
+    //   Wood:
+    //   1,420 (+18/m)
+    const label = el('span.ctb-res-label', { text: `${def.label}:` });
+    const topRow = el('span.ctb-res-top', null, iconSpan(def.id, def.color), label);
     const amount = el('span.ctb-res-amount', { text: '0' });
     const rate = el('span.ctb-res-rate', { text: '' });
     rate.hidden = true;
-    const pill = el('span.ctb-res', { title: def.label, 'data-res': def.id }, iconSpan(def.id, def.color), amount, rate);
+    const valueRow = el('span.ctb-res-value', null, amount, rate);
+    const pill = el('span.ctb-res', { title: def.label, 'data-res': def.id }, topRow, valueRow);
     resourcesEl.appendChild(pill);
     resEls[def.id] = { pill, amount, rate };
   }
@@ -158,17 +156,57 @@ export function createCampaignTopBar(app, container = null) {
   const researchPill = el('span.ctb-meta.ctb-research', { title: 'Campaign research points' }, iconSpan('research'), researchText);
   const metaEl = el('div.ctb-meta-group', null, popPill, milPill, researchPill);
 
+  // Secondary shortcuts on the right. All three window ids are registered
+  // in js/ui/windows/index.js (LOADERS: history10k, fundIndustry, news).
+  const techTreeBtn = el('button.ctb-action', {
+    type: 'button',
+    text: 'Tech Tree',
+    title: 'Open the campaign tech tree',
+    onclick: () => { try { app.open('history10k'); } catch { /* HUD must never break the loop */ } },
+  });
+  const industriesBtn = el('button.ctb-action', {
+    type: 'button',
+    text: 'Industries',
+    title: 'Fund a new industry',
+    onclick: () => { try { app.open('fundIndustry'); } catch { /* HUD must never break the loop */ } },
+  });
+  const eventsBtn = el('button.ctb-action', {
+    type: 'button',
+    text: 'Events',
+    title: 'Open the news / events window',
+    onclick: () => { try { app.open('news'); } catch { /* HUD must never break the loop */ } },
+  });
+  const actionsEl = el('div.ctb-actions', { role: 'group', 'aria-label': 'Campaign shortcuts' }, techTreeBtn, industriesBtn, eventsBtn);
+  if (typeof app?.open !== 'function') actionsEl.hidden = true;
+
   const sep1 = el('div.ctb-sep', { 'aria-hidden': 'true' });
   const sep2 = el('div.ctb-sep', { 'aria-hidden': 'true' });
-  root.append(brand, sep1, resourcesEl, sep2, metaEl);
+  root.append(brand, sep1, resourcesEl, sep2, metaEl, actionsEl);
   host.appendChild(root);
 
-  // ---- Rate sampling state (last ~60 s of stockpile snapshots, ~1/s) ----
-  /** @type {Array<{t:number, v:Record<string,number>}>} */
-  let samples = [];
-  let lastSampleAt = 0;
+  // ---- Monthly-change sampling state ----
+  // The stockpile is sampled when the game month changes
+  // (state.date.month, rolled into an absolute month index). The delta
+  // between successive month samples is shown as "(+18/m)": the change
+  // over the last game month, not per real minute (game time runs fast,
+  // so real-minute rates were huge and meaningless).
+  /** @type {Record<string,number>|null} stockpile at the last month sample */
+  let monthBaseline = null;
+  /** @type {number|null} absolute month index of that sample */
+  let baselineMonth = null;
+  /** @type {any} faction id that sample belongs to (reset if it changes) */
+  let baselineFactionId;
+  /** @type {Record<string,number>} last completed month's delta per resource */
+  let monthDeltas = {};
   /** @type {any} state object the current samples belong to (reset on new game) */
   let lastState = null;
+
+  function resetMonthSampling() {
+    monthBaseline = null;
+    baselineMonth = null;
+    baselineFactionId = undefined;
+    monthDeltas = {};
+  }
   let lastEraTitle = '';
   /** @type {ReturnType<typeof setInterval>|null} */
   let timer = null;
@@ -181,16 +219,14 @@ export function createCampaignTopBar(app, container = null) {
       if (!h10?.enabled) {
         root.hidden = true;
         lastState = null;
-        samples = [];
-        lastSampleAt = 0;
+        resetMonthSampling();
         lastEraTitle = '';
         return;
       }
       root.hidden = false;
       if (state !== lastState) {
         lastState = state;
-        samples = [];
-        lastSampleAt = 0;
+        resetMonthSampling();
       }
 
       const factions = Array.isArray(state.civFactions) ? state.civFactions : [];
@@ -213,40 +249,75 @@ export function createCampaignTopBar(app, container = null) {
         ? h10.historicalYear
         : (Number.isFinite(era?.startYear) ? era.startYear : -8000);
       const yearText = formatHistoryYear(yearVal);
-      setText(dateEl, yearText);
+      // "8000 BCE · Day 142": historical year over the transport calendar's
+      // day of year (state.date.month is 0..11, day 1..31 -> month*30+day).
+      const gameDate = state.date && typeof state.date === 'object' ? state.date : null;
+      const gameMonthRaw = Number(gameDate?.month);
+      const hasGameMonth = gameDate !== null && Number.isFinite(gameMonthRaw);
+      const gameMonth = hasGameMonth ? Math.min(11, Math.max(0, Math.trunc(gameMonthRaw))) : 0;
+      const gameDayRaw = Number(gameDate?.day);
+      const dayOfYear = hasGameMonth && Number.isFinite(gameDayRaw)
+        ? gameMonth * 30 + Math.trunc(gameDayRaw)
+        : null;
+      setText(dateEl, dayOfYear !== null ? `${yearText} · Day ${dayOfYear}` : yearText);
+      const gameYearRaw = Number(gameDate?.year);
+      const monthIndex = hasGameMonth
+        ? (Number.isFinite(gameYearRaw) ? Math.trunc(gameYearRaw) * 12 + gameMonth : gameMonth)
+        : null;
       const eraTitle = `${era?.name || ''} — ${yearText}${era?.desc ? `: ${era.desc}` : ''}${pf?.name ? ` · ${pf.name}` : ''}`;
       if (eraTitle !== lastEraTitle) { eraBlock.title = eraTitle; lastEraTitle = eraTitle; }
 
-      // Resource amounts (+rates from the sample window)
-      const now = nowMs();
-      while (samples.length > 1 && samples[0].t < now - SAMPLE_WINDOW_MS) samples.shift();
+      // Resource amounts (+ change over the last game month)
       /** @type {Record<string,number>} */
       const values = {};
       for (const def of RESOURCE_DEFS) {
         const raw = Number(stockpile[def.id]);
         values[def.id] = Number.isFinite(raw) ? raw : 0;
       }
-      if (samples.length === 0 || now - lastSampleAt >= SAMPLE_INTERVAL_MS) {
-        samples.push({ t: now, v: { ...values } });
-        lastSampleAt = now;
+      const factionId = pf ? (pf.id ?? null) : null;
+      if (baselineFactionId !== factionId) {
+        monthDeltas = {};
+        monthBaseline = null;
+        baselineMonth = null;
+        baselineFactionId = factionId;
       }
-      const baseline = samples[0] || null;
-      const elapsed = baseline ? now - baseline.t : 0;
+      if (monthIndex === null) {
+        // No transport calendar to measure months against: hide deltas.
+        monthBaseline = null;
+        baselineMonth = null;
+        monthDeltas = {};
+      } else if (baselineMonth === null || monthBaseline === null) {
+        // First sighting this month: take the baseline sample, no delta yet.
+        monthBaseline = { ...values };
+        baselineMonth = monthIndex;
+      } else if (monthIndex !== baselineMonth) {
+        // Game month changed (state.date.month rolled over). Normally this
+        // is one month on; the division only matters if boundaries were
+        // skipped (fast-forward / suspended tab), keeping "/m" per month.
+        const elapsedMonths = Math.max(1, monthIndex - baselineMonth);
+        /** @type {Record<string,number>} */
+        const deltas = {};
+        for (const def of RESOURCE_DEFS) {
+          deltas[def.id] = Math.round((values[def.id] - (monthBaseline[def.id] || 0)) / elapsedMonths);
+        }
+        monthDeltas = deltas;
+        monthBaseline = { ...values };
+        baselineMonth = monthIndex;
+      }
       for (const def of RESOURCE_DEFS) {
         const rec = resEls[def.id];
         const raw = values[def.id];
         rec.pill.hidden = !!def.optional && !(raw > 0);
         setText(rec.amount, formatAmount(raw));
-        let rateText = '';
-        if (baseline && elapsed >= MIN_RATE_WINDOW_MS) {
-          const perMin = Math.round((raw - (baseline.v[def.id] || 0)) * 60000 / elapsed);
-          if (perMin !== 0) rateText = `${perMin > 0 ? '+' : '-'}${formatAmount(Math.abs(perMin))}/m`;
-        }
+        const delta = Math.round(Number(monthDeltas[def.id]) || 0);
+        const rateText = delta !== 0
+          ? `(${delta > 0 ? '+' : '-'}${formatAmount(Math.abs(delta))}/m)`
+          : '';
         rec.rate.hidden = !rateText;
-        if (rateText) setText(rec.rate, rateText);
-        rec.rate.classList.toggle('is-pos', rateText.startsWith('+'));
-        rec.rate.classList.toggle('is-neg', rateText.startsWith('-'));
-        const tip = `${def.label}: ${Math.trunc(raw).toLocaleString('en-US')}${rateText ? ` (${rateText})` : ''}`;
+        setText(rec.rate, rateText);
+        rec.rate.classList.toggle('is-pos', delta > 0);
+        rec.rate.classList.toggle('is-neg', delta < 0);
+        const tip = `${def.label}: ${Math.trunc(raw).toLocaleString('en-US')}${rateText ? ` ${rateText}` : ''}`;
         if (rec.pill.title !== tip) rec.pill.title = tip;
       }
 
@@ -283,7 +354,7 @@ export function createCampaignTopBar(app, container = null) {
     destroyed = true;
     if (timer !== null) clearInterval(timer);
     timer = null;
-    samples = [];
+    resetMonthSampling();
     if (root.parentNode) root.parentNode.removeChild(root);
   }
 

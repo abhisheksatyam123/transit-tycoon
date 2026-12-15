@@ -1,8 +1,10 @@
 /* Campaign top bar (js/ui/windows/campaignTopBar.js).
  * Full-width strip at the top of #viewport, below the main #toolbar
  * (a separate grid row above the viewport, so this never covers it).
- * Height 52px (<= 56px). The bar itself is the only element taking
- * pointer events, so map clicks outside it still reach the canvas.
+ * Height 52px (<= 56px): resource name label sits above its amount, and
+ * the Tech Tree / Industries / Events shortcuts sit at the right end.
+ * The bar itself is the only element taking pointer events, so map
+ * clicks outside it still reach the canvas.
  * Frame material follows the era index (set via data-era-theme):
  *   wood  (eras 0-1): warm planks + rope edge, parchment text
  *   iron  (eras 2-3): dark riveted steel, brass accents
@@ -208,6 +210,43 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Author display rules would otherwise override the hidden attribute. */
+.ctb-res[hidden],
+.ctb-res-rate[hidden],
+.ctb-actions[hidden] {
+  display: none !important;
+}
+
+/* Resource pill: small name label above the amount (two short lines,
+ * sized to keep the whole bar at 52px). */
+.ctb-res {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 8px 4px;
+  line-height: 1.15;
+}
+
+.ctb-res-top,
+.ctb-res-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ctb-res-value {
+  align-items: baseline;
+  gap: 5px;
+}
+
+.ctb-res-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.78;
+}
+
 .ctb-theme-iron .ctb-res,
 .ctb-theme-iron .ctb-meta {
   background: rgba(8, 10, 12, 0.5);
@@ -267,6 +306,44 @@
   border-color: rgba(247, 232, 200, 0.4);
 }
 
+/* ---- Right-edge shortcuts: Tech Tree / Industries / Events ---- */
+
+.ctb-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.ctb-action {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: inherit;
+  background: rgba(16, 10, 4, 0.32);
+  border: 1px solid rgba(255, 244, 214, 0.28);
+  border-radius: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.ctb-theme-iron .ctb-action {
+  background: rgba(8, 10, 12, 0.5);
+  border-color: rgba(216, 169, 60, 0.38);
+}
+.ctb-theme-glass .ctb-action {
+  background: rgba(8, 47, 73, 0.42);
+  border-color: rgba(103, 232, 249, 0.38);
+}
+.ctb-action:hover {
+  background: rgba(255, 244, 214, 0.16);
+}
+.ctb-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
 /* ---- Sibling HUDs: keep them below this bar when it is shown ---- */
 
 /* The Civ-RTS top bar also sits at the viewport top; stack it underneath. */
@@ -306,12 +383,21 @@ body.civ-rts-active #viewport:has(.campaign-topbar:not([hidden])) #cost-readout 
   .ctb-era-block {
     max-width: 190px;
   }
-  .ctb-res,
+  .ctb-res {
+    padding: 3px 6px;
+  }
   .ctb-meta {
     padding: 3px 6px;
   }
   .ctb-res-amount {
     font-size: 11.5px;
+  }
+  .ctb-res-label {
+    font-size: 9px;
+  }
+  .ctb-action {
+    font-size: 10.5px;
+    padding: 4px 6px;
   }
 }
 
@@ -334,6 +420,13 @@ body.civ-rts-active #viewport:has(.campaign-topbar:not([hidden])) #cost-readout 
   .ctb-sep {
     display: none;
   }
+  .ctb-actions {
+    gap: 3px;
+  }
+  .ctb-action {
+    font-size: 10px;
+    padding: 3px 5px;
+  }
 }
 
 /* ---- High contrast ---- */
@@ -347,7 +440,8 @@ html.hc .campaign-topbar {
   -webkit-backdrop-filter: none;
 }
 html.hc .ctb-res,
-html.hc .ctb-meta {
+html.hc .ctb-meta,
+html.hc .ctb-action {
   background: #000000;
   border-color: #ffffff;
 }
