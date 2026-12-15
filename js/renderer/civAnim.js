@@ -199,10 +199,11 @@ export const ANIMATION_CATALOG = Object.freeze({
  * @param {number} phase
  * @returns {object}
  */
-function createBasePose(action, typeId, dir, phase) {
+function createBasePose(action, typeId, dir, phase, screenFacing) {
   const dirAngle = dir * (Math.PI / 4);
   // Directions 3 (SW), 4 (W), 5 (NW) face screen-left; others face screen-right.
-  const facing = dir >= 3 && dir <= 5 ? -1 : 1;
+  // screenFacing (civMotion.js) is the on-screen direction; the tile-space dir alone mirrors units walking along +y
+  const facing = screenFacing === -1 || screenFacing === 1 ? screenFacing : (dir >= 3 && dir <= 5 ? -1 : 1);
   return {
     action,
     typeId,
@@ -322,7 +323,7 @@ export function computeUnitPose(unit, tick = 0) {
   const cycle = stateSpec.cycleTicks;
   const phase = (((t % cycle) + cycle) % cycle) / cycle;
 
-  const pose = createBasePose(action, typeId, dir, phase);
+  const pose = createBasePose(action, typeId, dir, phase, u.screenFacing);
 
   // Ambient hover & thruster kinematics for aerial / sci-fi units (active in all living states)
   const isHoverUnit = typeId === 'autonomous_drone' || typeId === 'singularity_mech';

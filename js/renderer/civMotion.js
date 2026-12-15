@@ -1,0 +1,135 @@
+/**
+ * Render-only motion smoothing for Civ-RTS units. Never writes simulation state (multiplayer stays deterministic).
+ *
+ * The simulation moves units in 40 Hz steps (js/ui/loop.js BASE_TPS) while the screen draws at 60+ Hz, so drawing
+ * `u.x/u.y` directly stutters (a step on some frames, none on others). It also faced units by their tile-space
+ * heading, so a unit walking toward screen-left (+y) faced right, and its walk cycle ran on the global tick even
+ * when barely moving (sliding feet). This module keeps a display state per unit:
+ *  - position: linear interpolation from where the unit was drawn to its new simulated position over one tick
+ *    interval (measured from real time between tick changes), snapping on teleports;
+ *  - facing: screen-space (iso screen x ~ x - y) from a smoothed heading, with hysteresis so it does not flicker;
+ *  - stride: walk-cycle phase driven by distance walked;
+ *  - work jitter: tiny separation nudges while chopping/foraging are low-pass filtered.
+ */
+
+const WALK_ACTIONS = new Set(['walk', 'haul', 'move', 'attack_move', 'flee', 'patrol', 'charge']);
+/** Sim step per tick of a walking villager (civUnits.js speed 0.14 * mults ~ 0.055); one 20-tick walk cycle per 1.1 tiles. */
+const STRIDE_TILES_PER_TICK = 0.055;
+const SNAP_TILES = 3;
+
+let boundState = null;
+/**
+ * Per-unit display state: drawn position (px,py), latest sim position (tx,ty), measured sim speed in tiles/ms (v),
+ * smoothed screen heading (hx), screen facing (face), distance walked (dist).
+ * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, hx:number, face:number, dist:number, seen:number, step:number}>}
+ */
+const disp = new Map();
+let lastTick = -1;
+let lastTickTime = 0;
+let lastFrameTime = 0;
+let intervalMs = 25;
+let frameSerial = 0;
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/** Screen-space facing (+1 right / -1 left) for a tile-space direction index 0..7 (civUnits.js atan2 / 45deg). */
+function facingFromDir(dir) {
+  if (!Number.isFinite(dir)) return 1;
+  const a = dir * (Math.PI / 4);
+  const sx = Math.cos(a) - Math.sin(a);
+  return sx < -0.01 ? -1 : 1;
+}
+
+/**
+ * Call once per rendered frame before drawing units. On a new sim tick it records each unit's new position and
+ * speed; every frame it advances the drawn position toward it at that speed (constant on-screen pace whatever
+ * the frame/tick timing), catching up if it falls more than ~2 ticks behind.
+ * @param {object} state
+ * @param {number} [now] performance.now() ms
+ */
+export function civMotionFrame(state, now = performance.now()) {
+  if (!state) return;
+  if (state !== boundState) { boundState = state; disp.clear(); lastTick = -1; lastFrameTime = now; }
+  const dt = clamp(now - lastFrameTime, 0, 250);
+  lastFrameTime = now;
+  const units = Array.isArray(state.civUnits) ? state.civUnits : [];
+  const tick = Number.isFinite(state.tick) ? state.tick : 0;
+  const newTick = tick !== lastTick;
+  let ticksAdvanced = 1;
+  if (newTick) {
+    if (lastTick >= 0) {
+      ticksAdvanced = Math.max(1, tick - lastTick);
+      const per = (now - lastTickTime) / ticksAdvanced;
+      if (per > 0 && per < 500) intervalMs = clamp(intervalMs * 0.85 + per * 0.15, 4, 250);
+    }
+    lastTick = tick;
+    lastTickTime = now;
+    frameSerial++;
+  }
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
+    let d = disp.get(u.id);
+    if (!d) {
+      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, hx: 0, face: facingFromDir(u.dir), dist: 0, seen: frameSerial, step: 0 };
+      disp.set(u.id, d);
+      continue;
+    }
+    const walking = WALK_ACTIONS.has(u.action);
+    if (newTick) {
+      d.seen = frameSerial;
+      let ux = u.x, uy = u.y;
+      if (Math.hypot(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
+        d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0;
+        continue;
+      }
+      const jump = Math.hypot(ux - d.tx, uy - d.ty);
+      if (!walking && jump < 0.05) { // separation nudges while idle: drift slowly instead of shuffling
+        ux = d.tx + (ux - d.tx) * 0.15;
+        uy = d.ty + (uy - d.ty) * 0.15;
+      }
+      const moved = Math.hypot(ux - d.tx, uy - d.ty);
+      d.step = moved / ticksAdvanced;
+      d.v = moved / (ticksAdvanced * intervalMs);
+      d.tx = ux; d.ty = uy;
+    }
+    // advance the drawn position toward the latest sim position
+    const lx = d.tx - d.px, ly = d.ty - d.py;
+    const lag = Math.hypot(lx, ly);
+    if (lag < 1e-6) { d.px = d.tx; d.py = d.ty; continue; }
+    let adv = d.v * dt;
+    if (d.step > 0 && lag > d.step * 2.5) adv = Math.max(adv, lag - d.step * 1.5); // fell behind: catch up
+    if (!(adv > 0)) adv = lag * clamp(dt / 120, 0, 1); // speed unknown (first step): ease in
+    const k = adv >= lag ? 1 : adv / lag;
+    const sx = lx * k, sy = ly * k;
+    d.px += sx; d.py += sy;
+    if (walking) d.dist += Math.hypot(sx, sy);
+    // facing from the drawn motion; screen x grows with (x - y) in the isometric projection
+    d.hx = d.hx * 0.8 + (sx - sy) * 0.2;
+    if (walking && Math.abs(d.hx) > 0.002) d.face = d.hx < 0 ? -1 : 1;
+  }
+  if (newTick) {
+    for (let i = 0; i < units.length; i++) { // stationary units face what they work on
+      const u = units[i];
+      const d = u && disp.get(u.id);
+      if (d && !WALK_ACTIONS.has(u.action) && d.step < 0.01) d.face = facingFromDir(u.dir);
+    }
+    if ((frameSerial & 63) === 0) for (const [id, d] of disp) if (frameSerial - d.seen > 120) disp.delete(id);
+  }
+}
+
+/**
+ * Smoothed draw state for a unit: `{ x, y, unit }` where `unit` is a read-through view of the sim unit with the
+ * screen facing (`screenFacing`) and distance-driven walk phase (`animTick`) applied.
+ * @param {object} u
+ * @param {number} [now]
+ */
+export function civDisplayUnit(u, now = performance.now()) {
+  const d = u ? disp.get(u.id) : null;
+  if (!d) return { x: u.x, y: u.y, unit: u };
+  const p = { x: d.px, y: d.py };
+  const view = Object.create(u);
+  view.screenFacing = d.face;
+  if (WALK_ACTIONS.has(u.action)) view.animTick = d.dist / STRIDE_TILES_PER_TICK;
+  return { x: p.x, y: p.y, unit: view };
+}

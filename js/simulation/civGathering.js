@@ -281,6 +281,17 @@ export function tickCivGathering(state) {
     ) {
       continue;
     }
+    // Walking home to sleep (tickCivUnits night routine): leave it alone. Treating the home as a finished
+    // construction target cleared it and stepped the villager back to its resource, so every night villagers
+    // jittered in place, alternating one step home and one step back.
+    if (
+      !u.playerOrdered &&
+      u.homeBuildingId != null &&
+      u.targetBuildingId === u.homeBuildingId &&
+      isNightHour(hour + (u.wakeOffset || 0))
+    ) {
+      continue;
+    }
 
     const uDef = CIV_UNIT_BY_ID[u.typeId];
     const mult = getMults(u.factionId);

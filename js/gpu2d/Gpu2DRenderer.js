@@ -46,6 +46,8 @@ import { QuadBatch, FLOATS_PER_QUAD } from './quadBatch.js';
 import { getChunkVersion } from '../simulation/map.js';
 import { SpriteAtlas } from './spriteAtlas.js';
 import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.js';
+/** GPU strategic markers for Civ units; off because the overlay already draws every unit (see render()). */
+const CIV_GPU_LOD_MARKERS = false;
 import { ChunkTextureCache } from './chunkTextureCache.js';
 import { createWebGpu2DBackend } from './webgpuBackend.js';
 
@@ -646,7 +648,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
     }
     const vehMs = performance.now() - tVeh0;
-    if (state?.settings?.civRtsMode) {
+    // Civ units are drawn by the overlay layer (civWorldLayer.js: full figures, or its own strategic icons when zoomed
+    // out). The GPU LOD diamonds drew a second, faction-coloured diamond under every figure, so they stay off.
+    if (CIV_GPU_LOD_MARKERS && state?.settings?.civRtsMode) {
       prepareCivGpuBatch(this, state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights });
     }
 
@@ -690,7 +694,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       }
     }
 
-    if (state?.settings?.civRtsMode) {
+    if (CIV_GPU_LOD_MARKERS && state?.settings?.civRtsMode) {
       submitPreparedCivGpuBatch(this);
     }
     this._gpuBackend.endFrame();

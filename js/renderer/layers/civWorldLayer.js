@@ -23,6 +23,7 @@ import {
   drawTradeCaravanRoute,
 } from '../models/civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
+import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
@@ -787,6 +788,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
 
   const dayHour = getDayHour(state);
   const tick = Number.isFinite(state.tick) ? state.tick : 0;
+  const frameNow = performance.now();
+  civMotionFrame(state, frameNow);
   const zoom = camera.zoom || 1;
   const { w: viewW, h: viewH } = resolveViewport(camera, viewport);
   const heights = viewport?.heights || overlayState?.heights || null;
@@ -982,8 +985,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     if (u.factionId !== PLAYER_FACTION_ID && isUnitStealthedTo(u, PLAYER_FACTION_ID, state)) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
     if (isTileOutsideBounds(tileBounds, u.x, u.y)) continue;
-
-    const sp = projectTile(state, camera, heights, u.x, u.y);
+    const du = civDisplayUnit(u, frameNow);
+    const sp = projectTile(state, camera, heights, du.x, du.y);
     if (
       sp.x < -uMargin ||
       sp.x > viewW + uMargin ||
@@ -996,10 +999,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     visibleUnitCount++;
     drawList.push({
       kind: 'unit',
-      depth: u.x + u.y,
+      depth: du.x + du.y,
       sx: sp.x,
       sy: sp.y,
-      entity: u,
+      entity: du.unit,
       factionId: u.factionId,
       isSelected: false,
     });

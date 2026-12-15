@@ -14,11 +14,17 @@ const DEFAULT_SEP_RADIUS = 0.85;
 const SEPARATION_CELL_SIZE = Math.max(2.5, DEFAULT_SEP_RADIUS * 2);
 const SEPARATION_NUDGE_SCALE = 0.04;
 
+// Units working at a spot are not pushed: separation nudged gatherers out of GATHER_RANGE (civGathering.js), they
+// stepped back in, got nudged again, and twitched back and forth for as long as they worked.
 const SKIP_SEPARATION_ACTIONS = new Set([
   'dead',
   'riding',
   'sleep',
   'wait_transit',
+  'chop',
+  'forage',
+  'mine',
+  'build',
 ]);
 
 /**

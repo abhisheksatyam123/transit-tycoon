@@ -4070,6 +4070,27 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     splineRoadBtn.hidden = !showTransitInGrid;
     splineRailBtn.hidden = !showTransitInGrid;
 
+    // Singularity campaign: transport is the tile network (carts, roads, rail from the main toolbar), so the free-form
+    // spline sandbox ('spawn a train / plane / ship') and its counters are hidden; military actions show up once the
+    // building that trains them belongs to your era, and era-locked buildings are not listed.
+    const inCampaign = !!currentGame?.state?.history10k?.enabled;
+    if (inCampaign) {
+      buildTitle.textContent = 'Civilization';
+      for (const el of [trainCountEl, roadVehCountEl, planeCountEl, shipCountEl]) el.hidden = true;
+      for (let i = 0; i < actionBtns.length; i++) if (actionBtns[i].dataset.unifiedGroup === 'transit') actionBtns[i].hidden = true;
+      splineRoadBtn.hidden = true;
+      splineRailBtn.hidden = true;
+      const transitTab = unifiedTabBtns.get('transit');
+      if (transitTab) transitTab.hidden = true;
+      const eraOkFor = (id) => {
+        const def = HUD_BUILDING_BY_ID[id] || BUILDING_BY_ID[id];
+        return !def || eraIdx >= (ERA_BY_ID[def.eraId]?.index ?? 0);
+      };
+      if (!eraOkFor('chariot_stable')) uTrainChariotBtn.hidden = true;
+      if (!eraOkFor('barracks')) uTrainInfantryBtn.hidden = true;
+      if (!eraOkFor('archery_range')) uTrainArchersBtn.hidden = true;
+      if (!eraOkFor('gatehouse')) uBuildGatehouseBtn.hidden = true;
+    }
     cancelBuildBtn.hidden = !pendingBuild && !armedSplineKind;
     for (let i = 0; i < HUD_BUILDINGS.length; i++) {
       const b = HUD_BUILDINGS[i];
@@ -4084,7 +4105,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       if (activeUnifiedTab === 'transit') tabOk = false;
       else if (activeUnifiedTab === 'wonders') tabOk = isWonder;
       else if (activeUnifiedTab === 'civ') tabOk = !isWonder;
-      if (EXTRA_BUILDING_IDS.has(b.id)) {
+      if (inCampaign) {
+        btn.hidden = !tabOk || !eraOk;
+      } else if (EXTRA_BUILDING_IDS.has(b.id)) {
         btn.hidden = !tabOk || !(eraOk && techOk);
       } else {
         btn.hidden = !tabOk;
