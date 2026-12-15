@@ -13,7 +13,7 @@ import { companyById } from '../../simulation/owner.js';
 import { getCurrentTechAge } from '../../simulation/techTree.js';
 import { initMpVictory, getMpStandings } from '../../simulation/mpVictory.js';
 import { serializeState } from '../../simulation/save.js';
-import { playStyleSettings } from '../newGamePrefs.js';
+import { SINGULARITY_SCENARIO_ID } from '../newGamePrefs.js';
 import { companyValue } from '../statusbar.js';
 import { money } from '../format.js';
 import { buildInviteUrl, getRoomCodeFromUrl } from '../../net/protocol.js';
@@ -21,15 +21,13 @@ import { buildInviteUrl, getRoomCodeFromUrl } from '../../net/protocol.js';
 const STORAGE_NAME_KEY = 'tt.mp.playerName';
 const STORAGE_COLOUR_KEY = 'tt.mp.playerColour';
 
+// One game: multiplayer always plays the Singularity campaign (8000 BCE jungle -> AI Singularity).
 const GAME_MODES = [
-  { id: 'classic', label: 'Classic' },
-  { id: 'city', label: 'City Builder' },
-  { id: 'republic', label: 'Republic Mode' },
-  { id: 'realistic_republic', label: 'Realistic Republic' },
-  { id: 'nation', label: 'Nation Builder' },
+  { id: 'singularity', label: 'Singularity (8000 BCE → AI)' },
 ];
 
-const MAP_SIZES = [64, 96, 128];
+const MAP_SIZES = [96, 112, 128];
+const CAMPAIGN_MAP_SIZE = 112;
 const VALID_VICTORY_MODES = new Set(['sandbox', 'age5', 'age6', 'net_worth']);
 const DEFAULT_VICTORY_TARGET = 5_000_000;
 
@@ -94,12 +92,12 @@ async function copyInvite(text) {
 function defaultHostConfig() {
   return {
     playMode: 'coop',
-    gameMode: 'city',
+    gameMode: 'singularity',
     victoryMode: 'sandbox',
     victoryTarget: DEFAULT_VICTORY_TARGET,
     techDrivenAges: true,
     hostOnlySpeed: false,
-    mapSize: 96,
+    mapSize: CAMPAIGN_MAP_SIZE,
     seed: Math.floor(Math.random() * 1e6) || 1,
     startYear: 1950,
   };
@@ -125,7 +123,7 @@ function findCompanyJumpTarget(state, compId) {
 
 function gameModeLabel(id) {
   const m = GAME_MODES.find((x) => x.id === id);
-  return m ? m.label : 'City Builder';
+  return m ? m.label : GAME_MODES[0].label;
 }
 
 /**
@@ -304,32 +302,17 @@ export function openMpLobby(app, arg) {
         render();
 
         try {
-          const mode = cfg.gameMode || 'city';
-          const styleSettings = playStyleSettings(mode);
-          const settings = {
-            ...styleSettings,
-            techTreeGating: !!cfg.techDrivenAges,
-            techDrivenAges: !!cfg.techDrivenAges,
-          };
-          const mapSize = MAP_SIZES.includes(Number(cfg.mapSize)) ? Number(cfg.mapSize) : 96;
+          // Every room plays the Singularity campaign; its scenario supplies the settings, start date and wilderness map.
+          const mapSize = MAP_SIZES.includes(Number(cfg.mapSize)) ? Number(cfg.mapSize) : CAMPAIGN_MAP_SIZE;
           const seed = Number.isFinite(Number(cfg.seed)) && Number(cfg.seed) > 0
             ? Math.floor(Number(cfg.seed))
             : (Math.floor(Math.random() * 1e6) || 1);
-          const startYear = Number.isFinite(Number(cfg.startYear))
-            ? Math.max(1850, Math.min(2050, Math.floor(Number(cfg.startYear))))
-            : 1950;
-
           const gameOpts = {
+            scenario: SINGULARITY_SCENARIO_ID,
             seed,
             width: mapSize,
             height: mapSize,
-            startYear,
-            settings,
           };
-          if (mode === 'nation') {
-            gameOpts.nationMode = true;
-            gameOpts.frontier = true;
-          }
 
           const game = app.GameClass.create(gameOpts);
           const players = Array.isArray(st.players) ? st.players : [];
@@ -550,18 +533,12 @@ export function openMpLobby(app, arg) {
             el('option', { value: 'competitive', text: 'Competitive (Separate Companies)', selected: isCompetitive }),
           ));
 
-          const modeSel = /** @type {HTMLSelectElement} */ (el('select.input', {
-            'aria-label': 'Game mode',
-            onchange: (e) => emitCfg({ gameMode: e.target.value }),
-          }, ...GAME_MODES.map((m) => el('option', { value: m.id, text: m.label, selected: cfg.gameMode === m.id }))));
 
           const victorySel = isCompetitive ? /** @type {HTMLSelectElement} */ (el('select.input', {
             'aria-label': 'Victory mode',
             onchange: (e) => emitCfg({ victoryMode: e.target.value }),
           },
             el('option', { value: 'sandbox', text: 'Sandbox', selected: cfg.victoryMode === 'sandbox' }),
-            el('option', { value: 'age5', text: 'First to Age V', selected: cfg.victoryMode === 'age5' }),
-            el('option', { value: 'age6', text: 'First to Age VI (AI & Robotics)', selected: cfg.victoryMode === 'age6' }),
             el('option', { value: 'net_worth', text: 'Net Worth Race', selected: cfg.victoryMode === 'net_worth' }),
           )) : null;
 
@@ -573,12 +550,6 @@ export function openMpLobby(app, arg) {
             'aria-label': 'Net worth target',
             onchange: (e) => emitCfg({ victoryTarget: Math.max(100_000, Math.floor(Number(e.target.value) || DEFAULT_VICTORY_TARGET)) }),
           })) : null;
-
-          const techChk = /** @type {HTMLInputElement} */ (el('input', {
-            type: 'checkbox',
-            checked: !!cfg.techDrivenAges,
-            onchange: (e) => emitCfg({ techDrivenAges: !!e.target.checked }),
-          }));
 
           const hostSpeedChk = /** @type {HTMLInputElement} */ (el('input', {
             type: 'checkbox',
@@ -608,24 +579,13 @@ export function openMpLobby(app, arg) {
             },
           });
 
-          const yearInput = /** @type {HTMLInputElement} */ (el('input.input.mono', {
-            type: 'number',
-            min: '1850',
-            max: '2050',
-            value: String(cfg.startYear ?? 1950),
-            'aria-label': 'Start year',
-            onchange: (e) => emitCfg({ startYear: Math.max(1850, Math.min(2050, Math.floor(Number(e.target.value) || 1950))) }),
-          }));
 
           settingsSection.appendChild(el('div.mp-settings-grid', null,
             el('label.field', null, el('span.field-label', { text: 'Team Mode' }), teamSel),
-            el('label.field', null, el('span.field-label', { text: 'Game Mode' }), modeSel),
             victorySel ? el('label.field', null, el('span.field-label', { text: 'Victory Mode' }), victorySel) : null,
             victoryTargetInput ? el('label.field', null, el('span.field-label', { text: 'Target Net Worth ($)' }), victoryTargetInput) : null,
             el('label.field', null, el('span.field-label', { text: 'Map Size' }), sizeSel),
-            el('label.field', null, el('span.field-label', { text: 'Start Year' }), yearInput),
             el('div.field', null, el('span.field-label', { text: 'Seed' }), el('span.inline', null, seedInput, diceBtn)),
-            el('label.mp-check-row', null, techChk, el('span', { text: 'Tech-Driven Ages & Unlocks (driven by Tech Tree)' })),
             el('label.mp-check-row', null, hostSpeedChk, el('span', { text: 'Host-only speed/pause' })),
           ));
         } else {
@@ -633,10 +593,8 @@ export function openMpLobby(app, arg) {
             el('div.mp-sum-item', null, el('span.muted', { text: 'Team Mode' }), el('strong', { text: isCompetitive ? 'Competitive (Separate)' : 'Co-op (Shared)' })),
             el('div.mp-sum-item', null, el('span.muted', { text: 'Game Mode' }), el('strong', { text: gameModeLabel(cfg.gameMode) })),
             isCompetitive ? el('div.mp-sum-item', null, el('span.muted', { text: 'Victory Mode' }), el('strong', { text: victoryModeSummary(cfg.victoryMode, cfg.victoryTarget) })) : null,
-            el('div.mp-sum-item', null, el('span.muted', { text: 'Map Size' }), el('strong.mono', { text: `${cfg.mapSize || 96} × ${cfg.mapSize || 96}` })),
-            el('div.mp-sum-item', null, el('span.muted', { text: 'Start Year' }), el('strong.mono', { text: String(cfg.startYear || 1950) })),
+            el('div.mp-sum-item', null, el('span.muted', { text: 'Map Size' }), el('strong.mono', { text: `${cfg.mapSize || CAMPAIGN_MAP_SIZE} × ${cfg.mapSize || CAMPAIGN_MAP_SIZE}` })),
             el('div.mp-sum-item', null, el('span.muted', { text: 'Seed' }), el('strong.mono', { text: String(cfg.seed || 'Random') })),
-            el('div.mp-sum-item', null, el('span.muted', { text: 'Tech-Driven Ages' }), el('strong', { text: cfg.techDrivenAges ? 'On (Tech Tree)' : 'Off' })),
             el('div.mp-sum-item', null, el('span.muted', { text: 'Host-only speed/pause' }), el('strong', { text: cfg.hostOnlySpeed ? 'On' : 'Off' })),
           ));
         }

@@ -12,7 +12,7 @@ export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
 export const MAX_PLAYERS_PER_ROOM = 8;
 export const VALID_PLAY_MODES = new Set(['coop', 'competitive']);
-export const VALID_GAME_MODES = new Set(['classic', 'city', 'republic', 'realistic_republic', 'nation']);
+export const VALID_GAME_MODES = new Set(['singularity', 'classic', 'city', 'republic', 'realistic_republic', 'nation']);
 export const VALID_VICTORY_MODES = new Set(['sandbox', 'age5', 'age6', 'net_worth']);
 const DEFAULT_IDLE_MS = 2 * 60 * 60 * 1000; // 2 hours
 export const DEFAULT_MAX_ROOMS = 256;
@@ -52,13 +52,13 @@ function sanitizeColour(colour, index = 0) {
 function sanitizeConfig(src = {}, base = null) {
   const cur = base || {
     playMode: 'coop',
-    gameMode: 'classic',
+    gameMode: 'singularity',
     techDrivenAges: true,
     hostOnlySpeed: false,
     victoryMode: 'sandbox',
     victoryTarget: 5_000_000,
     seed: 1,
-    mapSize: 128,
+    mapSize: 112,
     startYear: 1950,
   };
   const next = { ...cur };
