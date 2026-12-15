@@ -5,35 +5,45 @@
       "anchorX": 0.5,
       "anchorY": 0.766,
       "scale": 0.42,
-      "eras": { "0": "assets/painted/stone/civic_center.svg" }
+      "eras": {
+        "0": "assets/painted/stone/civic_center.svg"
+      }
     },
     "mud_hut": {
       "src": "assets/painted/stone/mud_hut.svg",
       "anchorX": 0.5,
       "anchorY": 0.773,
       "scale": 0.26,
-      "eras": { "0": "assets/painted/stone/mud_hut.svg" }
+      "eras": {
+        "0": "assets/painted/stone/mud_hut.svg"
+      }
     },
     "granary": {
       "src": "assets/painted/stone/granary.svg",
       "anchorX": 0.461,
       "anchorY": 0.797,
       "scale": 0.26,
-      "eras": { "0": "assets/painted/stone/granary.svg" }
+      "eras": {
+        "0": "assets/painted/stone/granary.svg"
+      }
     },
     "lumber_camp": {
       "src": "assets/painted/stone/lumber_camp.svg",
       "anchorX": 0.5,
       "anchorY": 0.781,
       "scale": 0.27,
-      "eras": { "0": "assets/painted/stone/lumber_camp.svg" }
+      "eras": {
+        "0": "assets/painted/stone/lumber_camp.svg"
+      }
     },
     "barracks": {
       "src": "assets/painted/stone/barracks.svg",
       "anchorX": 0.5,
       "anchorY": 0.789,
       "scale": 0.28,
-      "eras": { "0": "assets/painted/stone/barracks.svg" }
+      "eras": {
+        "0": "assets/painted/stone/barracks.svg"
+      }
     }
   },
   "units": {
@@ -41,9 +51,22 @@
       "src": "assets/painted/stone/villager.svg",
       "anchorX": 0.5,
       "anchorY": 0.94,
-      "scale": 0.23,
+      "scale": 0.28,
       "frames": 1,
-      "flipForFacing": true
+      "flipForFacing": true,
+      "sheets": {
+        "walk": {
+          "src": "assets/painted/stone/villager_walk.png",
+          "cellW": 96,
+          "cellH": 96,
+          "pivotX": 48,
+          "pivotY": 81,
+          "directions": 8,
+          "frames": 8,
+          "fps": 16,
+          "strideTiles": 1.1
+        }
+      }
     }
   }
 }
