@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS = {
   cityTaxRate: 6,
   /** Zoned land develops only while its R/C/I demand is positive (cityDemand.js). Off = zones always develop. */
   rciDemand: false,
-  /** Republic mode (Workers & Resources style state economy): hides zoning, town founding, subsidies, and town authority UI; paired with REPUBLIC_MODE_SETTINGS. Off = unchanged. */
+  /** Republic mode (Workers & Resources style state economy): hides zoning, town founding, subsidies, and town authority UI. Off = unchanged. */
   republicMode: false,
   /** Manual town evolution until Information Age: blocks autonomous town growth, zoning development, and town building funding until Information Age (Age V / Nation Era 5). Off = unchanged. */
   manualTownEvolutionUntilInfoAge: false,
@@ -457,83 +457,12 @@ export const DEFAULT_SETTINGS = {
 };
 
 /**
- * "City sim" play style: the city systems a new game turns on when the player picks it (New Game window, first boot).
- * DEFAULT_SETTINGS stays unchanged, so Game.create() without settings, old saves and world hashes are unaffected.
+ * The campaign's settings preset (scenario human_history_10k): people managed as aggregate
+ * resource pools (no individual sprites), focused 15-resource chain, finite mining reserves,
+ * industry staffing + storage back-pressure, strictly ground transport (trucks, buses, trains),
+ * product sales -> wealth -> research -> Achieve Singularity.
  */
-export const CITY_MODE_SETTINGS = Object.freeze({
-  cityEvents: true,
-  contracts: true,
-  happinessGrowth: true,
-  serviceUpkeep: true,
-  cityTaxes: true,
-  rciDemand: true,
-});
-
-/**
- * "Republic" play style (Workers & Resources style): the player is the state and builds everything;
- * staged construction on, no AI rivals, no subsidies, no autonomous town growth/houses/zoning, and no town authority actions or city taxes.
- */
-export const REPUBLIC_MODE_SETTINGS = Object.freeze({
-  ...CITY_MODE_SETTINGS,
-  republicMode: true,
-  techTreeGating: true,
-  techDrivenAges: true,
-  workforce: true,
-  physicalResources: true,
-  materialConstruction: true,
-  distributionOffices: true,
-  citizenNeeds: true,
-  powerGrid: true,
-  populationDynamics: true,
-  waterNetwork: true,
-  publicServices: true,
-  fuelSupply: true,
-  customs: true,
-  stateBudget: true,
-  stagedConstruction: true,
-  subsidies: false,
-  exclusiveRights: false,
-  fundBuildings: false,
-  aiCompanies: 0,
-  manualTownEvolutionUntilInfoAge: true,
-  buildingEras: true,
-  townGrowthRate: 'normal',
-  placeHouses: true,
-  cityTaxes: false,
-  rciDemand: false,
-  roadvehDriveThrough: true,
-  asyncWorkerHorizon: 10,
-  serviceIntervalDays: 180,
-  serviceOnDepotVisit: true,
-  factoryConduits: true,
-});
-
-/**
- * "Realistic Republic" play style: full Workers & Resources realistic mode where infrastructure
- * and buildings require staged physical construction with no instant build or rush shortcuts.
- */
-export const REALISTIC_REPUBLIC_SETTINGS = Object.freeze({
-  ...REPUBLIC_MODE_SETTINGS,
-  realisticConstruction: true,
-  noInstantConstruction: true,
-  multiMaterialConstruction: true,
-  physicalDispatch: true,
-  trainAcceleration: 'realistic',
-  gradients: true,
-  gradualLoading: true,
-  platformLength: true,
-  stationLengthLoadingPenalty: true,
-  pathCosts: true,
-  physicalUtilityCorridors: true,
-  railConstructionOffice: true,
-});
-
-/**
- * "Workforce Economy" play style: people managed as aggregate resource pools (no individual sprites),
- * focused 15-resource chain, finite mining reserves, industry staffing + storage back-pressure,
- * and strictly ground transport (trucks, buses, trains).
- */
-export const WORKFORCE_MODE_SETTINGS = Object.freeze({
+export const SINGULARITY_MODE_SETTINGS = Object.freeze({
   economyMode: 'workforce',
   workforce: true,
   populationDynamics: true,
@@ -547,15 +476,6 @@ export const WORKFORCE_MODE_SETTINGS = Object.freeze({
   gradients: true,
   subsidies: false,
   aiCompanies: 0,
-});
-
-/**
- * "Singularity Protocol" play style (Factorio-style industrial progression):
- * People managed as aggregate resources (no individual sprites), focused 15-resource chain,
- * trucks/buses/trains only, finite mines, product sales -> wealth -> research -> Achieve Singularity.
- */
-export const SINGULARITY_MODE_SETTINGS = Object.freeze({
-  ...WORKFORCE_MODE_SETTINGS,
   singularityMode: true,
 });
 
