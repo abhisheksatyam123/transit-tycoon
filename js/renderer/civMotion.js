@@ -20,13 +20,17 @@ const SNAP_TILES = 3;
 const EASE_MS = 120;
 /** Time constant for easing out the remaining distance when the unit has stopped (~120 ms to settle). */
 const STOP_TAU_MS = 40;
+/** Accumulated opposite-direction screen-x motion (tiles) needed before the drawn facing switches sides. */
+const FACE_HYST_TILES = 0.05;
+/** Sim ticks of stillness before an idle unit re-faces from its tile-space dir (ignores brief pauses). */
+const IDLE_FACE_TICKS = 12;
 
 let boundState = null;
 /**
  * Per-unit display state: drawn position (px,py), latest sim position (tx,ty), measured sim speed in tiles/ms (v),
- * eased drawn speed (sp) and last cruise speed (cruise), previous action (pa), smoothed screen heading (hx),
- * screen facing (face), distance walked (dist).
- * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, sp:number, cruise:number, hx:number, face:number, dist:number, seen:number, step:number, pa:any}>}
+ * eased drawn speed (sp) and last cruise speed (cruise), previous action (pa), screen facing (face), facing
+ * hysteresis accumulator (fx), idle ticks (idle), distance walked (dist).
+ * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, sp:number, cruise:number, face:number, fx:number, idle:number, dist:number, seen:number, step:number, pa:any}>}
  */
 const disp = new Map();
 let lastTick = -1;
@@ -76,7 +80,7 @@ export function civMotionFrame(state, now = performance.now()) {
     if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
     let d = disp.get(u.id);
     if (!d) {
-      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0, hx: 0, face: facingFromDir(u.dir), dist: 0, seen: frameSerial, step: 0, pa: u.action };
+      d = { px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0, face: facingFromDir(u.dir), fx: 0, idle: 0, dist: 0, seen: frameSerial, step: 0, pa: u.action };
       disp.set(u.id, d);
       continue;
     }
@@ -87,7 +91,7 @@ export function civMotionFrame(state, now = performance.now()) {
       d.pa = u.action;
       let ux = u.x, uy = u.y;
       if (Math.hypot(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
-        d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0; d.sp = 0; d.cruise = 0;
+        d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0; d.sp = 0; d.cruise = 0; d.fx = 0; d.idle = 0;
         continue;
       }
       const jump = Math.hypot(ux - d.tx, uy - d.ty);
@@ -96,6 +100,11 @@ export function civMotionFrame(state, now = performance.now()) {
         uy = d.ty + (uy - d.ty) * 0.15;
       }
       const moved = Math.hypot(ux - d.tx, uy - d.ty);
+      // A new walking leg starts on an action transition, one tick before movement begins. Carry the facing
+      // across the pause/leg handoff by anticipating the return leg instead of flipping mid-motion later.
+      if (walking && moved <= 1e-9 && (prevAction !== u.action || !WALK_ACTIONS.has(prevAction))) {
+        d.face = -d.face; d.fx = 0;
+      }
       d.step = moved / ticksAdvanced;
       let speed = moved / (ticksAdvanced * intervalMs);
       // Switching between walk/haul can have a single-tick no-move transition: keep cruising instead of braking.
@@ -129,15 +138,22 @@ export function civMotionFrame(state, now = performance.now()) {
     const sx = lx * k, sy = ly * k;
     d.px += sx; d.py += sy;
     if (walking) d.dist += Math.hypot(sx, sy);
-    // facing from the drawn motion; screen x grows with (x - y) in the isometric projection
-    d.hx = d.hx * 0.8 + (sx - sy) * 0.2;
-    if (walking && Math.abs(d.hx) > 0.002) d.face = d.hx < 0 ? -1 : 1;
+    // Facing from sustained drawn screen-x motion (screen x grows with x - y in the isometric projection).
+    // Ignore residual stop/ease-out drift; require hysteresis before switching sides.
+    if (walking && targetV > 0) {
+      d.idle = 0;
+      d.fx = clamp(d.fx + (sx - sy), -FACE_HYST_TILES, FACE_HYST_TILES);
+      if (d.fx <= -FACE_HYST_TILES && d.face !== -1) { d.face = -1; d.fx = 0; }
+      else if (d.fx >= FACE_HYST_TILES && d.face !== 1) { d.face = 1; d.fx = 0; }
+    }
   }
   if (newTick) {
     for (let i = 0; i < units.length; i++) { // stationary units face what they work on
       const u = units[i];
       const d = u && disp.get(u.id);
-      if (d && !WALK_ACTIONS.has(u.action) && d.step < 0.01) d.face = facingFromDir(u.dir);
+      if (d && !WALK_ACTIONS.has(u.action) && d.step < 0.01) {
+        if (++d.idle >= IDLE_FACE_TICKS) { d.face = facingFromDir(u.dir); d.fx = 0; }
+      } else if (d) d.idle = 0;
     }
     if ((frameSerial & 63) === 0) for (const [id, d] of disp) if (frameSerial - d.seen > 120) disp.delete(id);
   }
