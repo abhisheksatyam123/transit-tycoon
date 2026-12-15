@@ -1,0 +1,20 @@
+{
+  "cellW": 96,
+  "cellH": 96,
+  "pivotX": 48,
+  "pivotY": 81,
+  "directions": 8,
+  "frames": 8,
+  "fps": 16,
+  "rowOrder": [
+    "N",
+    "NE",
+    "E",
+    "SE",
+    "S",
+    "SW",
+    "W",
+    "NW"
+  ],
+  "source": "art/sprites/era1_stone_age/units/forager_walk_8dir_8f_source.png"
+}
