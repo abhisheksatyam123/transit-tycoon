@@ -54,7 +54,6 @@ import { placeSign, editSign, deleteSign, moveSign } from './cmdSign.js';
 import { setEngineHidden } from './cmdEngineVisibility.js';
 import { findStation, findVehicle } from './state.js';
 import { notify } from './news.js';
-import { emitFoundingDispatch, tickRepublicDispatches } from './republicDispatches.js';
 import { listModels, stationsNear, tileInfo } from './queries.js';
 import { parseState, serializeState, serializeStateAsync } from './save.js';
 import { saveHeld } from './saveHold.js';
@@ -270,7 +269,6 @@ export class Game {
       notify(game.ctx, `Welcome! ${state.company.name} was founded in ${o.startYear}. Connect industries and towns to earn money.`, 'good', undefined, undefined, 'general');
     }
     applyOptions(game, o);
-    if (getSetting(state, 'republicMode') === true) emitFoundingDispatch(game.ctx);
     if (o.wilderness10k) {
       generateWildernessMap(state, o.seed);
       // Settlers' builders' camp: under realistic construction every road/site needs a Construction Office in range,
@@ -471,9 +469,6 @@ export class Game {
     tickFuel(this.state); // R11 fuelSupply (opt-in, self-gated to once a day): burn + refuel; no-op when off
     if (this.state.hasZones) tickZoning(this.state);
     tickCityEvents(this.state);
-    if (getSetting(this.state, 'republicMode') === true && this.state.date && this.state.date.day !== prevDay) {
-      tickRepublicDispatches(this.state, (ev, p) => this.emit(ev, p));
-    }
   }
 
   /** Run whole game days: tick until the date has advanced `n` times. */
