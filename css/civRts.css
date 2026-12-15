@@ -26,6 +26,19 @@
 }
 
 /* ---- Top Resource, Era & Day/Night Bar ---- */
+.civ-rts-topbar[hidden] {
+  display: none !important;
+}
+
+/* Campaign: the campaign top bar replaces the old Civ strip, so drop the
+ * extra vertical offset for the tool hint / cost readout (leave 98px gap gone). */
+body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar:not([hidden])) #tool-hint {
+  top: 60px;
+}
+body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar:not([hidden])) #cost-readout {
+  top: 98px;
+}
+
 .civ-rts-topbar {
   pointer-events: auto;
   position: absolute;

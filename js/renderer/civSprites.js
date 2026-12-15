@@ -265,24 +265,6 @@ function drawTorchFlame(ctx, x, y, tick, scale = 1) {
 }
 
 /**
- * Draw a crisp health bar above a unit or building.
- */
-function drawHealthBar(ctx, cx, topY, width, hp, maxHp) {
-  const ratio = clamp(maxHp > 0 ? hp / maxHp : 0, 0, 1);
-  const h = 3.2;
-  const x = cx - width * 0.5;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
-  ctx.fillRect(x - 0.8, topY - 0.8, width + 1.6, h + 1.6);
-
-  let barColor = '#22c55e'; // green
-  if (ratio <= 0.28) barColor = '#ef4444'; // red
-  else if (ratio <= 0.6) barColor = '#facc15'; // yellow
-
-  ctx.fillStyle = barColor;
-  ctx.fillRect(x, topY, width * ratio, h);
-}
-
-/**
  * Draw a rotating spoked wheel centered at (cx, cy).
  */
 function drawSpokedWheel(ctx, cx, cy, radius, wheelAngle, rimColor = '#78350f', spokeColor = '#b45309') {
@@ -1741,10 +1723,10 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
     });
   }
 
-  // Health bar & unsupplied warning overlay
+  // Unsupplied & veterancy badge overlay (HP bars come from civMarkers.js)
   const hasHp = Number.isFinite(unit.hp) && Number.isFinite(unit.maxHp) && unit.maxHp > 0;
   const barY = isAirUnit ? -36 : isLarge ? -28 : isMedium ? -23 : -20;
-  const showHpBar = hasHp && pose.action !== 'dead' && (unit.selected || unit.hp < unit.maxHp);
+  const hpBarShown = hasHp && pose.action !== 'dead' && (unit.selected || unit.hp < unit.maxHp);
   const isMilitary = (typeId !== 'villager' && typeId !== 'citizen') || unit.isMilitary === true;
   const showUnsupplied = isMilitary && unit.supplied === false && pose.action !== 'dead';
   const rawRank = Number.isFinite(unit.veterancyRank) ? unit.veterancyRank : 0;
@@ -1752,22 +1734,18 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   const vetRank = pose.action !== 'dead' ? Math.max(rawRank, killRank) : 0;
   const showVeterancy = vetRank >= 1;
 
-  if (showHpBar || showUnsupplied || showVeterancy) {
+  if (showUnsupplied || showVeterancy) {
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(zoom, zoom);
     ctx.globalAlpha *= pose.alpha;
-    if (showHpBar) {
-      const barW = isLarge ? 24 : 16;
-      drawHealthBar(ctx, 0, barY, barW, unit.hp, unit.maxHp);
-    }
     if (showUnsupplied) {
-      const badgeY = showHpBar ? barY - 6.5 : barY - 1.5;
+      const badgeY = hpBarShown ? barY - 6.5 : barY - 1.5;
       drawUnsuppliedBadge(ctx, 0, badgeY, tick);
     }
     if (showVeterancy) {
-      const vetX = showUnsupplied ? 8.5 : showHpBar ? (isLarge ? 15.5 : 11.5) : 0;
-      const vetY = showHpBar ? barY + 0.5 : barY - 2.0;
+      const vetX = showUnsupplied ? 8.5 : hpBarShown ? (isLarge ? 15.5 : 11.5) : 0;
+      const vetY = hpBarShown ? barY + 0.5 : barY - 2.0;
       drawVeterancyBadge(ctx, vetX, vetY, vetRank);
     }
     ctx.restore();
@@ -2383,11 +2361,6 @@ export function drawCivBuilding(ctx, sx, sy, zoom, building, factionColor, dayHo
   // Scaffolding & construction progress bar if incomplete
   if (!completed) {
     drawScaffolding(ctx, baseR * 0.72, roofHeight, building.progress);
-  }
-
-  // Health bar if damaged
-  if (Number.isFinite(building.hp) && Number.isFinite(building.maxHp) && building.maxHp > 0 && building.hp < building.maxHp) {
-    drawHealthBar(ctx, 0, -roofHeight - 10, 28, building.hp, building.maxHp);
   }
 
   ctx.restore();

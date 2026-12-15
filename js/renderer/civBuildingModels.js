@@ -387,19 +387,6 @@ function drawSmokePlume(ctx, x, y, timeSec, count = 3, dark = false) {
 }
 
 /**
- * Draw a crisp health bar above a damaged building.
- */
-function drawHealthBar(ctx, cx, topY, width, hpPct) {
-  const ratio = clamp(hpPct, 0, 1);
-  const h = 3.4;
-  const x = cx - width * 0.5;
-  ctx.fillStyle = 'rgba(15,23,42,0.84)';
-  ctx.fillRect(x - 0.9, topY - 0.9, width + 1.8, h + 1.8);
-  ctx.fillStyle = ratio <= 0.3 ? '#ef4444' : ratio <= 0.65 ? '#facc15' : '#22c55e';
-  ctx.fillRect(x, topY, width * ratio, h);
-}
-
-/**
  * Draw soft ground shadow & era-appropriate paved/earth pad.
  */
 function drawGroundFootprint(ctx, rx, ry, eraIndex) {
@@ -1268,13 +1255,12 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   const paintedEntry = getPaintedBuilding(typeId, era);
   if (paintedEntry) {
     const roofHeight = drawPaintedBuilding(ctx, paintedEntry, { x, y, scale, constructionPct: pct });
-    if (pct < 1 || hpRatio < 0.75 || hpRatio < 1) {
+    if (pct < 1 || hpRatio < 0.75) {
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(scale, scale);
       if (pct < 1) drawConstructionStage(ctx, baseRx, baseRy, roofHeight, pct, timeSec);
       if (pct >= 0.34 && hpRatio < 0.75) drawDamageOverlay(ctx, roofHeight, hpRatio, timeSec);
-      if (hpRatio < 1) drawHealthBar(ctx, 0, -roofHeight - 10, 28, hpRatio);
       ctx.restore();
     }
     return;
@@ -1425,11 +1411,6 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   // Damage cracks, smoke & fire states when HP < 75%
   if (pct >= 0.34 && hpRatio < 0.75) {
     drawDamageOverlay(ctx, roofHeight, hpRatio, timeSec);
-  }
-
-  // Health bar when damaged
-  if (hpRatio < 1) {
-    drawHealthBar(ctx, 0, -roofHeight - 10, 28, hpRatio);
   }
 
   ctx.restore();
