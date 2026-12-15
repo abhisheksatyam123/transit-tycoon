@@ -57,6 +57,34 @@ export function groundSvgReady() {
   return style === 'vector' && typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
+/* ------------------------------------------------ campaign (history10k) palette switch
+ * The Singularity campaign (state.history10k.enabled, set from the civ world
+ * overlay) uses the bright Stone-Age cartoon ground: saturated greens like
+ * #6bb13a/#5aa02c, clean blue water (#2f8fd0), sandy dirt and tan rock, with no
+ * winter/season desaturation. Every other game keeps the palettes below
+ * untouched. Flipping the switch also notifies the ground-style listeners so
+ * GroundCache invalidates its chunks and they repaint with the new palette. */
+let campaignGround = false;
+
+/** Whether the bright campaign ground palette is active. */
+export function campaignGroundEnabled() { return campaignGround; }
+
+/**
+ * Switch the campaign ground palette on/off (called per frame from the civ
+ * world overlay with `state.history10k?.enabled === true`; a no-op when the
+ * switch already has that value, so non-campaign games never repaint).
+ * @param {boolean} on
+ * @returns {boolean} true when the palette actually switched
+ */
+export function setCampaignGround(on) {
+  const next = !!on;
+  if (next === campaignGround) return false;
+  campaignGround = next;
+  resetGroundVertexCache();
+  for (const fn of listeners) fn(style);
+  return true;
+}
+
 /* ------------------------------------------------------------------ palette */
 
 /**
@@ -84,6 +112,25 @@ export const WATER = {
   // slightly greener shallows so the shore sits with the warm meadow instead of reading cyan
   deep: '#2f6fa8', shallow: '#4587ac', shallow2: '#5092b3',
   foam: 'rgba(240,249,252,0.32)', foamGlow: 'rgba(214,238,248,0.12)',
+};
+
+/**
+ * Campaign (history10k) ground palette: bright saturated cartoon greens
+ * (#6bb13a/#5aa02c), sandy-brown dirt/desert, tan rock. Used only while
+ * `campaignGroundEnabled()`; snow keeps the standard palette.
+ */
+export const CAMPAIGN_GROUND_COLORS = {
+  grass: { base: '#6bb13a', alt: '#5aa02c', tuft: '#3e7a22', tuftLit: '#9fe06e', flower: '#f9f3c8', light: 1, tone: 1.0 },
+  forest: { base: '#57962e', alt: '#679f36', tuft: '#3a6b22', tuftLit: '#84c258', flower: null, light: 1, tone: 1.0 },
+  desert: { base: '#d9ba7d', alt: '#cda96a', tuft: '#b08d4e', tuftLit: '#f2ddaa', flower: null, light: 1.05, tone: 1.1 },
+  rock: { base: '#c0a172', alt: '#ab8c5f', scrub: '#8a9455', tuft: '#97805c', tuftLit: '#dcc49a', flower: null, light: 0.85, tone: 1.15 },
+  snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.55, tone: 0.6 },
+};
+
+/** Campaign water palette: clean bright blue with lighter shore highlights. */
+export const CAMPAIGN_WATER = {
+  deep: '#2f8fd0', shallow: '#4aa9dd', shallow2: '#79c6ee',
+  foam: 'rgba(240,249,252,0.40)', foamGlow: 'rgba(214,238,248,0.16)',
 };
 
 /** Value-noise amplitude on the meadow (fraction of brightness, +-). */
@@ -217,6 +264,9 @@ export function setWinterBlend(v) {
  * noise-modulated winter frost pocket blending toward `#dbe7f0` for `grass`, `forest`, and `rock`.
  */
 export function blendWinterRgb(rgb, kind, blend = winterBlend, noise = 0.5, season = currentSeason, elev = 0) {
+  // Campaign ground stays bright saturated green in every season (the Stone-Age
+  // reference look); winter/season blends only apply to non-campaign games.
+  if (campaignGround) return rgb;
   let out = rgb;
   const s = normalizeSeason(season);
   if (kind === 'grass') {
@@ -392,6 +442,7 @@ function mixRgb(a, b, t) {
 
 /** Base colour of a terrain kind (unknown kinds read as meadow). */
 export function kindColors(kind) {
+  if (campaignGround) return CAMPAIGN_GROUND_COLORS[kind] || CAMPAIGN_GROUND_COLORS.grass;
   return GROUND_COLORS[kind] || GROUND_COLORS.grass;
 }
 
@@ -438,7 +489,8 @@ function paletteColor(pal, n, light) {
  */
 export function waterColor(depth) {
   const d = Math.max(0, Math.min(1, depth));
-  return mixRgb(parseHex(WATER.shallow), parseHex(WATER.deep), d);
+  const pal = campaignGround ? CAMPAIGN_WATER : WATER;
+  return mixRgb(parseHex(pal.shallow), parseHex(pal.deep), d);
 }
 
 /* --------------------------------------------------- per-chunk vertex cache */
@@ -690,7 +742,8 @@ export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = fals
   const water = isWaterTile(tile);
   let kind = water ? 'water' : (tile.terrain || 'grass');
   if (!water && kind === 'snow' && !snowWhite) kind = temperateSnowKind(map, x, y);
-  const effWinter = snowWhite ? 0 : normalizeWinterBlend(wb);
+  // Campaign ground never takes the winter/season desaturation pass.
+  const effWinter = campaignGround || snowWhite ? 0 : normalizeWinterBlend(wb);
 
   // corner vertex ids (N, E, S, W) in the corner grid; out-of-map vertices clamp inside cornerH
   const vx = [x, x + 1, x + 1, x];
@@ -815,6 +868,7 @@ export function waterCornerDepth(map, vx, vy) {
 
 function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   void tile;
+  const WP = campaignGround ? CAMPAIGN_WATER : WATER;
   const N = [sx, sy - HALF_H - S * c[0]], E = [sx + HALF_W, sy - S * c[1]];
   const Sp = [sx, sy + HALF_H - S * c[2]], Wp = [sx - HALF_W, sy - S * c[3]];
   // the FILL is grown by ~0.8 px so neighbouring water tiles overlap instead of leaving AA hairlines
@@ -841,7 +895,7 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gE[0], gE[1]);
   ctx.lineTo(gS[0], gS[1]); ctx.lineTo(gW[0], gW[1]);
   ctx.closePath();
-  ctx.fillStyle = depthSpan <= 0.01 && dN >= 0.99 ? WATER.deep : css(avgCol);
+  ctx.fillStyle = depthSpan <= 0.01 && dN >= 0.99 ? WP.deep : css(avgCol);
   ctx.fill();
 
   if (depthSpan > 0.01 && typeof ctx.createLinearGradient === 'function') {
@@ -875,7 +929,9 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   const dn = valueNoise(x * 0.27, y * 0.27, 19);
   for (let i = 0; i < 4; i++) {
     const pt = surfPt(sx, sy, c, 0.16 + hash01(x, y, 201 + i) * 0.68, 0.16 + hash01(x, y, 211 + i) * 0.68);
-    ctx.fillStyle = (i + (dn > 0.5 ? 1 : 0)) % 2 === 0 ? 'rgba(26, 78, 130, 0.16)' : 'rgba(68, 138, 178, 0.14)';
+    ctx.fillStyle = (i + (dn > 0.5 ? 1 : 0)) % 2 === 0
+      ? (campaignGround ? 'rgba(38, 120, 182, 0.16)' : 'rgba(26, 78, 130, 0.16)')
+      : (campaignGround ? 'rgba(110, 200, 242, 0.18)' : 'rgba(68, 138, 178, 0.14)');
     ctx.fillRect(pt[0] - 4.2, pt[1] - 1.6, 8.4, 3.2);
   }
 
@@ -925,8 +981,8 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
     }
   };
   const edgePath = () => chain([N, E, Sp, Wp], [n, e, s, w]);
-  edgePath(); ctx.strokeStyle = WATER.shallow2; ctx.lineWidth = 14; ctx.stroke();
-  edgePath(); ctx.strokeStyle = WATER.shallow; ctx.lineWidth = 7; ctx.stroke();
+  edgePath(); ctx.strokeStyle = WP.shallow2; ctx.lineWidth = 14; ctx.stroke();
+  edgePath(); ctx.strokeStyle = WP.shallow; ctx.lineWidth = 7; ctx.stroke();
   // subtle noise-modulated submerged sandbar / shoal tint along coastal water tiles (dist === 1)
   const shoal = valueNoise(x * 0.34, y * 0.34, 73);
   if (shoal > 0.34) {
@@ -970,9 +1026,9 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
     }
   };
   brokenFoamPath();
-  ctx.strokeStyle = WATER.foamGlow; ctx.lineWidth = 2.8; ctx.stroke();
+  ctx.strokeStyle = WP.foamGlow; ctx.lineWidth = 2.8; ctx.stroke();
   brokenFoamPath();
-  ctx.strokeStyle = WATER.foam; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.strokeStyle = WP.foam; ctx.lineWidth = 1.2; ctx.stroke();
   if (hasXform) {
     // subtle secondary coastal foam flecks
     const inset2 = 0.88;
