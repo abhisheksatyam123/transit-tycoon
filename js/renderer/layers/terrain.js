@@ -16,7 +16,7 @@ import { tropicActive, drawTropicDesert } from '../pack/tropic.js';
 import { toylandActive, drawToylandGround } from '../pack/toyland.js';
 import { tropicZoneAt } from '../../simulation/climate.js';
 import { drawCanalPack, drawRiverPack, drawRiverBanks, extraActive, RIVER_BANKS, RIVER_INSET } from '../pack/extra.js';
-import { drawVectorGround, groundSvgReady, getWinterBlend, normalizeWinterBlend, getSeason, valueNoise } from '../svg/infrastructure/groundSvg.js';
+import { drawVectorGround, groundSvgReady, getWinterBlend, normalizeWinterBlend, getSeason, valueNoise, campaignGroundEnabled } from '../svg/infrastructure/groundSvg.js';
 
 /** flat corner heights (river/shore helpers) */
 const flat = (c) => c[0] === c[1] && c[1] === c[2] && c[2] === c[3];
@@ -615,6 +615,108 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
   }
 }
 
+/** Campaign per-tile grass tints (index picked by tile hash; all stay hue ~95, sat >0.6 over the base). */
+const CAMPAIGN_GRASS_TINTS = [
+  'rgba(107, 177, 58, 0.36)', // #6bb13a
+  'rgba(90, 160, 44, 0.36)', // #5aa02c
+  'rgba(130, 198, 76, 0.32)',
+  'rgba(96, 168, 48, 0.36)',
+];
+/** Campaign sandy-brown dirt/path fills (index picked by tile hash). */
+const CAMPAIGN_DIRT = ['rgba(201, 168, 106, 0.92)', 'rgba(189, 156, 95, 0.92)', 'rgba(212, 180, 124, 0.92)', 'rgba(195, 162, 100, 0.92)'];
+
+/**
+ * Campaign (history10k) cartoon ground pass, baked into the ground chunks after the base ground:
+ * gentle per-tile green variation by tile hash, a faint isometric grid line along the tile's two front
+ * edges, sandy-brown dirt on road/path tiles, and (classic path only) a clean-blue water wash.
+ * No-op outside the campaign (`campaignGroundEnabled()`), so other games draw exactly as before.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} sx
+ * @param {number} sy
+ * @param {number[]} c corner heights [hN,hE,hS,hW]
+ * @param {any} tile
+ * @param {number} hash tileHash(x, y)
+ * @param {boolean} [classicWater] true when the classic sprite water (not the vector campaign-blue
+ *   water) needs the blue wash
+ */
+function drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, classicWater = false) {
+  if (!campaignGroundEnabled() || !tile) return;
+  const N = [sx, sy - HALF_H - S * c[0]], E = [sx + HALF_W, sy - S * c[1]];
+  const Sp = [sx, sy + HALF_H - S * c[2]], Wp = [sx - HALF_W, sy - S * c[3]];
+  const diamond = () => {
+    ctx.beginPath();
+    ctx.moveTo(N[0], N[1]); ctx.lineTo(E[0], E[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]);
+    ctx.closePath();
+  };
+  ctx.save();
+  if (tile.terrain === 'water' || tile.river || tile.canal) {
+    if (!classicWater) { ctx.restore(); return; } // vector water is already campaign blue
+    diamond();
+    ctx.fillStyle = 'rgba(47, 143, 208, 0.72)'; // #2f8fd0 clean blue over the classic sprite
+    ctx.fill();
+    // lighter highlight dash, placed by tile hash
+    const u = 0.3 + ((mixHash(hash, 611) % 40) / 100);
+    const v = 0.3 + ((mixHash(hash, 613) % 40) / 100);
+    const pt = surfPt(sx, sy, c, u, v);
+    ctx.strokeStyle = 'rgba(170, 222, 250, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(pt[0] - 4, pt[1]);
+    ctx.lineTo(pt[0] + 4, pt[1] - 1);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  if (tile.road || tile.tram) {
+    diamond();
+    ctx.fillStyle = CAMPAIGN_DIRT[mixHash(hash, 617) % CAMPAIGN_DIRT.length];
+    ctx.fill();
+  } else if (tile.terrain === 'grass' || tile.terrain === 'forest') {
+    diamond();
+    ctx.fillStyle = CAMPAIGN_GRASS_TINTS[mixHash(hash, 619) % CAMPAIGN_GRASS_TINTS.length];
+    ctx.fill();
+  } else if (tile.terrain === 'rock') {
+    diamond();
+    ctx.fillStyle = 'rgba(192, 161, 114, 0.28)'; // tan rock wash
+    ctx.fill();
+  } else if (tile.terrain === 'desert') {
+    diamond();
+    ctx.fillStyle = 'rgba(217, 186, 125, 0.30)'; // sandy wash
+    ctx.fill();
+  }
+  // Faint isometric tile grid: the two front edges (W-S, S-E); the back edges are the front edges
+  // of the northern/western neighbours, so the full grid reads with a single low-alpha stroke.
+  ctx.strokeStyle = tile.road || tile.tram ? 'rgba(140, 110, 64, 0.22)'
+    : tile.terrain === 'desert' ? 'rgba(150, 118, 62, 0.25)'
+    : tile.terrain === 'rock' ? 'rgba(110, 92, 60, 0.28)'
+    : tile.terrain === 'snow' ? 'rgba(140, 160, 180, 0.25)'
+    : 'rgba(38, 84, 22, 0.22)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(Wp[0], Wp[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(E[0], E[1]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Tan wash over a cliff face sprite (campaign only); `side` matches drawCliffWalls/drawCliffFaceDetail. */
+function drawCampaignCliffTint(ctx, sx, sy, h, d, side) {
+  const drop = d * S;
+  const topY = sy - S * h;
+  const x0 = side === 'sw' ? sx - HALF_W : sx;
+  const y0 = side === 'sw' ? topY : topY + HALF_H;
+  const x1 = side === 'sw' ? sx : sx + HALF_W;
+  const y1 = side === 'sw' ? topY + HALF_H : topY;
+  ctx.save();
+  ctx.fillStyle = 'rgba(192, 161, 114, 0.45)';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x1, y1 + drop); ctx.lineTo(x0, y0 + drop);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
  * Draw the ground of one tile.
  * @param {CanvasRenderingContext2D} ctx world-space context
@@ -642,7 +744,8 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
     if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc, tile);
     // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
     if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on, winterBlend)) {
-      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
+      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
+      drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, false);
       if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock ?? null);
       if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
       return;
@@ -715,13 +818,14 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
       if (!drawRiverBanks(ctx, map, x, y, sx, sy, c)) drawShore(ctx, map, x, y, sx, sy, c);
     } else {
       drawSloped(ctx, water, sx, sy, wc);
-      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
+      drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
       drawShore(ctx, map, x, y, sx, sy, wc);
     }
+    drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, true);
     if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock);
   } else {
     drawSloped(ctx, top(k, hash % TERRAIN_VARIANTS), sx, sy, c);
-    const wb = arcticState.on ? 0 : normalizeWinterBlend(winterBlend);
+    const wb = campaignGroundEnabled() || arcticState.on ? 0 : normalizeWinterBlend(winterBlend);
     if (wb > 0 && (tile.terrain === 'grass' || tile.terrain === 'forest' || tile.terrain === 'rock')) {
       ctx.save();
       ctx.fillStyle = `rgba(219, 231, 240, ${+(wb * 0.72).toFixed(3)})`;
@@ -734,7 +838,8 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
       ctx.fill();
       ctx.restore();
     }
-    drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, winterBlend);
+    drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
+    drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, false);
     if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
   }
 }
@@ -938,6 +1043,7 @@ export function drawCliffWalls(ctx, map, x, y, sx, sy, tile) {
     const coastal = isOpenWater(uSw);
     if (d >= CLIFF_WALL_STEP || (d === 1 && coastal)) {
       blit(ctx, cliffFace(tile.terrain, 'sw', d, coastal), sx, sy - S * h);
+      if (campaignGroundEnabled()) drawCampaignCliffTint(ctx, sx, sy, h, d, 'sw');
       drawCliffFaceDetail(ctx, x, y, sx, sy, h, d, 'sw', coastal);
     }
   }
@@ -947,6 +1053,7 @@ export function drawCliffWalls(ctx, map, x, y, sx, sy, tile) {
     const coastal = isOpenWater(uSe);
     if (d >= CLIFF_WALL_STEP || (d === 1 && coastal)) {
       blit(ctx, cliffFace(tile.terrain, 'se', d, coastal), sx, sy - S * h);
+      if (campaignGroundEnabled()) drawCampaignCliffTint(ctx, sx, sy, h, d, 'se');
       drawCliffFaceDetail(ctx, x, y, sx, sy, h, d, 'se', coastal);
     }
   }

@@ -37,6 +37,8 @@ import {
   getFloatingResourceInfo,
   drawFloatingResourcePill,
 } from '../civMarkers.js';
+import { drawCivResourceArt } from '../civResourceArt.js';
+import { setCampaignGround } from '../svg/infrastructure/groundSvg.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
@@ -875,6 +877,13 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   // -------------------------------------------------------------------------
   // Pass 2 — Resource Nodes
   // -------------------------------------------------------------------------
+  // Campaign (history10k) only: switch the ground to the bright Stone-Age palette
+  // (a no-op once switched; cached ground chunks repaint on the switch) and draw
+  // resource nodes as cartoon art through civResourceArt.js, depth-sorted with
+  // the buildings/units in Pass 3. Other games keep the immediate marker pass.
+  const campaign = state.history10k?.enabled === true;
+  setCampaignGround(campaign);
+  const campaignResources = [];
   const resources = Array.isArray(state.civResources) ? state.civResources : [];
   const resMargin = 64 * zoom;
   for (let i = 0; i < resources.length; i++) {
@@ -892,7 +901,11 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     ) {
       continue;
     }
-    drawCivResourceNode(ctx, sp.x, sp.y, zoom, res, tick);
+    if (campaign) {
+      campaignResources.push({ res, sx: sp.x, sy: sp.y });
+    } else {
+      drawCivResourceNode(ctx, sp.x, sp.y, zoom, res, tick);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -925,6 +938,18 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   }
 
   const drawList = [];
+  // Campaign resource nodes join the same depth sort as buildings/units (depth = x + y),
+  // so a villager south of a berry bush correctly walks in front of it.
+  for (let i = 0; i < campaignResources.length; i++) {
+    const cr = campaignResources[i];
+    drawList.push({
+      kind: 'resource',
+      depth: cr.res.x + cr.res.y,
+      sx: cr.sx,
+      sy: cr.sy,
+      entity: cr.res,
+    });
+  }
   const selectedBuildingsForRally = [];
   const bMargin = 110 * zoom;
 
@@ -1150,7 +1175,9 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       drawCivWildlife(ctx, item.sx, item.sy, zoom, item.animal, nightAlpha);
       continue;
     }
-    if (item.kind === 'building') {
+    if (item.kind === 'resource') {
+      drawCivResourceArt(ctx, item.sx, item.sy, zoom, item.entity, tick, nightAlpha);
+    } else if (item.kind === 'building') {
       if (item.isSelected) {
         ctx.save();
         ctx.beginPath();
