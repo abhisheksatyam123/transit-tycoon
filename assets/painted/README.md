@@ -38,11 +38,61 @@ the renderer silently falls back to today's procedural drawing.
   current era. `eras` maps an era index string (`"0"` Stone Age ...
   `"7"` AI Singularity) to an era-specific image; it overrides `src` for that
   era only. If an era has no override, `src` is used.
-- `units.<typeId>` — `src` is required. `frames` (default `1`) is the number of
-  equally wide frames in a horizontal sprite strip; with `frames > 1` the strip
-  is animated over time. `flipForFacing` (default `true`) mirrors the sprite
-  horizontally when the unit faces left (`unit.screenFacing === -1`, or
-  `dir` 3..5).
+- `units.<typeId>` — supports either the legacy single-image/strip format or
+  directional `sheets` (see below). For the legacy format `src` is required.
+  `frames` (default `1`) is the number of equally wide frames in a horizontal
+  sprite strip; with `frames > 1` the strip is animated over time.
+  `flipForFacing` (default `true`) mirrors the sprite horizontally when the
+  unit faces left (`unit.screenFacing === -1`, or `dir` 3..5).
+- `units.<typeId>.sheets` — 8-direction animated sheets. When present, sheets
+  take precedence over the legacy `src` strip. Keys are action layers:
+  - `walk` — used for walking/hauling actions; frame is chosen from distance
+    walked so feet do not slide (`floor(dist / strideTiles * frames) % frames`).
+  - `idle` — used for all other actions (falls back to frame 0 of `walk` if no
+    `idle` sheet is present).
+  - `work` — optional; used for `chop`, `forage`, `mine`, and `build` actions,
+    timed by `fps` (falls back to `idle` when absent).
+
+  Each sheet object has:
+
+  ```json
+  {
+    "src": "assets/painted/stone/forager_walk.png",
+    "cellW": 64,
+    "cellH": 64,
+    "pivotX": 32,
+    "pivotY": 54,
+    "directions": 8,
+    "frames": 8,
+    "fps": 16,
+    "strideTiles": 1.1
+  }
+  ```
+
+  - **Canonical layout:** `directions` rows in direction-index order, top to
+    bottom: row `0` = N (up on screen), `1` = NE, `2` = E, `3` = SE, `4` = S
+    (toward the viewer), `5` = SW, `6` = W, `7` = NW. `frames` columns per
+    row, frame `0..frames-1` left to right. Every cell is exactly
+    `cellW x cellH` pixels, transparent background; sheet size is
+    `cellW * frames` by `cellH * directions` (e.g. 64x64 cells, 8 frames, 8
+    directions = 512x512 px).
+  - `pivotX` / `pivotY` — pixel point inside each cell placed on the unit's
+    feet anchor (e.g. `[32, 54]`), scaled by `zoom * scale` from the unit's
+    manifest entry. Directional sheets are never mirrored.
+  - Direction row is chosen from the unit's **on-screen** movement direction
+    (`unit.screenDir8`, computed render-only in `civMotion.js` from the
+    isometric screen vector with hysteresis); stationary units keep their last
+    direction. Do not pre-bake tile-space headings: row 0 is screen-up.
+  - `fps` — playback rate for `idle`/`work` sheets (walk uses `strideTiles`
+    distance-driven frame timing instead). `strideTiles` is the distance in
+    tiles covered by one full `frames`-step stride cycle.
+  - A unit entry may combine `scale` with `sheets`; `src`/`anchorX`/`anchorY`/
+    `frames`/`flipForFacing` still apply to the legacy single-image format.
+
+  A generated 8x8 test sheet demonstrating the canonical layout (test figure,
+  direction arrow, and frame numbers) lives at
+  `assets/painted/test/dirsheet_test.png`; regenerate it with
+  `bun tools/make-dirsheet-test.mjs`.
 - `anchorX` / `anchorY` — normalized point inside the image (0..1) that is
   placed on the entity's screen anchor. For buildings that is the ground/tile
   anchor of the footprint (default `0.5, 0.85`); for units it is the feet
