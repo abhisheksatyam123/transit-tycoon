@@ -8,7 +8,8 @@
  *  - cargo carts deliver to the settlement also fill the civilization's stockpile.
  */
 import { CIV_ERAS } from '../config/civRtsEras.js';
-import { getCivFaction } from './civUnits.js';
+import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
+import { getCivFaction, computeFactionPopStats, spawnCivUnit } from './civUnits.js';
 import { campaignActive, FOOD_VALUE } from './campaignIndustries.js';
 
 /** Campaign era id (js/config/history10k.js) -> Civ era index (js/config/civRtsEras.js). */
@@ -32,6 +33,15 @@ const CARGO_TO_STOCK = Object.freeze({ WOOD: 'wood', STON: 'stone', IORE: 'iron'
  * 6-12 month window — without having to touch the Civ stockpile (Civ techs still spend science).
  */
 export const CIV_SCIENCE_TO_RP = 0.0025;
+
+/** Food stockpile cost of one campaign-grown villager (the villager unit's own cost in js/config/civUnits.js). */
+export const CAMPAIGN_VILLAGER_FOOD_COST = Math.max(1, Number(CIV_UNIT_BY_ID.villager?.cost?.food) || 50);
+
+/**
+ * Campaign people represented by one villager unit: the Stone Age start is 40 campaign people with 5 villagers.
+ * The home settlement's campaign population never drops below villagers * this factor (see the sync below).
+ */
+export const CAMPAIGN_PEOPLE_PER_VILLAGER = 8;
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -66,6 +76,77 @@ export function feedCampaignResearchFromCivScience(state) {
     }
   }
   return gainedRp;
+}
+
+function countPlayerVillagers(state, factionId) {
+  let n = 0;
+  for (const u of state.civUnits || []) {
+    if (u && u.factionId === factionId && u.typeId === 'villager' && u.action !== 'dead') n++;
+  }
+  return n;
+}
+
+/**
+ * Keep the home settlement's campaign population in step with its villager units: a floor of
+ * villagers * CAMPAIGN_PEOPLE_PER_VILLAGER people. The floor only ever raises the number — any
+ * higher population grown by the agriculture/food model (wildernessMap.js) is preserved, so the
+ * campaign number follows the villagers plus the existing food model, deterministically.
+ * @returns {number} the villager-derived floor population
+ */
+export function syncCampaignTownPopulationFromVillagers(state, factionId) {
+  const home = (Array.isArray(state.towns) ? state.towns : [])[0];
+  if (!home) return 0;
+  const floor = countPlayerVillagers(state, factionId) * CAMPAIGN_PEOPLE_PER_VILLAGER;
+  if (floor > (Number(home.population) || 0)) home.population = floor;
+  return floor;
+}
+
+/**
+ * Monthly villager growth for the player's civilization: when the faction food stockpile covers
+ * CAMPAIGN_VILLAGER_FOOD_COST and the faction is below its popCap (from completed buildings,
+ * huts included), spawn one villager at the civic center and spend the food. Also syncs the home
+ * settlement's campaign population from the villager count. Deterministic: no RNG, clock or array scan
+ * order beyond state order.
+ * @returns {{spawned:number, atCap:boolean, capEvent:boolean, population:number, popCap:number, villagers:number}}
+ *   capEvent is true only on the month the faction first reaches popCap for that cap value
+ *   (the caller sends the "Build more huts..." news, as it does for era messages).
+ */
+export function tickCampaignVillagerGrowth(state) {
+  const out = { spawned: 0, atCap: false, capEvent: false, population: 0, popCap: 0, villagers: 0 };
+  if (!campaignCivActive(state)) return out;
+  const f = playerFaction(state);
+  const h10 = state.history10k;
+  if (!f || !h10) return out;
+  if (!f.stockpile || typeof f.stockpile !== 'object') f.stockpile = {};
+
+  let stats = computeFactionPopStats(state, f.id);
+  if (stats.popCap > 0 && stats.population < stats.popCap && (Number(f.stockpile.food) || 0) >= CAMPAIGN_VILLAGER_FOOD_COST) {
+    const cc = (Array.isArray(state.civBuildings) ? state.civBuildings : []).find(
+      (b) => b && b.factionId === f.id && b.typeId === 'civic_center' && b.completed && (Number(b.hp) || 0) > 0,
+    );
+    const sx = cc ? (Number.isFinite(cc.rallyX) ? cc.rallyX : cc.x + (cc.w || 3) * 0.5) : Number(f.capitalX) || 0;
+    const sy = cc ? (Number.isFinite(cc.rallyY) ? cc.rallyY : cc.y + (cc.h || 3) + 1) : Number(f.capitalY) || 0;
+    const unit = spawnCivUnit(state, { factionId: f.id, typeId: 'villager', x: sx, y: sy });
+    if (unit) {
+      f.stockpile.food = (Number(f.stockpile.food) || 0) - CAMPAIGN_VILLAGER_FOOD_COST;
+      out.spawned = 1;
+      stats = computeFactionPopStats(state, f.id);
+    }
+  }
+
+  out.population = stats.population;
+  out.popCap = stats.popCap;
+  out.atCap = stats.popCap > 0 && stats.population >= stats.popCap;
+  if (!out.atCap) {
+    delete h10.popCapNotifiedFor;
+  } else if (h10.popCapNotifiedFor !== stats.popCap) {
+    h10.popCapNotifiedFor = stats.popCap;
+    out.capEvent = true;
+  }
+
+  out.villagers = countPlayerVillagers(state, f.id);
+  syncCampaignTownPopulationFromVillagers(state, f.id);
+  return out;
 }
 
 /** True when the Civ-RTS layer runs inside the campaign. */
