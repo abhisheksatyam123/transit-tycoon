@@ -2887,10 +2887,10 @@ export const CIV_BUILDINGS = Object.freeze([
   // ── Medieval Age parity (ERA IV: Medieval Age reference build grid) ───────
   // Timber-frame/stone tiers of the bronze-age equivalents above: costs, hp
   // and buildWork scale up from the bronze defs; footprints match the
-  // reference tiles (Manor House, Watermill, Blacksmith, Stone Wall).
-  // The other eight grid tiles reuse existing defs (granary, storage_depot,
-  // market, gatehouse, watch_tower, barracks, siege_workshop, shipyard)
-  // with era-3 painted variants in assets/painted/medieval/.
+  // reference tiles (Manor House, Watermill, Blacksmith, Stone Wall, Dock).
+  // The other seven grid tiles reuse existing defs (granary, storage_depot,
+  // market, gatehouse, watch_tower, barracks, siege_workshop) with era-3
+  // painted variants in assets/painted/medieval/.
   Object.freeze({
     id: 'manor_house',
     name: 'Manor House',
@@ -2978,6 +2978,29 @@ export const CIV_BUILDINGS = Object.freeze([
     attack: 0,
     attackRange: 0,
     desc: 'Crenellated stone curtain-wall segment with a fighting walkway; place in a line to enclose a walled medieval town.',
+  }),
+  Object.freeze({
+    id: 'dock',
+    name: 'Dock',
+    category: 'military',
+    eraId: 'medieval_feudal',
+    eraMin: 3,
+    techReq: null,
+    footprint: Object.freeze({ w: 3, h: 2 }),
+    cost: Object.freeze({ wood: 210, stone: 100, iron: 30, gold: 40 }),
+    buildWork: 420,
+    hp: 980,
+    residents: 4,
+    popCap: 0,
+    dropoffResources: Object.freeze([]),
+    trainsUnits: Object.freeze(['galley', 'fire_ship', 'transport_ship']),
+    territoryRadius: 7,
+    sciencePerDay: 0,
+    computePerDay: 0,
+    attack: 0,
+    attackRange: 0,
+    requiresNearWater: true,
+    desc: 'Medieval timber-frame river dock with a planked wooden pier, loading davit and moored boat launching galleys, fire ships and transports.',
   }),
 ]);
 

@@ -408,6 +408,7 @@ function campaignBuildCategoryFor(b) {
   // (economy drop-offs) and Market (workshops) already map via category.
   if (id === 'blacksmith') return 'workshops';
   if (id === 'watermill') return 'forage';
+  if (id === 'dock') return 'defense';
   if (b.category === 'housing') return 'shelters';
   if (b.category === 'defense' || b.category === 'military') return 'defense';
   if (b.category === 'economy' && id !== 'market') return 'forage';
