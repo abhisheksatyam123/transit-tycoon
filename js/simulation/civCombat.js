@@ -1067,6 +1067,7 @@ export function tickCivCombat(state, spatialHash) {
 
 const DEFENSIVE_VOLLEY_SPECS = Object.freeze({
   watchtower: Object.freeze({ range: 7.0, baseArrows: 1, baseAttack: 14 }),
+  watch_tower: Object.freeze({ range: 7.0, baseArrows: 1, baseAttack: 14 }),
   gatehouse: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 18 }),
   castle: Object.freeze({ range: 9.0, baseArrows: 3, baseAttack: 22 }),
   civic_center: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 16 }),

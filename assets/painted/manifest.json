@@ -44,6 +44,51 @@
       "eras": {
         "0": "assets/painted/stone/barracks.svg"
       }
+    },
+    "storage_pit": {
+      "src": "assets/painted/stone/storage_pit.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.711,
+      "scale": 0.27,
+      "eras": {
+        "0": "assets/painted/stone/storage_pit.svg"
+      }
+    },
+    "palisade_wall": {
+      "src": "assets/painted/stone/palisade_wall.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.62,
+      "scale": 0.28,
+      "eras": {
+        "0": "assets/painted/stone/palisade_wall.svg"
+      }
+    },
+    "palisade_gate": {
+      "src": "assets/painted/stone/palisade_gate.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.789,
+      "scale": 0.27,
+      "eras": {
+        "0": "assets/painted/stone/palisade_gate.svg"
+      }
+    },
+    "watch_tower": {
+      "src": "assets/painted/stone/watch_tower.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.82,
+      "scale": 0.3,
+      "eras": {
+        "0": "assets/painted/stone/watch_tower.svg"
+      }
+    },
+    "scaffold_tower": {
+      "src": "assets/painted/stone/scaffold_tower.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.836,
+      "scale": 0.28,
+      "eras": {
+        "0": "assets/painted/stone/scaffold_tower.svg"
+      }
     }
   },
   "units": {}

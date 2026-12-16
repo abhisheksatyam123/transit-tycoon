@@ -1254,7 +1254,13 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   // of the procedural model while keeping scaffolding, damage, and health overlays.
   const paintedEntry = getPaintedBuilding(typeId, era);
   if (paintedEntry) {
-    const roofHeight = drawPaintedBuilding(ctx, paintedEntry, { x, y, scale, constructionPct: pct });
+    // Stone Age watch tower under construction shows the scaffold-tower
+    // drawing instead of the finished tower (procedural scaffold overlay
+    // and progress bar below still apply).
+    const scaffoldEntry = typeId === 'watch_tower' && pct < 1 ? getPaintedBuilding('scaffold_tower', era) : null;
+    const roofHeight = scaffoldEntry
+      ? drawPaintedBuilding(ctx, scaffoldEntry, { x, y, scale, constructionPct: 1 })
+      : drawPaintedBuilding(ctx, paintedEntry, { x, y, scale, constructionPct: pct });
     if (pct < 1 || hpRatio < 0.75) {
       ctx.save();
       ctx.translate(x, y);

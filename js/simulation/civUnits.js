@@ -308,6 +308,7 @@ function applyOrderToUnit(state, unit, order) {
   if (unit.action === 'walk' && Number.isFinite(unit.targetX) && Number.isFinite(unit.targetY)) {
     unit.waypoints = findCivUnitPath(state, unit.x, unit.y, unit.targetX, unit.targetY, {
       domain: getUnitDomain(unit),
+      factionId: unit.factionId,
     });
   }
 }
@@ -587,8 +588,8 @@ export function placeCivBuilding(state, { factionId, typeId, x, y, completed = f
   initCivState(state);
 
   const def = lookupById(CIV_BUILDING_BY_ID, typeId);
-  const w = Number(def?.w ?? def?.width) || 2;
-  const h = Number(def?.h ?? def?.height) || 2;
+  const w = Math.max(1, Math.floor(Number(def?.w ?? def?.width ?? def?.footprint?.w) || 2));
+  const h = Math.max(1, Math.floor(Number(def?.h ?? def?.height ?? def?.footprint?.h) || 2));
   const maxHp = Number(def?.hp ?? def?.maxHp) || 200;
   const buildWork = Number(def?.buildWork ?? def?.buildTime) || 60;
   const maxResidents = Number(def?.maxResidents ?? def?.housing ?? def?.popCap ?? def?.popBonus) || 0;
@@ -1691,6 +1692,7 @@ export function tickCivUnits(state) {
       if ((!Array.isArray(u.waypoints) || u.waypoints.length === 0) && Math.hypot(u.targetX - u.x, u.targetY - u.y) > 3) {
         u.waypoints = findCivUnitPath(state, u.x, u.y, u.targetX, u.targetY, {
           domain: getUnitDomain(u),
+          factionId: u.factionId,
         });
       }
 
