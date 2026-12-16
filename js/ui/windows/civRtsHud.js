@@ -397,6 +397,10 @@ function campaignBuildCategoryFor(b) {
   if (b.isWonder || b.category === 'wonder' || id.startsWith('wonder_') || b.triggersVictory) return 'ceremony';
   if (/(temple|monaster|shrine|altar|ceremon)/.test(id)) return 'ceremony';
   if (id === 'storage_pit') return 'shelters';
+  // Bronze Age parity tiles: smithy/kiln are workshops (not forage camps),
+  // the irrigation sluice is an economy drop-off like the granary/depot.
+  if (id === 'bronze_smithy' || id === 'pottery_kiln') return 'workshops';
+  if (id === 'irrigation_sluice') return 'forage';
   if (b.category === 'housing') return 'shelters';
   if (b.category === 'defense' || b.category === 'military') return 'defense';
   if (b.category === 'economy' && id !== 'market') return 'forage';
