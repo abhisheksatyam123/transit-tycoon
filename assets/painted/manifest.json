@@ -7,7 +7,8 @@
       "scale": 0.394,
       "eras": {
         "0": "assets/painted/stone/civic_center.svg",
-        "1": "assets/painted/bronze/civic_center.svg"
+        "1": "assets/painted/bronze/civic_center.svg",
+        "3": "assets/painted/medieval/civic_center.svg"
       }
     },
     "mud_hut": {
@@ -25,7 +26,8 @@
       "anchorY": 0.766,
       "scale": 0.27,
       "eras": {
-        "0": "assets/painted/stone/granary.svg"
+        "0": "assets/painted/stone/granary.svg",
+        "3": "assets/painted/medieval/granary.svg"
       }
     },
     "lumber_camp": {
@@ -44,7 +46,8 @@
       "scale": 0.283,
       "eras": {
         "0": "assets/painted/stone/barracks.svg",
-        "1": "assets/painted/bronze/barracks.svg"
+        "1": "assets/painted/bronze/barracks.svg",
+        "3": "assets/painted/medieval/barracks.svg"
       }
     },
     "storage_pit": {
@@ -53,7 +56,8 @@
       "anchorY": 0.711,
       "scale": 0.27,
       "eras": {
-        "0": "assets/painted/stone/storage_pit.svg"
+        "0": "assets/painted/stone/storage_pit.svg",
+        "3": "assets/painted/medieval/storage_pit.svg"
       }
     },
     "palisade_wall": {
@@ -81,7 +85,8 @@
       "scale": 0.3,
       "eras": {
         "0": "assets/painted/stone/watch_tower.svg",
-        "1": "assets/painted/bronze/watch_tower.svg"
+        "1": "assets/painted/bronze/watch_tower.svg",
+        "3": "assets/painted/medieval/watch_tower.svg"
       }
     },
     "adobe_house": {
@@ -108,7 +113,8 @@
       "anchorY": 0.72,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/storage_depot.svg"
+        "1": "assets/painted/bronze/storage_depot.svg",
+        "3": "assets/painted/medieval/storage_depot.svg"
       }
     },
     "bronze_smithy": {
@@ -172,6 +178,100 @@
       "scale": 0.283,
       "eras": {
         "1": "assets/painted/bronze/river_port.svg"
+      }
+    },
+    "manor_house": {
+      "src": "assets/painted/medieval/manor_house.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/painted/medieval/manor_house.svg"
+      }
+    },
+    "watermill": {
+      "src": "assets/painted/medieval/watermill.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.715,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/painted/medieval/watermill.svg"
+      }
+    },
+    "blacksmith": {
+      "src": "assets/painted/medieval/blacksmith.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/painted/medieval/blacksmith.svg"
+      }
+    },
+    "market": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/painted/medieval/market.svg"
+      }
+    },
+    "stone_wall": {
+      "src": "assets/painted/medieval/stone_wall.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.28,
+      "eras": {
+        "3": "assets/painted/medieval/stone_wall.svg"
+      }
+    },
+    "gatehouse": {
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "scale": 0.3,
+      "eras": {
+        "3": "assets/painted/medieval/gatehouse.svg"
+      }
+    },
+    "siege_workshop": {
+      "anchorX": 0.5,
+      "anchorY": 0.746,
+      "scale": 0.36,
+      "eras": {
+        "3": "assets/painted/medieval/siege_workshop.svg"
+      }
+    },
+    "shipyard": {
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/painted/medieval/shipyard.svg"
+      }
+    },
+    "castle": {
+      "src": "assets/painted/medieval/castle.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.766,
+      "scale": 0.44,
+      "eras": {
+        "3": "assets/painted/medieval/castle.svg"
+      }
+    },
+    "monastery": {
+      "anchorX": 0.5,
+      "anchorY": 0.742,
+      "scale": 0.34,
+      "eras": {
+        "3": "assets/painted/medieval/monastery.svg"
+      }
+    },
+    "gunsmith_armory": {
+      "src": "assets/painted/medieval/gunsmith_armory.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/painted/medieval/gunsmith_armory.svg"
       }
     },
     "scaffold_tower": {

@@ -401,6 +401,13 @@ function campaignBuildCategoryFor(b) {
   // the irrigation sluice is an economy drop-off like the granary/depot.
   if (id === 'bronze_smithy' || id === 'pottery_kiln') return 'workshops';
   if (id === 'irrigation_sluice') return 'forage';
+  // Medieval Age parity tiles: the blacksmith is a workshop (not a forage
+  // camp); the watermill is a food-processing drop-off like the irrigation
+  // sluice. Manor House (housing), Stone Wall/Gatehouse/Watch Tower/
+  // Barracks/Siege Workshop/Dock (defense/military), Granary/Storage Depot
+  // (economy drop-offs) and Market (workshops) already map via category.
+  if (id === 'blacksmith') return 'workshops';
+  if (id === 'watermill') return 'forage';
   if (b.category === 'housing') return 'shelters';
   if (b.category === 'defense' || b.category === 'military') return 'defense';
   if (b.category === 'economy' && id !== 'market') return 'forage';
