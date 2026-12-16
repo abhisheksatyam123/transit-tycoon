@@ -53,6 +53,7 @@ export const VECTOR_UNIT_KINDS = Object.freeze([
   'champion',
   'crossbowman',
   'monk',
+  'scholar',
 ]);
 
 /** Supported era buckets for outfit styling: 0 = Stone, 1 = Bronze, 3 = Medieval. */
@@ -66,6 +67,7 @@ export const VECTOR_POSES_BY_KIND = Object.freeze({
   champion: Object.freeze(['idle', 'walk', 'attack', 'death']),
   crossbowman: Object.freeze(['idle', 'walk', 'attack', 'death']),
   monk: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  scholar: Object.freeze(['idle', 'walk', 'attack', 'death']),
 });
 
 const TWO_PI = Math.PI * 2;
@@ -82,6 +84,7 @@ const KIND_BY_TYPE = Object.freeze({
   champion: 'champion',
   crossbowman: 'crossbowman',
   monk: 'monk',
+  scholar: 'scholar',
 });
 
 const VALID_KINDS = new Set(VECTOR_UNIT_KINDS);
@@ -200,14 +203,26 @@ const IRON_DARK = '#4d5661';
 const IRON_LIGHT = '#d5dee8';
 const MAIL = '#9aa3ad';
 const MAIL_DARK = '#666f7a';
+const WOOL_TUNIC = '#968975';
+const WOOL_TUNIC_DARK = '#746858';
+const WOOL_TUNIC_LIGHT = '#b0a38e';
 const WOOL_HOSE = '#4a3d33';
 const WOOL_HOSE_DARK = '#342a22';
+const BOOT_LEATHER = '#3b2415';
+const BOOT_LEATHER_DARK = '#25160c';
 const ROBE = '#6b472b';
 const ROBE_DARK = '#4d311c';
 const ROBE_LIGHT = '#8a603e';
 const ROPE = '#d4be92';
 const ROPE_DARK = '#9c865b';
 const FEATHER = '#f3efe6';
+
+// Bronze Age Scholar clay tablet & parchment scroll palette.
+const CLAY = '#c88355';
+const CLAY_DARK = '#945832';
+const CLAY_LIGHT = '#e0a578';
+const PARCHMENT = '#f5e8c7';
+const PARCHMENT_DARK = '#c7b284';
 
 /* -------------------------------------------------------------------------- */
 /* Small drawing helpers (logical 64x64 space, origin top-left)               */
@@ -317,7 +332,7 @@ export function normalizeVectorEra(era) {
   return 1;
 }
 
-/** Read-only faction era lookup from explicit eraIndex, unit.eraIndex, or global state. */
+/** Read-only era lookup from explicit eraIndex or unit.eraIndex (defaults to 0). */
 function resolveUnitEra(unit, explicitEraIndex) {
   if (explicitEraIndex !== null && explicitEraIndex !== undefined && Number.isFinite(Number(explicitEraIndex))) {
     return normalizeVectorEra(Number(explicitEraIndex));
@@ -327,19 +342,6 @@ function resolveUnitEra(unit, explicitEraIndex) {
   }
   if (unit && Number.isFinite(Number(unit.eraIndex))) {
     return normalizeVectorEra(Number(unit.eraIndex));
-  }
-  try {
-    const factions = typeof window !== 'undefined' ? window.__game?.state?.civFactions : null;
-    if (Array.isArray(factions) && unit && unit.factionId != null) {
-      for (let i = 0; i < factions.length; i++) {
-        const f = factions[i];
-        if (f && f.id === unit.factionId && Number.isFinite(Number(f.eraIndex))) {
-          return normalizeVectorEra(Number(f.eraIndex));
-        }
-      }
-    }
-  } catch {
-    // Ignore read-only lookup failure in non-DOM contexts.
   }
   return 0;
 }
@@ -434,7 +436,7 @@ function nowMs() {
 function resolveGameState(explicitState = null) {
   if (explicitState) return explicitState;
   try {
-    return typeof window !== 'undefined' ? (window.__game?.state ?? null) : null;
+    return typeof window !== 'undefined' ? (window.__renderer?.game?.state ?? null) : null;
   } catch {
     return null;
   }
@@ -650,6 +652,16 @@ const MONK_CAST = [
   { tool: { fwd: 3, up: 10, out: 5 }, off: { fwd: 3, up: 10, out: 5 }, lean: -1.8, dir: { s: 0.08, side: 0.05, up: 1 } },
   { tool: { fwd: 2.5, up: 8.5, out: 4.2 }, off: { fwd: 2.5, up: 8.5, out: 4.2 }, lean: -1.0, dir: { s: 0.05, side: 0.05, up: 1 } },
 ];
+const SCHOLAR_GESTURE = [
+  // Frame 0: raise scroll chest-high
+  { tool: { fwd: 2.8, up: 2.4, out: 2.6 }, off: { fwd: 2.2, up: 0.8, out: 2.2 }, lean: 0.4, headDown: 0.4, dir: { s: 0.5, side: 0.1, up: 0.85 } },
+  // Frame 1: lift scroll high to unfurl
+  { tool: { fwd: 3.8, up: 6.2, out: 3.2 }, off: { fwd: 2.8, up: 2.8, out: 2.8 }, lean: -0.6, headDown: -0.4, dir: { s: 0.35, side: 0.12, up: 0.95 } },
+  // Frame 2: emphatic forward gesture with unfurled scroll
+  { tool: { fwd: 5.6, up: 7.0, out: 3.6 }, off: { fwd: 3.4, up: 4.2, out: 3.4 }, lean: 1.6, headDown: -0.2, dir: { s: 0.72, side: 0.1, up: 0.7 } },
+  // Frame 3: lower scroll smoothly
+  { tool: { fwd: 3.6, up: 3.4, out: 2.8 }, off: { fwd: 2.4, up: 1.8, out: 2.4 }, lean: 0.6, headDown: 0.2, dir: { s: 0.55, side: 0.1, up: 0.85 } },
+];
 const FORAGE_FRAMES = [
   { tool: { fwd: 7, up: -9, out: 4 }, off: { fwd: -2, up: 5, out: 5 }, lean: 3.5, crouch: 4.5 },
   { tool: { fwd: 9, up: -11, out: 4 }, off: { fwd: -2, up: 5, out: 5 }, lean: 4, crouch: 6 },
@@ -673,6 +685,7 @@ function defaultWeaponForKind(kind) {
   if (kind === 'champion') return 'sword';
   if (kind === 'crossbowman') return 'crossbow';
   if (kind === 'monk') return 'staff';
+  if (kind === 'scholar') return 'tablet';
   return null;
 }
 
@@ -751,6 +764,12 @@ function poseParams(kind, pose, frame) {
       base.toolHand = { fwd: 2.2, up: 1.2, out: 3 };
       base.tool = { s: 0.12, side: 0.04, up: 1 }; base.toolType = 'staff';
       base.offHand = { fwd: 1.2, up: 0.2, out: 1.8 };
+    } else if (kind === 'scholar') {
+      base.headDown = 1.6 + Math.sin(ph) * 0.35;
+      base.lean = 0.8;
+      base.toolHand = { fwd: 3.6 + sway * 0.25, up: 0.6, out: 1.6 };
+      base.tool = { s: 0.48, side: 0.08, up: 0.88 }; base.toolType = 'tablet';
+      base.offHand = { fwd: 3.4 - sway * 0.2, up: 0.1, out: 1.4 };
     }
     return base;
   }
@@ -787,6 +806,10 @@ function poseParams(kind, pose, frame) {
       base.toolHand = { fwd: -swingR * 2 + 2.2, up: 1.2, out: 3 };
       base.tool = { s: 0.14 - swingR * 0.08, side: 0.04, up: 1 }; base.toolType = 'staff';
       base.offHand = { fwd: 1 - swingL * 1.4, up: 0.2, out: 2 };
+    } else if (kind === 'scholar') {
+      base.toolHand = { fwd: 2.2 - swingR * 1.1, up: 0.2, out: 2.3 };
+      base.tool = { s: 0.28, side: 0.08, up: 0.94 }; base.toolType = 'tablet';
+      base.offHand = { fwd: -swingL * 2.8, up: -0.5, out: 2.6 };
     } else {
       base.toolHand = { fwd: -swingR * 4, up: -0.5, out: 2.8 };
       base.offHand = { fwd: -swingL * 4, up: -0.5, out: 2.8 };
@@ -836,6 +859,14 @@ function poseParams(kind, pose, frame) {
       base.tool = t.dir; base.toolType = 'staff';
       base.bob = frame === 2 ? -1.4 : -0.6;
       return base;
+    } else if (kind === 'scholar') {
+      const t = SCHOLAR_GESTURE[frame % WORK_FRAMES];
+      base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
+      base.headDown = t.headDown;
+      base.legL = { a: -1.6, lift: 0 }; base.legR = { a: 2.0, lift: 0 };
+      base.tool = t.dir; base.toolType = 'scroll';
+      base.bob = frame === 2 ? -1.0 : -0.4;
+      return base;
     } else {
       table = SWING_CLUB;
       toolType = 'club';
@@ -869,13 +900,20 @@ function legColorsFor(kind, era, far) {
   if (kind === 'monk') {
     return { thigh: far ? ROBE_DARK : ROBE, shin: far ? ROBE_DARK : ROBE, foot: HIDE_DARK };
   }
+  if (kind === 'scholar') {
+    return { thigh: far ? LINEN_DARK : LINEN, shin: far ? LINEN_DARK : LINEN, foot: HIDE_DARK };
+  }
   if (era === 1) {
     // Bronze: linen skirt upper + skin lower + leather sandal.
     return { thigh: far ? LINEN_DARK : LINEN, shin: far ? SKIN_DARK : SKIN, foot: far ? HIDE_DARK : HIDE };
   }
   if (era === 3) {
-    // Medieval: dark wool hose + leather boots.
-    return { thigh: far ? WOOL_HOSE_DARK : WOOL_HOSE, shin: far ? WOOL_HOSE_DARK : WOOL_HOSE, foot: HIDE_DARK };
+    // Medieval: dark wool hose upper + dark leather boots.
+    return {
+      thigh: far ? WOOL_HOSE_DARK : WOOL_HOSE,
+      shin: far ? BOOT_LEATHER_DARK : BOOT_LEATHER,
+      foot: far ? BOOT_LEATHER_DARK : BOOT_LEATHER,
+    };
   }
   // Stone (era 0): hide thigh + bare skin shin & foot (current).
   return { thigh: far ? HIDE_DARK : HIDE, shin: far ? SKIN_DARK : SKIN, foot: far ? SKIN_DARK : SKIN };
@@ -957,9 +995,21 @@ function drawShield(ctx, cx, cy, dirP, pal, era, compact = false) {
   const rivetCol = era === 1 ? BRONZE_LIGHT : (era === 3 ? IRON_LIGHT : WOOD_LIGHT);
   const bossOuter = era === 1 ? BRONZE : (era === 3 ? IRON : HIDE_LIGHT);
   const bossInner = era === 1 ? BRONZE_LIGHT : (era === 3 ? IRON_LIGHT : HIDE_DARK);
+  const faceCol = era === 3 ? WOOL_TUNIC_DARK : pal.team;
   ellipse(ctx, cx, cy, rx, ry, rimCol, INK, 1.6);
-  ellipse(ctx, cx, cy, rx - 1.9, ry - 1.9, pal.team, INK, 1.1);
-  ellipse(ctx, cx - rx * 0.3, cy - ry * 0.38, rx * 0.34, ry * 0.22, pal.teamLight, null, 0);
+  ellipse(ctx, cx, cy, rx - 1.9, ry - 1.9, faceCol, INK, 1.1);
+  if (era === 3) {
+    // Iron-banded medieval shield with a narrow team-colour heraldic stripe across the centre.
+    const irx = Math.max(1.2, rx - 2.3);
+    poly(ctx, [
+      [cx - irx, cy - 1.7],
+      [cx + irx, cy - 1.7],
+      [cx + irx, cy + 1.7],
+      [cx - irx, cy + 1.7],
+    ], pal.team, INK, 0.7);
+  } else {
+    ellipse(ctx, cx - rx * 0.3, cy - ry * 0.38, rx * 0.34, ry * 0.22, pal.teamLight, null, 0);
+  }
   for (const a of [0, 1.57, 3.14, 4.71]) {
     circle(ctx, cx + Math.cos(a) * (rx - 2.6), cy + Math.sin(a) * (ry - 2.6), 0.9, rivetCol, INK, 0.7);
   }
@@ -1190,6 +1240,89 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP, era = 0, pose = 'idl
         );
       }
     }
+  } else if (toolType === 'tablet') {
+    // Baked terracotta clay tablet with incised cuneiform rows + reed stylus.
+    const base = [hand[0] - dx * 0.8, hand[1] - dy * 0.8];
+    tip = tipAt(6.4);
+    const hw = 3.0;
+    poly(ctx, [
+      [base[0] - px * hw, base[1] - py * hw],
+      [base[0] + px * hw, base[1] + py * hw],
+      [tip[0] + px * hw, tip[1] + py * hw],
+      [tip[0] - px * hw, tip[1] - py * hw],
+    ], CLAY, INK, 1.15);
+    // Warm top-left rim highlight.
+    thickLine(
+      ctx,
+      base[0] - px * (hw - 0.8) + dx * 0.7,
+      base[1] - py * (hw - 0.8) + dy * 0.7,
+      tip[0] - px * (hw - 0.8) - dx * 0.7,
+      tip[1] - py * (hw - 0.8) - dy * 0.7,
+      1.0,
+      CLAY_LIGHT,
+    );
+    // Incised cuneiform rows across the tablet face.
+    for (const frac of [0.28, 0.52, 0.76]) {
+      const rx0 = lerp(base[0], tip[0], frac), ry0 = lerp(base[1], tip[1], frac);
+      thickLine(
+        ctx,
+        rx0 - px * (hw - 1.1),
+        ry0 - py * (hw - 1.1),
+        rx0 + px * (hw - 1.1),
+        ry0 + py * (hw - 1.1),
+        0.85,
+        CLAY_DARK,
+      );
+    }
+    // Thin reed stylus tucked along the tablet side.
+    thickLine(
+      ctx,
+      base[0] + px * (hw + 0.7),
+      base[1] + py * (hw + 0.7),
+      tip[0] + px * (hw + 0.7) + dx * 1.4,
+      tip[1] + py * (hw + 0.7) + dy * 1.4,
+      1.0,
+      WOOD_LIGHT,
+    );
+  } else if (toolType === 'scroll') {
+    // Unfurled Bronze Age papyrus/parchment scroll between wooden/bronze rollers.
+    const base = [hand[0] - dx * 1.4, hand[1] - dy * 1.4];
+    tip = tipAt(7.6);
+    const hw = 3.5;
+    poly(ctx, [
+      [base[0] - px * hw, base[1] - py * hw],
+      [base[0] + px * hw, base[1] + py * hw],
+      [tip[0] + px * hw, tip[1] + py * hw],
+      [tip[0] - px * hw, tip[1] - py * hw],
+    ], PARCHMENT, INK, 1.1);
+    for (const frac of [0.25, 0.45, 0.65, 0.82]) {
+      const rx0 = lerp(base[0], tip[0], frac), ry0 = lerp(base[1], tip[1], frac);
+      thickLine(
+        ctx,
+        rx0 - px * (hw - 1.2),
+        ry0 - py * (hw - 1.2),
+        rx0 + px * (hw - 1.2),
+        ry0 + py * (hw - 1.2),
+        0.8,
+        PARCHMENT_DARK,
+      );
+    }
+    // Top & bottom scroll rollers with bronze end-knobs.
+    for (const end of [base, tip]) {
+      thickLine(ctx, end[0] - px * (hw + 0.8), end[1] - py * (hw + 0.8), end[0] + px * (hw + 0.8), end[1] + py * (hw + 0.8), 2.1, INK);
+      thickLine(ctx, end[0] - px * (hw + 0.7), end[1] - py * (hw + 0.7), end[0] + px * (hw + 0.7), end[1] + py * (hw + 0.7), 1.3, WOOD_LIGHT);
+      circle(ctx, end[0] - px * (hw + 1.0), end[1] - py * (hw + 1.0), 0.9, BRONZE_LIGHT, INK, 0.6);
+      circle(ctx, end[0] + px * (hw + 1.0), end[1] + py * (hw + 1.0), 0.9, BRONZE_LIGHT, INK, 0.6);
+    }
+    // Subtle proclamation flourish lines on emphatic gesture frame.
+    if (pose === 'attack' && frame === 2) {
+      const gx = tip[0] + dx * 2.2, gy = tip[1] + dy * 2.2;
+      for (const ang of [-0.65, 0, 0.65]) {
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const rdx = dx * ca - dy * sa, rdy = dx * sa + dy * ca;
+        thickLine(ctx, gx + rdx * 0.8, gy + rdy * 0.8, gx + rdx * 3.4, gy + rdy * 3.4, 1.0, GOLD_LIGHT);
+      }
+    }
   } else if (toolType === 'berries') {
     tip = tipAt(5);
     thickLine(ctx, tip[0], tip[1], tip[0] + dx * 2.4 - px * 1.2, tip[1] + dy * 2.4 - py * 1.2, 1.3, LEAF);
@@ -1328,6 +1461,57 @@ function drawHead(ctx, cx, cy, dirP, kind, pal, era = 0, closedEyes = false) {
     }
     // Lowered brown cowl collar around neck.
     ellipse(ctx, cx, cy + ry + 0.5, rx * 0.85, 2.2, ROBE_DARK, INK, 1.0);
+  } else if (kind === 'scholar') {
+    // Bronze Age scholar: neat dark combed hair + woven team-colour headband with bronze brow clasp + trimmed beard.
+    const hairPts = face >= 0.8
+      ? [
+        [cx - rx - 0.1, cy + 0.4], [cx - rx + 0.5, cy - ry + 0.6], [cx, cy - ry - 0.9],
+        [cx + rx - 0.5, cy - ry + 0.6], [cx + rx + 0.1, cy + 0.4],
+        [cx + rx - 1.8, cy - 1.8], [cx, cy - 2.6], [cx - rx + 1.8, cy - 1.8],
+      ]
+      : face > 0.4
+        ? [
+          [cx + rx - 3.2, cy - 2.0], [cx + rx - 1.2, cy - ry + 0.4], [cx - 1.0, cy - ry - 0.9],
+          [cx - rx - 0.3, cy - ry + 1.4], [cx - rx - 0.6, cy + ry - 0.8],
+          [cx - rx + 2.0, cy + ry - 2.4], [cx - rx + 0.8, cy - 1.2], [cx - 2.0, cy - 2.4],
+        ]
+        : [
+          [cx - rx - 0.2, cy + ry - 0.4], [cx - rx - 0.3, cy - 1.4], [cx - 1.2, cy - ry - 0.9],
+          [cx + rx - 0.8, cy - ry + 0.2], [cx + rx + 0.2, cy + 0.6],
+          [cx + rx - 0.3, cy + ry - 0.4], [cx, cy + ry + 0.4],
+        ];
+    poly(ctx, hairPts, HAIR, INK, 1.2);
+    thickLine(ctx, cx - rx * 0.35, cy - ry + 1.4, cx + rx * 0.05, cy - ry + 3.0, 1.0, HAIR_LIGHT);
+    // Woven team-colour scholar fillet + gleaming bronze brow ornament.
+    const bandY = face <= 0.2 ? cy + ry - 3.8 : cy - 2.3;
+    const bw = face <= 0.2 ? rx * 2 - 0.6 : rx * 2 - 1.2;
+    poly(ctx, [
+      [cx - bw / 2, bandY],
+      [cx + bw / 2, bandY],
+      [cx + bw / 2, bandY + 2.1],
+      [cx - bw / 2, bandY + 2.1],
+    ], pal.team, INK, 1.0);
+    if (face >= 0.5) {
+      const bx = face >= 0.8 ? cx + (face >= 1 ? 0 : 1.0) : cx + rx - 2.2;
+      circle(ctx, bx, bandY + 1.05, 1.25, BRONZE_LIGHT, INK, 0.8);
+    }
+    // Neat short scholar beard on front / 3/4 / profile views.
+    if (face >= 0.8) {
+      poly(ctx, [
+        [cx - rx * 0.52, cy + ry - 2.8],
+        [cx + rx * 0.52, cy + ry - 2.8],
+        [cx + rx * 0.34, cy + ry + 0.7],
+        [cx, cy + ry + 1.4],
+        [cx - rx * 0.34, cy + ry + 0.7],
+      ], HAIR, INK, 0.9);
+    } else if (face > 0.4) {
+      poly(ctx, [
+        [cx + rx - 3.6, cy + ry - 2.6],
+        [cx + rx - 0.4, cy + ry - 2.0],
+        [cx + rx - 0.6, cy + ry + 0.6],
+        [cx + rx - 2.8, cy + ry + 0.4],
+      ], HAIR, INK, 0.9);
+    }
   } else if (era === 3) {
     // Medieval villager / warrior / spearman: team-colour wool hood (plus iron cap for warrior/spearman).
     const hoodPts = face >= 0.8
@@ -1543,6 +1727,78 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     return;
   }
 
+  if (kind === 'scholar') {
+    // Bronze Age Scholar: long flowing linen robe + team trim/stole + leather shoulder satchel.
+    const hemY = pose === 'death' ? hipY + 14 : GROUND_Y - 3.5;
+    const hemW = hw + 3.2;
+    const sway = (pp.legR.a - pp.legL.a) * 0.26;
+    poly(ctx, [
+      [shoulderCx - tw / 2, shoulderY],
+      [shoulderCx - 2, shoulderY - 1.2],
+      [shoulderCx + 2, shoulderY - 1.2],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
+      [VECTOR_PIVOT_X - hemW / 2 + leanOff + sway, hemY],
+    ], LINEN, INK, 1.5);
+    // Right shade panel & left highlight fold on long linen robe.
+    poly(ctx, [
+      [shoulderCx + 1.3, shoulderY + 0.8],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
+      [VECTOR_PIVOT_X + 1.3 + leanOff + sway, hemY],
+    ], LINEN_DARK, null, 0);
+    poly(ctx, [
+      [shoulderCx - tw / 2 + 1.0, shoulderY + 1.2],
+      [shoulderCx - tw / 2 + 3.6, shoulderY + 0.8],
+      [VECTOR_PIVOT_X - hemW / 2 + 3.2 + leanOff + sway, hemY - 0.8],
+      [VECTOR_PIVOT_X - hemW / 2 + 1.1 + leanOff + sway, hemY - 0.8],
+    ], LINEN_LIGHT, null, 0);
+    // Woven team-colour decorative hem band near bottom of robe.
+    const bandTop = hemY - 3.4;
+    const bandBot = hemY - 1.0;
+    const bwHalf = hemW * 0.48;
+    poly(ctx, [
+      [VECTOR_PIVOT_X - bwHalf + leanOff + sway, bandTop],
+      [VECTOR_PIVOT_X + bwHalf + leanOff + sway, bandTop],
+      [VECTOR_PIVOT_X + bwHalf + leanOff + sway, bandBot],
+      [VECTOR_PIVOT_X - bwHalf + leanOff + sway, bandBot],
+    ], pal.team, INK, 0.75);
+    // Team-colour draped shoulder stole (narrow panel from collar down left side).
+    poly(ctx, [
+      [shoulderCx - tw * 0.34, shoulderY - 0.5],
+      [shoulderCx - tw * 0.08, shoulderY - 0.6],
+      [VECTOR_PIVOT_X - hw * 0.04 + leanOff + sway * 0.4, beltY + 4.2],
+      [VECTOR_PIVOT_X - hw * 0.30 + leanOff + sway * 0.4, beltY + 4.2],
+    ], pal.team, INK, 0.85);
+    // Waist girdle + bronze clasp.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 2.4], [beltL + 0.5, beltY + 2.4]], BRONZE_DARK, INK, 1.0);
+    poly(ctx, [[VECTOR_PIVOT_X - 1.7 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 1.7 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 1.7 + leanOff, beltY + 2.2], [VECTOR_PIVOT_X - 1.7 + leanOff, beltY + 2.2]], BRONZE_LIGHT, INK, 0.85);
+    // Leather shoulder satchel: diagonal strap across chest + hip pouch with rolled scroll.
+    const satchelSide = rxv >= 0 ? -1 : 1;
+    const strapTopX = shoulderCx - satchelSide * tw * 0.32;
+    const satchelX = VECTOR_PIVOT_X + satchelSide * (hw * 0.46) + leanOff;
+    const satchelY = hipY + 3.4;
+    thickLine(ctx, strapTopX, shoulderY + 0.2, satchelX, satchelY - 1.6, 2.0, HIDE_DARK);
+    // Small rolled parchment scroll peeking out of satchel top.
+    ellipse(ctx, satchelX + satchelSide * 0.4, satchelY - 2.6, 2.4, 1.1, PARCHMENT, INK, 0.85, -0.25 * satchelSide);
+    // Leather satchel pouch body + flap + bronze buckle.
+    poly(ctx, [
+      [satchelX - 3.0, satchelY - 2.0],
+      [satchelX + 3.0, satchelY - 2.0],
+      [satchelX + 2.7, satchelY + 3.8],
+      [satchelX - 2.7, satchelY + 3.8],
+    ], HIDE, INK, 1.1);
+    poly(ctx, [
+      [satchelX - 3.1, satchelY - 2.1],
+      [satchelX + 3.1, satchelY - 2.1],
+      [satchelX + 2.5, satchelY + 0.8],
+      [satchelX, satchelY + 1.5],
+      [satchelX - 2.5, satchelY + 0.8],
+    ], HIDE_DARK, INK, 0.95);
+    circle(ctx, satchelX, satchelY + 0.9, 0.9, BRONZE_LIGHT, INK, 0.65);
+    return;
+  }
+
   if (era === 1) {
     // Bronze era (era index 1): off-white linen tunic + team-colour shoulder sash + bronze belt.
     poly(ctx, torso, LINEN, INK, 1.5);
@@ -1579,36 +1835,42 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
   }
 
   if (era === 3) {
-    // Medieval era (era index 3): coloured wool tunic in team colour + hood mantle + iron buckle.
-    poly(ctx, torso, pal.team, INK, 1.5);
+    // Medieval era (era index 3): undyed oatmeal/grey-brown wool tunic body,
+    // team colour only on hood collar and a narrow sash, dark leather belt + iron buckle.
+    poly(ctx, torso, WOOL_TUNIC, INK, 1.5);
     poly(ctx, [
       [shoulderCx + 1.2, shoulderY + 0.6],
       [shoulderCx + tw / 2, shoulderY],
       [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
       [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
-    ], pal.teamDark, null, 0);
+    ], WOOL_TUNIC_DARK, null, 0);
     poly(ctx, [
       [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
       [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
       [VECTOR_PIVOT_X - hw / 2 + 3 + leanOff, hipY + 4],
       [VECTOR_PIVOT_X - hw / 2 + 0.8 + leanOff, hipY + 4],
-    ], pal.teamLight, null, 0);
-    // Hood capelet / mantle draped smoothly over shoulders.
+    ], WOOL_TUNIC_LIGHT, null, 0);
+    // Narrow team-colour hood neckline collar.
     poly(ctx, [
-      [shoulderCx - tw / 2 - 0.5, shoulderY + 0.4],
-      [shoulderCx - 2, shoulderY - 1.4],
-      [shoulderCx + 2, shoulderY - 1.4],
-      [shoulderCx + tw / 2 + 0.5, shoulderY + 0.4],
-      [shoulderCx + tw * 0.36, shoulderY + 4.2],
-      [shoulderCx, shoulderY + 5.2],
-      [shoulderCx - tw * 0.36, shoulderY + 4.2],
-    ], pal.teamDark, INK, 1.15);
+      [shoulderCx - tw * 0.36, shoulderY - 0.3],
+      [shoulderCx - 2, shoulderY - 1.3],
+      [shoulderCx + 2, shoulderY - 1.3],
+      [shoulderCx + tw * 0.36, shoulderY - 0.3],
+      [shoulderCx, shoulderY + 2.0],
+    ], pal.teamDark, INK, 1.0);
+    // Narrow diagonal team-colour sash across chest (keeps undyed wool dominant).
+    poly(ctx, [
+      [shoulderCx - tw * 0.38, shoulderY + 0.1],
+      [shoulderCx - tw * 0.16, shoulderY + 0.0],
+      [VECTOR_PIVOT_X + hw * 0.34 + leanOff, beltY + 0.2],
+      [VECTOR_PIVOT_X + hw * 0.12 + leanOff, beltY + 0.2],
+    ], pal.team, INK, 0.9);
     // Leather belt + iron buckle.
     poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.1);
     poly(ctx, [[VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 2.6], [VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 2.6]], IRON_LIGHT, INK, 0.9);
-    // Straight wool tunic skirt with trim.
-    poly(ctx, [[beltL + 0.5, hipY + 4.4], [beltR - 0.5, hipY + 4.4], [beltR - 0.1, hipY + 7.6], [beltL + 0.1, hipY + 7.6]], pal.team, INK, 1.0);
-    thickLine(ctx, beltL + 0.7, hipY + 6.8, beltR - 0.7, hipY + 6.8, 1.1, pal.teamDarker);
+    // Straight undyed wool tunic skirt with darker woven hem.
+    poly(ctx, [[beltL + 0.5, hipY + 4.4], [beltR - 0.5, hipY + 4.4], [beltR - 0.1, hipY + 7.6], [beltL + 0.1, hipY + 7.6]], WOOL_TUNIC, INK, 1.0);
+    thickLine(ctx, beltL + 0.7, hipY + 6.8, beltR - 0.7, hipY + 6.8, 1.1, WOOL_TUNIC_DARK);
     if (showBasket && (haul || pose === 'forage')) {
       thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
     }
@@ -1657,9 +1919,10 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
 function sleeveColorFor(kind, era, pal, far) {
   if (kind === 'champion') return far ? MAIL_DARK : MAIL;
   if (kind === 'monk') return far ? ROBE_DARK : ROBE;
+  if (kind === 'scholar') return far ? LINEN_DARK : LINEN;
   if (kind === 'crossbowman') return far ? pal.teamDarker : pal.teamDark;
   if (era === 1) return far ? LINEN_DARK : LINEN;
-  if (era === 3) return far ? pal.teamDarker : pal.team;
+  if (era === 3) return far ? WOOL_TUNIC_DARK : WOOL_TUNIC;
   return far ? pal.teamDarker : pal.teamDark;
 }
 
@@ -1712,8 +1975,8 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
   const footR = footFor(1, pp.legR);
 
   // Far leg first (anatomical left = -right side), then tool-side leg.
-  // For monk, draw sandals/feet below the long robe; for all others, full legs.
-  if (kind === 'monk') {
+  // For robed kinds (monk / scholar), draw sandals/feet below the long robe; for all others, full legs.
+  if (kind === 'monk' || kind === 'scholar') {
     drawFoot(ctx, footL[0], footL[1] + 1.0, dirP, HIDE_DARK);
     drawFoot(ctx, footR[0], footR[1] + 1.0, dirP, HIDE);
   } else {
@@ -1757,7 +2020,7 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
   if (showBasket && !backGearBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
   if (hasQuiver && !backGearBehind) drawQuiver(ctx, quiverC[0], quiverC[1], dirP);
 
-  const fullSleeve = kind === 'monk' || kind === 'champion' || kind === 'crossbowman' || era === 3;
+  const fullSleeve = kind === 'monk' || kind === 'scholar' || kind === 'champion' || kind === 'crossbowman' || era === 3;
   const offSleeve = sleeveColorFor(kind, era, pal, true);
   const toolSleeve = sleeveColorFor(kind, era, pal, false);
 
@@ -2145,8 +2408,29 @@ export function flushVectorCorpsesForFrame(ctx, zoom, unit = null, tick = 0) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Per-unit draw                                                              */
+/* Per-unit draw & debug era telemetry                                        */
 /* -------------------------------------------------------------------------- */
+
+const vectorEraDrawCounts = { 0: 0, 1: 0, 3: 0 };
+const vectorKindEraDrawCounts = Object.create(null);
+
+/** Read-only debug getter: counts of normalized eraIndex values drawn by `drawVectorUnit`. */
+export function getVectorEraDrawCounts() {
+  return {
+    byEra: { ...vectorEraDrawCounts },
+    byKindEra: { ...vectorKindEraDrawCounts },
+  };
+}
+
+/** Reset the render-only era draw telemetry counters. */
+export function resetVectorEraDrawCounts() {
+  vectorEraDrawCounts[0] = 0;
+  vectorEraDrawCounts[1] = 0;
+  vectorEraDrawCounts[3] = 0;
+  for (const k of Object.keys(vectorKindEraDrawCounts)) {
+    delete vectorKindEraDrawCounts[k];
+  }
+}
 
 /**
  * Draw a procedural vector unit at screen `(sx, sy)` (its feet anchor).
@@ -2183,6 +2467,10 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
 
     const sprite = getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, factionColor, sel.carry, era);
     if (!sprite || !sprite.canvas) return false;
+
+    vectorEraDrawCounts[era] = (vectorEraDrawCounts[era] || 0) + 1;
+    const keKey = `${kind}:${era}`;
+    vectorKindEraDrawCounts[keKey] = (vectorKindEraDrawCounts[keKey] || 0) + 1;
 
     const s = zoom * VECTOR_UNIT_SCALE;
     ctx.save();

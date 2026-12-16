@@ -101,13 +101,14 @@ function drawFivePointStar(ctx, cx, cy, outerR, innerR) {
  * @param {string} factionColor - Primary faction color
  * @param {number} [tick=0] - Global animation tick
  * @param {number} [lodThreshold=CIV_UNIT_LOD_THRESHOLD] - Zoom threshold below which strategic LOD is used
+ * @param {number} [eraIndex] - Optional faction era index forwarded to `drawCivUnit`
  */
-export function drawCivUnitLod(ctx, sx, sy, zoom, unit, factionColor, tick = 0, lodThreshold = CIV_UNIT_LOD_THRESHOLD) {
+export function drawCivUnitLod(ctx, sx, sy, zoom, unit, factionColor, tick = 0, lodThreshold = CIV_UNIT_LOD_THRESHOLD, eraIndex = undefined) {
   if (!ctx || !unit || !(zoom > 0)) return;
 
   const threshold = Number.isFinite(lodThreshold) ? lodThreshold : CIV_UNIT_LOD_THRESHOLD;
   if (zoom >= threshold) {
-    drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick);
+    drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick, Number.isFinite(eraIndex) ? { eraIndex } : null);
     return;
   }
 

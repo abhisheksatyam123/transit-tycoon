@@ -1688,17 +1688,14 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   if (!isVectorKind && pose.alpha <= 0.01) return;
 
   // Procedural vector units (civVectorUnits.js): villager / clubman / spearman /
-  // champion / crossbowman / monk are drawn from the cached vector rig and skip
-  // the old model (and painted sheet). Selection ring / HP / badge overlays unchanged.
+  // champion / crossbowman / monk / scholar are drawn from the cached vector rig
+  // and skip the old model (and painted sheet). Selection ring / HP / badge overlays unchanged.
   let vectorEraIndex = 0;
   if (isVectorKind) {
     if (Number.isFinite(extraOpts?.eraIndex)) {
       vectorEraIndex = extraOpts.eraIndex;
     } else if (Number.isFinite(unit.eraIndex)) {
       vectorEraIndex = unit.eraIndex;
-    } else if (typeof window !== 'undefined' && Array.isArray(window.__game?.state?.civFactions) && unit.factionId != null) {
-      const fac = window.__game.state.civFactions.find((f) => f && f.id === unit.factionId);
-      if (fac && Number.isFinite(fac.eraIndex)) vectorEraIndex = fac.eraIndex;
     }
   }
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;

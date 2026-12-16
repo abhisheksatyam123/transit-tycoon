@@ -44,6 +44,7 @@ const VECTOR_FOOT_UNIT_IDS = Object.freeze([
   'champion',
   'crossbowman',
   'monk',
+  'scholar',
 ]);
 
 const DEFAULT_SPLINE_VEHICLE_IDS = Object.freeze([
