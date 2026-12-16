@@ -1,8 +1,9 @@
 /**
  * Pure Civ+RTS world bootstrap module.
  *
- * Seeds the player civilization, starting Civic Center, Mud Huts, villagers,
- * surrounding resource nodes, and rival civilization(s) on valid land tiles.
+ * Seeds the player civilization, starting Civic Center, Mud Hut, villagers,
+ * and surrounding resource nodes on valid land tiles. No rival civilization:
+ * opposing factions are only created later by the mass-war / skirmish presets.
  * Zero DOM, zero renderer/UI imports, zero circular imports.
  */
 
@@ -16,18 +17,6 @@ import {
 } from './civUnits.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
 import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
-import {
-  buildUnifiedSplineRoad,
-  buildUnifiedSplineRail,
-  spawnUnifiedTransitVehicle,
-} from './civTransitBridge.js';
-
-const RIVAL_PRESETS = Object.freeze([
-  Object.freeze({ name: 'Bronze Khanate', color: '#dc2626' }),
-  Object.freeze({ name: 'Iron Republic', color: '#d97706' }),
-  Object.freeze({ name: 'Jade Dynasty', color: '#059669' }),
-  Object.freeze({ name: 'Obsidian League', color: '#7c3aed' }),
-]);
 
 const RESOURCE_AMOUNTS = Object.freeze({
   wood: 250,
@@ -255,7 +244,7 @@ function createFactionRecord({ id, name, color, isPlayer, capitalX, capitalY, st
 }
 
 /**
- * Place a settlement's Civic Center and 2 Mud Huts around `anchor`.
+ * Place a settlement's Civic Center and 1 Mud Hut around `anchor`.
  * @param {object} state
  * @param {number} factionId
  * @param {{ x: number, y: number }} anchor
@@ -276,10 +265,7 @@ function buildSettlementCore(state, factionId, anchor) {
   civicCenter.w = ccW;
   civicCenter.h = ccH;
 
-  const hutOffsets = [
-    { dx: -3, dy: 2 },
-    { dx: ccW + 2, dy: 2 },
-  ];
+  const hutOffsets = [{ dx: -3, dy: 2 }];
   const huts = [];
   for (let i = 0; i < hutOffsets.length; i++) {
     const spot = findNearbyLandTile(
@@ -303,10 +289,10 @@ function buildSettlementCore(state, factionId, anchor) {
 }
 
 /**
- * Idempotently bootstrap a Civ+RTS world with a player settlement, surrounding
- * resources, active starting villagers, and rival civilization(s).
+ * Idempotently bootstrap a Civ+RTS world with a single player settlement,
+ * surrounding resources, and active starting villagers. No rival is seeded.
  * @param {object} state
- * @param {{ force?: boolean, playerName?: string, anchor?: { x: number, y: number }, rivalCount?: number }} [opts={}]
+ * @param {{ force?: boolean, playerName?: string, anchor?: { x: number, y: number } }} [opts={}]
  * @returns {{ playerFactionId: number, rivalFactionIds: number[], civicCenterId: number|null }}
  */
 export function bootstrapCivRtsWorld(state, opts = {}) {
@@ -375,17 +361,17 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
   });
   state.civFactions.push(playerFaction);
 
-  // 2. Player Civic Center + 2 Mud Huts
+  // 2. Player Civic Center + 1 Mud Hut
   const { civicCenter: playerCC, huts: playerHuts } = buildSettlementCore(
     state,
     playerFaction.id,
     playerAnchor,
   );
 
-  // 3. Player Initial 6 Villagers assigned to the 2 Mud Huts
+  // 3. Player Initial 5 Villagers assigned to the Mud Hut
   const playerVillagers = [];
-  for (let i = 0; i < 6; i++) {
-    const angle = (i / 6) * Math.PI * 2;
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
     const vx = playerAnchor.x + 1.5 + Math.cos(angle) * 2.5;
     const vy = playerAnchor.y + 1.5 + Math.sin(angle) * 2.5;
     const hut = playerHuts[i % playerHuts.length];
@@ -427,149 +413,7 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
     }
   }
 
-  // 5b. Starter War Chariot + Unified Layer 2 Spline Road & Rail Transit Network
-  if (opts.seedChariot !== false) {
-    const chariotSpot = findNearbyLandTile(state.map, playerAnchor.x + 4, playerAnchor.y + 1, 4);
-    spawnCivUnit(state, {
-      factionId: playerFaction.id,
-      typeId: 'war_chariot',
-      x: chariotSpot.x,
-      y: chariotSpot.y,
-    });
-  }
-
-  if (!opts.skipTransitSeed) {
-    const rx0 = playerAnchor.x - 6;
-    const rx1 = playerAnchor.x + 1;
-    const rx2 = playerAnchor.x + 8;
-    const ry = playerAnchor.y + 4;
-    const roadRes = buildUnifiedSplineRoad(
-      state,
-      [
-        { x: rx0, y: ry },
-        { x: rx1, y: ry - 1.2 },
-        { x: rx2, y: ry },
-      ],
-      { snapDist: 0.8 },
-    );
-    if (roadRes.ok && roadRes.nodeIds.length >= 2) {
-      const sNode = roadRes.nodeIds[0];
-      const eNode = roadRes.nodeIds[roadRes.nodeIds.length - 1];
-      spawnUnifiedTransitVehicle(state, {
-        vehicleType: 'bus',
-        factionId: playerFaction.id,
-        startNodeId: sNode,
-        destNodeId: eNode,
-      });
-      spawnUnifiedTransitVehicle(state, {
-        vehicleType: 'truck',
-        factionId: playerFaction.id,
-        startNodeId: eNode,
-        destNodeId: sNode,
-      });
-      spawnUnifiedTransitVehicle(state, {
-        vehicleType: 'car',
-        factionId: playerFaction.id,
-        startNodeId: sNode,
-        destNodeId: eNode,
-      });
-    }
-
-    const railY = playerAnchor.y - 4;
-    const railRes = buildUnifiedSplineRail(
-      state,
-      [
-        { x: rx0 - 2, y: railY },
-        { x: rx1, y: railY + 1.0 },
-        { x: rx2 + 2, y: railY },
-      ],
-      { snapDist: 0.8 },
-    );
-    if (railRes.ok && railRes.nodeIds.length >= 2) {
-      spawnUnifiedTransitVehicle(state, {
-        vehicleType: 'train',
-        factionId: playerFaction.id,
-        startNodeId: railRes.nodeIds[0],
-        destNodeId: railRes.nodeIds[railRes.nodeIds.length - 1],
-      });
-    }
-  }
-
   computeFactionPopStats(state, playerFaction.id);
-
-  // 6. Rival Civilization(s)
-  const rivalCount = Math.max(0, Number.isInteger(opts.rivalCount) ? opts.rivalCount : 1);
-  const rivalFactionIds = [];
-
-  for (let r = 0; r < rivalCount; r++) {
-    const preset = RIVAL_PRESETS[r % RIVAL_PRESETS.length];
-    const rivalId = 2 + r;
-    const angle = 0.65 + (r / Math.max(1, rivalCount)) * Math.PI * 2;
-    const desiredDist = 26 + ((r * 5) % 13); // 26..38 tiles away
-    const rawRx = playerAnchor.x + Math.cos(angle) * desiredDist;
-    const rawRy = playerAnchor.y + Math.sin(angle) * desiredDist;
-    const rivalAnchor = findAnchorTile(state.map, rawRx, rawRy, 20);
-
-    const rivalFaction = createFactionRecord({
-      id: rivalId,
-      name: preset.name,
-      color: preset.color,
-      isPlayer: false,
-      capitalX: rivalAnchor.x,
-      capitalY: rivalAnchor.y,
-    });
-    state.civFactions.push(rivalFaction);
-    rivalFactionIds.push(rivalId);
-
-    const { huts: rivalHuts } = buildSettlementCore(state, rivalId, rivalAnchor);
-
-    const rivalVillagers = [];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const hut = rivalHuts[i % rivalHuts.length];
-      const v = spawnCivUnit(state, {
-        factionId: rivalId,
-        typeId: 'villager',
-        x: rivalAnchor.x + 1.5 + Math.cos(a) * 2.5,
-        y: rivalAnchor.y + 1.5 + Math.sin(a) * 2.5,
-        homeBuildingId: hut ? hut.id : null,
-      });
-      if (v) rivalVillagers.push(v);
-    }
-
-    for (let i = 0; i < 2; i++) {
-      spawnCivUnit(state, {
-        factionId: rivalId,
-        typeId: 'clubman',
-        x: rivalAnchor.x + (i === 0 ? -1.5 : 4.5),
-        y: rivalAnchor.y + 3.5,
-      });
-    }
-
-    const rcx = rivalAnchor.x + 1;
-    const rcy = rivalAnchor.y + 1;
-    const rWood = spawnResourceRing(state, 'wood', rcx, rcy, 4, 4, 9, 0.3);
-    const rFood = spawnResourceRing(state, 'food', rcx, rcy, 3, 4, 8, 1.0);
-    spawnResourceRing(state, 'stone', rcx, rcy, 2, 6, 11, 2.1);
-    spawnResourceRing(state, 'gold', rcx, rcy, 2, 10, 15, 0.5);
-    spawnResourceRing(state, 'iron', rcx, rcy, 2, 14, 22, 1.8);
-    spawnResourceRing(state, 'oil', rcx, rcy, 2, 14, 22, 3.3);
-
-    if (rivalVillagers[0] && rWood[0]) {
-      rivalVillagers[0].targetResourceId = rWood[0].id;
-      rivalVillagers[0].action = 'walk';
-    }
-    if (rivalVillagers[1] && rWood[1]) {
-      rivalVillagers[1].targetResourceId = rWood[1].id;
-      rivalVillagers[1].action = 'walk';
-    }
-    if (rivalVillagers[2] && rFood[0]) {
-      rivalVillagers[2].targetResourceId = rFood[0].id;
-      rivalVillagers[2].action = 'walk';
-    }
-
-    computeFactionPopStats(state, rivalId);
-  }
 
   state.civStats = {
     transitBoardings: 0,
@@ -583,7 +427,7 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
 
   return {
     playerFactionId: 1,
-    rivalFactionIds,
+    rivalFactionIds: [],
     civicCenterId: playerCC.id,
   };
 }

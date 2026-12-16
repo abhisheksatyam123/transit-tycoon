@@ -1,8 +1,8 @@
 /**
- * Singularity campaign <-> Civ-RTS bridge. There is one game: the 10,000-year campaign (state.history10k) runs the
- * Civ-RTS layer (factions, villagers, buildings, armies) on the same map. This module keeps the two halves in step:
- *  - the player's civilization is founded on the campaign's first settlement, with no anachronistic starter
- *    chariot / bus / train (it is 8000 BCE);
+ * Campaign <-> Civ-RTS bridge. There is one game: the Stone Age scenario runs the
+ * Civ-RTS layer (one player faction, villagers, buildings) on the same map, with no rival. This module keeps the two halves in step:
+ *  - the player's civilization is founded on the first settlement, with no starter
+ *    chariot / bus / train;
  *  - one era clock: the campaign era (history10k) sets the player faction's Civ era, the Civ "advance era"
  *    button does not run ahead of history;
  *  - cargo carts deliver to the settlement also fill the civilization's stockpile.
@@ -76,7 +76,7 @@ export function campaignCivActive(state) {
 /** Bootstrap options for the player's civilization on the campaign map. */
 export function campaignCivBootstrapOpts(state, base = {}) {
   const home = (state.towns || [])[0];
-  const opts = { seedChariot: false, skipTransitSeed: true, rivalCount: 1, ...base };
+  const opts = { ...base };
   if (home && !opts.anchor) opts.anchor = { x: home.x + 3, y: home.y + 3 };
   if (home && !opts.playerName) opts.playerName = home.name;
   return opts;

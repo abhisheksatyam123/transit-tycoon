@@ -281,11 +281,11 @@ export class Game {
       for (const t of state.towns || []) {
         if (!Array.isArray(t.houses)) t.houses = [];
       }
-      notify(game.ctx, `8000 BCE — Untamed Wilderness: clear jungle into fertile farmland to feed and grow your people before industrializing.`, 'good', undefined, undefined, 'general');
+      notify(game.ctx, `Stone Age — clear wilderness into fertile farmland to feed and grow your people.`, 'good', undefined, undefined, 'general');
     }
     if (o.civRtsMode) setSetting(state, 'civRtsMode', true);
     if (state.settings?.civRtsMode) {
-      // Singularity campaign: the civilization is founded on the first settlement (no 8000 BCE chariot/bus/train)
+      // Stone Age start: the civilization is founded on the first settlement, with no rival faction and no starter chariot/bus/train
       bootstrapCivRtsWorld(state, o.wilderness10k ? campaignCivBootstrapOpts(state, o.civRtsOpts || {}) : (o.civRtsOpts || {}));
       syncCampaignCivEra(state);
       initCivDiplomacy(state);

@@ -235,6 +235,11 @@ export function evaluateCivVictory(state) {
 
   const byFaction = {};
   let detectedWinner = null;
+  // Rival-relative victories (conquest, territory) are only contested when another
+  // faction exists. A solo world must never be declared won just because there is
+  // no rival to defeat or out-claim.
+  const validFactionCount = factions.filter((other) => other && other.id != null).length;
+  const hasRivalWorld = validFactionCount > 1;
 
   for (let i = 0; i < factions.length; i++) {
     const f = factions[i];
@@ -269,14 +274,14 @@ export function evaluateCivVictory(state) {
       const otherMil = militaryByFaction.get(other.id) || 0;
       if (otherCC === 0 && otherMil === 0) defeatedRivals++;
     }
-    const conquestWon = rivalCount > 0 && defeatedRivals === rivalCount;
+    const conquestWon = hasRivalWorld && rivalCount > 0 && defeatedRivals === rivalCount;
     const conquestPct = rivalCount > 0 ? clampPct((defeatedRivals / rivalCount) * 100) : 0;
 
-    // 3. Territory Victory (>= 65% of claimable/owned land tiles)
+    // 3. Territory Victory (>= 65% of claimable/owned land tiles; requires a rival world)
     const ownedTiles = countsByFaction.get(f.id) || 0;
     const share = totalClaimable > 0 ? ownedTiles / totalClaimable : 0;
-    const territoryWon = ownedTiles >= TERRITORY_MIN_TILES && share >= TERRITORY_WIN_SHARE;
-    const territoryPct = territoryWon ? 100 : clampPct((share / TERRITORY_WIN_SHARE) * 100);
+    const territoryWon = hasRivalWorld && ownedTiles >= TERRITORY_MIN_TILES && share >= TERRITORY_WIN_SHARE;
+    const territoryPct = !hasRivalWorld ? 0 : territoryWon ? 100 : clampPct((share / TERRITORY_WIN_SHARE) * 100);
 
     // 4. Economic Victory (gold >= 5000 & transitDeliveries >= 50, OR science >= 3000 & era >= 6)
     const gold = Number(f.stockpile?.gold) || 0;
@@ -539,7 +544,7 @@ export function getCivScenarioObjectives(state, factionId) {
     objectives.push({
       id: 'preset_highland_territory',
       label: 'Claim >= 65% of highland territory',
-      done: ownedTiles >= TERRITORY_MIN_TILES && territoryShare >= TERRITORY_WIN_SHARE,
+      done: rivalCount > 0 && ownedTiles >= TERRITORY_MIN_TILES && territoryShare >= TERRITORY_WIN_SHARE,
       progressText: `${territoryPctNum}%/65%`,
     });
   } else if (preset === 'mass_war_arena') {
