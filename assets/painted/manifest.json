@@ -248,6 +248,15 @@
         "3": "assets/painted/medieval/shipyard.svg"
       }
     },
+    "dock": {
+      "src": "assets/painted/medieval/dock.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/painted/medieval/dock.svg"
+      }
+    },
     "castle": {
       "src": "assets/painted/medieval/castle.svg",
       "anchorX": 0.5,
