@@ -3293,3 +3293,274 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
     max-height: none;
   }
 }
+
+/* ======================================================================
+ * Reference parity (Stone/Bronze/Medieval screens): dark stone/iron
+ * gothic frame around the selection panel (and the minimap, below)
+ * with a parchment inner (#e9dcc0), a 4x2 command grid for a selected
+ * villager, and a fixed 4x3 build grid whose empty slots are dim
+ * recessed tiles. Scoped to campaign mode; sandbox bars are untouched.
+ * ====================================================================== */
+
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select {
+  box-sizing: border-box;
+  padding: 7px 10px 8px;
+  border: 3px solid #2e2a24;
+  border-radius: 6px;
+  color: #2b1d0e;
+  background:
+    repeating-linear-gradient(0deg, rgba(122, 92, 48, 0.07) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, #f0e3c2 0%, #e9dcc0 55%, #dcc79f 100%);
+  box-shadow:
+    inset 0 0 0 2px #8a7a5c,
+    inset 0 0 0 4px rgba(46, 42, 36, 0.55),
+    inset 0 2px 12px rgba(90, 60, 20, 0.35),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+/* Iron eras: same parchment inner, darker steel frame. */
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select.ctb-theme-iron {
+  border-color: #171b20;
+  box-shadow:
+    inset 0 0 0 2px #8a7a5c,
+    inset 0 0 0 4px rgba(216, 169, 60, 0.4),
+    inset 0 2px 12px rgba(90, 60, 20, 0.35),
+    0 4px 14px rgba(0, 0, 0, 0.5);
+}
+/* Glass eras: parchment inner kept, deep-blue frame with a cyan edge. */
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select.ctb-theme-glass {
+  border-color: #0d2f4d;
+  box-shadow:
+    inset 0 0 0 2px #8a7a5c,
+    inset 0 0 0 4px rgba(34, 211, 238, 0.45),
+    inset 0 2px 12px rgba(90, 60, 20, 0.35),
+    0 0 14px rgba(34, 211, 238, 0.3);
+}
+/* Stone corner studs on the framed selection panel. */
+.civ-rts-hud.is-campaign .civ-cmd-select::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 8px 8px, #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 8px) 8px, #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at 8px calc(100% - 8px), #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 8px) calc(100% - 8px), #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px);
+}
+
+/* Dark text on the parchment inner (title / hp / cargo / stats / task). */
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-wood .civ-cmd-select .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-iron .civ-cmd-select .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-glass .civ-cmd-select .campaign-sel-title {
+  color: #241708;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-hp-text,
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-inventory,
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-stats,
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-wood .civ-cmd-select .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-iron .civ-cmd-select .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-glass .civ-cmd-select .campaign-sel-task,
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-summary,
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-hint {
+  color: #33230f;
+}
+.campaign-sel-hp-heart {
+  color: #c81e1e;
+  font-size: 14px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+/* HP bar under the square portrait (single selection). */
+.campaign-sel-unit-head.campaign-sel-single {
+  grid-template-columns: 68px minmax(118px, 1fr) 254px;
+}
+.campaign-sel-single .campaign-sel-portraits {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 4px;
+  max-height: none;
+  overflow: visible;
+}
+.campaign-sel-single .campaign-unit-portrait.campaign-sel-portrait-square {
+  width: 60px;
+  height: 60px;
+  border-radius: 6px;
+  border: 2px solid #2e2a24;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(233, 220, 192, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.campaign-sel-single .campaign-sel-hp-bar {
+  width: 60px;
+  height: 7px;
+  margin-top: 0;
+  background: rgba(43, 29, 14, 0.55);
+  border: 1px solid #2b1d0e;
+}
+.campaign-sel-single .campaign-sel-hp-bar .civ-hp-fill {
+  background: linear-gradient(90deg, #2e9b63, #4ade80);
+}
+
+/* 4x2 command grid beside the selection info: square icon+label tiles. */
+.campaign-sel-unit-head .campaign-sel-commands {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-unit-head .civ-campaign-cmd-btn {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 2px 3px;
+  gap: 1px;
+  background: linear-gradient(180deg, #4a443c 0%, #2b2722 100%);
+  border: 1px solid #171410;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.18), 0 1px 3px rgba(0, 0, 0, 0.4);
+  color: #f3e5c3;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-unit-head .civ-campaign-cmd-btn:hover:not(:disabled) {
+  border-color: #d8a93c;
+  background: linear-gradient(180deg, #5a5348 0%, #37322b 100%);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-unit-head .civ-campaign-cmd-btn.active {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, rgba(217, 160, 38, 0.55) 0%, rgba(120, 84, 20, 0.6) 100%);
+  color: #ffefc4;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-sel-unit-head .civ-campaign-cmd-btn:disabled {
+  opacity: 0.42;
+}
+.campaign-sel-unit-head .campaign-cmd-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.campaign-sel-unit-head .campaign-cmd-label {
+  font-size: 9px;
+  line-height: 1.05;
+  text-align: center;
+}
+
+/* Minimap stone frame (wood era): dark stone instead of wood/rope.
+ * Higher specificity than campaignMinimap.css so it wins regardless
+ * of stylesheet order; box geometry (left/bottom/size) is unchanged. */
+#viewport #minimap-wrap.cmm-campaign.cmm-theme-wood {
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #4b463f 0%, #2e2a25 60%, #211e1a 100%);
+  border: 4px solid #171410;
+  border-top-color: #5a544a;
+  border-left-color: #4a443b;
+  border-right-color: #1c1915;
+  border-bottom-color: #100e0c;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(216, 169, 60, 0.35),
+    inset 0 0 0 4px rgba(0, 0, 0, 0.5);
+  color: #ece4cf;
+}
+#viewport #minimap-wrap.cmm-campaign.cmm-theme-wood::before {
+  display: none;
+}
+#viewport #minimap-wrap.cmm-campaign.cmm-theme-wood::after {
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  height: auto;
+  opacity: 0.9;
+  background:
+    radial-gradient(circle at 9px 9px, #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 9px) 9px, #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at 9px calc(100% - 9px), #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px),
+    radial-gradient(circle at calc(100% - 9px) calc(100% - 9px), #cfc8b8 0 2px, #6e6759 2.5px 4px, transparent 5px);
+}
+
+/* Fixed 4x3 build grid inside the bar (icon + name tiles, dim recessed
+ * empty slots). Heights are budgeted for the 140px bar: compact tabs
+ * row, then three ~28px tile rows. */
+.civ-rts-hud.is-campaign .civ-cmd-build .civ-cmd-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+.civ-rts-hud.is-campaign .civ-cmd-build .civ-cmd-btn {
+  min-height: 0;
+  height: 100%;
+  padding: 2px 3px;
+  gap: 1px;
+  justify-content: center;
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-icon {
+  height: 12px;
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-icon svg {
+  width: 17px;
+  height: 12px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-build .civ-cmd-name {
+  font-size: 9.5px;
+  line-height: 1.05;
+  -webkit-line-clamp: 1;
+}
+/* Reference build tiles carry icon + name; the cost stays in the
+ * button text/tooltip data but is not rendered in the tile. */
+.civ-rts-hud.is-campaign .civ-cmd-build .civ-cmd-cost {
+  display: none;
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-tabs {
+  margin: 0 0 3px;
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-tab {
+  min-height: 19px;
+  padding: 2px 2px;
+  font-size: 9px;
+}
+.civ-campaign-build-empty {
+  display: none;
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.7);
+  background: rgba(0, 0, 0, 0.62);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(255, 244, 214, 0.08);
+}
+.civ-rts-hud.is-campaign .civ-campaign-build-empty[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1100px) {
+  .campaign-sel-unit-head.campaign-sel-single {
+    grid-template-columns: 60px minmax(104px, 1fr) 212px;
+  }
+  .campaign-sel-single .campaign-unit-portrait.campaign-sel-portrait-square {
+    width: 54px;
+    height: 54px;
+  }
+  .campaign-sel-single .campaign-sel-hp-bar {
+    width: 54px;
+  }
+}
+@media (max-width: 900px) {
+  .campaign-sel-unit-head.campaign-sel-single {
+    grid-template-columns: 52px minmax(96px, 1fr) 184px;
+  }
+  .campaign-sel-single .campaign-unit-portrait.campaign-sel-portrait-square {
+    width: 48px;
+    height: 48px;
+  }
+  .campaign-sel-single .campaign-sel-hp-bar {
+    width: 48px;
+  }
+}
