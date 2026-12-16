@@ -396,6 +396,7 @@ function campaignBuildCategoryFor(b) {
   const id = String(b.id || '');
   if (b.isWonder || b.category === 'wonder' || id.startsWith('wonder_') || b.triggersVictory) return 'ceremony';
   if (/(temple|monaster|shrine|altar|ceremon)/.test(id)) return 'ceremony';
+  if (id === 'storage_pit') return 'shelters';
   if (b.category === 'housing') return 'shelters';
   if (b.category === 'defense' || b.category === 'military') return 'defense';
   if (b.category === 'economy' && id !== 'market') return 'forage';

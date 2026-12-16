@@ -176,7 +176,7 @@ function heapPop(heapNodes, heapF) {
  * @param {number} gy
  * @returns {Set<number>|null}
  */
-function buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy) {
+function buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy, moverFactionId = null) {
   const buildings = state.civBuildings;
   if (!Array.isArray(buildings) || buildings.length === 0) return null;
 
@@ -184,6 +184,16 @@ function buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy) {
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b || (Number(b.hp) || 0) <= 0) continue;
+    // A completed palisade gate is passable to units of its owning faction
+    // (they slip through the gate tile); walls and enemy gates still block.
+    if (
+      b.typeId === 'palisade_gate' &&
+      b.completed &&
+      moverFactionId != null &&
+      b.factionId === moverFactionId
+    ) {
+      continue;
+    }
     const bx = Math.floor(Number(b.x) || 0);
     const by = Math.floor(Number(b.y) || 0);
     const bw = Math.max(1, Math.floor(Number(b.w) || 1));
@@ -298,8 +308,9 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
     return [{ x: destX, y: destY }];
   }
 
+  const moverFactionId = opts.factionId ?? null;
   const cache = ensurePathCache(state);
-  const cacheKey = `${domain}:${sx},${sy}->${gx},${gy}`;
+  const cacheKey = `${domain}:${moverFactionId}:${sx},${sy}->${gx},${gy}`;
   if (cache.has(cacheKey)) {
     const cached = cache.get(cacheKey);
     // Refresh LRU recency (cache hits are always free)
@@ -320,7 +331,7 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
 
   const isNaval = domain === 'naval';
   const maxNodes = Math.max(16, Math.floor(Number(opts.maxNodes) || DEFAULT_MAX_NODES));
-  const blocked = buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy);
+  const blocked = buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy, moverFactionId);
 
   const startIdx = sy * width + sx;
   const goalIdx = gy * width + gx;

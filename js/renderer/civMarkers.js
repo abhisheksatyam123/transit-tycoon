@@ -252,7 +252,14 @@ export function estimateBuildingRoofHeight(typeId, eraIndex = 0, constructionPct
     case 'power_plant':
       return 24;
     case 'watchtower':
+    case 'watch_tower':
       return 34;
+    case 'palisade_gate':
+      return 20;
+    case 'palisade_wall':
+      return 18;
+    case 'storage_pit':
+      return 14;
     case 'gatehouse':
       return 28;
     case 'drone_hangar':
