@@ -408,7 +408,9 @@ function poseParams(kind, pose, frame) {
   if (pose === 'mine') { table = SWING_MINE; toolType = 'pick'; }
   else if (pose === 'build') { table = SWING_BUILD; toolType = 'hammer'; }
   else if (pose === 'attack') {
-    if (kind === 'spearman') {
+    // Spearmen thrust; villagers also stab with a spear when attacking
+    // (hunting deer) instead of swinging the club used for other work.
+    if (kind === 'spearman' || kind === 'villager') {
       const t = THRUST_SPEAR[frame % WORK_FRAMES];
       base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
       base.legL = { a: -3.5, lift: 0 }; base.legR = { a: frame === 2 ? 5 : 3.5, lift: 0 };

@@ -184,6 +184,8 @@ function resetFactions(state, blueCap, redCap, eraIndex = 3) {
   state.civProjectiles = [];
   state.civFloatingEvents = [];
   state.civSelectedUnitIds = [];
+  state.civGame = [];
+  state.civGameSeeded = false;
   state.nextCivId = 1;
   initCivState(state);
 
@@ -298,6 +300,8 @@ function seedFourKingdomsPreset(state, map, presetId, preset) {
   state.civProjectiles = [];
   state.civFloatingEvents = [];
   state.civSelectedUnitIds = [];
+  state.civGame = [];
+  state.civGameSeeded = false;
   state.nextCivId = 1;
   initCivState(state);
 

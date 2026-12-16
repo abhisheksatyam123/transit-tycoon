@@ -591,6 +591,7 @@ export function migrate(state) {
     Array.isArray(state.civBuildings) ||
     Array.isArray(state.civUnits) ||
     Array.isArray(state.civResources) ||
+    Array.isArray(state.civGame) ||
     Array.isArray(state.civProjectiles) ||
     Array.isArray(state.civTerritory) ||
     (state.civStats && typeof state.civStats === 'object') ||
@@ -614,6 +615,8 @@ export function migrate(state) {
     if (!Array.isArray(state.civBuildings)) state.civBuildings = [];
     if (!Array.isArray(state.civUnits)) state.civUnits = [];
     if (!Array.isArray(state.civResources)) state.civResources = [];
+    if (!Array.isArray(state.civGame)) state.civGame = [];
+    if (state.civGameSeeded !== undefined) state.civGameSeeded = Boolean(state.civGameSeeded);
     if (!Array.isArray(state.civProjectiles)) state.civProjectiles = [];
     if (!state.civRts || typeof state.civRts !== 'object' || Array.isArray(state.civRts)) {
       state.civRts = {};
@@ -758,6 +761,49 @@ export function migrate(state) {
         state.civRts.controlGroups = cleanedGroups;
       }
     }
+    // Deer herds (hunting): keep only well-formed entries, capped at 20.
+    const validDeerIds = new Set();
+    {
+      const cleanedDeer = [];
+      const seenDeer = new Set();
+      for (let i = 0; i < state.civGame.length && cleanedDeer.length < 20; i++) {
+        const d = state.civGame[i];
+        if (!d || typeof d !== 'object' || Array.isArray(d)) continue;
+        if (typeof d.id !== 'number' || !Number.isFinite(d.id)) continue;
+        const did = Math.floor(d.id);
+        if (seenDeer.has(did) || !Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
+        seenDeer.add(did);
+        validDeerIds.add(did);
+        d.id = did;
+        d.maxHp = typeof d.maxHp === 'number' && Number.isFinite(d.maxHp) && d.maxHp > 0 ? d.maxHp : 30;
+        d.hp = typeof d.hp === 'number' && Number.isFinite(d.hp) ? Math.max(0, d.hp) : d.maxHp;
+        if (d.state !== 'graze' && d.state !== 'walk' && d.state !== 'flee' && d.state !== 'dead') d.state = 'graze';
+        if (!(d.hp > 0)) d.state = 'dead';
+        d.timer = typeof d.timer === 'number' && Number.isFinite(d.timer) && d.timer >= 0 ? Math.floor(d.timer) : 0;
+        d.homeX = Number.isFinite(d.homeX) ? d.homeX : d.x;
+        d.homeY = Number.isFinite(d.homeY) ? d.homeY : d.y;
+        d.herdId = typeof d.herdId === 'number' && Number.isFinite(d.herdId) && d.herdId >= 0 ? Math.floor(d.herdId) : 0;
+        d.targetX = Number.isFinite(d.targetX) ? d.targetX : d.x;
+        d.targetY = Number.isFinite(d.targetY) ? d.targetY : d.y;
+        d.fleeX = Number.isFinite(d.fleeX) ? d.fleeX : 1;
+        d.fleeY = Number.isFinite(d.fleeY) ? d.fleeY : 0;
+        if (d.fleeX === 0 && d.fleeY === 0) { d.fleeX = 1; d.fleeY = 0; }
+        d.vx = Number.isFinite(d.vx) ? d.vx : 0;
+        d.vy = Number.isFinite(d.vy) ? d.vy : 0;
+        d.dir = typeof d.dir === 'number' && Number.isFinite(d.dir) ? ((Math.floor(d.dir) % 8) + 8) % 8 : 0;
+        d.screenFace = d.screenFace === -1 ? -1 : 1;
+        d.walkDist = typeof d.walkDist === 'number' && Number.isFinite(d.walkDist) && d.walkDist >= 0 ? d.walkDist : 0;
+        d.rng = typeof d.rng === 'number' && Number.isFinite(d.rng) ? d.rng | 0 : (Math.imul(did + 1, 0x9e3779b1) | 0);
+        d.antlers = Boolean(d.antlers);
+        d.size = typeof d.size === 'number' && Number.isFinite(d.size) ? Math.max(0.5, Math.min(1.5, d.size)) : 1;
+        d.seed01 = typeof d.seed01 === 'number' && Number.isFinite(d.seed01) ? Math.max(0, Math.min(1, d.seed01)) : 0;
+        d.carcassResourceId = typeof d.carcassResourceId === 'number' && Number.isFinite(d.carcassResourceId)
+          ? Math.floor(d.carcassResourceId)
+          : null;
+        cleanedDeer.push(d);
+      }
+      state.civGame = cleanedDeer;
+    }
     const factionEraById = new Map();
     for (let i = 0; i < state.civFactions.length; i++) {
       const f = state.civFactions[i];
@@ -807,6 +853,12 @@ export function migrate(state) {
       if (!u || typeof u !== 'object') continue;
       if (u.formation !== undefined && u.formation !== 'line' && u.formation !== 'wedge' && u.formation !== 'box' && u.formation !== 'scattered') {
         u.formation = 'box';
+      }
+      if (u.targetDeerId === undefined) {
+        u.targetDeerId = null;
+      } else if (u.targetDeerId !== null && !validDeerIds.has(u.targetDeerId)) {
+        u.targetDeerId = null;
+        if (u.action === 'attack') u.action = 'idle';
       }
       if (!u.inventory || typeof u.inventory !== 'object' || Array.isArray(u.inventory)) {
         const eraIdx = factionEraById.get(u.factionId) ?? 0;
@@ -934,6 +986,7 @@ export function migrate(state) {
           unitsTrained: 0,
           battlesWon: 0,
           tradeGoldEarned: 0,
+          deerHunted: 0,
         };
       } else {
         for (const sk of [
@@ -945,6 +998,7 @@ export function migrate(state) {
           'unitsTrained',
           'battlesWon',
           'tradeGoldEarned',
+          'deerHunted',
         ]) {
           if (state.civStats[sk] !== undefined && (typeof state.civStats[sk] !== 'number' || !Number.isFinite(state.civStats[sk]) || state.civStats[sk] < 0)) {
             state.civStats[sk] = 0;
@@ -953,7 +1007,7 @@ export function migrate(state) {
       }
     }
     let maxCivId = 0;
-    const idSources = [state.civFactions, state.civBuildings, state.civUnits, state.civResources, state.civProjectiles];
+    const idSources = [state.civFactions, state.civBuildings, state.civUnits, state.civResources, state.civGame, state.civProjectiles];
     if (Array.isArray(state.civRts.unifiedCrafts)) idSources.push(state.civRts.unifiedCrafts);
     for (const arr of idSources) {
       for (let i = 0; i < arr.length; i++) {

@@ -889,6 +889,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   for (let i = 0; i < resources.length; i++) {
     const res = resources[i];
     if (!res || !(res.amount > 0)) continue;
+    // Carcasses are drawn as dead deer by appendCivWildlife (campaign wildlife).
+    if (campaign && res.kind === 'carcass') continue;
     if (!Number.isFinite(res.x) || !Number.isFinite(res.y)) continue;
     if (isTileOutsideBounds(tileBounds, res.x, res.y)) continue;
 

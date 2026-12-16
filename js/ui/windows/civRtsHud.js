@@ -420,6 +420,7 @@ function campaignCommandIconSvg(kind) {
     move: '<path d="M4 20 19 5"/><path d="M11 5h8v8"/><circle cx="4" cy="20" r="1.6"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
     attack: '<path d="M4 4l10 10M20 4L10 14"/><path d="M13.5 4.5l5-1 1 5M4.5 13.5l-1 5 5 1"/><circle cx="9" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/>',
+    hunt: '<path d="M7 5 5 2M10 5l0-3M13 5l2-3"/><path d="M10 9c-3 2-5 5-5 8l6 3 6-3c0-3-2-6-5-8z"/><path d="M6 22l1-5M14 22l1-5"/><path d="M10 9v-4"/>',
     gather: '<path d="M5 11h14l-2 9H7z"/><path d="M8 11c0-3 2-5 4-5s4 2 4 5"/><circle cx="12" cy="6.5" r="1.4"/><path d="M9 16h6"/>',
     construct: '<path d="M14 3l7 7-4 1-4-4z"/><path d="M12.5 9.5 5 17l-2 5 5-2 7.5-7.5"/>',
     'build-economic': '<path d="M4 11 12 4l8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/>',
@@ -452,6 +453,7 @@ function formatEraYear(year) {
 function formatUnitAction(u) {
   if (!u) return 'Idle';
   const act = String(u.action || 'idle');
+  if (u.targetDeerId != null) return 'Hunting Deer';
   switch (act) {
     case 'chop': return 'Chopping Wood';
     case 'mine': return 'Mining';
@@ -3029,6 +3031,31 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       );
       attackBtn.disabled = !attackTarget;
       cmdRow.appendChild(attackBtn);
+
+      // Nearest live deer for the Hunt command (same nearest-to-anchor
+      // pattern as Attack above; deer are sim entities in state.civGame).
+      let nearestDeer = null;
+      {
+        let bestDeerDist = Infinity;
+        const deerList = Array.isArray(state?.civGame) ? state.civGame : [];
+        for (let i = 0; i < deerList.length; i++) {
+          const d = deerList[i];
+          if (!d || d.state === 'dead' || !(d.hp > 0)) continue;
+          const dist = distTo(d.x, d.y);
+          if (dist < bestDeerDist) { bestDeerDist = dist; nearestDeer = d; }
+        }
+      }
+      const huntBtn = makeCampaignCommandButton(
+        'hunt',
+        'Hunt',
+        nearestDeer ? 'Hunt the nearest deer' : 'No deer found to hunt',
+        () => {
+          if (!nearestDeer) return;
+          if (issueCampaignCivOrder(ids, { type: 'hunt', deerId: nearestDeer.id })) update();
+        },
+      );
+      huntBtn.disabled = !nearestDeer;
+      cmdRow.appendChild(huntBtn);
 
       const gatherBtn = makeCampaignCommandButton(
         'gather',

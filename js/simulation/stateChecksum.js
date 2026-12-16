@@ -424,6 +424,7 @@ export function stateChecksum(state) {
       h = mixInt(h, Number(u.kills) || 0);
       h = mixInt(h, Number(u.veterancyRank) || 0);
       h = mixInt(h, Math.round((Number(u.attackCooldown) || 0) * 10));
+      h = mixInt(h, u.targetDeerId == null ? -1 : Number(u.targetDeerId) || 0);
       h = mixInt(h, u.embarkedIn == null ? -1 : Number(u.embarkedIn) || 0);
       h = mixInt(h, u.ridingSplineVehicleId == null ? -1 : Number(u.ridingSplineVehicleId) || 0);
       h = mixInt(h, u.insideBuildingId == null ? -1 : Number(u.insideBuildingId) || 0);
@@ -456,6 +457,26 @@ export function stateChecksum(state) {
       h = mixInt(h, Number(r.id) || 0);
       h = mixStr(h, r.type || r.resourceType || '');
       h = mixInt(h, Math.round((Number(r.amount) || 0) * 10));
+    }
+  }
+
+  h = mixInt(h, state.civGameSeeded ? 1 : 0);
+  if (Array.isArray(state.civGame)) {
+    const cg = state.civGame;
+    h = mixInt(h, cg.length);
+    for (let i = 0; i < cg.length; i++) {
+      const d = cg[i];
+      if (!d) continue;
+      h = mixInt(h, Number(d.id) || 0);
+      h = mixInt(h, Math.round((Number(d.hp) || 0) * 10));
+      h = mixInt(h, Math.round((Number(d.x) || 0) * 100));
+      h = mixInt(h, Math.round((Number(d.y) || 0) * 100));
+      h = mixInt(h, Math.round((Number(d.walkDist) || 0) * 100));
+      h = mixInt(h, Number(d.timer) || 0);
+      h = mixInt(h, Number(d.rng) || 0);
+      h = mixInt(h, Number(d.herdId) || 0);
+      h = mixInt(h, d.carcassResourceId == null ? -1 : Number(d.carcassResourceId) || 0);
+      h = mixStr(h, d.state || '');
     }
   }
 

@@ -16,6 +16,7 @@ import {
 import { getDayHour, isNightHour } from './dayCycle.js';
 import { getFactionWonderBonuses } from './civWonders.js';
 import { invalidateCivPathCache } from './civPathfinder.js';
+import { tickCivGame, getCivDeer, findNearestDeer, killCivDeer } from './civGame.js';
 
 const NON_GATHERING_CIVILIANS = new Set([
   'trade_cart',
@@ -30,6 +31,9 @@ const MAX_SFX_QUEUE = 20;
 const BUILD_RANGE = 2.0;
 const DROPOFF_RANGE = 2.2;
 const GATHER_RANGE = 1.8;
+const HUNT_RANGE = 1.8;
+const AUTO_HUNT_RANGE = 18;
+const AUTO_HUNT_FOOD_MAX = 200;
 const IRON_SMITH_AURA_RADIUS = 6;
 const IRON_SMITH_AURA_MULT = 1.25;
 
@@ -232,6 +236,8 @@ export function findNearestResource(state, x, y, resourceType = null, maxDist = 
  */
 export function tickCivGathering(state) {
   initCivState(state);
+  // Deer AI first, so hunters chase this tick's deer positions.
+  tickCivGame(state);
 
   const hour = getDayHour(state);
   const night = isNightHour(hour);
@@ -350,6 +356,63 @@ export function tickCivGathering(state) {
           u.action = 'idle';
           u.playerOrdered = false;
         }
+      }
+    }
+
+    // 1b. Hunting: chase the target deer, strike it (action 'attack'), and
+    // turn the kill into a food carcass to gather/haul below.
+    if (u.targetDeerId != null && !(u.carryAmt >= carryCap || (u.action === 'haul' && u.carryAmt > 0))) {
+      const deer = getCivDeer(state, u.targetDeerId);
+      if (!deer || deer.state === 'dead' || !(deer.hp > 0)) {
+        u.targetDeerId = null;
+        const carcass = deer && deer.carcassResourceId != null ? getResourceById(state, deer.carcassResourceId) : null;
+        if (carcass && carcass.amount > 0) {
+          u.targetResourceId = carcass.id;
+          u.action = 'walk';
+        } else if (u.carryAmt > 0) {
+          u.action = 'haul';
+        } else {
+          u.action = 'idle';
+          u.playerOrdered = false;
+        }
+        // Fall through: the hauling/gathering/auto sections below take over.
+      } else {
+        if (u.attackCooldown > 0) u.attackCooldown -= 1;
+        const dist = Math.hypot(deer.x - u.x, deer.y - u.y);
+        if (dist <= HUNT_RANGE) {
+          u.action = 'attack';
+          u.vx = 0;
+          u.vy = 0;
+          u.targetX = null;
+          u.targetY = null;
+          u.dir = ((Math.round(Math.atan2(deer.y - u.y, deer.x - u.x) / (Math.PI / 4)) % 8) + 8) % 8;
+          if (u.attackCooldown <= 0) {
+            const damage = Math.max(1, Math.round((Number(uDef?.attack) || 3) * mult.attackMult));
+            deer.hp -= damage;
+            u.attackCooldown = Math.max(1, Number(uDef?.attackCooldown) || 30);
+            if (deer.hp <= 0) {
+              deer.hp = 0;
+              const carcass = killCivDeer(state, deer);
+              pushFloatingEvent(state, {
+                kind: 'hunt',
+                text: 'Deer hunted',
+                x: deer.x,
+                y: deer.y,
+                tick,
+              });
+              u.targetDeerId = null;
+              if (carcass) {
+                u.targetResourceId = carcass.id;
+                u.action = 'walk';
+              } else {
+                u.action = 'idle';
+              }
+            }
+          }
+        } else {
+          stepUnitToward(u, deer.x, deer.y, speed, 'walk');
+        }
+        continue;
       }
     }
 
@@ -488,23 +551,35 @@ export function tickCivGathering(state) {
       u.playerOrdered = false;
     }
 
-    // 4. Lively Daytime Auto-Gather
+    // 4. Lively Daytime Auto-Gather (auto-hunt first while food is low)
     if (
       !night &&
       !u.playerOrdered &&
       u.action === 'idle' &&
       !u.targetBuildingId &&
       !u.targetResourceId &&
+      !u.targetDeerId &&
       !u.transit
     ) {
-      const primaryType = u.id % 2 === 0 ? 'wood' : 'food';
-      const fallbackType = primaryType === 'wood' ? 'food' : 'wood';
-      const res =
-        findNearestResource(state, u.x, u.y, primaryType) ||
-        findNearestResource(state, u.x, u.y, fallbackType);
-      if (res) {
-        u.targetResourceId = res.id;
-        u.action = 'walk';
+      const faction = getCivFaction(state, u.factionId);
+      const foodStock = Number(faction?.stockpile?.food) || 0;
+      if (foodStock < AUTO_HUNT_FOOD_MAX) {
+        const deer = findNearestDeer(state, u.x, u.y, AUTO_HUNT_RANGE, true);
+        if (deer) {
+          u.targetDeerId = deer.id;
+          u.action = 'walk';
+        }
+      }
+      if (!u.targetDeerId) {
+        const primaryType = u.id % 2 === 0 ? 'wood' : 'food';
+        const fallbackType = primaryType === 'wood' ? 'food' : 'wood';
+        const res =
+          findNearestResource(state, u.x, u.y, primaryType) ||
+          findNearestResource(state, u.x, u.y, fallbackType);
+        if (res) {
+          u.targetResourceId = res.id;
+          u.action = 'walk';
+        }
       }
     }
   }

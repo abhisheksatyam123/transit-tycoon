@@ -208,6 +208,7 @@ function applyOrderToUnit(state, unit, order) {
       unit.targetUnitId = null;
       unit.targetBuildingId = null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.targetX = Number.isFinite(ordX) ? ordX : unit.x;
       unit.targetY = Number.isFinite(ordY) ? ordY : unit.y;
       unit.postX = unit.targetX;
@@ -223,6 +224,7 @@ function applyOrderToUnit(state, unit, order) {
           : null;
       unit.targetUnitId = null;
       unit.targetBuildingId = null;
+      unit.targetDeerId = null;
       unit.targetResourceId = order.resourceId ?? null;
       unit.targetX = Number.isFinite(order.x) ? order.x : (res ? res.x : unit.x);
       unit.targetY = Number.isFinite(order.y) ? order.y : (res ? res.y : unit.y);
@@ -234,6 +236,7 @@ function applyOrderToUnit(state, unit, order) {
       const b = order.buildingId != null ? getCivBuilding(state, order.buildingId) : null;
       unit.targetUnitId = null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.targetBuildingId = order.buildingId ?? null;
       unit.targetX = Number.isFinite(order.x) ? order.x : (b ? b.x + b.w * 0.5 : unit.x);
       unit.targetY = Number.isFinite(order.y) ? order.y : (b ? b.y + b.h * 0.5 : unit.y);
@@ -245,6 +248,7 @@ function applyOrderToUnit(state, unit, order) {
       const targetUnit = order.unitId != null ? getCivUnit(state, order.unitId) : null;
       const targetBldg = order.buildingId != null ? getCivBuilding(state, order.buildingId) : null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.targetUnitId = order.unitId ?? null;
       unit.targetBuildingId = order.buildingId ?? null;
       unit.targetX = Number.isFinite(order.x)
@@ -265,10 +269,45 @@ function applyOrderToUnit(state, unit, order) {
       unit.playerOrdered = true;
       break;
     }
+    case 'hunt': {
+      // Chase a deer (order.deerId) or the nearest living deer; the hunt
+      // itself (striking, carcass) runs in tickCivGathering.
+      const deerList = Array.isArray(state.civGame) ? state.civGame : [];
+      let deer = order.deerId != null ? deerList.find((d) => d && d.id === order.deerId) ?? null : null;
+      if (!deer || deer.state === 'dead' || !(deer.hp > 0)) {
+        deer = null;
+        let bestD = Infinity;
+        for (let i = 0; i < deerList.length; i++) {
+          const d = deerList[i];
+          if (!d || d.state === 'dead' || !(d.hp > 0)) continue;
+          const dist = Math.hypot(d.x - unit.x, d.y - unit.y);
+          if (dist < bestD) {
+            bestD = dist;
+            deer = d;
+          }
+        }
+      }
+      unit.targetUnitId = null;
+      unit.targetBuildingId = null;
+      unit.targetResourceId = null;
+      if (deer) {
+        unit.targetDeerId = deer.id;
+        unit.targetX = deer.x;
+        unit.targetY = deer.y;
+        unit.action = 'walk';
+        unit.playerOrdered = true;
+      } else {
+        unit.targetDeerId = null;
+        unit.action = 'idle';
+        unit.playerOrdered = false;
+      }
+      break;
+    }
     case 'attack_move': {
       unit.targetUnitId = null;
       unit.targetBuildingId = null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.targetX = Number.isFinite(ordX) ? ordX : unit.x;
       unit.targetY = Number.isFinite(ordY) ? ordY : unit.y;
       unit.postX = unit.targetX;
@@ -282,6 +321,7 @@ function applyOrderToUnit(state, unit, order) {
       const home = unit.homeBuildingId != null ? getCivBuilding(state, unit.homeBuildingId) : null;
       unit.targetUnitId = null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.targetBuildingId = home ? home.id : null;
       unit.targetX = home ? home.x + home.w * 0.5 : (Number.isFinite(order.x) ? order.x : unit.x);
       unit.targetY = home ? home.y + home.h * 0.5 : (Number.isFinite(order.y) ? order.y : unit.y);
@@ -300,6 +340,7 @@ function applyOrderToUnit(state, unit, order) {
       unit.targetUnitId = null;
       unit.targetBuildingId = null;
       unit.targetResourceId = null;
+      unit.targetDeerId = null;
       unit.playerOrdered = false;
       break;
     }
@@ -323,6 +364,7 @@ export function initCivState(state) {
   if (!Array.isArray(state.civBuildings)) state.civBuildings = [];
   if (!Array.isArray(state.civUnits)) state.civUnits = [];
   if (!Array.isArray(state.civResources)) state.civResources = [];
+  if (!Array.isArray(state.civGame)) state.civGame = [];
   if (!Array.isArray(state.civProjectiles)) state.civProjectiles = [];
   if (!Array.isArray(state.civFloatingEvents)) state.civFloatingEvents = [];
   if (!Array.isArray(state.civSelectedUnitIds)) state.civSelectedUnitIds = [];
@@ -545,6 +587,7 @@ export function spawnCivUnit(state, { factionId, typeId, x, y, homeBuildingId = 
     targetUnitId: null,
     targetBuildingId: null,
     targetResourceId: null,
+    targetDeerId: null,
     homeBuildingId: null,
     workBuildingId: null,
     insideBuildingId: null,
@@ -838,7 +881,7 @@ function computeFormationOffset(formation, idx, count, heading) {
 
 /**
  * Issue an RTS command to one or more units.
- * Supports order.type: 'move', 'gather', 'build', 'attack', 'attack_move', 'stop', 'return_home'.
+ * Supports order.type: 'move', 'gather', 'build', 'attack', 'attack_move', 'stop', 'return_home', 'hunt' (order.deerId).
  * When multiple units receive a 'move' or 'attack_move' order, applies clean formation offsets
  * (order.formation: 'line' | 'wedge' | 'box' | 'scattered', default 'box') around (order.x, order.y).
  * @param {object} state
@@ -1818,6 +1861,18 @@ export function tickCivUnits(state) {
             u.action = 'attack';
           } else {
             u.targetUnitId = null;
+            u.action = 'idle';
+            u.playerOrdered = false;
+          }
+        } else if (u.targetDeerId != null) {
+          // Arrived at the deer's (moving) stale position: keep hunting —
+          // tickCivGathering re-steps toward the live deer each tick.
+          const deerList = Array.isArray(state.civGame) ? state.civGame : [];
+          const deer = deerList.find((d) => d && d.id === u.targetDeerId) ?? null;
+          if (deer && deer.state !== 'dead' && deer.hp > 0) {
+            u.action = 'walk';
+          } else {
+            u.targetDeerId = null;
             u.action = 'idle';
             u.playerOrdered = false;
           }

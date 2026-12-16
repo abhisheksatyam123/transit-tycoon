@@ -1,11 +1,13 @@
 /**
  * Ambient wildlife for the campaign world (render-only).
  *
- * Draws small deer herds (2-4), solitary boars and occasional circling birds
- * in grass/forest areas near the visible viewport, away from buildings.
- * Placement is seeded deterministically from tile coordinates (no per-frame
- * randomness) and cached per map in renderer-local memory. Nothing here ever
- * writes to game/simulation state.
+ * Deer are REAL simulation entities (`state.civGame`, js/simulation/civGame.js):
+ * this module only draws them at their simulated positions (lightly lerped
+ * toward the sim position per frame, civMotion-style) and draws dead deer as
+ * carcasses. Boars and circling birds stay decorative: small herds/flocks in
+ * grass/forest areas near the visible viewport, away from buildings, placed
+ * deterministically from tile coordinates (no per-frame randomness) and cached
+ * per map in renderer-local memory. Nothing here ever writes to game state.
  */
 
 const TAU = Math.PI * 2;
@@ -126,6 +128,7 @@ function ensureWorld(map) {
     world = {
       herds: new Map(),
       flocks: new Map(),
+      deerDisp: new Map(),
       lastTime: -1,
       seed: (Math.imul(map.width | 0, 2654435761) ^ Math.imul(map.height | 0, 40503)) | 0,
     };
@@ -733,6 +736,93 @@ function drawBoar(ctx, a, timeSec) {
   ctx.restore();
 }
 
+/** Dead deer lying on its side; shrinks slightly as its carcass food is harvested. */
+function drawDeerCarcass(ctx, a) {
+  const pct = Number.isFinite(a.carcassPct) ? clamp(a.carcassPct, 0.05, 1) : 1;
+  const shrink = 0.7 + 0.3 * pct;
+
+  // Contact shadow
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+  ctx.beginPath();
+  ctx.ellipse(-0.5, 1.8, 12.2 * shrink, 4.2, 0, 0, TAU);
+  ctx.fill();
+  // Dark patch where the carcass lies.
+  ctx.fillStyle = 'rgba(120, 40, 26, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1.2, 8.5 * shrink, 2.8, 0, 0, TAU);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(0, -2.5);
+  ctx.rotate(-0.05 + (a.seed || 0) * 0.1);
+
+  // Stiff legs sticking out sideways
+  ctx.strokeStyle = '#6d4527';
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  const leg = (hx, ex, ey) => {
+    ctx.beginPath();
+    ctx.moveTo(hx, -4.5);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  };
+  leg(-6.5 * shrink, -10.5 * shrink, 2.5);
+  leg(-4.5 * shrink, -7.5 * shrink, 4.2);
+  leg(5.0 * shrink, 8.5 * shrink, 3.0);
+  leg(7.0 * shrink, 11.0 * shrink, 1.2);
+
+  // Body on its side
+  ctx.fillStyle = '#9a5e31';
+  ctx.strokeStyle = 'rgba(62, 32, 14, 0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.ellipse(-0.8, -6.2, 10.2 * shrink, 5.0, -0.04, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#e8cba3';
+  ctx.beginPath();
+  ctx.ellipse(0.2, -3.4, 7.4 * shrink, 2.4, 0.02, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(196, 132, 74, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(-2.0, -8.6, 7.4 * shrink, 1.9, -0.05, 0, TAU);
+  ctx.fill();
+
+  // Neck stretched out along the ground, head resting sideways
+  ctx.strokeStyle = '#94592e';
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.moveTo(6.5 * shrink, -6.8);
+  ctx.quadraticCurveTo(10.5 * shrink, -5.4, 13.2 * shrink, -3.2);
+  ctx.stroke();
+  if (a.antlers) {
+    ctx.strokeStyle = 'rgba(160, 138, 104, 0.9)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.moveTo(14.2 * shrink, -4.4);
+    ctx.lineTo(10.2 * shrink, -8.6);
+    ctx.moveTo(12.4 * shrink, -6.4);
+    ctx.lineTo(15.6 * shrink, -8.2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#9e6234';
+  ctx.strokeStyle = 'rgba(56, 28, 12, 0.55)';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.ellipse(14.6 * shrink, -2.6, 3.4, 2.2, 0.35, 0, TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#d8b58c';
+  ctx.beginPath();
+  ctx.ellipse(17.2 * shrink, -1.4, 1.5, 1.25, 0.3, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#2f1b10';
+  ctx.beginPath();
+  ctx.ellipse(14.2 * shrink, -3.4, 0.55, 0.45, 0, 0, TAU); // closed eye line/dot
+  ctx.fill();
+  ctx.restore();
+}
+
 /**
  * Draw one ground animal pushed into the world layer's depth-sorted drawList.
  */
@@ -744,7 +834,9 @@ export function drawCivWildlife(ctx, sx, sy, zoom, animal, nightAlpha = 0) {
   ctx.scale(zoom, zoom);
   // Face left/right based on screen-space movement; keep a tiny isometric tilt.
   ctx.scale(a.screenFace >= 0 ? a.size : -a.size, a.size);
-  if (a.kind === 'boar') {
+  if (a.dead) {
+    drawDeerCarcass(ctx, a);
+  } else if (a.kind === 'boar') {
     drawBoar(ctx, a, a.timeSec || 0);
   } else {
     drawDeer(ctx, a, a.timeSec || 0);
@@ -825,9 +917,10 @@ export function appendCivWildlife(state, drawList, opts) {
   for (let by = by0; by <= by1; by++) {
     for (let bx = bx0; bx <= bx1; bx++) {
       const hType = hash01(bx, by, seed ^ 0x1357);
+      // Deer blocks now draw the real sim deer (state.civGame, below); only
+      // boars stay decorative hash herds.
       let kind = null;
-      if (hType < DEER_BLOCK_CHANCE) kind = 'deer';
-      else if (hType < DEER_BLOCK_CHANCE + BOAR_BLOCK_CHANCE) kind = 'boar';
+      if (hType >= DEER_BLOCK_CHANCE && hType < DEER_BLOCK_CHANCE + BOAR_BLOCK_CHANCE) kind = 'boar';
       if (!kind) continue;
 
       const anchor = findBlockAnchor(map, bx, by, seed, bRects);
@@ -862,6 +955,71 @@ export function appendCivWildlife(state, drawList, opts) {
         if (sp.x < -marginX || sp.x > viewW + marginX || sp.y < -marginTop || sp.y > viewH + marginBottom) continue;
         groundCandidates.push({ a, sx: sp.x, sy: sp.y });
       }
+    }
+  }
+
+  // Real deer from the simulation (state.civGame), lerped toward their sim
+  // positions render-side so 40 Hz sim steps draw smoothly (civMotion-style).
+  const simDeer = Array.isArray(state.civGame) ? state.civGame : [];
+  if (simDeer.length > 0) {
+    const carcassPctById = new Map();
+    if (Array.isArray(state.civResources)) {
+      for (let i = 0; i < state.civResources.length; i++) {
+        const r = state.civResources[i];
+        if (r && r.kind === 'carcass') {
+          const max = Number(r.maxAmount) > 0 ? Number(r.maxAmount) : 150;
+          carcassPctById.set(r.id, clamp((Number(r.amount) || 0) / max, 0, 1));
+        }
+      }
+    }
+    const seenDeer = new Set();
+    for (let i = 0; i < simDeer.length; i++) {
+      const d = simDeer[i];
+      if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) continue;
+      seenDeer.add(d.id);
+      let disp = world.deerDisp.get(d.id);
+      if (!disp) {
+        disp = { x: d.x, y: d.y };
+        world.deerDisp.set(d.id, disp);
+      } else if (Math.hypot(d.x - disp.x, d.y - disp.y) > 3) {
+        disp.x = d.x;
+        disp.y = d.y;
+      } else {
+        const k = dt > 0 ? 1 - Math.exp(-dt * 10) : 1;
+        disp.x += (d.x - disp.x) * k;
+        disp.y += (d.y - disp.y) * k;
+      }
+      if (disp.x < tileBounds.minTx - 3 || disp.x > tileBounds.maxTx + 3 ||
+          disp.y < tileBounds.minTy - 3 || disp.y > tileBounds.maxTy + 3) continue;
+      const sp = project(disp.x, disp.y);
+      if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) continue;
+      if (sp.x < -marginX || sp.x > viewW + marginX || sp.y < -marginTop || sp.y > viewH + marginBottom) continue;
+      const dead = d.state === 'dead' || !(d.hp > 0);
+      const carcassPct = dead && d.carcassResourceId != null
+        ? (carcassPctById.get(d.carcassResourceId) ?? 1)
+        : 1;
+      groundCandidates.push({
+        a: {
+          kind: 'deer',
+          dead,
+          x: disp.x,
+          y: disp.y,
+          screenFace: d.screenFace === -1 ? -1 : 1,
+          gait: (Number(d.walkDist) || 0) * 7.4,
+          moveBlend: dead || d.state === 'graze' ? 0 : 1,
+          grazeAmt: d.state === 'graze' ? 1 : 0,
+          antlers: d.antlers === true,
+          size: (Number.isFinite(d.size) && d.size > 0 ? d.size : 1) * (dead ? 0.7 + 0.3 * carcassPct : 1),
+          seed: Number.isFinite(d.seed01) ? d.seed01 : 0,
+          carcassPct,
+          timeSec,
+        },
+        sx: sp.x,
+        sy: sp.y,
+      });
+    }
+    for (const id of world.deerDisp.keys()) {
+      if (!seenDeer.has(id)) world.deerDisp.delete(id);
     }
   }
 
