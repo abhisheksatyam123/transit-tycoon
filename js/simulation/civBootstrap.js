@@ -17,6 +17,7 @@ import {
 } from './civUnits.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
 import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { seedCivGame } from './civGame.js';
 
 const RESOURCE_AMOUNTS = Object.freeze({
   wood: 250,
@@ -311,6 +312,8 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
           (b) => b && b.factionId === playerFactionId && b.typeId === 'civic_center',
         )
       : null;
+    // Worlds founded before hunting (or by another path) gain their herds here.
+    seedCivGame(state);
     return {
       playerFactionId,
       rivalFactionIds,
@@ -326,6 +329,8 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
     state.civProjectiles = [];
     state.civFloatingEvents = [];
     state.civSelectedUnitIds = [];
+    state.civGame = [];
+    state.civGameSeeded = false;
   }
 
   initCivState(state);
@@ -413,6 +418,9 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
     }
   }
 
+  // 6. Deer herds on graze land > 8 tiles out (hunting; civGame.js)
+  seedCivGame(state);
+
   computeFactionPopStats(state, playerFaction.id);
 
   state.civStats = {
@@ -423,6 +431,7 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
     resourcesGathered: 0,
     unitsTrained: 0,
     battlesWon: 0,
+    deerHunted: 0,
   };
 
   return {

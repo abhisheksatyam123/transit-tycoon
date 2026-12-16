@@ -248,6 +248,8 @@ export function createMassBattleScenario(state, opts = {}) {
   state.civProjectiles = [];
   state.civFloatingEvents = [];
   state.civSelectedUnitIds = [];
+  state.civGame = [];
+  state.civGameSeeded = false;
   state.nextCivId = 1;
   initCivState(state);
 
