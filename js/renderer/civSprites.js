@@ -9,7 +9,11 @@ import { computeUnitPose } from './civAnim.js';
 import { drawCivUnitModel } from './civUnitModels.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
 import { getPaintedUnit, drawPaintedUnit } from './paintedSprites.js';
-import { drawVectorUnit, vectorKindForTypeId } from './civVectorUnits.js';
+import {
+  drawVectorUnit,
+  flushVectorCorpsesForFrame,
+  vectorKindForTypeId,
+} from './civVectorUnits.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1673,6 +1677,10 @@ function drawVeterancyBadge(ctx, cx, topY, rank) {
  */
 export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, extraOpts = null) {
   if (!ctx || !unit || !(zoom > 0)) return;
+
+  // Draw any detached vector corpses (units already removed from state.civUnits)
+  // once per frame before live units so live units remain on top.
+  flushVectorCorpsesForFrame(ctx, zoom, unit, tick);
 
   const pose = computeUnitPose(unit, tick);
   const typeId = unit.typeId || pose.typeId || 'villager';

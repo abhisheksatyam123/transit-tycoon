@@ -5,8 +5,8 @@
  * tool / basket or quiver) drawn with flat-shaded, outlined Canvas2D paths in
  * a 64x64 logical cell with the feet pivot at (32, 54), then rasterised ONCE
  * per (kind, era, source direction, pose, frame, carry, faction colour) into a
- * bounded LRU canvas cache and blitted per unit afterwards (`drawImage`). No
- * `Math.random`, no wall-clock reads: every variation is a deterministic
+ * cached into a bounded LRU canvas cache and blitted per unit afterwards
+ * (`drawImage`). No `Math.random`: every variation is a deterministic
  * function of the pose tables below plus unit fields (`screenDir8`,
  * `walkDist`, `sheetTimeSec`) supplied read-only by civMotion.
  *
@@ -19,13 +19,18 @@
  * the ground line, swing feet lift by a cosine envelope), so the feet-pivot y
  * is constant across a walk cycle.
  *
- * Death pose: 6 frames (stagger -> fall -> lie flat) driven from a render-only
- * WeakMap<unit, firstDeadTick> without writing to the unit; after the last
- * frame the lying pose holds while alpha fades to 0 over ~2 s, then
- * drawVectorUnit returns false.
+ * Death pose & corpse persistence: 6 frames (stagger -> fall -> lie flat)
+ * timed by real wall-clock time (`performance.now()`, purely cosmetic and
+ * independent of game speed / simulation): ~0.8 s fall, brief rest, then
+ * ~2.1 s fade. Because the simulation removes dead units from `state.civUnits`
+ * after `DEAD_UNIT_TTL_TICKS`, a bounded render-only corpse Map keeps a
+ * snapshot of each dying unit so corpses continue animating and fading in
+ * world space until finished, then are deleted (and cleared on state change).
  *
  * Render-only: this module never writes unit/state fields.
  */
+
+import { tileToScreen } from './iso.js';
 
 export const VECTOR_CELL_W = 64;
 export const VECTOR_CELL_H = 64;
@@ -87,13 +92,36 @@ const IDLE_FRAMES = 4;
 const WALK_FRAMES = 8;
 const DEATH_FRAMES = 6;
 
-/** Render-only death timing (in simulation ticks, ~40 tps -> ~0.75s fall + ~2.0s fade). */
-const DEATH_TICKS_PER_FRAME = 5;
-const DEATH_ANIM_TICKS = DEATH_FRAMES * DEATH_TICKS_PER_FRAME;
-const DEATH_FADE_TICKS = 80;
+/**
+ * Render-only death timing in real wall-clock ms (cosmetic; never feeds sim):
+ * ~0.8 s fall (6 frames) + ~0.8 s resting on ground + ~2.05 s fade (~3.65 s total),
+ * ensuring corpses stay visible >= 2 s after the sim removes dead units at 60 ticks
+ * (~1.5 s at 1x speed) and are fully gone by 4 s.
+ */
+const DEATH_FALL_MS = 800;
+const DEATH_HOLD_MS = 800;
+const DEATH_FADE_MS = 2050;
+const VECTOR_CORPSES_MAX = 200;
 
-/** Render-only WeakMap tracking the first tick each dead unit was observed. */
-const firstDeadTickByUnit = new WeakMap();
+/** Fallback render-only WeakMap tracking first death timestamp (ms) per sim unit. */
+const firstDeadTimeByUnit = new WeakMap();
+
+/**
+ * Bounded render-only corpse registry keyed by unit id.
+ * @type {Map<string|number, {id:string|number, typeId:string, x:number, y:number, dir:number, screenDir8:number, factionId:any, factionColor:string, eraIndex:number, firstDeadTime:number}>}
+ */
+const vectorCorpses = new Map();
+
+/** Bound simulation state reference; cleared automatically when state identity changes. */
+let boundCorpseState = null;
+/** Frame deduplication tokens so detached corpses flush once per rendered frame. */
+let lastCorpseFrameToken = NaN;
+let lastCorpseFlushMs = -Infinity;
+let lastCorpseFlushTick = NaN;
+let flushedInUnitPass = false;
+let corpseFallbackRafId = 0;
+let corpseFallbackTimerId = 0;
+let lastFallbackPerfFrame = null;
 
 /* -------------------------------------------------------------------------- */
 /* Colour helpers                                                             */
@@ -397,25 +425,54 @@ function timeSecFor(unit, tick) {
   return (Number.isFinite(tick) ? tick : 0) / 40;
 }
 
-/** Compute death frame (0..5) and fade alpha (0..1) from render-only WeakMap. */
-function computeDeathTiming(unit, tick) {
-  const curTick = Number.isFinite(Number(tick)) ? Number(tick) : 0;
-  const key = canonicalUnitKey(unit);
-  let firstTick = key ? firstDeadTickByUnit.get(key) : undefined;
-  if (firstTick === undefined || curTick < firstTick) {
-    firstTick = curTick;
-    if (key) firstDeadTickByUnit.set(key, firstTick);
+function nowMs() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function resolveGameState(explicitState = null) {
+  if (explicitState) return explicitState;
+  try {
+    return typeof window !== 'undefined' ? (window.__game?.state ?? null) : null;
+  } catch {
+    return null;
   }
-  const elapsed = Math.max(0, curTick - firstTick);
-  if (elapsed < DEATH_ANIM_TICKS) {
+}
+
+function syncCorpseState(state) {
+  if (!state) return;
+  if (boundCorpseState !== null && state !== boundCorpseState) {
+    vectorCorpses.clear();
+    lastCorpseFrameToken = NaN;
+    lastCorpseFlushMs = -Infinity;
+    lastCorpseFlushTick = NaN;
+    flushedInUnitPass = false;
+    lastFallbackPerfFrame = null;
+  }
+  boundCorpseState = state;
+}
+
+/** Compute death frame (0..5) and fade alpha (0..1) from wall-clock elapsed ms. */
+function computeDeathTimingFromStart(firstDeadTime, now) {
+  const elapsed = Math.max(0, now - firstDeadTime);
+  if (elapsed < DEATH_FALL_MS) {
     return {
-      frame: Math.min(DEATH_FRAMES - 1, Math.floor(elapsed / DEATH_TICKS_PER_FRAME)),
+      frame: Math.min(DEATH_FRAMES - 1, Math.floor((elapsed / DEATH_FALL_MS) * DEATH_FRAMES)),
       alpha: 1,
       done: false,
     };
   }
-  const fadeElapsed = elapsed - DEATH_ANIM_TICKS;
-  const fadeProgress = fadeElapsed / DEATH_FADE_TICKS;
+  const afterFall = elapsed - DEATH_FALL_MS;
+  if (afterFall < DEATH_HOLD_MS) {
+    return {
+      frame: DEATH_FRAMES - 1,
+      alpha: 1,
+      done: false,
+    };
+  }
+  const fadeElapsed = afterFall - DEATH_HOLD_MS;
+  const fadeProgress = fadeElapsed / DEATH_FADE_MS;
   if (fadeProgress >= 1) {
     return { frame: DEATH_FRAMES - 1, alpha: 0, done: true };
   }
@@ -423,8 +480,68 @@ function computeDeathTiming(unit, tick) {
   return { frame: DEATH_FRAMES - 1, alpha, done: alpha <= 0.01 };
 }
 
+/** Resolve or initialize the first-dead wall-clock timestamp for a unit. */
+function getOrInitFirstDeadTime(unit, now) {
+  const key = canonicalUnitKey(unit);
+  let firstTime = key ? firstDeadTimeByUnit.get(key) : undefined;
+  if (firstTime === undefined && unit && unit.id != null) {
+    const existing = vectorCorpses.get(unit.id);
+    if (existing) firstTime = existing.firstDeadTime;
+  }
+  if (firstTime === undefined || now < firstTime) {
+    firstTime = now;
+  }
+  if (key) firstDeadTimeByUnit.set(key, firstTime);
+  return firstTime;
+}
+
+/** Record (or refresh position/color of) a corpse snapshot keyed by unit id. */
+function recordVectorCorpse(unit, factionColor, eraIndex, firstDeadTime, state) {
+  syncCorpseState(state);
+  if (!unit || unit.id == null) return null;
+  const id = unit.id;
+  const existing = vectorCorpses.get(id);
+  if (existing) {
+    if (Number.isFinite(unit.x) && Number.isFinite(unit.y)) {
+      existing.x = Number(unit.x);
+      existing.y = Number(unit.y);
+    }
+    if (typeof factionColor === 'string' && factionColor) {
+      existing.factionColor = factionColor;
+    }
+    return existing;
+  }
+  if (!Number.isFinite(unit.x) || !Number.isFinite(unit.y)) return null;
+  const snap = {
+    id,
+    typeId: typeof unit.typeId === 'string' ? unit.typeId : 'villager',
+    x: Number(unit.x),
+    y: Number(unit.y),
+    dir: Number.isFinite(Number(unit.dir)) ? Number(unit.dir) : 0,
+    screenDir8: resolveVectorDir8(unit),
+    factionId: unit.factionId ?? null,
+    factionColor: typeof factionColor === 'string' && factionColor ? factionColor : '#3b82f6',
+    eraIndex: normalizeVectorEra(eraIndex),
+    firstDeadTime,
+  };
+  vectorCorpses.set(id, snap);
+  while (vectorCorpses.size > VECTOR_CORPSES_MAX) {
+    const oldestKey = vectorCorpses.keys().next().value;
+    vectorCorpses.delete(oldestKey);
+  }
+  scheduleCorpseFallbackRaf();
+  return snap;
+}
+
+/** Compute death frame (0..5), fade alpha (0..1), and firstDeadTime for a dead unit. */
+function computeDeathTiming(unit, now) {
+  const firstDeadTime = getOrInitFirstDeadTime(unit, now);
+  const dt = computeDeathTimingFromStart(firstDeadTime, now);
+  return { ...dt, firstDeadTime };
+}
+
 /** Pose + frame + carry + direction for a live unit (read-only). */
-export function vectorPoseForUnit(unit, tick = 0) {
+export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
   const u = unit || {};
   const kind = vectorKindForTypeId(u.typeId);
   const pose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
@@ -432,15 +549,18 @@ export function vectorPoseForUnit(unit, tick = 0) {
   let frame = 0;
   let deathAlpha = 1;
   let deathDone = false;
+  let firstDeadTime = null;
 
   if (pose === 'death') {
-    const dt = computeDeathTiming(u, tick);
+    const dt = computeDeathTiming(u, now);
     frame = dt.frame;
     deathAlpha = dt.alpha;
     deathDone = dt.done;
+    firstDeadTime = dt.firstDeadTime;
   } else {
     const key = canonicalUnitKey(u);
-    if (key && firstDeadTickByUnit.has(key)) firstDeadTickByUnit.delete(key);
+    if (key && firstDeadTimeByUnit.has(key)) firstDeadTimeByUnit.delete(key);
+    if (u.id != null && vectorCorpses.has(u.id)) vectorCorpses.delete(u.id);
     if (pose === 'walk' || pose === 'haul') {
       let dist = Number(u.walkDist);
       if (!Number.isFinite(dist)) {
@@ -466,7 +586,7 @@ export function vectorPoseForUnit(unit, tick = 0) {
   return {
     kind, pose, frame, carry, dir8,
     srcDir: mapped.src, mirror: mapped.mirror,
-    deathAlpha, deathDone,
+    deathAlpha, deathDone, firstDeadTime,
   };
 }
 
@@ -1760,6 +1880,270 @@ export function clearVectorUnitCache() {
   spriteCache.clear();
 }
 
+export function clearVectorCorpses() {
+  vectorCorpses.clear();
+  lastCorpseFrameToken = NaN;
+  lastCorpseFlushMs = -Infinity;
+  lastCorpseFlushTick = NaN;
+  flushedInUnitPass = false;
+  lastFallbackPerfFrame = null;
+}
+
+/** Read-only debug getter: current number of tracked corpses. */
+export function vectorCorpseCount() {
+  return vectorCorpses.size;
+}
+
+/**
+ * Read-only debug getter: returns a cloned snapshot array of all tracked
+ * corpses along with their current computed animation `frame`, `alpha`,
+ * `elapsedMs`, and `done` status.
+ */
+export function getVectorCorpsesDebug(now = nowMs()) {
+  const out = [];
+  for (const c of vectorCorpses.values()) {
+    const dt = computeDeathTimingFromStart(c.firstDeadTime, now);
+    out.push(Object.freeze({
+      id: c.id,
+      typeId: c.typeId,
+      x: c.x,
+      y: c.y,
+      dir: c.dir,
+      screenDir8: c.screenDir8,
+      factionId: c.factionId,
+      factionColor: c.factionColor,
+      eraIndex: c.eraIndex,
+      firstDeadTime: c.firstDeadTime,
+      elapsedMs: Math.max(0, now - c.firstDeadTime),
+      frame: dt.frame,
+      alpha: dt.alpha,
+      done: dt.done,
+    }));
+  }
+  return Object.freeze(out);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Corpse world projection & per-frame pass                                   */
+/* -------------------------------------------------------------------------- */
+
+function sampleCorpseElevation(state, heights, tx, ty) {
+  if (!Number.isFinite(tx) || !Number.isFinite(ty)) return 0;
+  if (heights && typeof heights.surfaceH === 'function') {
+    const h = heights.surfaceH(tx, ty);
+    if (Number.isFinite(h)) return h;
+  }
+  const map = state?.map;
+  if (!map || !map.tiles) return 0;
+  const W = map.width || 0;
+  const H = map.height || 0;
+  if (W <= 0 || H <= 0) return 0;
+  const ix = clamp(Math.round(tx), 0, W - 1);
+  const iy = clamp(Math.round(ty), 0, H - 1);
+  if (heights && typeof heights.centerH === 'function') {
+    const h = heights.centerH(ix, iy);
+    if (Number.isFinite(h)) return h;
+  }
+  const tile = map.tiles[iy * W + ix];
+  return Number.isFinite(tile?.height) ? tile.height : 0;
+}
+
+function projectCorpseTile(state, camera, heights, tx, ty) {
+  const h = sampleCorpseElevation(state, heights, tx, ty);
+  const wp = tileToScreen(tx, ty, h);
+  return camera.worldToScreen(wp.x, wp.y);
+}
+
+/**
+ * Shared helper that prunes expired corpses and draws all detached corpses
+ * (those no longer in `state.civUnits`) sorted back-to-front by `x + y`.
+ */
+function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
+  const camera = renderer?.camera || null;
+  if (!ctx || !(zoom > 0) || !camera || typeof camera.worldToScreen !== 'function') return 0;
+
+  const liveIds = new Set();
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : null;
+  if (units) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u && u.id != null) liveIds.add(u.id);
+    }
+  }
+
+  const toDraw = [];
+  const expired = [];
+  for (const [id, corpse] of vectorCorpses.entries()) {
+    const dt = computeDeathTimingFromStart(corpse.firstDeadTime, now);
+    if (dt.done) {
+      expired.push(id);
+      continue;
+    }
+    if (liveIds.has(id)) {
+      // Still in state.civUnits; will be drawn at its exact depth in the live unit pass.
+      continue;
+    }
+    toDraw.push({ corpse, frame: dt.frame, alpha: dt.alpha, depth: corpse.x + corpse.y });
+  }
+  for (let i = 0; i < expired.length; i++) {
+    vectorCorpses.delete(expired[i]);
+  }
+  if (toDraw.length === 0) return 0;
+
+  toDraw.sort((a, b) => a.depth - b.depth);
+
+  const viewW = Number.isFinite(camera.viewW) ? camera.viewW : (ctx.canvas?.width || 1280);
+  const viewH = Number.isFinite(camera.viewH) ? camera.viewH : (ctx.canvas?.height || 720);
+  const margin = 64 * zoom;
+  const heights = renderer?.heights || null;
+  const s = zoom * VECTOR_UNIT_SCALE;
+
+  let drawn = 0;
+  for (let i = 0; i < toDraw.length; i++) {
+    const entry = toDraw[i];
+    const c = entry.corpse;
+    const kind = vectorKindForTypeId(c.typeId);
+    if (!kind) continue;
+    const sp = projectCorpseTile(state, camera, heights, c.x, c.y);
+    if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) continue;
+    if (sp.x < -margin || sp.x > viewW + margin || sp.y < -margin || sp.y > viewH + margin) {
+      continue;
+    }
+    const dir8 = Number.isFinite(c.screenDir8)
+      ? ((Math.round(c.screenDir8) % 8) + 8) % 8
+      : resolveVectorDir8(c);
+    const mapped = DIR8_MAP[dir8];
+    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, null, c.eraIndex);
+    if (!sprite || !sprite.canvas) continue;
+    ctx.save();
+    ctx.translate(sp.x, sp.y);
+    ctx.scale(mapped.mirror ? -s : s, s);
+    ctx.globalAlpha *= entry.alpha;
+    ctx.drawImage(sprite.canvas, -VECTOR_PIVOT_X, -VECTOR_PIVOT_Y, VECTOR_CELL_W, VECTOR_CELL_H);
+    ctx.restore();
+    drawn++;
+  }
+  return drawn;
+}
+
+/**
+ * Fallback animation-frame guard for the rare case where 0 live units are inside
+ * the viewport (e.g. a lone scout died off-village), so `drawCivUnit` is not
+ * invoked for that frame. When 1+ live units are visible, `flushVectorCorpsesForFrame`
+ * sets `flushedInUnitPass = true` and this callback does nothing.
+ */
+function scheduleCorpseFallbackRaf() {
+  if (corpseFallbackRafId || corpseFallbackTimerId || vectorCorpses.size === 0) return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  // Defer initial RAF registration via setTimeout(0) so it queues AFTER the game
+  // loop's own `requestAnimationFrame(tick)` at the end of the current frame.
+  if (typeof setTimeout === 'function') {
+    corpseFallbackTimerId = setTimeout(() => {
+      corpseFallbackTimerId = 0;
+      if (!corpseFallbackRafId && vectorCorpses.size > 0) {
+        corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+      }
+    }, 0);
+  } else {
+    corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+  }
+}
+
+function runCorpseFallbackRaf() {
+  corpseFallbackRafId = 0;
+  try {
+    const state = resolveGameState();
+    syncCorpseState(state);
+    if (vectorCorpses.size === 0) {
+      flushedInUnitPass = false;
+      return;
+    }
+    if (flushedInUnitPass) {
+      flushedInUnitPass = false;
+    } else {
+      const renderer = typeof window !== 'undefined' ? window.__renderer : null;
+      const ctx = renderer?.ctx || null;
+      const camera = renderer?.camera || null;
+      if (ctx && camera && state?.settings?.civRtsMode) {
+        const now = nowMs();
+        const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+        const dpr = Number.isFinite(renderer.dpr) && renderer.dpr > 0 ? renderer.dpr : 1;
+        // Only draw onto a freshly rendered frame; request a fresh frame if lazy-skipped.
+        if (renderer.perfFrame && renderer.perfFrame !== lastFallbackPerfFrame) {
+          lastFallbackPerfFrame = renderer.perfFrame;
+          ctx.save();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderDetachedCorpses(ctx, zoom, now, state, renderer);
+          ctx.restore();
+        } else {
+          // Still prune expired corpses even if the canvas wasn't re-rendered.
+          for (const [id, corpse] of vectorCorpses.entries()) {
+            if (computeDeathTimingFromStart(corpse.firstDeadTime, now).done) {
+              vectorCorpses.delete(id);
+            }
+          }
+        }
+        renderer._ovForce = true;
+      }
+    }
+  } catch {
+    // Render-only fallback; never throw into RAF.
+  }
+  if (vectorCorpses.size > 0 && typeof requestAnimationFrame === 'function') {
+    corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+  }
+}
+
+/**
+ * Flush all detached corpses (those whose unit is no longer in `state.civUnits`)
+ * once per rendered frame, before live units are drawn so live units sit on top.
+ * Uses the same world->screen projection and isometric depth order (`x + y`)
+ * as live units, and deletes expired corpses when their fade finishes.
+ */
+export function flushVectorCorpsesForFrame(ctx, zoom, unit = null, tick = 0) {
+  try {
+    const state = resolveGameState();
+    syncCorpseState(state);
+    if (!ctx || !(zoom > 0) || vectorCorpses.size === 0) return 0;
+
+    const renderer = typeof window !== 'undefined' ? window.__renderer : null;
+    const camera = renderer?.camera || null;
+    if (!camera || typeof camera.worldToScreen !== 'function') return 0;
+
+    // Guard against offscreen preview canvases (e.g. model viewer / scratch canvas)
+    // whose zoom or dimensions do not match the active world renderer.
+    const camZoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+    if (Math.abs(zoom - camZoom) > 1e-3) return 0;
+    if (
+      renderer.canvas &&
+      ctx.canvas &&
+      (ctx.canvas.width !== renderer.canvas.width || ctx.canvas.height !== renderer.canvas.height)
+    ) {
+      return 0;
+    }
+
+    const now = nowMs();
+    // Deduplicate to once per rendered frame: civDisplayUnit assigns the exact same
+    // `sheetTimeSec` (= frameNow / 1000) to every unit drawn in a frame.
+    const sheetToken = unit && Number.isFinite(Number(unit.sheetTimeSec)) ? Number(unit.sheetTimeSec) : NaN;
+    if (Number.isFinite(sheetToken)) {
+      if (sheetToken === lastCorpseFrameToken) return 0;
+      lastCorpseFrameToken = sheetToken;
+      lastCorpseFlushMs = now;
+      lastCorpseFlushTick = tick;
+    } else {
+      if (tick === lastCorpseFlushTick && now - lastCorpseFlushMs < 8) return 0;
+      lastCorpseFlushMs = now;
+      lastCorpseFlushTick = tick;
+    }
+
+    flushedInUnitPass = true;
+    return renderDetachedCorpses(ctx, zoom, now, state, renderer);
+  } catch {
+    return 0;
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Per-unit draw                                                              */
 /* -------------------------------------------------------------------------- */
@@ -1773,19 +2157,30 @@ export function clearVectorUnitCache() {
 export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, alpha = 1, eraIndex = null) {
   try {
     if (!ctx || !unit || !(zoom > 0)) return false;
+    const state = resolveGameState();
+    syncCorpseState(state);
+
     const kind = vectorKindForTypeId(unit.typeId);
     if (!kind) return false;
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'riding' || action === 'sleep') return false;
 
-    const sel = vectorPoseForUnit(unit, tick);
-    if (sel.pose === 'death' && sel.deathDone) return false;
+    const now = nowMs();
+    const sel = vectorPoseForUnit(unit, tick, now);
+    const era = resolveUnitEra(unit, eraIndex);
+
+    if (sel.pose === 'death') {
+      if (sel.deathDone) {
+        if (unit.id != null) vectorCorpses.delete(unit.id);
+        return false;
+      }
+      recordVectorCorpse(unit, factionColor, era, sel.firstDeadTime ?? now, state);
+    }
 
     const baseAlpha = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 1;
     const finalAlpha = sel.pose === 'death' ? baseAlpha * sel.deathAlpha : baseAlpha;
     if (finalAlpha <= 0.01) return sel.pose === 'death' ? false : true;
 
-    const era = resolveUnitEra(unit, eraIndex);
     const sprite = getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, factionColor, sel.carry, era);
     if (!sprite || !sprite.canvas) return false;
 
