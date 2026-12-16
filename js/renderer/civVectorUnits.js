@@ -1,12 +1,12 @@
 /**
- * Procedural cartoon VECTOR units for the Stone Age (render-only).
+ * Procedural cartoon VECTOR units (render-only).
  *
- * A modular humanoid rig (legs / hide-wrapped torso / arms / head+hair / tool /
- * basket-on-back) drawn with flat-shaded, outlined Canvas2D paths in a 64x64
- * logical cell with the feet pivot at (32, 54), then rasterised ONCE per
- * (kind, source direction, pose, frame, carry, faction colour) into a bounded
- * LRU canvas cache and blitted per unit afterwards (`drawImage`). No
- * `Math.random`, no wall-clock reads: every variation is a deterministic
+ * A modular humanoid rig (legs / era-styled torso / arms / head+headgear /
+ * tool / basket or quiver) drawn with flat-shaded, outlined Canvas2D paths in
+ * a 64x64 logical cell with the feet pivot at (32, 54), then rasterised ONCE
+ * per (kind, era, source direction, pose, frame, carry, faction colour) into a
+ * cached into a bounded LRU canvas cache and blitted per unit afterwards
+ * (`drawImage`). No `Math.random`: every variation is a deterministic
  * function of the pose tables below plus unit fields (`screenDir8`,
  * `walkDist`, `sheetTimeSec`) supplied read-only by civMotion.
  *
@@ -15,13 +15,22 @@
  * SE / E / NE rasters mirrored with `scale(-1, 1)` at draw time.
  *
  * Feet stability: at least one foot touches the ground line y=54 in every
- * frame and no foot ever goes below it (forward steps are clamped to the
- * ground line, swing feet lift by a cosine envelope), so the feet-pivot y is
- * constant across a walk cycle. The soft ground shadow ellipse is identical
- * in every frame.
+ * living frame and no foot ever goes below it (forward steps are clamped to
+ * the ground line, swing feet lift by a cosine envelope), so the feet-pivot y
+ * is constant across a walk cycle.
+ *
+ * Death pose & corpse persistence: 6 frames (stagger -> fall -> lie flat)
+ * timed by real wall-clock time (`performance.now()`, purely cosmetic and
+ * independent of game speed / simulation): ~0.8 s fall, brief rest, then
+ * ~2.1 s fade. Because the simulation removes dead units from `state.civUnits`
+ * after `DEAD_UNIT_TTL_TICKS`, a bounded render-only corpse Map keeps a
+ * snapshot of each dying unit so corpses continue animating and fading in
+ * world space until finished, then are deleted (and cleared on state change).
  *
  * Render-only: this module never writes unit/state fields.
  */
+
+import { tileToScreen } from './iso.js';
 
 export const VECTOR_CELL_W = 64;
 export const VECTOR_CELL_H = 64;
@@ -36,6 +45,29 @@ export const VECTOR_CACHE_MAX = 600;
 /** Screen directions authored as source art (screenDir8 values): S, SE, E, NE, N. */
 export const VECTOR_SOURCE_DIRS = Object.freeze([4, 3, 2, 1, 0]);
 
+/** Canonical vector unit kinds supported by this rig. */
+export const VECTOR_UNIT_KINDS = Object.freeze([
+  'villager',
+  'warrior',
+  'spearman',
+  'champion',
+  'crossbowman',
+  'monk',
+]);
+
+/** Supported era buckets for outfit styling: 0 = Stone, 1 = Bronze, 3 = Medieval. */
+export const VECTOR_ERAS = Object.freeze([0, 1, 3]);
+
+/** Canonical poses per vector kind. */
+export const VECTOR_POSES_BY_KIND = Object.freeze({
+  villager: Object.freeze(['idle', 'walk', 'haul', 'chop', 'mine', 'forage', 'build', 'attack', 'death']),
+  warrior: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  spearman: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  champion: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  crossbowman: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  monk: Object.freeze(['idle', 'walk', 'attack', 'death']),
+});
+
 const TWO_PI = Math.PI * 2;
 const INK = '#2e1c0d';
 const GROUND_Y = VECTOR_PIVOT_Y;
@@ -47,12 +79,49 @@ const KIND_BY_TYPE = Object.freeze({
   clubman: 'warrior',
   militia: 'warrior',
   spearman: 'spearman',
+  champion: 'champion',
+  crossbowman: 'crossbowman',
+  monk: 'monk',
 });
+
+const VALID_KINDS = new Set(VECTOR_UNIT_KINDS);
 
 const WALK_ACTIONS = new Set(['walk', 'haul', 'move', 'attack_move', 'flee', 'patrol', 'charge']);
 const WORK_FRAMES = 4;
 const IDLE_FRAMES = 4;
 const WALK_FRAMES = 8;
+const DEATH_FRAMES = 6;
+
+/**
+ * Render-only death timing in real wall-clock ms (cosmetic; never feeds sim):
+ * ~0.8 s fall (6 frames) + ~0.8 s resting on ground + ~2.05 s fade (~3.65 s total),
+ * ensuring corpses stay visible >= 2 s after the sim removes dead units at 60 ticks
+ * (~1.5 s at 1x speed) and are fully gone by 4 s.
+ */
+const DEATH_FALL_MS = 800;
+const DEATH_HOLD_MS = 800;
+const DEATH_FADE_MS = 2050;
+const VECTOR_CORPSES_MAX = 200;
+
+/** Fallback render-only WeakMap tracking first death timestamp (ms) per sim unit. */
+const firstDeadTimeByUnit = new WeakMap();
+
+/**
+ * Bounded render-only corpse registry keyed by unit id.
+ * @type {Map<string|number, {id:string|number, typeId:string, x:number, y:number, dir:number, screenDir8:number, factionId:any, factionColor:string, eraIndex:number, firstDeadTime:number}>}
+ */
+const vectorCorpses = new Map();
+
+/** Bound simulation state reference; cleared automatically when state identity changes. */
+let boundCorpseState = null;
+/** Frame deduplication tokens so detached corpses flush once per rendered frame. */
+let lastCorpseFrameToken = NaN;
+let lastCorpseFlushMs = -Infinity;
+let lastCorpseFlushTick = NaN;
+let flushedInUnitPass = false;
+let corpseFallbackRafId = 0;
+let corpseFallbackTimerId = 0;
+let lastFallbackPerfFrame = null;
 
 /* -------------------------------------------------------------------------- */
 /* Colour helpers                                                             */
@@ -112,9 +181,33 @@ const STONE = '#9aa7b4';
 const STONE_DARK = '#66707c';
 const STONE_LIGHT = '#c7d0da';
 const GOLD = '#e8b91f';
+const GOLD_LIGHT = '#fae17d';
 const BERRY_RED = '#c0394f';
 const BERRY_PURPLE = '#7d3c98';
 const LEAF = '#4d8f3a';
+
+// Bronze era palette (off-white linen + warm bronze metal).
+const LINEN = '#efe6d2';
+const LINEN_DARK = '#d5c7a9';
+const LINEN_LIGHT = '#faf5e8';
+const BRONZE = '#c98a36';
+const BRONZE_DARK = '#8f5c1e';
+const BRONZE_LIGHT = '#e8b65a';
+
+// Medieval / Iron / Mail / Monk palette.
+const IRON = '#8a95a3';
+const IRON_DARK = '#4d5661';
+const IRON_LIGHT = '#d5dee8';
+const MAIL = '#9aa3ad';
+const MAIL_DARK = '#666f7a';
+const WOOL_HOSE = '#4a3d33';
+const WOOL_HOSE_DARK = '#342a22';
+const ROBE = '#6b472b';
+const ROBE_DARK = '#4d311c';
+const ROBE_LIGHT = '#8a603e';
+const ROPE = '#d4be92';
+const ROPE_DARK = '#9c865b';
+const FEATHER = '#f3efe6';
 
 /* -------------------------------------------------------------------------- */
 /* Small drawing helpers (logical 64x64 space, origin top-left)               */
@@ -196,7 +289,7 @@ const DIR8_MAP = Object.freeze([
 ]);
 
 /* -------------------------------------------------------------------------- */
-/* Public kind / pose / direction resolution                                  */
+/* Public kind / era / pose / direction resolution                            */
 /* -------------------------------------------------------------------------- */
 
 /** Vector kind for a unit typeId, or null when the unit keeps its old model. */
@@ -205,7 +298,71 @@ export function vectorKindForTypeId(typeId) {
   return KIND_BY_TYPE[typeId] || null;
 }
 
+/**
+ * Normalize an era index or name into one of the vector outfit buckets:
+ * 0 = Stone, 1 = Bronze, 3 = Medieval.
+ */
+export function normalizeVectorEra(era) {
+  if (typeof era === 'string') {
+    const s = era.trim().toLowerCase();
+    if (s.includes('med') || s.includes('feud')) return 3;
+    if (s.includes('bron') || s.includes('iron') || s.includes('class')) return 1;
+    const parsed = Number(s);
+    if (Number.isFinite(parsed)) return normalizeVectorEra(parsed);
+    return 0;
+  }
+  const n = Number(era);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  if (n >= 3) return 3;
+  return 1;
+}
+
+/** Read-only faction era lookup from explicit eraIndex, unit.eraIndex, or global state. */
+function resolveUnitEra(unit, explicitEraIndex) {
+  if (explicitEraIndex !== null && explicitEraIndex !== undefined && Number.isFinite(Number(explicitEraIndex))) {
+    return normalizeVectorEra(Number(explicitEraIndex));
+  }
+  if (typeof explicitEraIndex === 'string' && explicitEraIndex.length > 0) {
+    return normalizeVectorEra(explicitEraIndex);
+  }
+  if (unit && Number.isFinite(Number(unit.eraIndex))) {
+    return normalizeVectorEra(Number(unit.eraIndex));
+  }
+  try {
+    const factions = typeof window !== 'undefined' ? window.__game?.state?.civFactions : null;
+    if (Array.isArray(factions) && unit && unit.factionId != null) {
+      for (let i = 0; i < factions.length; i++) {
+        const f = factions[i];
+        if (f && f.id === unit.factionId && Number.isFinite(Number(f.eraIndex))) {
+          return normalizeVectorEra(Number(f.eraIndex));
+        }
+      }
+    }
+  } catch {
+    // Ignore read-only lookup failure in non-DOM contexts.
+  }
+  return 0;
+}
+
+/**
+ * Unwrap a civDisplayUnit `Object.create(simUnit)` proxy back to the stable
+ * underlying unit object so WeakMap<unit, firstDeadTick> persists across frames
+ * without mutating any unit field.
+ */
+function canonicalUnitKey(unit) {
+  if (!unit || typeof unit !== 'object') return null;
+  let cur = unit;
+  while (true) {
+    const proto = Object.getPrototypeOf(cur);
+    if (!proto || proto === Object.prototype || !Object.prototype.hasOwnProperty.call(proto, 'typeId')) {
+      return cur;
+    }
+    cur = proto;
+  }
+}
+
 export function framesForVectorPose(pose) {
+  if (pose === 'death') return DEATH_FRAMES;
   if (pose === 'walk' || pose === 'haul') return WALK_FRAMES;
   if (pose === 'idle') return IDLE_FRAMES;
   return WORK_FRAMES;
@@ -223,8 +380,10 @@ export function normalizeVectorCarry(carryType) {
 /** Canonical vector pose for (kind, raw action/pose name). */
 export function normalizeVectorPose(kind, raw) {
   const a = typeof raw === 'string' ? raw : 'idle';
+  if (a === 'dead' || a === 'death') return 'death';
   if (WALK_ACTIONS.has(a) && a !== 'haul') return 'walk';
   if (a === 'haul') return kind === 'villager' ? 'haul' : 'walk';
+  if (kind === 'monk' && (a === 'heal' || a === 'convert')) return 'attack';
   if (a === 'chop' || a === 'mine' || a === 'forage' || a === 'build' || a === 'attack') {
     if (kind === 'villager') return a;
     return (a === 'attack' || a === 'chop' || a === 'mine' || a === 'build') ? 'attack' : 'idle';
@@ -266,34 +425,169 @@ function timeSecFor(unit, tick) {
   return (Number.isFinite(tick) ? tick : 0) / 40;
 }
 
+function nowMs() {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function resolveGameState(explicitState = null) {
+  if (explicitState) return explicitState;
+  try {
+    return typeof window !== 'undefined' ? (window.__game?.state ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+function syncCorpseState(state) {
+  if (!state) return;
+  if (boundCorpseState !== null && state !== boundCorpseState) {
+    vectorCorpses.clear();
+    lastCorpseFrameToken = NaN;
+    lastCorpseFlushMs = -Infinity;
+    lastCorpseFlushTick = NaN;
+    flushedInUnitPass = false;
+    lastFallbackPerfFrame = null;
+  }
+  boundCorpseState = state;
+}
+
+/** Compute death frame (0..5) and fade alpha (0..1) from wall-clock elapsed ms. */
+function computeDeathTimingFromStart(firstDeadTime, now) {
+  const elapsed = Math.max(0, now - firstDeadTime);
+  if (elapsed < DEATH_FALL_MS) {
+    return {
+      frame: Math.min(DEATH_FRAMES - 1, Math.floor((elapsed / DEATH_FALL_MS) * DEATH_FRAMES)),
+      alpha: 1,
+      done: false,
+    };
+  }
+  const afterFall = elapsed - DEATH_FALL_MS;
+  if (afterFall < DEATH_HOLD_MS) {
+    return {
+      frame: DEATH_FRAMES - 1,
+      alpha: 1,
+      done: false,
+    };
+  }
+  const fadeElapsed = afterFall - DEATH_HOLD_MS;
+  const fadeProgress = fadeElapsed / DEATH_FADE_MS;
+  if (fadeProgress >= 1) {
+    return { frame: DEATH_FRAMES - 1, alpha: 0, done: true };
+  }
+  const alpha = clamp(1 - fadeProgress, 0, 1);
+  return { frame: DEATH_FRAMES - 1, alpha, done: alpha <= 0.01 };
+}
+
+/** Resolve or initialize the first-dead wall-clock timestamp for a unit. */
+function getOrInitFirstDeadTime(unit, now) {
+  const key = canonicalUnitKey(unit);
+  let firstTime = key ? firstDeadTimeByUnit.get(key) : undefined;
+  if (firstTime === undefined && unit && unit.id != null) {
+    const existing = vectorCorpses.get(unit.id);
+    if (existing) firstTime = existing.firstDeadTime;
+  }
+  if (firstTime === undefined || now < firstTime) {
+    firstTime = now;
+  }
+  if (key) firstDeadTimeByUnit.set(key, firstTime);
+  return firstTime;
+}
+
+/** Record (or refresh position/color of) a corpse snapshot keyed by unit id. */
+function recordVectorCorpse(unit, factionColor, eraIndex, firstDeadTime, state) {
+  syncCorpseState(state);
+  if (!unit || unit.id == null) return null;
+  const id = unit.id;
+  const existing = vectorCorpses.get(id);
+  if (existing) {
+    if (Number.isFinite(unit.x) && Number.isFinite(unit.y)) {
+      existing.x = Number(unit.x);
+      existing.y = Number(unit.y);
+    }
+    if (typeof factionColor === 'string' && factionColor) {
+      existing.factionColor = factionColor;
+    }
+    return existing;
+  }
+  if (!Number.isFinite(unit.x) || !Number.isFinite(unit.y)) return null;
+  const snap = {
+    id,
+    typeId: typeof unit.typeId === 'string' ? unit.typeId : 'villager',
+    x: Number(unit.x),
+    y: Number(unit.y),
+    dir: Number.isFinite(Number(unit.dir)) ? Number(unit.dir) : 0,
+    screenDir8: resolveVectorDir8(unit),
+    factionId: unit.factionId ?? null,
+    factionColor: typeof factionColor === 'string' && factionColor ? factionColor : '#3b82f6',
+    eraIndex: normalizeVectorEra(eraIndex),
+    firstDeadTime,
+  };
+  vectorCorpses.set(id, snap);
+  while (vectorCorpses.size > VECTOR_CORPSES_MAX) {
+    const oldestKey = vectorCorpses.keys().next().value;
+    vectorCorpses.delete(oldestKey);
+  }
+  scheduleCorpseFallbackRaf();
+  return snap;
+}
+
+/** Compute death frame (0..5), fade alpha (0..1), and firstDeadTime for a dead unit. */
+function computeDeathTiming(unit, now) {
+  const firstDeadTime = getOrInitFirstDeadTime(unit, now);
+  const dt = computeDeathTimingFromStart(firstDeadTime, now);
+  return { ...dt, firstDeadTime };
+}
+
 /** Pose + frame + carry + direction for a live unit (read-only). */
-export function vectorPoseForUnit(unit, tick = 0) {
+export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
   const u = unit || {};
   const kind = vectorKindForTypeId(u.typeId);
   const pose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const frames = framesForVectorPose(pose);
   let frame = 0;
-  if (pose === 'walk' || pose === 'haul') {
-    let dist = Number(u.walkDist);
-    if (!Number.isFinite(dist)) {
-      const at = Number(u.animTick);
-      dist = Number.isFinite(at) ? at * 0.055 : (Number.isFinite(tick) ? tick * 0.055 : 0);
-    }
-    frame = Math.floor((dist / 1.1) * WALK_FRAMES) % WALK_FRAMES;
-  } else if (pose === 'idle') {
-    frame = Math.floor(timeSecFor(u, tick) * 2) % IDLE_FRAMES;
-  } else if (pose === 'forage') {
-    frame = Math.floor(timeSecFor(u, tick) * 3) % WORK_FRAMES;
+  let deathAlpha = 1;
+  let deathDone = false;
+  let firstDeadTime = null;
+
+  if (pose === 'death') {
+    const dt = computeDeathTiming(u, now);
+    frame = dt.frame;
+    deathAlpha = dt.alpha;
+    deathDone = dt.done;
+    firstDeadTime = dt.firstDeadTime;
   } else {
-    frame = Math.floor(timeSecFor(u, tick) * 6) % WORK_FRAMES;
+    const key = canonicalUnitKey(u);
+    if (key && firstDeadTimeByUnit.has(key)) firstDeadTimeByUnit.delete(key);
+    if (u.id != null && vectorCorpses.has(u.id)) vectorCorpses.delete(u.id);
+    if (pose === 'walk' || pose === 'haul') {
+      let dist = Number(u.walkDist);
+      if (!Number.isFinite(dist)) {
+        const at = Number(u.animTick);
+        dist = Number.isFinite(at) ? at * 0.055 : (Number.isFinite(tick) ? tick * 0.055 : 0);
+      }
+      frame = Math.floor((dist / 1.1) * WALK_FRAMES) % WALK_FRAMES;
+    } else if (pose === 'idle') {
+      frame = Math.floor(timeSecFor(u, tick) * 2) % IDLE_FRAMES;
+    } else if (pose === 'forage') {
+      frame = Math.floor(timeSecFor(u, tick) * 3) % WORK_FRAMES;
+    } else {
+      frame = Math.floor(timeSecFor(u, tick) * 6) % WORK_FRAMES;
+    }
+    frame = ((frame % frames) + frames) % frames;
   }
-  frame = ((frame % frames) + frames) % frames;
+
   const dir8 = resolveVectorDir8(u);
   const mapped = DIR8_MAP[dir8];
   const carry = pose === 'haul'
     ? normalizeVectorCarry(u.carryType || u.resourceType)
     : (pose === 'forage' ? 'food' : null);
-  return { kind, pose, frame, carry, dir8, srcDir: mapped.src, mirror: mapped.mirror };
+  return {
+    kind, pose, frame, carry, dir8,
+    srcDir: mapped.src, mirror: mapped.mirror,
+    deathAlpha, deathDone, firstDeadTime,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -327,11 +621,34 @@ const SWING_CLUB = [
   { tool: { fwd: 8.5, up: -6, out: 4 }, off: { fwd: 3.5, up: -1, out: 3 }, lean: 4, dir: { s: 0.95, side: 0.1, up: -0.45 } },
   { tool: { fwd: 5, up: -1, out: 3.5 }, off: { fwd: 3, up: -1.5, out: 3 }, lean: 1.5, dir: { s: 0.6, side: 0.15, up: 0.3 } },
 ];
+const SWING_SWORD = [
+  { tool: { fwd: -2.5, up: 6, out: 3.5 }, off: { fwd: 3.2, up: -1, out: 3 }, lean: -2.2, dir: { s: -0.35, side: 0.2, up: 1 } },
+  { tool: { fwd: -3.5, up: 7, out: 3 }, off: { fwd: 3.2, up: -1, out: 3 }, lean: -2.8, dir: { s: -0.5, side: 0.15, up: 1 } },
+  { tool: { fwd: 9, up: -5.5, out: 4 }, off: { fwd: 3.8, up: -0.5, out: 3 }, lean: 4, dir: { s: 0.98, side: 0.15, up: -0.4 } },
+  { tool: { fwd: 5.5, up: -1.5, out: 3.5 }, off: { fwd: 3, up: -1, out: 3 }, lean: 1.5, dir: { s: 0.65, side: 0.15, up: 0.25 } },
+];
 const THRUST_SPEAR = [
   { tool: { fwd: 1, up: 1, out: 3 }, off: { fwd: 3, up: -1.5, out: 3 }, lean: 0 },
   { tool: { fwd: -2, up: 1, out: 3 }, off: { fwd: 3, up: -1.5, out: 3 }, lean: -0.5 },
   { tool: { fwd: 8, up: 0, out: 3.5 }, off: { fwd: 3.5, up: -1, out: 3 }, lean: 3 },
   { tool: { fwd: 4, up: 0.5, out: 3.5 }, off: { fwd: 3, up: -1.5, out: 3 }, lean: 1.5 },
+];
+const CROSSBOW_ATTACK = [
+  // Frame 0: raise & aim
+  { tool: { fwd: 4.5, up: 2.2, out: 2.2 }, off: { fwd: 5.8, up: 2, out: 1 }, lean: 1, crouch: 0, headDown: 0, dir: { s: 1, side: 0.04, up: 0.08 } },
+  // Frame 1: shoot / loose bolt
+  { tool: { fwd: 3, up: 2.8, out: 2.2 }, off: { fwd: 4.8, up: 2.6, out: 1 }, lean: -0.8, crouch: 0, headDown: 0, dir: { s: 1, side: 0.04, up: 0.14 } },
+  // Frame 2: reload — lower crossbow & pull string
+  { tool: { fwd: 4.5, up: -4.5, out: 2.5 }, off: { fwd: 3, up: -2, out: 1.8 }, lean: 3, crouch: 2.8, headDown: 1.8, dir: { s: 0.55, side: 0.06, up: -0.85 } },
+  // Frame 3: reload — seat bolt & raise
+  { tool: { fwd: 4, up: -1, out: 2.4 }, off: { fwd: 4.5, up: 0.5, out: 1.5 }, lean: 1.2, crouch: 1.2, headDown: 0.6, dir: { s: 0.85, side: 0.05, up: -0.25 } },
+];
+const MONK_CAST = [
+  // Raise both arms (heal / convert gesture)
+  { tool: { fwd: 2, up: 6.5, out: 3.8 }, off: { fwd: 2, up: 6.5, out: 3.8 }, lean: -0.6, dir: { s: 0.1, side: 0.05, up: 1 } },
+  { tool: { fwd: 2.5, up: 9, out: 4.5 }, off: { fwd: 2.5, up: 9, out: 4.5 }, lean: -1.4, dir: { s: 0.05, side: 0.05, up: 1 } },
+  { tool: { fwd: 3, up: 10, out: 5 }, off: { fwd: 3, up: 10, out: 5 }, lean: -1.8, dir: { s: 0.08, side: 0.05, up: 1 } },
+  { tool: { fwd: 2.5, up: 8.5, out: 4.2 }, off: { fwd: 2.5, up: 8.5, out: 4.2 }, lean: -1.0, dir: { s: 0.05, side: 0.05, up: 1 } },
 ];
 const FORAGE_FRAMES = [
   { tool: { fwd: 7, up: -9, out: 4 }, off: { fwd: -2, up: 5, out: 5 }, lean: 3.5, crouch: 4.5 },
@@ -340,6 +657,25 @@ const FORAGE_FRAMES = [
   { tool: { fwd: 5, up: -5, out: 4 }, off: { fwd: 0, up: 6, out: 5 }, lean: 2, crouch: 3.5 },
 ];
 
+/** 6-frame death progression: stagger -> stumble -> fall -> impact -> settle -> lie flat. */
+const DEATH_STAGES = [
+  { rot: -0.22, cx: 31.2, cy: 36, sy: 0.98, crouch: 2.5, headDown: -1.0, dust: 0, shadowRx: 13.5 },
+  { rot: -0.58, cx: 29.8, cy: 40, sy: 0.94, crouch: 3.8, headDown: -0.4, dust: 0, shadowRx: 15 },
+  { rot: -1.04, cx: 29.5, cy: 45, sy: 0.86, crouch: 2.6, headDown: 0.4, dust: 0, shadowRx: 17 },
+  { rot: -1.40, cx: 30.8, cy: 49.5, sy: 0.76, crouch: 1.0, headDown: 0.8, dust: 1, shadowRx: 19.5 },
+  { rot: -1.53, cx: 31.6, cy: 51, sy: 0.70, crouch: 0.2, headDown: 1.0, dust: 0.55, shadowRx: 20.5 },
+  { rot: -1.5708, cx: 32, cy: 52, sy: 0.66, crouch: 0, headDown: 1.0, dust: 0, shadowRx: 21 },
+];
+
+function defaultWeaponForKind(kind) {
+  if (kind === 'warrior') return 'club';
+  if (kind === 'spearman') return 'spear';
+  if (kind === 'champion') return 'sword';
+  if (kind === 'crossbowman') return 'crossbow';
+  if (kind === 'monk') return 'staff';
+  return null;
+}
+
 function poseParams(kind, pose, frame) {
   const base = {
     bob: 0, lean: 0, crouch: 0, headDown: 0,
@@ -347,7 +683,46 @@ function poseParams(kind, pose, frame) {
     toolHand: { fwd: 0.6, up: -0.5, out: 2.8 },
     offHand: { fwd: -0.4, up: -0.5, out: 2.8 },
     tool: null, toolType: null,
+    deathStage: null,
   };
+
+  if (pose === 'death') {
+    const f = clamp(Math.round(frame), 0, DEATH_FRAMES - 1);
+    const st = DEATH_STAGES[f];
+    base.deathStage = st;
+    base.crouch = st.crouch;
+    base.headDown = st.headDown;
+    base.lean = f < 2 ? -1.8 : 0;
+    if (f === 0) {
+      base.legL = { a: -2.2, lift: 0 };
+      base.legR = { a: 2.4, lift: 0.8 };
+      base.toolHand = { fwd: -1.5, up: 3.5, out: 4 };
+      base.offHand = { fwd: -1.5, up: 4, out: 4 };
+    } else if (f === 1) {
+      base.legL = { a: -2.8, lift: 1.5 };
+      base.legR = { a: 2.2, lift: 0 };
+      base.toolHand = { fwd: -1, up: 4.5, out: 4.2 };
+      base.offHand = { fwd: -1, up: 4.8, out: 4.2 };
+    } else if (f === 2) {
+      base.legL = { a: -2, lift: 2 };
+      base.legR = { a: 1.8, lift: 1 };
+      base.toolHand = { fwd: 0, up: 2, out: 3.5 };
+      base.offHand = { fwd: 0, up: 2.5, out: 3.5 };
+    } else {
+      // Impact / settle / lie flat: tuck limbs close along body axis for compact flat silhouette.
+      base.legL = { a: -1.2, lift: 0 };
+      base.legR = { a: 1.4, lift: 0 };
+      base.toolHand = { fwd: 0.5, up: -2.5, out: 2.0 };
+      base.offHand = { fwd: -0.5, up: -2.8, out: 2.0 };
+    }
+    const w = defaultWeaponForKind(kind);
+    if (w) {
+      base.toolType = w;
+      base.tool = { s: 0.1, side: 0.05, up: 1 };
+    }
+    return base;
+  }
+
   if (pose === 'idle') {
     const ph = (frame / IDLE_FRAMES) * TWO_PI;
     base.bob = -0.9 * (0.5 - 0.5 * Math.cos(ph)); // breathing 0..-0.9
@@ -364,9 +739,22 @@ function poseParams(kind, pose, frame) {
       base.toolHand = { fwd: 2.5, up: 1, out: 3 };
       base.tool = { s: 0.35, side: 0.05, up: 1 }; base.toolType = 'spear';
       base.offHand = { fwd: 3, up: -1.5, out: 3 };
+    } else if (kind === 'champion') {
+      base.toolHand = { fwd: 2.8, up: 0.2, out: 3.2 };
+      base.tool = { s: 0.38, side: 0.1, up: 0.82 }; base.toolType = 'sword';
+      base.offHand = { fwd: 3.2, up: -1.2, out: 3 };
+    } else if (kind === 'crossbowman') {
+      base.toolHand = { fwd: 3.4, up: -0.4, out: 2.4 };
+      base.tool = { s: 0.92, side: 0.08, up: -0.22 }; base.toolType = 'crossbow';
+      base.offHand = { fwd: 4.2, up: -0.8, out: 1.4 };
+    } else if (kind === 'monk') {
+      base.toolHand = { fwd: 2.2, up: 1.2, out: 3 };
+      base.tool = { s: 0.12, side: 0.04, up: 1 }; base.toolType = 'staff';
+      base.offHand = { fwd: 1.2, up: 0.2, out: 1.8 };
     }
     return base;
   }
+
   if (pose === 'walk' || pose === 'haul') {
     const p = (frame / WALK_FRAMES) * TWO_PI;
     const swingL = Math.sin(p);
@@ -387,12 +775,25 @@ function poseParams(kind, pose, frame) {
       base.toolHand = { fwd: -swingR * 2 + 2.5, up: 1, out: 3 };
       base.tool = { s: 0.35, side: 0.05, up: 1 }; base.toolType = 'spear';
       base.offHand = { fwd: 3 + swingL * 0.8, up: -1.5, out: 3 };
+    } else if (kind === 'champion') {
+      base.toolHand = { fwd: -swingR * 2.5 + 2.2, up: 0, out: 3.2 };
+      base.tool = { s: 0.42 - swingR * 0.12, side: 0.1, up: 0.78 }; base.toolType = 'sword';
+      base.offHand = { fwd: 3.2 + swingL * 0.6, up: -1.2, out: 3 };
+    } else if (kind === 'crossbowman') {
+      base.toolHand = { fwd: 3.2 + swingL * 0.7, up: -0.6, out: 2.4 };
+      base.tool = { s: 0.9, side: 0.06, up: -0.28 }; base.toolType = 'crossbow';
+      base.offHand = { fwd: 4 + swingL * 0.7, up: -1, out: 1.4 };
+    } else if (kind === 'monk') {
+      base.toolHand = { fwd: -swingR * 2 + 2.2, up: 1.2, out: 3 };
+      base.tool = { s: 0.14 - swingR * 0.08, side: 0.04, up: 1 }; base.toolType = 'staff';
+      base.offHand = { fwd: 1 - swingL * 1.4, up: 0.2, out: 2 };
     } else {
       base.toolHand = { fwd: -swingR * 4, up: -0.5, out: 2.8 };
       base.offHand = { fwd: -swingL * 4, up: -0.5, out: 2.8 };
     }
     return base;
   }
+
   if (pose === 'forage') {
     const t = FORAGE_FRAMES[frame % WORK_FRAMES];
     base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean; base.crouch = t.crouch;
@@ -402,14 +803,13 @@ function poseParams(kind, pose, frame) {
     base.bob = -0.4;
     return base;
   }
-  // Work swings (chop / mine / build / attack).
+
+  // Work swings & attacks (chop / mine / build / attack).
   let table = SWING_CHOP;
   let toolType = 'axe';
   if (pose === 'mine') { table = SWING_MINE; toolType = 'pick'; }
   else if (pose === 'build') { table = SWING_BUILD; toolType = 'hammer'; }
   else if (pose === 'attack') {
-    // Spearmen thrust; villagers also stab with a spear when attacking
-    // (hunting deer) instead of swinging the club used for other work.
     if (kind === 'spearman' || kind === 'villager') {
       const t = THRUST_SPEAR[frame % WORK_FRAMES];
       base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
@@ -418,8 +818,28 @@ function poseParams(kind, pose, frame) {
       base.bob = frame === 2 ? -0.6 : 0;
       return base;
     }
-    table = SWING_CLUB;
-    toolType = kind === 'villager' ? 'club' : 'club';
+    if (kind === 'champion') {
+      table = SWING_SWORD;
+      toolType = 'sword';
+    } else if (kind === 'crossbowman') {
+      const t = CROSSBOW_ATTACK[frame % WORK_FRAMES];
+      base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
+      base.crouch = t.crouch; base.headDown = t.headDown;
+      base.legL = { a: -2.6, lift: 0 }; base.legR = { a: 2.8, lift: 0 };
+      base.tool = t.dir; base.toolType = 'crossbow';
+      base.bob = frame === 1 ? -0.8 : (frame === 2 ? 0.6 : 0);
+      return base;
+    } else if (kind === 'monk') {
+      const t = MONK_CAST[frame % WORK_FRAMES];
+      base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
+      base.legL = { a: -1.8, lift: 0 }; base.legR = { a: 1.8, lift: 0 };
+      base.tool = t.dir; base.toolType = 'staff';
+      base.bob = frame === 2 ? -1.4 : -0.6;
+      return base;
+    } else {
+      table = SWING_CLUB;
+      toolType = 'club';
+    }
   }
   const t = table[frame % WORK_FRAMES];
   base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
@@ -439,24 +859,47 @@ function drawFoot(ctx, fx, contactY, dirP, fill) {
   ellipse(ctx, cx, cy, 3.1, 1.7, fill, INK, 1.1, Math.atan2(dirP.stride[1], dirP.stride[0]) * 0.35);
 }
 
-function drawLeg(ctx, hip, foot, kneeBend, dirP, far) {
+function legColorsFor(kind, era, far) {
+  if (kind === 'champion') {
+    return { thigh: far ? MAIL_DARK : MAIL, shin: far ? IRON_DARK : IRON, foot: IRON_DARK };
+  }
+  if (kind === 'crossbowman') {
+    return { thigh: far ? WOOL_HOSE_DARK : WOOL_HOSE, shin: far ? WOOL_HOSE_DARK : WOOL_HOSE, foot: HIDE_DARK };
+  }
+  if (kind === 'monk') {
+    return { thigh: far ? ROBE_DARK : ROBE, shin: far ? ROBE_DARK : ROBE, foot: HIDE_DARK };
+  }
+  if (era === 1) {
+    // Bronze: linen skirt upper + skin lower + leather sandal.
+    return { thigh: far ? LINEN_DARK : LINEN, shin: far ? SKIN_DARK : SKIN, foot: far ? HIDE_DARK : HIDE };
+  }
+  if (era === 3) {
+    // Medieval: dark wool hose + leather boots.
+    return { thigh: far ? WOOL_HOSE_DARK : WOOL_HOSE, shin: far ? WOOL_HOSE_DARK : WOOL_HOSE, foot: HIDE_DARK };
+  }
+  // Stone (era 0): hide thigh + bare skin shin & foot (current).
+  return { thigh: far ? HIDE_DARK : HIDE, shin: far ? SKIN_DARK : SKIN, foot: far ? SKIN_DARK : SKIN };
+}
+
+function drawLeg(ctx, hip, foot, kneeBend, dirP, far, kind, era) {
+  const cols = legColorsFor(kind, era, far);
   const knee = [
     (hip[0] + foot[0]) / 2 + dirP.stride[0] * kneeBend,
     (hip[1] + foot[1]) / 2 + dirP.stride[1] * kneeBend * 0.5 + 0.6,
   ];
-  limb(ctx, hip[0], hip[1], knee[0], knee[1], 5.6, 4.4, far ? HIDE_DARK : HIDE);
+  limb(ctx, hip[0], hip[1], knee[0], knee[1], 5.6, 4.4, cols.thigh);
   const ankle = [foot[0], foot[1] - 2.4];
-  limb(ctx, knee[0], knee[1], ankle[0], ankle[1], 3.9, 3.1, far ? SKIN_DARK : SKIN);
-  drawFoot(ctx, foot[0], foot[1] + 1.2, dirP, far ? SKIN_DARK : SKIN);
+  limb(ctx, knee[0], knee[1], ankle[0], ankle[1], 3.9, 3.1, cols.shin);
+  drawFoot(ctx, foot[0], foot[1] + 1.2, dirP, cols.foot);
 }
 
-function drawArm(ctx, shoulder, hand, dirP, far, sleeve) {
+function drawArm(ctx, shoulder, hand, dirP, far, sleeve, fullSleeve = false) {
   const elbow = [
     (shoulder[0] + hand[0]) / 2 + dirP.stride[0] * 1.6 + dirP.right[0] * 0.8,
     (shoulder[1] + hand[1]) / 2 + 1.6,
   ];
   limb(ctx, shoulder[0], shoulder[1], elbow[0], elbow[1], 5.2, 4.3, sleeve);
-  limb(ctx, elbow[0], elbow[1], hand[0], hand[1], 3.9, 3.2, far ? SKIN_DARK : SKIN);
+  limb(ctx, elbow[0], elbow[1], hand[0], hand[1], 3.9, 3.2, fullSleeve ? sleeve : (far ? SKIN_DARK : SKIN));
   circle(ctx, hand[0], hand[1], 2.4, far ? SKIN_DARK : SKIN, INK, 1.1);
   return hand;
 }
@@ -491,17 +934,77 @@ function drawBasket(ctx, cx, cy, w, h, content) {
   }
 }
 
-function drawShield(ctx, cx, cy, dirP, pal) {
-  const rx = dirP.face <= 0.5 ? 4.6 : (dirP.face < 1 ? 6.2 : 7.2);
-  const ry = 8.2;
-  ellipse(ctx, cx, cy, rx, ry, pal.teamDarker, INK, 1.6);
+function drawQuiver(ctx, cx, cy, dirP) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(dirP.face <= 0.4 ? -0.25 : 0.28);
+  // Bolt fletching poking out of quiver top.
+  for (const ox of [-2, 0, 2]) {
+    thickLine(ctx, ox, -5.5, ox * 1.15, -9.5, 1.2, WOOD_DARK);
+    poly(ctx, [[ox - 1.1, -8.8], [ox, -10.8], [ox + 1.1, -8.8]], FEATHER, INK, 0.8);
+  }
+  // Leather quiver tube.
+  poly(ctx, [[-3.4, -5.5], [3.4, -5.5], [2.4, 6.2], [-2.4, 6.2]], HIDE, INK, 1.2);
+  poly(ctx, [[-3.4, -5.5], [3.4, -5.5], [3.2, -3.2], [-3.2, -3.2]], HIDE_DARK, INK, 1);
+  thickLine(ctx, -2.6, 1.2, 2.6, 1.2, 1.1, HIDE_DARK);
+  ctx.restore();
+}
+
+function drawShield(ctx, cx, cy, dirP, pal, era, compact = false) {
+  const rx = (dirP.face <= 0.5 ? 4.6 : (dirP.face < 1 ? 6.2 : 7.2)) * (compact ? 0.8 : 1);
+  const ry = 8.2 * (compact ? 0.85 : 1);
+  const rimCol = era === 1 ? BRONZE_DARK : (era === 3 ? IRON_DARK : pal.teamDarker);
+  const rivetCol = era === 1 ? BRONZE_LIGHT : (era === 3 ? IRON_LIGHT : WOOD_LIGHT);
+  const bossOuter = era === 1 ? BRONZE : (era === 3 ? IRON : HIDE_LIGHT);
+  const bossInner = era === 1 ? BRONZE_LIGHT : (era === 3 ? IRON_LIGHT : HIDE_DARK);
+  ellipse(ctx, cx, cy, rx, ry, rimCol, INK, 1.6);
   ellipse(ctx, cx, cy, rx - 1.9, ry - 1.9, pal.team, INK, 1.1);
   ellipse(ctx, cx - rx * 0.3, cy - ry * 0.38, rx * 0.34, ry * 0.22, pal.teamLight, null, 0);
-  for (const [a] of [[0], [1.57], [3.14], [4.71]]) {
-    circle(ctx, cx + Math.cos(a) * (rx - 2.6), cy + Math.sin(a) * (ry - 2.6), 0.9, WOOD_LIGHT, INK, 0.7);
+  for (const a of [0, 1.57, 3.14, 4.71]) {
+    circle(ctx, cx + Math.cos(a) * (rx - 2.6), cy + Math.sin(a) * (ry - 2.6), 0.9, rivetCol, INK, 0.7);
   }
-  circle(ctx, cx, cy, 2.2, HIDE_LIGHT, INK, 1.1);
-  circle(ctx, cx, cy, 1.1, HIDE_DARK, null, 0);
+  circle(ctx, cx, cy, 2.2, bossOuter, INK, 1.1);
+  circle(ctx, cx, cy, 1.1, bossInner, null, 0);
+}
+
+function drawKiteShield(ctx, cx, cy, dirP, pal, compact = false) {
+  const rx = (dirP.face <= 0.5 ? 4.8 : (dirP.face < 1 ? 6.4 : 7.4)) * (compact ? 0.78 : 1);
+  const topH = 6.2 * (compact ? 0.85 : 1);
+  const botH = 10.5 * (compact ? 0.82 : 1);
+  // Pointed Medieval kite shield outline.
+  const outer = [
+    [cx - rx, cy - topH * 0.45],
+    [cx - rx * 0.65, cy - topH],
+    [cx, cy - topH * 1.08],
+    [cx + rx * 0.65, cy - topH],
+    [cx + rx, cy - topH * 0.45],
+    [cx + rx * 0.75, cy + botH * 0.3],
+    [cx, cy + botH],
+    [cx - rx * 0.75, cy + botH * 0.3],
+  ];
+  poly(ctx, outer, IRON_DARK, INK, 1.5);
+  const inner = outer.map(([x, y]) => [lerp(cx, x, 0.78), lerp(cy, y, 0.82)]);
+  poly(ctx, inner, pal.team, INK, 1.0);
+  // Heraldic golden cross on the kite shield face.
+  poly(ctx, [
+    [cx - 1.2, cy - topH * 0.75],
+    [cx + 1.2, cy - topH * 0.75],
+    [cx + 1.0, cy + botH * 0.65],
+    [cx - 1.0, cy + botH * 0.65],
+  ], GOLD, null, 0);
+  poly(ctx, [
+    [cx - rx * 0.68, cy - 2.4],
+    [cx + rx * 0.68, cy - 2.4],
+    [cx + rx * 0.62, cy - 0.2],
+    [cx - rx * 0.62, cy - 0.2],
+  ], GOLD, null, 0);
+  circle(ctx, cx, cy - 1.3, 1.8, IRON_LIGHT, INK, 0.9);
+}
+
+function toolMetalFor(era) {
+  if (era === 1) return { main: BRONZE, light: BRONZE_LIGHT, dark: BRONZE_DARK, axe: BRONZE_LIGHT };
+  if (era === 3) return { main: IRON, light: IRON_LIGHT, dark: IRON_DARK, axe: IRON_LIGHT };
+  return { main: STONE, light: STONE_LIGHT, dark: STONE_DARK, axe: '#b9c2cc' };
 }
 
 function toolVec(dirP, dirBasis) {
@@ -512,11 +1015,13 @@ function toolVec(dirP, dirBasis) {
   return [vx / len, vy / len];
 }
 
-function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
+function drawTool(ctx, hand, dirVec, toolType, frame, dirP, era = 0, pose = 'idle') {
   const [dx, dy] = dirVec;
   const px = -dy, py = dx;
   const tipAt = (len) => [hand[0] + dx * len, hand[1] + dy * len];
+  const metal = toolMetalFor(era);
   let tip = hand;
+
   if (toolType === 'axe') {
     tip = tipAt(7.5);
     limb(ctx, hand[0], hand[1], tip[0], tip[1], 2.5, 2.1, WOOD);
@@ -525,13 +1030,13 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
       [tip[0] + dx * 3.4 + px * 3.2, tip[1] + dy * 3.4 + py * 3.2],
       [tip[0] + dx * 3.0 - px * 2.6, tip[1] + dy * 3.0 - py * 2.6],
       [tip[0] - px * 2.4 - dx * 0.4, tip[1] - py * 2.4 - dy * 0.4],
-    ], '#b9c2cc', INK, 1.2);
+    ], metal.axe, INK, 1.2);
     poly(ctx, [
       [tip[0] + dx * 3.4 + px * 3.2, tip[1] + dy * 3.4 + py * 3.2],
       [tip[0] + dx * 3.0 - px * 2.6, tip[1] + dy * 3.0 - py * 2.6],
       [tip[0] + dx * 2.2 - px * 1.2, tip[1] + dy * 2.2 - py * 1.2],
       [tip[0] + dx * 3 + px * 1.8, tip[1] + dy * 3 + py * 1.8],
-    ], STONE_DARK, null, 0);
+    ], metal.dark, null, 0);
   } else if (toolType === 'pick') {
     tip = tipAt(8);
     limb(ctx, hand[0], hand[1], tip[0], tip[1], 2.5, 2.1, WOOD);
@@ -543,7 +1048,7 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
     ];
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (const [w, c] of [[3.6, INK], [2.2, STONE]]) {
+    for (const [w, c] of [[3.6, INK], [2.2, metal.main]]) {
       ctx.strokeStyle = c; ctx.lineWidth = w;
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
@@ -560,11 +1065,17 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
       [tip[0] + px * 3.2 - dx * 1.4, tip[1] + py * 3.2 - dy * 1.4],
       [tip[0] + px * 3.2 + dx * 1.4, tip[1] + py * 3.2 + dy * 1.4],
       [tip[0] - px * 3.2 + dx * 1.4, tip[1] - py * 3.2 + dy * 1.4],
-    ], STONE, INK, 1.2);
+    ], metal.main, INK, 1.2);
   } else if (toolType === 'club') {
     tip = tipAt(10);
-    limb(ctx, hand[0], hand[1], tip[0], tip[1], 3.2, 4.8, WOOD);
-    ellipse(ctx, tip[0], tip[1], 3, 3, HIDE, INK, 1.1);
+    limb(ctx, hand[0], hand[1], tip[0], tip[1], 3.2, 4.8, era === 3 ? IRON_DARK : WOOD);
+    ellipse(ctx, tip[0], tip[1], 3, 3, era === 1 ? BRONZE : (era === 3 ? IRON : HIDE), INK, 1.1);
+    if (era === 1 || era === 3) {
+      // Bronze / iron head studs for Bronze & Medieval eras.
+      circle(ctx, tip[0] + px * 2.2, tip[1] + py * 2.2, 1.0, metal.light, INK, 0.7);
+      circle(ctx, tip[0] - px * 2.2, tip[1] - py * 2.2, 1.0, metal.light, INK, 0.7);
+      circle(ctx, tip[0] + dx * 2.2, tip[1] + dy * 2.2, 1.0, metal.light, INK, 0.7);
+    }
     thickLine(ctx, hand[0] + dx * 2.2 - px * 1.8, hand[1] + dy * 2.2 - py * 1.8, hand[0] + dx * 2.2 + px * 1.8, hand[1] + dy * 2.2 + py * 1.8, 1.4, WOOD_DARK);
   } else if (toolType === 'spear') {
     const butt = [hand[0] - dx * 5.5, hand[1] - dy * 5.5];
@@ -575,7 +1086,110 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
       [tip[0] + dx * 2.8, tip[1] + dy * 2.8],
       [tip[0] + px * 1.7, tip[1] + py * 1.7],
       [tip[0] - px * 1.7, tip[1] - py * 1.7],
-    ], STONE_LIGHT, INK, 1.1);
+    ], metal.light, INK, 1.1);
+  } else if (toolType === 'sword') {
+    const pommel = [hand[0] - dx * 2.6, hand[1] - dy * 2.6];
+    const guard = tipAt(2.0);
+    tip = tipAt(14.5);
+    // Hilt & pommel.
+    thickLine(ctx, pommel[0], pommel[1], guard[0], guard[1], 2.2, HIDE_DARK);
+    circle(ctx, pommel[0], pommel[1], 1.4, GOLD, INK, 0.9);
+    // Steel blade.
+    poly(ctx, [
+      [guard[0] + px * 1.6, guard[1] + py * 1.6],
+      [tip[0] - dx * 2.4 + px * 1.3, tip[1] - dy * 2.4 + py * 1.3],
+      [tip[0] + dx * 1.4, tip[1] + dy * 1.4],
+      [tip[0] - dx * 2.4 - px * 1.3, tip[1] - dy * 2.4 - py * 1.3],
+      [guard[0] - px * 1.6, guard[1] - py * 1.6],
+    ], IRON_LIGHT, INK, 1.15);
+    thickLine(ctx, guard[0] + dx * 1.2, guard[1] + dy * 1.2, tip[0] - dx * 2.6, tip[1] - dy * 2.6, 0.9, IRON_DARK);
+    // Golden crossguard.
+    thickLine(ctx, guard[0] - px * 3.4, guard[1] - py * 3.4, guard[0] + px * 3.4, guard[1] + py * 3.4, 2.2, INK);
+    thickLine(ctx, guard[0] - px * 3.2, guard[1] - py * 3.2, guard[0] + px * 3.2, guard[1] + py * 3.2, 1.4, GOLD);
+    // Slash arc FX on strike frame.
+    if (pose === 'attack' && frame === 2) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(235,244,255,0.85)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(tip[0] - px * 6 - dx * 2, tip[1] - py * 6 - dy * 2);
+      ctx.quadraticCurveTo(tip[0] + dx * 4.5, tip[1] + dy * 4.5, tip[0] + px * 5 - dx * 1, tip[1] + py * 5 - dy * 1);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (toolType === 'crossbow') {
+    const butt = [hand[0] - dx * 3.2, hand[1] - dy * 3.2];
+    const prod = tipAt(7.2);
+    tip = tipAt(9.4);
+    // Wooden stock / tiller.
+    limb(ctx, butt[0], butt[1], prod[0], prod[1], 2.6, 2.0, WOOD);
+    // Steel bow prod perpendicular at the front.
+    const limbL = [prod[0] - px * 5.2 - dx * 1.6, prod[1] - py * 5.2 - dy * 1.6];
+    const limbR = [prod[0] + px * 5.2 - dx * 1.6, prod[1] + py * 5.2 - dy * 1.6];
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [w, c] of [[3.2, INK], [1.8, IRON_LIGHT]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(limbL[0], limbL[1]);
+      ctx.quadraticCurveTo(prod[0] + dx * 1.4, prod[1] + dy * 1.4, limbR[0], limbR[1]);
+      ctx.stroke();
+    }
+    ctx.restore();
+    // Bowstring (drawn back on aim/idle/reload2, snapped forward on shoot, half-drawn on reload1).
+    const isAttack = pose === 'attack';
+    const stringPull = (isAttack && frame === 1) ? 0.5 : (isAttack && frame === 2 ? -2.2 : -4.2);
+    const notch = [prod[0] + dx * stringPull, prod[1] + dy * stringPull];
+    thickLine(ctx, limbL[0], limbL[1], notch[0], notch[1], 0.9, '#efe7d6');
+    thickLine(ctx, limbR[0], limbR[1], notch[0], notch[1], 0.9, '#efe7d6');
+    // Bolt on rail (or flying forward on shoot frame 1).
+    if (!(isAttack && frame === 2)) {
+      if (isAttack && frame === 1) {
+        const boltStart = tipAt(10.5);
+        const boltEnd = tipAt(16.5);
+        thickLine(ctx, prod[0], prod[1], boltStart[0], boltStart[1], 1.1, 'rgba(248,238,210,0.75)');
+        thickLine(ctx, boltStart[0], boltStart[1], boltEnd[0], boltEnd[1], 1.5, IRON_LIGHT);
+        poly(ctx, [
+          [boltEnd[0] + dx * 2, boltEnd[1] + dy * 2],
+          [boltEnd[0] + px * 1.1, boltEnd[1] + py * 1.1],
+          [boltEnd[0] - px * 1.1, boltEnd[1] - py * 1.1],
+        ], IRON_LIGHT, INK, 0.8);
+      } else {
+        thickLine(ctx, notch[0], notch[1], tip[0], tip[1], 1.3, IRON_LIGHT);
+        poly(ctx, [
+          [tip[0] + dx * 1.8, tip[1] + dy * 1.8],
+          [tip[0] + px * 1.0, tip[1] + py * 1.0],
+          [tip[0] - px * 1.0, tip[1] - py * 1.0],
+        ], IRON_LIGHT, INK, 0.8);
+      }
+    }
+  } else if (toolType === 'staff') {
+    const butt = [hand[0] - dx * 7.5, hand[1] - dy * 7.5];
+    tip = tipAt(12.5);
+    thickLine(ctx, butt[0], butt[1], tip[0], tip[1], 2.6, INK);
+    thickLine(ctx, butt[0], butt[1], tip[0], tip[1], 1.6, WOOD_LIGHT);
+    // Golden relic ring / cross finial at staff top.
+    circle(ctx, tip[0] + dx * 1.4, tip[1] + dy * 1.4, 2.3, GOLD, INK, 1.0);
+    circle(ctx, tip[0] + dx * 1.4, tip[1] + dy * 1.4, 1.0, GOLD_LIGHT, null, 0);
+    thickLine(ctx, tip[0] - px * 2.4, tip[1] - py * 2.4, tip[0] + px * 2.4, tip[1] + py * 2.4, 1.5, GOLD);
+    // Radiant golden aura rays when monk raises arms to heal/convert.
+    if (pose === 'attack' && frame >= 1) {
+      const gx = tip[0] + dx * 1.4, gy = tip[1] + dy * 1.4;
+      const r = frame === 2 ? 5.6 : 4.0;
+      ellipse(ctx, gx, gy, r, r, 'rgba(250, 225, 125, 0.42)', null, 0);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * TWO_PI + frame * 0.25;
+        thickLine(
+          ctx,
+          gx + Math.cos(ang) * 2.6,
+          gy + Math.sin(ang) * 2.6,
+          gx + Math.cos(ang) * (r + 1.4),
+          gy + Math.sin(ang) * (r + 1.4),
+          1.1,
+          GOLD_LIGHT,
+        );
+      }
+    }
   } else if (toolType === 'berries') {
     tip = tipAt(5);
     thickLine(ctx, tip[0], tip[1], tip[0] + dx * 2.4 - px * 1.2, tip[1] + dy * 2.4 - py * 1.2, 1.3, LEAF);
@@ -583,8 +1197,9 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
     circle(ctx, tip[0] + dx * 2.8 - px * 1.4, tip[1] + dy * 2.8 - py * 1.4, 1.45, BERRY_PURPLE, INK, 0.8);
     circle(ctx, tip[0] + dx * 2.8 + px * 1.2, tip[1] + dy * 2.8 + py * 1.2, 1.45, BERRY_RED, INK, 0.8);
   }
+
   // Impact FX on the strike frame (deterministic offsets, no randomness).
-  if (frame === 2 && (toolType === 'axe' || toolType === 'pick' || toolType === 'hammer' || toolType === 'club')) {
+  if (pose !== 'death' && frame === 2 && (toolType === 'axe' || toolType === 'pick' || toolType === 'hammer' || toolType === 'club')) {
     const fx = tip[0] + dx * 3, fy = tip[1] + dy * 3;
     if (toolType === 'axe' || toolType === 'club') {
       poly(ctx, [[fx, fy], [fx + 2.6, fy - 1.4], [fx + 1.2, fy + 0.4]], HIDE_LIGHT, null, 0);
@@ -603,17 +1218,20 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP) {
   return tip;
 }
 
-function drawHead(ctx, cx, cy, dirP, kind, pal) {
+function drawHead(ctx, cx, cy, dirP, kind, pal, era = 0, closedEyes = false) {
   const rx = dirP.headW / 2;
   const ry = rx + 0.6;
   const face = dirP.face;
   // Neck.
   poly(ctx, [[cx - 2.1, cy + ry - 3.4], [cx + 2.1, cy + ry - 3.4], [cx + 2.4, cy + ry + 1.6], [cx - 2.4, cy + ry + 1.6]], SKIN_DARK, INK, 1);
-  // Ears (front/profile).
-  if (face > 0.4) {
+
+  // Ears (front/profile, hidden by hood or mail coif).
+  const coveredEars = kind === 'champion' || (era === 3 && (kind === 'villager' || kind === 'warrior' || kind === 'spearman'));
+  if (!coveredEars && face > 0.4) {
     ellipse(ctx, cx - rx - 0.4, cy + 0.8, 1.5, 2, SKIN, INK, 1);
     if (face > 0.8) ellipse(ctx, cx + rx + 0.4, cy + 0.8, 1.5, 2, SKIN, INK, 1);
   }
+
   // Face base.
   ellipse(ctx, cx, cy, rx, ry, SKIN, INK, 1.4);
   if (face >= 0.5) {
@@ -624,63 +1242,458 @@ function drawHead(ctx, cx, cy, dirP, kind, pal) {
       thickLine(ctx, cx + (face >= 1 ? 0 : 1.2), cy + 1.4, cx + (face >= 1 ? 0.4 : 1.6), cy + 3, 1.1, SKIN_DARK);
     }
   }
-  // Hair mass (front cap / profile back sweep / back cover).
-  const hairPts = [];
-  if (face >= 0.8) {
-    hairPts.push([cx - rx - 0.2, cy + 0.6], [cx - rx + 0.6, cy - ry + 0.8], [cx - 1.5, cy - ry - 0.7], [cx + rx - 0.8, cy - ry + 0.9], [cx + rx + 0.1, cy + 0.4], [cx + rx - 2.2, cy - 1.6], [cx + 0.6, cy - 2.6], [cx - 2.4, cy - 1.4]);
-  } else if (face > 0.4) {
-    hairPts.push([cx + rx - 3.4, cy - 1.8], [cx + rx - 1.4, cy - ry + 0.6], [cx - 1, cy - ry - 0.7], [cx - rx - 0.2, cy - ry + 1.6], [cx - rx - 0.7, cy + ry - 1], [cx - rx + 1.8, cy + ry - 2.6], [cx - rx + 0.6, cy - 1], [cx - 2.4, cy - 2.4]);
-  } else if (face > 0.2) {
-    hairPts.push([cx - rx - 0.3, cy + ry - 0.6], [cx - rx - 0.4, cy - 1.4], [cx - 1.6, cy - ry - 0.7], [cx + rx - 3, cy - ry + 0.8], [cx + rx - 2.6, cy + 0.8], [cx + rx - 4.4, cy - 1.6], [cx - 2.8, cy + ry - 2.2]);
-  } else {
-    hairPts.push([cx - rx - 0.2, cy + ry - 0.4], [cx - rx - 0.3, cy - 1.2], [cx - 1.4, cy - ry - 0.8], [cx + rx - 1, cy - ry + 0.2], [cx + rx + 0.2, cy + 0.8], [cx + rx - 0.4, cy + ry - 0.6], [cx + 1, cy + ry + 0.4]);
-  }
-  poly(ctx, hairPts, HAIR, INK, 1.2);
-  if (kind === 'warrior') {
-    for (const ox of [-2.6, 0, 2.6]) {
-      poly(ctx, [[cx + ox - 1.5, cy - ry + 0.8], [cx + ox, cy - ry - 2.2], [cx + ox + 1.6, cy - ry + 0.9]], HAIR, INK, 1);
+
+  if (kind === 'champion') {
+    // Mail coif wrapping head and chin, with steel helmet crown + nasal guard.
+    const coifPts = face >= 0.8
+      ? [
+        [cx - rx - 0.8, cy + ry - 0.6], [cx - rx - 0.6, cy - 1], [cx - rx + 0.4, cy - ry - 0.6],
+        [cx, cy - ry - 1.4], [cx + rx - 0.4, cy - ry - 0.6], [cx + rx + 0.6, cy - 1],
+        [cx + rx + 0.8, cy + ry - 0.6], [cx + rx - 1.4, cy + ry + 0.8],
+        [cx + rx - 1.8, cy + 1.4], [cx + rx - 2.4, cy - 1.8], [cx, cy - 2.6],
+        [cx - rx + 2.4, cy - 1.8], [cx - rx + 1.8, cy + 1.4], [cx - rx + 1.4, cy + ry + 0.8],
+      ]
+      : face > 0.4
+        ? [
+          [cx + rx - 3.2, cy - 2.2], [cx + rx - 1.2, cy - ry - 0.4], [cx - 0.8, cy - ry - 1.3],
+          [cx - rx - 0.8, cy - ry + 1.2], [cx - rx - 1.0, cy + ry + 0.2], [cx + 0.5, cy + ry + 0.8],
+          [cx + rx - 2.4, cy + ry - 1.8], [cx + rx - 3.2, cy + 0.6],
+        ]
+        : [
+          [cx - rx - 0.8, cy + ry + 0.2], [cx - rx - 0.9, cy - 1.4], [cx - 1.2, cy - ry - 1.3],
+          [cx + rx - 0.6, cy - ry - 0.2], [cx + rx + 0.8, cy + 0.4], [cx + rx + 0.5, cy + ry + 0.2],
+        ];
+    poly(ctx, coifPts, MAIL, INK, 1.25);
+    // Steel helmet cap over the coif.
+    poly(ctx, [
+      [cx - rx - 0.4, cy - 1.8],
+      [cx - rx + 0.8, cy - ry - 0.8],
+      [cx, cy - ry - 2.2],
+      [cx + rx - 0.8, cy - ry - 0.8],
+      [cx + rx + 0.4, cy - 1.8],
+      [cx, cy - 2.5],
+    ], IRON_LIGHT, INK, 1.2);
+    // Nasal bar in front views.
+    if (face >= 0.7) {
+      thickLine(ctx, cx + (face >= 1 ? 0 : 1.0), cy - 2.2, cx + (face >= 1 ? 0 : 1.1), cy + 2.2, 1.5, IRON_DARK);
     }
-  } else if (kind === 'spearman') {
-    circle(ctx, cx - rx * 0.55, cy - ry - 0.6, 1.9, HAIR, INK, 1);
+    // Small chainmail texture pips.
+    circle(ctx, cx - rx + 1.6, cy + 2.4, 0.55, MAIL_DARK, null, 0);
+    circle(ctx, cx - rx + 1.6, cy + 4.0, 0.55, MAIL_DARK, null, 0);
+  } else if (kind === 'crossbowman') {
+    // Hair back + wide-brimmed iron kettle hat with team-colour band.
+    if (face < 0.8) {
+      poly(ctx, [
+        [cx - rx - 0.2, cy + ry - 1.2], [cx - rx - 0.4, cy - 1], [cx + rx - 1.8, cy - 1],
+        [cx + rx - 2.6, cy + ry - 1.8],
+      ], HAIR, INK, 1.0);
+    }
+    // Kettle hat dome.
+    poly(ctx, [
+      [cx - rx - 0.4, cy - 1.8],
+      [cx - rx + 1.0, cy - ry - 0.6],
+      [cx, cy - ry - 1.8],
+      [cx + rx - 1.0, cy - ry - 0.6],
+      [cx + rx + 0.4, cy - 1.8],
+    ], IRON, INK, 1.25);
+    thickLine(ctx, cx - rx * 0.4, cy - ry + 0.4, cx - rx * 0.1, cy - 2.6, 1.2, IRON_LIGHT);
+    // Wide flared brim.
+    ellipse(ctx, cx, cy - 1.6, rx + 2.6, 2.2, IRON_DARK, INK, 1.2);
+    ellipse(ctx, cx, cy - 2.0, rx + 1.8, 1.5, pal.team, INK, 0.85);
+  } else if (kind === 'monk') {
+    // Monastic tonsure: ring of brown hair around a bald skin crown.
+    ellipse(ctx, cx, cy - ry * 0.55, rx * 0.62, ry * 0.42, SKIN_LIGHT, null, 0);
+    if (face >= 0.8) {
+      poly(ctx, [
+        [cx - rx - 0.2, cy + 0.2], [cx - rx + 0.3, cy - 2.8], [cx - rx + 2.2, cy - 3.6],
+        [cx - rx + 1.8, cy - 1.0], [cx - rx + 0.6, cy + 0.6],
+      ], HAIR, INK, 1.0);
+      poly(ctx, [
+        [cx + rx + 0.2, cy + 0.2], [cx + rx - 0.3, cy - 2.8], [cx + rx - 2.2, cy - 3.6],
+        [cx + rx - 1.8, cy - 1.0], [cx + rx - 0.6, cy + 0.6],
+      ], HAIR, INK, 1.0);
+    } else if (face > 0.4) {
+      poly(ctx, [
+        [cx - rx - 0.4, cy + 1.4], [cx - rx - 0.3, cy - 2.8], [cx + rx - 3.2, cy - 3.4],
+        [cx + rx - 3.6, cy - 1.4], [cx - rx + 1.8, cy + 1.8],
+      ], HAIR, INK, 1.05);
+    } else {
+      // Back view: tonsure ring around bald center.
+      poly(ctx, [
+        [cx - rx - 0.2, cy + ry - 0.8], [cx - rx - 0.3, cy - 1.6], [cx - rx + 1.2, cy - 3.4],
+        [cx + rx - 1.2, cy - 3.4], [cx + rx + 0.3, cy - 1.6], [cx + rx + 0.2, cy + ry - 0.8],
+        [cx, cy + ry + 0.2],
+      ], HAIR, INK, 1.1);
+      ellipse(ctx, cx, cy - 2.4, rx * 0.55, ry * 0.36, SKIN, INK, 0.8);
+    }
+    // Lowered brown cowl collar around neck.
+    ellipse(ctx, cx, cy + ry + 0.5, rx * 0.85, 2.2, ROBE_DARK, INK, 1.0);
+  } else if (era === 3) {
+    // Medieval villager / warrior / spearman: team-colour wool hood (plus iron cap for warrior/spearman).
+    const hoodPts = face >= 0.8
+      ? [
+        [cx - rx - 1.2, cy + ry + 0.6], [cx - rx - 1.0, cy - 1.2], [cx - rx + 0.4, cy - ry - 1.0],
+        [cx, cy - ry - 2.0], [cx + rx - 0.4, cy - ry - 1.0], [cx + rx + 1.0, cy - 1.2],
+        [cx + rx + 1.2, cy + ry + 0.6], [cx + rx - 1.6, cy + ry + 0.4],
+        [cx + rx - 2.2, cy - 1.4], [cx, cy - 2.8], [cx - rx + 2.2, cy - 1.4], [cx - rx + 1.6, cy + ry + 0.4],
+      ]
+      : face > 0.4
+        ? [
+          [cx + rx - 3.0, cy - 2.4], [cx + rx - 1.0, cy - ry - 0.6], [cx - 1.2, cy - ry - 1.8],
+          [cx - rx - 2.4, cy - ry + 1.0], [cx - rx - 3.0, cy + 1.8], [cx - rx - 0.8, cy + ry + 0.6],
+          [cx + 0.8, cy + ry + 0.6], [cx + rx - 2.6, cy + 1.2], [cx + rx - 3.0, cy - 1.2],
+        ]
+        : [
+          [cx - rx - 1.0, cy + ry + 0.6], [cx - rx - 1.1, cy - 1.4], [cx - 1.4, cy - ry - 1.8],
+          [cx + 0.6, cy - ry - 2.4], [cx + rx - 0.4, cy - ry - 0.4], [cx + rx + 1.0, cy + 0.6],
+          [cx + rx + 0.6, cy + ry + 0.8], [cx, cy + ry + 1.2],
+        ];
+    poly(ctx, hoodPts, pal.team, INK, 1.3);
+    // Hood fold shadow.
+    thickLine(ctx, cx - rx * 0.5, cy - ry + 0.2, cx - rx * 0.7, cy + 2.2, 1.2, pal.teamDark);
+    if (kind === 'warrior' || kind === 'spearman') {
+      // Iron skullcap over hood for Medieval foot soldiers.
+      poly(ctx, [
+        [cx - rx - 0.3, cy - 2.0], [cx - rx + 0.8, cy - ry - 1.0],
+        [cx, cy - ry - 2.1], [cx + rx - 0.8, cy - ry - 1.0], [cx + rx + 0.3, cy - 2.0],
+      ], IRON, INK, 1.15);
+    }
+  } else {
+    // Stone (era 0) & Bronze (era 1): hair mass + Stone headband OR Bronze circlet/helm.
+    const hairPts = [];
+    if (face >= 0.8) {
+      hairPts.push([cx - rx - 0.2, cy + 0.6], [cx - rx + 0.6, cy - ry + 0.8], [cx - 1.5, cy - ry - 0.7], [cx + rx - 0.8, cy - ry + 0.9], [cx + rx + 0.1, cy + 0.4], [cx + rx - 2.2, cy - 1.6], [cx + 0.6, cy - 2.6], [cx - 2.4, cy - 1.4]);
+    } else if (face > 0.4) {
+      hairPts.push([cx + rx - 3.4, cy - 1.8], [cx + rx - 1.4, cy - ry + 0.6], [cx - 1, cy - ry - 0.7], [cx - rx - 0.2, cy - ry + 1.6], [cx - rx - 0.7, cy + ry - 1], [cx - rx + 1.8, cy + ry - 2.6], [cx - rx + 0.6, cy - 1], [cx - 2.4, cy - 2.4]);
+    } else if (face > 0.2) {
+      hairPts.push([cx - rx - 0.3, cy + ry - 0.6], [cx - rx - 0.4, cy - 1.4], [cx - 1.6, cy - ry - 0.7], [cx + rx - 3, cy - ry + 0.8], [cx + rx - 2.6, cy + 0.8], [cx + rx - 4.4, cy - 1.6], [cx - 2.8, cy + ry - 2.2]);
+    } else {
+      hairPts.push([cx - rx - 0.2, cy + ry - 0.4], [cx - rx - 0.3, cy - 1.2], [cx - 1.4, cy - ry - 0.8], [cx + rx - 1, cy - ry + 0.2], [cx + rx + 0.2, cy + 0.8], [cx + rx - 0.4, cy + ry - 0.6], [cx + 1, cy + ry + 0.4]);
+    }
+    poly(ctx, hairPts, HAIR, INK, 1.2);
+    if (era === 1 && (kind === 'warrior' || kind === 'spearman')) {
+      // Bronze conical helmet with team crest ribbon.
+      poly(ctx, [
+        [cx - rx - 0.4, cy - 1.6], [cx - rx + 0.8, cy - ry - 0.4],
+        [cx, cy - ry - 2.8], [cx + rx - 0.8, cy - ry - 0.4], [cx + rx + 0.4, cy - 1.6],
+      ], BRONZE, INK, 1.2);
+      thickLine(ctx, cx - rx * 0.3, cy - ry, cx - rx * 0.1, cy - 2.2, 1.2, BRONZE_LIGHT);
+      poly(ctx, [[cx - rx + 0.4, cy - 2.2], [cx + rx - 0.4, cy - 2.2], [cx + rx - 0.4, cy - 0.4], [cx - rx + 0.4, cy - 0.4]], pal.team, INK, 0.9);
+    } else {
+      if (kind === 'warrior') {
+        for (const ox of [-2.6, 0, 2.6]) {
+          poly(ctx, [[cx + ox - 1.5, cy - ry + 0.8], [cx + ox, cy - ry - 2.2], [cx + ox + 1.6, cy - ry + 0.9]], HAIR, INK, 1);
+        }
+      } else if (kind === 'spearman') {
+        circle(ctx, cx - rx * 0.55, cy - ry - 0.6, 1.9, HAIR, INK, 1);
+      }
+      // Hair highlight strands.
+      thickLine(ctx, cx - rx * 0.4, cy - ry + 1.6, cx - rx * 0.1, cy - ry + 3.6, 1.1, HAIR_LIGHT);
+      // Stone = team headband; Bronze villager = bronze circlet fillet.
+      const bandY = face <= 0.2 ? cy + ry - 3.6 : cy - 2.1;
+      const bw = face <= 0.2 ? rx * 2 - 0.8 : rx * 2 - 1.4;
+      const bandFill = era === 1 ? BRONZE_LIGHT : pal.team;
+      poly(ctx, [[cx - bw / 2, bandY], [cx + bw / 2, bandY - (face > 0.4 && face <= 0.6 ? 1.2 : 0)], [cx + bw / 2, bandY + 2.2], [cx - bw / 2, bandY + 2.2]], bandFill, INK, 1.1);
+      if (face >= 0.8) {
+        poly(ctx, [[cx + bw / 2 - 0.4, bandY + 1], [cx + bw / 2 + 2.2, bandY + 3.4], [cx + bw / 2 + 0.6, bandY + 3.8], [cx + bw / 2 - 0.8, bandY + 2]], pal.teamDark, INK, 0.9);
+      }
+    }
   }
-  // Hair highlight strands.
-  thickLine(ctx, cx - rx * 0.4, cy - ry + 1.6, cx - rx * 0.1, cy - ry + 3.6, 1.1, HAIR_LIGHT);
-  // Team headband across the hairline.
-  const bandY = face <= 0.2 ? cy + ry - 3.6 : cy - 2.1;
-  const bw = face <= 0.2 ? rx * 2 - 0.8 : rx * 2 - 1.4;
-  poly(ctx, [[cx - bw / 2, bandY], [cx + bw / 2, bandY - (face > 0.4 && face <= 0.6 ? 1.2 : 0)], [cx + bw / 2, bandY + 2.2], [cx - bw / 2, bandY + 2.2]], pal.team, INK, 1.1);
-  if (face >= 0.8) {
-    poly(ctx, [[cx + bw / 2 - 0.4, bandY + 1], [cx + bw / 2 + 2.2, bandY + 3.4], [cx + bw / 2 + 0.6, bandY + 3.8], [cx + bw / 2 - 0.8, bandY + 2]], pal.teamDark, INK, 0.9);
-  }
+
   // Eyes / mouth (front & profile only; back-3/4 keeps one eye on the sliver).
   ctx.fillStyle = INK;
   if (face >= 0.8) {
     const ex = face >= 1 ? 2.3 : 1.4;
-    circle(ctx, cx - ex, cy + 1, 0.95, INK, null, 0);
-    circle(ctx, cx + ex + (face >= 1 ? 0 : 1.2), cy + 1, 0.95, INK, null, 0);
+    if (closedEyes) {
+      thickLine(ctx, cx - ex - 1, cy + 1, cx - ex + 1, cy + 1, 1.1, INK);
+      thickLine(ctx, cx + ex + (face >= 1 ? 0 : 1.2) - 1, cy + 1, cx + ex + (face >= 1 ? 0 : 1.2) + 1, cy + 1, 1.1, INK);
+    } else {
+      circle(ctx, cx - ex, cy + 1, 0.95, INK, null, 0);
+      circle(ctx, cx + ex + (face >= 1 ? 0 : 1.2), cy + 1, 0.95, INK, null, 0);
+    }
     thickLine(ctx, cx - 1, cy + 4, cx + 1.2, cy + 4.2, 1, SKIN_DARK);
   } else if (face > 0.4) {
-    circle(ctx, cx + rx - 2.6, cy + 0.4, 0.95, INK, null, 0);
+    if (closedEyes) {
+      thickLine(ctx, cx + rx - 3.4, cy + 0.4, cx + rx - 1.8, cy + 0.4, 1.1, INK);
+    } else {
+      circle(ctx, cx + rx - 2.6, cy + 0.4, 0.95, INK, null, 0);
+    }
     thickLine(ctx, cx + rx - 1.6, cy + 3.4, cx + rx - 0.2, cy + 3.2, 1, SKIN_DARK);
   } else if (face > 0.2) {
-    circle(ctx, cx + rx - 2.2, cy + 1.2, 0.9, INK, null, 0);
+    if (closedEyes) {
+      thickLine(ctx, cx + rx - 2.9, cy + 1.2, cx + rx - 1.5, cy + 1.2, 1.0, INK);
+    } else {
+      circle(ctx, cx + rx - 2.2, cy + 1.2, 0.9, INK, null, 0);
+    }
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Torso builders by kind & era                                               */
+/* -------------------------------------------------------------------------- */
+
+function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, showBasket, haul, pose, shOff) {
+  const [sx] = dirP.stride;
+  const [rxv] = dirP.right;
+  const tw = dirP.shoulderW, hw = dirP.hipW;
+  const leanOff = sx * pp.lean * 0.3;
+  const torso = [
+    [shoulderCx - tw / 2, shoulderY],
+    [shoulderCx - 2, shoulderY - 1.2],
+    [shoulderCx + 2, shoulderY - 1.2],
+    [shoulderCx + tw / 2, shoulderY],
+    [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+    [VECTOR_PIVOT_X - hw / 2 + leanOff, hipY + 4.5],
+  ];
+  const beltY = hipY + 1.2;
+  const beltL = VECTOR_PIVOT_X - hw / 2 - 0.4 + leanOff;
+  const beltR = VECTOR_PIVOT_X + hw / 2 + 0.4 + leanOff;
+
+  if (kind === 'champion') {
+    // Team-colour surcoat over chainmail with split tabard hem, iron pauldrons, and gold trim.
+    poly(ctx, torso, pal.team, INK, 1.5);
+    poly(ctx, [
+      [shoulderCx + 1.2, shoulderY + 0.6],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+    ], pal.teamDark, null, 0);
+    // Central gold heraldic stripe on surcoat.
+    poly(ctx, [
+      [shoulderCx - 1.2, shoulderY + 0.5],
+      [shoulderCx + 1.2, shoulderY + 0.5],
+      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+      [VECTOR_PIVOT_X - 1.2 + leanOff, hipY + 4.5],
+    ], GOLD, null, 0);
+    // Iron pauldrons on both shoulders.
+    ellipse(ctx, shoulderCx - tw / 2 + 1.2, shoulderY + 1.2, 3.4, 2.5, IRON_LIGHT, INK, 1.15);
+    ellipse(ctx, shoulderCx + tw / 2 - 1.2, shoulderY + 1.2, 3.4, 2.5, IRON, INK, 1.15);
+    // Sword belt + gold buckle.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 3.0], [beltL + 0.5, beltY + 3.0]], HIDE_DARK, INK, 1.1);
+    poly(ctx, [[VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 0.3], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 0.3], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 2.7], [VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 2.7]], GOLD, INK, 0.9);
+    // Split surcoat tabard tails with gold border.
+    poly(ctx, [[beltL + 0.8, hipY + 4.4], [VECTOR_PIVOT_X - 0.8 + leanOff, hipY + 4.4], [VECTOR_PIVOT_X - 1.2 + leanOff, hipY + 8.6], [beltL + 0.4, hipY + 8.2]], pal.team, INK, 1.0);
+    poly(ctx, [[VECTOR_PIVOT_X + 0.8 + leanOff, hipY + 4.4], [beltR - 0.8, hipY + 4.4], [beltR - 0.4, hipY + 8.2], [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 8.6]], pal.teamDark, INK, 1.0);
+    return;
+  }
+
+  if (kind === 'crossbowman') {
+    // Quilted team-colour gambeson + leather quiver cross-strap + brass-buckled belt.
+    poly(ctx, torso, pal.team, INK, 1.5);
+    poly(ctx, [
+      [shoulderCx + 1.2, shoulderY + 0.6],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+    ], pal.teamDark, null, 0);
+    // Quilted gambeson vertical stitching lines.
+    for (const qx of [-0.32, 0, 0.32]) {
+      thickLine(ctx, shoulderCx + qx * tw, shoulderY + 1.2, VECTOR_PIVOT_X + qx * hw + leanOff, beltY, 0.85, pal.teamDarker);
+    }
+    // Leather quiver cross-strap across chest.
+    thickLine(ctx, shoulderCx - tw * 0.35, shoulderY + 0.6, VECTOR_PIVOT_X + hw * 0.35 + leanOff, beltY + 0.5, 2.0, HIDE_DARK);
+    // Belt + brass buckle.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.1);
+    poly(ctx, [[VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 2.6], [VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 2.6]], BRONZE_LIGHT, INK, 0.9);
+    // Short padded tunic skirt.
+    poly(ctx, [[beltL + 0.6, hipY + 4.4], [beltR - 0.6, hipY + 4.4], [beltR - 0.2, hipY + 7.2], [beltL + 0.2, hipY + 7.2]], pal.teamDark, INK, 1.0);
+    return;
+  }
+
+  if (kind === 'monk') {
+    // Full brown monastic robe flowing down to the ankles + team stole + rope belt.
+    const hemY = pose === 'death' ? hipY + 14 : GROUND_Y - 3.5;
+    const hemW = hw + 3.5;
+    const sway = (pp.legR.a - pp.legL.a) * 0.28;
+    poly(ctx, [
+      [shoulderCx - tw / 2, shoulderY],
+      [shoulderCx - 2, shoulderY - 1.2],
+      [shoulderCx + 2, shoulderY - 1.2],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
+      [VECTOR_PIVOT_X - hemW / 2 + leanOff + sway, hemY],
+    ], ROBE, INK, 1.5);
+    // Right shade panel & left highlight fold on brown robe.
+    poly(ctx, [
+      [shoulderCx + 1.4, shoulderY + 0.8],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
+      [VECTOR_PIVOT_X + 1.4 + leanOff + sway, hemY],
+    ], ROBE_DARK, null, 0);
+    poly(ctx, [
+      [shoulderCx - tw / 2 + 1.0, shoulderY + 1.2],
+      [shoulderCx - tw / 2 + 3.6, shoulderY + 0.8],
+      [VECTOR_PIVOT_X - hemW / 2 + 3.4 + leanOff + sway, hemY - 0.8],
+      [VECTOR_PIVOT_X - hemW / 2 + 1.2 + leanOff + sway, hemY - 0.8],
+    ], ROBE_LIGHT, null, 0);
+    // Team-colour monastic stole / scapular sash down center so faction is clear.
+    poly(ctx, [
+      [shoulderCx - 2.0, shoulderY - 0.4],
+      [shoulderCx + 2.0, shoulderY - 0.4],
+      [VECTOR_PIVOT_X + 2.0 + leanOff + sway * 0.6, hemY - 3.5],
+      [VECTOR_PIVOT_X - 2.0 + leanOff + sway * 0.6, hemY - 3.5],
+    ], pal.team, INK, 0.9);
+    // Rope belt + knotted hanging cord.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 2.5], [beltL + 0.5, beltY + 2.5]], ROPE, INK, 1.1);
+    thickLine(ctx, beltL + 2, beltY + 1.2, beltR - 2, beltY + 1.2, 0.8, ROPE_DARK);
+    // Dangling rope cord on the side.
+    thickLine(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 2.0, VECTOR_PIVOT_X + 3.4 + leanOff, beltY + 8.5, 1.8, INK);
+    thickLine(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 2.0, VECTOR_PIVOT_X + 3.4 + leanOff, beltY + 8.5, 1.1, ROPE);
+    circle(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 1.8, 1.5, ROPE, INK, 0.9);
+    return;
+  }
+
+  if (era === 1) {
+    // Bronze era (era index 1): off-white linen tunic + team-colour shoulder sash + bronze belt.
+    poly(ctx, torso, LINEN, INK, 1.5);
+    poly(ctx, [
+      [shoulderCx + 1.2, shoulderY + 0.6],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+    ], LINEN_DARK, null, 0);
+    poly(ctx, [
+      [shoulderCx - tw / 2 + 0.8, shoulderY + 1],
+      [shoulderCx - tw / 2 + 3.6, shoulderY + 0.6],
+      [VECTOR_PIVOT_X - hw / 2 + 3.2 + leanOff, hipY + 4],
+      [VECTOR_PIVOT_X - hw / 2 + 1.0 + leanOff, hipY + 4],
+    ], LINEN_LIGHT, null, 0);
+    // Team-colour narrow shoulder sash for faction readability (keeps linen dominant).
+    poly(ctx, [
+      [shoulderCx - tw * 0.42, shoulderY - 0.4],
+      [shoulderCx - tw * 0.16, shoulderY - 0.5],
+      [VECTOR_PIVOT_X + hw * 0.34 + leanOff, beltY + 0.4],
+      [VECTOR_PIVOT_X + hw * 0.10 + leanOff, beltY + 0.4],
+    ], pal.team, INK, 0.9);
+    // Gleaming bronze belt + embossed bronze buckle.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.1], [beltL + 0.6, beltY + 3.1]], BRONZE, INK, 1.15);
+    thickLine(ctx, beltL + 1.2, beltY + 0.9, beltR - 1.2, beltY + 0.9, 0.85, BRONZE_LIGHT);
+    poly(ctx, [[VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 2.9], [VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 2.9]], BRONZE_LIGHT, INK, 0.95);
+    // Clean woven linen tunic skirt with team border stripe.
+    poly(ctx, [[beltL + 0.6, hipY + 4.4], [beltR - 0.6, hipY + 4.4], [beltR - 0.2, hipY + 7.4], [beltL + 0.2, hipY + 7.4]], LINEN, INK, 1.0);
+    thickLine(ctx, beltL + 0.8, hipY + 6.5, beltR - 0.8, hipY + 6.5, 1.2, pal.team);
+    if (showBasket && (haul || pose === 'forage')) {
+      thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+    }
+    return;
+  }
+
+  if (era === 3) {
+    // Medieval era (era index 3): coloured wool tunic in team colour + hood mantle + iron buckle.
+    poly(ctx, torso, pal.team, INK, 1.5);
+    poly(ctx, [
+      [shoulderCx + 1.2, shoulderY + 0.6],
+      [shoulderCx + tw / 2, shoulderY],
+      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+    ], pal.teamDark, null, 0);
+    poly(ctx, [
+      [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
+      [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
+      [VECTOR_PIVOT_X - hw / 2 + 3 + leanOff, hipY + 4],
+      [VECTOR_PIVOT_X - hw / 2 + 0.8 + leanOff, hipY + 4],
+    ], pal.teamLight, null, 0);
+    // Hood capelet / mantle draped smoothly over shoulders.
+    poly(ctx, [
+      [shoulderCx - tw / 2 - 0.5, shoulderY + 0.4],
+      [shoulderCx - 2, shoulderY - 1.4],
+      [shoulderCx + 2, shoulderY - 1.4],
+      [shoulderCx + tw / 2 + 0.5, shoulderY + 0.4],
+      [shoulderCx + tw * 0.36, shoulderY + 4.2],
+      [shoulderCx, shoulderY + 5.2],
+      [shoulderCx - tw * 0.36, shoulderY + 4.2],
+    ], pal.teamDark, INK, 1.15);
+    // Leather belt + iron buckle.
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.1);
+    poly(ctx, [[VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 2.6], [VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 2.6]], IRON_LIGHT, INK, 0.9);
+    // Straight wool tunic skirt with trim.
+    poly(ctx, [[beltL + 0.5, hipY + 4.4], [beltR - 0.5, hipY + 4.4], [beltR - 0.1, hipY + 7.6], [beltL + 0.1, hipY + 7.6]], pal.team, INK, 1.0);
+    thickLine(ctx, beltL + 0.7, hipY + 6.8, beltR - 0.7, hipY + 6.8, 1.1, pal.teamDarker);
+    if (showBasket && (haul || pose === 'forage')) {
+      thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+    }
+    return;
+  }
+
+  // Stone era (era index 0, current): team-coloured hide wrap, darker right panel, brown pelt + belt + fringe.
+  poly(ctx, torso, pal.team, INK, 1.5);
+  poly(ctx, [
+    [shoulderCx + 1.2, shoulderY + 0.6],
+    [shoulderCx + tw / 2, shoulderY],
+    [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
+    [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+  ], pal.teamDark, null, 0);
+  poly(ctx, [
+    [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
+    [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
+    [VECTOR_PIVOT_X - hw / 2 + 3 + leanOff, hipY + 4],
+    [VECTOR_PIVOT_X - hw / 2 + 0.8 + leanOff, hipY + 4],
+  ], pal.teamLight, null, 0);
+  // Brown hide pelt over the off shoulder, jagged hem.
+  const peltX = dirP.face > 0.4 && dirP.face <= 0.6 ? shoulderCx - tw / 2 + 1 : shoulderCx - tw / 2 + 0.4;
+  poly(ctx, [
+    [peltX, shoulderY - 0.6],
+    [peltX + 6, shoulderY - 0.4],
+    [peltX + 5.2, shoulderY + 4.6],
+    [peltX + 3.6, shoulderY + 3.4],
+    [peltX + 2.2, shoulderY + 5.2],
+    [peltX + 0.8, shoulderY + 3.6],
+  ], HIDE, INK, 1.2);
+  // Belt + buckle.
+  poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3], [beltL + 0.6, beltY + 3]], HIDE_DARK, INK, 1.1);
+  poly(ctx, [[VECTOR_PIVOT_X - 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 2.6], [VECTOR_PIVOT_X - 1.8, beltY + 2.6]], pal.teamLight, INK, 0.9);
+  // Hem fringe.
+  for (let i = 0; i < 5; i++) {
+    const fx0 = lerp(beltL + 1, beltR - 1, i / 5);
+    const fx1 = lerp(beltL + 1, beltR - 1, (i + 1) / 5);
+    poly(ctx, [[fx0, hipY + 4.4], [fx1, hipY + 4.4], [(fx0 + fx1) / 2, hipY + 7]], i % 2 ? pal.teamDarker : HIDE_DARK, INK, 0.8);
+  }
+  // Basket strap across the chest when hauling / foraging.
+  if (showBasket && (haul || pose === 'forage')) {
+    thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+  }
+}
+
+function sleeveColorFor(kind, era, pal, far) {
+  if (kind === 'champion') return far ? MAIL_DARK : MAIL;
+  if (kind === 'monk') return far ? ROBE_DARK : ROBE;
+  if (kind === 'crossbowman') return far ? pal.teamDarker : pal.teamDark;
+  if (era === 1) return far ? LINEN_DARK : LINEN;
+  if (era === 3) return far ? pal.teamDarker : pal.team;
+  return far ? pal.teamDarker : pal.teamDark;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Full figure raster (logical coords)                                        */
 /* -------------------------------------------------------------------------- */
 
-function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry) {
+function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex = 0) {
   const dirP = DIR5[srcDir];
+  const era = normalizeVectorEra(eraIndex);
   const pp = poseParams(kind, pose, frame);
   const pal = paletteFor(teamColor);
   const [sx, sy] = dirP.stride;
   const [rxv, ryv] = dirP.right;
+  const isDeath = pose === 'death';
+  const deathSt = pp.deathStage;
 
-  // Soft ground shadow (identical in every frame).
-  ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 12.5, 4.6, 'rgba(35,22,8,0.28)', null, 0);
-  ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 8, 3, 'rgba(35,22,8,0.20)', null, 0);
+  // Soft ground shadow (widens horizontally as unit falls flat on death).
+  if (isDeath && deathSt) {
+    ellipse(ctx, VECTOR_PIVOT_X - 1, GROUND_Y + 0.5, deathSt.shadowRx, 4.2, 'rgba(35,22,8,0.28)', null, 0);
+    ellipse(ctx, VECTOR_PIVOT_X - 1, GROUND_Y + 0.5, deathSt.shadowRx * 0.65, 2.6, 'rgba(35,22,8,0.20)', null, 0);
+  } else {
+    ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 12.5, 4.6, 'rgba(35,22,8,0.28)', null, 0);
+    ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 8, 3, 'rgba(35,22,8,0.20)', null, 0);
+  }
+
+  ctx.save();
+  if (isDeath && deathSt) {
+    // Progressive collapse onto ground around torso center (32, 34), then flattened isometrically.
+    ctx.translate(deathSt.cx, deathSt.cy);
+    ctx.scale(1, deathSt.sy);
+    ctx.rotate(deathSt.rot);
+    ctx.translate(-VECTOR_PIVOT_X, -34);
+  }
 
   const hipY = 34 + pp.bob + pp.crouch * 0.55;
   const shoulderY = 21 + pp.bob + pp.crouch + sy * pp.lean * 0.2;
@@ -697,9 +1710,16 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry) {
   const hipFor = (sideSign) => [VECTOR_PIVOT_X + rxv * sideSign * dirP.spread * 0.5 + sx * pp.lean * 0.35, hipY + ryv * sideSign * 1.1];
   const footL = footFor(-1, pp.legL);
   const footR = footFor(1, pp.legR);
+
   // Far leg first (anatomical left = -right side), then tool-side leg.
-  drawLeg(ctx, hipFor(-1), footL, 2, dirP, true);
-  drawLeg(ctx, hipFor(1), footR, 2, dirP, false);
+  // For monk, draw sandals/feet below the long robe; for all others, full legs.
+  if (kind === 'monk') {
+    drawFoot(ctx, footL[0], footL[1] + 1.0, dirP, HIDE_DARK);
+    drawFoot(ctx, footR[0], footR[1] + 1.0, dirP, HIDE);
+  } else {
+    drawLeg(ctx, hipFor(-1), footL, 2, dirP, true, kind, era);
+    drawLeg(ctx, hipFor(1), footR, 2, dirP, false, kind, era);
+  }
 
   const handFrom = (shoulder, sideVec, h) => [
     shoulder[0] + sx * h.fwd + sideVec[0] * h.out,
@@ -709,90 +1729,81 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry) {
   const shOff = [shoulderCx - rxv * dirP.shoulderW * 0.5, shoulderY + 1.5 - ryv * dirP.shoulderW * 0.18];
   const toolHand = handFrom(shTool, dirP.right, pp.toolHand);
   const offHand = handFrom(shOff, [-rxv, -ryv], pp.offHand);
-  const isWarrior = kind === 'warrior' || kind === 'spearman';
 
-  // Basket on the back: behind the torso for front/profile views, over the
-  // back for back views.
-  const basketBehind = dirP.face > 0.4;
+  const hasRoundShield = kind === 'warrior' || kind === 'spearman';
+  const hasKiteShield = kind === 'champion';
+  const hasQuiver = kind === 'crossbowman' && !isDeath;
+
+  // Back gear (basket for villager, quiver for crossbowman): behind torso for front/profile views.
+  const backGearBehind = dirP.face > 0.4;
   const haul = pose === 'haul';
-  const showBasket = kind === 'villager' && (haul || pose === 'forage' || pose === 'idle' || pose === 'walk');
+  const showBasket = !isDeath && kind === 'villager' && (haul || pose === 'forage' || pose === 'idle' || pose === 'walk');
   const basketContent = haul ? carry : (pose === 'forage' ? 'food' : null);
   const basketW = haul ? 15 : 12;
   const basketH = haul ? 12 : 10;
   const basketC = dirP.face <= 0.4
     ? [VECTOR_PIVOT_X - sx * 1.5 - rxv * 1, shoulderY + 10]
     : [VECTOR_PIVOT_X - sx * 6 - rxv * 2.5, shoulderY + 9];
-  if (showBasket && basketBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
+  const quiverC = dirP.face <= 0.4
+    ? [VECTOR_PIVOT_X - sx * 1.2 + rxv * 2.2, shoulderY + 7]
+    : [VECTOR_PIVOT_X - sx * 5.0 - rxv * 2.5, shoulderY + 6];
 
-  // Torso: team-coloured hide wrap, darker right panel, brown pelt + belt.
-  const tw = dirP.shoulderW, hw = dirP.hipW;
-  const torso = [
-    [shoulderCx - tw / 2, shoulderY],
-    [shoulderCx - 2, shoulderY - 1.2],
-    [shoulderCx + 2, shoulderY - 1.2],
-    [shoulderCx + tw / 2, shoulderY],
-    [VECTOR_PIVOT_X + hw / 2 + sx * pp.lean * 0.3, hipY + 4.5],
-    [VECTOR_PIVOT_X - hw / 2 + sx * pp.lean * 0.3, hipY + 4.5],
-  ];
-  poly(ctx, torso, pal.team, INK, 1.5);
-  poly(ctx, [
-    [shoulderCx + 1.2, shoulderY + 0.6],
-    [shoulderCx + tw / 2, shoulderY],
-    [VECTOR_PIVOT_X + hw / 2 + sx * pp.lean * 0.3, hipY + 4.5],
-    [VECTOR_PIVOT_X + 1.2 + sx * pp.lean * 0.3, hipY + 4.5],
-  ], pal.teamDark, null, 0);
-  poly(ctx, [
-    [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
-    [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
-    [VECTOR_PIVOT_X - hw / 2 + 3 + sx * pp.lean * 0.3, hipY + 4],
-    [VECTOR_PIVOT_X - hw / 2 + 0.8 + sx * pp.lean * 0.3, hipY + 4],
-  ], pal.teamLight, null, 0);
-  // Brown hide pelt over the off shoulder, jagged hem.
-  const peltX = dirP.face > 0.4 && dirP.face <= 0.6 ? shoulderCx - tw / 2 + 1 : shoulderCx - tw / 2 + 0.4;
-  poly(ctx, [
-    [peltX, shoulderY - 0.6],
-    [peltX + 6, shoulderY - 0.4],
-    [peltX + 5.2, shoulderY + 4.6],
-    [peltX + 3.6, shoulderY + 3.4],
-    [peltX + 2.2, shoulderY + 5.2],
-    [peltX + 0.8, shoulderY + 3.6],
-  ], HIDE, INK, 1.2);
-  // Belt + buckle.
-  const beltY = hipY + 1.2;
-  const beltL = VECTOR_PIVOT_X - hw / 2 - 0.4 + sx * pp.lean * 0.3;
-  const beltR = VECTOR_PIVOT_X + hw / 2 + 0.4 + sx * pp.lean * 0.3;
-  poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3], [beltL + 0.6, beltY + 3]], HIDE_DARK, INK, 1.1);
-  poly(ctx, [[VECTOR_PIVOT_X - 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 2.6], [VECTOR_PIVOT_X - 1.8, beltY + 2.6]], pal.teamLight, INK, 0.9);
-  // Hem fringe.
-  for (let i = 0; i < 5; i++) {
-    const fx0 = lerp(beltL + 1, beltR - 1, i / 5);
-    const fx1 = lerp(beltL + 1, beltR - 1, (i + 1) / 5);
-    poly(ctx, [[fx0, hipY + 4.4], [fx1, hipY + 4.4], [(fx0 + fx1) / 2, hipY + 7]], i % 2 ? pal.teamDarker : HIDE_DARK, INK, 0.8);
-  }
-  // Basket strap across the chest when hauling / foraging.
-  if (showBasket && (haul || pose === 'forage')) {
-    thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
-  }
+  if (showBasket && backGearBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
+  if (hasQuiver && backGearBehind) drawQuiver(ctx, quiverC[0], quiverC[1], dirP);
 
-  if (showBasket && !basketBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
+  // Torso (styled per kind & era).
+  drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, showBasket, haul, pose, shOff);
 
-  // Off arm (or shield arm for warriors).
-  if (isWarrior) {
-    drawArm(ctx, shOff, offHand, dirP, true, pal.teamDarker);
-    const shieldC = [shoulderCx - rxv * 5 + sx * 2.5, shoulderY + 9 + pp.bob * 0.4];
-    if (dirP.face <= 0.6) shieldC[0] = shoulderCx - rxv * 2 + sx * 1;
-    drawShield(ctx, shieldC[0], shieldC[1], dirP, pal);
+  if (showBasket && !backGearBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
+  if (hasQuiver && !backGearBehind) drawQuiver(ctx, quiverC[0], quiverC[1], dirP);
+
+  const fullSleeve = kind === 'monk' || kind === 'champion' || kind === 'crossbowman' || era === 3;
+  const offSleeve = sleeveColorFor(kind, era, pal, true);
+  const toolSleeve = sleeveColorFor(kind, era, pal, false);
+
+  // Off arm (with shield for warriors / spearmen / champions).
+  if (hasRoundShield || hasKiteShield) {
+    drawArm(ctx, shOff, offHand, dirP, true, offSleeve, fullSleeve);
+    const compact = isDeath && frame >= 3;
+    const shieldC = compact
+      ? [shoulderCx - rxv * 2.2, shoulderY + 7.5]
+      : [
+        dirP.face <= 0.6 ? shoulderCx - rxv * 2 + sx * 1 : shoulderCx - rxv * 5 + sx * 2.5,
+        shoulderY + 9 + pp.bob * 0.4,
+      ];
+    if (hasKiteShield) {
+      drawKiteShield(ctx, shieldC[0], shieldC[1], dirP, pal, compact);
+    } else {
+      drawShield(ctx, shieldC[0], shieldC[1], dirP, pal, era, compact);
+    }
   } else {
-    drawArm(ctx, shOff, offHand, dirP, true, pal.teamDark);
+    drawArm(ctx, shOff, offHand, dirP, true, offSleeve, fullSleeve);
   }
 
   // Head.
-  drawHead(ctx, headCx, headCy, dirP, kind, pal);
+  drawHead(ctx, headCx, headCy, dirP, kind, pal, era, isDeath && frame >= 3);
 
   // Tool arm + tool last (in front).
-  drawArm(ctx, shTool, toolHand, dirP, false, pal.teamDark);
+  drawArm(ctx, shTool, toolHand, dirP, false, toolSleeve, fullSleeve);
   if (pp.tool && pp.toolType) {
-    drawTool(ctx, toolHand, toolVec(dirP, pp.tool), pp.toolType, frame, dirP);
+    // On death frames 3..5 align weapon along body axis so rotating 90 deg lays it flat on the ground.
+    const tVec = (isDeath && frame >= 3) ? [0, -1] : toolVec(dirP, pp.tool);
+    drawTool(ctx, toolHand, tVec, pp.toolType, frame, dirP, era, pose);
+  }
+
+  // Soft golden aura around monk's raised off-hand on heal/convert frames.
+  if (kind === 'monk' && pose === 'attack' && frame >= 1) {
+    ellipse(ctx, offHand[0], offHand[1] - 1, frame === 2 ? 4.2 : 3.0, frame === 2 ? 4.2 : 3.0, 'rgba(250, 225, 125, 0.38)', null, 0);
+  }
+
+  ctx.restore();
+
+  // Impact dust puffs when the fallen body hits the ground (death frames 3-4).
+  if (isDeath && deathSt && deathSt.dust > 0) {
+    const a = deathSt.dust * 0.65;
+    ellipse(ctx, VECTOR_PIVOT_X - 13, GROUND_Y - 1, 5.2, 2.2, `rgba(218,205,178,${a})`, null, 0);
+    ellipse(ctx, VECTOR_PIVOT_X + 12, GROUND_Y, 4.6, 2.0, `rgba(218,205,178,${a * 0.85})`, null, 0);
+    ellipse(ctx, VECTOR_PIVOT_X - 3, GROUND_Y + 2, 4.0, 1.6, `rgba(218,205,178,${a * 0.7})`, null, 0);
   }
 }
 
@@ -802,7 +1813,7 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry) {
 
 const spriteCache = new Map();
 
-function rasterize(kind, srcDir, pose, frame, teamColor, carry) {
+function rasterize(kind, srcDir, pose, frame, teamColor, carry, era) {
   try {
     if (typeof document === 'undefined' || !document.createElement) return null;
     const S = VECTOR_RASTER_SCALE;
@@ -814,7 +1825,7 @@ function rasterize(kind, srcDir, pose, frame, teamColor, carry) {
     ctx.scale(S, S);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry);
+    drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, era);
     return {
       canvas,
       cellW: VECTOR_CELL_W, cellH: VECTOR_CELL_H,
@@ -829,23 +1840,25 @@ function rasterize(kind, srcDir, pose, frame, teamColor, carry) {
 /**
  * Bake (or fetch) one vector sprite. `srcDir8` is a SOURCE direction
  * (0 N, 1 NE, 2 E, 3 SE, 4 S); mirroring happens at draw time.
+ * `eraIndex`: 0 = Stone, 1 = Bronze, 3 = Medieval (normalized & included in cache key).
  */
-export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null) {
-  const k = KIND_BY_TYPE[kind] ? kind : (vectorKindForTypeId(kind) || String(kind || 'villager'));
+export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null, eraIndex = 0) {
+  const k = VALID_KINDS.has(kind) ? kind : (vectorKindForTypeId(kind) || 'villager');
+  const era = normalizeVectorEra(eraIndex);
   const dirKey = DIR5[srcDir8] ? Number(srcDir8) : 3;
   const p = normalizeVectorPose(k, pose);
   const frames = framesForVectorPose(p);
   const f = ((Math.round(Number(frame) || 0) % frames) + frames) % frames;
   const carry = p === 'haul' ? normalizeVectorCarry(carryType) : (p === 'forage' ? 'food' : '');
   const colorKey = typeof teamColor === 'string' && teamColor ? teamColor.toLowerCase() : '#3b82f6';
-  const key = `${k}|${dirKey}|${p}|${f}|${carry}|${colorKey}`;
+  const key = `${k}|${era}|${dirKey}|${p}|${f}|${carry}|${colorKey}`;
   const hit = spriteCache.get(key);
   if (hit) {
     spriteCache.delete(key);
     spriteCache.set(key, hit);
     return hit;
   }
-  const sprite = rasterize(k, dirKey, p, f, colorKey, carry || null);
+  const sprite = rasterize(k, dirKey, p, f, colorKey, carry || null, era);
   if (!sprite) return null;
   sprite.key = key;
   spriteCache.set(key, sprite);
@@ -867,32 +1880,315 @@ export function clearVectorUnitCache() {
   spriteCache.clear();
 }
 
+export function clearVectorCorpses() {
+  vectorCorpses.clear();
+  lastCorpseFrameToken = NaN;
+  lastCorpseFlushMs = -Infinity;
+  lastCorpseFlushTick = NaN;
+  flushedInUnitPass = false;
+  lastFallbackPerfFrame = null;
+}
+
+/** Read-only debug getter: current number of tracked corpses. */
+export function vectorCorpseCount() {
+  return vectorCorpses.size;
+}
+
+/**
+ * Read-only debug getter: returns a cloned snapshot array of all tracked
+ * corpses along with their current computed animation `frame`, `alpha`,
+ * `elapsedMs`, and `done` status.
+ */
+export function getVectorCorpsesDebug(now = nowMs()) {
+  const out = [];
+  for (const c of vectorCorpses.values()) {
+    const dt = computeDeathTimingFromStart(c.firstDeadTime, now);
+    out.push(Object.freeze({
+      id: c.id,
+      typeId: c.typeId,
+      x: c.x,
+      y: c.y,
+      dir: c.dir,
+      screenDir8: c.screenDir8,
+      factionId: c.factionId,
+      factionColor: c.factionColor,
+      eraIndex: c.eraIndex,
+      firstDeadTime: c.firstDeadTime,
+      elapsedMs: Math.max(0, now - c.firstDeadTime),
+      frame: dt.frame,
+      alpha: dt.alpha,
+      done: dt.done,
+    }));
+  }
+  return Object.freeze(out);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Corpse world projection & per-frame pass                                   */
+/* -------------------------------------------------------------------------- */
+
+function sampleCorpseElevation(state, heights, tx, ty) {
+  if (!Number.isFinite(tx) || !Number.isFinite(ty)) return 0;
+  if (heights && typeof heights.surfaceH === 'function') {
+    const h = heights.surfaceH(tx, ty);
+    if (Number.isFinite(h)) return h;
+  }
+  const map = state?.map;
+  if (!map || !map.tiles) return 0;
+  const W = map.width || 0;
+  const H = map.height || 0;
+  if (W <= 0 || H <= 0) return 0;
+  const ix = clamp(Math.round(tx), 0, W - 1);
+  const iy = clamp(Math.round(ty), 0, H - 1);
+  if (heights && typeof heights.centerH === 'function') {
+    const h = heights.centerH(ix, iy);
+    if (Number.isFinite(h)) return h;
+  }
+  const tile = map.tiles[iy * W + ix];
+  return Number.isFinite(tile?.height) ? tile.height : 0;
+}
+
+function projectCorpseTile(state, camera, heights, tx, ty) {
+  const h = sampleCorpseElevation(state, heights, tx, ty);
+  const wp = tileToScreen(tx, ty, h);
+  return camera.worldToScreen(wp.x, wp.y);
+}
+
+/**
+ * Shared helper that prunes expired corpses and draws all detached corpses
+ * (those no longer in `state.civUnits`) sorted back-to-front by `x + y`.
+ */
+function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
+  const camera = renderer?.camera || null;
+  if (!ctx || !(zoom > 0) || !camera || typeof camera.worldToScreen !== 'function') return 0;
+
+  const liveIds = new Set();
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : null;
+  if (units) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (u && u.id != null) liveIds.add(u.id);
+    }
+  }
+
+  const toDraw = [];
+  const expired = [];
+  for (const [id, corpse] of vectorCorpses.entries()) {
+    const dt = computeDeathTimingFromStart(corpse.firstDeadTime, now);
+    if (dt.done) {
+      expired.push(id);
+      continue;
+    }
+    if (liveIds.has(id)) {
+      // Still in state.civUnits; will be drawn at its exact depth in the live unit pass.
+      continue;
+    }
+    toDraw.push({ corpse, frame: dt.frame, alpha: dt.alpha, depth: corpse.x + corpse.y });
+  }
+  for (let i = 0; i < expired.length; i++) {
+    vectorCorpses.delete(expired[i]);
+  }
+  if (toDraw.length === 0) return 0;
+
+  toDraw.sort((a, b) => a.depth - b.depth);
+
+  const viewW = Number.isFinite(camera.viewW) ? camera.viewW : (ctx.canvas?.width || 1280);
+  const viewH = Number.isFinite(camera.viewH) ? camera.viewH : (ctx.canvas?.height || 720);
+  const margin = 64 * zoom;
+  const heights = renderer?.heights || null;
+  const s = zoom * VECTOR_UNIT_SCALE;
+
+  let drawn = 0;
+  for (let i = 0; i < toDraw.length; i++) {
+    const entry = toDraw[i];
+    const c = entry.corpse;
+    const kind = vectorKindForTypeId(c.typeId);
+    if (!kind) continue;
+    const sp = projectCorpseTile(state, camera, heights, c.x, c.y);
+    if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) continue;
+    if (sp.x < -margin || sp.x > viewW + margin || sp.y < -margin || sp.y > viewH + margin) {
+      continue;
+    }
+    const dir8 = Number.isFinite(c.screenDir8)
+      ? ((Math.round(c.screenDir8) % 8) + 8) % 8
+      : resolveVectorDir8(c);
+    const mapped = DIR8_MAP[dir8];
+    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, null, c.eraIndex);
+    if (!sprite || !sprite.canvas) continue;
+    ctx.save();
+    ctx.translate(sp.x, sp.y);
+    ctx.scale(mapped.mirror ? -s : s, s);
+    ctx.globalAlpha *= entry.alpha;
+    ctx.drawImage(sprite.canvas, -VECTOR_PIVOT_X, -VECTOR_PIVOT_Y, VECTOR_CELL_W, VECTOR_CELL_H);
+    ctx.restore();
+    drawn++;
+  }
+  return drawn;
+}
+
+/**
+ * Fallback animation-frame guard for the rare case where 0 live units are inside
+ * the viewport (e.g. a lone scout died off-village), so `drawCivUnit` is not
+ * invoked for that frame. When 1+ live units are visible, `flushVectorCorpsesForFrame`
+ * sets `flushedInUnitPass = true` and this callback does nothing.
+ */
+function scheduleCorpseFallbackRaf() {
+  if (corpseFallbackRafId || corpseFallbackTimerId || vectorCorpses.size === 0) return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  // Defer initial RAF registration via setTimeout(0) so it queues AFTER the game
+  // loop's own `requestAnimationFrame(tick)` at the end of the current frame.
+  if (typeof setTimeout === 'function') {
+    corpseFallbackTimerId = setTimeout(() => {
+      corpseFallbackTimerId = 0;
+      if (!corpseFallbackRafId && vectorCorpses.size > 0) {
+        corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+      }
+    }, 0);
+  } else {
+    corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+  }
+}
+
+function runCorpseFallbackRaf() {
+  corpseFallbackRafId = 0;
+  try {
+    const state = resolveGameState();
+    syncCorpseState(state);
+    if (vectorCorpses.size === 0) {
+      flushedInUnitPass = false;
+      return;
+    }
+    if (flushedInUnitPass) {
+      flushedInUnitPass = false;
+    } else {
+      const renderer = typeof window !== 'undefined' ? window.__renderer : null;
+      const ctx = renderer?.ctx || null;
+      const camera = renderer?.camera || null;
+      if (ctx && camera && state?.settings?.civRtsMode) {
+        const now = nowMs();
+        const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+        const dpr = Number.isFinite(renderer.dpr) && renderer.dpr > 0 ? renderer.dpr : 1;
+        // Only draw onto a freshly rendered frame; request a fresh frame if lazy-skipped.
+        if (renderer.perfFrame && renderer.perfFrame !== lastFallbackPerfFrame) {
+          lastFallbackPerfFrame = renderer.perfFrame;
+          ctx.save();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderDetachedCorpses(ctx, zoom, now, state, renderer);
+          ctx.restore();
+        } else {
+          // Still prune expired corpses even if the canvas wasn't re-rendered.
+          for (const [id, corpse] of vectorCorpses.entries()) {
+            if (computeDeathTimingFromStart(corpse.firstDeadTime, now).done) {
+              vectorCorpses.delete(id);
+            }
+          }
+        }
+        renderer._ovForce = true;
+      }
+    }
+  } catch {
+    // Render-only fallback; never throw into RAF.
+  }
+  if (vectorCorpses.size > 0 && typeof requestAnimationFrame === 'function') {
+    corpseFallbackRafId = requestAnimationFrame(runCorpseFallbackRaf);
+  }
+}
+
+/**
+ * Flush all detached corpses (those whose unit is no longer in `state.civUnits`)
+ * once per rendered frame, before live units are drawn so live units sit on top.
+ * Uses the same world->screen projection and isometric depth order (`x + y`)
+ * as live units, and deletes expired corpses when their fade finishes.
+ */
+export function flushVectorCorpsesForFrame(ctx, zoom, unit = null, tick = 0) {
+  try {
+    const state = resolveGameState();
+    syncCorpseState(state);
+    if (!ctx || !(zoom > 0) || vectorCorpses.size === 0) return 0;
+
+    const renderer = typeof window !== 'undefined' ? window.__renderer : null;
+    const camera = renderer?.camera || null;
+    if (!camera || typeof camera.worldToScreen !== 'function') return 0;
+
+    // Guard against offscreen preview canvases (e.g. model viewer / scratch canvas)
+    // whose zoom or dimensions do not match the active world renderer.
+    const camZoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+    if (Math.abs(zoom - camZoom) > 1e-3) return 0;
+    if (
+      renderer.canvas &&
+      ctx.canvas &&
+      (ctx.canvas.width !== renderer.canvas.width || ctx.canvas.height !== renderer.canvas.height)
+    ) {
+      return 0;
+    }
+
+    const now = nowMs();
+    // Deduplicate to once per rendered frame: civDisplayUnit assigns the exact same
+    // `sheetTimeSec` (= frameNow / 1000) to every unit drawn in a frame.
+    const sheetToken = unit && Number.isFinite(Number(unit.sheetTimeSec)) ? Number(unit.sheetTimeSec) : NaN;
+    if (Number.isFinite(sheetToken)) {
+      if (sheetToken === lastCorpseFrameToken) return 0;
+      lastCorpseFrameToken = sheetToken;
+      lastCorpseFlushMs = now;
+      lastCorpseFlushTick = tick;
+    } else {
+      if (tick === lastCorpseFlushTick && now - lastCorpseFlushMs < 8) return 0;
+      lastCorpseFlushMs = now;
+      lastCorpseFlushTick = tick;
+    }
+
+    flushedInUnitPass = true;
+    return renderDetachedCorpses(ctx, zoom, now, state, renderer);
+  } catch {
+    return 0;
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Per-unit draw                                                              */
 /* -------------------------------------------------------------------------- */
 
 /**
- * Draw a Stone Age vector unit at screen `(sx, sy)` (its feet anchor).
+ * Draw a procedural vector unit at screen `(sx, sy)` (its feet anchor).
  * Returns true when the unit has a vector kind and was drawn (caller skips
- * the old model); false to fall through (non-Stone-Age kinds, dead, no DOM).
+ * the old model); false to fall through (non-vector kinds, riding/sleep,
+ * finished death fade, or no DOM).
  */
-export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, alpha = 1) {
+export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, alpha = 1, eraIndex = null) {
   try {
     if (!ctx || !unit || !(zoom > 0)) return false;
+    const state = resolveGameState();
+    syncCorpseState(state);
+
     const kind = vectorKindForTypeId(unit.typeId);
     if (!kind) return false;
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
-    if (action === 'dead' || action === 'riding' || action === 'sleep') return false;
-    const a = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 1;
-    if (a <= 0.01) return true;
-    const sel = vectorPoseForUnit(unit, tick);
-    const sprite = getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, factionColor, sel.carry);
+    if (action === 'riding' || action === 'sleep') return false;
+
+    const now = nowMs();
+    const sel = vectorPoseForUnit(unit, tick, now);
+    const era = resolveUnitEra(unit, eraIndex);
+
+    if (sel.pose === 'death') {
+      if (sel.deathDone) {
+        if (unit.id != null) vectorCorpses.delete(unit.id);
+        return false;
+      }
+      recordVectorCorpse(unit, factionColor, era, sel.firstDeadTime ?? now, state);
+    }
+
+    const baseAlpha = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 1;
+    const finalAlpha = sel.pose === 'death' ? baseAlpha * sel.deathAlpha : baseAlpha;
+    if (finalAlpha <= 0.01) return sel.pose === 'death' ? false : true;
+
+    const sprite = getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, factionColor, sel.carry, era);
     if (!sprite || !sprite.canvas) return false;
+
     const s = zoom * VECTOR_UNIT_SCALE;
     ctx.save();
     ctx.translate(sx, sy);
     ctx.scale(sel.mirror ? -s : s, s);
-    ctx.globalAlpha *= a;
+    ctx.globalAlpha *= finalAlpha;
     ctx.drawImage(sprite.canvas, -VECTOR_PIVOT_X, -VECTOR_PIVOT_Y, VECTOR_CELL_W, VECTOR_CELL_H);
     ctx.restore();
     return true;

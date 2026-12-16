@@ -29,10 +29,21 @@ const UNIT_ANIM_STATES = Object.freeze([
   'walk',
   'chop',
   'mine',
+  'forage',
   'build',
   'haul',
   'attack',
+  'dead',
   'sleep',
+]);
+
+const VECTOR_FOOT_UNIT_IDS = Object.freeze([
+  'villager',
+  'clubman',
+  'spearman',
+  'champion',
+  'crossbowman',
+  'monk',
 ]);
 
 const DEFAULT_SPLINE_VEHICLE_IDS = Object.freeze([
@@ -507,7 +518,9 @@ export function openCivModelViewer(game = null) {
   const getIdsForTab = (tab) => {
     if (tab === 'units') {
       const ids = modelLoaders.unitMod?.UNIT_MODEL_IDS;
-      return Array.isArray(ids) && ids.length > 0 ? ids : CIV_UNIT_TYPES.map((u) => u.id);
+      const base = Array.isArray(ids) && ids.length > 0 ? ids : CIV_UNIT_TYPES.map((u) => u.id);
+      const missing = VECTOR_FOOT_UNIT_IDS.filter((vid) => !base.includes(vid));
+      return missing.length > 0 ? [...base, ...missing] : base;
     }
     if (tab === 'buildings') {
       const ids = modelLoaders.buildingMod?.BUILDING_MODEL_IDS;

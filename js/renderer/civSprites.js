@@ -9,7 +9,11 @@ import { computeUnitPose } from './civAnim.js';
 import { drawCivUnitModel } from './civUnitModels.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
 import { getPaintedUnit, drawPaintedUnit } from './paintedSprites.js';
-import { drawVectorUnit, vectorKindForTypeId } from './civVectorUnits.js';
+import {
+  drawVectorUnit,
+  flushVectorCorpsesForFrame,
+  vectorKindForTypeId,
+} from './civVectorUnits.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1674,16 +1678,35 @@ function drawVeterancyBadge(ctx, cx, topY, rank) {
 export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, extraOpts = null) {
   if (!ctx || !unit || !(zoom > 0)) return;
 
-  const pose = computeUnitPose(unit, tick);
-  if (pose.alpha <= 0.01) return;
+  // Draw any detached vector corpses (units already removed from state.civUnits)
+  // once per frame before live units so live units remain on top.
+  flushVectorCorpsesForFrame(ctx, zoom, unit, tick);
 
+  const pose = computeUnitPose(unit, tick);
   const typeId = unit.typeId || pose.typeId || 'villager';
-  // Procedural vector Stone Age units (civVectorUnits.js): villager / clubman /
-  // spearman are drawn from the cached vector rig and skip the old model (and
-  // the painted sheet). Selection ring / HP / badge overlays below unchanged.
-  const vectorDrawn = vectorKindForTypeId(typeId)
-    ? drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, pose.alpha)
+  const isVectorKind = Boolean(vectorKindForTypeId(typeId));
+  if (!isVectorKind && pose.alpha <= 0.01) return;
+
+  // Procedural vector units (civVectorUnits.js): villager / clubman / spearman /
+  // champion / crossbowman / monk are drawn from the cached vector rig and skip
+  // the old model (and painted sheet). Selection ring / HP / badge overlays unchanged.
+  let vectorEraIndex = 0;
+  if (isVectorKind) {
+    if (Number.isFinite(extraOpts?.eraIndex)) {
+      vectorEraIndex = extraOpts.eraIndex;
+    } else if (Number.isFinite(unit.eraIndex)) {
+      vectorEraIndex = unit.eraIndex;
+    } else if (typeof window !== 'undefined' && Array.isArray(window.__game?.state?.civFactions) && unit.factionId != null) {
+      const fac = window.__game.state.civFactions.find((f) => f && f.id === unit.factionId);
+      if (fac && Number.isFinite(fac.eraIndex)) vectorEraIndex = fac.eraIndex;
+    }
+  }
+  const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
+  const vectorDrawn = isVectorKind
+    ? drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex)
     : false;
+  if (isVectorKind && !vectorDrawn && unit.action === 'dead') return;
+  if (!vectorDrawn && pose.alpha <= 0.01) return;
   // Painted-art drop-in hook: ready painted sprite replaces the procedural unit model;
   // overlays (HP, unsupplied, veterancy) below still render. Falls through otherwise.
   const paintedEntry = vectorDrawn ? null : getPaintedUnit(typeId);
