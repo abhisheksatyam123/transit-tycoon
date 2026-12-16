@@ -1222,7 +1222,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       const unitThreshold = item.entity.selected || item.entity.typeId === 'general'
         ? CIV_UNIT_LOD_THRESHOLD
         : denseLodThreshold;
-      drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold);
+      const unitEraIndex = factionEraById.get(item.factionId);
+      drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
     }
   }
 
