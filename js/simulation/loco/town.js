@@ -76,6 +76,12 @@ export function growForRate(game, town, opts) {
 export function tickTown(game, town) {
   ensureTown(town);
   recalculateSize(town);
+  // Campaign (history10k) settlements with no loco houses are managed by wildernessMap's
+  // agriculture/food model and the villager sync in campaignCiv.js. Letting loco growth build
+  // houses here would overwrite that population with house-pop (recomputePopulation) whenever
+  // the seeded RNG happened to build one — the seed-dependent town-pop jump in the Stone Age
+  // start (e.g. seed 11 grew houses, seeds 222/3333/7 never did in 60 months).
+  if (game.state.history10k?.enabled && Array.isArray(town.houses) && town.houses.length === 0) return false;
   if (isTownAutoEvolutionBlocked(game.state)) return false;
   // sub-arctic (opt-in): a town centred above the snow line grows only if it got food last month (climate.js)
   // OpenTTD economy.allow_town_roads / place_houses: default true = the exact previous call path (no rng change)

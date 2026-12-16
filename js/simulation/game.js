@@ -95,7 +95,7 @@ import { buyImportsForSite as buyImportsForSiteCmd } from './constructionSites.j
 import { generateDeposits, getDepositStats as getDepositStatsOf } from './deposits.js';
 import { isCivRtsMode, tickCivRts } from './civTick.js';
 import { bootstrapCivRtsWorld } from './civBootstrap.js';
-import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock, feedCampaignResearchFromCivScience } from './campaignCiv.js';
+import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock, feedCampaignResearchFromCivScience, tickCampaignVillagerGrowth } from './campaignCiv.js';
 import { createMassBattleScenario } from './civWarScenario.js';
 import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
 import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
@@ -416,7 +416,9 @@ export class Game {
           const camp = tickSingularityCampaignMonthly(this.state);
           const civEra = syncCampaignCivEra(this.state);
           feedCampaignResearchFromCivScience(this.state);
+          const villagerGrowth = tickCampaignVillagerGrowth(this.state);
           if (civEra) notify(this.ctx, 'Your civilization enters the ' + civEra + '.', 'good', undefined, undefined, 'general');
+          if (villagerGrowth && villagerGrowth.capEvent) notify(this.ctx, 'Build more huts to grow your people.', 'info', undefined, undefined, 'general');
           for (const ev of (camp && camp.events) || []) {
             if (ev.type === 'aiStage') {
               notify(this.ctx, 'AI milestone: ' + ev.stage.name + '. ' + ev.stage.desc, 'good', undefined, undefined, 'general');
