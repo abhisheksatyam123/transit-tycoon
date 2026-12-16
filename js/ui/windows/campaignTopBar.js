@@ -18,6 +18,7 @@
  * `destroy()`), so callers do not need to poll it.
  */
 import { HISTORY_10K_ERAS, formatHistoryYear, historyEraForYear } from '../../config/history10k.js';
+import { CIV_ERAS } from '../../config/civRtsEras.js';
 import { el, setText } from '../dom.js';
 
 const REFRESH_MS = 250;
@@ -104,6 +105,23 @@ function formatGameClock(tick) {
   const ss = totalSeconds % 60;
   const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
   return `${pad(hh)}:${pad(mm)}:${pad(ss)}`;
+}
+
+const ROMAN_NUMERALS = Object.freeze(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII']);
+
+/**
+ * Reference-screen era label ("ERA I: STONE AGE"): the player faction's
+ * Civ era (eraIndex) as a roman numeral plus its upper-case name. Falls
+ * back to the 10k-history era index when the faction era is unavailable.
+ */
+function eraDisplayLabel(factionEraIndex, historyEraIndex) {
+  const rawIndex = Number.isFinite(Number(factionEraIndex)) && factionEraIndex != null && factionEraIndex !== ''
+    ? Math.trunc(Number(factionEraIndex))
+    : Math.trunc(Number(historyEraIndex) || 0);
+  const idx = Math.min(CIV_ERAS.length - 1, Math.max(0, rawIndex));
+  const civEra = CIV_ERAS[idx];
+  const roman = ROMAN_NUMERALS[idx] || String(idx + 1);
+  return `ERA ${roman}: ${(civEra?.name || '').toUpperCase()}`;
 }
 
 /** Era frame material: 0-1 wood/rope, 2-3 riveted iron, 4-5 sci-fi glass. */
@@ -254,7 +272,7 @@ export function createCampaignTopBar(app, container = null) {
         root.dataset.eraTheme = theme;
         root.className = `campaign-topbar ctb-theme-${theme}`;
       }
-      setText(eraNameEl, era?.name || '');
+      setText(eraNameEl, eraDisplayLabel(pf?.eraIndex, eraIndex));
       const yearVal = Number.isFinite(h10.historicalYear)
         ? h10.historicalYear
         : (Number.isFinite(era?.startYear) ? era.startYear : -8000);
