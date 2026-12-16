@@ -6,7 +6,8 @@
       "anchorY": 0.766,
       "scale": 0.394,
       "eras": {
-        "0": "assets/painted/stone/civic_center.svg"
+        "0": "assets/painted/stone/civic_center.svg",
+        "1": "assets/painted/bronze/civic_center.svg"
       }
     },
     "mud_hut": {
@@ -42,7 +43,8 @@
       "anchorY": 0.727,
       "scale": 0.283,
       "eras": {
-        "0": "assets/painted/stone/barracks.svg"
+        "0": "assets/painted/stone/barracks.svg",
+        "1": "assets/painted/bronze/barracks.svg"
       }
     },
     "storage_pit": {
@@ -78,7 +80,98 @@
       "anchorY": 0.82,
       "scale": 0.3,
       "eras": {
-        "0": "assets/painted/stone/watch_tower.svg"
+        "0": "assets/painted/stone/watch_tower.svg",
+        "1": "assets/painted/bronze/watch_tower.svg"
+      }
+    },
+    "adobe_house": {
+      "src": "assets/painted/bronze/adobe_house.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/adobe_house.svg"
+      }
+    },
+    "granary_silo": {
+      "src": "assets/painted/bronze/granary_silo.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/granary_silo.svg"
+      }
+    },
+    "storage_depot": {
+      "src": "assets/painted/bronze/storage_depot.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/storage_depot.svg"
+      }
+    },
+    "bronze_smithy": {
+      "src": "assets/painted/bronze/bronze_smithy.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.742,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/bronze_smithy.svg"
+      }
+    },
+    "pottery_kiln": {
+      "src": "assets/painted/bronze/pottery_kiln.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/pottery_kiln.svg"
+      }
+    },
+    "irrigation_sluice": {
+      "src": "assets/painted/bronze/irrigation_sluice.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/irrigation_sluice.svg"
+      }
+    },
+    "mudbrick_wall": {
+      "src": "assets/painted/bronze/mudbrick_wall.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.28,
+      "eras": {
+        "1": "assets/painted/bronze/mudbrick_wall.svg"
+      }
+    },
+    "wall_gate": {
+      "src": "assets/painted/bronze/wall_gate.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/painted/bronze/wall_gate.svg"
+      }
+    },
+    "chariot_yard": {
+      "src": "assets/painted/bronze/chariot_yard.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "1": "assets/painted/bronze/chariot_yard.svg"
+      }
+    },
+    "river_port": {
+      "src": "assets/painted/bronze/river_port.svg",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "1": "assets/painted/bronze/river_port.svg"
       }
     },
     "scaffold_tower": {
