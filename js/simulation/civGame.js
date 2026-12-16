@@ -254,7 +254,7 @@ export function findNearestDeer(state, x, y, maxDist = 18, excludeTargeted = fal
  * @returns {object|null} the carcass resource
  */
 export function killCivDeer(state, deer) {
-  if (!deer || deer.state === 'dead') return deer?.carcassResourceId != null ? null : null;
+  if (!deer || deer.state === 'dead') return null;
   deer.hp = 0;
   deer.state = 'dead';
   deer.timer = 0;
@@ -364,7 +364,7 @@ export function tickCivGame(state) {
       const res = d.carcassResourceId != null && Array.isArray(state.civResources)
         ? state.civResources.find((r) => r && r.id === d.carcassResourceId) || null
         : null;
-      if (!res || !(res.amount > 0)) deer.splice(i, 1);
+      if (!res || !(res.amount > 0.01)) deer.splice(i, 1); // <=0.01: float-epsilon remainder
       continue;
     }
 
