@@ -192,6 +192,36 @@ export const ANIMATION_CATALOG = Object.freeze({
 });
 
 /**
+ * Unit types without their own entry in ANIMATION_CATALOG.profiles borrow an
+ * existing archetype. Without this they fell back to the villager (biped)
+ * profile, which left horseStride / horseBobY / hoverY / wheelAngle at a
+ * finite 0; the model files treat any finite animPose value as an override of
+ * their own timeSec fallback, so those units were drawn frozen.
+ *   profile: archetype used for locomotion (walk gait, wheels, treads)
+ *   attack:  archetype used for the attack-phase switch (null = default)
+ */
+const ANIM_ALIASES = Object.freeze({
+  knight: Object.freeze({ profile: 'cavalry', attack: 'cavalry' }),
+  paladin: Object.freeze({ profile: 'cavalry', attack: 'cavalry' }),
+  hussar: Object.freeze({ profile: 'cavalry', attack: 'cavalry' }),
+  camel_rider: Object.freeze({ profile: 'cavalry', attack: 'cavalry' }),
+  horse_archer: Object.freeze({ profile: 'cavalry', attack: 'archer' }),
+  camel_archer: Object.freeze({ profile: 'cavalry', attack: 'archer' }),
+  dragoon: Object.freeze({ profile: 'cavalry', attack: 'musketeer' }),
+  mounted_rifleman: Object.freeze({ profile: 'cavalry', attack: 'musketeer' }),
+  trade_cart: Object.freeze({ profile: 'war_chariot', attack: null }),
+  mechanized_infantry: Object.freeze({ profile: 'armored_car', attack: 'armored_car' }),
+  hover_cavalry: Object.freeze({ profile: 'autonomous_drone', attack: 'autonomous_drone' }),
+});
+
+/** Archetype type id used for profile / attack lookups (render-only). */
+export function animArchetypeFor(typeId, kind = 'profile') {
+  const a = ANIM_ALIASES[typeId];
+  if (!a) return typeId;
+  return (kind === 'attack' ? a.attack : a.profile) || typeId;
+}
+
+/**
  * Create the baseline neutral pose object with all fields initialized.
  * @param {string} action
  * @param {string} typeId
@@ -319,20 +349,26 @@ export function computeUnitPose(unit, tick = 0) {
   const t = Number.isFinite(u.animTick) ? u.animTick : Number.isFinite(tick) ? tick : 0;
 
   const stateSpec = ANIMATION_CATALOG.states[action] || ANIMATION_CATALOG.states.idle;
-  const profile = ANIMATION_CATALOG.profiles[typeId] || ANIMATION_CATALOG.profiles.villager;
+  const profile =
+    ANIMATION_CATALOG.profiles[typeId] ||
+    ANIMATION_CATALOG.profiles[animArchetypeFor(typeId, 'profile')] ||
+    ANIMATION_CATALOG.profiles.villager;
   const cycle = stateSpec.cycleTicks;
   const phase = (((t % cycle) + cycle) % cycle) / cycle;
 
   const pose = createBasePose(action, typeId, dir, phase, u.screenFacing);
 
   // Ambient hover & thruster kinematics for aerial / sci-fi units (active in all living states)
-  const isHoverUnit = typeId === 'autonomous_drone' || typeId === 'singularity_mech';
+  const isHoverUnit = typeId === 'autonomous_drone' || typeId === 'singularity_mech' || typeId === 'hover_cavalry';
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
   const isNavalUnit = typeId === 'galley' || typeId === 'frigate' || typeId === 'battleship';
 
   if (isHoverUnit && action !== 'dead') {
     const hoverAmp = typeId === 'autonomous_drone' ? 2.6 : 1.1;
-    pose.hoverY = Math.sin(t * 0.14) * hoverAmp;
+    // hover_cavalry floats above the ground like its model's own fallback (-3.2 +/- 1.4).
+    pose.hoverY = typeId === 'hover_cavalry'
+      ? -3.2 + Math.sin(t * 0.14) * 1.4
+      : Math.sin(t * 0.14) * hoverAmp;
     pose.thrusterGlow = 0.55 + 0.45 * Math.sin(t * 0.24);
   }
 
@@ -553,7 +589,7 @@ export function computeUnitPose(unit, tick = 0) {
     }
 
     case 'attack': {
-      switch (typeId) {
+      switch (animArchetypeFor(typeId, 'attack')) {
         case 'clubman':
         case 'villager': {
           // Heavy overhead / diagonal slash
@@ -869,6 +905,11 @@ export function computeUnitPose(unit, tick = 0) {
         pose.bobY = Math.sin(a) * 0.65;
         pose.leftArm = Math.sin(a) * 0.05;
         pose.rightArm = -Math.sin(a) * 0.05;
+        if (profile.locomotion === 'horse') {
+          // Standing mount: slow weight shift and breathing instead of a frozen horse.
+          pose.horseStride = Math.sin(a) * 0.14;
+          pose.horseBobY = Math.sin(a * 2) * 0.4;
+        }
       }
       break;
     }
