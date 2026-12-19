@@ -1,0 +1,722 @@
+#!/usr/bin/env bun
+/**
+ * import-sheet-unit.mjs - Direct 2D spritesheet importer (NO GLB / Blender / Three.js).
+ *
+ * Takes 5-row (FRONT/BACK/SIDE-RIGHT/DIAG-UP-RIGHT/DIAG-DOWN-RIGHT) x N-frame sprite sheets
+ * on a black background (with optional left label column and optional bottom-right Gemini star
+ * watermark), cleans backgrounds via exterior flood-fill, removes the watermark via symmetric
+ * alpha inversion, flips right-facing rows into the engine's S/SW/W/NW/N atlas convention,
+ * shelf-packs ALL animations into ONE single self-contained `atlas.png` (with embedded `iTXt`
+ * metadata chunk `singularity-atlas`), writes `atlas.json` sidecar, and updates
+ * `assets/glb/index.json`.
+ *
+ * Usage:
+ *   bun tools/sprites/import-sheet-unit.mjs \
+ *     --id spearman \
+ *     --dir ~/Downloads \
+ *     --prefix stoneage_spearman_ \
+ *     --out assets/glb/characters/spearman \
+ *     --verify tasks/2026-12-19-spearman-sprites/artifacts/spearman-verify.png
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import os from 'node:os';
+import { PNG } from 'pngjs';
+
+const KEYWORD = 'singularity-atlas';
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// Sheet row order -> engine atlas direction + horizontal flip
+// Game DIR_FOR_SRC: 4(S)->S, 0(N)->N, 3(SE)->SW(flip), 2(E)->W(flip), 1(NE)->NW(flip)
+const ROW_MAP = [
+  { label: 'FRONT',          dir: 'S',  flip: false },
+  { label: 'BACK',           dir: 'N',  flip: false },
+  { label: 'SIDE RIGHT',     dir: 'W',  flip: true  },
+  { label: 'DIAG UP-RIGHT',  dir: 'NW', flip: true  },
+  { label: 'DIAG DOWN-RIGHT',dir: 'SW', flip: true  },
+];
+
+const CLIP_META = {
+  idle:   { loop: true,  fps: 6,  duration: 8 / 6 },
+  walk:   { loop: true,  fps: 10, duration: 8 / 10 },
+  attack: { loop: true,  fps: 10, duration: 8 / 10 },
+  hit:    { loop: false, fps: 12, duration: 8 / 12 },
+  death:  { loop: false, fps: 8,  duration: 8 / 8 },
+};
+
+const CRC_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+  CRC_TABLE[n] = c >>> 0;
+}
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function makeChunk(typeStr, data) {
+  const type = Buffer.from(typeStr, 'ascii');
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([type, data])), 0);
+  return Buffer.concat([len, type, data, crc]);
+}
+function embedJsonInPng(pngBuf, obj) {
+  const jsonBuf = Buffer.from(JSON.stringify(obj), 'utf8');
+  const header = Buffer.concat([
+    Buffer.from(KEYWORD, 'latin1'),
+    Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00]),
+  ]);
+  const z = zlib.deflateSync(jsonBuf, { level: 9 });
+  const itxt = makeChunk('iTXt', Buffer.concat([header, z]));
+  const parts = [PNG_SIG];
+  let off = 8;
+  while (off + 12 <= pngBuf.length) {
+    const len = pngBuf.readUInt32BE(off);
+    const type = pngBuf.toString('ascii', off + 4, off + 8);
+    const full = pngBuf.subarray(off, off + 12 + len);
+    off += 12 + len;
+    if (type === 'IEND') parts.push(itxt);
+    parts.push(full);
+    if (type === 'IEND') break;
+  }
+  return { out: Buffer.concat(parts), jsonBytes: jsonBuf.length, zBytes: z.length };
+}
+
+function expandHome(p) {
+  return p && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p;
+}
+
+function parseArgs(argv) {
+  const opts = {
+    id: 'spearman',
+    dir: path.join(os.homedir(), 'Downloads'),
+    prefix: 'stoneage_spearman_',
+    out: null,
+    index: 'assets/glb/index.json',
+    figurePx: 64,
+    framesPerRow: 8,
+    verify: null,
+    era: 'stone_age',
+    noWatermark: false,
+    // Optional comma-separated clip overrides: clip:dir:frame=srcClip:srcDir:srcFrame
+    replace: [],
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--id') opts.id = argv[++i];
+    else if (a === '--dir') opts.dir = expandHome(argv[++i]);
+    else if (a === '--prefix') opts.prefix = argv[++i];
+    else if (a === '--out') opts.out = expandHome(argv[++i]);
+    else if (a === '--index') opts.index = expandHome(argv[++i]);
+    else if (a === '--figure-px') opts.figurePx = Number(argv[++i]) || 64;
+    else if (a === '--frames') opts.framesPerRow = Number(argv[++i]) || 8;
+    else if (a === '--verify') opts.verify = expandHome(argv[++i]);
+    else if (a === '--era') opts.era = argv[++i];
+    else if (a === '--no-watermark') opts.noWatermark = true;
+    else if (a === '--replace') opts.replace.push(argv[++i]);
+  }
+  if (!opts.out) opts.out = path.join('assets/glb/characters', opts.id);
+  return opts;
+}
+
+function findRuns(arr, thresh, minLen) {
+  const runs = [];
+  let inR = false, start = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i] > thresh;
+    if (v && !inR) { start = i; inR = true; }
+    else if (!v && inR) {
+      if (i - start >= minLen) runs.push([start, i]);
+      inR = false;
+    }
+  }
+  if (inR && arr.length - start >= minLen) runs.push([start, arr.length]);
+  return runs;
+}
+
+/**
+ * Reconstruct the exact symmetric Gemini 4-point star watermark alpha mask from the bottom-right
+ * corner across all loaded sheets (where pure black background pixels reveal alpha = lum/255).
+ * Returns { cx, cy, half, alpha: Float32Array } or null if no watermark is detected.
+ */
+function detectGeminiWatermark(sheets) {
+  if (!sheets.length) return null;
+  const W = sheets[0].png.width, H = sheets[0].png.height;
+  // Probe typical bottom-right corner box (scaled to image size)
+  const bx0 = Math.floor(W * 0.90), by0 = Math.floor(H * 0.86);
+  const bx1 = Math.floor(W * 0.995), by1 = Math.floor(H * 0.985);
+  const bw = bx1 - bx0, bh = by1 - by0;
+  const minLum = new Float32Array(bw * bh);
+  const detectLum = new Float32Array(bw * bh);
+
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      let mn = 255;
+      let neutralCount = 0;
+      for (let s = 0; s < sheets.length; s++) {
+        const d = sheets[s].png.data;
+        const i = ((by0 + y) * W + (bx0 + x)) * 4;
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const lum = (r + g + b) / 3;
+        if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10) neutralCount++;
+        if (lum < mn) mn = lum;
+      }
+      minLum[y * bw + x] = mn;
+      detectLum[y * bw + x] = neutralCount >= Math.max(2, sheets.length - 2) ? mn : 0;
+    }
+  }
+
+  // Locate watermark bounding box using strong plateau pixels (> 95)
+  let x0 = bw, y0 = bh, x1 = -1, y1 = -1, hits = 0;
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      if (detectLum[y * bw + x] > 95) {
+        hits++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (hits < 800) return null;
+
+  // Estimate exact half-pixel center using the rightmost & bottommost pure-background tips (never occluded!).
+  const rx = x1, by = y1;
+  let rySum = 0, ryCnt = 0;
+  for (let y = y0; y <= y1; y++) {
+    if (detectLum[y * bw + rx] > 40) { rySum += y; ryCnt++; }
+  }
+  const cyF = ryCnt ? (rySum / ryCnt) : ((y0 + y1) / 2);
+  let bxSum = 0, bxCnt = 0;
+  for (let x = x0; x <= x1; x++) {
+    if (detectLum[by * bw + x] > 40) { bxSum += x; bxCnt++; }
+  }
+  const cxF = bxCnt ? (bxSum / bxCnt) : ((x0 + x1) / 2);
+  const cyLocal = Math.floor(cyF);
+  const cxLocal = Math.floor(cxF);
+
+  // Use the unoccluded bottom-right quadrant (+dx, +dy) directly and mirror symmetrically to all 4 quadrants.
+  // Because Gemini's star has an exact 0.5-pixel center when size is even (e.g. 96x96), sample (cx+1+dx, cy+1+dy) vs (cx-dx, cy-dy).
+  const half = Math.ceil(Math.max(rx - cxF, by - cyF)) + 4;
+  const size = half * 2;
+  const alpha = new Float32Array(size * size);
+  const sampleMin = (lx, ly) => (lx >= 0 && lx < bw && ly >= 0 && ly < bh) ? (minLum[ly * bw + lx] / 255) : 0;
+
+  for (let dy = 0; dy < half; dy++) {
+    for (let dx = 0; dx < half; dx++) {
+      // Primary truth: unoccluded bottom-right quadrant (exact symmetry for even-sized Gemini star).
+      // Pure black background in every sheet -> exact star alpha with zero character overlap!
+      const a = sampleMin(cxLocal + 1 + dx, cyLocal + 1 + dy);
+      const cleanA = a < 0.03 ? 0 : Math.min(0.65, a);
+      alpha[(half + dy) * size + (half + dx)] = cleanA;         // BR
+      alpha[(half - 1 - dy) * size + (half + dx)] = cleanA;     // TR
+      alpha[(half + dy) * size + (half - 1 - dx)] = cleanA;     // BL
+      alpha[(half - 1 - dy) * size + (half - 1 - dx)] = cleanA; // TL
+    }
+  }
+
+  return { cx: bx0 + cxLocal + 1, cy: by0 + cyLocal + 1, half, size, alpha };
+}
+
+/**
+ * Invert translucent white Gemini star watermark across every sheet in place.
+ * Note: black background stays near-zero; skin/hair/spear/dark outlines are restored accurately.
+ */
+function removeGeminiWatermark(png, wm) {
+  if (!wm) return;
+  const W = png.width, H = png.height, d = png.data;
+  for (let sy = -wm.half; sy < wm.half; sy++) {
+    const py = wm.cy + sy;
+    if (py < 0 || py >= H) continue;
+    for (let sx = -wm.half; sx < wm.half; sx++) {
+      const px = wm.cx + sx;
+      if (px < 0 || px >= W) continue;
+      const a = wm.alpha[(wm.half + sy) * wm.size + (wm.half + sx)];
+      if (a <= 0.001) continue;
+      const inv = 1 / (1 - a);
+      const i = (py * W + px) * 4;
+      const r = (d[i] - a * 255) * inv;
+      const g = (d[i + 1] - a * 255) * inv;
+      const b = (d[i + 2] - a * 255) * inv;
+      d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+      d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+    }
+  }
+}
+
+/** Extract a cell RGBA buffer and remove black background via border flood-fill + anti-halo cleanup. */
+function extractCleanCell(png, x0, y0, x1, y1, flip) {
+  const pad = 2;
+  const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
+  const cx1 = Math.min(png.width, x1 + pad), cy1 = Math.min(png.height, y1 + pad);
+  const w = cx1 - cx0, h = cy1 - cy0;
+  const rgba = new Uint8Array(w * h * 4);
+  const bg = new Uint8Array(w * h); // 1 = transparent background
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sx = flip ? (cx1 - 1 - x) : (cx0 + x);
+      const sy = cy0 + y;
+      const si = (sy * png.width + sx) * 4;
+      const di = (y * w + x) * 4;
+      rgba[di] = png.data[si];
+      rgba[di + 1] = png.data[si + 1];
+      rgba[di + 2] = png.data[si + 2];
+      rgba[di + 3] = 255;
+    }
+  }
+
+  // BFS exterior flood-fill through dark neutral background pixels
+  const isBgCandidate = (p) => {
+    const i = p * 4;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    // Keep colored/warm dark hair/outlines solid; strip near-black matte
+    return mx <= 24 && (mx - mn) <= 14;
+  };
+
+  const q = new Int32Array(w * h);
+  let qh = 0, qt = 0;
+  const push = (p) => {
+    if (bg[p]) return;
+    if (isBgCandidate(p)) { bg[p] = 1; q[qt++] = p; }
+  };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+
+  while (qh < qt) {
+    const p = q[qh++];
+    const x = p % w, y = (p / w) | 0;
+    if (x > 0) push(p - 1);
+    if (x < w - 1) push(p + 1);
+    if (y > 0) push(p - w);
+    if (y < h - 1) push(p + w);
+  }
+
+  // Also clear enclosed pure-black holes (e.g. gap between spear shaft & torso or legs)
+  // using connected-component check so thin dark outlines (1-3px) stay 100% solid.
+  const seen = new Uint8Array(w * h);
+  const comp = [];
+  for (let p = 0; p < w * h; p++) {
+    if (bg[p] || seen[p]) continue;
+    const i = p * 4;
+    const mx = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+    if (mx > 12) continue;
+    comp.length = 0;
+    let cq = 0;
+    comp.push(p); seen[p] = 1;
+    let minX = p % w, maxX = minX, minY = (p / w) | 0, maxY = minY;
+    while (cq < comp.length) {
+      const cp = comp[cq++];
+      const cx = cp % w, cy = (cp / w) | 0;
+      if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+      if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+      const nbs = [cx > 0 ? cp - 1 : -1, cx < w - 1 ? cp + 1 : -1, cy > 0 ? cp - w : -1, cy < h - 1 ? cp + w : -1];
+      for (const np of nbs) {
+        if (np < 0 || bg[np] || seen[np]) continue;
+        const ni = np * 4;
+        if (Math.max(rgba[ni], rgba[ni + 1], rgba[ni + 2]) <= 12) {
+          seen[np] = 1;
+          comp.push(np);
+        }
+      }
+    }
+    // Interior pure-black pockets larger than a tiny speck and at least 4px wide/tall
+    if (comp.length >= 24 && (maxX - minX) >= 4 && (maxY - minY) >= 4) {
+      for (const cp of comp) bg[cp] = 1;
+    }
+  }
+
+  // Apply alpha + soft 1px fringe cleanup on pixels bordering transparent bg
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      const i = p * 4;
+      if (bg[p]) {
+        rgba[i] = 0; rgba[i + 1] = 0; rgba[i + 2] = 0; rgba[i + 3] = 0;
+        continue;
+      }
+      const touchesBg = (x > 0 && bg[p - 1]) || (x < w - 1 && bg[p + 1]) || (y > 0 && bg[p - w]) || (y < h - 1 && bg[p + w]);
+      if (touchesBg) {
+        const mx = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+        if (mx < 36) {
+          // Soft dark matte feather so outlines stay crisp on green grass
+          rgba[i + 3] = Math.round(Math.max(0, (mx - 6) / 30) * 255);
+        }
+      }
+    }
+  }
+
+  // Compute tight alpha bbox
+  let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (rgba[(y * w + x) * 4 + 3] > 20) {
+        if (x < bx0) bx0 = x;
+        if (x > bx1) bx1 = x;
+        if (y < by0) by0 = y;
+        if (y > by1) by1 = y;
+      }
+    }
+  }
+  if (bx1 < bx0) return { w: 1, h: 1, rgba: new Uint8Array(4), x0: 0, y0: 0, bw: 0, bh: 0, feetX: 0, feetY: 0 };
+
+  // Compute feet centre X from the bottom 12% of opaque pixels (much steadier than spear-skewed bbox center!)
+  const footTop = by1 - Math.max(2, Math.floor((by1 - by0) * 0.12));
+  let fxSum = 0, fxCnt = 0;
+  for (let y = footTop; y <= by1; y++) {
+    for (let x = bx0; x <= bx1; x++) {
+      if (rgba[(y * w + x) * 4 + 3] > 128) { fxSum += x; fxCnt++; }
+    }
+  }
+  const feetX = fxCnt ? fxSum / fxCnt : (bx0 + bx1) / 2;
+  return { w, h, rgba, bx0, by0, bx1, by1, bw: bx1 - bx0 + 1, bh: by1 - by0 + 1, feetX, feetY: by1 };
+}
+
+/** Downscale cropped character region with premultiplied bilinear area averaging (crisp, zero dark fringes). */
+function resizePreMult(cell, scale) {
+  const sw = cell.bw, sh = cell.bh;
+  const dw = Math.max(1, Math.round(sw * scale));
+  const dh = Math.max(1, Math.round(sh * scale));
+  const out = new Uint8Array(dw * dh * 4);
+  const inv = 1 / scale;
+
+  for (let dy = 0; dy < dh; dy++) {
+    const sy0 = cell.by0 + dy * inv;
+    const sy1 = Math.min(cell.by1 + 1, cell.by0 + (dy + 1) * inv);
+    const iy0 = Math.floor(sy0), iy1 = Math.min(cell.by1, Math.floor(sy1));
+    for (let dx = 0; dx < dw; dx++) {
+      const sx0 = cell.bx0 + dx * inv;
+      const sx1 = Math.min(cell.bx1 + 1, cell.bx0 + (dx + 1) * inv);
+      const ix0 = Math.floor(sx0), ix1 = Math.min(cell.bx1, Math.floor(sx1));
+      let sr = 0, sg = 0, sb = 0, sa = 0, swSum = 0;
+      for (let sy = iy0; sy <= iy1; sy++) {
+        const wy = Math.min(sy1, sy + 1) - Math.max(sy0, sy);
+        if (wy <= 0) continue;
+        for (let sx = ix0; sx <= ix1; sx++) {
+          const wx = Math.min(sx1, sx + 1) - Math.max(sx0, sx);
+          if (wx <= 0) continue;
+          const wt = wx * wy;
+          const si = (sy * cell.w + sx) * 4;
+          const a = cell.rgba[si + 3] / 255;
+          sr += cell.rgba[si] * a * wt;
+          sg += cell.rgba[si + 1] * a * wt;
+          sb += cell.rgba[si + 2] * a * wt;
+          sa += a * wt;
+          swSum += wt;
+        }
+      }
+      const di = (dy * dw + dx) * 4;
+      if (swSum > 0 && sa > 1e-4) {
+        const avgA = sa / swSum;
+        out[di] = Math.round(Math.min(255, sr / sa));
+        out[di + 1] = Math.round(Math.min(255, sg / sa));
+        out[di + 2] = Math.round(Math.min(255, sb / sa));
+        out[di + 3] = Math.round(Math.min(255, avgA * 255));
+      }
+    }
+  }
+  return { w: dw, h: dh, rgba: out };
+}
+
+/** Simple shelf packer into smallest power-of-2 width texture. */
+function shelfPack(items, pad = 2) {
+  const sorted = [...items].sort((a, b) => b.h - a.h || b.w - a.w);
+  for (const W of [512, 1024, 2048]) {
+    let x = pad, y = pad, shelfH = 0;
+    let ok = true;
+    const placed = new Map();
+    for (const it of sorted) {
+      if (it.w + pad * 2 > W) { ok = false; break; }
+      if (x + it.w + pad > W) { x = pad; y += shelfH + pad; shelfH = 0; }
+      placed.set(it, { x, y });
+      x += it.w + pad;
+      if (it.h > shelfH) shelfH = it.h;
+    }
+    const H = y + shelfH + pad;
+    if (ok && H <= 2048) return { W, H, placed };
+  }
+  throw new Error('Atlas exceeds 2048x2048');
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const clipOrder = ['idle', 'walk', 'attack', 'hit', 'death'];
+  const sheets = [];
+  for (const clip of clipOrder) {
+    const file = path.join(opts.dir, opts.prefix + clip + '.png');
+    if (!fs.existsSync(file)) continue;
+    const png = PNG.sync.read(fs.readFileSync(file));
+    sheets.push({ clip, file, png });
+  }
+  if (!sheets.length) throw new Error('No sprite sheets found for prefix ' + opts.prefix + ' in ' + opts.dir);
+
+  console.log('Loaded ' + sheets.length + ' sheets for ' + opts.id + ': ' + sheets.map(s => s.clip).join(', '));
+
+  // 1. Detect & invert translucent Gemini diamond watermark across all sheets
+  if (!opts.noWatermark) {
+    const wm = detectGeminiWatermark(sheets);
+    if (wm) {
+      console.log('Detected Gemini watermark at (' + wm.cx + ', ' + wm.cy + '), half=' + wm.half + ' — inverting alpha');
+      for (const s of sheets) removeGeminiWatermark(s.png, wm);
+    } else {
+      console.log('No Gemini watermark detected');
+    }
+  }
+
+  // 2. Detect 5 rows & 8 frame columns per row (auto-skipping label column)
+  const rawFrames = [];
+  const rawByKey = new Map();
+
+  for (const s of sheets) {
+    const { png, clip } = s;
+    const W = png.width, H = png.height, d = png.data;
+    const rowProj = new Uint32Array(H);
+    for (let y = 0; y < H; y++) {
+      let c = 0;
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
+      }
+      rowProj[y] = c;
+    }
+    const rows = findRuns(rowProj, 25, 40);
+    if (rows.length !== 5) throw new Error(clip + ': expected 5 rows, found ' + rows.length);
+
+    // Find label/sprite vertical gap using full-height col projection on left 20%
+    const leftW = Math.floor(W * 0.2);
+    const colProj = new Uint32Array(W);
+    for (let x = 0; x < W; x++) {
+      let c = 0;
+      for (let y = 0; y < H; y++) {
+        const i = (y * W + x) * 4;
+        if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
+      }
+      colProj[x] = c;
+    }
+    const labelRuns = findRuns(colProj.subarray(0, leftW), 15, 25);
+    const spriteStartX = labelRuns.length ? labelRuns[0][1] + 10 : Math.floor(W * 0.10);
+
+    for (let r = 0; r < 5; r++) {
+      const [ry0, ry1] = rows[r];
+      // Per-row column runs so wide spear thrusts & lying death poses never clip or merge
+      const rCol = new Uint32Array(W - spriteStartX);
+      for (let x = spriteStartX; x < W; x++) {
+        let c = 0;
+        for (let y = ry0; y < ry1; y++) {
+          const i = (y * W + x) * 4;
+          if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
+        }
+        rCol[x - spriteStartX] = c;
+      }
+      const fRuns = findRuns(rCol, 2, 18);
+      if (fRuns.length !== opts.framesPerRow) {
+        throw new Error(clip + ' row ' + r + ': expected ' + opts.framesPerRow + ' frames, found ' + fRuns.length + ' (' + JSON.stringify(fRuns) + ')');
+      }
+      const { dir, flip } = ROW_MAP[r];
+      for (let f = 0; f < fRuns.length; f++) {
+        const fx0 = spriteStartX + fRuns[f][0];
+        const fx1 = spriteStartX + fRuns[f][1];
+        const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip);
+        const rec = { clip, dir, frame: f, cell };
+        rawFrames.push(rec);
+        rawByKey.set(clip + '|' + dir + '|' + f, rec);
+      }
+    }
+  }
+
+  // Optional single-frame replacements (e.g. if an AI sheet had a wrong-facing recovery frame)
+  for (const spec of opts.replace) {
+    const [dstKey, srcKey] = spec.split('=');
+    const dst = rawByKey.get(dstKey), src = rawByKey.get(srcKey);
+    if (!dst || !src) throw new Error('Invalid --replace ' + spec);
+    dst.cell = src.cell;
+    console.log('Replaced frame ' + dstKey + ' <- ' + srcKey);
+  }
+
+  // 3. Measure uniform scale from standing idle|S|0 height -> opts.figurePx
+  const idleS0 = rawByKey.get('idle|S|0');
+  if (!idleS0) throw new Error('Missing idle|S|0');
+  const scale = opts.figurePx / idleS0.cell.bh;
+  console.log('Standing idle|S|0 height=' + idleS0.cell.bh + 'px -> scale=' + scale.toFixed(4) + ' (figurePx=' + opts.figurePx + ')');
+
+  // Use a single consistent horizontal feet anchor per row (median feetX of idle frames for that dir!)
+  const dirFeetX = {};
+  for (const { dir } of ROW_MAP) {
+    const xs = [];
+    for (let f = 0; f < opts.framesPerRow; f++) {
+      const rf = rawByKey.get('idle|' + dir + '|' + f);
+      if (rf) xs.push(rf.cell.feetX - rf.cell.bx0);
+    }
+    xs.sort((a, b) => a - b);
+    dirFeetX[dir] = xs.length ? xs[Math.floor(xs.length / 2)] : 0;
+  }
+
+  // Compute max dimensions around pivot to define canonical cell + feet pivot
+  const scaledItems = rawFrames.map((rf) => {
+    const rs = resizePreMult(rf.cell, scale);
+    // Anchor horizontally at frame's own feet centre for standing clips; bbox bottom for death
+    const isDeath = rf.clip === 'death';
+    const localFootX = isDeath ? rs.w * 0.5 : (rf.cell.feetX - rf.cell.bx0) * scale;
+    const localFootY = rs.h; // bottom of tight alpha rests right on ground baseline
+    return { ...rf, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY };
+  });
+
+  // 4. Shelf-pack into 1 atlas.png
+  const pack = shelfPack(scaledItems, 2);
+  const atlas = new PNG({ width: pack.W, height: pack.H });
+  const cellW = Math.ceil(Math.max(...scaledItems.map(it => it.w)) + 6);
+  const cellH = Math.ceil(Math.max(...scaledItems.map(it => it.h)) + 16);
+  const pivotX = Math.round(cellW / 2);
+  const pivotY = cellH - 8;
+
+  const framesOut = [];
+  for (const it of scaledItems) {
+    const pos = pack.placed.get(it);
+    for (let y = 0; y < it.h; y++) {
+      for (let x = 0; x < it.w; x++) {
+        const si = (y * it.w + x) * 4;
+        const di = ((pos.y + y) * pack.W + (pos.x + x)) * 4;
+        atlas.data[di] = it.rgba[si];
+        atlas.data[di + 1] = it.rgba[si + 1];
+        atlas.data[di + 2] = it.rgba[si + 2];
+        atlas.data[di + 3] = it.rgba[si + 3];
+      }
+    }
+    const offsetX = Math.round((pivotX - it.localFootX) * 100) / 100;
+    const offsetY = Math.round((pivotY - it.localFootY) * 100) / 100;
+    framesOut.push({
+      clip: it.clip,
+      dir: it.dir,
+      frame: it.frame,
+      x: pos.x,
+      y: pos.y,
+      w: it.w,
+      h: it.h,
+      offsetX,
+      offsetY,
+      pivot: { x: pivotX, y: pivotY },
+    });
+  }
+
+  const clipsOut = {};
+  const clipsIndex = {};
+  for (const s of sheets) {
+    const m = CLIP_META[s.clip] || { loop: true, fps: 8, duration: opts.framesPerRow / 8 };
+    clipsOut[s.clip] = { frames: opts.framesPerRow, loop: m.loop, duration: +m.duration.toFixed(4), fps: m.fps };
+    clipsIndex[s.clip] = opts.framesPerRow;
+  }
+
+  const meta = {
+    schema: 'compact-atlas/1',
+    kind: 'character',
+    source: 'sheet-direct',
+    style: 'pixel-2d',
+    id: opts.id,
+    cell: { w: cellW, h: cellH },
+    pxPerUnit: opts.figurePx,
+    figurePx: opts.figurePx,
+    role: opts.id,
+    image: 'atlas.png',
+    mask: null,
+    size: { w: pack.W, h: pack.H },
+    pivot: { x: pivotX, y: pivotY },
+    dirs: ['S', 'SW', 'W', 'NW', 'N'],
+    mirror: { SE: 'flip(SW)', E: 'flip(W)', NE: 'flip(NW)' },
+    clips: clipsOut,
+    frames: framesOut,
+  };
+
+  fs.mkdirSync(opts.out, { recursive: true });
+  const rawPng = PNG.sync.write(atlas);
+  const { out: finalPng, jsonBytes, zBytes } = embedJsonInPng(rawPng, meta);
+  const atlasPngPath = path.join(opts.out, 'atlas.png');
+  const atlasJsonPath = path.join(opts.out, 'atlas.json');
+  fs.writeFileSync(atlasPngPath, finalPng);
+  fs.writeFileSync(atlasJsonPath, JSON.stringify(meta, null, 1) + '\n');
+
+  // 5. Update assets/glb/index.json entry
+  if (opts.index && fs.existsSync(opts.index)) {
+    const idx = JSON.parse(fs.readFileSync(opts.index, 'utf8'));
+    const entryKey = 'characters/' + opts.id;
+    idx.entries = idx.entries || {};
+    idx.entries[entryKey] = {
+      category: 'characters',
+      dir: entryKey + '/',
+      era: opts.era,
+      kind: 'anim',
+      clips: clipsIndex,
+      dirs: ['S', 'SW', 'W', 'NW', 'N'],
+      bytes: finalPng.length,
+      hasMask: false,
+      role: opts.id,
+      cell: { w: cellW, h: cellH },
+      pivot: { x: pivotX, y: pivotY },
+      pxPerUnit: opts.figurePx,
+      figurePx: opts.figurePx,
+      gear: 'embedded',
+      source: 'sheet-direct',
+    };
+    idx.units = idx.units || {};
+    idx.units[opts.id] = { entries: [entryKey] };
+    fs.writeFileSync(opts.index, JSON.stringify(idx, null, 1) + '\n');
+    console.log('Updated ' + opts.index + ' -> ' + entryKey);
+  }
+
+  console.log(
+    'Wrote ' + atlasPngPath + ' (' + pack.W + 'x' + pack.H + ', ' + (finalPng.length / 1024).toFixed(1) + ' KiB, '
+    + framesOut.length + ' frames, embedded iTXt ' + (zBytes / 1024).toFixed(1) + ' KiB from ' + (jsonBytes / 1024).toFixed(1) + ' KiB JSON)'
+  );
+
+  // 6. Optional visual verification sheet on campaign olive meadow background
+  if (opts.verify) {
+    const cols = opts.framesPerRow;
+    const rows = sheets.length * 5;
+    const cw = Math.max(84, cellW + 8), ch = Math.max(80, cellH + 8);
+    const v = new PNG({ width: cols * cw, height: rows * ch });
+    for (let y = 0; y < v.height; y++) {
+      for (let x = 0; x < v.width; x++) {
+        const i = (y * v.width + x) * 4;
+        const even = ((Math.floor(x / 20) + Math.floor(y / 20)) & 1) === 0;
+        v.data[i] = even ? 119 : 110;
+        v.data[i + 1] = even ? 152 : 143;
+        v.data[i + 2] = even ? 65 : 60;
+        v.data[i + 3] = 255;
+      }
+    }
+    const rowIndex = new Map();
+    let ri = 0;
+    for (const s of sheets) for (const rm of ROW_MAP) rowIndex.set(s.clip + '|' + rm.dir, ri++);
+    for (const f of framesOut) {
+      const r = rowIndex.get(f.clip + '|' + f.dir);
+      if (r === undefined) continue;
+      const ox = f.frame * cw + Math.round((cw - cellW) / 2 + f.offsetX);
+      const oy = r * ch + Math.round((ch - cellH) / 2 + f.offsetY);
+      for (let y = 0; y < f.h; y++) {
+        for (let x = 0; x < f.w; x++) {
+          const si = ((f.y + y) * pack.W + (f.x + x)) * 4;
+          const a = atlas.data[si + 3] / 255;
+          if (a <= 0) continue;
+          const dx = ox + x, dy = oy + y;
+          if (dx < 0 || dy < 0 || dx >= v.width || dy >= v.height) continue;
+          const di = (dy * v.width + dx) * 4;
+          v.data[di] = Math.round(v.data[di] * (1 - a) + atlas.data[si] * a);
+          v.data[di + 1] = Math.round(v.data[di + 1] * (1 - a) + atlas.data[si + 1] * a);
+          v.data[di + 2] = Math.round(v.data[di + 2] * (1 - a) + atlas.data[si + 2] * a);
+        }
+      }
+    }
+    fs.mkdirSync(path.dirname(opts.verify), { recursive: true });
+    fs.writeFileSync(opts.verify, PNG.sync.write(v));
+    console.log('Wrote verification sheet: ' + opts.verify);
+  }
+}
+
+main();

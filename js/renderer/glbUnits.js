@@ -106,6 +106,7 @@ export const GLB_HEIGHT_MULS = Object.freeze([0.95, 1, 1.05]);
 const CLIP_FOR_POSE = Object.freeze({
   idle: 'idle', walk: 'walk', haul: 'walk',
   chop: 'attack', mine: 'attack', build: 'attack', forage: 'attack', attack: 'attack',
+  hit: 'hit',
   death: 'death',
 });
 /** Game source dir (screenDir8: 0 N, 1 NE, 2 E, 3 SE, 4 S) -> baked dir + flip. SE/E/NE are flips of SW/W/NW. */

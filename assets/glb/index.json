@@ -686,8 +686,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "walk": 8,
+    "attack": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -697,20 +698,21 @@
     "NW",
     "N"
    ],
-   "bytes": 690372,
+   "bytes": 889054,
    "hasMask": false,
    "role": "spearman",
    "cell": {
-    "w": 90,
-    "h": 67
+    "w": 75,
+    "h": 81
    },
    "pivot": {
-    "x": 45,
-    "y": 55
+    "x": 38,
+    "y": 73
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.41,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   }
  },
  "units": {
@@ -727,11 +729,9 @@
    "mount": null
   },
   "spearman": {
-   "bodies": [
+   "entries": [
     "characters/spearman"
-   ],
-   "weapons": [],
-   "mount": null
+   ]
   },
   "archer": {
    "bodies": [],
