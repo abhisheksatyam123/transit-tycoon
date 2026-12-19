@@ -527,8 +527,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "walk": 8,
+    "attack": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -538,20 +539,21 @@
     "NW",
     "N"
    ],
-   "bytes": 706027,
+   "bytes": 1078197,
    "hasMask": false,
    "role": "elder",
    "cell": {
-    "w": 74,
-    "h": 65
+    "w": 104,
+    "h": 87
    },
    "pivot": {
-    "x": 37,
-    "y": 53.76
+    "x": 52,
+    "y": 79
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.96,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/villager_stone_age_female": {
    "category": "characters",
