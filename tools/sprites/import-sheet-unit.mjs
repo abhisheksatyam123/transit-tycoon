@@ -101,6 +101,7 @@ function parseArgs(argv) {
     framesPerRow: 8,
     verify: null,
     era: 'stone_age',
+    role: null,
     noWatermark: false,
     // Optional comma-separated clip overrides: clip:dir:frame=srcClip:srcDir:srcFrame
     replace: [],
@@ -116,10 +117,12 @@ function parseArgs(argv) {
     else if (a === '--frames') opts.framesPerRow = Number(argv[++i]) || 8;
     else if (a === '--verify') opts.verify = expandHome(argv[++i]);
     else if (a === '--era') opts.era = argv[++i];
+    else if (a === '--role') opts.role = argv[++i];
     else if (a === '--no-watermark') opts.noWatermark = true;
     else if (a === '--replace') opts.replace.push(argv[++i]);
   }
   if (!opts.out) opts.out = path.join('assets/glb/characters', opts.id);
+  if (!opts.role) opts.role = opts.id;
   return opts;
 }
 
@@ -207,12 +210,31 @@ function detectGeminiWatermark(sheets) {
   const alpha = new Float32Array(size * size);
   const sampleMin = (lx, ly) => (lx >= 0 && lx < bw && ly >= 0 && ly < bh) ? (minLum[ly * bw + lx] / 255) : 0;
 
+  // Measure exact star plateau alpha from unoccluded right tip arm (dx=rx..rx-12) and build the
+  // exact analytic 4-corner-circle Gemini sparkle mask (C=64, R=65 at 48px half-radius, ~0.25px MAE).
+  // Completely immune to wide characters, capes, spears, or staffs overlapping the bottom-right frame!
+  const starR = Math.max(20, Math.round(Math.max(rx - cxF, by - cyF)));
+  const kScale = starR / 47.5;
+  const C = 64 * kScale;
+  const R = 65 * kScale;
+  let platSum = 0, platCnt = 0;
+  for (let dx = Math.floor(starR * 0.65); dx < starR - 2; dx++) {
+    const v = sampleMin(cxLocal + 1 + dx, cyLocal);
+    if (v > 0.35 && v < 0.62) { platSum += v; platCnt++; }
+  }
+  const plateau = platCnt ? Math.min(0.55, Math.max(0.42, platSum / platCnt)) : (128 / 255);
+
   for (let dy = 0; dy < half; dy++) {
     for (let dx = 0; dx < half; dx++) {
-      // Primary truth: unoccluded bottom-right quadrant (exact symmetry for even-sized Gemini star).
-      // Pure black background in every sheet -> exact star alpha with zero character overlap!
-      const a = sampleMin(cxLocal + 1 + dx, cyLocal + 1 + dy);
-      const cleanA = a < 0.03 ? 0 : Math.min(0.65, a);
+      const px = dx + 0.5, py = dy + 0.5;
+      // Outside the rounded tip box
+      if (px > starR + 1.5 || py > starR + 1.5) continue;
+      // Concave 4-corner-circle curve with 1px smooth anti-aliased edge
+      const d = Math.hypot(C - px, C - py) - R;
+      const tipClamp = Math.min((starR + 0.8) - px, (starR + 0.8) - py);
+      const edge = Math.min(d, tipClamp);
+      const cov = edge <= -0.6 ? 0 : edge >= 0.6 ? 1 : (edge + 0.6) / 1.2;
+      const cleanA = cov * plateau;
       alpha[(half + dy) * size + (half + dx)] = cleanA;         // BR
       alpha[(half - 1 - dy) * size + (half + dx)] = cleanA;     // TR
       alpha[(half + dy) * size + (half - 1 - dx)] = cleanA;     // BL
@@ -243,9 +265,18 @@ function removeGeminiWatermark(png, wm) {
       const r = (d[i] - a * 255) * inv;
       const g = (d[i + 1] - a * 255) * inv;
       const b = (d[i + 2] - a * 255) * inv;
-      d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
-      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
-      d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+      let rr = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+      let gg = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+      let bb = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+      // Clear faint 1px neutral-gray residual left by anti-aliasing on pure-black star edge
+      if (a < 0.45) {
+        const mx = Math.max(rr, gg, bb);
+        const mn = Math.min(rr, gg, bb);
+        if (mx <= 90 && (mx - mn) <= 10) { rr = 0; gg = 0; bb = 0; }
+      }
+      d[i] = rr;
+      d[i + 1] = gg;
+      d[i + 2] = bb;
     }
   }
 }
@@ -517,6 +548,25 @@ function main() {
         rCol[x - spriteStartX] = c;
       }
       const fRuns = findRuns(rCol, 2, 18);
+      // If a thin motion streak or dust wisp bridges two adjacent frames, split the widest run at its minimum valley.
+      while (fRuns.length < opts.framesPerRow && fRuns.length > 0) {
+        let bestIdx = 0;
+        let bestW = -1;
+        for (let k = 0; k < fRuns.length; k++) {
+          const w = fRuns[k][1] - fRuns[k][0];
+          if (w > bestW) { bestW = w; bestIdx = k; }
+        }
+        const [a, b] = fRuns[bestIdx];
+        const lo = Math.floor(a + (b - a) * 0.35);
+        const hi = Math.floor(a + (b - a) * 0.65);
+        let minC = Infinity, splitAt = Math.floor((a + b) / 2);
+        for (let x = lo; x <= hi; x++) {
+          if (rCol[x] < minC) { minC = rCol[x]; splitAt = x; }
+        }
+        if (splitAt <= a + 10 || splitAt >= b - 10) break;
+        console.log('  [' + clip + ' row ' + r + '] split merged run ' + (b - a) + 'px at valley x=' + (spriteStartX + splitAt) + ' (density=' + minC + ')');
+        fRuns.splice(bestIdx, 1, [a, splitAt], [splitAt + 1, b]);
+      }
       if (fRuns.length !== opts.framesPerRow) {
         throw new Error(clip + ' row ' + r + ': expected ' + opts.framesPerRow + ' frames, found ' + fRuns.length + ' (' + JSON.stringify(fRuns) + ')');
       }
@@ -623,7 +673,7 @@ function main() {
     cell: { w: cellW, h: cellH },
     pxPerUnit: opts.figurePx,
     figurePx: opts.figurePx,
-    role: opts.id,
+    role: opts.role,
     image: 'atlas.png',
     mask: null,
     size: { w: pack.W, h: pack.H },
@@ -656,7 +706,7 @@ function main() {
       dirs: ['S', 'SW', 'W', 'NW', 'N'],
       bytes: finalPng.length,
       hasMask: false,
-      role: opts.id,
+      role: opts.role,
       cell: { w: cellW, h: cellH },
       pivot: { x: pivotX, y: pivotY },
       pxPerUnit: opts.figurePx,
@@ -665,7 +715,9 @@ function main() {
       source: 'sheet-direct',
     };
     idx.units = idx.units || {};
-    idx.units[opts.id] = { entries: [entryKey] };
+    if (idx.units[opts.id] || opts.role === opts.id) {
+      idx.units[opts.id] = { entries: [entryKey] };
+    }
     fs.writeFileSync(opts.index, JSON.stringify(idx, null, 1) + '\n');
     console.log('Updated ' + opts.index + ' -> ' + entryKey);
   }

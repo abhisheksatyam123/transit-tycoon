@@ -587,8 +587,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "walk": 8,
+    "attack": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -598,20 +599,21 @@
     "NW",
     "N"
    ],
-   "bytes": 733022,
+   "bytes": 1275035,
    "hasMask": false,
    "role": "chief",
    "cell": {
-    "w": 86,
-    "h": 74
+    "w": 84,
+    "h": 81
    },
    "pivot": {
-    "x": 43,
-    "y": 57
+    "x": 42,
+    "y": 73
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 39.35,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/stone_age_stone_thrower": {
    "category": "characters",
