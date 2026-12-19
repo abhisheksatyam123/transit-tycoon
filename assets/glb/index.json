@@ -401,16 +401,16 @@
     "NW",
     "N"
    ],
-   "bytes": 972138,
+   "bytes": 995619,
    "hasMask": false,
    "role": "archer",
    "cell": {
     "w": 96,
-    "h": 80
+    "h": 81
    },
    "pivot": {
     "x": 48,
-    "y": 72
+    "y": 73
    },
    "pxPerUnit": 64,
    "figurePx": 64,
@@ -601,15 +601,15 @@
     "NW",
     "N"
    ],
-   "bytes": 1275035,
+   "bytes": 1269639,
    "hasMask": false,
    "role": "chief",
    "cell": {
-    "w": 84,
+    "w": 108,
     "h": 81
    },
    "pivot": {
-    "x": 42,
+    "x": 54,
     "y": 73
    },
    "pxPerUnit": 64,
@@ -702,15 +702,15 @@
     "NW",
     "N"
    ],
-   "bytes": 889054,
+   "bytes": 898981,
    "hasMask": false,
    "role": "spearman",
    "cell": {
-    "w": 75,
+    "w": 98,
     "h": 81
    },
    "pivot": {
-    "x": 38,
+    "x": 49,
     "y": 73
    },
    "pxPerUnit": 64,

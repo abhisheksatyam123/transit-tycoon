@@ -105,6 +105,8 @@ function parseArgs(argv) {
     noWatermark: false,
     // Optional comma-separated clip overrides: clip:dir:frame=srcClip:srcDir:srcFrame
     replace: [],
+    // Optional single-clip patch into an existing atlas: --patch-clip walk=~/Downloads/foo_walking.png
+    patchClips: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -120,6 +122,7 @@ function parseArgs(argv) {
     else if (a === '--role') opts.role = argv[++i];
     else if (a === '--no-watermark') opts.noWatermark = true;
     else if (a === '--replace') opts.replace.push(argv[++i]);
+    else if (a === '--patch-clip') opts.patchClips.push(argv[++i]);
   }
   if (!opts.out) opts.out = path.join('assets/glb/characters', opts.id);
   if (!opts.role) opts.role = opts.id;
@@ -169,15 +172,19 @@ function detectGeminiWatermark(sheets) {
         if (lum < mn) mn = lum;
       }
       minLum[y * bw + x] = mn;
-      detectLum[y * bw + x] = neutralCount >= Math.max(2, sheets.length - 2) ? mn : 0;
+      detectLum[y * bw + x] = neutralCount >= Math.min(sheets.length, Math.max(2, sheets.length - 2)) ? mn : 0;
     }
   }
 
-  // Locate watermark bounding box using strong plateau pixels (> 95)
+  // Locate watermark bounding box using neutral plateau pixels (95 < lum <= 165)
+  // in the bottom-right corner band so horns/feathers above or left of the star do not skew it.
+  const sxMin = Math.max(0, (W - 175) - bx0), sxMax = Math.min(bw - 1, (W - 50) - bx0);
+  const syMin = Math.max(0, (H - 175) - by0), syMax = Math.min(bh - 1, (H - 50) - by0);
   let x0 = bw, y0 = bh, x1 = -1, y1 = -1, hits = 0;
-  for (let y = 0; y < bh; y++) {
-    for (let x = 0; x < bw; x++) {
-      if (detectLum[y * bw + x] > 95) {
+  for (let y = syMin; y <= syMax; y++) {
+    for (let x = sxMin; x <= sxMax; x++) {
+      const lv = detectLum[y * bw + x];
+      if (lv > 95 && lv <= 165) {
         hits++;
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
@@ -186,37 +193,58 @@ function detectGeminiWatermark(sheets) {
       }
     }
   }
-  if (hits < 800) return null;
+  if (hits < 700) return null;
 
   // Estimate exact half-pixel center using the rightmost & bottommost pure-background tips (never occluded!).
   const rx = x1, by = y1;
   let rySum = 0, ryCnt = 0;
-  for (let y = y0; y <= y1; y++) {
-    if (detectLum[y * bw + rx] > 40) { rySum += y; ryCnt++; }
+  for (let y = Math.max(y0, by - 105); y <= by; y++) {
+    const lv = detectLum[y * bw + rx];
+    if (lv > 40 && lv <= 165) { rySum += y; ryCnt++; }
   }
-  const cyF = ryCnt ? (rySum / ryCnt) : ((y0 + y1) / 2);
+  let cyF = ryCnt ? (rySum / ryCnt) : ((Math.max(y0, by - 96) + by) / 2);
   let bxSum = 0, bxCnt = 0;
-  for (let x = x0; x <= x1; x++) {
-    if (detectLum[by * bw + x] > 40) { bxSum += x; bxCnt++; }
+  for (let x = Math.max(x0, rx - 105); x <= rx; x++) {
+    const lv = detectLum[by * bw + x];
+    if (lv > 40 && lv <= 165) { bxSum += x; bxCnt++; }
   }
-  const cxF = bxCnt ? (bxSum / bxCnt) : ((x0 + x1) / 2);
+  let cxF = bxCnt ? (bxSum / bxCnt) : ((Math.max(x0, rx - 96) + rx) / 2);
+
+  // Snap canonical Gemini 96x96 watermark when tip lands at the standard 64px corner inset (W-65, H-65)
+  // so single-sheet occlusion on the star body never shifts center/radius by 1-3px.
+  let starR = Math.max(20, Math.round(Math.max(rx - cxF, by - cyF)));
+  const tipNeutral = (gx, gy) => {
+    const lx = gx - bx0, ly = gy - by0;
+    if (lx < 0 || lx >= bw || ly < 0 || ly >= bh) return false;
+    const lv = detectLum[ly * bw + lx];
+    return lv > 95 && lv <= 145;
+  };
+  const canonTips =
+    (tipNeutral(W - 65, H - 112) ? 1 : 0) +
+    (tipNeutral(W - 112, H - 65) ? 1 : 0) +
+    (tipNeutral(W - 160, H - 112) ? 1 : 0) +
+    (tipNeutral(W - 112, H - 160) ? 1 : 0);
+  const cIdxX = (W - 112) - bx0, cIdxY = (H - 112) - by0;
+  const cLum = (cIdxX >= 0 && cIdxX < bw && cIdxY >= 0 && cIdxY < bh) ? minLum[cIdxY * bw + cIdxX] : 0;
+  if (canonTips >= 2 && cLum >= 95) {
+    cxF = (W - 113) - bx0;
+    cyF = (H - 113) - by0;
+    starR = 48;
+    console.log('  [watermark] snapped to canonical 96x96 corner inset (cx=' + (W - 112) + ', cy=' + (H - 112) + ', starR=48)');
+  }
   const cyLocal = Math.floor(cyF);
   const cxLocal = Math.floor(cxF);
 
-  // Use the unoccluded bottom-right quadrant (+dx, +dy) directly and mirror symmetrically to all 4 quadrants.
-  // Because Gemini's star has an exact 0.5-pixel center when size is even (e.g. 96x96), sample (cx+1+dx, cy+1+dy) vs (cx-dx, cy-dy).
-  const half = Math.ceil(Math.max(rx - cxF, by - cyF)) + 4;
+  const half = starR + 2;
   const size = half * 2;
   const alpha = new Float32Array(size * size);
   const sampleMin = (lx, ly) => (lx >= 0 && lx < bw && ly >= 0 && ly < bh) ? (minLum[ly * bw + lx] / 255) : 0;
 
-  // Measure exact star plateau alpha from unoccluded right tip arm (dx=rx..rx-12) and build the
-  // exact analytic 4-corner-circle Gemini sparkle mask (C=64, R=65 at 48px half-radius, ~0.25px MAE).
-  // Completely immune to wide characters, capes, spears, or staffs overlapping the bottom-right frame!
-  const starR = Math.max(20, Math.round(Math.max(rx - cxF, by - cyF)));
-  const kScale = starR / 47.5;
-  const C = 64 * kScale;
-  const R = 65 * kScale;
+  // Build exact analytic 4-corner-circle Gemini sparkle mask (C=62, R=62 at starR=48, MAE=0.42px).
+  // Completely immune to wide characters, capes, spears, bows, or staffs overlapping the bottom-right frame!
+  const kScale = starR / 48;
+  const C = 62 * kScale;
+  const R = 62 * kScale;
   let platSum = 0, platCnt = 0;
   for (let dx = Math.floor(starR * 0.65); dx < starR - 2; dx++) {
     const v = sampleMin(cxLocal + 1 + dx, cyLocal);
@@ -227,11 +255,10 @@ function detectGeminiWatermark(sheets) {
   for (let dy = 0; dy < half; dy++) {
     for (let dx = 0; dx < half; dx++) {
       const px = dx + 0.5, py = dy + 0.5;
-      // Outside the rounded tip box
       if (px > starR + 1.5 || py > starR + 1.5) continue;
       // Concave 4-corner-circle curve with 1px smooth anti-aliased edge
       const d = Math.hypot(C - px, C - py) - R;
-      const tipClamp = Math.min((starR + 0.8) - px, (starR + 0.8) - py);
+      const tipClamp = Math.min(starR - px, starR - py);
       const edge = Math.min(d, tipClamp);
       const cov = edge <= -0.6 ? 0 : edge >= 0.6 ? 1 : (edge + 0.6) / 1.2;
       const cleanA = cov * plateau;
@@ -477,163 +504,101 @@ function shelfPack(items, pad = 2) {
   throw new Error('Atlas exceeds 2048x2048');
 }
 
-function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  const clipOrder = ['idle', 'walk', 'attack', 'hit', 'death'];
-  const sheets = [];
-  for (const clip of clipOrder) {
-    const file = path.join(opts.dir, opts.prefix + clip + '.png');
-    if (!fs.existsSync(file)) continue;
-    const png = PNG.sync.read(fs.readFileSync(file));
-    sheets.push({ clip, file, png });
-  }
-  if (!sheets.length) throw new Error('No sprite sheets found for prefix ' + opts.prefix + ' in ' + opts.dir);
-
-  console.log('Loaded ' + sheets.length + ' sheets for ' + opts.id + ': ' + sheets.map(s => s.clip).join(', '));
-
-  // 1. Detect & invert translucent Gemini diamond watermark across all sheets
-  if (!opts.noWatermark) {
-    const wm = detectGeminiWatermark(sheets);
-    if (wm) {
-      console.log('Detected Gemini watermark at (' + wm.cx + ', ' + wm.cy + '), half=' + wm.half + ' — inverting alpha');
-      for (const s of sheets) removeGeminiWatermark(s.png, wm);
-    } else {
-      console.log('No Gemini watermark detected');
-    }
-  }
-
-  // 2. Detect 5 rows & 8 frame columns per row (auto-skipping label column)
-  const rawFrames = [];
-  const rawByKey = new Map();
-
-  for (const s of sheets) {
-    const { png, clip } = s;
-    const W = png.width, H = png.height, d = png.data;
-    const rowProj = new Uint32Array(H);
-    for (let y = 0; y < H; y++) {
-      let c = 0;
-      for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4;
-        if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
-      }
-      rowProj[y] = c;
-    }
-    const rows = findRuns(rowProj, 25, 40);
-    if (rows.length !== 5) throw new Error(clip + ': expected 5 rows, found ' + rows.length);
-
-    // Find label/sprite vertical gap using full-height col projection on left 20%
-    const leftW = Math.floor(W * 0.2);
-    const colProj = new Uint32Array(W);
+function extractFramesFromSheet(sheet, opts) {
+  const { clip, png } = sheet;
+  const { width: W, height: H, data: d } = png;
+  const rowProj = new Uint32Array(H);
+  for (let y = 0; y < H; y++) {
+    let c = 0;
     for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
+    }
+    rowProj[y] = c;
+  }
+  const rows = findRuns(rowProj, 25, 40);
+  if (rows.length !== 5) throw new Error(clip + ': expected 5 rows, found ' + rows.length);
+
+  // Find label/sprite vertical gap using full-height col projection on left 20%
+  const leftW = Math.floor(W * 0.2);
+  const colProj = new Uint32Array(W);
+  for (let x = 0; x < W; x++) {
+    let c = 0;
+    for (let y = 0; y < H; y++) {
+      const i = (y * W + x) * 4;
+      if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
+    }
+    colProj[x] = c;
+  }
+  const labelRuns = findRuns(colProj.subarray(0, leftW), 15, 25);
+  const spriteStartX = labelRuns.length ? labelRuns[0][1] + 10 : Math.floor(W * 0.10);
+
+  const out = [];
+  for (let r = 0; r < 5; r++) {
+    const [ry0, ry1] = rows[r];
+    const rCol = new Uint32Array(W - spriteStartX);
+    for (let x = spriteStartX; x < W; x++) {
       let c = 0;
-      for (let y = 0; y < H; y++) {
+      for (let y = ry0; y < ry1; y++) {
         const i = (y * W + x) * 4;
         if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
       }
-      colProj[x] = c;
+      rCol[x - spriteStartX] = c;
     }
-    const labelRuns = findRuns(colProj.subarray(0, leftW), 15, 25);
-    const spriteStartX = labelRuns.length ? labelRuns[0][1] + 10 : Math.floor(W * 0.10);
-
-    for (let r = 0; r < 5; r++) {
-      const [ry0, ry1] = rows[r];
-      // Per-row column runs so wide spear thrusts & lying death poses never clip or merge
-      const rCol = new Uint32Array(W - spriteStartX);
-      for (let x = spriteStartX; x < W; x++) {
-        let c = 0;
-        for (let y = ry0; y < ry1; y++) {
-          const i = (y * W + x) * 4;
-          if (Math.max(d[i], d[i + 1], d[i + 2]) > 20) c++;
-        }
-        rCol[x - spriteStartX] = c;
+    const fRuns = findRuns(rCol, 2, 18);
+    // Split merged runs at minimum density valley
+    while (fRuns.length < opts.framesPerRow && fRuns.length > 0) {
+      let bestIdx = 0;
+      let bestW = -1;
+      for (let k = 0; k < fRuns.length; k++) {
+        const w = fRuns[k][1] - fRuns[k][0];
+        if (w > bestW) { bestW = w; bestIdx = k; }
       }
-      const fRuns = findRuns(rCol, 2, 18);
-      // If a thin motion streak or dust wisp bridges two adjacent frames, split the widest run at its minimum valley.
-      while (fRuns.length < opts.framesPerRow && fRuns.length > 0) {
-        let bestIdx = 0;
-        let bestW = -1;
-        for (let k = 0; k < fRuns.length; k++) {
-          const w = fRuns[k][1] - fRuns[k][0];
-          if (w > bestW) { bestW = w; bestIdx = k; }
-        }
-        const [a, b] = fRuns[bestIdx];
-        const lo = Math.floor(a + (b - a) * 0.35);
-        const hi = Math.floor(a + (b - a) * 0.65);
-        let minC = Infinity, splitAt = Math.floor((a + b) / 2);
-        for (let x = lo; x <= hi; x++) {
-          if (rCol[x] < minC) { minC = rCol[x]; splitAt = x; }
-        }
-        if (splitAt <= a + 10 || splitAt >= b - 10) break;
-        console.log('  [' + clip + ' row ' + r + '] split merged run ' + (b - a) + 'px at valley x=' + (spriteStartX + splitAt) + ' (density=' + minC + ')');
-        fRuns.splice(bestIdx, 1, [a, splitAt], [splitAt + 1, b]);
+      const [a, b] = fRuns[bestIdx];
+      const lo = Math.floor(a + (b - a) * 0.35);
+      const hi = Math.floor(a + (b - a) * 0.65);
+      let minC = Infinity, splitAt = Math.floor((a + b) / 2);
+      for (let x = lo; x <= hi; x++) {
+        if (rCol[x] < minC) { minC = rCol[x]; splitAt = x; }
       }
-      // If a detached projectile (e.g. released arrow) or dust puff splits one frame into two runs, merge the closest adjacent pair.
-      while (fRuns.length > opts.framesPerRow) {
-        let bestIdx = -1;
-        let minGap = Infinity;
-        for (let k = 0; k < fRuns.length - 1; k++) {
-          const gap = fRuns[k + 1][0] - fRuns[k][1];
-          if (gap < minGap) { minGap = gap; bestIdx = k; }
-        }
-        if (bestIdx < 0 || minGap > 60) break;
-        const [a0, a1] = fRuns[bestIdx];
-        const [b0, b1] = fRuns[bestIdx + 1];
-        console.log('  [' + clip + ' row ' + r + '] merged split runs [' + (spriteStartX + a0) + ',' + (spriteStartX + a1) + '] + [' + (spriteStartX + b0) + ',' + (spriteStartX + b1) + '] (gap=' + minGap + 'px)');
-        fRuns.splice(bestIdx, 2, [a0, b1]);
+      if (splitAt <= a + 10 || splitAt >= b - 10) break;
+      console.log('  [' + clip + ' row ' + r + '] split merged run ' + (b - a) + 'px at valley x=' + (spriteStartX + splitAt) + ' (density=' + minC + ')');
+      fRuns.splice(bestIdx, 1, [a, splitAt], [splitAt + 1, b]);
+    }
+    // Merge closest adjacent split runs (detached projectiles / dust puffs)
+    while (fRuns.length > opts.framesPerRow) {
+      let bestIdx = -1;
+      let minGap = Infinity;
+      for (let k = 0; k < fRuns.length - 1; k++) {
+        const gap = fRuns[k + 1][0] - fRuns[k][1];
+        if (gap < minGap) { minGap = gap; bestIdx = k; }
       }
-      if (fRuns.length !== opts.framesPerRow) {
-        throw new Error(clip + ' row ' + r + ': expected ' + opts.framesPerRow + ' frames, found ' + fRuns.length + ' (' + JSON.stringify(fRuns) + ')');
-      }
-      const { dir, flip } = ROW_MAP[r];
-      for (let f = 0; f < fRuns.length; f++) {
-        const fx0 = spriteStartX + fRuns[f][0];
-        const fx1 = spriteStartX + fRuns[f][1];
-        const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip);
-        const rec = { clip, dir, frame: f, cell };
-        rawFrames.push(rec);
-        rawByKey.set(clip + '|' + dir + '|' + f, rec);
-      }
+      if (bestIdx < 0 || minGap > 60) break;
+      const [a0, a1] = fRuns[bestIdx];
+      const [b0, b1] = fRuns[bestIdx + 1];
+      console.log('  [' + clip + ' row ' + r + '] merged split runs [' + (spriteStartX + a0) + ',' + (spriteStartX + a1) + '] + [' + (spriteStartX + b0) + ',' + (spriteStartX + b1) + '] (gap=' + minGap + 'px)');
+      fRuns.splice(bestIdx, 2, [a0, b1]);
+    }
+    if (fRuns.length !== opts.framesPerRow) {
+      throw new Error(clip + ' row ' + r + ': expected ' + opts.framesPerRow + ' frames, found ' + fRuns.length + ' (' + JSON.stringify(fRuns) + ')');
+    }
+    const { dir, flip } = ROW_MAP[r];
+    for (let f = 0; f < fRuns.length; f++) {
+      const fx0 = spriteStartX + fRuns[f][0];
+      const fx1 = spriteStartX + fRuns[f][1];
+      const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip);
+      out.push({ clip, dir, frame: f, cell });
     }
   }
+  return out;
+}
 
-  // Optional single-frame replacements (e.g. if an AI sheet had a wrong-facing recovery frame)
-  for (const spec of opts.replace) {
-    const [dstKey, srcKey] = spec.split('=');
-    const dst = rawByKey.get(dstKey), src = rawByKey.get(srcKey);
-    if (!dst || !src) throw new Error('Invalid --replace ' + spec);
-    dst.cell = src.cell;
-    console.log('Replaced frame ' + dstKey + ' <- ' + srcKey);
-  }
+function medianNum(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : 0;
+}
 
-  // 3. Measure uniform scale from standing idle|S|0 height -> opts.figurePx
-  const idleS0 = rawByKey.get('idle|S|0');
-  if (!idleS0) throw new Error('Missing idle|S|0');
-  const scale = opts.figurePx / idleS0.cell.bh;
-  console.log('Standing idle|S|0 height=' + idleS0.cell.bh + 'px -> scale=' + scale.toFixed(4) + ' (figurePx=' + opts.figurePx + ')');
-
-  // Use a single consistent horizontal feet anchor per row (median feetX of idle frames for that dir!)
-  const dirFeetX = {};
-  for (const { dir } of ROW_MAP) {
-    const xs = [];
-    for (let f = 0; f < opts.framesPerRow; f++) {
-      const rf = rawByKey.get('idle|' + dir + '|' + f);
-      if (rf) xs.push(rf.cell.feetX - rf.cell.bx0);
-    }
-    xs.sort((a, b) => a - b);
-    dirFeetX[dir] = xs.length ? xs[Math.floor(xs.length / 2)] : 0;
-  }
-
-  // Compute max dimensions around pivot to define canonical cell + feet pivot
-  const scaledItems = rawFrames.map((rf) => {
-    const rs = resizePreMult(rf.cell, scale);
-    // Anchor horizontally at frame's own feet centre for standing clips; bbox bottom for death
-    const isDeath = rf.clip === 'death';
-    const localFootX = isDeath ? rs.w * 0.5 : (rf.cell.feetX - rf.cell.bx0) * scale;
-    const localFootY = rs.h; // bottom of tight alpha rests right on ground baseline
-    return { ...rf, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY };
-  });
-
-  // 4. Shelf-pack into 1 atlas.png
+function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOverrides) {
   const pack = shelfPack(scaledItems, 2);
   const atlas = new PNG({ width: pack.W, height: pack.H });
   const maxLeft = Math.max(...scaledItems.map(it => it.localFootX));
@@ -675,10 +640,11 @@ function main() {
 
   const clipsOut = {};
   const clipsIndex = {};
-  for (const s of sheets) {
-    const m = CLIP_META[s.clip] || { loop: true, fps: 8, duration: opts.framesPerRow / 8 };
-    clipsOut[s.clip] = { frames: opts.framesPerRow, loop: m.loop, duration: +m.duration.toFixed(4), fps: m.fps };
-    clipsIndex[s.clip] = opts.framesPerRow;
+  for (const c of clipOrder) {
+    const m = clipMetaMap[c];
+    if (!m) continue;
+    clipsOut[c] = m;
+    clipsIndex[c] = m.frames;
   }
 
   const meta = {
@@ -686,11 +652,11 @@ function main() {
     kind: 'character',
     source: 'sheet-direct',
     style: 'pixel-2d',
-    id: opts.id,
+    id: metaOverrides.id,
     cell: { w: cellW, h: cellH },
-    pxPerUnit: opts.figurePx,
-    figurePx: opts.figurePx,
-    role: opts.role,
+    pxPerUnit: metaOverrides.pxPerUnit,
+    figurePx: metaOverrides.figurePx,
+    role: metaOverrides.role,
     image: 'atlas.png',
     mask: null,
     size: { w: pack.W, h: pack.H },
@@ -709,10 +675,9 @@ function main() {
   fs.writeFileSync(atlasPngPath, finalPng);
   fs.writeFileSync(atlasJsonPath, JSON.stringify(meta, null, 1) + '\n');
 
-  // 5. Update assets/glb/index.json entry
   if (opts.index && fs.existsSync(opts.index)) {
     const idx = JSON.parse(fs.readFileSync(opts.index, 'utf8'));
-    const entryKey = 'characters/' + opts.id;
+    const entryKey = 'characters/' + metaOverrides.id;
     idx.entries = idx.entries || {};
     idx.entries[entryKey] = {
       category: 'characters',
@@ -723,17 +688,17 @@ function main() {
       dirs: ['S', 'SW', 'W', 'NW', 'N'],
       bytes: finalPng.length,
       hasMask: false,
-      role: opts.role,
+      role: metaOverrides.role,
       cell: { w: cellW, h: cellH },
       pivot: { x: pivotX, y: pivotY },
-      pxPerUnit: opts.figurePx,
-      figurePx: opts.figurePx,
+      pxPerUnit: metaOverrides.pxPerUnit,
+      figurePx: metaOverrides.figurePx,
       gear: 'embedded',
       source: 'sheet-direct',
     };
     idx.units = idx.units || {};
-    if (idx.units[opts.id] || opts.role === opts.id) {
-      idx.units[opts.id] = { entries: [entryKey] };
+    if (idx.units[metaOverrides.id] || metaOverrides.role === metaOverrides.id) {
+      idx.units[metaOverrides.id] = { entries: [entryKey] };
     }
     fs.writeFileSync(opts.index, JSON.stringify(idx, null, 1) + '\n');
     console.log('Updated ' + opts.index + ' -> ' + entryKey);
@@ -741,13 +706,12 @@ function main() {
 
   console.log(
     'Wrote ' + atlasPngPath + ' (' + pack.W + 'x' + pack.H + ', ' + (finalPng.length / 1024).toFixed(1) + ' KiB, '
-    + framesOut.length + ' frames, embedded iTXt ' + (zBytes / 1024).toFixed(1) + ' KiB from ' + (jsonBytes / 1024).toFixed(1) + ' KiB JSON)'
+    + framesOut.length + ' frames, cell ' + cellW + 'x' + cellH + ', embedded iTXt ' + (zBytes / 1024).toFixed(1) + ' KiB from ' + (jsonBytes / 1024).toFixed(1) + ' KiB JSON)'
   );
 
-  // 6. Optional visual verification sheet on campaign olive meadow background
   if (opts.verify) {
     const cols = opts.framesPerRow;
-    const rows = sheets.length * 5;
+    const rows = clipOrder.length * 5;
     const cw = Math.max(84, cellW + 8), ch = Math.max(80, cellH + 8);
     const v = new PNG({ width: cols * cw, height: rows * ch });
     for (let y = 0; y < v.height; y++) {
@@ -762,7 +726,7 @@ function main() {
     }
     const rowIndex = new Map();
     let ri = 0;
-    for (const s of sheets) for (const rm of ROW_MAP) rowIndex.set(s.clip + '|' + rm.dir, ri++);
+    for (const c of clipOrder) for (const rm of ROW_MAP) rowIndex.set(c + '|' + rm.dir, ri++);
     for (const f of framesOut) {
       const r = rowIndex.get(f.clip + '|' + f.dir);
       if (r === undefined) continue;
@@ -786,6 +750,167 @@ function main() {
     fs.writeFileSync(opts.verify, PNG.sync.write(v));
     console.log('Wrote verification sheet: ' + opts.verify);
   }
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const clipOrder = ['idle', 'walk', 'attack', 'hit', 'death'];
+
+  // Mode A: Patch one or more clips inside an existing sheet-direct atlas.png/atlas.json
+  if (opts.patchClips.length > 0) {
+    const oldMetaPath = path.join(opts.out, 'atlas.json');
+    const oldPngPath = path.join(opts.out, 'atlas.png');
+    if (!fs.existsSync(oldMetaPath) || !fs.existsSync(oldPngPath)) {
+      throw new Error('--patch-clip requires existing atlas.json and atlas.png in ' + opts.out);
+    }
+    const oldMeta = JSON.parse(fs.readFileSync(oldMetaPath, 'utf8'));
+    const oldPng = PNG.sync.read(fs.readFileSync(oldPngPath));
+    const oldPivotX = oldMeta.pivot.x;
+    const oldPivotY = oldMeta.pivot.y;
+
+    const patchSheets = [];
+    const patchSet = new Set();
+    for (const spec of opts.patchClips) {
+      const eq = spec.indexOf('=');
+      if (eq < 1) throw new Error('Invalid --patch-clip spec: ' + spec + ' (expected clip=path)');
+      const clip = spec.slice(0, eq);
+      const file = expandHome(spec.slice(eq + 1));
+      if (!fs.existsSync(file)) throw new Error('Patch sheet not found: ' + file);
+      const png = PNG.sync.read(fs.readFileSync(file));
+      patchSheets.push({ clip, file, png });
+      patchSet.add(clip);
+    }
+    console.log('Patching ' + opts.id + ' clip(s): ' + patchSheets.map(s => s.clip).join(', '));
+
+    if (!opts.noWatermark) {
+      const wm = detectGeminiWatermark(patchSheets);
+      if (wm) {
+        console.log('Detected Gemini watermark at (' + wm.cx + ', ' + wm.cy + '), half=' + wm.half + ' — inverting alpha');
+        for (const s of patchSheets) removeGeminiWatermark(s.png, wm);
+      }
+    }
+
+    const scaledItems = [];
+    // Keep existing unpatched frames pixel-exact
+    for (const f of oldMeta.frames) {
+      if (patchSet.has(f.clip)) continue;
+      const rgba = Buffer.alloc(f.w * f.h * 4);
+      for (let y = 0; y < f.h; y++) {
+        for (let x = 0; x < f.w; x++) {
+          const si = ((f.y + y) * oldPng.width + (f.x + x)) * 4;
+          const di = (y * f.w + x) * 4;
+          rgba[di] = oldPng.data[si];
+          rgba[di + 1] = oldPng.data[si + 1];
+          rgba[di + 2] = oldPng.data[si + 2];
+          rgba[di + 3] = oldPng.data[si + 3];
+        }
+      }
+      scaledItems.push({
+        clip: f.clip,
+        dir: f.dir,
+        frame: f.frame,
+        w: f.w,
+        h: f.h,
+        rgba,
+        localFootX: oldPivotX - f.offsetX,
+        localFootY: oldPivotY - f.offsetY,
+      });
+    }
+
+    const clipMetaMap = { ...oldMeta.clips };
+    for (const s of patchSheets) {
+      const rawFrames = extractFramesFromSheet(s, opts);
+      // Match patched clip S-row median height to existing clip S-row median height (fallback: oldMeta.figurePx)
+      const oldClipSH = oldMeta.frames.filter(f => f.clip === s.clip && f.dir === 'S').map(f => f.h);
+      const targetH = oldClipSH.length ? medianNum(oldClipSH) : oldMeta.figurePx;
+      const rawSH = rawFrames.filter(rf => rf.dir === 'S').map(rf => rf.cell.bh);
+      const rawMedH = medianNum(rawSH);
+      const scale = targetH / rawMedH;
+      console.log('  [' + s.clip + '] raw S median h=' + rawMedH + 'px -> target h=' + targetH + 'px (scale=' + scale.toFixed(4) + ')');
+
+      for (const rf of rawFrames) {
+        const rs = resizePreMult(rf.cell, scale);
+        const isDeath = rf.clip === 'death';
+        const localFootX = isDeath ? rs.w * 0.5 : (rf.cell.feetX - rf.cell.bx0) * scale;
+        const localFootY = rs.h;
+        scaledItems.push({ ...rf, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });
+      }
+      const m = CLIP_META[s.clip] || { loop: true, fps: 10, duration: opts.framesPerRow / 10 };
+      clipMetaMap[s.clip] = { frames: opts.framesPerRow, loop: m.loop, duration: +m.duration.toFixed(4), fps: m.fps };
+    }
+
+    const order = clipOrder.filter(c => clipMetaMap[c]);
+    packAndWrite(scaledItems, order, clipMetaMap, opts, {
+      id: oldMeta.id || opts.id,
+      role: oldMeta.role || opts.role,
+      pxPerUnit: oldMeta.pxPerUnit || opts.figurePx,
+      figurePx: oldMeta.figurePx || opts.figurePx,
+    });
+    return;
+  }
+
+  // Mode B: Full multi-clip import from --dir / --prefix
+  const sheets = [];
+  for (const clip of clipOrder) {
+    const file = path.join(opts.dir, opts.prefix + clip + '.png');
+    if (!fs.existsSync(file)) continue;
+    const png = PNG.sync.read(fs.readFileSync(file));
+    sheets.push({ clip, file, png });
+  }
+  if (!sheets.length) throw new Error('No sprite sheets found for prefix ' + opts.prefix + ' in ' + opts.dir);
+
+  console.log('Loaded ' + sheets.length + ' sheets for ' + opts.id + ': ' + sheets.map(s => s.clip).join(', '));
+
+  if (!opts.noWatermark) {
+    const wm = detectGeminiWatermark(sheets);
+    if (wm) {
+      console.log('Detected Gemini watermark at (' + wm.cx + ', ' + wm.cy + '), half=' + wm.half + ' — inverting alpha');
+      for (const s of sheets) removeGeminiWatermark(s.png, wm);
+    }
+  }
+
+  const rawFrames = [];
+  const rawByKey = new Map();
+  for (const sheet of sheets) {
+    for (const rec of extractFramesFromSheet(sheet, opts)) {
+      rawFrames.push(rec);
+      rawByKey.set(rec.clip + '|' + rec.dir + '|' + rec.frame, rec);
+    }
+  }
+
+  for (const spec of opts.replace) {
+    const [dstKey, srcKey] = spec.split('=');
+    const dst = rawByKey.get(dstKey), src = rawByKey.get(srcKey);
+    if (!dst || !src) throw new Error('Invalid --replace ' + spec);
+    dst.cell = src.cell;
+    console.log('Replaced frame ' + dstKey + ' <- ' + srcKey);
+  }
+
+  const idleS0 = rawByKey.get('idle|S|0');
+  if (!idleS0) throw new Error('Missing idle|S|0');
+  const scale = opts.figurePx / idleS0.cell.bh;
+  console.log('Standing idle|S|0 height=' + idleS0.cell.bh + 'px -> scale=' + scale.toFixed(4) + ' (figurePx=' + opts.figurePx + ')');
+
+  const scaledItems = rawFrames.map((rf) => {
+    const rs = resizePreMult(rf.cell, scale);
+    const isDeath = rf.clip === 'death';
+    const localFootX = isDeath ? rs.w * 0.5 : (rf.cell.feetX - rf.cell.bx0) * scale;
+    const localFootY = rs.h;
+    return { ...rf, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY };
+  });
+
+  const clipMetaMap = {};
+  for (const s of sheets) {
+    const m = CLIP_META[s.clip] || { loop: true, fps: 10, duration: opts.framesPerRow / 10 };
+    clipMetaMap[s.clip] = { frames: opts.framesPerRow, loop: m.loop, duration: +m.duration.toFixed(4), fps: m.fps };
+  }
+
+  packAndWrite(scaledItems, sheets.map(s => s.clip), clipMetaMap, opts, {
+    id: opts.id,
+    role: opts.role,
+    pxPerUnit: opts.figurePx,
+    figurePx: opts.figurePx,
+  });
 }
 
 main();
