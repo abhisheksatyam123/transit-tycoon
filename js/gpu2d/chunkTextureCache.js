@@ -9,7 +9,7 @@ export class ChunkTextureCache {
    * @param {any} backend Gpu2DBackend implementing uploadTexture / destroyTexture
    * @param {number} [maxTextures=72]
    */
-  constructor(backend, maxTextures = 256) {
+  constructor(backend, maxTextures = 128) {
     this.backend = backend;
     this.maxTextures = Math.max(1, maxTextures | 0);
     /** @type {Map<string, { texture: any, sig: number, scale: number, w: number, h: number, canvas: any, lastUsed: number }>} */

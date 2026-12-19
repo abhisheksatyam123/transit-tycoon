@@ -92,6 +92,6 @@ export default defineConfig({
     assetsDir: 'vite-assets',
     emptyOutDir: true,
     target: 'es2022',
-    sourcemap: true,
+    sourcemap: false,
   },
 });

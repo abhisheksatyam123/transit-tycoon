@@ -11,6 +11,9 @@ import { allocId } from './state.js';
 
 const SPECIES = ['oak', 'pine', 'birch', 'mixed'];
 
+// Per-map lazy Uint8Array species cache (0=uncomputed, 1..4 = SPECIES[v-1]). Auto-GC'd when map changes.
+const speciesCache = new WeakMap();
+
 export function treeKey(tx, ty) { return tx + ',' + ty; }
 
 export function parseTreeKey(key) {
@@ -32,12 +35,78 @@ export function treeSeed(state, tx, ty) {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-function speciesFor(tile, seed) {
+function hash2D(ix, iy, ms) {
+  let h = (Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(ms | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function smoothNoise2D(x, y, ms) {
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  let fx = x - x0, fy = y - y0;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = hash2D(x0, y0, ms), b = hash2D(x0 + 1, y0, ms);
+  const c = hash2D(x0, y0 + 1, ms), d = hash2D(x0 + 1, y0 + 1, ms);
+  return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+}
+
+function nearWater(state, tx, ty) {
+  const m = state && state.map;
+  if (!m || !m.tiles) return false;
+  const W = m.width, H = m.height;
+  for (let dy = -2; dy <= 2; dy++) {
+    const ny = ty + dy;
+    if (ny < 0 || ny >= H) continue;
+    for (let dx = -2; dx <= 2; dx++) {
+      const nx = tx + dx;
+      if (nx < 0 || nx >= W) continue;
+      const t = m.tiles[ny * W + nx];
+      if (t && (t.terrain === 'water' || t.terrain === 'river' || t.terrain === 'canal')) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Coherent macro-biome species selector: produces contiguous oak, pine, and birch groves
+ * (~10-18 tiles across) with sparse natural transition edges instead of per-tile white noise.
+ */
+function speciesFor(state, tile, tx, ty, seed) {
+  const ms = mapSeed(state);
   const h = Number(tile && tile.height) || 0;
-  const r = (seed >>> 8) % 100;
-  if (h >= 7) return r < 70 ? 'pine' : r < 90 ? 'mixed' : 'birch';
-  if (h <= 1) return r < 45 ? 'birch' : r < 75 ? 'oak' : 'mixed';
-  return r < 35 ? 'oak' : r < 60 ? 'pine' : r < 80 ? 'birch' : 'mixed';
+  // Two-octave domain-warped biome field (low frequency -> large natural woodland stands)
+  const wx = tx + (smoothNoise2D(tx * 0.08 + 11.3, ty * 0.08 + 3.7, ms + 17) - 0.5) * 4.5;
+  const wy = ty + (smoothNoise2D(tx * 0.08 + 27.1, ty * 0.08 + 19.4, ms + 31) - 0.5) * 4.5;
+  const temp = smoothNoise2D(wx * 0.065, wy * 0.065, ms + 101);
+  const moist = smoothNoise2D(wx * 0.075 + 41.2, wy * 0.075 + 13.9, ms + 211);
+  const edge = (seed >>> 12) % 100;
+
+  // Highlands & cool zones -> cohesive conifer stands
+  if (h >= 6 || temp < 0.34) {
+    if (temp > 0.30 && temp < 0.34 && edge < 28) return 'mixed';
+    return 'pine';
+  }
+  // Damp low ground near water -> cohesive birch stands (or rare coastal palm/fern pocket)
+  if (nearWater(state, tx, ty) && h <= 2) {
+    if (moist > 0.68 && temp > 0.60) return 'mixed';
+    return 'birch';
+  }
+  if (h <= 1 && moist > 0.58) {
+    if (moist > 0.74 && temp > 0.62) return 'mixed';
+    return 'birch';
+  }
+  // Sunlit open-biome borders -> warm golden birch stands
+  if (temp > 0.68 && moist > 0.44) {
+    return (edge < 14 && temp < 0.72) ? 'mixed' : 'birch';
+  }
+  // Dry warm pocket -> cohesive oak-edge mixed pocket (acacia/baobab sub-family only in renderer)
+  if (temp > 0.66 && moist < 0.34) {
+    return 'mixed';
+  }
+  // Broad temperate plains -> lush contiguous oak woodlands
+  if (temp < 0.38 && edge < 24) return 'mixed';
+  return 'oak';
 }
 
 export function stageForAmount(amount, maxAmount) {
@@ -97,8 +166,28 @@ export function getTreeGrove(state, tx, ty) {
   const amount = rec ? Math.max(0, Math.min(maxAmount, Number(rec.amount) || 0)) : maxAmount;
   const stage = stageForAmount(amount, maxAmount);
   const trees = rec && Number.isFinite(rec.trees) ? rec.trees : treesForStage(stage, base);
+  const m = state.map;
+  let species;
+  if (m && m.tiles) {
+    let recCache = speciesCache.get(m.tiles);
+    const ms = mapSeed(state);
+    if (!recCache || recCache.w !== m.width || recCache.h !== m.height || recCache.seed !== ms) {
+      recCache = { w: m.width, h: m.height, seed: ms, data: new Uint8Array(m.width * m.height) };
+      speciesCache.set(m.tiles, recCache);
+    }
+    const idx = ty * m.width + tx;
+    const code = recCache.data[idx];
+    if (code > 0) {
+      species = SPECIES[code - 1];
+    } else {
+      species = speciesFor(state, tile, tx, ty, seed);
+      recCache.data[idx] = SPECIES.indexOf(species) + 1;
+    }
+  } else {
+    species = speciesFor(state, tile, tx, ty, seed);
+  }
   return {
-    tx, ty, key, species: speciesFor(tile, seed), stage, amount, maxAmount, trees, seed,
+    tx, ty, key, species, stage, amount, maxAmount, trees, seed,
     materializedId: rec ? aliveMaterializedId(state, rec.materializedId) : null,
   };
 }

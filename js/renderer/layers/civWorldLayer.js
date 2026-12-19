@@ -60,6 +60,7 @@ import {
 } from '../civTreeArt.js';
 import { drawVillageFootpaths } from '../civVillageGround.js';
 import { forEachVisibleTreeGrove } from '../../simulation/civTrees.js';
+import { drawGroundFloraPass } from '../civGroundFlora.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
@@ -935,7 +936,7 @@ function gpuMakeCanvas(w, h) {
 }
 
 /** GPU slot resolution for one GLB tree frame: crisp when zoomed in, small (less minification shimmer) zoomed out. */
-const GPU_GLB_TREE_DIM_NEAR = 256, GPU_GLB_TREE_DIM_FAR = 96;
+const GPU_GLB_TREE_DIM_NEAR = 192, GPU_GLB_TREE_DIM_FAR = 96;
 /** Shared screen-rect scratch for the per-tree path's x-ray occluder (union of the grove's tree quads). */
 const gpuTreeUnion = { x: 0, y: 0, w: 0, h: 0 };
 
@@ -966,7 +967,7 @@ export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
   const season = item.season || 'summer';
   const mask = item.waterMask | 0;
   const look = groveLook(grove, { season, waterMask: mask });
-  const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed) : [];
+  const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed, look.tx, look.ty) : [];
   const glbS = groveGlbSprites(insts);
   if (glbS) return gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS);
   const key = 'tree:' + look.species + ':' + look.variant + ':' + look.stage + ':' + look.season + ':' + look.mask;
@@ -980,8 +981,7 @@ export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
   });
   if (!slot) return false;
   const sz = GPU_TREE_SIZE * zoom;
-  const shear = look.stage > 0 ? treeWindShear(windT, look.seed, look.species) : 0;
-  return gi.push(slot, item.sx, item.sy, sz, sz, GPU_TREE_ANCHOR_X / GPU_TREE_SIZE, GPU_TREE_ANCHOR_Y / GPU_TREE_SIZE, shear ? { shear } : null);
+  return gi.push(slot, item.sx, item.sy, sz, sz, GPU_TREE_ANCHOR_X / GPU_TREE_SIZE, GPU_TREE_ANCHOR_Y / GPU_TREE_SIZE, null);
 }
 
 function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
@@ -1012,11 +1012,8 @@ function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
     const t = insts[i], s = glbS[i];
     if (!(t.h > 0) || !(s.pivotY > 0)) continue;
     const k = (t.h / s.pivotY) * zoom; // screen px per atlas px (drawGlbTree scale)
-    const shear = treeWindShear(windT, t.swaySeed, t.model);
-    if (!gi.push(slots[i], ox + t.x * zoom, oy + t.y * zoom, s.sw * k, s.sh * k, s.pivotX / s.sw, s.pivotY / s.sh, shear ? { shear } : null)) continue;
+    if (!gi.push(slots[i], ox + t.x * zoom, oy + t.y * zoom, s.sw * k, s.sh * k, s.pivotX / s.sw, s.pivotY / s.sh, null)) continue;
     pushed++;
-    const a = shear < 0 ? -shear : shear;
-    if (a > glbStaticStats.treeShearMax) glbStaticStats.treeShearMax = a;
     const r = gi.lastRect;
     if (r.x < x0) x0 = r.x;
     if (r.y < y0) y0 = r.y;
@@ -1624,6 +1621,29 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     off.ctx.clearRect(0, 0, off.canvas.width, off.canvas.height);
     off.ctx.setTransform(mainCtx.getTransform());
     ctx = off.ctx;
+  }
+  // Ambient meadow grass tufts, forest-edge ferns/shrubs/moss, wildflowers, pebbles & shoreline reeds
+  // Drawn beneath all depth-sorted entities so both WebGPU and Canvas2D share rich grounded terrain detail.
+  if (campaign || state?.map?.tiles) {
+    const floraBounds = computeTreeBounds(camera, viewW, viewH);
+    if (floraBounds) {
+      let floraOcc = null;
+      const cbs = state.civBuildings;
+      if (Array.isArray(cbs) && cbs.length && state.map) {
+        floraOcc = new Set();
+        const fw = state.map.width;
+        for (let bi = 0; bi < cbs.length; bi++) {
+          const b = cbs[bi];
+          if (!b || (Number(b.hp) || 0) <= 0) continue;
+          const bw = Math.max(1, Math.floor(Number(b.w) || 1));
+          const bh = Math.max(1, Math.floor(Number(b.h) || 1));
+          for (let dy = -0; dy < bh; dy++) for (let dx = -0; dx < bw; dx++) {
+            floraOcc.add((b.y + dy) * fw + (b.x + dx));
+          }
+        }
+      }
+      drawGroundFloraPass(gi, ctx, state, floraBounds, (fx, fy) => projectTile(state, camera, heights, fx, fy), zoom, windT, floraOcc);
+    }
   }
   const xrayUnits = [], xrayOccs = [];
   for (let i = 0; i < drawList.length; i++) {

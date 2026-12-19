@@ -94,13 +94,14 @@ export class ShelfAtlas {
     this.device = device;
     this.size = opts.size || ATLAS_SIZE;
     this.pad = opts.pad ?? ATLAS_PAD;
-    this.maxPages = opts.maxPages || 12;
+    this.maxPages = opts.maxPages || 6;
     this.frame = 0; // bumped by WorldInstancer.beginFrame; pages touched this frame are never evicted
     this.pages = []; // { shelves:[{y,h,x}], nextY, texture, bindGroup }
     this.slots = new Map();
     this.generation = 0;
     this.uploads = 0;
     this._scratch = null;
+    this._unloading = false;
   }
 
   get pageCount() { return this.pages.length; }
@@ -197,9 +198,13 @@ export class ShelfAtlas {
     this.generation++;
   }
 
-  dispose() { this.reset(); this.device = null; }
+  /** Stop all future WebGPU uploads/destroys without mutating live resources during Firefox teardown. */
+  markUnloading() { this._unloading = true; this.device = null; this.slots.clear(); this.pages = []; }
+
+  dispose() { if (this._unloading) return; this.reset(); this.device = null; }
 
   pageTexture(p) {
+    if (this._unloading) return null;
     const pg = this.pages[p];
     if (!pg) return null;
     if (!pg.texture && this.device) {
@@ -219,6 +224,7 @@ export class ShelfAtlas {
    * source has no visible pixels yet (undecoded) so the caller can retry later.
    */
   _upload(slot, source) {
+    if (this._unloading || !this.device) return false;
     const tex = this.pageTexture(slot.page);
     if (!tex) return true;
     const q = this.device.queue;
@@ -283,6 +289,8 @@ export class WorldInstancer {
     this.active = false;
     this._frameGen = 0;
     this._invalid = false;
+    this._unloading = false;
+    this._deferredBuffers = [];
     this.stats = { instances: 0, shadows: 0, draws: 0, pages: 0, sprites: 0, uploads: 0 };
     this.buffer = null; this.bufBytes = 0;
     this.pipeline = null; this.uniformBuffer = null; this.sampler = null;
@@ -331,6 +339,7 @@ export class WorldInstancer {
   }
 
   beginFrame() {
+    if (this._unloading) return;
     this.atlas.frame++;
     this.spCount = 0; this.shCount = 0; this.xrCount = 0;
     this.spRuns.length = 0; this.shRuns.length = 0; this.xrRuns.length = 0;
@@ -427,11 +436,11 @@ export class WorldInstancer {
 
   /** Upload collected instances (call outside/inside pass; queue.writeBuffer is ordered before the submit). */
   upload() {
-    if (!this.device) return;
+    if (this._unloading || !this.device) return;
     const total = (this.shCount + this.spCount + this.xrCount) * BYTES_PER_INSTANCE;
     if (!total) return;
     if (!this.buffer || this.bufBytes < total) {
-      this.buffer?.destroy?.();
+      if (this.buffer) this._deferredBuffers.push(this.buffer);
       let n = Math.max(this.bufBytes, 1 << 16);
       while (n < total) n *= 2;
       this.bufBytes = n;
@@ -444,6 +453,7 @@ export class WorldInstancer {
   }
 
   setView(viewW, viewH, gradeTint = null, gradeMix = 0) {
+    if (this._unloading || !this.device || !this.uniformBuffer) return;
     const u = this.uniforms;
     u[0] = viewW; u[1] = viewH; u[2] = 0; u[3] = 0;
     u[4] = gradeTint ? gradeTint[0] : 1; u[5] = gradeTint ? gradeTint[1] : 1; u[6] = gradeTint ? gradeTint[2] : 1; u[7] = gradeMix || 0;
@@ -483,7 +493,7 @@ export class WorldInstancer {
 
   /** Real sheared silhouette shadows, drawn over terrain before upright objects. */
   renderShadows(pass) {
-    if (!this.device || !this.shCount || !this.buffer) return 0;
+    if (this._unloading || !this.device || !this.shCount || !this.buffer) return 0;
     pass.setPipeline(this.pipeline);
     pass.setVertexBuffer(0, this.buffer);
     const n = this._drawRuns(pass, this.shRuns, 0);
@@ -493,7 +503,7 @@ export class WorldInstancer {
 
   /** Depth-ordered upright sprites. */
   renderSprites(pass) {
-    if (!this.device || !this.spCount || !this.buffer) return 0;
+    if (this._unloading || !this.device || !this.spCount || !this.buffer) return 0;
     pass.setPipeline(this.pipeline);
     pass.setVertexBuffer(0, this.buffer);
     const n = this._drawRuns(pass, this.spRuns, this.shCount);
@@ -503,7 +513,7 @@ export class WorldInstancer {
 
   /** Ghost silhouettes of units hidden behind trees/roofs; after sprites so it overlays the occluder. */
   renderXray(pass) {
-    if (!this.device || !this.xrCount || !this.buffer) return 0;
+    if (this._unloading || !this.device || !this.xrCount || !this.buffer) return 0;
     pass.setPipeline(this.pipeline);
     pass.setVertexBuffer(0, this.buffer);
     const n = this._drawRuns(pass, this.xrRuns, this.shCount + this.spCount);
@@ -511,11 +521,33 @@ export class WorldInstancer {
     return n;
   }
 
+  flushDeferred() {
+    if (this._unloading || !this._deferredBuffers.length) return;
+    for (const b of this._deferredBuffers) b?.destroy?.();
+    this._deferredBuffers.length = 0;
+  }
+
+  /** Stop all future WebGPU submissions/destroys during navigation teardown (Firefox PWebGPU QueueId safety). */
+  markUnloading() {
+    this._unloading = true;
+    this.atlas.markUnloading();
+    this._deferredBuffers.length = 0;
+    this.buffer = null;
+    this.uniformBuffer = null;
+    this.pipeline = null;
+    this.device = null;
+    this.active = false;
+    this.spCount = 0; this.shCount = 0; this.xrCount = 0;
+  }
+
   dispose() {
+    if (this._unloading) return;
     this.atlas.dispose();
     this.buffer?.destroy?.(); this.buffer = null;
     this.uniformBuffer?.destroy?.(); this.uniformBuffer = null;
+    for (const b of this._deferredBuffers) b?.destroy?.();
+    this._deferredBuffers.length = 0;
     this.pipeline = null; this.device = null; this.active = false;
-    this.spCount = 0; this.shCount = 0;
+    this.spCount = 0; this.shCount = 0; this.xrCount = 0;
   }
 }

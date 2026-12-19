@@ -623,7 +623,7 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
 /** Campaign sandy-brown dirt/path fills (index picked by tile hash). */
 const CAMPAIGN_DIRT = ['rgba(201, 168, 106, 0.92)', 'rgba(189, 156, 95, 0.92)', 'rgba(212, 180, 124, 0.92)', 'rgba(195, 162, 100, 0.92)'];
 /** Warm meadow wildflower flecks harmonised with painted buildings & tree art. */
-const CAMPAIGN_FLOWERS = ['#faf2d2', '#ebc356', '#e6a89a', '#f6ecc4'];
+const CAMPAIGN_FLOWERS = ['#f5ecc8', '#dfba54', '#d89f90', '#c8c4e0', '#efe3b0'];
 
 /**
  * T28 coastal shelf profile for a water tile: depth tier (1 shallow shelf, 2 mid, 3 deep) and 0..1 shelf
@@ -785,134 +785,255 @@ function drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, classicWater = fal
     ctx.fill();
   } else if (tile.terrain === 'grass' || tile.terrain === 'forest') {
     const isForest = tile.terrain === 'forest';
-    // T28 low-frequency meadow relief + slope shading (deterministic, chunk-cache safe)
+    // Neighbor checks (safe when map is passed) for organic forest-floor feathering & shoreline reeds
+    let nearForest = false;
+    let nearWater = false;
+    if (map && unbuilt) {
+      const W = map.width, H = map.height, tiles = map.tiles;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= H) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= W) continue;
+          const nb = tiles[ny * W + nx];
+          if (!nb) continue;
+          if (!isForest && (nb.terrain === 'forest' || (nb.trees | 0) > 0)) nearForest = true;
+          if (nb.terrain === 'water' || nb.river || nb.canal) nearWater = true;
+        }
+      }
+    }
+
+    // 1. Seamless world-space gouache washes (soft overlapping ovals only — zero diamond grid seams!)
+    const meadowN = valueNoise(x * 0.11, y * 0.11, 41) - 0.5 + (valueNoise(x * 0.25, y * 0.25, 43) - 0.5) * 0.35;
+    const lushN = valueNoise(x * 0.16 + 7.2, y * 0.16 + 13.4, 61);
     if (unbuilt) {
-      const rl = meadowRelief(x, y, c);
-      const poly = () => {
+      const wAlpha = Math.min(0.12, Math.abs(meadowN) * 0.24).toFixed(3);
+      if (Math.abs(meadowN) > 0.04) {
+        ctx.fillStyle = meadowN > 0
+          ? (isForest ? 'rgba(132, 138, 66, ' + wAlpha + ')' : 'rgba(168, 162, 82, ' + wAlpha + ')')
+          : (isForest ? 'rgba(42, 66, 28, ' + wAlpha + ')' : 'rgba(54, 82, 34, ' + wAlpha + ')');
         ctx.beginPath();
-        ctx.moveTo(sx, sy - HALF_H - S * c[0]); ctx.lineTo(sx + HALF_W, sy - S * c[1]);
-        ctx.lineTo(sx, sy + HALF_H - S * c[2]); ctx.lineTo(sx - HALF_W, sy - S * c[3]);
-        ctx.closePath();
-      };
-      if (rl.alpha > 0.012) {
-        ctx.fillStyle = rl.warm ? 'rgba(236, 208, 108, ' + rl.alpha.toFixed(3) + ')' : 'rgba(40, 110, 70, ' + rl.alpha.toFixed(3) + ')';
-        poly();
+        for (let k = 0; k < 2; k++) {
+          const u = 0.22 + ((mixHash(hash, 631 + k * 7) % 56) / 100);
+          const v = 0.22 + ((mixHash(hash, 637 + k * 7) % 56) / 100);
+          const pt = surfPt(sx, sy, c, u, v);
+          const rx = 11.5 + (mixHash(hash, 641 + k) % 6) * 1.4;
+          oval(pt[0], pt[1], rx, rx * 0.48, ((mixHash(hash, 643 + k) % 7) - 3) * 0.10);
+        }
         ctx.fill();
       }
-      if (Math.abs(rl.shade) > 0.01) {
-        ctx.fillStyle = rl.shade > 0 ? 'rgba(28, 44, 52, ' + (rl.shade * 0.5).toFixed(3) + ')' : 'rgba(255, 244, 190, ' + (-rl.shade * 0.5).toFixed(3) + ')';
-        poly();
-        ctx.fill();
-      }
-    }
-    // 1. Seamless world-space painterly gouache washes (interior soft ovals — never flat tile diamonds!)
-    const meadowN = valueNoise(x * 0.11, y * 0.11, 41) - 0.5 + (valueNoise(x * 0.27, y * 0.27, 43) - 0.5) * 0.35;
-    if (unbuilt && Math.abs(meadowN) > 0.06) {
-      const alpha = Math.min(0.14, Math.abs(meadowN) * 0.28).toFixed(3);
-      ctx.fillStyle = meadowN > 0
-        ? (isForest ? 'rgba(148, 152, 74, ' + alpha + ')' : 'rgba(192, 178, 92, ' + alpha + ')')
-        : (isForest ? 'rgba(46, 78, 32, ' + alpha + ')' : 'rgba(58, 98, 40, ' + alpha + ')');
-      ctx.beginPath();
-      for (let k = 0; k < 2; k++) {
-        const u = 0.26 + ((mixHash(hash, 631 + k * 7) % 48) / 100);
-        const v = 0.26 + ((mixHash(hash, 637 + k * 7) % 48) / 100);
-        const pt = surfPt(sx, sy, c, u, v);
-        const rx = 6.5 + (mixHash(hash, 641 + k) % 5) * 1.1;
-        oval(pt[0], pt[1], rx, rx * 0.48, ((mixHash(hash, 643 + k) % 7) - 3) * 0.12);
-      }
-      ctx.fill();
     }
 
-    // 2. Forest-floor humus, mossy ground variation & leaf-litter bed under interactive forest groves
-    if (isForest && unbuilt) {
+    // 2. Forest-floor humus, moss beds & feathered transition edge onto neighboring meadow tiles
+    if (unbuilt && (isForest || nearForest)) {
       const humusN = valueNoise(x * 0.19, y * 0.19, 57);
-      const hAlpha = (0.14 + humusN * 0.12).toFixed(3);
-      ctx.fillStyle = 'rgba(116, 84, 46, ' + hAlpha + ')';
+      const hAlpha = isForest ? (0.16 + humusN * 0.12) : (0.08 + humusN * 0.07);
+      ctx.fillStyle = 'rgba(84, 72, 40, ' + hAlpha.toFixed(3) + ')';
       ctx.beginPath();
-      const cPt = surfPt(sx, sy, c, 0.38 + ((mixHash(hash, 647) % 24) / 100), 0.38 + ((mixHash(hash, 653) % 24) / 100));
-      oval(cPt[0], cPt[1], 8.5 + (mixHash(hash, 659) % 4), 4.2 + (mixHash(hash, 661) % 3) * 0.5, 0.15);
+      const cPt = surfPt(sx, sy, c, 0.34 + ((mixHash(hash, 647) % 32) / 100), 0.34 + ((mixHash(hash, 653) % 32) / 100));
+      oval(cPt[0], cPt[1], isForest ? 16 + (mixHash(hash, 659) % 6) : 11 + (mixHash(hash, 659) % 4), isForest ? 8.2 : 5.4, 0.1);
       ctx.fill();
 
-      // Mossy cushions & warm leaf-litter flecks
-      ctx.fillStyle = 'rgba(66, 102, 38, 0.26)';
+      // Mossy shade cushions uniting tree bases into one organic forest floor
+      ctx.fillStyle = isForest ? 'rgba(54, 78, 30, 0.28)' : 'rgba(62, 88, 36, 0.18)';
       ctx.beginPath();
-      for (let k = 0; k < 2; k++) {
-        const pt = surfPt(sx, sy, c, 0.20 + ((mixHash(hash, 667 + k * 5) % 60) / 100), 0.20 + ((mixHash(hash, 673 + k * 5) % 60) / 100));
-        oval(pt[0], pt[1], 3.8 + (k * 0.8), 1.9, -0.2);
+      const mCount = isForest ? 3 : 2;
+      for (let k = 0; k < mCount; k++) {
+        const pt = surfPt(sx, sy, c, 0.16 + ((mixHash(hash, 667 + k * 5) % 68) / 100), 0.16 + ((mixHash(hash, 673 + k * 5) % 68) / 100));
+        oval(pt[0], pt[1], 5.2 + (k * 1.1), 2.5 + (k * 0.4), -0.18 + k * 0.12);
       }
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(146, 106, 56, 0.42)';
+      // Warm fallen leaf-litter flecks
+      ctx.fillStyle = 'rgba(128, 96, 52, 0.36)';
       ctx.beginPath();
-      for (let k = 0; k < 3; k++) {
-        const pt = surfPt(sx, sy, c, 0.18 + ((mixHash(hash, 677 + k * 3) % 64) / 100), 0.18 + ((mixHash(hash, 683 + k * 3) % 64) / 100));
-        oval(pt[0], pt[1], 1.35, 0.7, (k - 1) * 0.5);
+      const lCount = isForest ? 4 : 2;
+      for (let k = 0; k < lCount; k++) {
+        const pt = surfPt(sx, sy, c, 0.16 + ((mixHash(hash, 677 + k * 3) % 68) / 100), 0.16 + ((mixHash(hash, 683 + k * 3) % 68) / 100));
+        oval(pt[0], pt[1], 1.5, 0.78, (k - 1.5) * 0.45);
       }
       ctx.fill();
+
+      // Undergrowth ferns along forest floor & forest-edge seam
+      if ((mixHash(hash, 689) % 100) < (isForest ? 58 : 42)) {
+        const fCount = isForest ? 2 : 1;
+        for (let fi = 0; fi < fCount; fi++) {
+          const fu = 0.20 + ((mixHash(hash, 695 + fi * 11) % 60) / 100);
+          const fv = 0.20 + ((mixHash(hash, 703 + fi * 11) % 60) / 100);
+          const fp = surfPt(sx, sy, c, fu, fv);
+          const fs = 3.2 + (mixHash(hash, 707 + fi) % 3) * 0.65;
+          ctx.fillStyle = 'rgba(34, 48, 20, 0.22)';
+          ctx.beginPath();
+          oval(fp[0] + 0.5, fp[1] + 0.8, fs * 1.1, fs * 0.45, 0);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(54, 82, 34, 0.76)';
+          ctx.lineWidth = 1.25;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let fr = -2; fr <= 2; fr++) {
+            const ang = -Math.PI * 0.5 + fr * 0.46;
+            const len = fs * (fr === 0 ? 1.15 : Math.abs(fr) === 1 ? 1.0 : 0.78);
+            const ex = fp[0] + Math.cos(ang) * len * 1.2;
+            const ey = fp[1] + Math.sin(ang) * len * 0.85;
+            ctx.moveTo(fp[0], fp[1]);
+            if (hasQuad) ctx.quadraticCurveTo(fp[0] + Math.cos(ang) * len * 0.5, fp[1] - len * 0.55, ex, ey);
+            else ctx.lineTo(ex, ey);
+          }
+          ctx.stroke();
+          // Subtle sunlit frond tips
+          ctx.strokeStyle = 'rgba(122, 148, 68, 0.55)';
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(fp[0], fp[1] - 0.5);
+          if (hasQuad) ctx.quadraticCurveTo(fp[0] - 0.5, fp[1] - fs * 0.65, fp[0] - 0.8, fp[1] - fs * 0.95);
+          ctx.moveTo(fp[0] + 0.6, fp[1] - 0.4);
+          if (hasQuad) ctx.quadraticCurveTo(fp[0] + 1.8, fp[1] - fs * 0.5, fp[0] + 2.6, fp[1] - fs * 0.68);
+          ctx.stroke();
+          ctx.lineCap = 'butt';
+        }
+      }
     }
 
-    // 3. Subtle hand-inked grass blade clusters (harmonised with #2e1c0d sepia ink discipline)
-    if (unbuilt && (mixHash(hash, 691) % 100) < (isForest ? 34 : 48)) {
-      const clumps = (mixHash(hash, 697) % 3 === 0) ? 2 : 1;
-      for (let ci = 0; ci < clumps; ci++) {
-        const u = 0.20 + ((mixHash(hash, 701 + ci * 13) % 60) / 100);
-        const v = 0.20 + ((mixHash(hash, 709 + ci * 13) % 60) / 100);
-        const p = surfPt(sx, sy, c, u, v);
-        const hBlade = 2.6 + (mixHash(hash, 719 + ci) % 3) * 0.65;
-        // Shadow / sepia-olive base blades
-        ctx.strokeStyle = isForest ? 'rgba(42, 60, 24, 0.62)' : 'rgba(54, 78, 30, 0.62)';
-        ctx.lineWidth = 0.9;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(p[0] - 1.1, p[1] + 0.2);
-        if (hasQuad) ctx.quadraticCurveTo(p[0] - 1.6, p[1] - hBlade * 0.55, p[0] - 2.1, p[1] - hBlade * 0.85);
-        else ctx.lineTo(p[0] - 2.1, p[1] - hBlade * 0.85);
-        ctx.moveTo(p[0] + 0.9, p[1] + 0.15);
-        if (hasQuad) ctx.quadraticCurveTo(p[0] + 1.5, p[1] - hBlade * 0.5, p[0] + 1.9, p[1] - hBlade * 0.78);
-        else ctx.lineTo(p[0] + 1.9, p[1] - hBlade * 0.78);
-        ctx.stroke();
-        // Sunlit warm olive-gold center blade
-        ctx.strokeStyle = isForest ? 'rgba(148, 178, 92, 0.60)' : 'rgba(182, 206, 108, 0.72)';
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(p[0], p[1] + 0.1);
-        if (hasQuad) ctx.quadraticCurveTo(p[0] + 0.2, p[1] - hBlade * 0.6, p[0] + 0.5, p[1] - hBlade * 1.12);
-        else ctx.lineTo(p[0] + 0.5, p[1] - hBlade * 1.12);
-        ctx.stroke();
+    // 3. Rich clustered hand-inked grass tufts (noise-gated so lush meadows sway with texture)
+    if (unbuilt) {
+      const grassProb = isForest ? 52 : (nearForest || nearWater ? 88 : (lushN > 0.42 ? 82 : 56));
+      if ((mixHash(hash, 691) % 100) < grassProb) {
+        const clumps = isForest
+          ? ((mixHash(hash, 697) % 2) + 1)
+          : (nearForest || nearWater || lushN > 0.64 ? 3 + (mixHash(hash, 697) % 2) : (lushN > 0.42 ? 2 : 1));
+        for (let ci = 0; ci < clumps; ci++) {
+          const u = 0.14 + ((mixHash(hash, 701 + ci * 13) % 72) / 100);
+          const v = 0.14 + ((mixHash(hash, 709 + ci * 13) % 72) / 100);
+          const p = surfPt(sx, sy, c, u, v);
+          const tall = nearWater || nearForest ? 1.25 : (lushN > 0.6 ? 1.12 : 0.92);
+          const hBlade = (3.4 + (mixHash(hash, 719 + ci) % 3) * 0.85) * tall;
+          // Soft contact shadow under tuft
+          ctx.fillStyle = 'rgba(34, 48, 20, 0.22)';
+          ctx.beginPath();
+          oval(p[0] + 0.4, p[1] + 0.4, 2.7, 1.0, 0);
+          ctx.fill();
+          // Shadow / sepia-olive outer blades
+          ctx.strokeStyle = isForest ? 'rgba(40, 58, 24, 0.68)' : 'rgba(50, 74, 28, 0.68)';
+          ctx.lineWidth = 1.05;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p[0] - 1.5, p[1] + 0.2);
+          if (hasQuad) ctx.quadraticCurveTo(p[0] - 2.3, p[1] - hBlade * 0.55, p[0] - 2.9, p[1] - hBlade * 0.86);
+          else ctx.lineTo(p[0] - 2.9, p[1] - hBlade * 0.86);
+          ctx.moveTo(p[0] + 1.3, p[1] + 0.15);
+          if (hasQuad) ctx.quadraticCurveTo(p[0] + 2.1, p[1] - hBlade * 0.52, p[0] + 2.6, p[1] - hBlade * 0.78);
+          else ctx.lineTo(p[0] + 2.6, p[1] - hBlade * 0.78);
+          ctx.stroke();
+          // Sunlit warm olive-sage center blades
+          ctx.strokeStyle = isForest ? 'rgba(130, 154, 78, 0.68)' : 'rgba(164, 186, 98, 0.78)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(p[0] - 0.3, p[1] + 0.1);
+          if (hasQuad) ctx.quadraticCurveTo(p[0] - 0.2, p[1] - hBlade * 0.62, p[0] + 0.3, p[1] - hBlade * 1.15);
+          else ctx.lineTo(p[0] + 0.3, p[1] - hBlade * 1.15);
+          if (hBlade > 4.2) {
+            ctx.moveTo(p[0] + 0.7, p[1] + 0.1);
+            if (hasQuad) ctx.quadraticCurveTo(p[0] + 1.1, p[1] - hBlade * 0.55, p[0] + 1.4, p[1] - hBlade * 0.95);
+            else ctx.lineTo(p[0] + 1.4, p[1] - hBlade * 0.95);
+          }
+          ctx.stroke();
+        }
+        ctx.lineCap = 'butt';
       }
-      ctx.lineCap = 'butt';
     }
 
-    // 4. Sparse tiny warm wildflowers & meadow pebbles on open meadows
+    // 4. Environment scatter on open meadows: small shrubs, wildflower patches, pebbles & shore reeds
     if (!isForest && unbuilt) {
-      const wfNoise = valueNoise(x * 0.22, y * 0.22, 83);
-      if (wfNoise > 0.58 && (mixHash(hash, 727) % 5) === 0) {
-        const u0 = 0.24 + ((mixHash(hash, 733) % 52) / 100);
-        const v0 = 0.24 + ((mixHash(hash, 739) % 52) / 100);
+      // Sparse low meadow shrubs / wild bushes (clustered near forest borders & lush pockets)
+      const shrubProb = nearForest ? 18 : (lushN > 0.66 ? 7 : 3);
+      if ((mixHash(hash, 721) % 100) < shrubProb) {
+        const su = 0.24 + ((mixHash(hash, 723) % 52) / 100);
+        const sv = 0.24 + ((mixHash(hash, 725) % 52) / 100);
+        const sp = surfPt(sx, sy, c, su, sv);
+        const sr = 3.0 + (mixHash(hash, 729) % 3) * 0.75;
+        ctx.fillStyle = 'rgba(30, 38, 18, 0.24)';
+        ctx.beginPath();
+        oval(sp[0] + 1.0, sp[1] + 0.8, sr * 1.25, sr * 0.52, -0.1);
+        ctx.fill();
+        ctx.fillStyle = '#3d5827';
+        ctx.beginPath();
+        oval(sp[0] + 0.4, sp[1] - sr * 0.28, sr * 0.92, sr * 0.64, 0.1);
+        oval(sp[0] - sr * 0.52, sp[1] - sr * 0.16, sr * 0.72, sr * 0.52, -0.15);
+        oval(sp[0] + sr * 0.56, sp[1] - sr * 0.14, sr * 0.68, sr * 0.48, 0.2);
+        ctx.fill();
+        ctx.fillStyle = '#5f7e38';
+        ctx.beginPath();
+        oval(sp[0] - sr * 0.22, sp[1] - sr * 0.48, sr * 0.56, sr * 0.40, -0.1);
+        oval(sp[0] + sr * 0.28, sp[1] - sr * 0.42, sr * 0.46, sr * 0.34, 0.1);
+        ctx.fill();
+        // Occasional soft warm berry dots
+        if ((mixHash(hash, 731) % 4) === 0) {
+          ctx.fillStyle = '#b95a4b';
+          ctx.beginPath();
+          dot(sp[0] - sr * 0.3, sp[1] - sr * 0.36, 0.75);
+          dot(sp[0] + sr * 0.25, sp[1] - sr * 0.28, 0.65);
+          ctx.fill();
+        }
+      }
+
+      // Clustered warm meadow wildflowers in sunny clearings
+      const wfNoise = valueNoise(x * 0.20 + 3.1, y * 0.20 + 9.4, 83);
+      if (wfNoise > 0.50 && (mixHash(hash, 727) % 3) === 0) {
+        const u0 = 0.22 + ((mixHash(hash, 733) % 56) / 100);
+        const v0 = 0.22 + ((mixHash(hash, 739) % 56) / 100);
         const base = surfPt(sx, sy, c, u0, v0);
         const col = CAMPAIGN_FLOWERS[mixHash(hash, 743) % CAMPAIGN_FLOWERS.length];
-        ctx.fillStyle = 'rgba(58, 86, 34, 0.62)';
+        ctx.fillStyle = 'rgba(52, 76, 30, 0.62)';
         ctx.beginPath();
-        dot(base[0], base[1] + 0.6, 0.9);
-        dot(base[0] + 2.6, base[1] - 0.3, 0.8);
+        dot(base[0], base[1] + 0.7, 1.0);
+        dot(base[0] + 3.1, base[1] - 0.2, 0.9);
+        dot(base[0] - 2.4, base[1] + 1.0, 0.85);
         ctx.fill();
         ctx.fillStyle = col;
         ctx.beginPath();
-        dot(base[0] - 0.2, base[1] - 0.2, 1.05);
-        dot(base[0] + 2.5, base[1] - 1.0, 0.9);
-        if ((mixHash(hash, 751) & 1) === 0) dot(base[0] - 2.1, base[1] + 0.8, 0.85);
+        dot(base[0] - 0.2, base[1] - 0.25, 1.25);
+        dot(base[0] + 3.0, base[1] - 1.05, 1.1);
+        dot(base[0] - 2.4, base[1] + 0.15, 0.95);
+        if ((mixHash(hash, 751) & 1) === 0) dot(base[0] + 1.3, base[1] + 1.1, 0.9);
         ctx.fill();
       }
-      if ((mixHash(hash, 757) % 9) === 0) {
-        const pp = surfPt(sx, sy, c, 0.22 + ((mixHash(hash, 761) % 56) / 100), 0.22 + ((mixHash(hash, 769) % 56) / 100));
-        ctx.fillStyle = 'rgba(46, 28, 13, 0.28)';
+
+      // Subtle meadow pebble & stone clusters
+      if ((mixHash(hash, 757) % 7) === 0) {
+        const pp = surfPt(sx, sy, c, 0.20 + ((mixHash(hash, 761) % 60) / 100), 0.20 + ((mixHash(hash, 769) % 60) / 100));
+        ctx.fillStyle = 'rgba(46, 36, 22, 0.24)';
         ctx.beginPath();
-        oval(pp[0] + 0.4, pp[1] + 0.55, 1.5, 0.8, 0.15);
+        oval(pp[0] + 0.4, pp[1] + 0.55, 2.0, 0.95, 0.15);
+        oval(pp[0] + 2.8, pp[1] + 1.1, 1.2, 0.6, -0.1);
         ctx.fill();
-        ctx.fillStyle = 'rgba(156, 146, 126, 0.68)';
+        ctx.fillStyle = 'rgba(148, 140, 120, 0.76)';
         ctx.beginPath();
-        oval(pp[0], pp[1], 1.4, 0.8, 0.15);
+        oval(pp[0], pp[1], 1.8, 0.95, 0.15);
+        oval(pp[0] + 2.5, pp[1] + 0.65, 1.1, 0.6, -0.1);
         ctx.fill();
+        ctx.fillStyle = 'rgba(188, 180, 158, 0.55)';
+        ctx.beginPath();
+        oval(pp[0] - 0.4, pp[1] - 0.25, 0.85, 0.42, 0.15);
+        ctx.fill();
+      }
+
+      // Shoreline reeds / riverside sedge along water-adjacent grass tiles
+      if (nearWater && (mixHash(hash, 773) % 100) < 55) {
+        const rp = surfPt(sx, sy, c, 0.26 + ((mixHash(hash, 779) % 48) / 100), 0.26 + ((mixHash(hash, 787) % 48) / 100));
+        ctx.strokeStyle = 'rgba(62, 84, 34, 0.74)';
+        ctx.lineWidth = 1.05;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let ri = -1; ri <= 1; ri++) {
+          const rh = 5.5 + ((ri + 2) % 2) * 2.0;
+          ctx.moveTo(rp[0] + ri * 1.8, rp[1] + 0.5);
+          if (hasQuad) ctx.quadraticCurveTo(rp[0] + ri * 2.6, rp[1] - rh * 0.55, rp[0] + ri * 3.1, rp[1] - rh);
+          else ctx.lineTo(rp[0] + ri * 3.1, rp[1] - rh);
+        }
+        ctx.stroke();
+        ctx.lineCap = 'butt';
       }
     }
   } else if (tile.terrain === 'rock') {

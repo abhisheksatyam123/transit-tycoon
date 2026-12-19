@@ -319,35 +319,46 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       rgb = mix(rgb, stone * course * (0.75 + nG * 0.35), bank);
     }
   } else {
-    var base = vec3<f32>(0.40, 0.64, 0.26);
-    if (id == 1) { base = vec3<f32>(0.53, 0.73, 0.30); }
-    else if (id == 2) { base = vec3<f32>(0.24, 0.42, 0.18); }
-    else if (id == 3) { base = vec3<f32>(0.52, 0.50, 0.46); }
-    else if (id == 4) { base = vec3<f32>(0.82, 0.73, 0.47); }
-    else if (id == 5) { base = vec3<f32>(0.92, 0.95, 0.98); }
-    else if (id == 8) { base = vec3<f32>(0.60, 0.52, 0.28); }
-    else if (id == 9) { base = vec3<f32>(0.56, 0.45, 0.31); }
-    // regional hue drift + tile-level variation
-    var c = mix(base * 0.88, base * 1.10, n1);
-    c = c + vec3<f32>(-0.01, 0.015, -0.015) * (vnoise(p * 0.7) - 0.5) * 2.0;
+    // Smooth continuous olive-sage meadow (no harsh per-tile grass/meadow checkerboard jump)
+    let meadowBlend = smoothstep(0.28, 0.76, vnoise(p * 0.24 + 3.7) * 0.65 + vnoise(p * 0.55 + 11.2) * 0.35);
+    let grassBase = mix(vec3<f32>(0.41, 0.54, 0.24), vec3<f32>(0.48, 0.60, 0.27), meadowBlend);
+    var base = grassBase;
+    if (id == 2) { base = mix(vec3<f32>(0.30, 0.42, 0.20), vec3<f32>(0.36, 0.45, 0.21), vnoise(p * 0.6)); }
+    else if (id == 3) { base = vec3<f32>(0.52, 0.49, 0.44); }
+    else if (id == 4) { base = vec3<f32>(0.78, 0.69, 0.46); }
+    else if (id == 5) { base = vec3<f32>(0.90, 0.93, 0.96); }
+    else if (id == 8) { base = vec3<f32>(0.58, 0.50, 0.28); }
+    else if (id == 9) { base = vec3<f32>(0.54, 0.44, 0.30); }
+    // regional hue drift + soft organic variation
+    var c = mix(base * 0.90, base * 1.09, n1);
+    c = c + vec3<f32>(0.015, 0.012, -0.012) * (vnoise(p * 0.45) - 0.5) * 2.0;
     // soil / blade grain (sharp at any zoom)
-    c = c * (1.0 + (nG - 0.5) * 0.20 * wGrain);
+    c = c * (1.0 + (nG - 0.5) * 0.22 * wGrain);
     if (id <= 2) {
-      c = c * (1.0 + (nF - 0.5) * 0.22 * wFine);
-      // tufts: lighter blade tips
-      let tuft = smoothstep(0.78, 0.95, vnoise(p * 26.0 + 5.0));
-      c = mix(c, c * vec3<f32>(1.18, 1.14, 0.8), tuft * 0.5 * wFine);
-      // wildflowers on meadow
-      if (id == 1 && wFine > 0.1) {
-        let cell = floor(p * 16.0);
+      c = c * (1.0 + (nF - 0.5) * 0.26 * wFine);
+      // clustered lush grass tufts with darker root shadow and sunlit sage tips
+      let tuftMask = vnoise(p * 18.0 + 5.0) * 0.6 + vnoise(p * 34.0 + 13.0) * 0.4;
+      let tuft = smoothstep(0.68, 0.90, tuftMask);
+      let tuftBase = smoothstep(0.62, 0.78, tuftMask) * (1.0 - tuft);
+      c = mix(c, c * vec3<f32>(0.74, 0.80, 0.66), tuftBase * 0.42 * wGrain);
+      c = mix(c, c * vec3<f32>(1.14, 1.13, 0.82), tuft * 0.52 * wGrain);
+      // clustered wildflowers in sunny meadow patches
+      if (id <= 1 && wFine > 0.08 && meadowBlend > 0.38) {
+        let cell = floor(p * 11.0);
         let fh = hash21(cell);
-        let fp = fract(p * 16.0) - vec2<f32>(0.5, 0.5);
-        if (fh > 0.972 && length(fp) < 0.16) {
+        let fp = fract(p * 11.0) - vec2<f32>(0.5, 0.5);
+        if (fh > 0.92 && length(fp) < 0.14) {
           let k = hash21(cell + 9.0);
-          c = select(vec3<f32>(0.97, 0.88, 0.40), vec3<f32>(0.96, 0.78, 0.84), k > 0.5);
+          let fc = select(vec3<f32>(0.93, 0.85, 0.54), vec3<f32>(0.88, 0.72, 0.64), k > 0.55);
+          c = mix(c, fc, 0.88);
         }
       }
-      if (id == 2) { c = c * (0.86 + 0.14 * vnoise(p * 7.0)); }
+      // soft mossy humus & leaf-litter dappling on forest floor
+      if (id == 2) {
+        let litter = smoothstep(0.62, 0.85, vnoise(p * 9.0 + 21.0));
+        c = mix(c, vec3<f32>(0.36, 0.31, 0.19), litter * 0.36);
+        c = c * (0.86 + 0.14 * vnoise(p * 5.0));
+      }
     }
     if (id == 8) {
       // furrows, orientation per tile flag
@@ -487,7 +498,10 @@ export class TerrainGpuPass {
     pass.drawIndexed(this.indexCount);
   }
 
+  markUnloading() { this.device = null; this.mapTex = null; this.vbuf = null; this.ibuf = null; this.uniformBuffer = null; this.bindGroup = null; }
+
   dispose() {
+    if (!this.device) return;
     this.mapTex?.destroy?.(); this.vbuf?.destroy?.(); this.ibuf?.destroy?.(); this.uniformBuffer?.destroy?.();
     this.mapTex = this.vbuf = this.ibuf = this.bindGroup = null;
   }

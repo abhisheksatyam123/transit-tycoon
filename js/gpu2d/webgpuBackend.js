@@ -31,8 +31,10 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
     console.error('[webgpu2d] uncaptured GPU error:', ev?.error?.message || ev);
   });
   device.lost?.then((info) => {
+    const wasDisposed = disposed;
     deviceLost = true;
     disposed = true;
+    if (wasDisposed) return;
     console.error('[webgpu2d] GPU device lost:', info?.reason, info?.message);
     try { opts?.onDeviceLost?.(info); } catch { /* ignore */ }
   });

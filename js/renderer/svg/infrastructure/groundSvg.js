@@ -121,8 +121,8 @@ export const WATER = {
  */
 export const CAMPAIGN_GROUND_COLORS = {
   // Rich earthy painted meadow harmonised with assets/painted/ SVGs & interactive groves
-  grass: { base: '#81a447', alt: '#688d3a', tuft: '#415f27', tuftLit: '#b1cb74', flower: '#f9f1c6', light: 1.05, tone: 1.25 },
-  forest: { base: '#597a36', alt: '#6c873f', tuft: '#3b5724', tuftLit: '#95b262', flower: null, light: 0.95, tone: 1.2 },
+  grass: { base: '#799945', alt: '#6b8a3d', tuft: '#3f5b25', tuftLit: '#a8c26d', flower: '#f6ecc4', light: 1.04, tone: 1.15 },
+  forest: { base: '#557333', alt: '#637f39', tuft: '#385222', tuftLit: '#8aa55a', flower: null, light: 0.94, tone: 1.15 },
   desert: { base: '#d3b67c', alt: '#c2a165', tuft: '#a8874c', tuftLit: '#f3dfae', flower: null, light: 1.05, tone: 1.15 },
   rock: { base: '#b89c70', alt: '#9f855e', scrub: '#849050', tuft: '#8d7552', tuftLit: '#dec79d', flower: null, light: 0.85, tone: 1.2 },
   snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.55, tone: 0.6 },

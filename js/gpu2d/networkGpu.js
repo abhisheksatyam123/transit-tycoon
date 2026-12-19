@@ -278,5 +278,8 @@ export class NetworkGpuPass {
     pass.drawIndexed(this.indexCount);
   }
 
-  dispose() { this.vbuf?.destroy?.(); this.ibuf?.destroy?.(); this.uniformBuffer?.destroy?.(); this.vbuf = this.ibuf = null; }
+  markUnloading() { this.device = null; this.vbuf = null; this.ibuf = null; this.uniformBuffer = null; this.bindGroup = null; }
+
+  dispose() {
+    if (!this.device) return; this.vbuf?.destroy?.(); this.ibuf?.destroy?.(); this.uniformBuffer?.destroy?.(); this.vbuf = this.ibuf = null; }
 }

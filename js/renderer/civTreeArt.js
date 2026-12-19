@@ -9,13 +9,12 @@
 
 import { getGlbStaticSprite, drawGlbTree, glbStaticHasEntry, statics as glbStaticStats } from './glbStatics.js';
 import { treeModelId } from '../../assets/trees/catalog.js';
-import { treeSway } from '../../assets/trees/wind.js';
 
 const TAU = Math.PI * 2;
 const INK = '#2e1c0d';
 const INK2 = '#261b10';
-const AO = 'rgba(22, 16, 10, 0.56)';
-const CAST = 'rgba(24, 18, 12, 0.30)';
+const AO = 'rgba(28, 22, 14, 0.28)';
+const CAST = 'rgba(26, 20, 14, 0.16)';
 const SPR_W = 150;
 const SPR_H = 150;
 const ANCHOR_X = 75;
@@ -23,9 +22,9 @@ const ANCHOR_Y = 108;
 const BANDS = [0.5, 0.75, 1, 1.5, 2];
 
 const PAL = {
-  oak: { hi: '#7fa846', mid: '#568033', lo: '#355522' },
-  pine: { hi: '#4d7743', mid: '#335631', lo: '#1e3720' },
-  birch: { hi: '#86ad4c', mid: '#5e8537', lo: '#3d5c26' },
+  oak: { hi: '#7b994c', mid: '#5a7638', lo: '#384e24' },
+  pine: { hi: '#4c6d45', mid: '#334e32', lo: '#203320' },
+  birch: { hi: '#94a664', mid: '#6f8248', lo: '#48592f' },
 };
 const SEASON_SHIFT = {
   summer: null,
@@ -42,6 +41,7 @@ const SEASON_SHIFT = {
   },
 };
 
+const MAX_SPRITE_CACHE = 128;
 const cache = new Map();
 const metrics = { hits: 0, misses: 0, size: 0, directDraws: 0 };
 
@@ -58,9 +58,9 @@ export function treeWindTime() {
   return typeof performance !== 'undefined' && performance.now ? performance.now() / 1000 : Date.now() / 1000;
 }
 /** Shear (fraction of height) for one tree, 0 when reduced motion is on or time is not finite. */
-export function treeWindShear(timeSec, seed, id) {
-  if (windReduced || !Number.isFinite(timeSec)) return 0;
-  return treeSway(timeSec, seed >>> 0, id);
+/** Tree wind sway disabled for now: always returns 0 (kept exported for API compatibility). */
+export function treeWindShear() {
+  return 0;
 }
 /** Below this zoom one tree's sway is under ~1/3 px, so callers may skip per-tree work (GPU path). */
 export const TREE_SWAY_MIN_ZOOM = 0.6;
@@ -77,10 +77,59 @@ function instSeed(seed, idx) {
  * (oak/pine/birch kinds) for most trees and use the catalog's 'mixed' group (palm, baobab, acacia, ...) for the
  * grove's first layout tree only, so every catalog model appears without turning temperate forests tropical.
  */
-export function groveTreeModel(species, kind, seed, idx) {
+function coarseHash(ix, iy, salt) {
+  let h = (Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(salt | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * Ecologically coherent catalog model id for one tree of a grove (shared by Canvas and GPU).
+ * Dominates each stand with its primary species while clustering companion/accent trees in
+ * natural sub-groves instead of mixing every biome model on the same tile.
+ */
+export function groveTreeModel(species, kind, seed, idx, tx = null, ty = null, shore = false) {
   const s = instSeed(seed, idx);
-  if (species === 'mixed') return treeModelId(idx === 0 ? 'mixed' : kind, s);
-  return treeModelId(species, s);
+  const r = (s >>> 8) % 100;
+  const hasPos = Number.isFinite(tx) && Number.isFinite(ty);
+  const patchX = hasPos ? Math.floor(tx / 6) : ((seed >>> 16) & 15);
+  const patchY = hasPos ? Math.floor(ty / 6) : ((seed >>> 20) & 15);
+  const patchR = coarseHash(patchX, patchY, 71);
+  const subR = hasPos ? coarseHash(Math.floor(tx / 3), Math.floor(ty / 3), 131) : patchR;
+
+  if (species === 'pine') {
+    // Dominant pine stands with giant redwood clustered deep in select patches
+    if (subR > 0.78 && r < 45) return 'giant_redwood';
+    if (r < 6) return 'hollow_dry_tree';
+    return 'pine';
+  }
+  if (species === 'birch') {
+    // Sunlit birch groves with golden ginkgo forming cohesive warm accent pockets
+    if (subR > 0.72 && r < 68) return 'golden_ginkgo';
+    if (r < 5 && patchR > 0.65) return 'golden_ginkgo';
+    return 'birch';
+  }
+  if (species === 'mixed') {
+    if (shore) {
+      // Coastal damp grove: palm, tree fern, wild papaya (never pine or baobab)
+      if (patchR < 0.45) return r < 68 ? 'palm' : r < 90 ? 'fern_tree' : 'wild_papaya';
+      return r < 52 ? 'fern_tree' : r < 84 ? 'palm' : 'wild_fig';
+    }
+    if (patchR < 0.36) {
+      // Temperate oak-birch woodland edge
+      return r < 52 ? 'oak' : r < 88 ? 'birch' : 'wild_fig';
+    }
+    if (patchR < 0.72) {
+      // Temperate oak-pine transition ridge
+      return r < 54 ? 'oak' : r < 92 ? 'pine' : 'hollow_dry_tree';
+    }
+    // Sparse warm savanna pocket
+    return r < 58 ? 'savanna_acacia' : r < 86 ? 'baobab' : 'hollow_dry_tree';
+  }
+  // Oak woodland: predominantly oak with gentle wild fruit / fig pockets
+  if (subR > 0.76 && r < 52) return 'wild_fruit_tree';
+  if (subR < 0.22 && r < 46) return 'wild_fig';
+  return r < 86 ? 'oak' : r < 93 ? 'wild_fig' : 'wild_fruit_tree';
 }
 
 function h01(seed, salt) {
@@ -104,9 +153,43 @@ function ell(ctx, x, y, rx, ry, fill, rot) {
 }
 
 function groundAO(ctx, bx, by, r) {
-  ell(ctx, bx + r * 0.9, by + r * 0.25, r * 2.4, r * 0.8, CAST, -0.12);
-  ell(ctx, bx, by + 1, r * 1.25, r * 0.42, AO);
-  ell(ctx, bx - 1, by, r * 0.8, r * 0.28, 'rgba(14, 10, 6, 0.5)');
+  ell(ctx, bx + r * 0.75, by + r * 0.2, r * 1.9, r * 0.62, CAST, -0.12);
+  ell(ctx, bx, by + 1, r * 1.15, r * 0.36, AO);
+  ell(ctx, bx - 0.5, by + 0.5, r * 0.68, r * 0.22, 'rgba(24, 18, 12, 0.22)');
+}
+
+function groundSprigs(ctx, bx, by, seed, n, scale = 1) {
+  ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const a = h01(seed, 1400 + i) * TAU;
+    const d = (6 + h01(seed, 1440 + i) * 18) * scale;
+    const x = bx + Math.cos(a) * d;
+    const y = by + 2 + Math.sin(a) * d * 0.42;
+    const h = (3.2 + h01(seed, 1480 + i) * 2.8) * scale;
+    ctx.strokeStyle = i % 3 === 0 ? '#4d6a2e' : '#3d5824';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(x - 1.2, y);
+    ctx.quadraticCurveTo(x - 2.0, y - h * 0.6, x - 2.4, y - h * 0.9);
+    ctx.moveTo(x + 1.0, y);
+    ctx.quadraticCurveTo(x + 1.7, y - h * 0.55, x + 2.1, y - h * 0.85);
+    ctx.stroke();
+    ctx.strokeStyle = i % 2 === 0 ? '#7fa04e' : '#6f8f42';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 0.2, y - h * 0.6, x + 0.5, y - h * 1.1);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
+function mossBed(ctx, bx, by, rx, ry, seed) {
+  ell(ctx, bx, by + 4, rx, ry, 'rgba(66, 86, 38, 0.24)', -0.08);
+  ell(ctx, bx - rx * 0.22, by + 3, rx * 0.58, ry * 0.62, 'rgba(54, 72, 30, 0.20)', 0.12);
+  if (h01(seed, 1520) > 0.35) {
+    ell(ctx, bx + rx * 0.28, by + 5, rx * 0.42, ry * 0.48, 'rgba(84, 70, 42, 0.18)', -0.15);
+  }
 }
 
 function litter(ctx, bx, by, seed, pal, n) {
@@ -387,7 +470,7 @@ export function crownApexY(species, variant, stage, shore = false) {
  * (groveTreeModel), frame = GLB yaw variant (wraps over the baked frames), swaySeed = per-tree wind seed.
  * `groveSeed` (the grove's full uint32 seed) only feeds model/frame/wind choice; defaults to `variant`.
  */
-export function treeInstances(species, variant, stage, shore = false, groveSeed = variant) {
+export function treeInstances(species, variant, stage, shore = false, groveSeed = variant, tx = null, ty = null) {
   if (!(stage > 0)) return [];
   const seed = variant * 7919 + 13;
   const gs = Number.isFinite(groveSeed) ? groveSeed >>> 0 : variant;
@@ -398,10 +481,11 @@ export function treeInstances(species, variant, stage, shore = false, groveSeed 
   const out = [];
   for (let i = 0; i < n; i++) {
     const t = items[i];
-    const sc = stage === 1 ? t.s * 0.75 : stage === 2 && i === 1 ? t.s * 0.9 : t.s;
+    const sizeVar = 0.88 + h01(gs, 600 + t.i * 17) * 0.22;
+    const sc = (stage === 1 ? t.s * 0.78 : stage === 2 && i === 1 ? t.s * 0.92 : t.s) * sizeVar;
     out.push({
       x: t.x, y: t.y, h: t.y - crownTop(t.k, t.y, sc), kind: t.k, idx: t.i,
-      model: groveTreeModel(species, t.k, gs, t.i), frame: variant + t.i, swaySeed: (gs + t.i * 7919) >>> 0,
+      model: groveTreeModel(species, t.k, gs, t.i, tx, ty, shore), frame: variant + t.i, swaySeed: (gs + t.i * 7919) >>> 0,
     });
   }
   return out;
@@ -435,21 +519,26 @@ function paintSprite(ctx, species, variant, stage, season, shore, shadowPull = f
   else if (shore) ell(ctx, 6, 5, 28, 11, CAST, -0.1);
   else ell(ctx, 12, 6, 36, 14, CAST, -0.1);
   if (stage <= 0) {
-    stump(ctx, shore ? -6 : -9, 3, 8, false);
-    stump(ctx, shore ? 7 : 11, 8, 6, false);
-    litter(ctx, 0, 4, seed, pal, 8);
-    chips(ctx, 0, 6, seed, 6);
+    mossBed(ctx, 0, 3, shore ? 22 : 28, shore ? 9 : 11, seed);
+    groundSprigs(ctx, 0, 5, seed, shore ? 4 : 6, 0.9);
+    stump(ctx, shore ? -6 : -9, 3, 7.2, false);
+    stump(ctx, shore ? 7 : 11, 8, 5.5, false);
+    litter(ctx, 0, 4, seed, pal, 6);
+    chips(ctx, 0, 6, seed, 5);
     if (!shore) axeMark(ctx, 15, 2);
     return;
   }
   const items = lay.map((t, i) => ({ x: t[0], y: t[1], s: t[2], k: kinds[i] })).sort((a, b) => a.y - b.y);
+  mossBed(ctx, 0, 3, shore ? 26 : 36, shore ? 10 : 14, seed);
   if (stage === 3) {
     if (!noTrees) for (const t of items) treeOf(ctx, t.k, t.x, t.y, t.s, seed, season);
     if (!shore) {
-      bush(ctx, -22, 8, 5, pal);
-      bush(ctx, 22, 9, 4.5, pal);
+      bush(ctx, -21, 9, 5.2, pal);
+      bush(ctx, 21, 10, 4.6, pal);
+      if (h01(seed, 711) > 0.35) bush(ctx, -2, 13, 3.8, pal);
     }
-    litter(ctx, 0, 6, seed, pal, 12);
+    groundSprigs(ctx, 0, 8, seed, shore ? 4 : 7, 1.0);
+    litter(ctx, 0, 6, seed, pal, 14);
   } else if (stage === 2) {
     if (!noTrees) {
       treeOf(ctx, kinds[0], items[0].x, items[0].y, items[0].s, seed, season);
@@ -493,6 +582,9 @@ function getSprite(species, variant, stage, season, band, shore, pull = false, g
   const key = species + '|' + variant + '|' + stage + '|' + season + '|' + band + (shore ? '|s' : '') + (pull ? 'p' : '') + (ground ? '|g' : '');
   const hit = cache.get(key);
   if (hit) {
+    // refresh LRU order
+    cache.delete(key);
+    cache.set(key, hit);
     metrics.hits++;
     return hit;
   }
@@ -508,6 +600,10 @@ function getSprite(species, variant, stage, season, band, shore, pull = false, g
   paintSprite(c2, species, variant, stage, season, shore, pull, ground);
   const spr = { canvas: cv, k, w: SPR_W, h: SPR_H };
   cache.set(key, spr);
+  if (cache.size > MAX_SPRITE_CACHE) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
   metrics.size = cache.size;
   return spr;
 }
@@ -564,6 +660,8 @@ export function groveLook(grove, opts = {}) {
     species, seed, variant: seed % 4, stage: normStage(grove),
     season: SEASON_SHIFT[opts.season] !== undefined ? opts.season : 'summer',
     mask, shore: mask !== 0, pull: (mask & (2 | 4 | 32)) !== 0,
+    tx: Number.isFinite(grove.tx) ? grove.tx : null,
+    ty: Number.isFinite(grove.ty) ? grove.ty : null,
   };
 }
 
@@ -592,9 +690,8 @@ export const TREE_SPRITE_LAYOUT = Object.freeze({ w: SPR_W, h: SPR_H, anchorX: A
 export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
   if (!ctx || !grove || !(zoom > 0) || !Number.isFinite(sx) || !Number.isFinite(sy)) return;
   const look = groveLook(grove, opts);
-  const { species, seed, variant, stage, season, mask, shore, pull } = look;
+  const { species, seed, variant, stage, season, mask, shore, pull, tx, ty } = look;
   const groundOnly = opts.part === 'ground';
-  const time = opts.still ? NaN : Number.isFinite(opts.time) ? opts.time : treeWindTime();
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(zoom, zoom);
@@ -617,29 +714,20 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
   }
   // GLB static trees (trees/<catalog id>) per grove instance over the painted ground layer (stumps/litter/shadow);
   // the painted grove stays until every needed atlas is ready.
-  const insts = stage > 0 ? treeInstances(species, variant, stage, shore, seed) : [];
+  const insts = stage > 0 ? treeInstances(species, variant, stage, shore, seed, tx, ty) : [];
   const glbS = groveGlbSprites(insts);
   if (glbS) {
     const g = groveGroundSprite(look, zoom);
     if (g) ctx.drawImage(g.canvas, -ANCHOR_X, -ANCHOR_Y, g.w, g.h);
     for (let i = 0; i < insts.length; i++) {
       const t = insts[i];
-      const sh = treeWindShear(time, t.swaySeed, t.model);
-      const ash = sh < 0 ? -sh : sh;
-      if (ash > glbStaticStats.treeShearMax) glbStaticStats.treeShearMax = ash;
       ctx.save();
       ctx.translate(t.x, t.y);
-      if (sh) ctx.transform(1, 0, -sh, 1, 0, 0); // y up is negative: a point h above the root moves +sh*h
       drawGlbTree(ctx, glbS[i], t.h);
       ctx.restore();
     }
   } else {
     const spr = getSprite(species, variant, stage, season, bandOf(zoom), shore, pull);
-    const sh = stage > 0 ? treeWindShear(time, seed, species) : 0;
-    if (sh) {
-      ctx.save();
-      ctx.transform(1, 0, -sh, 1, 0, 0);
-    }
     if (spr) {
       ctx.drawImage(spr.canvas, -ANCHOR_X, -ANCHOR_Y, spr.w, spr.h);
     } else {
@@ -647,7 +735,6 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
       ctx.lineJoin = 'round';
       paintSprite(ctx, species, variant, stage, season, shore, pull);
     }
-    if (sh) ctx.restore();
   }
   const max = grove.maxAmount > 0 ? grove.maxAmount : 0;
   const amt = Number(grove.amount) || 0;

@@ -230,6 +230,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._lastTick = -1;
     this._demandCleanups = [];
     this._unloading = false;
+    this._deviceLostRetries = 0;
     this._reinitTimer = null;
     this._initOpts = opts;
 
@@ -271,20 +272,25 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       if (this._destroyed || this._unloading) return;
       this._gpuBackend = null;
       this._chunkTex = null;
+      try { this._terrainGpu?.markUnloading?.(); } catch {}
+      try { this._networkGpu?.markUnloading?.(); } catch {}
       this._terrainGpu = null; this._networkGpu = null;
-      try { this._worldGpu?.dispose(); } catch {}
+      // Never call .destroy() on a lost queue (can panic Firefox in-process wgpu with QueueId error).
+      try { this._worldGpu?.markUnloading?.(); } catch {}
       this._worldGpu = null;
       this.gpuInstancer = null;
       if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = false; this._groundCache.nativeNetwork = false; }
       this._atlas = null;
       this._clearOccluders();
-      if (!this._reinitTimer) {
+      // Cap automatic device re-creation and wait until visible to avoid churning QueueId epochs.
+      if (!this._reinitTimer && (this._deviceLostRetries || 0) < 2) {
+        this._deviceLostRetries = (this._deviceLostRetries || 0) + 1;
         this._reinitTimer = setTimeout(() => {
           this._reinitTimer = null;
-          if (!this._destroyed && !this._unloading) {
+          if (!this._destroyed && !this._unloading && (typeof document === 'undefined' || !document.hidden)) {
             this._initBackend(this._initOpts || {}).catch(() => {});
           }
-        }, 500);
+        }, 1200);
       }
     };
     const be = opts.backend || (diag === 'nogpu' ? diagStubBackend() : await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost }));
@@ -295,7 +301,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     }
     this._gpuBackend = be;
     this.backend = 'webgpu';
-    this._chunkTex = new ChunkTextureCache(be, 256);
+    this._deviceLostRetries = 0;
+    this._chunkTex = new ChunkTextureCache(be, 128);
     this._terrainGpu?.dispose();
     this._terrainGpu = null;
     this._networkGpu?.dispose();
@@ -321,7 +328,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         } catch (e) { console.warn('[gpu2d] native network disabled:', e); this._networkGpu = null; }
       }
     }
-    this._atlas = new SpriteAtlas(be, { atlasSize: 4096, cellSize: 128 });
+    this._atlas = new SpriteAtlas(be, { atlasSize: 2048, cellSize: 128 });
     this._sizeKey = '';
     this._syncSize();
     if (typeof window !== 'undefined') window.__gpuBackend = this.backend;
@@ -336,10 +343,21 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       this._demandCleanups.push(() => window.removeEventListener(ev, poke));
     }
     const onUnload = () => {
-      // Stop all future queue submissions immediately, but do NOT call unconfigure()/destroy()
-      // inside beforeunload/pagehide: in Firefox 154 Linux (in-process wgpu), mutating WebGPU
-      // resources during navigation teardown races PWebGPU actor shutdown (QueueId(0,1) crash).
+      // Stop ALL future WebGPU queue submissions immediately (backend + instancer + terrain/network),
+      // and cancel any pending device-lost retry timer, without calling unconfigure()/destroy() inside
+      // beforeunload/pagehide: Firefox 154 Linux (in-process wgpu) panics on PWebGPU teardown (QueueId crash).
       this._unloading = true;
+      if (this._reinitTimer) {
+        clearTimeout(this._reinitTimer);
+        this._reinitTimer = null;
+      }
+      try { this._worldGpu?.markUnloading?.(); } catch {}
+      try { this._terrainGpu?.markUnloading?.(); } catch {}
+      try { this._networkGpu?.markUnloading?.(); } catch {}
+      this._worldGpu = null;
+      this.gpuInstancer = null;
+      this._terrainGpu = null;
+      this._networkGpu = null;
       this._gpuBackend?.markUnloading?.();
       this._gpuBackend = null;
     };
@@ -561,6 +579,12 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       this._objCache?.invalidate?.();
     }
 
+    // Ensure overlay never calls device.queue uploads if backend is missing or lost.
+    if (!this._gpuBackend || this._gpuBackend.isLost) {
+      this.gpuInstancer = null;
+    } else if (this._worldGpu) {
+      this.gpuInstancer = this._worldGpu;
+    }
     // 1. Run transparent 2D overlay pass (also calls this.resize() -> this._syncSize())
     const tOv = performance.now();
     super.render(dt, typeof opts === 'boolean' ? { paused: opts } : opts);
@@ -903,6 +927,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       submitPreparedCivGpuBatch(this);
     }
     this._gpuBackend.endFrame();
+    this._worldGpu?.flushDeferred?.();
     this._chunkTex.flushDestroyed();
     const gpuPassMs = performance.now() - tGpu0;
     const st = this._gpuBackend.stats;
