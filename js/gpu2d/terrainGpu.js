@@ -396,7 +396,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   // time-of-day grade (same as quad shader)
   let gm = clamp(u.grade.w, 0.0, 1.0);
   rgb = mix(rgb, rgb * u.grade.xyz, gm);
-  return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+  // Crisp pixel-art ordered Bayer 4x4 dither + 16-step palette quantization
+  let bx = i32(floor(in.pos.x)) & 3;
+  let by = i32(floor(in.pos.y)) & 3;
+  let bIdx = (by << 2) | bx;
+  var bayer = array<f32, 16>(
+     0.0,  8.0,  2.0, 10.0,
+    12.0,  4.0, 14.0,  6.0,
+     3.0, 11.0,  1.0,  9.0,
+    15.0,  7.0, 13.0,  5.0
+  );
+  let dither = (bayer[bIdx] / 16.0 - 0.5) * 0.045;
+  let q = clamp(rgb + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
+  rgb = floor(q * 16.0 + 0.5) / 16.0;
+  return vec4<f32>(rgb, 1.0);
 }
 `;
 

@@ -70,7 +70,7 @@ fn vs_main(in: VsIn) -> VsOut {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let texel = textureSample(t_tex, s_tex, in.uv);
   let a = texel.a * in.tint.a;
-  if (a < 0.004) {
+  if (a < 0.04) {
     discard;
   }
   var rgb = texel.rgb * in.tint.rgb;
@@ -78,6 +78,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   if (gMix > 0.001) {
     rgb = mix(rgb, rgb * u.gradeTint.rgb, gMix);
   }
+  rgb = floor(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 24.0 + 0.5) / 24.0;
   return vec4<f32>(rgb, a);
 }
 `;

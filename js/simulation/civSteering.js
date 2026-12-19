@@ -10,17 +10,23 @@ import { queryUnitsInRadius, rebuildCivSpatialHash } from './civSpatialHash.js';
 import { hasSplineBridgeAt } from './splineNet.js';
 
 const LOS_SAMPLE_STEP = 0.45;
-const DEFAULT_SEP_RADIUS = 0.85;
+const DEFAULT_SEP_RADIUS = 0.92;
+const HARD_MIN_DIST = 0.62;
+const GATHER_CLAMP_RANGE = 0.91; // stays safely inside civGathering GATHER_RANGE (0.95) so gatherers never twitch
 const SEPARATION_CELL_SIZE = Math.max(2.5, DEFAULT_SEP_RADIUS * 2);
-const SEPARATION_NUDGE_SCALE = 0.04;
+const SEPARATION_NUDGE_SCALE = 0.09;
 
-// Units working at a spot are not pushed: separation nudged gatherers out of GATHER_RANGE (civGathering.js), they
-// stepped back in, got nudged again, and twitched back and forth for as long as they worked.
-const SKIP_SEPARATION_ACTIONS = new Set([
+// Non-physical / hidden unit states never participate in collision or separation.
+const INACTIVE_SEPARATION_ACTIONS = new Set([
   'dead',
   'riding',
   'sleep',
   'wait_transit',
+]);
+
+// Working units stay anchored inside GATHER_RANGE/BUILD_RANGE while still separating from each other
+// and acting as solid obstacles for walking units so nobody merges onto the same spot.
+const WORK_ACTIONS = new Set([
   'chop',
   'forage',
   'mine',
@@ -268,7 +274,7 @@ export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_S
         if (
           !other ||
           other.id === unit.id ||
-          SKIP_SEPARATION_ACTIONS.has(other.action) ||
+          INACTIVE_SEPARATION_ACTIONS.has(other.action) ||
           other.insideBuildingId != null
         ) {
           continue;
@@ -339,50 +345,142 @@ function resolveSeparationHash(state, spatialHash) {
  * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
  * @returns {number} Number of units nudged.
  */
+function findResourcePos(state, resId) {
+  if (resId == null || !Array.isArray(state?.civResources)) return null;
+  const list = state.civResources;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (r && r.id === resId && Number.isFinite(r.x) && Number.isFinite(r.y)) return r;
+  }
+  return null;
+}
+
+function canUnitStandAt(state, px, py, domain) {
+  if (!isTerrainPassable(state, px, py, domain)) return false;
+  if (domain === 'air') return true;
+  const bldgs = state.civBuildings;
+  if (Array.isArray(bldgs)) {
+    for (let bIdx = 0; bIdx < bldgs.length; bIdx++) {
+      const b = bldgs[bIdx];
+      if (!b || (Number(b.hp) || 0) <= 0) continue;
+      if (pointInBuilding(px, py, b)) return false;
+    }
+  }
+  return true;
+}
+
+function clampToWorkAnchor(state, u, px, py) {
+  if (u.action === 'build' || u.targetResourceId == null) return { x: px, y: py };
+  const res = findResourcePos(state, u.targetResourceId);
+  if (!res) return { x: px, y: py };
+  const dx = px - res.x;
+  const dy = py - res.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= GATHER_CLAMP_RANGE) return { x: px, y: py };
+  return { x: res.x + (dx / d) * GATHER_CLAMP_RANGE, y: res.y + (dy / d) * GATHER_CLAMP_RANGE };
+}
+
 export function applyLocalSeparationPass(state, spatialHash) {
   if (!state || !Array.isArray(state.civUnits) || state.civUnits.length === 0) return 0;
 
-  const sepHash = resolveSeparationHash(state, spatialHash);
+  let sepHash = resolveSeparationHash(state, spatialHash);
   let nudged = 0;
   const units = state.civUnits;
 
+  // Pass 1: smooth steering separation (working units act as obstacles AND gently space themselves inside GATHER_RANGE).
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (!u || SKIP_SEPARATION_ACTIONS.has(u.action) || u.insideBuildingId != null) continue;
+    if (!u || INACTIVE_SEPARATION_ACTIONS.has(u.action) || u.insideBuildingId != null) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
 
     const { sx, sy } = computeSeparationVector(u, sepHash, DEFAULT_SEP_RADIUS);
     if (sx === 0 && sy === 0) continue;
 
+    const isWorking = WORK_ACTIONS.has(u.action);
+    const scale = isWorking ? SEPARATION_NUDGE_SCALE * 0.5 : SEPARATION_NUDGE_SCALE;
     const domain = resolveUnitDomain(u);
-    const nx = u.x + sx * SEPARATION_NUDGE_SCALE;
-    const ny = u.y + sy * SEPARATION_NUDGE_SCALE;
+    let nx = u.x + sx * scale;
+    let ny = u.y + sy * scale;
+    if (isWorking) {
+      const clamped = clampToWorkAnchor(state, u, nx, ny);
+      nx = clamped.x;
+      ny = clamped.y;
+    }
 
-    const canStep = (px, py) => {
-      if (!isTerrainPassable(state, px, py, domain)) return false;
-      if (domain === 'air') return true;
-      const bldgs = state.civBuildings;
-      if (Array.isArray(bldgs)) {
-        for (let bIdx = 0; bIdx < bldgs.length; bIdx++) {
-          const b = bldgs[bIdx];
-          if (!b || (Number(b.hp) || 0) <= 0) continue;
-          if (pointInBuilding(px, py, b)) return false;
-        }
-      }
-      return true;
-    };
-
-    if (canStep(nx, ny)) {
+    if (canUnitStandAt(state, nx, ny, domain)) {
       u.x = nx;
       u.y = ny;
       nudged++;
-    } else if (canStep(nx, u.y)) {
+    } else if (canUnitStandAt(state, nx, u.y, domain)) {
       u.x = nx;
       nudged++;
-    } else if (canStep(u.x, ny)) {
+    } else if (canUnitStandAt(state, u.x, ny, domain)) {
       u.y = ny;
       nudged++;
     }
+  }
+
+  // Pass 2: symmetric hard minimum-distance resolution so units never stack/merge on the same pixel.
+  const cs = Number(sepHash.cellSize) > 0 ? Number(sepHash.cellSize) : SEPARATION_CELL_SIZE;
+  sepHash = rebuildCivSpatialHash(sepHash, units);
+  for (let iter = 0; iter < 2; iter++) {
+    let movedAny = false;
+    for (let i = 0; i < units.length; i++) {
+      const a = units[i];
+      if (!a || INACTIVE_SEPARATION_ACTIONS.has(a.action) || a.insideBuildingId != null) continue;
+      if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
+      const domA = resolveUnitDomain(a);
+      const minCx = Math.floor((a.x - HARD_MIN_DIST) / cs);
+      const maxCx = Math.floor((a.x + HARD_MIN_DIST) / cs);
+      const minCy = Math.floor((a.y - HARD_MIN_DIST) / cs);
+      const maxCy = Math.floor((a.y + HARD_MIN_DIST) / cs);
+
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        for (let cy = minCy; cy <= maxCy; cy++) {
+          const bucket = sepHash.buckets.get(cx + ',' + cy);
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const b = bucket[j];
+            if (!b || b.id <= a.id || INACTIVE_SEPARATION_ACTIONS.has(b.action) || b.insideBuildingId != null) continue;
+            if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
+            const domB = resolveUnitDomain(b);
+            if (domA !== domB) continue; // air units never collide with ground/naval units
+
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let dist = Math.hypot(dx, dy);
+            if (dist >= HARD_MIN_DIST) continue;
+
+            if (dist < 1e-6) {
+              const ang = ((((Number(a.id) || 0) * 2.399963229728653) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+              dx = Math.cos(ang);
+              dy = Math.sin(ang);
+              dist = 1;
+            }
+            const push = (HARD_MIN_DIST - dist) * 0.5;
+            const ux = dx / dist;
+            const uy = dy / dist;
+            const aWork = WORK_ACTIONS.has(a.action);
+            const bWork = WORK_ACTIONS.has(b.action);
+            // If only one unit is working, shift the walking unit more so gatherers keep steady footing.
+            const wA = aWork === bWork ? 0.5 : (aWork ? 0.2 : 0.8);
+            const wB = 1 - wA;
+
+            let ax = a.x - ux * push * 2 * wA;
+            let ay = a.y - uy * push * 2 * wA;
+            let bx = b.x + ux * push * 2 * wB;
+            let by = b.y + uy * push * 2 * wB;
+            if (aWork) { const c = clampToWorkAnchor(state, a, ax, ay); ax = c.x; ay = c.y; }
+            if (bWork) { const c = clampToWorkAnchor(state, b, bx, by); bx = c.x; by = c.y; }
+
+            if (canUnitStandAt(state, ax, ay, domA)) { a.x = ax; a.y = ay; movedAny = true; nudged++; }
+            if (canUnitStandAt(state, bx, by, domB)) { b.x = bx; b.y = by; movedAny = true; nudged++; }
+          }
+        }
+      }
+    }
+    if (!movedAny) break;
+    if (iter === 0) sepHash = rebuildCivSpatialHash(sepHash, units);
   }
 
   return nudged;

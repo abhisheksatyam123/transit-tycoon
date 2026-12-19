@@ -140,7 +140,7 @@ fn hexc(r: f32, g: f32, b: f32) -> vec3<f32> { return vec3<f32>(r, g, b) / 255.0
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let au = abs(in.uv.x);
   let aa = max(fwidth(in.uv.x) * 0.85, 0.002);
-  var edge = clamp((1.0 - au) / aa, 0.0, 1.0);
+  var edge = step(0.42, clamp((1.0 - au) / aa, 0.0, 1.0));
   let v = in.uv.y;
   let n = hash21(floor(vec2<f32>(in.uv.x * 14.0, (v + in.seed) * 28.0)));
   let st = i32(in.style + 0.5);
@@ -189,6 +189,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   }
   let gm = clamp(u.grade.w, 0.0, 1.0);
   rgb = mix(rgb, rgb * u.grade.xyz, gm);
+  rgb = floor(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * 16.0 + 0.5) / 16.0;
   return vec4<f32>(rgb, alpha);
 }
 `;

@@ -8,6 +8,8 @@
  *  - WorldInstancer: per-frame collection (depth order preserved) -> page runs -> 1 draw per contiguous atlas-page run.
  */
 
+import { isPixelArtEnabled } from './pixelArt.js';
+
 export const ATLAS_SIZE = 2048;
 export const ATLAS_PAD = 2;
 export const FLOATS_PER_INSTANCE = 16;
@@ -81,10 +83,15 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let a = t.a * in.tint.w;
     return vec4<f32>(vec3<f32>(0.08, 0.10, 0.05) * a, a);
   }
-  var rgb = t.rgb * in.tint.xyz;
+  // Crisp pixel-art sprite cutout & subtle 24-step palette quantization (preserves premultiplied RGB/alpha)
+  if (t.a < 0.36) { discard; }
+  var col = t.rgb / max(t.a, 0.001);
+  col = col * in.tint.xyz;
   let gm = clamp(u.grade.w, 0.0, 1.0);
-  rgb = mix(rgb, rgb * u.grade.xyz, gm);
-  return vec4<f32>(rgb, t.a) * in.tint.w;
+  col = mix(col, col * u.grade.xyz, gm);
+  col = floor(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)) * 20.0 + 0.5) / 20.0;
+  let a = in.tint.w;
+  return vec4<f32>(col * a, a);
 }
 `;
 
@@ -320,7 +327,8 @@ export class WorldInstancer {
       primitive: { topology: 'triangle-list', cullMode: 'none' },
     });
     this.uniformBuffer = d.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.sampler = d.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
+    const f = isPixelArtEnabled() ? 'nearest' : 'linear';
+    this.sampler = d.createSampler({ magFilter: f, minFilter: f, addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
   }
 
   /** Atlas lookup: packs + uploads `make()`'s drawable once per key. `make` returns {source,w,h}|null. */

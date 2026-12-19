@@ -5,6 +5,7 @@
  */
 import { WGSL_QUAD_SHADER } from './shaders.js';
 import { BYTES_PER_QUAD } from './quadBatch.js';
+import { isPixelArtEnabled } from './pixelArt.js';
 
 const UNIFORM_FLOATS = 12;
 const UNIFORM_BYTES = UNIFORM_FLOATS * 4;
@@ -99,9 +100,10 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   tr('gpu: pipeline created');
 
   const bindGroupLayout = pipeline.getBindGroupLayout(0);
+  const pxFilter = isPixelArtEnabled() ? 'nearest' : 'linear';
   const sampler = device.createSampler({
-    magFilter: 'linear',
-    minFilter: 'linear',
+    magFilter: pxFilter,
+    minFilter: pxFilter,
     mipmapFilter: 'nearest',
     addressModeU: 'clamp-to-edge',
     addressModeV: 'clamp-to-edge',

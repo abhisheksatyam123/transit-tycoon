@@ -707,7 +707,14 @@ function tickCivGatheringInner(state) {
             u.action = 'haul';
           }
         } else {
-          stepUnitToward(state, u, res.x, res.y, speed, 'walk');
+          // Fan gatherers around a resource ring inside GATHER_RANGE instead of converging on the exact centre.
+          const slotAngle = ((((Number(u.id) || 0) * 2.399963229728653) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          const ringR = GATHER_RANGE * 0.72;
+          const sx = res.x + Math.cos(slotAngle) * ringR;
+          const sy = res.y + Math.sin(slotAngle) * ringR;
+          const tx = hasLineOfSight(state, sx, sy, sx, sy, 'land') ? sx : res.x;
+          const ty = hasLineOfSight(state, sx, sy, sx, sy, 'land') ? sy : res.y;
+          stepUnitToward(state, u, tx, ty, speed, 'walk');
         }
         continue;
       }

@@ -60,9 +60,9 @@ export function tickCivRts(state, dtSec = 1 / 60) {
   const hash = ensureSpatialHash(state);
 
   tickCivUnits(state);
-  applyLocalSeparationPass(state, hash);
   tickCivTransitCommutes(state);
   tickCivGathering(state);
+  applyLocalSeparationPass(state, hash);
   rebuildCivSpatialHash(hash, state.civUnits || []);
   tickCivCombat(state, hash);
   tickCivNaval(state);

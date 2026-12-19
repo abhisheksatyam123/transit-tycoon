@@ -56,6 +56,7 @@ import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.j
 const CIV_GPU_LOD_MARKERS = false;
 import { ChunkTextureCache } from './chunkTextureCache.js';
 import { TerrainGpuPass } from './terrainGpu.js';
+import { resolvePixelArtScale } from './pixelArt.js';
 import { WorldInstancer } from './worldInstancer.js';
 import { NetworkGpuPass, isPlainNetTile } from './networkGpu.js';
 import { netActive } from '../renderer/net/state.js';
@@ -331,7 +332,18 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._atlas = new SpriteAtlas(be, { atlasSize: 2048, cellSize: 128 });
     this._sizeKey = '';
     this._syncSize();
-    if (typeof window !== 'undefined') window.__gpuBackend = this.backend;
+    if (typeof window !== 'undefined') {
+      window.__gpuBackend = this.backend;
+      window.__pixelScale = this._pixelScale || resolvePixelArtScale();
+      window.__setPixelArt = (scale) => {
+        const sc = Math.max(1, Math.min(4, Math.round(Number(scale) || 1)));
+        this._pixelScale = sc;
+        window.__pixelScale = sc;
+        this._sizeKey = '';
+        this._syncSize();
+        this._demandDirty = true;
+      };
+    }
     this._demandDirty = true;
   }
 
@@ -516,12 +528,17 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const w = this.canvas.width | 0;
     const h = this.canvas.height | 0;
     if (!w || !h) return false;
-    const key = `${w}x${h}`;
+    const pxScale = this._pixelScale || resolvePixelArtScale();
+    this._pixelScale = pxScale;
+    const gw = pxScale > 1 ? Math.max(1, Math.round(this.camera.viewW / pxScale)) : w;
+    const gh = pxScale > 1 ? Math.max(1, Math.round(this.camera.viewH / pxScale)) : h;
+    const key = w + 'x' + h + ':' + gw + 'x' + gh + ':' + pxScale;
     if (key === this._sizeKey) return false;
     this._sizeKey = key;
-    this.gpuCanvas.style.width = `${this.camera.viewW}px`;
-    this.gpuCanvas.style.height = `${this.camera.viewH}px`;
-    this._gpuBackend?.resize(w, h);
+    this.gpuCanvas.style.width = this.camera.viewW + 'px';
+    this.gpuCanvas.style.height = this.camera.viewH + 'px';
+    this.gpuCanvas.style.imageRendering = pxScale > 1 ? 'pixelated' : 'auto';
+    this._gpuBackend?.resize(gw, gh);
     this._demandDirty = true;
     return true;
   }
