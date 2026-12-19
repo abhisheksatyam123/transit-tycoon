@@ -27,6 +27,7 @@
  *
  * Imports only the feature flag and the era table: never imports civVectorUnits.js (no cycle).
  */
+import { readPngAtlasMeta } from './pngMeta.js';
 
 import { featureOn } from '../config/features.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
@@ -405,11 +406,15 @@ function alphaHeight(canvas, f) {
 async function decodeBody(key, { atlasUrl, maskUrl, jsonUrl, parts, optionalMask = false }) {
   // optionalMask (static 8-dir vehicles, A4b): no team-colour mask baked -> the body is drawn untinted
   const maskP = optionalMask || !maskUrl ? Promise.resolve(null) : fetchBuf(maskUrl);
-  const [atlasBuf, maskBuf, jsonBuf, ...partBufs] = await Promise.all([
-    fetchBuf(atlasUrl), maskP, fetchBuf(jsonUrl),
+  const [atlasBuf, maskBuf, ...partBufs] = await Promise.all([
+    fetchBuf(atlasUrl), maskP,
     ...parts.flatMap((p) => [fetchBuf(p.atlas), fetchBuf(p.json)]),
   ]);
-  const json = parseJson(jsonBuf);
+  // Prefer embedded metadata inside atlas.png (single self-contained image per unit); fall back to atlas.json.
+  let json = await readPngAtlasMeta(atlasBuf);
+  if (!json && jsonUrl) {
+    json = parseJson(await fetchBuf(jsonUrl));
+  }
   const atlas = await decodeCanvas(atlasBuf, 'image/png');
   let maskR;
   if (maskBuf) {
