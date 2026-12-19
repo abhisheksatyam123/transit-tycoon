@@ -567,6 +567,20 @@ function main() {
         console.log('  [' + clip + ' row ' + r + '] split merged run ' + (b - a) + 'px at valley x=' + (spriteStartX + splitAt) + ' (density=' + minC + ')');
         fRuns.splice(bestIdx, 1, [a, splitAt], [splitAt + 1, b]);
       }
+      // If a detached projectile (e.g. released arrow) or dust puff splits one frame into two runs, merge the closest adjacent pair.
+      while (fRuns.length > opts.framesPerRow) {
+        let bestIdx = -1;
+        let minGap = Infinity;
+        for (let k = 0; k < fRuns.length - 1; k++) {
+          const gap = fRuns[k + 1][0] - fRuns[k][1];
+          if (gap < minGap) { minGap = gap; bestIdx = k; }
+        }
+        if (bestIdx < 0 || minGap > 60) break;
+        const [a0, a1] = fRuns[bestIdx];
+        const [b0, b1] = fRuns[bestIdx + 1];
+        console.log('  [' + clip + ' row ' + r + '] merged split runs [' + (spriteStartX + a0) + ',' + (spriteStartX + a1) + '] + [' + (spriteStartX + b0) + ',' + (spriteStartX + b1) + '] (gap=' + minGap + 'px)');
+        fRuns.splice(bestIdx, 2, [a0, b1]);
+      }
       if (fRuns.length !== opts.framesPerRow) {
         throw new Error(clip + ' row ' + r + ': expected ' + opts.framesPerRow + ' frames, found ' + fRuns.length + ' (' + JSON.stringify(fRuns) + ')');
       }
@@ -622,9 +636,12 @@ function main() {
   // 4. Shelf-pack into 1 atlas.png
   const pack = shelfPack(scaledItems, 2);
   const atlas = new PNG({ width: pack.W, height: pack.H });
-  const cellW = Math.ceil(Math.max(...scaledItems.map(it => it.w)) + 6);
+  const maxLeft = Math.max(...scaledItems.map(it => it.localFootX));
+  const maxRight = Math.max(...scaledItems.map(it => it.w - it.localFootX));
+  const halfW = Math.ceil(Math.max(maxLeft, maxRight) + 3);
+  const cellW = halfW * 2;
   const cellH = Math.ceil(Math.max(...scaledItems.map(it => it.h)) + 16);
-  const pivotX = Math.round(cellW / 2);
+  const pivotX = halfW;
   const pivotY = cellH - 8;
 
   const framesOut = [];

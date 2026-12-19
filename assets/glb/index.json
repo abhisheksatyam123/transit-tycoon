@@ -389,8 +389,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "walk": 8,
+    "attack": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -400,20 +401,21 @@
     "NW",
     "N"
    ],
-   "bytes": 701370,
+   "bytes": 972138,
    "hasMask": false,
    "role": "archer",
    "cell": {
-    "w": 78,
-    "h": 66
+    "w": 96,
+    "h": 80
    },
    "pivot": {
-    "x": 39,
-    "y": 53.76
+    "x": 48,
+    "y": 72
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.33,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/stone_age_shaman": {
    "category": "characters",
