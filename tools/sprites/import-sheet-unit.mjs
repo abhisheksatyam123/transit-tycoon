@@ -107,6 +107,8 @@ function parseArgs(argv) {
     replace: [],
     // Optional single-clip patch into an existing atlas: --patch-clip walk=~/Downloads/foo_walking.png
     patchClips: [],
+    // Optional clip(s) whose exterior additive golden/warm glow over black should convert to translucent alpha
+    glowAlphaClips: new Set(),
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -123,6 +125,7 @@ function parseArgs(argv) {
     else if (a === '--no-watermark') opts.noWatermark = true;
     else if (a === '--replace') opts.replace.push(argv[++i]);
     else if (a === '--patch-clip') opts.patchClips.push(argv[++i]);
+    else if (a === '--glow-alpha-clip') opts.glowAlphaClips.add(argv[++i]);
   }
   if (!opts.out) opts.out = path.join('assets/glb/characters', opts.id);
   if (!opts.role) opts.role = opts.id;
@@ -309,7 +312,7 @@ function removeGeminiWatermark(png, wm) {
 }
 
 /** Extract a cell RGBA buffer and remove black background via border flood-fill + anti-halo cleanup. */
-function extractCleanCell(png, x0, y0, x1, y1, flip) {
+function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false) {
   const pad = 2;
   const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
   const cx1 = Math.min(png.width, x1 + pad), cy1 = Math.min(png.height, y1 + pad);
@@ -413,6 +416,58 @@ function extractCleanCell(png, x0, y0, x1, y1, flip) {
   }
 
   // Compute tight alpha bbox
+    // Optional: convert exterior additive warm-gold spellcast glow over black into luminous translucent alpha
+  // so glowing orbs/auras do not leave a muddy dark-brown ring against grass/meadow backgrounds.
+  if (glowAlpha) {
+    const isGlowHaze = (i) => {
+      if (rgba[i + 3] === 0) return false;
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const mx = Math.max(r, g, b);
+      const mn = Math.min(r, g, b);
+      if (mx <= 48 && (mx - mn) <= 20) return true;
+      if (mx <= 185 && r >= g && g >= b && g >= r * 0.78 && (r - b) >= 8) return true;
+      if (mx <= 220 && r >= g && g >= b && g >= r * 0.85 && (r - b) >= 12) return true;
+      return false;
+    };
+    const gv = new Uint8Array(w * h);
+    const gm = new Uint8Array(w * h);
+    const gq = new Int32Array(w * h);
+    let gqh = 0, gqt = 0;
+    for (let p = 0; p < w * h; p++) {
+      if (bg[p] || rgba[p * 4 + 3] === 0) { gv[p] = 1; gq[gqt++] = p; }
+    }
+    while (gqh < gqt) {
+      const p = gq[gqh++];
+      const x = p % w, y = (p / w) | 0;
+      const nbs = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
+      for (const np of nbs) {
+        if (np < 0 || gv[np]) continue;
+        if (isGlowHaze(np * 4)) {
+          gv[np] = 1;
+          gm[np] = 1;
+          gq[gqt++] = np;
+        }
+      }
+    }
+    for (let p = 0; p < w * h; p++) {
+      if (!gm[p]) continue;
+      const i = p * 4;
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const mx = Math.max(r, g, b);
+      if (mx <= 42) {
+        rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i + 3] = 0;
+        bg[p] = 1;
+        continue;
+      }
+      const a = Math.min(1, Math.max(0, (mx - 36) / 170));
+      const inv = 1 / Math.max(0.25, a);
+      rgba[i] = Math.min(255, Math.round(r * inv));
+      rgba[i + 1] = Math.min(255, Math.round(g * inv));
+      rgba[i + 2] = Math.min(255, Math.round(b * inv));
+      rgba[i + 3] = Math.round(a * rgba[i + 3]);
+    }
+  }
+
   let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -586,7 +641,7 @@ function extractFramesFromSheet(sheet, opts) {
     for (let f = 0; f < fRuns.length; f++) {
       const fx0 = spriteStartX + fRuns[f][0];
       const fx1 = spriteStartX + fRuns[f][1];
-      const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip);
+      const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip, opts.glowAlphaClips && opts.glowAlphaClips.has(clip));
       out.push({ clip, dir, frame: f, cell });
     }
   }
