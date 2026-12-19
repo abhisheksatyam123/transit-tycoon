@@ -852,7 +852,11 @@ function main() {
   // Mode B: Full multi-clip import from --dir / --prefix
   const sheets = [];
   for (const clip of clipOrder) {
-    const file = path.join(opts.dir, opts.prefix + clip + '.png');
+    let file = path.join(opts.dir, opts.prefix + clip + '.png');
+    if (!fs.existsSync(file) && clip === 'walk') {
+      const alt = path.join(opts.dir, opts.prefix + 'walking.png');
+      if (fs.existsSync(alt)) file = alt;
+    }
     if (!fs.existsSync(file)) continue;
     const png = PNG.sync.read(fs.readFileSync(file));
     sheets.push({ clip, file, png });
