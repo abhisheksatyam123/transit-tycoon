@@ -306,6 +306,8 @@ function applyOrderToUnit(state, unit, order) {
   if (!(order.type === 'build' && order.jobId != null)) unit.targetJobId = null;
 
   unit.attackMove = false;
+  unit.forceMove = false; // only a 'move' order sets it (civCombat: no auto-targeting while walking it)
+  unit.retaliating = false;
   const ordX = Number.isFinite(order.x) ? order.x : order.targetX;
   const ordY = Number.isFinite(order.y) ? order.y : order.targetY;
 
@@ -321,6 +323,7 @@ function applyOrderToUnit(state, unit, order) {
       unit.postY = unit.targetY;
       unit.action = 'walk';
       unit.playerOrdered = true;
+      unit.forceMove = true;
       break;
     }
     case 'gather': {
@@ -734,6 +737,10 @@ export function spawnCivUnit(state, { factionId, typeId, x, y, homeBuildingId = 
     carryType: null,
     carryAmt: 0,
     attackCooldown: 0,
+    forceMove: false,
+    retaliating: false,
+    lastHitTick: -1,
+    lastAttackerId: null,
     wakeOffset: computeWakeOffset(id),
     selected: false,
     deadTicks: 0,
@@ -2026,6 +2033,7 @@ export function tickCivUnits(state) {
           u.action = 'idle';
           u.playerOrdered = false;
           u.attackMove = false;
+          u.forceMove = false;
         }
       } else {
         const nx = dx / dist;

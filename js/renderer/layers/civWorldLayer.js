@@ -1135,9 +1135,9 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     if (!kind && !glbUnitTypeMapped(unit)) return false;
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'riding' || action === 'sleep' || action === 'dead') return false;
-    const sel = vectorPoseForUnit(unit, tick, performance.now());
-    if (!sel || sel.pose === 'death') return false;
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
+    const sel = vectorPoseForUnit(unit, tick, performance.now(), realEra);
+    if (!sel || sel.pose === 'death') return false;
     const era = normalizeVectorEra(realEra ?? 0);
     let lay = null;
     const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)

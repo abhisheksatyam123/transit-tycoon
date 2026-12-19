@@ -10,13 +10,17 @@ every cooldown with nothing else interfering: TTK = (hits − 1) × cooldown + t
 
 **Cell format:** `damage per hit · time to kill one full-HP defender`. `–` = cannot damage it.
 
-Units with role `civilian` (villager, monk, general, spy, carts, scholar, iron smith, …) are never attackers:
-the combat loop skips them, even if their config has an `attack` value. They still appear as defenders.
+Civilian units with an `attack` value (Villager, General, Spy, Iron Smith) never look for fights: they only hit back at
+the unit that hit them, or attack on a player Attack order. Their rows assume they are fighting. Civilians with no attack
+(Monk, carts, wagons, Scholar, …) appear only as defenders.
 
 ## 1. Stone Age (the units in the current game)
 
 | Attacker → Defender | Counter | Damage / hit | Hits to kill | Cooldown | Time to kill | With *Tribal Spears* (×1.1 attack) |
 |---|---|---|---|---|---|---|
+| Villager → Villager (40 HP) | ×1 | 3 | 14 | 30 ticks (0.8s) | 9.8s | 3 dmg, 14 hits, 9.8s |
+| Villager → Clubman (55 HP) | ×1 | 3 | 19 | 30 ticks (0.8s) | 13.5s | 3 dmg, 19 hits, 13.5s |
+| Villager → Spearman (70 HP) | ×1 | 2 | 35 | 30 ticks (0.8s) | 25.5s | 2 dmg, 35 hits, 25.5s |
 | Clubman → Villager (40 HP) | ×1.25 | 9 | 5 | 24 ticks (0.6s) | 2.4s | 10 dmg, 4 hits, 1.8s |
 | Clubman → Clubman (55 HP) | ×1 | 7 | 8 | 24 ticks (0.6s) | 4.2s | 8 dmg, 7 hits, 3.6s |
 | Clubman → Spearman (70 HP) | ×1 | 6 | 12 | 24 ticks (0.6s) | 6.6s | 7 dmg, 10 hits, 5.4s |
@@ -24,7 +28,7 @@ the combat loop skips them, even if their config has an `attack` value. They sti
 | Spearman → Clubman (55 HP) | ×1 | 9 | 7 | 24 ticks (0.6s) | 3.6s | 10 dmg, 6 hits, 3.0s |
 | Spearman → Spearman (70 HP) | ×1 | 8 | 9 | 24 ticks (0.6s) | 4.8s | 9 dmg, 8 hits, 4.2s |
 
-The Villager has `attack: 3` in config but is role `civilian`, so it never fights back (civCombat.js skips civilians).
+Villagers only fight back against the unit that hit them (or on an Attack order), and give up if it gets more than 6 tiles away.
 *Tribal Spears* is required to train the Spearman, so any faction that has Spearmen also has ×1.1 attack on **all** its units.
 
 Stone Age defensive buildings against Stone Age units (per volley, no garrison):
@@ -42,6 +46,7 @@ Rows attack, columns defend. Cross-era pairs are in the CSV.
 
 | Attacker ↓ / Defender → | Villager (40 HP, 0 armor) | Clubman (55 HP, 0 armor) | Spearman (70 HP, 1 armor) |
 |---|---|---|---|
+| **Villager** (3 atk, 0.8s cd) | 3 · 9.8s | 3 · 13.5s | 2 · 25.5s |
 | **Clubman** (7 atk, 0.6s cd) | 9 · 2.4s | 7 · 4.2s | 6 · 6.6s |
 | **Spearman** (9 atk, 0.6s cd) | 9 · 2.4s | 9 · 3.6s | 8 · 4.8s |
 
@@ -58,11 +63,13 @@ Rows attack, columns defend. Cross-era pairs are in the CSV.
 | Attacker ↓ / Defender → | Archer (50 HP, 0 armor) | Pikeman (95 HP, 2 armor) | Elite Skirmisher (65 HP, 3 armor) | Camel Rider (145 HP, 3 armor) | Camel Archer (125 HP, 2 armor) | War Elephant (460 HP, 8 armor) | General (240 HP, 6 armor) | Iron Smith (75 HP, 2 armor) |
 |---|---|---|---|---|---|---|---|---|
 | **Archer** (12 atk, 0.7s cd) | 12 · 3.0s | 14 · 4.4s | 9 · 5.1s | 9 · 11.4s | 10 · 8.6s | 4 · 80.0s | 5 · 33.1s | 10 · 5.1s |
-| **Pikeman** (12 atk, 0.6s cd) | 12 · 2.4s | 10 · 5.4s | 9 · 4.2s | 19 · 4.2s | 20 · 3.6s | 14 · 19.2s | 12 · 11.4s | 10 · 4.2s |
-| **Elite Skirmisher** (9 atk, 0.7s cd) | 14 · 2.1s | 7 · 8.6s | 14 · 2.8s | 6 · 15.8s | 7 · 11.2s | 1 · 298.5s | 2 · 77.5s | 7 · 6.7s |
+| **Pikeman** (12 atk, 0.6s cd) | 12 · 2.4s | 10 · 5.4s | 9 · 4.2s | 19 · 4.2s | 20 · 3.6s | 14 · 19.2s | 5 · 28.2s | 10 · 4.2s |
+| **Elite Skirmisher** (9 atk, 0.7s cd) | 17 · 1.5s | 7 · 8.6s | 14 · 2.8s | 6 · 15.8s | 7 · 11.2s | 1 · 298.5s | 2 · 77.5s | 7 · 6.7s |
 | **Camel Rider** (18 atk, 0.6s cd) | 18 · 1.1s | 16 · 2.8s | 15 · 2.2s | 32 · 2.2s | 33 · 1.7s | 27 · 9.4s | 9 · 14.3s | 16 · 2.2s |
 | **Camel Archer** (17 atk, 0.6s cd) | 17 · 1.4s | 19 · 2.6s | 14 · 2.6s | 25 · 3.2s | 26 · 2.6s | 20 · 13.4s | 8 · 17.6s | 15 · 2.6s |
 | **War Elephant** (44 atk, 0.8s cd) | 44 · 0.8s | 64 · 0.8s | 41 · 0.8s | 54 · 1.6s | 55 · 1.6s | 49 · 7.2s | 29 · 6.4s | 42 · 0.8s |
+| **General** (12 atk, 0.7s cd) | 14 · 2.0s | 12 · 4.6s | 11 · 3.3s | 11 · 8.5s | 12 · 6.5s | 6 · 49.4s | 6 · 25.4s | 12 · 3.9s |
+| **Iron Smith** (4 atk, 0.8s cd) | 4 · 9.0s | 2 · 35.3s | 1 · 48.0s | 1 · 108.0s | 2 · 46.5s | 1 · 344.3s | 1 · 179.3s | 2 · 27.8s |
 
 ### Medieval
 
@@ -79,6 +86,7 @@ Rows attack, columns defend. Cross-era pairs are in the CSV.
 | **Hussar** (20 atk, 0.5s cd) | 16 · 4.5s | 34 · 1.0s | 13 · 8.0s | 25 · 5.5s | 31 · 2.0s | 30 · 3.0s | 15 · 4.5s | 33 · 1.0s | 27 · 1.0s | 27 · 1.5s | 17 · 4.0s | 11 · 12.5s | 15 · 6.5s | 16 · 7.0s | 27 · 1.5s | 25 · 3.0s |
 | **Paladin** (34 atk, 0.6s cd) | 30 · 3.0s | 53 · 0.6s | 27 · 4.2s | 43 · 3.6s | 49 · 1.2s | 48 · 1.8s | 41 · 1.8s | 52 · 0.6s | 33 · 0.6s | 33 · 1.2s | 31 · 2.4s | 25 · 6.6s | 29 · 4.2s | 30 · 4.2s | 33 · 1.2s | 31 · 3.0s |
 | **Fire Ship** (18 atk, 0.3s cd) | 14 · 3.9s | 17 · 1.5s | 11 · 6.7s | 10 · 9.9s | 16 · 2.9s | 15 · 4.3s | 13 · 3.9s | 16 · 1.5s | 17 · 1.1s | 17 · 1.8s | 15 · 3.2s | 9 · 10.9s | 28 · 2.5s | 29 · 2.9s | 17 · 1.5s | 15 · 3.6s |
+| **Spy** (14 atk, 0.6s cd) | 10 · 9.0s | 13 · 3.0s | 7 · 17.4s | 6 · 28.8s | 12 · 6.0s | 11 · 9.6s | 9 · 9.6s | 12 · 3.6s | 24 · 1.2s | 24 · 1.8s | 11 · 7.2s | 5 · 33.0s | 9 · 13.8s | 10 · 13.8s | 24 · 1.8s | 22 · 4.2s |
 
 ### Gunpowder
 
@@ -114,7 +122,7 @@ Rows attack, columns defend. Cross-era pairs are in the CSV.
 | **Rail Sniper** (125 atk, 1.4s cd) | 210 · 0.1s | 213 · 1.5s | 194 · 1.5s | 125 · 8.8s | 125 · 1.5s | 125 · 3.0s | 95 · 0.1s | 125 · 1.5s | 125 · 1.5s | 213 · 1.5s | 125 · 3.0s | 125 · 0.1s | 125 · 1.5s | 125 · 1.5s | 194 · 1.5s | 125 · 3.0s | 125 · 13.1s | 125 · 1.5s |
 | **Mechanized Infantry** (42 atk, 0.5s cd) | 47 · 1.9s | 41 · 4.6s | 37 · 2.3s | 26 · 13.1s | 38 · 2.3s | 34 · 4.1s | 61 · 0.5s | 59 · 1.0s | 58 · 1.0s | 44 · 3.2s | 32 · 4.1s | 59 · 1.0s | 58 · 1.0s | 59 · 1.0s | 36 · 2.3s | 35 · 3.7s | 28 · 18.5s | 38 · 1.9s |
 | **Hover Cavalry** (64 atk, 0.5s cd) | 87 · 1.1s | 81 · 2.6s | 94 · 1.1s | 48 · 8.1s | 60 · 1.6s | 56 · 2.6s | 62 · 0.6s | 60 · 1.1s | 59 · 1.1s | 84 · 1.6s | 54 · 2.6s | 60 · 1.1s | 59 · 1.1s | 60 · 1.1s | 93 · 1.1s | 57 · 2.6s | 50 · 11.1s | 60 · 1.1s |
-| **Anti-Tank Rocket Squad** (68 atk, 1.1s cd) | 157 · 1.3s | 151 · 2.4s | 117 · 1.3s | 52 · 15.6s | 64 · 3.5s | 60 · 5.7s | 66 · 1.3s | 64 · 2.4s | 63 · 2.4s | 154 · 2.4s | 58 · 5.7s | 64 · 1.3s | 63 · 2.4s | 64 · 2.4s | 116 · 1.3s | 61 · 4.6s | 54 · 23.3s | 64 · 2.4s |
+| **Anti-Tank Rocket Squad** (68 atk, 1.1s cd) | 163 · 1.3s | 163 · 2.4s | 122 · 1.3s | 68 · 12.3s | 68 · 3.5s | 68 · 4.6s | 68 · 1.3s | 68 · 1.3s | 68 · 2.4s | 163 · 1.3s | 68 · 4.6s | 68 · 1.3s | 68 · 2.4s | 68 · 2.4s | 122 · 1.3s | 68 · 4.6s | 68 · 17.8s | 68 · 2.4s |
 | **Commando** (64 atk, 0.8s cd) | 64 · 2.3s | 64 · 4.6s | 96 · 1.6s | 64 · 9.1s | 64 · 2.3s | 64 · 3.1s | 64 · 0.8s | 64 · 1.6s | 64 · 1.6s | 64 · 3.1s | 64 · 3.1s | 64 · 0.8s | 64 · 1.6s | 64 · 1.6s | 96 · 1.6s | 64 · 3.1s | 64 · 12.8s | 64 · 1.6s |
 | **Flamethrower** (44 atk, 0.4s cd) | 38 · 2.1s | 32 · 5.3s | 39 · 2.1s | 28 · 10.9s | 40 · 2.1s | 36 · 3.3s | 42 · 0.9s | 40 · 1.3s | 39 · 1.3s | 35 · 3.3s | 34 · 3.7s | 40 · 1.3s | 39 · 1.3s | 40 · 1.3s | 38 · 2.1s | 37 · 2.9s | 30 · 15.3s | 40 · 1.3s |
 | **Anti-Air Flak Gun** (38 atk, 0.5s cd) | 32 · 2.8s | 26 · 7.3s | 33 · 2.8s | 22 · 15.8s | 80 · 1.0s | 76 · 1.9s | 36 · 1.0s | 34 · 1.4s | 33 · 1.9s | 29 · 4.6s | 28 · 5.0s | 34 · 1.4s | 33 · 1.9s | 34 · 1.9s | 32 · 2.8s | 77 · 1.4s | 24 · 21.2s | 34 · 1.9s |
@@ -189,72 +197,72 @@ A destroyed Civic Center is **captured** instead (owner flips, HP restored to 35
 ## 4. Defensive building volleys (every unit)
 
 Cell = `arrows per volley × damage per arrow` against a lone target with no garrison bonus. Volleys fire every 24 ticks (0.6 s).
-The Missile Silo column is real current behaviour: it has no volley spec, so it fires its 180-attack config value as arrows (see COMBAT_SYSTEM.md §12).
+Values come from each building's `attack`, `attackRange`, `volleyArrows` and `attackCooldown` in js/config/civUnits.js.
 
-| Defender | Civic Center | Watch Tower | Watchtower | Gatehouse | Castle | Strategic Missile Silo |
-|---|---|---|---|---|---|---|
-| Villager (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 | 1 × 180 |
-| Clubman (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 | 1 × 180 |
-| Spearman (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| War Chariot (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| War Galley (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Horse Archer (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Bullock Cart (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Scholar (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 | 1 × 180 |
-| Archer (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 | 1 × 180 |
-| Pikeman (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Elite Skirmisher (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Camel Rider (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Camel Archer (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| War Elephant (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 | 1 × 172 |
-| General (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 | 1 × 174 |
-| Iron Smith (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Heavy Cavalry (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Hand Cannoneer (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Armored Knight (7 armor) | 2 × 9 | 1 × 7 | 1 × 7 | 2 × 11 | 3 × 15 | 1 × 173 |
-| Battering Ram (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 | 1 × 172 |
-| Mangonel (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Trebuchet (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Champion (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 | 1 × 175 |
-| Crossbowman (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Monk (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Trade Cart (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Hussar (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Paladin (9 armor) | 2 × 7 | 1 × 5 | 1 × 5 | 2 × 9 | 3 × 13 | 1 × 171 |
-| Fire Ship (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 | 1 × 175 |
-| Transport Ship (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Spy (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 | 1 × 179 |
-| Supply Wagon (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Musketeer (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Field Cannon (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Steam Frigate (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 | 1 × 174 |
-| Dragoon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Bombard Cannon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Grenadier (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Cannon Galleon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Rifleman (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 | 1 × 177 |
-| Mounted Rifleman (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Armored Car (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 | 1 × 174 |
-| Main Battle Tank (12 armor) | 2 × 4 | 1 × 2 | 1 × 2 | 2 × 6 | 3 × 10 | 1 × 168 |
-| Precision Artillery (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 | 1 × 175 |
-| Dreadnought Battleship (16 armor) | 2 × 1 | 1 × 1 | 1 × 1 | 2 × 2 | 3 × 6 | 1 × 164 |
-| Fighter Jet (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Stealth Bomber (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 | 1 × 172 |
-| Sniper (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 | 1 × 178 |
-| Machine Gunner (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Rail Sniper (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 | 1 × 175 |
-| Mechanized Infantry (9 armor) | 2 × 7 | 1 × 5 | 1 × 5 | 2 × 9 | 3 × 13 | 1 × 171 |
-| Hover Cavalry (10 armor) | 2 × 6 | 1 × 4 | 1 × 4 | 2 × 8 | 3 × 12 | 1 × 170 |
-| Anti-Tank Rocket Squad (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Commando (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 | 1 × 175 |
-| Flamethrower (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Anti-Air Flak Gun (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 | 1 × 174 |
-| Attack Helicopter (7 armor) | 2 × 9 | 1 × 7 | 1 × 7 | 2 × 11 | 3 × 15 | 1 × 173 |
-| Aircraft Carrier (14 armor) | 2 × 2 | 1 × 1 | 1 × 1 | 2 × 4 | 3 × 8 | 1 × 166 |
-| Merchant Cargo Truck (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 | 1 × 176 |
-| Autonomous Drone (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 | 1 × 172 |
-| Singularity Mech (20 armor) | 2 × 1 | 1 × 1 | 1 × 1 | 2 × 1 | 3 × 2 | 1 × 160 |
+| Defender | Civic Center | Watch Tower | Watchtower | Gatehouse | Castle |
+|---|---|---|---|---|---|
+| Villager (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 |
+| Clubman (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 |
+| Spearman (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| War Chariot (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| War Galley (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Horse Archer (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Bullock Cart (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Scholar (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 |
+| Archer (0 armor) | 2 × 16 | 1 × 14 | 1 × 14 | 2 × 18 | 3 × 22 |
+| Pikeman (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Elite Skirmisher (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Camel Rider (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Camel Archer (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| War Elephant (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 |
+| General (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 |
+| Iron Smith (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Heavy Cavalry (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Hand Cannoneer (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Armored Knight (7 armor) | 2 × 9 | 1 × 7 | 1 × 7 | 2 × 11 | 3 × 15 |
+| Battering Ram (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 |
+| Mangonel (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Trebuchet (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Champion (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 |
+| Crossbowman (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Monk (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Trade Cart (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Hussar (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Paladin (9 armor) | 2 × 7 | 1 × 5 | 1 × 5 | 2 × 9 | 3 × 13 |
+| Fire Ship (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 |
+| Transport Ship (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Spy (1 armor) | 2 × 15 | 1 × 13 | 1 × 13 | 2 × 17 | 3 × 21 |
+| Supply Wagon (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Musketeer (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Field Cannon (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Steam Frigate (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 |
+| Dragoon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Bombard Cannon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Grenadier (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Cannon Galleon (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Rifleman (3 armor) | 2 × 13 | 1 × 11 | 1 × 11 | 2 × 15 | 3 × 19 |
+| Mounted Rifleman (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Armored Car (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 |
+| Main Battle Tank (12 armor) | 2 × 4 | 1 × 2 | 1 × 2 | 2 × 6 | 3 × 10 |
+| Precision Artillery (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 |
+| Dreadnought Battleship (16 armor) | 2 × 1 | 1 × 1 | 1 × 1 | 2 × 2 | 3 × 6 |
+| Fighter Jet (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Stealth Bomber (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 |
+| Sniper (2 armor) | 2 × 14 | 1 × 12 | 1 × 12 | 2 × 16 | 3 × 20 |
+| Machine Gunner (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Rail Sniper (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 |
+| Mechanized Infantry (9 armor) | 2 × 7 | 1 × 5 | 1 × 5 | 2 × 9 | 3 × 13 |
+| Hover Cavalry (10 armor) | 2 × 6 | 1 × 4 | 1 × 4 | 2 × 8 | 3 × 12 |
+| Anti-Tank Rocket Squad (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Commando (5 armor) | 2 × 11 | 1 × 9 | 1 × 9 | 2 × 13 | 3 × 17 |
+| Flamethrower (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Anti-Air Flak Gun (6 armor) | 2 × 10 | 1 × 8 | 1 × 8 | 2 × 12 | 3 × 16 |
+| Attack Helicopter (7 armor) | 2 × 9 | 1 × 7 | 1 × 7 | 2 × 11 | 3 × 15 |
+| Aircraft Carrier (14 armor) | 2 × 2 | 1 × 1 | 1 × 1 | 2 × 4 | 3 × 8 |
+| Merchant Cargo Truck (4 armor) | 2 × 12 | 1 × 10 | 1 × 10 | 2 × 14 | 3 × 18 |
+| Autonomous Drone (8 armor) | 2 × 8 | 1 × 6 | 1 × 6 | 2 × 10 | 3 × 14 |
+| Singularity Mech (20 armor) | 2 × 1 | 1 × 1 | 1 × 1 | 2 × 1 | 3 × 2 |
 
 ## 5. Full table
 
-All 3050 attacker/defender pairs: [combat-damage-matrix.csv](combat-damage-matrix.csv).
+All 3294 attacker/defender pairs: [combat-damage-matrix.csv](combat-damage-matrix.csv).

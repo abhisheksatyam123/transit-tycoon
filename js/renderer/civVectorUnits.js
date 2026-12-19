@@ -417,6 +417,7 @@ export function normalizeVectorCarry(carryType) {
 export function normalizeVectorPose(kind, raw) {
   const a = typeof raw === 'string' ? raw : 'idle';
   if (a === 'dead' || a === 'death') return 'death';
+  if (a === 'hit') return 'hit'; // flinch: set by vectorPoseForUnit only when the GLB body has a 'hit' clip
   if (WALK_ACTIONS.has(a) && a !== 'haul') return 'walk';
   if (a === 'haul') return kind === 'villager' ? 'haul' : 'walk';
   if (kind === 'monk' && (a === 'heal' || a === 'convert')) return 'attack';
@@ -580,6 +581,28 @@ function computeDeathTiming(unit, now) {
   return { ...dt, firstDeadTime };
 }
 
+/** Sim ticks the 'hit' clip plays after a unit takes damage (unit.lastHitTick, civCombat.js applyUnitDamage). */
+export const HIT_FLINCH_TICKS = 16;
+
+/**
+ * Flinch progress in [0,1) when the unit was hit less than HIT_FLINCH_TICKS ago and its GLB body has a 'hit' clip
+ * (with the same outfit as its current pose), else null. Bodies without the clip keep their normal pose.
+ */
+function flinchPhase(u, tick, kind, basePose, eraIndex, carry) {
+  const t0 = Number(u.lastHitTick);
+  const t = Number(tick);
+  if (!Number.isFinite(t0) || t0 < 0 || !Number.isFinite(t)) return null;
+  const elapsed = t - t0;
+  if (elapsed < 0 || elapsed >= HIT_FLINCH_TICKS) return null;
+  if (!featureOn('glbUnits')) return null;
+  const era = realUnitEra(u, eraIndex);
+  const r = glbResolve({ kind, typeId: u.typeId, variant: u.id, eraIndex: era, pose: 'hit', carry });
+  if (!r || r.static) return null;
+  const base = glbResolve({ kind, typeId: u.typeId, variant: u.id, eraIndex: era, pose: basePose, carry });
+  if (!base || base.entryKey !== r.entryKey) return null;
+  return elapsed / HIT_FLINCH_TICKS;
+}
+
 function workerResource(unit, pose) {
   if (pose === 'forage') return 'food';
   if (pose === 'haul' || ((pose === 'walk' || pose === 'death') && unit.targetResourceId != null) ||
@@ -588,10 +611,13 @@ function workerResource(unit, pose) {
 }
 
 /** Pose + frame + carry + direction for a live unit (read-only). */
-export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
+export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null) {
   const u = unit || {};
   const kind = vectorKindForTypeId(u.typeId);
-  const pose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
+  const basePose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
+  const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
+  const hitPhase = basePose === 'death' ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);
+  const pose = hitPhase === null ? basePose : 'hit';
   const frames = framesForVectorPose(pose);
   let frame = 0;
   let sub = 0;
@@ -611,7 +637,10 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
     const key = canonicalUnitKey(u);
     if (key && firstDeadTimeByUnit.has(key)) firstDeadTimeByUnit.delete(key);
     if (u.id != null && vectorCorpses.has(u.id)) vectorCorpses.delete(u.id);
-    if (pose === 'walk' || pose === 'haul') {
+    if (pose === 'hit') {
+      phase = hitPhase;
+      frame = Math.floor(hitPhase * frames);
+    } else if (pose === 'walk' || pose === 'haul') {
       let dist = Number(u.walkDist);
       if (!Number.isFinite(dist)) {
         const at = Number(u.animTick);
@@ -638,7 +667,7 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
 
   const dir8 = resolveVectorDir8(u);
   const mapped = DIR8_MAP[dir8];
-  const carry = kind === 'villager' ? workerResource(u, pose) : null;
+  const carry = pose === 'hit' ? baseCarry : (kind === 'villager' ? workerResource(u, pose) : null);
   return {
     kind, pose, frame, carry, dir8,
     srcDir: mapped.src, mirror: mapped.mirror, sub, phase,
@@ -2298,6 +2327,8 @@ export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carry
       }
     }
   }
+  // The vector figure has no flinch pose: stand still while a 'hit' GLB body is not available.
+  if (p === 'hit') return getVectorUnitSprite(kind, srcDir8, 'idle', 0, teamColor, carryType, eraIndex, 0, variant, typeId, realEraIndex, zoom, null);
   const sb = p === 'walk' || p === 'haul' || p === 'death' ? 0 : ((Math.round(Number(sub) || 0) % WORK_SUB) + WORK_SUB) % WORK_SUB;
   const key = `${k}|${era}|${dirKey}|${p}|${f}|${sb}|${carry}|${colorKey}`;
   const hit = spriteCache.get(key);
@@ -2753,7 +2784,7 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
     if (action === 'riding' || action === 'sleep') return false;
 
     const now = nowMs();
-    const sel = vectorPoseForUnit(unit, tick, now);
+    const sel = vectorPoseForUnit(unit, tick, now, eraIndex);
     const era = resolveUnitEra(unit, eraIndex);
     const realEra = realUnitEra(unit, eraIndex);
 

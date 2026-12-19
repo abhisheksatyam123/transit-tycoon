@@ -1,0 +1,137 @@
+#!/usr/bin/env bun
+/**
+ * Combat behaviour regression checks, run against the real simulation (full tickCivRts pipeline).
+ *   bun tools/combat/combat-regression.mjs
+ * Exits 1 on the first failed expectation. See docs/COMBAT_SYSTEM.md for the rules being checked.
+ */
+import { tickCivRts } from '../../js/simulation/civTick.js';
+import { spawnCivUnit, issueUnitOrder } from '../../js/simulation/civUnits.js';
+import { getUnitCounterMultiplier, tickDefensiveBuildingVolleys } from '../../js/simulation/civCombat.js';
+import { CIV_UNIT_TYPES, CIV_BUILDINGS } from '../../js/config/civUnits.js';
+
+let passed = 0;
+function check(name, cond, detail) {
+  if (!cond) { console.error('FAIL ' + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); process.exit(1); }
+  passed++; console.log('ok   ' + name);
+}
+function mk() {
+  return { tick: 0, settings: { civRtsMode: true }, civFactions: [{ id: 1, unlockedTechs: [], stockpile: {} }, { id: 2, unlockedTechs: [], stockpile: {} }], civBuildings: [], civUnits: [], civProjectiles: [], civResources: [], nextCivId: 1 };
+}
+function run(s, n, stop) { for (let i = 0; i < n; i++) { s.tick++; tickCivRts(s); if (stop && stop()) return i + 1; } return n; }
+const unit = (s, f, t, x, y) => spawnCivUnit(s, { factionId: f, typeId: t, x, y });
+
+// 1. A villager fights back against the unit that hit it.
+{
+  const s = mk();
+  const v = unit(s, 1, 'villager', 10, 10);
+  const c = unit(s, 2, 'clubman', 11, 10);
+  run(s, 3);
+  check('villager retaliates: target is its attacker', v.targetUnitId === c.id && v.retaliating === true, { t: v.targetUnitId, r: v.retaliating });
+  run(s, 60);
+  check('villager retaliates: clubman takes damage', c.hp < c.maxHp, { hp: c.hp });
+  check('villager damage per hit = 3 (attack 3, clubman armor 0)', (c.maxHp - c.hp) % 3 === 0, { lost: c.maxHp - c.hp });
+}
+// 2. After the fight the villager resumes its job; the winner of a fight stops swinging.
+{
+  const s = mk();
+  const res = { id: 9999, type: 'stone', x: 10.6, y: 10, amount: 500 };
+  s.civResources.push(res);
+  // a non-shooting stone drop-off so the villager keeps cycling mine -> haul -> mine
+  s.civBuildings.push({ id: 9000, typeId: 'storage_pit', factionId: 1, x: 6, y: 9, w: 1, h: 1, hp: 300, maxHp: 300, completed: true });
+  const v = unit(s, 1, 'villager', 10, 10);
+  issueUnitOrder(s, [v.id], { type: 'gather', resourceId: res.id });
+  run(s, 40);
+  check('villager is working the rock before the raid', v.targetResourceId === res.id && ['mine', 'walk', 'haul'].includes(v.action), { a: v.action });
+  const c = unit(s, 2, 'clubman', v.x + 0.8, v.y);
+  c.hp = 5; // dies to two villager hits
+  run(s, 300, () => c.action === 'dead');
+  check('villager killed the weakened clubman', c.action === 'dead', { hp: c.hp });
+  run(s, 40);
+  check('villager resumed working the same rock', v.targetResourceId === res.id && ['mine', 'walk', 'haul'].includes(v.action), { a: v.action, r: v.targetResourceId, t: v.targetUnitId });
+  check('villager fight state cleared', v.targetUnitId == null && v.retaliating === false);
+}
+// 3. Leash: a retaliating villager gives up when the attacker is more than 6 tiles away.
+{
+  const s = mk();
+  const v = unit(s, 1, 'villager', 10, 10);
+  const c = unit(s, 2, 'clubman', 11, 10);
+  run(s, 3);
+  c.x = 18; c.y = 10; c.stance = 'stand_ground'; c.postX = 18; c.postY = 10;
+  run(s, 3);
+  check('villager drops the fight beyond the 6-tile leash', v.targetUnitId == null && v.action === 'idle', { t: v.targetUnitId, a: v.action });
+}
+// 4. A villager on a Move order (fleeing) does not turn to fight.
+{
+  const s = mk();
+  const v = unit(s, 1, 'villager', 10, 10);
+  issueUnitOrder(s, [v.id], { type: 'move', x: 10, y: 30 });
+  const c = unit(s, 2, 'clubman', 10.8, 10);
+  run(s, 2);
+  check('fleeing villager is hit', v.hp < v.maxHp, { hp: v.hp });
+  check('fleeing villager keeps running (no retaliation)', v.targetUnitId == null && v.targetY === 30, { t: v.targetUnitId, ty: v.targetY });
+  void c;
+}
+// 5. A unit with no target left goes idle instead of swinging at the air.
+{
+  const s = mk();
+  const a = unit(s, 1, 'clubman', 10, 10);
+  const b = unit(s, 2, 'clubman', 11, 10);
+  b.hp = 5;
+  run(s, 200, () => b.action === 'dead');
+  run(s, 5);
+  check('winner goes idle after the kill', a.action === 'idle', { a: a.action });
+}
+// 6. Attack-move: fight on the way, then continue to the ordered point.
+{
+  const s = mk();
+  const a = unit(s, 1, 'clubman', 10, 10);
+  issueUnitOrder(s, [a.id], { type: 'attack_move', x: 10, y: 40 });
+  const v = unit(s, 2, 'villager', 12, 11);
+  v.hp = 9;
+  run(s, 400, () => v.action === 'dead');
+  check('attack-move killed the unit on its way', v.action === 'dead');
+  run(s, 3);
+  check('attack-move resumes towards its destination', a.action === 'walk' && a.targetX === 10 && a.targetY === 40, { a: a.action, tx: a.targetX, ty: a.targetY });
+}
+// 7. Move order = force move: enemies in aggro range do not divert the unit; it engages after arriving.
+{
+  const s = mk();
+  const a = unit(s, 1, 'clubman', 10, 10);
+  issueUnitOrder(s, [a.id], { type: 'move', x: 10, y: 16 });
+  const v = unit(s, 2, 'villager', 14, 10);
+  run(s, 5);
+  check('moving unit is not diverted by an enemy 4 tiles away', a.targetX === 10 && a.targetY === 16 && a.forceMove === true, { tx: a.targetX, ty: a.targetY });
+  run(s, 400, () => a.forceMove === false);
+  check('force move ends on arrival', a.forceMove === false && Math.hypot(a.x - 10, a.y - 16) < 1, { x: a.x, y: a.y });
+  run(s, 3);
+  check('after arriving it engages enemies in range again', a.targetX !== 10 || a.targetY !== 16 || a.action === 'attack', { tx: a.targetX, ty: a.targetY, a: a.action });
+  void v;
+}
+// 8. Hit timing for the renderer flinch.
+{
+  const s = mk();
+  const a = unit(s, 1, 'spearman', 10, 10);
+  const b = unit(s, 2, 'clubman', 11, 10);
+  run(s, 1);
+  check('damage records lastHitTick and lastAttackerId', b.lastHitTick === 1 && b.lastAttackerId === a.id, { t: b.lastHitTick, by: b.lastAttackerId });
+}
+// 9. Stats file is the single source for counters and volleys.
+{
+  let mismatch = null;
+  const roles = ['civilian', 'infantry', 'ranged', 'cavalry', 'siege', 'armor', 'air_ai', 'naval', 'building'];
+  for (const u of CIV_UNIT_TYPES) for (const r of roles) {
+    const want = u.bonusVs?.[r] ?? 1;
+    if (getUnitCounterMultiplier(u.id, r, null) !== want) { mismatch = [u.id, r]; break; }
+  }
+  check('counter multiplier == config bonusVs for every unit and role', mismatch === null, mismatch);
+  for (const def of CIV_BUILDINGS.filter((b) => (Number(b.attack) || 0) > 0)) {
+    const s = mk();
+    s.civBuildings.push({ id: 900, typeId: def.id, factionId: 1, x: 0, y: 0, w: 2, h: 2, hp: 5000, maxHp: 5000, completed: true });
+    s.nextCivId = 1000;
+    unit(s, 2, 'knight', 3.5, 1);
+    tickDefensiveBuildingVolleys(s, null, 1);
+    const arrows = s.civProjectiles.length;
+    check('volley arrows for ' + def.id + ' = config volleyArrows (' + (def.volleyArrows || 0) + ')', arrows === (def.volleyArrows || 0), { arrows });
+  }
+}
+console.log('PASS ' + passed + ' checks');

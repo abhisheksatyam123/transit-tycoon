@@ -24,8 +24,12 @@ const ERA_ORDER = ['stone_age', 'bronze_age', 'iron_classical', 'medieval_feudal
 const ERA_NAME = { stone_age: 'Stone Age', bronze_age: 'Bronze Age', iron_classical: 'Iron / Classical', medieval_feudal: 'Medieval', gunpowder_maritime: 'Gunpowder', industrial_steam: 'Industrial', modern_information: 'Modern', ai_singularity: 'AI Singularity' };
 const eraRank = (u) => ERA_ORDER.indexOf(u.eraId);
 const UNITS = [...CIV_UNIT_TYPES].sort((a, b) => eraRank(a) - eraRank(b) || CIV_UNIT_TYPES.indexOf(a) - CIV_UNIT_TYPES.indexOf(b));
-// civCombat.js skips role 'civilian' and attack <= 0, so those units never deal combat damage.
-const ATTACKERS = UNITS.filter((u) => u.role !== 'civilian' && (Number(u.attack) || 0) > 0);
+// Units with attack > 0. Civilians (villager, general, spy, iron smith) only fight back or on an Attack order,
+// so their rows are measured with an explicit target; they never attack buildings.
+const ATTACKERS = UNITS.filter((u) => (Number(u.attack) || 0) > 0);
+const BUILDING_ATTACKERS = ATTACKERS.filter((u) => u.role !== 'civilian');
+/** Civilians do not search for enemies: give them the target as a player Attack order would. */
+function engage(A, D) { if (A.role === 'civilian') A.targetUnitId = D.id; }
 
 function mkState(techs1 = []) {
   return { tick: 0, civFactions: [{ id: 1, unlockedTechs: techs1 }, { id: 2, unlockedTechs: [] }], civBuildings: [], civUnits: [], civProjectiles: [], nextCivId: 1 };
@@ -38,6 +42,7 @@ function measure(attId, defId, techs = []) {
   const A = spawnCivUnit(s, { factionId: 1, typeId: attId, x: 10, y: 10 });
   A.hp = A.maxHp = 1e12; // unkillable: return fire must not stop the attacker
   const D = spawnCivUnit(s, { factionId: 2, typeId: defId, x: 11, y: 10 });
+  engage(A, D);
   const hp0 = D.hp;
   for (let t = 1; t <= 400; t++) {
     step(s);
@@ -52,6 +57,7 @@ function simulateKill(attId, defId, cap = 40000) {
   const A = spawnCivUnit(s, { factionId: 1, typeId: attId, x: 10, y: 10 });
   A.hp = A.maxHp = 1e12; // unkillable: return fire must not stop the attacker
   const D = spawnCivUnit(s, { factionId: 2, typeId: defId, x: 11, y: 10 });
+  engage(A, D);
   for (let t = 1; t <= cap; t++) { step(s); if (D.action === 'dead') return t; }
   return null;
 }
@@ -99,8 +105,8 @@ const stoneAtt = ATTACKERS.filter((u) => u.eraId === 'stone_age');
 const stoneTech = new Map();
 for (const A of stoneAtt) for (const D of stone) stoneTech.set(A.id + '>' + D.id, pairRow(A, D, ['tribal_spears']));
 
-const bldRows = ATTACKERS.map((A) => ({ A, ...measureBuilding(A.id), counter: getUnitCounterMultiplier(A.id, 'building', null) }));
-const VOLLEY_BUILDINGS = ['civic_center', 'watch_tower', 'watchtower', 'gatehouse', 'castle', 'missile_silo'];
+const bldRows = BUILDING_ATTACKERS.map((A) => ({ A, ...measureBuilding(A.id), counter: getUnitCounterMultiplier(A.id, 'building', null) }));
+const VOLLEY_BUILDINGS = ['civic_center', 'watch_tower', 'watchtower', 'gatehouse', 'castle'];
 const volley = new Map();
 for (const bt of VOLLEY_BUILDINGS) for (const D of UNITS) volley.set(bt + '>' + D.id, measureVolley(bt, D.id));
 
@@ -115,8 +121,9 @@ L.push('**Baseline for every number:** no technologies, Recruit (0 kills), no Ge
 L.push(`units 1 tile apart, game speed 1× = ${BASE_TPS} ticks per second. Time-to-kill (TTK) assumes the attacker hits`);
 L.push('every cooldown with nothing else interfering: TTK = (hits − 1) × cooldown + time of the first hit.', '');
 L.push('**Cell format:** `damage per hit · time to kill one full-HP defender`. `–` = cannot damage it.', '');
-L.push('Units with role `civilian` (villager, monk, general, spy, carts, scholar, iron smith, …) are never attackers:');
-L.push('the combat loop skips them, even if their config has an `attack` value. They still appear as defenders.', '');
+L.push('Civilian units with an `attack` value (Villager, General, Spy, Iron Smith) never look for fights: they only hit back at');
+L.push('the unit that hit them, or attack on a player Attack order. Their rows assume they are fighting. Civilians with no attack');
+L.push('(Monk, carts, wagons, Scholar, …) appear only as defenders.', '');
 
 // Stone Age detail
 L.push('## 1. Stone Age (the units in the current game)', '');
@@ -126,7 +133,7 @@ for (const A of stoneAtt) for (const D of stone) {
   const r = rowBy.get(A.id + '>' + D.id); const t = stoneTech.get(A.id + '>' + D.id);
   L.push(`| ${A.name} → ${D.name} (${r.defHp} HP) | ×${r.counter} | ${r.damage} | ${r.hits} | ${r.cooldown} ticks (${fmtSec(r.cooldown)}s) | ${fmtSec(r.ttkTicks)}s | ${t.damage} dmg, ${t.hits} hits, ${fmtSec(t.ttkTicks)}s |`);
 }
-L.push('', 'The Villager has `attack: 3` in config but is role `civilian`, so it never fights back (civCombat.js skips civilians).');
+L.push('', 'Villagers only fight back against the unit that hit them (or on an Attack order), and give up if it gets more than 6 tiles away.');
 L.push('*Tribal Spears* is required to train the Spearman, so any faction that has Spearmen also has ×1.1 attack on **all** its units.', '');
 L.push('Stone Age defensive buildings against Stone Age units (per volley, no garrison):', '');
 L.push('| Building | ' + stone.map((d) => d.name).join(' | ') + ' |');
@@ -161,7 +168,7 @@ L.push('');
 
 L.push('## 4. Defensive building volleys (every unit)', '');
 L.push('Cell = `arrows per volley × damage per arrow` against a lone target with no garrison bonus. Volleys fire every 24 ticks (0.6 s).');
-L.push('The Missile Silo column is real current behaviour: it has no volley spec, so it fires its 180-attack config value as arrows (see COMBAT_SYSTEM.md §12).', '');
+L.push('Values come from each building\'s `attack`, `attackRange`, `volleyArrows` and `attackCooldown` in js/config/civUnits.js.', '');
 L.push('| Defender | ' + VOLLEY_BUILDINGS.map((b) => CIV_BUILDING_BY_ID[b]?.name ?? b).join(' | ') + ' |');
 L.push('|---|' + VOLLEY_BUILDINGS.map(() => '---').join('|') + '|');
 for (const D of UNITS) L.push(`| ${D.name} (${D.armor} armor) | ` + VOLLEY_BUILDINGS.map((b) => { const v = volley.get(b + '>' + D.id); return `${v.arrows} × ${v.perArrow}`; }).join(' | ') + ' |');

@@ -45,16 +45,8 @@ const WAR_ELEPHANT_SPLASH_RATIO = 0.35;
 
 const CITY_CAPTURE_RESTORE_RATIO = 0.35;
 
-const ANTI_BUILDING_UNITS = new Set([
-  'flamethrower',
-  'battering_ram',
-  'trebuchet',
-  'mangonel',
-  'bombard_cannon',
-]);
-
-const ARMOR_PIERCING_UNITS = new Set(['sniper', 'rail_sniper', 'commando']);
-const SKIRMISHER_TARGETS = new Set(['archer', 'crossbowman']);
+/** A civilian fighting back gives up when its attacker gets farther away than this (tiles). */
+const CIVILIAN_RETALIATE_LEASH = 6;
 const EXPLOSIVE_UNITS = new Set([
   'trebuchet',
   'mangonel',
@@ -446,6 +438,9 @@ function applyUnitDamage(
   const dealt = Math.min(prevHp, effectiveDamage);
   targetUnit.hp = prevHp - effectiveDamage;
   const isKill = prevHp > 0 && targetUnit.hp <= 0;
+  // Render-only flinch timing (civVectorUnits.js plays the 'hit' clip for a few ticks after this).
+  targetUnit.lastHitTick = Number.isFinite(state.tick) ? state.tick : 0;
+  if (attackerUnit && attackerUnit.id != null) targetUnit.lastAttackerId = attackerUnit.id;
 
   recordWarDamage(
     state,
@@ -485,6 +480,43 @@ function applyUnitDamage(
         attackerFaction.stats.battlesWon = (Number(attackerFaction.stats.battlesWon) || 0) + 1;
       }
     }
+  } else if (attackerUnit) {
+    maybeStartRetaliation(targetUnit, attackerUnit);
+  }
+}
+
+/**
+ * A civilian that can fight (config attack > 0: villager, general, spy, iron smith) turns on the unit that just
+ * hit it, unless it is already fighting, on a Move order (fleeing), or inside a building / vehicle / ship.
+ * Civilians never search for enemies on their own; this and a player Attack order are the only ways they fight.
+ * @param {object} unit
+ * @param {object} attacker
+ */
+function maybeStartRetaliation(unit, attacker) {
+  if (!unit || !attacker || unit.role !== 'civilian') return;
+  if (attacker.action === 'dead' || attacker.factionId === unit.factionId) return;
+  if (unit.targetUnitId != null || unit.forceMove === true) return;
+  if (unit.insideBuildingId != null || unit.embarkedIn != null || unit.action === 'riding') return;
+  if (!((Number(CIV_UNIT_BY_ID[unit.typeId]?.attack) || 0) > 0)) return;
+  unit.targetUnitId = attacker.id;
+  unit.retaliating = true;
+}
+
+/**
+ * End a civilian's fight (target dead, gone, or out of the leash): back to idle so civGathering resumes its job
+ * (targetResourceId / construction target are left untouched while fighting).
+ * @param {object} u
+ */
+function endCivilianFight(u) {
+  if (!u.retaliating) u.playerOrdered = false;
+  u.retaliating = false;
+  u.targetUnitId = null;
+  if (u.action === 'attack' || u.action === 'walk') {
+    u.action = 'idle';
+    u.targetX = null;
+    u.targetY = null;
+    u.vx = 0;
+    u.vy = 0;
   }
 }
 
@@ -616,22 +648,8 @@ function applyBuildingDamage(state, building, damage, attackerFactionId, buildin
  * @param {string|null} [defenderTypeId=null]
  * @returns {number}
  */
-export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderTypeId = null) {
-  const defenderDef = defenderTypeId ? CIV_UNIT_BY_ID[defenderTypeId] : null;
-
-  if (attackerTypeId === 'pikeman' && (defenderDef?.mounted === true || defenderRole === 'cavalry')) {
-    return 1.8;
-  }
-  if (attackerTypeId === 'skirmisher' && defenderTypeId && SKIRMISHER_TARGETS.has(defenderTypeId)) {
-    return 1.6;
-  }
-  if (attackerTypeId === 'aa_gun' && (defenderDef?.domain === 'air' || defenderRole === 'air_ai')) {
-    return 2.2;
-  }
-  if (defenderRole === 'building' && ANTI_BUILDING_UNITS.has(attackerTypeId)) {
-    return 2.0;
-  }
-
+export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderTypeId = null) { // eslint-disable-line no-unused-vars
+  // Single source: the attacker's config `bonusVs`, keyed by the defender's role ('building' for structures).
   return CIV_UNIT_BY_ID[attackerTypeId]?.bonusVs?.[defenderRole] ?? 1.0;
 }
 
@@ -772,10 +790,20 @@ export function tickCivCombat(state, spatialHash) {
   // 1. Military units combat loop.
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
-    if (!u || u.role === 'civilian' || u.action === 'dead') continue;
+    if (!u || u.action === 'dead') continue;
     if (u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
+    const isCivilian = u.role === 'civilian';
+    // Civilians never search for enemies: they fight only an explicit target (player Attack order or retaliation).
+    // Their targetBuildingId is a construction / home target, so it is never treated as an attack target.
+    if (isCivilian && u.targetUnitId == null) continue;
 
     if (u.attackCooldown > 0) u.attackCooldown -= 1;
+
+    // Move order = force move: no auto-targeting until the unit arrives (civUnits clears forceMove on arrival).
+    if (u.forceMove === true) {
+      if (u.action === 'walk' && u.targetUnitId == null && u.targetBuildingId == null) continue;
+      u.forceMove = false;
+    }
 
     const def =
       CIV_UNIT_BY_ID[u.typeId] ??
@@ -813,7 +841,12 @@ export function tickCivCombat(state, spatialHash) {
       }
     }
 
-    if (!targetUnit && u.targetBuildingId != null) {
+    if (isCivilian) {
+      if (!targetUnit) {
+        endCivilianFight(u);
+        continue;
+      }
+    } else if (!targetUnit && u.targetBuildingId != null) {
       const explicitBuilding = buildingById.get(u.targetBuildingId);
       if (
         explicitBuilding &&
@@ -826,7 +859,7 @@ export function tickCivCombat(state, spatialHash) {
       }
     }
 
-    if (!targetUnit && !targetBuilding) {
+    if (!isCivilian && !targetUnit && !targetBuilding) {
       targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
       if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
         targetBuilding = findNearestEnemyBuilding(
@@ -840,6 +873,27 @@ export function tickCivCombat(state, spatialHash) {
     }
 
     if (!targetUnit && !targetBuilding) {
+      // Nothing left to fight: stop swinging. Attack-move resumes its walk to the ordered point (postX/postY).
+      if (u.attackMove) {
+        const offCourse = u.targetX !== postX || u.targetY !== postY || u.action !== 'walk';
+        if (offCourse) {
+          if (Math.hypot(u.x - postX, u.y - postY) > 0.75) {
+            u.targetX = postX;
+            u.targetY = postY;
+            u.waypoints = null; // chase waypoints are stale; movement re-paths to the ordered point
+            u.action = 'walk';
+          } else {
+            u.action = 'idle';
+            u.attackMove = false;
+            u.vx = 0;
+            u.vy = 0;
+          }
+        }
+      } else if (u.action === 'attack') {
+        u.action = 'idle';
+        u.vx = 0;
+        u.vy = 0;
+      }
       if (stance === 'defensive' && u.action === 'idle') {
         const distFromPost = Math.hypot(u.x - postX, u.y - postY);
         if (distFromPost > 0.75) {
@@ -865,6 +919,10 @@ export function tickCivCombat(state, spatialHash) {
     }
 
     if (dist > range) {
+      if (isCivilian && u.retaliating && dist > CIVILIAN_RETALIATE_LEASH) {
+        endCivilianFight(u);
+        continue;
+      }
       if (stance === 'stand_ground') {
         continue;
       }
@@ -888,6 +946,11 @@ export function tickCivCombat(state, spatialHash) {
         }
       }
       u.dir = facingDirection(u.x, u.y, tx, ty);
+      // New chase goal: drop the old order's A* waypoints, which would otherwise keep steering the unit
+      // to its previous destination (civUnits.js movement follows waypoints before targetX/targetY).
+      if (!Number.isFinite(u.targetX) || !Number.isFinite(u.targetY) || Math.hypot(u.targetX - tx, u.targetY - ty) > 1) {
+        u.waypoints = null;
+      }
       u.targetX = tx;
       u.targetY = ty;
       u.action = 'walk';
@@ -914,8 +977,9 @@ export function tickCivCombat(state, spatialHash) {
       const generalOffenseMult = generalAuraUnitIds.has(u.id) ? GENERAL_DAMAGE_DEALT_MULT : 1.0;
       const veterancyMult = getUnitVeterancy(u).attackMult;
 
+      const armorPiercing = def?.armorPiercing === true;
       let targetArmor = 0;
-      if (!ARMOR_PIERCING_UNITS.has(u.typeId)) {
+      if (!armorPiercing) {
         if (targetUnit) {
           const targetDef = CIV_UNIT_BY_ID[targetUnit.typeId];
           targetArmor = (Number(targetDef?.armor) || 0) + getMults(targetUnit.factionId).armorBonus;
@@ -926,7 +990,7 @@ export function tickCivCombat(state, spatialHash) {
 
       const attackerTechMods = getTechMods(u.factionId);
       const defenderTechMods = targetUnit ? getTechMods(targetUnit.factionId) : getTechMods(targetBuilding?.factionId);
-      const armorMitigation = ARMOR_PIERCING_UNITS.has(u.typeId) ? 1 : (defenderTechMods?.militaryArmorMult || 1);
+      const armorMitigation = armorPiercing ? 1 : (defenderTechMods?.militaryArmorMult || 1);
       const damage = Math.max(
         1,
         Math.round(
@@ -1065,13 +1129,7 @@ export function tickCivCombat(state, spatialHash) {
 }
 
 
-const DEFENSIVE_VOLLEY_SPECS = Object.freeze({
-  watchtower: Object.freeze({ range: 7.0, baseArrows: 1, baseAttack: 14 }),
-  watch_tower: Object.freeze({ range: 7.0, baseArrows: 1, baseAttack: 14 }),
-  gatehouse: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 18 }),
-  castle: Object.freeze({ range: 9.0, baseArrows: 3, baseAttack: 22 }),
-  civic_center: Object.freeze({ range: 7.5, baseArrows: 2, baseAttack: 16 }),
-});
+/** Default volley interval when a volley building's config has no `attackCooldown`. */
 const DEFENSIVE_VOLLEY_INTERVAL_TICKS = 24;
 const GARRISON_SUPPORT_RADIUS = 3.5;
 
@@ -1118,18 +1176,19 @@ export function tickDefensiveBuildingVolleys(state, unitGrid, nowTick, opts) {
     if (!b || !b.completed || (Number(b.hp) || 0) <= 0) continue;
     if (Number.isFinite(b.sabotagedUntilTick) && tick < b.sabotagedUntilTick) continue;
 
-    const spec = DEFENSIVE_VOLLEY_SPECS[b.typeId];
+    // Single source: config `volleyArrows`, `attack`, `attackRange`, `attackCooldown` (js/config/civUnits.js).
+    // Buildings without volleyArrows (missile silo, AA turret) never fire arrow volleys.
     const bDef = CIV_BUILDING_BY_ID[b.typeId] ?? null;
-    const baseAttack = spec ? spec.baseAttack : (Number(bDef?.attack) || 0);
-    if (baseAttack <= 0) continue;
-    if (!spec && bDef?.antiAir) continue;
+    const baseArrows = Math.max(0, Math.floor(Number(bDef?.volleyArrows) || 0));
+    const baseAttack = Number(bDef?.attack) || 0;
+    if (baseArrows <= 0 || baseAttack <= 0) continue;
 
     if (b.attackCooldown > 0) b.attackCooldown -= 1;
     if ((Number(b.attackCooldown) || 0) > 0) continue;
 
     const bx = (Number(b.x) || 0) + (Number(b.w) || 1) * 0.5;
     const by = (Number(b.y) || 0) + (Number(b.h) || 1) * 0.5;
-    const range = spec ? spec.range : (Number(bDef?.attackRange) || 6.0);
+    const range = Number(bDef?.attackRange) || 6.0;
 
     const enemies = queryUnitsInRadius(grid, bx, by, range, (u) => {
       if (!u || u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
@@ -1146,8 +1205,8 @@ export function tickDefensiveBuildingVolleys(state, unitGrid, nowTick, opts) {
       return da - dc;
     });
 
-    let totalArrows = spec ? spec.baseArrows : 1;
-    if (spec) {
+    let totalArrows = baseArrows;
+    {
       const garrisonUnits = queryUnitsInRadius(grid, bx, by, GARRISON_SUPPORT_RADIUS, (u) => {
         if (!u || u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
           return false;
@@ -1166,7 +1225,7 @@ export function tickDefensiveBuildingVolleys(state, unitGrid, nowTick, opts) {
       totalArrows += bonusArrows;
     }
 
-    b.attackCooldown = spec ? DEFENSIVE_VOLLEY_INTERVAL_TICKS : Math.max(1, Number(bDef?.attackCooldown) || 30);
+    b.attackCooldown = Math.max(1, Number(bDef?.attackCooldown) || DEFENSIVE_VOLLEY_INTERVAL_TICKS);
 
     const attackerMult = getMultsFn(b.factionId);
     for (let a = 0; a < totalArrows; a++) {
