@@ -152,6 +152,7 @@ export function buildRoadGrid(ctx, x0, y0, x1, y1, opts = {}) {
   if (opts.owner !== undefined) segOpts.owner = opts.owner;
   if (opts.oneWayDir !== undefined) segOpts.oneWayDir = opts.oneWayDir;
   if (opts.axis !== undefined) segOpts.axis = opts.axis;
+  if (opts.roadSurface !== undefined) segOpts.roadSurface = opts.roadSurface;
 
   const runAll = (runCtx) => {
     let cost = 0;

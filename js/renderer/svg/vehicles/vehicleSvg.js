@@ -172,6 +172,7 @@ const ROAD_NS = 29;
 const ROAD_VIEW_Z = 2 * HALF_H;
 const ROAD_TYRE = '#1b2027';
 const ROAD_HUB = '#9aa4b1';
+const CART_RIM = '#5a3b1e', CART_WOOD = '#c9a46a', CART_SPOKE = '#4a2f17', CART_HUB = '#2a1a0c', CART_BED = '#8b6a3e', CART_PLANK = '#a9824c';
 const ROAD_HEAD = '#fff6c7';
 const ROAD_TAIL = '#e5484d';
 
@@ -1370,7 +1371,8 @@ function hash2(str, n) {
 const ANIMAL_MODELS = {
   pack_mule: { kind: 'pack' },
   bullock_cart: { kind: 'cart' },
-  horse_cart: { kind: 'coach' },
+  horse_cart: { kind: 'dray' },
+  horse_carriage: { kind: 'coach' },
   ox_wagon: { kind: 'wagon' },
 };
 
@@ -1393,18 +1395,51 @@ function roadBeast(R, fc, fCar, col, o = {}) {
   if (!o.noShafts) roadBar(R, [fCar, 0.026, 2.4], [fc + 0.03, 0.026, 3.4], 0.4, '#3f3f46');
 }
 
-/** Two-wheel cart bed (bed f -0.13..-0.01), load block by fill, 4 or 2 wheels. */
-function roadAnimalCart(R, W, cargo, fill, wheelFs, r, canopy) {
-  const bedCol = '#8b6a3e';
-  roadShadow(R, -0.13, 0.0, W);
-  roadWheels(R, wheelFs, W, r, 'far');
-  roadBoxB(R, -0.13, -0.01, -W, W, r * 0.85, r * 1.0, bedCol, { edge: '#4a3520' });
-  if (fill > 0) roadBoxB(R, -0.125, -0.015, -W * 0.85, W * 0.85, r * 1.0, r * 1.0 + fill * 5, cargoColor(cargo), { edge: '#2a1d10' });
-  if (canopy) {
-    roadBoxB(R, -0.125, -0.015, -W * 0.85, W * 0.85, r, r + 6, '#ece4cc', { edge: '#8a7f63' });
-    roadBoxB(R, -0.13, -0.01, -W * 0.82, W * 0.82, r + 6, r + 6.6, '#d8cfb4', { edge: '#8a7f63' });
+/**
+ * Wooden spoked cart wheel in the side plane b: pale-wood face, dark rim ring, spokes, dark hub.
+ * Sized in height px like the animal (horse back ~4.7 px): r 1.9..2.8, never truck-tyre black.
+ */
+function roadSpokeWheel(R, f, b, r, spokes = 6) {
+  const k = r / ROAD_PX, ring = (rr, n = 12) => {
+    const pts = [];
+    for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; pts.push([f + Math.cos(t) * k * rr, b, r + Math.sin(t) * r * rr]); }
+    return pts;
+  };
+  roadFace(R, ring(1), CART_RIM, '#3a2614', 0.35);
+  roadFace(R, ring(0.74), CART_WOOD, null);
+  for (let i = 0; i < spokes; i++) {
+    const t = i / spokes * Math.PI, c = Math.cos(t), sn = Math.sin(t), w = 0.1;
+    roadFace(R, [[f + c * k * 0.78 - sn * k * w, b + 0.0003, r + sn * r * 0.78 + c * r * w], [f + c * k * 0.78 + sn * k * w, b + 0.0003, r + sn * r * 0.78 - c * r * w],
+      [f - c * k * 0.78 + sn * k * w, b + 0.0003, r - sn * r * 0.78 - c * r * w], [f - c * k * 0.78 - sn * k * w, b + 0.0003, r - sn * r * 0.78 + c * r * w]], CART_SPOKE, null);
   }
-  roadWheels(R, wheelFs, W, r, 'near', null);
+  roadFace(R, ring(0.24, 8).map((q) => [q[0], b + 0.0006, q[2]]), CART_HUB, '#1c1209', 0.25);
+}
+
+function cartWheels(R, fs, W, r, which) {
+  for (const f of fs) roadSpokeWheel(R, f, which === 'far' ? -W + 0.004 : W + 0.0016, r);
+}
+
+/** Open freight cart / wagon: plank bed on the axle, side rails, cargo heap (or canvas cover). */
+function roadAnimalCart(R, W, cargo, fill, wheelFs, r, canopy, f0 = -0.13, f1 = -0.01, ground = null) {
+  const z0 = r * 0.95, z1 = z0 + 0.8, rail = z1 + 1.5;
+  // Include the draft animal in the same soft contact shadow; it is rendered after the cart.
+  roadShadow(R, ground?.f0 ?? f0, ground?.f1 ?? (f1 + 0.01), ground?.w ?? W);
+  cartWheels(R, wheelFs, W, r, 'far');
+  roadBoxB(R, f0, f1, -W, W, z0, z1, CART_BED, { edge: '#3a2614' });
+  // side rails + tail board (low, so the load shows over them)
+  roadBoxB(R, f0, f1, -W, -W + 0.006, z1, rail, CART_PLANK, { edge: '#3a2614' });
+  roadBoxB(R, f0, f0 + 0.006, -W, W, z1, rail, CART_PLANK, { edge: '#3a2614' });
+  if (fill > 0 || !canopy) {
+    const h = 0.6 + fill * 2.4;
+    roadBoxB(R, f0 + 0.008, f1 - 0.006, -W * 0.8, W * 0.8, z1, z1 + h, cargoColor(cargo), { edge: '#2a1d10' });
+  }
+  if (canopy) {
+    roadBoxB(R, f0 + 0.004, f1 - 0.004, -W * 0.86, W * 0.86, rail, rail + 2.4, '#ece4cc', { edge: '#8a7f63' });
+    roadBoxB(R, f0 + 0.01, f1 - 0.01, -W * 0.6, W * 0.6, rail + 2.4, rail + 3.0, '#d8cfb4', { edge: '#8a7f63' });
+  }
+  roadBoxB(R, f1 - 0.006, f1 + 0.004, -W, -W + 0.006, z1, rail, CART_PLANK, { edge: '#3a2614' });
+  cartWheels(R, wheelFs, W, r, 'near');
+  roadBoxB(R, f0, f1, W - 0.006, W, z1, rail, CART_PLANK, { edge: '#3a2614' });
 }
 
 /** Animal vehicle scene (cardinal). */
@@ -1415,7 +1450,6 @@ function animalScene(dir, mid, cargo, fill, hv, liv) {
   const W = 0.044;
   const q = Math.max(0, Math.min(1, fill || 0));
   const oxCol = hv % 2 ? '#f1ece0' : '#8a5a2b';
-  const hasHorse = spec.kind === 'coach';
   if (spec.kind === 'pack') {
     const col = '#9b8a76';
     roadShadow(R, -0.09, 0.09, 0.03);
@@ -1425,18 +1459,20 @@ function animalScene(dir, mid, cargo, fill, hv, liv) {
     }
     if (q > 0) roadBoxB(R, -0.04, 0.015, -0.02, 0.02, 6.4, 6.4 + q * 3, cargoColor(cargo), { edge: '#2a1d10' });
   } else if (spec.kind === 'coach') {
-    const body = liv && liv[0] === '#' ? liv : '#7c3f2a';
-    roadShadow(R, -0.14, 0.0, W);
-    roadWheels(R, [-0.1], W, 8, 'far');
-    roadBoxB(R, -0.14, -0.005, -W, W, 6.0, 9.0, body, { edge: shade(body, 0.5) });
-    roadBoxB(R, -0.15, -0.01, -W * 0.92, W * 0.92, 9.0, 10.4, '#4a2a1a', { edge: '#2a170c' });
-    roadSide(R, -0.13, -0.02, W + 0.0012, 6.8, 8.4, GLASS, null);
-    roadWheels(R, [-0.1], W, 8, 'near', null);
+    // passenger horse_carriage: enclosed cab with window, roof, two spoked wheels
+    const body = liv && liv[0] === '#' ? liv : '#7c3f2a', r = 2.6, z0 = r * 0.95;
+    roadShadow(R, -0.14, 0.22, 0.06);
+    cartWheels(R, [-0.1], W, r, 'far');
+    roadBoxB(R, -0.14, -0.005, -W, W, z0, z0 + 3.0, body, { edge: shade(body, 0.5) });
+    roadBoxB(R, -0.15, -0.0, -W * 0.92, W * 0.92, z0 + 3.0, z0 + 3.8, '#4a2a1a', { edge: '#2a170c' });
+    roadSide(R, -0.12, -0.03, W + 0.0012, z0 + 1.0, z0 + 2.4, GLASS, null);
+    cartWheels(R, [-0.1], W, r, 'near');
   } else {
-    const wheelFs = spec.kind === 'wagon' ? [-0.1, -0.03] : [-0.075];
-    roadAnimalCart(R, W, cargo, q, wheelFs, spec.kind === 'wagon' ? 7 : 7.5, spec.kind === 'wagon');
+    // 'dray' = horse_cart (open freight cart behind one horse); 'cart' = bullock_cart; 'wagon' = ox_wagon
+    if (spec.kind === 'wagon') roadAnimalCart(R, W, cargo, q, [-0.15, -0.065], 1.9, true, -0.19, -0.01, { f0: -0.19, f1: 0.22, w: 0.06 });
+    else roadAnimalCart(R, W, cargo, q, [-0.075], 2.3, false, -0.13, -0.01, spec.kind === "dray" ? { f0: -0.13, f1: 0.22, w: 0.06 } : null);
   }
-  if (hasHorse) {
+  if (spec.kind === 'coach' || spec.kind === 'dray') {
     roadHorse(R, 0.1, 0.0);
   } else if (spec.kind === 'cart' || spec.kind === 'wagon') {
     roadBeast(R, 0.1, 0.0, oxCol, { horns: true, dark: '#3b2a1a' });

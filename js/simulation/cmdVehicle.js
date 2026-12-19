@@ -93,8 +93,9 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
     const locked = techLockError(MODEL_BY_ID[spec.wagonModelId]);
     if (locked) return locked;
   }
-  if (spec && MODEL_BY_ID[spec.modelId] && isWorkforceEconomy(state) && !isVehicleKindAllowedInWorkforceMode(MODEL_BY_ID[spec.modelId].kind)) {
-    return { ok: false, error: 'Workforce Economy mode allows trucks, buses, and trains only' };
+  if (spec && MODEL_BY_ID[spec.modelId] && isWorkforceEconomy(state) && !isVehicleKindAllowedInWorkforceMode(MODEL_BY_ID[spec.modelId].kind) && MODEL_BY_ID[spec.modelId].kind !== 'ship' && MODEL_BY_ID[spec.modelId].kind !== 'aircraft') {
+    // T41: ships & aircraft are allowed (era/year unlocks and depot checks still apply below)
+    return { ok: false, error: 'Workforce Economy mode allows trucks, buses, trains, ships, and aircraft only' };
   }
   if (spec && MODEL_BY_ID[spec.modelId] && MODEL_BY_ID[spec.modelId].kind === 'tram' && !depotOnTram(state, depot)) return { ok: false, error: 'Trams need a road depot next to tram track' };
   if (spec && depot.kind === 'rail') {

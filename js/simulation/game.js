@@ -1,3 +1,4 @@
+import { clearTreesInFootprint } from './civTrees.js';
 import { buildViaduct } from './viaduct.js';
 import { isTropic } from './climate.js';
 /**
@@ -101,6 +102,8 @@ import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
 import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
 import { launchSiloMissile, launchCarrierSortie } from './civAirMissile.js';
 import { rebuildCivTerritory } from './civTerritory.js';
+import { isPlayerVillager, presentJobBuilders, isGatedJobOpen, PLAYER_FACTION_ID } from './campaignBuilders.js';
+import { campaignActive } from './campaignIndustries.js';
 import { getCivFaction, canAffordCost, spendCost, placeCivBuilding, trainCivUnit, issueUnitOrder, setUnitStance, setUnitFormation, startCivResearch, advanceCivEra, setBuildingRally, setBuildingRallyPoint, computeFactionPopStats } from './civUnits.js';
 import { initCivDiplomacy, setDiplomacyState, setCivDiplomaticStance, sendCivTribute, executeSpyAction, toggleTradePact } from './civDiplomacy.js';
 import { evaluateCivVictory } from './civVictory.js';
@@ -258,7 +261,10 @@ export class Game {
     // density options scale the requested counts (normal = 1x, so default games are unchanged)
     const townMul = DENSITY[mg.townDensity ?? 'normal'] ?? 1, indMul = DENSITY[mg.industryDensity ?? 'normal'] ?? 1;
     generateTowns(state, game.rng, Math.max(1, Math.round(o.townCount * townMul)));
-    generateIndustries(state, game.rng, Math.round(o.industryCount * indMul));
+    // open-world (preserveIndustries) maps scale the default industry count with map size (192 -> ~40-48, 256 -> ~52-62 incl. town-bound extras)
+    const indBase = (o.preserveIndustries === true && definedOpts.industryCount === undefined && !(scDefaults && scDefaults.industryCount !== undefined))
+      ? Math.max(o.industryCount, Math.round(0.17 * Math.max(o.width, o.height))) : o.industryCount;
+    generateIndustries(state, game.rng, Math.round(indBase * indMul));
     if (getSetting(state, 'extraIndustries') && !isToyland(state)) placeExtraIndustries(state, game.rng); // T29 opt-in banks (temperate set; not toyland)
     if (isTropic(state)) { placeTropicIndustries(state, game.rng); placeTropicChains(state, game.rng); } // TP water + sub-tropical chain (tropic only)
     connectTowns(state);
@@ -270,7 +276,7 @@ export class Game {
     }
     applyOptions(game, o);
     if (o.wilderness10k) {
-      generateWildernessMap(state, o.seed);
+      generateWildernessMap(state, o.seed, { preserveIndustries: o.preserveIndustries === true });
       // Settlers' builders' camp: under realistic construction every road/site needs a Construction Office in range,
       // but a real office needs road access and a later era. The camp works without roads so the first dirt tracks can
       // be built; it owns no machinery (handTools), so work goes at villager speed.
@@ -429,6 +435,9 @@ export class Game {
         }
         if (this.state.date.year !== prevYear) {
           advanceHistoryYear(this.state);
+          // Same tick: bring the player faction (HUD + era build gates) up to the new historical era.
+          const yearEra = syncCampaignCivEra(this.state);
+          if (yearEra) notify(this.ctx, 'Your civilization enters the ' + yearEra + '.', 'good', undefined, undefined, 'general');
         }
       }
     }
@@ -1087,6 +1096,15 @@ export class Game {
         return { ok: false, reason: 'overlap' };
       }
     }
+    // U1a: villager-only building. A site needs at least one living player villager named by the player;
+    // nothing is paid or placed without one, and no idle villager is grabbed automatically.
+    const units0 = Array.isArray(this.state.civUnits) ? this.state.civUnits : [];
+    const builderIds = Array.isArray(opts.builderIds) ? new Set(opts.builderIds) : null;
+    const builders = builderIds ? units0.filter((u) => u && builderIds.has(u.id) && isPlayerVillager(u) && u.factionId === factionId) : [];
+    // Campaign only: no living builder named -> refuse (nothing paid or placed). Skirmish/NPC keep the legacy nearest-villager path.
+    if (!opts.dryRun && builders.length === 0 && factionId === PLAYER_FACTION_ID && campaignActive(this.state)) {
+      return { ok: false, reason: 'no_builders' };
+    }
     if (!canAffordCost(faction.stockpile, def.cost)) {
       return { ok: false, reason: 'insufficient_resources' };
     }
@@ -1094,37 +1112,70 @@ export class Game {
       return { ok: true, cost: def.cost };
     }
     spendCost(faction.stockpile, def.cost);
+    clearTreesInFootprint(this.state, bx, by, bw, bh);
     const b = placeCivBuilding(this.state, { factionId, typeId, x, y, completed: false });
-    const units = Array.isArray(this.state.civUnits) ? this.state.civUnits : [];
+    if (builders.length) {
+      issueUnitOrder(this.state, builders.map((u) => u.id), { type: 'build', buildingId: b.id });
+      this.state.civTerritoryDirty = true;
+      return { ok: true, building: b, builders: builders.length };
+    }
+    // Legacy non-campaign path: nearest idle (or selected) villager takes the site.
     const selectedSet = new Set(Array.isArray(this.state.civSelectedUnitIds) ? this.state.civSelectedUnitIds : []);
     let bestVillager = null;
     let bestDistSq = Infinity;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
+    for (let i = 0; i < units0.length; i++) {
+      const u = units0[i];
       if (!u || u.factionId !== factionId || u.action === 'dead') continue;
       if (u.role !== 'villager' && u.typeId !== 'villager') continue;
       if (u.action !== 'idle' && !selectedSet.has(u.id)) continue;
       const dx = (Number(u.x) || 0) - x;
       const dy = (Number(u.y) || 0) - y;
       const dSq = dx * dx + dy * dy;
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        bestVillager = u;
-      }
+      if (dSq < bestDistSq) { bestDistSq = dSq; bestVillager = u; }
     }
-    if (bestVillager) {
-      bestVillager.targetBuildingId = b.id;
-      bestVillager.targetResourceId = null;
-      bestVillager.targetUnitId = null;
-      bestVillager.action = 'walk';
-      bestVillager.targetX = x;
-      bestVillager.targetY = y;
-    }
+    if (bestVillager) issueUnitOrder(this.state, [bestVillager.id], { type: 'build', buildingId: b.id });
     this.state.civTerritoryDirty = true;
     return { ok: true, building: b };
   }
   civTrain(buildingId, typeId) { return trainCivUnit(this.state, buildingId, typeId); }
   civOrder(unitIds, order) { return issueUnitOrder(this.state, unitIds, order); }
+  /**
+   * U1a/U1b contract: unfinished player construction jobs for siteOrders.js. Ids: siteId 'job:<id>', rawId job.id.
+   * `stalled` means a builder-gated job has no present villager; progress is owned by constructionManager.
+   */
+  listConstructionSites() {
+    const jobs = Array.isArray(this.state.construction?.jobs) ? this.state.construction.jobs : [];
+    const units = Array.isArray(this.state.civUnits) ? this.state.civUnits : [];
+    const out = [];
+    for (let i = 0; i < jobs.length; i++) {
+      const j = jobs[i];
+      if (!isGatedJobOpen(j)) continue; // builder-gated campaign roads only: no NPC, skirmish or rail jobs
+      const tiles = Array.isArray(j.tiles) ? j.tiles.map((t) => ({ x: t.x, y: t.y })) : [];
+      const mid = tiles[Math.floor(tiles.length / 2)] ?? { x: j.x0, y: j.y0 };
+      const assigned = units.filter((u) => u && u.targetJobId === j.id && u.action !== 'dead').map((u) => u.id);
+      const present = presentJobBuilders(this.state, j).map((u) => u.id);
+      out.push({
+        siteId: 'job:' + j.id,
+        kind: j.kind,
+        rawId: j.id,
+        label: j.label,
+        x: mid.x,
+        y: mid.y,
+        w: 1,
+        h: 1,
+        tiles,
+        completed: false,
+        paused: j.status === 'paused',
+        stalled: !!j.stallReason || (assigned.length > 0 && present.length === 0 && j.status === 'active'),
+        reason: j.stallReason ?? (present.length === 0 ? 'no_builders' : null),
+        assignedWorkerIds: assigned,
+        presentWorkerIds: present,
+        requiredWorkers: 1,
+        progress: Number(j.progress) || 0,
+      });
+    }
+    return out;
+  }
   civResearch(techId, factionId = 1) {
     return startCivResearch(this.state, factionId, techId);
   }

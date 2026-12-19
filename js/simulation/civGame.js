@@ -55,7 +55,7 @@ function isPassableLand(map, x, y) {
   if (!map || !Array.isArray(map.tiles) || map.tiles.length === 0) return true;
   const t = tileAt(map, x, y);
   if (!t) return false;
-  if (t.isWater || t.water) return false;
+  if (t.isWater || t.water || t.canal) return false;
   const terr = t.terrain;
   if (typeof terr === 'string' && WATER_TERRAINS.has(terr)) return false;
   return terr !== 'rock';
@@ -66,6 +66,31 @@ function isGrazeTile(map, x, y) {
   const t = tileAt(map, x, y);
   if (!t) return false;
   return (t.terrain === 'grass' || t.terrain === 'forest') && isPassableLand(map, x, y);
+}
+
+/** Nearest dry tile centre to (x,y) within `maxR` tiles, or null. */
+export function findNearestDryLand(map, x, y, maxR = 12) {
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  let best = null;
+  let bestD = Infinity;
+  for (let r = 0; r <= maxR; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const px = cx + dx + 0.5;
+        const py = cy + dy + 0.5;
+        if (!isPassableLand(map, px, py)) continue;
+        const d = (px - x) * (px - x) + (py - y) * (py - y);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: px, y: py };
+        }
+      }
+    }
+    if (best) return best;
+  }
+  return null;
 }
 
 function mapSeedOf(state) {
@@ -358,6 +383,19 @@ export function tickCivGame(state) {
       continue;
     }
     if (!DEER_STATES.has(d.state)) d.state = !(d.hp > 0) ? 'dead' : 'graze';
+
+    // A canal/water tile carved under a living deer: nudge it onto dry land.
+    if (d.state !== 'dead' && d.hp > 0 && !isPassableLand(map, d.x, d.y)) {
+      const dry = findNearestDryLand(map, d.x, d.y);
+      if (dry) {
+        d.x = dry.x;
+        d.y = dry.y;
+        d.state = 'graze';
+        d.timer = 40;
+        d.vx = 0;
+        d.vy = 0;
+      }
+    }
 
     if (d.state === 'dead' || !(d.hp > 0)) {
       d.state = 'dead';

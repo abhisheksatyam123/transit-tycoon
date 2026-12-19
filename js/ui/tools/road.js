@@ -1,6 +1,7 @@
 /** Road building tool (L, diagonal, curve or circle; C cycles shape; X toggles convert road to tram). */
 import { createLineTool } from './lineDrag.js';
 import { getSetting } from '../../simulation/settings.js';
+import { campaignActive } from '../../simulation/campaignIndustries.js';
 import { lTiles, rectTiles } from './geometry.js';
 
 /**
@@ -33,6 +34,11 @@ export function createRoadTool(app) {
       if (convertMode) return g.convertRoad(x0, y0, x1, y1, { ...opts, to: 'tram' });
       const isStraightGround = !opts?.bridge && !opts?.tunnel && !opts?.upgrade && (x0 === x1 || y0 === y1) && (x0 !== x1 || y0 !== y1);
       const roadBuildOpts = isStraightGround && opts?.autoBridge === undefined ? { ...opts, autoBridge: true } : opts;
+      // U1b: campaign manual roads always stage as builder-gated jobs; no selection means builderIds [] (no progress).
+      if (!roadBuildOpts?.dryRun && campaignActive(g.state)) {
+        const gatedOpts = { ...roadBuildOpts, builderIds: Array.isArray(roadBuildOpts?.builderIds) ? roadBuildOpts.builderIds : [] };
+        return g.queueConstructionJob({ kind: gatedOpts.bridge ? 'flyover' : gatedOpts.tunnel ? 'tunnel' : 'road', layer: 'road', x0, y0, x1, y1, opts: gatedOpts });
+      }
       const exemptStarter = isStarterStreetRoad(roadBuildOpts)
         && (getSetting(g.state, 'realisticConstruction') === true || getSetting(g.state, 'noInstantConstruction') === true);
       if (!roadBuildOpts?.dryRun && getSetting(g.state, 'stagedConstruction') && !exemptStarter) {

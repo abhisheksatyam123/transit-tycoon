@@ -3,7 +3,7 @@
 **Document Status:** Living Engineering Specification & Closed-Gaps Tracker  
 **Initial Audit Date:** 2026-12-07  
 **Last Updated:** 2026-12-08 (Stages 1–5 + Waves 1–9 Complete: Live Playtest Balance, Competitive Per-Company Tech Trees, Ownership Protection & Diegetic Map Feedback)  
-**Target Repository:** `/working_dir/c_431503a4a702a2e8/repo/transit-tycoon-main`  
+**Target Repository:** `/working_dir/c_431503a4a702a2e8/repo/singularity`
 **Baseline Reference Docs:** `docs/SPEC_COUNTRY_MANAGEMENT.md`, `docs/ARCHITECTURE.md`  
 **Core Design Mandate:** The map provides **unlimited natural resources**, but the player's ability to extract, process, distribute, and build with them is strictly constrained by six interlocking pillars: **(1) Technology & Research Tree**, **(2) Vehicles & Machinery**, **(3) Production Chains & Processing Capacity**, **(4) Citizen Demand & Workforce**, **(5) Storage Capacity & Backpressure**, and **(6) Customs Houses (Border Import/Export)**—governed by a single, non-bypassable **dependency graph** where the entire purpose of rail and road networks is to physically haul materials and people.
 

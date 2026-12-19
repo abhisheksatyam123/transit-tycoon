@@ -22,8 +22,10 @@ import { tickRailConstruction, isRailLayerJob } from './railConstruction.js';
 import { linePath } from './network.js';
 import { notify } from './news.js';
 import { dirBetween } from './constants.js';
+import { assignJobBuilders, presentJobBuilders } from './campaignBuilders.js';
 import { getSetting, infiniteMoney } from './settings.js';
-import { ownerMismatch, RIVAL_OWNED, companyById } from './owner.js';
+import { ownerMismatch, RIVAL_OWNED, companyById, isHumanOwner } from './owner.js';
+import { campaignActive } from './campaignIndustries.js';
 import { CUSTOMS_HOUSE_ID } from '../config/customsBuildings.js';
 import { BUILDING_RECIPES, SUPPLY_RESOURCE_BY_ID } from '../config/supplyChain.js';
 import { isStorageBuilding } from './storage.js';
@@ -51,6 +53,31 @@ import {
 import { currentHistory10kEra } from '../config/historicalVehicles.js';
 
 export const MAX_ACTIVE_JOBS = 12;
+/** U1b: progress multiplier cap for builder-gated jobs (contributors beyond this add nothing). */
+export const BUILDER_SPEED_CAP = 4;
+/** U1b: job kinds that take builder gating (road layer only; rail and sandbox are never gated). */
+const BUILDER_GATED_KINDS = new Set(['road', 'flyover', 'tunnel']);
+
+/**
+ * U1b: a job is builder-gated only when it is a campaign, human-owned, road-layer road/bridge/tunnel job
+ * that carries opts.builderIds (an array, possibly empty). Stray builderIds elsewhere are ignored.
+ * @returns {boolean}
+ */
+function isBuilderGated(state, kind, layer, opts) {
+  return Array.isArray(opts && opts.builderIds) && layer === 'road' && BUILDER_GATED_KINDS.has(kind)
+    && campaignActive(state) && isHumanOwner(state, (opts && opts.owner) ?? null);
+}
+
+/** U1b: villagers ordered onto a job (any physical state); used to tell 'en route' from 'nobody assigned'. */
+function assignedBuilderCount(state, job) {
+  const units = Array.isArray(state.civUnits) ? state.civUnits : [];
+  let n = 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (u && u.targetJobId === job.id && u.factionId === 1 && u.typeId === 'villager' && u.action !== 'dead') n++;
+  }
+  return n;
+}
 
 /** Profile for staged rail station construction jobs (kept local so CONSTRUCTION_JOB_PROFILES stays unchanged). */
 const STATION_JOB_PROFILE = Object.freeze({
@@ -1216,6 +1243,7 @@ export function queueConstructionJob(ctx, spec) {
   if (!tiles.length) return { ok: false, error: 'Empty construction path' };
 
   const id = store.nextId++;
+  const builderGated = isBuilderGated(state, kind, layer, spec.opts);
   const totalTicks = Math.max(24, tiles.length * prof.ticksPerTile);
   const jobOwnerId = officeCallerOwner(state, spec.opts);
   const job = {
@@ -1231,11 +1259,17 @@ export function queueConstructionJob(ctx, spec) {
     progress: 0,
     status: 'active',
     phase: prof.phases[0],
-    workers: createWorkers(id, kind, tiles),
+    // U1b: gated jobs get no decorative crew; only real assigned villagers build them.
+    workers: builderGated ? [] : createWorkers(id, kind, tiles),
   };
   if (kind === 'station') {
     job.axis = candidate.axis;
     job.length = candidate.length;
+  }
+  // U1b: campaign manual roads pass opts.builderIds (possibly empty); progress then needs present villagers.
+  if (builderGated) {
+    job.builderGated = true;
+    job.builderIds = spec.opts.builderIds.map(Number);
   }
   // Singularity campaign: before the Industrial Revolution, villagers build from local timber and stone, so no factory
   // materials (steel/concrete) are required; from the Industrial era on the normal rules apply.
@@ -1255,6 +1289,7 @@ export function queueConstructionJob(ctx, spec) {
     job.materials = { required, delivered };
   }
   store.jobs.push(job);
+  if (job.builderGated && job.builderIds.length) assignJobBuilders(state, job, job.builderIds);
   notify(ctx, `Construction started: ${job.label}`, 'info', 'general');
   if (ctx.emit) ctx.emit('construction', { status: 'started', job });
   return { ok: true, job, cost: job.cost };
@@ -1322,6 +1357,10 @@ export function rushConstructionJob(ctx, jobId, opts = null) {
   const job = ctx.state.construction?.jobs.find((j) => j.id === jobId && (j.status === 'active' || j.status === 'paused'));
   if (!job) return { ok: false, error: 'Job not found' };
   if (ownerMismatch(job, { owner: officeCallerOwner(ctx.state, opts) })) return { ok: false, error: RIVAL_OWNED };
+  // U1b: rushing is an instant finish, so it still needs a real villager on site (no builder bypass).
+  if (job.builderGated && presentJobBuilders(ctx.state, job).length === 0) {
+    return { ok: false, error: 'Rush needs assigned villagers on site', reason: 'no_builders' };
+  }
   return finishJob(ctx, job);
 }
 
@@ -1565,7 +1604,23 @@ export function constructionTick(ctx) {
     if (useRco && isRailLayerJob(job)) continue;
     let tickStep = 1;
     let maxAllowedTicks = job.totalTicks;
+    if (job.builderGated) {
+      // U1b: no present villager, no progress. 'builders_en_route' when assigned but not yet on site.
+      const present = presentJobBuilders(state, job).length;
+      job.presentBuilders = present;
+      if (present <= 0) {
+        job.stalled = true;
+        job.stallReason = assignedBuilderCount(state, job) > 0 ? 'builders_en_route' : 'no_builders';
+        continue;
+      }
+      tickStep = Math.min(present, BUILDER_SPEED_CAP);
+    }
     const needsOffice = strict || realisticInfra || Boolean(job.materials);
+    if (!needsOffice) {
+      // Progress resumes with no office gating: clear any earlier stall so the job is not shown as stuck.
+      job.stalled = false;
+      job.stallReason = null;
+    }
     if (needsOffice) {
       const support = evaluateJobOfficeSupport(state, job);
       job.buildSpeed = support.speed;
@@ -1584,7 +1639,7 @@ export function constructionTick(ctx) {
       }
       job.stalled = false;
       job.stallReason = null;
-      tickStep = support.speed;
+      tickStep = support.speed * tickStep;
     }
 
     const nextElapsed = tickStep === 1

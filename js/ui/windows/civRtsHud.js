@@ -23,6 +23,12 @@ import {
 import { playCivSfx } from '../../audio/civSfx.js';
 import { openCivModelViewer, closeCivModelViewer, isCivModelViewerOpen } from './civModelViewer.js';
 import { createCivMinimap } from './civMinimap.js';
+import { hudIcon } from '../hudIcons.js';
+import { getTreeGrove } from '../../simulation/civTrees.js';
+import { vectorKindForTypeId, getVectorUnitSprite, glbUnitTypeMapped, getGlbTypeUnitSprite } from '../../renderer/civVectorUnits.js';
+import { onGlbAssetLoaded } from '../../renderer/glbUnits.js';
+import { drawCivUnitModel } from '../../renderer/civUnitModels.js';
+import { computeUnitPose } from '../../renderer/civAnim.js';
 
 const PLAYER_FACTION_ID = 1;
 
@@ -375,6 +381,281 @@ function formatCostCompact(cost) {
   return parts.length ? parts.join(' ') : 'Free';
 }
 
+const RES_LABEL_BY_ID = Object.freeze(
+  Object.fromEntries(CIV_RESOURCES.map((r) => [r.id, r.name]))
+);
+
+/** Render illustrated SVG cost chips (highlighting any resource below stockpile). */
+function appendCostChips(parent, cost, stockpile = null) {
+  if (!parent) return;
+  const entries = cost && typeof cost === 'object'
+    ? Object.entries(cost).filter(([, amt]) => Number.isFinite(Number(amt)) && Number(amt) > 0)
+    : [];
+  if (entries.length === 0) {
+    const freeEl = document.createElement('span');
+    freeEl.className = 'civ-cost-chip is-free';
+    freeEl.textContent = 'Free';
+    parent.appendChild(freeEl);
+    return;
+  }
+  for (let i = 0; i < entries.length; i++) {
+    const [resId, rawAmt] = entries[i];
+    const req = Math.round(Number(rawAmt));
+    const have = stockpile && typeof stockpile === 'object' ? (Number(stockpile[resId]) || 0) : Infinity;
+    const isShort = Number.isFinite(have) && have < req;
+    const chip = document.createElement('span');
+    chip.className = isShort ? 'civ-cost-chip is-short' : 'civ-cost-chip';
+    const resName = RES_LABEL_BY_ID[resId] || capitalize(resId);
+    chip.title = isShort ? `${resName}: need ${req} (have ${Math.floor(have)})` : `${resName}: ${req}`;
+    try {
+      const icon = hudIcon(resId);
+      icon.classList.add('civ-cost-svg');
+      chip.appendChild(icon);
+    } catch (_) {
+      const fallback = document.createElement('span');
+      fallback.textContent = RES_ICON_BY_ID[resId] || resId;
+      chip.appendChild(fallback);
+    }
+    const val = document.createElement('span');
+    val.className = 'civ-cost-num';
+    val.textContent = String(req);
+    chip.appendChild(val);
+    parent.appendChild(chip);
+  }
+}
+
+const PAINTED_BUILDING_ICON_PATHS = Object.freeze({
+  civic_center: { 0: 'assets/painted/stone/civic_center.svg', 1: 'assets/painted/bronze/civic_center.svg', 3: 'assets/painted/medieval/civic_center.svg' },
+  mud_hut: { 0: 'assets/painted/stone/mud_hut.svg' },
+  granary: { 0: 'assets/painted/stone/granary.svg', 3: 'assets/painted/medieval/granary.svg' },
+  lumber_camp: { 0: 'assets/painted/stone/lumber_camp.svg' },
+  barracks: { 0: 'assets/painted/stone/barracks.svg', 1: 'assets/painted/bronze/barracks.svg', 3: 'assets/painted/medieval/barracks.svg' },
+  storage_pit: { 0: 'assets/painted/stone/storage_pit.svg', 3: 'assets/painted/medieval/storage_pit.svg' },
+  palisade_wall: { 0: 'assets/painted/stone/palisade_wall.svg' },
+  palisade_gate: { 0: 'assets/painted/stone/palisade_gate.svg' },
+  watch_tower: { 0: 'assets/painted/stone/watch_tower.svg', 1: 'assets/painted/bronze/watch_tower.svg', 3: 'assets/painted/medieval/watch_tower.svg' },
+  watchtower: { 0: 'assets/painted/stone/watch_tower.svg', 1: 'assets/painted/bronze/watch_tower.svg', 3: 'assets/painted/medieval/watch_tower.svg' },
+  scaffold_tower: { 0: 'assets/painted/stone/scaffold_tower.svg' },
+  adobe_house: { 1: 'assets/painted/bronze/adobe_house.svg' },
+  granary_silo: { 1: 'assets/painted/bronze/granary_silo.svg' },
+  storage_depot: { 1: 'assets/painted/bronze/storage_depot.svg', 3: 'assets/painted/medieval/storage_depot.svg' },
+  bronze_smithy: { 1: 'assets/painted/bronze/bronze_smithy.svg' },
+  pottery_kiln: { 1: 'assets/painted/bronze/pottery_kiln.svg' },
+  irrigation_sluice: { 1: 'assets/painted/bronze/irrigation_sluice.svg' },
+  mudbrick_wall: { 1: 'assets/painted/bronze/mudbrick_wall.svg' },
+  wall_gate: { 1: 'assets/painted/bronze/wall_gate.svg' },
+  chariot_yard: { 1: 'assets/painted/bronze/chariot_yard.svg' },
+  chariot_stable: { 1: 'assets/painted/bronze/chariot_yard.svg' },
+  river_port: { 1: 'assets/painted/bronze/river_port.svg' },
+  manor_house: { 3: 'assets/painted/medieval/manor_house.svg' },
+  watermill: { 3: 'assets/painted/medieval/watermill.svg' },
+  blacksmith: { 3: 'assets/painted/medieval/blacksmith.svg' },
+  market: { 3: 'assets/painted/medieval/market.svg' },
+  stone_wall: { 3: 'assets/painted/medieval/stone_wall.svg' },
+  gatehouse: { 3: 'assets/painted/medieval/gatehouse.svg' },
+  siege_workshop: { 3: 'assets/painted/medieval/siege_workshop.svg' },
+  shipyard: { 3: 'assets/painted/medieval/shipyard.svg' },
+  dock: { 3: 'assets/painted/medieval/dock.svg' },
+  castle: { 3: 'assets/painted/medieval/castle.svg' },
+  monastery: { 3: 'assets/painted/medieval/monastery.svg' },
+  gunsmith_armory: { 3: 'assets/painted/medieval/gunsmith_armory.svg' },
+});
+
+function resolveBuildingPaintedPath(typeId, eraIndex = 0) {
+  const rec = PAINTED_BUILDING_ICON_PATHS[typeId];
+  if (!rec) return null;
+  const e = Number(eraIndex) || 0;
+  if (e <= 3) {
+    const keys = Object.keys(rec).map(Number).sort((a, b) => a - b);
+    let chosen = null;
+    for (let i = 0; i < keys.length; i++) {
+      if (keys[i] <= e) chosen = rec[keys[i]];
+    }
+    if (!chosen && keys.length > 0) chosen = rec[keys[0]];
+    return chosen;
+  }
+  return null;
+}
+
+function buildingHudIconKey(bDef, typeId) {
+  const id = String(typeId || bDef?.id || '');
+  if (id === 'castle') return 'castle';
+  if (id === 'market') return 'market';
+  if (id === 'dock' || id === 'river_port') return 'dock';
+  if (id === 'shipyard') return 'ship';
+  if (id.includes('wall')) return 'wall';
+  if (id.includes('gate')) return 'gate';
+  if (id.includes('tower') || id === 'air_defense_turret' || id === 'missile_silo') return 'tower';
+  if (id === 'lumber_camp') return 'wood';
+  if (id === 'granary' || id === 'granary_silo' || id === 'watermill' || id === 'irrigation_sluice') return 'food';
+  if (id === 'quarry_camp') return 'stone';
+  if (id === 'storage_pit' || id === 'storage_depot') return 'depot';
+  if (id === 'drone_hangar' || id === 'military_airfield') return 'plane';
+  if (bDef?.category === 'housing') return 'housing';
+  if (bDef?.category === 'science' || bDef?.isWonder || bDef?.category === 'wonder') return 'science';
+  if (bDef?.category === 'military' || bDef?.category === 'defense') return 'military';
+  if (bDef?.category === 'economy') return 'industry';
+  return 'city';
+}
+
+function appendIllustratedBuildingIcon(parent, typeId, bDef, eraIndex = 0) {
+  if (!parent) return;
+  const painted = resolveBuildingPaintedPath(typeId, eraIndex);
+  if (painted) {
+    const img = document.createElement('img');
+    img.src = painted;
+    img.alt = bDef?.name || String(typeId || '');
+    img.className = 'campaign-painted-thumb';
+    parent.appendChild(img);
+    return;
+  }
+  try {
+    const icon = hudIcon(buildingHudIconKey(bDef, typeId));
+    icon.classList.add('campaign-hud-thumb-svg');
+    parent.appendChild(icon);
+  } catch (_) {
+    parent.textContent = (bDef?.name || String(typeId || '?')).charAt(0).toUpperCase();
+  }
+}
+
+const unitPortraitCache = new Map();
+onGlbAssetLoaded(() => unitPortraitCache.clear());
+
+function cropAndCenterCanvasToDataUrl(srcCanvas, outSize = 48, pad = 3) {
+  if (!srcCanvas || typeof document === 'undefined') return null;
+  const w = srcCanvas.width || 0;
+  const h = srcCanvas.height || 0;
+  if (!(w > 0 && h > 0)) return null;
+  const sctx = srcCanvas.getContext('2d');
+  if (!sctx) return null;
+  const imgData = sctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      if (imgData[row + x * 4 + 3] > 10) {
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  const out = document.createElement('canvas');
+  out.width = outSize;
+  out.height = outSize;
+  const octx = out.getContext('2d');
+  if (!octx) return null;
+  const avail = Math.max(8, outSize - pad * 2);
+  const scale = Math.min(avail / bw, avail / bh);
+  const dw = bw * scale;
+  const dh = bh * scale;
+  const dx = (outSize - dw) * 0.5;
+  const dy = (outSize - dh) * 0.5;
+  octx.imageSmoothingEnabled = true;
+  octx.drawImage(srcCanvas, minX, minY, bw, bh, dx, dy, dw, dh);
+  return out.toDataURL();
+}
+
+function getUnitPortraitSrc(typeId, eraIndex = 0, teamColor = '#2563eb') {
+  const tid = String(typeId || 'villager');
+  const era = Number(eraIndex) || 0;
+  if ((tid === 'villager' || tid === 'citizen') && era <= 0) {
+    return 'assets/painted/stone/villager.svg';
+  }
+  const color = typeof teamColor === 'string' && teamColor ? teamColor : '#2563eb';
+  const cacheKey = `${tid}|${era}|${color}`;
+  if (unitPortraitCache.has(cacheKey)) {
+    return unitPortraitCache.get(cacheKey);
+  }
+  let dataUrl = null;
+  if (typeof document !== 'undefined') {
+    try {
+      const vKind = vectorKindForTypeId(tid);
+      if (vKind) {
+        // A4b: era is the real era index here (glb index entries are era-specific); vector bucket derived inside
+        const sprite = getVectorUnitSprite(vKind, 3, 'idle', 0, color, null, era, 0, undefined, tid, era);
+        if (sprite?.canvas) {
+          dataUrl = cropAndCenterCanvasToDataUrl(sprite.canvas, 48, 3);
+        }
+      }
+      if (!dataUrl && glbUnitTypeMapped({ typeId: tid, id: 0, eraIndex: era })) {
+        const sprite = getGlbTypeUnitSprite({ typeId: tid, id: 0, eraIndex: era }, { srcDir: 'S', pose: 'idle', frame: 0, dir8: 4 }, color, era, 1);
+        if (sprite?.canvas) dataUrl = cropAndCenterCanvasToDataUrl(sprite.canvas, 48, 3);
+      }
+      if (!dataUrl) {
+        const scratch = document.createElement('canvas');
+        scratch.width = 96;
+        scratch.height = 96;
+        const ctx = scratch.getContext('2d');
+        if (ctx) {
+          const def = UNIT_BY_ID[tid];
+          const mockUnit = {
+            id: 0,
+            typeId: tid,
+            role: def?.role || 'infantry',
+            unitClass: def?.unitClass || 'infantry',
+            animProfile: def?.animProfile,
+            eraIndex: era,
+            action: 'idle',
+            dir: Math.PI * 0.25,
+            hp: def?.hp || 100,
+            maxHp: def?.hp || 100,
+          };
+          let animPose = null;
+          try { animPose = computeUnitPose(mockUnit, 0); } catch (_) { animPose = null; }
+          drawCivUnitModel(ctx, mockUnit, {
+            x: 48,
+            y: 74,
+            scale: 1.65,
+            eraIndex: era,
+            nightAlpha: 0,
+            timeSec: 0,
+            animPose,
+            teamColor: color,
+          });
+          dataUrl = cropAndCenterCanvasToDataUrl(scratch, 48, 3);
+        }
+      }
+    } catch (_) {
+      dataUrl = null;
+    }
+  }
+  unitPortraitCache.set(cacheKey, dataUrl);
+  return dataUrl;
+}
+
+function appendIllustratedUnitIcon(parent, typeId, defName, eraIndex = 0, teamColor = '#2563eb') {
+  if (!parent) return;
+  const src = getUnitPortraitSrc(typeId, eraIndex, teamColor);
+  if (src) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = defName || String(typeId || '');
+    img.className = 'campaign-unit-portrait-img';
+    parent.appendChild(img);
+    return;
+  }
+  const uDef = UNIT_BY_ID[typeId];
+  const fallbackKey = (typeId === 'villager' || uDef?.role === 'civilian')
+    ? 'population'
+    : (uDef?.isNaval || uDef?.unitClass === 'naval')
+      ? 'ship'
+      : (uDef?.isAir || uDef?.unitClass === 'air')
+        ? 'plane'
+        : 'military';
+  try {
+    const icon = hudIcon(fallbackKey);
+    icon.classList.add('campaign-hud-thumb-svg');
+    parent.appendChild(icon);
+  } catch (_) {
+    parent.textContent = (defName || String(typeId || '?')).charAt(0).toUpperCase();
+  }
+}
+
 /** Campaign build-menu categories (bottom-right panel tabs), in display order. */
 const CAMPAIGN_BUILD_TABS = Object.freeze([
   Object.freeze({ id: 'shelters', label: 'Shelters' }),
@@ -443,6 +724,7 @@ function campaignCommandIconSvg(kind) {
     retreat: '<path d="M4 12 12 5l8 7"/><path d="M7 10v10h10V10"/><path d="M12 20v-5"/>',
     unload: '<path d="M4 13h16l-2 7H6z"/><path d="M12 3v8M8.5 7.5 12 11l3.5-3.5"/>',
     'gather-point': '<path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
+    cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths[kind] || ''}</svg>`;
 }
@@ -860,6 +1142,51 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let lastObjectivesSignature = '';
   let lastVictorySummarySignature = '';
 
+  const getPlayerFaction = () => {
+    const factions = currentGame?.state?.civFactions;
+    if (!Array.isArray(factions)) return null;
+    return factions.find((f) => f && (f.id === PLAYER_FACTION_ID || f.isPlayer)) || factions[0] || null;
+  };
+
+  let extraBuildingById = null;
+  let onStartBuildUpdated = null;
+
+  function canStartBuildDef(b) {
+    if (!b) return false;
+    const state = currentGame?.state;
+    if (!state?.settings?.civRtsMode) return false;
+    const faction = getPlayerFaction();
+    if (!faction) return false;
+    const eraIdx = Number(faction.eraIndex) || 0;
+    const reqEraIdx = typeof b.eraIndex === 'number' ? b.eraIndex : (ERA_BY_ID[b.eraId]?.index ?? 0);
+    if (eraIdx < reqEraIdx) return false;
+    const reqTech = b.techReq ?? b.requiresTech ?? b.requiredTech ?? null;
+    if (reqTech) {
+      const unlocked = Array.isArray(faction.unlockedTechs) ? faction.unlockedTechs : [];
+      if (!unlocked.includes(reqTech)) return false;
+    }
+    if (!canAfford(faction.stockpile || {}, b.cost)) return false;
+    return true;
+  }
+
+  function startBuild(typeId) {
+    if (typeof typeId !== 'string' || !typeId) return false;
+    const b = extraBuildingById?.[typeId] || BUILDING_BY_ID[typeId] || null;
+    if (!b) return false;
+    const state = currentGame?.state;
+    if (!state?.settings?.civRtsMode) return false;
+    const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
+    const nextPending = curPending === b.id ? null : b.id;
+    if (nextPending !== null && !canStartBuildDef(b)) return false;
+    splineBuildTool?.disarm?.();
+    onToolClear?.();
+    rtsController?.setPendingBuild?.(nextPending);
+    onToolbarRefresh?.();
+    playCivSfx('select');
+    onStartBuildUpdated?.();
+    return true;
+  }
+
   const hasDom = typeof document !== 'undefined' && typeof document.createElement === 'function';
   if (!hasDom) {
     return {
@@ -868,6 +1195,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         drainSfxQueue(currentGame?.state);
       },
       setGame(nextGame) { currentGame = nextGame || null; },
+      startBuild,
       openTechTree() { techModalOpen = true; },
       closeTechTree() { techModalOpen = false; },
       toggleTechTree() { techModalOpen = !techModalOpen; },
@@ -904,12 +1232,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       }
     }
   }
-
-  const getPlayerFaction = () => {
-    const factions = currentGame?.state?.civFactions;
-    if (!Array.isArray(factions)) return null;
-    return factions.find((f) => f && (f.id === PLAYER_FACTION_ID || f.isPlayer)) || factions[0] || null;
-  };
 
   // ---- Root Container ----
   const root = document.createElement('div');
@@ -1021,7 +1343,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   techBtn.type = 'button';
   techBtn.className = 'civ-rts-btn';
   techBtn.textContent = '🔬 Tech Tree';
-  techBtn.title = 'Open 8-Era Industrial Tech Tree (44 Technologies)';
+  techBtn.title = 'Open the research tree';
   techBtn.addEventListener('click', () => {
     playCivSfx('select');
     toggleTechTree();
@@ -1585,6 +1907,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         },
       ];
   const HUD_BUILDING_BY_ID = Object.fromEntries(HUD_BUILDINGS.map((b) => [b.id, b]));
+  extraBuildingById = HUD_BUILDING_BY_ID;
 
   for (let i = 0; i < HUD_BUILDINGS.length; i++) {
     const b = HUD_BUILDINGS[i];
@@ -1627,13 +1950,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     iconEl.innerHTML = campaignBuildingIconSvg(campCat);
     btn.append(iconEl, headRow, costEl);
     btn.addEventListener('click', () => {
-      splineBuildTool?.disarm?.();
-      const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
-      onToolClear?.();
-      rtsController?.setPendingBuild?.(curPending === b.id ? null : b.id);
-      onToolbarRefresh?.();
-      playCivSfx('select');
-      update();
+      startBuild(b.id);
     });
     buildGrid.appendChild(btn);
     buildBtns.set(b.id, btn);
@@ -2003,7 +2320,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   techTitleWrap.className = 'civ-tech-title-wrap';
   const techTitle = document.createElement('h2');
   techTitle.className = 'civ-tech-title';
-  techTitle.textContent = 'Industrial Tech Tree — Stone Age to Singularity';
+  techTitle.textContent = 'Research — Stone Age to Singularity';
   const techSubtitle = document.createElement('div');
   techSubtitle.className = 'civ-tech-subtitle';
   techTitleWrap.append(techTitle, techSubtitle);
@@ -3011,33 +3328,67 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     title.className = 'campaign-sel-title campaign-sel-name';
     // Single selection: the unit NAME in caps plus its role from its
     // current task/tool (e.g. "VILLAGER (Forager)"); a group keeps the
-    // team/count summary.
+    // team/count summary plus compact type breakdown.
     const singleRole = isSingleSel ? roleForUnit(firstUnit, firstDef) : '';
+    let multiSummary = '';
+    if (!isSingleSel) {
+      const counts = new Map();
+      for (let i = 0; i < selectedUnits.length; i++) {
+        const su = selectedUnits[i];
+        counts.set(su.typeId, (counts.get(su.typeId) || 0) + 1);
+      }
+      multiSummary = Array.from(counts.entries())
+        .map(([tid, cnt]) => `${cnt}× ${UNIT_BY_ID[tid]?.name || tid}`)
+        .join(', ');
+    }
+    const baseMultiTitle = allVillagers
+      ? `Forager Team · ${selectedUnits.length}`
+      : `Selected: ${selectedUnits.length} unit${selectedUnits.length === 1 ? '' : 's'}`;
     title.textContent = isSingleSel
       ? `${firstDefName.toUpperCase()}${singleRole ? ` (${singleRole})` : ''}`
-      : allVillagers
-        ? `Forager Team · ${selectedUnits.length}`
-        : `Selected: ${selectedUnits.length} unit${selectedUnits.length === 1 ? '' : 's'}`;
-    if (isSingleSel) title.title = `${firstDefName} #${firstUnit.id}`;
+      : baseMultiTitle;
+    if (!isSingleSel && multiSummary) {
+      const subSpan = document.createElement('span');
+      subSpan.className = 'campaign-sel-breakdown';
+      subSpan.textContent = ` · ${multiSummary}`;
+      title.appendChild(subSpan);
+    }
+    title.title = isSingleSel
+      ? `${firstDefName} #${firstUnit.id}`
+      : `${baseMultiTitle}: ${multiSummary} — Right-click: Move/Gather/Attack · A: Attack-Move · S: Stop · Ctrl+1..9: Group`;
     wrap.appendChild(title);
 
-    // Portrait tiles: circle with the unit-type initial in faction colour.
+    // Portrait tiles: illustrated unit sprite inside a framed badge.
     const portraits = document.createElement('div');
     portraits.className = 'campaign-sel-portraits';
-    const shown = selectedUnits.slice(0, 18);
+    const shown = selectedUnits.slice(0, 14);
+    const factionEraIdx = Number(faction?.eraIndex) || 0;
     for (let i = 0; i < shown.length; i++) {
       const u = shown[i];
       const uDef = UNIT_BY_ID[u.typeId];
       const defName = uDef?.name || String(u.typeId || '?');
       const uFaction = (Array.isArray(state?.civFactions) ? state.civFactions : []).find((f) => f && f.id === u.factionId) || null;
       const color = uFaction?.color || getFactionBadgeMeta(u.factionId).color;
+      const uEra = Number.isFinite(Number(uFaction?.eraIndex)) ? Number(uFaction.eraIndex) : factionEraIdx;
       const maxHp = Number(u.maxHp ?? uDef?.hp) || 0;
+      const curHp = maxHp > 0 ? Math.max(0, Math.round(Number(u.hp ?? maxHp))) : 0;
       const tile = document.createElement('div');
       tile.className = 'campaign-unit-portrait campaign-sel-portrait-square';
-      tile.style.background = color;
       tile.style.borderColor = color;
-      tile.title = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${Math.max(0, Math.round(Number(u.hp ?? maxHp)))}/${maxHp}` : ''}`;
-      tile.textContent = defName.charAt(0).toUpperCase() || '?';
+      tile.dataset.unitType = u.typeId;
+      const tipText = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${curHp}/${maxHp}` : ''}`;
+      tile.title = tipText;
+      tile.setAttribute('aria-label', tipText);
+      appendIllustratedUnitIcon(tile, u.typeId, defName, uEra, color);
+      if (!isSingleSel && maxHp > 0) {
+        const pip = document.createElement('span');
+        pip.className = 'campaign-portrait-hp';
+        const pipFill = document.createElement('span');
+        pipFill.className = 'campaign-portrait-hp-fill';
+        pipFill.style.width = `${Math.max(0, Math.min(100, (curHp / Math.max(1, maxHp)) * 100)).toFixed(0)}%`;
+        pip.appendChild(pipFill);
+        tile.appendChild(pip);
+      }
       portraits.appendChild(tile);
     }
     if (selectedUnits.length > shown.length) {
@@ -3307,6 +3658,174 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     parent.appendChild(wrap);
   }
 
+  const TREE_SPECIES_NAMES = {
+    oak: 'Oak Grove',
+    pine: 'Pine Stand',
+    birch: 'Birch Woodland',
+    mixed: 'Mixed Timber Grove',
+  };
+  const TREE_STAGE_TAGS = ['Stump', 'Sparse', 'Thinned', 'Lush'];
+
+  function treeThumbSvg(species, stage) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('width', '44');
+    svg.setAttribute('height', '44');
+    const mk = (tag, attrs) => {
+      const el = document.createElementNS(ns, tag);
+      for (const k of Object.keys(attrs)) el.setAttribute(k, attrs[k]);
+      svg.appendChild(el);
+    };
+    mk('ellipse', { cx: 26, cy: 41, rx: 15, ry: 4, fill: 'rgba(30,20,10,0.35)' });
+    if (stage <= 0) {
+      mk('ellipse', { cx: 24, cy: 37, rx: 8, ry: 4, fill: '#7a5632', stroke: '#2e1c0d', 'stroke-width': 1.4 });
+      mk('ellipse', { cx: 24, cy: 35, rx: 6, ry: 2.6, fill: '#c9a46c', stroke: '#2e1c0d', 'stroke-width': 1 });
+      return svg;
+    }
+    mk('rect', { x: 21.5, y: 28, width: 5, height: 11, rx: 1.5, fill: '#6b4a2b', stroke: '#2e1c0d', 'stroke-width': 1.2 });
+    const col = species === 'pine' ? '#3f6b46' : species === 'birch' ? '#9db45a' : species === 'mixed' ? '#5f8a4a' : '#4f8a3c';
+    const r = 6 + stage * 2.2;
+    if (species === 'pine') {
+      mk('polygon', { points: '24,4 ' + (24 + r + 2) + ',32 ' + (24 - r - 2) + ',32', fill: col, stroke: '#2e1c0d', 'stroke-width': 1.3 });
+    } else {
+      mk('circle', { cx: 24, cy: 22, r: r, fill: col, stroke: '#2e1c0d', 'stroke-width': 1.3 });
+      mk('circle', { cx: 21, cy: 19, r: r * 0.45, fill: 'rgba(255,255,220,0.25)' });
+    }
+    return svg;
+  }
+
+  function nearestPlayerVillager(state, tx, ty) {
+    const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+    let best = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (!u || u.factionId !== PLAYER_FACTION_ID || u.typeId !== 'villager' || u.action === 'dead') continue;
+      const d = Math.hypot(u.x - tx, u.y - ty) + (u.action === 'idle' ? 0 : 1000);
+      if (d < bestScore) { bestScore = d; best = u; }
+    }
+    return best;
+  }
+
+  function renderTreeInspector(grove, state) {
+    const card = document.createElement('div');
+    card.className = 'civ-tree-card';
+    const thumb = document.createElement('div');
+    thumb.className = 'civ-tree-thumb';
+    thumb.appendChild(treeThumbSvg(grove.species, grove.stage));
+    const info = document.createElement('div');
+    info.className = 'civ-tree-info';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'civ-tree-title-row';
+    const title = document.createElement('div');
+    title.className = 'civ-tree-title';
+    title.textContent = grove.stage === 0 ? 'Felled Tree Stump' : (TREE_SPECIES_NAMES[grove.species] || 'Timber Grove');
+    const tag = document.createElement('span');
+    tag.className = 'civ-tree-tag stage-' + grove.stage;
+    tag.textContent = TREE_STAGE_TAGS[Math.max(0, Math.min(3, grove.stage))];
+    titleRow.append(title, tag);
+    const wood = document.createElement('div');
+    wood.className = 'civ-tree-wood';
+    const ic = hudIcon('wood');
+    if (ic) { ic.classList.add('civ-tree-wood-ico'); wood.appendChild(ic); }
+    const txt = document.createElement('span');
+    txt.textContent = Math.ceil(grove.amount) + ' / ' + grove.maxAmount + ' Wood';
+    wood.appendChild(txt);
+    const bar = document.createElement('div');
+    bar.className = 'civ-tree-bar';
+    const fill = document.createElement('div');
+    fill.className = 'civ-tree-bar-fill';
+    const frac = grove.maxAmount > 0 ? Math.max(0, Math.min(1, grove.amount / grove.maxAmount)) : 0;
+    fill.style.width = Math.round(frac * 100) + '%';
+    bar.appendChild(fill);
+    const hint = document.createElement('div');
+    hint.className = 'civ-sel-hint civ-tree-hint';
+    hint.textContent = grove.amount > 0
+      ? 'Right-click any forest tree with Villagers to harvest'
+      : 'Nothing left to harvest here.';
+    const actions = document.createElement('div');
+    actions.className = 'civ-tree-actions';
+    if (grove.amount > 0) {
+      const send = document.createElement('button');
+      send.type = 'button';
+      send.className = 'civ-mini-btn civ-tree-send';
+      send.dataset.action = 'send-villager-tree';
+      send.textContent = 'Send Nearest Villager';
+      send.title = 'Order the nearest idle villager to chop this grove';
+      send.addEventListener('click', () => {
+        const st = currentGame?.state;
+        const v = nearestPlayerVillager(st, grove.tx, grove.ty);
+        if (!v) return;
+        currentGame?.civOrder?.([v.id], { type: 'gather', treeTileX: grove.tx, treeTileY: grove.ty });
+        playCivSfx('order', { orderType: 'gather' });
+        lastSelSignature = '';
+      });
+      actions.appendChild(send);
+    }
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'civ-mini-btn civ-tree-clear';
+    clear.dataset.action = 'deselect-tree';
+    clear.textContent = 'Deselect';
+    clear.title = 'Deselect tree (Esc)';
+    clear.addEventListener('click', () => {
+      rtsController?.clearSelection?.();
+      lastSelSignature = '';
+    });
+    actions.appendChild(clear);
+    info.append(titleRow, wood, bar, hint, actions);
+    card.append(thumb, info);
+    selBody.appendChild(card);
+  }
+
+  const RES_NODE_NAMES = { food: 'Berry Bush', berry: 'Berry Bush', berries: 'Berry Bush', wood: 'Timber', stone: 'Stone Outcrop', gold: 'Gold Vein', iron: 'Iron Deposit', coal: 'Coal Seam', oil: 'Oil Deposit' };
+  const RES_NODE_UNITS = { food: 'Food', berry: 'Food', berries: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold', iron: 'Iron', coal: 'Coal', oil: 'Oil' };
+
+  /** Resource-object inspector (berry bush, stone outcrop, ore...): remaining amount, gatherers, one-tap assign. */
+  function renderResourceInspector(node, state) {
+    const card = document.createElement('div');
+    card.className = 'civ-tree-card civ-res-card';
+    const info = document.createElement('div');
+    info.className = 'civ-tree-info';
+    const key = String(node.type || node.resourceType || 'food');
+    const title = document.createElement('div');
+    title.className = 'civ-tree-title';
+    title.textContent = RES_NODE_NAMES[key] || (key.charAt(0).toUpperCase() + key.slice(1) + ' Node');
+    const amt = document.createElement('div');
+    amt.className = 'civ-tree-wood civ-res-amount';
+    const max = Number.isFinite(node.maxAmount) ? node.maxAmount : node.amount;
+    amt.textContent = Math.ceil(node.amount) + ' / ' + Math.ceil(max) + ' ' + (RES_NODE_UNITS[key] || key);
+    const gatherers = (Array.isArray(state?.civUnits) ? state.civUnits : []).filter((u) => u && u.action !== 'dead' && (u.targetResourceId === node.id || u.resourceId === node.id || u.gatherTargetId === node.id)).length;
+    const gat = document.createElement('div');
+    gat.className = 'civ-sel-hint civ-res-gatherers';
+    gat.textContent = 'Gatherers: ' + gatherers;
+    const actions = document.createElement('div');
+    actions.className = 'civ-tree-actions';
+    const send = document.createElement('button');
+    send.type = 'button';
+    send.className = 'civ-mini-btn civ-tree-send';
+    send.dataset.action = 'send-villager-resource';
+    send.textContent = 'Assign Nearest Villager';
+    send.addEventListener('click', () => {
+      const v = nearestPlayerVillager(currentGame?.state, node.x, node.y);
+      if (!v) return;
+      currentGame?.civOrder?.([v.id], { type: 'gather', resourceId: node.id });
+      playCivSfx('order', { orderType: 'gather' });
+      lastSelSignature = '';
+    });
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.className = 'civ-mini-btn civ-tree-clear';
+    clear.dataset.action = 'deselect-resource';
+    clear.textContent = 'Deselect';
+    clear.addEventListener('click', () => { rtsController?.clearSelection?.(); lastSelSignature = ''; });
+    actions.append(send, clear);
+    info.append(title, amt, gat, actions);
+    card.appendChild(info);
+    selBody.appendChild(card);
+  }
+
   function renderSelectionPanel(state, faction) {
     const sel = rtsController?.getSelection?.() || {
       selectedUnitIds: [],
@@ -3338,11 +3857,18 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const selectedUnits = effectiveUnitIds.length > 0
       ? allUnits.filter((u) => u && selSet.has(u.id))
       : [];
+    const treeSelTile = sel.selectedTreeTile || null;
+    const treeGrove = treeSelTile && state ? getTreeGrove(state, treeSelTile.tx, treeSelTile.ty) : null;
+    const showTree = Boolean(treeGrove) && !sel.pendingBuildTypeId && !bld && selectedUnits.length === 0;
+    const resNode = sel.selectedResourceId != null && Array.isArray(state?.civResources)
+      ? state.civResources.find((r) => r && r.id === sel.selectedResourceId && !(Number.isFinite(r.amount) && r.amount <= 0)) || null
+      : null;
+    const showRes = Boolean(resNode) && !showTree && !sel.pendingBuildTypeId && !bld && selectedUnits.length === 0;
 
     // Campaign split layout: the selection panel only exists while units,
     // a building, or a placement are active.
     if (isCampaignSel) {
-      const hasCampaignSel = Boolean(sel.pendingBuildTypeId) || Boolean(bld) || selectedUnits.length > 0;
+      const hasCampaignSel = Boolean(sel.pendingBuildTypeId) || Boolean(bld) || selectedUnits.length > 0 || showTree || showRes;
       selSection.hidden = !hasCampaignSel;
       selSection.classList.toggle('campaign-sel-empty', !hasCampaignSel);
       if (!hasCampaignSel && campaignArmedOrder) disarmCampaignOrder();
@@ -3401,6 +3927,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
     const sig = [
       sel.selectedBuildingId ?? '',
+      showTree ? 'tree:' + treeGrove.key + ':' + Math.floor(treeGrove.amount) + ':' + treeGrove.stage : '',
+      showRes ? 'res:' + resNode.id + ':' + Math.floor(resNode.amount) : '',
       bld ? `${Math.round(bld.hp ?? 0)}:${bld.completed ? 1 : 0}:${Math.round(bld.buildProgress ?? 0)}:${Math.max(0, Math.ceil(Number(bld.missileCooldownUntilTick != null ? Number(bld.missileCooldownUntilTick) - curTick : (bld.missileCooldown ?? bld.cooldown ?? bld.cooldownTicks)) || 0))}:${queueSig}:${rallySig}:${(bld.typeId === 'train_station' || bld.typeId === 'bus_depot' || bld.typeId === 'market') ? `${state?.splineNet?.segments?.length || 0}:${state?.splineNet?.vehicles?.length || 0}:${state?.civStats?.transitDeliveries || 0}` : ''}` : '',
       effectiveUnitIds.join(','),
       isCampaignSel ? 1 : 0,
@@ -3414,6 +3942,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       unlockedSet.size,
       Math.floor(stockpile.food || 0),
       Math.floor(stockpile.wood || 0),
+      Math.floor(stockpile.stone || 0),
       Math.floor(stockpile.gold || 0),
       Math.floor(stockpile.iron || 0),
       Math.floor(stockpile.oil || 0),
@@ -3421,18 +3950,130 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     ].join('|');
 
     if (sig === lastSelSignature) return;
+    const prevScroll = selBody.scrollTop;
+    const prevContext = selBody.dataset.selContext || '';
+    const nextContext = sel.pendingBuildTypeId
+      ? `place:${sel.pendingBuildTypeId}`
+      : showTree
+        ? 'tree:' + treeGrove.key
+        : showRes
+        ? 'res:' + resNode.id
+        : bld
+        ? `bld:${bld.id}`
+        : selectedUnits.length > 0
+          ? `units:${effectiveUnitIds.join(',')}`
+          : 'empty';
     lastSelSignature = sig;
+    selBody.dataset.selContext = nextContext;
     selBody.replaceChildren();
+    const restoreScroll = () => {
+      if (prevContext === nextContext && prevScroll > 0) {
+        selBody.scrollTop = prevScroll;
+      } else {
+        selBody.scrollTop = 0;
+      }
+    };
+
+    if (showTree) {
+      renderTreeInspector(treeGrove, state);
+      restoreScroll();
+      return;
+    }
+    if (showRes) {
+      renderResourceInspector(resNode, state);
+      restoreScroll();
+      return;
+    }
 
     if (sel.pendingBuildTypeId) {
-      const bDef = BUILDING_BY_ID[sel.pendingBuildTypeId];
-      const msg = document.createElement('div');
-      msg.className = 'civ-sel-summary';
-      msg.textContent = `Placing: ${bDef ? bDef.name : sel.pendingBuildTypeId}`;
+      const bDef = extraBuildingById?.[sel.pendingBuildTypeId] || BUILDING_BY_ID[sel.pendingBuildTypeId];
+      if (!isCampaignSel) {
+        const msg = document.createElement('div');
+        msg.className = 'civ-sel-summary';
+        msg.textContent = `Placing: ${bDef ? bDef.name : sel.pendingBuildTypeId}`;
+        const hint = document.createElement('div');
+        hint.className = 'civ-sel-hint';
+        hint.textContent = 'Left-click on land to place (Shift+click to keep placing, Right-click or Esc to cancel).';
+        selBody.append(msg, hint);
+        restoreScroll();
+        return;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'campaign-place-card';
+
+      const thumb = document.createElement('div');
+      thumb.className = 'campaign-place-thumb';
+      appendIllustratedBuildingIcon(thumb, sel.pendingBuildTypeId, bDef, eraIdx);
+
+      const info = document.createElement('div');
+      info.className = 'campaign-place-info';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'campaign-place-title-row';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'campaign-sel-title';
+      titleEl.textContent = `Placing: ${bDef ? bDef.name : sel.pendingBuildTypeId}`;
+      titleRow.appendChild(titleEl);
+
+      if (bDef?.footprint?.w && bDef?.footprint?.h) {
+        const fpBadge = document.createElement('span');
+        fpBadge.className = 'campaign-place-tag';
+        fpBadge.textContent = `${bDef.footprint.w}×${bDef.footprint.h}`;
+        titleRow.appendChild(fpBadge);
+      }
+      if (Number(bDef?.popCap) > 0) {
+        const popTag = document.createElement('span');
+        popTag.className = 'campaign-place-tag';
+        popTag.textContent = `+${bDef.popCap} Pop`;
+        titleRow.appendChild(popTag);
+      }
+
+      const costRow = document.createElement('div');
+      costRow.className = 'campaign-place-costs';
+      const costLbl = document.createElement('span');
+      costLbl.className = 'campaign-place-cost-lbl';
+      costLbl.textContent = 'Cost:';
+      costRow.appendChild(costLbl);
+      appendCostChips(costRow, bDef?.cost, stockpile);
+
+      const descEl = document.createElement('div');
+      descEl.className = 'campaign-place-desc';
+      if (bDef?.desc) {
+        descEl.textContent = bDef.desc;
+        descEl.title = bDef.desc;
+      }
+
       const hint = document.createElement('div');
-      hint.className = 'civ-sel-hint';
-      hint.textContent = 'Left-click on land to place (Shift+click to keep placing, Right-click or Esc to cancel).';
-      selBody.append(msg, hint);
+      hint.className = 'civ-sel-hint campaign-place-hint';
+      hint.textContent = 'Click land to place · Shift+click to repeat · Right-click or Esc to cancel';
+
+      info.append(titleRow, costRow);
+      if (bDef?.desc) info.appendChild(descEl);
+      info.appendChild(hint);
+
+      const actions = document.createElement('div');
+      actions.className = 'campaign-place-actions';
+      const cancelBtn = makeCampaignCommandButton(
+        'cancel',
+        'Cancel',
+        'Cancel building placement (Right-click or Esc)',
+        () => {
+          rtsController?.setPendingBuild?.(null);
+          splineBuildTool?.disarm?.();
+          onToolClear?.();
+          onToolbarRefresh?.();
+          playCivSfx('select');
+          lastSelSignature = '';
+          update();
+        },
+      );
+      cancelBtn.classList.add('campaign-place-cancel');
+      actions.appendChild(cancelBtn);
+
+      card.append(thumb, info, actions);
+      selBody.appendChild(card);
+      restoreScroll();
       return;
     }
 
@@ -3442,55 +4083,114 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const curHp = Math.max(0, Math.round(Number(bld.hp ?? maxHp)));
       const hpPct = Math.max(0, Math.min(100, (curHp / Math.max(1, maxHp)) * 100));
 
-      const title = document.createElement('div');
-      title.className = 'civ-sel-summary';
-      title.textContent = `${def ? def.name : bld.typeId} — HP ${curHp}/${maxHp}`;
-      selBody.appendChild(title);
-
-      const hpBar = document.createElement('div');
-      hpBar.className = 'civ-hp-bar';
-      const hpFill = document.createElement('div');
-      hpFill.className = 'civ-hp-fill';
-      hpFill.style.width = `${hpPct.toFixed(1)}%`;
-      hpBar.appendChild(hpFill);
-      selBody.appendChild(hpBar);
-
-      if (!bld.completed) {
-        const work = Number(def?.buildWork) || 100;
-        const pct = Math.min(100, Math.round(((Number(bld.buildProgress) || 0) / Math.max(1, work)) * 100));
-        const stEl = document.createElement('div');
-        stEl.className = 'civ-sel-hint';
-        stEl.textContent = `Under construction (${pct}%) — Right-click with villagers to build.`;
-        selBody.appendChild(stEl);
-        return;
-      }
-
-      // Campaign: set this building's gathering (rally) point by clicking
-      // the map next — the same civSetRally call the right-click rally
-      // order uses, so newly trained units gather there.
-      if (isCampaignSel && (typeof currentGame?.civSetRally === 'function' || typeof currentGame?.dispatch === 'function')) {
-        const gpRow = document.createElement('div');
-        gpRow.className = 'campaign-sel-commands';
-        gpRow.appendChild(makeCampaignCommandButton(
-          'gather-point',
-          'Set Gathering Point',
-          'Set Gathering Point — then click the map where new units should gather',
-          () => armCampaignOrder({ kind: 'gather-point', buildingId: bld.id, unitIds: [] }),
-        ));
-        selBody.appendChild(gpRow);
-      }
-
       const isProdBld = (Array.isArray(def?.trainsUnits) && def.trainsUnits.length > 0) ||
         (EXTRA_TRAIN_UNITS_BY_BUILDING[bld.typeId]?.length > 0);
       const rx = bld.rallyPoint?.x ?? bld.rallyX;
       const ry = bld.rallyPoint?.y ?? bld.rallyY;
-      if (isProdBld || (Number.isFinite(rx) && Number.isFinite(ry))) {
-        const rallyEl = document.createElement('div');
-        rallyEl.className = 'civ-sel-hint civ-rally-line';
-        rallyEl.textContent = Number.isFinite(rx) && Number.isFinite(ry)
-          ? `🚩 Rally: (${Math.round(rx)}, ${Math.round(ry)})`
-          : '🚩 Rally: Default';
-        selBody.appendChild(rallyEl);
+
+      if (isCampaignSel) {
+        const bHead = document.createElement('div');
+        bHead.className = 'campaign-bld-head';
+
+        const bThumb = document.createElement('div');
+        bThumb.className = 'campaign-bld-thumb';
+        appendIllustratedBuildingIcon(bThumb, bld.typeId, def, eraIdx);
+
+        const bInfo = document.createElement('div');
+        bInfo.className = 'campaign-bld-info';
+
+        const bTop = document.createElement('div');
+        bTop.className = 'campaign-bld-title-row';
+        const title = document.createElement('div');
+        title.className = 'campaign-sel-title';
+        title.textContent = def ? def.name : bld.typeId;
+        const hpChip = document.createElement('span');
+        hpChip.className = 'campaign-bld-hp-text';
+        hpChip.textContent = `HP ${curHp}/${maxHp}`;
+        bTop.append(title, hpChip);
+
+        const hpBar = document.createElement('div');
+        hpBar.className = 'civ-hp-bar campaign-bld-hp-bar';
+        const hpFill = document.createElement('div');
+        hpFill.className = 'civ-hp-fill';
+        hpFill.style.width = `${hpPct.toFixed(1)}%`;
+        hpBar.appendChild(hpFill);
+
+        bInfo.append(bTop, hpBar);
+
+        if (!bld.completed) {
+          const work = Number(def?.buildWork) || 100;
+          const pct = Math.min(100, Math.round(((Number(bld.buildProgress) || 0) / Math.max(1, work)) * 100));
+          const stEl = document.createElement('div');
+          stEl.className = 'civ-sel-hint';
+          stEl.textContent = `Under construction (${pct}%) — Right-click with villagers to build.`;
+          bInfo.appendChild(stEl);
+          bHead.append(bThumb, bInfo);
+          selBody.appendChild(bHead);
+          restoreScroll();
+          return;
+        }
+
+        if (isProdBld || (Number.isFinite(rx) && Number.isFinite(ry))) {
+          const rallyEl = document.createElement('div');
+          rallyEl.className = 'civ-sel-hint civ-rally-line';
+          rallyEl.textContent = Number.isFinite(rx) && Number.isFinite(ry)
+            ? `🚩 Rally: (${Math.round(rx)}, ${Math.round(ry)})`
+            : '🚩 Rally: Default';
+          bInfo.appendChild(rallyEl);
+        }
+
+        bHead.append(bThumb, bInfo);
+
+        if (typeof currentGame?.civSetRally === 'function' || typeof currentGame?.dispatch === 'function') {
+          const bActions = document.createElement('div');
+          bActions.className = 'campaign-bld-actions';
+          const gpBtn = makeCampaignCommandButton(
+            'gather-point',
+            'Set Rally',
+            'Set Gathering Point — then click the map where new units should gather',
+            () => armCampaignOrder({ kind: 'gather-point', buildingId: bld.id, unitIds: [] }),
+          );
+          gpBtn.classList.add('campaign-bld-rally-btn');
+          gpBtn.classList.toggle('active', campaignArmedOrder?.kind === 'gather-point' && campaignArmedOrder?.buildingId === bld.id);
+          bActions.appendChild(gpBtn);
+          bHead.appendChild(bActions);
+        }
+
+        selBody.appendChild(bHead);
+      } else {
+        const title = document.createElement('div');
+        title.className = 'civ-sel-summary';
+        title.textContent = `${def ? def.name : bld.typeId} — HP ${curHp}/${maxHp}`;
+        selBody.appendChild(title);
+
+        const hpBar = document.createElement('div');
+        hpBar.className = 'civ-hp-bar';
+        const hpFill = document.createElement('div');
+        hpFill.className = 'civ-hp-fill';
+        hpFill.style.width = `${hpPct.toFixed(1)}%`;
+        hpBar.appendChild(hpFill);
+        selBody.appendChild(hpBar);
+
+        if (!bld.completed) {
+          const work = Number(def?.buildWork) || 100;
+          const pct = Math.min(100, Math.round(((Number(bld.buildProgress) || 0) / Math.max(1, work)) * 100));
+          const stEl = document.createElement('div');
+          stEl.className = 'civ-sel-hint';
+          stEl.textContent = `Under construction (${pct}%) — Right-click with villagers to build.`;
+          selBody.appendChild(stEl);
+          restoreScroll();
+          return;
+        }
+
+        if (isProdBld || (Number.isFinite(rx) && Number.isFinite(ry))) {
+          const rallyEl = document.createElement('div');
+          rallyEl.className = 'civ-sel-hint civ-rally-line';
+          rallyEl.textContent = Number.isFinite(rx) && Number.isFinite(ry)
+            ? `🚩 Rally: (${Math.round(rx)}, ${Math.round(ry)})`
+            : '🚩 Rally: Default';
+          selBody.appendChild(rallyEl);
+        }
       }
 
       if (Array.isArray(bld.trainQueue) && bld.trainQueue.length > 0) {
@@ -3617,8 +4317,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
       if (trainable.length > 0) {
         const trainGrid = document.createElement('div');
-        trainGrid.className = 'civ-cmd-grid';
-        trainGrid.style.marginTop = '6px';
+        trainGrid.className = isCampaignSel ? 'civ-cmd-grid campaign-train-grid' : 'civ-cmd-grid';
+        trainGrid.style.marginTop = isCampaignSel ? '5px' : '6px';
+        const bldFactionColor = faction?.color || getFactionBadgeMeta(bld.factionId).color;
         for (let i = 0; i < trainable.length; i++) {
           const uid = trainable[i];
           const uDef = UNIT_BY_ID[uid];
@@ -3632,7 +4333,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
           const tBtn = document.createElement('button');
           tBtn.type = 'button';
-          tBtn.className = 'civ-cmd-btn';
+          tBtn.className = isCampaignSel ? 'civ-cmd-btn campaign-train-card' : 'civ-cmd-btn';
           tBtn.dataset.unitId = uDef.id;
           tBtn.disabled = !(eraOk && techOk && affordOk);
           const isMounted = isUnitDefMounted(uDef);
@@ -3644,38 +4345,99 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           if (isFirearms) tagParts.push('Firearms');
           const tagSuffix = tagParts.length ? ` [${tagParts.join(' • ')}]` : '';
 
+          let lockReasonShort = '';
           if (!eraOk) {
-            tBtn.title = `${uDef.name}${tagSuffix} — Locked: Requires ${reqEraName}${reqTechDef ? ` & Tech: ${reqTechDef.name}` : ''}`;
+            lockReasonShort = `Req: ${reqEraName}`;
+            tBtn.dataset.lockReason = 'era';
+            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Requires ${reqEraName}${reqTechDef ? ` & Tech: ${reqTechDef.name}` : ''}`;
           } else if (!techOk) {
-            tBtn.title = `${uDef.name}${tagSuffix} — Locked: Research ${reqTechDef?.name || uDef.techReq}${reqTechDef?.desc ? ` (${reqTechDef.desc})` : ''}`;
+            lockReasonShort = `Tech: ${reqTechDef?.name || uDef.techReq}`;
+            tBtn.dataset.lockReason = 'tech';
+            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Research ${reqTechDef?.name || uDef.techReq}${reqTechDef?.desc ? ` (${reqTechDef.desc})` : ''}`;
+          } else if (!affordOk) {
+            lockReasonShort = 'Need resources';
+            tBtn.dataset.lockReason = 'cost';
+            tBtn.title = `${uDef.name}${tagSuffix} — Insufficient resources (Cost: ${formatCostCompact(uDef.cost)}) — ${uDef.desc}`;
           } else {
-            tBtn.title = `${uDef.name}${tagSuffix} (Pop ${uDef.popCost}${reqTechDef ? ` • Unlocked by ${reqTechDef.name}` : ''}) — ${uDef.desc}`;
+            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} (Pop ${uDef.popCost}${reqTechDef ? ` • Unlocked by ${reqTechDef.name}` : ''}) — ${uDef.desc}`;
+          }
+          tBtn.setAttribute('aria-label', tBtn.title);
+
+          if (isCampaignSel) {
+            const topRow = document.createElement('span');
+            topRow.className = 'campaign-train-top';
+
+            const uThumb = document.createElement('span');
+            uThumb.className = 'campaign-train-icon';
+            appendIllustratedUnitIcon(uThumb, uDef.id, uDef.name, eraIdx, bldFactionColor);
+
+            const titleWrap = document.createElement('span');
+            titleWrap.className = 'campaign-train-title-wrap';
+            const nEl = document.createElement('span');
+            nEl.className = 'civ-cmd-name';
+            nEl.textContent = `Train ${uDef.name}`;
+            titleWrap.appendChild(nEl);
+
+            if (isMounted || isFirearms) {
+              const badgeRow = document.createElement('span');
+              badgeRow.className = 'campaign-train-badges';
+              if (isMounted) {
+                const mb = document.createElement('span');
+                mb.className = 'civ-hud-badge is-mounted';
+                mb.textContent = 'Mounted';
+                badgeRow.appendChild(mb);
+              }
+              if (isFirearms) {
+                const fb = document.createElement('span');
+                fb.className = 'civ-hud-badge is-firearms';
+                fb.textContent = 'Firearms';
+                badgeRow.appendChild(fb);
+              }
+              titleWrap.appendChild(badgeRow);
+            }
+
+            topRow.append(uThumb, titleWrap);
+
+            const cEl = document.createElement('span');
+            cEl.className = 'civ-cmd-cost campaign-train-costs';
+            appendCostChips(cEl, uDef.cost, stockpile);
+
+            tBtn.append(topRow, cEl);
+            if (lockReasonShort) {
+              const reasonEl = document.createElement('span');
+              reasonEl.className = !eraOk || !techOk
+                ? 'campaign-train-reason is-locked'
+                : 'campaign-train-reason is-unaffordable';
+              reasonEl.textContent = !eraOk || !techOk ? `🔒 ${lockReasonShort}` : lockReasonShort;
+              tBtn.appendChild(reasonEl);
+            }
+          } else {
+            const headRow = document.createElement('span');
+            headRow.className = 'civ-cmd-head';
+            const nEl = document.createElement('span');
+            nEl.className = 'civ-cmd-name';
+            nEl.textContent = `Train ${uDef.name}`;
+            headRow.appendChild(nEl);
+
+            if (isMounted) {
+              const mb = document.createElement('span');
+              mb.className = 'civ-hud-badge is-mounted';
+              mb.textContent = 'Mounted';
+              headRow.appendChild(mb);
+            }
+            if (isFirearms) {
+              const fb = document.createElement('span');
+              fb.className = 'civ-hud-badge is-firearms';
+              fb.textContent = 'Firearms';
+              headRow.appendChild(fb);
+            }
+
+            const cEl = document.createElement('span');
+            cEl.className = 'civ-cmd-cost';
+            cEl.textContent = formatCostCompact(uDef.cost);
+            tBtn.append(headRow, cEl);
           }
 
-          const headRow = document.createElement('span');
-          headRow.className = 'civ-cmd-head';
-          const nEl = document.createElement('span');
-          nEl.className = 'civ-cmd-name';
-          nEl.textContent = `Train ${uDef.name}`;
-          headRow.appendChild(nEl);
-
-          if (isMounted) {
-            const mb = document.createElement('span');
-            mb.className = 'civ-hud-badge is-mounted';
-            mb.textContent = 'Mounted';
-            headRow.appendChild(mb);
-          }
-          if (isFirearms) {
-            const fb = document.createElement('span');
-            fb.className = 'civ-hud-badge is-firearms';
-            fb.textContent = 'Firearms';
-            headRow.appendChild(fb);
-          }
-
-          const cEl = document.createElement('span');
-          cEl.className = 'civ-cmd-cost';
-          cEl.textContent = formatCostCompact(uDef.cost);
-          tBtn.append(headRow, cEl);
           tBtn.addEventListener('click', () => {
             const res = currentGame?.civTrain?.(bld.id, uDef.id);
             if (res && res.ok !== false) {
@@ -3693,6 +4455,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         hint.textContent = def?.desc || 'Civilization structure.';
         selBody.appendChild(hint);
       }
+      restoreScroll();
       return;
     }
 
@@ -3984,6 +4747,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       }
 
       appendFormationAndStanceControls(selBody, selectedUnits);
+      restoreScroll();
       return;
     }
 
@@ -3996,15 +4760,17 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const breakdown = Array.from(counts.entries())
         .map(([tid, cnt]) => `${cnt}× ${UNIT_BY_ID[tid]?.name || tid}`)
         .join(', ');
-      if (isCampaignSel) appendCampaignUnitSelectionHeader(selBody, selectedUnits, state, faction);
-
-      const sum = document.createElement('div');
-      sum.className = 'civ-sel-summary';
-      sum.textContent = `Selected (${selectedUnits.length}): ${breakdown}`;
-      const hint = document.createElement('div');
-      hint.className = 'civ-sel-hint';
-      hint.textContent = 'Right-click: Move/Gather/Attack • A: Attack-Move • S: Stop • Ctrl+1..9: Group';
-      selBody.append(sum, hint);
+      if (isCampaignSel) {
+        appendCampaignUnitSelectionHeader(selBody, selectedUnits, state, faction);
+      } else {
+        const sum = document.createElement('div');
+        sum.className = 'civ-sel-summary';
+        sum.textContent = `Selected (${selectedUnits.length}): ${breakdown}`;
+        const hint = document.createElement('div');
+        hint.className = 'civ-sel-hint';
+        hint.textContent = 'Right-click: Move/Gather/Attack • A: Attack-Move • S: Stop • Ctrl+1..9: Group';
+        selBody.append(sum, hint);
+      }
 
       if (sel.attackMoveArmed) {
         const am = document.createElement('div');
@@ -4014,6 +4780,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       }
 
       appendFormationAndStanceControls(selBody, selectedUnits);
+      restoreScroll();
       return;
     }
 
@@ -4644,7 +5411,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const inCampaign = !!currentGame?.state?.history10k?.enabled;
     root.hidden = !active;
     root.classList.toggle('is-campaign', inCampaign);
-    // In the campaign the campaignTopBar already shows resources/pop/military/era/research.
+    // In the campaign the campaign HUD already shows resources/pop/military/era/research.
     topbar.hidden = inCampaign;
     if (typeof document !== 'undefined' && document.body?.classList) {
       document.body.classList.toggle('civ-rts-active', active);
@@ -4889,11 +5656,23 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     // faction era exactly like the campaign top bar's ctb-theme-* classes:
     // eras 0-1 wood/rope, 2-3 riveted iron, 4+ sci-fi glass.
     const campTheme = eraIdx <= 1 ? 'wood' : eraIdx <= 3 ? 'iron' : 'glass';
+    const shudTheme = eraIdx === 0
+      ? 'wood'
+      : eraIdx <= 2
+        ? 'stone'
+        : eraIdx === 3
+          ? 'iron'
+          : eraIdx === 4
+            ? 'brass'
+            : eraIdx <= 6
+              ? 'steel'
+              : 'glass';
     for (const panelEl of [buildSection, selSection]) {
       panelEl.classList.toggle('ctb-theme-wood', campTheme === 'wood');
       panelEl.classList.toggle('ctb-theme-iron', campTheme === 'iron');
       panelEl.classList.toggle('ctb-theme-glass', campTheme === 'glass');
     }
+    selSection.dataset.shudTheme = shudTheme;
     cmdbar.dataset.campaignTheme = campTheme;
     if (inCampaign) {
       buildTitle.textContent = 'Civilization';
@@ -5083,10 +5862,13 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     openCivModelViewer(currentGame);
   }
 
+  onStartBuildUpdated = update;
+
   return {
     el: root,
     update,
     setGame,
+    startBuild,
     triggerUnifiedAction,
     openModelViewer,
     setUnifiedTab,

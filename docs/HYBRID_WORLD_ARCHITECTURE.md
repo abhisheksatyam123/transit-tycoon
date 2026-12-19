@@ -1,6 +1,6 @@
 # Hybrid World Architecture
 
-Transit Tycoon + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, **WebGPU unit batching**, and **500 vs 500 Mass War** scalability.
+Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, **WebGPU unit batching**, and **500 vs 500 Mass War** scalability.
 
 | Layer | Spatial Representation | Responsibility | Primary Modules |
 | :--- | :--- | :--- | :--- |

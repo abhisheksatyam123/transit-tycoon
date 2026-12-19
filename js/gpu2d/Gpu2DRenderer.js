@@ -15,7 +15,13 @@
  *   renders labels, ghosts, selection highlights, smoke, overlays, and aircraft lazily on demand.
  */
 import { BaseOverlayRenderer } from '../renderer/baseOverlayRenderer.js';
+import { drawBridgeVectorTile } from '../renderer/sprites/bridgeVector.js';
+import { setPeriodTheme, periodThemeFromState, periodThemeActive, setPeriodEra, periodEraFromState } from '../renderer/periodTheme.js';
 import { GroundCache } from '../renderer/groundCache.js';
+import { drawGround } from '../renderer/layers/terrain.js';
+import { drawTransport, drawTramOverlay } from '../renderer/layers/transport.js';
+import { drawNetTile } from '../renderer/net/drawTile.js';
+import { setSpriteLod } from '../renderer/sprites/canvas.js';
 import { ObjectChunkCache } from '../renderer/objectCache.js';
 import { drawObject, resolveRoadSegmentPose, computeRoadVehicleMotion } from '../renderer/layers/objects.js';
 import { computeTrainMotion } from '../renderer/trainAnim.js';
@@ -49,6 +55,13 @@ import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.j
 /** GPU strategic markers for Civ units; off because the overlay already draws every unit (see render()). */
 const CIV_GPU_LOD_MARKERS = false;
 import { ChunkTextureCache } from './chunkTextureCache.js';
+import { TerrainGpuPass } from './terrainGpu.js';
+import { WorldInstancer } from './worldInstancer.js';
+import { NetworkGpuPass, isPlainNetTile } from './networkGpu.js';
+import { netActive } from '../renderer/net/state.js';
+import { netDrawsSurface } from '../renderer/net/drawTile.js';
+import { packActive } from '../renderer/pack/state.js';
+import { campaignCivEraIndex } from '../simulation/campaignCiv.js';
 import { createWebGpu2DBackend } from './webgpuBackend.js';
 
 const DEMAND_EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'wheel', 'touchstart', 'touchmove', 'resize', 'contextmenu'];
@@ -113,6 +126,52 @@ function diagStubBackend() {
   };
 }
 
+/**
+ * GroundCache for the native WebGPU terrain path: the terrain base (grass/water/slopes/canal) is drawn by
+ * TerrainGpuPass in WGSL, so chunks only bake the TRANSPARENT network overlay (road/rail/station/bridge ground,
+ * tram, ribbons). Lock tiles keep the legacy opaque ground (lock walls live in drawGround).
+ */
+/** W8: tile whose plain road/rail ribbon is drawn natively by NetworkGpuPass (never stations/bridges/crossings/locks/viaducts). */
+function gpuNetCovered(map, t, x, y) {
+  return !!t && netActive() && !packActive() && isPlainNetTile(t) && netDrawsSurface(map, t, x, y);
+}
+
+class NativeTerrainGroundCache extends GroundCache {
+  constructor() { super(); this.nativeTerrain = false; this.nativeNetwork = false; }
+  stepJob(job, deadline) {
+    if (!this.nativeTerrain) return super.stepJob(job, deadline);
+    const m = this.map, ctx = job.ctx, order = job.order;
+    setSpriteLod(job.scale);
+    while (job.k < order.length) {
+      if (job.k > 0 && performance.now() >= deadline) break;
+      const x = order[job.k], y = order[job.k + 1];
+      job.k += 2;
+      const tile = m.tiles[y * m.width + x];
+      const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
+      const c = this.heights.tileCorners(x, y);
+      if (tile.lock) drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights, this.activeWinterBlend());
+      drawTransport(ctx, tile, sx, sy, c, m, x, y);
+      if (tile.tram) drawTramOverlay(ctx, tile, sx, sy, c);
+    }
+    const roads = job.roads;
+    while (job.k >= order.length && job.r < roads.length) {
+      if (job.r > 0 && performance.now() >= deadline) break;
+      const x = roads[job.r], y = roads[job.r + 1];
+      job.r += 2;
+      if (this.nativeNetwork) { // NetworkGpuPass owns plain ribbons (and their spill-over ring tiles); the rest stays canvas
+        const rt = m.tiles[y * m.width + x];
+        if (gpuNetCovered(m, rt, x, y) || (rt && !rt.road && !rt.rail && rt.bridgeDeck === undefined)) continue;
+      }
+      drawNetTile(ctx, m, x, y, (x - y) * HALF_W, (x + y) * HALF_H, this.heights);
+    }
+    return job.k >= order.length && job.r >= roads.length;
+  }
+  /** No opaque coloured stand-in: the WGSL terrain is already underneath. */
+  placeholder(ctx, cx, cy) {
+    if (!this.nativeTerrain) return super.placeholder(ctx, cx, cy);
+  }
+}
+
 export class Gpu2DRenderer extends BaseOverlayRenderer {
   /**
    * @param {HTMLCanvasElement} canvas
@@ -148,7 +207,10 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       canvas.style.background = 'transparent';
     }
 
-    this._groundCache = new GroundCache();
+    this._groundCache = new NativeTerrainGroundCache();
+    this._terrainGpu = null; this._networkGpu = null;
+    /** W6a: transparent ground-decal canvas (village plazas/footpaths) uploaded as one GPU quad under shadows/sprites. */
+    this.groundDecalCanvas = null; this.groundDecalCtx = null; this._decalTex = null; this._decalDirty = false; this._decalCam = null;
     this._objCache = new ObjectChunkCache();
     this._chunkQuad = new QuadBatch(1);
     this._vehicleBatch = new QuadBatch(1024);
@@ -177,6 +239,24 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this.ready = this._initBackend(opts);
   }
 
+  /** Telemetry for browser QA: proves native terrain + GPU world instancing are actually active. */
+  get stats() {
+    const w = this._worldGpu;
+    const n = this._networkGpu;
+    return {
+      nativeTerrain: !!this._terrainGpu,
+      nativeNetwork: !!this._networkGpu,
+      gpuNetworkVerts: n ? n.vertexCount : 0,
+      gpuNetworkTris: n ? n.triangles : 0,
+      gpuWorldInstancer: !!w,
+      gpuWorldInstances: w ? w.stats.instances : 0,
+      gpuWorldShadows: w ? w.stats.shadows : 0,
+      gpuWorldDraws: w ? w.stats.draws : 0,
+      gpuAtlasPages: w ? w.stats.pages : 0,
+      gpuAtlasSprites: w ? w.stats.sprites : 0,
+    };
+  }
+
   get ground() {
     return this._groundCache;
   }
@@ -191,6 +271,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       if (this._destroyed || this._unloading) return;
       this._gpuBackend = null;
       this._chunkTex = null;
+      this._terrainGpu = null; this._networkGpu = null;
+      try { this._worldGpu?.dispose(); } catch {}
+      this._worldGpu = null;
+      this.gpuInstancer = null;
+      if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = false; this._groundCache.nativeNetwork = false; }
       this._atlas = null;
       this._clearOccluders();
       if (!this._reinitTimer) {
@@ -211,6 +296,31 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._gpuBackend = be;
     this.backend = 'webgpu';
     this._chunkTex = new ChunkTextureCache(be, 256);
+    this._terrainGpu?.dispose();
+    this._terrainGpu = null;
+    this._networkGpu?.dispose();
+    this._networkGpu = null;
+    try { this._worldGpu?.dispose(); } catch {}
+    this._worldGpu = null;
+    this.gpuInstancer = null;
+    if (be.device && be.runInPass && be.format) {
+      try {
+        this._worldGpu = new WorldInstancer(be.device, be.format);
+        this.gpuInstancer = this._worldGpu;
+      } catch (e) { console.warn('[gpu2d] world instancer disabled:', e); this._worldGpu = null; this.gpuInstancer = null; }
+    }
+    if (be.device && be.runInPass && be.format) {
+      try {
+        this._terrainGpu = new TerrainGpuPass(be.device, be.format);
+        if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = true; this._groundCache.invalidate?.(); }
+      } catch (e) { console.warn('[gpu2d] native terrain disabled:', e); this._terrainGpu = null; }
+      if (this._terrainGpu) {
+        try {
+          this._networkGpu = new NetworkGpuPass(be.device, be.format);
+          if (this._groundCache && 'nativeNetwork' in this._groundCache) { this._groundCache.nativeNetwork = true; this._groundCache.invalidate?.(); }
+        } catch (e) { console.warn('[gpu2d] native network disabled:', e); this._networkGpu = null; }
+      }
+    }
     this._atlas = new SpriteAtlas(be, { atlasSize: 4096, cellSize: 128 });
     this._sizeKey = '';
     this._syncSize();
@@ -291,9 +401,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (!a || !map || tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return null;
     const t = map.tiles[ty * map.width + tx];
     if (!t) return null;
-    // trees: objects.js drawObject draws them for forest terrain or tiles with a tree count
-    const hasTrees = (t.terrain === 'forest' || (t.trees | 0) > 0) && !t.rail && !t.road && !t.building;
-    if (!hasTrees && !t.building && !t.object) return null;
+    // trees are interactive groves drawn by the overlay pass, never occluders
+    if (!t.building && !t.object) return null;
     if (t.building && t.building.type === 'field') return null;
     return this._getOccluder(map, tx, ty, t, a.objKey, a.occScale, a.indLookup, a.waterAt, a.fieldAt, a.tr);
   }
@@ -352,6 +461,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
   invalidateGround(area = null, netKind = null) {
     super.invalidateGround(area, netKind);
+    this._terrainGpu?.markDirty();
+    this._networkGpu?.markDirty();
     const ground = this.ground || this._groundCache;
     const objCache = this.objCache || this._objCache;
     if (area) {
@@ -397,6 +508,37 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     return true;
   }
 
+  /** Called by BaseOverlayRenderer on every NON-skipped overlay frame: clears the decal canvas and returns its ctx (or null w/o GPU instancer). */
+  beginGroundDecal(cam) {
+    if (!this.gpuInstancer || !this._gpuBackend) { this.groundDecalCtx = null; return null; }
+    const w = this.canvas.width | 0, h = this.canvas.height | 0;
+    if (!w || !h) return null;
+    if (!this.groundDecalCanvas) {
+      this.groundDecalCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+      this.groundDecalCtx = null;
+    }
+    const cv = this.groundDecalCanvas;
+    if (!cv) return null;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; this.groundDecalCtx = null; }
+    if (!this.groundDecalCtx) this.groundDecalCtx = cv.getContext('2d');
+    const c = this.groundDecalCtx;
+    if (!c) return null;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, w, h);
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this._decalDirty = true;
+    this._decalCam = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: cam.viewW, viewH: cam.viewH };
+    return c;
+  }
+
+  _drawGroundDecal() {
+    const tex = this._decalTex, c = this._decalCam;
+    if (!tex || !c || !this._gpuBackend) return;
+    this._chunkQuad.clear();
+    this._chunkQuad.push(c.x - c.viewW / (2 * c.zoom), c.y - c.viewH / (2 * c.zoom), c.viewW / c.zoom, c.viewH / c.zoom, 0, 0, 1, 1, 1, 1, 1, 1);
+    this._gpuBackend.drawBatch(tex, this._chunkQuad.activeView(), 1);
+  }
+
   _drawSingleChunkQuad(tex, rec) {
     if (!tex || !this._gpuBackend) return;
     this._chunkQuad.clear();
@@ -411,6 +553,13 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (!state?.map) return;
 
     const isPaused = Boolean((typeof opts === 'boolean' ? opts : opts?.paused) || state?.paused);
+
+    // period (pre-industrial campaign) art theme: flip once, invalidate ground + object chunks once
+    const periodChanged = setPeriodTheme(periodThemeFromState(state));
+    if (setPeriodEra(periodEraFromState(state)) || periodChanged) {
+      this._groundCache?.invalidate?.();
+      this._objCache?.invalidate?.();
+    }
 
     // 1. Run transparent 2D overlay pass (also calls this.resize() -> this._syncSize())
     const tOv = performance.now();
@@ -482,6 +631,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       if (tex) this._visGround.push({ tex, rec });
     }, groundBudgetMs);
     const groundMs = performance.now() - tGround0;
+    this._terrainGpu?.sync(state, this.heights, getChunkVersion);
+    this._networkGpu?.sync(state, this.heights, getChunkVersion, {
+      era: campaignCivEraIndex(state) || 0,
+      covered: (t, x, y) => gpuNetCovered(state.map, t, x, y),
+    });
 
     const tObj0 = performance.now();
     this._visObj.length = 0;
@@ -512,6 +666,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         const p = this.tileCenterScreen(x, y);
         const sx = p.x, sy = p.y;
         if (alpha < 1) c.globalAlpha = alpha;
+        if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, sx, sy, this.heights, map, x, y, periodThemeActive());
         const piece = drawObject(c, t, x, y, sx, sy, indLookup, waterAt, fieldAt, null);
         if (alpha < 1) c.globalAlpha = 1;
         return piece ? { piece, sx, sy } : null;
@@ -678,6 +833,10 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
     // Phase 2: Pure WebGPU render pass (ground chunks -> object chunks -> depth-interleaved vehicles & foreground buildings)
     const tGpu0 = performance.now();
+    if (this._decalDirty && this.groundDecalCanvas) {
+      this._decalTex = this._gpuBackend.uploadTexture(this._decalTex, this.groundDecalCanvas, this.groundDecalCanvas.width, this.groundDecalCanvas.height);
+      this._decalDirty = false;
+    }
     const started = this._gpuBackend.beginFrame({
       clearColor: skyClearColor(emissive),
       camX: cam.x,
@@ -692,11 +851,35 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     });
     if (!started) return;
 
+    if (this._terrainGpu) {
+      const tg = this._terrainGpu;
+      this._gpuBackend.runInPass((pass) => tg.draw(pass, {
+        camX: cam.x, camY: cam.y, zoom: cam.zoom, dpr: this.dpr, viewW: cam.viewW, viewH: cam.viewH,
+        time: (performance.now() / 1000) % 4096, eraIndex: campaignCivEraIndex(state) || 0,
+        winter: getWinterBlend(), gradeTint, gradeMix,
+      }));
+    }
+    if (this._networkGpu) { // W8: native crisp road/rail ribbons: after terrain, before canvas overlay chunks / decal / sprites
+      const ng = this._networkGpu;
+      this._gpuBackend.runInPass((pass) => ng.draw(pass, {
+        camX: cam.x, camY: cam.y, zoom: cam.zoom, dpr: this.dpr, viewW: cam.viewW, viewH: cam.viewH,
+        time: (performance.now() / 1000) % 4096, eraIndex: campaignCivEraIndex(state) || 0, gradeTint, gradeMix,
+      }));
+    }
     for (let i = 0; i < this._visGround.length; i++) {
       this._drawSingleChunkQuad(this._visGround[i].tex, this._visGround[i].rec);
     }
+    // W6a: village plazas/footpaths: after terrain + road chunks, STRICTLY BEFORE GPU shadows/sprites
+    if (this.gpuInstancer && state?.settings?.civRtsMode) this._drawGroundDecal();
     for (let i = 0; i < this._visObj.length; i++) {
       this._drawSingleChunkQuad(this._visObj[i].tex, this._visObj[i].rec);
+    }
+    // W4a: GPU silhouette shadows (on the ground, over terrain/roads) then depth-sorted upright world sprites
+    const wg = this._worldGpu;
+    if (wg && wg.active && state?.settings?.civRtsMode && (wg.spCount > 0 || wg.shCount > 0)) {
+      wg.upload();
+      wg.setView(cam.viewW, cam.viewH, gradeTint, gradeMix);
+      this._gpuBackend.runInPass((pass) => { wg.renderShadows(pass); wg.renderSprites(pass); wg.renderXray(pass); });
     }
     for (let i = 0; i < this._depthOps.length; i++) {
       const op = this._depthOps[i];
@@ -768,6 +951,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       this._demandCleanups.length = 0;
     }
     this._clearOccluders();
+    try { this._worldGpu?.dispose(); } catch {}
+    this._worldGpu = null;
+    this.gpuInstancer = null;
+    try { if (this._decalTex) this._gpuBackend?.destroyTexture(this._decalTex); } catch {}
+    this._decalTex = null; this.groundDecalCanvas = null; this.groundDecalCtx = null;
     this._chunkTex?.dispose?.();
     this._chunkTex = null;
     this._atlas?.dispose?.();

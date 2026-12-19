@@ -11,6 +11,7 @@ import { roadSprite } from '../pack/road.js';
 import { getNet } from './index.js';
 import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { modernRoads, shadeRoad, roadSurfaceOf } from './roadStyle.js';
+import { periodThemeActive } from '../periodTheme.js';
 import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
 import { railRibbonItems } from '../svg/infrastructure/railSvg.js';
 
@@ -213,9 +214,8 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
         if (onWaterM) { // bridge deck: plain carriageway between dark parapets, water beyond
           if (adm > 0.4) continue;
           if (adm > 0.32) { const sh = adm > 0.37 ? 52 : 92; out[o] = sh; out[o + 1] = sh; out[o + 2] = sh + 4; out[o + 3] = 255; any = true; continue; }
-          if (!shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, lanes, aa, px, py, surface: surf }) || out[o + 3] < 255) {
-            out[o] = 96; out[o + 1] = 90; out[o + 2] = 84; out[o + 3] = 255;
-          }
+          const painted = shadeRoad(out, o, bd, bt, { paved: false, cls: be.cls | 0, hwy, lanes, aa, px, py, surface: surf });
+          if (!painted) { out[o] = 96; out[o + 1] = 90; out[o + 2] = 84; out[o + 3] = 255; }
           any = true;
           continue;
         }
@@ -229,6 +229,18 @@ function paint(out, W, H, map, kind, x, y, ogfx) {
       let d = bd;
       const ad = Math.abs(d);
       const onWater = map.tiles[i].terrain === 'water';
+      if (onWater && kind === 'road' && !hwy && periodThemeActive()) {
+        // Medieval timber crossing: handrail with posts, edge beams, cross planking (T20b); other modes unchanged
+        if (ad > 0.4) continue;
+        const o = (py * W + px) * 4;
+        let tq = bt % 0.25; if (tq < 0) tq += 0.25;
+        let c;
+        if (ad > 0.37) c = tq < 0.05 ? [150, 112, 70] : [58, 40, 24]; // rail posts on a dark rail
+        else if (ad > 0.31) c = [104, 72, 42]; // edge beam
+        else { let tp = bt % 0.125; if (tp < 0) tp += 0.125; c = tp < 0.012 ? [70, 48, 28] : (Math.floor(bt / 0.125) & 1 ? [150, 112, 72] : [136, 100, 62]); }
+        out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255; any = true;
+        continue;
+      }
       if (onWater) { // bridge deck: road/track surface + dark parapets, water beyond
         if (ad > 0.4) continue;
         if (ad > 0.32) {
@@ -308,9 +320,10 @@ export function netTileSprite(map, x, y, ogfx = true) {
   let mm = memo.get(rn);
   if (!mm || mm.rail !== gn) { mm = { rail: gn, m: new Map() }; memo.set(rn, mm); }
   const key = ((y * map.width + x) * 2 + (ogfx ? 1 : 0)) * 2 + (modernRoads() ? 1 : 0);
+  const pt = periodThemeActive();
   // tile fields paint() reads directly; they can change without a net rebuild (owner, terrain from sim)
   const t = map.tiles[y * map.width + x];
-  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain + ',' + (t.roadLanes | 0) + ',' + roadSurfaceOf(t);
+  let sig = (t.road | 0) + ',' + (t.rail | 0) + ',' + (t.tunnel | 0) + ',' + t.terrain + ',' + (t.roadLanes | 0) + ',' + roadSurfaceOf(t) + (pt ? ',pt' : '');
   // isPaved/isHwy read the attributes of the edge's first tile: every edge listed for this tile
   for (const kind of ['road', 'rail']) {
     const list = getNet(map, kind).byTile[y * map.width + x];

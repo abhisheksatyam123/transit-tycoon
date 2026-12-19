@@ -258,6 +258,8 @@ const sprites = new Map();
  */
 export function vectorShipSprite(modelId, dir, colour, angleRad) {
   if (vehicleStyle() !== 'vector' || !vehicleSvgReady()) return null;
+  // T45: sailing ships / steamer have no SVG art; fall through to the procedural historic hull (sprites/ships.js)
+  if (modelId === 'ship_caravel' || modelId === 'ship_galleon' || modelId === 'ship_steamer') return null;
   const hasAngle = typeof angleRad === 'number' && Number.isFinite(angleRad);
   const bin = hasAngle ? angleToBin(angleRad) : null;
   const scale = spritePixelScale() > 2.2 ? 4 : 2;

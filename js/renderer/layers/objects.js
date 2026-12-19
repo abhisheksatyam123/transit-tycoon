@@ -5,7 +5,6 @@
 import { houseSprite, industrySprite, industryStyle, industryPiece, railStationCanopy, roadStopSprite, depotSprite } from '../sprites/buildings.js';
 import { fieldSprite } from '../sprites/industries.js';
 import { drawOgfxField } from '../pack/fields.js';
-import { treeCluster } from '../sprites/terrain.js';
 import { styleById } from '../../config/stationTypes.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
 import { airportObject, drawAirportAnimOverlay } from '../sprites/airport.js';
@@ -13,6 +12,8 @@ import { airportTypeId } from '../../simulation/airportTypes.js';
 import { hqSprite } from '../sprites/hq.js';
 import { vehicleSprite } from '../sprites/vehicles.js';
 import { drawConstructionVehicle } from '../sprites/construction.js';
+import { drawPeriodLabourer } from '../sprites/periodConstruction.js';
+import { periodThemeActive, periodEra } from '../periodTheme.js';
 import { playerVehicleColour } from '../palette.js';
 import { waypointSprite, roadWaypointSprite } from '../sprites/waypoint.js';
 import { shipDockSprite, buoySprite, shipDepotSprite, shipSegmentSprite } from '../sprites/ships.js';
@@ -85,8 +86,6 @@ import {
 import { arcticState } from '../pack/arctic.js';
 import { tropicState } from '../pack/tropic.js';
 import { toylandState } from '../pack/toyland.js';
-import { drawOgfxTrees } from '../pack/trees.js';
-import { drawVectorTrees } from '../svg/infrastructure/treeSvg.js';
 import { getWinterBlend, normalizeWinterBlend, groundSvgReady } from '../svg/infrastructure/groundSvg.js';
 import { vectorVehicleSprite } from '../svg/vehicles/vehicleSvg.js';
 import { vectorIndustryTile } from '../svg/buildings/industrySvg.js';
@@ -96,6 +95,7 @@ import { drawObjectTile } from '../pack/objects2.js';
 import { getLastEmissiveStrength } from './colorGradePass.js';
 import { computeTrainMotion, drawLocomotiveAnimOverlay, drawRailContactShadow } from '../trainAnim.js';
 import { computeShipMotion, drawShipAnimOverlay } from '../shipAnim.js';
+import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
 import { isReduceMotion, getLastFxFrame } from '../vehicleFx.js';
 
 /** Array memos for the hottest sprites (avoid string keys per tile per frame). */
@@ -105,7 +105,6 @@ const houses = new Array(6 * 16);
 function stationTint(b) {
   return b.style ? styleById(b.kind, b.style).tint : null;
 }
-const trees = new Array(12);
 /** @type {Map<number, any>} industry sprite memo keyed by numeric hash */
 const industries = new Map();
 const PIECE_IDS = new Map();
@@ -470,192 +469,14 @@ export function drawDepositOutcrop(ctx, tile, x, y, sx, sy) {
   ctx.restore();
 }
 
-/**
- * Deterministic forest-floor undergrowth & dappled canopy shadow base drawn before trees.
- * Renders soft multi-lobe canopy shadows and fern/moss/leaf-litter flecks (or snow-drifted floor when winterBlend > 0).
- */
-export function drawForestFloorUndergrowth(ctx, tile, x, y, sx, sy, hash, winterBlend = 0) {
-  if (!ctx) return;
-  const wb = Number.isFinite(Number(winterBlend)) ? Math.max(0, Math.min(1, Number(winterBlend))) : 0;
-  const snowy = wb > 0 || (arcticState.on && tile && tile.height >= arcticState.line - 1);
-  const hasMoveTo = typeof ctx.moveTo === 'function';
-
+/** Warm sepia SE-offset ground ellipse beneath a farm barn (iso tile base at sx,sy). */
+function drawBarnGroundShadow(ctx, sx, sy) {
   ctx.save();
-  try {
-    // Soft multi-lobe dappled canopy shadow
-    ctx.fillStyle = snowy ? 'rgba(54, 78, 108, 0.16)' : 'rgba(18, 34, 16, 0.18)';
-    ctx.beginPath();
-    const lobes = [
-      [-6, -1, 7.2],
-      [5, 0, 6.8],
-      [0, 3, 6.2],
-    ];
-    for (let i = 0; i < lobes.length; i++) {
-      const lx = sx + lobes[i][0] + (((hash >>> (i * 3)) % 5) - 2);
-      const ly = sy + lobes[i][1] + (((hash >>> (i * 3 + 1)) % 3) - 1);
-      const lr = lobes[i][2];
-      if (hasMoveTo) ctx.moveTo(lx + lr, ly);
-      ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-    }
-    ctx.fill();
-
-    if (snowy) {
-      // Snow-drifted forest floor patches
-      const snowAlpha = +(0.32 + wb * 0.34).toFixed(3);
-      ctx.fillStyle = `rgba(226, 238, 250, ${snowAlpha})`;
-      ctx.beginPath();
-      for (let k = 0; k < 3; k++) {
-        const fx = sx + (((hash >>> (k * 4 + 2)) % 22) - 11);
-        const fy = sy + (((hash >>> (k * 4 + 5)) % 10) - 5);
-        const fr = 2.6 + ((hash >>> (k + 1)) % 3) * 0.6;
-        if (hasMoveTo) ctx.moveTo(fx + fr, fy);
-        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-      }
-      ctx.fill();
-    } else {
-      // Moss patches on damp forest floor
-      ctx.fillStyle = 'rgba(62, 112, 38, 0.46)';
-      ctx.beginPath();
-      for (let k = 0; k < 3; k++) {
-        const fx = sx + (((hash >>> (k * 4 + 1)) % 24) - 12);
-        const fy = sy + (((hash >>> (k * 4 + 3)) % 12) - 6);
-        const fr = 1.8 + ((hash >>> k) % 2) * 0.6;
-        if (hasMoveTo) ctx.moveTo(fx + fr, fy);
-        ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-      }
-      ctx.fill();
-
-      // Clustered fern-frond strokes radiating from small floor tufts
-      if (hasMoveTo && typeof ctx.lineTo === 'function') {
-        ctx.strokeStyle = 'rgba(74, 132, 46, 0.56)';
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        for (let k = 0; k < 2; k++) {
-          const tx = sx + (((hash >>> (k * 6 + 2)) % 20) - 10);
-          const ty = sy + (((hash >>> (k * 6 + 4)) % 10) - 5);
-          for (let f = -1; f <= 1; f++) {
-            ctx.moveTo(tx, ty);
-            ctx.lineTo(tx + f * 2.4, ty - 2.2 + Math.abs(f) * 0.5);
-          }
-        }
-        ctx.stroke();
-      }
-
-      // Warm fallen leaf-litter flecks
-      ctx.fillStyle = 'rgba(138, 96, 52, 0.48)';
-      ctx.beginPath();
-      for (let k = 0; k < 4; k++) {
-        const lx = sx + (((hash >>> (k * 5 + 7)) % 22) - 11);
-        const ly = sy + (((hash >>> (k * 5 + 9)) % 10) - 5);
-        const lr = 0.9 + (k % 2) * 0.35;
-        if (hasMoveTo) ctx.moveTo(lx + lr, ly);
-        ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-      }
-      ctx.fill();
-    }
-
-    // Subtle deterministic mossy fallen log or cut stump on ~12% of forest tiles (3 / 25 = 12%)
-    if (((hash >>> 12) % 25) < 3) {
-      const ox = sx + (((hash >>> 17) % 15) - 7);
-      const oy = sy + (((hash >>> 21) % 7) - 3);
-      const isLog = (hash & 1) === 0;
-      const hasLineTo = hasMoveTo && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function';
-      if (isLog) {
-        // SE cast shadow under fallen log
-        if (hasLineTo) {
-          ctx.strokeStyle = snowy ? 'rgba(42, 62, 88, 0.22)' : 'rgba(14, 24, 12, 0.26)';
-          ctx.lineWidth = 2.6;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(ox - 3.0 + 1.4, oy + 0.8 + 1.1);
-          ctx.lineTo(ox + 3.4 + 1.4, oy - 1.2 + 1.1);
-          ctx.stroke();
-
-          // Bark cylinder
-          ctx.strokeStyle = '#5c4028';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(ox - 3.0, oy + 0.8);
-          ctx.lineTo(ox + 3.4, oy - 1.2);
-          ctx.stroke();
-
-          // Upper bark highlight
-          ctx.strokeStyle = snowy ? '#e8f1f8' : '#7c5a3a';
-          ctx.lineWidth = 0.9;
-          ctx.beginPath();
-          ctx.moveTo(ox - 2.6, oy + 0.2);
-          ctx.lineTo(ox + 2.8, oy - 1.7);
-          ctx.stroke();
-        }
-        // Cut end-grain + moss tuft
-        ctx.fillStyle = '#9e7b56';
-        ctx.beginPath();
-        ctx.arc(ox + 3.4, oy - 1.2, 1.0, 0, Math.PI * 2);
-        ctx.fill();
-        if (!snowy) {
-          ctx.fillStyle = '#4a7c32';
-          ctx.beginPath();
-          ctx.arc(ox - 0.4, oy - 0.5, 1.15, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        // Cut stump with SE cast shadow
-        if (typeof ctx.ellipse === 'function') {
-          ctx.fillStyle = snowy ? 'rgba(42, 62, 88, 0.22)' : 'rgba(14, 24, 12, 0.26)';
-          ctx.beginPath();
-          ctx.ellipse(ox + 1.5, oy + 1.1, 2.6, 1.4, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = '#5c4028';
-        ctx.beginPath();
-        ctx.arc(ox, oy + 0.3, 2.0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = snowy ? '#e8f1f8' : '#b59268';
-        ctx.beginPath();
-        ctx.arc(ox, oy - 0.5, 1.5, 0, Math.PI * 2);
-        ctx.fill();
-        if (!snowy) {
-          ctx.fillStyle = '#4a7c32';
-          ctx.beginPath();
-          ctx.arc(ox - 1.2, oy + 0.4, 0.85, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-  } finally {
-    ctx.restore();
-  }
-}
-
-/**
- * Subtle winter frost-cap tinting hugging upper canopy silhouettes when winterBlend > 0.
- */
-export function drawWinterFrostCap(ctx, sx, sy, hash, winterBlend) {
-  if (!ctx || !(winterBlend > 0)) return;
-  const wb = Math.max(0, Math.min(1, Number(winterBlend)));
-  const hasMoveTo = typeof ctx.moveTo === 'function';
-  ctx.save();
-  try {
-    ctx.fillStyle = `rgba(238, 246, 254, ${+(wb * 0.34).toFixed(3)})`;
-    ctx.beginPath();
-    // Overlapping upper-crown frost lobes hugging the canopy top silhouette
-    const caps = [
-      { dx: -4.2, dy: -11.5, r: 3.1 },
-      { dx: 0.2, dy: -13.8, r: 3.8 },
-      { dx: 4.4, dy: -11.8, r: 2.9 },
-    ];
-    for (let k = 0; k < caps.length; k++) {
-      const c = caps[k];
-      const cx = sx + c.dx + (((hash >>> (k * 3 + 2)) % 3) - 1);
-      const cy = sy + c.dy + (((hash >>> (k * 3 + 4)) % 3) - 1);
-      const r = c.r + ((hash >>> k) % 2) * 0.5;
-      if (hasMoveTo) ctx.moveTo(cx + r, cy);
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  } finally {
-    ctx.restore();
-  }
+  ctx.fillStyle = 'rgba(36, 26, 16, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(sx + 3, sy + 2, HALF_W * 0.78, HALF_H * 0.82, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 }
 
 export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField) {
@@ -690,7 +511,11 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       const variant = (b.industryId | 0) + dx + dy;
       const r = (toylandState.on && vectorToylandIndustryTile(ind.typeId, dx, dy, ind.w || 1, variant))
         || vectorIndustryTile(ind.typeId, dx, dy, ind.w || 1, variant);
-      if (r) { blit(ctx, r.sprite, sx, sy); return r.piece; }
+      if (r) {
+        // grounded NW->SE cast shadow under the farm barn (warm sepia, matches T7/T4d tone)
+        if (r.piece === 'barn' && dx === 0 && dy === 0) drawBarnGroundShadow(ctx, sx, sy);
+        blit(ctx, r.sprite, sx, sy); return r.piece;
+      }
     }
   }
   if (b && (b.type === 'house' || b.type === 'industry') && packActive()) {
@@ -707,20 +532,8 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
     if (tile.deposit && tile.terrain !== 'water' && !tile.rail && !tile.road && !tile.building && tile.deposit.type !== 'timber') {
       drawDepositOutcrop(ctx, tile, x, y, sx, sy);
     }
-    if ((tile.terrain === 'forest' || (tile.trees | 0) > 0) && !tile.rail && !tile.road && !tile.building) {
-      const th = tileHash(x, y);
-      const wb = arcticState.on ? 0 : normalizeWinterBlend(getWinterBlend());
-      drawForestFloorUndergrowth(ctx, tile, x, y, sx, sy, th, wb);
-      // tile.tree (lazy, planted with a chosen type) replaces only the species pick; absent = the original hash pick
-      // vector trees (svg/treeSvg.js, default ON): same hash -> same slot layout/count, crisp SVG look
-      if (!drawVectorTrees(ctx, x, y, th, sx, sy, tile.tree)) {
-        if (!(packActive() && drawOgfxTrees(ctx, x, y, th, sx, sy, tile.tree))) {
-          const i = (th % 6) * 2 + (tile.height >= 6 ? 1 : 0);
-          blit(ctx, trees[i] || (trees[i] = treeCluster(i >> 1, (i & 1) === 1)), sx, sy);
-        }
-        if (wb > 0) drawWinterFrostCap(ctx, sx, sy, th, wb);
-      }
-    }
+    // Trees are NOT baked here: interactive painterly groves are drawn in the unified depth-sorted overlay pass
+    // (civWorldLayer.js, civTreeArt.js) so buildings/units/trees sort exactly.
     return null;
   }
   switch (b.type) {
@@ -1183,7 +996,8 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
       sx += (seg._dx - seg._dy) * HALF_W;
       sy += (seg._dx + seg._dy) * HALF_H;
     }
-    drawConstructionVehicle(ctx, sx, sy, seg._dispatchConstruction);
+    if (periodThemeActive()) drawPeriodLabourer(ctx, sx, sy, seg._dispatchConstruction, periodEra());
+    else drawConstructionVehicle(ctx, sx, sy, seg._dispatchConstruction);
     return;
   }
   if (seg._serviceTrip) {
@@ -1207,7 +1021,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     // player ships: group/type colour (seg._gc) else the chosen company colour (palette.js); rivals keep the hull colours
     const shipCol = seg._gc || (seg._info && seg._info.ownerId == null ? playerVehicleColour() || undefined : undefined);
     const vsh = vectorShipSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol, seg.ang);
+    // A4c: GLB static 8-dir ship sprite (ships/<modelId>) when baked, else the current hull art
+    const glbShip = getGlbVehicleSprite('ships', seg._info ? seg._info.modelId : '', seg.ang);
     const drawHull = (hx, hy) => {
+      if (glbShip) { drawGlbVehicleSprite(ctx, glbShip, hx, hy); return; }
       if (vsh) { blit(ctx, vsh, hx, hy); return; }
       if (packActive() && drawPackShipSegment(ctx, seg, hx, hy)) return;
       const ms = shipSegmentSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
@@ -1247,8 +1064,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
   }
   // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
   // procedural sprite stay as the classic fallback when Path2D is missing or vehicleStyle is 'classic'
-  const vs = vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic, seg.ang);
-  const s = vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
+  // A4c: GLB static 8-dir sprite (vehicles/<modelId>) when baked, else the current art (no slope gate here: seg has no height)
+  const glbRoad = seg._info && seg._info.modelId ? getGlbVehicleSprite('vehicles', seg._info.modelId, seg.ang) : null;
+  const vs = glbRoad ? null : vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic, seg.ang);
+  const s = glbRoad ? null : vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
   if (selected) {
     drawSelectionHalo(ctx, sx, sy, 14, 7);
   }
@@ -1317,10 +1136,12 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     ctx.save();
     ctx.translate(sx + mx, sy + my);
     if (bankRad) ctx.rotate(bankRad);
-    if (vs || !(packActive() && drawPackSegment(ctx, seg, 0, 0, fill))) blit(ctx, s, 0, 0);
+    if (glbRoad) drawGlbVehicleSprite(ctx, glbRoad, 0, 0);
+    else if (vs || !(packActive() && drawPackSegment(ctx, seg, 0, 0, fill))) blit(ctx, s, 0, 0);
     ctx.restore();
   } else {
-    if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
+    if (glbRoad) drawGlbVehicleSprite(ctx, glbRoad, sx, sy);
+    else if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
   }
 
   // Calm 1.25 Hz warm-amber (#f59e0b) boarding blinkers (loading) & dual-side hazard flashers (broken)

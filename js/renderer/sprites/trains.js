@@ -78,6 +78,12 @@ export function drawEngine(ctx, axis, s, family, variant) {
     // smokestack + dome
     obox(ctx, axis, (s > 0 ? L * 0.58 : -L * 0.58) - 0.032, (s > 0 ? L * 0.58 : -L * 0.58) + 0.032, -0.032, 0.032, 6.4, 15.5, '#111827', '#374151');
     obox(ctx, axis, (s > 0 ? L * 0.22 : -L * 0.22) - 0.045, (s > 0 ? L * 0.22 : -L * 0.22) + 0.045, -0.045, 0.045, 6.4, 9.2, '#0f172a');
+    // flared stack lip + steam puff + red buffer beam
+    { const sx = s > 0 ? L * 0.58 : -L * 0.58;
+      obox(ctx, axis, sx - 0.042, sx + 0.042, -0.042, 0.042, 15.5, 16.6, '#111827', '#374151');
+      obox(ctx, axis, sx - 0.028, sx + 0.028, -0.028, 0.028, 16.8, 20, '#e5e7eb', '#f8fafc');
+      const be = s > 0 ? L * 0.95 : -L * 0.95;
+      obox(ctx, axis, be - 0.012, be + 0.012, -W * 0.9, W * 0.9, 2.8, 4.4, '#b91c1c', '#ef4444'); }
     // brass/dark boiler bands + smokebox-door rim highlight
     for (const bf of [0.22, 0.50, 0.74]) {
       const bx = (s > 0 ? 1 : -1) * L * bf;

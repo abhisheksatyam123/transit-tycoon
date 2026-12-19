@@ -10,11 +10,12 @@ connect towns and industries, run trains, buses and trucks, and keep your compan
 > between OpenGFX and the procedural graphics.
 
 ## Quick start
+
 ```sh
-cd transit-tycoon
+# From the repository root
 bun run dev        # http://localhost:5173  (PORT=xxxx to override)
 bun run check      # verify all module imports/exports resolve
-bun run simulate   # headless city run + diagnostics (see below)
+bun run build:web  # build the production site
 ```
 No build step and no runtime dependencies: the browser loads native ES modules from `js/`.
 

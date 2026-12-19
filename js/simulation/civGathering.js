@@ -12,10 +12,14 @@ import {
   getCivBuilding,
   getFactionTechMultipliers,
   computeFactionPopStats,
+  snapLandUnitToLand,
 } from './civUnits.js';
 import { getDayHour, isNightHour } from './dayCycle.js';
 import { getFactionWonderBonuses } from './civWonders.js';
-import { invalidateCivPathCache } from './civPathfinder.js';
+import { findNearestTreeGrove, materializeTreeResource, syncHarvestedTree } from './civTrees.js';
+import { invalidateCivPathCache, findCivUnitPath } from './civPathfinder.js';
+import { hasLineOfSight, isLandFootDry } from './civSteering.js';
+import { findConstructionJob, isGatedJobOpen, isPlayerVillager, nearestJobReach, canAdvanceCivBuilding } from './campaignBuilders.js';
 import { tickCivGame, getCivDeer, findNearestDeer, killCivDeer } from './civGame.js';
 
 const NON_GATHERING_CIVILIANS = new Set([
@@ -30,7 +34,8 @@ const MAX_FLOATING_EVENTS = 40;
 const MAX_SFX_QUEUE = 20;
 const BUILD_RANGE = 2.0;
 const DROPOFF_RANGE = 2.2;
-const GATHER_RANGE = 1.8;
+const WOOD_CHOP_RATE_MULT = 0.125; // 0.4/tick*0.125 = 0.05/tick -> 10 wood in ~200 ticks (~5s at 40 ticks/s)
+const GATHER_RANGE = 0.95; // stand right next to the bush / tree (was 1.8: villagers idled ~2 tiles away)
 const HUNT_RANGE = 1.8;
 const AUTO_HUNT_RANGE = 18;
 const AUTO_HUNT_FOOD_MAX = 200;
@@ -87,7 +92,126 @@ function buildingCenter(b) {
  * @param {number} speed
  * @param {string} action
  */
-function stepUnitToward(u, tx, ty, speed, action) {
+function stepUnitToward(state, u, tx, ty, speed, action) {
+  const sea = u.role === 'naval' || u.isNaval || u.role === 'air_ai' || u.isAir;
+  if (sea) {
+    rawStepToward(u, tx, ty, speed, action);
+    return;
+  }
+  const landOk = (x, y) => hasLineOfSight(state, x, y, x, y, 'land');
+  // Clamp a water / off-map destination to the nearest land tile centre.
+  if (!landOk(tx, ty)) {
+    let best = null;
+    let bestD = Infinity;
+    const cx = Math.floor(tx);
+    const cy = Math.floor(ty);
+    for (let r = 1; r <= 8 && !best; r++) {
+      for (let oy = -r; oy <= r; oy++) {
+        for (let ox = -r; ox <= r; ox++) {
+          if (Math.max(Math.abs(ox), Math.abs(oy)) !== r) continue;
+          const px = cx + ox + 0.5;
+          const py = cy + oy + 0.5;
+          if (!landOk(px, py)) continue;
+          const d = Math.hypot(px - tx, py - ty);
+          if (d < bestD) {
+            bestD = d;
+            best = { x: px, y: py };
+          }
+        }
+      }
+    }
+    if (best) {
+      tx = best.x;
+      ty = best.y;
+    }
+  }
+  // Already stranded on water: walk out directly.
+  if (!landOk(u.x, u.y)) {
+    rawStepToward(u, tx, ty, speed, action);
+    return;
+  }
+  let gx = tx;
+  let gy = ty;
+  const stepOk = (x, y) => {
+    const d = Math.hypot(x - u.x, y - u.y);
+    if (d < 1e-6) return true;
+    const k = Math.min(1, speed / d);
+    return landOk(u.x + (x - u.x) * k, u.y + (y - u.y) * k);
+  };
+  if (!hasLineOfSight(state, u.x, u.y, tx, ty, 'land') || !stepOk(tx, ty)) {
+    const key = Math.floor(tx) + ',' + Math.floor(ty);
+    let gp = u.gatherPath;
+    if (!gp || gp.key !== key || !Array.isArray(gp.wps) || gp.wps.length === 0) {
+      const wps = findCivUnitPath(state, u.x, u.y, tx, ty, { domain: 'land', factionId: u.factionId, maxNodes: 2500 });
+      if (wps.deferred) {
+        u.action = action;
+        u.targetX = null;
+        u.targetY = null;
+        u.vx = 0;
+        u.vy = 0;
+        return;
+      }
+      gp = { key, wps: wps.slice() };
+      u.gatherPath = gp;
+    }
+    // Shoreline waypoints inside the dry-foot margin can never be stood on exactly (snap pushes the unit
+    // inland), so treat them as reached when within ~0.55 tile.
+    while (
+      gp.wps.length > 1 &&
+      Math.hypot(gp.wps[0].x - u.x, gp.wps[0].y - u.y) < (isLandFootDry(state, gp.wps[0].x, gp.wps[0].y) ? 0.2 : 0.55)
+    ) gp.wps.shift();
+    gx = gp.wps[0].x;
+    gy = gp.wps[0].y;
+    if (!landOk(gx, gy)) {
+      gx = tx;
+      gy = ty;
+    } else if (!isLandFootDry(state, gx, gy)) {
+      // Shoreline waypoint inside the dry-foot margin: aim at the nearest margin-safe point instead.
+      let best = null;
+      let bestScore = -1;
+      for (let r = 0.25; r <= 1.01 && !best; r += 0.25) {
+        for (let a = 0; a < 16; a++) {
+          const nx = gx + Math.cos((a * Math.PI) / 8) * r;
+          const ny = gy + Math.sin((a * Math.PI) / 8) * r;
+          if (!isLandFootDry(state, nx, ny)) continue;
+          let score = 0;
+          for (let k = 0; k < 8; k++) {
+            if (isLandFootDry(state, nx + Math.cos((k * Math.PI) / 4) * 0.4, ny + Math.sin((k * Math.PI) / 4) * 0.4)) score++;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = { x: nx, y: ny };
+          }
+        }
+      }
+      if (best) {
+        gx = best.x;
+        gy = best.y;
+      }
+    }
+    if (!stepOk(gx, gy)) {
+      // Slide along whichever axis stays on land (shoreline corner cutting).
+      if (stepOk(gx, u.y)) gy = u.y;
+      else if (stepOk(u.x, gy)) gx = u.x;
+      else gp.wps = [];
+    }
+    if (Math.hypot(gx - u.x, gy - u.y) <= speed && gp.wps.length > 1) gp.wps.shift();
+  } else {
+    u.gatherPath = null;
+  }
+  const px = u.x;
+  const py = u.y;
+  rawStepToward(u, gx, gy, speed, action);
+  if (!landOk(u.x, u.y)) {
+    u.x = px;
+    u.y = py;
+    u.vx = 0;
+    u.vy = 0;
+    u.gatherPath = null;
+  }
+}
+
+function rawStepToward(u, tx, ty, speed, action) {
   const dx = tx - u.x;
   const dy = ty - u.y;
   const dist = Math.hypot(dx, dy);
@@ -226,6 +350,10 @@ export function findNearestResource(state, x, y, resourceType = null, maxDist = 
     }
   }
 
+  if (!best && resourceType === 'wood') {
+    const g = findNearestTreeGrove(state, x, y, Math.min(18, bestDist));
+    if (g) return materializeTreeResource(state, g.tx, g.ty);
+  }
   return best;
 }
 
@@ -235,6 +363,16 @@ export function findNearestResource(state, x, y, resourceType = null, maxDist = 
  * @param {object} state
  */
 export function tickCivGathering(state) {
+  tickCivGatheringInner(state);
+  // Keep feet/shadows on dry ground behind the bank after gatherers moved this tick.
+  const us = state.civUnits || [];
+  for (let i = 0; i < us.length; i++) {
+    const u = us[i];
+    if (u && u.action !== 'dead') snapLandUnitToLand(state, u);
+  }
+}
+
+function tickCivGatheringInner(state) {
   initCivState(state);
   // Deer AI first, so hunters chase this tick's deer positions.
   tickCivGame(state);
@@ -305,9 +443,44 @@ export function tickCivGathering(state) {
     const gatherRate = Number(uDef?.gatherRate) || 0.4;
     const speed = (Number(uDef?.speed) || 0.055) * mult.moveSpeedMult;
 
+    // 0. Campaign job (U1a): a player villager walks to the nearest reachable job tile and builds there only
+    // while present in range. Stale job ids (cancelled, done, or unreachable) are cleared, never reused.
+    if (u.targetJobId != null) {
+      const job = findConstructionJob(state, u.targetJobId);
+      const near = isGatedJobOpen(job) && isPlayerVillager(u) ? nearestJobReach(state, job, u.x, u.y) : null;
+      if (!near) {
+        u.targetJobId = null;
+        u.targetX = null;
+        u.targetY = null;
+        if (u.action === 'build' || u.action === 'walk') {
+          u.action = 'idle';
+          u.playerOrdered = false;
+        }
+      } else if (near.d <= BUILD_RANGE) {
+        u.action = 'build';
+        u.vx = 0;
+        u.vy = 0;
+        u.targetX = null;
+        u.targetY = null;
+      } else {
+        u.action = 'walk';
+        stepUnitToward(state, u, near.x, near.y, speed, 'walk');
+      }
+      continue;
+    }
+
     // 1. Construction
     if (u.targetBuildingId != null) {
       const b = getCivBuilding(state, u.targetBuildingId);
+      if (b && !b.completed && b.hp > 0 && !canAdvanceCivBuilding(state, u, b)) {
+        // Wrong faction, or a non-villager on a campaign player site: no progress, release the site.
+        u.targetBuildingId = null;
+        if (u.action === 'build' || u.action === 'walk') {
+          u.action = 'idle';
+          u.playerOrdered = false;
+        }
+        continue;
+      }
       if (b && !b.completed && b.hp > 0) {
         const { cx, cy } = buildingCenter(b);
         const dist = Math.hypot(cx - u.x, cy - u.y);
@@ -345,7 +518,7 @@ export function tickCivGathering(state) {
             u.action = 'idle';
           }
         } else {
-          stepUnitToward(u, cx, cy, speed, 'walk');
+          stepUnitToward(state, u, cx, cy, speed, 'walk');
         }
         continue;
       }
@@ -410,7 +583,7 @@ export function tickCivGathering(state) {
             }
           }
         } else {
-          stepUnitToward(u, deer.x, deer.y, speed, 'walk');
+          stepUnitToward(state, u, deer.x, deer.y, speed, 'walk');
         }
         continue;
       }
@@ -453,15 +626,19 @@ export function tickCivGathering(state) {
               (Number(state.civStats.resourcesGathered) || 0) + deposited;
           }
 
-          pushFloatingEvent(state, {
-            kind: 'dropoff',
-            resource: resType,
-            amount: deposited,
-            text: '+' + deposited + ' ' + resType,
-            x: dropoff.x,
-            y: dropoff.y,
-            tick,
-          });
+          // Only float a dropoff label for a visible (>0) deposit; "+0" text fell through
+          // to raw canvas text in civWorldLayer when civMarkers filtered it out.
+          if (deposited > 0) {
+            pushFloatingEvent(state, {
+              kind: 'dropoff',
+              resource: resType,
+              amount: deposited,
+              text: '+' + deposited + ' ' + resType,
+              x: cx,
+              y: cy,
+              tick,
+            });
+          }
           pushSfxCue(state, 'dropoff');
 
           u.carryAmt = 0;
@@ -485,7 +662,7 @@ export function tickCivGathering(state) {
             }
           }
         } else {
-          stepUnitToward(u, cx, cy, speed, 'haul');
+          stepUnitToward(state, u, cx, cy, speed, 'haul');
         }
       } else {
         u.vx = 0;
@@ -502,6 +679,8 @@ export function tickCivGathering(state) {
         const dist = Math.hypot(res.x - u.x, res.y - u.y);
         if (dist <= GATHER_RANGE) {
           u.action = res.type === 'wood' ? 'chop' : res.type === 'food' ? 'forage' : 'mine';
+          // Face the tree / bush being worked (8-way dir read by civVectorUnits).
+          u.dir = ((Math.round(Math.atan2(res.y - u.y, res.x - u.x) / (Math.PI / 4)) % 8) + 8) % 8;
           u.vx = 0;
           u.vy = 0;
           u.targetX = null;
@@ -517,17 +696,18 @@ export function tickCivGathering(state) {
               ? IRON_SMITH_AURA_MULT
               : 1;
           const techGatherMult = getTechMods(u.factionId).gatherRateMult;
-          const stepAmt = gatherRate * mult.gatherSpeedMult * techGatherMult * ironSmithMult;
+          const stepAmt = gatherRate * (res.type === 'wood' ? WOOD_CHOP_RATE_MULT : 1) * mult.gatherSpeedMult * techGatherMult * ironSmithMult;
           const room = Math.max(0, carryCap - u.carryAmt);
           const harvested = Math.min(res.amount, stepAmt, room);
           u.carryAmt += harvested;
           res.amount = Math.max(0, res.amount - harvested);
+          if (res.isTreeGrove) syncHarvestedTree(state, res);
 
           if (res.amount <= 0 || u.carryAmt >= carryCap) {
             u.action = 'haul';
           }
         } else {
-          stepUnitToward(u, res.x, res.y, speed, 'walk');
+          stepUnitToward(state, u, res.x, res.y, speed, 'walk');
         }
         continue;
       }

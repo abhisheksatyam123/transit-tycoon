@@ -1,5 +1,5 @@
 /* Civilization + RTS HUD, Command Bar, and Industrial Tech Tree Modal
- * Styled to match Transit Tycoon's Railhead Dispatch v2 dark-glass & brushed brass palette.
+ * Styled to match Singularity's Railhead Dispatch v2 dark-glass & brushed brass palette.
  */
 
 .civ-rts-hud {
@@ -502,6 +502,7 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
 
 .civ-tech-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   padding: 14px 16px 18px;
   display: flex;
@@ -510,6 +511,7 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
 }
 
 .civ-era-section {
+  flex: 0 0 auto;
   border: 1px solid var(--panel-border, #3a352e);
   border-radius: 8px;
   background: rgba(20, 19, 17, 0.65);
@@ -3563,4 +3565,714 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
   .campaign-sel-single .campaign-sel-hp-bar {
     width: 48px;
   }
+}
+
+/* ======================================================================
+ * T13a — Campaign contextual selection, placement, and training panels
+ * Unified with singularityHud era palettes (wood/stone/iron/brass/steel/glass),
+ * illustrated icons/portraits, legible disabled/active contrast, and
+ * clean scrolling at both 1568x882 and 1280x720.
+ * ====================================================================== */
+
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme] {
+  --shud-bg: #3a2a1a;
+  --shud-bg2: #5a4128;
+  --shud-fg: #f3e4c4;
+  --shud-edge: #8a6a3a;
+  --shud-accent: #e0b050;
+  --shud-rim: #978777;
+  --shud-metal: linear-gradient(#65615b, #433e39 48%, #302c28);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 6px solid transparent;
+  border-radius: 5px;
+  color: var(--shud-fg);
+  background:
+    repeating-linear-gradient(1deg, rgba(0, 0, 0, 0.06) 0px, transparent 1px 5px) padding-box,
+    linear-gradient(var(--shud-bg2), var(--shud-bg)) padding-box,
+    radial-gradient(circle at 7px 3px, #dcd2bd 0.6px, #211f1e 1.6px, transparent 2.2px) 0 0 / 52px 100% border-box,
+    var(--shud-metal) border-box;
+  box-shadow:
+    inset 0 0 0 2px rgba(20, 14, 9, 0.68),
+    inset 0 0 12px 1px rgba(20, 12, 6, 0.67),
+    0 0 0 1px #171412,
+    0 1px 8px rgba(35, 24, 14, 0.79);
+  text-shadow: 0 1px 2px #140d09;
+  overflow: hidden;
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme="stone"] {
+  --shud-bg: #3b3a38;
+  --shud-bg2: #5a5852;
+  --shud-fg: #efe9d8;
+  --shud-edge: #c9a64a;
+  --shud-accent: #f0cf6a;
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme="iron"] {
+  --shud-bg: #25282d;
+  --shud-bg2: #3d424a;
+  --shud-fg: #dde1e6;
+  --shud-edge: #7a828c;
+  --shud-accent: #e0b050;
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme="brass"] {
+  --shud-bg: #2e2214;
+  --shud-bg2: #4a3820;
+  --shud-fg: #f2e2b8;
+  --shud-edge: #b8862e;
+  --shud-accent: #e8b84a;
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme="steel"] {
+  --shud-bg: #1f2429;
+  --shud-bg2: #343c44;
+  --shud-fg: #e4e8ec;
+  --shud-edge: #8a98a6;
+  --shud-accent: #ff9a3c;
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme="glass"] {
+  --shud-bg: rgba(6, 18, 30, 0.92);
+  --shud-bg2: rgba(10, 40, 56, 0.94);
+  --shud-fg: #cffaff;
+  --shud-edge: #22d3ee;
+  --shud-accent: #22d3ee;
+  --shud-rim: #6bafbc;
+  --shud-metal: linear-gradient(#62818e, #263844);
+}
+.civ-rts-hud.is-campaign .civ-cmd-section.civ-cmd-select[data-shud-theme]::before {
+  display: none;
+}
+
+/* Ensure shud-active delegates scrolling to .civ-sel-body so the outer metallic frame stays anchored. */
+body.shud-active .civ-rts-hud.is-campaign .civ-rts-cmdbar .civ-cmd-section.civ-cmd-select:not([hidden]):not(.campaign-sel-empty) {
+  overflow: hidden;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(216, 169, 60, 0.55) rgba(0, 0, 0, 0.28);
+  padding-right: 3px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar {
+  width: 6px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 3px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar-thumb {
+  background: rgba(216, 169, 60, 0.55);
+  border-radius: 3px;
+}
+
+/* High-contrast light typography inside the dark era-themed selection panel. */
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-wood .civ-cmd-select[data-shud-theme] .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-iron .civ-cmd-select[data-shud-theme] .campaign-sel-title,
+.civ-rts-hud.is-campaign .ctb-theme-glass .civ-cmd-select[data-shud-theme] .campaign-sel-title {
+  color: #fff6df;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-hp-text,
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-inventory,
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-stats,
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-sel-summary {
+  color: var(--shud-fg, #f3e4c4);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-wood .civ-cmd-select[data-shud-theme] .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-iron .civ-cmd-select[data-shud-theme] .campaign-sel-task,
+.civ-rts-hud.is-campaign .ctb-theme-glass .civ-cmd-select[data-shud-theme] .campaign-sel-task,
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-rally-line {
+  color: #fde68a;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-sel-hint {
+  color: #d6ccb8;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-breakdown {
+  font-size: 11px;
+  font-weight: 600;
+  color: #d6ccb8;
+}
+
+/* Illustrated unit portrait badges (replaces flat letter squares). */
+.civ-rts-hud.is-campaign .campaign-unit-portrait.campaign-sel-portrait-square {
+  position: relative;
+  overflow: hidden;
+  padding: 2px;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 50% 42%, rgba(92, 74, 52, 0.92), rgba(24, 19, 14, 0.96)) !important;
+  border: 2px solid #8a7352;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.22), 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+.civ-rts-hud.is-campaign .campaign-sel-multi .campaign-unit-portrait.campaign-sel-portrait-square {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+.civ-rts-hud.is-campaign .campaign-sel-unit-head.campaign-sel-multi .campaign-sel-portraits {
+  max-height: 68px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.civ-rts-hud.is-campaign .campaign-unit-portrait img.campaign-unit-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+.civ-rts-hud.is-campaign .campaign-unit-portrait svg.campaign-hud-thumb-svg {
+  width: 85%;
+  height: 85%;
+}
+.campaign-portrait-hp {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  pointer-events: none;
+}
+.campaign-portrait-hp-fill {
+  display: block;
+  height: 100%;
+  background: #4ade80;
+}
+
+/* Command buttons & disabled readability on dark era panels. */
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-unit-head .civ-campaign-cmd-btn {
+  background: linear-gradient(rgba(255, 255, 255, 0.08), transparent), linear-gradient(#4c4741, #2e2a25);
+  border: 1px solid var(--shud-rim, #978777);
+  box-shadow: 0 0 0 1px #1c1714, inset 0 1px 2px rgba(255, 255, 255, 0.14), 0 2px 2px rgba(0, 0, 0, 0.4);
+  color: #f5ebd4;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-unit-head .civ-campaign-cmd-btn:hover:not(:disabled) {
+  border-color: var(--shud-accent, #e0b050);
+  background: linear-gradient(rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.2)), var(--shud-bg2);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-unit-head .civ-campaign-cmd-btn:disabled {
+  opacity: 1;
+  background: rgba(20, 19, 17, 0.78);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #a8a29e;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-sel-unit-head .civ-campaign-cmd-btn:disabled .campaign-cmd-icon {
+  opacity: 0.65;
+}
+
+/* Formation & Stance pills: crisp dark base, unmistakable high-contrast active pill. */
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-stance-block {
+  margin-top: 4px;
+  padding-top: 4px;
+  gap: 3px;
+  border-top: 1px solid rgba(255, 244, 214, 0.16);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-stance-label {
+  color: #dfd3ba;
+  font-size: 9.5px;
+  font-weight: 800;
+  min-width: 60px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-mini-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(216, 169, 60, 0.32);
+  background: linear-gradient(180deg, #3c3730 0%, #26231e 100%);
+  color: #f3e4c4;
+  font-size: 10px;
+  font-weight: 700;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.6);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-mini-btn:hover {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, #4f473c 0%, #342f28 100%);
+  color: #fffbeb;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-mini-btn.active {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+  color: #fffbeb;
+  font-weight: 800;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 0 1px rgba(251, 191, 36, 0.38);
+}
+
+/* Campaign Building Placement Panel. */
+.campaign-place-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 2px 0;
+}
+.campaign-place-thumb {
+  width: 60px;
+  height: 60px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 2px solid var(--shud-rim, #978777);
+  background: radial-gradient(circle at 50% 42%, rgba(92, 74, 52, 0.9), rgba(24, 19, 14, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.2), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.campaign-place-thumb img.campaign-painted-thumb,
+.campaign-bld-thumb img.campaign-painted-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6));
+}
+.campaign-place-thumb svg.campaign-hud-thumb-svg,
+.campaign-bld-thumb svg.campaign-hud-thumb-svg {
+  width: 85%;
+  height: 85%;
+}
+.campaign-place-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.campaign-place-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.campaign-place-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(217, 119, 6, 0.28);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+  white-space: nowrap;
+}
+.campaign-place-costs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.campaign-place-cost-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d6ccb8;
+}
+.campaign-place-desc {
+  font-size: 11px;
+  color: #e5dac2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.campaign-place-hint {
+  font-size: 10.5px;
+}
+.campaign-place-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-place-cancel {
+  min-width: 72px;
+  min-height: 52px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, rgba(153, 27, 27, 0.65) 0%, rgba(92, 18, 18, 0.85) 100%);
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+  box-shadow: 0 0 0 1px #1c1714, inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-place-cancel:hover {
+  border-color: #fca5a5;
+  background: linear-gradient(180deg, rgba(185, 28, 28, 0.82) 0%, rgba(127, 29, 29, 0.92) 100%);
+  color: #ffffff;
+}
+
+/* Compact Campaign Building Header + Rally button. */
+.campaign-bld-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(255, 244, 214, 0.16);
+}
+.campaign-bld-thumb {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  box-sizing: border-box;
+  border-radius: 5px;
+  border: 1px solid var(--shud-rim, #978777);
+  background: radial-gradient(circle at 50% 42%, rgba(92, 74, 52, 0.9), rgba(24, 19, 14, 0.96));
+}
+.campaign-bld-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.campaign-bld-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.campaign-bld-hp-text {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #e2d7be;
+  white-space: nowrap;
+}
+.campaign-bld-hp-bar {
+  height: 5px;
+  margin-top: 0;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 244, 214, 0.2);
+}
+.campaign-bld-actions {
+  flex: 0 0 auto;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-bld-rally-btn {
+  flex: 0 0 auto;
+  flex-direction: row;
+  justify-content: center;
+  gap: 5px;
+  min-width: 88px;
+  min-height: 32px;
+  padding: 4px 9px;
+  background: linear-gradient(rgba(255, 255, 255, 0.08), transparent), linear-gradient(#4c4741, #2e2a25);
+  border: 1px solid var(--shud-rim, #978777);
+  color: #f5ebd4;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-bld-rally-btn .campaign-cmd-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-bld-rally-btn .campaign-cmd-label {
+  font-size: 10px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .campaign-bld-rally-btn.active {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, #d97706 0%, #92400e 100%);
+  color: #fffbeb;
+}
+
+/* Illustrated SVG Resource Cost Chips. */
+.civ-cost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 244, 214, 0.14);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  color: #f3e4c4;
+  white-space: nowrap;
+}
+.civ-cost-chip.is-short {
+  background: rgba(153, 27, 27, 0.42);
+  border-color: rgba(248, 113, 113, 0.58);
+  color: #fecaca;
+}
+.civ-cost-chip.is-free {
+  color: #a7f3d0;
+}
+.civ-cost-svg {
+  width: 13px;
+  height: 10px;
+  flex: 0 0 auto;
+  display: block;
+}
+
+/* Campaign Training Cards Grid. */
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid {
+  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
+  gap: 5px;
+  align-items: stretch;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card {
+  height: auto;
+  min-height: 54px;
+  padding: 5px 6px;
+  gap: 3px;
+  align-items: stretch;
+  justify-content: flex-start;
+  background: linear-gradient(180deg, rgba(68, 62, 54, 0.92) 0%, rgba(38, 34, 29, 0.96) 100%);
+  border: 1px solid rgba(216, 169, 60, 0.4);
+  color: #fff6df;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card:hover:not(:disabled) {
+  border-color: #fbbf24;
+  background: linear-gradient(180deg, rgba(88, 78, 64, 0.95) 0%, rgba(50, 44, 36, 0.98) 100%);
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card:disabled {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(32, 34, 39, 0.92) 0%, rgba(21, 23, 27, 0.96) 100%);
+  border-color: rgba(148, 163, 184, 0.34);
+  color: #e2e8f0;
+}
+.campaign-train-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.campaign-train-icon {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 42%, rgba(92, 74, 52, 0.85), rgba(20, 16, 12, 0.95));
+  border: 1px solid rgba(255, 244, 214, 0.22);
+  overflow: hidden;
+  padding: 1px;
+  box-sizing: border-box;
+}
+.civ-cmd-btn.campaign-train-card:disabled .campaign-train-icon {
+  filter: grayscale(0.75) opacity(0.75);
+}
+.campaign-train-icon img.campaign-unit-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.campaign-train-icon svg.campaign-hud-thumb-svg {
+  width: 85%;
+  height: 85%;
+}
+.campaign-train-title-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-name {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.campaign-train-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.civ-rts-hud.is-campaign .campaign-train-card .civ-hud-badge {
+  font-size: 8px;
+  padding: 0 4px;
+  line-height: 1.3;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-hud-badge.is-mounted {
+  background: rgba(217, 119, 6, 0.34);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-hud-badge.is-firearms {
+  background: rgba(185, 28, 28, 0.38);
+  border-color: rgba(248, 113, 113, 0.65);
+  color: #fecaca;
+}
+.civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-cost.campaign-train-costs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 1px;
+  white-space: normal;
+  color: inherit;
+}
+.campaign-train-reason {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 1px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.campaign-train-reason.is-locked {
+  background: rgba(146, 64, 14, 0.45);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+.campaign-train-reason.is-unaffordable {
+  background: rgba(153, 27, 27, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+@media (max-width: 1360px) {
+  .civ-rts-hud.is-campaign .campaign-sel-unit-head.campaign-sel-single {
+    grid-template-columns: 58px minmax(106px, 1fr) 232px;
+    column-gap: 8px;
+  }
+  .civ-rts-hud.is-campaign .campaign-sel-unit-head.campaign-sel-multi {
+    grid-template-columns: minmax(0, 1fr) 232px;
+    column-gap: 8px;
+  }
+  .civ-rts-hud.is-campaign .campaign-sel-single .campaign-unit-portrait.campaign-sel-portrait-square {
+    width: 52px;
+    height: 52px;
+  }
+  .civ-rts-hud.is-campaign .campaign-sel-single .campaign-sel-hp-bar {
+    width: 52px;
+  }
+  .civ-rts-hud.is-campaign .campaign-sel-multi .campaign-unit-portrait.campaign-sel-portrait-square {
+    width: 28px;
+    height: 28px;
+  }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid {
+    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  }
+}
+
+/* Compact campaign building/training panel (narrow docks): tighter header and cards so the
+   second card row peeks above the fold of the nested .civ-sel-body scroller. */
+@media (max-width: 1360px) {
+  .campaign-bld-thumb { width: 26px; height: 26px; padding: 1px; }
+  .campaign-bld-head { padding-bottom: 2px; gap: 6px; }
+  .campaign-bld-info { gap: 1px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid { gap: 4px; margin-top: 2px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card { min-height: 0; padding: 2px 5px; gap: 1px; }
+  .campaign-train-icon { width: 18px; height: 18px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body { scrollbar-width: thin; scrollbar-color: #e0b050 #1d1510; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar { width: 8px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar-track { background: #1d1510; border-radius: 4px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body::-webkit-scrollbar-thumb { background: #e0b050; border-radius: 4px; border: 1px solid #1d1510; }
+  .campaign-train-reason { line-height: 1.15; padding: 0 4px; }
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-cost.campaign-train-costs { margin-top: 0; gap: 2px; }
+}
+
+/* Tree grove inspector (campaign selection panel) */
+.civ-tree-card { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; color: #f1e6cf; }
+.civ-tree-thumb { flex: 0 0 52px; height: 52px; display: grid; place-items: center; border: 1px solid rgba(214, 178, 110, 0.55); border-radius: 6px; background: linear-gradient(160deg, rgba(60, 44, 24, 0.85), rgba(26, 20, 12, 0.9)); }
+.civ-tree-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.civ-tree-title-row { display: flex; align-items: center; gap: 8px; }
+.civ-tree-title { font-weight: 700; font-size: 13px; letter-spacing: 0.02em; color: #f4dfae; }
+.civ-tree-tag { font-size: 10px; padding: 1px 7px; border-radius: 9px; border: 1px solid rgba(214, 178, 110, 0.6); background: rgba(80, 60, 30, 0.6); text-transform: uppercase; }
+.civ-tree-tag.stage-3 { color: #b9e08a; }
+.civ-tree-tag.stage-2 { color: #e6d58a; }
+.civ-tree-tag.stage-1 { color: #e0a86a; }
+.civ-tree-tag.stage-0 { color: #b79b78; }
+.civ-tree-wood { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.civ-tree-wood-ico { width: 22px; height: 16px; }
+.civ-tree-bar { height: 7px; border-radius: 4px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(214, 178, 110, 0.35); overflow: hidden; }
+.civ-tree-bar-fill { height: 100%; background: linear-gradient(90deg, #7a5a2a, #c9a04e); transition: width 0.2s; }
+.civ-tree-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.civ-tree-send { background: linear-gradient(#6b8f3a, #47661f); border-color: #2e1c0d; color: #fff8e0; }
+.civ-tree-clear { opacity: 0.8; }
+/* The bar stretches .civ-sel-body to the build grid height; centre the short tree card in it so the
+   spare height is split above/below instead of piling up as an empty strip under the buttons (T7d P3). */
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body:has(> .civ-tree-card) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* T8c: selected multi-row buildings (Castle) must show every command row in
+ * the fixed 140px bar at every width: compact cards + denser columns so the
+ * train grid fits 2 rows without vertical clipping. Does not touch
+ * .civ-sel-body:has(> .civ-tree-card) centering. */
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid {
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 3px;
+  margin-top: 2px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card {
+  min-height: 0;
+  padding: 2px 5px;
+  gap: 1px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-train-icon { width: 18px; height: 18px; }
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-bld-thumb { width: 26px; height: 26px; padding: 1px; }
+.civ-rts-hud.is-campaign .civ-cmd-select .campaign-bld-head { padding-bottom: 2px; gap: 6px; }
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body { padding-bottom: 6px; scroll-padding-bottom: 6px; }
+/* Painted build thumbnails never get a backing pattern (no checkerboard). */
+.campaign-place-thumb img.campaign-painted-thumb,
+.campaign-bld-thumb img.campaign-painted-thumb { background: none; image-rendering: auto; }
+
+/* T10d: Castle (6 train cards) used 5 fixed-ish columns at 1568 -> a 2nd row (Train Spy) landed below the
+   .civ-sel-body fold (cards ~86px tall, body 161px). Keep all cards on ONE row (auto-fit, narrow min),
+   and trim card chrome so the single row fits at 1568x882 and 1280x720. */
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid {
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 3px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card {
+  min-width: 0;
+  padding: 2px 4px;
+}
+.civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-name { font-size: 10px; }
+.civ-rts-hud.is-campaign .campaign-train-card .civ-hud-badge { font-size: 7px; padding: 0 3px; }
+/* T10d: Tree inspector fills the stretched panel (no dead strip under the buttons). */
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body:has(> .civ-tree-card) > .civ-tree-card {
+  flex: 1 1 auto;
+  align-items: center;
+  padding: 10px 12px;
+}
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-thumb { flex-basis: 68px; height: 68px; }
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-info { gap: 8px; }
+.civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-actions .civ-mini-btn { min-height: 28px; }
+@media (max-width: 1360px) {
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body:has(> .civ-tree-card) > .civ-tree-card { padding: 4px 10px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-thumb { flex-basis: 52px; height: 52px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-info { gap: 5px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-tree-card .civ-tree-actions .civ-mini-btn { min-height: 0; }
+}
+@media (max-width: 1360px) {
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid { grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 2px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select[data-shud-theme] .civ-cmd-btn.campaign-train-card { padding: 2px 3px; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .campaign-train-icon { width: 16px; height: 16px; }
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-name { font-size: 9px; }
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-cost.campaign-train-costs { font-size: 9px; gap: 1px 3px; }
+}
+@media (max-width: 1360px) {
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-cost.campaign-train-costs { font-size: 8px; gap: 0 2px; line-height: 1.2; }
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-cmd-cost.campaign-train-costs * { font-size: inherit; line-height: inherit; }
+  .civ-rts-hud.is-campaign .campaign-train-card .civ-hud-badge { font-size: 6.5px; padding: 0 2px; line-height: 1.2; }
+  .civ-rts-hud.is-campaign .campaign-train-badges { gap: 1px 2px; }
+  .civ-rts-hud.is-campaign .campaign-train-top { gap: 2px; }
+}
+@media (max-width: 1360px) {
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-sel-body { padding-bottom: 0; scroll-padding-bottom: 0; }
+  .civ-rts-hud.is-campaign .civ-cmd-select .civ-cmd-grid.campaign-train-grid { margin-top: 0; }
 }

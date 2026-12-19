@@ -7,6 +7,8 @@ import { tileToScreen, TILE_W, TILE_H } from '../iso.js';
 import { constructionWorkers } from '../../simulation/constructionManager.js';
 import { getActiveTracklayers } from '../../simulation/railConstruction.js';
 import { drawConstructionVehicle } from '../sprites/construction.js';
+import { drawPeriodWorkTile, drawPeriodLabourer } from '../sprites/periodConstruction.js';
+import { periodThemeActive, periodEra } from '../periodTheme.js';
 import { isReduceMotion, getLastFxFrame } from '../vehicleFx.js';
 
 /**
@@ -16,6 +18,13 @@ import { isReduceMotion, getLastFxFrame } from '../vehicleFx.js';
  */
 function stallPillMeta(reason) {
   const r = String(reason || '').toLowerCase();
+  // U1b: villager-gated road jobs say what the player must do (no machinery/crew wording).
+  if (r === 'no_builders') {
+    return { text: 'ASSIGN VILLAGERS', bg: 'rgba(180,83,9,0.92)', border: '#fcd34d' };
+  }
+  if (r === 'builders_en_route') {
+    return { text: 'BUILDERS EN ROUTE', bg: 'rgba(180,83,9,0.92)', border: '#fcd34d' };
+  }
   if (r.includes('rail') || r.includes('rco')) {
     return { text: 'NO RAIL', bg: 'rgba(185,28,28,0.92)', border: '#fca5a5' };
   }
@@ -38,6 +47,7 @@ function stallPillMeta(reason) {
 function drawWorkTile(ctx, x, y, h, paused, progress = 0, animFrame = 0) {
   const p = tileToScreen(x, y, h);
   const hw = TILE_W / 2, hh = TILE_H / 2;
+  if (periodThemeActive()) { drawPeriodWorkTile(ctx, p, hw, hh, x, y, paused, progress, periodEra()); return; }
   ctx.beginPath();
   ctx.moveTo(p.x, p.y - hh);
   ctx.lineTo(p.x + hw, p.y);
@@ -223,7 +233,8 @@ export function drawConstructionSites(ctx, game, heights, range) {
     for (const w of workers) {
       if (!inRange(w.x, w.y)) continue;
       const p = tileToScreen(w.x, w.y, hAt(w.x, w.y));
-      drawConstructionVehicle(ctx, p.x, p.y, w);
+      if (periodThemeActive()) drawPeriodLabourer(ctx, p.x, p.y, w, periodEra());
+      else drawConstructionVehicle(ctx, p.x, p.y, w);
     }
   }
 
@@ -232,10 +243,9 @@ export function drawConstructionSites(ctx, game, heights, range) {
     for (const tl of sorted) {
       if (!inRange(tl.x, tl.y)) continue;
       const p = tileToScreen(tl.x, tl.y, hAt(tl.x, tl.y));
-      drawConstructionVehicle(ctx, p.x, p.y, {
-        ...tl,
-        vehicleType: tl.vehicleType || 'track_layer',
-      });
+      const rec = { ...tl, vehicleType: tl.vehicleType || 'track_layer' };
+      if (periodThemeActive()) drawPeriodLabourer(ctx, p.x, p.y, rec, periodEra());
+      else drawConstructionVehicle(ctx, p.x, p.y, rec);
     }
   }
   ctx.restore();

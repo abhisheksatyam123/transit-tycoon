@@ -141,7 +141,7 @@ function isNearFriendlySupplyWagon(state, unit) {
  * 1. Inside friendly territory (`isTileOwnedBy`), OR
  * 2. Within 6.5 tiles of a friendly living `supply_wagon` unit, OR
  * 3. Within 12 tiles of a friendly completed Civic Center, Barracks, or Watchtower, OR
- * 4. Within 10 tiles of any Transit Tycoon station (`state.stations`) or depot (`state.depots`).
+ * 4. Within 10 tiles of any Singularity station (`state.stations`) or depot (`state.depots`).
  *
  * @param {object} state
  * @param {object} unit
@@ -162,7 +162,7 @@ function isFriendlyOrAllied(state, factionA, factionB) {
 }
 
 /**
- * Resolve owning Civ-RTS factionId for a Transit Tycoon station or depot.
+ * Resolve owning Civ-RTS factionId for a Singularity station or depot.
  * Defaults player/company infrastructure to faction 1.
  * @param {object} item
  * @returns {number|string}
@@ -232,7 +232,7 @@ export function isUnitSupplied(state, unit) {
     }
   }
 
-  // 4. Within 10 tiles of friendly/allied Transit Tycoon stations, depots, or spline road/rail nodes.
+  // 4. Within 10 tiles of friendly/allied Singularity stations, depots, or spline road/rail nodes.
   const tRadius2 = TRANSIT_NODE_SUPPLY_RADIUS * TRANSIT_NODE_SUPPLY_RADIUS;
 
   const stations = state.stations;
@@ -340,7 +340,7 @@ export function tickCivSupply(state) {
     }
   }
 
-  // Pre-index Transit Tycoon stations, depots, and spline road/rail nodes into spatial grids.
+  // Pre-index Singularity stations, depots, and spline road/rail nodes into spatial grids.
   const transitGrid = new Map();
   const stations = state.stations;
   if (Array.isArray(stations)) {

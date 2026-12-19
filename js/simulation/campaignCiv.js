@@ -8,6 +8,7 @@
  *  - cargo carts deliver to the settlement also fill the civilization's stockpile.
  */
 import { CIV_ERAS } from '../config/civRtsEras.js';
+import { eraIndexForYear } from '../config/eraTable.js';
 import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
 import { getCivFaction, computeFactionPopStats, spawnCivUnit } from './civUnits.js';
 import { campaignActive, FOOD_VALUE } from './campaignIndustries.js';
@@ -16,9 +17,9 @@ import { campaignActive, FOOD_VALUE } from './campaignIndustries.js';
 export const HISTORY_TO_CIV_ERA = Object.freeze({
   neolithic_wilderness: 0, // Stone Age
   bronze_iron_age: 2, // Bronze Age + Iron & Classical (Medieval is reached by research inside this span)
-  industrial_revolution: 4, // Industrial & Steam
-  modern_logistics: 5, // Modern Oil & Electric
-  silicon_robotics: 6, // Silicon & Information
+  industrial_revolution: 4, // Gunpowder & Maritime (year refines to 5 = Industrial & Steam via historicalYear)
+  modern_logistics: 6, // Modern & Information
+  silicon_robotics: 6, // Modern & Information
   singularity_epoch: 7, // AI & Singularity
 });
 
@@ -170,7 +171,10 @@ function playerFaction(state) {
 
 /** Civ era index the campaign currently allows for the player. */
 export function campaignCivEraIndex(state) {
-  const id = state?.history10k?.eraId;
+  const h = state?.history10k;
+  const y = Number(h?.historicalYear);
+  if (h && h.historicalYear != null && Number.isFinite(y)) return eraIndexForYear(y);
+  const id = h?.eraId;
   return Object.prototype.hasOwnProperty.call(HISTORY_TO_CIV_ERA, id) ? HISTORY_TO_CIV_ERA[id] : 0;
 }
 

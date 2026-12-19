@@ -1,0 +1,250 @@
+/**
+ * Lazy virtual interactive tree grove store.
+ *
+ * Every forest tile (`tile.terrain === 'forest'` or `tile.trees > 0`) is a virtual grove derived on demand.
+ * Only tiles that were harvested, cleared, or materialized carry a sparse record in `state.civTrees`
+ * (plain JSON object keyed "tx,ty" -> { amount, maxAmount, stage, trees, materializedId }).
+ * stage: 3 lush, 2 thinned, 1 sparse, 0 stump, -1 cleared override (no grove).
+ * Zero DOM / renderer imports.
+ */
+import { allocId } from './state.js';
+
+const SPECIES = ['oak', 'pine', 'birch', 'mixed'];
+
+export function treeKey(tx, ty) { return tx + ',' + ty; }
+
+export function parseTreeKey(key) {
+  const i = String(key).indexOf(',');
+  return { tx: Number(String(key).slice(0, i)), ty: Number(String(key).slice(i + 1)) };
+}
+
+function mapSeed(state) {
+  const m = state && state.map;
+  const s = (m && (m.seed ?? m.mapSeed)) ?? (state && state.seed) ?? 0;
+  return (Number(s) || 0) >>> 0;
+}
+
+/** Deterministic uint32 hash of (tx, ty, mapSeed). */
+export function treeSeed(state, tx, ty) {
+  let h = (Math.imul(tx | 0, 0x27d4eb2d) ^ Math.imul(ty | 0, 0x165667b1) ^ Math.imul(mapSeed(state), 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function speciesFor(tile, seed) {
+  const h = Number(tile && tile.height) || 0;
+  const r = (seed >>> 8) % 100;
+  if (h >= 7) return r < 70 ? 'pine' : r < 90 ? 'mixed' : 'birch';
+  if (h <= 1) return r < 45 ? 'birch' : r < 75 ? 'oak' : 'mixed';
+  return r < 35 ? 'oak' : r < 60 ? 'pine' : r < 80 ? 'birch' : 'mixed';
+}
+
+export function stageForAmount(amount, maxAmount) {
+  if (!(amount > 0)) return 0;
+  const r = amount / (maxAmount || 1);
+  return r > 0.66 ? 3 : r >= 0.34 ? 2 : 1;
+}
+
+function treesForStage(stage, base) {
+  if (stage <= 0) return 0;
+  return Math.max(1, Math.min(4, stage === 3 ? base : stage === 2 ? Math.ceil(base * 0.6) : 1));
+}
+
+function tileAt(state, tx, ty) {
+  const m = state && state.map;
+  if (!m || !m.tiles || tx < 0 || ty < 0 || tx >= m.width || ty >= m.height) return null;
+  return m.tiles[ty * m.width + tx] || null;
+}
+
+function blocked(tile) {
+  return !tile || tile.terrain === 'water' || tile.terrain === 'river' || tile.terrain === 'canal'
+    || !!tile.rail || !!tile.road || !!tile.building || !!tile.industry || tile.industryId != null
+    || !!tile.house || !!tile.station || !!tile.depot || tile.townId != null;
+}
+
+function baseTrees(tile) {
+  const t = tile.trees | 0;
+  return t > 0 ? Math.min(4, t) : 3;
+}
+
+export function isTreeGroveTile(state, tx, ty) {
+  const tile = tileAt(state, tx, ty);
+  if (blocked(tile)) return false;
+  const rec = state.civTrees && state.civTrees[tx + ',' + ty];
+  if (rec) return rec.stage !== -1;
+  return tile.terrain === 'forest' || (tile.trees | 0) > 0;
+}
+
+function aliveMaterializedId(state, id) {
+  if (id == null || !Array.isArray(state.civResources)) return null;
+  for (let i = 0; i < state.civResources.length; i++) {
+    const r = state.civResources[i];
+    if (r && r.id === id) return r.amount > 0 ? id : null;
+  }
+  return null;
+}
+
+/** @returns {null|{tx:number,ty:number,key:string,species:string,stage:number,amount:number,maxAmount:number,trees:number,seed:number,materializedId:number|null}} */
+export function getTreeGrove(state, tx, ty) {
+  if (!isTreeGroveTile(state, tx, ty)) return null;
+  const tile = tileAt(state, tx, ty);
+  const key = tx + ',' + ty;
+  const seed = treeSeed(state, tx, ty);
+  const rec = state.civTrees && state.civTrees[key];
+  const base = baseTrees(tile);
+  const maxAmount = rec && rec.maxAmount > 0 ? rec.maxAmount : 120 + (base - 1) * 20;
+  const amount = rec ? Math.max(0, Math.min(maxAmount, Number(rec.amount) || 0)) : maxAmount;
+  const stage = stageForAmount(amount, maxAmount);
+  const trees = rec && Number.isFinite(rec.trees) ? rec.trees : treesForStage(stage, base);
+  return {
+    tx, ty, key, species: speciesFor(tile, seed), stage, amount, maxAmount, trees, seed,
+    materializedId: rec ? aliveMaterializedId(state, rec.materializedId) : null,
+  };
+}
+
+function occupiedSet(state) {
+  const set = new Set();
+  const m = state.map;
+  const bs = state.civBuildings;
+  if (!m || !Array.isArray(bs)) return set;
+  for (let i = 0; i < bs.length; i++) {
+    const b = bs[i];
+    if (!b || (Number(b.hp) || 0) <= 0) continue;
+    const w = Math.max(1, Math.floor(Number(b.w) || 1));
+    const h = Math.max(1, Math.floor(Number(b.h) || 1));
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set.add((b.y + dy) * m.width + (b.x + dx));
+  }
+  return set;
+}
+
+/**
+ * Iterate groves in bounds {minX,maxX,minY,maxY} (inclusive, clamped). cb(tx, ty, grove).
+ * The grove object passed is a fresh object per visited grove tile only (none for non-forest tiles).
+ * opts.occupied: prebuilt Set of tile indices (ty*width+tx) covered by buildings (else built once per call).
+ * opts.skipMaterialized: when true, groves whose materialized civResources entry is alive are NOT visited,
+ *   so a renderer that also draws civResources never double-draws them. Default false.
+ */
+export function forEachVisibleTreeGrove(state, bounds, cb, opts) {
+  const m = state && state.map;
+  if (!m || !m.tiles) return;
+  const o = opts || {};
+  const occ = o.occupied || occupiedSet(state);
+  const x0 = Math.max(0, Math.floor(bounds.minX)), x1 = Math.min(m.width - 1, Math.ceil(bounds.maxX));
+  const y0 = Math.max(0, Math.floor(bounds.minY)), y1 = Math.min(m.height - 1, Math.ceil(bounds.maxY));
+  const sparse = state.civTrees;
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      const idx = ty * m.width + tx;
+      const t = m.tiles[idx];
+      if (!t) continue;
+      if (!sparse || !sparse[tx + ',' + ty]) {
+        if (t.terrain !== 'forest' && !((t.trees | 0) > 0)) continue; // cheap reject, no allocation
+      }
+      if (occ.size && occ.has(idx)) continue;
+      const g = getTreeGrove(state, tx, ty);
+      if (!g) continue;
+      if (o.skipMaterialized && g.materializedId != null) continue;
+      cb(tx, ty, g);
+    }
+  }
+}
+
+function ensureStore(state) {
+  if (!state.civTrees || typeof state.civTrees !== 'object') state.civTrees = {};
+  return state.civTrees;
+}
+
+export function materializeTreeResource(state, tx, ty) {
+  const g = getTreeGrove(state, tx, ty);
+  if (!g || !(g.amount > 0)) return null;
+  if (g.materializedId != null) {
+    const ex = state.civResources.find((r) => r && r.id === g.materializedId);
+    if (ex) return ex;
+  }
+  if (!Array.isArray(state.civResources)) state.civResources = [];
+  const res = {
+    id: allocId(state), type: 'wood', x: tx, y: ty, amount: g.amount, maxAmount: g.maxAmount,
+    isTreeGrove: true, treeTileX: tx, treeTileY: ty, species: g.species, seed: g.seed,
+  };
+  state.civResources.push(res);
+  const store = ensureStore(state);
+  store[g.key] = { amount: g.amount, maxAmount: g.maxAmount, stage: g.stage, trees: g.trees, materializedId: res.id };
+  return res;
+}
+
+export function syncHarvestedTree(state, res) {
+  if (!res || !res.isTreeGrove) return;
+  const tx = res.treeTileX, ty = res.treeTileY;
+  const tile = tileAt(state, tx, ty);
+  const store = ensureStore(state);
+  const key = tx + ',' + ty;
+  const prev = store[key] || {};
+  const maxAmount = res.maxAmount > 0 ? res.maxAmount : prev.maxAmount || 120;
+  const amount = Math.max(0, Math.min(maxAmount, Number(res.amount) || 0));
+  const stage = stageForAmount(amount, maxAmount);
+  const base = tile ? baseTrees(tile) : 3;
+  const baseStored = prev.baseTrees || base;
+  const rec = { amount, maxAmount, stage, trees: treesForStage(stage, baseStored), baseTrees: baseStored, materializedId: amount > 0 ? res.id : null };
+  store[key] = rec;
+  if (tile) tile.trees = rec.trees;
+}
+
+/** Clear groves/stumps (and materialized resources) in the footprint; marks stage -1 overrides. Returns count cleared. */
+export function clearTreesInFootprint(state, x, y, w, h) {
+  const m = state && state.map;
+  if (!m || !m.tiles) return 0;
+  let n = 0;
+  for (let ty = y; ty < y + h; ty++) {
+    for (let tx = x; tx < x + w; tx++) {
+      const tile = tileAt(state, tx, ty);
+      if (!tile) continue;
+      const key = tx + ',' + ty;
+      const had = (state.civTrees && state.civTrees[key]) || tile.terrain === 'forest' || (tile.trees | 0) > 0;
+      if (!had) continue;
+      if (Array.isArray(state.civResources)) {
+        for (let i = state.civResources.length - 1; i >= 0; i--) {
+          const r = state.civResources[i];
+          if (r && r.isTreeGrove && r.treeTileX === tx && r.treeTileY === ty) {
+            r.amount = 0;
+            state.civResources.splice(i, 1);
+          }
+        }
+      }
+      if (tile.terrain === 'forest') tile.terrain = 'grass';
+      tile.trees = 0;
+      ensureStore(state)[key] = { amount: 0, maxAmount: 0, stage: -1, trees: 0, materializedId: null };
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Remove any override at a tile (used when trees are planted again). */
+export function plantTreeAt(state, tx, ty) {
+  if (state && state.civTrees) delete state.civTrees[tx + ',' + ty];
+}
+
+export function findNearestTreeGrove(state, x, y, maxRadius = 18) {
+  const cx = Math.floor(x), cy = Math.floor(y);
+  const occ = occupiedSet(state);
+  const w = state.map ? state.map.width : 0;
+  let best = null, bestD = Infinity;
+  for (let r = 0; r <= maxRadius; r++) {
+    if (best && r > bestD + 1) break;
+    for (let dy = -r; dy <= r; dy++) {
+      const edge = Math.abs(dy) === r;
+      const step = edge ? 1 : 2 * r || 1;
+      for (let dx = -r; dx <= r; dx += step) {
+        const tx = cx + dx, ty = cy + dy;
+        if (occ.size && occ.has(ty * w + tx)) continue;
+        if (!isTreeGroveTile(state, tx, ty)) continue;
+        const g = getTreeGrove(state, tx, ty);
+        if (!g || !(g.amount > 0)) continue;
+        const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
+        if (d < bestD) { bestD = d; best = g; }
+      }
+    }
+  }
+  return best;
+}

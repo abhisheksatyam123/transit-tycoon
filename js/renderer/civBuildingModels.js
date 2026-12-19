@@ -9,11 +9,13 @@
  *    damage smoke/fire states, and 24-hour night emissive lighting.
  */
 
-import { CIV_BUILDINGS } from '../config/civUnits.js';
+import { periodThemeActive } from './periodTheme.js';
+import { CIV_BUILDINGS, CIV_BUILDING_BY_ID } from '../config/civUnits.js';
 import { AOE_BUILDING_MODEL_TYPES, drawAoeBuildingModel } from './models/aoeBuildingModels.js';
 import { CORE_BUILDING_MODEL_TYPES, drawCoreBuildingModel } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES, drawRonBuildingModel } from './models/ronWonderModels.js';
-import { getPaintedBuilding, drawPaintedBuilding } from './paintedSprites.js';
+import { getPaintedBuilding, drawPaintedBuilding, drawPaintedGrounding, drawPaintedSilhouetteShadow } from './paintedSprites.js';
+import { drawGlbBuilding } from './glbStatics.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -389,28 +391,38 @@ function drawSmokePlume(ctx, x, y, timeSec, count = 3, dark = false) {
 /**
  * Draw soft ground shadow & era-appropriate paved/earth pad.
  */
-function drawGroundFootprint(ctx, rx, ry, eraIndex) {
-  // Soft ambient occlusion shadow
-  drawEllipse(ctx, 2, 4.5, rx * 1.06, ry * 1.06, 'rgba(15,23,42,0.28)');
-  const padCol =
-    eraIndex >= 6
-      ? 'rgba(30,41,59,0.52)'
-      : eraIndex >= 4
-        ? 'rgba(100,116,139,0.38)'
-        : eraIndex >= 2
-          ? 'rgba(148,163,184,0.34)'
-          : 'rgba(146,112,72,0.30)';
-  drawIsoDiamond(ctx, 0, 3, rx, ry, padCol, 'rgba(15,23,42,0.22)', 0.7);
+function drawGroundFootprint(ctx, rx, ry, eraIndex, fw = 0, fh = 0, slopeDrop = 0, seed = '', contactOnly = false) {
+  // Warm footprint-scaled courtyard + SE shadow + AO (ctx already translated/scaled).
+  const w = fw > 0 ? fw : Math.max(0.5, rx / 22.6);
+  const h = fh > 0 ? fh : w;
+  drawPaintedGrounding(ctx, { x: 0, y: 0, scale: 1, w, h, eraIndex, slopeDrop, contactOnly, seed: seed || 'proc:' + w + 'x' + h });
 }
 
 /* -------------------------------------------------------------------------- */
 /* 3-Stage Construction Scaffolding & Damage Overlays                         */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * T32: baked painted sprites exist only for early eras. Dwellings from Era III onward
+ * and the Classical civic centre must draw their era-evolved procedural model instead
+ * of falling back to the Stone/Bronze painted PNG/SVG.
+ */
+export function skipLegacyPainted(typeId, era) {
+  const e = Math.round(era);
+  if (typeId === 'mud_hut' || typeId === 'hut' || typeId === 'house') return e >= 2;
+  if (typeId === 'civic_center') return e === 2 || e === 4;
+  if (typeId === 'castle') return e >= 4;
+  if (typeId === 'market') return e >= 6;
+  if (typeId === 'watchtower') return e >= 6;
+  return false;
+}
+
 function drawConstructionStage(ctx, baseRx, baseRy, roofH, pct, timeSec) {
   const p = clamp(pct, 0, 1);
   const progressBarY = -Math.max(18, roofH * p) - 14;
 
+  // Grounded foundation slab under every construction stage (matches footprint).
+  drawIsoPrism(ctx, 0, 3, baseRx * 0.96, baseRy * 0.96, 2.4, '#b8b2a4', '#8c8576', '#6b6558', 'rgba(15,23,42,0.4)');
   // Stage 1 (0–33%): Foundation pad, corner stakes, perimeter rope & material stacks
   if (p < 0.34) {
     drawIsoDiamond(ctx, 0, 2, baseRx * 0.9, baseRy * 0.9, 'rgba(148,163,184,0.45)', '#a16207', 1.1);
@@ -457,7 +469,15 @@ function drawConstructionStage(ctx, baseRx, baseRy, roofH, pct, timeSec) {
     ctx.stroke();
 
     // Stage 3 crane boom gently swaying
-    if (p >= 0.67) {
+    if (p >= 0.67 && periodThemeActive()) {
+      // period: a lashed timber lifting pole with a hanging stone on rope (no steel crane boom)
+      const sw = Math.sin(timeSec * 1.4) * 1.5;
+      ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(span * 0.85, 2); ctx.lineTo(span * 0.85, -scafH - 8); ctx.lineTo(span * 0.85 - 10, -scafH - 5); ctx.stroke();
+      ctx.strokeStyle = '#c9a66b'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(span * 0.85 - 10, -scafH - 5); ctx.lineTo(span * 0.85 - 10 + sw, -scafH + 1); ctx.stroke();
+      ctx.fillStyle = '#9a948a'; ctx.fillRect(span * 0.85 - 12 + sw, -scafH + 1, 4, 3);
+    } else if (p >= 0.67) {
       const boomSway = Math.sin(timeSec * 1.4) * 2.2;
       ctx.strokeStyle = '#f59e0b';
       ctx.lineWidth = 1.7;
@@ -532,40 +552,135 @@ function drawCivicCenterModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
     return 26;
   }
 
-  if (era <= 3) {
-    // Era 2-3 (Iron / Medieval): Stone keep / citadel with crenellations & pitched roof
-    drawIsoPrism(ctx, 0, 4, 23, 21, 3, '#cbd5e1', '#94a3b8', '#64748b');
-    drawIsoPrism(ctx, 0, 1, 15, 14, 15, '#e2e8f0', '#cbd5e1', '#94a3b8');
-    // Corner crenellated turrets
-    drawIsoPrism(ctx, -12, -1, 4.2, 4.2, 19, '#e2e8f0', '#94a3b8', '#64748b');
-    drawIsoPrism(ctx, 12, -1, 4.2, 4.2, 19, '#e2e8f0', '#94a3b8', '#64748b');
-    drawIsoGableRoof(ctx, 0, 1, 13, 12, 15, 9, shadeColor(teamColor, 0.95), shadeColor(teamColor, 0.72));
-    // Arched keep gate
-    ctx.fillStyle = '#334155';
+  if (era === 2) {
+    // Era 2 (Classical Iron): Greco-Roman colonnaded forum temple.
+    drawEllipse(ctx, 0, 8, 28, 13, 'rgba(15,23,42,0.22)');
+    // Three-step marble stylobate
+    drawIsoPrism(ctx, 0, 6, 25, 21, 1.6, '#f6f2e8', '#dcd6c8', '#bdb5a3');
+    drawIsoPrism(ctx, 0, 4.6, 22.5, 19, 1.6, '#f8f5ec', '#e2dccf', '#c4bcaa');
+    drawIsoPrism(ctx, 0, 3.2, 20, 17, 1.6, '#faf7ef', '#e6e0d3', '#cac2b0');
+    // Cella with terracotta pitched tile roof
+    drawIsoPrism(ctx, 0, 0, 14, 11, 11, '#efe9db', '#d8cfba', '#b8ad94');
+    drawIsoGableRoof(ctx, 0, 0, 15, 12, 11, 11, '#c2603a', '#9a4a2b');
+    // Fluted marble columns with capitals and bases
+    const colX = [-16, -9.6, -3.2, 3.2, 9.6, 16];
+    for (const cx of colX) {
+      ctx.fillStyle = '#e9e3d4';
+      ctx.fillRect(cx - 1.5, -9, 3, 15);
+      ctx.fillStyle = '#c9c1ad';
+      ctx.fillRect(cx + 0.5, -9, 1, 15);
+      ctx.strokeStyle = 'rgba(120,110,90,0.55)';
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.4, -9); ctx.lineTo(cx - 0.4, 6);
+      ctx.stroke();
+      ctx.fillStyle = '#faf6ea';
+      ctx.fillRect(cx - 2.3, -10.4, 4.6, 1.6); // capital
+      ctx.fillRect(cx - 2.3, 6, 4.6, 1.2);     // base
+    }
+    // Entablature + triangular pediment with carved tympanum
+    ctx.fillStyle = '#ece6d6';
+    ctx.fillRect(-19, -13.6, 38, 3.2);
+    ctx.fillStyle = '#f4efe2';
+    ctx.strokeStyle = '#b45a35';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(0, 6, 3.8, Math.PI, 0);
-    ctx.lineTo(3.8, 9.5);
-    ctx.lineTo(-3.8, 9.5);
+    ctx.moveTo(-20, -13.6); ctx.lineTo(0, -26); ctx.lineTo(20, -13.6);
     ctx.closePath();
     ctx.fill();
-    drawLitWindow(ctx, -6.5, -6, 3.0, 4.2, nightAlpha, 0.48);
-    drawLitWindow(ctx, 6.5, -6, 3.0, 4.2, nightAlpha, -0.48);
-    drawTeamBanner(ctx, 0, -23, 13, teamColor, timeSec);
-    drawHearthFire(ctx, -8, 6, timeSec, nightAlpha, 0.85);
-    drawHearthFire(ctx, 8, 6, timeSec + 0.7, nightAlpha, 0.85);
-    return 33;
+    ctx.stroke();
+    ctx.fillStyle = '#d9c3a4';
+    ctx.beginPath();
+    ctx.moveTo(-13, -14.6); ctx.lineTo(0, -22.6); ctx.lineTo(13, -14.6);
+    ctx.closePath();
+    ctx.fill();
+    drawEllipse(ctx, 0, -17.4, 2.6, 2.2, '#c9892f', '#8a5a1b', 0.6);
+    // Bronze-trimmed central portal
+    ctx.fillStyle = '#7a4d22';
+    ctx.fillRect(-2.8, -7, 5.6, 13);
+    ctx.strokeStyle = '#d4a24c';
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(-2.8, -7, 5.6, 13);
+    drawLitWindow(ctx, 0, -4, 2.2, 6, nightAlpha, 0, '#fbbf24');
+    // Courtyard braziers + banners
+    for (const bx of [-23, 23]) {
+      ctx.fillStyle = '#8a5a2b';
+      ctx.fillRect(bx - 0.6, 3, 1.2, 4);
+      drawEllipse(ctx, bx, 3, 2.4, 1.1, '#c9892f', '#5b3a14', 0.5);
+      drawHearthFire(ctx, bx, 2.4, timeSec + bx * 0.02, Math.max(nightAlpha, 0.2), 0.7);
+    }
+    drawTeamBanner(ctx, -20, -2, 14, teamColor, timeSec);
+    drawTeamBanner(ctx, 20, -2, 14, teamColor, timeSec + 0.5);
+    return 36;
+  }
+
+  if (era === 3) {
+    // Era 3 (Medieval): guildhall with a steep red tile roof and timber gallery.
+    drawIsoPrism(ctx, 0, 4, 23, 21, 3, '#cbd5e1', '#94a3b8', '#64748b');
+    drawIsoPrism(ctx, 0, 1, 17, 14, 14, '#e4d6bd', '#b9a27e', '#806c52');
+    drawIsoGableRoof(ctx, 0, 1, 17, 14, 14, 12, '#9a3412', '#7c2d12');
+    drawIsoPrism(ctx, 0, -11, 4.5, 4.5, 11, '#d6c8ae', '#a68e6b', '#74624c');
+    drawIsoGableRoof(ctx, 0, -11, 4.5, 4.5, 11, 6, '#7c2d12', '#5c241d');
+    ctx.fillStyle = '#452b20';
+    ctx.fillRect(-3.5, 2, 7, 7);
+    for (const wx of [-9, -3, 3, 9]) drawLitWindow(ctx, wx, -4, 2.8, 3.4, nightAlpha, wx < 0 ? 0.45 : -0.45);
+    ctx.strokeStyle = '#5c4033'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(-15, 1); ctx.lineTo(-15, -8); ctx.moveTo(15, 1); ctx.lineTo(15, -8); ctx.stroke();
+    drawTeamBanner(ctx, 13, -14, 14, teamColor, timeSec);
+    return 35;
   }
 
   if (era === 4) {
-    // Era 4 (Industrial): Brick & iron grand hall with clocktower
+    // Era 4 (Gunpowder & Maritime): Admiralty Governor's Hall - ochre stucco, arcade portico,
+    // terracotta hipped roof, dormers, clock cupola and a harbour pennant.
+    drawIsoPrism(ctx, 0, 5, 26, 23, 3.5, '#a8a29e', '#78716c', '#57534e');
+    drawIsoPrism(ctx, 0, 2, 20, 17, 14, '#f1e3c0', '#d9b878', '#b8924f');
+    // Arched arcade portico on both visible faces
+    for (const ax of [-12, -6, 0, 6, 12]) {
+      ctx.fillStyle = '#5b4630';
+      ctx.beginPath();
+      ctx.moveTo(ax - 2, 9); ctx.lineTo(ax - 2, 4.5);
+      ctx.quadraticCurveTo(ax, 0.5, ax + 2, 4.5); ctx.lineTo(ax + 2, 9);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#f5f0e0'; ctx.lineWidth = 0.8; ctx.stroke();
+    }
+    drawIsoPrism(ctx, 0, 3, 21, 18, 1.6, '#e7e5e4', '#a8a29e', '#78716c');
+    // Hipped terracotta/slate roof
+    drawIsoGableRoof(ctx, 0, 1, 20, 17, 14, 9, '#b4533c', '#8f3f2e');
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-20, -10); ctx.lineTo(20, -10); ctx.stroke();
+    // Dormers
+    for (const dx of [-9, 9]) {
+      drawIsoPrism(ctx, dx, -6, 3.2, 3, 4, '#f1e3c0', '#d9b878', '#b8924f');
+      drawIsoGableRoof(ctx, dx, -6, 3.2, 3, 4, 3, '#475569', '#334155');
+      drawLitWindow(ctx, dx, -9, 1.8, 2.4, nightAlpha, dx < 0 ? 0.45 : -0.45);
+    }
+    // Clock tower cupola
+    drawIsoPrism(ctx, 0, -14, 5, 5, 10, '#f5ead0', '#d9b878', '#a98245');
+    drawEllipse(ctx, 0, -22, 2.4, 2.4, nightAlpha > 0.2 ? '#fef08a' : '#f8fafc', '#1e293b', 0.9);
+    ctx.fillStyle = '#1e3a5f';
+    ctx.beginPath(); ctx.moveTo(-5.5, -28); ctx.lineTo(0, -40); ctx.lineTo(5.5, -28); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(15,23,42,0.5)'; ctx.lineWidth = 0.8; ctx.stroke();
+    for (const wx of [-14, -8, 8, 14]) drawLitWindow(ctx, wx, -3, 2.4, 3.2, nightAlpha, wx < 0 ? 0.45 : -0.45);
+    drawTeamBanner(ctx, 16, -12, 18, teamColor, timeSec);
+    return 44;
+  }
+
+  if (era === 5) {
+    // Era 5 (Industrial & Steam): Brick & iron grand hall with clocktower
     drawIsoPrism(ctx, 0, 4, 23, 21, 3, '#cbd5e1', '#94a3b8', '#64748b');
-    drawIsoPrism(ctx, 0, 1, 16, 14, 16, '#94a3b8', '#b91c1c', '#991b1b');
-    drawIsoGableRoof(ctx, 0, 1, 16, 14, 16, 7, '#475569', '#334155');
+    drawIsoPrism(ctx, 0, 1, 16, 14, 16, '#d6cab8', '#9c3f30', '#7a2e23');
+    drawIsoGableRoof(ctx, 0, 1, 16, 14, 16, 7, '#3f4652', '#2f3540');
+    // Sandstone quoins + cornice, arched windows and a clock pediment
+    drawIsoPrism(ctx, 0, -14.6, 16.6, 14.6, 1.6, '#d6cab8', '#bdb09b', '#9b8f7c');
+    drawIsoPrism(ctx, -7.6, -1, 1.6, 1.6, 15, '#d6cab8', '#c4b8a4', '#a89c88');
+    drawIsoPrism(ctx, 7.6, -1, 1.6, 1.6, 15, '#d6cab8', '#c4b8a4', '#a89c88');
+    drawIsoPrism(ctx, 10, -4, 2.4, 2.4, 18, '#5b5f66', '#464a52', '#33363d'); // factory chimney
     // Central clocktower
-    drawIsoPrism(ctx, 0, -14, 5.5, 5.5, 16, '#cbd5e1', '#b91c1c', '#7f1d1d');
+    drawIsoPrism(ctx, 0, -14, 5.5, 5.5, 16, '#d6cab8', '#9c3f30', '#7a2e23');
     drawEllipse(ctx, 0, -24, 3.2, 3.2, nightAlpha > 0.2 ? '#fef08a' : '#f8fafc', '#1e293b', 0.9);
     // Clock spire
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#3f4652';
     ctx.beginPath();
     ctx.moveTo(-5, -30);
     ctx.lineTo(0, -39);
@@ -579,59 +694,169 @@ function drawCivicCenterModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
     return 40;
   }
 
-  if (era === 5) {
-    // Era 5 (Modern): Glass-and-steel capitol with colonnade & rooftop antenna
-    drawIsoPrism(ctx, 0, 4, 24, 22, 3, '#e2e8f0', '#cbd5e1', '#94a3b8');
-    drawIsoPrism(ctx, 0, 1, 16, 15, 20, '#bae6fd', '#38bdf8', '#0284c7');
-    drawIsoPrism(ctx, 0, -19, 10, 10, 9, '#e0f2fe', '#7dd3fc', '#0369a1');
-    // Team accent frieze
-    drawIsoPrism(ctx, 0, -17, 16.4, 15.4, 1.8, teamColor, shadeColor(teamColor, 0.85), shadeColor(teamColor, 0.68));
+  if (era === 6) {
+    // Era 6 (Modern): Municipal Glass Plaza - stepped pale-concrete podium, limestone/slate wings, muted steel-blue curtain wall
+    drawIsoPrism(ctx, 0, 6, 27, 23, 2, '#e5e7e4', '#c9ccc8', '#a7ada9');
+    drawIsoPrism(ctx, 0, 4, 24.5, 21, 2, '#eceeea', '#d2d5d0', '#aeb4af');
+    drawIsoPrism(ctx, -13, 1, 7, 10, 11, '#d9d3c4', '#bdb6a5', '#938d7e'); // limestone west wing
+    drawIsoPrism(ctx, 13, 1, 7, 10, 11, '#6f7b88', '#56626f', '#3f4a56'); // slate east wing
+    drawIsoPrism(ctx, 0, 1, 15, 14, 19, '#b8c9d6', '#8fa7ba', '#5f7a90'); // muted curtain-wall tower
+    // Curtain-wall mullions
+    ctx.strokeStyle = 'rgba(226,236,244,0.55)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    for (let m = -6; m <= 6; m += 3) { ctx.moveTo(m - 1, -10 + m * 0.46); ctx.lineTo(m - 1, 2 + m * 0.46); }
+    for (let r = 0; r < 4; r++) { ctx.moveTo(-8, -9 + r * 3.2 + 0.4); ctx.lineTo(0, -4.8 + r * 3.2 + 0.4); }
+    ctx.stroke();
+    // Team accent band + roof plant, helipad and flagpole
+    drawIsoPrism(ctx, 0, -17, 15.4, 14.4, 1.4, teamColor, shadeColor(teamColor, 0.85), shadeColor(teamColor, 0.68));
+    drawEllipse(ctx, 0, -20, 5.5, 2.8, '#cbd5e1', '#64748b', 0.6);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-1.4, -21.2, 0.8, 2.4); ctx.fillRect(0.6, -21.2, 0.8, 2.4); ctx.fillRect(-1.4, -20.4, 2.8, 0.7);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(6, -19); ctx.lineTo(6, -33); ctx.stroke();
+    drawTeamBanner(ctx, 6, -33, 8, teamColor, timeSec);
     for (let fl = 0; fl < 3; fl++) {
       const wy = -2 - fl * 5.2;
-      drawLitWindow(ctx, -7, wy, 7, 2.0, nightAlpha, 0.48, '#fef08a');
-      drawLitWindow(ctx, 7, wy, 7, 2.0, nightAlpha, -0.48, '#fef08a');
+      drawLitWindow(ctx, -13, wy, 4.5, 1.8, nightAlpha, 0.48, '#fef3c7');
+      drawLitWindow(ctx, 13, wy, 4.5, 1.8, nightAlpha, -0.48, '#fef3c7');
     }
-    drawTeamBanner(ctx, 14, 0, 20, teamColor, timeSec);
-    return 36;
+    return 38;
   }
 
-  // Era 6-7 (Silicon / AI & Singularity): Sleek white/obsidian arcology spire with floating holo-rings
-  drawIsoPrism(ctx, 0, 4, 24, 22, 3, '#334155', '#1e293b', '#0f172a');
-  drawIsoPrism(ctx, 0, 1, 15, 15, 14, '#f8fafc', '#cbd5e1', '#64748b');
-  drawIsoPrism(ctx, 0, -13, 10, 10, 16, '#f8fafc', '#0f172a', '#1e293b');
-  drawIsoPrism(ctx, 0, -29, 5.5, 5.5, 14, '#e0f2fe', '#38bdf8', '#7c3aed');
-
-  // Floating holographic rings
-  const bob = Math.sin(timeSec * 2.4) * 1.8;
-  const glow = 0.55 + 0.45 * Math.sin(timeSec * 3.5);
-  ctx.save();
-  ctx.strokeStyle = `rgba(34,211,238,${clamp(0.45 + 0.45 * nightAlpha + 0.1 * glow, 0, 1).toFixed(3)})`;
-  ctx.lineWidth = 1.6;
+  // Era VIII civic hall: broad, legible public building rather than another tower.
+  // A stepped council chamber and open, columned entry create a low civic silhouette.
+  drawIsoPrism(ctx, 0, 4, 25, 22, 3, '#d8e1e6', '#82929a', '#5f727d');
+  drawIsoPrism(ctx, 0, 1, 20, 16, 12, '#c7d8db', '#70868b', '#50696e');
+  drawIsoPrism(ctx, 0, -11, 15, 12, 8, '#e5eceb', '#9cb1ae', '#6b8582');
+  drawIsoPrism(ctx, 0, -19, 17, 13, 1.8, '#66a989', shadeColor(teamColor, 0.9), shadeColor(teamColor, 0.68));
+  drawIsoPrism(ctx, 0, -21, 8, 6, 6, '#b7ceca', '#718c87', '#526f6c');
+  // Canopy and recessed public doors provide an obvious entrance at game scale.
+  drawIsoPrism(ctx, 0, 0, 8.5, 5.2, 2.4, shadeColor(teamColor, 1.1), shadeColor(teamColor, 0.8), shadeColor(teamColor, 0.62));
+  ctx.fillStyle = '#20363a';
+  ctx.fillRect(-4, 0, 3.2, 7);
+  ctx.fillRect(0.8, 0, 3.2, 7);
+  ctx.strokeStyle = 'rgba(231,245,241,0.72)';
+  ctx.lineWidth = 0.9;
   ctx.beginPath();
-  ctx.ellipse(0, -24 + bob, 16, 6.2, Math.sin(timeSec * 0.8) * 0.12, 0, TWO_PI);
+  ctx.moveTo(-5.5, -4); ctx.lineTo(5.5, -4);
+  ctx.moveTo(-5.5, -1); ctx.lineTo(5.5, -1);
   ctx.stroke();
-  ctx.strokeStyle = `rgba(168,85,247,${clamp(0.4 + 0.45 * nightAlpha, 0, 1).toFixed(3)})`;
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.ellipse(0, -35 - bob * 0.7, 11, 4.2, -Math.sin(timeSec * 0.9) * 0.14, 0, TWO_PI);
-  ctx.stroke();
-  ctx.restore();
+  for (const wx of [-13, -8, 8, 13]) {
+    drawLitWindow(ctx, wx, -5, 2.1, 4.4, nightAlpha, wx < 0 ? 0.48 : -0.48, '#a5f3e1');
+  }
+  drawTeamBanner(ctx, 17, -9, 15, teamColor, timeSec);
+  drawEllipse(ctx, 0, -27, 3.2, 1.7, rgbaColor('#7dd3fc', 0.72), '#e0f2fe', 0.7);
+  return 34;
+}
 
-  // Emissive trims
-  const sciGlow = era >= 7 ? '#a855f7' : '#22d3ee';
-  drawLitWindow(ctx, -5, -18, 6, 1.8, Math.max(0.35, nightAlpha), 0.48, sciGlow);
-  drawLitWindow(ctx, 5, -18, 6, 1.8, Math.max(0.35, nightAlpha), -0.48, sciGlow);
-  drawEllipse(ctx, 0, -45, 2.8, 2.8, rgbaColor(sciGlow, clamp(0.65 + 0.35 * glow, 0, 1)));
-  return 46;
+function drawEraHouse(ctx, era, nightAlpha, timeSec, teamColor, winNight, isOccupied) {
+  if (era === 2) {
+    // Classical: limestone stucco courtyard villa, hipped terracotta roof, doorway colonnade
+    drawIsoDiamond(ctx, 0, 4, 15, 8, '#e5dcc4', 'rgba(120,100,70,0.5)', 0.6);
+    drawIsoPrism(ctx, 0, 2, 12.5, 10, 9, '#f2ead6', '#e3d8bd', '#c7b998');
+    drawIsoGableRoof(ctx, 0, 2, 13.5, 11, 9, 6, '#c2603a', '#9a4a2b');
+    ctx.fillStyle = '#f8f3e4';
+    for (const cx of [-4.5, -1.5, 1.5, 4.5]) ctx.fillRect(cx - 0.55, -1, 1.1, 9);
+    ctx.fillRect(-6, -2, 12, 1.2);
+    ctx.fillStyle = winNight > 0.2 ? '#f59e0b' : '#5b3a22';
+    ctx.fillRect(-1.6, 1, 3.2, 6);
+    drawLitWindow(ctx, -8.5, -1, 2.4, 2.8, winNight, 0.46);
+    drawLitWindow(ctx, 8.5, -1, 2.4, 2.8, winNight, -0.46);
+    return 18;
+  }
+  if (era === 3) {
+    // Medieval: stone base, half-timbered upper storey, steep slate roof, chimney
+    drawIsoPrism(ctx, 0, 3, 12, 9.5, 4, '#b8b2a6', '#8f897d', '#6f695f');
+    drawIsoPrism(ctx, 0, -1, 11.5, 9, 7, '#eadfc4', '#d8c9a6', '#b8a680');
+    ctx.strokeStyle = '#4a2f1d';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-11, -1); ctx.lineTo(-11, -8); ctx.moveTo(0, 6); ctx.lineTo(0, -1);
+    ctx.moveTo(11, -1); ctx.lineTo(11, -8); ctx.moveTo(-11, -8); ctx.lineTo(0, -1); ctx.moveTo(11, -8); ctx.lineTo(0, -1);
+    ctx.stroke();
+    drawIsoGableRoof(ctx, 0, -1, 12.5, 10, 7, 11, '#586674', '#3e4955');
+    drawIsoPrism(ctx, 5, -17, 2.4, 2.4, 7, '#a8a29e', '#78716c', '#57534e');
+    if (isOccupied) drawSmokePlume(ctx, 5, -24, timeSec, 2, false);
+    drawLitWindow(ctx, -5, 0, 2.8, 3, winNight, 0.48);
+    drawLitWindow(ctx, 5, 0, 2.8, 3, winNight, -0.48);
+    return 26;
+  }
+  if (era === 4) {
+    // Gunpowder & Maritime: baroque plaster townhome, red-clay mansard roof, dormers
+    drawIsoPrism(ctx, 0, 3, 11.5, 9, 14, '#efdcc2', '#dcc3a0', '#bca07c');
+    drawIsoPrism(ctx, 0, -11, 12, 9.5, 1.2, '#f7ecd8', '#d9c4a2', '#b8a07c');
+    drawIsoGableRoof(ctx, 0, 3, 12, 10, 15, 8, '#b4533c', '#8f3f2e');
+    for (const dx of [-5, 5]) {
+      drawIsoPrism(ctx, dx, -10, 2.2, 2, 3.4, '#f1e4cc', '#d8c3a0', '#b8a07c');
+      drawIsoGableRoof(ctx, dx, -10, 2.4, 2.2, 3.4, 2.6, '#9a3b27', '#7a2e1e');
+    }
+    for (const fy of [0, -6]) {
+      drawLitWindow(ctx, -5, fy, 2.4, 3, winNight, 0.48, '#fcd34d');
+      drawLitWindow(ctx, 5, fy, 2.4, 3, winNight, -0.48, '#fcd34d');
+    }
+    ctx.fillStyle = '#4a2f1d';
+    ctx.fillRect(-1.5, 3, 3, 6);
+    return 30;
+  }
+  if (era === 5) {
+    // Industrial: red-brick Victorian rowhouse, slate roof, chimneys, sash windows
+    drawIsoPrism(ctx, 0, 3, 14, 10, 15, '#d6cab8', '#9c3f30', '#7a2e23');
+    ctx.strokeStyle = 'rgba(60,20,10,0.35)';
+    ctx.lineWidth = 0.4;
+    for (let by = -10; by < 8; by += 2.4) { ctx.beginPath(); ctx.moveTo(-13, by + 2); ctx.lineTo(0, by + 7); ctx.lineTo(13, by + 2); ctx.stroke(); }
+    drawIsoGableRoof(ctx, 0, 3, 14.5, 10.5, 15, 6, '#3f4652', '#2f3540');
+    for (const cx of [-8, 8]) drawIsoPrism(ctx, cx, -13, 2.2, 2.2, 7, '#9c3f30', '#7a2e23', '#5f2318');
+    if (isOccupied) drawSmokePlume(ctx, -8, -21, timeSec, 2, true);
+    for (const fy of [-1, -8]) {
+      drawLitWindow(ctx, -7, fy + 1, 2.4, 4.2, winNight, 0.48);
+      drawLitWindow(ctx, 6.5, fy, 2.4, 4.2, winNight, -0.48);
+    }
+    ctx.fillStyle = '#2b1d14';
+    ctx.fillRect(-1.6, 3, 3.2, 6);
+    return 30;
+  }
+  if (era === 6) {
+    // Modern: concrete-and-glass apartment block with balconies and lit bands
+    drawIsoPrism(ctx, 0, 3, 13, 11, 22, '#d4d4d8', '#9ca3af', '#6b7280');
+    drawIsoPrism(ctx, 0, -19, 13.5, 11.5, 1.6, '#e5e7eb', '#9ca3af', '#6b7280');
+    for (let fl = 0; fl < 4; fl++) {
+      const by = 0 - fl * 5;
+      ctx.fillStyle = 'rgba(56,189,248,0.75)';
+      ctx.fillRect(-11.5, by - 2, 9, 2.6);
+      ctx.fillRect(2.5, by - 1, 9, 2.6);
+      drawIsoPrism(ctx, -9, by + 3, 3, 1.6, 0.9, '#f3f4f6', '#9ca3af', '#6b7280');
+      drawLitWindow(ctx, -7, by - 2, 4, 2.4, winNight, 0.48, '#fde68a');
+    }
+    drawIsoPrism(ctx, 4, -22, 3, 2.4, 2.2, '#9ca3af', '#6b7280', '#4b5563');
+    return 33;
+  }
+  // Era 7: alabaster-and-titanium eco-pod with sky-garden terrace and cyan glass
+  drawIsoDiamond(ctx, 0, 5, 15, 8, '#cfd8d6', 'rgba(71,85,105,0.5)', 0.6);
+  drawIsoCylinder(ctx, 0, 3, 12, 6, 12, '#eef2f0', '#cfd8d6');
+  drawIsoCylinder(ctx, 0, -9, 8.5, 4.4, 7, '#f6f8f7', '#d8e0de');
+  drawEllipse(ctx, 0, -17, 7, 3.4, '#5aa97a', '#2f6b4c', 0.6);
+  drawEllipse(ctx, 2, -18, 2.4, 1.4, '#86d6a0');
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(0, -2, 12.4, 6.2, 0, 0.1, Math.PI - 0.1); ctx.stroke();
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 2.6);
+  const g = Math.max(0.3, winNight);
+  drawLitWindow(ctx, -6, -2, 5, 3, g, 0.3, '#67e8f9');
+  drawLitWindow(ctx, 3, -2, 5, 3, g, -0.3, '#67e8f9');
+  drawLitWindow(ctx, -2, -12, 4, 2.4, g, 0, '#67e8f9');
+  drawEllipse(ctx, 0, -20, 1.4, 1.4, 'rgba(34,211,238,' + (0.45 + 0.4 * pulse).toFixed(3) + ')');
+  return 30;
 }
 
 function drawResidentialModel(ctx, typeId, eraIndex, nightAlpha, timeSec, teamColor, isOccupied) {
   const winNight = isOccupied ? nightAlpha : nightAlpha * 0.12;
   const effectiveEra =
     typeId === 'arcology'
-      ? Math.max(6, eraIndex)
+      ? Math.max(7, eraIndex)
       : typeId === 'brick_apartment'
-        ? Math.max(4, eraIndex)
+        ? Math.max(5, eraIndex)
         : typeId === 'timber_house'
           ? Math.max(2, eraIndex)
           : eraIndex;
@@ -664,8 +889,12 @@ function drawResidentialModel(ctx, typeId, eraIndex, nightAlpha, timeSec, teamCo
     return 18;
   }
 
-  if (effectiveEra <= 3) {
-    // Era 2-3: Half-timbered stone/plaster house with pitched roof & chimney
+  if (effectiveEra >= 2 && (typeId === 'mud_hut' || typeId === 'hut' || typeId === 'house')) {
+    return drawEraHouse(ctx, Math.min(7, Math.floor(effectiveEra)), nightAlpha, timeSec, teamColor, winNight, isOccupied);
+  }
+
+  if (effectiveEra <= 4) {
+    // Era 2-4: Half-timbered stone/plaster house with pitched roof & chimney
     drawIsoPrism(ctx, 0, 2, 12, 10, 10.5, '#e7d5b8', '#d6c09d', '#b89f78');
     ctx.strokeStyle = '#5c4033';
     ctx.lineWidth = 1.0;
@@ -674,8 +903,9 @@ function drawResidentialModel(ctx, typeId, eraIndex, nightAlpha, timeSec, teamCo
     ctx.moveTo(0, 8); ctx.lineTo(0, -2.5);
     ctx.moveTo(10, 2); ctx.lineTo(10, -8.5);
     ctx.stroke();
-    const roofL = effectiveEra >= 3 ? '#9a3412' : '#b45309';
-    const roofR = effectiveEra >= 3 ? '#7c2d12' : '#92400e';
+    // Era 4 (Gunpowder & Maritime): colonial slate roof over timber-and-masonry walls
+    const roofL = effectiveEra >= 4 ? '#475569' : effectiveEra >= 3 ? '#9a3412' : '#b45309';
+    const roofR = effectiveEra >= 4 ? '#334155' : effectiveEra >= 3 ? '#7c2d12' : '#92400e';
     drawIsoGableRoof(ctx, 0, 2, 12, 10, 10.5, 8.5, roofL, roofR);
     drawIsoPrism(ctx, -4.5, -14, 2.2, 2.2, 6, '#94a3b8', '#64748b', '#475569');
     if (isOccupied) drawSmokePlume(ctx, -4.5, -20, timeSec, 2, false);
@@ -684,12 +914,12 @@ function drawResidentialModel(ctx, typeId, eraIndex, nightAlpha, timeSec, teamCo
     return 22;
   }
 
-  if (effectiveEra <= 5) {
-    // Era 4-5: Brick apartment block (Era 4) or modern steel-and-glass residence (Era 5)
-    const isModern = effectiveEra >= 5;
-    const wallL = isModern ? '#64748b' : '#b91c1c';
-    const wallR = isModern ? '#475569' : '#991b1b';
-    const topC = isModern ? '#cbd5e1' : '#94a3b8';
+  if (effectiveEra <= 6) {
+    // Era 5-6: Brick apartment block (Era 5) or modern steel-and-glass residence (Era 6)
+    const isModern = effectiveEra >= 6;
+    const wallL = isModern ? '#64748b' : '#9c3f30';
+    const wallR = isModern ? '#475569' : '#7a2e23';
+    const topC = isModern ? '#cbd5e1' : '#d6cab8';
     drawIsoPrism(ctx, 0, 2, 13.5, 12, 23, topC, wallL, wallR);
     drawIsoPrism(ctx, 0, -21, 14, 12.5, 1.8, '#e2e8f0', '#94a3b8', '#64748b');
     if (!isModern) {
@@ -707,25 +937,69 @@ function drawResidentialModel(ctx, typeId, eraIndex, nightAlpha, timeSec, teamCo
     return 30;
   }
 
-  // Era 6-7: Sleek white/obsidian Arcology megastructure with sky-gardens & glowing holo ring
-  drawIsoPrism(ctx, 0, 3, 18, 17, 12, '#34d399', '#f1f5f9', '#cbd5e1');
-  drawIsoPrism(ctx, 0, -9, 13, 12.5, 15, '#10b981', '#1e293b', '#0f172a');
-  drawIsoPrism(ctx, 0, -24, 8, 8, 14, '#e0f2fe', '#38bdf8', '#0284c7');
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(0, -38);
-  ctx.lineTo(0, -47);
-  ctx.stroke();
-  const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.8);
-  drawEllipse(ctx, 0, -47, 2.5, 2.5, `rgba(34,211,238,${pulse.toFixed(3)})`);
-  const sciNight = Math.max(0.3, winNight);
-  drawLitWindow(ctx, -6, -15, 7.5, 1.8, sciNight, 0.48, '#22d3ee');
-  drawLitWindow(ctx, 6, -15, 7.5, 1.8, sciNight, -0.48, '#22d3ee');
-  drawLitWindow(ctx, -3.8, -29, 4.8, 1.6, sciNight, 0.48, '#a855f7');
-  drawLitWindow(ctx, 3.8, -29, 4.8, 1.6, sciNight, -0.48, '#a855f7');
-  drawTeamBanner(ctx, 13, -9, 10, teamColor, timeSec);
-  return 47;
+  if (typeId === 'brick_apartment' && eraIndex >= 7) {
+    // Era VIII: titanium/glass residential mid-rise with balconies and solar roof.
+    drawIsoPrism(ctx, 0, 4, 15, 12, 3, '#475569', '#334155', '#1e293b');
+    drawIsoPrism(ctx, 0, 1, 13, 10.5, 21, '#e2e8f0', '#b6c2d0', '#8393a7');
+    for (let fl = 0; fl < 4; fl++) {
+      const by = -2 - fl * 5;
+      drawIsoPrism(ctx, 0, by, 14, 11.4, 1, '#f8fafc', '#94a3b8', '#64748b');
+      for (const wx of [-8, -2.6, 3, 8]) {
+        drawLitWindow(ctx, wx, by + 2.4, 3, 2.6, Math.max(0.3, winNight), wx < 0 ? 0.48 : -0.48, '#fcd9a0');
+      }
+    }
+    drawIsoPrism(ctx, 0, -20, 13.5, 11, 1.6, '#cbd5e1', '#64748b', '#475569');
+    drawIsoPrism(ctx, 0, -22, 10, 6, 1, '#1e3a5f', '#0f2742', '#0b1d33');
+    drawEllipse(ctx, 0, -23.6, 8, 3.2, null, 'rgba(34,211,238,0.7)', 0.9);
+    ctx.fillStyle = '#342c28';
+    ctx.fillRect(-2.4, 2.6, 4.8, 6.4);
+    ctx.fillStyle = teamColor;
+    ctx.fillRect(-3.5, -0.5, 7, 1.6);
+    return 30;
+  }
+
+  if (typeId === 'brick_apartment') {
+    // Compact, L-shaped masonry mid-rise; keep it human-scaled in Era VIII.
+    drawIsoPrism(ctx, 0, 3, 14, 11, 20, '#c8b8a0', '#9a4d3e', '#71392f');
+    drawIsoPrism(ctx, -9, 2, 5.5, 5, 14, '#d2c2a7', '#a95a45', '#773d32');
+    drawIsoPrism(ctx, 0, -17, 14.5, 11.5, 2.1, '#d9d2c5', '#7b746b', '#554f4b');
+    for (let fl = 0; fl < 4; fl++) {
+      const wy = -1 - fl * 4.7;
+      for (const wx of [-8.2, -2.5, 3.4, 8.6]) {
+        drawLitWindow(ctx, wx, wy, 2.6, 2.9, winNight, wx < 0 ? 0.48 : -0.48, '#f6cb7a');
+      }
+    }
+    // Deep lobby opening with a clearly visible team-colour lintel.
+    ctx.fillStyle = '#342c28';
+    ctx.fillRect(-2, 2, 4.8, 7.2);
+    ctx.fillStyle = teamColor;
+    ctx.fillRect(-3.5, -0.5, 7.8, 1.6);
+    drawIsoPrism(ctx, -8, -20, 2.3, 2.3, 5, '#87776a', '#62564d', '#493f39');
+    drawIsoPrism(ctx, 7, -20, 2.2, 2.2, 4.2, '#87776a', '#62564d', '#493f39');
+    drawEllipse(ctx, 7, -23, 2.2, 0.9, '#67946d');
+    return 28;
+  }
+
+  // Arcology: tall tapered atrium tower on a broad, inhabited service podium.
+  drawIsoPrism(ctx, 0, 4, 20, 18, 5, '#22313d', '#17232d', '#101922');
+  drawIsoPrism(ctx, 0, 0, 15, 13, 8, '#b8c9cc', '#627981', '#344b55');
+  drawIsoPrism(ctx, 0, -8, 12, 11, 25, '#d8e7e5', '#325968', '#203b49');
+  drawIsoPrism(ctx, 0, -33, 7.5, 6.8, 18, '#d8e6e8', '#31768a', '#244c63');
+  drawIsoPrism(ctx, 0, -13, 3.2, 2.5, 27, '#91e3d3', '#399b9f', '#236a7b');
+  for (const fy of [-5, -13, -21, -29]) {
+    const taper = Math.max(0, -fy - 5);
+    drawIsoPrism(ctx, 0, fy, 13.2 - taper * 0.18, 11.5 - taper * 0.14, 1.5,
+      '#58a984', '#3f826c', '#285a55');
+  }
+  ctx.fillStyle = '#132b34';
+  ctx.fillRect(-4.2, 1, 3.2, 7);
+  ctx.fillRect(1, 1, 3.2, 7);
+  const pulse = 0.58 + 0.42 * Math.sin(timeSec * 3.8);
+  drawEllipse(ctx, 0, -51, 2.2, 2.2, 'rgba(34,211,238,' + pulse.toFixed(3) + ')');
+  const sciNight = Math.max(0.24, winNight);
+  for (const wx of [-7, 7]) drawLitWindow(ctx, wx, -17, 3, 10, sciNight, wx < 0 ? 0.48 : -0.48, '#7de6ed');
+  drawTeamBanner(ctx, 15, -1, 11, teamColor, timeSec);
+  return 53;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -761,7 +1035,7 @@ function drawQuarryModel(ctx, eraIndex, nightAlpha, timeSec) {
   drawIsoPrism(ctx, -8, 3, 5.5, 4.5, 5, '#cbd5e1', '#94a3b8', '#64748b');
   drawIsoPrism(ctx, 7, 4, 4.8, 4, 4.2, '#e2e8f0', '#94a3b8', '#64748b');
   // Crane derrick (timber in early eras, steel in Era 4+)
-  const craneCol = eraIndex >= 4 ? '#f59e0b' : '#78350f';
+  const craneCol = eraIndex >= 5 ? '#f59e0b' : '#78350f';
   const swing = Math.sin(timeSec * 1.1) * 1.6;
   ctx.strokeStyle = craneCol;
   ctx.lineWidth = 2.0;
@@ -821,9 +1095,9 @@ function drawGranaryModel(ctx, nightAlpha) {
 }
 
 function drawBarracksModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
-  const wallTop = eraIndex >= 4 ? '#cbd5e1' : eraIndex >= 2 ? '#94a3b8' : '#b45309';
-  const wallL = eraIndex >= 4 ? '#64748b' : eraIndex >= 2 ? '#64748b' : '#92400e';
-  const wallR = eraIndex >= 4 ? '#475569' : eraIndex >= 2 ? '#475569' : '#78350f';
+  const wallTop = eraIndex >= 5 ? '#cbd5e1' : eraIndex >= 2 ? '#94a3b8' : '#b45309';
+  const wallL = eraIndex >= 5 ? '#64748b' : eraIndex >= 2 ? '#64748b' : '#92400e';
+  const wallR = eraIndex >= 5 ? '#475569' : eraIndex >= 2 ? '#475569' : '#78350f';
 
   // Fortified main keep & courtyard
   drawIsoPrism(ctx, 0, 2, 16, 12, 13, wallTop, wallL, wallR);
@@ -892,7 +1166,7 @@ function drawStableOrWorkshopModel(ctx, nightAlpha, timeSec, teamColor) {
 }
 
 function drawResearchHallModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
-  const isModern = eraIndex >= 5;
+  const isModern = eraIndex >= 6;
   drawIsoPrism(ctx, 0, 2, 15, 13, 13.5, isModern ? '#e2e8f0' : '#f1f5f9', '#cbd5e1', '#94a3b8');
 
   if (!isModern) {
@@ -933,9 +1207,9 @@ function drawResearchHallModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
     drawEllipse(ctx, dx * 0.5, -23 + dy * 0.5, 1.6, 1.6, '#22d3ee');
   }
 
-  const glowCol = eraIndex >= 6 ? '#38bdf8' : '#fde047';
-  drawLitWindow(ctx, -6, -3, 3.4, 3.8, Math.max(eraIndex >= 6 ? 0.3 : 0, nightAlpha), 0.48, glowCol);
-  drawLitWindow(ctx, 6, -3, 3.4, 3.8, Math.max(eraIndex >= 6 ? 0.3 : 0, nightAlpha), -0.48, glowCol);
+  const glowCol = eraIndex >= 7 ? '#38bdf8' : '#fde047';
+  drawLitWindow(ctx, -6, -3, 3.4, 3.8, Math.max(eraIndex >= 7 ? 0.3 : 0, nightAlpha), 0.48, glowCol);
+  drawLitWindow(ctx, 6, -3, 3.4, 3.8, Math.max(eraIndex >= 7 ? 0.3 : 0, nightAlpha), -0.48, glowCol);
   drawTeamBanner(ctx, -11, -11, 10, teamColor, timeSec);
   return 28;
 }
@@ -962,7 +1236,7 @@ function drawFactoryModel(ctx, nightAlpha, timeSec, teamColor) {
 }
 
 function drawPowerPlantModel(ctx, eraIndex, nightAlpha, timeSec) {
-  if (eraIndex >= 6) {
+  if (eraIndex >= 7) {
     // Solar-fusion array with glowing plasma core
     drawIsoPrism(ctx, 0, 3, 18, 15, 6, '#1e293b', '#0f172a', '#020617');
     drawIsoPrism(ctx, -8, -2, 6, 10, 2, '#0284c7', '#0369a1', '#075985');
@@ -983,7 +1257,33 @@ function drawPowerPlantModel(ctx, eraIndex, nightAlpha, timeSec) {
 }
 
 function drawWatchtowerModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
-  const isSciFi = eraIndex >= 6;
+  if (eraIndex >= 7) {
+    // Era VIII: orbital sensor spire - alabaster tapered shaft, titanium base, cyan halo.
+    const pulse = 0.55 + 0.45 * Math.sin(timeSec * 3.2);
+    drawIsoPrism(ctx, 0, 4, 8.5, 8.5, 4, '#334155', '#1e293b', '#0f172a');
+    drawIsoPrism(ctx, 0, 0, 5.8, 5.8, 20, '#f1f5f9', '#cbd5e1', '#94a3b8');
+    drawIsoPrism(ctx, 0, -20, 3.6, 3.6, 14, '#e2e8f0', '#b6c4d6', '#7b8aa0');
+    drawIsoPrism(ctx, 0, -12, 1.2, 1.2, 26, '#22d3ee', '#0e7490', '#155e75');
+    drawEllipse(ctx, 0, -22, 8.4, 4.2, null, 'rgba(34,211,238,' + (0.45 + 0.4 * pulse).toFixed(3) + ')', 1.6);
+    drawEllipse(ctx, 0, -35, 4.6, 2.3, 'rgba(15,23,42,0.85)', '#22d3ee', 1);
+    drawEllipse(ctx, 0, -38, 2.2, 2.2, 'rgba(34,211,238,' + pulse.toFixed(3) + ')');
+    drawTeamBanner(ctx, 3.5, -30, 8, teamColor, timeSec);
+    return 42;
+  }
+  if (eraIndex >= 6) {
+    // Era VII: reinforced concrete security tower, radar dish and floodlight beacon.
+    drawIsoPrism(ctx, 0, 3, 8, 8, 4, '#9ca3af', '#6b7280', '#4b5563');
+    drawIsoPrism(ctx, 0, 0, 5.2, 5.2, 24, '#d1d5db', '#9ca3af', '#6b7280');
+    drawIsoPrism(ctx, 0, -24, 8.6, 8.6, 6, '#e5e7eb', '#475569', '#334155');
+    drawLitWindow(ctx, -3, -22, 5, 2.4, nightAlpha, 0.48, '#fde68a');
+    drawIsoPrism(ctx, 0, -30, 1, 1, 7, '#64748b', '#475569', '#334155');
+    drawEllipse(ctx, 2, -37, 5.2, 2.2, '#e2e8f0', '#475569', 0.8);
+    const blink = 0.5 + 0.5 * Math.sin(timeSec * 5);
+    drawEllipse(ctx, -5, -31, 1.8, 1.8, 'rgba(254,240,138,' + (0.5 + 0.5 * blink).toFixed(3) + ')');
+    drawTeamBanner(ctx, 4.5, -31, 9, teamColor, timeSec);
+    return 40;
+  }
+  const isSciFi = eraIndex >= 7;
   const wallL = isSciFi ? '#0f172a' : eraIndex >= 2 ? '#78716c' : '#92400e';
   const wallR = isSciFi ? '#1e293b' : eraIndex >= 2 ? '#57534e' : '#78350f';
   const topC = isSciFi ? '#38bdf8' : '#cbd5e1';
@@ -1002,7 +1302,7 @@ function drawWatchtowerModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
 
 
 function drawGatehouseModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
-  const isSciFi = eraIndex >= 6;
+  const isSciFi = eraIndex >= 7;
   const wallL = isSciFi ? '#1e293b' : '#94a3b8';
   const wallR = isSciFi ? '#0f172a' : '#64748b';
   const topC = isSciFi ? '#38bdf8' : '#cbd5e1';
@@ -1018,23 +1318,23 @@ function drawGatehouseModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
 }
 
 function drawDroneHangarModel(ctx, nightAlpha, timeSec, teamColor) {
-  // Hexagonal composite landing pad
-  drawEllipse(ctx, 0, 2, 20, 10, '#334155', '#06b6d4', 1.2);
-  // Sleek dome hangar
+  // Composite landing pad: one centered, borderless slab (no cyan wireframe ring; the ground yard already frames it)
+  // T46: pad + dome centred on the footprint centre (model origin), sized to fill the 3x3 yard.
+  drawEllipse(ctx, 0, 0, 34, 17, '#3b4658');
   ctx.fillStyle = '#e2e8f0';
   ctx.strokeStyle = '#475569';
   ctx.lineWidth = 0.85;
   ctx.beginPath();
-  ctx.ellipse(-3, -2, 11.5, 10.5, 0, Math.PI, 0);
+  ctx.ellipse(0, 0, 22, 17, 0, Math.PI, 0);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   // Pulsing cyan landing lights
   const glow = clamp(0.45 + 0.55 * Math.sin(timeSec * 4.4) + 0.25 * nightAlpha, 0, 1);
-  drawEllipse(ctx, 11.5, 2, 2.3, 1.2, `rgba(34,211,238,${glow.toFixed(3)})`);
-  drawEllipse(ctx, 6.5, 6.2, 2.0, 1.0, `rgba(34,211,238,${glow.toFixed(3)})`);
-  drawEllipse(ctx, -3, -6, 3.4, 1.6, teamColor);
+  drawEllipse(ctx, 26, 0, 2.6, 1.3, `rgba(34,211,238,${glow.toFixed(3)})`);
+  drawEllipse(ctx, -26, 0, 2.6, 1.3, `rgba(34,211,238,${glow.toFixed(3)})`);
+  drawEllipse(ctx, 0, -9, 4, 1.9, teamColor);
   return 22;
 }
 
@@ -1043,7 +1343,7 @@ function drawShipyardModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
   drawIsoDiamond(ctx, 2, 4, 21, 10.5, '#0284c7', '#0369a1', 0.9);
   drawIsoPrism(ctx, -8, 2, 10, 7, 4, '#b45309', '#92400e', '#78350f');
   // Hull under construction on stocks
-  ctx.fillStyle = eraIndex >= 4 ? '#64748b' : '#78350f';
+  ctx.fillStyle = eraIndex >= 5 ? '#64748b' : '#78350f';
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 0.8;
   ctx.beginPath();
@@ -1055,7 +1355,7 @@ function drawShipyardModel(ctx, eraIndex, nightAlpha, timeSec, teamColor) {
   ctx.fill();
   ctx.stroke();
   // Gantry crane spanning slipway
-  const craneCol = eraIndex >= 4 ? '#f59e0b' : '#a16207';
+  const craneCol = eraIndex >= 5 ? '#f59e0b' : '#a16207';
   const trolley = Math.sin(timeSec * 1.2) * 5;
   ctx.strokeStyle = craneCol;
   ctx.lineWidth = 2.0;
@@ -1207,7 +1507,9 @@ function drawSingularityCoreSiteModel(ctx, nightAlpha, timeSec, teamColor) {
  *   timeSec?: number,
  *   teamColor?: string,
  *   constructionPct?: number,
- *   hpPct?: number
+ *   hpPct?: number,
+ *   footprint?: { w: number, h: number },
+ *   slopeDrop?: number
  * }} [opts]
  */
 export function drawCivBuildingModel(ctx, building, opts = {}) {
@@ -1240,6 +1542,8 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   const isGrand =
     typeId === 'civic_center' ||
     typeId === 'arcology' ||
+    typeId === 'brick_apartment' ||
+    typeId === 'market' ||
     typeId === 'siege_tank_factory' ||
     typeId === 'military_airfield' ||
     typeId === 'singularity_core_site' ||
@@ -1247,16 +1551,48 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
     typeId === 'siege_workshop' ||
     typeId === 'missile_silo' ||
     typeId.startsWith('wonder_');
-  const baseRx = isGrand ? 24 : 17;
+  // Real tile footprint: opts.footprint, then the building instance, then the catalog def.
+  const def = CIV_BUILDING_BY_ID[typeId];
+  const pickDim = (...vals) => {
+    for (const v of vals) if (Number.isFinite(v) && v > 0) return v;
+    return 0;
+  };
+  const fpSize = pickDim(opts?.footprint?.size, building.size, def?.size);
+  const fw = pickDim(opts?.footprint?.w, building.w, def?.footprint?.w, def?.w, fpSize) || (isGrand ? 3 : 2);
+  const fh = pickDim(opts?.footprint?.h, building.h, def?.footprint?.h, def?.h, fpSize, fw) || fw;
+  // opts.slopeDrop arrives in screen px (already * zoom). Both grounding paths below
+  // apply `scale` themselves, so convert to model units once here to avoid double-scaling.
+  const slopeDrop = Math.max(0, Number.isFinite(opts?.slopeDrop) ? opts.slopeDrop : 0) / scale;
+  const baseRx = clamp(10 + (fw + fh) * 3.5, 17, 48);
   const baseRy = baseRx * 0.5;
+
+  // A4a GLB drop-in: finished, undamaged buildings with a ready assets/glb 'buildings/<typeId>' static entry.
+  // Construction and damage overlays keep the existing art; painted/procedural remain the fallback.
+  if (pct >= 1 && hpRatio >= 0.75) {
+    ctx.save();
+    ctx.translate(x, y);
+    const glbDrawn = drawGlbBuilding(ctx, typeId, era, scale, fw, fh);
+    ctx.restore();
+    if (glbDrawn) return;
+  }
 
   // Painted-art drop-in hook: if a ready painted sprite exists, draw it in place
   // of the procedural model while keeping scaffolding, damage, and health overlays.
-  const paintedEntry = getPaintedBuilding(typeId, era);
+  const paintedEntry = skipLegacyPainted(typeId, era) ? null : getPaintedBuilding(typeId, era);
   if (paintedEntry) {
+    // Ground the painted art (soft contact shadow + worn yard); the construction
+    // foundation pad covers the <34% stage, so skip the yard there.
+    if (pct >= 0.34) {
+      drawPaintedGrounding(ctx, {
+        x, y, scale, rx: baseRx, w: fw, h: fh, slopeDrop, eraIndex: era, nightAlpha: night,
+        contactOnly: typeId === 'civic_center' || typeId === 'arcology' || typeId === 'brick_apartment' || typeId === 'market',
+        seed: `${typeId}:${building.id ?? ''}:${building.tileX ?? building.x ?? ''},${building.tileY ?? building.y ?? ''}`,
+      });
+    }
     // Stone Age watch tower under construction shows the scaffold-tower
     // drawing instead of the finished tower (procedural scaffold overlay
     // and progress bar below still apply).
+    if (pct >= 1) drawPaintedSilhouetteShadow(ctx, paintedEntry, { x, y, scale, alpha: night > 0.5 ? 0.12 : 0.22 });
     const scaffoldEntry = typeId === 'watch_tower' && pct < 1 ? getPaintedBuilding('scaffold_tower', era) : null;
     const roofHeight = scaffoldEntry
       ? drawPaintedBuilding(ctx, scaffoldEntry, { x, y, scale, constructionPct: 1 })
@@ -1277,7 +1613,8 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   ctx.scale(scale, scale);
 
   // Soft ground shadow & footprint pad
-  drawGroundFootprint(ctx, baseRx, baseRy, era);
+  const contactOnly = typeId === 'civic_center' || typeId === 'arcology' || typeId === 'brick_apartment' || typeId === 'market';
+  if (!opts?.skipGroundShadow) drawGroundFootprint(ctx, baseRx, baseRy, era, fw, fh, slopeDrop, typeId + ':' + (building.id ?? ''), contactOnly);
 
   let roofHeight = 22;
 

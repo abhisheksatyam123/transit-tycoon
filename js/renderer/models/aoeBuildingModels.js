@@ -734,6 +734,68 @@ function drawCrenellatedTurret(ctx, cx, cy, r, h, teamColor, timeSec, nightAlpha
   drawBanner(ctx, cx, cy - h - 2.5, 9.5, teamColor, timeSec + cx * 0.1, 0.85);
 }
 
+/** Era IV-V (Sea Lanes & Star Forts): angled bastion fortress with sloped glacis and cannon embrasures. */
+function drawStarFort(ctx, teamColor, nightAlpha, timeSec) {
+  const ink = 'rgba(15,23,42,0.5)';
+  // Earthen glacis + moat-edge ring
+  drawIsoDiamond(ctx, 0, 4, 29, 27, '#6b7a4a', '#3f4a2b', 1.0);
+  drawIsoDiamond(ctx, 0, 2, 25, 23, '#9a9a8c', '#4b5563', 0.9);
+  // Star outline: four corner bastions (arrowhead points) joined by curtain walls
+  const pts = [[0, -22], [8, -9], [26, 2], [8, 11], [0, 24], [-8, 11], [-26, 2], [-8, -9]];
+  ctx.beginPath();
+  pts.forEach(([px, py], i) => {
+    const sy = py * 0.5 + 2;
+    if (i === 0) ctx.moveTo(px, sy); else ctx.lineTo(px, sy);
+  });
+  ctx.closePath();
+  ctx.fillStyle = '#b8b2a0'; ctx.fill();
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.stroke();
+  // Low sloped masonry walls (faces)
+  drawIsoPrism(ctx, 0, 3, 21, 18, 6, '#d6d0bc', '#a39e8a', '#7c7766');
+  for (const [bx, by] of [[0, -9], [-22, 1], [22, 1], [0, 13]]) {
+    drawIsoPrism(ctx, bx, by, 6, 5, 8, '#cfc9b4', '#9c967f', '#756f5b');
+    // cannon embrasure
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(bx - 1.2, by - 1, 2.4, 1.8);
+  }
+  for (const ex of [-12, -6, 6, 12]) { ctx.fillStyle = '#1f2937'; ctx.fillRect(ex - 1, 1, 2, 1.6); }
+  // Inner brick keep
+  drawIsoPrism(ctx, 0, 0, 10, 9, 14, '#d7a38a', '#b4533c', '#8f3f2e');
+  drawIsoPitchedRoof(ctx, 0, 0, 10, 9, 14, 6, '#475569', '#334155');
+  ctx.fillStyle = '#fde68a';
+  ctx.globalAlpha = 0.5 + 0.4 * Math.max(nightAlpha, 0);
+  ctx.fillRect(-5, -6, 2.4, 3); ctx.fillRect(3, -6, 2.4, 3);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#475569'; ctx.lineWidth = 0.9;
+  ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(0, -32); ctx.stroke();
+  const wave = Math.sin(timeSec * 3) * 1.2;
+  ctx.fillStyle = teamColor;
+  ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(8, -30 + wave); ctx.lineTo(0, -27); ctx.closePath(); ctx.fill();
+}
+
+function drawModernBastion(ctx, eraIndex, teamColor, nightAlpha, timeSec) {
+  const sci = eraIndex >= 7;
+  // Fortified modern command bastion (Era VII) / orbital-shield citadel (Era VIII)
+  drawIsoDiamond(ctx, 0, 3, 27, 25, sci ? '#334155' : '#6b7280', sci ? '#0f172a' : '#374151', 1.0);
+  drawIsoDiamond(ctx, 0, 1, 23, 21, sci ? '#475569' : '#9ca3af', sci ? '#1e293b' : '#4b5563', 0.8);
+  drawIsoPrism(ctx, 0, 0, 17, 14, 12, sci ? '#cbd5e1' : '#d1d5db', sci ? '#475569' : '#6b7280', sci ? '#334155' : '#4b5563');
+  drawIsoPrism(ctx, 0, -12, 9, 7.5, 12, sci ? '#e2e8f0' : '#d1d5db', sci ? '#1e3a4a' : '#6b7280', sci ? '#0f2a38' : '#4b5563');
+  for (const [cx, cy] of [[-17, 2], [17, 2]]) drawIsoPrism(ctx, cx, cy, 4.5, 4, 8, '#9ca3af', '#4b5563', '#374151');
+  ctx.fillStyle = sci ? '#22d3ee' : '#7dd3fc';
+  ctx.globalAlpha = 0.55 + 0.25 * Math.max(nightAlpha, 0);
+  ctx.fillRect(-8, -18, 6, 2.6); ctx.fillRect(2, -18, 6, 2.6);
+  ctx.fillRect(-12, -4, 7, 2.4); ctx.fillRect(5, -4, 7, 2.4);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 0.9;
+  ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(0, -34); ctx.stroke();
+  if (sci) {
+    const pulse = 0.35 + 0.25 * Math.sin(timeSec * 2.4);
+    ctx.strokeStyle = 'rgba(34,211,238,' + pulse.toFixed(3) + ')'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.ellipse(0, -14, 22, 11, 0, Math.PI, 0); ctx.stroke();
+  }
+  drawEllipse(ctx, 0, -34, 1.5, 1.5, teamColor);
+}
+
 function drawCastle(ctx, teamColor, nightAlpha, timeSec, isTraining) {
   const darkTeam = shadeColor(teamColor, 0.68);
 
@@ -951,72 +1013,92 @@ function drawStripedAwning(ctx, cx, cy, rx, ry, h, teamColor) {
   }
 }
 
-function drawMarket(ctx, teamColor, nightAlpha, timeSec, isTraining) {
-  // Cobblestone plaza footprint
-  drawIsoDiamond(ctx, 0, 2, 24, 22, '#a8a29e', '#57534e', 0.9);
-  drawIsoDiamond(ctx, 0, 1.5, 20, 18, '#d6d3d1', '#78716c', 0.5);
-
-  // Back-left merchant pavilion (timber posts + stalls + striped awning)
-  drawIsoPrism(ctx, -7, -5, 9, 5, 4.5, '#b48a54', '#8c5a2b', '#5c3d28');
-  // Spice bowls & cloth bales on counter
-  drawEllipse(ctx, -10, -9.5, 2.0, 1.2, '#dc2626');
-  drawEllipse(ctx, -6, -7.8, 2.0, 1.2, '#f59e0b');
-  drawEllipse(ctx, -2, -6.0, 2.2, 1.3, '#2563eb');
-  // Support posts
-  ctx.strokeStyle = '#5c3d28';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(-15, -4);
-  ctx.lineTo(-15, -15);
-  ctx.moveTo(1, 3);
-  ctx.lineTo(1, -8);
-  ctx.stroke();
-  drawStripedAwning(ctx, -7, -5, 10.5, 6.2, 10.5, teamColor);
-
-  // Front-right merchant pavilion (gold crates & silk stalls + striped awning)
-  drawIsoPrism(ctx, 8, 2, 8.5, 5.5, 4.5, '#ca8a04', '#8c5a2b', '#5c3d28');
-  // Gold trade crates & silk rolls
-  drawIsoPrism(ctx, 5, -2.5, 2.4, 2.0, 3.0, '#fde047', '#ca8a04', '#a16207');
-  drawIsoPrism(ctx, 10.5, -0.2, 2.6, 2.2, 3.2, '#f8fafc', '#e2e8f0', '#94a3b8');
-  // Support posts
-  ctx.strokeStyle = '#5c3d28';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(1, 3.5);
-  ctx.lineTo(1, -7.5);
-  ctx.moveTo(15, 7);
-  ctx.lineTo(15, -4);
-  ctx.stroke();
-  drawStripedAwning(ctx, 8, 2, 9.8, 6.2, 10.5, teamColor);
-
-  // Central wooden trade barrels & cloth sacks
-  drawEllipse(ctx, -1, 5.2, 2.6, 1.9, '#784c2a', '#3b2210', 0.7);
-  drawEllipse(ctx, 3.2, 7.2, 2.2, 1.6, '#d6b88d', '#785a3a', 0.65);
-
-  // Tall fluttering market banners
-  drawBanner(ctx, -13, -17, 11, teamColor, timeSec, 0.95);
-  drawBanner(ctx, 13, -10, 10.5, '#eab308', timeSec + 0.9, 0.9);
-
-  // Warm hanging market lanterns under eaves at night
-  const lanterns = [
-    { x: -11, y: -11.5 },
-    { x: -3, y: -7.5 },
-    { x: 5, y: -4.5 },
-    { x: 12, y: -1.5 },
-  ];
-  for (const l of lanterns) {
-    drawEllipse(ctx, l.x, l.y, 1.2, 1.5, nightAlpha > 0.15 ? '#fef08a' : '#f59e0b', '#92400e', 0.5);
-    drawFlameGlow(ctx, l.x, l.y, 8.5, nightAlpha, timeSec, false);
+function drawMarket(ctx, teamColor, nightAlpha, timeSec, isTraining, eraIndex) {
+  // Era VIII is a compact trade gallery with a porous, subdued stone forecourt.
+  // Earlier eras retain their original market plaza untouched.
+  if (eraIndex >= 7) {
+    drawIsoDiamond(ctx, 0, 2, 21, 18, '#64736e', '#394d49', 0.7);
+    drawIsoDiamond(ctx, 0, 1.5, 17, 14, '#89998d', '#52675e', 0.45);
+    // Covered glass-and-timber exchange with a broad team-marked canopy.
+    drawIsoPrism(ctx, 0, 0, 12, 8, 8, '#d7dfd2', '#667b74', '#3c5753');
+    drawIsoPrism(ctx, 0, -8, 13, 9, 1.7, '#9dd1c2', '#425b57', '#2d4546');
+    drawIsoPrism(ctx, 0, -9.7, 4.2, 3.2, 2, teamColor, shadeColor(teamColor, 0.82), shadeColor(teamColor, 0.64));
+    // Open front arcade, lit glass bays, loading counter and a small beacon.
+    ctx.fillStyle = '#203339';
+    ctx.fillRect(-7, 0, 2.4, 6); ctx.fillRect(-1.2, 0, 2.4, 6); ctx.fillRect(4.8, 0, 2.4, 6);
+    for (const wx of [-9, -4, 4, 9]) drawEllipse(ctx, wx, -4, 1.4, 2.1, nightAlpha > 0.1 ? '#b7f2e8' : '#8cb9b4', '#263e42', 0.55);
+    drawIsoPrism(ctx, -10, 3, 3.4, 2.5, 2.5, '#c9b78c', '#92734e', '#66543e');
+    drawIsoPrism(ctx, 10, 3, 3.4, 2.5, 2.5, '#b9a67e', '#806848', '#5c4b39');
+    drawBanner(ctx, 13, -10, 9, teamColor, timeSec, 0.9);
+    drawEllipse(ctx, 0, -13, 1.8, 1.2, '#a5f3fc', '#e0f2fe', 0.6);
+  } else {
+    drawIsoDiamond(ctx, 0, 2, 24, 22, '#a8a29e', '#57534e', 0.9);
+    drawIsoDiamond(ctx, 0, 1.5, 20, 18, '#d6d3d1', '#78716c', 0.5);
   }
 
-  // Subtle coin/lantern shimmer when isTraining
-  if (isTraining) {
-    for (let i = 0; i < 5; i++) {
-      const p = (timeSec * 1.15 + i / 5) % 1;
-      const sx = -8 + i * 4.5 + Math.sin(timeSec * 3.0 + i) * 1.6;
-      const sy = -2 - p * 14.0;
-      const sa = Math.sin(p * Math.PI) * 0.92;
-      drawEllipse(ctx, sx, sy, 1.5, 1.5, `rgba(250,204,21,${clamp(sa, 0, 1).toFixed(3)})`, '#fef9c3', 0.45);
+  if (eraIndex < 7) {
+    // Back-left merchant pavilion (timber posts + stalls + striped awning)
+    drawIsoPrism(ctx, -7, -5, 9, 5, 4.5, '#b48a54', '#8c5a2b', '#5c3d28');
+    // Spice bowls & cloth bales on counter
+    drawEllipse(ctx, -10, -9.5, 2.0, 1.2, '#dc2626');
+    drawEllipse(ctx, -6, -7.8, 2.0, 1.2, '#f59e0b');
+    drawEllipse(ctx, -2, -6.0, 2.2, 1.3, '#2563eb');
+    // Support posts
+    ctx.strokeStyle = '#5c3d28';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-15, -4);
+    ctx.lineTo(-15, -15);
+    ctx.moveTo(1, 3);
+    ctx.lineTo(1, -8);
+    ctx.stroke();
+    drawStripedAwning(ctx, -7, -5, 10.5, 6.2, 10.5, teamColor);
+
+    // Front-right merchant pavilion (gold crates & silk stalls + striped awning)
+    drawIsoPrism(ctx, 8, 2, 8.5, 5.5, 4.5, '#ca8a04', '#8c5a2b', '#5c3d28');
+    // Gold trade crates & silk rolls
+    drawIsoPrism(ctx, 5, -2.5, 2.4, 2.0, 3.0, '#fde047', '#ca8a04', '#a16207');
+    drawIsoPrism(ctx, 10.5, -0.2, 2.6, 2.2, 3.2, '#f8fafc', '#e2e8f0', '#94a3b8');
+    // Support posts
+    ctx.strokeStyle = '#5c3d28';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(1, 3.5);
+    ctx.lineTo(1, -7.5);
+    ctx.moveTo(15, 7);
+    ctx.lineTo(15, -4);
+    ctx.stroke();
+    drawStripedAwning(ctx, 8, 2, 9.8, 6.2, 10.5, teamColor);
+
+    // Central wooden trade barrels & cloth sacks
+    drawEllipse(ctx, -1, 5.2, 2.6, 1.9, '#784c2a', '#3b2210', 0.7);
+    drawEllipse(ctx, 3.2, 7.2, 2.2, 1.6, '#d6b88d', '#785a3a', 0.65);
+
+    // Tall fluttering market banners
+    drawBanner(ctx, -13, -17, 11, teamColor, timeSec, 0.95);
+    drawBanner(ctx, 13, -10, 10.5, '#eab308', timeSec + 0.9, 0.9);
+
+    // Warm hanging market lanterns under eaves at night
+    const lanterns = [
+      { x: -11, y: -11.5 },
+      { x: -3, y: -7.5 },
+      { x: 5, y: -4.5 },
+      { x: 12, y: -1.5 },
+    ];
+    for (const l of lanterns) {
+      drawEllipse(ctx, l.x, l.y, 1.2, 1.5, nightAlpha > 0.15 ? '#fef08a' : '#f59e0b', '#92400e', 0.5);
+      drawFlameGlow(ctx, l.x, l.y, 8.5, nightAlpha, timeSec, false);
+    }
+
+    // Subtle coin/lantern shimmer when isTraining
+    if (isTraining) {
+      for (let i = 0; i < 5; i++) {
+        const p = (timeSec * 1.15 + i / 5) % 1;
+        const sx = -8 + i * 4.5 + Math.sin(timeSec * 3.0 + i) * 1.6;
+        const sy = -2 - p * 14.0;
+        const sa = Math.sin(p * Math.PI) * 0.92;
+        drawEllipse(ctx, sx, sy, 1.5, 1.5, `rgba(250,204,21,${clamp(sa, 0, 1).toFixed(3)})`, '#fef9c3', 0.45);
+      }
     }
   }
 }
@@ -1078,13 +1160,15 @@ export function drawAoeBuildingModel(ctx, building, opts = {}) {
       drawMonastery(ctx, teamColor, nightAlpha, timeSec, isTraining);
       break;
     case 'castle':
-      drawCastle(ctx, teamColor, nightAlpha, timeSec, isTraining);
+      if (eraIndex >= 6) drawModernBastion(ctx, eraIndex, teamColor, nightAlpha, timeSec);
+      else if (eraIndex >= 4) drawStarFort(ctx, teamColor, nightAlpha, timeSec);
+      else drawCastle(ctx, teamColor, nightAlpha, timeSec, isTraining);
       break;
     case 'gunsmith_armory':
       drawGunsmithArmory(ctx, eraIndex, teamColor, nightAlpha, timeSec, isTraining);
       break;
     case 'market':
-      drawMarket(ctx, teamColor, nightAlpha, timeSec, isTraining);
+      drawMarket(ctx, teamColor, nightAlpha, timeSec, isTraining, eraIndex);
       break;
     default:
       drawCastle(ctx, teamColor, nightAlpha, timeSec, isTraining);

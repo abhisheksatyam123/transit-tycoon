@@ -7,7 +7,7 @@
  */
 import { RESEARCH_BUILDING_YIELDS, TECH_TREE, TECH_BY_ID, TECH_AGES } from '../config/techTree.js';
 import { RAIL_TYPES } from '../config/railTypes.js';
-import { BRIDGE_TYPES, bridgeType as lookupBridgeType, bridgeSpanLimits, autoBridgeType } from '../config/bridges.js';
+import { BRIDGE_TYPES, bridgeType as lookupBridgeType, bridgeSpanLimits, autoBridgeType, eraPreferredBridgeType, eraIndexForYear } from '../config/bridges.js';
 import { AIRPORT_TYPES, DEFAULT_AIRPORT_TYPE } from './airportTypes.js';
 import {
   POWER_BUILDING_BY_ID,
@@ -255,7 +255,17 @@ export function isBridgeTypeUnlocked(state, bridgeType, companyId = undefined) {
 export function autoBridgeTypeForState(state, len, companyId = undefined) {
   if (!isTechDrivenAges(state)) {
     const year = state && state.date ? state.date.year : 0;
-    return autoBridgeType(year, len);
+    // Era-aware: use the player faction's eraIndex when present; otherwise autoBridgeType derives it from the year.
+    const fs = Array.isArray(state?.civFactions) ? state.civFactions : [];
+    const pf = fs.find((f) => f && f.isPlayer) || fs.find((f) => f && f.id === 0) || fs[0];
+    const eraIndex = Number.isFinite(Number(pf?.eraIndex)) && pf?.eraIndex != null ? Number(pf.eraIndex) : undefined;
+    return autoBridgeType(year, len, eraIndex);
+  }
+  // T45: pre-industrial years prefer the era signature (masonry stone arch) when it is unlocked and spans
+  const yr = state && state.date ? state.date.year : NaN;
+  if (Number.isFinite(yr) && yr < 1800) {
+    const pick = eraPreferredBridgeType(eraIndexForYear(yr), len, yr);
+    if (pick && isBridgeTypeUnlocked(state, pick, companyId)) return pick;
   }
   let best = null;
   for (let i = 0; i < BRIDGE_TYPES.length; i++) {

@@ -537,6 +537,51 @@ export function railSprite(mask, chamfer = false) {
  * @param {number} [v] variant bits
  * @returns {import('./canvas.js').Sprite}
  */
+export function earthRoadSprite(mask, surface, v = 0) {
+  return cache.get('e:' + surface + ':' + mask + ':' + v, () => makeSprite(TILE_W, TILE_H + 4, HALF_W, HALF_H + 4, (ctx) => drawEarthRoad(ctx, mask, surface, v)));
+}
+
+const EARTH = {
+  dirt: { verge: '#6f7046', body: '#9a7a4e', rut: 'rgba(92,66,38,0.55)', W: 0.2 },
+  gravel: { verge: '#7c7b67', body: '#a39f92', rut: 'rgba(110,106,96,0.5)', W: 0.2 },
+  cobble: { verge: '#8a8576', body: '#a9a291', rut: 'rgba(110,104,92,0.55)', W: 0.21 },
+};
+
+/** Unpaved / stone road tile (no kerbs, no lane markings): used for node tiles and bends in the period theme. */
+export function drawEarthRoad(ctx, mask, surface, v = 0) {
+  const a = EARTH[surface] || EARTH.dirt;
+  const W = a.W, E = OVER;
+  const chamfer = (v & V_CHAMFER) !== 0;
+  if (chamfer || CORNER[mask] !== undefined) {
+    const pts = cornerLine(mask, chamfer);
+    ctx.save();
+    clipTile(ctx);
+    band(ctx, pts, W + 0.05, 0.2, a.verge);
+    band(ctx, pts, W, 0.3, a.body);
+    band(ctx, pts, 0.02, 0.32, a.rut);
+    ctx.restore();
+    return;
+  }
+  const spokes = BITS.filter((b) => mask & b);
+  const arm = (w, z, fill) => {
+    quad(ctx, -w, -w, w, w, z, fill);
+    for (const b of spokes) {
+      const [u, vv] = EDGE[b];
+      if (u === 0) quad(ctx, -w, Math.min(0, vv) - (vv ? E : 0), w, Math.max(0, vv) + (vv ? E : 0), z, fill);
+      else quad(ctx, Math.min(0, u) - (u ? E : 0), -w, Math.max(0, u) + (u ? E : 0), w, z, fill);
+    }
+  };
+  arm(W + 0.05, 0.2, a.verge);
+  arm(W, 0.3, a.body);
+  for (const b of spokes) { // two faint wheel ruts per arm (solid, not dashes)
+    const [u, vv] = EDGE[b];
+    for (const o of [-0.08, 0.08]) {
+      if (u === 0) quad(ctx, o - 0.012, Math.min(0, vv), o + 0.012, Math.max(0, vv), 0.32, a.rut);
+      else quad(ctx, Math.min(0, u), o - 0.012, Math.max(0, u), o + 0.012, 0.32, a.rut);
+    }
+  }
+}
+
 export function roadSprite(mask, cls = 3, v = 0) {
   return cache.get('d:' + mask + ':' + cls + ':' + v, () => makeSprite(TILE_W, TILE_H + 4, HALF_W, HALF_H + 4, (ctx) => drawRoad(ctx, mask, true, cls, v)));
 }

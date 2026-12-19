@@ -60,7 +60,7 @@ export function groundSvgReady() {
 /* ------------------------------------------------ campaign (history10k) palette switch
  * The Singularity campaign (state.history10k.enabled, set from the civ world
  * overlay) uses the bright Stone-Age cartoon ground: saturated greens like
- * #6bb13a/#5aa02c, clean blue water (#2f8fd0), sandy dirt and tan rock, with no
+ * #7a9a48/#6c8c3e, clean blue water (#2f8fd0), sandy dirt and tan rock, with no
  * winter/season desaturation. Every other game keeps the palettes below
  * untouched. Flipping the switch also notifies the ground-style listeners so
  * GroundCache invalidates its chunks and they repaint with the new palette. */
@@ -116,21 +116,22 @@ export const WATER = {
 
 /**
  * Campaign (history10k) ground palette: bright saturated cartoon greens
- * (#6bb13a/#5aa02c), sandy-brown dirt/desert, tan rock. Used only while
+ * (#7a9a48/#6c8c3e), sandy-brown dirt/desert, tan rock. Used only while
  * `campaignGroundEnabled()`; snow keeps the standard palette.
  */
 export const CAMPAIGN_GROUND_COLORS = {
-  grass: { base: '#6bb13a', alt: '#5aa02c', tuft: '#3e7a22', tuftLit: '#9fe06e', flower: '#f9f3c8', light: 1, tone: 1.0 },
-  forest: { base: '#57962e', alt: '#679f36', tuft: '#3a6b22', tuftLit: '#84c258', flower: null, light: 1, tone: 1.0 },
-  desert: { base: '#d9ba7d', alt: '#cda96a', tuft: '#b08d4e', tuftLit: '#f2ddaa', flower: null, light: 1.05, tone: 1.1 },
-  rock: { base: '#c0a172', alt: '#ab8c5f', scrub: '#8a9455', tuft: '#97805c', tuftLit: '#dcc49a', flower: null, light: 0.85, tone: 1.15 },
+  // Rich earthy painted meadow harmonised with assets/painted/ SVGs & interactive groves
+  grass: { base: '#81a447', alt: '#688d3a', tuft: '#415f27', tuftLit: '#b1cb74', flower: '#f9f1c6', light: 1.05, tone: 1.25 },
+  forest: { base: '#597a36', alt: '#6c873f', tuft: '#3b5724', tuftLit: '#95b262', flower: null, light: 0.95, tone: 1.2 },
+  desert: { base: '#d3b67c', alt: '#c2a165', tuft: '#a8874c', tuftLit: '#f3dfae', flower: null, light: 1.05, tone: 1.15 },
+  rock: { base: '#b89c70', alt: '#9f855e', scrub: '#849050', tuft: '#8d7552', tuftLit: '#dec79d', flower: null, light: 0.85, tone: 1.2 },
   snow: { base: '#eef3f8', alt: '#dfe9f1', tuft: '#d6e1ec', tuftLit: '#ffffff', flower: null, light: 0.55, tone: 0.6 },
 };
 
-/** Campaign water palette: clean bright blue with lighter shore highlights. */
+/** Campaign water palette: painterly cerulean deep to warm turquoise-aqua shallows. */
 export const CAMPAIGN_WATER = {
-  deep: '#2f8fd0', shallow: '#4aa9dd', shallow2: '#79c6ee',
-  foam: 'rgba(240,249,252,0.40)', foamGlow: 'rgba(214,238,248,0.16)',
+  deep: '#336b8e', shallow: '#4d8da2', shallow2: '#7cb2ba',
+  foam: 'rgba(244,250,252,0.46)', foamGlow: 'rgba(208,238,246,0.22)',
 };
 
 /** Value-noise amplitude on the meadow (fraction of brightness, +-). */
@@ -936,18 +937,182 @@ function drawWater(ctx, map, x, y, sx, sy, c, tile) {
   }
 
   // deterministic open-water & coastal ripple strokes (enabled on real canvas contexts)
+  const hasQuad = typeof ctx.quadraticCurveTo === 'function';
+  const hasArc = typeof ctx.arc === 'function';
   if (hasXform) {
     ctx.lineCap = 'round';
-    ctx.strokeStyle = 'rgba(208, 236, 248, 0.18)';
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    for (let i = 0; i < 3; i++) {
-      const pt = surfPt(sx, sy, c, 0.18 + hash01(x, y, 221 + i) * 0.64, 0.18 + hash01(x, y, 231 + i) * 0.64);
-      const rw = 3.0 + hash01(x, y, 241 + i) * 3.5;
-      ctx.moveTo(pt[0] - rw, pt[1]);
-      ctx.lineTo(pt[0] + rw, pt[1] + (hash01(x, y, 251 + i) - 0.5) * 0.8);
+    if (campaignGround) {
+      // Painterly curved wave glints & gentle dark troughs on campaign water
+      ctx.strokeStyle = 'rgba(220, 244, 252, 0.21)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const pt = surfPt(sx, sy, c, 0.18 + hash01(x, y, 221 + i) * 0.64, 0.18 + hash01(x, y, 231 + i) * 0.64);
+        const rw = 3.2 + hash01(x, y, 241 + i) * 3.8;
+        const arch = (hash01(x, y, 251 + i) - 0.35) * 1.4;
+        ctx.moveTo(pt[0] - rw, pt[1]);
+        if (hasQuad) ctx.quadraticCurveTo(pt[0], pt[1] - arch, pt[0] + rw, pt[1] + 0.25);
+        else ctx.lineTo(pt[0] + rw, pt[1]);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(22, 62, 92, 0.15)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      const tp = surfPt(sx, sy, c, 0.24 + hash01(x, y, 257) * 0.52, 0.24 + hash01(x, y, 259) * 0.52);
+      ctx.moveTo(tp[0] - 4.2, tp[1] + 0.6);
+      if (hasQuad) ctx.quadraticCurveTo(tp[0], tp[1] + 1.5, tp[0] + 4.2, tp[1] + 0.6);
+      else ctx.lineTo(tp[0] + 4.2, tp[1] + 0.6);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(208, 236, 248, 0.18)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const pt = surfPt(sx, sy, c, 0.18 + hash01(x, y, 221 + i) * 0.64, 0.18 + hash01(x, y, 231 + i) * 0.64);
+        const rw = 3.0 + hash01(x, y, 241 + i) * 3.5;
+        ctx.moveTo(pt[0] - rw, pt[1]);
+        ctx.lineTo(pt[0] + rw, pt[1] + (hash01(x, y, 251 + i) - 0.5) * 0.8);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
+  }
+
+  // Campaign coastal water: multi-band shallow coastal glow, headland corner arcs & scalloped ripples
+  if (campaignGround) {
+    const diagLand = [
+      !w && !n && land(x - 1, y - 1), // corner N
+      !n && !e && land(x + 1, y - 1), // corner E
+      !e && !s && land(x + 1, y + 1), // corner S
+      !s && !w && land(x - 1, y + 1), // corner W
+    ];
+    const hasDiag = diagLand[0] || diagLand[1] || diagLand[2] || diagLand[3];
+    if (!coastal && !hasDiag) { ctx.restore(); return; }
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const pts4 = [N, E, Sp, Wp];
+    const on4 = [n, e, s, w];
+    const cy = sy - S * (c[0] + c[1] + c[2] + c[3]) / 4;
+
+    if (coastal) {
+      const chain = (pts, on) => {
+        ctx.beginPath();
+        if (on[0] && on[1] && on[2] && on[3]) {
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          ctx.lineTo(pts[1][0], pts[1][1]);
+          ctx.lineTo(pts[2][0], pts[2][1]);
+          ctx.lineTo(pts[3][0], pts[3][1]);
+          ctx.closePath();
+          return;
+        }
+        let start = 0;
+        for (let i = 0; i < 4; i++) {
+          if (on[i] && !on[(i + 3) % 4]) { start = i; break; }
+        }
+        let drawing = false;
+        for (let k = 0; k < 4; k++) {
+          const i = (start + k) % 4;
+          if (!on[i]) { drawing = false; continue; }
+          const a = pts[i], b = pts[(i + 1) % 4];
+          if (!drawing) ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          drawing = true;
+        }
+      };
+      const edgePath = () => chain(pts4, on4);
+      // Multi-band shallow coastal water glow (outer turquoise shoal -> mid aqua -> inner warm sand-aqua shelf)
+      edgePath(); ctx.strokeStyle = 'rgba(104, 174, 186, 0.26)'; ctx.lineWidth = 22; ctx.stroke();
+      edgePath(); ctx.strokeStyle = WP.shallow2; ctx.lineWidth = 13.5; ctx.stroke();
+      edgePath(); ctx.strokeStyle = 'rgba(176, 218, 204, 0.38)'; ctx.lineWidth = 5.5; ctx.stroke();
+
+      // Noise-modulated submerged sandbar tint along coastal water
+      const shoal = valueNoise(x * 0.34, y * 0.34, 73);
+      if (shoal > 0.34) {
+        const shoalAlpha = +(0.10 + (shoal - 0.34) * 0.22).toFixed(3);
+        edgePath();
+        ctx.strokeStyle = 'rgba(166, 204, 172, ' + shoalAlpha + ')';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+      }
+
+      // Scalloped curved shoreline foam & secondary offshore ripple
+      const buildScallopPath = (insetK, amp) => {
+        ctx.beginPath();
+        const fPts = pts4.map((p) => [sx + (p[0] - sx) * insetK, cy + (p[1] - cy) * insetK]);
+        for (let ei = 0; ei < 4; ei++) {
+          if (!on4[ei]) continue;
+          const prevOn = on4[(ei + 3) % 4];
+          const nextOn = on4[(ei + 1) % 4];
+          const a0 = fPts[ei], b0 = fPts[(ei + 1) % 4];
+          const trimA = prevOn ? 0.14 : 0.03;
+          const trimB = nextOn ? 0.14 : 0.03;
+          const ax = a0[0] + (b0[0] - a0[0]) * trimA, ay = a0[1] + (b0[1] - a0[1]) * trimA;
+          const bx = a0[0] + (b0[0] - a0[0]) * (1 - trimB), by = a0[1] + (b0[1] - a0[1]) * (1 - trimB);
+          const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+          const inX = sx - mx, inY = cy - my;
+          const inLen = Math.hypot(inX, inY) || 1;
+          const nx = inX / inLen, ny = inY / inLen;
+          const segs = 2;
+          let px = ax, py = ay;
+          ctx.moveTo(px, py);
+          for (let k = 0; k < segs; k++) {
+            const t1 = (k + 1) / segs;
+            const qx = ax + (bx - ax) * t1, qy = ay + (by - ay) * t1;
+            const wave = (0.55 + hash01(x, y, 281 + ei * 7 + k) * 0.75) * amp;
+            const cxp = (px + qx) * 0.5 + nx * wave;
+            const cyp = (py + qy) * 0.5 + ny * wave;
+            if (hasQuad) ctx.quadraticCurveTo(cxp, cyp, qx, qy);
+            else ctx.lineTo(qx, qy);
+            px = qx; py = qy;
+          }
+          // Smooth curved fillet bridging inner cove corner to next active edge
+          if (nextOn) {
+            const nA = fPts[(ei + 1) % 4], nB = fPts[(ei + 2) % 4];
+            const nx0 = nA[0] + (nB[0] - nA[0]) * 0.14;
+            const ny0 = nA[1] + (nB[1] - nA[1]) * 0.14;
+            const fx = b0[0] + (sx - b0[0]) * 0.08;
+            const fy = b0[1] + (cy - b0[1]) * 0.08;
+            if (hasQuad) ctx.quadraticCurveTo(fx, fy, nx0, ny0);
+            else ctx.lineTo(nx0, ny0);
+          }
+        }
+      };
+
+      buildScallopPath(0.93, 1.35);
+      ctx.strokeStyle = WP.foamGlow; ctx.lineWidth = 3.0; ctx.stroke();
+      buildScallopPath(0.93, 1.35);
+      ctx.strokeStyle = WP.foam; ctx.lineWidth = 1.25; ctx.stroke();
+      if (hasXform) {
+        buildScallopPath(0.82, 1.8);
+        ctx.strokeStyle = 'rgba(232, 248, 254, 0.25)'; ctx.lineWidth = 0.9; ctx.stroke();
+      }
+    }
+
+    // Diagonal-only headland corners: wrap concentric shallow coastal glow & delicate ripple around convex land tips
+    if (hasDiag && hasArc) {
+      const bands = [
+        { r: 13.5, col: 'rgba(104, 174, 186, 0.24)', lw: 6.5 },
+        { r: 8.0, col: 'rgba(124, 178, 186, 0.44)', lw: 5.5 },
+        { r: 3.4, col: 'rgba(176, 218, 204, 0.42)', lw: 3.6 },
+      ];
+      for (let ci = 0; ci < 4; ci++) {
+        if (!diagLand[ci]) continue;
+        const cp = pts4[ci];
+        for (let bi = 0; bi < bands.length; bi++) {
+          ctx.strokeStyle = bands[bi].col;
+          ctx.lineWidth = bands[bi].lw;
+          ctx.beginPath();
+          ctx.arc(cp[0], cp[1], bands[bi].r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.strokeStyle = WP.foam;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(cp[0], cp[1], 4.8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
   }
 
   if (!coastal) { ctx.restore(); return; }

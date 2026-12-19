@@ -3,7 +3,8 @@
  * copy of the real road art (svg/roadSvg.js junction sprites) in the selected road type's width and markings,
  * instead of plain tile diamonds. Red wash when the route is invalid; white chevrons on one-way types.
  *
- * Contract: `preview = { tiles, ok, label, roadType: <id>, path: [{x,y},...] }` (path = route tiles in order).
+ * Contract: `preview = { tiles, ok, label, roadType: <id>, roadSurface?: 'dirt'|'gravel'|'cobble'|'asphalt', path: [{x,y},...] }`
+ * (path = route tiles in order; roadSurface picks the earth/gravel/cobble art, asphalt or absent = painted road).
  * Pure part: ghostMasks(map, path). Drawing part: drawRoadGhost(ctx, map, heights, preview).
  */
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
@@ -20,6 +21,18 @@ const DIRS = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]];
 const opposite = (b) => ((b << 2) | (b >> 2)) & 15;
 /** Ghost opacity of the road art (the real road under it stays readable). */
 const GHOST_ALPHA = 0.6;
+/** Unsurfaced road surfaces that change the road art (roadSvg.js unsurfacedBands). Asphalt = the default art. */
+const ART_SURFACES = new Set(['dirt', 'gravel', 'cobble']);
+
+/**
+ * Road art surface of a preview: 'dirt' | 'gravel' | 'cobble' when `surface` names one of them, else undefined
+ * (asphalt / era default: the painted carriageway). Pure.
+ * @param {any} surface preview.roadSurface (or a plan tile's roadSurface)
+ * @returns {'dirt'|'gravel'|'cobble'|undefined}
+ */
+export function ghostSurface(surface) {
+  return ART_SURFACES.has(surface) ? surface : undefined;
+}
 
 /**
  * Road mask of every path tile for the ghost: its existing road bits, OR-ed with the links to the previous and
@@ -77,7 +90,7 @@ export function drawRoadGhost(ctx, map, heights, preview) {
   if (!preview || !preview.roadType || !path || !path.length) return false;
   const type = roadType(preview.roadType);
   if (!type || !svgCanvasReady()) return false;
-  const style = { paved: !!type.sidewalk, cls: 0, hwy: !!type.highway, lanes: type.lanes };
+  const style = { paved: !!type.sidewalk, cls: 0, hwy: !!type.highway, lanes: type.lanes, surface: ghostSurface(preview.roadSurface) };
   const masks = ghostMasks(map, path);
   const W = map.width, H = map.height;
   const corners = (x, y) => (heights ? heights.tileCorners(x, y) : [0, 0, 0, 0]);

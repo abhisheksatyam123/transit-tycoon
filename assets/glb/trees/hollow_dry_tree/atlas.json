@@ -1,0 +1,126 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "hollow_dry_tree",
+ "cell": {
+  "w": 468,
+  "h": 468
+ },
+ "pxPerUnit": 192.0323,
+ "bboxSize": [
+  0.7010273337364197,
+  0.9998317062854767,
+  0.6288498640060425
+ ],
+ "worldSize": [
+  0.7010273337364197,
+  0.9998317062854767,
+  0.6288498640060425
+ ],
+ "frontAxis": "+Z",
+ "pivot": "trunk base (cell centre)",
+ "image": "atlas.png",
+ "size": {
+  "w": 512,
+  "h": 216
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 3
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 123,
+   "y": 0,
+   "w": 135,
+   "h": 211,
+   "offsetX": 175,
+   "offsetY": 47,
+   "pivot": {
+    "x": 234,
+    "y": 234
+   },
+   "pivotInRect": {
+    "x": 59,
+    "y": 187
+   },
+   "heightPx": 187,
+   "clipped": false,
+   "measuredWidth": 129
+  },
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 1,
+   "rot": 120,
+   "x": 0,
+   "y": 0,
+   "w": 122,
+   "h": 216,
+   "offsetX": 165,
+   "offsetY": 38,
+   "pivot": {
+    "x": 234,
+    "y": 234
+   },
+   "pivotInRect": {
+    "x": 69,
+    "y": 196
+   },
+   "heightPx": 196,
+   "clipped": false,
+   "measuredWidth": 105
+  },
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 2,
+   "rot": 240,
+   "x": 259,
+   "y": 0,
+   "w": 133,
+   "h": 200,
+   "offsetX": 163,
+   "offsetY": 62,
+   "pivot": {
+    "x": 234,
+    "y": 234
+   },
+   "pivotInRect": {
+    "x": 71,
+    "y": 172
+   },
+   "heightPx": 172,
+   "clipped": false,
+   "measuredWidth": 120
+  }
+ ],
+ "mirror": null,
+ "stylize": {
+  "style": "A",
+  "toon": 3,
+  "contrast": 1.1,
+  "saturation": 1.15,
+  "unsharp": 0.4,
+  "outlinePx": 0.8
+ },
+ "root": {
+  "mode": "trunk",
+  "offsetFromBboxCentre": [
+   -0.0102,
+   0.0527
+  ],
+  "slice": [
+   0.16,
+   0.28
+  ]
+ }
+}

@@ -10,6 +10,8 @@ import { AOE_BUILDING_MODEL_TYPES } from './models/aoeBuildingModels.js';
 import { CORE_BUILDING_MODEL_TYPES } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES } from './models/ronWonderModels.js';
 
+import { formatBuildingHpLabel } from './civSelectionCues.js';
+
 const AOE_SET = new Set(Array.isArray(AOE_BUILDING_MODEL_TYPES) ? AOE_BUILDING_MODEL_TYPES : []);
 const CORE_SET = new Set(Array.isArray(CORE_BUILDING_MODEL_TYPES) ? CORE_BUILDING_MODEL_TYPES : []);
 const RON_SET = new Set([
@@ -38,18 +40,42 @@ const LARGE_UNIT_TYPES = new Set([
   'war_chariot',
   'artillery',
   'singularity_mech',
+  'war_elephant',
+  'elephant_archer',
+  'trebuchet',
+  'mangonel',
+  'battering_ram',
+  'cannon',
   'frigate',
   'battleship',
+  'aircraft_carrier',
   'stealth_bomber',
 ]);
 
 const MEDIUM_UNIT_TYPES = new Set([
   'cavalry',
+  'knight',
+  'horse_archer',
+  'dragoon',
+  'mounted_rifleman',
+  'mechanized_infantry',
+  'hover_cavalry',
+  'cataphract',
+  'paladin',
+  'camel_rider',
+  'scorpion',
+  'general',
+  'supply_wagon',
+  'aa_gun',
   'field_cannon',
   'armored_car',
   'autonomous_drone',
+  'bullock_cart',
+  'merchant_truck',
+  'iron_smith',
   'galley',
   'fighter_jet',
+  'attack_helicopter',
 ]);
 
 const RESOURCE_NAMES = Object.freeze({
@@ -87,31 +113,86 @@ function traceRoundedRect(ctx, x, y, w, h, r) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Draw a bright green 2:1 isometric ground ellipse under a selected unit.
+ * Draw a warm sunlit-gold 2:1 isometric ground ellipse under a selected unit.
  * Call right before drawing the unit figure so it sits beneath the model.
  */
-export function drawSelectedUnitGroundEllipse(ctx, sx, sy, zoom, timeSec = 0) {
+export function drawSelectedUnitGroundEllipse(ctx, sx, sy, zoom, timeSec = 0, outlineOnly = false) {
   if (!ctx || !(zoom > 0)) return;
-  const pulse = 1 + Math.sin(timeSec * 5.2) * 0.045;
-  const rx = 12 * zoom * pulse;
+  const pulse = 1 + Math.sin(timeSec * 4.6) * 0.038;
+  const rx = 14 * zoom * pulse;
   const ry = rx * 0.5;
-  const cy = sy + 1.5 * zoom;
+  const cy = sy + 1.4 * zoom;
+  const lw = Math.max(1.8, Math.min(3, 1.9 * Math.max(0.8, zoom * 0.75)));
 
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(sx, cy, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
-  ctx.fill();
-  ctx.strokeStyle = '#34d399';
-  ctx.lineWidth = Math.max(1.4, Math.min(2.6, 1.5 * Math.max(0.8, zoom * 0.75)));
+  if (!outlineOnly) {
+    ctx.fillStyle = 'rgba(246, 211, 101, 0.24)';
+    ctx.fill();
+  }
+  // Crisp dark sepia outer casing keeps the gold ring legible over grass, forest, and stone.
+  ctx.strokeStyle = 'rgba(42, 27, 14, 0.88)';
+  ctx.lineWidth = lw + 2.2;
+  ctx.stroke();
+  ctx.strokeStyle = '#f6d365';
+  ctx.lineWidth = lw;
   ctx.stroke();
 
-  // Inner highlight stroke keeps the selection legible over dark terrain.
   ctx.beginPath();
-  ctx.ellipse(sx, cy, rx * 0.84, ry * 0.84, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(134, 239, 172, 0.55)';
-  ctx.lineWidth = Math.max(0.8, ctx.lineWidth * 0.5);
+  ctx.ellipse(sx, cy, rx * 0.8, ry * 0.8, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(254, 243, 199, 0.72)';
+  ctx.lineWidth = Math.max(0.85, lw * 0.45);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Selected-building footprint. `pts` are 4 screen points (N, E, S, W) projected
+ * from the real footprint corners. mode 'fill' paints the ground tint (call before
+ * the building model); mode 'edge' paints outline + corner brackets (after it).
+ */
+export function drawSelectedBuildingFootprint(ctx, pts, zoom, mode, timeSec = 0) {
+  if (!ctx || !Array.isArray(pts) || pts.length !== 4 || !(zoom > 0)) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  if (mode === 'fill') {
+    ctx.fillStyle = 'rgba(246, 211, 101, 0.18)';
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+  const pulse = 0.84 + 0.16 * Math.sin(timeSec * 3.8);
+  const lw = Math.max(1.6, 2 * Math.min(1.4, Math.max(0.8, zoom)));
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(42, 27, 14, 0.78)';
+  ctx.lineWidth = lw + 2.2;
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(246, 211, 101, ${(0.82 * pulse).toFixed(3)})`;
+  ctx.lineWidth = lw;
+  ctx.stroke();
+  // Crisp sunlit cream-gold corner brackets with dark sepia casing.
+  const t = 0.22;
+  ctx.lineCap = 'round';
+  const bracket = (style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const c = pts[i];
+      const a = pts[(i + 3) % 4];
+      const n = pts[(i + 1) % 4];
+      ctx.moveTo(c.x + (a.x - c.x) * t, c.y + (a.y - c.y) * t);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(c.x + (n.x - c.x) * t, c.y + (n.y - c.y) * t);
+    }
+    ctx.stroke();
+  };
+  bracket('rgba(42, 27, 14, 0.9)', lw + 3.2);
+  bracket('#fef3c7', lw + 1);
   ctx.restore();
 }
 
@@ -146,10 +227,10 @@ function drawHpBar(ctx, cx, topY, width, height, ratio, border) {
 
 export function getUnitHpBarLayout(typeId, zoom) {
   const id = typeId || 'villager';
-  const isAir = id === 'fighter_jet' || id === 'stealth_bomber';
+  const isAir = id === 'fighter_jet' || id === 'stealth_bomber' || id === 'attack_helicopter';
   const isLarge = LARGE_UNIT_TYPES.has(id);
   const isMedium = MEDIUM_UNIT_TYPES.has(id);
-  const localY = isAir ? -36 : isLarge ? -28 : isMedium ? -23 : -20;
+  const localY = isAir ? -40 : isLarge ? -34 : isMedium ? -34 : -25;
   return {
     topOffset: localY * zoom,
     width: Math.max(isLarge ? 22 : 16, (isLarge ? 24 : 16) * zoom),
@@ -204,7 +285,10 @@ export function estimateBuildingRoofHeight(typeId, eraIndex = 0, constructionPct
     id === 'missile_silo' ||
     id.startsWith('wonder_');
 
-  if (AOE_SET.has(id)) return isGrand ? 30 : 24;
+  if (id === 'castle') return 60;
+  if (id === 'monastery') return 50;
+  if (id === 'siege_workshop') return 36;
+  if (AOE_SET.has(id)) return isGrand ? 34 : 26;
   if (CORE_SET.has(id)) return isGrand ? 30 : 24;
   if (RON_SET.has(id)) return isGrand ? 34 : 24;
 
@@ -253,7 +337,7 @@ export function estimateBuildingRoofHeight(typeId, eraIndex = 0, constructionPct
       return 24;
     case 'watchtower':
     case 'watch_tower':
-      return 34;
+      return 48;
     case 'palisade_gate':
       return 20;
     case 'palisade_wall':
@@ -261,7 +345,7 @@ export function estimateBuildingRoofHeight(typeId, eraIndex = 0, constructionPct
     case 'storage_pit':
       return 14;
     case 'gatehouse':
-      return 28;
+      return 34;
     case 'drone_hangar':
       return 22;
     case 'shipyard':
@@ -339,9 +423,16 @@ export function drawBuildingFeedback(ctx, sx, sy, zoom, options = {}) {
     hpRatio = 1,
     showConstruction = false,
     constructionPct = 0,
+    hpLabel = null,
+    minTopY = null,
   } = options || {};
 
-  const baseTopY = sy - (Math.max(0, roofHeight) + 10) * zoom;
+  let baseTopY = sy - (Math.max(0, roofHeight) + 10) * zoom;
+  // Tall roofs near the viewport top: keep the bar (and its label pill) below the HUD instead of hidden under it.
+  if (Number.isFinite(minTopY)) {
+    const labelRoom = showHp && hpLabel && !showConstruction ? Math.max(9, 10 * zoom) + 10 : 0;
+    baseTopY = Math.max(baseTopY, minTopY + labelRoom);
+  }
   let hpHeight = 0;
   let hpBorder = 0;
 
@@ -352,6 +443,25 @@ export function drawBuildingFeedback(ctx, sx, sy, zoom, options = {}) {
     ctx.save();
     drawHpBar(ctx, sx, baseTopY, width, hpHeight, hpRatio, hpBorder);
     ctx.restore();
+    if (hpLabel && !showConstruction) {
+      const fs = Math.max(9, 10 * zoom);
+      ctx.save();
+      ctx.font = `700 ${fs}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(hpLabel).width + 8;
+      const ph = fs + 4;
+      const py = baseTopY - hpBorder - 3 - ph;
+      traceRoundedRect(ctx, sx - tw / 2, py, tw, ph, ph / 2);
+      ctx.fillStyle = 'rgba(28, 20, 12, 0.9)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(246, 211, 101, 0.78)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(hpLabel, sx, py + ph / 2 + 0.5);
+      ctx.restore();
+    }
   }
 
   if (showConstruction) {
@@ -384,6 +494,7 @@ export function getFloatingResourceInfo(evt) {
     }
   }
   if (!amount) return null;
+  if (!(Number(String(amount).replace(/,/g, '')) > 0)) return null;
 
   return {
     resource,
@@ -536,13 +647,18 @@ function drawResourceIcon(ctx, resource, cx, cy, scale) {
  * Draw a rounded dark pill with a small coloured resource icon + label.
  * Center is `(cx, cy)`; caller owns globalAlpha for rise/fade timing.
  */
+/** Font/pill height metrics shared by the pill draw and the stacking pass. */
+export function getFloatingResourcePillMetrics(zoom = 1) {
+  const fontPx = Math.round(clamp(12.5 * Math.pow(clamp(zoom, 0.55, 2), 0.18), 12, 15));
+  return { fontPx, pillH: fontPx + 8 };
+}
+
 export function drawFloatingResourcePill(ctx, cx, cy, label, resource, zoom = 1) {
   if (!ctx || !label) return;
-  const fontPx = Math.round(clamp(12.5 * Math.pow(clamp(zoom, 0.55, 2), 0.18), 12, 15));
+  const { fontPx, pillH } = getFloatingResourcePillMetrics(zoom);
   const iconBox = fontPx + 1;
   const gap = 4;
   const padX = 7;
-  const pillH = fontPx + 8;
 
   ctx.save();
   ctx.shadowColor = 'transparent';
@@ -570,4 +686,5 @@ export function drawFloatingResourcePill(ctx, cx, cy, label, resource, zoom = 1)
   ctx.fillStyle = '#f8fafc';
   ctx.fillText(label, x + padX + iconBox + gap, cy + 0.5);
   ctx.restore();
+  return { x, y, w: pillW, h: pillH };
 }

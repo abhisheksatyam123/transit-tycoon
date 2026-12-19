@@ -24,6 +24,7 @@
 import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
+import { periodThemeActive } from '../../periodTheme.js';
 
 /** Style switch storage key (default 'vector'). */
 const KEY = 'tt.industryStyle';
@@ -1246,15 +1247,15 @@ const PIECES = {
 
   barn(items, r, style) {
     slab(items, -0.38, -0.28, 0.30, 0.28, 1.0, '#968f83');
-    box(items, -0.34, -0.24, 0.26, 0.24, 1.0, 14.5, '#a93226', { corrugated: true, ribStep: 0.085, shadow: false });
+    box(items, -0.34, -0.24, 0.26, 0.24, 1.0, 14.5, periodThemeActive() ? '#8a6a45' : '#a93226', periodThemeActive() ? { shadow: false } : { corrugated: true, ribStep: 0.085, shadow: false });
     // Crisp white timber trim & X-braced sliding barn door
     face(items, [-0.34, 0.241, 1.0, 0.26, 0.241, 1.0, 0.26, 0.241, 2.4, -0.34, 0.241, 2.4], PAL.white);
-    face(items, [-0.11, 0.242, 1.0, 0.14, 0.242, 1.0, 0.14, 0.242, 9.6, -0.11, 0.242, 9.6], shade('#a93226', 0.62), PAL.white, 0.65);
+    face(items, [-0.11, 0.242, 1.0, 0.14, 0.242, 1.0, 0.14, 0.242, 9.6, -0.11, 0.242, 9.6], shade(periodThemeActive() ? '#8a6a45' : '#a93226', 0.62), PAL.white, 0.65);
     line(items, [-0.11, 0.243, 1.0], [0.14, 0.243, 9.6], PAL.white, 0.7);
     line(items, [-0.11, 0.243, 9.6], [0.14, 0.243, 1.0], PAL.white, 0.7);
     // Hayloft window on right gable
     face(items, [0.261, -0.06, 9.0, 0.261, 0.06, 9.0, 0.261, 0.06, 13.0, 0.261, -0.06, 13.0], '#38201a', PAL.white, 0.55);
-    gable(items, -0.38, -0.28, 0.30, 0.28, 14.5, 10, 'u', PAL.slate);
+    gable(items, -0.38, -0.28, 0.30, 0.28, 14.5, 10, 'u', periodThemeActive() ? '#7a6a48' : PAL.slate);
     // Rooftop ventilation cupola
     box(items, -0.10, -0.06, 0.02, 0.06, 23.5, 26.8, '#e8e4dc', { shadow: false, w: 0.42 });
     gable(items, -0.12, -0.08, 0.04, 0.08, 26.8, 2.6, 'u', PAL.slate, { ribs: false, w: 0.42 });
@@ -1296,12 +1297,13 @@ const PIECES = {
   silo(items, r, style) {
     face(items, [-0.46, -0.46, 0.1, 0.46, -0.46, 0.1, 0.46, 0.46, 0.1, -0.46, 0.46, 0.1], '#7fa24e', '#63823c', 0.5);
     // Twin galvanized grain silos with dome caps, seam bands, ladder & overhead auger
-    tank(items, -0.14, -0.08, 0.145, 29, '#cdd3d8', { rings: 3 });
-    tank(items, 0.16, 0.12, 0.115, 23, '#bec5cc', { rings: 2 });
-    line(items, [-0.14, -0.08, 27], [0.16, 0.12, 22], '#64748b', 1.3);
+    const pd = periodThemeActive();
+    tank(items, -0.14, -0.08, 0.145, pd ? 22 : 29, pd ? '#b09a74' : '#cdd3d8', { rings: pd ? 1 : 3 });
+    tank(items, 0.16, 0.12, 0.115, pd ? 17 : 23, pd ? '#a48e68' : '#bec5cc', { rings: pd ? 1 : 2 });
+    if (!pd) line(items, [-0.14, -0.08, 27], [0.16, 0.12, 22], '#64748b', 1.3);
     // Feed shed beside silos
-    box(items, -0.44, 0.16, -0.26, 0.34, 0.1, 8.5, '#9b8c7a', { corrugated: true });
-    gable(items, -0.46, 0.14, -0.24, 0.36, 8.5, 4, 'u', PAL.slate);
+    box(items, -0.44, 0.16, -0.26, 0.34, 0.1, 8.5, pd ? '#8a7656' : '#9b8c7a', pd ? {} : { corrugated: true });
+    gable(items, -0.46, 0.14, -0.24, 0.36, 8.5, 4, 'u', pd ? '#7a6a48' : PAL.slate);
     // Grazing cattle
     for (let i = 0; i < 3; i++) {
       const u = -0.24 + i * 0.14, v = 0.34;
@@ -1578,7 +1580,7 @@ const sprites = new Map();
 export function vectorIndustrySprite(styleKey, piece, variant) {
   if (style !== 'vector' || !industrySvgReady() || !COVERED.has(styleKey)) return null;
   const v = Math.abs(variant | 0) % 4;
-  const key = styleKey + ':' + piece + ':' + v;
+  const key = styleKey + ':' + piece + ':' + v + (periodThemeActive() ? ':p' : '');
   let sp = sprites.get(key);
   if (sp === undefined) {
     const scene = industryScene(styleKey, piece, v);

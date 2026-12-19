@@ -10,6 +10,8 @@ import * as constructionVehicleCatalog from '../../config/constructionVehicles.j
 import { RAIL_CONSTRUCTION_VEHICLES } from '../../config/railConstructionBuildings.js';
 import { isReduceMotion } from '../vehicleFx.js';
 import { getLastEmissiveStrength } from '../layers/colorGradePass.js';
+import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
+import { angleFromDir } from '../svg/isoAngle.js';
 
 /** Safe fallback specs for Track 18-1 CO dispatch vehicles when catalog lookup is unavailable. */
 const FALLBACK_CO_DISPATCH_VEHICLES = {
@@ -123,6 +125,10 @@ function drawChassis(ctx, px, py, body, accent, flip) {
  */
 export function drawConstructionVehicle(ctx, px, py, w) {
   if (!ctx || !w) return;
+  // A4c: GLB static 8-dir sprite (vehicles/<vehicleType>) when baked; heading from the segment's cardinal dir bit
+  // (construction has no continuous heading; no slope gate here). Falls through to the procedural chassis otherwise.
+  const glbCons = getGlbVehicleSprite('vehicles', w.vehicleType, angleFromDir(w.dir));
+  if (glbCons) { drawGlbVehicleSprite(ctx, glbCons, px, py); return; }
   const spec = resolveVehicleSpec(w.vehicleType);
   const pose = constructionSpritePose(w);
   const flip = w.dir === 8 || w.dir === 1;

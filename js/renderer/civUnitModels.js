@@ -23,6 +23,8 @@ import { AOE_NAVAL_MODEL_TYPES, drawAoeNavalModel } from './models/aoeNavalModel
 import { RON_UNIT_MODEL_TYPES, drawRonUnitModel } from './models/ronUnitModels.js';
 
 const TWO_PI = Math.PI * 2;
+const INK = '#2e1c0d';
+const INK_SOFT = 'rgba(46, 28, 13, 0.72)';
 
 const EXTRA_MODEL_IDS = [
   'citizen', 'swordsman', 'musketman', 'infantry',
@@ -141,9 +143,9 @@ function shade(color, factor) {
   return `rgb(${r},${g},${b})`;
 }
 
-function drawEllipse(ctx, cx, cy, rx, ry, fill, stroke = null, lineWidth = 1) {
+function drawEllipse(ctx, cx, cy, rx, ry, fill, stroke = null, lineWidth = 1, rotation = 0) {
   ctx.beginPath();
-  ctx.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, TWO_PI);
+  ctx.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), rotation, 0, TWO_PI);
   if (fill) {
     ctx.fillStyle = fill;
     ctx.fill();
@@ -155,7 +157,7 @@ function drawEllipse(ctx, cx, cy, rx, ry, fill, stroke = null, lineWidth = 1) {
   }
 }
 
-function drawIsoBox(ctx, cx, cy, rx, ry, h, topCol, leftCol, rightCol, strokeCol = 'rgba(15,23,42,0.45)') {
+function drawIsoBox(ctx, cx, cy, rx, ry, h, topCol, leftCol, rightCol, strokeCol = INK_SOFT) {
   const dx1 = rx;
   const dy1 = rx * 0.5;
   const dx2 = -ry;
@@ -363,7 +365,7 @@ function drawHorse(ctx, cx, cy, stride, bobY, coat = '#92400e', saddle = '#2563e
   ctx.stroke();
 
   // Shaded torso + sunlit back highlight
-  drawEllipse(ctx, 0, -7.6, 8.0, 3.7, coat, '#451a03', 0.6);
+  drawEllipse(ctx, 0, -7.6, 8.0, 3.7, coat, INK, 0.85);
   drawEllipse(ctx, 0.4, -9.0, 5.8, 1.5, shade(coat, 1.2));
 
   // Team caparison / saddle
@@ -396,8 +398,8 @@ function drawHorse(ctx, cx, cy, stride, bobY, coat = '#92400e', saddle = '#2563e
   ctx.lineTo(7.1, -6.8);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = '#451a03';
-  ctx.lineWidth = 0.55;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.8;
   ctx.stroke();
 
   ctx.strokeStyle = '#3f2305';
@@ -439,8 +441,8 @@ function drawCarryBundle(ctx, x, y, carryType) {
   } else {
     // Ore / iron chunk
     ctx.fillStyle = '#64748b';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 0.65;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
     ctx.moveTo(-3.6, 1.6);
     ctx.lineTo(-1.9, -2.7);
@@ -478,9 +480,9 @@ function drawCitizenModel(ctx, unit, pose, teamColor, eraIndex, nightAlpha, time
     trimCol = teamColor;
     legCol = '#92400e';
   } else if (era === 2) {
-    // Medieval cloak
-    bodyCol = shade(teamColor, 0.82);
-    trimCol = '#ca8a04';
+    // Medieval undyed wool tunic + team hood/trim
+    bodyCol = '#8a7d6a';
+    trimCol = teamColor;
     legCol = '#3f2e21';
   } else if (era === 3) {
     // Industrial coat & hat
@@ -540,16 +542,16 @@ function drawCitizenModel(ctx, unit, pose, teamColor, eraIndex, nightAlpha, time
   // Backpack when idling/walking/foraging in modern+ eras or carrying supplies
   if (era >= 3 && pose.action !== 'haul') {
     ctx.fillStyle = '#475569';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 0.55;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.75;
     ctx.fillRect(-4.6, -6.6, 2.3, 4.6);
     ctx.strokeRect(-4.6, -6.6, 2.3, 4.6);
   }
 
   // Era-styled torso silhouette
   ctx.fillStyle = bodyCol;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.48)';
-  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
   if (era === 2 || era === 3) {
     // Cloak / long coat flare
@@ -586,7 +588,7 @@ function drawCitizenModel(ctx, unit, pose, teamColor, eraIndex, nightAlpha, time
   ctx.save();
   ctx.translate(0, -9.8);
   ctx.rotate(pose.headTilt);
-  drawEllipse(ctx, 0, 0, 2.6, 2.6, skin, 'rgba(15,23,42,0.38)', 0.55);
+  drawEllipse(ctx, 0, 0, 2.6, 2.6, skin, INK, 0.8);
 
   if (era <= 0) {
     // Tribal hair + team headband
@@ -741,10 +743,18 @@ function drawCitizenModel(ctx, unit, pose, teamColor, eraIndex, nightAlpha, time
 
 function drawMilitaryHumanoid(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
   const skin = '#f5cfa0';
-  const tunic = typeId === 'infantry' ? '#4d7c0f' : teamColor;
-  const tunicLight = shade(tunic, 1.2);
-  const tunicDark = shade(tunic, 0.7);
+  const isInfantry = typeId === 'infantry';
   const isMusket = typeId === 'musketeer' || typeId === 'musketman';
+  const isArcher = typeId === 'archer';
+  const tunic = isInfantry
+    ? '#4d7c0f'
+    : isArcher
+      ? '#6b7048'
+      : isMusket
+        ? shade(teamColor, 0.88)
+        : '#8c7e6a';
+  const tunicLight = shade(tunic, 1.18);
+  const tunicDark = shade(tunic, 0.72);
 
   ctx.save();
   ctx.scale(pose.facing, 1);
@@ -795,8 +805,8 @@ function drawMilitaryHumanoid(ctx, typeId, pose, teamColor, nightAlpha, timeSec)
 
   // Torso body with directional highlight
   ctx.fillStyle = tunic;
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.5)';
-  ctx.lineWidth = 0.65;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
   ctx.moveTo(-3.3, 0);
   ctx.lineTo(-2.7, -7.5);
@@ -823,13 +833,26 @@ function drawMilitaryHumanoid(ctx, typeId, pose, teamColor, nightAlpha, timeSec)
     // Team shoulder patch
     ctx.fillStyle = teamColor;
     ctx.fillRect(-2.7, -7.2, 5.4, 1.6);
+  } else {
+    // Team-colour sash/mantle across earthy wool/leather tunic
+    ctx.fillStyle = teamColor;
+    ctx.beginPath();
+    ctx.moveTo(-2.6, -7.3);
+    ctx.lineTo(-0.3, -7.3);
+    ctx.lineTo(2.9, -0.3);
+    ctx.lineTo(0.8, -0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.65;
+    ctx.stroke();
   }
 
   // Head & class headwear
   ctx.save();
   ctx.translate(0, -9.8);
   ctx.rotate(pose.headTilt);
-  drawEllipse(ctx, 0, 0, 2.55, 2.55, skin, 'rgba(15,23,42,0.4)', 0.55);
+  drawEllipse(ctx, 0, 0, 2.55, 2.55, skin, INK, 0.8);
 
   if (typeId === 'spearman' || typeId === 'swordsman') {
     // Steel helmet + team plume
@@ -842,10 +865,13 @@ function drawMilitaryHumanoid(ctx, typeId, pose, teamColor, nightAlpha, timeSec)
     ctx.ellipse(-0.4, -3.8, 2.3, 1.2, -0.2, 0, TWO_PI);
     ctx.fill();
   } else if (typeId === 'archer') {
-    ctx.fillStyle = tunicDark;
+    ctx.fillStyle = teamColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.75;
     ctx.beginPath();
-    ctx.arc(-0.4, -0.4, 2.9, Math.PI * 0.75, Math.PI * 2.05);
+    ctx.arc(-0.4, -0.4, 2.95, Math.PI * 0.75, Math.PI * 2.05);
     ctx.fill();
+    ctx.stroke();
   } else if (isMusket) {
     // Bicorne / shako hat with gold cockade
     ctx.fillStyle = '#1e293b';
@@ -1018,18 +1044,26 @@ function drawCavalryModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 
   ctx.save();
   ctx.translate(-0.5, -10.8 + pose.bobY);
-  // Rider torso & steel breastplate
-  ctx.fillStyle = teamColor;
-  ctx.fillRect(-2.5, -6.8, 5.0, 6.4);
+  // Rider torso: mail/steel breastplate + team heraldic surcoat skirt
+  ctx.fillStyle = '#64748b';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
+  ctx.fillRect(-2.6, -6.8, 5.2, 6.4);
+  ctx.strokeRect(-2.6, -6.8, 5.2, 6.4);
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillRect(-1.8, -6.2, 3.6, 3.6);
+  ctx.fillRect(-2.0, -6.4, 4.0, 3.5);
+  ctx.fillStyle = teamColor;
+  ctx.fillRect(-2.5, -2.9, 5.0, 2.4);
   // Plumed helm
-  drawEllipse(ctx, 0, -8.8, 2.4, 2.4, '#f5cfa0');
+  drawEllipse(ctx, 0, -8.8, 2.4, 2.4, '#f5cfa0', INK, 0.75);
   ctx.fillStyle = '#94a3b8';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.75;
   ctx.beginPath();
   ctx.arc(0, -9.2, 2.6, Math.PI, 0);
   ctx.fill();
-  drawEllipse(ctx, -0.8, -12.0, 2.1, 1.1, teamColor);
+  ctx.stroke();
+  drawEllipse(ctx, -0.8, -12.0, 2.1, 1.1, teamColor, INK, 0.65);
 
   // Couched lance + team pennant
   ctx.save();
@@ -1082,8 +1116,8 @@ function drawWarChariotModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 
   // Bronze & gold chariot cab
   ctx.fillStyle = '#b45309';
-  ctx.strokeStyle = '#451a03';
-  ctx.lineWidth = 0.85;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.95;
   ctx.beginPath();
   ctx.moveTo(-6.2, -4.2);
   ctx.lineTo(4.5, -4.2);
@@ -1151,7 +1185,7 @@ function drawArtilleryModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
   // Gun shield
   if (isHeavy) {
     ctx.fillStyle = shade(teamColor, 0.78);
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.85;
     ctx.fillRect(1.5, -14.0, 3.4, 8.6);
     ctx.strokeRect(1.5, -14.0, 3.4, 8.6);
@@ -1161,7 +1195,7 @@ function drawArtilleryModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
   ctx.save();
   ctx.translate(-rec, 0);
   ctx.fillStyle = isHeavy ? '#334155' : '#57534e';
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   ctx.moveTo(-4.8, -10.8);
@@ -1208,9 +1242,9 @@ function drawArtilleryModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
 
 function drawArmoredVehicleModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
   const isTank = typeId === 'battle_tank';
-  const hullTop = shade(teamColor, 1.15);
-  const hullLeft = shade(teamColor, 0.86);
-  const hullRight = shade(teamColor, 0.64);
+  const hullTop = isTank ? '#7a8370' : '#858d99';
+  const hullLeft = isTank ? '#606858' : '#68717d';
+  const hullRight = isTank ? '#484f42' : '#4f5661';
 
   ctx.save();
   ctx.translate(0, pose.bobY);
@@ -1226,7 +1260,7 @@ function drawArmoredVehicleModel(ctx, typeId, pose, teamColor, nightAlpha, timeS
   if (isTank) {
     // Track casing + animated tread links + 5 bogie wheels
     ctx.fillStyle = '#1e293b';
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.85;
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
@@ -1247,19 +1281,21 @@ function drawArmoredVehicleModel(ctx, typeId, pose, teamColor, nightAlpha, timeS
       ctx.stroke();
     }
     for (let i = -9.6; i <= 9.6; i += 4.8) {
-      drawEllipse(ctx, i, -3.5, 1.85, 1.85, '#475569', '#0f172a', 0.65);
+      drawEllipse(ctx, i, -3.5, 1.85, 1.85, '#475569', INK, 0.75);
       drawEllipse(ctx, i, -3.5, 0.65, 0.65, '#94a3b8');
     }
   } else {
     // Armored car wheels
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(-10.8, -5.4, 21.6, 3.4);
-    drawSpokedWheel(ctx, -7.2, -3.2, 3.5, pose.wheelAngle, '#0f172a', '#64748b');
-    drawSpokedWheel(ctx, 7.2, -3.2, 3.5, pose.wheelAngle, '#0f172a', '#64748b');
+    drawSpokedWheel(ctx, -7.2, -3.2, 3.5, pose.wheelAngle, INK, '#64748b');
+    drawSpokedWheel(ctx, 7.2, -3.2, 3.5, pose.wheelAngle, INK, '#64748b');
   }
 
-  // Angled isometric armored hull
+  // Angled isometric armored hull + team livery stripe
   drawIsoBox(ctx, 0, -4.6, isTank ? 12.5 : 10.2, isTank ? 8.8 : 7.0, isTank ? 5.5 : 5.0, hullTop, hullLeft, hullRight);
+  ctx.fillStyle = teamColor;
+  ctx.fillRect(isTank ? -10.0 : -8.0, -7.8, isTank ? 18.0 : 14.0, 1.8);
   ctx.restore();
 
   // Independently rotating turret + recoiling cannon
@@ -1269,15 +1305,17 @@ function drawArmoredVehicleModel(ctx, typeId, pose, teamColor, nightAlpha, timeS
   const rec = pose.recoilOffset;
   const turretY = isTank ? -11.8 : -11.0;
 
-  drawEllipse(ctx, 0, turretY, isTank ? 7.2 : 5.4, isTank ? 4.4 : 3.5, hullLeft, '#0f172a', 0.85);
-  drawEllipse(ctx, -0.4, turretY - 1.5, isTank ? 5.9 : 4.3, isTank ? 3.3 : 2.5, hullTop, 'rgba(15,23,42,0.42)', 0.6);
+  drawEllipse(ctx, 0, turretY, isTank ? 7.2 : 5.4, isTank ? 4.4 : 3.5, hullLeft, INK, 0.9);
+  drawEllipse(ctx, -0.4, turretY - 1.5, isTank ? 5.9 : 4.3, isTank ? 3.3 : 2.5, hullTop, INK_SOFT, 0.6);
+  // Team livery collar & turret hatch accent
+  drawEllipse(ctx, -0.8, turretY - 1.7, isTank ? 2.6 : 2.0, isTank ? 1.4 : 1.1, teamColor, INK, 0.65);
 
   const sx = tCos * (3.2 - rec * 0.6);
   const sy = turretY - 1.0 + tSin * (3.2 - rec * 0.6);
   const ex = tCos * (barrelLen - rec);
   const ey = turretY - 1.0 + tSin * (barrelLen - rec);
 
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = isTank ? 3.1 : 2.2;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -1338,7 +1376,7 @@ function drawDroneModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 
   // Sleek central fuselage
   ctx.fillStyle = '#e2e8f0';
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   ctx.moveTo(-7.2, cy);
@@ -1469,7 +1507,7 @@ function drawSubmarineModel(ctx, pose, teamColor, nightAlpha, timeSec, isStealth
   }
 
   // Sleek dark-steel submarine hull
-  drawEllipse(ctx, 0, -1.2, 14.5, 3.6, '#1e293b', '#0f172a', 1.0);
+  drawEllipse(ctx, 0, -1.2, 14.5, 3.6, '#1e293b', INK, 1.0);
   drawEllipse(ctx, 0.8, -2.0, 11.2, 1.8, '#334155');
 
   // Team identification stripe along flank
@@ -1479,7 +1517,7 @@ function drawSubmarineModel(ctx, pose, teamColor, nightAlpha, timeSec, isStealth
   // Conning tower (sail)
   ctx.fillStyle = '#334155';
   ctx.fillRect(-3.2, -7.2, 6.2, 4.2);
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.85;
   ctx.strokeRect(-3.2, -7.2, 6.2, 4.2);
   ctx.fillStyle = teamColor;
@@ -1667,7 +1705,7 @@ function drawNavalModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
     drawWaterWake(ctx, -12.5, 1.9, 23, pose.wakePhase);
 
     ctx.fillStyle = '#475569';
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.95;
     ctx.beginPath();
     ctx.moveTo(-21, -5.4);
@@ -1711,7 +1749,7 @@ function drawNavalModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
       const tur = turrets[i];
       const tCos = Math.cos(tur.angle);
       const tSin = Math.sin(tur.angle) * 0.5;
-      drawEllipse(ctx, tur.x, tur.y, 4.8, 2.9, '#334155', '#0f172a', 0.85);
+      drawEllipse(ctx, tur.x, tur.y, 4.8, 2.9, '#334155', INK, 0.9);
       drawEllipse(ctx, tur.x, tur.y - 1.1, 3.8, 2.1, '#94a3b8');
 
       const perpX = -tSin * 1.15;
@@ -1776,7 +1814,7 @@ function drawAirModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
 
     // Swept delta wings
     ctx.fillStyle = '#94a3b8';
-    ctx.strokeStyle = '#1e293b';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.moveTo(8.0, 0);
@@ -1833,7 +1871,7 @@ function drawAirModel(ctx, typeId, pose, teamColor, nightAlpha, timeSec) {
   } else {
     // Stealth bomber: angular flying-wing silhouette + twin vents + nav strobes
     ctx.fillStyle = '#1e293b';
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.95;
     ctx.beginPath();
     ctx.moveTo(11.5, 0);
@@ -1932,7 +1970,7 @@ function drawMiniSpokedWheel(ctx, cx, cy, r, angle, rimCol = '#5c2d0c', spokeCol
     ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     ctx.stroke();
   }
-  drawEllipse(ctx, 0, 0, 1.1, 1.1, '#475569', '#1e293b', 0.5);
+  drawEllipse(ctx, 0, 0, 1.1, 1.1, '#475569', INK, 0.65);
   ctx.restore();
 }
 
@@ -2110,7 +2148,7 @@ function drawIronSmithModel(ctx, pose, teamColor, nightAlpha, timeSec) {
   drawIsoBox(ctx, ax, -0.4, 2.8, 2.2, 4.2, '#78350f', '#5c2d0c', '#451a03');
   // Cast-iron horned anvil
   ctx.fillStyle = '#334155';
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.8;
   ctx.beginPath();
   ctx.moveTo(ax - 3.6, -4.6);
@@ -2155,7 +2193,7 @@ function drawIronSmithModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 
   // Tunic with team color sleeves
   ctx.fillStyle = shade(teamColor, 0.85);
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.75;
   ctx.beginPath();
   ctx.moveTo(-3.8, -6.2);
@@ -2181,7 +2219,7 @@ function drawIronSmithModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 
   // Head & dark beard/bandana
   drawEllipse(ctx, 0.3, -17.8, 2.7, 2.8, '#e8b88a', '#7c4d2b', 0.65);
-  drawEllipse(ctx, 0.3, -19.6, 2.8, 1.1, shade(teamColor, 0.72), '#0f172a', 0.55);
+  drawEllipse(ctx, 0.3, -19.6, 2.8, 1.1, shade(teamColor, 0.72), INK, 0.75);
 
   // Swinging blacksmith hammer arm
   ctx.save();
@@ -2203,7 +2241,7 @@ function drawIronSmithModel(ctx, pose, teamColor, nightAlpha, timeSec) {
   ctx.stroke();
   // Heavy iron hammerhead
   ctx.fillStyle = '#475569';
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.7;
   ctx.beginPath();
   ctx.moveTo(7.4, -4.8);
@@ -2283,7 +2321,7 @@ function drawMerchantTruckModel(ctx, pose, teamColor, nightAlpha, timeSec) {
   drawIsoBox(ctx, 7.6, -5.2, 4.6, 4.4, 7.2, cabTop, cabSide, cabDark);
   // Windshield
   ctx.fillStyle = nightAlpha > 0.2 ? '#38bdf8' : '#bae6fd';
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.65;
   ctx.beginPath();
   ctx.moveTo(8.4, -11.2);
@@ -2298,7 +2336,7 @@ function drawMerchantTruckModel(ctx, pose, teamColor, nightAlpha, timeSec) {
   for (const wx of [-8.8, 7.8]) {
     ctx.save();
     ctx.translate(wx, -3.0);
-    drawEllipse(ctx, 0, 0, 3.3, 3.3, '#1f2937', '#0f172a', 0.85);
+    drawEllipse(ctx, 0, 0, 3.3, 3.3, '#1f2937', INK, 0.9);
     drawEllipse(ctx, 0, 0, 1.65, 1.65, '#94a3b8', '#334155', 0.55);
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 0.75;
@@ -2331,7 +2369,7 @@ function drawMerchantTruckModel(ctx, pose, teamColor, nightAlpha, timeSec) {
 function drawScholarModel(ctx, pose, teamColor, eraIndex, nightAlpha, timeSec) {
   const facing = pose.facing || 1;
   const glowPulse = 0.65 + 0.35 * Math.sin(timeSec * 3.1);
-  const isHoloEra = eraIndex >= 5;
+  const isHoloEra = eraIndex >= 6;
 
   // Subtle golden research aura ring & ambient glow
   drawEllipse(
@@ -2371,7 +2409,7 @@ function drawScholarModel(ctx, pose, teamColor, eraIndex, nightAlpha, timeSec) {
 
   // Flowing academic robe
   ctx.fillStyle = isHoloEra ? '#1e293b' : '#312e81';
-  ctx.strokeStyle = '#0f172a';
+  ctx.strokeStyle = INK;
   ctx.lineWidth = 0.8;
   ctx.beginPath();
   ctx.moveTo(-4.8, -2.4);
@@ -2414,7 +2452,7 @@ function drawScholarModel(ctx, pose, teamColor, eraIndex, nightAlpha, timeSec) {
   if (!isHoloEra) {
     // Classic academic cap / mortarboard with gold tassel
     ctx.fillStyle = '#1e1b4b';
-    ctx.strokeStyle = '#0f172a';
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.65;
     ctx.beginPath();
     ctx.moveTo(-4.2, -20.8);
@@ -2490,6 +2528,8 @@ function drawScholarModel(ctx, pose, teamColor, eraIndex, nightAlpha, timeSec) {
   ctx.restore();
 }
 
+export const CIV_PERSON_PRESENCE = 1.2;
+
 export function drawCivUnitModel(ctx, unit, opts = {}) {
   if (!ctx || !unit) return;
 
@@ -2512,38 +2552,136 @@ export function drawCivUnitModel(ctx, unit, opts = {}) {
   if (!pose || pose.alpha <= 0.01) return;
 
   const typeId = unit.typeId || pose.typeId || 'citizen';
+  const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber' || typeId === 'attack_helicopter';
+  const isNavalUnit =
+    typeId === 'galley' ||
+    typeId === 'frigate' ||
+    typeId === 'battleship' ||
+    typeId === 'submarine' ||
+    typeId === 'aircraft_carrier' ||
+    AOE_NAVAL_DISPATCH_SET.has(typeId);
+  const isHoverDrone = typeId === 'autonomous_drone';
+
+  // Helper to paint cohesive two-layer NW->SE cast shadow + tight foot-contact AO
+  const paintTwoLayerShadow = (rx, preSubmodel = false) => {
+    if (isNavalUnit) {
+      drawEllipse(ctx, 0, 1.2, rx, rx * 0.44, 'rgba(15, 23, 42, 0.22)');
+      return;
+    }
+    if (isAirUnit) {
+      drawEllipse(ctx, 5.5, 11.5, rx, rx * 0.44, 'rgba(22, 16, 10, 0.24)', null, 0, 0.14);
+      return;
+    }
+    if (isHoverDrone) {
+      drawEllipse(ctx, 4.0, 4.8, rx * 0.9, rx * 0.4, 'rgba(22, 16, 10, 0.28)', null, 0, 0.14);
+      return;
+    }
+    // 1. SE-offset directional cast shadow (NW top-left sun)
+    drawEllipse(
+      ctx,
+      rx * 0.38,
+      rx * 0.16 + 0.5,
+      rx * 1.08,
+      rx * 0.45,
+      'rgba(22, 16, 10, 0.30)',
+      null,
+      0,
+      0.16
+    );
+    // 2. Tight dark foot/hoof/wheel contact ambient occlusion
+    drawEllipse(
+      ctx,
+      0,
+      0.6,
+      rx * 0.68,
+      rx * 0.27,
+      'rgba(18, 12, 6, 0.56)'
+    );
+  };
+
+  // Sub-models below render their own body/equipment; pre-layer our unified SE cast shadow
+  // + foot-contact AO under non-naval sub-models so every unit grips the ground alike.
+  const isDispatchedSubmodel =
+    typeId === 'archer' ||
+    FIREARMS_DISPATCH_SET.has(typeId) ||
+    MOUNTED_DISPATCH_SET.has(typeId) ||
+    MELEE_INFANTRY_DISPATCH_SET.has(typeId) ||
+    AOE_SIEGE_DISPATCH_SET.has(typeId) ||
+    AOE_COUNTER_DISPATCH_SET.has(typeId) ||
+    AOE_MOUNTED_DISPATCH_SET.has(typeId) ||
+    AOE_NAVAL_DISPATCH_SET.has(typeId) ||
+    RON_UNIT_DISPATCH_SET.has(typeId);
+
+  const isElephant = typeId === 'war_elephant' || typeId === 'elephant_archer';
+  const isSiegeLarge = AOE_SIEGE_DISPATCH_SET.has(typeId) && typeId !== 'scorpion';
+  const isMedSub =
+    MOUNTED_DISPATCH_SET.has(typeId) ||
+    AOE_MOUNTED_DISPATCH_SET.has(typeId) ||
+    typeId === 'scorpion' ||
+    typeId === 'general' ||
+    typeId === 'supply_wagon' ||
+    typeId === 'aa_gun' ||
+    typeId === 'attack_helicopter';
+  const subRx = isElephant ? 16.0 : isSiegeLarge ? 15.0 : isMedSub ? 11.4 : 6.8;
+
+  if (isDispatchedSubmodel && !isNavalUnit) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha *= pose.alpha;
+    paintTwoLayerShadow(subRx, true);
+    if (isSelected) {
+      const pulse = 1 + Math.sin(timeSec * 4.6) * 0.04;
+      const rxSel = (subRx + 3.2) * pulse;
+      const rySel = (subRx * 0.48 + 1.8) * pulse;
+      drawEllipse(ctx, 0, 1.0, rxSel, rySel, 'rgba(246, 211, 101, 0.22)', 'rgba(42, 27, 14, 0.86)', 2.4);
+      drawEllipse(ctx, 0, 1.0, rxSel, rySel, null, '#f6d365', 1.45);
+      drawEllipse(ctx, 0, 1.0, (subRx + 1.6) * pulse, (subRx * 0.48 + 0.9) * pulse, null, 'rgba(254, 243, 199, 0.72)', 0.85);
+    }
+    ctx.restore();
+  }
+
+  // Suppress sub-model legacy neon mint selection rings & duplicate internal HP bars
+  // (selection cues and HP bars come from civMarkers.js / our warm gold ring above).
+  const subUnit = isDispatchedSubmodel
+    ? { ...unit, selected: false, maxHp: undefined }
+    : unit;
+  const subOpts = isDispatchedSubmodel
+    ? { ...opts, eraIndex, selected: false, suppressShadow: true }
+    : opts;
+
   if (typeId === 'archer') {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory('archer', eraIndex);
-    drawArcherModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawArcherModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (FIREARMS_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawFirearmsModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawFirearmsModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (MOUNTED_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawMountedModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawMountedModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (MELEE_INFANTRY_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawInfantryModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawInfantryModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (AOE_SIEGE_DISPATCH_SET.has(typeId)) {
-    drawAoeSiegeModel(ctx, unit, { ...opts, eraIndex });
+    drawAoeSiegeModel(ctx, subUnit, subOpts);
     return;
   }
   if (AOE_COUNTER_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawAoeCounterModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawAoeCounterModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (AOE_MOUNTED_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawAoeMountedModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawAoeMountedModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
   if (AOE_NAVAL_DISPATCH_SET.has(typeId)) {
@@ -2552,7 +2690,7 @@ export function drawCivUnitModel(ctx, unit, opts = {}) {
   }
   if (RON_UNIT_DISPATCH_SET.has(typeId)) {
     const inventory = opts.inventory || unit?.inventory || getDefaultUnitInventory(typeId, eraIndex);
-    drawRonUnitModel(ctx, unit, { ...opts, eraIndex, inventory });
+    drawRonUnitModel(ctx, subUnit, { ...subOpts, inventory });
     return;
   }
 
@@ -2582,7 +2720,9 @@ export function drawCivUnitModel(ctx, unit, opts = {}) {
 
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(scale, scale);
+  // T33: ~20% larger people/infantry/drones; scaled about the foot origin so feet stay on the contact ellipse.
+  const presence = isLarge || isMedium ? 1.08 : CIV_PERSON_PRESENCE;
+  ctx.scale(scale * presence, scale * presence);
   const currentTick = Number.isFinite(opts.state?.tick)
     ? opts.state.tick
     : Number.isFinite(opts.tick)
@@ -2593,11 +2733,8 @@ export function drawCivUnitModel(ctx, unit, opts = {}) {
     Boolean(unit.isSubmerged && !(unit.revealedUntilTick > currentTick));
   ctx.globalAlpha *= pose.alpha * (isStealthedSub ? 0.55 : 1);
 
-  // 1. Contact shadow (offset below for high-altitude air units)
-  const shadowX = isAir ? 4.2 : 0;
-  const shadowY = isAir ? 10.5 : 1.2;
-  const shadowAlpha = isAir ? 0.24 : isNaval ? 0.2 : 0.35;
-  drawEllipse(ctx, shadowX, shadowY, shadowRx, shadowRy, `rgba(15, 23, 42, ${shadowAlpha})`);
+  // 1. Two-layer grounded shadow (SE cast shadow + tight foot-contact AO)
+  paintTwoLayerShadow(shadowRx, false);
 
   // 1b. Subtle sonar-ripple ring for submerged stealthed submarines
   if (isStealthedSub) {
@@ -2616,20 +2753,14 @@ export function drawCivUnitModel(ctx, unit, opts = {}) {
     );
   }
 
-  // 2. Selection ring
+  // 2. Selection ring (warm sunlit gold with crisp sepia casing)
   if (isSelected) {
-    const pulse = 1 + Math.sin(timeSec * 5.5) * 0.06;
-    drawEllipse(
-      ctx,
-      0,
-      1.0,
-      (shadowRx + 3.2) * pulse,
-      (shadowRy + 1.8) * pulse,
-      'rgba(16, 185, 129, 0.16)',
-      '#34d399',
-      1.5
-    );
-    drawEllipse(ctx, 0, 1.0, (shadowRx + 1.8) * pulse, (shadowRy + 1.0) * pulse, null, '#facc15', 0.85);
+    const pulse = 1 + Math.sin(timeSec * 4.6) * 0.04;
+    const rxSel = (shadowRx + 3.2) * pulse;
+    const rySel = (shadowRy + 1.8) * pulse;
+    drawEllipse(ctx, 0, 1.0, rxSel, rySel, 'rgba(246, 211, 101, 0.22)', 'rgba(42, 27, 14, 0.86)', 2.4);
+    drawEllipse(ctx, 0, 1.0, rxSel, rySel, null, '#f6d365', 1.45);
+    drawEllipse(ctx, 0, 1.0, (shadowRx + 1.6) * pulse, (shadowRy + 0.9) * pulse, null, 'rgba(254, 243, 199, 0.72)', 0.85);
   }
 
   // 3. Collapse rotation if dying/dead

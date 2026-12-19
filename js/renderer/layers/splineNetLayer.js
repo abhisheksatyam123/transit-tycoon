@@ -469,13 +469,183 @@ function drawRoadSegment(ctx, sampled, zoom, elevated, eraIndex) {
  * Draw a free-form railway segment with ballast bed, arc-length-spaced wooden/concrete
  * ties (sleepers), dual metallic steel rails (or cyan maglev guideway in Era 7), and bridge deck.
  */
-function drawRailSegment(ctx, sampled, zoom, elevated, eraIndex) {
+/** Maglev guideway lift above terrain (screen px) for a given zoom. */
+function maglevLift(zoom) {
+  return clamp(9 * zoom, 3.5, 20);
+}
+
+/** Deterministic hash noise 0..1 for gravel speckle. */
+function hash01(n) {
+  const s = Math.sin(n * 12.9898) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+/** Walk a polyline at fixed arc spacing, calling fn(x, y, nx, ny, tx, ty, index). */
+function walkPolyline(pts, step, fn) {
+  let carry = 0;
+  let idx = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (segLen < 0.001) continue;
+    let d = carry;
+    while (d <= segLen) {
+      const f = d / segLen;
+      const nx = a.nx + (b.nx - a.nx) * f;
+      const ny = a.ny + (b.ny - a.ny) * f;
+      const nl = Math.hypot(nx, ny) || 1;
+      fn(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, nx / nl, ny / nl, ny / nl, -nx / nl, idx++);
+      d += step;
+    }
+    carry = d - segLen;
+  }
+}
+
+/** Overhead catenary mast poles + wire hint (Era VII+ electrified rail). */
+function drawCatenary(ctx, pts, zoom) {
+  const step = Math.max(26, 44 * zoom);
+  const off = clamp(8.6 * zoom, 3, 15);
+  const h = clamp(13 * zoom, 5, 24);
+  const masts = [];
+  walkPolyline(pts, step, (x, y, nx, ny) => {
+    masts.push({ x: x + nx * off, y: y + ny * off });
+  });
+  if (!masts.length) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+  ctx.lineWidth = clamp(0.7 * zoom, 0.4, 1.2);
+  ctx.beginPath();
+  for (let i = 0; i < masts.length; i++) {
+    const m = masts[i];
+    if (i === 0) ctx.moveTo(m.x, m.y - h);
+    else ctx.lineTo(m.x, m.y - h);
+  }
+  ctx.stroke();
+  for (const m of masts) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+    ctx.fillRect(m.x - 0.8 * zoom, m.y - 0.4, 2.2 * zoom, 0.9 * zoom);
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = clamp(1.3 * zoom, 0.7, 2.4);
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x, m.y - h);
+    ctx.stroke();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = clamp(0.9 * zoom, 0.5, 1.6);
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y - h);
+    ctx.lineTo(m.x - off * 0.8, m.y - h + off * 0.1);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Era VIII elevated maglev viaduct: ground shadow ribbon, tapered pylons on plinths,
+ * then a pale cantilevered beam lifted above terrain with recessed cyan levitation strips.
+ */
+function drawMaglevGuideway(ctx, sampled, zoom) {
+  const { pts, groundPts } = sampled;
+  const lift = maglevLift(zoom);
+  const beamW = clamp(11 * zoom, 3.2, 24);
+  const gArr = groundPts && groundPts.length === pts.length ? groundPts : pts;
+  const lifted = pts.map((p) => ({ x: p.x, y: p.y - lift, nx: p.nx, ny: p.ny, tx: p.tx, ty: p.ty }));
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Pass 1: soft ground shadow ribbon offset below the beam
+  tracePolyline(ctx, gArr);
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.26)';
+  ctx.lineWidth = beamW * 1.05;
+  ctx.stroke();
+
+  // Tapered pylons seated on plinths
+  const pyStep = Math.max(30, 52 * zoom);
+  const gLen = gArr.length;
+  const stepIdx = Math.max(1, Math.round(pyStep / Math.max(1, polyLen(gArr) / Math.max(1, gLen - 1))));
+  for (let i = 0; i < gLen; i += stepIdx) {
+    const g = gArr[i];
+    const top = lifted[i];
+    const baseW = clamp(3.4 * zoom, 1.4, 7);
+    const topW = baseW * 0.62;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.3)';
+    ctx.beginPath();
+    ctx.ellipse(g.x + 1, g.y + 0.6, baseW * 1.7, baseW * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.ellipse(g.x, g.y, baseW * 1.45, baseW * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(g.x - baseW, g.y);
+    ctx.lineTo(top.x - topW, top.y + 1);
+    ctx.lineTo(top.x + topW, top.y + 1);
+    ctx.lineTo(g.x + baseW, g.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(51, 65, 85, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(g.x + baseW * 0.1, g.y);
+    ctx.lineTo(top.x + topW * 0.1, top.y + 1);
+    ctx.lineTo(top.x + topW, top.y + 1);
+    ctx.lineTo(g.x + baseW, g.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Pass 2: beam. Dark structural underside, pale slate body, cyan strips
+  const under = lifted.map((p) => ({ x: p.x, y: p.y + clamp(2.6 * zoom, 1, 5), nx: p.nx, ny: p.ny }));
+  tracePolyline(ctx, under);
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = beamW * 1.02;
+  ctx.stroke();
+  tracePolyline(ctx, lifted);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = beamW;
+  ctx.stroke();
+  tracePolyline(ctx, lifted);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = beamW * 0.55;
+  ctx.stroke();
+  for (const side of [-1, 1]) {
+    traceOffsetPolyline(ctx, lifted, side * beamW * 0.5);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = clamp(1.0 * zoom, 0.6, 2);
+    ctx.stroke();
+    traceOffsetPolyline(ctx, lifted, side * beamW * 0.26);
+    ctx.strokeStyle = '#0e7490';
+    ctx.lineWidth = clamp(2.0 * zoom, 0.9, 4);
+    ctx.stroke();
+    traceOffsetPolyline(ctx, lifted, side * beamW * 0.26);
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = clamp(1.0 * zoom, 0.5, 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function polyLen(pts) {
+  let s = 0;
+  for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return s;
+}
+
+export function drawRailSegment(ctx, sampled, zoom, elevated, eraIndex) {
   const { pts, isBridge } = sampled;
+  if (eraIndex >= 7) {
+    drawMaglevGuideway(ctx, sampled, zoom);
+    return;
+  }
   const ballastW = clamp(12.8 * zoom, 3.6, 28);
   const railGaugeHalf = clamp(2.9 * zoom, 0.9, 6.4);
   const sleeperHalf = clamp(4.8 * zoom, 1.5, 10.6);
-  const isMaglevEra = eraIndex >= 7;
-  const isModernTies = eraIndex >= 5;
+  const isModern = eraIndex >= 6;
+  const isConcrete = isModern;
 
   if (isBridge) {
     drawBridgeSupport(ctx, sampled, zoom, ballastW);
@@ -485,66 +655,123 @@ function drawRailSegment(ctx, sampled, zoom, elevated, eraIndex) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Crushed stone ballast bed (or sleek concrete viaduct bed for maglev)
+  // Ballast: soft edge shadow, shoulder, crushed-gravel bed
   tracePolyline(ctx, pts);
-  ctx.strokeStyle = isMaglevEra ? '#334155' : isBridge ? '#475569' : '#6b655e';
-  ctx.lineWidth = ballastW;
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.lineWidth = ballastW * 1.18;
   ctx.stroke();
+  tracePolyline(ctx, pts);
+  ctx.strokeStyle = isBridge ? '#475569' : isModern ? '#8b929a' : '#5e564b';
+  ctx.lineWidth = ballastW * 1.06;
+  ctx.stroke();
+  tracePolyline(ctx, pts);
+  ctx.strokeStyle = isBridge ? '#52606f' : isModern ? '#b4bbc2' : '#7d7366';
+  ctx.lineWidth = ballastW * 0.86;
+  ctx.stroke();
+  // Gravel speckle
+  const speck = Math.max(2.4, 3.2 * zoom);
+  ctx.lineCap = 'butt';
+  walkPolyline(pts, speck, (x, y, nx, ny, _tx, _ty, k) => {
+    const r1 = hash01(k * 2 + 1) - 0.5;
+    const r2 = hash01(k * 2 + 2) - 0.5;
+    ctx.fillStyle = k % 3 === 0 ? 'rgba(241, 245, 249, 0.34)' : 'rgba(30, 41, 59, 0.3)';
+    const ox = nx * r1 * ballastW * 0.9;
+    const oy = ny * r1 * ballastW * 0.9;
+    ctx.fillRect(x + ox + r2, y + oy, Math.max(0.7, 0.9 * zoom), Math.max(0.6, 0.7 * zoom));
+  });
 
-  // Evenly arc-length-spaced wooden or concrete ties (sleepers)
+  // Sleepers: crisp dark timber or pale concrete ties
   const sleeperStep = Math.max(3.2, 4.6 * zoom);
-  let carry = 0;
-  ctx.strokeStyle = isMaglevEra ? '#64748b' : isModernTies || isBridge ? '#cbd5e1' : '#78350f';
-  ctx.lineWidth = clamp(1.65 * zoom, 0.8, 3.4);
+  ctx.strokeStyle = isConcrete ? '#d5dbe2' : isBridge ? '#cbd5e1' : '#3b2415';
+  ctx.lineWidth = clamp(1.8 * zoom, 0.9, 3.6);
   ctx.lineCap = 'butt';
   ctx.beginPath();
-
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1];
-    const b = pts[i];
-    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-    if (segLen < 0.001) continue;
-    let d = carry;
-    while (d <= segLen) {
-      const f = d / segLen;
-      const sx = a.x + (b.x - a.x) * f;
-      const sy = a.y + (b.y - a.y) * f;
-      const nx = a.nx + (b.nx - a.nx) * f;
-      const ny = a.ny + (b.ny - a.ny) * f;
-      const nLen = Math.hypot(nx, ny) || 1;
-      const ux = (nx / nLen) * sleeperHalf;
-      const uy = (ny / nLen) * sleeperHalf;
-      ctx.moveTo(sx - ux, sy - uy);
-      ctx.lineTo(sx + ux, sy + uy);
-      d += sleeperStep;
-    }
-    carry = d - segLen;
-  }
+  walkPolyline(pts, sleeperStep, (x, y, nx, ny) => {
+    ctx.moveTo(x - nx * sleeperHalf, y - ny * sleeperHalf);
+    ctx.lineTo(x + nx * sleeperHalf, y + ny * sleeperHalf);
+  });
   ctx.stroke();
 
-  // Twin parallel metallic rails (or glowing maglev electromagnetic strips in Era 7)
+  // Twin steel rails: dark outer edge + bright specular inner sheen
   ctx.lineCap = 'round';
   for (const side of [-1, 1]) {
     const off = side * railGaugeHalf;
     traceOffsetPolyline(ctx, pts, off);
-    ctx.strokeStyle = isMaglevEra ? '#0e7490' : '#334155';
-    ctx.lineWidth = clamp(2.2 * zoom, 0.9, 4.4);
+    ctx.strokeStyle = '#1e2530';
+    ctx.lineWidth = clamp(2.4 * zoom, 1.0, 4.6);
     ctx.stroke();
-
     traceOffsetPolyline(ctx, pts, off);
-    ctx.strokeStyle = isMaglevEra ? '#67e8f9' : '#e2e8f0';
-    ctx.lineWidth = clamp(1.15 * zoom, 0.6, 2.3);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = clamp(1.3 * zoom, 0.6, 2.4);
+    ctx.stroke();
+    traceOffsetPolyline(ctx, pts, off - side * 0.25 * zoom);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = clamp(0.45 * zoom, 0.3, 1);
     ctx.stroke();
   }
+  ctx.restore();
 
+  if (isModern && !isBridge) drawCatenary(ctx, pts, zoom);
+}
+
+/** Victorian (Era <= V) steam station: brick shed, timber platform, warm slate roof, gas lantern. */
+function drawSteamStation(ctx, sx, sy, zoom, nightAlpha) {
+  const u = clamp(zoom, 0.5, 2.2);
+  const w = 15 * u;
+  const h = 7.5 * u;
+  ctx.save();
+  ctx.translate(sx, sy - clamp(4 * zoom, 2, 9));
+  ctx.lineJoin = 'round';
+  // Timber platform
+  ctx.fillStyle = '#8b6b45';
+  ctx.strokeStyle = '#3b2a1a';
+  ctx.lineWidth = Math.max(0.8, 1 * u);
+  ctx.beginPath();
+  ctx.moveTo(-w, 0); ctx.lineTo(0, -w * 0.5); ctx.lineTo(w, 0); ctx.lineTo(0, w * 0.5);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // Red-brick shed walls
+  const bw = w * 0.6;
+  ctx.fillStyle = '#9a3b2a';
+  ctx.beginPath();
+  ctx.moveTo(-bw, -1 * u); ctx.lineTo(-bw, -h); ctx.lineTo(0, -h + bw * 0.5); ctx.lineTo(0, bw * 0.5 - 1 * u);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#7c2d1f';
+  ctx.beginPath();
+  ctx.moveTo(0, bw * 0.5 - 1 * u); ctx.lineTo(0, -h + bw * 0.5); ctx.lineTo(bw, -h); ctx.lineTo(bw, -1 * u);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // Warm slate/timber gabled roof
+  ctx.fillStyle = '#5b4636';
+  ctx.beginPath();
+  ctx.moveTo(-bw - 2 * u, -h + 0.5 * u); ctx.lineTo(0, -h - bw * 0.5 - 4 * u);
+  ctx.lineTo(bw + 2 * u, -h + 0.5 * u); ctx.lineTo(0, -h + bw * 0.5 + 1.5 * u);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  // Arched door + lantern
+  ctx.fillStyle = '#2b1d12';
+  ctx.fillRect(-bw * 0.55, -h * 0.55, 2.4 * u, 3.4 * u);
+  const lit = nightAlpha > 0.15;
+  ctx.fillStyle = lit ? '#fde047' : '#f5d98a';
+  ctx.beginPath(); ctx.arc(bw + 3 * u, -h * 0.8, Math.max(1, 1.5 * u), 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1f2937';
+  ctx.beginPath(); ctx.moveTo(bw + 3 * u, -h * 0.8 + 1.5 * u); ctx.lineTo(bw + 3 * u, 0); ctx.stroke();
+  if (lit) {
+    const pr = 12 * u;
+    const g = ctx.createRadialGradient(bw + 3 * u, -h * 0.8, 1, bw + 3 * u, -h * 0.8, pr);
+    g.addColorStop(0, 'rgba(253,224,71,0.5)');
+    g.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(bw + 3 * u, -h * 0.8, pr, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
 /**
  * Draw station/stop platform canopy & warm night lamps at a spline hub/stop node.
  */
-function drawStationCanopy(ctx, sx, sy, zoom, kind, nightAlpha) {
+export function drawStationCanopy(ctx, sx, sy, zoom, kind, nightAlpha, eraIndex = 6) {
+  if (kind === 'rail' && eraIndex <= 5) return drawSteamStation(ctx, sx, sy, zoom, nightAlpha);
   const isRail = kind === 'rail';
+  const maglev = isRail && eraIndex >= 7;
+  const modernRail = isRail && eraIndex === 6;
   const pw = clamp((isRail ? 18 : 13) * zoom, 6, 36);
   const ph = pw * 0.48;
   const canopyH = clamp((isRail ? 7.5 : 5.5) * zoom, 3, 16);
@@ -572,8 +799,12 @@ function drawStationCanopy(ctx, sx, sy, zoom, kind, nightAlpha) {
   ctx.stroke();
 
   // Translucent station roof canopy
-  ctx.fillStyle = isRail ? 'rgba(30, 64, 175, 0.86)' : 'rgba(15, 118, 110, 0.86)';
-  ctx.strokeStyle = '#e2e8f0';
+  ctx.fillStyle = maglev
+    ? 'rgba(236, 254, 255, 0.92)'
+    : modernRail
+      ? 'rgba(148, 163, 184, 0.94)'
+      : isRail ? 'rgba(30, 64, 175, 0.86)' : 'rgba(15, 118, 110, 0.86)';
+  ctx.strokeStyle = maglev ? '#22d3ee' : modernRail ? '#475569' : '#e2e8f0';
   ctx.lineWidth = clamp(1.0 * zoom, 0.6, 1.8);
   ctx.beginPath();
   ctx.moveTo(-pw * 0.48, -canopyH + ph * 0.12);
@@ -611,7 +842,117 @@ function drawStationCanopy(ctx, sx, sy, zoom, kind, nightAlpha) {
 /**
  * Draw rounded junction aprons and station/stop canopies at spline nodes.
  */
-function drawSplineNodes(
+/** Rail turnout junction: ballast pad, switch ties, converging frog rails, switch-stand lantern + semaphore. */
+function drawRailTurnout(ctx, x, y, zoom, eraIndex, nightAlpha) {
+  const rx = clamp(9.4 * zoom, 3, 20);
+  const ry = rx * 0.55;
+  if (eraIndex >= 7) {
+    const lift = maglevLift(zoom);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
+    ctx.beginPath();
+    ctx.ellipse(x + 1, y + 1, rx * 0.9, ry * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const pw = clamp(3 * zoom, 1.3, 6);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(x - pw, y);
+    ctx.lineTo(x - pw * 0.6, y - lift);
+    ctx.lineTo(x + pw * 0.6, y - lift);
+    ctx.lineTo(x + pw, y);
+    ctx.closePath();
+    ctx.fill();
+    const cy = y - lift;
+    ctx.beginPath();
+    ctx.moveTo(x - rx, cy);
+    ctx.quadraticCurveTo(x - rx * 0.4, cy - ry * 1.15, x + rx * 0.2, cy - ry * 0.7);
+    ctx.quadraticCurveTo(x + rx, cy - ry * 0.2, x + rx, cy);
+    ctx.quadraticCurveTo(x + rx * 0.4, cy + ry * 1.0, x - rx * 0.2, cy + ry * 0.7);
+    ctx.quadraticCurveTo(x - rx, cy + ry * 0.2, x - rx, cy);
+    ctx.closePath();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = clamp(1.1 * zoom, 0.6, 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = clamp(1.3 * zoom, 0.7, 2.4);
+    ctx.beginPath();
+    ctx.moveTo(x - rx * 0.7, cy);
+    ctx.quadraticCurveTo(x, cy - ry * 0.5, x + rx * 0.7, cy);
+    ctx.stroke();
+    return;
+  }
+  const modern = eraIndex >= 6;
+  // Extended ballast pad
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 0.8, rx * 1.12, ry * 1.12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = modern ? '#a8afb7' : '#6e6558';
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Timber / concrete switch ties
+  ctx.strokeStyle = modern ? '#d5dbe2' : '#3b2415';
+  ctx.lineWidth = clamp(1.7 * zoom, 0.9, 3.2);
+  ctx.beginPath();
+  for (let k = -2; k <= 2; k++) {
+    const px = x + k * rx * 0.34;
+    const hh = ry * (0.9 - Math.abs(k) * 0.08);
+    ctx.moveTo(px, y - hh);
+    ctx.lineTo(px, y + hh);
+  }
+  ctx.stroke();
+  // Converging frog rails (straight + diverging)
+  ctx.lineCap = 'round';
+  const rails = [
+    [-rx * 0.9, 0, rx * 0.9, 0],
+    [-rx * 0.9, 0, rx * 0.9, ry * 0.7],
+    [-rx * 0.9, -ry * 0.45, rx * 0.9, -ry * 0.45],
+  ];
+  for (const r of rails) {
+    ctx.beginPath();
+    ctx.moveTo(x + r[0], y + r[1]);
+    ctx.lineTo(x + r[2], y + r[3]);
+    ctx.strokeStyle = '#1e2530';
+    ctx.lineWidth = clamp(2.1 * zoom, 1, 3.8);
+    ctx.stroke();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = clamp(1.0 * zoom, 0.5, 1.9);
+    ctx.stroke();
+  }
+  // Switch-stand lantern
+  const sx = x + rx * 0.55;
+  const sy = y + ry * 0.95;
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = clamp(1.1 * zoom, 0.6, 2);
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(sx, sy - 5 * zoom);
+  ctx.stroke();
+  ctx.fillStyle = nightAlpha > 0.35 ? '#fde68a' : '#dc2626';
+  ctx.beginPath();
+  ctx.arc(sx, sy - 5.4 * zoom, clamp(1.3 * zoom, 0.8, 2.6), 0, Math.PI * 2);
+  ctx.fill();
+  // Semaphore signal post with angled arm
+  const mx = x - rx * 0.7;
+  const my = y - ry * 0.9;
+  const ph = 9 * zoom;
+  ctx.strokeStyle = '#1f2937';
+  ctx.lineWidth = clamp(1.2 * zoom, 0.7, 2.2);
+  ctx.beginPath();
+  ctx.moveTo(mx, my);
+  ctx.lineTo(mx, my - ph);
+  ctx.stroke();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = clamp(1.7 * zoom, 0.9, 3);
+  ctx.beginPath();
+  ctx.moveTo(mx, my - ph + 0.5);
+  ctx.lineTo(mx + 3.6 * zoom, my - ph - 1.4 * zoom);
+  ctx.stroke();
+}
+
+export function drawSplineNodes(
   ctx,
   state,
   camera,
@@ -623,6 +964,7 @@ function drawSplineNodes(
   nightAlpha,
   viewW,
   viewH,
+  eraIndex = 0,
 ) {
   if (!Array.isArray(nodes) || !nodes.length) return;
   const zoom = camera.zoom || 1;
@@ -661,15 +1003,11 @@ function drawSplineNodes(
       const rx = clamp(8.2 * zoom, 2.5, 18);
       const ry = rx * 0.52;
 
-      ctx.beginPath();
-      ctx.ellipse(sp.x, sp.y, rx, ry, 0, 0, Math.PI * 2);
       if (kind === 'rail') {
-        ctx.fillStyle = '#6b655e';
-        ctx.fill();
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = clamp(1.1 * zoom, 0.7, 2.2);
-        ctx.stroke();
+        drawRailTurnout(ctx, sp.x, sp.y, zoom, eraIndex, nightAlpha);
       } else {
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, rx, ry, 0, 0, Math.PI * 2);
         ctx.fillStyle = '#1f2937';
         ctx.fill();
         ctx.strokeStyle = '#94a3b8';
@@ -679,7 +1017,7 @@ function drawSplineNodes(
     }
 
     if (isStop || deg >= 3) {
-      drawStationCanopy(ctx, sp.x, sp.y, zoom, kind, nightAlpha);
+      drawStationCanopy(ctx, sp.x, sp.y, zoom, kind, nightAlpha, eraIndex);
     }
   }
   ctx.restore();
@@ -766,12 +1104,19 @@ function drawSplineVehicles(
       const car = poses[c];
       if (!car || !Number.isFinite(car.x) || !Number.isFinite(car.y)) continue;
       const sp = projectTile(state, camera, heights, car.x, car.y, car.z || v.z || 0);
+      if (isRail && eraIndex >= 7) sp.y -= maglevLift(zoom) + 2 * zoom;
       const sAngle = Number.isFinite(car.angle)
         ? worldAngleToScreenAngle(car.angle)
         : Number.isFinite(v.angle)
           ? worldAngleToScreenAngle(v.angle)
           : 0;
-      projected.push({ sp, sAngle, color: car.color || teamColor, index: c });
+      // A4c: tile heading for the GLB 8-dir sprite; cars climbing a slope (>= 0.5 height step over 1 tile) keep the procedural art
+      let glbSloped = false;
+      if (Number.isFinite(car.angle)) {
+        const ca = Math.cos(car.angle) * 0.5, sa = Math.sin(car.angle) * 0.5;
+        glbSloped = Math.abs(sampleElevation(state, heights, car.x + ca, car.y + sa) - sampleElevation(state, heights, car.x - ca, car.y - sa)) >= 0.5;
+      }
+      projected.push({ sp, sAngle, wAngle: car.angle, glbSloped, color: car.color || teamColor, index: c });
     }
 
     // Draw articulated coupler bars between consecutive cars
@@ -806,6 +1151,8 @@ function drawSplineVehicles(
         x: item.sp.x,
         y: item.sp.y,
         angle: item.sAngle,
+        headingRad: item.wAngle,
+        glbSloped: item.glbSloped,
         scale: zoom,
         eraIndex,
         nightAlpha,
@@ -1014,6 +1361,7 @@ export function drawSplineNetLayer(ctx, state, camera, viewport = null, overlayS
     nightAlpha,
     viewW,
     viewH,
+    eraIndex,
   );
 
   // 3. Elevated overpass & water-crossing bridge segments

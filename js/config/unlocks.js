@@ -40,6 +40,7 @@ export const UNLOCKS = {
   'bridge:tubular_silicon': { ages: 'automation_robotics', year: 2010 },
   'bridge:tubular_steel': { ages: 'semiconductors', year: 1995 },
   'bridge:tubular_steel_2': { ages: 'automation_robotics', year: 2005 },
+  'bridge:stone_arch': { ages: null, year: 0 },
   'bridge:wooden': { ages: null, year: 0 },
   // airport
   'airport:city': { ages: 'bauxite_refining', year: 0 },
@@ -105,6 +106,7 @@ export const UNLOCKS = {
   'vehicle:eng_thunder': { ages: 'industrial_metallurgy', year: 1958, obsolete: 1985 },
   'vehicle:eng_twin_thunder': { ages: 'industrial_metallurgy', year: 1958 },
   'vehicle:eng_volt': { ages: 'smart_traffic_control', year: 1955, obsolete: 1995 },
+  'vehicle:horse_carriage': { ages: null, year: 0, nationOnly: true },
   'vehicle:horse_cart': { ages: null, year: 0, nationOnly: true },
   'vehicle:ox_wagon': { ages: null, year: 0, nationOnly: true },
   'vehicle:pack_mule': { ages: null, year: 0, nationOnly: true },

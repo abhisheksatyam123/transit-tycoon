@@ -916,7 +916,7 @@ function runRivalUnifiedTransitAndBridge(
       }
 
       let candidate = null;
-      if (hasAirfield && eraIndex >= 5) {
+      if (hasAirfield && eraIndex >= 6) {
         candidate = { kind: 'craft', type: 'cargo_plane' };
       } else if (hasShipyard && eraIndex >= 2) {
         candidate = { kind: 'craft', type: 'cargo_ship' };
@@ -1180,13 +1180,13 @@ export function tickCivRivalAi(state) {
     if (eraIndex >= 2 && !hasSiegeWorkshop) {
       tryBuildNearCapital(state, faction, 'siege_workshop', capX, capY, unlockedSet);
     }
-    if (eraIndex >= 3 && !hasGunsmithArmory) {
+    if (eraIndex >= 4 && !hasGunsmithArmory) {
       tryBuildNearCapital(state, faction, 'gunsmith_armory', capX, capY, unlockedSet);
     }
     if (eraIndex >= 3 && !hasCastle) {
       tryBuildNearCapital(state, faction, 'castle', capX, capY, unlockedSet);
     }
-    if (eraIndex >= 4 && !hasSiegeFactory) {
+    if (eraIndex >= 5 && !hasSiegeFactory) {
       tryBuildNearCapital(state, faction, 'siege_tank_factory', capX, capY, unlockedSet);
     }
     if (eraIndex >= 1 && !hasResearchHall) {
@@ -1198,10 +1198,10 @@ export function tickCivRivalAi(state) {
     if (eraIndex >= 1 && !hasShipyard) {
       tryBuildNearCapital(state, faction, 'shipyard', capX, capY, unlockedSet);
     }
-    if (eraIndex >= 5 && !hasMilitaryAirfield) {
+    if (eraIndex >= 6 && !hasMilitaryAirfield) {
       tryBuildNearCapital(state, faction, 'military_airfield', capX, capY, unlockedSet);
     }
-    if (eraIndex >= 5 && !hasAirDefenseTurret) {
+    if (eraIndex >= 6 && !hasAirDefenseTurret) {
       tryBuildNearCapital(state, faction, 'air_defense_turret', capX, capY, unlockedSet);
     }
     if (eraIndex >= 6 && !hasMissileSilo) {

@@ -8,7 +8,7 @@ import { box, quad, cylinder, poly, P } from './shapes.js';
 
 const cache = new SpriteCache();
 
-const HULL = { ship_oiltanker: '#1f2937', ship_ferry: '#f8fafc', ship_cargo: '#7c2d12', ship_hydrofoil: '#f8fafc', ship_panamax: '#1e3a5f' };
+const HULL = { ship_oiltanker: '#1f2937', ship_ferry: '#f8fafc', ship_cargo: '#7c2d12', ship_hydrofoil: '#f8fafc', ship_panamax: '#1e3a5f', ship_caravel: '#4a2c14', ship_galleon: '#3b2410', ship_steamer: '#111827' };
 
 /**
  * Hull and superstructure of a ship segment. The bow points along +s on the axis (u for E-W, v for N-S).
@@ -40,6 +40,11 @@ function drawShip(ctx, axis, s, modelId, colour) {
   const [bw1u, bw1v] = toUV(bowTip + s * 0.05, 0);
   const [bw2u, bw2v] = toUV(bowBase, W * 1.05);
   poly(ctx, [bw0u, bw0v, 0, bw1u, bw1v, 0, bw2u, bw2v, 0], 'rgba(224, 242, 254, 0.36)');
+
+  if (modelId === 'ship_caravel' || modelId === 'ship_galleon' || modelId === 'ship_steamer') {
+    drawHistoricShip(ctx, toUV, sbox, s, modelId, colour);
+    return;
+  }
 
   // Main hull + waterline trim stripe
   const bodyA0 = s > 0 ? -L : -L * 0.85;
@@ -102,6 +107,70 @@ function drawShip(ctx, axis, s, modelId, colour) {
   } else {
     sbox(fA - 0.035, fA + 0.035, -0.035, 0.035, 7, 10, '#1e293b', '#334155');
     sbox(fA - 0.036, fA + 0.036, -0.036, 0.036, 8.2, 9.2, '#dc2626', '#ef4444');
+  }
+}
+
+/** T41: sailing ships (caravel / galleon) and steamer, drawn in axis-relative coordinates via toUV/sbox. */
+function drawHistoricShip(ctx, toUV, sbox, s, modelId, colour) {
+  const L = 0.36, W = 0.10;
+  const sail = modelId !== 'ship_steamer';
+  const crest = colour || '#dc2626';
+  const a0 = s > 0 ? -L : -L * 0.85, a1 = s > 0 ? L * 0.85 : L;
+  const bowBase = s * L * 0.85, bowTip = s * L * 1.15;
+  const stern = -s * L;
+  // wake: longer foamy V behind the stern
+  for (const k of [-1, 1]) {
+    const [au, av] = toUV(stern, k * W * 0.5);
+    const [bu, bv] = toUV(stern - s * 0.22, k * W * 1.9);
+    const [cu, cv] = toUV(stern - s * 0.22, k * W * 1.3);
+    poly(ctx, [au, av, 0, bu, bv, 0, cu, cv, 0], 'rgba(255,255,255,0.6)');
+  }
+  const hull = sail ? (modelId === 'ship_galleon' ? '#3b2410' : '#4a2c14') : '#111827';
+  sbox(a0, a1, -W, W, 0, 3, hull, sail ? '#b4793c' : '#475569'); // hull, oak planking deck
+  sbox(a0, a1, -W - 0.002, W + 0.002, 0.2, 0.9, sail ? '#1c1008' : '#b91c1c'); // ink band / red oxide waterline
+  sbox(a0, a1, -W - 0.002, W + 0.002, 2.4, 3.0, crest); // faction stripe
+  const [p0u, p0v] = toUV(bowBase, -W), [p1u, p1v] = toUV(bowTip, 0), [p2u, p2v] = toUV(bowBase, W);
+  poly(ctx, [p0u, p0v, 0, p1u, p1v, 0, p1u, p1v, 3.2, p0u, p0v, 3.2], hull);
+  poly(ctx, [p2u, p2v, 0, p1u, p1v, 0, p1u, p1v, 3.2, p2u, p2v, 3.2], hull);
+  poly(ctx, [p0u, p0v, 3.2, p1u, p1v, 3.2, p2u, p2v, 3.2], '#b4793c');
+  if (sail) {
+    // raised poop deck at the stern
+    sbox(s > 0 ? -L : L * 0.55, s > 0 ? -L * 0.55 : L, -W * 0.9, W * 0.9, 3, 4.8, '#8a5a2b', '#c58a4a');
+    const masts = modelId === 'ship_galleon' ? [-0.45, 0.05, 0.5] : [-0.3, 0.3];
+    masts.forEach((f, i) => {
+      const m = f * L * s;
+      const h = modelId === 'ship_galleon' ? 21 - i * 2 : 18;
+      sbox(m - 0.012, m + 0.012, -0.012, 0.012, 3, h, '#3b2410', '#5b3a1a');
+      // billowing square sail across the beam (shaded belly + seam lines); lateen on the last mast
+      const lateen = i === masts.length - 1 && masts.length > 1 && i > 0;
+      const sw = lateen ? 0.014 : 0.03;
+      for (const [z0, z1] of lateen ? [[5, h - 1]] : [[4.5, h * 0.55], [h * 0.55 + 0.4, h - 0.6]]) {
+        const [q0u, q0v] = toUV(m + sw, -W * 1.5), [q1u, q1v] = toUV(m + sw, W * 1.5);
+        const [bu, bv] = toUV(m + sw * 2.2, 0);
+        poly(ctx, [q0u, q0v, z0, q1u, q1v, z0, q1u, q1v, z1, q0u, q0v, z1], '#f8f1dc');
+        poly(ctx, [q0u, q0v, z0, bu, bv, (z0 + z1) / 2 - 0.4, q1u, q1v, z0], 'rgba(120,100,60,0.35)');
+        poly(ctx, [q0u, q0v, (z0 + z1) / 2, q1u, q1v, (z0 + z1) / 2, q1u, q1v, (z0 + z1) / 2 + 0.2, q0u, q0v, (z0 + z1) / 2 + 0.2], 'rgba(90,70,40,0.5)');
+      }
+      // faction pennant at the masthead
+      const [fu, fv] = toUV(m - s * 0.07, 0), [gu, gv] = toUV(m, 0);
+      poly(ctx, [gu, gv, h, fu, fv, h - 0.5, gu, gv, h - 1.2], crest);
+    });
+  } else {
+    // cream deckhouse + twin black/red funnels with steam puff
+    const c0 = s > 0 ? -L * 0.8 : L * 0.1, c1 = s > 0 ? -L * 0.1 : L * 0.8;
+    sbox(c0, c1, -W * 0.7, W * 0.7, 3, 6.2, '#f3e9cf', '#e7d9b0');
+    sbox(c0 + 0.015, c1 - 0.015, -W * 0.72, W * 0.72, 4.4, 5.2, '#1e293b');
+    for (const f of [0.28, 0.72]) {
+      const fa = c0 + (c1 - c0) * f, [fu, fv] = toUV(fa, 0);
+      sbox(fa - 0.03, fa + 0.03, -0.03, 0.03, 6.2, 11, '#0f172a', '#1e293b');
+      sbox(fa - 0.031, fa + 0.031, -0.031, 0.031, 9.4, 10.2, '#dc2626', '#ef4444');
+      if (f < 0.5) poly(ctx, [fu - 0.04, fv, 11, fu + 0.04, fv, 11, fu + 0.07, fv, 13.2, fu - 0.07, fv, 13.2], 'rgba(148,148,150,0.7)');
+    }
+    // forward cargo hatch + derrick mast
+    const hA = s > 0 ? L * 0.1 : -L * 0.6, hB = s > 0 ? L * 0.6 : -L * 0.1;
+    sbox(hA, hB, -W * 0.6, W * 0.6, 3, 3.8, '#1f2937', '#334155');
+    const mf = s > 0 ? L * 0.35 : -L * 0.35;
+    sbox(mf - 0.01, mf + 0.01, -0.01, 0.01, 3.8, 9, '#111827', '#1f2937');
   }
 }
 

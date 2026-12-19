@@ -11,6 +11,7 @@
  *
  * estimateTerraform is pure (no mutation) and shared by the command and the UI preview.
  */
+import { clearTreesInFootprint, plantTreeAt } from './civTrees.js';
 import { tropicZonesReset, isArctic, isToyland, isTropic } from './climate.js';
 import { COSTS } from '../config/costs.js';
 import { constructionTotal } from './prices.js';
@@ -443,8 +444,8 @@ export function terraform(ctx, op, rect, opts = {}) {
       const town = findTown(state, t.building.townId);
       if (town) town.houses = town.houses.filter((h) => h.x !== c.x || h.y !== c.y);
       t.building = null; t.owner = null;
-    } else if (c.clear === 'forest') clearTerrain(t);
-    if (c.terrain) t.terrain = c.terrain;
+    } else if (c.clear === 'forest') { clearTreesInFootprint(state, c.x, c.y, 1, 1); clearTerrain(t); }
+    if (c.terrain) { t.terrain = c.terrain; if (c.terrain === 'forest') plantTreeAt(state, c.x, c.y); }
     else t.height = c.to;
     if (c.tree !== undefined) t.tree = c.tree; // lazy: only tiles planted with a chosen type carry the field
   }

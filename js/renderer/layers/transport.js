@@ -5,7 +5,7 @@
  * as a 45° chamfer (see sprites/roadDiag.js); isolated turns stay arcs.
  */
 import { drawTramPack } from '../pack/extra.js';
-import { railSprite, roadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
+import { railSprite, roadSprite, earthRoadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
 import { railStationGround } from '../sprites/buildings.js';
 import { drawSloped } from '../slope.js';
 import { drawPackTransport } from '../pack/transport.js';
@@ -21,7 +21,7 @@ import { gradeSepSprite } from '../sprites/gradeSep.js';
 import { metroPlazaGround } from '../sprites/metroPlaza.js';
 import { metroEntranceSprite } from '../sprites/metro.js';
 import { blit, makeSprite } from '../sprites/canvas.js';
-import { modernRoads, junctionSprite } from '../net/roadStyle.js';
+import { modernRoads, junctionSprite, roadSurfaceOf } from '../net/roadStyle.js';
 import { svgJunctionSprite, svgCrossingRoadArt, svgDeckRoadArt, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
 import { vectorPlatformSprite, stationVectorActive } from '../svg/infrastructure/stationSvg.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
@@ -276,7 +276,10 @@ function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state
     drawSloped(ctx, sp, sx, sy, c);
     return;
   }
-  if (!tile.trk && drawPackTransport(ctx, tile, sx, sy, c, diag, barred)) return;
+  // unsurfaced / stone land road (dirt, gravel, cobble, or period default): the pack's road sprites are asphalt
+  // with lane dashes, so skip them and let drawTransportRoad draw the earthen tile (earthRoadSprite)
+  const earthLand = !!(tile.road | 0) && !tile.rail && !b && !tile.tunnel && tile.terrain !== 'water' && tile.bridgeDeck === undefined && roadSurfaceOf(tile) !== 'asphalt';
+  if (!earthLand && !tile.trk && drawPackTransport(ctx, tile, sx, sy, c, diag, barred)) return;
   drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag, state);
 }
 
@@ -327,6 +330,7 @@ function junctionArms(map, x, y, mask) {
  * @param {number} y
  * @param {boolean} [diag]
  */
+const earthSprites = new Map();
 function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state = null) {
   const b = tile.building && tile.building.kind !== 'waypoint' ? tile.building : null; // waypoint: plain rail ground
   if (b && b.type === 'station' && b.kind === 'rail') {
@@ -386,6 +390,12 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state 
     drawSloped(ctx, crossings[i] || (crossings[i] = crossingSprite(road, rail, cls, v)), sx, sy, c);
   } else if (road || (b && b.type === 'station')) {
     const m = road || (b.axis === 'y' ? 5 : 10);
+    const surf = road && !b && tile.terrain !== 'water' && tile.bridgeDeck === undefined ? roadSurfaceOf(tile) : 'asphalt';
+    if (surf !== 'asphalt') { // dirt / gravel / cobble node, bend or approach: earthen tile, no lane markings
+      const ek = surf + ':' + m + ':' + (v & ~V_BRIDGE);
+      drawSloped(ctx, earthSprites.get(ek) || (earthSprites.set(ek, earthRoadSprite(m, surf, v & ~V_BRIDGE)), earthSprites.get(ek)), sx, sy, c);
+      return;
+    }
     const i = ((v * 64 + m) * 4) + cls;
     drawSloped(ctx, roads[i] || (roads[i] = roadSprite(m, cls, v)), sx, sy, c);
   } else if (rail) {

@@ -62,9 +62,39 @@ function isTerrainPassable(state, x, y, domain) {
 
   const tile = map.tiles[ty * width + tx];
   if (!tile) return false;
-  const isWater = Boolean(tile.isWater || tile.terrain === 'water');
+  const isWater = Boolean(tile.isWater || tile.terrain === 'water' || tile.terrain === 'river' || tile.terrain === 'deep_water' || tile.terrain === 'ocean' || tile.terrain === 'sea' || tile.terrain === 'canal');
   if (domain === 'naval') return isWater;
   return !isWater || hasSplineBridgeAt(state, x, y);
+}
+
+function wetTileAt(map, tx, ty) {
+  const width = Number(map.width) || 0;
+  const height = Number(map.height) || 0;
+  if (tx < 0 || ty < 0 || tx >= width || ty >= height) return true;
+  const t = map.tiles[ty * width + tx];
+  if (!t) return true;
+  return Boolean(t.isWater || t.terrain === 'water' || t.terrain === 'river' || t.terrain === 'deep_water' || t.terrain === 'ocean' || t.terrain === 'sea' || t.terrain === 'canal');
+}
+
+/**
+ * Renderer draws tile centres at INTEGER coordinates (iso.js tileToScreen; terrain tile diamond
+ * spans t-0.5..t+0.5) while the sim keys tiles by Math.floor, so a unit at (tx+0.5, ty+0.5) is
+ * painted on a tile corner. A land unit's feet/shadow are only safe if the floor tile, the visual
+ * (rounded) tile and +-0.25 probes around it are all dry. Bridged tiles are exempt.
+ * @returns {boolean}
+ */
+export function isLandFootDry(state, x, y) {
+  const map = state?.map;
+  if (!map || !Array.isArray(map.tiles)) return true;
+  const offs = [[0, 0], [0.25, 0.25], [-0.25, 0.25], [0.25, -0.25], [-0.25, -0.25]];
+  for (const [ox, oy] of offs) {
+    const px = x + ox;
+    const py = y + oy;
+    if (wetTileAt(map, Math.floor(px), Math.floor(py)) || wetTileAt(map, Math.round(px), Math.round(py))) {
+      if (!hasSplineBridgeAt(state, px, py)) return false;
+    }
+  }
+  return true;
 }
 
 /**

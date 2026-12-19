@@ -1,0 +1,67 @@
+import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
+import { Game } from './simulation/game.js';
+import { SCENARIO_IDS } from './simulation/scenarios/index.js';
+import { runWithLoading, buildingLabel } from './ui/loading.js';
+import { readSlot } from './ui/storage.js';
+import { lockAutosaveSlot } from './ui/autosaveGuard.js';
+import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
+import { logger } from './ui/logger.js';
+
+/**
+ * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.
+ * @returns {{scenario:string, seed:number}|null}
+ */
+function scenarioFromUrl(q) {
+  const scenario = q.get('scenario');
+  if (!scenario || scenario === 'random' || !SCENARIO_IDS.includes(scenario)) return null;
+  const seed = Number(q.get('seed'));
+  return { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 0 };
+}
+
+/**
+ * Explicit scenario first, then autosave, then a fresh campaign (random map for automation).
+ *
+ * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
+ * player and this function locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
+ * @returns {Promise<{game:any, source:'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null}>}
+ */
+export async function initialGame() {
+  const q = new URLSearchParams(location.search);
+  const req = scenarioFromUrl(q);
+  if (req) {
+    // ?scenario=<id>[&seed=N]: build that scenario (skips the autosave; deterministic for a seed)
+    const game = await runWithLoading(buildingLabel(req.scenario), () => Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) }));
+    return { game, source: 'scenario', bootLoadError: null };
+  }
+  const clim = q.get('climate');
+  let bootLoadError = null;
+  if (clim !== 'arctic' && clim !== 'tropic' && clim !== 'toyland') {
+    const slot = readSlot('autosave');
+    if (slot.status === 'corrupt') {
+      bootLoadError = new Error('the autosave data is corrupt');
+      if (!logger.warn('boot', 'Autosave is corrupt; starting a new game', bootLoadError)) console.warn('Autosave is corrupt; starting a new game', bootLoadError);
+    } else if (slot.status === 'ok') {
+      try {
+        return { game: await Game.deserializeAsync(slot.data), source: 'autosave', bootLoadError: null };
+      } catch (err) {
+        bootLoadError = err;
+        if (!logger.warn('boot', 'Autosave could not be loaded; starting a new game', err)) console.warn('Autosave could not be loaded; starting a new game', err);
+      }
+    }
+  }
+  if (bootLoadError) lockAutosaveSlot();
+  // One game: a fresh boot always starts the Singularity campaign, whatever play style an older version remembered.
+  if (!navigator.webdriver || q.get('singularity') === '1') {
+    const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 }));
+    return { game, source: 'campaign', bootLoadError };
+  }
+  // Automation retains the random-map path unless ?singularity=1 is requested.
+  // ?climate=arctic|tropic|toyland: a random map of that climate (opt-in; default games keep the temperate climate)
+  const mapgenOpt = clim === 'arctic' || clim === 'tropic' || clim === 'toyland' ? { climate: clim } : undefined;
+  // ?townLayout=original|better|2x2|3x3|random: debug/e2e opt-in for the town road layout (default 'mixed' is not stored)
+  const tl = q.get('townLayout');
+  const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
+  const settings = playStyleSettings(loadPlayStyle());
+  const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
+  return { game: Game.create(opts), source: 'random', bootLoadError };
+}

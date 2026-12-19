@@ -35,7 +35,9 @@ export const CAMPAIGN_WALK_RADIUS = 16;
 /** Cargos a pre-industrial settlement takes in (the people use them directly). */
 export const SETTLEMENT_ACCEPTS = Object.freeze(['WOOD', 'STON', 'GRAI', 'LVST', 'FOOD', 'GOOD', 'BMAT', 'IORE']);
 /** Tiles around a settlement centre that act as its marketplace (accept SETTLEMENT_ACCEPTS). */
-export const SETTLEMENT_RADIUS = 2;
+export const SETTLEMENT_RADIUS = 4;
+/** Completed player buildings whose surroundings also act as a marketplace. */
+export const SETTLEMENT_HUBS = Object.freeze(['civic_center', 'castle', 'market', 'granary', 'mud_hut', 'timber_house', 'manor_house']);
 /** Food value of one unit delivered to a settlement. */
 export const FOOD_VALUE = Object.freeze({ GRAI: 1, LVST: 1, FOOD: 2 });
 
@@ -107,12 +109,25 @@ export function campaignIndustryError(state, typeId, x, y) {
 /** Acceptance (eighths) of tile (x, y) when it is a settlement marketplace tile; null otherwise. */
 export function settlementAcceptance(state, x, y) {
   if (!campaignActive(state)) return null;
+  const all = () => Object.fromEntries(SETTLEMENT_ACCEPTS.map((c) => [c, 8]));
   for (const t of state.towns || []) {
-    if (Math.abs(t.x - x) <= SETTLEMENT_RADIUS && Math.abs(t.y - y) <= SETTLEMENT_RADIUS) {
-      return Object.fromEntries(SETTLEMENT_ACCEPTS.map((c) => [c, 8]));
-    }
+    if (Math.abs(t.x - x) <= SETTLEMENT_RADIUS && Math.abs(t.y - y) <= SETTLEMENT_RADIUS) return all();
+  }
+  for (const b of Array.isArray(state.civBuildings) ? state.civBuildings : []) {
+    if (!b || !SETTLEMENT_HUBS.includes(b.typeId) || b.complete === false || b.built === false) continue;
+    const w = b.w > 0 ? b.w : 1, h = b.h > 0 ? b.h : 1;
+    if (x >= b.x - SETTLEMENT_RADIUS && x <= b.x + w - 1 + SETTLEMENT_RADIUS && y >= b.y - SETTLEMENT_RADIUS && y <= b.y + h - 1 + SETTLEMENT_RADIUS) return all();
   }
   return null;
+}
+
+/** Warning text when an industry at (x, y) is beyond CAMPAIGN_WALK_RADIUS of any settlement (it would have no staff), else ''. */
+export function campaignIndustryStaffingWarning(state, x, y) {
+  if (!campaignActive(state)) return '';
+  const near = (px, py) => Math.abs(px - x) + Math.abs(py - y) <= CAMPAIGN_WALK_RADIUS;
+  if ((state.towns || []).some((t) => near(t.x, t.y))) return '';
+  if ((Array.isArray(state.civBuildings) ? state.civBuildings : []).some((b) => b && SETTLEMENT_HUBS.includes(b.typeId) && near(b.x, b.y))) return '';
+  return 'No settlement within ' + CAMPAIGN_WALK_RADIUS + ' tiles: nobody will staff this industry';
 }
 
 /** Record cargo delivered to a settlement (not to an industry). Consumed monthly by consumeSettlementDeliveries. */

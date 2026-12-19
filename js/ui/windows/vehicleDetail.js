@@ -48,6 +48,16 @@ export function transferCreditsText(v) {
   return v && v.transferCredits ? `${money(v.transferCredits)} (virtual, not cash)` : '—';
 }
 
+/** Scroll the existing Refit row of an open vehicle window into view and focus its control. */
+export function focusVehicleRefit(app, id) {
+  const row = app.wm.windows.get('vehicle:' + id)?.root?.querySelector('.refit-row');
+  if (!row) return false;
+  row.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+  const ctl = row.querySelector('select:not(:disabled), button:not(:disabled)');
+  ctl?.focus?.({ preventScroll: true });
+  return true;
+}
+
 /**
  * @param {import('../app.js').App} app
  * @param {number} id vehicle id

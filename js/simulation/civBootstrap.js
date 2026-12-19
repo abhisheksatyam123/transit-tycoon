@@ -7,6 +7,7 @@
  * Zero DOM, zero renderer/UI imports, zero circular imports.
  */
 
+import { isTreeGroveTile, getTreeGrove, materializeTreeResource, clearTreesInFootprint } from './civTrees.js';
 import {
   initCivState,
   allocCivId,
@@ -184,6 +185,68 @@ function spawnResourceNode(state, type, x, y, amount) {
 }
 
 /**
+ * Link a starting wood node to a real interactive tree grove (existing forest, else a planted one on
+ * a free land tile). Returns null when the tile is unsuitable or already materialized.
+ */
+function spawnWoodGroveNode(state, x, y) {
+  const tile = state.map && state.map.tiles[y * state.map.width + x];
+  if (!tile || tile.terrain === 'water' || tile.rail || tile.road || tile.building) return null;
+  if (!isTreeGroveTile(state, x, y)) {
+    if (state.civTrees && state.civTrees[x + ',' + y]) return null;
+    tile.terrain = 'forest';
+    tile.trees = 3;
+  }
+  const g = getTreeGrove(state, x, y);
+  if (!g || g.materializedId != null) return null;
+  return materializeTreeResource(state, x, y);
+}
+
+/**
+ * Keep a spawn tile outside the cleared capital courtyard rect {x0,y0,x1,y1} (inclusive).
+ * Returns the nearest land tile outside the rect (expanding search), else the original spot.
+ */
+function pushOutsideRect(map, spot, rect) {
+  const inside = (x, y) => x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1;
+  if (!inside(spot.x, spot.y)) return spot;
+  for (let r = 1; r <= 12; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const x = spot.x + dx;
+        const y = spot.y + dy;
+        if (!inside(x, y) && isLandTile(map, x, y)) return { x, y };
+      }
+    }
+  }
+  return spot;
+}
+
+/** True when all 8 neighbours of (x,y) are dry land (so props/shadows never sit on a coastal ledge). */
+function hasDryRing(map, x, y) {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) if (!isLandTile(map, x + dx, y + dy)) return false;
+  }
+  return true;
+}
+
+/** Nearest tile (r<=5) with a fully dry 8-neighbourhood, honouring the courtyard rect; else the original spot. */
+function pullInlandFromWater(map, spot, rect) {
+  if (hasDryRing(map, spot.x, spot.y)) return spot;
+  for (let r = 1; r <= 5; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const x = spot.x + dx;
+        const y = spot.y + dy;
+        if (rect && x >= rect.x0 && x <= rect.x1 && y >= rect.y0 && y <= rect.y1) continue;
+        if (hasDryRing(map, x, y)) return { x, y };
+      }
+    }
+  }
+  return spot;
+}
+
+/**
  * Spawn `count` resource nodes of `type` distributed evenly on a ring around `(cx, cy)`.
  * @param {object} state
  * @param {string} type
@@ -193,21 +256,26 @@ function spawnResourceNode(state, type, x, y, amount) {
  * @param {number} minR
  * @param {number} maxR
  * @param {number} angleOffset
+ * @param {{x0:number,y0:number,x1:number,y1:number}} [avoid] courtyard rect nodes must stay outside
  * @returns {object[]}
  */
-function spawnResourceRing(state, type, cx, cy, count, minR, maxR, angleOffset) {
+function spawnResourceRing(state, type, cx, cy, count, minR, maxR, angleOffset, avoid) {
   const nodes = [];
   for (let i = 0; i < count; i++) {
     const angle = angleOffset + (i / count) * Math.PI * 2;
     const t = count > 1 ? (i % 3) / 2 : 0.5;
     const r = minR + (maxR - minR) * t;
-    const spot = findNearbyLandTile(
+    let spot = findNearbyLandTile(
       state.map,
       cx + Math.cos(angle) * r,
       cy + Math.sin(angle) * r,
       6,
     );
-    nodes.push(spawnResourceNode(state, type, spot.x, spot.y));
+    if (avoid) spot = pushOutsideRect(state.map, spot, avoid);
+    if (type !== 'wood') spot = pullInlandFromWater(state.map, spot, avoid);
+    let node = null;
+    if (type === 'wood') node = spawnWoodGroveNode(state, spot.x, spot.y);
+    nodes.push(node || spawnResourceNode(state, type, spot.x, spot.y));
   }
   return nodes;
 }
@@ -266,6 +334,9 @@ function buildSettlementCore(state, factionId, anchor) {
   civicCenter.w = ccW;
   civicCenter.h = ccH;
 
+  // Meadow courtyard: clear a 3-tile border around the 3x3 Civic Center footprint so forest
+  // never presses against the walls; groves are spawned beyond it (see spawnResourceRing radii).
+  clearTreesInFootprint(state, anchor.x - 3, anchor.y - 3, ccW + 6, ccH + 6);
   const hutOffsets = [{ dx: -3, dy: 2 }];
   const huts = [];
   for (let i = 0; i < hutOffsets.length; i++) {
@@ -396,9 +467,10 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
   // 4. Nearby Resource Nodes around Player Settlement
   const cx = playerAnchor.x + 1;
   const cy = playerAnchor.y + 1;
-  const woodNodes = spawnResourceRing(state, 'wood', cx, cy, 8, 4, 10, 0.2);
-  const foodNodes = spawnResourceRing(state, 'food', cx, cy, 4, 4, 9, 0.7);
-  spawnResourceRing(state, 'stone', cx, cy, 3, 7, 12, 1.1);
+  const courtyard = { x0: playerAnchor.x - 3, y0: playerAnchor.y - 3, x1: playerAnchor.x + 5, y1: playerAnchor.y + 5 };
+  const woodNodes = spawnResourceRing(state, 'wood', cx, cy, 8, 6, 11, 0.2, courtyard);
+  const foodNodes = spawnResourceRing(state, 'food', cx, cy, 4, 6, 10, 0.7, courtyard);
+  spawnResourceRing(state, 'stone', cx, cy, 3, 7, 12, 1.1, courtyard);
   spawnResourceRing(state, 'gold', cx, cy, 2, 10, 15, 0.5);
   spawnResourceRing(state, 'iron', cx, cy, 2, 14, 22, 1.8);
   spawnResourceRing(state, 'oil', cx, cy, 2, 14, 22, 3.3);

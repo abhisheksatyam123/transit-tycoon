@@ -4,6 +4,7 @@
 import { SAVE_VERSION } from './constants.js';
 import { hashSeed } from './rng.js';
 import { SCENARIO_IDS } from './scenarios/index.js';
+import { OLD8_INDEX_TO_NEW, normalizeEraId, eraIndexForId, eraIdForIndex, eraIndexForYear } from '../config/eraTable.js';
 import { getDefaultUnitInventory, UNIT_INVENTORY_SLOTS } from '../config/civUnitInventory.js';
 
 /**
@@ -13,9 +14,95 @@ import { getDefaultUnitInventory, UNIT_INVENTORY_SLOTS } from '../config/civUnit
  * Additive lazy fields need no step: `migrate` below fills their defaults for every save.
  * A save with a higher revision than this build is refused with a clear message instead of loading wrongly.
  */
-export const SAVE_REVISION = 0;
+export const SAVE_REVISION = 1;
+
+/** Resolve a legacy era record to a canonical index (strings first, then old 8-era index, then year). */
+function legacyEraIndex(obj, year) {
+  const strs = [obj.eraId, obj.era];
+  for (const sv of strs) {
+    if (typeof sv !== 'string' || sv.trim().toLowerCase() === 'bronze_iron_age') continue;
+    const i = eraIndexForId(sv);
+    if (i >= 0) return i;
+  }
+  if (Number.isFinite(obj.eraIndex)) return OLD8_INDEX_TO_NEW[Math.max(0, Math.min(7, obj.eraIndex | 0))];
+  if (strs.some((sv) => typeof sv === 'string' && normalizeEraId(sv) === 'iron_classical')) {
+    return Number.isFinite(year) ? eraIndexForYear(year) : 2;
+  }
+  return -1;
+}
+
+/** Rewrite eraIndex/era/eraId (and unlockedEras) of one record in place to the canonical 8-era table. */
+function migrateLegacyEra(obj, year, keepEraId) {
+  if (!obj || typeof obj !== 'object') return;
+  const idx = legacyEraIndex(obj, year);
+  if (idx >= 0) {
+    const had = Number.isFinite(obj.eraIndex);
+    if (had || !keepEraId) obj.eraIndex = idx;
+    if (!keepEraId) {
+      if (typeof obj.eraId === 'string') obj.eraId = eraIdForIndex(idx);
+      if (typeof obj.era === 'string' && normalizeEraId(obj.era)) obj.era = eraIdForIndex(idx);
+    }
+  }
+  if (Array.isArray(obj.unlockedEras)) {
+    const out = [];
+    for (const e of obj.unlockedEras) {
+      const v = typeof e === 'number' ? OLD8_INDEX_TO_NEW[Math.max(0, Math.min(7, e | 0))] : (normalizeEraId(e) ?? e);
+      if (!out.includes(v)) out.push(v);
+    }
+    obj.unlockedEras = out;
+  }
+}
+
+/**
+ * rev0 `horse_cart` was the passenger bus (the freight def of the same id was shadowed in vehicles.js); the bus is now
+ * `horse_carriage`. Rewrite only vehicles whose own fields say passenger (cargoId PASS, roadType bus, or kind bus);
+ * freight carts (any other cargo) keep `horse_cart`. Model-id keyed company tables (rev0 could only name the bus)
+ * move with it. Idempotent: a migrated save no longer names the passenger cart `horse_cart`.
+ */
+function migrateLegacyPassengerCart(raw) {
+  const isPass = (o) => o && (o.cargoId === 'PASS' || o.roadType === 'bus' || o.kind === 'bus');
+  for (const v of Array.isArray(raw.vehicles) ? raw.vehicles : []) {
+    if (!v || typeof v !== 'object') continue;
+    if (v.modelId === 'horse_cart' && isPass(v)) v.modelId = 'horse_carriage';
+    if (Array.isArray(v.consist)) {
+      for (const w of v.consist) if (w && w.modelId === 'horse_cart' && isPass(w)) w.modelId = 'horse_carriage';
+    }
+  }
+  const c = raw.company;
+  if (!c || typeof c !== 'object') return;
+  if (Array.isArray(c.hiddenEngines)) {
+    const out = [];
+    for (const m of c.hiddenEngines) { const n = m === 'horse_cart' ? 'horse_carriage' : m; if (!out.includes(n)) out.push(n); }
+    c.hiddenEngines = out;
+  }
+  const rekey = (t) => {
+    if (!t || typeof t !== 'object') return;
+    for (const [k, val] of Object.entries(t)) {
+      if (k === 'horse_cart') { delete t[k]; if (!('horse_carriage' in t)) t.horse_carriage = val === 'horse_cart' ? 'horse_carriage' : val; }
+      else if (val === 'horse_cart') t[k] = 'horse_carriage';
+    }
+  };
+  rekey(c.autoreplace);
+  rekey(c.autoreplaceWhenOld);
+  for (const g of Object.values(c.groupAutoreplace || {})) rekey(g);
+  for (const g of Object.values(c.groupAutoreplaceWhenOld || {})) rekey(g);
+}
+
 /** @type {Array<(state: object) => void>} */
-export const MIGRATIONS = [];
+export const MIGRATIONS = [
+  // rev 0 -> 1: pre-Gunpowder-&-Maritime saves (6-epoch / old 8-era) onto the canonical 8-era table. civTrees untouched.
+  (raw) => {
+    migrateLegacyPassengerCart(raw);
+    const year = raw.date && Number.isFinite(raw.date.year) ? raw.date.year : undefined;
+    for (const f of Array.isArray(raw.civFactions) ? raw.civFactions : []) migrateLegacyEra(f, year, false);
+    if (raw.civRts && typeof raw.civRts === 'object') migrateLegacyEra(raw.civRts, year, false);
+    for (const k of ['civBuildings', 'civUnits']) {
+      for (const e of Array.isArray(raw[k]) ? raw[k] : []) migrateLegacyEra(e, year, false);
+    }
+    // history10k keeps its epoch eraId for the history engine; only a stored numeric eraIndex is remapped.
+    if (raw.history10k && typeof raw.history10k === 'object') migrateLegacyEra(raw.history10k, year, true);
+  },
+];
 
 /** Core collections every playable save has (migrate fills other lazy fields). */
 const CORE_ARRAYS = ['vehicles', 'stations', 'towns', 'industries'];

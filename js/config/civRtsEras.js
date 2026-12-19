@@ -3,9 +3,11 @@
  *
  * Pure static config (ZERO DOM, ZERO simulation imports, named exports only).
  * Defines 8 core resources, 8 progressive eras from Stone Age (8000 BCE) to
- * AI & Singularity Age (2035 CE), and real-world industrial, economic, transit,
+ * AI & Singularity Age (2030 CE), and real-world industrial, economic, transit,
  * military, firearms, mounted-warfare, and scientific technologies spanning all 8 eras.
  */
+
+import { CANONICAL_ERAS, normalizeEraId, eraIndexForId } from './eraTable.js';
 
 /**
  * Core resource definitions used across gathering, construction, unit training,
@@ -59,7 +61,7 @@ export const CIV_RESOURCES = Object.freeze([
     name: 'Oil',
     icon: '🛢️',
     color: '#2c2f33',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
   }),
   Object.freeze({
     id: 'science',
@@ -73,7 +75,7 @@ export const CIV_RESOURCES = Object.freeze([
     name: 'Compute',
     icon: '🧠',
     color: '#a855f7',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
   }),
 ]);
 
@@ -126,7 +128,7 @@ export const CIV_ERAS = Object.freeze([
     id: 'iron_classical',
     index: 2,
     name: 'Iron & Classical Age',
-    startYear: -1000,
+    startYear: -1200,
     advanceCost: Object.freeze({ food: 450, wood: 350, stone: 250, gold: 150 }),
     requiredTechs: 3,
     popCapBonus: 25,
@@ -145,45 +147,45 @@ export const CIV_ERAS = Object.freeze([
     desc: 'Three-field agriculture, water-powered mills, stirrup cavalry, and early black powder reshape society.',
   }),
   Object.freeze({
-    id: 'industrial_steam',
+    id: 'gunpowder_maritime',
     index: 4,
+    name: 'Gunpowder & Maritime Age',
+    startYear: 1500,
+    advanceCost: Object.freeze({ food: 900, wood: 650, stone: 550, gold: 450, iron: 350 }),
+    requiredTechs: 3,
+    popCapBonus: 38,
+    borderBonus: 5,
+    desc: 'Muskets, siege artillery, star forts, and ocean-going galleons open the age of sail and gunpowder empires.',
+  }),
+  Object.freeze({
+    id: 'industrial_steam',
+    index: 5,
     name: 'Industrial & Steam Age',
     startYear: 1760,
     advanceCost: Object.freeze({ food: 1100, wood: 800, stone: 700, gold: 600, iron: 500 }),
     requiredTechs: 3,
     popCapBonus: 45,
-    borderBonus: 5,
+    borderBonus: 6,
     desc: 'Steam engines, Bessemer steel, railroads, and telegraphs ignite mass industrial production and rapid transit.',
   }),
   Object.freeze({
-    id: 'modern_oil_electric',
-    index: 5,
-    name: 'Modern Oil & Electric Age',
+    id: 'modern_information',
+    index: 6,
+    name: 'Modern & Information Age',
     startYear: 1920,
     advanceCost: Object.freeze({ food: 1600, stone: 1000, gold: 1100, iron: 900, oil: 500 }),
     requiredTechs: 4,
-    popCapBonus: 60,
-    borderBonus: 6,
-    desc: 'Internal combustion, assembly lines, national power grids, and commercial aviation accelerate global logistics.',
-  }),
-  Object.freeze({
-    id: 'silicon_info',
-    index: 6,
-    name: 'Silicon & Information Age',
-    startYear: 1985,
-    advanceCost: Object.freeze({ gold: 2000, iron: 1400, oil: 1000, science: 900 }),
-    requiredTechs: 4,
-    popCapBonus: 80,
-    borderBonus: 8,
-    desc: 'Semiconductor fabrication, global internet protocols, and GPS logistics automate commerce and precision warfare.',
+    popCapBonus: 70,
+    borderBonus: 7,
+    desc: 'Internal combustion, power grids, aviation, semiconductors, and global networks automate commerce and precision warfare.',
   }),
   Object.freeze({
     id: 'ai_singularity',
     index: 7,
     name: 'AI & Singularity Age',
-    startYear: 2035,
+    startYear: 2030,
     advanceCost: Object.freeze({ gold: 3500, oil: 1600, science: 1800, compute: 1200 }),
-    requiredTechs: 4,
+    requiredTechs: 8,
     popCapBonus: 120,
     borderBonus: 12,
     desc: 'Frontier neural networks, autonomous robotics fabs, fusion power, and self-improving AGI transform civilization.',
@@ -546,7 +548,7 @@ export const CIV_TECHS = Object.freeze([
     desc: 'Cast-iron hand cannons deliver thunderous short-range volleys that shatter heavy medieval plate.',
   }),
 
-  // ── Era 4: Industrial & Steam Age ──────────────────────────────────────────
+  // ── Era 4/5: Gunpowder & Maritime (4) + Industrial & Steam (5) ──────────────────────────────────────────
   Object.freeze({
     id: 'steam_engine',
     eraId: 'industrial_steam',
@@ -601,8 +603,30 @@ export const CIV_TECHS = Object.freeze([
     desc: 'Wireline electrical signaling coordinates railway dispatch, commodity prices, and field commands.',
   }),
   Object.freeze({
+    id: 'oceanic_navigation',
+    eraId: 'gunpowder_maritime',
+    name: 'Oceanic Navigation',
+    category: 'transit',
+    cost: Object.freeze({ food: 380, gold: 260, science: 210 }),
+    researchTicks: 1700,
+    prereqs: Object.freeze(['printing_press', 'greek_fire_naval']),
+    effects: Object.freeze({ moveSpeedMult: 1.08, transitCapMult: 1.1 }),
+    desc: 'Carracks, astrolabes, and printed charts carry trade across open oceans.',
+  }),
+  Object.freeze({
+    id: 'star_fort_bastions',
+    eraId: 'gunpowder_maritime',
+    name: 'Star Forts & Bastions',
+    category: 'military',
+    cost: Object.freeze({ stone: 420, gold: 280, science: 220 }),
+    researchTicks: 1750,
+    prereqs: Object.freeze(['siege_engineering', 'black_powder']),
+    effects: Object.freeze({ armorBonus: 2 }),
+    desc: 'Angled bastion walls shrug off cannon fire.',
+  }),
+  Object.freeze({
     id: 'flintlock_muskets',
-    eraId: 'industrial_steam',
+    eraId: 'gunpowder_maritime',
     name: 'Flintlock Muskets',
     category: 'military',
     cost: Object.freeze({ science: 630, iron: 310, wood: 180, gold: 290 }),
@@ -616,7 +640,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'dragoon_tactics',
-    eraId: 'industrial_steam',
+    eraId: 'gunpowder_maritime',
     name: 'Dragoon Mounted Tactics',
     category: 'military',
     cost: Object.freeze({ science: 670, iron: 340, food: 240, gold: 320 }),
@@ -685,10 +709,10 @@ export const CIV_TECHS = Object.freeze([
     desc: 'Power looms and interchangeable machine parts launch factory-scale consumer manufacturing.',
   }),
 
-  // ── Era 5: Modern Oil & Electric Age ───────────────────────────────────────
+  // ── Era 6 (part 1): Modern & Information — oil/electric ───────────────────────────────────────
   Object.freeze({
     id: 'internal_combustion',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Internal Combustion Engine',
     category: 'transit',
     cost: Object.freeze({ science: 1050, iron: 500, oil: 350, gold: 500 }),
@@ -704,7 +728,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'assembly_line',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Moving Assembly Line',
     category: 'industry',
     cost: Object.freeze({ science: 1120, iron: 560, oil: 320, gold: 550 }),
@@ -715,7 +739,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'haber_bosch_fertilizer',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Haber-Bosch Nitrogen Synthesis',
     category: 'economy',
     cost: Object.freeze({ science: 1100, oil: 380, iron: 400, gold: 520 }),
@@ -726,7 +750,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'precision_optics',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Precision Telescopic Optics',
     category: 'military',
     cost: Object.freeze({ science: 1140, iron: 460, oil: 280, gold: 560 }),
@@ -740,7 +764,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'automatic_firearms',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Recoil-Operated Automatic Firearms',
     category: 'military',
     cost: Object.freeze({ science: 1180, iron: 580, oil: 340, gold: 580 }),
@@ -754,7 +778,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'armored_warfare',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Combined-Arms Armored Warfare',
     category: 'military',
     cost: Object.freeze({ science: 1200, iron: 650, oil: 450, gold: 600 }),
@@ -769,7 +793,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'mechanized_warfare',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Mechanized Infantry Doctrine',
     category: 'military',
     cost: Object.freeze({ science: 1260, iron: 680, oil: 480, gold: 640 }),
@@ -784,7 +808,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'electrification_grid',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'AC Electrification Grid',
     category: 'science',
     cost: Object.freeze({ science: 1150, iron: 480, oil: 360, gold: 580 }),
@@ -795,7 +819,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'commercial_aviation',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Commercial Aviation',
     category: 'transit',
     cost: Object.freeze({ science: 1250, iron: 520, oil: 500, gold: 680 }),
@@ -809,10 +833,10 @@ export const CIV_TECHS = Object.freeze([
     desc: 'Pressurized monoplanes and turbine propulsion shrink continental travel to hours.',
   }),
 
-  // ── Era 6: Silicon & Information Age ───────────────────────────────────────
+  // ── Era 6 (part 2): Modern & Information — silicon ───────────────────────────────────────
   Object.freeze({
     id: 'semiconductor_fab',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Semiconductor Fabrication',
     category: 'science',
     cost: Object.freeze({ science: 1700, gold: 950, oil: 500, iron: 600 }),
@@ -823,7 +847,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'photolithography',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'EUV Photolithography',
     category: 'industry',
     cost: Object.freeze({ science: 1850, gold: 1100, compute: 250 }),
@@ -834,7 +858,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'internet_protocols',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Global Internet Protocols',
     category: 'science',
     cost: Object.freeze({ science: 1750, gold: 900, compute: 200 }),
@@ -845,7 +869,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'gps_logistics',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'GPS Precision Logistics',
     category: 'transit',
     cost: Object.freeze({ science: 1900, gold: 1050, oil: 550, compute: 300 }),
@@ -861,7 +885,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'automated_warehousing',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Automated Warehousing',
     category: 'economy',
     cost: Object.freeze({ science: 1800, iron: 750, gold: 1000, compute: 280 }),
@@ -872,7 +896,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'composite_armor',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Chobham Composite Armor',
     category: 'military',
     cost: Object.freeze({ science: 1950, iron: 850, oil: 600, compute: 300 }),
@@ -883,7 +907,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'railgun_ballistics',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Electromagnetic Railgun Ballistics',
     category: 'military',
     cost: Object.freeze({ science: 2100, iron: 900, gold: 1200, compute: 400 }),
@@ -897,7 +921,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'antigrav_propulsion',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Antigrav Skimmer Propulsion',
     category: 'military',
     cost: Object.freeze({ science: 2250, iron: 950, gold: 1350, compute: 480 }),
@@ -1016,7 +1040,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'siege_artillery_powder',
-    eraId: 'industrial_steam',
+    eraId: 'gunpowder_maritime',
     name: 'Siege Powder & Grenadiers',
     category: 'military',
     cost: Object.freeze({ science: 685, iron: 360, wood: 200, gold: 330 }),
@@ -1030,7 +1054,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'anti_armor_rockets',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Anti-Armor Shaped-Charge Rockets',
     category: 'military',
     cost: Object.freeze({ science: 1220, iron: 600, oil: 380, gold: 610 }),
@@ -1106,7 +1130,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'incendiary_warfare',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Incendiary & Special Operations',
     category: 'military',
     cost: Object.freeze({ science: 1240, iron: 540, oil: 440, gold: 600 }),
@@ -1120,7 +1144,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'flak_air_defense',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Flak & Radar Air Defense',
     category: 'military',
     cost: Object.freeze({ science: 1260, iron: 600, oil: 360, gold: 620 }),
@@ -1135,7 +1159,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'rotary_aviation',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Rotary-Wing Gunship Aviation',
     category: 'military',
     cost: Object.freeze({ science: 1320, iron: 620, oil: 520, gold: 680 }),
@@ -1149,7 +1173,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'carrier_doctrine',
-    eraId: 'modern_oil_electric',
+    eraId: 'modern_information',
     name: 'Fleet Carrier Doctrine',
     category: 'military',
     cost: Object.freeze({ science: 1350, iron: 720, oil: 560, gold: 720 }),
@@ -1163,7 +1187,7 @@ export const CIV_TECHS = Object.freeze([
   }),
   Object.freeze({
     id: 'strategic_missiles',
-    eraId: 'silicon_info',
+    eraId: 'modern_information',
     name: 'Strategic Missiles & Particle Physics',
     category: 'science',
     cost: Object.freeze({ science: 2200, iron: 950, oil: 650, gold: 1400, compute: 520 }),
@@ -1279,6 +1303,13 @@ export const CIV_TECH_BY_ID = Object.freeze(
  * @param {number} idx - Zero-based era index (0..7).
  * @returns {(typeof CIV_ERAS)[number] | null}
  */
+export function getCivEra(idOrIndex) {
+  if (typeof idOrIndex === 'number') return getCivEraByIndex(idOrIndex);
+  const i = eraIndexForId(idOrIndex);
+  return i >= 0 ? CIV_ERAS[i] : null;
+}
+
+/** Era definition by index (0..7). */
 export function getCivEraByIndex(idx) {
   if (!Number.isInteger(idx) || idx < 0 || idx >= CIV_ERAS.length) return null;
   return CIV_ERAS[idx];
@@ -1290,8 +1321,9 @@ export function getCivEraByIndex(idx) {
  * @returns {Array<(typeof CIV_TECHS)[number]>}
  */
 export function getCivTechsForEra(eraId) {
-  if (typeof eraId !== 'string' || !eraId) return [];
-  return CIV_TECHS.filter((tech) => tech.eraId === eraId);
+  const canon = normalizeEraId(eraId);
+  if (!canon) return [];
+  return CIV_TECHS.filter((tech) => tech.eraId === canon);
 }
 
 /**
@@ -1306,7 +1338,7 @@ export function canResearchCivTech(techId, unlockedTechIds, currentEraIndex) {
   const tech = CIV_TECH_BY_ID[techId];
   if (!tech) return false;
 
-  const era = CIV_ERA_BY_ID[tech.eraId];
+  const era = getCivEra(tech.eraId);
   if (!era || typeof currentEraIndex !== 'number' || era.index > currentEraIndex) {
     return false;
   }
@@ -1393,4 +1425,9 @@ export function getFactionTechModifiers(faction) {
       science: scienceCount,
     },
   };
+}
+
+// Canonical-table consistency guard (ids/indices must match js/config/eraTable.js).
+if (CIV_ERAS.length !== CANONICAL_ERAS.length || CIV_ERAS.some((e, i) => e.id !== CANONICAL_ERAS[i].id || e.index !== i)) {
+  throw new Error('CIV_ERAS out of sync with CANONICAL_ERAS');
 }

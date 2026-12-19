@@ -44,6 +44,23 @@ export function setupInput(app, canvas, shortcuts) {
   /** @type {Map<number,{x:number,y:number}>} active touches for pinch zoom */
   const touches = new Map();
   let pinchDist = 0;
+  // W14c: a touch that moves more than TAP_PX (summed) is a pan, never a tap; a multi-finger gesture never ends in a tap.
+  const TAP_PX = 8;
+  const ZOOM_MIN = 0.5, ZOOM_MAX = 2.6;
+  let gestureMulti = false;
+  /** One-finger box-select drag state while the HUD Select toggle is on: { id, x, y, started }. */
+  let selTouch = null;
+  /** Anchored, clamped zoom: factor > 1 zooms in. The anchor point (px,py) stays fixed under the finger / cursor. */
+  const zoomBy = (factor, px, py) => {
+    const cam = app.renderer.camera;
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    const cur = cam.zoom;
+    if (factor > 1 && cur >= ZOOM_MAX) return;
+    const target = Math.max(ZOOM_MIN, Math.min(Math.max(ZOOM_MAX, factor < 1 ? cur : 0), cur * factor));
+    if (px === undefined) cam.zoomAt(target / cur);
+    else cam.zoomAt(target / cur, px, py);
+  };
+  app.zoomBy = zoomBy;
 
   const local = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -81,9 +98,12 @@ export function setupInput(app, canvas, shortcuts) {
     if (e.pointerType === 'touch') {
       try { canvas.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
       touches.set(e.pointerId, p);
+      if (touches.size >= 2) gestureMulti = true;
       if (touches.size === 2) {
         const [a, b] = Array.from(touches.values());
         pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (selTouch) { selTouch = null; app.rtsController?.cancel?.(); }
+        if (rtsDrag) { rtsDrag = false; rtsDownAt = null; app.rtsController?.cancel?.(); }
         if (app.tool && leftDown) app.tool.cancel();
         leftDown = false;
         panning = true; rightPan = false; panX = (a.x + b.x) / 2; panY = (a.y + b.y) / 2; panMoved = 0;
@@ -112,6 +132,13 @@ export function setupInput(app, canvas, shortcuts) {
       leftDown = false;
       if (app.tool) app.tool.cancel();
     }
+    // W14c Select mode (HUD toggle, touch only): one finger drags a selection box instead of panning.
+    if (e.pointerType === 'touch' && !app.tool && touches.size === 1 && app.rtsController?.isActive?.()
+        && app.rtsController.touchSelectMode && !app.rtsController.getSelection?.()?.pendingBuildTypeId && !app.splineBuildTool?.isArmed?.()) {
+      selTouch = { id: e.pointerId, x: p.x, y: p.y, started: false };
+      e.preventDefault();
+      return;
+    }
     const panButton = e.button === 1 || e.button === 2 || (e.pointerType === 'touch' && !app.tool);
     if (panButton) {
       panning = true; rightPan = e.button === 2; panX = p.x; panY = p.y; panMoved = 0;
@@ -130,6 +157,9 @@ export function setupInput(app, canvas, shortcuts) {
     if (!app.tool && app.rtsController?.isActive?.()) {
       if (app.rtsController.handlePointerDown(p, e)) {
         rtsDrag = true;
+        const pre = app.rtsController.getSelection?.();
+        // a pending build placement or armed attack-move consumes this click; never open a transit window for it
+        rtsDownAt = { x: p.x, y: p.y, shift: !!e.shiftKey, consumed: !!(pre?.pendingBuildTypeId || pre?.attackMoveArmed) };
         return;
       }
     }
@@ -149,7 +179,7 @@ export function setupInput(app, canvas, shortcuts) {
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
         const prevDist = pinchDist;
-        if (pinchDist > 0) app.renderer.camera.zoomAt(d / pinchDist, cx, cy);
+        if (pinchDist > 0) zoomBy(d / pinchDist, cx, cy);
         pinchDist = d;
         app.renderer.camera.pan(panX - cx, panY - cy);
         panMoved += Math.abs(panX - cx) + Math.abs(panY - cy) + Math.abs(d - prevDist);
@@ -157,6 +187,14 @@ export function setupInput(app, canvas, shortcuts) {
         panX = cx; panY = cy;
         return;
       }
+    }
+    if (selTouch && selTouch.id === e.pointerId) {
+      if (!selTouch.started && Math.hypot(p.x - selTouch.x, p.y - selTouch.y) > TAP_PX) {
+        selTouch.started = true;
+        app.rtsController.handlePointerDown({ x: selTouch.x, y: selTouch.y }, e);
+      }
+      if (selTouch.started) app.rtsController.handlePointerMove(p, e);
+      return;
     }
     if (panning) {
       app.renderer.camera.pan(panX - p.x, panY - p.y);
@@ -174,9 +212,12 @@ export function setupInput(app, canvas, shortcuts) {
       app.rtsController?.handlePointerMove?.(p, e);
       return;
     }
+    if (!app.tool && !rtsDrag && app.rtsController?.isActive?.()) app.rtsController.handlePointerMove?.(p, e); // live tree hover
     hover(p, !!(e.ctrlKey || e.metaKey));
     if (leftDown && app.tool && app.tool.drag) app.tool.drag(p); // vertical-drag tools (terraform brush)
   });
+
+  let rtsDownAt = null;
 
   const releaseCapture = (pointerId) => {
     try {
@@ -190,6 +231,16 @@ export function setupInput(app, canvas, shortcuts) {
     releaseCapture(e.pointerId);
     touches.delete(e.pointerId);
     if (touches.size < 2) pinchDist = 0;
+    if (selTouch && selTouch.id === e.pointerId) {
+      const st = selTouch; selTouch = null;
+      const q = local(e);
+      if (st.started) app.rtsController.handlePointerUp(q, e);
+      else {
+        app.wm?.close?.('tileInfo');
+        if (app.rtsController.handleTap?.(q, e) && rtsSelectionEmpty() && transitHit(q)) click(q);
+      }
+      return;
+    }
     // fix 9: one finger of a pinch lifted -> re-anchor the pan origin on the remaining finger and keep panning active (no jump)
     if (e.pointerType === 'touch' && touches.size === 1) {
       const rem = touches.values().next().value;
@@ -203,9 +254,10 @@ export function setupInput(app, canvas, shortcuts) {
         const wasRightClickSpline = rightPan && panMoved < 4 && !!app.splineBuildTool?.isArmed?.();
         const wasRightClickCancel = rightPan && panMoved < 4 && !!app.tool;
         const wasRightClickRts = rightPan && panMoved < 4 && !app.tool && !!app.rtsController?.isActive?.();
-        const wasClick = panMoved < 4 && e.pointerType === 'touch' && !app.tool;
+        const wasClick = panMoved < TAP_PX && !gestureMulti && e.pointerType === 'touch' && !app.tool;
         panning = false;
         rightPan = false;
+        if (touches.size === 0) gestureMulti = false;
         if (wasRightClickSpline) {
           app.splineBuildTool.onRightClick();
           app.civRtsHud?.update?.();
@@ -219,12 +271,25 @@ export function setupInput(app, canvas, shortcuts) {
         if (wasRightClickRts && app.rtsController.handleRightClick(p, e)) {
           return;
         }
+        // iPad / touch has no right button: a plain tap selects, or orders selected villagers onto a tree / berry bush.
+        if (wasClick && app.rtsController?.isActive?.()) {
+          app.wm?.close?.('tileInfo'); // drop a stale generic tile popup before selecting the object
+          if (app.rtsController.handleTap?.(p, e)) {
+            if (rtsSelectionEmpty() && transitHit(p)) click(p); // campaign: vehicle / station / depot
+            return;
+          }
+        }
         if (wasClick) click(p);
         return;
       }
       if (rtsDrag) {
         rtsDrag = false;
-        app.rtsController?.handlePointerUp?.(p, e);
+        const downAt = rtsDownAt;
+        rtsDownAt = null;
+        const handled = app.rtsController?.handlePointerUp?.(p, e);
+        app.wm?.close?.('tileInfo');
+        // Campaign: a plain tap that selected no unit/building falls through to transit picking (vehicle, station, depot).
+        if (handled && downAt && !downAt.shift && !downAt.consumed && Math.hypot(p.x - downAt.x, p.y - downAt.y) < 4 && rtsSelectionEmpty() && transitHit(p)) click(p);
         return;
       }
       if (!leftDown) return;
@@ -253,6 +318,8 @@ export function setupInput(app, canvas, shortcuts) {
     rightPan = false;
     leftDown = false;
     rtsDrag = false;
+    selTouch = null;
+    if (touches.size === 0) gestureMulti = false;
     downWithTool = false;
     app.rtsController?.cancel?.();
     if (e.pointerType === 'touch' && touches.size === 0 && app.renderer?.overlay) {
@@ -260,7 +327,21 @@ export function setupInput(app, canvas, shortcuts) {
     }
     if (app.tool) app.tool.cancel();
   });
-  canvas.addEventListener('pointerleave', () => { if (!leftDown && !panning) app.renderer.overlay.hover = null; });
+  canvas.addEventListener('pointerleave', () => { if (!leftDown && !panning) { app.renderer.overlay.hover = null; app.rtsController?.handlePointerMove?.(null); } });
+
+  const rtsSelectionEmpty = () => {
+    const sel = app.rtsController?.getSelection?.();
+    return !sel || (!sel.selectedUnitIds?.length && sel.selectedBuildingId == null && sel.selectedTreeTile == null && sel.selectedResourceId == null);
+  };
+
+  /** True when the point is over a label, a visible vehicle, or a station/depot tile (not hq/industry/empty ground). */
+  const transitHit = (p) => {
+    if (labelAt(app.renderer.labelHits, p.x, p.y)) return true;
+    if (app.renderer.pickVehicle(p.x, p.y) !== null) return true;
+    const t = app.renderer.pickTile(p.x, p.y);
+    const b = inMap(t) ? app.game.tile(t.x, t.y).building : null;
+    return !!b && (b.type === 'depot' || b.type === 'station');
+  };
 
   /** Click with no tool: vehicle under cursor, else inspect tile. */
   const click = (p) => {
@@ -270,7 +351,14 @@ export function setupInput(app, canvas, shortcuts) {
     const vid = app.renderer.pickVehicle(p.x, p.y);
     if (vid !== null) { app.open('vehicle', vid); return; }
     const t = app.renderer.pickTile(p.x, p.y);
-    if (inMap(t)) app.inspectTile(t.x, t.y);
+    if (!inMap(t)) return;
+    // Civ+RTS: a tap/click on bare ground, a unit, civ building, tree or resource node is an RTS select/deselect,
+    // never the generic OpenTTD "Grassland Tile" popup (Inspect/Query tool or the HUD Tile Info button opens it explicitly).
+    if (app.rtsController?.isActive?.() && !app.tool && !app.game.tile(t.x, t.y).building) {
+      app.wm?.close?.('tileInfo');
+      return;
+    }
+    app.inspectTile(t.x, t.y);
   };
 
   /** Keep drag endpoints inside the map. */
@@ -282,7 +370,10 @@ export function setupInput(app, canvas, shortcuts) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const p = local(e);
-    app.renderer.camera.zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y);
+    // proportional + clamped so trackpads / smooth wheels glide instead of jumping; ctrl+wheel (trackpad pinch) is faster
+    const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+    const k = e.ctrlKey ? 0.01 : 0.0018;
+    zoomBy(Math.max(0.8, Math.min(1.25, Math.exp(-dy * k))), p.x, p.y);
   }, { passive: false });
 
   window.addEventListener('keydown', (e) => {
@@ -356,8 +447,8 @@ export function setupInput(app, canvas, shortcuts) {
       e.preventDefault();
       return;
     }
-    if (k === '+' || k === '=') { app.renderer.camera.zoomAt(1.25); return; }
-    if (k === '-' || k === '_') { app.renderer.camera.zoomAt(0.8); return; }
+    if (k === '+' || k === '=') { zoomBy(1.25); return; }
+    if (k === '-' || k === '_') { zoomBy(0.8); return; }
     if (k === 'r' && !shortcuts[k]) { // smooth road/rail ribbons on/off (net renderer)
       setNetActive(!netActive());
       app.renderer.invalidateGround();

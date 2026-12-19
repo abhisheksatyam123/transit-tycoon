@@ -1,0 +1,372 @@
+{
+ "_doc": "Editable. units.<unitId>: weapons = default weapon keys (weapons/<key>.glb), mount = animal key (animals/<key>.glb) or null; missing GLBs are skipped. bodies.<characterStem>: per characters/<stem>.glb bake options: era (index era scope), role (rig role clips; default = stem), tint ('none' = keep source colours, no mask), embedded (true = gear is part of the mesh: no weapon overlays, no prop splitting).",
+ "units": {
+  "villager": {
+   "weapons": [],
+   "mount": null
+  },
+  "clubman": {
+   "weapons": [],
+   "mount": null
+  },
+  "spearman": {
+   "weapons": [],
+   "mount": null
+  },
+  "archer": {
+   "weapons": [
+    "wooden_bow"
+   ],
+   "mount": null
+  },
+  "war_chariot": {
+   "weapons": [],
+   "mount": "horse"
+  },
+  "cavalry": {
+   "weapons": [
+    "lance"
+   ],
+   "mount": "horse"
+  },
+  "musketeer": {
+   "weapons": [
+    "musket"
+   ],
+   "mount": null
+  },
+  "field_cannon": {
+   "weapons": [],
+   "mount": null
+  },
+  "armored_car": {
+   "weapons": [],
+   "mount": null
+  },
+  "battle_tank": {
+   "weapons": [],
+   "mount": null
+  },
+  "artillery": {
+   "weapons": [],
+   "mount": null
+  },
+  "autonomous_drone": {
+   "weapons": [],
+   "mount": null
+  },
+  "singularity_mech": {
+   "weapons": [
+    "mech_cannon"
+   ],
+   "mount": null
+  },
+  "galley": {
+   "weapons": [],
+   "mount": null
+  },
+  "frigate": {
+   "weapons": [],
+   "mount": null
+  },
+  "battleship": {
+   "weapons": [],
+   "mount": null
+  },
+  "fighter_jet": {
+   "weapons": [],
+   "mount": null
+  },
+  "stealth_bomber": {
+   "weapons": [],
+   "mount": null
+  },
+  "hand_cannoneer": {
+   "weapons": [
+    "hand_cannon"
+   ],
+   "mount": null
+  },
+  "rifleman": {
+   "weapons": [
+    "rifle"
+   ],
+   "mount": null
+  },
+  "sniper": {
+   "weapons": [
+    "sniper_rifle"
+   ],
+   "mount": null
+  },
+  "machine_gunner": {
+   "weapons": [
+    "machine_gun"
+   ],
+   "mount": null
+  },
+  "rail_sniper": {
+   "weapons": [
+    "rail_rifle"
+   ],
+   "mount": null
+  },
+  "horse_archer": {
+   "weapons": [
+    "recurve_bow"
+   ],
+   "mount": "horse"
+  },
+  "knight": {
+   "weapons": [
+    "lance"
+   ],
+   "mount": "horse"
+  },
+  "dragoon": {
+   "weapons": [
+    "musket"
+   ],
+   "mount": "horse"
+  },
+  "mounted_rifleman": {
+   "weapons": [
+    "rifle"
+   ],
+   "mount": "horse"
+  },
+  "mechanized_infantry": {
+   "weapons": [
+    "rifle"
+   ],
+   "mount": null
+  },
+  "hover_cavalry": {
+   "weapons": [],
+   "mount": null
+  },
+  "battering_ram": {
+   "weapons": [],
+   "mount": null
+  },
+  "mangonel": {
+   "weapons": [],
+   "mount": null
+  },
+  "trebuchet": {
+   "weapons": [],
+   "mount": null
+  },
+  "bombard_cannon": {
+   "weapons": [],
+   "mount": null
+  },
+  "pikeman": {
+   "weapons": [
+    "pike"
+   ],
+   "mount": null
+  },
+  "champion": {
+   "weapons": [
+    "sword",
+    "shield"
+   ],
+   "mount": null
+  },
+  "skirmisher": {
+   "weapons": [
+    "javelin"
+   ],
+   "mount": null
+  },
+  "crossbowman": {
+   "weapons": [
+    "crossbow"
+   ],
+   "mount": null
+  },
+  "grenadier": {
+   "weapons": [
+    "grenade"
+   ],
+   "mount": null
+  },
+  "anti_tank_squad": {
+   "weapons": [
+    "rocket_launcher"
+   ],
+   "mount": null
+  },
+  "monk": {
+   "weapons": [
+    "staff"
+   ],
+   "mount": null
+  },
+  "trade_cart": {
+   "weapons": [],
+   "mount": "horse"
+  },
+  "hussar": {
+   "weapons": [
+    "sabre"
+   ],
+   "mount": "horse"
+  },
+  "paladin": {
+   "weapons": [
+    "lance"
+   ],
+   "mount": "horse"
+  },
+  "camel_rider": {
+   "weapons": [
+    "spear"
+   ],
+   "mount": "camel"
+  },
+  "camel_archer": {
+   "weapons": [
+    "recurve_bow"
+   ],
+   "mount": "camel"
+  },
+  "war_elephant": {
+   "weapons": [],
+   "mount": "elephant"
+  },
+  "fire_ship": {
+   "weapons": [],
+   "mount": null
+  },
+  "cannon_galleon": {
+   "weapons": [],
+   "mount": null
+  },
+  "transport_ship": {
+   "weapons": [],
+   "mount": null
+  },
+  "general": {
+   "weapons": [
+    "sword"
+   ],
+   "mount": "horse"
+  },
+  "spy": {
+   "weapons": [
+    "dagger"
+   ],
+   "mount": null
+  },
+  "commando": {
+   "weapons": [
+    "smg"
+   ],
+   "mount": null
+  },
+  "supply_wagon": {
+   "weapons": [],
+   "mount": "ox"
+  },
+  "flamethrower": {
+   "weapons": [
+    "flamethrower"
+   ],
+   "mount": null
+  },
+  "aa_gun": {
+   "weapons": [],
+   "mount": null
+  },
+  "attack_helicopter": {
+   "weapons": [],
+   "mount": null
+  },
+  "aircraft_carrier": {
+   "weapons": [],
+   "mount": null
+  },
+  "bullock_cart": {
+   "weapons": [],
+   "mount": "ox"
+  },
+  "iron_smith": {
+   "weapons": [
+    "hammer"
+   ],
+   "mount": null
+  },
+  "merchant_truck": {
+   "weapons": [],
+   "mount": null
+  },
+  "scholar": {
+   "weapons": [],
+   "mount": null
+  }
+ },
+ "bodies": {
+  "villager_stone_age_male": {
+   "era": "stone_age",
+   "role": "farmer",
+   "tint": "none",
+   "embedded": true
+  },
+  "villager_stone_age_female": {
+   "era": "stone_age",
+   "role": "gatherer",
+   "tint": "none",
+   "embedded": true
+  },
+  "clubman": {
+   "era": "stone_age",
+   "role": "clubman",
+   "tint": "none",
+   "embedded": true
+  },
+  "spearman": {
+   "era": "stone_age",
+   "role": "spearman",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_archer": {
+   "era": "stone_age",
+   "role": "archer",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_chief": {
+   "era": "stone_age",
+   "role": "chief",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_scout": {
+   "era": "stone_age",
+   "role": "scout",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_shaman": {
+   "era": "stone_age",
+   "role": "shaman",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_oldman": {
+   "era": "stone_age",
+   "role": "elder",
+   "tint": "none",
+   "embedded": true
+  },
+  "stone_age_stone_thrower": {
+   "era": "stone_age",
+   "role": "stone_thrower",
+   "tint": "none",
+   "embedded": true
+  }
+ }
+}

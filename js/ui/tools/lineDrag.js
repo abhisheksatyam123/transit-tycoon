@@ -9,6 +9,7 @@ import { companyById } from '../../simulation/owner.js';
 import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/bridges.js';
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/roadTypes.js';
+import { defaultRoadSurfaceFor } from '../../simulation/roadSurface.js';
 import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
 import { isProgressionGated } from '../../simulation/techTree.js';
 
@@ -23,6 +24,7 @@ import { DIRS } from '../../simulation/constants.js';
 import { MAX_BRIDGE_LENGTH } from '../../simulation/trackRules.js';
 import { gridTiles, GRID_MIN_SPACING, GRID_MAX_SPACING, GRID_DEFAULT_SPACING } from '../../simulation/roadGrid.js';
 import { lTiles } from './geometry.js';
+import { workerOrderOpts } from './siteOrders.js';
 import { isDiagonalDrag, choosePiece } from './autorail.js';
 import { planSummary, ghostLabel } from '../../renderer/layers/buildGhost.js';
 import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/iso.js';
@@ -209,13 +211,15 @@ export function createLineTool(app, o) {
   const levelOf = (r) => (o.layer === 'road' && ground === 'level' && r && r.geom ? { levelGround: true } : {});
   // road type (config/roadTypes.js ROAD_TYPES): Street 2 / Avenue 4 / Boulevard 6 / Highway. H cycles.
   let roadTypeId = 'street';
+  let roadSurfaceId = ''; // explicit surface (dirt/gravel/cobble/asphalt); '' = era default (simulation/roadSurface.js)
   const roadTypeCur = () => roadTypeOf(roadTypeId) || ROAD_TYPES[0];
   // road builds get the highway flag and lane count of the chosen type; rail never gets lanes
   // Road Builder (T6): roadType is the registry id (tile.roadType); upgrade converts the existing road in place.
+  const resolvedRoadSurface = () => (o.layer === 'road' ? (roadSurfaceId || defaultRoadSurfaceFor(app.game?.state) || '') : '');
   const roadOpts = () => {
     if (o.layer !== 'road') return { highway: false };
     const t = roadTypeCur();
-    return { highway: t.highway, lanes: t.lanes, roadType: t.id, upgrade, oneWayDir: dir };
+    return { highway: t.highway, lanes: t.lanes, roadType: t.id, ...(roadSurfaceId ? { roadSurface: roadSurfaceId } : {}), upgrade, oneWayDir: dir };
   };
   let railMode = 'normal'; // rail and road: U cycles normal -> tunnel -> bridge -> normal
   // road only: G toggles upgrade mode (drag over an existing road converts it to the selected type)
@@ -263,6 +267,7 @@ export function createLineTool(app, o) {
     return { id: c.id, name: c.name, speed: c.speed, minLen, maxLen, costMult: bridgeCostMult(c) };
   });
   /** Single-tile road click with a pinned piece orientation (cmdTrack buildLine n===1 reads opts.axis). */
+  const builderOpts = () => (o.layer === 'road' ? workerOrderOpts(app.game && app.game.state) : {});
   const pinOpts = (x0, y0, x1, y1) => (o.layer === 'road' && axis !== 'auto' && x0 === x1 && y0 === y1 ? { axis } : {});
   /** Single-tile autorail axis from cursor position inside the tile (matches up()). */
   const autorailAxis = (t) => {
@@ -415,7 +420,7 @@ export function createLineTool(app, o) {
     const railAxis = start.x === effEnd.x && start.y === effEnd.y && sh === 'L' ? autorailAxis(effEnd) : null;
     const ro = railOptsObj();
     const twinKey = isTwinOn() ? `,twin,${ro.twinSide ?? 1},${ro.autoSignals !== false ? 1 : 0}` : '';
-    const key = `${shape},${gridSpacing},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''}${twinKey},${econStamp()},${start.x},${start.y},${effEnd.x},${effEnd.y}`;
+    const key = `${shape},${gridSpacing},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' ? resolvedRoadSurface() : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''}${twinKey},${econStamp()},${start.x},${start.y},${effEnd.x},${effEnd.y}`;
     if (key !== lastKey) {
       lastKey = key;
       const dryOpts = { dryRun: true, plan: true, ...pinOpts(start.x, start.y, effEnd.x, effEnd.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() };
@@ -446,7 +451,7 @@ export function createLineTool(app, o) {
       ...(lastResult.plan ? { plan: lastResult.plan } : {}),
       ...(lastResult.badTiles ? { badTiles: lastResult.badTiles } : {}),
       ...(lastResult.bridgeType ? { bridgeType: lastResult.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, ...(sh !== 'grid' && !upgrade ? { path: tiles } : {}), ...(geom && !upgrade ? { shapeGeom: geom } : {}), ...(Number.isInteger(lastResult.levelH) ? { levelH: lastResult.levelH } : {}) } : {}),
+      ...(road ? { roadType: roadTypeId, ...(resolvedRoadSurface() ? { roadSurface: resolvedRoadSurface() } : {}), upgrade, ...(sh !== 'grid' && !upgrade ? { path: tiles } : {}), ...(geom && !upgrade ? { shapeGeom: geom } : {}), ...(Number.isInteger(lastResult.levelH) ? { levelH: lastResult.levelH } : {}) } : {}),
       ...(rect ? { rect } : {}),
     };
   };
@@ -458,7 +463,7 @@ export function createLineTool(app, o) {
     const sh = effShape(t.x, t.y, t.x, t.y);
     const railAxis = sh === 'L' ? autorailAxis(t) : null;
     const dryOpts = { dryRun: true, plan: true, ...pinOpts(t.x, t.y, t.x, t.y), ...(railAxis ? { axis: railAxis } : {}), ...roadOpts(), tunnel: railMode === 'tunnel', bridge: railMode === 'bridge', ...bridgeOpts() };
-    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''},${econStamp()},${t.x},${t.y}`;
+    const key = `${shape},${fit},${ground},${o.layer === 'road' ? roadTypeId : ''},${o.layer === 'road' ? resolvedRoadSurface() : ''},${o.layer === 'road' && upgrade ? 'up' : ''},${railMode},${bridgeSel},${railSelOf()},${dir},${axis},${railAxis || ''},${econStamp()},${t.x},${t.y}`;
     if (key !== hoverMemo.key) {
       hoverMemo = { key, res: build(app.game, t.x, t.y, t.x, t.y, dryOpts) };
     }
@@ -481,7 +486,7 @@ export function createLineTool(app, o) {
       ...(plan ? { plan } : {}),
       ...(f.badTiles ? { badTiles: f.badTiles } : {}),
       ...(f.bridgeType ? { bridgeType: f.bridgeType } : {}),
-      ...(road ? { roadType: roadTypeId, upgrade, ...(sh !== 'grid' && !upgrade ? { path: hTiles } : {}), ...(hGeom && !upgrade ? { shapeGeom: hGeom } : {}), ...(hLevel !== null ? { levelH: hLevel } : {}) } : {}),
+      ...(road ? { roadType: roadTypeId, ...(resolvedRoadSurface() ? { roadSurface: resolvedRoadSurface() } : {}), upgrade, ...(sh !== 'grid' && !upgrade ? { path: hTiles } : {}), ...(hGeom && !upgrade ? { shapeGeom: hGeom } : {}), ...(hLevel !== null ? { levelH: hLevel } : {}) } : {}),
       ...(o.ghostRect ? { rect: { x0: t.x, y0: t.y, x1: t.x, y1: t.y } } : {}),
     };
   };
@@ -672,7 +677,16 @@ export function createLineTool(app, o) {
         const f = screenToTileFloat(w.x, w.y + Math.max(0, h) * HEIGHT_STEP);
         opts = { axis: choosePiece(f.x - effEnd.x + 0.5, f.y - effEnd.y + 0.5) };
       } else opts = pinOpts(s.x, s.y, effEnd.x, effEnd.y);
-      const res = build(app.game, s.x, s.y, effEnd.x, effEnd.y, opts);
+      const bOpts = builderOpts();
+      const res = build(app.game, s.x, s.y, effEnd.x, effEnd.y, { ...opts, ...bOpts });
+      // U3b: a committed road/bridge with no selected villagers gets no workers (sim no longer auto-picks): say so
+      if (o.layer === 'road' && bOpts.builderIds && !bOpts.builderIds.length && res && res.ok !== false && !res.dryRun) {
+        const st = app.game && app.game.state;
+        if (st) {
+          if (!Array.isArray(st.civFloatingEvents)) st.civFloatingEvents = [];
+          st.civFloatingEvents.push({ type: 'error', x: effEnd.x, y: effEnd.y, text: 'No workers: select villagers to build', color: '#f87171', tick: Number.isFinite(st.tick) ? st.tick : 0, ttl: 60, maxTtl: 60 });
+        }
+      }
       const area = (res && res.area) || { x0: Math.min(s.x, effEnd.x), y0: Math.min(s.y, effEnd.y), x1: Math.max(s.x, effEnd.x), y1: Math.max(s.y, effEnd.y) };
       app.exec(res, { x: effEnd.x, y: effEnd.y, sound: resolveSound(), area });
       // the tile is now changed: re-show what the next click would do (memo cleared, so the dry run is fresh)
@@ -688,6 +702,7 @@ export function createLineTool(app, o) {
         railMode,
         highway: o.layer === 'road' ? roadTypeCur().highway : false,
         roadType: o.layer === 'road' ? roadTypeCur().id : null,
+        roadSurface: o.layer === 'road' ? (roadSurfaceId || null) : null,
         upgrade: o.layer === 'road' ? upgrade : false,
         level: railMode, // alias of railMode (Road Builder level buttons)
         railSel: railSelOf(),
@@ -720,6 +735,7 @@ export function createLineTool(app, o) {
       else if ((key === 'railMode' || key === 'level') && (value === 'normal' || value === 'bridge' || value === 'tunnel')) railMode = value;
       else if (key === 'upgrade' && o.layer === 'road') upgrade = !!value;
       else if (key === 'highway' && o.layer === 'road') roadTypeId = value ? 'highway' : 'street'; // legacy boolean
+      else if (key === 'roadSurface' && o.layer === 'road') { roadSurfaceId = ['dirt', 'gravel', 'cobble', 'asphalt'].includes(value) ? value : ''; lastKey = ''; }
       else if (key === 'roadType' && o.layer === 'road' && ROAD_TYPES.some((t) => t.id === value)) roadTypeId = value;
       else if (key === 'railSel' && o.layer === 'rail') {
         if (RAIL_SELECTOR.includes(value)) app.railSelector = value;

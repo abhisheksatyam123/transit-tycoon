@@ -275,6 +275,16 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
       pass.setPipeline(pipeline);
       return true;
     },
+    /** Native WebGPU access for custom passes (terrainGpu.js). */
+    device,
+    format,
+    /** Run `fn(pass)` inside the active frame pass, then restore the quad pipeline for later drawBatch calls. */
+    runInPass(fn) {
+      if (disposed || deviceLost || !pass) return false;
+      fn(pass);
+      pass.setPipeline(pipeline);
+      return true;
+    },
     drawBatch(rec, float32View, count) {
       if (disposed || deviceLost || !pass || !rec?.bindGroup || !count) return;
       const byteLen = count * BYTES_PER_QUAD;

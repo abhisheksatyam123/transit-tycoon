@@ -7,6 +7,7 @@ small focused changes, clear bug reports, and a codebase that stays easy to main
 Use issues for bug reports and well-defined feature requests. Search before opening a new one.
 
 ## Bug reports
+
 A good bug report contains:
 - What you did, what you expected, what happened instead.
 - Browser + OS, game seed (New Game window) and in-game date.

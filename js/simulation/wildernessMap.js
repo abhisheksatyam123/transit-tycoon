@@ -8,6 +8,8 @@
  * - Requires clearing jungle (taking real time) -> converting to agriculture (Food) ->
  *   growing population before heavy industrialization unlocks.
  */
+import { ERA_START_YEAR } from '../config/eraTable.js';
+import { clearTreesInFootprint } from './civTrees.js';
 import {
   WILDERNESS_MAP_CONFIG,
   historyEraForYear,
@@ -21,6 +23,17 @@ function hash3(x, y, seed) {
   let h = (Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(y | 0, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1)) | 0;
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   return (h ^ (h >>> 13)) >>> 0;
+}
+
+/** Smooth bilinear value noise in [0,1]. */
+function valueNoise(fx, fy, seed) {
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const tx = fx - x0, ty = fy - y0;
+  const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+  const v = (ix, iy) => hash3(ix, iy, seed) / 4294967295;
+  const a = v(x0, y0) + (v(x0 + 1, y0) - v(x0, y0)) * sx;
+  const b = v(x0, y0 + 1) + (v(x0 + 1, y0 + 1) - v(x0, y0 + 1)) * sx;
+  return a + (b - a) * sy;
 }
 
 function isWater(tile) {
@@ -55,7 +68,8 @@ export function ensureHistory10kState(state) {
  * - ~72-78% of non-water land covered in dense jungle/forest
  * - Only ~3-5.5% of non-water land holds sparse, realistic, unsurveyed mineral veins (<= 6% cap)
  */
-export function generateWildernessMap(state, seed = 10000) {
+export function generateWildernessMap(state, seed = 10000, opts = {}) {
+  const preserve = !!(opts && opts.preserveIndustries === true);
   const map = state && state.map;
   if (!map || !Array.isArray(map.tiles) || !(map.width > 0) || !(map.height > 0)) {
     return { ok: false, landTiles: 0, jungleTiles: 0, depositTiles: 0 };
@@ -67,13 +81,27 @@ export function generateWildernessMap(state, seed = 10000) {
   const s = (Number(seed) || 10000) | 0;
 
   // 1. Strip all pre-built industries, roads, rails, buildings, and extra towns
-  state.industries = [];
-  state.stations = [];
-  state.depots = [];
-  state.vehicles = [];
+  // preserveIndustries (opt-in open-world mode): keep generated industries, towns, roads and rails untouched.
+  if (!preserve) {
+    state.industries = [];
+    state.stations = [];
+    state.depots = [];
+    state.vehicles = [];
+  }
+  // Stone Age purity: no modern power plants, electric lines, pipes or city/supply buildings may survive the wipe.
+  for (const k of (preserve ? [] : ['utilityLinks', 'cityBuildings', 'supplyBuildings', 'objects', 'signs'])) {
+    if (Array.isArray(state[k])) state[k] = [];
+  }
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i];
     if (!t) continue;
+    if (preserve) {
+      t.deposit = null;
+      if ('farmland' in t) delete t.farmland;
+      if ('cleared' in t) delete t.cleared;
+      if ('wilderness' in t) delete t.wilderness;
+      continue;
+    }
     t.building = null;
     t.road = 0;
     t.rail = 0;
@@ -83,6 +111,8 @@ export function generateWildernessMap(state, seed = 10000) {
     if ('roadLanes' in t) delete t.roadLanes;
     if ('highway' in t) delete t.highway;
     if ('townId' in t) t.townId = null;
+    if ('industry' in t) t.industry = null;
+    if ('industryId' in t) t.industryId = null;
     if ('farmland' in t) delete t.farmland;
     if ('cleared' in t) delete t.cleared;
     if ('wilderness' in t) delete t.wilderness;
@@ -109,44 +139,73 @@ export function generateWildernessMap(state, seed = 10000) {
     }
   }
 
-  // 3. Blanket ~74% of non-water land in dense untamed jungle/forest + assign soil fertility
+  // 3. Clustered woodland patches over open plains (multi-scale value noise, quantile-calibrated coverage)
   let landTiles = 0;
   let jungleTiles = 0;
   const clearR = WILDERNESS_MAP_CONFIG.startingClearingRadius;
-
+  const noise = new Float32Array(W * H);
+  const cand = [];
+  // 2-3 guaranteed starter groves just outside the clearing so villagers have wood at once
+  const groves = [];
+  for (let g = 0; g < 3; g++) {
+    const ang = (hash3(g, 7, s ^ 0x77) % 628) / 100;
+    const r = clearR + 1 + (g % 3);
+    groves.push({ x: Math.round(startX + Math.cos(ang + g * 2.1) * r), y: Math.round(startY + Math.sin(ang + g * 2.1) * r) });
+  }
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const t = tiles[y * W + x];
       if (isWater(t)) continue;
       landTiles++;
-
-      // Soil fertility: higher in low valleys, deterministic variation
       const hVal = hash3(x, y, s ^ 0x1357);
-      const baseFert = Math.max(40, Math.min(100, 88 - (t.height || 0) * 8 + ((hVal % 25) - 12)));
-      t.fertility = baseFert;
-
-      const dStart = manhattan(x, y, startX, startY);
-      if (dStart <= clearR) {
-        t.terrain = 'grass';
-        t.trees = 0;
-        t.wilderness = false;
-        t.cleared = true;
+      t.fertility = Math.max(40, Math.min(100, 88 - (t.height || 0) * 8 + ((hVal % 25) - 12)));
+      if (manhattan(x, y, startX, startY) <= clearR) {
+        t.terrain = 'grass'; t.trees = 0; t.wilderness = false; t.cleared = true;
         continue;
       }
-
-      // Smooth multi-scale noise for realistic jungle canopy with occasional natural meadows/hills
-      const coarse = hash3(x >> 2, y >> 2, s ^ 0x2468) % 100;
-      const fine = hash3(x, y, s ^ 0x9753) % 100;
-      const canopyRoll = (coarse * 65 + fine * 35) / 100;
-      const threshold = Math.round(WILDERNESS_MAP_CONFIG.jungleCoverageTarget * 100);
-
-      if (canopyRoll < threshold) {
+      noise[y * W + x] = 0.55 * valueNoise(x / 16, y / 16, s ^ 0x2468) + 0.3 * valueNoise(x / 6, y / 6, s ^ 0x9753) + 0.15 * valueNoise(x / 2.5, y / 2.5, s ^ 0x4242);
+      cand.push(noise[y * W + x]);
+    }
+  }
+  cand.sort((p, q) => p - q);
+  const target = WILDERNESS_MAP_CONFIG.jungleCoverageTarget;
+  const cut = cand.length ? cand[Math.min(cand.length - 1, Math.floor(cand.length * (1 - target)))] : 1;
+  const core = cand.length ? cand[Math.min(cand.length - 1, Math.floor(cand.length * (1 - target * 0.5)))] : 1;
+  // Open-world mode: 2-tile open meadow margin around every non-forestry industry and every town/house.
+  let keepMask = null;
+  if (preserve) {
+    keepMask = new Uint8Array(W * H);
+    const mark = (x0, y0, w, h, m) => {
+      for (let yy = y0 - m; yy < y0 + h + m; yy++) for (let xx = x0 - m; xx < x0 + w + m; xx++) {
+        if (xx >= 0 && yy >= 0 && xx < W && yy < H) keepMask[yy * W + xx] = 1;
+      }
+    };
+    for (const ind of state.industries || []) {
+      if (ind.typeId === 'forest' || ind.typeId === 'lumber_mill') mark(ind.x, ind.y, ind.w || 1, ind.h || 1, 0);
+      else mark(ind.x, ind.y, ind.w || 1, ind.h || 1, 2);
+    }
+    for (const town of state.towns || []) mark(town.x, town.y, 1, 1, 4);
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (t && (t.townId || t.house || (t.building && t.building.type !== 'industry'))) mark(i % W, (i / W) | 0, 1, 1, 2);
+      else if (t && t.building) keepMask[i] = 1;
+    }
+  }
+  const bufferOf = (t) => !!(t.industry || t.industryId || t.townId || t.house || t.road || t.rail || t.station);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = tiles[y * W + x];
+      if (isWater(t) || t.cleared) continue;
+      let forest = noise[y * W + x] >= cut || groves.some((g) => Math.abs(g.x - x) + Math.abs(g.y - y) <= 2);
+      if (forest && (bufferOf(t) || (keepMask && keepMask[y * W + x]))) forest = false;
+      if (forest) {
         t.terrain = 'forest';
-        t.trees = 3 + (fine % 2); // dense 3-4 tree canopy
+        const fine = hash3(x, y, s ^ 0x9753);
+        t.trees = noise[y * W + x] >= core ? 2 + (fine % 2) : 1 + (fine % 2);
         t.wilderness = true;
         jungleTiles++;
       } else {
-        t.terrain = (t.height || 0) >= 4 ? 'rock' : 'grass';
+        t.terrain = ((t.height || 0) >= 6 && !(keepMask && keepMask[y * W + x])) ? 'rock' : 'grass';
         t.trees = 0;
         t.wilderness = false;
       }
@@ -198,7 +257,7 @@ export function generateWildernessMap(state, seed = 10000) {
     happiness: 65,
     isCapital: true,
   };
-  state.towns = [startTown];
+  state.towns = preserve ? [...(state.towns || []), startTown] : [startTown];
 
   const h10 = ensureHistory10kState(state);
   h10.historicalYear = -8000;
@@ -256,6 +315,7 @@ export function tickWildernessClearing(state, days = 1) {
     if (job.daysLeft <= 0) {
       const tile = map.tiles[job.y * map.width + job.x];
       if (tile && !isWater(tile)) {
+        clearTreesInFootprint(state, job.x, job.y, 1, 1);
         tile.terrain = 'grass';
         tile.trees = 0;
         tile.wilderness = false;
@@ -380,7 +440,12 @@ export function canIndustrialize(state) {
 export function advanceHistoryYear(state) {
   const h10 = ensureHistory10kState(state);
   const era = historyEraForYear(h10.historicalYear);
-  h10.historicalYear += era.yearsPerGameYear;
+  // Never step over the start of a canonical era (eraTable.js): coarse 200-yr steps would skip Maritime.
+  let nextYear = h10.historicalYear + era.yearsPerGameYear;
+  for (const start of ERA_START_YEAR) {
+    if (start > h10.historicalYear && start < nextYear) { nextYear = start; break; }
+  }
+  h10.historicalYear = nextYear;
   const nextEra = historyEraForYear(h10.historicalYear);
   h10.eraId = nextEra.id;
   return {

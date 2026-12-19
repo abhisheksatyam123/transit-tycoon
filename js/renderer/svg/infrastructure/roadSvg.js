@@ -103,7 +103,21 @@ export function roadBands(s) {
   if (s.bridge) {
     // bridge deck over water/overpass: dark parapet outer wall, expansion-joint ticks, concrete coping
     // highlight, inner parapet shadow, then the land road's bands
-    const inner = roadBands({ paved: s.paved, cls: s.cls, hwy: s.hwy, lanes: s.lanes });
+    if (s.surface === 'cobble') {
+      // T49: stone-arch deck: weathered flagstone carriageway (no asphalt / painted dashes), cut-stone parapet
+      const A = carriageHalfWidth(lanesOf(s));
+      return [
+        { h: A + 0.07, c: '#8a8173', role: 'parapet' },
+        { h: A + 0.06, c: '#6f675b', dash: [0.012, 0.238], phase: 0, joints: true, role: 'parapet-joint' },
+        { h: A + 0.055, c: '#b8afa0', role: 'parapet-coping' },
+        { h: A + 0.04, c: '#d2ccb9', role: 'rim' },
+        { h: A + 0.028, c: '#6f675b', role: 'parapet-shadow' },
+        { h: A + 0.02, c: '#b8afa0', role: 'kerb' },
+        { h: A, c: '#968d7f', role: 'asphalt' }, // role kept: junction fillets look the carriageway up by it
+        { h: A, c: '#6f675b', dash: [0.012, 0.113], phase: 0, joints: true, role: 'cobble-seam' },
+      ];
+    }
+    const inner = roadBands({ paved: s.paved, cls: s.cls, hwy: s.hwy, lanes: s.lanes, surface: s.surface });
     const o = inner[0].h;
     return [
       { h: o + 0.034, c: '#2f3237', role: 'parapet' },
@@ -339,7 +353,7 @@ export function junctionItems(mask, s, opts = {}) {
   const per = arms.map((a) => {
     const L = armLanes(a);
     const bands = bodyBands(s, L, node);
-    return { a, L, bands, A: bands.find((b) => b.role === 'asphalt').h };
+    return { a, L, bands, A: (bands.find((b) => b.role === 'asphalt') || bands.find((b) => b.role === 'dirt' || b.role === 'gravel' || b.role === 'cobble')).h };
   });
   const items = [];
   let W = 0; // sidewalk outer half width of the widest arm: plaza size

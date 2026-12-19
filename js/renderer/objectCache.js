@@ -9,6 +9,7 @@
  * redrawn by the loop after that vehicle, so vehicles stay behind the buildings in front of them.
  * Chunks not built yet are drawn live by the loop, so nothing goes missing from the screen.
  */
+import { periodThemeActive } from './periodTheme.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from './iso.js';
 import { setSpriteLod } from './sprites/canvas.js';
 import { buildBands, drawChunkBands } from './paintBands.js';
@@ -136,12 +137,13 @@ export class ObjectChunkCache {
     const x0 = cx * OBJ_CHUNK, y0 = cy * OBJ_CHUNK;
     const x1 = Math.min(W, x0 + OBJ_CHUNK), y1 = Math.min(H, y0 + OBJ_CHUNK);
     const hx0 = Math.max(0, x0 - 1), hy0 = Math.max(0, y0 - 1), hx1 = Math.min(W - 1, x1), hy1 = Math.min(H - 1, y1);
-    let h = 17;
+    let h = periodThemeActive() ? 19 : 17;
     for (let y = hy0; y <= hy1; y++) for (let x = hx0; x <= hx1; x++) {
       const t = m.tiles[y * W + x];
       h = mix(h, t.height);
       h = mix(h, t.field !== undefined ? 3 + (typeof t.field === 'number' ? t.field : 1) : 0);
       if (t.terrain) h = mix(h, strH(String(t.terrain)));
+      if (t.bridgeDeck !== undefined) h = mix(h, 977 + (t.bridgeDeck * 8 | 0) * 31 + (t.bridgeRamp ? 7 : 0) + (t.road | 0) * 131 + (t.rail | 0) * 17 + strH(String(t.bridgeType || '')));
       if (t.object) h = mix(h, strH(String(t.object.id ?? t.object.name ?? t.object.type ?? 'o')));
       const b = t.building;
       if (b) {

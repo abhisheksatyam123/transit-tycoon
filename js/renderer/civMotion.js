@@ -20,6 +20,8 @@ const SNAP_TILES = 3;
 const EASE_MS = 120;
 /** Time constant for easing out the remaining distance when the unit has stopped (~120 ms to settle). */
 const STOP_TAU_MS = 40;
+/** Below this remaining lag (tiles) a stopped unit settles exponentially, so no residue stalls it short of its tile. */
+const STOP_SETTLE_TILES = 0.15;
 /** Accumulated opposite-direction screen-x motion (tiles) needed before the drawn facing switches sides. */
 const FACE_HYST_TILES = 0.05;
 /** Sim ticks of stillness before an idle unit re-faces from its tile-space dir (ignores brief pauses). */
@@ -32,6 +34,14 @@ const DIR8_HYST_MS = 100;
 const DIR8_BOUNDARY_DEG = 22.5;
 /** Turning more than this past the sector boundary switches immediately (deg). */
 const DIR8_FAST_PAST_BOUNDARY_DEG = 30;
+/** Sim tick rate (js/ui/loop.js BASE_TPS): the animation clock advances 1/40 s per tick. */
+const SIM_TPS = 40;
+/** Drawn position is "in transit" while lagging this far behind the sim position (tiles). Work/attack poses wait. */
+const TRANSIT_TILES = 0.12;
+/** Sim-paused detection: no tick change for this many tick intervals freezes motion and the animation clock. */
+const PAUSE_TICK_MULT = 3;
+const PAUSE_MIN_MS = 120;
+const WORK_ACTIONS_POSE = new Set(['chop', 'mine', 'forage', 'build', 'attack']);
 
 let boundState = null;
 /**
@@ -46,6 +56,9 @@ let lastTickTime = 0;
 let lastFrameTime = 0;
 let intervalMs = 25;
 let frameSerial = 0;
+/** Sim-locked animation clock in seconds: advances only while sim ticks arrive (frozen on pause). */
+let animSec = 0;
+let animPaused = false;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -92,11 +105,14 @@ function dir8FromTileDir(dir) {
 export function civMotionFrame(state, now = performance.now()) {
   if (!state) return;
   if (state !== boundState) { boundState = state; disp.clear(); lastTick = -1; lastFrameTime = now; }
-  const dt = clamp(now - lastFrameTime, 0, 250);
+  let dt = clamp(now - lastFrameTime, 0, 250);
   lastFrameTime = now;
   const units = Array.isArray(state.civUnits) ? state.civUnits : [];
   const tick = Number.isFinite(state.tick) ? state.tick : 0;
   const newTick = tick !== lastTick;
+  // Paused sim (speed 0): no tick changes, so motion and the work-animation clock must stop too.
+  animPaused = lastTick >= 0 && !newTick && now - lastTickTime > Math.max(PAUSE_TICK_MULT * intervalMs, PAUSE_MIN_MS);
+  if (animPaused) dt = 0;
   let ticksAdvanced = 1;
   if (newTick) {
     if (lastTick >= 0) {
@@ -108,6 +124,8 @@ export function civMotionFrame(state, now = performance.now()) {
     lastTickTime = now;
     frameSerial++;
   }
+  // Interpolated sim clock: whole ticks plus the fraction of the current tick interval (capped at 1 => frozen when paused).
+  animSec = (tick + clamp((now - lastTickTime) / intervalMs, 0, 1)) / SIM_TPS;
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u || !Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
@@ -141,9 +159,6 @@ export function civMotionFrame(state, now = performance.now()) {
       const moved = Math.hypot(ux - d.tx, uy - d.ty);
       // A new walking leg starts on an action transition, one tick before movement begins. Carry the facing
       // across the pause/leg handoff by anticipating the return leg instead of flipping mid-motion later.
-      if (walking && moved <= 1e-9 && (prevAction !== u.action || !WALK_ACTIONS.has(prevAction))) {
-        d.face = -d.face; d.fx = 0;
-      }
       d.step = moved / ticksAdvanced;
       let speed = moved / (ticksAdvanced * intervalMs);
       // Switching between walk/haul can have a single-tick no-move transition: keep cruising instead of braking.
@@ -172,6 +187,8 @@ export function civMotionFrame(state, now = performance.now()) {
       // Stopped: bleed off the remaining lag smoothly (~120ms to settle) instead of snapping.
       const approach = lag * (1 - Math.exp(-dt / STOP_TAU_MS));
       adv = adv > 0 ? Math.min(adv, approach) : approach;
+      // Coasting speed decays to 0 before the lag does, which left a ~0.14-tile residue forever. Settle exponentially once close.
+      if (lag < STOP_SETTLE_TILES) adv = approach;
     } else {
       if (!(adv > 0)) adv = lag * clamp(dt / EASE_MS, 0, 1); // speed unknown (first step): ease in
       // Never overshoot the true position; ease the final approach smoothly instead of snapping.
@@ -225,7 +242,10 @@ export function civMotionFrame(state, now = performance.now()) {
       const u = units[i];
       const d = u && disp.get(u.id);
       if (d && !WALK_ACTIONS.has(u.action) && d.step < 0.01) {
-        if (++d.idle >= IDLE_FACE_TICKS) { d.face = facingFromDir(u.dir); d.fx = 0; }
+        if (++d.idle >= IDLE_FACE_TICKS) {
+          d.face = facingFromDir(u.dir); d.fx = 0;
+          d.dir8 = dir8FromTileDir(u.dir); d.candDir = d.dir8; d.candAt = now; // GPU sheet uses dir8: face the work tile too
+        }
       } else if (d) d.idle = 0;
     }
     if ((frameSerial & 63) === 0) for (const [id, d] of disp) if (frameSerial - d.seen > 120) disp.delete(id);
@@ -246,7 +266,10 @@ export function civDisplayUnit(u, now = performance.now()) {
   view.screenFacing = d.face;
   view.screenDir8 = d.dir8;
   view.walkDist = d.dist;
-  view.sheetTimeSec = (Number.isFinite(now) ? now : performance.now()) / 1000;
-  if (WALK_ACTIONS.has(u.action)) view.animTick = d.dist / STRIDE_TILES_PER_TICK;
+  view.sheetTimeSec = animSec;
+  // A unit still gliding to its work tile/target must not swing a tool: show the walk pose until it arrives.
+  const inTransit = Math.hypot(d.tx - d.px, d.ty - d.py) > TRANSIT_TILES; // drawn vs sim target (fresh: updated on the tick before drawing)
+  if (WORK_ACTIONS_POSE.has(u.action) && inTransit) view.action = 'walk';
+  if (WALK_ACTIONS.has(u.action) || view.action === 'walk') view.animTick = d.dist / STRIDE_TILES_PER_TICK;
   return { x: p.x, y: p.y, unit: view };
 }

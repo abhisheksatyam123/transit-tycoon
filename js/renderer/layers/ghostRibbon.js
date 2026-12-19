@@ -181,13 +181,21 @@ export function drapeGhostPoints(heights, pts, flatH = null) {
   return scr;
 }
 
+/** Ribbon colours of the unsurfaced road surfaces (same hues as roadSvg.js unsurfacedBands). */
+const RIBBON_SURFACE = {
+  dirt: { body: 'rgba(139,111,71,1)', edge: 'rgba(111,112,70,0.9)' },
+  gravel: { body: 'rgba(158,155,144,1)', edge: 'rgba(124,123,103,0.9)' },
+  cobble: { body: 'rgba(140,134,121,1)', edge: 'rgba(168,162,148,0.9)' },
+};
+
 /**
  * Paint the ribbon in world (iso screen) space: dark asphalt with light edge lines and a dashed centre line,
  * translucent at `alpha` with a soft light-blue glow; red tint when not ok.
  * @param {CanvasRenderingContext2D} ctx world-space context
  * @param {any} heights Heights or null
  * @param {number[]} pts flat tile-space centreline (ghostRibbonPoints)
- * @param {{lanes:number, loop:boolean, ok:boolean, alpha:number, glow:string, flatH?:number|null}} o flatH: draw at
+ * @param {{lanes:number, loop:boolean, ok:boolean, alpha:number, glow:string, flatH?:number|null, surface?:string}} o surface:
+ *   'dirt'|'gravel'|'cobble' earth ribbon (asphalt/absent = painted); flatH: draw at
  *   that constant height (level-ground build) instead of draping on the terrain
  */
 export function drawGhostRibbon(ctx, heights, pts, o) {
@@ -202,8 +210,11 @@ export function drawGhostRibbon(ctx, heights, pts, o) {
     for (let i = 2; i < scr.length; i += 2) ctx.lineTo(scr[i], scr[i + 1]);
     if (o.loop) ctx.closePath();
   };
-  const asphalt = o.ok ? 'rgba(55,60,68,1)' : 'rgba(185,28,28,1)';
-  const edge = o.ok ? 'rgba(226,232,240,0.9)' : 'rgba(254,202,202,1)';
+  // earth/gravel/cobble roads (matching roadSvg.js unsurfacedBands): their own body colour, no painted edge or
+  // centre dash; asphalt (or no surface) keeps the painted carriageway. Invalid previews stay red.
+  const earth = o.ok ? RIBBON_SURFACE[o.surface] : null;
+  const asphalt = earth ? earth.body : o.ok ? 'rgba(55,60,68,1)' : 'rgba(185,28,28,1)';
+  const edge = earth ? earth.edge : o.ok ? 'rgba(226,232,240,0.9)' : 'rgba(254,202,202,1)';
   ctx.save();
   ctx.globalAlpha = o.alpha;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -211,7 +222,7 @@ export function drawGhostRibbon(ctx, heights, pts, o) {
   path(); ctx.strokeStyle = edge; ctx.lineWidth = width + 2.5; ctx.stroke();
   ctx.shadowBlur = 0;
   path(); ctx.strokeStyle = asphalt; ctx.lineWidth = width; ctx.stroke();
-  if (o.ok && o.lanes === 2) {
+  if (o.ok && o.lanes === 2 && !earth) {
     path(); ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
   }
   ctx.restore();

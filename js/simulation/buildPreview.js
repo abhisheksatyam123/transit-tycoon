@@ -87,6 +87,7 @@ function planEntry(x, y, o, n, { remove, kindOf }) {
   if (roadN) {
     if (n.roadType) e.roadType = n.roadType;
     if (n.roadLanes) e.lanes = n.roadLanes;
+    if (n.roadSurface) e.roadSurface = n.roadSurface;
     e.highway = !!n.highway;
     e.oneWay = n.oneWay | 0;
   }

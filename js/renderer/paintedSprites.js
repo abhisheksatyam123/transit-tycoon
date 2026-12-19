@@ -107,9 +107,10 @@ function loadManifestOnce() {
     })
       .then((data) => {
         if (!isObject(data)) return;
+        // W8: code-registered static sprites (registerStaticSprite) survive the manifest load and win over it.
         state.manifest = {
-          buildings: isObject(data.buildings) ? data.buildings : {},
-          units: isObject(data.units) ? data.units : {},
+          buildings: { ...(isObject(data.buildings) ? data.buildings : {}), ...registered.buildings },
+          units: { ...(isObject(data.units) ? data.units : {}), ...registered.units },
         };
         for (const typeId of Object.keys(state.manifest.buildings)) {
           preloadEntry(state.buildingImages, typeId, state.manifest.buildings[typeId]);
@@ -127,8 +128,49 @@ function loadManifestOnce() {
   }
 }
 
+/** Sprite files accepted by the painted pipeline: any raster/vector format the browser can decode into an <img>. */
+export const PAINTED_IMAGE_EXTENSIONS = Object.freeze(['png', 'webp', 'svg', 'jpg', 'jpeg', 'avif', 'gif']);
+
+/** @param {string} url @returns {string} lower-case extension without dot ('' when none; query/hash ignored; data: URLs use the mime subtype) */
+export function paintedImageExtension(url) {
+  if (typeof url !== 'string') return '';
+  const d = /^data:image\/([a-z0-9.+-]+)/i.exec(url);
+  if (d) return d[1].toLowerCase().replace('svg+xml', 'svg');
+  const m = /\.([a-z0-9]+)(?:[?#].*)?$/i.exec(url);
+  return m ? m[1].toLowerCase() : '';
+}
+
+/** Code-registered static sprites, merged over the JSON manifest. */
+const registered = { buildings: {}, units: {} };
+
+/**
+ * One-line drop-in for a static isometric PNG / WebP / SVG sprite (any aspect ratio: draw size comes from the image's
+ * natural size). `category` 'units' registers a unit; every other category ('buildings', 'trees', 'landmarks', ...) is
+ * served by getPaintedBuilding(key, era). opts: { anchorX=0.5, anchorY=0.85, scale=1, eras?: {eraIndex: url} }.
+ * @param {string} category @param {string} key @param {string} url
+ * @param {{anchorX?:number, anchorY?:number, scale?:number, eras?:Record<string,string>}} [opts]
+ * @returns {boolean} true when registered
+ */
+export function registerStaticSprite(category, key, url, opts = {}) {
+  if (typeof key !== 'string' || !key || typeof url !== 'string' || !url) return false;
+  const cat = category === 'units' ? 'units' : 'buildings';
+  const entry = { src: url };
+  if (Number.isFinite(opts.anchorX)) entry.anchorX = opts.anchorX;
+  if (Number.isFinite(opts.anchorY)) entry.anchorY = opts.anchorY;
+  if (Number.isFinite(opts.scale) && opts.scale > 0) entry.scale = opts.scale;
+  if (isObject(opts.eras)) entry.eras = { ...opts.eras };
+  registered[cat][key] = entry;
+  state.manifest[cat][key] = entry;
+  preloadEntry(cat === 'units' ? state.unitImages : state.buildingImages, key, entry);
+  state.loaded = true;
+  return true;
+}
+
 // Kick off loading as soon as the module is imported.
 loadManifestOnce();
+
+/** Highest era at which a type's painted art may be shown; later eras use procedural models. */
+export const PAINTED_MAX_ERA = Object.freeze({ civic_center: 3 });
 
 /**
  * Return a ready painted entry for a building type (optionally era-specific), or null.
@@ -144,10 +186,18 @@ export function getPaintedBuilding(typeId, eraIndex = 0) {
     const entry = state.manifest.buildings[typeId];
     if (!isObject(entry)) return null;
     const era = finiteOr(Number(eraIndex), 0);
+    // Beyond the last intentionally shared painted variant, fall through to the
+    // procedural era model (e.g. Era IV+ Town Center, not a Medieval castle).
+    const cap = PAINTED_MAX_ERA[typeId];
+    if (cap !== undefined && Math.round(era) > cap) return null;
     const eraKey = String(Math.round(era));
     let src = entry.src;
-    if (isObject(entry.eras) && typeof entry.eras[eraKey] === 'string' && entry.eras[eraKey].length > 0) {
-      src = entry.eras[eraKey];
+    if (isObject(entry.eras)) {
+      // Never revert an upgraded building to its Stone Age base when this era has no variant.
+      for (let idx = Math.min(7, Number(eraKey)); idx >= 0; idx--) {
+        const candidate = entry.eras[idx];
+        if (typeof candidate === 'string' && candidate) { src = candidate; break; }
+      }
     }
     if (typeof src !== 'string' || src.length === 0) return null;
     const img = state.buildingImages.get(`${typeId}|${src}`);
@@ -298,6 +348,219 @@ export function drawPaintedBuilding(ctx, entry, opts = {}) {
     ctx.restore();
   }
   return Math.max(18, localHeightAboveAnchor);
+}
+
+const silhouetteCache = new WeakMap();
+
+/**
+ * Warm-dark tinted copy of a painted sprite's alpha silhouette, baked ONCE per entry
+ * (offscreen canvas, `source-in`) and cached. Returns null when no canvas is available.
+ */
+export function getPaintedSilhouette(entry) {
+  if (!entry || !entry.img) return null;
+  if (silhouetteCache.has(entry)) return silhouetteCache.get(entry);
+  let out = null;
+  try {
+    const w = Number(entry.img.naturalWidth) || 0, h = Number(entry.img.naturalHeight) || 0;
+    if (w > 0 && h > 0 && typeof document !== 'undefined' && document.createElement) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      if (g) {
+        g.drawImage(entry.img, 0, 0, w, h);
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = 'rgb(24, 28, 16)';
+        g.fillRect(0, 0, w, h);
+        out = c;
+      }
+    }
+  } catch { out = null; }
+  silhouetteCache.set(entry, out);
+  return out;
+}
+
+/**
+ * True shape-matched cast shadow: the cached silhouette sheared SE and squashed onto the ground,
+ * pinned at the sprite's ground baseline so posts/stones/eaves cast shadow touching their base.
+ * Draw BEFORE the sprite. Returns true when drawn.
+ */
+export function drawPaintedSilhouetteShadow(ctx, entry, opts = {}) {
+  try {
+    if (!ctx) return false;
+    const sil = getPaintedSilhouette(entry);
+    if (!sil) return false;
+    const { x = 0, y = 0, scale = 1, alpha = 0.22 } = opts;
+    const w = sil.width, h = sil.height;
+    const anchorX = finiteOr(Number(entry.anchorX), 0.5);
+    const anchorY = finiteOr(Number(entry.anchorY), 0.85);
+    const ss = Number.isFinite(entry.scale) && entry.scale > 0 ? Number(entry.scale) : 1;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale * ss, scale * ss);
+    ctx.globalAlpha *= alpha;
+    // x' = px - 0.42*py, y' = -0.12*py  (py is negative above the baseline): height casts SE, flattened.
+    ctx.transform(1, 0, -0.42, -0.12, 0, 0);
+    ctx.drawImage(sil, -w * anchorX, -h * anchorY, w, h);
+    ctx.restore();
+    return true;
+  } catch { return false; }
+}
+
+function hashSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+const GROUND_HALF_W = 32;
+const GROUND_HALF_H = 16;
+
+/**
+ * Footprint-conforming grounding under a building: (a) feathered era-appropriate
+ * courtyard / packed-earth apron following the true (w,h) tile diamond,
+ * (b) directional SE cast shadow (NW sun), (c) tight dark base AO crease,
+ * (d) slope foundation skirt when `slopeDrop > 0`. Deterministic per `seed`.
+ *
+ * Call forms:
+ *  - `drawPaintedGrounding(ctx, { x, y, scale, w, h, rx, eraIndex, seed, nightAlpha, slopeDrop, tileHalfW, tileHalfH })`
+ *  - legacy numeric `drawPaintedGrounding(ctx, sx, sy, radiusOrW, zoom, eraIndex, seed, opts)`
+ *    where `radiusOrW` is an old pixel radius (or a tile width when `opts.w`/`opts.h` given).
+ *
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {object|number} a
+ */
+export function drawPaintedGrounding(ctx, a = {}, sy, radiusOrW, zoom, eraIndex, seed, extra) {
+  if (!ctx) return;
+  let o;
+  if (typeof a === 'number') {
+    o = { ...(extra || {}), x: a, y: sy, scale: zoom ?? 1, eraIndex, seed };
+    if (o.w == null && o.h == null) o.rx = radiusOrW;
+    else if (o.w == null) o.w = radiusOrW;
+  } else {
+    o = a || {};
+  }
+  const { x = 0, y = 0, scale = 1, eraIndex: eraRaw = 0, seed: seedRaw = '', nightAlpha = 0 } = o;
+  const hw = finiteOr(Number(o.tileHalfW), GROUND_HALF_W);
+  const hh = finiteOr(Number(o.tileHalfH), GROUND_HALF_H);
+  let fw = Number(o.w), fh = Number(o.h);
+  if (!(fw > 0) && !(fh > 0)) {
+    const rx = finiteOr(Number(o.rx), 17);
+    fw = fh = Math.max(0.5, rx / 22.6);
+  } else {
+    if (!(fw > 0)) fw = fh;
+    if (!(fh > 0)) fh = fw;
+  }
+  if (!(scale > 0)) return;
+  const slope = Math.max(0, finiteOr(Number(o.slopeDrop), 0));
+  const era = Math.round(finiteOr(Number(eraRaw), 0));
+  const night = Math.min(1, Math.max(0, finiteOr(Number(nightAlpha), 0)));
+  // era palette: earth / worn cobble / paved stone
+  const tint = era >= 6 ? [118, 122, 128] : era >= 5 ? [109, 112, 116] : era >= 3 ? [132, 120, 98] : [124, 106, 74];
+  const rnd = (() => { let s = hashSeed(String(seedRaw)) || 1; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+  const dim = 1 - 0.3 * night;
+  // Civic buildings and later housing use a tighter, quieter contact footprint.
+  // Other painted sprites retain the established broad village-apron treatment.
+  const restrained = o.contactOnly === true;
+  const tight = !restrained && era >= 5; // Era V+: crisp footprint contact, no broad dark/green halo
+  const apronAlpha = restrained ? 0.16 : tight ? 0.30 : 0.62;
+  const shadowAlpha = restrained ? 0.18 : tight ? 0.20 : 0.28;
+  const aoAlpha = restrained ? 0.22 : tight ? 0.30 : 0.48;
+  const col = (c, al) => 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (al * dim).toFixed(3) + ')';
+  // footprint ellipse in tile space -> iso screen (px, scaled)
+  const U = fw * 0.5, V = fh * 0.5;
+  const pt = (ang, k, wob) => {
+    const u = Math.cos(ang) * U * k * wob, v = Math.sin(ang) * V * k * wob;
+    return [(u - v) * hw * scale, (u + v) * hh * scale];
+  };
+  const outline = (k, wobAmt, ox, oy, local) => {
+    const n = 20, ph = local();
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const ang = ((i % n) / n) * 6.283185;
+      const wob = 1 + wobAmt * (Math.sin(ang * 3 + ph * 6.28) * 0.6 + (local() - 0.5) * 0.8);
+      const p = pt(ang, k, wob);
+      if (i === 0) ctx.moveTo(p[0] + ox, p[1] + oy); else ctx.lineTo(p[0] + ox, p[1] + oy);
+    }
+    ctx.closePath();
+  };
+  const extent = Math.max((U + V) * hw, (U + V) * hh * 2) * scale * 0.72;
+  ctx.save();
+  ctx.translate(x, y + 3 * scale);
+  // (a) courtyard / packed-earth apron, radially feathered to transparent
+  outline(restrained ? 0.94 : 1.12, restrained ? 0.035 : 0.07, 0, 0, rnd);
+  // Gradient is squashed to the iso aspect (hh/hw) so it reaches alpha 0 at the outline's short (vertical) axis too;
+  // a circular gradient left a visible hard rectangular/diamond edge on wide footprints.
+  const yk = Math.min(1, Math.max(0.2, hh / hw));
+  ctx.save();
+  ctx.scale(1, yk);
+  const g = ctx.createRadialGradient(0, 0, extent * 0.1, 0, 0, extent * 1.08);
+  g.addColorStop(0, col(tint, apronAlpha));
+  g.addColorStop(0.55, col(tint, restrained ? 0.10 : 0.42));
+  g.addColorStop(0.85, col(tint, restrained ? 0.025 : 0.14));
+  g.addColorStop(1, col(tint, 0));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.restore();
+  // (b) directional SE cast shadow, shifted lower-right
+  // W3: compact base-hugging contact shadow (was 0.2/0.34 + 0.95 extent: a giant oval floating below the front posts).
+  const sdx = (U + V) * hw * scale * 0.04, sdy = (U + V) * hh * scale * 0.06;
+  outline(0.66, 0.03, sdx, sdy, rnd);
+  ctx.save();
+  ctx.translate(sdx, sdy);
+  ctx.scale(1, yk);
+  const sg = ctx.createRadialGradient(0, 0, extent * 0.1, 0, 0, extent * 0.62);
+  sg.addColorStop(0, `rgba(24,28,16,${shadowAlpha})`);
+  sg.addColorStop(0.7, `rgba(24,28,16,${restrained ? 0.08 : 0.14})`);
+  sg.addColorStop(1, 'rgba(24,28,16,0)');
+  ctx.fillStyle = sg;
+  ctx.fill();
+  ctx.restore();
+  // (d) slope foundation skirt: dark plinth on the downhill (south) faces
+  if (slope > 0) {
+    // Soft earthen terrace lip (fades out downward) - a flat dark slab read as an empty box under gates.
+    const d = Math.min(12, slope * 1.6) * scale;
+    const e = pt(0, 0.8, 1), s = pt(1.5708, 0.8, 1), w = pt(3.14159, 0.8, 1), n2 = pt(4.7124, 0.8, 1);
+    // corners of the diamond: e=(+u), s=(+v), w=(-u), n2=(-v); south corner is largest y
+    const pts = [e, s, w, n2].sort((p, q) => q[1] - p[1]);
+    const bottom = pts[0], left = [e, s, w, n2].reduce((m, p) => (p[0] < m[0] ? p : m)), right = [e, s, w, n2].reduce((m, p) => (p[0] > m[0] ? p : m));
+    for (const side of [left, right]) {
+      ctx.beginPath();
+      ctx.moveTo(side[0], side[1]);
+      ctx.lineTo(bottom[0], bottom[1]);
+      ctx.lineTo(bottom[0], bottom[1] + d);
+      ctx.lineTo(side[0], side[1] + d * 0.9);
+      ctx.closePath();
+      const lg = ctx.createLinearGradient(0, bottom[1] - 2 * scale, 0, bottom[1] + d);
+      lg.addColorStop(0, side === left ? 'rgba(70,56,38,0.34)' : 'rgba(52,40,28,0.38)');
+      lg.addColorStop(1, 'rgba(52,40,28,0)');
+      ctx.fillStyle = lg;
+      ctx.fill();
+    }
+  }
+  // (c) tight dark AO crease directly under the walls
+  outline(0.62, 0.03, 0, 1.2 * scale, rnd);
+  const ag = ctx.createRadialGradient(0, 0, extent * 0.2, 0, 0, extent * 0.68);
+  ag.addColorStop(0, `rgba(24,28,16,${aoAlpha})`);
+  ag.addColorStop(0.7, `rgba(24,28,16,${restrained ? 0.12 : 0.3})`);
+  ag.addColorStop(1, 'rgba(24,28,16,0)');
+  ctx.fillStyle = ag;
+  ctx.fill();
+  // pebble / stone / grass transition accents around the apron rim
+  if (scale >= 0.4 && !restrained) {
+    const cnt = tight ? Math.min(8, 3 + Math.round(fw * fh)) : Math.min(34, 10 + Math.round(fw * fh * 2));
+    for (let i = 0; i < cnt; i++) {
+      const ang = rnd() * 6.283185, k = tight ? 0.6 + rnd() * 0.35 : 0.7 + rnd() * 0.55;
+      const p = pt(ang, k, 1);
+      const rim = k > 1.0;
+      ctx.fillStyle = rim
+        ? 'rgba(86,110,52,0.30)'
+        : col([tint[0] - 36, tint[1] - 36, tint[2] - 32], 0.26 + rnd() * 0.12);
+      ctx.beginPath();
+      ctx.ellipse(p[0], p[1], (0.8 + rnd() * 1.5) * scale * 1.3, (0.5 + rnd() * 0.8) * scale, 0, 0, 6.283185);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
 }
 
 /**

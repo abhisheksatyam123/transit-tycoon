@@ -10,7 +10,18 @@
  * per map in renderer-local memory. Nothing here ever writes to game state.
  */
 
+import { drawGlbEntryDirect } from './glbUnits.js';
+
 const TAU = Math.PI * 2;
+/**
+ * glb animal body fit (A5b), in ctx units (ctx = zoom * size, anchor = animal ground point):
+ *  - GLB_ANIMAL_HEIGHT: alpha-bbox height of the drawn GLB body. Procedural deer alpha = 25.6 units at zoom 1.6
+ *    (41 px, measured a5b-measure.mjs before-proc); the A4b fixture drew 28 px at 17 units (ratio 1.03) -> 25 units.
+ *  - GLB_ANIMAL_FOOT_DY: ground correction. The GLB alpha bottom sat 1.25 units below the anchor (procedural feet:
+ *    +6.25 units), scaled with the height fit: 6.25 - 1.25 * 25/17 = 4.4 units.
+ */
+const GLB_ANIMAL_HEIGHT = 25;
+const GLB_ANIMAL_FOOT_DY = 4.4;
 const BUILDING_CLEARANCE = 6.05;
 const BUILDING_CLEARANCE_SQ = BUILDING_CLEARANCE * BUILDING_CLEARANCE;
 const FLEE_UNIT_RADIUS = 2.0;
@@ -66,13 +77,13 @@ function isGrazeTile(map, x, y) {
   const t = tileAt(map, x, y);
   if (!t) return false;
   const terr = t.terrain;
-  return (terr === 'grass' || terr === 'forest') && !t.isWater && !t.water;
+  return (terr === 'grass' || terr === 'forest') && !t.isWater && !t.water && !t.canal;
 }
 
 function isWalkableTile(map, x, y) {
   const t = tileAt(map, x, y);
   if (!t) return false;
-  if (t.isWater || t.water) return false;
+  if (t.isWater || t.water || t.canal) return false;
   const terr = t.terrain;
   return terr !== 'water' && terr !== 'ocean' && terr !== 'lake' && terr !== 'river' && terr !== 'rock' && terr !== 'snow';
 }
@@ -322,6 +333,26 @@ function chooseWalkTarget(a, map, bRects) {
 
 function updateAnimal(a, map, units, bRects, dt) {
   if (!(dt > 0)) return;
+
+  // Water/canal carved under the animal: snap to the nearest dry tile.
+  if (!isWalkableTile(map, a.x, a.y)) {
+    const cx = Math.floor(a.x);
+    const cy = Math.floor(a.y);
+    let done = false;
+    for (let r = 1; r <= 10 && !done; r++) {
+      for (let dy = -r; dy <= r && !done; dy++) {
+        for (let dx = -r; dx <= r && !done; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (!isWalkableTile(map, cx + dx + 0.5, cy + dy + 0.5)) continue;
+          a.x = cx + dx + 0.5;
+          a.y = cy + dy + 0.5;
+          a.state = 'graze';
+          a.timer = 3;
+          done = true;
+        }
+      }
+    }
+  }
 
   // Threat scan: civ units within 2 tiles, and buildings within clearance.
   if (a.state !== 'flee') {
@@ -826,6 +857,32 @@ function drawDeerCarcass(ctx, a) {
 /**
  * Draw one ground animal pushed into the world layer's depth-sorted drawList.
  */
+/**
+ * glb animal body for a live deer/boar (index entry 'animals/deer' | 'animals/boar'): clip from the animal state
+ * (flee -> run, moving -> walk, else idle), walk phase from the gait, other phases from sim time. false = keep vector art.
+ */
+function drawWildlifeGlb(ctx, a) {
+  const p = wildlifeGlbPlan(a);
+  ctx.save();
+  ctx.translate(0, GLB_ANIMAL_FOOT_DY);
+  const ok = drawGlbEntryDirect(ctx, p.entryKey, { clip: p.clip, dir: 'W', flip: false, phase: p.phase, heightUnits: GLB_ANIMAL_HEIGHT });
+  ctx.restore();
+  return ok;
+}
+
+/** Pure: index entry key, clip and phase in [0,1) for a live animal (exported for tests). */
+export function wildlifeGlbPlan(a) {
+  const kind = a && a.kind === 'boar' ? 'boar' : 'deer';
+  const t = Number(a && a.timeSec) || 0;
+  const clip = a && a.flee ? 'run' : (Number(a && a.moveBlend) > 0.5 ? 'walk' : 'idle');
+  let phase;
+  if (clip === 'walk') phase = (Number(a.gait) || 0) / TAU;
+  else if (clip === 'run') phase = t * 1.6;
+  else phase = t * 0.4;
+  phase = ((phase % 1) + 1) % 1;
+  return { entryKey: 'animals/' + kind, clip, phase };
+}
+
 export function drawCivWildlife(ctx, sx, sy, zoom, animal, nightAlpha = 0) {
   if (!ctx || !animal || !(zoom > 0)) return;
   const a = animal;
@@ -836,6 +893,8 @@ export function drawCivWildlife(ctx, sx, sy, zoom, animal, nightAlpha = 0) {
   ctx.scale(a.screenFace >= 0 ? a.size : -a.size, a.size);
   if (a.dead) {
     drawDeerCarcass(ctx, a);
+  } else if (drawWildlifeGlb(ctx, a)) {
+    // A4b: baked deer/boar body from assets/glb index entries 'animals/<kind>' (anim clips walk/idle/run)
   } else if (a.kind === 'boar') {
     drawBoar(ctx, a, a.timeSec || 0);
   } else {
@@ -1007,6 +1066,7 @@ export function appendCivWildlife(state, drawList, opts) {
           screenFace: d.screenFace === -1 ? -1 : 1,
           gait: (Number(d.walkDist) || 0) * 7.4,
           moveBlend: dead || d.state === 'graze' ? 0 : 1,
+          flee: !dead && d.state === 'flee',
           grazeAmt: d.state === 'graze' ? 1 : 0,
           antlers: d.antlers === true,
           size: (Number.isFinite(d.size) && d.size > 0 ? d.size : 1) * (dead ? 0.7 + 0.3 * carcassPct : 1),

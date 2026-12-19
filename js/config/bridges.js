@@ -19,6 +19,8 @@ const UNLIMITED = Infinity;
 /** Ordered as in the OTTD table. `id` is what tiles store in tile.bridgeType. */
 export const BRIDGE_TYPES = [
   { id: 'wooden', name: 'Wooden', introYear: 0, minLen: 0, maxLen: UNLIMITED, price: 80, speed: 32 },
+  // Masonry stone arch (Classical/Medieval/Maritime era; renders as the 'masonry' family in bridgeVector.js).
+  { id: 'stone_arch', name: 'Stone Arch', introYear: 0, minLen: 0, maxLen: 8, price: 96, speed: 40 },
   { id: 'concrete', name: 'Concrete', introYear: 0, minLen: 0, maxLen: 2, price: 112, speed: 48 },
   { id: 'girder_steel', name: 'Girder, Steel', introYear: 1930, minLen: 0, maxLen: 5, price: 144, speed: 64 },
   { id: 'suspension_concrete', name: 'Suspension, Concrete', introYear: 0, minLen: 2, maxLen: 10, price: 168, speed: 80 },
@@ -47,8 +49,46 @@ export function bridgeTypesAvailable(year) { return BRIDGE_TYPES.filter((t) => t
 /** Span limits in tiles, heads included: [min, max] (OTTD min/max_length + 2 heads). */
 export function bridgeSpanLimits(type) { return [type.minLen + 2, type.maxLen === UNLIMITED ? UNLIMITED : type.maxLen + 2]; }
 
-/** 'auto' choice (bridge tool default): the fastest type available in `year` whose span limits fit `len` tiles (heads included). */
-export function autoBridgeType(year, len) {
+/** Era index (0 Stone .. 7 AI) implied by a calendar year; mirrors the era boundaries used by the campaign. */
+export function eraIndexForYear(year) {
+  if (!Number.isFinite(year)) return 6;
+  if (year < -2000) return 0;
+  if (year < -500) return 1;
+  if (year < 500) return 2;
+  if (year < 1500) return 3;
+  if (year < 1800) return 4;
+  if (year < 1950) return 5;
+  if (year < 2100) return 6;
+  return 7;
+}
+
+/**
+ * Era-aware preference: Stone/Bronze -> timber; Classical/Medieval/Maritime -> masonry stone arch (when it spans);
+ * Industrial -> steel girder; Modern -> suspension/concrete; AI -> tubular. Returns null when no preference applies.
+ */
+export function eraPreferredBridgeType(eraIndex, len, year = Infinity) {
+  const e = Math.max(0, Math.min(7, Math.floor(eraIndex)));
+  const fits = (t) => { const [lo, hi] = bridgeSpanLimits(t); return len >= lo && len <= hi; };
+  const avail = (id) => { const t = BY_ID.get(id); return t && (t.introYear === 0 || year >= t.introYear) && fits(t) ? t : null; };
+  if (e <= 1) return avail('wooden');
+  if (e <= 4) return avail('stone_arch') || avail('wooden');
+  if (e === 5) return avail('girder_steel') || avail('stone_arch') || avail('wooden');
+  if (e === 6) return avail('suspension_steel') || avail('concrete') || avail('girder_steel') || avail('wooden');
+  return avail('tubular_steel') || avail('suspension_steel') || avail('wooden');
+}
+
+/**
+ * 'auto' choice (bridge tool default). Without `eraIndex` it is the fastest type available in `year` whose span limits fit
+ * `len` tiles (heads included). With `eraIndex` (or a historical year < 1800 via `opts.eraAware`) the era's signature type wins.
+ */
+export function autoBridgeType(year, len, eraIndex = undefined) {
+  if (Number.isFinite(eraIndex)) {
+    const pick = eraPreferredBridgeType(eraIndex, len, Math.max(year, eraIndex >= 5 ? 1930 : -Infinity));
+    if (pick) return pick;
+  } else if (Number.isFinite(year) && year < 1800) {
+    const pick = eraPreferredBridgeType(eraIndexForYear(year), len, year);
+    if (pick) return pick;
+  }
   let best = null;
   for (const t of bridgeTypesAvailable(year)) {
     const [lo, hi] = bridgeSpanLimits(t);

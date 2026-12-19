@@ -44,7 +44,10 @@ export function groundChunkSignature(map, heights, cx, cy, winterBlend = 0, seas
       const lm = b && b.type === 'landmark' ? 7 + (b.dx | 0) * 3 + (b.dy | 0) * 5 + (b.id ? b.id.length : 0) * 11 : 0;
       const bc = b ? (b.type === 'station' ? (b.kind === 'rail' ? 3 : 4) + (b.axis === 'y' ? 8 : 0) : b.type === 'depot' ? 5 : 1) : 0;
       const bar = barred && barred.has(y * W + x) ? 1 : 0; // level crossing barriers (levelCrossing.js)
-      h = (Math.imul(h, 31) + bar * 33554393 + (TERRAIN_CODE[t.terrain] | 0) * 7 + t.height * 131 + t.rail * 1031 + t.road * 16411 + bc * 262147 + (t.avenue | 0) * 1048583 + lm + (t.tunnel | 0) * 2097143 + (t.gradeSep | 0) * 4194301 + (t.tunnelPortal | 0) * 8388593 + (t.trk | 0) * 16777259 + (t.bridgeDeck !== undefined ? t.bridgeDeck + 1 : 0) * 16777213) | 0;
+      h = (Math.imul(h, 31) + bar * 33554393 + (TERRAIN_CODE[t.terrain] | 0) * 7 + t.height * 131 + t.rail * 1031 + (t.bridgeDeck === undefined ? 0 : 977 + (t.bridgeDeck | 0) * 31) + t.road * 16411 + bc * 262147 + (t.avenue | 0) * 1048583 + lm + (t.tunnel | 0) * 2097143 + (t.gradeSep | 0) * 4194301 + (t.tunnelPortal | 0) * 8388593 + (t.trk | 0) * 16777259 + (t.bridgeDeck !== undefined ? t.bridgeDeck + 1 : 0) * 16777213) | 0;
+      // Road surface changes alter the cached/native ribbon pixels even when the road mask is unchanged.
+      if (t.roadSurface) h = (Math.imul(h, 31) + strHash(String(t.roadSurface))) | 0;
+
       // fields the cached chunk draws that the legacy hash omitted (renderer-private signature)
       if (t.tram) h = (Math.imul(h, 31) + 1) | 0;
       if (t.river) h = (Math.imul(h, 31) + 2) | 0;

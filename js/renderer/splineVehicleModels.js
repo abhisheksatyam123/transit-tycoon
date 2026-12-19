@@ -7,6 +7,14 @@
  *   - Rail: steam_train (eras 0-4), diesel_train (era 5), bullet_train (era 6), maglev_train (era 7)
  */
 
+import { getGlbVehicleSprite, drawGlbVehicleSprite } from './glbVehicles.js';
+
+/** On-screen length (px at zoom 1) of each procedural spline model: the scale reference for its GLB replacement (A4c). */
+const SPLINE_LENGTH_PX = Object.freeze({
+  carriage: 19.5, city_bus: 15.6, articulated_bus: 22.8, cargo_truck: 26, city_car: 15.6, auto_shuttle: 15.2,
+  steam_train: 19.6, diesel_train: 20.4, bullet_train: 21.6, maglev_train: 22.4,
+});
+
 export const SPLINE_VEHICLE_MODEL_IDS = Object.freeze([
   'carriage',
   'city_bus',
@@ -71,9 +79,9 @@ export function resolveSplineVehicleModelId(vehicle, eraIndex = 0) {
   if (vType && VEHICLE_TYPE_FALLBACK[vType]) {
     if (vType === 'train') {
       const era = Number.isFinite(eraIndex) ? eraIndex : 0;
-      if (era <= 4) return 'steam_train';
-      if (era === 5) return 'diesel_train';
-      if (era === 6) return 'bullet_train';
+      if (era <= 5) return 'steam_train';
+      if (era === 6) return 'diesel_train';
+      if (era === 7) return 'bullet_train';
       return 'maglev_train';
     }
     return VEHICLE_TYPE_FALLBACK[vType];
@@ -87,15 +95,15 @@ export function resolveSplineVehicleModelId(vehicle, eraIndex = 0) {
     vehicle?.type === 'rail';
 
   if (isRail) {
-    if (era <= 4) return 'steam_train';
-    if (era === 5) return 'diesel_train';
-    if (era === 6) return 'bullet_train';
+    if (era <= 5) return 'steam_train';
+    if (era === 6) return 'diesel_train';
+    if (era === 7) return 'bullet_train';
     return 'maglev_train';
   }
 
-  if (era <= 3) return 'carriage';
-  if (era === 4) return 'city_bus';
-  if (era === 5) return 'articulated_bus';
+  if (era <= 4) return 'carriage';
+  if (era === 5) return 'city_bus';
+  if (era === 6) return 'articulated_bus';
   return 'auto_shuttle';
 }
 
@@ -424,6 +432,7 @@ function drawAutoShuttle(ctx, teamColor, nightAlpha, timeSec) {
  * Era 0-4 Rail: Steam locomotive (iron boiler, animated smoke puffs, cab, tender) or classic coach.
  */
 function drawSteamTrain(ctx, teamColor, nightAlpha, timeSec, isCarriage) {
+  ctx.scale(1.16, 1.16);
   const len = 19.6;
   const wid = 7.2;
   const hw = wid * 0.5;
@@ -448,7 +457,12 @@ function drawSteamTrain(ctx, teamColor, nightAlpha, timeSec, isCarriage) {
     ctx.fillStyle = '#475569';
     ctx.fillRect(-len * 0.38, -1.1, len * 0.76, 2.2);
 
-    drawWindowStrip(ctx, -len * 0.42, len * 0.42, hw, 5, nightAlpha, 0.35);
+    // Timber panel seams + crimson lower panel + lit windows
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.55)';
+    ctx.fillRect(-len * 0.48, hw - 1.2, len * 0.96, 0.9);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+    for (let k = -3; k <= 3; k++) ctx.fillRect(k * len * 0.13, -hw + 0.3, 0.35, wid - 0.6);
+    drawWindowStrip(ctx, -len * 0.42, len * 0.42, hw, 5, Math.max(0.3, nightAlpha), 0.35);
     return;
   }
 
@@ -492,6 +506,17 @@ function drawSteamTrain(ctx, teamColor, nightAlpha, timeSec, isCarriage) {
   ctx.fillRect(2.6, -hw + 0.9, 0.75, wid - 1.8);
   ctx.fillRect(5.6, -hw + 0.9, 0.75, wid - 1.8);
 
+  // Red buffer beam + cab roof
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(8.4, -hw + 0.2, 0.9, wid - 0.4);
+  ctx.fillRect(-4.1, -hw, 4.4, 1.0);
+  ctx.fillStyle = '#b45309';
+  ctx.beginPath();
+  ctx.arc(3.6, 0, 1.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fcd34d';
+  ctx.fillRect(3.2, -0.6, 0.8, 0.6);
+
   // Cowcatcher nose
   ctx.fillStyle = '#475569';
   ctx.beginPath();
@@ -503,6 +528,13 @@ function drawSteamTrain(ctx, teamColor, nightAlpha, timeSec, isCarriage) {
 
   // Smokestack + animated rising smoke puffs
   ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.moveTo(6.1, -0.9);
+  ctx.lineTo(7.7, -1.9);
+  ctx.lineTo(7.7, 1.9);
+  ctx.lineTo(6.1, 0.9);
+  ctx.closePath();
+  ctx.fill();
   ctx.beginPath();
   ctx.arc(6.9, 0, 1.45, 0, Math.PI * 2);
   ctx.fill();
@@ -735,6 +767,16 @@ function drawMaglevTrain(ctx, teamColor, nightAlpha, timeSec, isCarriage) {
   ctx.lineWidth = 0.9;
   ctx.stroke();
 
+  // Tinted glass windscreen strip
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+  ctx.beginPath();
+  ctx.moveTo(len * 0.22, -hw + 1.0);
+  ctx.lineTo(len * 0.42, -0.9);
+  ctx.lineTo(len * 0.42, 0.9);
+  ctx.lineTo(len * 0.22, hw - 1.0);
+  ctx.closePath();
+  ctx.fill();
+
   // Metallic silver dorsal fairing + teamColor accent
   ctx.fillStyle = '#e2e8f0';
   ctx.beginPath();
@@ -887,6 +929,14 @@ export function drawSplineVehicleModel(ctx, vehicle, opts = {}) {
   const isCarriage = Boolean(opts.isCarriage || opts.isLead === false);
 
   const modelId = resolveSplineVehicleModelId(vehicle, eraIndex);
+
+  // A4c: GLB static 8-dir sprite (vehicles/<vehicle.modelId>) when baked; needs the tile heading. Sloped cars keep the art.
+  if (Number.isFinite(opts.headingRad) && !opts.glbSloped) {
+    const g = getGlbVehicleSprite('vehicles', vehicle?.modelId || modelId, opts.headingRad, eraIndex, {
+      lengthPx: SPLINE_LENGTH_PX[modelId],
+    });
+    if (g && drawGlbVehicleSprite(ctx, g, x, y, scale)) return;
+  }
 
   ctx.save();
   ctx.translate(x, y);

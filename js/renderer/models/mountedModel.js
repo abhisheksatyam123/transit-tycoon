@@ -8,6 +8,9 @@
  */
 
 const TWO_PI = Math.PI * 2;
+const INK = '#2e1c0d';
+const INK_SOFT = 'rgba(46, 28, 13, 0.72)';
+const SKIN = '#eebd8f';
 
 /**
  * Supported mounted & mobile cavalry unit type identifiers.
@@ -66,9 +69,18 @@ function shadeColor(color, factor) {
   return `rgb(${r},${g},${b})`;
 }
 
-function drawEllipse(ctx, cx, cy, rx, ry, fill, stroke = null, lineWidth = 1) {
+function mineralTeam(color) {
+  const rgb = parseHex(color);
+  if (!rgb) return color || '#3b82f6';
+  const r = clamp(Math.round(rgb.r * 0.84 + 155 * 0.16), 0, 255);
+  const g = clamp(Math.round(rgb.g * 0.84 + 142 * 0.16), 0, 255);
+  const b = clamp(Math.round(rgb.b * 0.84 + 122 * 0.16), 0, 255);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawEllipse(ctx, cx, cy, rx, ry, fill, stroke = null, lineWidth = 1, rot = 0) {
   ctx.beginPath();
-  ctx.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, TWO_PI);
+  ctx.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), rot, 0, TWO_PI);
   if (fill) {
     ctx.fillStyle = fill;
     ctx.fill();
@@ -312,14 +324,14 @@ function drawHorseMount(ctx, typeId, pose, teamColor, timeSec) {
   ctx.stroke();
 
   // Horse torso
-  drawEllipse(ctx, 0, -8.2, 9.6, 4.4, coat, '#291506', 0.65);
+  drawEllipse(ctx, 0, -8.2, 9.6, 4.4, coat, INK, 0.9);
 
   // Knight cloth caparison & steel plate barding
   if (isArmored) {
-    // Flowing team-colored caparison drape
+    // Flowing team-colored caparison drape with warm gold border & sepia ink
     ctx.fillStyle = teamColor;
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.moveTo(-8.8, -9.6);
     ctx.lineTo(8.2, -9.6);
@@ -330,19 +342,21 @@ function drawHorseMount(ctx, typeId, pose, teamColor, timeSec) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = '#d4a63a';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(-8.8, -4.3);
+    ctx.lineTo(-3.5, -5.2);
+    ctx.lineTo(3.5, -5.2);
+    ctx.lineTo(8.5, -4.1);
+    ctx.stroke();
 
     // Steel crupper & peytral plate barding
-    ctx.fillStyle = '#cbd5e1';
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 0.65;
-    drawEllipse(ctx, 6.2, -8.4, 3.2, 2.8, '#cbd5e1', '#475569', 0.65);
-    drawEllipse(ctx, -6.2, -8.6, 3.0, 2.5, '#cbd5e1', '#475569', 0.65);
+    drawEllipse(ctx, 6.2, -8.4, 3.2, 2.8, '#b4bec9', INK, 0.8);
+    drawEllipse(ctx, -6.2, -8.6, 3.0, 2.5, '#b4bec9', INK, 0.8);
   } else {
-    // Team saddle blanket
-    ctx.fillStyle = teamColor;
-    ctx.beginPath();
-    ctx.ellipse(-0.6, -9.2, 4.8, 2.8, 0, 0, TWO_PI);
-    ctx.fill();
+    // Team saddle blanket with sepia ink border
+    drawEllipse(ctx, -0.6, -9.2, 4.8, 2.8, teamColor, INK, 0.75);
   }
 
   // Dragoon leather saddle holsters / scout saddlebag
@@ -367,8 +381,8 @@ function drawHorseMount(ctx, typeId, pose, teamColor, timeSec) {
 
   // Neck & head
   ctx.fillStyle = coat;
-  ctx.strokeStyle = '#291506';
-  ctx.lineWidth = 0.55;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
   ctx.beginPath();
   ctx.moveTo(6.2, -10.4);
   ctx.lineTo(10.6, -16.4);
@@ -382,7 +396,9 @@ function drawHorseMount(ctx, typeId, pose, teamColor, timeSec) {
 
   // Steel chanfron head armor for Knight
   if (isArmored) {
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = '#cfd7e0';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.75;
     ctx.beginPath();
     ctx.moveTo(10.6, -16.2);
     ctx.lineTo(14.2, -14.2);
@@ -390,6 +406,7 @@ function drawHorseMount(ctx, typeId, pose, teamColor, timeSec) {
     ctx.lineTo(10.2, -14.6);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   }
 
   // Flowing mane & rein
@@ -431,14 +448,16 @@ function drawRiderPack(ctx, pack, teamColor, timeSec) {
     ctx.lineWidth = 0.6;
     drawEllipse(ctx, -4.4, -4.6, 2.2, 1.4, '#d6d3d1', '#57534e', 0.6);
   } else if (pack === 'banner_pole') {
-    ctx.strokeStyle = '#92400e';
-    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.35;
     ctx.beginPath();
     ctx.moveTo(-3.2, -3.0);
     ctx.lineTo(-4.8, -17.5);
     ctx.stroke();
     const w = Math.sin(timeSec * 5.5) * 1.3;
     ctx.fillStyle = teamColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.75;
     ctx.beginPath();
     ctx.moveTo(-4.8, -17.5);
     ctx.lineTo(-11.2, -15.5 + w);
@@ -446,35 +465,38 @@ function drawRiderPack(ctx, pack, teamColor, timeSec) {
     ctx.lineTo(-4.2, -12.6);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   }
 }
 
 function drawRiderArmor(ctx, armor, teamColor, nightAlpha) {
-  if (armor === 'heavy_plate') {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 0.7;
+  if (armor === 'heavy_plate' || armor === 'horse_barding') {
+    ctx.fillStyle = '#b4bec9';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
     ctx.fillRect(-3.0, -7.6, 6.0, 7.6);
     ctx.strokeRect(-3.0, -7.6, 6.0, 7.6);
     ctx.fillStyle = teamColor;
-    ctx.fillRect(-1.2, -7.2, 2.4, 7.2);
-    drawEllipse(ctx, -3.0, -7.0, 1.9, 1.5, '#e2e8f0', '#334155', 0.6);
-    drawEllipse(ctx, 2.8, -7.0, 1.9, 1.5, '#e2e8f0', '#334155', 0.6);
-  } else if (armor === 'cuirass') {
-    ctx.fillStyle = '#94a3b8';
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 0.65;
+    ctx.fillRect(-1.2, -7.2, 2.4, 7.0);
+    drawEllipse(ctx, -3.0, -7.0, 1.9, 1.5, '#cfd7e0', INK, 0.75);
+    drawEllipse(ctx, 2.8, -7.0, 1.9, 1.5, '#cfd7e0', INK, 0.75);
+  } else if (armor === 'cuirass' || armor === 'plate_mail') {
+    ctx.fillStyle = '#9aa3ad';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
     ctx.fillRect(-2.8, -7.4, 5.6, 7.4);
     ctx.strokeRect(-2.8, -7.4, 5.6, 7.4);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-2.0, -7.0, 2.2, 4.4);
     ctx.fillStyle = teamColor;
-    ctx.fillRect(-2.8, -2.0, 5.6, 2.0);
-  } else if (armor === 'dragoon_coat') {
+    ctx.fillRect(-2.8, -2.2, 5.6, 2.2);
+  } else if (armor === 'dragoon_coat' || armor === 'uniform_coat') {
     ctx.fillStyle = teamColor;
-    ctx.strokeStyle = 'rgba(15,23,42,0.5)';
-    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
     ctx.fillRect(-3.0, -7.4, 6.0, 7.6);
     ctx.strokeRect(-3.0, -7.4, 6.0, 7.6);
-    ctx.strokeStyle = '#f8fafc';
+    ctx.strokeStyle = '#f5e8c7';
     ctx.lineWidth = 1.0;
     ctx.beginPath();
     ctx.moveTo(-2.5, -7.0); ctx.lineTo(2.5, -0.5);
@@ -489,13 +511,15 @@ function drawRiderArmor(ctx, armor, teamColor, nightAlpha) {
     ctx.fillRect(1.9, -7.6, 1.3, 2.8);
     drawEllipse(ctx, 0, -5.2, 1.2, 1.2, `rgba(34,211,238,${clamp(0.6 + 0.4 * nightAlpha, 0, 1).toFixed(3)})`);
   } else {
-    // steppe_tunic / scout_jacket default
-    ctx.fillStyle = teamColor;
-    ctx.strokeStyle = shadeColor(teamColor, 0.7);
-    ctx.lineWidth = 0.6;
+    // steppe_tunic / scout_jacket / leather_tunic default
+    ctx.fillStyle = '#8b6a43';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
     ctx.fillRect(-2.8, -7.4, 5.6, 7.4);
     ctx.strokeRect(-2.8, -7.4, 5.6, 7.4);
-    ctx.fillStyle = '#78350f';
+    ctx.fillStyle = teamColor;
+    ctx.fillRect(-2.8, -7.2, 5.6, 1.5);
+    ctx.fillStyle = '#4e3118';
     ctx.fillRect(-2.8, -2.0, 5.6, 1.2);
   }
 }
@@ -503,43 +527,72 @@ function drawRiderArmor(ctx, armor, teamColor, nightAlpha) {
 function drawRiderHeadgear(ctx, headgear, teamColor, nightAlpha) {
   ctx.save();
   ctx.translate(0, -9.6);
-  drawEllipse(ctx, 0, 0, 2.5, 2.5, '#f5cfa0', 'rgba(15,23,42,0.35)', 0.55);
+  drawEllipse(ctx, 0, 0, 2.5, 2.5, SKIN, INK, 0.85);
+  drawEllipse(ctx, 1.2, -0.1, 0.45, 0.45, INK);
 
   if (headgear === 'fur_cap') {
-    ctx.fillStyle = '#78350f';
+    ctx.fillStyle = '#6f421f';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.arc(0, -0.6, 2.9, Math.PI * 0.9, Math.PI * 2.1);
-    ctx.fill();
-    ctx.fillStyle = teamColor;
-    ctx.fillRect(-1.8, -3.6, 3.6, 1.6);
-  } else if (headgear === 'plumed_helm') {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.beginPath();
-    ctx.arc(0, -0.4, 2.9, Math.PI * 0.85, Math.PI * 2.15);
-    ctx.fill();
-    ctx.fillStyle = teamColor;
-    ctx.beginPath();
-    ctx.moveTo(-0.4, -3.2);
-    ctx.quadraticCurveTo(-4.4, -5.8, -5.8, -1.8);
-    ctx.lineTo(0.8, -2.8);
+    ctx.arc(0, -0.8, 2.85, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
-  } else if (headgear === 'greathelm') {
-    ctx.fillStyle = '#e2e8f0';
-    ctx.strokeStyle = '#334155';
+    ctx.stroke();
+    ctx.fillStyle = teamColor;
+    ctx.fillRect(-1.8, -3.6, 3.6, 1.5);
+  } else if (headgear === 'plumed_helm') {
+    // Open-faced steel nasal/bowl helm so rider face stays clear + sepia ink + team plume
+    ctx.fillStyle = '#b4bec9';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(0, -0.9, 2.8, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#8b95a3';
+    ctx.fillRect(0.8, -1.0, 0.95, 1.6);
+    ctx.fillStyle = teamColor;
+    ctx.strokeStyle = INK;
     ctx.lineWidth = 0.7;
-    ctx.fillRect(-2.8, -3.6, 5.6, 5.4);
-    ctx.strokeRect(-2.8, -3.6, 5.6, 5.4);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(0.2, -1.2, 2.4, 0.9);
+    ctx.beginPath();
+    ctx.moveTo(-0.4, -3.5);
+    ctx.quadraticCurveTo(-4.4, -6.0, -5.6, -2.0);
+    ctx.lineTo(0.8, -3.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (headgear === 'greathelm') {
+    // Tapered medieval steel greathelm with brass crown band, sepia ink & team plume
+    ctx.fillStyle = '#c5ced8';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-2.7, 1.4);
+    ctx.lineTo(-2.5, -3.2);
+    ctx.lineTo(0, -4.1);
+    ctx.lineTo(2.5, -3.2);
+    ctx.lineTo(2.7, 1.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Eye slit + brass cross strip
+    ctx.fillStyle = '#d4a63a';
+    ctx.fillRect(-2.4, -2.2, 4.8, 0.7);
+    ctx.fillStyle = INK;
+    ctx.fillRect(0.1, -1.2, 2.4, 0.85);
     // Crested plume
     ctx.fillStyle = teamColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
-    ctx.moveTo(-1.0, -3.6);
-    ctx.quadraticCurveTo(-4.5, -7.2, -6.4, -2.6);
-    ctx.lineTo(1.2, -3.4);
+    ctx.moveTo(-0.8, -3.9);
+    ctx.quadraticCurveTo(-4.4, -7.2, -6.2, -2.6);
+    ctx.lineTo(1.1, -3.6);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   } else if (headgear === 'tricorne') {
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
@@ -576,12 +629,13 @@ function drawRiderOffhand(ctx, offhand, teamColor, nightAlpha) {
   ctx.save();
   ctx.translate(-2.4, -3.8);
   if (offhand === 'round_shield') {
-    drawEllipse(ctx, 0, 0, 2.9, 3.8, teamColor, '#cbd5e1', 1.0);
-    drawEllipse(ctx, 0, 0, 1.0, 1.3, '#facc15');
+    drawEllipse(ctx, 0, 0, 3.1, 4.0, '#9aa3ad', INK, 0.9);
+    drawEllipse(ctx, 0, 0, 2.3, 3.1, teamColor, INK, 0.65);
+    drawEllipse(ctx, 0, 0, 0.95, 1.2, '#e8b91f', INK, 0.55);
   } else if (offhand === 'kite_shield') {
     ctx.fillStyle = teamColor;
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.0;
     ctx.beginPath();
     ctx.moveTo(-2.8, -4.0);
     ctx.lineTo(2.8, -4.0);
@@ -591,8 +645,8 @@ function drawRiderOffhand(ctx, offhand, teamColor, nightAlpha) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = '#e8b91f';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     ctx.moveTo(0, -3.0); ctx.lineTo(0, 3.2);
     ctx.moveTo(-1.8, -1.0); ctx.lineTo(1.8, -1.0);
@@ -664,24 +718,48 @@ function drawRiderWeapon(ctx, weapon, pose, teamColor, nightAlpha, timeSec) {
       ctx.arc(4, 1, 13.2, -1.4, 0.4);
       ctx.stroke();
     }
-  } else if (weapon === 'jousting_lance') {
+  } else if (weapon === 'jousting_lance' || weapon === 'cavalry_lance') {
     const thrust = pose.weaponThrust * 6.5;
     ctx.rotate(pose.isAttack ? -0.05 : -0.18);
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 2.0;
+    // Sepia-inked ash wood lance shaft
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-4.0 + thrust, 2.6);
-    ctx.lineTo(18.5 + thrust, -0.6);
+    ctx.lineTo(14.8 + thrust, -0.1);
+    ctx.stroke();
+    ctx.strokeStyle = '#8a5a2b';
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(-3.8 + thrust, 2.55);
+    ctx.lineTo(14.6 + thrust, -0.05);
+    ctx.stroke();
+    // Brass vamplate hand-guard
+    drawEllipse(ctx, 2.2 + thrust, 1.7, 1.3, 1.8, '#d4a63a', INK, 0.65);
+    // Forged steel lance tip
+    ctx.fillStyle = '#d5dee8';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.moveTo(14.2 + thrust, -1.2);
+    ctx.lineTo(19.6 + thrust, -0.7);
+    ctx.lineTo(14.4 + thrust, 0.9);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
     // Fluttering team pennant on lance
     const wave = Math.sin(timeSec * 7.0) * 1.4;
     ctx.fillStyle = teamColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
-    ctx.moveTo(11.5 + thrust, 0.4);
-    ctx.lineTo(15.5 + thrust, 3.6 + wave);
-    ctx.lineTo(14.8 + thrust, -0.2);
+    ctx.moveTo(11.0 + thrust, 0.4);
+    ctx.lineTo(14.8 + thrust, 3.6 + wave);
+    ctx.lineTo(14.2 + thrust, -0.1);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   } else if (weapon === 'flintlock_carbine' || weapon === 'repeating_rifle') {
     const rec = pose.recoilOffset;
     const isFlintlock = weapon === 'flintlock_carbine';
@@ -708,7 +786,7 @@ function drawRiderWeapon(ctx, weapon, pose, teamColor, nightAlpha, timeSec) {
       ctx.arc(19.0 - rec, -2.0, 2.4, 0, TWO_PI);
       ctx.fill();
     }
-  } else {
+  } else if (weapon === 'plasma_lance' || weapon === 'plasma_carbine') {
     // plasma_lance / plasma_carbine
     const thrust = pose.weaponThrust * 4.5;
     ctx.strokeStyle = '#0f172a';
@@ -939,9 +1017,10 @@ export function drawMountedModel(ctx, unit, opts = {}) {
   const eraIndex = clamp(safeNum(opts?.eraIndex, 0), 0, 7);
   const nightAlpha = clamp(safeNum(opts?.nightAlpha, 0), 0, 1);
   const timeSec = safeNum(opts?.timeSec, 0);
-  const teamColor = typeof opts?.teamColor === 'string' && opts.teamColor.length > 0
+  const rawTeamColor = typeof opts?.teamColor === 'string' && opts.teamColor.length > 0
     ? opts.teamColor
     : '#3b82f6';
+  const teamColor = mineralTeam(rawTeamColor);
   const selected = Boolean(opts?.selected || unit?.selected);
 
   const typeId = unit?.typeId || unit?.type || unit?.id || 'cavalry';
@@ -959,14 +1038,20 @@ export function drawMountedModel(ctx, unit, opts = {}) {
   ctx.scale(scale, scale);
   ctx.globalAlpha = clamp(safeNum(ctx.globalAlpha, 1) * pose.alpha, 0, 1);
 
-  // 1. Contact shadow
-  drawEllipse(ctx, 0, 1.6, shadowRx, shadowRy, 'rgba(15,23,42,0.34)');
+  // 1. Two-layer NW->SE cast shadow + hoof AO (skipped when pre-painted by civUnitModels)
+  if (!opts?.suppressShadow) {
+    drawEllipse(ctx, shadowRx * 0.36, shadowRy * 0.35 + 0.5, shadowRx * 1.08, shadowRy * 0.96, 'rgba(22, 16, 10, 0.30)', null, 0, 0.16);
+    drawEllipse(ctx, 0, 0.6, shadowRx * 0.68, shadowRy * 0.58, 'rgba(18, 12, 6, 0.54)');
+  }
 
-  // 2. Optional selection ring
+  // 2. Optional selection ring (warm sunlit gold + sepia casing)
   if (selected) {
-    const pulse = 1 + Math.sin(timeSec * 5.0) * 0.06;
-    drawEllipse(ctx, 0, 1.4, (shadowRx + 3.4) * pulse, (shadowRy + 1.8) * pulse, 'rgba(16,185,129,0.16)', '#34d399', 1.5);
-    drawEllipse(ctx, 0, 1.4, (shadowRx + 1.8) * pulse, (shadowRy + 1.0) * pulse, null, '#facc15', 0.8);
+    const pulse = 1 + Math.sin(timeSec * 4.6) * 0.04;
+    const rxSel = (shadowRx + 3.4) * pulse;
+    const rySel = (shadowRy + 1.8) * pulse;
+    drawEllipse(ctx, 0, 1.4, rxSel, rySel, 'rgba(246, 211, 101, 0.22)', 'rgba(42, 27, 14, 0.86)', 2.4);
+    drawEllipse(ctx, 0, 1.4, rxSel, rySel, null, '#f6d365', 1.45);
+    drawEllipse(ctx, 0, 1.4, (shadowRx + 1.8) * pulse, (shadowRy + 1.0) * pulse, null, 'rgba(254, 243, 199, 0.72)', 0.85);
   }
 
   // 3. Directional facing + death collapse

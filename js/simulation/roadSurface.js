@@ -5,6 +5,8 @@
  * capped; a stamped surface caps road-vehicle speed (movement.js).
  */
 
+import { campaignCivEraIndex } from './campaignCiv.js';
+
 export const ROAD_SURFACES = Object.freeze([
   Object.freeze({ id: 'dirt', name: 'Raw dirt road', speedCapKmh: 25, costMult: 0.4, buildDays: 2, materials: Object.freeze({}) }),
   Object.freeze({ id: 'gravel', name: 'Gravel road', speedCapKmh: 50, costMult: 0.65, buildDays: 5, materials: Object.freeze({ STON: 2 }) }),
@@ -30,4 +32,14 @@ export function roadSurfaceSpeedCap(tile) {
   const id = roadSurfaceOf(tile);
   const spec = id ? BY_ID.get(id) : null;
   return spec && typeof spec.speedCapKmh === 'number' ? spec.speedCapKmh : Infinity;
+}
+
+/**
+ * Surface a NEW road tile gets when the tool names none: campaign (10k History) games follow the player's civ era
+ * (<=1 dirt trail, 2-4 cobble, >=5 asphalt); non-campaign games return undefined (no field = classic asphalt).
+ */
+export function defaultRoadSurfaceFor(state) {
+  if (!state || !state.history10k || !state.history10k.enabled) return undefined;
+  const e = campaignCivEraIndex(state) || 0;
+  return e <= 1 ? 'dirt' : e <= 4 ? 'cobble' : 'asphalt';
 }

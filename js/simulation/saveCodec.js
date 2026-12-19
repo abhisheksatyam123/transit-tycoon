@@ -1,3 +1,5 @@
+import { SAVE_REVISION } from './saveMigrate.js';
+
 /**
  * Save codec: RLE, varint, station parcel packing, tile dictionary/RLE packing,
  * and chunked JSON stringification generator.
@@ -394,6 +396,7 @@ export function* serializeStateSteps(state, sink, opts) {
       return rest;
     });
   }
+  if (SAVE_REVISION) saved.revision = SAVE_REVISION; // stamp so rev-1+ saves never re-run old migrations
   const tilesLen = Array.isArray(saved.map?.tiles) ? saved.map.tiles.length : 0;
   const pack = opts?.pack === false ? false : Boolean(opts?.pack || saved.scenario || tilesLen >= 16384);
   if (!pack) { sink.write(JSON.stringify(saved)); return; }

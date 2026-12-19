@@ -1,0 +1,1035 @@
+{
+ "schema": "glb-assets/1",
+ "cell": 64,
+ "pxPerUnit": 40.96,
+ "stylize": {
+  "style": "A",
+  "toon": 3,
+  "contrast": 1.1,
+  "saturation": 1.15,
+  "unsharp": 0.4,
+  "outlinePx": 0.8
+ },
+ "bakeVersion": "ed0bf6f367ef",
+ "bakeVersions": {
+  "static": "a467d161aede",
+  "char": "fa5727d7dee5",
+  "anim": "d03e86b45061"
+ },
+ "generated": "2026-12-19T10:47:50.084Z",
+ "entries": {
+  "trees/golden_ginkgo": {
+   "category": "trees",
+   "dir": "trees/golden_ginkgo/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 99685,
+   "pivot": {
+    "x": 238,
+    "y": 238
+   },
+   "cell": {
+    "w": 476,
+    "h": 476
+   },
+   "pxPerUnit": 192.237,
+   "worldSize": [
+    0.7810592949390411,
+    0.9987672567367554,
+    0.6690588891506195
+   ],
+   "root": "trunk"
+  },
+  "trees/savanna_acacia": {
+   "category": "trees",
+   "dir": "trees/savanna_acacia/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 99041,
+   "pivot": {
+    "x": 247,
+    "y": 247
+   },
+   "cell": {
+    "w": 494,
+    "h": 494
+   },
+   "pxPerUnit": 200.0086,
+   "worldSize": [
+    0.9991719424724579,
+    0.9599587023258209,
+    0.7984354197978973
+   ],
+   "root": "trunk"
+  },
+  "trees/wild_papaya": {
+   "category": "trees",
+   "dir": "trees/wild_papaya/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 95146,
+   "pivot": {
+    "x": 240,
+    "y": 240
+   },
+   "cell": {
+    "w": 480,
+    "h": 480
+   },
+   "pxPerUnit": 192.2062,
+   "worldSize": [
+    0.8653603792190552,
+    0.998927116394043,
+    0.6950297057628632
+   ],
+   "root": "trunk"
+  },
+  "trees/pine": {
+   "category": "trees",
+   "dir": "trees/pine/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 104442,
+   "pivot": {
+    "x": 229,
+    "y": 229
+   },
+   "cell": {
+    "w": 458,
+    "h": 458
+   },
+   "pxPerUnit": 191.8678,
+   "worldSize": [
+    0.6278082132339478,
+    1.0006890892982483,
+    0.6278447210788727
+   ],
+   "root": "trunk"
+  },
+  "trees/palm": {
+   "category": "trees",
+   "dir": "trees/palm/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 92849,
+   "pivot": {
+    "x": 241,
+    "y": 241
+   },
+   "cell": {
+    "w": 482,
+    "h": 482
+   },
+   "pxPerUnit": 192.341,
+   "worldSize": [
+    0.8223687708377838,
+    0.9982270300388336,
+    0.7896481156349182
+   ],
+   "root": "trunk"
+  },
+  "trees/birch": {
+   "category": "trees",
+   "dir": "trees/birch/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 73276,
+   "pivot": {
+    "x": 223,
+    "y": 223
+   },
+   "cell": {
+    "w": 446,
+    "h": 446
+   },
+   "pxPerUnit": 191.6728,
+   "worldSize": [
+    0.5556843280792236,
+    1.0017069578170776,
+    0.4554187208414078
+   ],
+   "root": "trunk"
+  },
+  "trees/wild_fruit_tree": {
+   "category": "trees",
+   "dir": "trees/wild_fruit_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 109043,
+   "pivot": {
+    "x": 242,
+    "y": 242
+   },
+   "cell": {
+    "w": 484,
+    "h": 484
+   },
+   "pxPerUnit": 191.9125,
+   "worldSize": [
+    0.8931581676006317,
+    1.000456154346466,
+    0.6580413281917572
+   ],
+   "root": "trunk"
+  },
+  "trees/baobab": {
+   "category": "trees",
+   "dir": "trees/baobab/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 125575,
+   "pivot": {
+    "x": 250,
+    "y": 250
+   },
+   "cell": {
+    "w": 500,
+    "h": 500
+   },
+   "pxPerUnit": 192.8549,
+   "worldSize": [
+    0.9808464646339417,
+    0.9955673217773438,
+    0.7726021409034729
+   ],
+   "root": "trunk"
+  },
+  "trees/oak": {
+   "category": "trees",
+   "dir": "trees/oak/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 115622,
+   "pivot": {
+    "x": 245,
+    "y": 245
+   },
+   "cell": {
+    "w": 490,
+    "h": 490
+   },
+   "pxPerUnit": 193.5271,
+   "worldSize": [
+    0.8650480806827545,
+    0.9921093285083771,
+    0.7712763249874115
+   ],
+   "root": "trunk"
+  },
+  "trees/wild_fig": {
+   "category": "trees",
+   "dir": "trees/wild_fig/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 121717,
+   "pivot": {
+    "x": 243,
+    "y": 243
+   },
+   "cell": {
+    "w": 486,
+    "h": 486
+   },
+   "pxPerUnit": 192.1188,
+   "worldSize": [
+    0.98792764544487,
+    0.9993816614151001,
+    0.6015776693820953
+   ],
+   "root": "trunk"
+  },
+  "trees/giant_redwood": {
+   "category": "trees",
+   "dir": "trees/giant_redwood/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 78875,
+   "pivot": {
+    "x": 222,
+    "y": 222
+   },
+   "cell": {
+    "w": 444,
+    "h": 444
+   },
+   "pxPerUnit": 191.852,
+   "worldSize": [
+    0.5375547409057617,
+    1.000771552324295,
+    0.5428684651851654
+   ],
+   "root": "trunk"
+  },
+  "trees/hollow_dry_tree": {
+   "category": "trees",
+   "dir": "trees/hollow_dry_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 86812,
+   "pivot": {
+    "x": 234,
+    "y": 234
+   },
+   "cell": {
+    "w": 468,
+    "h": 468
+   },
+   "pxPerUnit": 192.0323,
+   "worldSize": [
+    0.7010273337364197,
+    0.9998317062854767,
+    0.6288498640060425
+   ],
+   "root": "trunk"
+  },
+  "trees/fern_tree": {
+   "category": "trees",
+   "dir": "trees/fern_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 3
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 136536,
+   "pivot": {
+    "x": 250,
+    "y": 250
+   },
+   "cell": {
+    "w": 500,
+    "h": 500
+   },
+   "pxPerUnit": 195.8242,
+   "worldSize": [
+    0.9251135885715485,
+    0.9804713129997253,
+    0.8132801949977875
+   ],
+   "root": "trunk"
+  },
+  "characters/stone_age_archer": {
+   "category": "characters",
+   "dir": "characters/stone_age_archer/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 701370,
+   "hasMask": false,
+   "role": "archer",
+   "cell": {
+    "w": 78,
+    "h": 66
+   },
+   "pivot": {
+    "x": 39,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.33,
+   "gear": "embedded"
+  },
+  "characters/stone_age_shaman": {
+   "category": "characters",
+   "dir": "characters/stone_age_shaman/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 697096,
+   "hasMask": false,
+   "role": "shaman",
+   "cell": {
+    "w": 68,
+    "h": 65
+   },
+   "pivot": {
+    "x": 34,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 37,
+   "gear": "embedded"
+  },
+  "characters/stone_age_scout": {
+   "category": "characters",
+   "dir": "characters/stone_age_scout/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 727103,
+   "hasMask": false,
+   "role": "scout",
+   "cell": {
+    "w": 70,
+    "h": 66
+   },
+   "pivot": {
+    "x": 35,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.96,
+   "gear": "embedded"
+  },
+  "characters/clubman": {
+   "category": "characters",
+   "dir": "characters/clubman/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 725228,
+   "hasMask": false,
+   "role": "clubman",
+   "cell": {
+    "w": 78,
+    "h": 68
+   },
+   "pivot": {
+    "x": 39,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.96,
+   "gear": "embedded"
+  },
+  "characters/stone_age_oldman": {
+   "category": "characters",
+   "dir": "characters/stone_age_oldman/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 706027,
+   "hasMask": false,
+   "role": "elder",
+   "cell": {
+    "w": 74,
+    "h": 65
+   },
+   "pivot": {
+    "x": 37,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.96,
+   "gear": "embedded"
+  },
+  "characters/villager_stone_age_female": {
+   "category": "characters",
+   "dir": "characters/villager_stone_age_female/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 699331,
+   "hasMask": false,
+   "role": "gatherer",
+   "cell": {
+    "w": 66,
+    "h": 65
+   },
+   "pivot": {
+    "x": 33,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.96,
+   "gear": "embedded"
+  },
+  "characters/stone_age_chief": {
+   "category": "characters",
+   "dir": "characters/stone_age_chief/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 733022,
+   "hasMask": false,
+   "role": "chief",
+   "cell": {
+    "w": 86,
+    "h": 74
+   },
+   "pivot": {
+    "x": 43,
+    "y": 57
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 39.35,
+   "gear": "embedded"
+  },
+  "characters/stone_age_stone_thrower": {
+   "category": "characters",
+   "dir": "characters/stone_age_stone_thrower/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 704042,
+   "hasMask": false,
+   "role": "stone_thrower",
+   "cell": {
+    "w": 96,
+    "h": 76
+   },
+   "pivot": {
+    "x": 48,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.96,
+   "gear": "embedded"
+  },
+  "characters/villager_stone_age_male": {
+   "category": "characters",
+   "dir": "characters/villager_stone_age_male/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 698494,
+   "hasMask": false,
+   "role": "farmer",
+   "cell": {
+    "w": 72,
+    "h": 65
+   },
+   "pivot": {
+    "x": 36,
+    "y": 53.76
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.82,
+   "gear": "embedded"
+  },
+  "characters/spearman": {
+   "category": "characters",
+   "dir": "characters/spearman/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 8,
+    "walk": 12,
+    "attack": 16,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 690372,
+   "hasMask": false,
+   "role": "spearman",
+   "cell": {
+    "w": 90,
+    "h": 67
+   },
+   "pivot": {
+    "x": 45,
+    "y": 55
+   },
+   "pxPerUnit": 40.96,
+   "figurePx": 40.41,
+   "gear": "embedded"
+  }
+ },
+ "units": {
+  "villager": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "clubman": {
+   "bodies": [
+    "characters/clubman"
+   ],
+   "weapons": [],
+   "mount": null
+  },
+  "spearman": {
+   "bodies": [
+    "characters/spearman"
+   ],
+   "weapons": [],
+   "mount": null
+  },
+  "archer": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "war_chariot": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "cavalry": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "musketeer": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "field_cannon": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "armored_car": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "battle_tank": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "artillery": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "autonomous_drone": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "singularity_mech": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "galley": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "frigate": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "battleship": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "fighter_jet": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "stealth_bomber": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "hand_cannoneer": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "rifleman": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "sniper": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "machine_gunner": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "rail_sniper": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "horse_archer": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "knight": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "dragoon": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "mounted_rifleman": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "mechanized_infantry": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "hover_cavalry": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "battering_ram": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "mangonel": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "trebuchet": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "bombard_cannon": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "pikeman": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "champion": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "skirmisher": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "crossbowman": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "grenadier": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "anti_tank_squad": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "monk": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "trade_cart": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "hussar": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "paladin": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "camel_rider": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "camel_archer": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "war_elephant": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "fire_ship": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "cannon_galleon": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "transport_ship": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "general": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "spy": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "commando": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "supply_wagon": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "flamethrower": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "aa_gun": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "attack_helicopter": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "aircraft_carrier": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "bullock_cart": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "iron_smith": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "merchant_truck": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "scholar": {
+   "bodies": [],
+   "weapons": [],
+   "mount": null
+  },
+  "villager@stone_age": {
+   "bodies": [
+    "characters/villager_stone_age_male",
+    "characters/villager_stone_age_female"
+   ],
+   "weapons": [],
+   "mount": null
+  }
+ }
+}

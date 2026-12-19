@@ -30,6 +30,7 @@ export function drawRailSpan(ctx, e, i0, S, n, ogfx) {
   strokePoly(ctx, S, n, ogfx ? '#635b4f' : '#6c6252', (BALLAST + 0.06) * PX);
   strokePoly(ctx, S, n, ogfx ? '#7d7466' : '#8a7f6c', BALLAST * PX);
   strokePoly(ctx, S, n, ogfx ? '#696154' : '#736857', 0.14 * PX);
+  gravelSpeckle(ctx, S, n);
   sleepers(ctx, e.len, i0, S, n);
   const off = RAIL_OFF * PX;
   for (const side of [-1, 1]) {
@@ -148,6 +149,22 @@ export function drawBufferStop(ctx, x, y, tx, ty, ogfx = false) {
   }
 
   ctx.restore();
+}
+
+/** Deterministic crushed-gravel speckle along the ballast bed. */
+export function gravelSpeckle(ctx, S, n) {
+  const w = BALLAST * PX;
+  for (let k = 0; k < n; k++) {
+    const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
+    const tx = S[2 * b] - S[2 * a], ty = S[2 * b + 1] - S[2 * a + 1];
+    const ln = Math.hypot(tx, ty) || 1;
+    for (let j = 0; j < 2; j++) {
+      const r = Math.sin((S[2 * k] * 12.9 + S[2 * k + 1] * 78.2 + j * 37.7) * 4.1) * 43758.5;
+      const u = (r - Math.floor(r) - 0.5) * 0.9 * w;
+      ctx.fillStyle = j ? 'rgba(235,230,220,0.32)' : 'rgba(25,20,15,0.3)';
+      ctx.fillRect(S[2 * k] - (ty / ln) * u, S[2 * k + 1] + (tx / ln) * u, 1.1, 1);
+    }
+  }
 }
 
 /** Sleepers + iron tie-plates at arc positions m*SLEEPER, perpendicular to the local direction. */

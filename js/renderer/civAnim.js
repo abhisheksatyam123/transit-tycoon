@@ -92,25 +92,25 @@ export const ANIMATION_CATALOG = Object.freeze({
       events: Object.freeze(['dustPuff']),
     }),
     chop: Object.freeze({
-      cycleTicks: 24,
+      cycleTicks: 72,
       description: 'Overhead axe wind-up, sharp downward strike, torso lean, and chip emission.',
       channels: Object.freeze(['toolAngle', 'torsoLean', 'leftArm', 'rightArm', 'bobY']),
       events: Object.freeze(['hitFlash', 'emitChip']),
     }),
     mine: Object.freeze({
-      cycleTicks: 26,
+      cycleTicks: 76,
       description: 'Pickaxe overhead arc swing and spark emission on rock impact.',
       channels: Object.freeze(['toolAngle', 'torsoLean', 'leftArm', 'rightArm', 'bobY']),
       events: Object.freeze(['hitFlash', 'emitSpark']),
     }),
     forage: Object.freeze({
-      cycleTicks: 28,
+      cycleTicks: 80,
       description: 'Crouched harvesting rhythm with basket motion.',
       channels: Object.freeze(['crouch', 'basketSwing', 'toolAngle', 'leftArm', 'rightArm', 'bobY']),
       events: Object.freeze([]),
     }),
     build: Object.freeze({
-      cycleTicks: 18,
+      cycleTicks: 56,
       description: 'Rhythmic hammer strike with construction dust emission.',
       channels: Object.freeze(['toolAngle', 'torsoLean', 'rightArm', 'leftArm', 'bobY']),
       events: Object.freeze(['hitFlash', 'emitDust']),
@@ -130,7 +130,7 @@ export const ANIMATION_CATALOG = Object.freeze({
       events: Object.freeze(['dustPuff']),
     }),
     attack: Object.freeze({
-      cycleTicks: 24,
+      cycleTicks: 40,
       description: 'Weapon- and chassis-specific combat kinematics across land, naval, and air units.',
       channels: Object.freeze([
         'weaponAngle',

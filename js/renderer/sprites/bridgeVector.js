@@ -32,9 +32,10 @@ const TRUSS_H = 2.4;        // steel truss depth above deck (levels)
 const PARAPET_H = 1.0;      // concrete parapet height (levels)
 
 /** Pier interval along the span (tiles); 0 = no piers (suspension uses towers at the ends). */
-export const PIER_EVERY = Object.freeze({ timber: 1, concrete: 2, steel: 3, suspension: 0, tubular: 3 });
+export const PIER_EVERY = Object.freeze({ timber: 1, concrete: 2, steel: 3, suspension: 0, tubular: 3, masonry: 2 });
 
 const STYLE = Object.freeze({
+  masonry: { depth: 0.85, front: '#9a9484', end: '#b0aa98', top: '#bdb7a6', pier: '#a39d8b', shade: '#7d7768', parapet: '#b4ae9c', coping: '#d2ccb9', dark: '#5e5a4e' },
   timber: { depth: 0.55, front: '#5b3a1e', end: '#7a5230', top: '#a77a4a', plank: '#b08352', line: '#4a2f17', rail: '#8a5a2c', pier: '#6b4423', dark: '#3f2814' },
   concrete: { depth: 0.8, front: '#8e969f', end: '#a9b0b8', top: '#c9ced5', pier: '#cfd5dc', shade: '#9aa3ad', parapet: '#d3d9e0', coping: '#eef1f4', dark: '#64748b' },
   steel: { depth: 0.9, front: '#2f3b4c', end: '#3b4a5e', top: '#64748b', pier: '#4b5a6c', truss: '#2b3645', hi: '#94a3b8', dark: '#1e293b' },
@@ -51,7 +52,8 @@ export function bridgeFamily(type) {
   if (!type) return 'concrete';
   if (type === 'wooden') return 'timber';
   if (/^suspension_steel/.test(type)) return 'suspension';
-  if (/^tubular/.test(type)) return 'tubular';
+  if (/^tubular|maglev/.test(type)) return 'tubular';
+  if (/stone|masonry|arch|viaduct|brick/.test(type) && !/steel|tubular|maglev|suspension/.test(type)) return 'masonry';
   if (/steel/.test(type) && /girder|cantilever/.test(type)) return 'steel';
   return 'concrete'; // concrete, suspension_concrete, unknown
 }
@@ -212,7 +214,7 @@ function roadSurface(f) {
   const t = f.tile;
   const lanes = visualLanes(t) || 2;
   const paved = isPavedRoad(t);
-  const s = { paved, cls: t.avenue | 0, hwy: t.highway === 1, lanes, surface: t.roadSurface, bridge: true };
+  const s = { paved, cls: t.avenue | 0, hwy: t.highway === 1, lanes, surface: f.family === 'masonry' ? 'cobble' : t.roadSurface, bridge: true }; // T49: stone-arch decks are flagstone, never asphalt
   const key = `${f.mask}|${lanes}|${paved ? 1 : 0}|${s.cls}|${s.hwy ? 1 : 0}|${s.surface || ''}`;
   if (surfaceCache.has(key)) return surfaceCache.get(key);
   let sp = null;
@@ -243,6 +245,14 @@ function drawSlab(ctx, f) {
         const a = -0.5 + k * 0.25;
         strokePath(ctx, [AP(f, a, hw, -0.1), AP(f, a, hw, -d + 0.1)], st.hi, 0.5);
       }
+    }
+    if (f.family === 'masonry') {
+      // cut-stone arch soffits under the deck: dark voussoir openings + course joints
+      for (const a of [-0.25, 0.25]) {
+        fillPoly(ctx, [AP(f, a - 0.17, hw, -d * 0.2), AP(f, a - 0.1, hw, -d * 0.7), AP(f, a + 0.1, hw, -d * 0.7), AP(f, a + 0.17, hw, -d * 0.2)], st.dark);
+        strokePath(ctx, [AP(f, a - 0.17, hw, -d * 0.2), AP(f, a, hw, -d * 0.02), AP(f, a + 0.17, hw, -d * 0.2)], st.coping, 0.8);
+      }
+      strokePath(ctx, [AP(f, a0, hw, -d * 0.1), AP(f, a1, hw, -d * 0.1)], st.shade, 0.6);
     }
     // thin light edge along the top of the front fascia
     strokePath(ctx, [AP(f, a0, hw), AP(f, a1, hw)], 'rgba(255,255,255,0.28)', 0.7);
@@ -301,7 +311,7 @@ function drawSide(ctx, f, side) {
     }
     strokePath(ctx, [AP(f, a0, p, 1.1), AP(f, a1, p, 1.1)], st.rail, 1.0);
     strokePath(ctx, [AP(f, a0, p, 0.55), AP(f, a1, p, 0.55)], st.rail, 0.9);
-  } else if (f.family === 'concrete' && f.road) {
+  } else if ((f.family === 'concrete' || f.family === 'masonry') && f.road) {
     // solid low concrete parapet with a light coping
     const inner = p - side * 0.03;
     fillPoly(ctx, [AP(f, a0, p), AP(f, a1, p), AP(f, a1, p, PARAPET_H), AP(f, a0, p, PARAPET_H)], st.parapet);
@@ -344,6 +354,13 @@ function drawPier(ctx, f) {
   const [gx, gy] = GP(f, 0, 0);
   if (gy <= ty + 3) return; // not enough room below the deck
   const q = f.hw * 0.85;
+  if (f.isWater && typeof ctx.ellipse === 'function') {
+    // cast deck shadow on the water under the span
+    ctx.fillStyle = 'rgba(8,20,34,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(gx + 2, gy + 2, 11, 3.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   if (fam === 'timber') {
     // trestle bent: two posts under the deck edges with X-bracing, every tile
     const tl = AP(f, 0, -q, -d), tr = AP(f, 0, q, -d);
@@ -355,11 +372,20 @@ function drawPier(ctx, f) {
     strokePath(ctx, [tr, ml], st.dark, 1.0);
     fillPoly(ctx, [AP(f, -0.05, -q, -d), AP(f, 0.05, q, -d), AP(f, 0.05, q, -d - 0.35), AP(f, -0.05, -q, -d - 0.35)], st.pier);
   } else {
-    const w = fam === 'steel' ? 3.6 : fam === 'tubular' ? 3.2 : 5.0;
+    const w = fam === 'steel' ? 3.6 : fam === 'tubular' ? 3.2 : fam === 'masonry' ? 7.0 : 5.0;
     const hw2 = w / 2;
     // cutwater / cap beam across the deck, then the shaft from the underside to the ground
     fillPoly(ctx, [AP(f, 0, -q, -d), AP(f, 0, q, -d), AP(f, 0, q, -d - 0.45), AP(f, 0, -q, -d - 0.45)], st.pier);
-    fillPoly(ctx, [[tx - hw2, ty], [tx + hw2, ty], [gx + hw2, gy], [gx - hw2, gy]], st.pier);
+    const bw = fam === 'tubular' ? hw2 * 1.5 : fam === 'masonry' ? hw2 * 1.15 : hw2; // tapered pylon / battered pier
+    fillPoly(ctx, [[tx - hw2, ty], [tx + hw2, ty], [gx + bw, gy], [gx - bw, gy]], st.pier);
+    if (fam === 'masonry') {
+      for (let k = 1; k < 4; k++) { const y = ty + (gy - ty) * k / 4; strokePath(ctx, [[tx - hw2, y], [tx + hw2, y]], st.shade, 0.6); }
+    } else if (fam === 'tubular') {
+      strokePath(ctx, [[tx, ty], [gx, gy]], '#22d3ee', 0.9); // luminous guide seam
+    } else if (fam === 'steel') {
+      strokePath(ctx, [[tx - hw2, ty], [gx + hw2, gy]], st.hi, 0.6);
+      strokePath(ctx, [[tx + hw2, ty], [gx - hw2, gy]], st.hi, 0.6);
+    }
     strokePath(ctx, [[tx + hw2 * 0.4, ty], [gx + hw2 * 0.4, gy]], st.dark, 0.8);
     if (fam === 'steel') {
       fillPoly(ctx, [[gx - 3.6, gy], [gx + 3.6, gy], [gx + 3.6, gy - 1.5], [gx - 3.6, gy - 1.5]], st.dark);
@@ -431,4 +457,19 @@ export function drawBridgeVectorFront(ctx, tile, sx, sy, heights, map, x, y) {
   ctx.save();
   drawSide(ctx, f, 1);
   ctx.restore();
+}
+
+/**
+ * Draw a whole deck tile (back + front pass) into an object-chunk canvas whose origin is world space.
+ * Period theme (medieval etc.): untyped road decks draw as timber beams/planks on trestle piers.
+ * No-op for tiles without a deck. Returns true when something was drawn.
+ */
+export function drawBridgeVectorTile(ctx, tile, sx, sy, heights, map, x, y, period = false) {
+  if (!ctx || !tile || tile.bridgeDeck === undefined) return false;
+  // Era theme is a visual override: old saves / auto-generated spans may carry an explicit modern
+  // bridgeType. Pre-industrial road decks must still render as continuous timber, not asphalt slabs.
+  const t = (period && isRoadDeck(tile)) ? { ...tile, bridgeType: 'wooden', roadSurface: 'dirt' } : tile;
+  drawBridgeVectorBack(ctx, t, sx, sy, heights, map, x, y);
+  drawBridgeVectorFront(ctx, t, sx, sy, heights, map, x, y);
+  return true;
 }

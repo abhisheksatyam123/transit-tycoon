@@ -93,6 +93,8 @@ export function drawLabels(ctx, renderer, cam) {
     ? renderer.tileCenterScreenInto(x, y, c) : renderer.tileCenterScreen(x, y));
 
   const free = (r) => {
+    // Floaters reserve space but should not become clickable map signs.
+    if (renderer.resourceLabels?.some((pill) => rectsOverlap(r, pill, LABEL_MARGIN))) return false;
     for (let i = 0; i < hits.length; i++) {
       if (rectsOverlap(r, hits[i], LABEL_MARGIN)) return false;
     }

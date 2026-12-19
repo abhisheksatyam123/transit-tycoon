@@ -16,6 +16,7 @@ import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';
 import { featureItemShown } from '../featureUi.js';
 import { effectiveKeys, currentOverrides, undoKeysLabel } from '../hotkeys.js';
+import { defaultRoadSurfaceFor } from '../../simulation/roadSurface.js';
 
 /** Drawn-level buttons: lineDrag railMode values (setOption('level', ...)). */
 const LEVELS = [['normal', 'Ground'], ['tunnel', 'Tunnel'], ['bridge', 'Bridge']];
@@ -230,7 +231,12 @@ const silhouetteSvg = (family) => `<svg class="rb-silh" viewBox="0 0 48 18" widt
  * @param {{scale?:number, arrows?:boolean}} [o] scale multiplies the drawn size; arrows draws flow chevrons on one-way lanes
  * @returns {string}
  */
-export function roadIconSvg(t, { scale = 1, arrows = false } = {}) {
+export function roadIconSvg(t, { scale = 1, arrows = false, surface = '' } = {}) {
+  if (surface === 'dirt') { // earth trail: worn brown path, no lane paint / sidewalks
+    const w = t.lanes * 6 + 2;
+    const f = (n) => Math.round(n * 10) / 10;
+    return '<svg class="rb-icon rb-icon-dirt" width="' + (w * scale) + '" height="' + (14 * scale) + '" viewBox="0 0 ' + w + ' 14" aria-hidden="true"><path d="M1 3.5C' + f(w * 0.25) + ' 1.5 ' + f(w * 0.5) + ' 4 ' + (w - 1) + ' 2.5V11C' + f(w * 0.7) + ' 12.5 ' + f(w * 0.4) + ' 10 1 12Z" fill="#8a6a43"/><path d="M1 5.5C' + f(w * 0.3) + ' 4 ' + f(w * 0.55) + ' 6 ' + (w - 1) + ' 5V9C' + f(w * 0.6) + ' 10 ' + f(w * 0.35) + ' 8.5 1 9.5Z" fill="#a98657"/><circle cx="' + f(w * 0.3) + '" cy="7.4" r="0.6" fill="#6b5a45"/><circle cx="' + f(w * 0.7) + '" cy="6.6" r="0.5" fill="#6b5a45"/></svg>';
+  }
   const LANE = 6;
   const side = t.sidewalk ? 3 : 0;
   const roadW = t.lanes * LANE;
@@ -333,6 +339,13 @@ export function openRoadBuilder(app) {
       const roadTechReq = (rid) => getProgressionRequirement(app.game?.state, `road_${rid}`) || getProgressionRequirement(app.game?.state, rid);
       const cardBtns = new Map();
       const cardMeta = new Map();
+      // earth trail artwork while the surface is dirt (Dirt Trail era / tier); asphalt thumbnails otherwise
+      const cardSurface = () => {
+        const st = app.game?.state;
+        const o = roadOpts();
+        const sf = ['dirt', 'gravel', 'cobble', 'asphalt'].includes(o.roadSurface) ? o.roadSurface : (defaultRoadSurfaceFor(st) || '');
+        return sf === 'dirt' ? 'dirt' : '';
+      };
       const cardGrid = el('div.rb-cards');
       for (const t of ROAD_TYPES) {
         const costEl = el('span.build-card-desc', { text: `+${money(t.costPerTile)}/tile` });
@@ -346,7 +359,7 @@ export function openRoadBuilder(app) {
           },
         },
           el('span.build-card-title', { text: t.name }),
-          el('span.rb-icon-wrap', { html: roadIconSvg(t, { scale: 2.4, arrows: true }) }),
+          el('span.rb-icon-wrap', { html: roadIconSvg(t, { scale: 2.4, arrows: true, surface: cardSurface() }) }),
           el('span.build-card-desc', { text: `${laneLabel(t)} · ${t.speed} km/h` }),
           costEl,
         );
@@ -542,8 +555,10 @@ export function openRoadBuilder(app) {
         const state = app.game?.state;
         const singleCarriageway = isSingleCarriagewayMode(state);
         const techAges = !!(state && isProgressionGated(state));
+        const iconSurf = cardSurface();
         for (const [rid, b] of cardBtns) {
           const meta = cardMeta.get(rid);
+          if (meta && meta.surf !== iconSurf) { meta.surf = iconSurf; const w = b.querySelector('.rb-icon-wrap'); if (w) w.innerHTML = roadIconSvg(meta.t, { scale: 2.4, arrows: true, surface: iconSurf }); }
           const removedType = !PLAYER_ROAD_TYPE_IDS.includes(rid);
           const multiLaneHidden = removedType || (singleCarriageway && !!meta && (meta.t.lanes > 2 || rid === 'avenue' || rid === 'boulevard' || rid === 'highway'));
           b.classList.toggle('rb-hidden', multiLaneHidden);

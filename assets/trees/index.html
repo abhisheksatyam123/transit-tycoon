@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Tree Sprite Gallery · Singularity</title>
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<a class="skip" href="#gallery">Skip to trees</a>
+
+<header class="topbar">
+  <a class="brand" href="../../" aria-label="Singularity, back to game">
+    <svg class="insignia" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 1.5 29 9v14L16 30.5 3 23V9Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M16 7.5 23.5 20.5h-15Z" fill="currentColor"/>
+    </svg>
+    <span class="brand-word">Singularity</span>
+  </a>
+  <div class="title-block">
+    <h1>Tree Sprites</h1>
+    <p class="sub">Baked from the GLB catalog · gentle root-anchored sway</p>
+  </div>
+  <nav class="links" aria-label="Related tools">
+    <a class="link" href="../characters/">Character Studio</a>
+    <a class="link" href="../../">Back to game</a>
+  </nav>
+</header>
+
+<main class="gallery-wrap">
+  <section class="controls" aria-label="Preview controls">
+    <div class="filters" role="group" aria-label="Filter by group">
+      <button type="button" class="chip" data-group="all" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-group="oak" aria-pressed="false">Oak</button>
+      <button type="button" class="chip" data-group="pine" aria-pressed="false">Pine</button>
+      <button type="button" class="chip" data-group="birch" aria-pressed="false">Birch</button>
+      <button type="button" class="chip" data-group="mixed" aria-pressed="false">Mixed</button>
+    </div>
+    <div class="sliders">
+      <div class="yaw-group">
+        <span class="slider-label"><span id="yaw-label">Yaw</span> <output id="yaw-out" for="yaw">0°</output></span>
+        <div class="seg" id="yaw" role="group" aria-labelledby="yaw-label"></div>
+      </div>
+      <label class="slider">
+        <span class="slider-label">Scale <output id="scale-out" for="scale">100%</output></span>
+        <input type="range" id="scale" min="50" max="200" step="5" value="100" aria-label="Scale percent">
+      </label>
+    </div>
+    <div class="toggles">
+      <button type="button" id="wind" class="toggle" aria-pressed="true" title="Toggle gentle wind (W)">
+        <span class="dot" aria-hidden="true"></span>Wind
+      </button>
+      <button type="button" id="shadow" class="toggle" aria-pressed="true" title="Toggle ground shadow (S)">
+        <span class="dot" aria-hidden="true"></span>Shadow
+      </button>
+      <button type="button" id="reset" class="toggle plain" title="Reset yaw and scale (0)">Reset</button>
+    </div>
+  </section>
+
+  <section class="focus" id="focus" aria-live="polite" hidden>
+    <canvas id="focus-canvas" role="img" aria-label="Large preview of the selected tree"></canvas>
+    <div class="focus-info">
+      <p class="group" id="focus-group"></p>
+      <h2 id="focus-name"></h2>
+      <p class="meta" id="focus-meta"></p>
+      <button type="button" id="focus-close" class="toggle plain">Close</button>
+    </div>
+  </section>
+
+  <p id="status" class="status" role="status">Loading tree sprites…</p>
+  <section class="gallery" id="gallery" aria-label="Tree sprite gallery"></section>
+</main>
+
+<script type="module" src="preview.js"></script>
+</body>
+</html>

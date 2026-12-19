@@ -15,7 +15,14 @@ import {
   drawCivResourceNode,
   drawCivProjectile,
 } from '../civSprites.js';
-import { drawCivBuildingModel } from '../civBuildingModels.js';
+import { drawCivBuildingModel, skipLegacyPainted } from '../civBuildingModels.js';
+import { getPaintedBuilding } from '../paintedSprites.js';
+import { getGlbStaticSprite, statics as glbStaticStats } from '../glbStatics.js';
+import { glbVariantKey, glbSpriteFrameKey } from '../glbUnits.js';
+import {
+  vectorKindForTypeId, vectorPoseForUnit, getVectorUnitSprite, vectorSpriteLayout, normalizeVectorEra,
+  VECTOR_CELL_W, VECTOR_CELL_H, VECTOR_UNIT_SCALE, glbUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteGlbTypeDraw, framesForVectorPose,
+} from '../civVectorUnits.js';
 import {
   drawBattleVfxEvent,
   drawStrategicMissile,
@@ -33,16 +40,30 @@ import {
   drawSelectedUnitGroundEllipse,
   drawUnitHpBar,
   drawBuildingFeedback,
+  drawSelectedBuildingFootprint,
   estimateBuildingRoofHeight,
   getFloatingResourceInfo,
   drawFloatingResourcePill,
+  getFloatingResourcePillMetrics,
 } from '../civMarkers.js';
+import {
+  getBuildingFootprintCorners,
+  formatBuildingHpLabel,
+  isOwnSelectableBuilding,
+} from '../civSelectionCues.js';
 import { drawCivResourceArt } from '../civResourceArt.js';
-import { setCampaignGround } from '../svg/infrastructure/groundSvg.js';
+import { setCampaignGround, getSeason } from '../svg/infrastructure/groundSvg.js';
+import { sortIsoRenderItems } from '../isoDepthSort.js';
+import {
+  drawInteractiveTreeGrove, groveLook, treeInstances, groveGlbSprites, treeWindShear, treeWindTime, TREE_SWAY_MIN_ZOOM,
+  shoreOffset,
+} from '../civTreeArt.js';
+import { drawVillageFootpaths } from '../civVillageGround.js';
+import { forEachVisibleTreeGrove } from '../../simulation/civTrees.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
-import { tileToScreen, screenToTileFloat, TILE_W } from '../iso.js';
+import { tileToScreen, screenToTileFloat, TILE_W, HEIGHT_STEP } from '../iso.js';
 
 const HIGH_DENSITY_UNIT_COUNT = 250;
 const ULTRA_DENSITY_UNIT_COUNT = 500;
@@ -120,8 +141,25 @@ function sampleElevation(state, heights, tx, ty) {
 /**
  * Project a tile coordinate `(tx, ty)` to viewport CSS-pixel screen coordinates.
  */
-function projectTile(state, camera, heights, tx, ty) {
-  const h = sampleElevation(state, heights, tx, ty);
+/** 8-bit water-neighbour mask: 1 = ty-1, 2 = tx+1, 4 = ty+1, 8 = tx-1; diagonals 16 = (+1,-1), 32 = (+1,+1), 64 = (-1,+1), 128 = (-1,-1) (null-safe). */
+function waterMaskAt(state, tx, ty) {
+  const m = state?.map;
+  if (!m || !m.tiles) return 0;
+  const w = m.width;
+  const wet = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= m.height) return false;
+    const t = m.tiles[y * w + x];
+    return !!t && t.terrain === 'water';
+  };
+  return (
+    (wet(tx, ty - 1) ? 1 : 0) | (wet(tx + 1, ty) ? 2 : 0) | (wet(tx, ty + 1) ? 4 : 0) | (wet(tx - 1, ty) ? 8 : 0) |
+    (wet(tx + 1, ty - 1) ? 16 : 0) | (wet(tx + 1, ty + 1) ? 32 : 0) | (wet(tx - 1, ty + 1) ? 64 : 0) | (wet(tx - 1, ty - 1) ? 128 : 0)
+  );
+}
+
+function projectTile(state, camera, heights, tx, ty, level = null) {
+  // `level` = {x, y}: project at that point's ground height (flat pad); default = own terrain height.
+  const h = level ? sampleElevation(state, heights, level.x, level.y) : sampleElevation(state, heights, tx, ty);
   const wp = tileToScreen(tx, ty, h);
   return camera.worldToScreen(wp.x, wp.y);
 }
@@ -798,6 +836,403 @@ function drawUnifiedCraft(ctx, craft, sx, sy, groundSx, groundSy, zoom, factionC
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// Interactive tree groves + unified isometric depth sort helpers
+// ---------------------------------------------------------------------------
+
+/** Tight tile bounds {minX,maxX,minY,maxY} of the visible screen rect, padded for tall canopies and terrain lift. */
+function computeTreeBounds(camera, viewW, viewH) {
+  if (!Number.isFinite(camera?.x) || !Number.isFinite(camera?.y)) return null;
+  const zoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? camera.zoom : 1;
+  const hw = (viewW * 0.5) / zoom + 48; // canopy half-width slack
+  const hh = (viewH * 0.5) / zoom;
+  const top = camera.y - hh - 24;
+  const bot = camera.y + hh + 110; // tall canopies / raised terrain whose base is below the screen edge
+  const l = camera.x - hw;
+  const r = camera.x + hw;
+  const c0 = screenToTileFloat(l, top);
+  const c1 = screenToTileFloat(r, top);
+  const c2 = screenToTileFloat(l, bot);
+  const c3 = screenToTileFloat(r, bot);
+  const xs = [c0.x, c1.x, c2.x, c3.x];
+  const ys = [c0.y, c1.y, c2.y, c3.y];
+  for (let i = 0; i < 4; i++) if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) return null;
+  return {
+    minX: Math.min(xs[0], xs[1], xs[2], xs[3]) - 1,
+    maxX: Math.max(xs[0], xs[1], xs[2], xs[3]) + 1,
+    minY: Math.min(ys[0], ys[1], ys[2], ys[3]) - 1,
+    maxY: Math.max(ys[0], ys[1], ys[2], ys[3]) + 1,
+  };
+}
+
+/** True when a hovered/selected tree tile ref ({x,y}|{tx,ty}|[x,y]) matches (tx, ty). Null-safe. */
+function treeTileMatches(ref, tx, ty) {
+  if (!ref) return false;
+  if (Array.isArray(ref)) return ref[0] === tx && ref[1] === ty;
+  const rx = ref.x !== undefined ? ref.x : ref.tx;
+  const ry = ref.y !== undefined ? ref.y : ref.ty;
+  return rx === tx && ry === ty;
+}
+
+/** Append every visible (non-materialized) interactive tree grove to `list` as depth-sortable items. */
+function collectTreeGroves(list, state, camera, heights, viewW, viewH, zoom, overlayState) {
+  const bounds = computeTreeBounds(camera, viewW, viewH);
+  if (!bounds || !state?.map) return;
+  const hov = overlayState?.hoveredTreeTile || null;
+  const sel = overlayState?.selectedTreeTile || null;
+  const season = getSeason();
+  const mx = 90 * zoom;
+  const mapW = state.map.width, mapTiles = state.map.tiles;
+  forEachVisibleTreeGrove(state, bounds, (tx, ty, grove) => {
+    // Never grow a standard-map tree through a town house / industry / station / depot tile.
+    const gt = mapTiles && mapTiles[ty * mapW + tx];
+    if (gt && (gt.building || gt.house || gt.industry || gt.station || gt.depot)) return;
+    const sp = projectTile(state, camera, heights, tx, ty);
+    if (sp.x < -mx || sp.x > viewW + mx || sp.y < -mx * 0.5 || sp.y > viewH + mx * 1.6) return;
+    list.push({
+      kind: 'tree',
+      depth: tx + ty,
+      x0: tx, y0: ty, x1: tx, y1: ty, tie: 0,
+      sx: sp.x,
+      sy: sp.y,
+      grove,
+      waterMask: waterMaskAt(state, tx, ty),
+      hovered: treeTileMatches(hov, tx, ty),
+      selected: treeTileMatches(sel, tx, ty),
+      season,
+    });
+  }, { skipMaterialized: true });
+}
+
+/** Give every draw item exact iso extents (units/wildlife are points) + a kind tie-break, then sort back-to-front. */
+function sortDrawList(list) {
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (it.x0 === undefined) {
+      const dx = Number.isFinite(it.depthX) ? it.depthX : it.depth * 0.5;
+      const dy = Number.isFinite(it.depthY) ? it.depthY : it.depth * 0.5;
+      it.x0 = it.x1 = dx;
+      it.y0 = it.y1 = dy;
+    }
+    if (it.tie === undefined) {
+      it.tie = it.kind === 'occluder' ? 0.3 : it.kind === 'resource' ? 0.1 : it.kind === 'building' ? 0.2 : 0.5;
+    }
+  }
+  return sortIsoRenderItems(list);
+}
+
+// ---------------------------------------------------------------------------
+// W4a — GPU world instancing helpers. Each returns true when the item was handed to the WebGPU WorldInstancer
+// (caller then SKIPS its Canvas2D draw); false => caller falls back to the unchanged Canvas2D path.
+// ---------------------------------------------------------------------------
+const GPU_TREE_RES = 2;
+const GPU_TREE_ANCHOR_X = 75, GPU_TREE_ANCHOR_Y = 108, GPU_TREE_SIZE = 150;
+
+function gpuMakeCanvas(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+  if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  return null;
+}
+
+/** GPU slot resolution for one GLB tree frame: crisp when zoomed in, small (less minification shimmer) zoomed out. */
+const GPU_GLB_TREE_DIM_NEAR = 256, GPU_GLB_TREE_DIM_FAR = 96;
+/** Shared screen-rect scratch for the per-tree path's x-ray occluder (union of the grove's tree quads). */
+const gpuTreeUnion = { x: 0, y: 0, w: 0, h: 0 };
+
+/**
+ * One GLB tree frame cropped out of its shared atlas into its own GPU atlas slot. Keys are model/frame/size-band only
+ * (13 models x 3 yaw frames x 2 bands max): never time, grove or seed, so wind costs no texture uploads.
+ */
+function gpuGlbTreeSlot(gi, s, far) {
+  const dim = far ? GPU_GLB_TREE_DIM_FAR : GPU_GLB_TREE_DIM_NEAR;
+  return gi.getSlot('gt:' + s.key + ':' + s.frame + ':' + dim, () => {
+    const w = Math.max(1, Math.round(s.sw)), h = Math.max(1, Math.round(s.sh));
+    const cv = gpuMakeCanvas(w, h);
+    const c = cv && cv.getContext('2d');
+    if (!c) return null;
+    c.drawImage(s.image, s.sx, s.sy, s.sw, s.sh, 0, 0, w, h);
+    return { source: cv, w, h, maxDim: dim };
+  });
+}
+
+/**
+ * Trees on the GPU. GLB-ready groves: the painted ground layer (shadow, stumps, litter) as one baked quad plus one quad
+ * per standing tree, each with its own root-anchored wind shear (WorldInstancer opts.shear) and silhouette shadow.
+ * Otherwise the painted grove bake (one quad, cached per look) sheared gently about its base. Selected/hovered groves
+ * return false and are drawn by the Canvas path with the same instances, models and wind.
+ */
+export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
+  if (!gi || !grove || item.hovered || item.selected || !(zoom > 0)) return false;
+  const season = item.season || 'summer';
+  const mask = item.waterMask | 0;
+  const look = groveLook(grove, { season, waterMask: mask });
+  const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed) : [];
+  const glbS = groveGlbSprites(insts);
+  if (glbS) return gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS);
+  const key = 'tree:' + look.species + ':' + look.variant + ':' + look.stage + ':' + look.season + ':' + look.mask;
+  const slot = gi.getSlot(key, () => {
+    const S = GPU_TREE_SIZE * GPU_TREE_RES;
+    const cv = gpuMakeCanvas(S, S);
+    const c = cv && cv.getContext('2d');
+    if (!c) return null;
+    drawInteractiveTreeGrove(c, GPU_TREE_ANCHOR_X * GPU_TREE_RES, GPU_TREE_ANCHOR_Y * GPU_TREE_RES, GPU_TREE_RES, grove, { season, waterMask: mask, alpha: 1, still: true });
+    return { source: cv, w: S, h: S, maxDim: 192 };
+  });
+  if (!slot) return false;
+  const sz = GPU_TREE_SIZE * zoom;
+  const shear = look.stage > 0 ? treeWindShear(windT, look.seed, look.species) : 0;
+  return gi.push(slot, item.sx, item.sy, sz, sz, GPU_TREE_ANCHOR_X / GPU_TREE_SIZE, GPU_TREE_ANCHOR_Y / GPU_TREE_SIZE, shear ? { shear } : null);
+}
+
+function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
+  const season = look.season, mask = look.mask;
+  const gkey = 'treeg:' + look.species + ':' + look.variant + ':' + look.stage + ':' + season + ':' + mask;
+  const ground = gi.getSlot(gkey, () => {
+    const S = GPU_TREE_SIZE * GPU_TREE_RES;
+    const cv = gpuMakeCanvas(S, S);
+    const c = cv && cv.getContext('2d');
+    if (!c) return null;
+    drawInteractiveTreeGrove(c, GPU_TREE_ANCHOR_X * GPU_TREE_RES, GPU_TREE_ANCHOR_Y * GPU_TREE_RES, GPU_TREE_RES, grove, { season, waterMask: mask, part: 'ground' });
+    return { source: cv, w: S, h: S, maxDim: 192 };
+  });
+  if (!ground) return false;
+  const far = zoom < TREE_SWAY_MIN_ZOOM;
+  const slots = new Array(insts.length);
+  for (let i = 0; i < insts.length; i++) {
+    slots[i] = gpuGlbTreeSlot(gi, glbS[i], far);
+    if (!slots[i]) return false; // nothing pushed yet: the Canvas path draws the whole grove instead
+  }
+  const sz = GPU_TREE_SIZE * zoom;
+  if (!gi.push(ground, item.sx, item.sy, sz, sz, GPU_TREE_ANCHOR_X / GPU_TREE_SIZE, GPU_TREE_ANCHOR_Y / GPU_TREE_SIZE, { shadow: false })) return false;
+  const o = look.shore ? shoreOffset(mask) : null;
+  const ox = item.sx + (o ? o.x : 0) * zoom, oy = item.sy + (o ? o.y : 0) * zoom;
+  const U = gpuTreeUnion;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pushed = 0;
+  for (let i = 0; i < insts.length; i++) {
+    const t = insts[i], s = glbS[i];
+    if (!(t.h > 0) || !(s.pivotY > 0)) continue;
+    const k = (t.h / s.pivotY) * zoom; // screen px per atlas px (drawGlbTree scale)
+    const shear = treeWindShear(windT, t.swaySeed, t.model);
+    if (!gi.push(slots[i], ox + t.x * zoom, oy + t.y * zoom, s.sw * k, s.sh * k, s.pivotX / s.sw, s.pivotY / s.sh, shear ? { shear } : null)) continue;
+    pushed++;
+    const a = shear < 0 ? -shear : shear;
+    if (a > glbStaticStats.treeShearMax) glbStaticStats.treeShearMax = a;
+    const r = gi.lastRect;
+    if (r.x < x0) x0 = r.x;
+    if (r.y < y0) y0 = r.y;
+    if (r.x + r.w > x1) x1 = r.x + r.w;
+    if (r.y + r.h > y1) y1 = r.y + r.h;
+  }
+  glbStaticStats.trees += pushed; // same counter as Canvas drawGlbTree: GLB trees actually submitted
+  glbStaticStats.treesGpu += pushed;
+  if (x1 > x0 && gi.lastRect) {
+    U.x = x0; U.y = y0; U.w = x1 - x0; U.h = y1 - y0;
+    Object.assign(gi.lastRect, U); // x-ray occluder = the grove's standing trees, not just the last one pushed
+  }
+  return true;
+}
+
+function gpuAddBuilding(gi, item) {
+  const b = item.entity;
+  if (!gi || !b) return false;
+  const typeId = b.typeId || b.id || 'mud_hut';
+  const pct = Number.isFinite(item.constructionPct) ? item.constructionPct : 1;
+  const hp = Number.isFinite(item.hpPct) ? item.hpPct : 1;
+  if (pct < 1 || hp < 0.75) return false; // scaffolds/damage overlays stay on Canvas2D
+  const era = clamp(Number.isFinite(item.eraIndex) ? item.eraIndex : 0, 0, 7);
+  if (skipLegacyPainted(typeId, era)) return false;
+  // A4a: a ready GLB static takes precedence; the procedural bake (gpuAddProceduralBuilding) draws it.
+  if (getGlbStaticSprite('buildings', typeId, 0, era)) return false;
+  const entry = getPaintedBuilding(typeId, era);
+  const img = entry && entry.img;
+  const w = img ? Number(img.naturalWidth) || 0 : 0;
+  const h = img ? Number(img.naturalHeight) || 0 : 0;
+  if (!(w > 0 && h > 0) || img.complete === false || w > 2040 || h > 2040) return false;
+  const slot = gi.getSlot('pb:' + typeId + ':' + era, () => ({ source: img, w, h }));
+  if (!slot) return false;
+  const k = (Number.isFinite(entry.scale) && entry.scale > 0 ? entry.scale : 1) * BUILDING_VISUAL_SCALE * item.zoom;
+  const ax = Number.isFinite(Number(entry.anchorX)) ? Number(entry.anchorX) : 0.5;
+  const ay = Number.isFinite(Number(entry.anchorY)) ? Number(entry.anchorY) : 0.85;
+  return gi.push(slot, item.sx, item.sy, w * k, h * k, ax, ay);
+}
+
+/** W6a: completed procedural/era buildings baked ONCE per (type, era, team colour) at 2x and instanced on the GPU. */
+const GPU_PROC_BAKE_SCALE = 2;
+const BUILDING_VISUAL_SCALE = 1.2;
+function gpuAddProceduralBuilding(gi, item, factionColor) {
+  const b = item.entity;
+  if (!gi || !b || item.hovered || item.isSelected || !(item.zoom > 0)) return false;
+  const typeId = b.typeId || b.id || 'mud_hut';
+  const pct = Number.isFinite(item.constructionPct) ? item.constructionPct : 1;
+  const hp = Number.isFinite(item.hpPct) ? item.hpPct : 1;
+  if (pct < 1 || hp < 0.75) return false;
+  if (b.completed === false) return false;
+  const era = clamp(Number.isFinite(item.eraIndex) ? item.eraIndex : 0, 0, 7);
+  const fw = Number(item.bw) || 0, fh = Number(item.bh) || 0;
+  const big = Math.max(fw, fh) >= 3;
+  const S = big ? 384 : 256;
+  const baseY = Math.round(S * (big ? 0.8 : 0.78));
+  const baseX = S / 2;
+  const glbTag = getGlbStaticSprite('buildings', typeId, 0, era) ? ':glb' : '';
+  const key = 'proc:' + typeId + ':' + era + ':' + factionColor + ':' + fw + 'x' + fh + glbTag;
+  const slot = gi.getSlot(key, () => {
+    const cv = gpuMakeCanvas(S, S);
+    const c = cv && cv.getContext('2d');
+    if (!c) return null;
+    drawCivBuildingModel(c, b, { x: baseX, y: baseY, scale: GPU_PROC_BAKE_SCALE, eraIndex: era, nightAlpha: 0, timeSec: 0, teamColor: factionColor, constructionPct: 1, hpPct: 1, footprint: { w: fw, h: fh }, slopeDrop: 0, isTraining: false, skipGroundShadow: true });
+    return { source: cv, w: S, h: S };
+  });
+  if (!slot) return false;
+  const sz = S / GPU_PROC_BAKE_SCALE * BUILDING_VISUAL_SCALE * item.zoom;
+  return gi.push(slot, item.sx, item.sy, sz, sz, baseX / S, baseY / S);
+}
+
+const GPU_UNIT_SLOT_MAX = 128;
+/** Layout of each cached unit sprite (trimmed canvas offset / full frame), keyed by its atlas slot. */
+const slotLayouts = new WeakMap();
+
+/** W14a: fraction of a unit's body box a later-sorted (nearer) tree/building box must cover to ghost the unit. */
+const XRAY_MIN_COVER = 0.12;
+/** Solid core of a tree/building sprite quad (transparent margins of the bake excluded): [x inset, top inset, bottom inset]. */
+const XRAY_OCC_CORE = [0.2, 0.08, 0.02];
+
+/** Record the solid core of the sprite just pushed by `gi` (tree/building) as an occluder for units sorted before it. */
+export function recordXrayOccluder(gi, list, seq, spBefore) {
+  if (!gi || gi.spCount <= spBefore) return;
+  const r = gi.lastRect;
+  if (!(r.w > 0)) return;
+  const ix = r.w * XRAY_OCC_CORE[0];
+  list.push({ seq, x0: r.x + ix, x1: r.x + r.w - ix, y0: r.y + r.h * XRAY_OCC_CORE[1], y1: r.y + r.h * (1 - XRAY_OCC_CORE[2]) });
+}
+
+/** Overlap area of a unit body box with one occluder box, as a fraction of the unit box. */
+function xrayCover(u, o) {
+  const w = Math.min(u.x1, o.x1) - Math.max(u.x0, o.x0);
+  const h = Math.min(u.y1, o.y1) - Math.max(u.y0, o.y0);
+  return w > 0 && h > 0 ? (w * h) / ((u.x1 - u.x0) * (u.y1 - u.y0)) : 0;
+}
+
+/**
+ * Player-owned units whose GPU sprite sits behind nearer trees/buildings get an occlusion-only ghost (drawn after all
+ * sprites). Units not covered are untouched. CPU-only; no GPU readback. Returns the number of ghosts pushed.
+ */
+export function pushUnitXrays(gi, units, occluders) {
+  let n = 0;
+  if (!gi || !units.length || !occluders.length) return 0;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    let cover = 0;
+    for (let k = occluders.length - 1; k >= 0 && occluders[k].seq > u.seq; k--) {
+      cover += xrayCover(u, occluders[k]);
+      if (cover >= XRAY_MIN_COVER) break;
+    }
+    if (cover >= XRAY_MIN_COVER && gi.pushXray(u.slot, u.sx, u.sy, u.sw, u.sh, u.px, u.py, { flip: u.flip })) n++;
+  }
+  return n;
+}
+function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null) {
+  if (!gi || !unit || !(zoom > 0)) return false;
+  try {
+    // A4b: non-vector types with a glb index entry (mounts, siege, naval, air, mech, drones) go through the same slots
+    const kind = vectorKindForTypeId(unit.typeId);
+    if (!kind && !glbUnitTypeMapped(unit)) return false;
+    const action = typeof unit.action === 'string' ? unit.action : 'idle';
+    if (action === 'riding' || action === 'sleep' || action === 'dead') return false;
+    const sel = vectorPoseForUnit(unit, tick, performance.now());
+    if (!sel || sel.pose === 'death') return false;
+    const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
+    const era = normalizeVectorEra(realEra ?? 0);
+    let lay = null;
+    const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra)
+      // baked frame of a GLB body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
+      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || '');
+    const slot = gi.getSlot(key, () => {
+      const spr = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
+      if (!spr || !spr.canvas) return null;
+      lay = vectorSpriteLayout(spr);
+      lay.static = !!spr.static;
+      return { source: spr.canvas, w: spr.canvas.width, h: spr.canvas.height, maxDim: GPU_UNIT_SLOT_MAX };
+    });
+    if (!slot) return false;
+    // trimmed sprites: the quad covers only the canvas (figure bbox) at the same scale; pivot/feet stay on the cell pivot
+    if (lay) slotLayouts.set(slot, lay); else lay = slotLayouts.get(slot);
+    if (!lay) return false;
+    const flip = !!sel.mirror && !lay.static; // 8-dir static sprites are never mirrored
+    const sz = VECTOR_CELL_W * VECTOR_UNIT_SCALE * zoom;
+    const sh = sz * (VECTOR_CELL_H / VECTOR_CELL_W);
+    const qw = sz * lay.w / lay.full, qh = sh * lay.h / lay.fullH;
+    const px = (lay.px - lay.ox) / lay.w, py = (lay.py - lay.oy) / lay.h;
+    const ok = gi.push(slot, sx, sy, qw, qh, px, py, { flip });
+    if (ok && !kind) noteGlbTypeDraw(`gpu:${unit.typeId}:${lay.static ? 'static' : 'anim'}`);
+    if (ok && xrayOut) {
+      // body box: central 40% width, upper 80% height of the quad
+      const r = gi.lastRect;
+      xrayOut.push({ slot, sx, sy, sw: qw, sh: qh, px, py, flip, seq: xrayOut.seq, x0: r.x + r.w * 0.3, x1: r.x + r.w * 0.7, y0: r.y + r.h * 0.1, y1: r.y + r.h * 0.9 });
+    }
+    return ok;
+  } catch { return false; }
+}
+
+/** Basket-fill progress bar over a working/carrying villager + wood-chip flecks while chopping. */
+export function drawGatherFeedback(ctx, u, sx, sy, zoom, timeSec) {
+  if (!ctx || !u || !(zoom >= 0.6)) return false;
+  const act = u.action;
+  const working = act === 'chop' || act === 'forage' || act === 'mine';
+  const amt = Number(u.carryAmt) || 0;
+  if (!working && !(act === 'haul' && amt > 0)) return false;
+  const cap = Number(u.carryCap) || 10;
+  const frac = Math.max(0, Math.min(1, amt / cap));
+  ctx.save();
+  if (working || amt > 0) {
+    const w = 22 * zoom, h = 3.5 * zoom, x = sx - w / 2, y = sy - 29.5 * zoom; // snug above villager head (-23z) and HP bar (top -25z); bar spans -29.5z..-26z
+    ctx.fillStyle = 'rgba(20,14,6,0.55)';
+    ctx.fillRect(x - zoom, y - zoom, w + 2 * zoom, h + 2 * zoom);
+    ctx.fillStyle = frac >= 0.999 ? '#7bd36b' : '#f0b84a';
+    ctx.fillRect(x, y, w * frac, h);
+  }
+  if (act === 'chop') {
+    const t = Number.isFinite(timeSec) ? timeSec : 0;
+    ctx.fillStyle = '#e9c98d';
+    for (let i = 0; i < 4; i++) {
+      const ph = (t * 2.2 + i * 0.27) % 1;
+      const dir = i % 2 ? 1 : -1;
+      ctx.globalAlpha = 1 - ph;
+      ctx.fillRect(sx + dir * (6 + ph * 12) * zoom, sy - (12 + Math.sin(ph * Math.PI) * 4) * zoom, 1.8 * zoom, 1.2 * zoom);
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
+function drawTreeItem(ctx, item, zoom, windT = treeWindTime()) {
+  drawInteractiveTreeGrove(ctx, item.sx, item.sy, zoom, item.grove, {
+    hovered: item.hovered,
+    selected: item.selected,
+    season: item.season,
+    waterMask: item.waterMask | 0,
+    alpha: 1,
+    time: windT,
+  });
+}
+
+/**
+ * Standard (non-Civ) maps: forest tiles render as the same interactive painterly groves, depth-sorted and
+ * viewport-culled. Honors the OpenTTD "trees" transparency toggle (trees hidden).
+ */
+export function drawStandardMapTrees(ctx, state, camera, viewport = null, overlayState = null) {
+  if (!ctx || !camera || !state?.map) return;
+  if (viewport?.transparency?.trees) return;
+  const zoom = camera.zoom || 1;
+  const { w: viewW, h: viewH } = resolveViewport(camera, viewport);
+  const heights = viewport?.heights || overlayState?.heights || null;
+  const list = [];
+  collectTreeGroves(list, state, camera, heights, viewW, viewH, zoom, overlayState);
+  if (!list.length) return;
+  const sorted = sortDrawList(list);
+  const windT = treeWindTime();
+  for (let i = 0; i < sorted.length; i++) drawTreeItem(ctx, sorted[i], zoom, windT);
+}
+
 /** Offscreen layer for the depth-sorted pass, so occluder erasing only touches Civ buildings/units. */
 let occLayer = null;
 function getOccLayer(w, h) {
@@ -820,6 +1255,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   const frameNow = performance.now();
   civMotionFrame(state, frameNow);
   const zoom = camera.zoom || 1;
+  const gi = viewport && viewport.gpuInstancer && viewport.gpuInstancer.device ? viewport.gpuInstancer : null;
+  if (gi) gi.beginFrame();
   const { w: viewW, h: viewH } = resolveViewport(camera, viewport);
   const heights = viewport?.heights || overlayState?.heights || null;
   const tileBounds = computeVisibleTileBounds(camera, viewW, viewH);
@@ -891,6 +1328,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     if (!res || !(res.amount > 0)) continue;
     // Carcasses are drawn as dead deer by appendCivWildlife (campaign wildlife).
     if (campaign && res.kind === 'carcass') continue;
+    if (res.isTreeGrove && viewport?.transparency?.trees) continue; // OTTD trees-invisible toggle
     if (!Number.isFinite(res.x) || !Number.isFinite(res.y)) continue;
     if (isTileOutsideBounds(tileBounds, res.x, res.y)) continue;
 
@@ -903,11 +1341,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     ) {
       continue;
     }
-    if (campaign) {
-      campaignResources.push({ res, sx: sp.x, sy: sp.y });
-    } else {
-      drawCivResourceNode(ctx, sp.x, sp.y, zoom, res, tick);
-    }
+    campaignResources.push({ res, sx: sp.x, sy: sp.y });
   }
 
   // -------------------------------------------------------------------------
@@ -939,18 +1373,35 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     }
   }
 
-  const drawList = [];
-  // Campaign resource nodes join the same depth sort as buildings/units (depth = x + y),
+  // Worn footpaths sit directly on the ground, under every depth-sorted item.
+  // W6a: with the WebGPU instancer the plaza/footpath ground decals go to the GPU decal canvas (under shadows+sprites), not the top overlay.
+  const decalCtx = gi && viewport?.groundDecalCtx ? viewport.groundDecalCtx : null;
+  drawVillageFootpaths(decalCtx || ctx, state, (tx, ty, level) => projectTile(state, camera, heights, tx, ty, level), zoom, tileBounds);
+
+  let drawList = [];
+  // ALL resource nodes (campaign + standard) join the same depth sort as buildings/units/trees,
   // so a villager south of a berry bush correctly walks in front of it.
   for (let i = 0; i < campaignResources.length; i++) {
     const cr = campaignResources[i];
+    const isTreeRes = cr.res.isTreeGrove === true;
     drawList.push({
       kind: 'resource',
       depth: cr.res.x + cr.res.y,
+      x0: cr.res.x, y0: cr.res.y, x1: cr.res.x, y1: cr.res.y,
+      isTree: isTreeRes,
+      waterMask: isTreeRes
+        ? waterMaskAt(state, cr.res.treeTileX, cr.res.treeTileY)
+        : (cr.res.type === 'fish' ? 0 : waterMaskAt(state, Math.round(cr.res.x), Math.round(cr.res.y))),
+      hovered: isTreeRes && treeTileMatches(overlayState?.hoveredTreeTile, cr.res.treeTileX, cr.res.treeTileY),
+      selected: isTreeRes && treeTileMatches(overlayState?.selectedTreeTile, cr.res.treeTileX, cr.res.treeTileY),
+      season: isTreeRes ? getSeason() : undefined,
       sx: cr.sx,
       sy: cr.sy,
       entity: cr.res,
     });
+  }
+  if (!viewport?.transparency?.trees) {
+    collectTreeGroves(drawList, state, camera, heights, viewW, viewH, zoom, overlayState);
   }
   const selectedBuildingsForRally = [];
   const bMargin = 110 * zoom;
@@ -1017,14 +1468,25 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         ? b
         : { ...b, progress, era, occupants };
 
+    const hA = sampleElevation(state, heights, b.x, b.y);
+    const hB = sampleElevation(state, heights, b.x + bw - 1, b.y);
+    const hC = sampleElevation(state, heights, b.x, b.y + bh - 1);
+    const hD = sampleElevation(state, heights, b.x + bw - 1, b.y + bh - 1);
+    const slopeDrop = Math.max(0, (Math.max(hA, hB, hC, hD) - Math.min(hA, hB, hC, hD)) * HEIGHT_STEP * zoom);
+
     drawList.push({
       kind: 'building',
       depth: cx + cy,
+      x0: b.x, y0: b.y, x1: b.x + bw - 1, y1: b.y + bh - 1,
+      bw, bh, slopeDrop,
       sx: sp.x,
       sy: sp.y,
       entity: drawObj,
       factionId: b.factionId,
       isSelected,
+      footprint: isSelected && isOwnSelectableBuilding(b, PLAYER_FACTION_ID)
+        ? (getBuildingFootprintCorners(b) || []).map((c) => projectTile(state, camera, heights, c.x, c.y))
+        : null,
       eraIndex: era,
       constructionPct,
       hpPct,
@@ -1038,8 +1500,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     if (!u || u.action === 'riding' || u.insideBuildingId != null) continue;
     if (u.factionId !== PLAYER_FACTION_ID && isUnitStealthedTo(u, PLAYER_FACTION_ID, state)) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
-    if (isTileOutsideBounds(tileBounds, u.x, u.y)) continue;
     const du = civDisplayUnit(u, frameNow);
+    if (isTileOutsideBounds(tileBounds, du.x, du.y)) continue;
     const sp = projectTile(state, camera, heights, du.x, du.y);
     if (
       sp.x < -uMargin ||
@@ -1120,7 +1582,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   // so villagers walk behind the forest instead of standing on top of the canopy. The world itself is a GPU layer
   // under this overlay, so without this every unit covered everything.
   const occluderAt = typeof viewport?.occluderAt === 'function' ? viewport.occluderAt : null;
-  if (occluderAt && zoom >= CIV_UNIT_LOD_THRESHOLD) {
+  if (occluderAt && !gi && zoom >= CIV_UNIT_LOD_THRESHOLD) {
     const seenOcc = new Set();
     const FRONT = [[1, 0], [0, 1], [1, 1], [2, 0], [0, 2]];
     const n0 = drawList.length;
@@ -1140,9 +1602,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       }
     }
   }
-  drawList.sort((a, b) => a.depth - b.depth);
+  drawList = sortDrawList(drawList);
   const nightAlpha = computeNightAlpha(dayHour);
   const timeSec = tick / 60;
+  const windT = treeWindTime(); // one wind clock per frame for every tree (GPU and Canvas paths agree)
 
   // Automatic density LOD: raise strategic LOD zoom threshold when >250 units
   // are visible on screen so massive 500v500+ battles remain smooth.
@@ -1152,6 +1615,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       ? Math.max(CIV_UNIT_LOD_THRESHOLD, 0.95)
       : CIV_UNIT_LOD_THRESHOLD;
 
+  const markersEnabled = zoom >= CIV_UNIT_LOD_THRESHOLD;
   const mainCtx = ctx;
   const useOccLayer = drawList.some((it) => it.kind === 'occluder') && mainCtx.canvas && typeof document !== 'undefined';
   if (useOccLayer) {
@@ -1161,8 +1625,11 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     off.ctx.setTransform(mainCtx.getTransform());
     ctx = off.ctx;
   }
+  const xrayUnits = [], xrayOccs = [];
   for (let i = 0; i < drawList.length; i++) {
     const item = drawList[i];
+    xrayUnits.seq = i;
+    const spBefore = gi ? gi.spCount : 0;
     const factionColor = resolveFactionColor(item.factionId, factionColorById);
     if (item.kind === 'occluder') {
       // erase what is already drawn behind this tile's trees/house: the GPU world under the overlay shows through
@@ -1177,83 +1644,51 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       drawCivWildlife(ctx, item.sx, item.sy, zoom, item.animal, nightAlpha);
       continue;
     }
-    if (item.kind === 'resource') {
-      drawCivResourceArt(ctx, item.sx, item.sy, zoom, item.entity, tick, nightAlpha);
-    } else if (item.kind === 'building') {
-      if (item.isSelected) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(item.sx, item.sy + 3 * zoom, 26 * zoom, 13 * zoom, 0, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-        ctx.fill();
-        ctx.strokeStyle = '#34d399';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.restore();
+    if (item.kind === 'tree') {
+      if (!(gi && gpuAddTree(gi, item.grove, item, zoom, windT))) drawTreeItem(ctx, item, zoom, windT);
+      else recordXrayOccluder(gi, xrayOccs, i, spBefore);
+    } else if (item.kind === 'resource') {
+      if (item.isTree) {
+        if (gi && gpuAddTree(gi, item.entity.grove || item.entity, item, zoom, windT)) recordXrayOccluder(gi, xrayOccs, i, spBefore);
+        else drawInteractiveTreeGrove(ctx, item.sx, item.sy, zoom, item.entity.grove || item.entity, {
+          hovered: item.hovered, selected: item.selected, season: item.season, alpha: 1,
+          waterMask: item.waterMask | 0, time: windT,
+        });
+      } else if (campaign) {
+        drawCivResourceArt(ctx, item.sx, item.sy, zoom, item.entity, tick, nightAlpha, { waterMask: item.waterMask | 0 });
+      } else {
+        drawCivResourceNode(ctx, item.sx, item.sy, zoom, item.entity, tick);
       }
+    } else if (item.kind === 'building') {
+      if (item.footprint) drawSelectedBuildingFootprint(ctx, item.footprint, zoom, 'fill', timeSec);
+      // Ground-plane selection outline sits UNDER the model (and under anything sorted in front).
+      if (item.footprint) drawSelectedBuildingFootprint(ctx, item.footprint, zoom, 'edge', timeSec);
       if (item.entity?.typeId === 'air_defense_turret' && item.entity.completed !== false) {
         drawSonarSweep(ctx, item.sx, item.sy + 2 * zoom, 46 * zoom, timeSec);
       }
-      drawCivBuildingModel(ctx, item.entity, {
+      if (!(gi && (gpuAddBuilding(gi, { ...item, zoom }) || gpuAddProceduralBuilding(gi, { ...item, zoom }, factionColor)))) drawCivBuildingModel(ctx, item.entity, {
         x: item.sx,
         y: item.sy,
-        scale: zoom,
+        scale: zoom * BUILDING_VISUAL_SCALE,
         eraIndex: item.eraIndex,
         nightAlpha,
         timeSec,
         teamColor: factionColor,
         constructionPct: item.constructionPct,
         hpPct: item.hpPct,
+        footprint: { w: item.bw, h: item.bh },
+        slopeDrop: item.slopeDrop,
         isTraining: Boolean(item.entity?.trainingQueue?.length || item.entity?.trainQueue?.length || item.entity?.training),
       });
-    } else if (item.kind === 'naval_craft') {
-      drawUnifiedCraft(ctx, item.entity, item.sx, item.sy, item.groundSx, item.groundSy, zoom, factionColor, tick);
-    } else {
-      if (
-        zoom >= CIV_UNIT_LOD_THRESHOLD &&
-        (item.isSelected || Boolean(item.entity?.selected))
-      ) {
-        drawSelectedUnitGroundEllipse(ctx, item.sx, item.sy, zoom, timeSec);
-      }
-      if (item.entity.typeId === 'destroyer' || item.entity.typeId === 'aircraft_carrier') {
-        const sonarR = (item.entity.typeId === 'aircraft_carrier' ? 54 : 42) * zoom;
-        drawSonarSweep(ctx, item.sx, item.sy + 2 * zoom, sonarR, timeSec);
-      }
-      const unitThreshold = item.entity.selected || item.entity.typeId === 'general'
-        ? CIV_UNIT_LOD_THRESHOLD
-        : denseLodThreshold;
-      const unitEraIndex = factionEraById.get(item.factionId);
-      drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
-    }
-  }
-
-  if (wildlifeBirds.length > 0) {
-    drawCivWildlifeBirds(ctx, wildlifeBirds, zoom, nightAlpha);
-  }
-
-  if (useOccLayer) {
-    ctx = mainCtx;
-    mainCtx.save();
-    mainCtx.setTransform(1, 0, 0, 1, 0, 0);
-    mainCtx.drawImage(occLayer.canvas, 0, 0);
-    mainCtx.restore();
-  }
-
-  // -------------------------------------------------------------------------
-  // Pass 3.5 — In-World Feedback Markers (above units & buildings)
-  // -------------------------------------------------------------------------
-  const markersEnabled = zoom >= CIV_UNIT_LOD_THRESHOLD;
-  for (let i = 0; i < drawList.length; i++) {
-    const item = drawList[i];
-    if (item.kind === 'building') {
-      if (!markersEnabled) continue;
+      if (gi) recordXrayOccluder(gi, xrayOccs, i, spBefore);
+      feedback: {
       const b = item.entity;
-      if (!b) continue;
+      if (!markersEnabled || !b) break feedback;
       const hpFinite = Number.isFinite(b.hp) && Number.isFinite(b.maxHp) && b.maxHp > 0;
       const damaged = hpFinite && b.hp < b.maxHp;
       const showHp = hpFinite && (damaged || item.isSelected);
       const showConstruction = b.completed === false;
-      if (!showHp && !showConstruction) continue;
+      if (!showHp && !showConstruction) break feedback;
 
       const roofHeight = estimateBuildingRoofHeight(
         b.typeId || b.id,
@@ -1276,21 +1711,74 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         hpRatio,
         showConstruction,
         constructionPct,
+        hpLabel: item.footprint ? formatBuildingHpLabel(b) : null,
+        minTopY: campaign ? 72 : 12,
       });
+      }
+    } else if (item.kind === 'naval_craft') {
+      drawUnifiedCraft(ctx, item.entity, item.sx, item.sy, item.groundSx, item.groundSy, zoom, factionColor, tick);
+    } else {
+      if (
+        zoom >= CIV_UNIT_LOD_THRESHOLD &&
+        (item.isSelected || Boolean(item.entity?.selected))
+      ) {
+        drawSelectedUnitGroundEllipse(ctx, item.sx, item.sy, zoom, timeSec);
+      }
+      if (item.entity.typeId === 'destroyer' || item.entity.typeId === 'aircraft_carrier') {
+        const sonarR = (item.entity.typeId === 'aircraft_carrier' ? 54 : 42) * zoom;
+        drawSonarSweep(ctx, item.sx, item.sy + 2 * zoom, sonarR, timeSec);
+      }
+      const unitThreshold = item.entity.selected || item.entity.typeId === 'general'
+        ? CIV_UNIT_LOD_THRESHOLD
+        : denseLodThreshold;
+      const unitEraIndex = factionEraById.get(item.factionId);
+      if (!(gi && zoom >= unitThreshold && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null))) {
+        drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
+      }
+      drawGatherFeedback(ctx, item.entity, item.sx, item.sy, zoom, timeSec);
+      // HP bar belongs to the unit's depth slot: anything sorted in front (trees, buildings) occludes both.
+      {
+        const hu = item.entity;
+        if (hu && hu.action !== 'dead' && Number.isFinite(hu.hp) && Number.isFinite(hu.maxHp) && hu.maxHp > 0) {
+          const hurt = hu.hp < hu.maxHp;
+          if (hurt || (markersEnabled && (item.isSelected || hu.selected))) drawUnitHpBar(ctx, item.sx, item.sy, zoom, hu);
+        }
+      }
+    }
+  }
+
+  if (gi && xrayUnits.length && xrayOccs.length) pushUnitXrays(gi, xrayUnits, xrayOccs);
+  if (wildlifeBirds.length > 0) {
+    drawCivWildlifeBirds(ctx, wildlifeBirds, zoom, nightAlpha);
+  }
+
+  if (useOccLayer) {
+    ctx = mainCtx;
+    mainCtx.save();
+    mainCtx.setTransform(1, 0, 0, 1, 0, 0);
+    mainCtx.drawImage(occLayer.canvas, 0, 0);
+    mainCtx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Pass 3.5 — In-World Feedback Markers (above units & buildings)
+  // -------------------------------------------------------------------------
+  for (let i = 0; i < drawList.length; i++) {
+    const item = drawList[i];
+    if (item.kind === 'building') {
+      // building feedback (HP bar / construction) is drawn in the depth-sorted pass right after the model
     } else if (item.kind === 'unit') {
       const u = item.entity;
       if (!u || u.action === 'dead') continue;
-      if (!Number.isFinite(u.hp) || !Number.isFinite(u.maxHp) || !(u.maxHp > 0)) continue;
-      const damaged = u.hp < u.maxHp;
-      if (!markersEnabled) {
-        // Below unit LOD, only keep HP bars for damaged units.
-        if (damaged) drawUnitHpBar(ctx, item.sx, item.sy, zoom, u);
-        continue;
+      // Tree/house occluders erase earlier pixels (destination-out); re-trace the selected ring outline
+      // so a selected unit stays locatable behind foliage.
+      if (useOccLayer && markersEnabled && (item.isSelected || u.selected)) {
+        drawSelectedUnitGroundEllipse(ctx, item.sx, item.sy, zoom, timeSec, true);
       }
-      const selected = Boolean(item.isSelected || u.selected);
-      if (damaged || selected) drawUnitHpBar(ctx, item.sx, item.sy, zoom, u);
     }
   }
+
+  if (gi) gi.endFrame();
 
   // -------------------------------------------------------------------------
   // Pass 4 — Waiting Transit Passengers Indicator
@@ -1396,6 +1884,9 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 1;
     const eMargin = 100;
+    // Resource gain pills are grouped per tile: identical gains merge into one "×n" pill,
+    // different gains at the same tile stack vertically instead of overlapping.
+    const resourceGroups = new Map();
 
     for (let i = 0; i < events.length; i++) {
       const evt = events[i];
@@ -1432,10 +1923,24 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       const fade = Math.min(fadeIn, fadeOut);
       const info = getFloatingResourceInfo(evt);
       if (info && zoom >= CIV_UNIT_LOD_THRESHOLD) {
-        ctx.save();
-        ctx.globalAlpha = fade * fade * (3 - 2 * fade);
-        drawFloatingResourcePill(ctx, sp.x, riseY, info.label, info.resource, zoom);
-        ctx.restore();
+        const gKey = evt.x + "," + evt.y;
+        let group = resourceGroups.get(gKey);
+        if (!group) {
+          group = { sp, ex: evt.x, ey: evt.y, buckets: new Map() };
+          resourceGroups.set(gKey, group);
+        }
+        const bKey = info.label;
+        let bucket = group.buckets.get(bKey);
+        if (!bucket) {
+          bucket = { info, count: 0, life, elapsed };
+          group.buckets.set(bKey, bucket);
+        }
+        bucket.count += 1;
+        // Use the freshest member's timing so a merged pill never fades out early.
+        if (life > bucket.life) {
+          bucket.life = life;
+          bucket.elapsed = elapsed;
+        }
         continue;
       }
       ctx.globalAlpha = fade * fade * (3 - 2 * fade);
@@ -1446,6 +1951,45 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       ctx.fillText(evt.text, sp.x, riseY);
     }
     ctx.restore();
+
+    // Resource gain pills: one stacked column per tile, newest closest to the tile.
+    if (resourceGroups.size > 0) {
+      const shownPillAnchors = [];
+      for (const group of resourceGroups.values()) {
+        // Neighbouring tiles would stack pills into a wall: skip groups crowding an already shown one.
+        if (shownPillAnchors.some((a) => Math.abs(a.x - group.sp.x) < 64 && Math.abs(a.y - group.sp.y) < 34)) continue;
+        shownPillAnchors.push({ x: group.sp.x, y: group.sp.y });
+        const { pillH } = getFloatingResourcePillMetrics(zoom);
+        // Gains on a building tile float above its roof instead of covering it.
+        let roofLift = 0;
+        for (let bi = 0; bi < buildings.length; bi++) {
+          const gb = buildings[bi];
+          if (!gb || !Number.isFinite(gb.x) || !Number.isFinite(gb.y) || gb.completed === false) continue;
+          const gw = Number.isFinite(gb.w) && gb.w > 0 ? gb.w : 1;
+          const gh = Number.isFinite(gb.h) && gb.h > 0 ? gb.h : 1;
+          if (group.ex >= gb.x - 0.5 && group.ex < gb.x + gw - 0.5 && group.ey >= gb.y - 0.5 && group.ey < gb.y + gh - 0.5) {
+            roofLift = estimateBuildingRoofHeight(gb.typeId || gb.id, Number.isFinite(gb.era) ? gb.era : (factionEraById.get(gb.factionId) ?? 0), 1) * zoom;
+            break;
+          }
+        }
+        const ordered = [...group.buckets.values()].sort((a, b) => b.life - a.life).slice(0, 2);
+        for (let k = 0; k < ordered.length; k++) {
+          const bucket = ordered[k];
+          const riseT = 1 - (1 - bucket.elapsed) * (1 - bucket.elapsed);
+          const fadeIn = clamp(bucket.elapsed / 0.12, 0, 1);
+          const fadeOut = clamp(bucket.life / 0.5, 0, 1);
+          const fade = Math.min(fadeIn, fadeOut);
+          const label = bucket.info.label + (bucket.count > 1 ? ' ×' + bucket.count : '');
+          const baseY =
+            group.sp.y - roofLift - 16 * clamp(zoom, 0.75, 1.6) - riseT * 30 - k * (pillH + 4);
+          ctx.save();
+          ctx.globalAlpha = fade * fade * (3 - 2 * fade);
+          const bounds = drawFloatingResourcePill(ctx, group.sp.x, baseY, label, bucket.info.resource, zoom);
+          if (bounds) viewport?.resourceLabels?.push(bounds);
+          ctx.restore();
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------

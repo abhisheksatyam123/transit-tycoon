@@ -18,11 +18,12 @@ Zero runtime dependencies. Native ES modules in the browser (no bundler). `bun` 
 Mirrors the user's existing project (`simcity_2000_project`: index.html + css/ + js/{config,simulation,renderer,input,ui,audio}),
 but each area is a folder of small ES modules instead of one large script.
 ```
-transit-tycoon/
+singularity/
   index.html                 entry; <script type="module" src="js/main.js">
   css/main.css, css/windows.css   dark-glass HUD theme (same palette as simcity_2000_project)
   server.js                  bun static dev server, port 5173 (`bun run dev`, PORT env override)
-  package.json               scripts: dev, test, check (import checker), simulate (headless harness)
+  package.json               scripts: dev, check (import checker), typecheck, build:web
+  js/initialGame.js          selects URL scenario, autosave, fresh campaign or automation map
   js/main.js                 wiring: Game, Renderer, Minimap, UI, game loop, autosave
   js/config/                 static data tables: cargos, industries, vehicles, costs, names, traffic (car tunables)
   js/simulation/             PURE deterministic core (no DOM). Game class in game.js composes:

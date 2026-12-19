@@ -31,15 +31,23 @@
  */
 
 import { tileToScreen } from './iso.js';
+import { featureOn } from '../config/features.js';
+import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe } from './glbUnits.js';
 
-export const VECTOR_CELL_W = 64;
-export const VECTOR_CELL_H = 64;
-export const VECTOR_PIVOT_X = 32;
-export const VECTOR_PIVOT_Y = 54;
-/** Raster supersample: the 64x64 logical cell is baked at 128x128 device px. */
+/** W3: the sprite cell is 128x128 (pivot 64,108); art is authored in a 64x64 logical space (x VECTOR_ART_SCALE). */
+export const VECTOR_CELL_W = 128;
+export const VECTOR_CELL_H = 128;
+export const VECTOR_PIVOT_X = 64;
+export const VECTOR_PIVOT_Y = 108;
+/** Logical art units (64 grid) -> cell px. */
+export const VECTOR_ART_SCALE = 2;
+/** Raster supersample: the 128x128 cell is baked at 256x256 device px (Retina-crisp). */
 export const VECTOR_RASTER_SCALE = 2;
-/** Logical cell -> world px factor so the figure (~20 world px tall) matches the other civ units. */
-export const VECTOR_UNIT_SCALE = 0.45;
+/** Cell px -> world px factor (half of the old 0.54 per-64-unit factor, so on-screen size is unchanged). */
+export const VECTOR_UNIT_SCALE = 0.27;
+// Internal logical (64-grid) pivot used by all rig drawing code.
+const LPX = 32;
+const LPY = 54;
 export const VECTOR_CACHE_MAX = 600;
 
 /** Screen directions authored as source art (screenDir8 values): S, SE, E, NE, N. */
@@ -71,8 +79,9 @@ export const VECTOR_POSES_BY_KIND = Object.freeze({
 });
 
 const TWO_PI = Math.PI * 2;
-const INK = '#2e1c0d';
-const GROUND_Y = VECTOR_PIVOT_Y;
+const INK = 'rgba(52, 30, 14, 0.72)'; // warm dark-umber painted ink contour
+const OUTLINE_BOOST = 0.62;
+const GROUND_Y = LPY;
 
 const KIND_BY_TYPE = Object.freeze({
   villager: 'villager',
@@ -91,6 +100,13 @@ const VALID_KINDS = new Set(VECTOR_UNIT_KINDS);
 
 const WALK_ACTIONS = new Set(['walk', 'haul', 'move', 'attack_move', 'flee', 'patrol', 'charge']);
 const WORK_FRAMES = 4;
+/** Interpolated sub-frames between each pair of villager work keys (4 keys x 3 = 12 poses per cycle). */
+export const WORK_SUB = 3;
+const INTERP_WORK_POSES = new Set(['chop', 'mine', 'build', 'forage']);
+/** Villager work bob per key (was frame===1 ? -1.2 : frame===2 ? 0.4 : -0.3; frames 0/3 -0.3). */
+const WORK_BOB_KEYS = Object.freeze([-0.3, -1.2, 0.4, -0.3]);
+/** Full swing period per work/attack pose (s) on the 4-frame GPU sheets; was 4-6 fps (0.17-1 s per cycle). */
+const WORK_CYCLE_SEC = Object.freeze({ chop: 1.8, mine: 1.9, forage: 2.0, build: 1.4, attack: 1.0 });
 const IDLE_FRAMES = 4;
 const WALK_FRAMES = 8;
 const DEATH_FRAMES = 6;
@@ -159,10 +175,17 @@ function shadeRgb(rgb, f) {
 
 function paletteFor(teamColor) {
   const raw = typeof teamColor === 'string' && teamColor.length > 0 ? teamColor : '#3b82f6';
-  const rgb = parseRgb(raw) || [59, 130, 246];
+  const base = parseRgb(raw) || [59, 130, 246];
+  // Gently harmonize digital primary team pigments with warm parchment/mineral tones
+  // while keeping faction color unmistakable at a glance.
+  const rgb = [
+    Math.round(lerp(base[0], 155, 0.12)),
+    Math.round(lerp(base[1], 142, 0.12)),
+    Math.round(lerp(base[2], 122, 0.12)),
+  ];
   return {
     team: shadeRgb(rgb, 1),
-    teamLight: shadeRgb(rgb, 1.24),
+    teamLight: shadeRgb(rgb, 1.22),
     teamDark: shadeRgb(rgb, 0.72),
     teamDarker: shadeRgb(rgb, 0.52),
     raw: String(raw).toLowerCase(),
@@ -223,29 +246,35 @@ const CLAY_DARK = '#945832';
 const CLAY_LIGHT = '#e0a578';
 const PARCHMENT = '#f5e8c7';
 const PARCHMENT_DARK = '#c7b284';
+const STONE_TUNIC = '#b69062';
+const STONE_TUNIC_DARK = '#8c6a42';
+const STONE_TUNIC_LIGHT = '#cfa97a';
+const GAMBESON = '#cab894';
+const GAMBESON_DARK = '#9e8c6a';
+const GAMBESON_LIGHT = '#e0d3b6';
 
 /* -------------------------------------------------------------------------- */
 /* Small drawing helpers (logical 64x64 space, origin top-left)               */
 /* -------------------------------------------------------------------------- */
 
-function poly(ctx, pts, fill, stroke = INK, lw = 1.3) {
+function poly(ctx, pts, fill, stroke = INK, lw = 1.5) {
   if (!pts || pts.length < 2) return;
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
   ctx.closePath();
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke && lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  if (stroke && lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw * OUTLINE_BOOST; ctx.stroke(); }
 }
 
-function ellipse(ctx, cx, cy, rx, ry, fill, stroke = INK, lw = 1.2, rot = 0) {
+function ellipse(ctx, cx, cy, rx, ry, fill, stroke = INK, lw = 1.35, rot = 0) {
   ctx.beginPath();
   ctx.ellipse(cx, cy, Math.max(0.4, rx), Math.max(0.4, ry), rot, 0, TWO_PI);
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke && lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+  if (stroke && lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw * OUTLINE_BOOST; ctx.stroke(); }
 }
 
-function circle(ctx, cx, cy, r, fill, stroke = INK, lw = 1.1) {
+function circle(ctx, cx, cy, r, fill, stroke = INK, lw = 1.25) {
   ellipse(ctx, cx, cy, r, r, fill, stroke, lw);
 }
 
@@ -259,7 +288,12 @@ function limb(ctx, x1, y1, x2, y2, w1, w2, fill) {
     [x2 + px * w2 * 0.5, y2 + py * w2 * 0.5],
     [x2 - px * w2 * 0.5, y2 - py * w2 * 0.5],
     [x1 - px * w1 * 0.5, y1 - py * w1 * 0.5],
-  ], fill, INK, 1.25);
+  ], fill, INK, 1.45);
+  // Volumetric shading: sunlit NW edge + shaded SE underside (sun from NW).
+  const side = (px + py) >= 0 ? -1 : 1; // pick the edge facing up-left
+  const hl = side * 0.28, sh = -side * 0.3;
+  thickLine(ctx, x1 + px * w1 * hl, y1 + py * w1 * hl, x2 + px * w2 * hl, y2 + py * w2 * hl, Math.max(0.7, w2 * 0.24), 'rgba(255, 240, 205, 0.20)');
+  thickLine(ctx, x1 + px * w1 * sh, y1 + py * w1 * sh, x2 + px * w2 * sh, y2 + py * w2 * sh, Math.max(0.8, w2 * 0.3), 'rgba(40, 22, 8, 0.20)');
 }
 
 function thickLine(ctx, x1, y1, x2, y2, w, color) {
@@ -524,6 +558,7 @@ function recordVectorCorpse(unit, factionColor, eraIndex, firstDeadTime, state) 
     factionId: unit.factionId ?? null,
     factionColor: typeof factionColor === 'string' && factionColor ? factionColor : '#3b82f6',
     eraIndex: normalizeVectorEra(eraIndex),
+    realEra: Number.isFinite(Number(eraIndex)) ? Math.max(0, Math.trunc(Number(eraIndex))) : null,
     firstDeadTime,
   };
   vectorCorpses.set(id, snap);
@@ -549,6 +584,9 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
   const pose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const frames = framesForVectorPose(pose);
   let frame = 0;
+  let sub = 0;
+  // cycle position in [0,1) for GLB bakes (any baked frame count; see glbFrameIndex); null for death
+  let phase = null;
   let deathAlpha = 1;
   let deathDone = false;
   let firstDeadTime = null;
@@ -570,12 +608,20 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
         dist = Number.isFinite(at) ? at * 0.055 : (Number.isFinite(tick) ? tick * 0.055 : 0);
       }
       frame = Math.floor((dist / 1.1) * WALK_FRAMES) % WALK_FRAMES;
+      phase = (((dist / 1.1) % 1) + 1) % 1;
     } else if (pose === 'idle') {
       frame = Math.floor(timeSecFor(u, tick) * 2) % IDLE_FRAMES;
-    } else if (pose === 'forage') {
-      frame = Math.floor(timeSecFor(u, tick) * 3) % WORK_FRAMES;
+      phase = ((((timeSecFor(u, tick) * 2) / IDLE_FRAMES) % 1) + 1) % 1;
     } else {
-      frame = Math.floor(timeSecFor(u, tick) * 6) % WORK_FRAMES;
+      // Work/attack: one full sheet cycle per action-specific period (slow, readable swings; was 4-6 fps).
+      const cycleSec = WORK_CYCLE_SEC[pose] ?? 1.2;
+      const sec = timeSecFor(u, tick);
+      phase = (((sec % cycleSec) + cycleSec) % cycleSec) / cycleSec;
+      const interp = kind === 'villager' && INTERP_WORK_POSES.has(pose);
+      const steps = interp ? WORK_FRAMES * WORK_SUB : WORK_FRAMES;
+      const idx = Math.floor(phase * steps) % steps;
+      frame = interp ? Math.floor(idx / WORK_SUB) : idx;
+      sub = interp ? idx % WORK_SUB : 0;
     }
     frame = ((frame % frames) + frames) % frames;
   }
@@ -587,7 +633,7 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
     : (pose === 'forage' ? 'food' : null);
   return {
     kind, pose, frame, carry, dir8,
-    srcDir: mapped.src, mirror: mapped.mirror,
+    srcDir: mapped.src, mirror: mapped.mirror, sub, phase,
     deathAlpha, deathDone, firstDeadTime,
   };
 }
@@ -600,10 +646,10 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
 /* -------------------------------------------------------------------------- */
 
 const SWING_CHOP = [
-  { tool: { fwd: -2, up: 5.5, out: 3 }, off: { fwd: -3, up: 2, out: 5 }, lean: -2, dir: { s: -0.25, side: 0.18, up: 1 } },
-  { tool: { fwd: -3, up: 6.5, out: 3 }, off: { fwd: -3, up: 3, out: 5 }, lean: -2.5, dir: { s: -0.4, side: 0.15, up: 1 } },
-  { tool: { fwd: 8, up: -6, out: 4 }, off: { fwd: -5, up: -2, out: 6 }, lean: 3.5, dir: { s: 0.95, side: 0.12, up: -0.5 } },
-  { tool: { fwd: 5, up: -1, out: 3.5 }, off: { fwd: -3, up: 0, out: 5 }, lean: 1.5, dir: { s: 0.6, side: 0.15, up: 0.3 } },
+  { tool: { fwd: -3, up: 8, out: 3 }, off: { fwd: -3, up: 5, out: 5 }, lean: -3, dir: { s: -0.2, side: 0.12, up: 1 } },
+  { tool: { fwd: -4, up: 10.5, out: 3 }, off: { fwd: -3, up: 6, out: 5 }, lean: -4, dir: { s: -0.5, side: 0.1, up: 1 } },
+  { tool: { fwd: 10, up: -6, out: 4 }, off: { fwd: -5, up: -3, out: 6 }, lean: 4.5, dir: { s: 1, side: 0.1, up: -0.35 } },
+  { tool: { fwd: 6, up: 0, out: 3.5 }, off: { fwd: -3, up: 1, out: 5 }, lean: 1.5, dir: { s: 0.5, side: 0.15, up: 0.5 } },
 ];
 const SWING_MINE = [
   { tool: { fwd: -2, up: 5.5, out: 3 }, off: { fwd: -3, up: 3, out: 5 }, lean: -2.5, dir: { s: -0.3, side: 0.15, up: 1 } },
@@ -689,7 +735,25 @@ function defaultWeaponForKind(kind) {
   return null;
 }
 
-function poseParams(kind, pose, frame) {
+/** Blend two pose keys: numbers lerp, nested objects recurse, anything else (discrete props) takes the nearer key. */
+export function blendPoseKeys(a, b, w) {
+  if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * w;
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a)) {
+    const out = {};
+    for (const k of Object.keys(a)) out[k] = k in b ? blendPoseKeys(a[k], b[k], w) : a[k];
+    return out;
+  }
+  return w < 0.5 ? a : b;
+}
+
+/** Key `frame` of a 4-key work table, interpolated sub/WORK_SUB of the way to the next key (sub 0 = exact key). */
+function workKey(table, frame, sub) {
+  const a = table[frame % WORK_FRAMES];
+  if (!sub) return a;
+  return blendPoseKeys(a, table[(frame + 1) % WORK_FRAMES], sub / WORK_SUB);
+}
+
+function poseParams(kind, pose, frame, sub = 0) {
   const base = {
     bob: 0, lean: 0, crouch: 0, headDown: 0,
     legL: { a: -1, lift: 0 }, legR: { a: 1, lift: 0 },
@@ -818,7 +882,7 @@ function poseParams(kind, pose, frame) {
   }
 
   if (pose === 'forage') {
-    const t = FORAGE_FRAMES[frame % WORK_FRAMES];
+    const t = workKey(FORAGE_FRAMES, frame, sub);
     base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean; base.crouch = t.crouch;
     base.headDown = 2;
     base.legL = { a: -2, lift: 0 }; base.legR = { a: 2.2, lift: 0 };
@@ -872,11 +936,11 @@ function poseParams(kind, pose, frame) {
       toolType = 'club';
     }
   }
-  const t = table[frame % WORK_FRAMES];
+  const t = workKey(table, frame, sub);
   base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean;
   base.legL = { a: -3, lift: 0 }; base.legR = { a: 3.5, lift: 0 };
   base.tool = t.dir; base.toolType = toolType;
-  base.bob = frame === 1 ? -1.2 : (frame === 2 ? 0.4 : -0.3);
+  base.bob = blendPoseKeys(WORK_BOB_KEYS[frame % WORK_FRAMES], WORK_BOB_KEYS[(frame + 1) % WORK_FRAMES], sub / WORK_SUB);
   return base;
 }
 
@@ -1073,8 +1137,8 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP, era = 0, pose = 'idl
   let tip = hand;
 
   if (toolType === 'axe') {
-    tip = tipAt(7.5);
-    limb(ctx, hand[0], hand[1], tip[0], tip[1], 2.5, 2.1, WOOD);
+    tip = tipAt(9);
+    limb(ctx, hand[0], hand[1], tip[0], tip[1], 2.6, 2.2, WOOD);
     poly(ctx, [
       [tip[0] + px * 3.4 - dx * 0.8, tip[1] + py * 3.4 - dy * 0.8],
       [tip[0] + dx * 3.4 + px * 3.2, tip[1] + dy * 3.4 + py * 3.2],
@@ -1335,7 +1399,9 @@ function drawTool(ctx, hand, dirVec, toolType, frame, dirP, era = 0, pose = 'idl
   if (pose !== 'death' && frame === 2 && (toolType === 'axe' || toolType === 'pick' || toolType === 'hammer' || toolType === 'club')) {
     const fx = tip[0] + dx * 3, fy = tip[1] + dy * 3;
     if (toolType === 'axe' || toolType === 'club') {
-      poly(ctx, [[fx, fy], [fx + 2.6, fy - 1.4], [fx + 1.2, fy + 0.4]], HIDE_LIGHT, null, 0);
+      poly(ctx, [[fx, fy], [fx + 4.2, fy - 2.6], [fx + 1.6, fy + 0.6]], '#f1d9a4', INK, 0.6);
+      poly(ctx, [[fx - 2, fy - 3], [fx + 0.6, fy - 6], [fx + 2.2, fy - 3.4]], '#f6e4b8', INK, 0.6);
+      poly(ctx, [[fx + 1, fy + 1], [fx + 4.6, fy + 1.8], [fx + 2.4, fy + 3.4]], '#e3c58a', INK, 0.6);
       poly(ctx, [[fx - 1, fy - 2], [fx + 1.4, fy - 3.4], [fx + 2, fy - 1.6]], WOOD_LIGHT, null, 0);
       poly(ctx, [[fx - 2.4, fy + 0.6], [fx - 0.4, fy - 0.4], [fx - 0.8, fy + 1.6]], HIDE, null, 0);
     } else if (toolType === 'pick') {
@@ -1626,61 +1692,89 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     [shoulderCx - 2, shoulderY - 1.2],
     [shoulderCx + 2, shoulderY - 1.2],
     [shoulderCx + tw / 2, shoulderY],
-    [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-    [VECTOR_PIVOT_X - hw / 2 + leanOff, hipY + 4.5],
+    [LPX + hw / 2 + leanOff, hipY + 4.5],
+    [LPX - hw / 2 + leanOff, hipY + 4.5],
   ];
   const beltY = hipY + 1.2;
-  const beltL = VECTOR_PIVOT_X - hw / 2 - 0.4 + leanOff;
-  const beltR = VECTOR_PIVOT_X + hw / 2 + 0.4 + leanOff;
+  const beltL = LPX - hw / 2 - 0.4 + leanOff;
+  const beltR = LPX + hw / 2 + 0.4 + leanOff;
 
   if (kind === 'champion') {
-    // Team-colour surcoat over chainmail with split tabard hem, iron pauldrons, and gold trim.
-    poly(ctx, torso, pal.team, INK, 1.5);
+    // Forged steel breastplate over mail + team-colour heraldic sash/tabard + iron pauldrons + gold trim.
+    poly(ctx, torso, IRON, INK, 1.65);
     poly(ctx, [
       [shoulderCx + 1.2, shoulderY + 0.6],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
-    ], pal.teamDark, null, 0);
-    // Central gold heraldic stripe on surcoat.
+      [LPX + hw / 2 + leanOff, hipY + 4.5],
+      [LPX + 1.2 + leanOff, hipY + 4.5],
+    ], IRON_DARK, null, 0);
     poly(ctx, [
-      [shoulderCx - 1.2, shoulderY + 0.5],
-      [shoulderCx + 1.2, shoulderY + 0.5],
-      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
-      [VECTOR_PIVOT_X - 1.2 + leanOff, hipY + 4.5],
-    ], GOLD, null, 0);
+      [shoulderCx - tw / 2 + 1.2, shoulderY + 1.0],
+      [shoulderCx - 1.0, shoulderY + 0.6],
+      [LPX - 1.4 + leanOff, hipY + 3.8],
+      [LPX - hw / 2 + 1.2 + leanOff, hipY + 3.8],
+    ], IRON_LIGHT, null, 0);
+    // Bold team-colour heraldic chest sash with gold centerline.
+    poly(ctx, [
+      [shoulderCx - tw * 0.34, shoulderY - 0.3],
+      [shoulderCx + tw * 0.14, shoulderY - 0.4],
+      [LPX + hw * 0.34 + leanOff, hipY + 4.4],
+      [LPX - hw * 0.14 + leanOff, hipY + 4.4],
+    ], pal.team, INK, 1.0);
+    thickLine(ctx, shoulderCx - tw * 0.10, shoulderY + 0.2, LPX + hw * 0.10 + leanOff, hipY + 3.8, 1.2, GOLD);
     // Iron pauldrons on both shoulders.
-    ellipse(ctx, shoulderCx - tw / 2 + 1.2, shoulderY + 1.2, 3.4, 2.5, IRON_LIGHT, INK, 1.15);
-    ellipse(ctx, shoulderCx + tw / 2 - 1.2, shoulderY + 1.2, 3.4, 2.5, IRON, INK, 1.15);
+    ellipse(ctx, shoulderCx - tw / 2 + 1.2, shoulderY + 1.2, 3.4, 2.5, IRON_LIGHT, INK, 1.2);
+    ellipse(ctx, shoulderCx + tw / 2 - 1.2, shoulderY + 1.2, 3.4, 2.5, IRON, INK, 1.2);
     // Sword belt + gold buckle.
-    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 3.0], [beltL + 0.5, beltY + 3.0]], HIDE_DARK, INK, 1.1);
-    poly(ctx, [[VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 0.3], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 0.3], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 2.7], [VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 2.7]], GOLD, INK, 0.9);
-    // Split surcoat tabard tails with gold border.
-    poly(ctx, [[beltL + 0.8, hipY + 4.4], [VECTOR_PIVOT_X - 0.8 + leanOff, hipY + 4.4], [VECTOR_PIVOT_X - 1.2 + leanOff, hipY + 8.6], [beltL + 0.4, hipY + 8.2]], pal.team, INK, 1.0);
-    poly(ctx, [[VECTOR_PIVOT_X + 0.8 + leanOff, hipY + 4.4], [beltR - 0.8, hipY + 4.4], [beltR - 0.4, hipY + 8.2], [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 8.6]], pal.teamDark, INK, 1.0);
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 3.0], [beltL + 0.5, beltY + 3.0]], HIDE_DARK, INK, 1.15);
+    poly(ctx, [[LPX - 2.0 + leanOff, beltY + 0.3], [LPX + 2.0 + leanOff, beltY + 0.3], [LPX + 2.0 + leanOff, beltY + 2.7], [LPX - 2.0 + leanOff, beltY + 2.7]], GOLD, INK, 0.9);
+    // Split team-colour surcoat tabard tails.
+    poly(ctx, [[beltL + 0.8, hipY + 4.4], [LPX - 0.8 + leanOff, hipY + 4.4], [LPX - 1.2 + leanOff, hipY + 8.6], [beltL + 0.4, hipY + 8.2]], pal.team, INK, 1.1);
+    poly(ctx, [[LPX + 0.8 + leanOff, hipY + 4.4], [beltR - 0.8, hipY + 4.4], [beltR - 0.4, hipY + 8.2], [LPX + 1.2 + leanOff, hipY + 8.6]], pal.teamDark, INK, 1.1);
     return;
   }
 
   if (kind === 'crossbowman') {
-    // Quilted team-colour gambeson + leather quiver cross-strap + brass-buckled belt.
-    poly(ctx, torso, pal.team, INK, 1.5);
+    // Natural padded ecru gambeson + team-colour shoulder mantle & skirt band + leather quiver strap.
+    poly(ctx, torso, GAMBESON, INK, 1.65);
     poly(ctx, [
       [shoulderCx + 1.2, shoulderY + 0.6],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
-    ], pal.teamDark, null, 0);
+      [LPX + hw / 2 + leanOff, hipY + 4.5],
+      [LPX + 1.2 + leanOff, hipY + 4.5],
+    ], GAMBESON_DARK, null, 0);
+    poly(ctx, [
+      [shoulderCx - tw / 2 + 0.8, shoulderY + 1.0],
+      [shoulderCx - tw / 2 + 3.2, shoulderY + 0.6],
+      [LPX - hw / 2 + 3.0 + leanOff, hipY + 4.0],
+      [LPX - hw / 2 + 1.0 + leanOff, hipY + 4.0],
+    ], GAMBESON_LIGHT, null, 0);
     // Quilted gambeson vertical stitching lines.
-    for (const qx of [-0.32, 0, 0.32]) {
-      thickLine(ctx, shoulderCx + qx * tw, shoulderY + 1.2, VECTOR_PIVOT_X + qx * hw + leanOff, beltY, 0.85, pal.teamDarker);
+    for (const qx of [-0.30, 0, 0.30]) {
+      thickLine(ctx, shoulderCx + qx * tw, shoulderY + 1.4, LPX + qx * hw + leanOff, beltY, 0.85, INK);
     }
+    // Team-colour shoulder mantle / collar + diagonal team sash.
+    poly(ctx, [
+      [shoulderCx - tw * 0.46, shoulderY - 0.3],
+      [shoulderCx - 2, shoulderY - 1.3],
+      [shoulderCx + 2, shoulderY - 1.3],
+      [shoulderCx + tw * 0.46, shoulderY - 0.3],
+      [shoulderCx, shoulderY + 3.2],
+    ], pal.team, INK, 1.05);
+    poly(ctx, [
+      [shoulderCx - tw * 0.30, shoulderY + 0.4],
+      [shoulderCx - tw * 0.08, shoulderY + 0.4],
+      [LPX + hw * 0.34 + leanOff, beltY + 0.3],
+      [LPX + hw * 0.10 + leanOff, beltY + 0.3],
+    ], pal.teamDark, INK, 0.9);
     // Leather quiver cross-strap across chest.
-    thickLine(ctx, shoulderCx - tw * 0.35, shoulderY + 0.6, VECTOR_PIVOT_X + hw * 0.35 + leanOff, beltY + 0.5, 2.0, HIDE_DARK);
+    thickLine(ctx, shoulderCx + tw * 0.32, shoulderY + 0.6, LPX - hw * 0.32 + leanOff, beltY + 0.5, 1.9, HIDE_DARK);
     // Belt + brass buckle.
-    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.1);
-    poly(ctx, [[VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 2.6], [VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 2.6]], BRONZE_LIGHT, INK, 0.9);
-    // Short padded tunic skirt.
-    poly(ctx, [[beltL + 0.6, hipY + 4.4], [beltR - 0.6, hipY + 4.4], [beltR - 0.2, hipY + 7.2], [beltL + 0.2, hipY + 7.2]], pal.teamDark, INK, 1.0);
+    poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.15);
+    poly(ctx, [[LPX - 1.8 + leanOff, beltY + 0.4], [LPX + 1.8 + leanOff, beltY + 0.4], [LPX + 1.8 + leanOff, beltY + 2.6], [LPX - 1.8 + leanOff, beltY + 2.6]], BRONZE_LIGHT, INK, 0.9);
+    // Padded gambeson skirt with team trim band.
+    poly(ctx, [[beltL + 0.6, hipY + 4.4], [beltR - 0.6, hipY + 4.4], [beltR - 0.2, hipY + 7.4], [beltL + 0.2, hipY + 7.4]], GAMBESON, INK, 1.1);
+    thickLine(ctx, beltL + 0.8, hipY + 6.4, beltR - 0.8, hipY + 6.4, 1.3, pal.team);
     return;
   }
 
@@ -1694,36 +1788,36 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
       [shoulderCx - 2, shoulderY - 1.2],
       [shoulderCx + 2, shoulderY - 1.2],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
-      [VECTOR_PIVOT_X - hemW / 2 + leanOff + sway, hemY],
+      [LPX + hemW / 2 + leanOff + sway, hemY],
+      [LPX - hemW / 2 + leanOff + sway, hemY],
     ], ROBE, INK, 1.5);
     // Right shade panel & left highlight fold on brown robe.
     poly(ctx, [
       [shoulderCx + 1.4, shoulderY + 0.8],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
-      [VECTOR_PIVOT_X + 1.4 + leanOff + sway, hemY],
+      [LPX + hemW / 2 + leanOff + sway, hemY],
+      [LPX + 1.4 + leanOff + sway, hemY],
     ], ROBE_DARK, null, 0);
     poly(ctx, [
       [shoulderCx - tw / 2 + 1.0, shoulderY + 1.2],
       [shoulderCx - tw / 2 + 3.6, shoulderY + 0.8],
-      [VECTOR_PIVOT_X - hemW / 2 + 3.4 + leanOff + sway, hemY - 0.8],
-      [VECTOR_PIVOT_X - hemW / 2 + 1.2 + leanOff + sway, hemY - 0.8],
+      [LPX - hemW / 2 + 3.4 + leanOff + sway, hemY - 0.8],
+      [LPX - hemW / 2 + 1.2 + leanOff + sway, hemY - 0.8],
     ], ROBE_LIGHT, null, 0);
     // Team-colour monastic stole / scapular sash down center so faction is clear.
     poly(ctx, [
       [shoulderCx - 2.0, shoulderY - 0.4],
       [shoulderCx + 2.0, shoulderY - 0.4],
-      [VECTOR_PIVOT_X + 2.0 + leanOff + sway * 0.6, hemY - 3.5],
-      [VECTOR_PIVOT_X - 2.0 + leanOff + sway * 0.6, hemY - 3.5],
+      [LPX + 2.0 + leanOff + sway * 0.6, hemY - 3.5],
+      [LPX - 2.0 + leanOff + sway * 0.6, hemY - 3.5],
     ], pal.team, INK, 0.9);
     // Rope belt + knotted hanging cord.
     poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 2.5], [beltL + 0.5, beltY + 2.5]], ROPE, INK, 1.1);
     thickLine(ctx, beltL + 2, beltY + 1.2, beltR - 2, beltY + 1.2, 0.8, ROPE_DARK);
     // Dangling rope cord on the side.
-    thickLine(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 2.0, VECTOR_PIVOT_X + 3.4 + leanOff, beltY + 8.5, 1.8, INK);
-    thickLine(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 2.0, VECTOR_PIVOT_X + 3.4 + leanOff, beltY + 8.5, 1.1, ROPE);
-    circle(ctx, VECTOR_PIVOT_X + 2.2 + leanOff, beltY + 1.8, 1.5, ROPE, INK, 0.9);
+    thickLine(ctx, LPX + 2.2 + leanOff, beltY + 2.0, LPX + 3.4 + leanOff, beltY + 8.5, 1.8, INK);
+    thickLine(ctx, LPX + 2.2 + leanOff, beltY + 2.0, LPX + 3.4 + leanOff, beltY + 8.5, 1.1, ROPE);
+    circle(ctx, LPX + 2.2 + leanOff, beltY + 1.8, 1.5, ROPE, INK, 0.9);
     return;
   }
 
@@ -1737,46 +1831,46 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
       [shoulderCx - 2, shoulderY - 1.2],
       [shoulderCx + 2, shoulderY - 1.2],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
-      [VECTOR_PIVOT_X - hemW / 2 + leanOff + sway, hemY],
+      [LPX + hemW / 2 + leanOff + sway, hemY],
+      [LPX - hemW / 2 + leanOff + sway, hemY],
     ], LINEN, INK, 1.5);
     // Right shade panel & left highlight fold on long linen robe.
     poly(ctx, [
       [shoulderCx + 1.3, shoulderY + 0.8],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hemW / 2 + leanOff + sway, hemY],
-      [VECTOR_PIVOT_X + 1.3 + leanOff + sway, hemY],
+      [LPX + hemW / 2 + leanOff + sway, hemY],
+      [LPX + 1.3 + leanOff + sway, hemY],
     ], LINEN_DARK, null, 0);
     poly(ctx, [
       [shoulderCx - tw / 2 + 1.0, shoulderY + 1.2],
       [shoulderCx - tw / 2 + 3.6, shoulderY + 0.8],
-      [VECTOR_PIVOT_X - hemW / 2 + 3.2 + leanOff + sway, hemY - 0.8],
-      [VECTOR_PIVOT_X - hemW / 2 + 1.1 + leanOff + sway, hemY - 0.8],
+      [LPX - hemW / 2 + 3.2 + leanOff + sway, hemY - 0.8],
+      [LPX - hemW / 2 + 1.1 + leanOff + sway, hemY - 0.8],
     ], LINEN_LIGHT, null, 0);
     // Woven team-colour decorative hem band near bottom of robe.
     const bandTop = hemY - 3.4;
     const bandBot = hemY - 1.0;
     const bwHalf = hemW * 0.48;
     poly(ctx, [
-      [VECTOR_PIVOT_X - bwHalf + leanOff + sway, bandTop],
-      [VECTOR_PIVOT_X + bwHalf + leanOff + sway, bandTop],
-      [VECTOR_PIVOT_X + bwHalf + leanOff + sway, bandBot],
-      [VECTOR_PIVOT_X - bwHalf + leanOff + sway, bandBot],
+      [LPX - bwHalf + leanOff + sway, bandTop],
+      [LPX + bwHalf + leanOff + sway, bandTop],
+      [LPX + bwHalf + leanOff + sway, bandBot],
+      [LPX - bwHalf + leanOff + sway, bandBot],
     ], pal.team, INK, 0.75);
     // Team-colour draped shoulder stole (narrow panel from collar down left side).
     poly(ctx, [
       [shoulderCx - tw * 0.34, shoulderY - 0.5],
       [shoulderCx - tw * 0.08, shoulderY - 0.6],
-      [VECTOR_PIVOT_X - hw * 0.04 + leanOff + sway * 0.4, beltY + 4.2],
-      [VECTOR_PIVOT_X - hw * 0.30 + leanOff + sway * 0.4, beltY + 4.2],
+      [LPX - hw * 0.04 + leanOff + sway * 0.4, beltY + 4.2],
+      [LPX - hw * 0.30 + leanOff + sway * 0.4, beltY + 4.2],
     ], pal.team, INK, 0.85);
     // Waist girdle + bronze clasp.
     poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.5, beltY + 2.4], [beltL + 0.5, beltY + 2.4]], BRONZE_DARK, INK, 1.0);
-    poly(ctx, [[VECTOR_PIVOT_X - 1.7 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 1.7 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 1.7 + leanOff, beltY + 2.2], [VECTOR_PIVOT_X - 1.7 + leanOff, beltY + 2.2]], BRONZE_LIGHT, INK, 0.85);
+    poly(ctx, [[LPX - 1.7 + leanOff, beltY + 0.2], [LPX + 1.7 + leanOff, beltY + 0.2], [LPX + 1.7 + leanOff, beltY + 2.2], [LPX - 1.7 + leanOff, beltY + 2.2]], BRONZE_LIGHT, INK, 0.85);
     // Leather shoulder satchel: diagonal strap across chest + hip pouch with rolled scroll.
     const satchelSide = rxv >= 0 ? -1 : 1;
     const strapTopX = shoulderCx - satchelSide * tw * 0.32;
-    const satchelX = VECTOR_PIVOT_X + satchelSide * (hw * 0.46) + leanOff;
+    const satchelX = LPX + satchelSide * (hw * 0.46) + leanOff;
     const satchelY = hipY + 3.4;
     thickLine(ctx, strapTopX, shoulderY + 0.2, satchelX, satchelY - 1.6, 2.0, HIDE_DARK);
     // Small rolled parchment scroll peeking out of satchel top.
@@ -1805,31 +1899,31 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     poly(ctx, [
       [shoulderCx + 1.2, shoulderY + 0.6],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+      [LPX + hw / 2 + leanOff, hipY + 4.5],
+      [LPX + 1.2 + leanOff, hipY + 4.5],
     ], LINEN_DARK, null, 0);
     poly(ctx, [
       [shoulderCx - tw / 2 + 0.8, shoulderY + 1],
       [shoulderCx - tw / 2 + 3.6, shoulderY + 0.6],
-      [VECTOR_PIVOT_X - hw / 2 + 3.2 + leanOff, hipY + 4],
-      [VECTOR_PIVOT_X - hw / 2 + 1.0 + leanOff, hipY + 4],
+      [LPX - hw / 2 + 3.2 + leanOff, hipY + 4],
+      [LPX - hw / 2 + 1.0 + leanOff, hipY + 4],
     ], LINEN_LIGHT, null, 0);
     // Team-colour narrow shoulder sash for faction readability (keeps linen dominant).
     poly(ctx, [
       [shoulderCx - tw * 0.42, shoulderY - 0.4],
       [shoulderCx - tw * 0.16, shoulderY - 0.5],
-      [VECTOR_PIVOT_X + hw * 0.34 + leanOff, beltY + 0.4],
-      [VECTOR_PIVOT_X + hw * 0.10 + leanOff, beltY + 0.4],
+      [LPX + hw * 0.34 + leanOff, beltY + 0.4],
+      [LPX + hw * 0.10 + leanOff, beltY + 0.4],
     ], pal.team, INK, 0.9);
     // Gleaming bronze belt + embossed bronze buckle.
     poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.1], [beltL + 0.6, beltY + 3.1]], BRONZE, INK, 1.15);
     thickLine(ctx, beltL + 1.2, beltY + 0.9, beltR - 1.2, beltY + 0.9, 0.85, BRONZE_LIGHT);
-    poly(ctx, [[VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 0.2], [VECTOR_PIVOT_X + 2.0 + leanOff, beltY + 2.9], [VECTOR_PIVOT_X - 2.0 + leanOff, beltY + 2.9]], BRONZE_LIGHT, INK, 0.95);
+    poly(ctx, [[LPX - 2.0 + leanOff, beltY + 0.2], [LPX + 2.0 + leanOff, beltY + 0.2], [LPX + 2.0 + leanOff, beltY + 2.9], [LPX - 2.0 + leanOff, beltY + 2.9]], BRONZE_LIGHT, INK, 0.95);
     // Clean woven linen tunic skirt with team border stripe.
     poly(ctx, [[beltL + 0.6, hipY + 4.4], [beltR - 0.6, hipY + 4.4], [beltR - 0.2, hipY + 7.4], [beltL + 0.2, hipY + 7.4]], LINEN, INK, 1.0);
     thickLine(ctx, beltL + 0.8, hipY + 6.5, beltR - 0.8, hipY + 6.5, 1.2, pal.team);
     if (showBasket && (haul || pose === 'forage')) {
-      thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+      thickLine(ctx, shOff[0], shOff[1] + 1, LPX + rxv * 3, hipY + 1, 2, HIDE_DARK);
     }
     return;
   }
@@ -1841,14 +1935,14 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     poly(ctx, [
       [shoulderCx + 1.2, shoulderY + 0.6],
       [shoulderCx + tw / 2, shoulderY],
-      [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-      [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
+      [LPX + hw / 2 + leanOff, hipY + 4.5],
+      [LPX + 1.2 + leanOff, hipY + 4.5],
     ], WOOL_TUNIC_DARK, null, 0);
     poly(ctx, [
       [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
       [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
-      [VECTOR_PIVOT_X - hw / 2 + 3 + leanOff, hipY + 4],
-      [VECTOR_PIVOT_X - hw / 2 + 0.8 + leanOff, hipY + 4],
+      [LPX - hw / 2 + 3 + leanOff, hipY + 4],
+      [LPX - hw / 2 + 0.8 + leanOff, hipY + 4],
     ], WOOL_TUNIC_LIGHT, null, 0);
     // Narrow team-colour hood neckline collar.
     poly(ctx, [
@@ -1862,36 +1956,43 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     poly(ctx, [
       [shoulderCx - tw * 0.38, shoulderY + 0.1],
       [shoulderCx - tw * 0.16, shoulderY + 0.0],
-      [VECTOR_PIVOT_X + hw * 0.34 + leanOff, beltY + 0.2],
-      [VECTOR_PIVOT_X + hw * 0.12 + leanOff, beltY + 0.2],
+      [LPX + hw * 0.34 + leanOff, beltY + 0.2],
+      [LPX + hw * 0.12 + leanOff, beltY + 0.2],
     ], pal.team, INK, 0.9);
     // Leather belt + iron buckle.
     poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3.0], [beltL + 0.6, beltY + 3.0]], HIDE_DARK, INK, 1.1);
-    poly(ctx, [[VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 0.4], [VECTOR_PIVOT_X + 1.8 + leanOff, beltY + 2.6], [VECTOR_PIVOT_X - 1.8 + leanOff, beltY + 2.6]], IRON_LIGHT, INK, 0.9);
+    poly(ctx, [[LPX - 1.8 + leanOff, beltY + 0.4], [LPX + 1.8 + leanOff, beltY + 0.4], [LPX + 1.8 + leanOff, beltY + 2.6], [LPX - 1.8 + leanOff, beltY + 2.6]], IRON_LIGHT, INK, 0.9);
     // Straight undyed wool tunic skirt with darker woven hem.
     poly(ctx, [[beltL + 0.5, hipY + 4.4], [beltR - 0.5, hipY + 4.4], [beltR - 0.1, hipY + 7.6], [beltL + 0.1, hipY + 7.6]], WOOL_TUNIC, INK, 1.0);
     thickLine(ctx, beltL + 0.7, hipY + 6.8, beltR - 0.7, hipY + 6.8, 1.1, WOOL_TUNIC_DARK);
     if (showBasket && (haul || pose === 'forage')) {
-      thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+      thickLine(ctx, shOff[0], shOff[1] + 1, LPX + rxv * 3, hipY + 1, 2, HIDE_DARK);
     }
     return;
   }
 
-  // Stone era (era index 0, current): team-coloured hide wrap, darker right panel, brown pelt + belt + fringe.
-  poly(ctx, torso, pal.team, INK, 1.5);
+  // Stone era (era index 0): earthy rawhide/linen tunic + dark fur shoulder pelt + bold team sash & trim.
+  poly(ctx, torso, STONE_TUNIC, INK, 1.65);
   poly(ctx, [
     [shoulderCx + 1.2, shoulderY + 0.6],
     [shoulderCx + tw / 2, shoulderY],
-    [VECTOR_PIVOT_X + hw / 2 + leanOff, hipY + 4.5],
-    [VECTOR_PIVOT_X + 1.2 + leanOff, hipY + 4.5],
-  ], pal.teamDark, null, 0);
+    [LPX + hw / 2 + leanOff, hipY + 4.5],
+    [LPX + 1.2 + leanOff, hipY + 4.5],
+  ], STONE_TUNIC_DARK, null, 0);
   poly(ctx, [
     [shoulderCx - tw / 2 + 0.6, shoulderY + 1],
     [shoulderCx - tw / 2 + 3.4, shoulderY + 0.6],
-    [VECTOR_PIVOT_X - hw / 2 + 3 + leanOff, hipY + 4],
-    [VECTOR_PIVOT_X - hw / 2 + 0.8 + leanOff, hipY + 4],
-  ], pal.teamLight, null, 0);
-  // Brown hide pelt over the off shoulder, jagged hem.
+    [LPX - hw / 2 + 3 + leanOff, hipY + 4],
+    [LPX - hw / 2 + 0.8 + leanOff, hipY + 4],
+  ], STONE_TUNIC_LIGHT, null, 0);
+  // Team-colour woven sash across chest so faction stays instantly readable.
+  poly(ctx, [
+    [shoulderCx - tw * 0.36, shoulderY - 0.2],
+    [shoulderCx - tw * 0.10, shoulderY - 0.3],
+    [LPX + hw * 0.38 + leanOff, beltY + 0.3],
+    [LPX + hw * 0.12 + leanOff, beltY + 0.3],
+  ], pal.team, INK, 0.95);
+  // Darker cured hide pelt over the off shoulder, jagged hem.
   const peltX = dirP.face > 0.4 && dirP.face <= 0.6 ? shoulderCx - tw / 2 + 1 : shoulderCx - tw / 2 + 0.4;
   poly(ctx, [
     [peltX, shoulderY - 0.6],
@@ -1900,19 +2001,19 @@ function drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, s
     [peltX + 3.6, shoulderY + 3.4],
     [peltX + 2.2, shoulderY + 5.2],
     [peltX + 0.8, shoulderY + 3.6],
-  ], HIDE, INK, 1.2);
-  // Belt + buckle.
-  poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3], [beltL + 0.6, beltY + 3]], HIDE_DARK, INK, 1.1);
-  poly(ctx, [[VECTOR_PIVOT_X - 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 0.4], [VECTOR_PIVOT_X + 1.8, beltY + 2.6], [VECTOR_PIVOT_X - 1.8, beltY + 2.6]], pal.teamLight, INK, 0.9);
-  // Hem fringe.
+  ], HIDE_DARK, INK, 1.25);
+  // Belt + team-colour woven clasp.
+  poly(ctx, [[beltL, beltY], [beltR, beltY], [beltR - 0.6, beltY + 3], [beltL + 0.6, beltY + 3]], HIDE_DARK, INK, 1.15);
+  poly(ctx, [[LPX - 2.0 + leanOff, beltY + 0.3], [LPX + 2.0 + leanOff, beltY + 0.3], [LPX + 2.0 + leanOff, beltY + 2.7], [LPX - 2.0 + leanOff, beltY + 2.7]], pal.team, INK, 0.95);
+  // Hem fringe alternating hide and team-dyed strips.
   for (let i = 0; i < 5; i++) {
     const fx0 = lerp(beltL + 1, beltR - 1, i / 5);
     const fx1 = lerp(beltL + 1, beltR - 1, (i + 1) / 5);
-    poly(ctx, [[fx0, hipY + 4.4], [fx1, hipY + 4.4], [(fx0 + fx1) / 2, hipY + 7]], i % 2 ? pal.teamDarker : HIDE_DARK, INK, 0.8);
+    poly(ctx, [[fx0, hipY + 4.4], [fx1, hipY + 4.4], [(fx0 + fx1) / 2, hipY + 7]], i % 2 ? pal.teamDark : HIDE_DARK, INK, 0.85);
   }
   // Basket strap across the chest when hauling / foraging.
   if (showBasket && (haul || pose === 'forage')) {
-    thickLine(ctx, shOff[0], shOff[1] + 1, VECTOR_PIVOT_X + rxv * 3, hipY + 1, 2, HIDE_DARK);
+    thickLine(ctx, shOff[0], shOff[1] + 1, LPX + rxv * 3, hipY + 1, 2, HIDE_DARK);
   }
 }
 
@@ -1920,34 +2021,80 @@ function sleeveColorFor(kind, era, pal, far) {
   if (kind === 'champion') return far ? MAIL_DARK : MAIL;
   if (kind === 'monk') return far ? ROBE_DARK : ROBE;
   if (kind === 'scholar') return far ? LINEN_DARK : LINEN;
-  if (kind === 'crossbowman') return far ? pal.teamDarker : pal.teamDark;
+  if (kind === 'crossbowman') return far ? WOOL_TUNIC_DARK : WOOL_TUNIC;
   if (era === 1) return far ? LINEN_DARK : LINEN;
   if (era === 3) return far ? WOOL_TUNIC_DARK : WOOL_TUNIC;
-  return far ? pal.teamDarker : pal.teamDark;
+  return far ? HIDE_DARK : HIDE;
 }
 
 /* -------------------------------------------------------------------------- */
 /* Full figure raster (logical coords)                                        */
 /* -------------------------------------------------------------------------- */
 
-function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex = 0) {
+/**
+ * Two-layer grounded shadow in logical cell units (un-mirrored, NW top-left sun):
+ *  1) SE-offset directional cast shadow (`rgba(22, 16, 10, 0.30)`)
+ *  2) Tight dark foot-contact ambient occlusion (`rgba(18, 12, 6, 0.56)`)
+ */
+function drawVectorGroundShadow(ctx, isDeath = false, deathSt = null) {
+  if (isDeath && deathSt) {
+    ellipse(ctx, deathSt.shadowRx * 0.16 + 3.0, 1.5, deathSt.shadowRx, 4.2, 'rgba(22, 16, 10, 0.30)', null, 0, 0.12);
+    ellipse(ctx, 0, 0.4, deathSt.shadowRx * 0.62, 2.5, 'rgba(18, 12, 6, 0.52)', null, 0);
+  } else {
+    ellipse(ctx, 5.8, 2.2, 14.5, 5.4, 'rgba(22, 16, 10, 0.34)', null, 0, 0.16);
+    ellipse(ctx, 0, 0.3, 8.6, 3.0, 'rgba(18, 12, 6, 0.58)', null, 0);
+  }
+}
+
+/**
+ * W3 foot-locked grounding. `feet` = [{x,y,lift}] in 64-grid logical coords relative to the sprite pivot
+ * (x right of pivot, y below pivot). Contact AO sits exactly under every planted sole (fading while a foot
+ * lifts), and a soft cast shadow is anchored at the foot midpoint, extending gently SE (+3.5,+1.2).
+ * Drawn un-mirrored at draw time; `mirror` flips only the foot x positions.
+ */
+export function drawFootLockedShadow(ctx, feet, mirror = false) {
+  if (!feet || feet.length === 0) return;
+  let mx = 0, my = 0;
+  for (const f of feet) { mx += mirror ? -f.x : f.x; my += f.y; }
+  mx /= feet.length; my /= feet.length;
+  ellipse(ctx, mx + 3.5, my + 1.2, 11.5, 4.2, 'rgba(26, 22, 12, 0.24)', null, 0, 0.14);
+  for (const f of feet) {
+    const planted = 1 - Math.min(1, Math.max(0, f.lift / 5));
+    const fx = mirror ? -f.x : f.x;
+    ellipse(ctx, fx, f.y + 0.2, 3.9 - 0.8 * (1 - planted), 1.7, 'rgba(18, 12, 6, ' + (0.28 + 0.34 * planted).toFixed(3) + ')', null, 0);
+  }
+}
+
+function shadeTorso(ctx, shoulderCx, shoulderY, hipY, dirP, lean) {
+  const tw = dirP.shoulderW, hw = dirP.hipW, lo = dirP.stride[0] * lean * 0.3;
+  const top = shoulderY, bot = hipY + 4.5;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(shoulderCx - tw / 2, top); ctx.lineTo(shoulderCx - 2, top - 1.2); ctx.lineTo(shoulderCx + 2, top - 1.2);
+  ctx.lineTo(shoulderCx + tw / 2, top); ctx.lineTo(LPX + hw / 2 + lo, bot); ctx.lineTo(LPX - hw / 2 + lo, bot);
+  ctx.closePath();
+  ctx.clip();
+  const g = ctx.createLinearGradient(shoulderCx - tw / 2, top, shoulderCx + tw / 2, bot);
+  g.addColorStop(0, 'rgba(255, 240, 205, 0.26)');
+  g.addColorStop(0.45, 'rgba(255, 240, 205, 0)');
+  g.addColorStop(1, 'rgba(36, 20, 8, 0.32)');
+  ctx.fillStyle = g;
+  ctx.fillRect(shoulderCx - tw, top - 2, tw * 2, bot - top + 4);
+  ctx.restore();
+}
+
+function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex = 0, sub = 0) {
   const dirP = DIR5[srcDir];
   const era = normalizeVectorEra(eraIndex);
-  const pp = poseParams(kind, pose, frame);
+  const pp = poseParams(kind, pose, frame, sub);
   const pal = paletteFor(teamColor);
   const [sx, sy] = dirP.stride;
   const [rxv, ryv] = dirP.right;
   const isDeath = pose === 'death';
   const deathSt = pp.deathStage;
 
-  // Soft ground shadow (widens horizontally as unit falls flat on death).
-  if (isDeath && deathSt) {
-    ellipse(ctx, VECTOR_PIVOT_X - 1, GROUND_Y + 0.5, deathSt.shadowRx, 4.2, 'rgba(35,22,8,0.28)', null, 0);
-    ellipse(ctx, VECTOR_PIVOT_X - 1, GROUND_Y + 0.5, deathSt.shadowRx * 0.65, 2.6, 'rgba(35,22,8,0.20)', null, 0);
-  } else {
-    ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 12.5, 4.6, 'rgba(35,22,8,0.28)', null, 0);
-    ellipse(ctx, VECTOR_PIVOT_X, GROUND_Y, 8, 3, 'rgba(35,22,8,0.20)', null, 0);
-  }
+  // Ground shadow is painted un-mirrored at draw time (see drawVectorGroundShadow)
+  // so NW->SE directional cast shadows never flip when units face West.
 
   ctx.save();
   if (isDeath && deathSt) {
@@ -1955,22 +2102,22 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
     ctx.translate(deathSt.cx, deathSt.cy);
     ctx.scale(1, deathSt.sy);
     ctx.rotate(deathSt.rot);
-    ctx.translate(-VECTOR_PIVOT_X, -34);
+    ctx.translate(-LPX, -34);
   }
 
   const hipY = 34 + pp.bob + pp.crouch * 0.55;
   const shoulderY = 21 + pp.bob + pp.crouch + sy * pp.lean * 0.2;
-  const shoulderCx = VECTOR_PIVOT_X + sx * pp.lean;
+  const shoulderCx = LPX + sx * pp.lean;
   const headCx = shoulderCx + sx * 1.6;
   const headCy = shoulderY - 5.8 + pp.headDown;
 
   const footFor = (sideSign, leg) => {
-    const baseX = VECTOR_PIVOT_X + rxv * sideSign * dirP.spread * 0.5 + sx * leg.a;
+    const baseX = LPX + rxv * sideSign * dirP.spread * 0.5 + sx * leg.a;
     const rawY = GROUND_Y + sy * leg.a * 0.38 - leg.lift;
     const contactY = Math.min(rawY, GROUND_Y);
     return [baseX, contactY];
   };
-  const hipFor = (sideSign) => [VECTOR_PIVOT_X + rxv * sideSign * dirP.spread * 0.5 + sx * pp.lean * 0.35, hipY + ryv * sideSign * 1.1];
+  const hipFor = (sideSign) => [LPX + rxv * sideSign * dirP.spread * 0.5 + sx * pp.lean * 0.35, hipY + ryv * sideSign * 1.1];
   const footL = footFor(-1, pp.legL);
   const footR = footFor(1, pp.legR);
 
@@ -2005,17 +2152,18 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
   const basketW = haul ? 15 : 12;
   const basketH = haul ? 12 : 10;
   const basketC = dirP.face <= 0.4
-    ? [VECTOR_PIVOT_X - sx * 1.5 - rxv * 1, shoulderY + 10]
-    : [VECTOR_PIVOT_X - sx * 6 - rxv * 2.5, shoulderY + 9];
+    ? [LPX - sx * 1.5 - rxv * 1, shoulderY + 10]
+    : [LPX - sx * 6 - rxv * 2.5, shoulderY + 9];
   const quiverC = dirP.face <= 0.4
-    ? [VECTOR_PIVOT_X - sx * 1.2 + rxv * 2.2, shoulderY + 7]
-    : [VECTOR_PIVOT_X - sx * 5.0 - rxv * 2.5, shoulderY + 6];
+    ? [LPX - sx * 1.2 + rxv * 2.2, shoulderY + 7]
+    : [LPX - sx * 5.0 - rxv * 2.5, shoulderY + 6];
 
   if (showBasket && backGearBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
   if (hasQuiver && backGearBehind) drawQuiver(ctx, quiverC[0], quiverC[1], dirP);
 
   // Torso (styled per kind & era).
   drawTorso(ctx, kind, era, dirP, pal, shoulderCx, shoulderY, hipY, pp, showBasket, haul, pose, shOff);
+  shadeTorso(ctx, shoulderCx, shoulderY, hipY, dirP, pp.lean);
 
   if (showBasket && !backGearBehind) drawBasket(ctx, basketC[0], basketC[1], basketW, basketH, basketContent);
   if (hasQuiver && !backGearBehind) drawQuiver(ctx, quiverC[0], quiverC[1], dirP);
@@ -2045,6 +2193,7 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
 
   // Head.
   drawHead(ctx, headCx, headCy, dirP, kind, pal, era, isDeath && frame >= 3);
+  ellipse(ctx, headCx - 1.6, headCy - 2.0, dirP.headW * 0.22, dirP.headW * 0.18, 'rgba(255, 240, 205, 0.16)', null, 0);
 
   // Tool arm + tool last (in front).
   drawArm(ctx, shTool, toolHand, dirP, false, toolSleeve, fullSleeve);
@@ -2064,10 +2213,11 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
   // Impact dust puffs when the fallen body hits the ground (death frames 3-4).
   if (isDeath && deathSt && deathSt.dust > 0) {
     const a = deathSt.dust * 0.65;
-    ellipse(ctx, VECTOR_PIVOT_X - 13, GROUND_Y - 1, 5.2, 2.2, `rgba(218,205,178,${a})`, null, 0);
-    ellipse(ctx, VECTOR_PIVOT_X + 12, GROUND_Y, 4.6, 2.0, `rgba(218,205,178,${a * 0.85})`, null, 0);
-    ellipse(ctx, VECTOR_PIVOT_X - 3, GROUND_Y + 2, 4.0, 1.6, `rgba(218,205,178,${a * 0.7})`, null, 0);
+    ellipse(ctx, LPX - 13, GROUND_Y - 1, 5.2, 2.2, `rgba(218,205,178,${a})`, null, 0);
+    ellipse(ctx, LPX + 12, GROUND_Y, 4.6, 2.0, `rgba(218,205,178,${a * 0.85})`, null, 0);
+    ellipse(ctx, LPX - 3, GROUND_Y + 2, 4.0, 1.6, `rgba(218,205,178,${a * 0.7})`, null, 0);
   }
+  return { feet: [footL, footR].map((f) => ({ x: f[0] - LPX, y: f[1] - LPY, lift: Math.max(0, GROUND_Y - (f[1])) })) };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2076,7 +2226,7 @@ function drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, eraIndex =
 
 const spriteCache = new Map();
 
-function rasterize(kind, srcDir, pose, frame, teamColor, carry, era) {
+function rasterize(kind, srcDir, pose, frame, teamColor, carry, era, sub = 0) {
   try {
     if (typeof document === 'undefined' || !document.createElement) return null;
     const S = VECTOR_RASTER_SCALE;
@@ -2085,11 +2235,12 @@ function rasterize(kind, srcDir, pose, frame, teamColor, carry, era) {
     canvas.height = VECTOR_CELL_H * S;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.scale(S, S);
+    ctx.scale(S * VECTOR_ART_SCALE, S * VECTOR_ART_SCALE);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, era);
+    const fig = drawFigure(ctx, kind, srcDir, pose, frame, teamColor, carry, era, sub);
     return {
+      feet: fig && fig.feet ? fig.feet : [],
       canvas,
       cellW: VECTOR_CELL_W, cellH: VECTOR_CELL_H,
       pivotX: VECTOR_PIVOT_X, pivotY: VECTOR_PIVOT_Y,
@@ -2105,7 +2256,7 @@ function rasterize(kind, srcDir, pose, frame, teamColor, carry, era) {
  * (0 N, 1 NE, 2 E, 3 SE, 4 S); mirroring happens at draw time.
  * `eraIndex`: 0 = Stone, 1 = Bronze, 3 = Medieval (normalized & included in cache key).
  */
-export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null, eraIndex = 0) {
+export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null, eraIndex = 0, sub = 0, variant = undefined, typeId = null, realEraIndex = null, zoom = null, phase = null) {
   const k = VALID_KINDS.has(kind) ? kind : (vectorKindForTypeId(kind) || 'villager');
   const era = normalizeVectorEra(eraIndex);
   const dirKey = DIR5[srcDir8] ? Number(srcDir8) : 3;
@@ -2114,34 +2265,108 @@ export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carry
   const f = ((Math.round(Number(frame) || 0) % frames) + frames) % frames;
   const carry = p === 'haul' ? normalizeVectorCarry(carryType) : (p === 'forage' ? 'food' : '');
   const colorKey = typeof teamColor === 'string' && teamColor ? teamColor.toLowerCase() : '#3b82f6';
-  const key = `${k}|${era}|${dirKey}|${p}|${f}|${carry}|${colorKey}`;
+  // GLB-baked body (glbUnits feature): used when loaded and the kind/pose/dir is supported, else the vector figure below.
+  // realEraIndex = the unit's real era (CIV_ERAS index 0..7) for era-specific index entries; `era` above stays the vector bucket.
+  if (featureOn('glbUnits') && glbResolve({ kind: k, typeId, variant, eraIndex: realEraIndex })) {
+    if (!glbStats.ready) {
+      preloadGlbUnits();
+      glbStats.fallbacks++;
+    } else {
+      const sc = glbSpriteScaleFor(zoom);
+      // baked frame (not the game frame) in the key: bakes may have more frames than the vector cycle (glbFrameIndex)
+      const fk = glbSpriteFrameKey({ kind: k, typeId, variant, eraIndex: realEraIndex, pose: p, frame: f, gameFrames: frames, phase }) || f;
+      const gk = 'glb|' + k + '|' + dirKey + '|' + p + '|' + fk + '|' + colorKey + '|e' + (realEraIndex ?? '-') + '|s' + sc + '|' + glbVariantKey(k, variant, typeId, realEraIndex);
+      const gh = spriteCache.get(gk);
+      if (gh) {
+        spriteCache.delete(gk);
+        spriteCache.set(gk, gh);
+        return gh;
+      }
+      const gs = buildGlbUnitSprite({ kind: k, srcDir: dirKey, pose: p, frame: f, gameFrames: frames, teamColor: colorKey, variant, typeId, eraIndex: realEraIndex, scale: sc, phase });
+      if (gs) {
+        gs.key = gk;
+        putSprite(gk, gs);
+        return gs;
+      }
+    }
+  }
+  const sb = p === 'walk' || p === 'haul' || p === 'death' ? 0 : ((Math.round(Number(sub) || 0) % WORK_SUB) + WORK_SUB) % WORK_SUB;
+  const key = `${k}|${era}|${dirKey}|${p}|${f}|${sb}|${carry}|${colorKey}`;
   const hit = spriteCache.get(key);
   if (hit) {
     spriteCache.delete(key);
     spriteCache.set(key, hit);
     return hit;
   }
-  const sprite = rasterize(k, dirKey, p, f, colorKey, carry || null, era);
+  const sprite = rasterize(k, dirKey, p, f, colorKey, carry || null, era, sb);
   if (!sprite) return null;
+  // trim the 256 px cell to the figure's alpha bbox (sprite.trim = offset in the cell frame; see vectorSpriteLayout)
+  const trimmed = trimSpriteCanvas(sprite.canvas);
+  sprite.canvas = trimmed.canvas;
+  sprite.trim = { x: trimmed.x, y: trimmed.y };
   sprite.key = key;
-  spriteCache.set(key, sprite);
-  while (spriteCache.size > VECTOR_CACHE_MAX) {
-    const oldest = spriteCache.keys().next().value;
-    const evicted = spriteCache.get(oldest);
-    spriteCache.delete(oldest);
-    if (evicted && evicted.canvas) { evicted.canvas.width = 0; evicted.canvas.height = 0; }
-  }
+  putSprite(key, sprite);
   return sprite;
 }
 
+/** Sprite-cache byte budget (trimmed canvases, RGBA). Count cap VECTOR_CACHE_MAX still applies. */
+export const VECTOR_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+let spriteCacheBytes = 0;
+const spriteBytesOf = (sp) => (sp && sp.canvas ? sp.canvas.width * sp.canvas.height * 4 : 0);
+
+/** LRU insert (bounded by VECTOR_CACHE_MAX and VECTOR_CACHE_MAX_BYTES; evicted canvases are released). */
+function putSprite(key, sprite) {
+  const prev = spriteCache.get(key);
+  if (prev) spriteCacheBytes -= spriteBytesOf(prev);
+  spriteCache.set(key, sprite);
+  spriteCacheBytes += spriteBytesOf(sprite);
+  while (spriteCache.size > VECTOR_CACHE_MAX || (spriteCacheBytes > VECTOR_CACHE_MAX_BYTES && spriteCache.size > 1)) {
+    const oldest = spriteCache.keys().next().value;
+    const evicted = spriteCache.get(oldest);
+    spriteCache.delete(oldest);
+    spriteCacheBytes -= spriteBytesOf(evicted);
+    if (evicted && evicted.canvas) { evicted.canvas.width = 0; evicted.canvas.height = 0; }
+  }
+}
+
 export function vectorUnitCacheSize() { return spriteCache.size; }
+export function vectorUnitCacheBytes() { return spriteCacheBytes; }
+setSpriteCacheProbe(() => ({ count: spriteCache.size, bytes: spriteCacheBytes }));
 
 export function clearVectorUnitCache() {
   for (const s of spriteCache.values()) {
     if (s && s.canvas) { s.canvas.width = 0; s.canvas.height = 0; }
   }
   spriteCache.clear();
+  spriteCacheBytes = 0;
 }
+
+/**
+ * Placement of a cached sprite inside its full cell frame (cellW x scale by cellH x scale; pivot in frame px).
+ * Trimmed sprites: the canvas is frame[ox..ox+w, oy..oy+h]. Untrimmed (no `trim`): ox = oy = 0, w/h = frame size.
+ * Scale/position: draw or quad size = frame size * (w / full); origin shifted by (ox, oy) in frame px.
+ */
+export function vectorSpriteLayout(spr) {
+  const S = spr.scale || VECTOR_RASTER_SCALE;
+  const t = spr.trim || { x: 0, y: 0 };
+  return {
+    full: (spr.cellW || VECTOR_CELL_W) * S,
+    fullH: (spr.cellH || VECTOR_CELL_H) * S,
+    ox: t.x, oy: t.y,
+    w: spr.canvas.width, h: spr.canvas.height,
+    px: (spr.pivotX ?? VECTOR_PIVOT_X) * S, py: (spr.pivotY ?? VECTOR_PIVOT_Y) * S,
+  };
+}
+
+/** Draw a cached sprite's canvas in logical (64-grid, feet-anchored) space, as the full-cell draw did. */
+function drawSpriteCanvas(ctx, sprite) {
+  const L = vectorSpriteLayout(sprite);
+  const r = (VECTOR_CELL_W / VECTOR_ART_SCALE) / L.full;
+  ctx.drawImage(sprite.canvas, -LPX + L.ox * r, -LPY + L.oy * r, L.w * r, L.h * r);
+}
+
+// Once the baked bodies are loaded, drop cached vector figures so units switch to them on the next frame.
+onGlbUnitsReady(() => clearVectorUnitCache());
 
 export function clearVectorCorpses() {
   vectorCorpses.clear();
@@ -2276,13 +2501,16 @@ function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
       ? ((Math.round(c.screenDir8) % 8) + 8) % 8
       : resolveVectorDir8(c);
     const mapped = DIR8_MAP[dir8];
-    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, null, c.eraIndex);
+    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, null, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
     if (!sprite || !sprite.canvas) continue;
+    const deathSt = poseParams(kind, 'death', entry.frame).deathStage;
     ctx.save();
     ctx.translate(sp.x, sp.y);
-    ctx.scale(mapped.mirror ? -s : s, s);
     ctx.globalAlpha *= entry.alpha;
-    ctx.drawImage(sprite.canvas, -VECTOR_PIVOT_X, -VECTOR_PIVOT_Y, VECTOR_CELL_W, VECTOR_CELL_H);
+    ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
+    drawVectorGroundShadow(ctx, true, deathSt);
+    if (mapped.mirror) ctx.scale(-1, 1);
+    drawSpriteCanvas(ctx, sprite);
     ctx.restore();
     drawn++;
   }
@@ -2408,6 +2636,73 @@ export function flushVectorCorpsesForFrame(ctx, zoom, unit = null, tick = 0) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Non-vector units with glb index entries (A4b)                              */
+/* -------------------------------------------------------------------------- */
+
+/** Real era index (CIV_ERAS 0..7) of a unit: explicit era argument, else unit.eraIndex; null when unknown. */
+export function realUnitEra(unit, explicitEraIndex = null) {
+  if (explicitEraIndex !== null && explicitEraIndex !== undefined && Number.isFinite(Number(explicitEraIndex))) {
+    return Math.max(0, Math.trunc(Number(explicitEraIndex)));
+  }
+  const u = unit ? Number(unit.eraIndex) : NaN;
+  return Number.isFinite(u) ? Math.max(0, Math.trunc(u)) : null;
+}
+
+/** True for a non-vector unit whose typeId has a glb index entry (mounted, siege, naval, air, mech, drones, ...). */
+export function glbUnitTypeMapped(unit) {
+  if (!unit || typeof unit.typeId !== 'string' || !unit.typeId || vectorKindForTypeId(unit.typeId)) return false;
+  return glbResolve({ kind: null, typeId: unit.typeId, variant: unit.id, eraIndex: realUnitEra(unit) }) !== null;
+}
+
+const glbTypeDrawCounts = Object.create(null);
+/** Debug: glb draws of non-vector units by `typeId:static|anim` (and `gpu:<typeId>:...` from the WebGPU slot path). */
+export function getGlbTypeDrawCounts() { return { ...glbTypeDrawCounts }; }
+/** Count one glb draw of a non-vector unit in the debug table (called by the GPU slot path too). */
+export function noteGlbTypeDraw(key) { glbTypeDrawCounts[key] = (glbTypeDrawCounts[key] || 0) + 1; }
+export function resetGlbTypeDrawCounts() { for (const k of Object.keys(glbTypeDrawCounts)) delete glbTypeDrawCounts[k]; }
+
+/**
+ * Sprite for a non-vector unit from its index entry: 'static' entries (8-dir vehicles) use sel.dir8 without mirroring,
+ * anim entries (riders, animals, mechs) use the same pose / dir / frame mapping as the vector kinds.
+ * Returns null while the body is loading or when the type is not mapped.
+ */
+export function getGlbTypeUnitSprite(unit, sel, teamColor, realEra = null, zoom = null) {
+  if (!unit || typeof unit.typeId !== 'string' || !sel) return null;
+  const typeId = unit.typeId;
+  const r = glbResolve({ kind: null, typeId, variant: unit.id, eraIndex: realEra });
+  if (!r) return null;
+  if (!glbStats.ready) { preloadGlbUnits(); glbStats.fallbacks++; return null; }
+  const colorKey = typeof teamColor === 'string' && teamColor ? teamColor.toLowerCase() : '#3b82f6';
+  const sc = glbSpriteScaleFor(zoom);
+  const fk = r.static ? '' : (glbSpriteFrameKey({ kind: null, typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || sel.frame);
+  const posePart = r.static ? 'd' + sel.dir8 : sel.srcDir + '|' + sel.pose + '|' + fk;
+  const gk = 'glbT|' + typeId + '|' + posePart + '|' + colorKey + '|e' + (realEra ?? '-') + '|s' + sc + '|' + glbVariantKey(null, unit.id, typeId, realEra);
+  const hit = spriteCache.get(gk);
+  if (hit) {
+    spriteCache.delete(gk);
+    spriteCache.set(gk, hit);
+    return hit;
+  }
+  const gs = buildGlbUnitSprite({
+    kind: null, srcDir: sel.srcDir, pose: sel.pose, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose),
+    teamColor: colorKey, variant: unit.id, typeId, eraIndex: realEra, dir8: sel.dir8, scale: sc, phase: sel.phase ?? null,
+  });
+  if (!gs) return null;
+  gs.key = gk;
+  putSprite(gk, gs);
+  return gs;
+}
+
+/** Draw-path sprite for any unit: vector kinds via getVectorUnitSprite, other mapped types via getGlbTypeUnitSprite. */
+export function getUnitDrawSprite(unit, sel, teamColor, realEra = null, zoom = null) {
+  const kind = unit ? vectorKindForTypeId(unit.typeId) : null;
+  if (kind) {
+    return getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, teamColor, sel.carry, normalizeVectorEra(realEra ?? 0), sel.sub, unit.id, unit.typeId, realEra, zoom, sel.phase ?? null);
+  }
+  return getGlbTypeUnitSprite(unit, sel, teamColor, realEra, zoom);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Per-unit draw & debug era telemetry                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -2445,39 +2740,52 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
     syncCorpseState(state);
 
     const kind = vectorKindForTypeId(unit.typeId);
-    if (!kind) return false;
+    if (!kind && !glbUnitTypeMapped(unit)) return false;
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'riding' || action === 'sleep') return false;
 
     const now = nowMs();
     const sel = vectorPoseForUnit(unit, tick, now);
     const era = resolveUnitEra(unit, eraIndex);
+    const realEra = realUnitEra(unit, eraIndex);
 
     if (sel.pose === 'death') {
       if (sel.deathDone) {
         if (unit.id != null) vectorCorpses.delete(unit.id);
         return false;
       }
-      recordVectorCorpse(unit, factionColor, era, sel.firstDeadTime ?? now, state);
+      if (kind) recordVectorCorpse(unit, factionColor, realEra ?? era, sel.firstDeadTime ?? now, state);
     }
 
     const baseAlpha = Number.isFinite(alpha) ? clamp(alpha, 0, 1) : 1;
     const finalAlpha = sel.pose === 'death' ? baseAlpha * sel.deathAlpha : baseAlpha;
     if (finalAlpha <= 0.01) return sel.pose === 'death' ? false : true;
 
-    const sprite = getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, factionColor, sel.carry, era);
+    const sprite = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
     if (!sprite || !sprite.canvas) return false;
 
-    vectorEraDrawCounts[era] = (vectorEraDrawCounts[era] || 0) + 1;
-    const keKey = `${kind}:${era}`;
-    vectorKindEraDrawCounts[keKey] = (vectorKindEraDrawCounts[keKey] || 0) + 1;
+    if (kind) {
+      vectorEraDrawCounts[era] = (vectorEraDrawCounts[era] || 0) + 1;
+      const keKey = `${kind}:${era}`;
+      vectorKindEraDrawCounts[keKey] = (vectorKindEraDrawCounts[keKey] || 0) + 1;
+    } else {
+      noteGlbTypeDraw(`${unit.typeId}:${sprite.static ? 'static' : 'anim'}`);
+    }
+    // static 8-dir sprites are drawn as-is (no mirroring); anim sprites use the pose mirror
+    const mirror = Boolean(sel.mirror) && !sprite.static;
 
     const s = zoom * VECTOR_UNIT_SCALE;
+    const isDeath = sel.pose === 'death';
+    const deathSt = isDeath ? poseParams(kind, 'death', sel.frame).deathStage : null;
     ctx.save();
     ctx.translate(sx, sy);
-    ctx.scale(sel.mirror ? -s : s, s);
     ctx.globalAlpha *= finalAlpha;
-    ctx.drawImage(sprite.canvas, -VECTOR_PIVOT_X, -VECTOR_PIVOT_Y, VECTOR_CELL_W, VECTOR_CELL_H);
+    ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
+    // Single shadow source: foot-locked AO + cast for living units; collapse blob for death.
+    if (isDeath) drawVectorGroundShadow(ctx, isDeath, deathSt);
+    else drawFootLockedShadow(ctx, sprite.feet, mirror);
+    if (mirror) ctx.scale(-1, 1);
+    drawSpriteCanvas(ctx, sprite);
     ctx.restore();
     return true;
   } catch {

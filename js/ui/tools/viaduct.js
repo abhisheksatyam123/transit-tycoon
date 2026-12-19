@@ -161,9 +161,9 @@ export function createViaductTool(app) {
           y0: s.y,
           x1: end.x,
           y1: end.y,
-          opts: { levels, layer: 'rail' },
+          opts: { levels, layer: 'rail', bridgeType: 'auto' },
         })
-        : g.buildViaduct(s.x, s.y, end.x, end.y, { levels, layer });
+        : g.buildViaduct(s.x, s.y, end.x, end.y, { levels, layer, bridgeType: 'auto' });
       const area = { x0: Math.min(s.x, end.x), y0: Math.min(s.y, end.y), x1: Math.max(s.x, end.x), y1: Math.max(s.y, end.y) };
       app.exec(res, { x: end.x, y: end.y, sound: 'build', area });
       app.ui?.updateHint?.();

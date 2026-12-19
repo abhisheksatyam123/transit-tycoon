@@ -290,7 +290,9 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
     }
 
     // 3. Micro-detail flecks: noise-gated grass clover/wildflowers, forest moss, rock/desert grain
-    if (!tile.building && !tile.road && !tile.rail) {
+    // Campaign maps use drawCampaignGround for hand-inked painterly texture & curved shorelines.
+    const isCampaign = campaignGroundEnabled();
+    if (!isCampaign && !tile.building && !tile.road && !tile.rail) {
       const season = getSeason();
       if (tile.terrain === 'grass' && wb < 0.85) {
         const patchN = valueNoise(x * 0.22, y * 0.22, 83);
@@ -347,7 +349,7 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
     const isIcyBank = tile.terrain === 'snow' || wb >= 0.45;
     const isRockBank = tile.terrain === 'rock';
     const isDesertBank = tile.terrain === 'desert';
-    for (let ei = 0; ei < 4; ei++) {
+    for (let ei = 0; !isCampaign && ei < 4; ei++) {
       const ed = edges[ei];
       if (ed.nx < 0 || ed.ny < 0 || ed.nx >= W || ed.ny >= H) continue;
       const nbr = t[ed.ny * W + ed.nx];
@@ -412,7 +414,10 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
         ctx.fill();
       } else {
         // Warm sand lip + scalloped beach ellipses + darker wet-earth waterline on grass/forest/desert
-        ctx.fillStyle = isDesertBank ? 'rgba(224, 202, 138, 0.52)' : 'rgba(210, 190, 138, 0.56)';
+        const bt = map ? shoreTone(map) : 'natural';
+        ctx.fillStyle = isDesertBank ? 'rgba(224, 202, 138, 0.52)'
+          : bt === 'stone' ? 'rgba(178, 164, 138, 0.56)'
+          : bt === 'clean' ? 'rgba(226, 222, 196, 0.56)' : 'rgba(222, 190, 120, 0.58)';
         ctx.beginPath();
         ctx.moveTo(pA[0], pA[1]); ctx.lineTo(pB[0], pB[1]); ctx.lineTo(iB[0], iB[1]); ctx.lineTo(iA[0], iA[1]);
         ctx.closePath();
@@ -615,21 +620,54 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
   }
 }
 
-/** Campaign per-tile grass tints (index picked by tile hash; all stay hue ~95, sat >0.6 over the base). */
-const CAMPAIGN_GRASS_TINTS = [
-  'rgba(107, 177, 58, 0.36)', // #6bb13a
-  'rgba(90, 160, 44, 0.36)', // #5aa02c
-  'rgba(130, 198, 76, 0.32)',
-  'rgba(96, 168, 48, 0.36)',
-];
 /** Campaign sandy-brown dirt/path fills (index picked by tile hash). */
 const CAMPAIGN_DIRT = ['rgba(201, 168, 106, 0.92)', 'rgba(189, 156, 95, 0.92)', 'rgba(212, 180, 124, 0.92)', 'rgba(195, 162, 100, 0.92)'];
+/** Warm meadow wildflower flecks harmonised with painted buildings & tree art. */
+const CAMPAIGN_FLOWERS = ['#faf2d2', '#ebc356', '#e6a89a', '#f6ecc4'];
 
 /**
- * Campaign (history10k) cartoon ground pass, baked into the ground chunks after the base ground:
- * gentle per-tile green variation by tile hash, a faint isometric grid line along the tile's two front
- * edges, sandy-brown dirt on road/path tiles, and (classic path only) a clean-blue water wash.
- * No-op outside the campaign (`campaignGroundEnabled()`), so other games draw exactly as before.
+ * T28 coastal shelf profile for a water tile: depth tier (1 shallow shelf, 2 mid, 3 deep) and 0..1 shelf
+ * strength (1 right off the beach, 0 offshore) plus which cardinal edges touch land. Pure/deterministic.
+ */
+export function coastalShelfProfile(map, x, y) {
+  const W = map.width, H = map.height, t = map.tiles;
+  const land = (nx, ny) => {
+    if (nx < 0 || ny < 0 || nx >= W || ny >= H) return false;
+    const q = t[ny * W + nx];
+    return !!q && q.terrain !== 'water' && !q.river && !q.canal;
+  };
+  const edges = [land(x, y - 1), land(x + 1, y), land(x, y + 1), land(x - 1, y)];
+  const diag = land(x - 1, y - 1) || land(x + 1, y - 1) || land(x + 1, y + 1) || land(x - 1, y + 1);
+  const tier = edges.some(Boolean) || diag ? 1 : landDistanceTier(map, x, y);
+  const strength = tier === 1 ? (edges.some(Boolean) ? 1 : 0.8) : tier === 2 ? 0.45 : 0;
+  return { tier, strength, edges };
+}
+
+/** T28 shore palette family from a map era hint: natural (sand/moss), stone (harbour trim), clean (AI era). */
+export function shoreTone(map) {
+  const e = String((map && (map.era || map.eraId || map.period)) || '').toLowerCase();
+  if (/ai|singular|future|digital/.test(e)) return 'clean';
+  if (/industr|modern|steam|electric|atomic|space|renaiss|harbo/.test(e)) return 'stone';
+  return 'natural';
+}
+
+/** T28 low-frequency meadow relief: warm/cool tonal wash plus slope shading from corner heights. Pure. */
+export function meadowRelief(x, y, c) {
+  const n = (Math.sin(x * 0.7 + y * 0.35) + Math.cos(y * 0.62 - x * 0.28) + Math.sin((x + y) * 0.41)) / 3 * 0.25;
+  const slope = c ? ((c[1] + c[2]) - (c[0] + c[3])) * 0.5 : 0; // SE-high = shaded, NW-high = lit
+  const warm = n > 0;
+  const a = Math.min(0.06, Math.abs(n) * 0.3);
+  const shade = Math.max(-0.14, Math.min(0.14, slope * 0.05));
+  return { warm, alpha: Number.isFinite(a) ? a : 0, shade: Number.isFinite(shade) ? shade : 0 };
+}
+
+/**
+ * Campaign (history10k) painterly ground pass, baked into cached GroundCache chunks after the base
+ * vector ground. Keeps zero tile-grid seams on meadows (no flat per-tile diamond washes), layers
+ * subtle world-space gouache meadow variation, warm forest-floor humus & mossy leaf-litter beds
+ * under interactive tree groves, tiny hand-inked grass blade clusters, sparse wildflowers/pebbles,
+ * and curved Bezier shorelines with rounded headland/cove transitions along true water neighbours.
+ * No-op outside the campaign (`campaignGroundEnabled()`), so standard maps stay untouched.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x
  * @param {number} y
@@ -638,29 +676,90 @@ const CAMPAIGN_DIRT = ['rgba(201, 168, 106, 0.92)', 'rgba(189, 156, 95, 0.92)', 
  * @param {number[]} c corner heights [hN,hE,hS,hW]
  * @param {any} tile
  * @param {number} hash tileHash(x, y)
- * @param {boolean} [classicWater] true when the classic sprite water (not the vector campaign-blue
- *   water) needs the blue wash
+ * @param {boolean} [classicWater] true when classic sprite water needs the campaign blue wash
+ * @param {{width:number,height:number,tiles:any[]}|null} [map]
  */
-function drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, classicWater = false) {
+function drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, classicWater = false, map = null) {
   if (!campaignGroundEnabled() || !tile) return;
-  const N = [sx, sy - HALF_H - S * c[0]], E = [sx + HALF_W, sy - S * c[1]];
-  const Sp = [sx, sy + HALF_H - S * c[2]], Wp = [sx - HALF_W, sy - S * c[3]];
-  const diamond = () => {
+  const kx = 1 + 0.8 / HALF_W, ky = 1 + 0.8 / HALF_H;
+  const gN = [sx, sy - HALF_H * ky - S * c[0]], gE = [sx + HALF_W * kx, sy - S * c[1]];
+  const gSp = [sx, sy + HALF_H * ky - S * c[2]], gWp = [sx - HALF_W * kx, sy - S * c[3]];
+  const grownDiamond = () => {
     ctx.beginPath();
-    ctx.moveTo(N[0], N[1]); ctx.lineTo(E[0], E[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(Wp[0], Wp[1]);
+    ctx.moveTo(gN[0], gN[1]); ctx.lineTo(gE[0], gE[1]); ctx.lineTo(gSp[0], gSp[1]); ctx.lineTo(gWp[0], gWp[1]);
     ctx.closePath();
   };
+  const hasEllipse = typeof ctx.ellipse === 'function';
+  const hasQuad = typeof ctx.quadraticCurveTo === 'function';
+  const hasArc = typeof ctx.arc === 'function';
+  const hasMoveTo = typeof ctx.moveTo === 'function';
+  const oval = (px, py, rx, ry, rot = 0) => {
+    if (hasEllipse) {
+      if (hasMoveTo) ctx.moveTo(px + Math.cos(rot) * rx, py + Math.sin(rot) * rx);
+      ctx.ellipse(px, py, rx, ry, rot, 0, Math.PI * 2);
+    } else if (hasArc) {
+      const r = (rx + ry) * 0.5;
+      if (hasMoveTo) ctx.moveTo(px + r, py);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+    }
+  };
+  const dot = (px, py, r) => {
+    if (hasArc) {
+      if (hasMoveTo) ctx.moveTo(px + r, py);
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+    }
+  };
+
   ctx.save();
   if (tile.terrain === 'water' || tile.river || tile.canal) {
-    if (!classicWater) { ctx.restore(); return; } // vector water is already campaign blue
-    diamond();
-    ctx.fillStyle = 'rgba(47, 143, 208, 0.72)'; // #2f8fd0 clean blue over the classic sprite
+    if (!classicWater) {
+      // T28: vector water already campaign styled; add the coastal turquoise shelf, foam wisps and canal shoulders
+      if (map) {
+        const sp = coastalShelfProfile(map, x, y);
+        const tone = shoreTone(map);
+        const flow = !!(tile.river || tile.canal);
+        const str = flow ? (sp.tier === 1 ? 0.5 : 0) : sp.strength;
+        if (str > 0) {
+          grownDiamond();
+          ctx.fillStyle = tone === 'clean' ? 'rgba(120, 220, 236, ' + (0.2 * str).toFixed(3) + ')'
+            : 'rgba(96, 214, 206, ' + (0.26 * str).toFixed(3) + ')';
+          ctx.fill();
+          const edgeDefs = [[[0, 0], [1, 0]], [[1, 0], [1, 1]], [[1, 1], [0, 1]], [[0, 1], [0, 0]]];
+          const inward = [[0, 1], [-1, 0], [0, -1], [1, 0]];
+          for (let ei = 0; ei < 4; ei++) {
+            if (!sp.edges[ei]) continue;
+            const [a, b] = edgeDefs[ei], [iu, iv] = inward[ei];
+            const wob = (valueNoise((x + a[0]) * 0.6, (y + a[1]) * 0.6, 97) - 0.5) * 0.08;
+            const pA = surfPt(sx, sy, c, a[0] + iu * 0.04, a[1] + iv * 0.04);
+            const pB = surfPt(sx, sy, c, b[0] + iu * 0.04, b[1] + iv * 0.04);
+            const pM = surfPt(sx, sy, c, (a[0] + b[0]) / 2 + iu * (0.16 + wob), (a[1] + b[1]) / 2 + iv * (0.16 + wob));
+            const pS = surfPt(sx, sy, c, (a[0] + b[0]) / 2 + iu * (0.34 + wob), (a[1] + b[1]) / 2 + iv * (0.34 + wob));
+            ctx.beginPath();
+            ctx.moveTo(pA[0], pA[1]);
+            ctx.quadraticCurveTo(pM[0], pM[1], pB[0], pB[1]);
+            ctx.strokeStyle = flow ? 'rgba(92, 120, 58, 0.34)' : 'rgba(246, 252, 250, 0.5)';
+            ctx.lineWidth = flow ? 2.2 : 1.1;
+            ctx.stroke();
+            if (!flow) {
+              ctx.beginPath();
+              ctx.moveTo(pS[0] - 3, pS[1]);
+              ctx.quadraticCurveTo(pS[0], pS[1] - 1.2, pS[0] + 3, pS[1] + 0.2);
+              ctx.strokeStyle = 'rgba(214, 246, 248, 0.34)';
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+            }
+          }
+        }
+      }
+      ctx.restore(); return;
+    }
+    grownDiamond();
+    ctx.fillStyle = 'rgba(51, 107, 142, 0.72)';
     ctx.fill();
-    // lighter highlight dash, placed by tile hash
     const u = 0.3 + ((mixHash(hash, 611) % 40) / 100);
     const v = 0.3 + ((mixHash(hash, 613) % 40) / 100);
     const pt = surfPt(sx, sy, c, u, v);
-    ctx.strokeStyle = 'rgba(170, 222, 250, 0.55)';
+    ctx.strokeStyle = 'rgba(196, 232, 248, 0.52)';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(pt[0] - 4, pt[1]);
@@ -669,34 +768,377 @@ function drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, classicWater = fal
     ctx.restore();
     return;
   }
+
+  const unbuilt = !tile.building && !tile.road && !tile.rail && !tile.tram;
+
   if (tile.road || tile.tram) {
-    diamond();
+    grownDiamond();
     ctx.fillStyle = CAMPAIGN_DIRT[mixHash(hash, 617) % CAMPAIGN_DIRT.length];
     ctx.fill();
-  } else if (tile.terrain === 'grass' || tile.terrain === 'forest') {
-    diamond();
-    ctx.fillStyle = CAMPAIGN_GRASS_TINTS[mixHash(hash, 619) % CAMPAIGN_GRASS_TINTS.length];
+    // Subtle packed-earth pebble & grit grain on dirt paths
+    ctx.fillStyle = 'rgba(116, 86, 48, 0.24)';
+    ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const pt = surfPt(sx, sy, c, 0.18 + ((mixHash(hash, 619 + k) % 64) / 100), 0.18 + ((mixHash(hash, 623 + k) % 64) / 100));
+      oval(pt[0], pt[1], 1.5, 0.85, 0.25);
+    }
     ctx.fill();
+  } else if (tile.terrain === 'grass' || tile.terrain === 'forest') {
+    const isForest = tile.terrain === 'forest';
+    // T28 low-frequency meadow relief + slope shading (deterministic, chunk-cache safe)
+    if (unbuilt) {
+      const rl = meadowRelief(x, y, c);
+      const poly = () => {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - HALF_H - S * c[0]); ctx.lineTo(sx + HALF_W, sy - S * c[1]);
+        ctx.lineTo(sx, sy + HALF_H - S * c[2]); ctx.lineTo(sx - HALF_W, sy - S * c[3]);
+        ctx.closePath();
+      };
+      if (rl.alpha > 0.012) {
+        ctx.fillStyle = rl.warm ? 'rgba(236, 208, 108, ' + rl.alpha.toFixed(3) + ')' : 'rgba(40, 110, 70, ' + rl.alpha.toFixed(3) + ')';
+        poly();
+        ctx.fill();
+      }
+      if (Math.abs(rl.shade) > 0.01) {
+        ctx.fillStyle = rl.shade > 0 ? 'rgba(28, 44, 52, ' + (rl.shade * 0.5).toFixed(3) + ')' : 'rgba(255, 244, 190, ' + (-rl.shade * 0.5).toFixed(3) + ')';
+        poly();
+        ctx.fill();
+      }
+    }
+    // 1. Seamless world-space painterly gouache washes (interior soft ovals — never flat tile diamonds!)
+    const meadowN = valueNoise(x * 0.11, y * 0.11, 41) - 0.5 + (valueNoise(x * 0.27, y * 0.27, 43) - 0.5) * 0.35;
+    if (unbuilt && Math.abs(meadowN) > 0.06) {
+      const alpha = Math.min(0.14, Math.abs(meadowN) * 0.28).toFixed(3);
+      ctx.fillStyle = meadowN > 0
+        ? (isForest ? 'rgba(148, 152, 74, ' + alpha + ')' : 'rgba(192, 178, 92, ' + alpha + ')')
+        : (isForest ? 'rgba(46, 78, 32, ' + alpha + ')' : 'rgba(58, 98, 40, ' + alpha + ')');
+      ctx.beginPath();
+      for (let k = 0; k < 2; k++) {
+        const u = 0.26 + ((mixHash(hash, 631 + k * 7) % 48) / 100);
+        const v = 0.26 + ((mixHash(hash, 637 + k * 7) % 48) / 100);
+        const pt = surfPt(sx, sy, c, u, v);
+        const rx = 6.5 + (mixHash(hash, 641 + k) % 5) * 1.1;
+        oval(pt[0], pt[1], rx, rx * 0.48, ((mixHash(hash, 643 + k) % 7) - 3) * 0.12);
+      }
+      ctx.fill();
+    }
+
+    // 2. Forest-floor humus, mossy ground variation & leaf-litter bed under interactive forest groves
+    if (isForest && unbuilt) {
+      const humusN = valueNoise(x * 0.19, y * 0.19, 57);
+      const hAlpha = (0.14 + humusN * 0.12).toFixed(3);
+      ctx.fillStyle = 'rgba(116, 84, 46, ' + hAlpha + ')';
+      ctx.beginPath();
+      const cPt = surfPt(sx, sy, c, 0.38 + ((mixHash(hash, 647) % 24) / 100), 0.38 + ((mixHash(hash, 653) % 24) / 100));
+      oval(cPt[0], cPt[1], 8.5 + (mixHash(hash, 659) % 4), 4.2 + (mixHash(hash, 661) % 3) * 0.5, 0.15);
+      ctx.fill();
+
+      // Mossy cushions & warm leaf-litter flecks
+      ctx.fillStyle = 'rgba(66, 102, 38, 0.26)';
+      ctx.beginPath();
+      for (let k = 0; k < 2; k++) {
+        const pt = surfPt(sx, sy, c, 0.20 + ((mixHash(hash, 667 + k * 5) % 60) / 100), 0.20 + ((mixHash(hash, 673 + k * 5) % 60) / 100));
+        oval(pt[0], pt[1], 3.8 + (k * 0.8), 1.9, -0.2);
+      }
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(146, 106, 56, 0.42)';
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const pt = surfPt(sx, sy, c, 0.18 + ((mixHash(hash, 677 + k * 3) % 64) / 100), 0.18 + ((mixHash(hash, 683 + k * 3) % 64) / 100));
+        oval(pt[0], pt[1], 1.35, 0.7, (k - 1) * 0.5);
+      }
+      ctx.fill();
+    }
+
+    // 3. Subtle hand-inked grass blade clusters (harmonised with #2e1c0d sepia ink discipline)
+    if (unbuilt && (mixHash(hash, 691) % 100) < (isForest ? 34 : 48)) {
+      const clumps = (mixHash(hash, 697) % 3 === 0) ? 2 : 1;
+      for (let ci = 0; ci < clumps; ci++) {
+        const u = 0.20 + ((mixHash(hash, 701 + ci * 13) % 60) / 100);
+        const v = 0.20 + ((mixHash(hash, 709 + ci * 13) % 60) / 100);
+        const p = surfPt(sx, sy, c, u, v);
+        const hBlade = 2.6 + (mixHash(hash, 719 + ci) % 3) * 0.65;
+        // Shadow / sepia-olive base blades
+        ctx.strokeStyle = isForest ? 'rgba(42, 60, 24, 0.62)' : 'rgba(54, 78, 30, 0.62)';
+        ctx.lineWidth = 0.9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p[0] - 1.1, p[1] + 0.2);
+        if (hasQuad) ctx.quadraticCurveTo(p[0] - 1.6, p[1] - hBlade * 0.55, p[0] - 2.1, p[1] - hBlade * 0.85);
+        else ctx.lineTo(p[0] - 2.1, p[1] - hBlade * 0.85);
+        ctx.moveTo(p[0] + 0.9, p[1] + 0.15);
+        if (hasQuad) ctx.quadraticCurveTo(p[0] + 1.5, p[1] - hBlade * 0.5, p[0] + 1.9, p[1] - hBlade * 0.78);
+        else ctx.lineTo(p[0] + 1.9, p[1] - hBlade * 0.78);
+        ctx.stroke();
+        // Sunlit warm olive-gold center blade
+        ctx.strokeStyle = isForest ? 'rgba(148, 178, 92, 0.60)' : 'rgba(182, 206, 108, 0.72)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(p[0], p[1] + 0.1);
+        if (hasQuad) ctx.quadraticCurveTo(p[0] + 0.2, p[1] - hBlade * 0.6, p[0] + 0.5, p[1] - hBlade * 1.12);
+        else ctx.lineTo(p[0] + 0.5, p[1] - hBlade * 1.12);
+        ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+    }
+
+    // 4. Sparse tiny warm wildflowers & meadow pebbles on open meadows
+    if (!isForest && unbuilt) {
+      const wfNoise = valueNoise(x * 0.22, y * 0.22, 83);
+      if (wfNoise > 0.58 && (mixHash(hash, 727) % 5) === 0) {
+        const u0 = 0.24 + ((mixHash(hash, 733) % 52) / 100);
+        const v0 = 0.24 + ((mixHash(hash, 739) % 52) / 100);
+        const base = surfPt(sx, sy, c, u0, v0);
+        const col = CAMPAIGN_FLOWERS[mixHash(hash, 743) % CAMPAIGN_FLOWERS.length];
+        ctx.fillStyle = 'rgba(58, 86, 34, 0.62)';
+        ctx.beginPath();
+        dot(base[0], base[1] + 0.6, 0.9);
+        dot(base[0] + 2.6, base[1] - 0.3, 0.8);
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        dot(base[0] - 0.2, base[1] - 0.2, 1.05);
+        dot(base[0] + 2.5, base[1] - 1.0, 0.9);
+        if ((mixHash(hash, 751) & 1) === 0) dot(base[0] - 2.1, base[1] + 0.8, 0.85);
+        ctx.fill();
+      }
+      if ((mixHash(hash, 757) % 9) === 0) {
+        const pp = surfPt(sx, sy, c, 0.22 + ((mixHash(hash, 761) % 56) / 100), 0.22 + ((mixHash(hash, 769) % 56) / 100));
+        ctx.fillStyle = 'rgba(46, 28, 13, 0.28)';
+        ctx.beginPath();
+        oval(pp[0] + 0.4, pp[1] + 0.55, 1.5, 0.8, 0.15);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(156, 146, 126, 0.68)';
+        ctx.beginPath();
+        oval(pp[0], pp[1], 1.4, 0.8, 0.15);
+        ctx.fill();
+      }
+    }
   } else if (tile.terrain === 'rock') {
-    diamond();
-    ctx.fillStyle = 'rgba(192, 161, 114, 0.28)'; // tan rock wash
+    grownDiamond();
+    ctx.fillStyle = 'rgba(176, 150, 112, 0.18)';
     ctx.fill();
   } else if (tile.terrain === 'desert') {
-    diamond();
-    ctx.fillStyle = 'rgba(217, 186, 125, 0.30)'; // sandy wash
+    grownDiamond();
+    ctx.fillStyle = 'rgba(206, 178, 122, 0.18)';
     ctx.fill();
   }
-  // Faint isometric tile grid: the two front edges (W-S, S-E); the back edges are the front edges
-  // of the northern/western neighbours, so the full grid reads with a single low-alpha stroke.
-  ctx.strokeStyle = tile.road || tile.tram ? 'rgba(140, 110, 64, 0.22)'
-    : tile.terrain === 'desert' ? 'rgba(150, 118, 62, 0.25)'
-    : tile.terrain === 'rock' ? 'rgba(110, 92, 60, 0.28)'
-    : tile.terrain === 'snow' ? 'rgba(140, 160, 180, 0.25)'
-    : 'rgba(38, 84, 22, 0.22)';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(Wp[0], Wp[1]); ctx.lineTo(Sp[0], Sp[1]); ctx.lineTo(E[0], E[1]);
-  ctx.stroke();
+
+  // 5. Organic curved Bezier shorelines & rounded headland/cove transitions (ONLY on land bordering water!)
+  if (map && tile.terrain !== 'water' && !tile.river && !tile.canal) {
+    const W = map.width, H = map.height, t = map.tiles;
+    const wet = (nx, ny) => {
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) return false;
+      const q = t[ny * W + nx];
+      return !!q && (q.terrain === 'water' || q.river || q.canal);
+    };
+    // Edges in clockwise order: 0=N-E (x,y-1), 1=E-S (x+1,y), 2=S-W (x,y+1), 3=W-N (x-1,y)
+    const wEdge = [wet(x, y - 1), wet(x + 1, y), wet(x, y + 1), wet(x - 1, y)];
+    // Diagonal neighbors across corners: 0=N (x-1,y-1), 1=E (x+1,y-1), 2=S (x+1,y+1), 3=W (x-1,y+1)
+    const wDiag = [wet(x - 1, y - 1), wet(x + 1, y - 1), wet(x + 1, y + 1), wet(x - 1, y + 1)];
+    const anyCard = wEdge[0] || wEdge[1] || wEdge[2] || wEdge[3];
+    const anyDiag = wDiag[0] || wDiag[1] || wDiag[2] || wDiag[3];
+    if (anyCard || anyDiag) {
+      const isRock = tile.terrain === 'rock';
+      const isDesert = tile.terrain === 'desert';
+      const isSnow = tile.terrain === 'snow';
+      const sandCol = isSnow ? 'rgba(222, 238, 248, 0.74)'
+        : isRock ? 'rgba(134, 124, 104, 0.66)'
+        : isDesert ? 'rgba(224, 200, 140, 0.64)'
+        : 'rgba(208, 184, 128, 0.74)';
+      const wetCol = isSnow ? 'rgba(166, 204, 228, 0.56)'
+        : isRock ? 'rgba(72, 68, 62, 0.56)'
+        : 'rgba(122, 94, 58, 0.56)';
+      const inkRim = isSnow ? 'rgba(120, 160, 192, 0.36)' : 'rgba(54, 36, 20, 0.34)';
+
+      // Edge definitions in tile (u, v) space matching surfPt
+      const edgeDefs = [
+        { e0: [0, 0], e1: [1, 0], inU: 0, inV: 1, rot: 0.46, wx: x + 0.5, wy: y },       // 0: N-E
+        { e0: [1, 0], e1: [1, 1], inU: -1, inV: 0, rot: -0.46, wx: x + 1, wy: y + 0.5 }, // 1: E-S
+        { e0: [1, 1], e1: [0, 1], inU: 0, inV: -1, rot: 0.46, wx: x + 0.5, wy: y + 1 },  // 2: S-W
+        { e0: [0, 1], e1: [0, 0], inU: 1, inV: 0, rot: -0.46, wx: x, wy: y + 0.5 },      // 3: W-N
+      ];
+
+      // A. Curved Bezier sandy-earth & wet-earth bank bevels along each water-facing edge
+      for (let ei = 0; ei < 4; ei++) {
+        if (!wEdge[ei]) continue;
+        const ed = edgeDefs[ei];
+        const prevWet = wEdge[(ei + 3) % 4];
+        const nextWet = wEdge[(ei + 1) % 4];
+        const wave = (valueNoise(ed.wx * 0.45, ed.wy * 0.45, 71) - 0.5) * 0.09;
+        const dA = prevWet ? 0.25 : 0.14;
+        const dB = nextWet ? 0.25 : 0.14;
+        const dM = 0.17 + wave;
+        const wD = 0.065 + wave * 0.25;
+
+        const pA = surfPt(sx, sy, c, ed.e0[0], ed.e0[1]);
+        const pB = surfPt(sx, sy, c, ed.e1[0], ed.e1[1]);
+        const iA = surfPt(sx, sy, c, ed.e0[0] + ed.inU * dA, ed.e0[1] + ed.inV * dA);
+        const iB = surfPt(sx, sy, c, ed.e1[0] + ed.inU * dB, ed.e1[1] + ed.inV * dB);
+        const mU = (ed.e0[0] + ed.e1[0]) * 0.5 + ed.inU * (dM * 1.18);
+        const mV = (ed.e0[1] + ed.e1[1]) * 0.5 + ed.inV * (dM * 1.18);
+        const iMid = surfPt(sx, sy, c, mU, mV);
+
+        // Warm sandy-earth upper bank with organic curved inner edge
+        ctx.fillStyle = sandCol;
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]);
+        ctx.lineTo(pB[0], pB[1]);
+        ctx.lineTo(iB[0], iB[1]);
+        if (hasQuad) ctx.quadraticCurveTo(iMid[0], iMid[1], iA[0], iA[1]);
+        else ctx.lineTo(iA[0], iA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        // Wet-earth waterline bevel
+        const wA = surfPt(sx, sy, c, ed.e0[0] + ed.inU * wD, ed.e0[1] + ed.inV * wD);
+        const wB = surfPt(sx, sy, c, ed.e1[0] + ed.inU * wD, ed.e1[1] + ed.inV * wD);
+        const wMid = surfPt(sx, sy, c, (ed.e0[0] + ed.e1[0]) * 0.5 + ed.inU * (wD * 1.25), (ed.e0[1] + ed.e1[1]) * 0.5 + ed.inV * (wD * 1.25));
+        ctx.fillStyle = wetCol;
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]);
+        ctx.lineTo(pB[0], pB[1]);
+        ctx.lineTo(wB[0], wB[1]);
+        if (hasQuad) ctx.quadraticCurveTo(wMid[0], wMid[1], wA[0], wA[1]);
+        else ctx.lineTo(wA[0], wA[1]);
+        ctx.closePath();
+        ctx.fill();
+
+        // Subtle hand-inked shoreline edge contour
+        ctx.strokeStyle = inkRim;
+        ctx.lineWidth = 0.95;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pA[0], pA[1]);
+        ctx.lineTo(pB[0], pB[1]);
+        ctx.stroke();
+
+        // Unbuilt coastal micro-props: wave-worn stones & curved hand-inked reeds/cattails
+        if (unbuilt) {
+          ctx.fillStyle = 'rgba(138, 128, 110, 0.70)';
+          ctx.beginPath();
+          for (let k = 0; k < 2; k++) {
+            const f = 0.22 + k * 0.48 + ((mixHash(hash, 773 + ei * 5 + k) % 9) - 4) * 0.014;
+            const su = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f + ed.inU * 0.09;
+            const sv = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f + ed.inV * 0.09;
+            const pt = surfPt(sx, sy, c, su, sv);
+            const rx = 1.45 + (mixHash(hash, 787 + k) % 2) * 0.45;
+            oval(pt[0], pt[1], rx, rx * 0.6, ed.rot);
+          }
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(196, 188, 168, 0.56)';
+          ctx.beginPath();
+          const f2 = 0.42 + ((mixHash(hash, 797 + ei) % 11) - 5) * 0.015;
+          const pt2 = surfPt(sx, sy, c, ed.e0[0] + (ed.e1[0] - ed.e0[0]) * f2 + ed.inU * 0.10, ed.e0[1] + (ed.e1[1] - ed.e0[1]) * f2 + ed.inV * 0.10);
+          oval(pt2[0], pt2[1], 1.1, 0.7, ed.rot);
+          ctx.fill();
+
+          if (!isSnow && !isDesert && !isRock && (mixHash(hash, 809 + ei) % 2 === 0)) {
+            const rf = 0.46 + ((mixHash(hash, 811 + ei) % 22) - 11) * 0.01;
+            const ru = ed.e0[0] + (ed.e1[0] - ed.e0[0]) * rf + ed.inU * 0.08;
+            const rv = ed.e0[1] + (ed.e1[1] - ed.e0[1]) * rf + ed.inV * 0.08;
+            const rpt = surfPt(sx, sy, c, ru, rv);
+            ctx.strokeStyle = 'rgba(64, 102, 40, 0.80)';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            const stalks = [[-1.6, -4.7, -0.4, -2.5], [0.4, -5.5, 0.9, -2.8], [2.0, -3.8, 1.4, -1.9]];
+            for (let si = 0; si < stalks.length; si++) {
+              const st = stalks[si];
+              ctx.moveTo(rpt[0] + (si - 1) * 1.1, rpt[1] + (si % 2) * 0.35);
+              if (hasQuad) ctx.quadraticCurveTo(rpt[0] + st[2], rpt[1] + st[3], rpt[0] + st[0], rpt[1] + st[1]);
+              else ctx.lineTo(rpt[0] + st[0], rpt[1] + st[1]);
+            }
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(98, 60, 32, 0.84)';
+            ctx.beginPath();
+            oval(rpt[0] + 0.4, rpt[1] - 4.9, 0.75, 1.35, 0.15);
+            oval(rpt[0] - 1.5, rpt[1] - 4.2, 0.65, 1.15, -0.2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // B. Corner rounding: convex headlands (two adjacent edges wet) & concave coves (diagonal water only)
+      const cornerDefs = [
+        { uv: [0, 0], eA: [0, 1], eB: [1, 0], prev: 3, next: 0 }, // 0: N
+        { uv: [1, 0], eA: [0, 0], eB: [1, 1], prev: 0, next: 1 }, // 1: E
+        { uv: [1, 1], eA: [1, 0], eB: [0, 1], prev: 1, next: 2 }, // 2: S
+        { uv: [0, 1], eA: [1, 1], eB: [0, 0], prev: 2, next: 3 }, // 3: W
+      ];
+      for (let ci = 0; ci < 4; ci++) {
+        const cd = cornerDefs[ci];
+        const pWet = wEdge[cd.prev], nWet = wEdge[cd.next];
+        const cu = cd.uv[0], cv = cd.uv[1];
+        const lerpUV = (target, f) => surfPt(sx, sy, c, cu + (target[0] - cu) * f, cv + (target[1] - cv) * f);
+        if (pWet && nWet) {
+          // Convex headland corner: broad curved sandy shoulder + softened flat tip into shallow water
+          const ptC = surfPt(sx, sy, c, cu, cv);
+          const ptA = lerpUV(cd.eA, 0.34);
+          const ptB = lerpUV(cd.eB, 0.34);
+          const ctrlIn = surfPt(sx, sy, c, cu + (0.5 - cu) * 0.42, cv + (0.5 - cv) * 0.42);
+          ctx.fillStyle = sandCol;
+          ctx.beginPath();
+          ctx.moveTo(ptC[0], ptC[1]);
+          ctx.lineTo(ptA[0], ptA[1]);
+          if (hasQuad) ctx.quadraticCurveTo(ctrlIn[0], ctrlIn[1], ptB[0], ptB[1]);
+          else ctx.lineTo(ptB[0], ptB[1]);
+          ctx.closePath();
+          ctx.fill();
+
+          // Softly round the sharp flat 90-degree tip into adjacent shallow water
+          if (c[ci] === 0) {
+            const tA = lerpUV(cd.eA, 0.14);
+            const tB = lerpUV(cd.eB, 0.14);
+            const tIn = surfPt(sx, sy, c, cu + (0.5 - cu) * 0.14, cv + (0.5 - cv) * 0.14);
+            ctx.fillStyle = 'rgba(124, 178, 186, 0.65)';
+            ctx.beginPath();
+            ctx.moveTo(ptC[0], ptC[1]);
+            ctx.lineTo(tA[0], tA[1]);
+            if (hasQuad) ctx.quadraticCurveTo(tIn[0], tIn[1], tB[0], tB[1]);
+            else ctx.lineTo(tB[0], tB[1]);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = wetCol;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(tA[0], tA[1]);
+            if (hasQuad) ctx.quadraticCurveTo(tIn[0], tIn[1], tB[0], tB[1]);
+            else ctx.lineTo(tB[0], tB[1]);
+            ctx.stroke();
+          }
+        } else if (!pWet && !nWet && wDiag[ci]) {
+          // Concave cove corner: curved sandy-earth shoulder wrapping smoothly around the diagonal water corner
+          const ptC = surfPt(sx, sy, c, cu, cv);
+          const ptA = lerpUV(cd.eA, 0.28);
+          const ptB = lerpUV(cd.eB, 0.28);
+          const ctrl = surfPt(sx, sy, c, cu + (0.5 - cu) * 0.26, cv + (0.5 - cv) * 0.26);
+          ctx.fillStyle = sandCol;
+          ctx.beginPath();
+          ctx.moveTo(ptC[0], ptC[1]);
+          ctx.lineTo(ptA[0], ptA[1]);
+          if (hasQuad) ctx.quadraticCurveTo(ctrl[0], ctrl[1], ptB[0], ptB[1]);
+          else ctx.lineTo(ptB[0], ptB[1]);
+          ctx.closePath();
+          ctx.fill();
+
+          const wA = lerpUV(cd.eA, 0.12);
+          const wB = lerpUV(cd.eB, 0.12);
+          const wCtrl = surfPt(sx, sy, c, cu + (0.5 - cu) * 0.12, cv + (0.5 - cv) * 0.12);
+          ctx.fillStyle = wetCol;
+          ctx.beginPath();
+          ctx.moveTo(ptC[0], ptC[1]);
+          ctx.lineTo(wA[0], wA[1]);
+          if (hasQuad) ctx.quadraticCurveTo(wCtrl[0], wCtrl[1], wB[0], wB[1]);
+          else ctx.lineTo(wB[0], wB[1]);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      ctx.lineCap = 'butt';
+    }
+  }
   ctx.restore();
 }
 
@@ -745,7 +1187,7 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
     // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
     if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on, winterBlend)) {
       drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
-      drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, false);
+      drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, false, map);
       if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock ?? null);
       if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
       return;
@@ -821,7 +1263,7 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
       drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
       drawShore(ctx, map, x, y, sx, sy, wc);
     }
-    drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, true);
+    drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, true, map);
     if (tile.canal) drawCanal(ctx, map, x, y, sx, sy, c, tile.lock);
   } else {
     drawSloped(ctx, top(k, hash % TERRAIN_VARIANTS), sx, sy, c);
@@ -839,7 +1281,7 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
       ctx.restore();
     }
     drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
-    drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, false);
+    drawCampaignGround(ctx, x, y, sx, sy, c, tile, hash, false, map);
     if (!flowing) drawCliffWalls(ctx, map, x, y, sx, sy, tile);
   }
 }

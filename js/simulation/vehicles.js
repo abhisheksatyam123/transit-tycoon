@@ -78,6 +78,9 @@ export function hasTrackType(state, trk) {
   return false;
 }
 
+/** Default unit-name prefixes for animal/primitive road models (other kinds keep classOf). */
+const MODEL_NAME_PREFIX = Object.freeze({ horse_cart: 'Horse Cart', ox_wagon: 'Ox Wagon', horse_carriage: 'Horse Carriage' });
+
 /** Display prefix per vehicle class. */
 function classOf(model) {
   return model.kind === 'engine' ? 'Train' : model.kind === 'bus' ? 'Bus' : model.kind === 'aircraft' ? 'Aircraft' : model.kind === 'ship' ? 'Ship' : model.kind === 'tram' ? 'Tram' : 'Truck';
@@ -247,7 +250,7 @@ export function newVehicleReliability(model, year, state = null) {
  */
 export function createVehicle(state, depot, template, cost) {
   const { model } = template;
-  const prefix = classOf(model);
+  const prefix = MODEL_NAME_PREFIX[model.id] || ((model.animal || model.primitive) && model.name ? model.name : classOf(model));
   const usedNums = new Set(state.vehicles.filter((v) => v.name.startsWith(prefix + ' ')).map((v) => v.unitNumber));
   let unit = 1;
   while (usedNums.has(unit)) unit++;

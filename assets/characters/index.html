@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Character Studio · Singularity</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<a class="skip" href="#stage">Skip to preview</a>
+
+<header class="topbar">
+  <a class="brand" href="../../" aria-label="Singularity, back to game">
+    <svg class="insignia" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 1.5 29 9v14L16 30.5 3 23V9Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M16 7.5 23.5 20.5h-15Z" fill="currentColor"/>
+      <path d="M16 1.5v7M29 9l-6.5 4M3 9l6.5 4" stroke="currentColor" stroke-width="1" opacity=".55"/>
+    </svg>
+    <span class="brand-word">Singularity</span>
+  </a>
+  <div class="title-block">
+    <h1>Character Studio</h1>
+  </div>
+  <a class="tool text" href="bodies.html" style="text-decoration:none">Stone Age animations</a>
+  <a class="tool text" href="../trees/" style="text-decoration:none">Tree sprites</a>
+  <a class="back" href="../../">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>
+    <span>Back to game</span>
+  </a>
+</header>
+
+<main class="studio" id="studio">
+  <aside class="roster" aria-labelledby="roster-title">
+    <h2 id="roster-title" class="label">Roster</h2>
+    <ul id="roster" class="roster-list" role="listbox" aria-label="Characters"></ul>
+  </aside>
+
+  <section class="preview" aria-label="Character preview">
+    <div class="caption">
+      <div class="caption-text">
+        <span class="swatch" id="hero-swatch" aria-hidden="true"></span>
+        <div>
+          <p class="era" id="hero-era">&nbsp;</p>
+          <h2 class="hero-name" id="hero-name">&nbsp;</h2>
+        </div>
+      </div>
+      <div class="tools">
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button type="button" id="zoom-out" class="tool" aria-label="Zoom out" title="Zoom out (-)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <output id="zoom-level" class="zoom-level" aria-live="polite">100%</output>
+          <button type="button" id="zoom-in" class="tool" aria-label="Zoom in" title="Zoom in (+)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+          <button type="button" id="zoom-fit" class="tool text" title="Reset zoom (0)">Fit</button>
+        </div>
+        <button type="button" id="bones" class="tool text toggle" aria-pressed="false" title="Show rig bones (B)">Bones</button>
+        <button type="button" id="lineup" class="tool text toggle lineup-toggle" title="Show all six side by side (L)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="5" height="14"/><rect x="9.5" y="5" width="5" height="14"/><rect x="15.5" y="5" width="5" height="14"/></svg>
+          <span>Lineup</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage" tabindex="-1">
+      <div class="grid-bg" aria-hidden="true"></div>
+      <span class="corner tl" aria-hidden="true"></span><span class="corner tr" aria-hidden="true"></span>
+      <span class="corner bl" aria-hidden="true"></span><span class="corner br" aria-hidden="true"></span>
+      <svg id="guides" class="layer guides" aria-hidden="true"></svg>
+      <svg id="hero" class="layer hero" role="img" aria-labelledby="hero-name" viewBox="-245 -75 490 475" preserveAspectRatio="xMidYMid meet"></svg>
+      <p id="status" class="status" role="status" hidden></p>
+    </div>
+
+    <div class="lineup" id="lineup-panel" hidden aria-label="All six characters, idle, equal scale">
+      <div class="lineup-grid" id="lineup-grid"></div>
+    </div>
+  </section>
+
+  <section class="console" id="console" aria-label="Playback console">
+    <div class="transport">
+      <button type="button" id="restart" class="key" aria-label="Restart clip" title="Restart (Home)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4.5H9"/></svg>
+      </button>
+      <button type="button" id="play" class="key key-main" aria-pressed="false" aria-label="Play" title="Play / pause (Space)">
+        <svg class="ic-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5Z" fill="currentColor" stroke="none"/></svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7ZM13.5 5H17v14h-3.5Z" fill="currentColor" stroke="none"/></svg>
+        <span id="play-label">Play</span>
+      </button>
+      <div class="seg" role="group" aria-label="Playback speed">
+        <button type="button" class="seg-btn" data-speed="0.25" aria-pressed="false">0.25×</button>
+        <button type="button" class="seg-btn" data-speed="0.5" aria-pressed="false">0.5×</button>
+        <button type="button" class="seg-btn" data-speed="1" aria-pressed="true">1×</button>
+      </div>
+      <output id="readout" class="readout" for="scrub">0.00 / 0.00 s</output>
+    </div>
+    <div class="scrub">
+      <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Scrub time" aria-valuetext="0.00 seconds">
+    </div>
+    <div class="clips" id="clips" role="group" aria-label="Clips"></div>
+  </section>
+</main>
+
+<script type="module" src="studio.js"></script>
+</body>
+</html>

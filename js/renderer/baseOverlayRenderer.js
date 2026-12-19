@@ -22,7 +22,8 @@ import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from './layers/depositsOverlay.js';
 import { getActiveLightingHour, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
 import { drawSplineNetLayer } from './layers/splineNetLayer.js';
-import { drawCivRtsWorld } from './layers/civWorldLayer.js';
+import { drawCivRtsWorld, drawStandardMapTrees } from './layers/civWorldLayer.js';
+import { setTreeWindReduced } from './civTreeArt.js';
 import { nightEmissiveFactor } from './layers/colorGradePass.js';
 import { getWeatherState } from '../simulation/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
@@ -55,6 +56,8 @@ import { drawLabels } from './layers/labels.js';
 import { loadLabelPrefs } from './labels.js';
 import { loadTransparency } from './transparency.js';
 import { drawLinkOverlay } from './layers/linkOverlay.js';
+import { drawAircraftLayer, pruneAir } from './layers/air.js';
+import { drawRouteRadarOverlay } from './layers/routeRadarOverlay.js';
 import { fuelActive, vehicleFuelRatio, vehicleUsesLiquidFuel } from '../simulation/fuel.js';
 
 export function ovp(name, t0) {
@@ -567,13 +570,21 @@ export class BaseOverlayRenderer {
       this._ovAnimOps += this._ovOps - _a;
       ovp('splineNet', _t);
     }
+    this.resourceLabels = [];
     if (this.game?.state?.settings?.civRtsMode) {
       const _t = performance.now(), _a = this._ovOps;
-      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, occluderAt: typeof this.civOccluderAt === 'function' ? (x, y) => this.civOccluderAt(x, y) : null }, this.overlay);
+      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, resourceLabels: this.resourceLabels, transparency: tr, gpuInstancer: this.gpuInstancer || null, groundDecalCtx: this.groundDecalCtx || null, occluderAt: typeof this.civOccluderAt === 'function' ? (x, y) => this.civOccluderAt(x, y) : null }, this.overlay);
       this._ovAnimOps += this._ovOps - _a;
       ovp('civRtsWorld', _t);
+    } else if (this.game?.state?.map) {
+      // standard maps: forest tiles are interactive painterly groves (no baked trees in objects.js)
+      const _t = performance.now(), _a = this._ovOps;
+      drawStandardMapTrees(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, transparency: tr }, this.overlay);
+      this._ovAnimOps += this._ovOps - _a;
+      ovp('standardTrees', _t);
     }
     { const _t = performance.now(), _a = this._ovOps; if (this.showLinks) drawLinkOverlay(ctx, this, cam); this._ovAnimOps += this._ovOps - _a; ovp('linkOverlay', _t); }
+    { const _t = performance.now(), _a = this._ovOps; if ((this.activeRadarLenses && this.activeRadarLenses.size) || this.selectedVehicleId != null) drawRouteRadarOverlay(this, ctx, this.game.state, performance.now() / 1000); this._ovAnimOps += this._ovOps - _a; ovp('routeRadar', _t); }
     { const _t = performance.now(), _a = this._ovOps; this.floating.draw(ctx, simDt, cam, !!(tr && tr.text)); this._ovAnimOps += this._ovOps - _a; ovp('floating', _t); }
     { const _t = performance.now(); drawLabels(ctx, this, cam); ovp('labels', _t); }
     const pv = this.overlay.preview;
@@ -597,6 +608,7 @@ export class BaseOverlayRenderer {
     const paused = Boolean(opts?.paused || state?.paused);
     const simDt = paused ? 0 : dt;
     const reduceMotion = isReduceMotion();
+    setTreeWindReduced(reduceMotion); // tree wind sway (civTreeArt) honours the accessibility preference
     if (!paused) this.frame++;
     const animFrame = reduceMotion ? 0 : this.frame;
     this.animFrame = animFrame;
@@ -633,7 +645,7 @@ export class BaseOverlayRenderer {
       }
       for (const s of this.airSegs) {
         const p = this.tileCenterScreen(s.x, s.y);
-        const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 60 - 6);
+        const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 46 - 6);
         this.pushSegScreen(scr.x, scr.y, s._vid);
       }
       return;
@@ -642,6 +654,7 @@ export class BaseOverlayRenderer {
     this._ovAnimOps = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.groundDecalCtx = (this.gpuInstancer && typeof this.beginGroundDecal === 'function') ? this.beginGroundDecal(cam) : null;
     ctx.setTransform(z, 0, 0, z, (cam.viewW / 2 - cam.x * cam.zoom) * this.dpr, (cam.viewH / 2 - cam.y * cam.zoom) * this.dpr);
     ctx.imageSmoothingEnabled = true;
     setSpriteLod(z);
@@ -663,9 +676,14 @@ export class BaseOverlayRenderer {
     this._renderMidOverlays(ctx, state, range, cam, r, simDt, animFrame, segEmissiveStrength, activeWeather, reduceMotion);
 
     if (this.airSegs.length) {
+      // T45: aircraft pass (ground shadow + lifted body) -- was never invoked, so planes were invisible
+      this._airSeen.clear();
+      for (const s of this.airSegs) this._airSeen.add(s._vid);
+      pruneAir(this._airSeen);
+      { const _t = performance.now(), _a = this._ovOps; drawAircraftLayer(ctx, this.airSegs, (x, y) => this.tileCenterScreen(x, y), this.selectedVehicleId, { emissiveStrength: segEmissiveStrength, tick: this.frame }); this._ovAnimOps += this._ovOps - _a; ovp('aircraft', _t); }
       for (const s of this.airSegs) {
         const p = this.tileCenterScreen(s.x, s.y);
-        const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 60 - 6);
+        const scr = cam.worldToScreen(p.x, p.y - (s._alt || 0) * 46 - 6);
         this.pushSegScreen(scr.x, scr.y, s._vid);
       }
     }
@@ -722,6 +740,7 @@ export class BaseOverlayRenderer {
     return [
       cam.x, cam.y, cam.zoom, this.canvas.width, this.canvas.height, this.dpr,
       this.showLinks ? 1 : 0, this.showMetro ? 1 : 0,
+      this.activeRadarLenses ? [...this.activeRadarLenses].sort().join(',') : '', this.selectedVehicleId ?? '',
       p.towns ? 1 : 0, p.stations ? 1 : 0, p.signs ? 1 : 0,
       state.towns ? state.towns.length : 0,
       state.stations ? state.stations.length : 0,

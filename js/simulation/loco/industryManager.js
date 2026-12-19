@@ -134,6 +134,7 @@ function createNewIndustry(game, type, numAttempts) {
 function tryCreateNewIndustriesMonthly(game) {
   const s = game.state;
   if (s.disallowIndustriesStartUp) return;
+  if (s.history10k && s.history10k.enabled) return; // Singularity campaign: industries are founded by the player (era-gated in cmdFound), never auto-spawned
   for (const type of industryTypesFor(s)) {
     if (!canIndustryTypeBeCreated(s, type)) continue;
     const count = s.industries.reduce((n, i) => n + (i.typeId === type.id ? 1 : 0), 0);

@@ -29,7 +29,7 @@ export const HISTORY_10K_ERAS = Object.freeze([
     index: 1,
     name: 'Bronze & Iron Age',
     startYear: -3000,
-    endYear: 1750,
+    endYear: 1760,
     yearsPerGameYear: 200,
     roadTier: 'dirt',
     desc: 'Surplus farm labor frees workers for raw dirt roads, stone quarries, shallow iron seams, and early regional trade.',
@@ -38,7 +38,7 @@ export const HISTORY_10K_ERAS = Object.freeze([
     id: 'industrial_revolution',
     index: 2,
     name: 'Industrial Revolution',
-    startYear: 1750,
+    startYear: 1760,
     endYear: 1920,
     yearsPerGameYear: 10,
     roadTier: 'gravel',
@@ -79,13 +79,13 @@ export const HISTORY_10K_ERAS = Object.freeze([
 /** Realistic wilderness map generation parameters (mostly jungle, sparse hidden minerals). */
 export const WILDERNESS_MAP_CONFIG = Object.freeze({
   /** Target fraction of non-water land covered by untamed jungle/forest (70-80%). */
-  jungleCoverageTarget: 0.74,
+  jungleCoverageTarget: 0.25,
   /** Hard cap on fraction of land containing geological mineral deposits (~4-6%). */
-  depositCoverageCap: 0.06,
+  depositCoverageCap: 0.08,
   /** Starting Neolithic river-valley band population (aggregate pool, no sprites). */
   startingPopulation: 40,
   /** Clear radius (tiles) around the starting settlement for initial camp + first fields. */
-  startingClearingRadius: 4,
+  startingClearingRadius: 10,
   /** Days required to clear one dense jungle tile into arable land. */
   jungleClearDays: 5,
   /** Timber harvested when clearing one jungle tile. */

@@ -291,6 +291,30 @@
       "eras": {
         "0": "assets/painted/stone/scaffold_tower.svg"
       }
+    },
+    "timber_house": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/painted/medieval/timber_house.svg"
+      }
+    },
+    "watchtower": {
+      "anchorX": 0.5,
+      "anchorY": 0.82,
+      "scale": 0.3,
+      "eras": {
+        "3": "assets/painted/medieval/watchtower.svg"
+      }
+    },
+    "archery_range": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/painted/medieval/archery_range.svg"
+      }
     }
   },
   "units": {}

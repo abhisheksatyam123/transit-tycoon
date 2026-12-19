@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>Stone Age animations · Character Studio · Singularity</title>
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="bodies.css">
+</head>
+<body class="bodies-page">
+<a class="skip" href="#stage">Skip to preview</a>
+
+<header class="topbar">
+  <a class="brand" href="../../" aria-label="Singularity, back to game">
+    <svg class="insignia" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 1.5 29 9v14L16 30.5 3 23V9Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M16 7.5 23.5 20.5h-15Z" fill="currentColor"/>
+      <path d="M16 1.5v7M29 9l-6.5 4M3 9l6.5 4" stroke="currentColor" stroke-width="1" opacity=".55"/>
+    </svg>
+    <span class="brand-word">Singularity</span>
+  </a>
+  <div class="title-block">
+    <h1>Stone Age animations</h1>
+  </div>
+  <a class="back" href="index.html">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5"/></svg>
+    <span>Character Studio</span>
+  </a>
+</header>
+
+<main class="sa" id="bodies">
+  <section class="sa-main" aria-label="Preview">
+    <div class="sa-stage-wrap" id="stage-wrap">
+      <canvas id="stage" class="sa-stage" role="img" aria-label="Selected Stone Age unit, baked sprite"></canvas>
+      <button type="button" id="large-toggle" class="tool text sa-large" aria-pressed="false" aria-controls="stage-wrap">Enlarge</button>
+      <p id="status" class="status" role="status" hidden></p>
+    </div>
+
+    <div class="sa-caption">
+      <h2 class="sa-name" id="sa-name">Select a unit</h2>
+      <p class="sa-meta" id="sa-meta"></p>
+    </div>
+
+    <div class="sa-transport" role="group" aria-label="Playback">
+      <button type="button" id="prev" class="tool text" aria-label="Previous frame">&#9664; Frame</button>
+      <button type="button" id="play" class="tool text play-btn" aria-pressed="true">Pause</button>
+      <button type="button" id="next" class="tool text" aria-label="Next frame">Frame &#9654;</button>
+      <span class="sa-frame" id="sa-frame" aria-live="off">0 / 0</span>
+      <div class="seg source-seg" id="source-group" role="group" aria-label="Sprite source" hidden>
+        <button type="button" class="seg-btn" data-source="game" aria-pressed="true" title="Game atlas (64 px cells), as shipped">Game</button>
+        <button type="button" class="seg-btn" data-source="hd" aria-pressed="false" title="High-resolution review sprite (same pose and timing)" hidden>HD</button>
+      </div>
+      <div class="seg" role="group" aria-label="Speed">
+        <button type="button" class="seg-btn" data-speed="0.25" aria-pressed="false">0.25x</button>
+        <button type="button" class="seg-btn" data-speed="0.5" aria-pressed="false">0.5x</button>
+        <button type="button" class="seg-btn" data-speed="1" aria-pressed="true">1x</button>
+        <button type="button" class="seg-btn" data-speed="2" aria-pressed="false">2x</button>
+      </div>
+      <button type="button" id="pixel" class="tool text toggle" aria-pressed="false">Pixel look</button>
+    </div>
+  </section>
+
+  <aside class="sa-panel" aria-label="Options">
+    <fieldset class="bd-row">
+      <legend class="label">Animation</legend>
+      <div class="clips" role="group" aria-label="Animation">
+        <button type="button" class="clip-btn clip-action" data-clip="attack" aria-pressed="true">Attack</button>
+        <button type="button" class="clip-btn" data-clip="walk" aria-pressed="false">Walk</button>
+        <button type="button" class="clip-btn" data-clip="idle" aria-pressed="false">Idle</button>
+        <button type="button" class="clip-btn" data-clip="death" aria-pressed="false">Death</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="bd-row">
+      <legend class="label">Direction</legend>
+      <div class="compass" role="group" aria-label="Direction">
+        <button type="button" class="dir-btn" data-dir="NW" aria-pressed="false" aria-label="NW">NW</button>
+        <button type="button" class="dir-btn" data-dir="N" aria-pressed="false" aria-label="N">N</button>
+        <button type="button" class="dir-btn" data-dir="NE" aria-pressed="false" aria-label="NE">NE</button>
+        <button type="button" class="dir-btn" data-dir="W" aria-pressed="false" aria-label="W">W</button>
+        <span class="compass-hub" aria-hidden="true"></span>
+        <button type="button" class="dir-btn" data-dir="E" aria-pressed="false" aria-label="E">E</button>
+        <button type="button" class="dir-btn" data-dir="SW" aria-pressed="false" aria-label="SW">SW</button>
+        <button type="button" class="dir-btn" data-dir="S" aria-pressed="true" aria-label="S">S</button>
+        <button type="button" class="dir-btn" data-dir="SE" aria-pressed="false" aria-label="SE">SE</button>
+      </div>
+      <p class="bd-note" id="role-note"></p>
+    <p class="src-badge" id="src-badge" data-kind="game" aria-live="polite"></p>
+      <p class="bd-note">E, NE and SE are mirrored from W, NW and SW.</p>
+    </fieldset>
+
+    <fieldset class="bd-row">
+      <legend class="label">Size</legend>
+      <div class="seg" role="group" aria-label="Size">
+        <button type="button" class="seg-btn" data-zoom="1" aria-pressed="true" title="Game size: 35 px per figure">Game</button>
+        <button type="button" class="seg-btn" data-zoom="2" aria-pressed="false">2x</button>
+        <button type="button" class="seg-btn" data-zoom="4" aria-pressed="false">4x</button>
+        <button type="button" class="seg-btn" data-zoom="fit" aria-pressed="false" title="Largest whole multiple of game size that fits the stage">Fit</button>
+      </div>
+      <p class="bd-note">All units share one scale, so their relative heights are true to the game.</p>
+    </fieldset>
+
+    <section class="bd-info" aria-label="Asset size">
+      <h2 class="label">Assets</h2>
+      <dl>
+        <dt>Baked units</dt><dd id="info-baked">0 / 10</dd>
+        <dt>Downloaded</dt><dd id="info-bytes">0 KB</dd>
+        <dt>Decoded RGBA</dt><dd id="info-decoded">0 KB</dd>
+        <dt>HD review</dt><dd id="info-hd">not available</dd>
+      </dl>
+      <p class="bd-note" id="info-detail"></p>
+    </section>
+  </aside>
+
+  <section class="sa-roster" aria-label="All Stone Age units">
+    <h2 class="label">All units</h2>
+    <div class="roster" id="roster"></div>
+  </section>
+</main>
+
+<script type="module" src="bodies.js"></script>
+</body>
+</html>

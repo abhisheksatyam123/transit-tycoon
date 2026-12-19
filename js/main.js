@@ -1,9 +1,17 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
+import { setFeatures } from './config/features.js';
+import { preloadGlbUnits } from './renderer/glbUnits.js';
 import { createCityHud } from './ui/cityHud.js';
 import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
 import { createSplineBuildTool } from './ui/tools/splineBuildTool.js';
 import { createCivRtsHud } from './ui/windows/civRtsHud.js';
-import { createCampaignTopBar } from './ui/windows/campaignTopBar.js';
+import { selectHudSnapshot } from './ui/hudViewModel.js';
+import { getEraRadarLenses, getEraSpecForState } from './config/eraRegistry.js';
+import { createVehicleSelectionResolver } from './ui/vehicleSelection.js';
+import { focusVehicleRefit } from './ui/windows/vehicleDetail.js';
+import { createSingularityHud } from './ui/singularityHud.js';
+import { createRtsOverlay } from './ui/rtsOverlay.js';
+import { roadSurfaceForButton } from './ui/roadSurfaceButton.js';
 import { createToolActionBar } from './ui/toolActionBar.js';
 import { createLensDock } from './ui/lensDock.js';
 import { isSimCacheDue } from './ui/simCacheDue.js';
@@ -23,11 +31,9 @@ import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
  *   (debug handles used by tools/screenshot.js) and
  * `window.__ttLog` (file logger handle; see docs/logger.md).
  */
-import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
 import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged, performUndoBuild } from './ui/hotkeys.js';
+import { initialGame } from './initialGame.js';
 import { Game } from './simulation/game.js';
-import { SCENARIO_IDS } from './simulation/scenarios/index.js';
-import { runWithLoading, buildingLabel } from './ui/loading.js';
 import { createRenderer } from './renderer/createRenderer.js';
 import { recordFrame, addTelemetrySource, reportError } from './telemetry/perf.js';
 import { countVehicles } from './telemetry/vehicleStats.js';
@@ -41,8 +47,6 @@ import { createStatusbar } from './ui/statusbar.js';
 import { setupInput } from './input/input.js';
 import { startLoop } from './ui/loop.js';
 import { updateCostReadout } from './ui/costReadout.js';
-import { readSlot } from './ui/storage.js';
-import { lockAutosaveSlot } from './ui/autosaveGuard.js';
 import { AutosaveController } from './ui/autosaveController.js';
 import { cargoColorMap } from './ui/cargo.js';
 import { installAudioUnlock, isMuted, getAudioContext } from './audio/sfx.js';
@@ -54,75 +58,11 @@ import { screenshotCanvas } from './ui/screenshot.js';
 import { renderExtras } from './ui/extraViewport.js';
 import { initLogger, logger } from './ui/logger.js';
 import { helpDismissed } from './ui/helpPrefs.js';
-import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
 import { createMultiplayerController, createMpHud } from './ui/mpHud.js';
 import { getRoomCodeFromUrl } from './net/protocol.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
-
-/**
- * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.
- * @returns {{scenario:string, seed:number}|null}
- */
-function scenarioFromUrl() {
-  const q = new URLSearchParams(location.search);
-  const scenario = q.get('scenario');
-  if (!scenario || scenario === 'random' || !SCENARIO_IDS.includes(scenario)) return null;
-  const seed = Number(q.get('seed'));
-  return { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 0 };
-}
-
-/**
- * Load the autosave if present, otherwise create a random new game
- *
- * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
- * player and locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
- * @returns {Promise<{game:any, restored:boolean, bootLoadError:Error|null, scenario?:boolean, campaign?:boolean}>}
- */
-async function initialGame() {
-  const req = scenarioFromUrl();
-  if (req) {
-    // ?scenario=<id>[&seed=N]: build that scenario (skips the autosave; deterministic for a seed)
-    const game = await runWithLoading(buildingLabel(req.scenario), () => Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) }));
-    return { game, restored: false, bootLoadError: null, scenario: true };
-  }
-  const clim = new URLSearchParams(location.search).get('climate');
-  let bootLoadError = null;
-  if (clim !== 'arctic' && clim !== 'tropic' && clim !== 'toyland') {
-    const slot = readSlot('autosave');
-    if (slot.status === 'corrupt') {
-      bootLoadError = new Error('the autosave data is corrupt');
-      if (!logger.warn('boot', 'Autosave is corrupt; starting a new game', bootLoadError)) console.warn('Autosave is corrupt; starting a new game', bootLoadError);
-    } else if (slot.status === 'ok') {
-      try {
-        return { game: await Game.deserializeAsync(slot.data), restored: true, bootLoadError: null };
-      } catch (err) {
-        bootLoadError = err;
-        if (!logger.warn('boot', 'Autosave could not be loaded; starting a new game', err)) console.warn('Autosave could not be loaded; starting a new game', err);
-      }
-    }
-  }
-  if (bootLoadError) lockAutosaveSlot();
-  // ?climate=arctic|tropic|toyland: a random map of that climate (opt-in; default games keep the temperate climate)
-  const mapgenOpt = clim === 'arctic' || clim === 'tropic' || clim === 'toyland' ? { climate: clim } : undefined;
-  // ?townLayout=original|better|2x2|3x3|random: debug/e2e opt-in for the town road layout (default 'mixed' is not stored)
-  const tl = new URLSearchParams(location.search).get('townLayout');
-  const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
-  // first boot / no autosave: the remembered play style (default 'city' = city systems on, see newGamePrefs.js)
-  const playStyle = loadPlayStyle();
-  // Default play style 'singularity': the 10,000-year campaign. Under automation (navigator.webdriver) existing
-  // e2e scripts keep the random-world boot unless the URL opts in with ?singularity=1.
-  const q = new URLSearchParams(location.search);
-  // One game: a fresh boot always starts the Singularity campaign, whatever play style an older version remembered.
-  if (!navigator.webdriver || q.get('singularity') === '1') {
-    const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 }));
-    return { game, restored: false, bootLoadError, campaign: true };
-  }
-  const settings = playStyleSettings(playStyle);
-  const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
-  return { game: Game.create(opts), restored: false, bootLoadError };
-}
 
 /**
  * Collapse/expand the minimap panel. Remembered in localStorage ('tt.minimap' = '0' collapsed / '1' expanded);
@@ -194,6 +134,10 @@ function withLabel(label, hint) {
 async function main() {
   const ac = new AbortController();
   const { signal } = ac;
+  // URL override of the glbUnits flag (?glb=0 vector units / ?glb=1 GLB-baked bodies), then start loading the baked bodies (non-blocking).
+  const glbParam = new URLSearchParams(location.search).get('glb');
+  if (glbParam === '0' || glbParam === '1') setFeatures({ glbUnits: glbParam === '1' });
+  preloadGlbUnits();
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const canvas = /** @type {HTMLCanvasElement} */ ($('world'));
   const hintEl = $('tool-hint');
@@ -201,7 +145,7 @@ async function main() {
   installAudioUnlock();
 
   trace('main: before initialGame');
-  const { game, restored, bootLoadError, scenario: fromUrl, campaign } = await initialGame();
+  const { game, source, bootLoadError } = await initialGame();
   trace('main: initialGame done');
   window.__game = game;
   let renderer;
@@ -275,7 +219,7 @@ async function main() {
   const rtsController = createRtsSelectController({
     game,
     renderer,
-    onSelectionChange: () => civRtsHud?.update?.(),
+    onSelectionChange: () => { civRtsHud?.update?.(); if (app.singularityHud) refreshSingularityHud(); },
   });
   app.rtsController = rtsController;
   const splineBuildTool = createSplineBuildTool({
@@ -314,11 +258,132 @@ async function main() {
     onToolbarRefresh: () => app.ui?.refreshToolbar?.(),
   });
   app.civRtsHud = civRtsHud;
-  const campaignTopBar = createCampaignTopBar(app, $('viewport'));
-  app.campaignTopBar = campaignTopBar;
   const toolActionBar = createToolActionBar($('viewport'), app);
   const lensDock = createLensDock($('viewport'), app);
   app.lensDock = lensDock;
+  const activeRadarLenses = new Set();
+  app.activeRadarLenses = activeRadarLenses;
+  renderer.activeRadarLenses = activeRadarLenses;
+  const vehicleSelection = createVehicleSelectionResolver();
+  const resolveSelectedVehicleId = () => {
+    const windows = [];
+    for (const [key, win] of app.wm.windows) {
+      if (!key.startsWith('vehicle:')) continue;
+      const id = Number(key.slice(8));
+      if (Number.isFinite(id)) windows.push({ id, z: Number(win.root?.style.zIndex || 0) });
+    }
+    const sel = rtsController.getSelection?.();
+    const rtsSig = sel ? (sel.selectedUnitIds || []).join(',') + '|' + (sel.selectedBuildingId ?? '') : '';
+    const vehicles = app.game.state?.vehicles || [];
+    const id = vehicleSelection.resolve({
+      overlayId: renderer.overlay.selectedVehicleId,
+      windows,
+      rtsSig: rtsSig === '|' ? '' : rtsSig,
+      exists: (vid) => vehicles.some((v) => v && v.id === vid),
+    });
+    if ((renderer.overlay.selectedVehicleId ?? null) !== id) renderer.overlay.selectedVehicleId = id;
+    return id;
+  };
+  /** Drop lens ids that the current era does not offer; repaint if anything changed. */
+  const pruneRadarLenses = (state) => {
+    if (!activeRadarLenses.size) return;
+    const valid = new Set((getEraRadarLenses(getEraSpecForState(state).index) || []).map((l) => l.id));
+    let changed = false;
+    for (const id of [...activeRadarLenses]) if (!valid.has(id)) { activeRadarLenses.delete(id); changed = true; }
+    if (changed && 'dirty' in renderer) renderer.dirty = true;
+  };
+  const refreshSingularityHud = () => {
+    const state = app.game.state;
+    const campaign = !!state.history10k?.enabled;
+    singularityHud.setVisible(campaign);
+    if (!campaign) return;
+    pruneRadarLenses(state);
+    const selectedVehicleId = resolveSelectedVehicleId();
+    if (renderer.selectedVehicleId !== selectedVehicleId) {
+      renderer.selectedVehicleId = selectedVehicleId;
+      if ('dirty' in renderer) renderer.dirty = true;
+    }
+    singularityHud?.update(selectHudSnapshot(app.game, {
+      selectedVehicleId,
+      activeLenses: activeRadarLenses,
+      activeTool: app.tool?.id,
+      activeCivBuildingId: rtsController.pendingBuildTypeId,
+    }), { year: state.history10k.historicalYear, speed: app.speed });
+  };
+  const singularityHud = createSingularityHud({
+    container: $('viewport'),
+    minimapWrap: $('minimap-wrap'),
+    getGame: () => app.game,
+    getRts: () => rtsController,
+    getTool: () => app.tool,
+    onLeaveTool: () => app.setTool(null),
+    onCommand: (cmd) => {
+      if (cmd === 'menu') openTitleMenu(app, { loaded: true });
+      if (cmd === 'pause') app.togglePause();
+      if (cmd === 'speed') app.setSpeed(app.speed === 1 ? 2 : app.speed === 2 ? 4 : 1);
+      if (cmd === 'tech') civRtsHud.toggleTechTree();
+      if (cmd === 'goals') civRtsHud.toggleObjectives();
+      if (cmd === 'home') centerOnCivCapital(app.game);
+      if (cmd === 'tools') app.commandPalette.toggle();
+      if (cmd === 'guide') app.open('history10k');
+      if (cmd === 'build') document.body.classList.toggle('shud-catalog');
+      refreshSingularityHud();
+    },
+    onToggleLens: (lensId) => {
+      if (activeRadarLenses.has(lensId)) activeRadarLenses.delete(lensId);
+      else activeRadarLenses.add(lensId);
+      renderer.activeRadarLenses = activeRadarLenses;
+      if (renderer && 'dirty' in renderer) renderer.dirty = true;
+      refreshSingularityHud();
+    },
+    onOrderAction: (actionId, vehicleId) => {
+      if (vehicleId == null) return;
+      const g = app.game;
+      if (actionId === 'viewRoute') {
+        const v = (g.state?.vehicles || []).find((x) => x && x.id === vehicleId);
+        if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) app.centerOn(v.x, v.y);
+        app.open('vehicle', vehicleId);
+      } else if (actionId === 'refit') {
+        app.open('vehicle', vehicleId);
+        focusVehicleRefit(app, vehicleId);
+      } else if (actionId === 'modify') {
+        app.open('orders', vehicleId);
+      } else if (actionId === 'depot') {
+        app.exec(g.sendToDepot(vehicleId), { sound: 'click' });
+      } else if (actionId === 'duplicate') {
+        app.exec(g.cloneVehicle(vehicleId, { shareOrders: false }), { sound: 'horn' });
+      } else if (actionId === 'sell') {
+        app.exec(g.sellVehicle(vehicleId, { backupOrders: true }));
+        if (!(g.state?.vehicles || []).some((x) => x && x.id === vehicleId)) {
+          if (app.followId === vehicleId) app.follow(null);
+          if (renderer.overlay.selectedVehicleId === vehicleId) renderer.overlay.selectedVehicleId = null;
+          if (renderer.selectedVehicleId === vehicleId) renderer.selectedVehicleId = null;
+          app.wm.windows.get('vehicle:' + vehicleId)?.close?.();
+        }
+      }
+      refreshSingularityHud();
+    },
+    onBuildAction: (item) => {
+      if (!item) return;
+      document.body.classList.remove('shud-catalog');
+      if (item.actionType === 'window' && item.targetId) {
+        app.open?.(item.targetId);
+      } else if (item.actionType === 'civBuilding' && item.targetId) {
+        civRtsHud.startBuild(item.targetId);
+      } else if (item.targetId) {
+        rtsController.cancel();
+        app.setTool(item.targetId);
+        if (item.targetId === 'road') app.tool?.setOption?.('roadSurface', roadSurfaceForButton(item));
+      }
+      refreshSingularityHud();
+    },
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.body.classList.remove('shud-catalog');
+  }, { signal });
+  app.singularityHud = singularityHud;
+  app.rtsOverlay = createRtsOverlay({ container: $('viewport'), getRenderer: () => renderer, getRts: () => rtsController, getGame: () => app.game });
+  refreshSingularityHud();
   app.commandPalette = createCommandPalette(app, document.body);
   app.quickStart = createQuickStartGuide(app, $('viewport'));
   window.addEventListener('keydown', (e) => {
@@ -346,6 +411,7 @@ async function main() {
   wireMinimapToggle($('minimap-wrap'), $('minimap-toggle'), signal);
   syncCampaignMinimapFrame(app);
   if (game?.state?.settings?.civRtsMode) {
+    if (source === 'campaign') renderer.camera.zoom = 1.65;
     if (!centerOnCivCapital(game)) app.centerOnInterest();
     civRtsHud.update();
   } else {
@@ -392,10 +458,12 @@ async function main() {
   app.onMonth = () => autosave.onMonth();
 
   const unsubGameChanged = app.onGameChanged((nextGame) => {
+    activeRadarLenses.clear();
+    renderer.selectedVehicleId = null;
+    document.body.classList.remove('shud-catalog');
     rtsController.setGame(nextGame);
     splineBuildTool.setGame(nextGame);
     civRtsHud.setGame(nextGame);
-    campaignTopBar.update();
     syncCampaignMinimapFrame(app);
     toolbar.refresh();
     if (nextGame?.state?.settings?.civRtsMode) {
@@ -472,16 +540,16 @@ async function main() {
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
       toolActionBar.update();
-      lensDock.update();
+      if (!app.game.state.history10k?.enabled) lensDock.update();
       minimap.draw(now);
       if (now - app.simCache.hudAt >= 250) {
         app.simCache.hudAt = now;
-        cityHud.update();
+        if (!app.game.state.history10k?.enabled) cityHud.update();
         mpHud.update();
         civRtsHud.update();
-        campaignTopBar.update();
+        refreshSingularityHud();
         syncCampaignMinimapFrame(app);
-        app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
+        if (!app.game.state.history10k?.enabled) app.quickStart?.refresh?.(); // auto-detect Quick Start steps from game state (throttled inside)
         if (app.soundscape) {
           app.soundscape.update({
             weather: app.game.getWeatherState(),
@@ -554,7 +622,9 @@ async function main() {
     app.simWorkerPool?.destroy?.();
     renderer.destroy?.();
     civRtsHud?.destroy?.();
-    campaignTopBar?.destroy?.();
+    singularityHud?.destroy?.();
+    app.rtsOverlay?.destroy?.();
+    document.body.classList.remove('shud-active');
     app.destroy();
   };
   app.dispose = dispose;
@@ -562,13 +632,13 @@ async function main() {
   const urlRoomCode = typeof getRoomCodeFromUrl === 'function' ? getRoomCodeFromUrl() : new URLSearchParams(location.search).get('room');
   if (urlRoomCode) {
     app.open('mpLobby', { roomCode: urlRoomCode });
-  } else if (restored) {
+  } else if (source === 'autosave') {
     // F11: a restored autosave opens the title menu like a plain boot; Continue resumes the running game (no reload)
     if (shouldShowTitle()) openTitleMenu(app, { loaded: true });
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');
   }
-  else if (fromUrl) app.toast('Scenario ready: ' + game.state.vehicles.length + ' vehicles', 'good');
-  else if (campaign && !shouldShowTitle()) app.open('history10k'); // Singularity campaign: open its guide
+  else if (source === 'scenario') app.toast('Scenario ready: ' + game.state.vehicles.length + ' vehicles', 'good');
+  else if (source === 'campaign' && !shouldShowTitle()) return; // Guide is available from the campaign dock.
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
   else {
     // First run: a compact getting-started hint instead of the old full-height How-to-play

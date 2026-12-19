@@ -1,8 +1,8 @@
-# Transit Tycoon: Civilization & RTS Evolution — Master Feature Catalog & Implementation Blueprint
+# Singularity: Civilization & RTS Evolution — Master Feature Catalog & Implementation Blueprint
 
-**Target Mode:** `civRtsMode` (Blended Age of Empires + Rise of Nations + Transit Tycoon)  
+**Target Mode:** `civRtsMode` (Blended Age of Empires + Rise of Nations + Singularity)
 **Progression Span:** Stone Age (8000 BCE) → AI Age & The Singularity (2075+ CE)  
-**Target Codebase:** `transit-tycoon-main` (Lively Living-World Simulation + 100% Procedural JavaScript Canvas/SVG Animation)
+**Target Codebase:** `singularity` (Lively Living-World Simulation + 100% Procedural JavaScript Canvas/SVG Animation)
 
 ---
 
@@ -25,7 +25,7 @@ All core Civ-RTS, 3-Layer Hybrid World, and AoE/RoN strategic systems across **W
 
 ## 0. Architectural Alignment & Existing System Unification
 
-This blueprint evolves **Transit Tycoon** into a unified civilization-building, real-time strategy, living-citizen, and logistics simulation without contradicting or breaking existing Classic, Republic, Nation Mode, or 10,000-Year History modes. Every new system builds directly on five existing static configuration modules (`nationEras.js`, `history10k.js`, `history10kTechs.js`, `singularity.js`, `techTree.js`).
+This blueprint evolves **Singularity** into a unified civilization-building, real-time strategy, living-citizen, and logistics simulation without contradicting or breaking existing Classic, Republic, Nation Mode, or 10,000-Year History modes. Every new system builds directly on five existing static configuration modules (`nationEras.js`, `history10k.js`, `history10kTechs.js`, `singularity.js`, `techTree.js`).
 
 ### 0.1 Unification Matrix Across Existing Configs
 
@@ -49,9 +49,9 @@ This blueprint evolves **Transit Tycoon** into a unified civilization-building, 
 
 ---
 
-## 1. Core Gameplay Loop (AoE + RoN + Transit Tycoon Blend)
+## 1. Core Gameplay Loop (AoE + RoN + Singularity Blend)
 
-The gameplay loop fuses **Age of Empires** micro-economy and unit tactics, **Rise of Nations** borders and epoch scaling, **living-town Day/Night routines**, and **Transit Tycoon** physical freight & individual passenger transit.
+The gameplay loop fuses **Age of Empires** micro-economy and unit tactics, **Rise of Nations** borders and epoch scaling, **living-town Day/Night routines**, and **Singularity** physical freight & individual passenger transit.
 
 ### 1.1 Opening State (8000 BCE — Stone Age)
 
@@ -164,7 +164,7 @@ All animations are authored in **pure procedural JavaScript (Canvas 2D / `Path2D
 
 ## 3. Complete Era & Industrial Technology Tree (8 Eras, 48 Technologies)
 
-Every technology maps cleanly onto existing Transit Tycoon configs where applicable, extending `NATION_TECH_TREE` (18 techs), `HISTORY_10K_TECHS` (15 techs), `TECH_TREE` (14 techs), and `SINGULARITY_STAGES` (5 stages) into one cohesive **48-technology** spine (6 technologies per era).
+Every technology maps cleanly onto existing Singularity configs where applicable, extending `NATION_TECH_TREE` (18 techs), `HISTORY_10K_TECHS` (15 techs), `TECH_TREE` (14 techs), and `SINGULARITY_STAGES` (5 stages) into one cohesive **48-technology** spine (6 technologies per era).
 
 ### Era 0: Stone Age (8000 – 3500 BCE)
 
@@ -317,9 +317,9 @@ Every technology maps cleanly onto existing Transit Tycoon configs where applica
 
 ---
 
-## 5. Transit Tycoon Integration (Freight & Real Individual Passenger Transit)
+## 5. Singularity Integration (Freight & Real Individual Passenger Transit)
 
-Transit Tycoon's core identity—building physical road, rail, and air networks—serves as both the **economic freight spine** and the **daily commuter circulatory system** for individual citizens.
+Singularity's core identity—building physical road, rail, and air networks—serves as both the **economic freight spine** and the **daily commuter circulatory system** for individual citizens.
 
 ### 5.1 Eight-Era Logistics & Passenger Transit Evolution
 
@@ -338,7 +338,7 @@ Transit Tycoon's core identity—building physical road, rail, and air networks�
 
 1. **Physical Walk → Queue → Board → Ride → Disembark Loop:** When a citizen's assigned workplace, Civic Center, or `homeBuildingId` is farther than `10` tiles and a bus stop, tram stop, or train station lies within `6` tiles of both origin and destination, the citizen automatically chooses transit over walking. They walk to the boarding stop, join its visible `waitingQueue[]` on the platform, board the arriving vehicle into `vehicle.passengerManifest`, ride to their target stop, disembark onto the destination platform, and walk the remaining tiles to their building.
 2. **Real Economic Impact of Commuting:** Faster commutes via buses, trams, and trains dramatically cut travel time between residential districts and factories/mines—giving each citizen more productive daytime work hours before the dusk return-home bell, directly boosting factory throughput and fare revenue (`Gold`).
-3. **Rush-Hour & Evening Return Dynamics:** Because citizens follow the Day/Night cycle, platforms fill visibly at **Dawn (`06:00–08:30`)** as workers head out to mines/factories and again at **Dusk (`18:30–20:30`)** as workers ride home to their lit houses—making Transit Tycoon's existing auto-headway spacing (`headwaySpacing.js`) directly visible in citizen crowd flow.
+3. **Rush-Hour & Evening Return Dynamics:** Because citizens follow the Day/Night cycle, platforms fill visibly at **Dawn (`06:00–08:30`)** as workers head out to mines/factories and again at **Dusk (`18:30–20:30`)** as workers ride home to their lit houses—making Singularity's existing auto-headway spacing (`headwaySpacing.js`) directly visible in citizen crowd flow.
 4. **Freight Chains & Army Supply Lines:** Alongside passenger commuters, freight vehicles haul `WOOD`, `IORE`, `STEL`, `FUEL`, `ELEC`, and `ROBO` via `supplyFreightBridge.js` to feed factories, advanced military production (Tanks, Drones, Mechs), and the Stage V **Singularity Core**. Cutting an enemy's rail line or road convoy triggers RoN border attrition and halves armored fire rate.
 5. **3-Layer Hybrid World & Active Trade Carts (`splineNet.js`, `civTransitBridge.js`):** Modern roads and railways run on continuous cubic Bézier splines (Layer 2) decoupled from the Layer 1 terrain grid, while active Market-to-Market **Trade Carts** physically traverse road/spline routes to generate distance-scaled Gold revenue and respond to Diplomacy trade pacts.
 

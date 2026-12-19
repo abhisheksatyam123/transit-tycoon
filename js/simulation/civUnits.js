@@ -4,6 +4,7 @@
  * Zero DOM, zero renderer/UI imports, defensive against missing config lookups.
  */
 
+import { materializeTreeResource } from './civTrees.js';
 import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID } from '../config/civUnits.js';
 import {
   CIV_ERAS,
@@ -13,7 +14,9 @@ import {
 } from '../config/civRtsEras.js';
 import { getDayHour, isNightHour } from './dayCycle.js';
 import { findCivUnitPath, invalidateCivPathCache } from './civPathfinder.js';
-import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect } from './splineNet.js';
+import { findConstructionJob, isGatedJobOpen, nearestJobReach, canAdvanceCivBuilding } from './campaignBuilders.js';
+import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect, hasSplineBridgeAt } from './splineNet.js';
+import { isLandFootDry } from './civSteering.js';
 export { getGatehouseTransitEffect };
 
 export const MAX_SIM_CITIZENS = 1500;
@@ -187,6 +190,106 @@ function getUnitDomain(unit) {
   return 'land';
 }
 
+const GUARD_WATER_TERRAINS = new Set(['water', 'deep_water', 'river', 'ocean', 'sea', 'canal']);
+
+function isWaterTileAt(map, tx, ty) {
+  const t = map.tiles[ty * map.width + tx];
+  return !t || t.isWater === true || GUARD_WATER_TERRAINS.has(t.terrain);
+}
+
+/**
+ * Land-unit water guard: if a non-naval/non-air unit's tile (floor convention) is water
+ * (and not bridged), relocate it to the centre of the nearest dry tile. Returns true if moved.
+ * @param {object} state
+ * @param {object} u
+ * @returns {boolean}
+ */
+export function snapLandUnitToLand(state, u) {
+  const map = state && state.map;
+  if (!u || !map || !Array.isArray(map.tiles) || map.tiles.length === 0) return false;
+  if (u.insideBuildingId != null || u.isNaval || u.isAir) return false;
+  if (getUnitDomain(u) !== 'land') return false;
+  const w = Number(map.width) || 0;
+  const h = Number(map.height) || 0;
+  if (w <= 0 || h <= 0 || !Number.isFinite(u.x) || !Number.isFinite(u.y)) return false;
+  const tx = Math.floor(u.x);
+  const ty = Math.floor(u.y);
+  const inMap = tx >= 0 && ty >= 0 && tx < w && ty < h;
+  const floorDry = inMap && !isWaterTileAt(map, tx, ty);
+  if (floorDry && isLandFootDry(state, u.x, u.y)) return false;
+  if (floorDry) {
+    // Dry floor tile but feet/shadow would paint on the bank/water (renderer centres tiles on integers):
+    // push to the nearest foot-safe point (<=1 tile) so movement rules stay unchanged.
+    let best = null;
+    let bestScore = -1;
+    // Prefer the most inland (max clearance) safe point within 0.3 tile; widen to 1 tile only if none.
+    for (const rMax of [0.3, 1.0]) {
+      for (let r = 0.06; r <= rMax + 1e-9; r += 0.06) {
+        for (let a = 0; a < 16; a++) {
+          const px = u.x + Math.cos((a * Math.PI) / 8) * r;
+          const py = u.y + Math.sin((a * Math.PI) / 8) * r;
+          if (!isLandFootDry(state, px, py)) continue;
+          let score = 0;
+          for (let k = 0; k < 8; k++) {
+            if (isLandFootDry(state, px + Math.cos((k * Math.PI) / 4) * 0.3, py + Math.sin((k * Math.PI) / 4) * 0.3)) score++;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = { x: px, y: py };
+          }
+        }
+      }
+      if (best) break;
+    }
+    if (best) {
+      u.x = best.x;
+      u.y = best.y;
+      return true;
+    }
+  }
+  if (inMap && hasSplineBridgeAt(state, u.x, u.y)) return false;
+  const cx = Math.min(w - 1, Math.max(0, tx));
+  const cy = Math.min(h - 1, Math.max(0, ty));
+  for (let r = 1; r <= 40; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || isWaterTileAt(map, nx, ny)) continue;
+        if (!isLandFootDry(state, nx + 0.5, ny + 0.5)) continue;
+        u.x = nx + 0.5;
+        u.y = ny + 0.5;
+        u.vx = 0;
+        u.vy = 0;
+        u.waypoints = [];
+        if (u.action === 'walk') u.action = 'idle';
+        return true;
+      }
+    }
+  }
+  // No margin-safe tile anywhere nearby (thin isthmus): a dry floor tile is acceptable as-is.
+  if (floorDry) return false;
+  for (let r = 1; r <= 40; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || isWaterTileAt(map, nx, ny)) continue;
+        u.x = nx + 0.5;
+        u.y = ny + 0.5;
+        u.vx = 0;
+        u.vy = 0;
+        u.waypoints = [];
+        if (u.action === 'walk') u.action = 'idle';
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function applyOrderToUnit(state, unit, order) {
   if (!unit || !order || typeof order.type !== 'string') return;
 
@@ -198,6 +301,9 @@ function applyOrderToUnit(state, unit, order) {
     }
     unit.insideBuildingId = null;
   }
+
+  // U1a: a campaign job assignment is the only order that keeps targetJobId; any other order releases the job.
+  if (!(order.type === 'build' && order.jobId != null)) unit.targetJobId = null;
 
   unit.attackMove = false;
   const ordX = Number.isFinite(order.x) ? order.x : order.targetX;
@@ -222,18 +328,49 @@ function applyOrderToUnit(state, unit, order) {
         order.resourceId != null && Array.isArray(state.civResources)
           ? state.civResources.find((r) => r && r.id === order.resourceId) ?? null
           : null;
+      let resolved = res;
+      if (!resolved && order.treeTileX != null && order.treeTileY != null) {
+        resolved = materializeTreeResource(state, order.treeTileX | 0, order.treeTileY | 0);
+        if (resolved) order = { ...order, resourceId: resolved.id };
+      }
       unit.targetUnitId = null;
       unit.targetBuildingId = null;
       unit.targetDeerId = null;
       unit.targetResourceId = order.resourceId ?? null;
-      unit.targetX = Number.isFinite(order.x) ? order.x : (res ? res.x : unit.x);
-      unit.targetY = Number.isFinite(order.y) ? order.y : (res ? res.y : unit.y);
+      unit.targetX = Number.isFinite(order.x) ? order.x : (resolved ? resolved.x : unit.x);
+      unit.targetY = Number.isFinite(order.y) ? order.y : (resolved ? resolved.y : unit.y);
       unit.action = 'walk';
       unit.playerOrdered = true;
       break;
     }
     case 'build': {
+      if (order.jobId != null) {
+        unit.targetBuildingId = null;
+        unit.targetUnitId = null;
+        unit.targetResourceId = null;
+        unit.targetDeerId = null;
+        const job = findConstructionJob(state, order.jobId);
+        if (!isGatedJobOpen(job)) {
+          unit.targetJobId = null;
+          unit.action = 'idle';
+          unit.playerOrdered = false;
+          break;
+        }
+        const near = nearestJobReach(state, job, unit.x, unit.y);
+        unit.targetJobId = job.id;
+        unit.targetX = near ? near.x : unit.x;
+        unit.targetY = near ? near.y : unit.y;
+        unit.action = 'walk';
+        unit.playerOrdered = true;
+        break;
+      }
       const b = order.buildingId != null ? getCivBuilding(state, order.buildingId) : null;
+      if (b && !canAdvanceCivBuilding(state, unit, b)) {
+        unit.targetBuildingId = null;
+        unit.action = 'idle';
+        unit.playerOrdered = false;
+        break;
+      }
       unit.targetUnitId = null;
       unit.targetResourceId = null;
       unit.targetDeerId = null;
@@ -608,6 +745,7 @@ export function spawnCivUnit(state, { factionId, typeId, x, y, homeBuildingId = 
     playerOrdered: false,
   };
 
+  snapLandUnitToLand(state, unit);
   state.civUnits.push(unit);
 
   if (homeBuildingId != null) {
@@ -1881,6 +2019,9 @@ export function tickCivUnits(state) {
         } else if (Array.isArray(u.orderQueue) && u.orderQueue.length > 0) {
           const nextOrder = u.orderQueue.shift();
           applyOrderToUnit(state, u, nextOrder);
+        } else if (u.targetJobId != null) {
+          // U1a: arrived at a job's stand point; civGathering flips to 'build' on the next tick while in range.
+          u.action = 'walk';
         } else {
           u.action = 'idle';
           u.playerOrdered = false;
@@ -1896,6 +2037,12 @@ export function tickCivUnits(state) {
         u.dir = ((Math.round(Math.atan2(ny, nx) / (Math.PI / 4)) % 8) + 8) % 8;
       }
     }
+  }
+
+  // 3b. Land-unit water guard: no land unit may end a tick on a water tile.
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const gu = state.civUnits[i];
+    if (gu && gu.action !== 'dead') snapLandUnitToLand(state, gu);
   }
 
   // 4. Clean up expired dead units and sync selection list.

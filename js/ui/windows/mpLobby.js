@@ -26,7 +26,7 @@ const GAME_MODES = [
   { id: 'singularity', label: 'Stone Age' },
 ];
 
-const MAP_SIZES = [96, 112, 128];
+const MAP_SIZES = [96, 112, 128, 192, 256];
 const CAMPAIGN_MAP_SIZE = 112;
 const VALID_VICTORY_MODES = new Set(['sandbox', 'age5', 'age6', 'net_worth']);
 const DEFAULT_VICTORY_TARGET = 5_000_000;

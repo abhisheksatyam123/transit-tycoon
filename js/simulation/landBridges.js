@@ -7,7 +7,9 @@ import { bridgeType as lookupBridgeType, bridgeCostMult, bridgeSpanLimits } from
 import { roadType as lookupRoadType, MIN_ROAD_LANES, MAX_ROAD_LANES } from '../config/roadTypes.js';
 import { RAIL_TYPES } from '../config/railTypes.js';
 import { MAX_BRIDGE_LENGTH, ERR, canAddBits, clearingCost, clearTerrain, coordsOk, checkMoney } from './trackRules.js';
-import { DIRS, OPPOSITE, AXIS_BITS } from './constants.js';
+import { DIRS, OPPOSITE, AXIS_BITS, dirBetween } from './constants.js';
+import { defaultRoadSurfaceFor, ROAD_SURFACES } from './roadSurface.js';
+const ROAD_SURFACE_IDS = ROAD_SURFACES.map((r) => r.id);
 import { linePath, straightAxis, pruneOneWay } from './network.js';
 import { inBounds } from './map.js';
 import { getSetting } from './settings.js';
@@ -184,8 +186,10 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   }
 
   // The outer neighbours of both heads connect to existing track beyond them, if any
-  for (const [p, out] of [[pts[0], -1], [pts[n - 1], 1]]) {
-    const d = axis === 'x' ? DIRS[out < 0 ? 3 : 1] : DIRS[out < 0 ? 0 : 2];
+  for (const [p, nextP] of [[pts[0], pts[1]], [pts[n - 1], pts[n - 2]]]) {
+    const outBit = dirBetween(nextP.x, nextP.y, p.x, p.y);
+    const d = DIRS.find((q) => q.bit === outBit);
+    if (!d) continue;
     const nx = p.x + d.dx, ny = p.y + d.dy;
     if (!inBounds(map, nx, ny)) continue;
     const nt = map.tiles[ny * map.width + nx];
@@ -232,11 +236,15 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     const i = p.y * map.width + p.x;
     const t = map.tiles[i];
     clearTerrain(t);
+    const hadRoad = (t.road | 0) !== 0;
     t[layer] |= bits;
     t.playerBridge = 1;
     if (btype) t.bridgeType = btype.id; // heads and deck alike: a typed bridge tile caps its traffic
     if (plan.deck.has(i)) t.bridgeDeck = plan.height;
     if (layer === 'road') {
+      const exp = ROAD_SURFACE_IDS.includes(opts.roadSurface) ? opts.roadSurface : null;
+      if (exp) t.roadSurface = exp;
+      else if (!hadRoad) { const ds = defaultRoadSurfaceFor(state); if (ds) t.roadSurface = ds; else delete t.roadSurface; }
       if (rType) {
         t.roadType = rType.id;
         t.roadLanes = rType.lanes;

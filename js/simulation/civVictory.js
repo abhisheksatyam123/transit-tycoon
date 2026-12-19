@@ -1,7 +1,7 @@
 /**
  * Pure Civ+RTS Victory Conditions & Progress Evaluator.
  *
- * Evaluates all 5 Rise of Nations + Transit Tycoon + Singularity victory paths:
+ * Evaluates all 5 Rise of Nations + Singularity victory paths:
  *  - 'singularity': Reach `ai_singularity` era + complete `singularity_core_site` megastructure
  *                   (or research `singularity_core` tech + build the core).
  *  - 'conquest':    Eliminate all rival Civic Centers and rival military units.

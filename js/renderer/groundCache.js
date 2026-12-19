@@ -9,6 +9,7 @@
 import { getNet } from './net/index.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from './iso.js';
 import { drawGround } from './layers/terrain.js';
+import { periodThemeActive } from './periodTheme.js';
 import { drawTransport, drawTramOverlay, setBarredTiles } from './layers/transport.js';
 import { drawNetTile } from './net/drawTile.js';
 import { setSpriteLod } from './sprites/canvas.js';
@@ -59,7 +60,7 @@ const BUILD_BUDGET_MISSING_MS = 16;
 const PLACEHOLDER = '#5b7f3a';
 /** Placeholder colours for terrain kinds (approximate procedural terrain tops). */
 const PLACEHOLDER_COLOUR = {
-  forest: '#4a6e30', water: '#2a5a8a', desert: '#d8c27a', rock: '#8a8a82', snow: '#eef3f7',
+  forest: '#4a6e30', water: '#3c7391', desert: '#d8c27a', rock: '#8a8a82', snow: '#eef3f7',
   river: '#2f6fa8', canal: '#3274ad',
 };
 const PAD_TOP = HALF_H + 8 * HEIGHT_STEP;
@@ -279,7 +280,7 @@ export class GroundCache {
    * @returns {number}
    */
   signature(cx, cy) {
-    return groundChunkSignature(
+    const sig = groundChunkSignature(
       this.map,
       this.heights,
       cx,
@@ -288,6 +289,7 @@ export class GroundCache {
       this.activeSeason(),
       this.barred || null,
     );
+    return periodThemeActive() ? (Math.imul(sig, 31) + 7919) | 0 : sig; // period theme flips signature once
   }
 
   /**

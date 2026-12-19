@@ -5,6 +5,7 @@ import { unionArea } from './levelRoad.js';
 import { getSetting } from './settings.js';
 import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
+import { campaignActive } from './campaignIndustries.js';
 import { featureOn } from '../config/features.js';
 /**
  * Track commands: buildRail, buildRoad (shared line builder) and demolish.
@@ -14,6 +15,8 @@ import { isStationPort } from './stationLinks.js';
 import { constructionTotal } from './prices.js';
 import { getRoadLaneCount, LANE_ADD_COST } from './laneControl.js';
 import { MIN_ROAD_LANES, MAX_ROAD_LANES, roadType as roadTypeById } from '../config/roadTypes.js';
+import { defaultRoadSurfaceFor, ROAD_SURFACES } from './roadSurface.js';
+const ROAD_SURFACE_IDS = ROAD_SURFACES.map((r) => r.id);
 import { upgradeRoadLine, oneWayDirs, roadTypeLanes } from './roadTypeBuild.js';
 import { COSTS } from '../config/costs.js';
 import { RAIL_TYPES, railBuildCost, railConvertCost, trackTypeAvailable } from '../config/railTypes.js';
@@ -321,6 +324,15 @@ export function tunnelCells(map, x, y) {
  * per underground tile. The portals' outer neighbours connect to existing track of the same line.
  * @returns {{ok:true,cost:number,tiles:number}|{ok:false,error:string}}
  */
+/**
+ * U1b: campaign manual road/tunnel/bridge lines carry opts.builderIds (possibly empty) and must stage as builder-gated jobs.
+ * Sandbox, NPC and dry-run callers never pass builderIds, so they keep the old paths.
+ */
+function campaignBuilderGate(state, opts) {
+  return Array.isArray(opts?.builderIds) && !opts.instant && !opts.dryRun
+    && campaignActive(state) && isHumanOwner(state, opts.owner ?? null);
+}
+
 export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   const { state } = ctx;
   const map = state.map;
@@ -371,7 +383,7 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   const money = checkMoney(state, cost, payee || state.company);
   if (money) return money;
   if (opts.dryRun) return { ok: true, cost, tiles: n };
-  if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true) && !opts.instant && isHumanOwner(state, caller)) {
+  if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true || campaignBuilderGate(state, opts)) && !opts.instant && isHumanOwner(state, caller)) {
     const q = queueConstructionJob(ctx, {
       kind: 'tunnel',
       layer,
@@ -468,7 +480,7 @@ export function bridgeCells(map, x, y, layer) {
 export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   // dry run: the real apply runs on a shadow state; `plan` lists every tile it would change (buildPreview.js)
   if (opts && opts.dryRun && opts.plan) { // exact tile plan for the UI ghost (opt-in: ~6 ms state clone on large maps)
-    return sandboxPlan(ctx.state, null, (c) => buildLine(c, layer, x0, y0, x1, y1, { ...opts, dryRun: false }));
+    return sandboxPlan(ctx.state, null, (c) => buildLine(c, layer, x0, y0, x1, y1, { ...opts, dryRun: false, instant: true, staged: false }));
   }
   const { state } = ctx;
   const map = state.map;
@@ -477,7 +489,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   const techErr = checkTrackTech(state, layer, opts, preTyped);
   if (techErr) return techErr;
   if (opts.bridge === true) {
-    if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true) && !opts.instant && !opts.dryRun && isHumanOwner(state, opts.owner ?? null)) {
+    if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true || campaignBuilderGate(state, opts)) && !opts.instant && !opts.dryRun && isHumanOwner(state, opts.owner ?? null)) {
       const q = queueConstructionJob(ctx, {
         kind: 'flyover',
         layer,
@@ -529,7 +541,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
         const probe = buildLandBridge(ctx, x0, y0, x1, y1, { ...bridgeOpts, dryRun: true });
         if (probe && probe.ok) {
           if (opts.dryRun) return probe;
-          if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true) && !opts.instant && isHumanOwner(state, opts.owner ?? null)) {
+          if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true || campaignBuilderGate(state, opts)) && !opts.instant && isHumanOwner(state, opts.owner ?? null)) {
             const q = queueConstructionJob(ctx, {
               kind: 'flyover',
               layer,
@@ -722,7 +734,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     || lanesReq >= 4
     || opts.paved === true;
   const shouldStage = !opts.instant && isHumanOwner(state, caller) && (
-    opts.staged === true ||
+    opts.staged === true || campaignBuilderGate(state, opts) ||
     (realisticOn && (layer === 'rail' || plan.deck.size > 0 || isPavedOrHeavyRoad))
   );
   if (shouldStage) {
@@ -769,7 +781,13 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       if (!(t.road | 0)) { if (shapeOk) t.rshape = opts.shape.slice(); else delete t.rshape; }
       else if (shapeOk && !t.rshape) t.rshape = opts.shape.slice();
     }
+    const hadRoad = (t.road | 0) !== 0;
     t[layer] |= bits;
+    if (layer === 'road' && onLine.has(i) && !t.bridge) { // surface: explicit tool surface wins; else era default for NEW tiles only (old tiles keep theirs)
+      const exp = ROAD_SURFACE_IDS.includes(opts.roadSurface) ? opts.roadSurface : null;
+      if (exp) t.roadSurface = exp;
+      else if (!hadRoad) { const ds = defaultRoadSurfaceFor(state); if (ds) t.roadSurface = ds; else delete t.roadSurface; }
+    }
     if (layer === 'rail' && onLine.has(i)) {
       if (trk) t.trk = trk; else if (t.trk) delete t.trk; // lazy track type (absent = plain rail)
       if (opts.electric) t.elec = 1;

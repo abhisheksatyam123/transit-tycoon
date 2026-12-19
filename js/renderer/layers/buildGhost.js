@@ -19,7 +19,7 @@ import { OVERLAY } from '../palette.js';
 import { tileDiamond } from './overlays.js';
 import { roadType, roadTypeOf } from '../../config/roadTypes.js';
 import { bridgeType } from '../../config/bridges.js';
-import { drawRoadGhost } from './roadGhost.js';
+import { drawRoadGhost, ghostSurface } from './roadGhost.js';
 import { isStraightPath, isLoopPath, ghostRibbonPoints, drawGhostRibbon, ghostFreeEnds, splitGhostPath } from './ghostRibbon.js';
 
 /** Ghost opacity of the planned road art (the ground under it stays readable). */
@@ -140,6 +140,7 @@ export function planItems(plan, map) {
       level: p.level === 'bridge' || p.level === 'tunnel' ? p.level : null,
       deckH: Number.isFinite(p.deckH) ? p.deckH : undefined,
       ramp: p.ramp || null,
+      roadSurface: typeof p.roadSurface === 'string' ? p.roadSurface : undefined,
       heightDelta,
       earthwork,
     });
@@ -210,13 +211,17 @@ function typeFor(id) {
   return roadType(id) || roadType('street');
 }
 
-/** Road art style for svgJunctionSprite from a plan tile (per-tile lanes/highway override the type). */
-function styleFor(item, fallbackId) {
+/**
+ * Road art style for svgJunctionSprite from a plan tile (per-tile lanes/highway override the type). The surface is
+ * the tile's roadSurface, else the preview's (`fallbackSurface`), so a dirt plan draws earth, not painted asphalt.
+ */
+function styleFor(item, fallbackId, fallbackSurface) {
   const t = typeFor(item.roadType || fallbackId);
   return {
     paved: !!t.sidewalk, cls: 0,
     hwy: item.highway !== undefined ? item.highway : !!t.highway,
     lanes: item.lanes !== undefined ? item.lanes : t.lanes,
+    surface: ghostSurface(item.roadSurface !== undefined ? item.roadSurface : fallbackSurface),
   };
 }
 
@@ -264,9 +269,9 @@ function drawChevron(ctx, item, heights, lift = 0) {
 }
 
 /** Draw the translucent road art of one plan tile, or nothing when it has no mask / SVG roads are off. */
-function drawArt(ctx, item, heights, fallbackId) {
+function drawArt(ctx, item, heights, fallbackId, fallbackSurface) {
   if (item.mask === null || !item.mask || !svgCanvasReady()) return false;
-  const sp = svgJunctionSprite(item.mask, styleFor(item, fallbackId), makeSprite);
+  const sp = svgJunctionSprite(item.mask, styleFor(item, fallbackId, fallbackSurface), makeSprite);
   if (!sp) return false;
   const c = heights ? heights.tileCorners(item.x, item.y) : [0, 0, 0, 0];
   drawSloped(ctx, sp, (item.x - item.y) * HALF_W, (item.x + item.y) * HALF_H, c);
@@ -514,7 +519,7 @@ function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
   ctx.restore();
   // road art on the deck (flat at h or sloped on ramp)
   if (it.layer === 'road' && it.mask && svgCanvasReady()) {
-    const style = { ...styleFor(it, pv.roadType), bridge: isWaterTile(map, x, y) };
+    const style = { ...styleFor(it, pv.roadType, pv.roadSurface), bridge: isWaterTile(map, x, y) };
     const sp = svgJunctionSprite(it.mask, style, makeSprite);
     if (sp) {
       ctx.save();
@@ -650,7 +655,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
         ribbonTiles.add(`${seg.path[k].x},${seg.path[k].y}`);
       }
       // level-ground builds (levelRoad.js) draw the ribbon at the levelled height, as it will be built
-      drawGhostRibbon(ctx, heights, ghostRibbonPoints(seg.path, loop, lanes, segEnds, pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
+      drawGhostRibbon(ctx, heights, ghostRibbonPoints(seg.path, loop, lanes, segEnds, pv.shapeGeom || null), { lanes, loop, ok, alpha: GHOST_ALPHA, glow: PLAN_GLOW, surface: ghostSurface(pv.roadSurface), flatH: Number.isInteger(pv.levelH) ? pv.levelH : null });
       drawn += seg.path.length;
     }
   }
@@ -701,7 +706,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
       // removal: road art tinted red, anything else as a red tile
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;
-      if (it.layer === 'road') drawArt(ctx, it, heights, pv.roadType);
+      if (it.layer === 'road') drawArt(ctx, it, heights, pv.roadType, pv.roadSurface);
       ctx.restore();
       tileDiamond(ctx, map, it.x, it.y, REMOVE_FILL, REMOVE_STROKE, 0);
       continue;
@@ -711,7 +716,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
       ctx.globalAlpha = GHOST_ALPHA;
       ctx.shadowColor = PLAN_GLOW;
       ctx.shadowBlur = 4;
-      if (!ribbonTiles.has(`${it.x},${it.y}`)) drawArt(ctx, it, heights, pv.roadType);
+      if (!ribbonTiles.has(`${it.x},${it.y}`)) drawArt(ctx, it, heights, pv.roadType, pv.roadSurface);
       ctx.restore();
       if (it.oneWay && it.mask !== null) {
         ctx.save();

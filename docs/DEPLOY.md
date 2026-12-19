@@ -47,13 +47,13 @@ When hosting under a subpath (e.g. `https://<user>.github.io/<repo>/`), you can 
 
 ```sh
 # Via command-line argument:
-bun run build:web --base /transit-tycoon/
+bun run build:web --base /singularity/
 
 # Or via environment variable:
-BASE_PATH=/transit-tycoon/ bun run build:web
+BASE_PATH=/singularity/ bun run build:web
 ```
 
-This automatically injects `<base href="/transit-tycoon/">` into `dist/index.html`.
+This automatically injects `<base href="/singularity/">` into `dist/index.html`.
 
 ---
 
@@ -87,7 +87,7 @@ Expected compressed payload size is ~2.5 MB total (main bundle drops from ~740 K
 server {
     listen 80;
     server_name example.com;
-    root /var/www/transit-tycoon/dist;
+    root /var/www/singularity/dist;
     index index.html;
 
     # Gzip compression
@@ -115,7 +115,7 @@ server {
 ### Caddy
 ```caddy
 example.com {
-    root * /var/www/transit-tycoon/dist
+    root * /var/www/singularity/dist
     encode gzip zstd
     file_server
 
@@ -144,7 +144,7 @@ sh tools/host.sh start       # serves dist/ bound to this host's Tailscale IPv4,
 sh tools/host.sh status      # prints pid + http://<tailscale-ip>:8080 + tailnet DNS name
 sh tools/host.sh logs
 sh tools/host.sh stop
-sh tools/host.sh install     # systemd --user unit 'transit-tycoon-host' (Restart=on-failure, starts on boot)
+sh tools/host.sh install     # systemd --user unit 'singularity-host' (Restart=on-failure, starts on boot)
 sh tools/host.sh uninstall
 ```
 - Binding: `TT_HOST` env (default: `tailscale ip -4`; falls back to `0.0.0.0` when Tailscale is down).

@@ -46,7 +46,8 @@ stop() {
   if alive; then kill "$(cat "$RUN/host.pid")" 2>/dev/null || true; rm -f "$RUN/host.pid"; echo "stopped"; else echo "not running"; fi
 }
 
-UNIT="$HOME/.config/systemd/user/transit-tycoon-host.service"
+SERVICE="singularity-host.service"
+UNIT="$HOME/.config/systemd/user/$SERVICE"
 
 install_unit() {
   stop
@@ -72,9 +73,9 @@ RestartSec=2
 WantedBy=default.target
 UNITEOF
   systemctl --user daemon-reload
-  systemctl --user enable --now transit-tycoon-host.service
+  systemctl --user enable --now "$SERVICE"
   sleep 0.5
-  systemctl --user --no-pager --lines=0 status transit-tycoon-host.service | head -3
+  systemctl --user --no-pager --lines=0 status "$SERVICE" | head -3
   curl -fsS -o /dev/null "$(url)/" && echo "up: $(url)"
 }
 
@@ -86,6 +87,6 @@ case "$CMD" in
     if alive; then echo "running (pid $(cat "$RUN/host.pid")) $(url)"; D=$(dns); [ -n "$D" ] && echo "tailnet: http://${D%.}:$PORT"; else echo "not running"; fi ;;
   logs) tail -n 40 "$RUN/host.log" 2>/dev/null || echo "no log yet" ;;
   install) install_unit ;;
-  uninstall) systemctl --user disable --now transit-tycoon-host.service 2>/dev/null || true; rm -f "$UNIT"; systemctl --user daemon-reload; echo "service removed" ;;
+  uninstall) systemctl --user disable --now "$SERVICE" 2>/dev/null || true; rm -f "$UNIT"; systemctl --user daemon-reload; echo "service removed" ;;
   *) echo "usage: tools/host.sh start|stop|restart|status|logs"; exit 2 ;;
 esac

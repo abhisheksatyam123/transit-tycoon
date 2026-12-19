@@ -8,6 +8,7 @@
  */
 
 import { carriageHalfWidth } from '../../config/roadTypes.js';
+import { periodThemeActive, periodEra } from '../periodTheme.js';
 
 /** Persisted style switch: 'modern' (default) or 'classic' (original OpenGFX/procedural textures). */
 const KEY = 'tt.roadStyle';
@@ -15,7 +16,7 @@ let style = 'modern';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'classic') style = 'classic'; } catch { /* private mode */ }
 
 /** @returns {boolean} true when the modern road style is active */
-export function modernRoads() { return style === 'modern'; }
+export function modernRoads() { return style === 'modern' && !periodThemeActive(); }
 
 const ASPHALT = [56, 60, 66];
 const ASPHALT_WORN = [49, 52, 58];
@@ -38,7 +39,10 @@ const COBBLE_KERB = [168, 162, 150];
 /** Road surface of a tile: 'dirt' | 'gravel' | 'cobble' | 'asphalt' (missing/unknown = asphalt). */
 export function roadSurfaceOf(tile) {
   const s = tile && tile.roadSurface;
-  return s === 'dirt' || s === 'gravel' || s === 'cobble' ? s : 'asphalt';
+  if (s === 'dirt' || s === 'gravel' || s === 'cobble') return s;
+  // pre-industrial period theme: a road with no explicit surface (older saves) is earth / setts, never asphalt
+  if (s === undefined && periodThemeActive()) return periodEra() <= 1 ? 'dirt' : 'cobble';
+  return 'asphalt';
 }
 
 /** Small integer hash -> [-1, 1) grain, stable per pixel. */

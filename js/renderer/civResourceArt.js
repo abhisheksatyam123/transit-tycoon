@@ -13,6 +13,9 @@
  * buildings and units.
  */
 
+import { drawInteractiveTreeGrove } from './civTreeArt.js';
+import { drawGlbResourceNode } from './glbStatics.js';
+
 const TAU = Math.PI * 2;
 
 function clamp(v, min, max) {
@@ -46,10 +49,19 @@ function ellipse(ctx, x, y, rx, ry, rot = 0) {
   ctx.ellipse(x, y, rx, ry, rot, 0, TAU);
 }
 
-/** Flat ground shadow ellipse under a prop (centre at the tile centre). */
+/**
+ * Flat ground shadow under a prop (centre at the tile centre). Footprint-matched: the cast
+ * shadow reaches only ~rx*0.95 toward the SE (NW sun), feathered by two low-alpha layers with
+ * no hard stroke, so no large dark disc remains visible around the prop.
+ */
 function groundShadow(ctx, rx, ry) {
-  ellipse(ctx, 1.5, 2, rx, ry);
-  ctx.fillStyle = 'rgba(20, 30, 16, 0.28)';
+  // single tight warm contact shadow (no wide rotated low-alpha ellipses -> no grey diagonal smudges)
+  ellipse(ctx, rx * 0.1, ry * 0.2 + 1.5, rx * 0.66, ry * 0.4);
+  ctx.fillStyle = 'rgba(48, 30, 14, 0.2)';
+  ctx.fill();
+  // tight root AO hugging the base
+  ellipse(ctx, 0.5, 2, rx * 0.5, ry * 0.3);
+  ctx.fillStyle = 'rgba(22, 16, 10, 0.26)';
   ctx.fill();
 }
 
@@ -116,54 +128,108 @@ function pineTree(ctx, bx, by, s) {
   ctx.fill();
 }
 
-/** Felled log pile: stacked horizontal logs with ringed end caps, plus a stump at low amounts. */
-function logPile(ctx, bx, by, withStump) {
-  const logs = [
-    [11, 0, 0],
-    [9.5, -5.4, -1.2],
-    [7.5, -10.2, -2.4],
-  ];
-  for (const [halfLen, dy, dx] of logs) {
-    const x0 = bx + dx - halfLen, x1 = bx + dx + halfLen, cy = by + dy;
-    ctx.fillStyle = '#8a5a33';
-    ctx.strokeStyle = '#54371c';
-    ctx.lineWidth = 1.1;
+/** One timber log lying along the iso axis: bark body, grain, lit top, ringed cut end at the front. */
+function isoLog(ctx, cx, cy, len, r, tone) {
+  const dx = 0.894, dy = 0.447;
+  const ax = cx - dx * len, ay = cy - dy * len, fx = cx + dx * len, fy = cy + dy * len;
+  const nx = -dy * r, ny = dx * r;
+  ctx.fillStyle = tone ? '#6e5338' : '#7a5a3a';
+  ctx.strokeStyle = '#3b2a1a';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ax + nx, ay + ny);
+  ctx.lineTo(fx + nx, fy + ny);
+  ctx.lineTo(fx - nx, fy - ny);
+  ctx.lineTo(ax - nx, ay - ny);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // lit upper side and bark grain
+  ctx.strokeStyle = 'rgba(160, 128, 90, 0.65)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(ax - nx * 0.55, ay - ny * 0.55);
+  ctx.lineTo(fx - nx * 0.55, fy - ny * 0.55);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(48, 32, 18, 0.55)';
+  ctx.lineWidth = 0.6;
+  for (const k of [0.25, 0.6]) {
     ctx.beginPath();
-    ctx.moveTo(x0, cy - 2.8);
-    ctx.lineTo(x1, cy - 2.8);
-    ctx.lineTo(x1, cy + 2.8);
-    ctx.lineTo(x0, cy + 2.8);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // cut end with growth rings on the right face
-    circle(ctx, x1, cy, 2.8);
-    ctx.fillStyle = '#dcb57e';
-    ctx.fill();
-    ctx.strokeStyle = '#8a6438';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    circle(ctx, x1, cy, 1.4);
+    ctx.moveTo(ax + nx * k + dx * len * 0.2, ay + ny * k + dy * len * 0.2);
+    ctx.lineTo(fx + nx * k - dx * len * 0.35, fy + ny * k - dy * len * 0.35);
     ctx.stroke();
   }
+  // cut end: pale heartwood, rings, centre
+  ellipse(ctx, fx, fy, r * 0.62, r, -0.46);
+  ctx.fillStyle = '#c8a672';
+  ctx.fill();
+  ctx.strokeStyle = '#4a3420';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  ellipse(ctx, fx, fy, r * 0.36, r * 0.6, -0.46);
+  ctx.strokeStyle = '#9a7646';
+  ctx.lineWidth = 0.6;
+  ctx.stroke();
+  circle(ctx, fx, fy, 0.45);
+  ctx.fillStyle = '#7c5a32';
+  ctx.fill();
+}
+
+function grassTuft(ctx, x, y, h) {
+  ctx.strokeStyle = '#4f7a35';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(x - 1.6, y); ctx.lineTo(x - 2.4, y - h);
+  ctx.moveTo(x, y); ctx.lineTo(x + 0.3, y - h - 1.2);
+  ctx.moveTo(x + 1.6, y); ctx.lineTo(x + 2.5, y - h);
+  ctx.stroke();
+}
+
+/** Felled timber stack lying on the ground: grounded iso logs, branch stub, optional stump, grass. */
+function logPile(ctx, bx, by, withStump) {
+  // contact shadow under the stack
+  ellipse(ctx, bx + 1, by + 3, 15, 5.5);
+  ctx.fillStyle = 'rgba(18, 24, 12, 0.38)';
+  ctx.fill();
+  const r = 3.1, len = 9;
+  isoLog(ctx, bx - 3.2, by + 2.2, len, r, true);
+  isoLog(ctx, bx + 3.6, by + 5.2, len, r, false);
+  isoLog(ctx, bx + 0.2, by - 2.2, len - 1, r, false);
+  // short branch stub on the top log
+  ctx.strokeStyle = '#3b2a1a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(bx - 4, by - 4.8);
+  ctx.lineTo(bx - 6.5, by - 8);
+  ctx.stroke();
+  ctx.strokeStyle = '#7a5a3a';
+  ctx.lineWidth = 1;
+  ctx.stroke();
   if (withStump) {
-    ctx.fillStyle = '#7c522c';
-    ctx.strokeStyle = '#4a2c14';
+    const sx = bx - 17, sy = by + 6;
+    ctx.fillStyle = '#6e5338';
+    ctx.strokeStyle = '#3b2a1a';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(bx + 12, by + 1);
-    ctx.lineTo(bx + 16.5, by + 1);
-    ctx.lineTo(bx + 15.8, by - 4.5);
-    ctx.lineTo(bx + 12.7, by - 4.5);
-    ctx.closePath();
+    ctx.moveTo(sx - 4, sy);
+    ctx.quadraticCurveTo(sx - 3, sy - 3, sx - 3.2, sy - 6);
+    ctx.lineTo(sx + 3.2, sy - 6);
+    ctx.quadraticCurveTo(sx + 3, sy - 3, sx + 4, sy);
+    ctx.quadraticCurveTo(sx, sy + 2, sx - 4, sy);
     ctx.fill();
     ctx.stroke();
-    ellipse(ctx, bx + 14.6, by - 4.5, 2.1, 1.1);
-    ctx.fillStyle = '#dcb57e';
+    ellipse(ctx, sx, sy - 6, 3.2, 1.6);
+    ctx.fillStyle = '#c8a672';
     ctx.fill();
-    ctx.strokeStyle = '#8a6438';
+    ctx.stroke();
+    ellipse(ctx, sx, sy - 6, 1.7, 0.8);
+    ctx.strokeStyle = '#9a7646';
+    ctx.lineWidth = 0.6;
     ctx.stroke();
   }
+  grassTuft(ctx, bx - 14, by + 8, 3.5);
+  grassTuft(ctx, bx + 13, by + 9, 3);
+  grassTuft(ctx, bx + 1, by + 10, 2.5);
 }
 
 /** Wood node: tree cluster that thins to a log pile as amount drops. */
@@ -189,30 +255,30 @@ function drawWood(ctx, pct, seed) {
 
 /** Food node: dark-green berry bush; it shrinks and loses berries as amount drops. */
 function drawFood(ctx, pct, seed) {
-  const s = 0.6 + 0.4 * pct;
+  const s = 0.78 + 0.22 * pct;
   groundShadow(ctx, 16 * s + 3, 8 * s + 1.5);
   ctx.save();
   ctx.scale(s, s);
   // blob: main circle stroked, side/top lobes merge into a scalloped outline
   circle(ctx, 0, -8, 10);
-  ctx.fillStyle = '#2f6b26';
+  ctx.fillStyle = '#4f7333';
   ctx.fill();
-  ctx.strokeStyle = '#1d4520';
+  ctx.strokeStyle = '#2e1c0d';
   ctx.lineWidth = 1.6;
   ctx.stroke();
-  ctx.fillStyle = '#2f6b26';
+  ctx.fillStyle = '#4f7333';
   circle(ctx, -8, -5, 7); ctx.fill();
   circle(ctx, 8, -5, 7); ctx.fill();
   circle(ctx, 0, -14, 7); ctx.fill();
   // sunlit top-left and shaded base
-  ctx.fillStyle = '#4c8f33';
+  ctx.fillStyle = '#6c9142';
   circle(ctx, -3.5, -12, 5); ctx.fill();
   circle(ctx, -6, -9, 3); ctx.fill();
-  ctx.fillStyle = '#265c1f';
+  ctx.fillStyle = '#3d5a2a';
   circle(ctx, 4, -3.5, 4.2); ctx.fill();
   // berries: purple/red dots with a white glint, count follows the remaining amount
-  const berryCount = Math.round(15 * pct);
-  const berryCols = ['#9333b8', '#d63b4f', '#7e2aa8', '#e05260'];
+  const berryCount = Math.max(5, Math.round(15 * pct));
+  const berryCols = ['#7b2238', '#a23448', '#7b2238', '#8e2c42'];
   for (let i = 0; i < berryCount; i++) {
     let bx = (h01(seed, 801 + i * 3) * 2 - 1) * 11.5;
     let by = -8 + (h01(seed, 802 + i * 3) * 2 - 1) * 7.5;
@@ -223,10 +289,18 @@ function drawFood(ctx, pct, seed) {
     ctx.fillStyle = berryCols[i % berryCols.length];
     ctx.fill();
     circle(ctx, bx - 0.6, by - 0.6, 0.6);
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillStyle = '#d97c85';
     ctx.fill();
   }
   ctx.restore();
+}
+
+/** Crisp target ring under a hovered / selected resource node. */
+function targetRing(ctx, selected) {
+  ellipse(ctx, 0, 2, 20, 10);
+  ctx.strokeStyle = selected ? 'rgba(255, 236, 140, 0.95)' : 'rgba(255, 255, 255, 0.6)';
+  ctx.lineWidth = selected ? 2 : 1.4;
+  ctx.stroke();
 }
 
 /** One faceted boulder: base body, lit top facet, shaded side facet, optional mineral flecks. */
@@ -288,7 +362,7 @@ const ROCK_PALETTES = {
 /** Stone/gold/iron node: a boulder pile that shrinks to one rock as amount drops. */
 function drawRockPile(ctx, pct, seed, pal) {
   const s = 0.72 + 0.28 * pct;
-  groundShadow(ctx, 20 * s, 10 * s);
+  groundShadow(ctx, 17 * s, 8 * s);
   const spots = [
     [-9, 2, 9],
     [8, 4, 10],
@@ -305,7 +379,8 @@ function drawRockPile(ctx, pct, seed, pal) {
 /** Oil node: dark glossy pool with a light sheen and bubbles. */
 function drawOil(ctx, pct, seed) {
   const s = 0.65 + 0.35 * pct;
-  const rx = 20 * s, ry = rx * 0.5;
+  // Compact seep: stays inside one tile diamond (was 20*s => ~40px wide stain spilling over banks).
+  const rx = 12.5 * s, ry = rx * 0.5;
   ellipse(ctx, 0, 0, rx, ry);
   ctx.fillStyle = '#2a2430';
   ctx.fill();
@@ -331,7 +406,7 @@ function drawOil(ctx, pct, seed) {
     ctx.fill();
   }
   // small drip trail to the south-east
-  ellipse(ctx, rx * 0.86, ry * 0.55, rx * 0.2, ry * 0.22);
+  ellipse(ctx, rx * 0.6, ry * 0.4, rx * 0.16, ry * 0.2);
   ctx.fillStyle = '#2a2430';
   ctx.fill();
 }
@@ -347,20 +422,42 @@ function drawOil(ctx, pct, seed) {
  * @param {number} [tick] game tick (unused; art is static so frames are deterministic)
  * @param {number} [nightAlpha] 0..1 night darkening applied over the prop
  */
-export function drawCivResourceArt(ctx, sx, sy, zoom, res, tick = 0, nightAlpha = 0) {
+export function drawCivResourceArt(ctx, sx, sy, zoom, res, tick = 0, nightAlpha = 0, opts = null) {
   void tick;
   if (!ctx || !res || !(zoom > 0) || !Number.isFinite(sx) || !Number.isFinite(sy)) return;
+  if (res.isTreeGrove) {
+    drawInteractiveTreeGrove(ctx, sx, sy, zoom, res.grove || res, {
+      hovered: !!res.hovered,
+      selected: !!res.selected,
+      season: res.season,
+    });
+    return;
+  }
   const maxAmt = Number.isFinite(res.maxAmount) && res.maxAmount > 0 ? res.maxAmount : 100;
   const amt = Number.isFinite(res.amount) ? Math.max(0, res.amount) : maxAmt;
   if (!(amt > 0)) return;
   const pct = clamp(amt / maxAmt, 0, 1);
   const seed = seedOf(res);
+  // A4a: GLB deposit ('props/<type>_deposit') when a static entry is ready (shoreline nudge not applied to GLB).
+  if (!res.isTreeGrove && drawGlbResourceNode(ctx, { ...res, seed }, sx, sy, zoom)) return;
   const type = typeof res.type === 'string' ? res.type.toLowerCase() : 'stone';
 
   ctx.save();
-  ctx.translate(sx, sy);
-  ctx.scale(zoom, zoom);
+  // Shoreline: nudge inland (away from water-facing sides) and shrink so pile/shadow stays dry.
+  const wm = (opts && opts.waterMask | 0) || 0;
+  let nx = 0, ny = 0, ks = 1;
+  if (wm) {
+    // mask bits: 1=N(ty-1) 2=E(tx+1) 4=S(ty+1) 8=W(tx-1); diagonals 16 NE 32 SE 64 SW 128 NW (tile axes)
+    const ax = ((wm & 8) || (wm & 64) || (wm & 128) ? 1 : 0) - ((wm & 2) || (wm & 16) || (wm & 32) ? 1 : 0);
+    const ay = ((wm & 1) || (wm & 16) || (wm & 128) ? 1 : 0) - ((wm & 4) || (wm & 32) || (wm & 64) ? 1 : 0);
+    nx = (ax - ay) * 5;
+    ny = (ax + ay) * 2.5;
+    ks = 0.78;
+  }
+  ctx.translate(sx + nx * zoom, sy + ny * zoom);
+  ctx.scale(zoom * ks, zoom * ks);
   ctx.lineJoin = 'round';
+  if (res.hovered || res.selected) targetRing(ctx, !!res.selected);
   if (type === 'wood') drawWood(ctx, pct, seed);
   else if (type === 'food') drawFood(ctx, pct, seed);
   else if (type === 'oil') drawOil(ctx, pct, seed);
@@ -369,7 +466,7 @@ export function drawCivResourceArt(ctx, sx, sy, zoom, res, tick = 0, nightAlpha 
   else drawRockPile(ctx, pct, seed, ROCK_PALETTES.stone);
   const na = Number.isFinite(nightAlpha) ? clamp(nightAlpha, 0, 1) : 0;
   if (na > 0.02) {
-    ellipse(ctx, 0, -10, 27, 19);
+    ellipse(ctx, 0, -6, 16, 11);
     ctx.fillStyle = `rgba(8, 14, 40, ${(na * 0.3).toFixed(3)})`;
     ctx.fill();
   }

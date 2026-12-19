@@ -8,11 +8,13 @@
 import { computeUnitPose } from './civAnim.js';
 import { drawCivUnitModel } from './civUnitModels.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
+import { drawGlbResourceNode } from './glbStatics.js';
 import { getPaintedUnit, drawPaintedUnit } from './paintedSprites.js';
 import {
   drawVectorUnit,
   flushVectorCorpsesForFrame,
   vectorKindForTypeId,
+  glbUnitTypeMapped,
 } from './civVectorUnits.js';
 
 const TWO_PI = Math.PI * 2;
@@ -1685,13 +1687,16 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   const pose = computeUnitPose(unit, tick);
   const typeId = unit.typeId || pose.typeId || 'villager';
   const isVectorKind = Boolean(vectorKindForTypeId(typeId));
-  if (!isVectorKind && pose.alpha <= 0.01) return;
+  // A4b: non-vector types with a glb index entry (mounts, siege, naval, air, mech, drones) take the same drawVectorUnit
+  // path (glb sprite first); until their body is decoded drawVectorUnit returns false and the old art draws.
+  const vectorLike = isVectorKind || glbUnitTypeMapped(unit);
+  if (!vectorLike && pose.alpha <= 0.01) return;
 
   // Procedural vector units (civVectorUnits.js): villager / clubman / spearman /
   // champion / crossbowman / monk / scholar are drawn from the cached vector rig
   // and skip the old model (and painted sheet). Selection ring / HP / badge overlays unchanged.
   let vectorEraIndex = 0;
-  if (isVectorKind) {
+  if (vectorLike) {
     if (Number.isFinite(extraOpts?.eraIndex)) {
       vectorEraIndex = extraOpts.eraIndex;
     } else if (Number.isFinite(unit.eraIndex)) {
@@ -1699,10 +1704,10 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
     }
   }
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
-  const vectorDrawn = isVectorKind
+  const vectorDrawn = vectorLike
     ? drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex)
     : false;
-  if (isVectorKind && !vectorDrawn && unit.action === 'dead') return;
+  if (vectorLike && !vectorDrawn && unit.action === 'dead') return;
   if (!vectorDrawn && pose.alpha <= 0.01) return;
   // Painted-art drop-in hook: ready painted sprite replaces the procedural unit model;
   // overlays (HP, unsupplied, veterancy) below still render. Falls through otherwise.
@@ -2418,6 +2423,9 @@ export function drawCivResourceNode(ctx, sx, sy, zoom, res, tick = 0) {
   const amountPct = clamp(amt / maxAmt, 0, 1);
   const timeSec = (Number.isFinite(tick) ? tick : 0) / 60;
   const nightAlpha = Number.isFinite(res.nightAlpha) ? clamp(res.nightAlpha, 0, 1) : 0;
+
+  // A4a: GLB deposit ('props/<type>_deposit') when a static entry is ready; procedural node otherwise.
+  if (drawGlbResourceNode(ctx, res, sx, sy, zoom)) return;
 
   drawResourceNodeModel(ctx, res, {
     x: sx,

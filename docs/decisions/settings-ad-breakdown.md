@@ -1,6 +1,6 @@
 # Breakdown opt-ins (shipBreakdownReduced, ageDecayOttd, serviceOnDepotVisit)
 
-Branch `ad-breakdown`. All three settings default to `false`, which reproduces current transit-tycoon (TT) behaviour
+Branch `ad-breakdown`. All three settings default to `false`, which reproduces current Singularity (TT) behaviour
 bit for bit (world hash `e66b684174510b6b`, `simulate-city --years 1` MATCH). OpenTTD values appear in comments and here only.
 
 ## 1. shipBreakdownReduced
