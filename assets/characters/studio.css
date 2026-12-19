@@ -54,6 +54,8 @@ button, input, output { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--line);
   background: var(--paper-hi);
 }
+.studio-links { display: flex; flex-wrap: wrap; gap: 6px; grid-column: 1 / -1; grid-row: 2; }
+.studio-links a { text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--blue-deep); text-decoration: none; min-height: 44px; }
 .insignia { width: 30px; height: 30px; color: var(--blue); flex: none; }
 .brand-word {
@@ -360,6 +362,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
   .brand { grid-area: brand; }
   .back { grid-area: back; min-height: 44px; }
   .title-block { grid-area: title; }
+  .studio-links { grid-row: 3; }
   .brand-word { font-size: 11px; }
   .clips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .readout { margin-left: 0; width: 100%; text-align: right; }

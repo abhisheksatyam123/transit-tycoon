@@ -1140,9 +1140,9 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
     const era = normalizeVectorEra(realEra ?? 0);
     let lay = null;
-    const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra)
+    const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
       // baked frame of a GLB body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
-      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || '');
+      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || '');
     const slot = gi.getSlot(key, () => {
       const spr = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
       if (!spr || !spr.canvas) return null;

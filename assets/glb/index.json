@@ -391,6 +391,7 @@
     "idle": 8,
     "walk": 8,
     "attack": 8,
+    "gather": 8,
     "hit": 8,
     "death": 8
    },
@@ -401,7 +402,7 @@
     "NW",
     "N"
    ],
-   "bytes": 995619,
+   "bytes": 1186459,
    "hasMask": false,
    "role": "archer",
    "cell": {
@@ -561,10 +562,9 @@
    "era": "stone_age",
    "kind": "anim",
    "clips": {
-    "idle": 8,
-    "walk": 12,
-    "attack": 16,
-    "death": 8
+    "idle": 1,
+    "walk": 8,
+    "attack": 8
    },
    "dirs": [
     "S",
@@ -573,20 +573,21 @@
     "NW",
     "N"
    ],
-   "bytes": 699331,
+   "bytes": 475697,
    "hasMask": false,
    "role": "gatherer",
    "cell": {
-    "w": 66,
-    "h": 65
+    "w": 92,
+    "h": 81
    },
    "pivot": {
-    "x": 33,
-    "y": 53.76
+    "x": 46,
+    "y": 73
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.96,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/stone_age_chief": {
    "category": "characters",
@@ -700,6 +701,7 @@
     "idle": 8,
     "walk": 8,
     "attack": 8,
+    "gather": 8,
     "hit": 8,
     "death": 8
    },
@@ -710,7 +712,7 @@
     "NW",
     "N"
    ],
-   "bytes": 898981,
+   "bytes": 1079401,
    "hasMask": false,
    "role": "spearman",
    "cell": {
@@ -720,6 +722,40 @@
    "pivot": {
     "x": 49,
     "y": 73
+   },
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
+  },
+  "characters/stone_age_miner": {
+   "category": "characters",
+   "dir": "characters/stone_age_miner/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "idle": 1,
+    "walk": 8,
+    "attack": 8,
+    "death": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 700604,
+   "hasMask": false,
+   "role": "miner",
+   "cell": {
+    "w": 112,
+    "h": 87
+   },
+   "pivot": {
+    "x": 56,
+    "y": 79
    },
    "pxPerUnit": 64,
    "figurePx": 64,

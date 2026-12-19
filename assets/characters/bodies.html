@@ -32,7 +32,7 @@
 <main class="sa" id="bodies">
   <section class="sa-main" aria-label="Preview">
     <div class="sa-stage-wrap" id="stage-wrap">
-      <canvas id="stage" class="sa-stage" role="img" aria-label="Selected Stone Age unit, baked sprite"></canvas>
+      <canvas id="stage" class="sa-stage" role="img" aria-label="Selected character animation"></canvas>
       <button type="button" id="large-toggle" class="tool text sa-large" aria-pressed="false" aria-controls="stage-wrap">Enlarge</button>
       <p id="status" class="status" role="status" hidden></p>
     </div>
@@ -68,6 +68,7 @@
         <button type="button" class="clip-btn clip-action" data-clip="attack" aria-pressed="true">Attack</button>
         <button type="button" class="clip-btn" data-clip="walk" aria-pressed="false">Walk</button>
         <button type="button" class="clip-btn" data-clip="idle" aria-pressed="false">Idle</button>
+        <button type="button" class="clip-btn" data-clip="gather" aria-pressed="false" hidden>Gather</button>
         <button type="button" class="clip-btn" data-clip="hit" aria-pressed="false">Hit</button>
         <button type="button" class="clip-btn" data-clip="death" aria-pressed="false">Death</button>
       </div>
@@ -105,7 +106,7 @@
     <section class="bd-info" aria-label="Asset size">
       <h2 class="label">Assets</h2>
       <dl>
-        <dt>Baked units</dt><dd id="info-baked">0 / 10</dd>
+        <dt>Baked units</dt><dd id="info-baked">—</dd>
         <dt>Downloaded</dt><dd id="info-bytes">0 KB</dd>
         <dt>Decoded RGBA</dt><dd id="info-decoded">0 KB</dd>
         <dt>HD review</dt><dd id="info-hd">not available</dd>
@@ -114,7 +115,7 @@
     </section>
   </aside>
 
-  <section class="sa-roster" aria-label="All Stone Age units">
+  <section class="sa-roster" aria-label="Character roster">
     <h2 class="label">All units</h2>
     <div class="roster" id="roster"></div>
   </section>

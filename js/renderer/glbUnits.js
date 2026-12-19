@@ -36,7 +36,7 @@ import { CIV_ERAS } from '../config/civRtsEras.js';
 export const GLB_STONE_AGE_ERA = 'stone_age';
 /**
  * Stone Age game units -> their index entries (variant = stable unit id % length). Used only in the stone_age era.
- * villager: even id = farmer (male, hoe), odd id = gatherer (female, basket).
+ * Villager defaults: even id = farmer, odd id = gatherer. Active resource jobs override these in glbResolve.
  */
 export const GLB_STONE_AGE_UNITS = Object.freeze({
   villager: Object.freeze(['characters/villager_stone_age_male', 'characters/villager_stone_age_female']),
@@ -44,13 +44,13 @@ export const GLB_STONE_AGE_UNITS = Object.freeze({
   spearman: Object.freeze(['characters/spearman']),
 });
 /**
- * All ten Stone Age character bakes (the six extras are review-only and mapped to no game unit). Each is scoped to
+ * Stone Age character atlases (the six extras are review-only and mapped to no game unit). Each is scoped to
  * stone_age and has its gear (club, spear, hoe, basket, ...) baked into the body atlas, so weapon sprites are dropped.
  */
 export const GLB_STONE_AGE_CHARACTERS = Object.freeze([
   'characters/villager_stone_age_male', 'characters/villager_stone_age_female', 'characters/clubman', 'characters/spearman',
   'characters/stone_age_archer', 'characters/stone_age_chief', 'characters/stone_age_scout', 'characters/stone_age_shaman',
-  'characters/stone_age_oldman', 'characters/stone_age_stone_thrower',
+  'characters/stone_age_oldman', 'characters/stone_age_stone_thrower', 'characters/stone_age_miner',
 ]);
 const STONE_AGE_CHAR_SET = new Set(GLB_STONE_AGE_CHARACTERS);
 /** Retired generic bodies (moved out of assets/ on 2026-12-19): never fetched, even when a stale index lists them. */
@@ -105,7 +105,7 @@ export const GLB_HEIGHT_MULS = Object.freeze([0.95, 1, 1.05]);
 /** Game pose -> baked clip. */
 const CLIP_FOR_POSE = Object.freeze({
   idle: 'idle', walk: 'walk', haul: 'walk',
-  chop: 'attack', mine: 'attack', build: 'attack', forage: 'attack', attack: 'attack',
+  chop: 'attack', mine: 'attack', build: 'attack', forage: 'attack', gather: 'gather', attack: 'attack',
   hit: 'hit',
   death: 'death',
 });
@@ -275,13 +275,28 @@ export function glbUnitBodies(typeId, eraIndex = null) {
  * Resolve the body for a unit: { bodyKey, src: 'index', entryKey, weaponKeys, weapons, mul, static } or null (vector
  * figure). Bodies still loading are resolved too (callers get null sprites and the vector figure until decoded).
  */
-export function glbResolve({ kind, typeId = null, variant, eraIndex = null } = {}) {
+export function glbResolve({ kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = {}) {
   if (!featureOn('glbUnits') || !reg.index) return null;
-  const ub = glbUnitBodies(typeof typeId === 'string' && typeId ? typeId : kind, eraIndex);
+  const type = typeof typeId === 'string' && typeId ? typeId : kind;
+  const ub = glbUnitBodies(type, eraIndex);
   if (!ub) return null;
   const n = glbVariantNumber(variant);
-  const entryKey = ub.bodies[(n === null ? 0 : n) % ub.bodies.length];
+  let entryKey = ub.bodies[(n === null ? 0 : n) % ub.bodies.length];
+  if (type === 'villager' && glbEraId(eraIndex) === GLB_STONE_AGE_ERA) {
+    // Keep the job's outfit for hauling, the return walk and the death sequence.
+    const resource = pose === 'haul' || pose === 'walk' || pose === 'death' ? carry : null;
+    if (pose === 'mine' || resource === 'stone' || resource === 'gold' || resource === 'ore') {
+      entryKey = 'characters/stone_age_miner';
+    } else if (pose === 'forage' || resource === 'food') {
+      entryKey = 'characters/villager_stone_age_female';
+    }
+    if (!entryUsable(entryKey, GLB_STONE_AGE_ERA)) return null;
+    // The basket action is not an attack, building or woodcutting animation.
+    if (entryKey === 'characters/villager_stone_age_female' && glbClipForPose(pose) === 'attack' && pose !== 'forage') return null;
+  }
   const e = reg.index.entries[entryKey];
+  const clip = glbClipForPose(pose);
+  if (clip && e.kind === 'anim' && e.clips && !e.clips[clip]) return null; // intentionally partial sheets use the vector fallback
   const weaponKeys = weaponKeysFor(entryKey, ub.weapons);
   const bodyKey = 'idx:' + entryKey + (weaponKeys.length ? '+' + weaponKeys.join('+') : '');
   if (reg.failed.has(bodyKey)) return null;
@@ -290,9 +305,9 @@ export function glbResolve({ kind, typeId = null, variant, eraIndex = null } = {
 }
 
 /** Cache / GPU slot key part: 'v' = vector figure for this unit now, else the baked body + weapons + height class. */
-export function glbVariantKey(kind, variant, typeId = null, eraIndex = null) {
+export function glbVariantKey(kind, variant, typeId = null, eraIndex = null, pose = null, carry = null) {
   if (!featureOn('glbUnits') || !glbStats.ready) return 'v';
-  const r = glbResolve({ kind, typeId, variant, eraIndex });
+  const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return 'v';
   if (!bodyFor(r)) return 'v';
   return 'g' + r.bodyKey + (r.weapons ? '+w' : '') + '@' + r.mul;
@@ -302,9 +317,9 @@ export function glbVariantKey(kind, variant, typeId = null, eraIndex = null) {
  * Cache / GPU slot key part for the baked frame ('b<i>') of a loaded body, or null (vector figure / not loaded yet).
  * Two game frames that land on different baked frames must not share a cached sprite (and vice versa).
  */
-export function glbSpriteFrameKey({ kind, typeId = null, variant, eraIndex = null, pose, frame = 0, gameFrames = 1, phase = null } = {}) {
+export function glbSpriteFrameKey({ kind, typeId = null, variant, eraIndex = null, pose, carry = null, frame = 0, gameFrames = 1, phase = null } = {}) {
   if (!featureOn('glbUnits') || !glbStats.ready) return null;
-  const r = glbResolve({ kind, typeId, variant, eraIndex });
+  const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return null;
   const body = reg.bodies.get(r.bodyKey);
   if (!body) return null;
@@ -703,8 +718,8 @@ export function drawGlbEntryDirect(ctx, entryKey, { clip = 'idle', dir = 'S', fl
  * `scale` 1 = 128 px canvas (feet 64,108), 2 = 256 px canvas (feet 128,216); both keep the same on-screen size.
  * `phase` (cycle position in [0,1), optional) picks the baked frame independently of the game frame count (glbFrameIndex).
  */
-export function buildGlbUnitSprite({ kind, srcDir, pose, frame, gameFrames, teamColor, variant, typeId = null, eraIndex = null, dir8 = null, scale = 2, phase = null }) {
-  const r = glbResolve({ kind, typeId, variant, eraIndex });
+export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, gameFrames, teamColor, variant, typeId = null, eraIndex = null, dir8 = null, scale = 2, phase = null }) {
+  const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return null;
   let clip, dirName, flip;
   if (r.static) {
@@ -729,9 +744,6 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, frame, gameFrames, team
     const colour = typeof teamColor === 'string' && /^#[0-9a-f]{6}$/i.test(teamColor) ? teamColor.toLowerCase() : DEFAULT_TEAM;
     const tinted = tintedAtlas(body, colour);
     const canvas = document.createElement('canvas');
-    canvas.width = 128 * sc; canvas.height = 128 * sc;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('no 2d context');
     const K = body.k * r.mul * (sc / 2);
     const px = f.pivot.x, py = f.pivot.y;
     // A5b: a figure taller than the 108-row feet line (composites at refHeight scale) gets a taller cell: feet move
@@ -739,9 +751,16 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, frame, gameFrames, team
     const topPx = Math.max(0, -(f.offsetY - py) * K);
     const feetRow = Math.max(108, Math.ceil(topPx / sc) + 8);
     const cellH = feetRow + 20;
-    if (cellH !== 128) { canvas.height = cellH * sc; }
+    // Wide swings (notably the miner's rock) can reach beyond the nominal 128px cell.
+    // Pad only the scratch canvas; subtract the padding from trim to preserve the scale and pivot.
+    const reach = Math.max(px - f.offsetX, f.offsetX + f.w - px) * K;
+    const padX = Math.max(0, Math.ceil(reach) - 64 * sc);
+    canvas.width = 128 * sc + 2 * padX;
+    canvas.height = cellH * sc;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
     ctx.imageSmoothingEnabled = true;
-    ctx.translate(64 * sc, feetRow * sc);
+    ctx.translate(64 * sc + padX, feetRow * sc);
     ctx.scale((flip ? -1 : 1) * K, K);
     const wItems = r.weapons ? (body.weaponFrames.get(clip + '|' + dirName + '|' + fi) || []) : [];
     const weaponPass = (front) => {
@@ -756,7 +775,7 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, frame, gameFrames, team
     const t = trimSpriteCanvas(canvas);
     glbStats.sprites++;
     return {
-      feet: FEET.slice(), canvas: t.canvas, trim: { x: t.x, y: t.y }, cellW: 128, cellH, pivotX: 64, pivotY: feetRow,
+      feet: FEET.slice(), canvas: t.canvas, trim: { x: t.x - padX, y: t.y }, cellW: 128, cellH, pivotX: 64, pivotY: feetRow,
       scale: sc, mirrored: false, static: !!r.static, glb: true, glbFrame: fi,
     };
   } catch (err) {

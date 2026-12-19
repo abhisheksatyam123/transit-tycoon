@@ -6,9 +6,11 @@
 // Scale is per atlas: figure height on screen = zoom x game size (35 px at 1x) for both game and HD sprites, so
 // relative size is identical and HD only adds detail.
 
-// The ten Stone Age units, in review order (GLB file stems are the keys; names are for people).
-const UNITS = [
-  'clubman', 'spearman', 'villager_stone_age_male', 'villager_stone_age_female', 'stone_age_archer',
+// Standalone previews are not part of the game registry or the Stone Age roster.
+const params = new URLSearchParams(location.search);
+const standalone = params.get('character') === 'axeman';
+const UNITS = standalone ? ['axeman'] : [
+  'clubman', 'spearman', 'villager_stone_age_male', 'villager_stone_age_female', 'stone_age_miner', 'stone_age_archer',
   'stone_age_chief', 'stone_age_scout', 'stone_age_shaman', 'stone_age_oldman', 'stone_age_stone_thrower'
 ];
 // Display name, action-slot label and default clip per unit. Every unit defaults to the 'attack' clip; the action label
@@ -18,6 +20,8 @@ const ROLES = {
   spearman: { name: 'Spearman', action: 'Thrust' },
   villager_stone_age_male: { name: 'Farmer', action: 'Hoe' },
   villager_stone_age_female: { name: 'Gatherer', action: 'Gather' },
+  stone_age_miner: { name: 'Miner', action: 'Mine' },
+  axeman: { name: 'Axeman', action: 'Chop' },
   stone_age_archer: { name: 'Archer', action: 'Shoot' },
   stone_age_chief: { name: 'Chief', action: 'Command strike' },
   stone_age_scout: { name: 'Scout', action: 'Club strike' },
@@ -36,13 +40,13 @@ const TILE_FEET_Y = 0.88;
 const FIT_PAD = 6;                   // CSS px kept clear of the stage/tile edge in Fit
 const FEET_SHADOW = 0.42;           // foot shadow half-width as share of figure height
 const LAST_ZOOM_KEY = 'bodies.zoom';
-const HD_ENABLED = new URLSearchParams(location.search).get('hd') === '1';
+const HD_ENABLED = !standalone && params.get('hd') === '1';
 
 const state = {
   unit: UNITS[0], clip: DEFAULT_CLIP, dir: 'S', zoom: 'fit', speed: 1, playing: true, pixel: false, large: false, t: 0,
   source: 'game'                      // 'game' | 'hd' (hd only when ?hd=1 and the review index loaded)
 };
-// cache.units: game atlases for the roster and game-size stage (all ten, small). cache.hd: one HD atlas at a time.
+// cache.units: game atlases for the roster and game-size stage (current roster). cache.hd: one HD atlas at a time.
 const cache = { index: null, indexUrl: null, units: {}, hdIndex: null, hdIndexUrl: null, hd: null, hdPending: null,
   bytes: 0, decoded: 0, hdBytes: 0, hdDecoded: 0, hdLoads: 0 };
 const $ = (sel) => document.querySelector(sel);
@@ -84,11 +88,12 @@ async function loadAtlas(jsonUrl, bytesHint) {
 // game atlas for one unit (roster and game-size stage): status 'ready' | 'missing' | 'error'
 async function loadUnit(stem) {
   if (cache.units[stem]) return cache.units[stem];
-  const entry = cache.index && cache.index.entries && cache.index.entries['characters/' + stem];
+  const entry = standalone ? { dir: './axeman/' } : cache.index?.entries?.['characters/' + stem];
   if (!entry) return (cache.units[stem] = { stem, status: 'missing' });
   try {
     const jsonUrl = new URL(entry.dir + 'atlas.json', cache.indexUrl);
     const rec = await loadAtlas(jsonUrl, entry.bytes);
+    if (standalone) rec.bytes = performance.getEntriesByName(rec.img.src)[0]?.encodedBodySize || 0;
     cache.bytes += rec.bytes; cache.decoded += rec.decoded;
     return (cache.units[stem] = { stem, status: 'ready', ...rec });
   } catch (err) {
@@ -203,7 +208,7 @@ function drawShadow(ctx, x, y, u, scale) {
 // the sprite set the stage shows for the selected unit: HD when chosen and loaded, otherwise the game atlas
 function stageRecord() {
   const game = cache.units[state.unit];
-  if (state.source === 'hd' && cache.hd && cache.hd.stem === state.unit) return { u: cache.hd, source: 'hd' };
+  if (state.source === 'hd' && cache.hd && cache.hd.stem === state.unit && hasClip(cache.hd, state.clip)) return { u: cache.hd, source: 'hd' };
   return { u: game, source: 'game' };
 }
 
@@ -239,7 +244,7 @@ function updateCaption() {
   $('#sa-name').title = state.unit;
   $('#role-note').textContent = 'Action: ' + R.action + '.';
   const badge = $('#src-badge');
-  badge.textContent = (source === 'hd' ? 'HD sprite · ' : 'Game sprite · ') + (shown && shown.atlas ? shown.atlas.cell.w : '') + ' px cells';
+  badge.textContent = (standalone ? 'Preview · ' : source === 'hd' ? 'HD sprite · ' : 'Game sprite · ') + (shown && shown.atlas ? shown.atlas.cell.w : '') + ' px cells';
   badge.dataset.kind = source;
   const meta = $('#sa-meta');
   if (!u) { meta.textContent = 'Loading…'; $('#sa-frame').textContent = '0 / 0'; return; }
@@ -260,6 +265,7 @@ function reflect() {
     if (b.dataset.clip === 'attack' && R) b.textContent = R.action;
     const ok = !u || u.status !== 'ready' || hasClip(u, b.dataset.clip);
     b.disabled = !ok;
+    if (b.dataset.clip === 'gather') b.hidden = !hasClip(u, 'gather');
     b.setAttribute('aria-pressed', String(state.clip === b.dataset.clip));
   });
   document.querySelectorAll('[data-dir]').forEach(b => {
@@ -320,7 +326,9 @@ function refreshRosterStatus() {
 async function select(stem) {
   state.unit = stem;
   state.t = 0;
-  await loadUnit(stem);
+  const u = await loadUnit(stem);
+  if (state.unit !== stem) return;
+  if (!hasClip(u, state.clip)) state.clip = DEFAULT_CLIP;
   if (state.source === 'hd') {
     const hd = await loadHd(stem);
     if (!hd && state.unit === stem) { state.source = 'game'; }
@@ -404,12 +412,17 @@ window.bodiesStudio = {
 };
 
 (async function init() {
+  if (standalone) {
+    document.title = 'Axeman · Character Studio · Singularity';
+    $('h1').textContent = 'Axeman preview';
+    $('.sa-roster').hidden = true;
+  }
   bind();
-  buildRoster();
+  if (!standalone) buildRoster();
   try { const z = Number(localStorage.getItem(LAST_ZOOM_KEY)); if ([1, 2, 4].includes(z)) state.zoom = z; else if (localStorage.getItem(LAST_ZOOM_KEY) === 'fit') state.zoom = 'fit'; } catch (_) { /* ignore */ }
   try {
-    cache.indexUrl = new URL('../glb/index.json', import.meta.url);
-    cache.index = await fetchJson(cache.indexUrl);
+    cache.indexUrl = standalone ? import.meta.url : new URL('../glb/index.json', import.meta.url);
+    if (!standalone) cache.index = await fetchJson(cache.indexUrl);
     await Promise.all(UNITS.map(loadUnit));
     setStatus('');
   } catch (err) { setStatus('Load failed: ' + err.message); }

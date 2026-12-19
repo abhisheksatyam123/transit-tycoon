@@ -8,7 +8,8 @@
  * alpha inversion, flips right-facing rows into the engine's S/SW/W/NW/N atlas convention,
  * shelf-packs ALL animations into ONE single self-contained `atlas.png` (with embedded `iTXt`
  * metadata chunk `singularity-atlas`), writes `atlas.json` sidecar, and updates
- * `assets/glb/index.json`.
+ * `assets/glb/index.json` (unless --no-index). For sheets without an idle animation,
+ * --idle-from walk:0 uses a single standing frame from each direction.
  *
  * Usage:
  *   bun tools/sprites/import-sheet-unit.mjs \
@@ -41,6 +42,7 @@ const CLIP_META = {
   idle:   { loop: true,  fps: 6,  duration: 8 / 6 },
   walk:   { loop: true,  fps: 10, duration: 8 / 10 },
   attack: { loop: true,  fps: 10, duration: 8 / 10 },
+  gather: { loop: true,  fps: 10, duration: 8 / 10 },
   hit:    { loop: false, fps: 12, duration: 8 / 12 },
   death:  { loop: false, fps: 8,  duration: 8 / 8 },
 };
@@ -117,6 +119,9 @@ function parseArgs(argv) {
     else if (a === '--prefix') opts.prefix = argv[++i];
     else if (a === '--out') opts.out = expandHome(argv[++i]);
     else if (a === '--index') opts.index = expandHome(argv[++i]);
+    else if (a === '--no-index') opts.index = null;
+    else if (a === '--boot-pivot') opts.bootPivot = true;
+    else if (a === '--idle-from') opts.idleFrom = argv[++i];
     else if (a === '--figure-px') opts.figurePx = Number(argv[++i]) || 64;
     else if (a === '--frames') opts.framesPerRow = Number(argv[++i]) || 8;
     else if (a === '--verify') opts.verify = expandHome(argv[++i]);
@@ -312,7 +317,7 @@ function removeGeminiWatermark(png, wm) {
 }
 
 /** Extract a cell RGBA buffer and remove black background via border flood-fill + anti-halo cleanup. */
-function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false) {
+function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, bootPivot = false) {
   const pad = 2;
   const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
   const cx1 = Math.min(png.width, x1 + pad), cy1 = Math.min(png.height, y1 + pad);
@@ -483,13 +488,19 @@ function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false) {
 
   // Compute feet centre X from the bottom 12% of opaque pixels (much steadier than spear-skewed bbox center!)
   const footTop = by1 - Math.max(2, Math.floor((by1 - by0) * 0.12));
-  let fxSum = 0, fxCnt = 0;
+  let fxSum = 0, fxCnt = 0, bootSum = 0, bootCnt = 0;
   for (let y = footTop; y <= by1; y++) {
     for (let x = bx0; x <= bx1; x++) {
-      if (rgba[(y * w + x) * 4 + 3] > 128) { fxSum += x; fxCnt++; }
+      const i = (y * w + x) * 4;
+      if (rgba[i + 3] <= 128) continue;
+      fxSum += x; fxCnt++;
+      // --boot-pivot: isolate brown boots from gray rocks, axes and green shrubs at ground level.
+      if (bootPivot && rgba[i] > 48 && rgba[i] > rgba[i + 1] * 1.22 && rgba[i + 1] > rgba[i + 2] * 1.12) {
+        bootSum += x; bootCnt++;
+      }
     }
   }
-  const feetX = fxCnt ? fxSum / fxCnt : (bx0 + bx1) / 2;
+  const feetX = bootCnt > 20 ? bootSum / bootCnt : fxCnt ? fxSum / fxCnt : (bx0 + bx1) / 2;
   return { w, h, rgba, bx0, by0, bx1, by1, bw: bx1 - bx0 + 1, bh: by1 - by0 + 1, feetX, feetY: by1 };
 }
 
@@ -641,7 +652,7 @@ function extractFramesFromSheet(sheet, opts) {
     for (let f = 0; f < fRuns.length; f++) {
       const fx0 = spriteStartX + fRuns[f][0];
       const fx1 = spriteStartX + fRuns[f][1];
-      const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip, opts.glowAlphaClips && opts.glowAlphaClips.has(clip));
+      const cell = extractCleanCell(png, fx0, ry0, fx1, ry1, flip, opts.glowAlphaClips.has(clip), opts.bootPivot && clip === 'attack');
       out.push({ clip, dir, frame: f, cell });
     }
   }
@@ -807,9 +818,19 @@ function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOverrides) 
   }
 }
 
+function replaceFrames(rawByKey, replacements) {
+  for (const spec of replacements) {
+    const [dstKey, srcKey] = spec.split('=');
+    const dst = rawByKey.get(dstKey), src = rawByKey.get(srcKey);
+    if (!dst || !src) throw new Error('Invalid --replace ' + spec);
+    dst.cell = src.cell;
+    console.log('Replaced frame ' + dstKey + ' <- ' + srcKey);
+  }
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const clipOrder = ['idle', 'walk', 'attack', 'hit', 'death'];
+  const clipOrder = Object.keys(CLIP_META);
 
   // Mode A: Patch one or more clips inside an existing sheet-direct atlas.png/atlas.json
   if (opts.patchClips.length > 0) {
@@ -873,15 +894,22 @@ function main() {
     }
 
     const clipMetaMap = { ...oldMeta.clips };
+    const rawByKey = new Map();
     for (const s of patchSheets) {
-      const rawFrames = extractFramesFromSheet(s, opts);
+      s.rawFrames = extractFramesFromSheet(s, opts);
+      for (const f of s.rawFrames) rawByKey.set(f.clip + '|' + f.dir + '|' + f.frame, f);
+    }
+    replaceFrames(rawByKey, opts.replace);
+    for (const s of patchSheets) {
+      const rawFrames = s.rawFrames;
       // Match patched clip S-row median height to existing clip S-row median height (fallback: oldMeta.figurePx)
       const oldClipSH = oldMeta.frames.filter(f => f.clip === s.clip && f.dir === 'S').map(f => f.h);
-      const targetH = oldClipSH.length ? medianNum(oldClipSH) : oldMeta.figurePx;
+      const targetH = oldClipSH.length && s.clip !== 'gather' ? medianNum(oldClipSH) : oldMeta.figurePx;
       const rawSH = rawFrames.filter(rf => rf.dir === 'S').map(rf => rf.cell.bh);
-      const rawMedH = medianNum(rawSH);
-      const scale = targetH / rawMedH;
-      console.log('  [' + s.clip + '] raw S median h=' + rawMedH + 'px -> target h=' + targetH + 'px (scale=' + scale.toFixed(4) + ')');
+      // A new gathering cycle starts upright and then kneels; scaling by its median would enlarge the character.
+      const sourceH = s.clip === 'gather' ? rawSH[0] : medianNum(rawSH);
+      const scale = targetH / sourceH;
+      console.log('  [' + s.clip + '] reference S h=' + sourceH + 'px -> target h=' + targetH + 'px (scale=' + scale.toFixed(4) + ')');
 
       for (const rf of rawFrames) {
         const rs = resizePreMult(rf.cell, scale);
@@ -937,14 +965,19 @@ function main() {
     }
   }
 
-  for (const spec of opts.replace) {
-    const [dstKey, srcKey] = spec.split('=');
-    const dst = rawByKey.get(dstKey), src = rawByKey.get(srcKey);
-    if (!dst || !src) throw new Error('Invalid --replace ' + spec);
-    dst.cell = src.cell;
-    console.log('Replaced frame ' + dstKey + ' <- ' + srcKey);
-  }
+  replaceFrames(rawByKey, opts.replace);
 
+  if (opts.idleFrom && !rawByKey.has('idle|S|0')) {
+    const [clip, frame] = opts.idleFrom.split(':');
+    for (const { dir } of ROW_MAP) {
+      const src = rawByKey.get(clip + '|' + dir + '|' + frame);
+      if (!src) throw new Error('Invalid --idle-from ' + opts.idleFrom);
+      const idle = { ...src, clip: 'idle', frame: 0 };
+      rawFrames.push(idle);
+      rawByKey.set('idle|' + dir + '|0', idle);
+    }
+    sheets.unshift({ clip: 'idle', frames: 1 });
+  }
   const idleS0 = rawByKey.get('idle|S|0');
   if (!idleS0) throw new Error('Missing idle|S|0');
   const scale = opts.figurePx / idleS0.cell.bh;
@@ -961,7 +994,8 @@ function main() {
   const clipMetaMap = {};
   for (const s of sheets) {
     const m = CLIP_META[s.clip] || { loop: true, fps: 10, duration: opts.framesPerRow / 10 };
-    clipMetaMap[s.clip] = { frames: opts.framesPerRow, loop: m.loop, duration: +m.duration.toFixed(4), fps: m.fps };
+    const frames = s.frames ?? opts.framesPerRow;
+    clipMetaMap[s.clip] = { frames, loop: m.loop, duration: +(frames / m.fps).toFixed(4), fps: m.fps };
   }
 
   packAndWrite(scaledItems, sheets.map(s => s.clip), clipMetaMap, opts, {

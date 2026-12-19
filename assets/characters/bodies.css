@@ -117,10 +117,10 @@ body.is-large-open { overflow: hidden; }
 .bd-info dt { color: var(--ink-soft); }
 .bd-info dd { margin: 0; font-variant-numeric: tabular-nums; }
 
-/* roster of all units: 5 columns x 2 on desktop, big sprites */
+/* Stone Age roster */
 .roster {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 .unit-tile {

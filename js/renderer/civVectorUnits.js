@@ -71,7 +71,7 @@ export const VECTOR_ERAS = Object.freeze([0, 1, 3]);
 export const VECTOR_POSES_BY_KIND = Object.freeze({
   villager: Object.freeze(['idle', 'walk', 'haul', 'chop', 'mine', 'forage', 'build', 'attack', 'death']),
   warrior: Object.freeze(['idle', 'walk', 'attack', 'death']),
-  spearman: Object.freeze(['idle', 'walk', 'attack', 'death']),
+  spearman: Object.freeze(['idle', 'walk', 'attack', 'gather', 'death']),
   champion: Object.freeze(['idle', 'walk', 'attack', 'death']),
   crossbowman: Object.freeze(['idle', 'walk', 'attack', 'death']),
   monk: Object.freeze(['idle', 'walk', 'attack', 'death']),
@@ -106,7 +106,7 @@ const INTERP_WORK_POSES = new Set(['chop', 'mine', 'build', 'forage']);
 /** Villager work bob per key (was frame===1 ? -1.2 : frame===2 ? 0.4 : -0.3; frames 0/3 -0.3). */
 const WORK_BOB_KEYS = Object.freeze([-0.3, -1.2, 0.4, -0.3]);
 /** Full swing period per work/attack pose (s) on the 4-frame GPU sheets; was 4-6 fps (0.17-1 s per cycle). */
-const WORK_CYCLE_SEC = Object.freeze({ chop: 1.8, mine: 1.9, forage: 2.0, build: 1.4, attack: 1.0 });
+const WORK_CYCLE_SEC = Object.freeze({ chop: 1.8, mine: 1.9, forage: 2.0, gather: 2.0, build: 1.4, attack: 1.0 });
 const IDLE_FRAMES = 4;
 const WALK_FRAMES = 8;
 const DEATH_FRAMES = 6;
@@ -408,7 +408,7 @@ export function normalizeVectorCarry(carryType) {
   const c = typeof carryType === 'string' ? carryType.toLowerCase() : '';
   if (c === 'stone' || c === 'rock') return 'stone';
   if (c === 'gold') return 'gold';
-  if (c === 'iron' || c === 'ore' || c === 'metal') return 'ore';
+  if (c === 'iron' || c === 'ore' || c === 'metal' || c === 'coal') return 'ore';
   if (c === 'food' || c === 'berry' || c === 'berries' || c === 'wheat' || c === 'fruit') return 'food';
   return 'wood';
 }
@@ -420,6 +420,8 @@ export function normalizeVectorPose(kind, raw) {
   if (WALK_ACTIONS.has(a) && a !== 'haul') return 'walk';
   if (a === 'haul') return kind === 'villager' ? 'haul' : 'walk';
   if (kind === 'monk' && (a === 'heal' || a === 'convert')) return 'attack';
+  if (a === 'gather' && kind === 'villager') return 'forage';
+  if ((a === 'gather' || a === 'forage') && kind === 'spearman') return 'gather';
   if (a === 'chop' || a === 'mine' || a === 'forage' || a === 'build' || a === 'attack') {
     if (kind === 'villager') return a;
     return (a === 'attack' || a === 'chop' || a === 'mine' || a === 'build') ? 'attack' : 'idle';
@@ -551,6 +553,7 @@ function recordVectorCorpse(unit, factionColor, eraIndex, firstDeadTime, state) 
   const snap = {
     id,
     typeId: typeof unit.typeId === 'string' ? unit.typeId : 'villager',
+    carry: workerResource(unit, 'death'),
     x: Number(unit.x),
     y: Number(unit.y),
     dir: Number.isFinite(Number(unit.dir)) ? Number(unit.dir) : 0,
@@ -575,6 +578,13 @@ function computeDeathTiming(unit, now) {
   const firstDeadTime = getOrInitFirstDeadTime(unit, now);
   const dt = computeDeathTimingFromStart(firstDeadTime, now);
   return { ...dt, firstDeadTime };
+}
+
+function workerResource(unit, pose) {
+  if (pose === 'forage') return 'food';
+  if (pose === 'haul' || ((pose === 'walk' || pose === 'death') && unit.targetResourceId != null) ||
+      (pose === 'death' && unit.carryAmt > 0)) return normalizeVectorCarry(unit.carryType || unit.resourceType);
+  return null;
 }
 
 /** Pose + frame + carry + direction for a live unit (read-only). */
@@ -628,9 +638,7 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs()) {
 
   const dir8 = resolveVectorDir8(u);
   const mapped = DIR8_MAP[dir8];
-  const carry = pose === 'haul'
-    ? normalizeVectorCarry(u.carryType || u.resourceType)
-    : (pose === 'forage' ? 'food' : null);
+  const carry = kind === 'villager' ? workerResource(u, pose) : null;
   return {
     kind, pose, frame, carry, dir8,
     srcDir: mapped.src, mirror: mapped.mirror, sub, phase,
@@ -881,7 +889,7 @@ function poseParams(kind, pose, frame, sub = 0) {
     return base;
   }
 
-  if (pose === 'forage') {
+  if (pose === 'forage' || pose === 'gather') {
     const t = workKey(FORAGE_FRAMES, frame, sub);
     base.toolHand = t.tool; base.offHand = t.off; base.lean = t.lean; base.crouch = t.crouch;
     base.headDown = 2;
@@ -2263,26 +2271,26 @@ export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carry
   const p = normalizeVectorPose(k, pose);
   const frames = framesForVectorPose(p);
   const f = ((Math.round(Number(frame) || 0) % frames) + frames) % frames;
-  const carry = p === 'haul' ? normalizeVectorCarry(carryType) : (p === 'forage' ? 'food' : '');
+  const carry = carryType || p === 'haul' ? normalizeVectorCarry(carryType) : (p === 'forage' ? 'food' : '');
   const colorKey = typeof teamColor === 'string' && teamColor ? teamColor.toLowerCase() : '#3b82f6';
   // GLB-baked body (glbUnits feature): used when loaded and the kind/pose/dir is supported, else the vector figure below.
   // realEraIndex = the unit's real era (CIV_ERAS index 0..7) for era-specific index entries; `era` above stays the vector bucket.
-  if (featureOn('glbUnits') && glbResolve({ kind: k, typeId, variant, eraIndex: realEraIndex })) {
+  if (featureOn('glbUnits') && glbResolve({ kind: k, typeId, variant, eraIndex: realEraIndex, pose: p, carry })) {
     if (!glbStats.ready) {
       preloadGlbUnits();
       glbStats.fallbacks++;
     } else {
       const sc = glbSpriteScaleFor(zoom);
       // baked frame (not the game frame) in the key: bakes may have more frames than the vector cycle (glbFrameIndex)
-      const fk = glbSpriteFrameKey({ kind: k, typeId, variant, eraIndex: realEraIndex, pose: p, frame: f, gameFrames: frames, phase }) || f;
-      const gk = 'glb|' + k + '|' + dirKey + '|' + p + '|' + fk + '|' + colorKey + '|e' + (realEraIndex ?? '-') + '|s' + sc + '|' + glbVariantKey(k, variant, typeId, realEraIndex);
+      const fk = glbSpriteFrameKey({ kind: k, typeId, variant, eraIndex: realEraIndex, pose: p, carry, frame: f, gameFrames: frames, phase }) || f;
+      const gk = 'glb|' + k + '|' + dirKey + '|' + p + '|' + fk + '|' + colorKey + '|e' + (realEraIndex ?? '-') + '|s' + sc + '|' + glbVariantKey(k, variant, typeId, realEraIndex, p, carry);
       const gh = spriteCache.get(gk);
       if (gh) {
         spriteCache.delete(gk);
         spriteCache.set(gk, gh);
         return gh;
       }
-      const gs = buildGlbUnitSprite({ kind: k, srcDir: dirKey, pose: p, frame: f, gameFrames: frames, teamColor: colorKey, variant, typeId, eraIndex: realEraIndex, scale: sc, phase });
+      const gs = buildGlbUnitSprite({ kind: k, srcDir: dirKey, pose: p, carry, frame: f, gameFrames: frames, teamColor: colorKey, variant, typeId, eraIndex: realEraIndex, scale: sc, phase });
       if (gs) {
         gs.key = gk;
         putSprite(gk, gs);
@@ -2501,7 +2509,7 @@ function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
       ? ((Math.round(c.screenDir8) % 8) + 8) % 8
       : resolveVectorDir8(c);
     const mapped = DIR8_MAP[dir8];
-    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, null, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
+    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, c.carry, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
     if (!sprite || !sprite.canvas) continue;
     const deathSt = poseParams(kind, 'death', entry.frame).deathStage;
     ctx.save();
