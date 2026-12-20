@@ -668,7 +668,8 @@ export class BaseOverlayRenderer {
 
     const activeWeather = this._resolveActiveWeather(state);
     // Canvas fallback (Gpu2DRenderer without WebGPU): world chunks/vehicles painted first, this pass must not clear them.
-    if (typeof this._renderCanvasWorld === 'function') this._renderCanvasWorld(ctx, range, cam, z);
+    // GPU mode: overlay must stay transparent above the GPU world — only the Canvas fallback paints the 2D world here.
+    if (this._canvasFallbackActive && typeof this._renderCanvasWorld === 'function') this._renderCanvasWorld(ctx, range, cam, z);
     this._renderUnderlaysAndGroundOverlays(ctx, map, range, cam, revealEra);
     const tr = loadTransparency();
 
