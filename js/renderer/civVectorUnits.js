@@ -657,6 +657,23 @@ function chieftainGesture(u, tick, basePose, eraIndex, kind) {
   return pose && hasClip(u, kind, eraIndex, pose) ? { pose, phase: (e % GESTURE_TICKS) / GESTURE_TICKS } : null;
 }
 
+
+/* Shaman visual gesture (render-only, deterministic from sim tick; no sim writes).
+ * The enhanced Shaman's in-battle heal/support strike renders with the new `recover`
+ * clip where it previously rendered `attack`, only when the loaded body actually has
+ * that clip (hasClip checks r.clip === pose). Otherwise falls back to `attack` untouched.
+ * civCombat resets attackCooldown on the strike tick and decrements it while action
+ * stays 'attack', so elapsed/period is a cycle-stable phase (same derivation as
+ * chieftainGesture ground_slam). Gated on typeId first (hot path). */
+function shamanRecoverGesture(u, tick, basePose, eraIndex, kind) {
+  if (basePose !== 'attack') return null;
+  const period = Math.max(1, Math.round(Number(CIV_UNIT_BY_ID[u.typeId]?.attackCooldown) || 32));
+  const remain = Number(u.attackCooldown), t = Number(tick);
+  if (!Number.isFinite(remain) || remain <= 0 || !Number.isFinite(t)) return null;
+  const elapsed = Math.min(period - 1, Math.max(0, period - Math.round(remain)));
+  return hasClip(u, kind, eraIndex, 'recover') ? { pose: 'recover', phase: elapsed / period } : null;
+}
+
 function workerResource(unit, pose) {
   if (pose === 'forage') return 'food';
   if (pose === 'haul' || ((pose === 'walk' || pose === 'death') && unit.targetResourceId != null) ||
@@ -671,9 +688,10 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null
   const basePose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
   const hitPhase = basePose === 'death' ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);
-  const gesture = (hitPhase === null && u.typeId === 'chieftain') ? chieftainGesture(u, tick, basePose, eraIndex, kind) : null;
+  const gesture = (hitPhase === null && u.typeId === 'chieftain') ? chieftainGesture(u, tick, basePose, eraIndex, kind)
+    : (hitPhase === null && u.typeId === 'shaman') ? shamanRecoverGesture(u, tick, basePose, eraIndex, kind) : null;
   const pose = hitPhase === null ? (gesture?.pose || basePose) : 'hit';
-  const frames = (pose === 'rally' || pose === 'command' || pose === 'ground_slam') ? 8 : framesForVectorPose(pose);
+  const frames = (pose === 'rally' || pose === 'command' || pose === 'ground_slam' || pose === 'recover') ? 8 : framesForVectorPose(pose);
   let frame = 0;
   let sub = 0;
   // cycle position in [0,1) for GLB bakes (any baked frame count; see glbFrameIndex); null for death
@@ -695,7 +713,7 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null
     if (pose === 'hit') {
       phase = hitPhase;
       frame = Math.floor(hitPhase * frames);
-    } else if (pose === 'rally' || pose === 'command' || pose === 'ground_slam') {
+    } else if (pose === 'rally' || pose === 'command' || pose === 'ground_slam' || pose === 'recover') {
       phase = gesture?.phase ?? 0;
       frame = Math.floor(phase * 8) % 8;
     } else if (pose === 'walk' || pose === 'haul') {

@@ -427,6 +427,7 @@
     "idle": 8,
     "walk": 8,
     "attack": 8,
+    "recover": 8,
     "hit": 8,
     "death": 8
    },
@@ -437,16 +438,17 @@
     "NW",
     "N"
    ],
-   "bytes": 1058674,
+   "bytes": 1554037,
    "hasMask": false,
+   "atlasRevision": "d1f22fe0672a06c4",
    "role": "shaman",
    "cell": {
     "w": 102,
-    "h": 81
+    "h": 88
    },
    "pivot": {
     "x": 51,
-    "y": 73
+    "y": 80
    },
    "pxPerUnit": 64,
    "figurePx": 64,

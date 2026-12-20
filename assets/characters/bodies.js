@@ -252,7 +252,7 @@ function renderTiles() {
     drawUnit(ctx, u, { x, y, scale, clip: state.clip, dir: state.dir, t: state.t, pixel: state.pixel });
   }
 }
-function clipLabel(clip, stem) { return clip === 'attack' && ROLES[stem] ? ROLES[stem].action : clip === 'ground_slam' ? 'Ground Slam' : clip; }
+function clipLabel(clip, stem) { return clip === 'attack' && ROLES[stem] ? ROLES[stem].action : clip === 'ground_slam' ? 'Ground Slam' : clip === 'recover' ? 'Recover' : clip; }
 function updateCaption() {
   const u = cache.units[state.unit];
   const R = ROLES[state.unit] || { name: state.unit, action: '' };
@@ -284,6 +284,7 @@ function reflect() {
     b.disabled = !ok;
     if (b.dataset.clip === 'gather') b.hidden = !hasClip(u, 'gather');
     if (b.classList.contains('chief-only')) b.hidden = !(state.unit === 'stone_age_chief' && hasClip(u, b.dataset.clip));
+    if (b.classList.contains('shaman-only')) b.hidden = !(state.unit === 'stone_age_shaman' && hasClip(u, b.dataset.clip));
     b.setAttribute('aria-pressed', String(state.clip === b.dataset.clip));
   });
   document.querySelectorAll('[data-dir]').forEach(b => {

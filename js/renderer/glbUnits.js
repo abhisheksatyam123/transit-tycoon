@@ -117,6 +117,8 @@ const CLIP_FOR_POSE = Object.freeze({
   death: 'death',
   // Chieftain-only visual gestures (render-only; selected in civVectorUnits, never sim actions).
   rally: 'rally', command: 'command', ground_slam: 'ground_slam',
+  // Shaman-only visual gesture (render-only; heal/support strike in civVectorUnits).
+  recover: 'recover',
 });
 /** Game source dir (screenDir8: 0 N, 1 NE, 2 E, 3 SE, 4 S) -> baked dir + flip. SE/E/NE are flips of SW/W/NW. */
 const DIR_FOR_SRC = Object.freeze({
@@ -192,6 +194,7 @@ const CLIP_FALLBACKS = Object.freeze({
   rally: ['rally', 'idle', 'walk'],
   command: ['command', 'idle', 'walk'],
   ground_slam: ['ground_slam', 'attack', 'idle'],
+  recover: ['recover', 'attack', 'idle'],
 });
 export function glbClipForPoseIn(pose, clips) {
   const direct = glbClipForPose(pose);
