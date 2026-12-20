@@ -23,6 +23,7 @@
  *   techReq: string | null,
  *   techRequired: string | null,
  *   trainBuilding: string,
+ *   battleLabOnly?: boolean,
  *   cost: Readonly<Record<string, number>>,
  *   trainTicks: number,
  *   popCost: number,
@@ -1805,13 +1806,38 @@ export const CIV_UNIT_TYPES = Object.freeze([
   }),
 ]);
 
+// Scenario variants share existing combat profiles but are not campaign unlocks or part of all-era rosters.
+const campaignUnits = Object.fromEntries(CIV_UNIT_TYPES.map((unit) => [unit.id, unit]));
+const stoneBattleUnit = (base, id, name, stats) => Object.freeze({
+  ...campaignUnits[base], id, name, battleLabOnly: true, eraId: 'stone_age', eraMin: 0,
+  techReq: null, techRequired: null, trainBuilding: '', ...stats,
+});
+const stoneBattleUnits = [
+  stoneBattleUnit('archer', 'stone_age_archer', 'Archer', {
+    desc: 'Stone Age bowman who fires over the front line.',
+  }),
+  stoneBattleUnit('clubman', 'oldman', 'Old Man', {
+    hp: 40, attack: 4, speed: 0.03, attackCooldown: 30, bonusVs: Object.freeze({}),
+    desc: 'Tribal elder who strikes at close range with a cane.',
+  }),
+  stoneBattleUnit('clubman', 'shaman', 'Shaman', {
+    hp: 45, attack: 4, range: 2.5, attackCooldown: 32, bonusVs: Object.freeze({}),
+    desc: 'Heals nearby allies and strikes enemies with a staff.',
+  }),
+  stoneBattleUnit('clubman', 'chieftain', 'Chieftain', {
+    hp: 160, attack: 12, armor: 3, range: 1.4, bonusVs: Object.freeze({}),
+    desc: 'Tribal leader who strengthens nearby fighters in battle.',
+  }),
+];
+
 /**
  * Lookup map of unit type definitions keyed by unit id.
  * @type {Readonly<Record<string, (typeof CIV_UNIT_TYPES)[number]>>}
  */
-export const CIV_UNIT_BY_ID = Object.freeze(
-  Object.fromEntries(CIV_UNIT_TYPES.map((unit) => [unit.id, unit]))
-);
+export const CIV_UNIT_BY_ID = Object.freeze({
+  ...campaignUnits,
+  ...Object.fromEntries(stoneBattleUnits.map((unit) => [unit.id, unit])),
+});
 
 /**
  * Thirty-five distinct civilization buildings covering civic administration,

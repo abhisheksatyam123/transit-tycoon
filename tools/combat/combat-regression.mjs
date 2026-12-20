@@ -5,10 +5,10 @@
  * Exits 1 on the first failed expectation. See docs/COMBAT_SYSTEM.md for the rules being checked.
  */
 import { tickCivRts } from '../../js/simulation/civTick.js';
-import { spawnCivUnit, issueUnitOrder } from '../../js/simulation/civUnits.js';
+import { spawnCivUnit, issueUnitOrder, trainCivUnit } from '../../js/simulation/civUnits.js';
 import { getUnitCounterMultiplier, tickDefensiveBuildingVolleys } from '../../js/simulation/civCombat.js';
 import { CIV_UNIT_TYPES, CIV_BUILDINGS, CIV_UNIT_BY_ID } from '../../js/config/civUnits.js';
-import { BATTLE_LAB_SCENARIOS } from '../../js/simulation/civBattleLab.js';
+import { BATTLE_LAB_SCENARIOS, createBattleLabScenario } from '../../js/simulation/civBattleLab.js';
 import { createMassBattleScenario } from '../../js/simulation/civWarScenario.js';
 
 let passed = 0;
@@ -145,5 +145,36 @@ const unit = (s, f, t, x, y) => spawnCivUnit(s, { factionId: f, typeId: t, x, y 
   createMassBattleScenario(s, { perSide: 500 });
   const unknown = [...new Set(s.civUnits.filter((u) => !CIV_UNIT_BY_ID[u.typeId]).map((u) => u.typeId))];
   check('built-in 500v500 Mass War spawns only existing unit types', unknown.length === 0 && s.civUnits.length === 1000, { unknown, n: s.civUnits.length });
+}
+// 11. Both sides field exactly the six Stone Age characters, with one commander each.
+{
+  const s = mk();
+  const result = createBattleLabScenario(s, { id: 'mass_stone_mirror' });
+  check('Stone Age mirror spawns 500 per side', result.ok && result.blueCount === 500 && result.redCount === 500, result);
+  for (const fid of [1, 2]) {
+    const army = s.civUnits.filter((u) => u.factionId === fid);
+    const counts = {};
+    for (const u of army) counts[u.typeId] = (counts[u.typeId] || 0) + 1;
+    check('Stone Age roster for faction ' + fid, army.every((u) => CIV_UNIT_BY_ID[u.typeId]?.eraId === 'stone_age')
+      && counts.clubman === 175 && counts.spearman === 175 && counts.stone_age_archer === 120
+      && counts.oldman === 15 && counts.shaman === 14 && counts.chieftain === 1, counts);
+  }
+  check('extra Chieftains cannot be trained', trainCivUnit(s, s.civBuildings[0].id, 'chieftain').reason === 'battle_lab_only');
+}
+{
+  const s = mk();
+  const elder = unit(s, 1, 'oldman', 10, 10);
+  elder.hp -= 5;
+  unit(s, 1, 'shaman', 12, 10);
+  run(s, 1);
+  check('Shaman heals nearby allies', elder.hp > elder.maxHp - 5);
+}
+{
+  const s = mk();
+  unit(s, 1, 'chieftain', 6, 10);
+  unit(s, 1, 'clubman', 10, 10);
+  const target = unit(s, 2, 'clubman', 11, 10);
+  run(s, 1);
+  check('Chieftain boosts nearby allies', target.maxHp - target.hp > CIV_UNIT_BY_ID.clubman.attack);
 }
 console.log('PASS ' + passed + ' checks');

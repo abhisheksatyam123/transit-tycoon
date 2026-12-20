@@ -1,9 +1,9 @@
 /**
- * Battle Lab: 100 v 100 unit-type battles on a flat arena, shared by the live game (`?battle=<id>`) and the
+ * Battle Lab: 100 v 100 and 500 v 500 unit-type battles on a flat arena, shared by the live game (`?battle=<id>`) and the
  * headless report tool (tools/combat/battle-sim.mjs), so what you watch is what the report measures.
  *
- * Setup: the whole map becomes flat grass; two 100-unit blocks start 16 tiles apart (melee/armour in front,
- * ranged behind, siege/support at the back); 3 barracks behind each block keep its units supplied.
+ * Setup: the whole map becomes flat grass; two equal-sized blocks start 16 tiles apart (melee/armour in front,
+ * ranged behind, siege/support at the back); barracks behind each block keep its units supplied.
  * Both factions are player-controlled (the rival AI stays out); both get an attack-move to the enemy rear, and
  * tickBattleLab re-sends idle units towards the enemy centre every 5 s. Zero DOM, zero renderer/UI imports.
  */
@@ -63,6 +63,7 @@ const isSupport = (t) => BATTLE_SUPPORT.has(t);
 /** Even spread; support units (general, monk, supply wagon) at a third of a combat type's share. */
 const evenWeight = (t) => (isSupport(t) ? 0.34 : 1);
 
+const STONE_ARMY = Object.freeze({ clubman: 175, spearman: 175, stone_age_archer: 120, oldman: 15, shaman: 14, chieftain: 1 });
 const sc = (o) => Object.freeze({ ...o, blue: Object.freeze(o.blue), red: Object.freeze(o.red) });
 export const BATTLE_LAB_SCENARIOS = Object.freeze([
   sc({ id: 'stone_mirror', era: 'Stone Age', title: 'Mirror match (fairness check)',
@@ -96,6 +97,9 @@ export const BATTLE_LAB_SCENARIOS = Object.freeze([
     why: 'Tanks, IFVs, machine guns, AA and artillery against anti-tank squads, helicopters, snipers and commandos.',
     blue: { battle_tank: 20, mechanized_infantry: 30, machine_gunner: 30, aa_gun: 10, artillery: 10 },
     red: { anti_tank_squad: 30, attack_helicopter: 20, sniper: 20, commando: 30 } }),
+  sc({ id: 'mass_stone_mirror', era: '500 v 500', title: 'Stone Age mirror',
+    why: 'Each army has one Chieftain, Shamans, elders, archers and a front line of Clubmen and Spearmen.',
+    blue: STONE_ARMY, red: STONE_ARMY }),
   sc({ id: 'mass_all_mirror', era: '500 v 500', title: 'Every unit type, mirror',
     why: 'Both armies field all ' + BATTLE_LAB_ALL_TYPES.length + ' land and air unit types from Stone Age to Singularity, in the same numbers.',
     blue: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight), red: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight) }),
@@ -151,7 +155,7 @@ function flattenArena(state) {
 
 function spawnBlock(state, factionId, comp, frontX, dir, midY, ids, axisX) {
   const types = [];
-  // only unit types that exist in CIV_UNIT_TYPES: an unknown id would spawn a unit with no stats that never fights
+  // only unit types that exist in CIV_UNIT_BY_ID: an unknown id would spawn a unit with no stats that never fights
   for (const [t, n] of Object.entries(comp)) if (CIV_UNIT_BY_ID[t]) for (let i = 0; i < n; i++) types.push(t);
   // rank first (front / ranged / siege), then interleave types so each rank mixes its unit types
   const seen = {};
@@ -159,6 +163,12 @@ function spawnBlock(state, factionId, comp, frontX, dir, midY, ids, axisX) {
   key.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
   const COLS = colsFor(types.length);
   const rows = Math.ceil(types.length / COLS);
+  // Put the lone commander in the middle of the formation, not at the far end of the first rank.
+  if (comp.chieftain === 1) {
+    const chief = key.findIndex(([, , t]) => t === 'chieftain');
+    const centre = Math.floor(rows / 2) * COLS + Math.floor(COLS / 2);
+    if (chief >= 0 && centre < key.length) [key[chief], key[centre]] = [key[centre], key[chief]];
+  }
   key.forEach(([, , t], i) => {
     const row = Math.floor(i / COLS);
     const col = i % COLS;

@@ -42,9 +42,13 @@ export const GLB_STONE_AGE_UNITS = Object.freeze({
   villager: Object.freeze(['characters/villager_stone_age_male', 'characters/villager_stone_age_female']),
   clubman: Object.freeze(['characters/clubman']),
   spearman: Object.freeze(['characters/spearman']),
+  stone_age_archer: Object.freeze(['characters/stone_age_archer']),
+  oldman: Object.freeze(['characters/stone_age_oldman']),
+  shaman: Object.freeze(['characters/stone_age_shaman']),
+  chieftain: Object.freeze(['characters/stone_age_chief']),
 });
 /**
- * Stone Age character atlases (the six extras are review-only and mapped to no game unit). Each is scoped to
+ * Stone Age character atlases, including gallery-only characters. Each is scoped to
  * stone_age and has its gear (club, spear, hoe, basket, ...) baked into the body atlas, so weapon sprites are dropped.
  */
 export const GLB_STONE_AGE_CHARACTERS = Object.freeze([
@@ -441,7 +445,7 @@ async function decodeBody(key, { atlasUrl, maskUrl, jsonUrl, parts, optionalMask
     for (let i = 0; i < maskR.length; i++) maskR[i] = md[i * 4];
     mask.width = 0; mask.height = 0;
   } else {
-    maskR = new Uint8Array(atlas.width * atlas.height);
+    maskR = null;
   }
   const frames = new Map(), counts = {};
   for (const f of json.frames) {
@@ -478,7 +482,7 @@ async function decodeBody(key, { atlasUrl, maskUrl, jsonUrl, parts, optionalMask
 function finishBody(key, b) {
   const refH = b.refHeight > 0 ? b.refHeight : b.alphaH;
   const k = refH > 0 ? VECTOR_FIG_H_CANVAS / refH : 1;
-  let base = b.atlas.width * b.atlas.height * 4 + b.maskR.length;
+  let base = b.atlas.width * b.atlas.height * 4 + (b.maskR?.length || 0);
   for (const c of b.partCanvases) base += c.width * c.height * 4;
   for (const arr of b.weaponFrames.values()) arr.sort((x, y) => b.order.indexOf(x.prop) - b.order.indexOf(y.prop));
   return {
@@ -595,6 +599,8 @@ function hexRgb(h) {
 
 /** Team-tinted atlas (cached per body and colour, bounded, counted in the budget). Same formula as bodies.js tintSource. */
 function tintedAtlas(body, colour) {
+  // A maskless PNG has no team-colour pixels. Reuse it rather than caching identical copies per faction.
+  if (!body.maskR) return body.atlas;
   const hit = body.tints.get(colour);
   if (hit) { body.tints.delete(colour); body.tints.set(colour, hit); return hit; }
   const W = body.atlas.width, H = body.atlas.height, m = body.maskR;

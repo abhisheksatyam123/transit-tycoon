@@ -687,14 +687,14 @@ export function tickCivCombat(state, spatialHash) {
     unitById.set(u.id, u);
     if (u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
 
-    if (u.typeId === 'general') {
+    if (u.typeId === 'general' || u.typeId === 'chieftain') {
       let list = generalsByFaction.get(u.factionId);
       if (!list) {
         list = [];
         generalsByFaction.set(u.factionId, list);
       }
       list.push(u);
-    } else if (u.typeId === 'monk') {
+    } else if (u.typeId === 'monk' || u.typeId === 'shaman') {
       let list = monksByFaction.get(u.factionId);
       if (!list) {
         list = [];

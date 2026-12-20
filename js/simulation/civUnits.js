@@ -888,6 +888,7 @@ export function trainCivUnit(state, buildingId, typeId) {
   }
 
   const def = lookupById(CIV_UNIT_BY_ID, typeId);
+  if (def?.battleLabOnly) return { ok: false, reason: 'battle_lab_only' };
   if (def) {
     const reqEra = def.eraIndex ?? def.era;
     if (typeof reqEra === 'number' && (faction.eraIndex || 0) < reqEra) {
