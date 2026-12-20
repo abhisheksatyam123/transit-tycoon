@@ -34,8 +34,18 @@
  *     back-facing BACK hit row the same way, keeping direction consistent across all 8 frames.
  *   Engine atlas convention (same as import-sheet-unit.mjs): dirs S/SW/W/NW/N, mirrored SE/E/NE.
  *
- * Usage (run from repository root):
+ * Walk-only patch (does NOT read Downloads/private originals):
+ *   bun tools/sprites/import-chieftain.mjs --walk-from <path-to-walk-sheet.jpg>
+ *   Replaces only the 40 WALK frames on the existing atlas (all other 280 frames keep identical pixels and offsets,
+ *   same cell/pivot/clips); JPEG is decoded locally via python3+Pillow. The supplied sheet's last SW frame (HIGH)
+ *   watermark is repaired with its unobstructed HIGH-phase source frame 4; one common scale and per-row baseline
+ *   anchors preserve HIGH/LOW bob and planted step.
+ *
+ * Full source-sheet import from ~/Downloads (private originals):
  *   bun tools/sprites/import-chieftain.mjs
+ *   NOTE: a plain full import derives a placeholder walk from idle and cannot regenerate the supplied real walk
+ *   sheet on its own; after a full import, run --walk-from <path-to-walk-sheet.jpg> (or use the walk-only patch
+ *   above) to restore the real walk while keeping the freshly imported other clips.
  *   bun tools/sprites/import-chieftain.mjs --out /tmp/chief-atlas --no-index   # dry-run into another dir
  *   bun tools/sprites/import-chieftain.mjs --dir ~/Downloads
  *
@@ -45,6 +55,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { PNG } from 'pngjs';
 import {
   detectGeminiWatermark, removeGeminiWatermark, extractCleanCell, resizePreMult, packAndWrite,
@@ -91,6 +102,7 @@ function parseArgs(argv) {
     index: 'assets/glb/index.json',
     figurePx: 64,
     noIndex: false,
+    walkFrom: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -99,6 +111,7 @@ function parseArgs(argv) {
     else if (a === '--no-index') opts.noIndex = true;
     else if (a === '--figure-px') opts.figurePx = Number(argv[++i]) || 64;
     else if (a === '--index') opts.index = expandHome(argv[++i]);
+    else if (a === '--walk-from') opts.walkFrom = expandHome(argv[++i]);
   }
   return opts;
 }
@@ -462,8 +475,376 @@ function deriveWalkFrame(item, phaseIdx) {
   });
 }
 
+/** Decode a local walk sheet (PNG directly, JPEG/etc through local python3+Pillow) to a PNG object. */
+function loadWalkSource(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return PNG.sync.read(buf);
+  const py = [
+    'import sys, io',
+    'from PIL import Image',
+    'b = io.BytesIO()',
+    'Image.open(sys.argv[1]).convert("RGB").save(b, format="PNG")',
+    'sys.stdout.buffer.write(b.getvalue())',
+  ].join('\n');
+  const res = spawnSync('python3', ['-c', py, file], { maxBuffer: 64 * 1024 * 1024 });
+  if (res.status !== 0) throw new Error('Could not decode walk source ' + file + ': ' + (res.stderr ? res.stderr.toString() : 'node error'));
+  return PNG.sync.read(res.stdout);
+}
+
+/**
+ * Repair ONLY the bottom-right Gemini mark on source row 4 frame 8 (HIGH) in the raw image by cloning
+ * the same mark-shaped mask from the matching clean HIGH-phase source frame 4 (index 3, ~dx=670,dy=0).
+ * The rest of the distinct last frame (arm, feet, cape, staff) is left untouched. Operates in memory
+ * before extraction; returns {dx,dy,area,bbox}.
+ */
+function repairWalkRow4Frame8(png, runs, ry0, ry1) {
+  const { width: W, height: H, data: d } = png;
+  const px = (x, y) => (y * W + x) * 4;
+  const f3 = runs[3], f7 = runs[7];
+  const nomDx = Math.round(((f7[0] + f7[1]) / 2) - ((f3[0] + f3[1]) / 2));
+  // Find best small integer alignment (dx,dy) using the upper-left ~half of frame 8 (away from mark).
+  let best = { dx: nomDx, dy: 0, score: Infinity };
+  const cmpW = Math.floor((f7[1] - f7[0]) * 0.5);
+  const cmpH = Math.floor((ry1 - ry0) * 0.65);
+  for (let dx = nomDx - 3; dx <= nomDx + 3; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      let sum = 0, n = 0;
+      for (let y = ry0; y < ry0 + cmpH; y++) {
+        const sy = y - dy;
+        if (sy < 0 || sy >= H) continue;
+        for (let x = f7[0]; x < f7[0] + cmpW; x++) {
+          const sx = x - dx;
+          if (sx < 0 || sx >= W) continue;
+          const i1 = px(sx, sy), i2 = px(x, y);
+          sum += Math.abs(d[i1] - d[i2]) + Math.abs(d[i1 + 1] - d[i2 + 1]) + Math.abs(d[i1 + 2] - d[i2 + 2]);
+          n++;
+        }
+      }
+      const score = n ? sum / n : Infinity;
+      if (score < best.score) best = { dx, dy, score };
+    }
+  }
+  const { dx, dy } = best;
+  // Mark lives in the right/lower part of frame 8. Build a connected mask of pixels differing strongly
+  // from the aligned clean frame 4; pick the largest component (the 4-point mark), fill interior holes,
+  // dilate by 2px to cover anti-aliased edges, then clone those pixels from the clean frame.
+  const bx0 = f7[0] + Math.floor((f7[1] - f7[0]) * 0.40);
+  const bx1 = Math.min(W - 2, f7[1] + 6);
+  const by0 = ry0 + Math.floor((ry1 - ry0) * 0.20);
+  const by1 = Math.min(H - 2, ry1);
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+  const fg = new Uint8Array(bw * bh);
+  for (let y = by0; y <= by1; y++) {
+    for (let x = bx0; x <= bx1; x++) {
+      const sx = x - dx, sy = y - dy;
+      if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
+      const i1 = px(sx, sy), i2 = px(x, y);
+      const diff = Math.abs(d[i1] - d[i2]) + Math.abs(d[i1 + 1] - d[i2 + 1]) + Math.abs(d[i1 + 2] - d[i2 + 2]);
+      if (diff > 40) fg[(y - by0) * bw + (x - bx0)] = 1;
+    }
+  }
+  const id = new Int32Array(bw * bh);
+  const queue = new Int32Array(bw * bh);
+  const comps = [null];
+  let nComp = 0;
+  for (let p = 0; p < bw * bh; p++) {
+    if (!fg[p] || id[p]) continue;
+    nComp++;
+    let qh = 0, qt = 0, area = 0, minX = bw, minY = bh, maxX = -1, maxY = -1;
+    queue[qt++] = p; id[p] = nComp;
+    while (qh < qt) {
+      const cp = queue[qh++];
+      const x = cp % bw, y = (cp / bw) | 0;
+      area++;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        if (!ox && !oy) continue;
+        const nx = x + ox, ny = y + oy;
+        if (nx < 0 || nx >= bw || ny < 0 || ny >= bh) continue;
+        const np = ny * bw + nx;
+        if (fg[np] && !id[np]) { id[np] = nComp; queue[qt++] = np; }
+      }
+    }
+    comps.push({ area, minX, minY, maxX, maxY });
+  }
+  let main = 1;
+  for (let k = 2; k < comps.length; k++) if (comps[k].area > comps[main].area) main = k;
+  if (!comps[main]) throw new Error('Walk repair: no mark component found');
+  let comp = new Uint8Array(bw * bh);
+  for (let p = 0; p < bw * bh; p++) if (id[p] === main) comp[p] = 1;
+  // fill interior holes inside the component bbox (outside flood fill)
+  const c = comps[main];
+  const pad = 2;
+  const ox0 = Math.max(0, c.minX - pad), oy0 = Math.max(0, c.minY - pad);
+  const ox1 = Math.min(bw - 1, c.maxX + pad), oy1 = Math.min(bh - 1, c.maxY + pad);
+  const ow = ox1 - ox0 + 1, oh = oy1 - oy0 + 1;
+  const outside = new Uint8Array(ow * oh);
+  const oq = new Int32Array(ow * oh);
+  let oqh = 0, oqt = 0;
+  const pushOut = (x, y) => {
+    const p = (y - oy0) * ow + (x - ox0);
+    const cp = (y) * bw + (x);
+    if (x < ox0 || x > ox1 || y < oy0 || y > oy1 || comp[cp] || outside[p]) return;
+    outside[p] = 1; oq[oqt++] = p;
+  };
+  for (let x = ox0; x <= ox1; x++) { pushOut(x, oy0); pushOut(x, oy1); }
+  for (let y = oy0; y <= oy1; y++) { pushOut(ox0, y); pushOut(ox1, y); }
+  while (oqh < oqt) {
+    const p = oq[oqh++];
+    const x = ox0 + (p % ow), y = oy0 + ((p / ow) | 0);
+    if (x > ox0) pushOut(x - 1, y);
+    if (x < ox1) pushOut(x + 1, y);
+    if (y > oy0) pushOut(x, y - 1);
+    if (y < oy1) pushOut(x, y + 1);
+  }
+  for (let y = c.minY; y <= c.maxY; y++) for (let x = c.minX; x <= c.maxX; x++) {
+    const p = y * bw + x;
+    if (!comp[p] && !outside[(y - oy0) * ow + (x - ox0)]) comp[p] = 1;
+  }
+  // dilate 2px
+  let mask = comp;
+  for (let it = 0; it < 2; it++) {
+    const next = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      if (!mask[y * bw + x]) continue;
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+        const nx = x + ox, ny = y + oy;
+        if (nx >= 0 && nx < bw && ny >= 0 && ny < bh) next[ny * bw + nx] = 1;
+      }
+    }
+    mask = next;
+  }
+  let cloned = 0;
+  let mx0 = W, my0 = H, mx1 = -1, my1 = -1;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+    if (!mask[y * bw + x]) continue;
+    const gx = bx0 + x, gy = by0 + y;
+    const sx = gx - dx, sy = gy - dy;
+    if (sx < 0 || sx >= W || sy < 0 || sy >= H) continue;
+    const i1 = px(sx, sy), i2 = px(gx, gy);
+    d[i2] = d[i1]; d[i2 + 1] = d[i1 + 1]; d[i2 + 2] = d[i1 + 2];
+    cloned++;
+    if (gx < mx0) mx0 = gx; if (gx > mx1) mx1 = gx;
+    if (gy < my0) my0 = gy; if (gy > my1) my1 = gy;
+  }
+  return { dx, dy, area: cloned, bbox: [mx0, my0, mx1, my1], coreArea: c.area };
+}
+
+/**
+ * Extract 5 directions x 8 real walk frames from the supplied walk sheet:
+ *  - masks headers/labels (x<195, y<44), detects 5 row bands and the thin grey baseline per row,
+ *    strips baseline+JPEG blur in a narrow band around it while preserving warm/bright art,
+ *  - splits 8 frame columns per row, removes black bg/cyan glow via extractCleanCell,
+ *  - uses ONE common scale (standing reference = existing idle height) so HIGH/LOW bob and planted
+ *    step are kept; row vertical foot anchors are normalised to each row's detected baseline y,
+ *  - repairs ONLY the bottom-right mark on source row 4 frame 8 in the raw image by cloning the
+ *    matching mark mask from clean HIGH-phase source frame 4 (index 3, ~dx=670,dy=0), keeping the
+ *    original distinct frame 8 arm/feet/cape; maps rows FRONT→S, BACK→N, SIDE RIGHT→W(flip),
+ *    DIAG UP-RIGHT→NW(flip), DIAG DOWN-RIGHT→SW(flip).
+ */
+function extractWalkItems(walkPath, oldMeta, opts) {
+  const png = loadWalkSource(walkPath);
+  const { width: W, height: H, data: d } = png;
+  const px = (x, y) => (y * W + x) * 4;
+  const maxRgb = (i) => Math.max(d[i], d[i + 1], d[i + 2]);
+  const minRgb = (i) => Math.min(d[i], d[i + 1], d[i + 2]);
+  // 1. Mask header strip and left label column to pure black (in-memory only).
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (y < 44 || x < 195) { const i = px(x, y); d[i] = d[i + 1] = d[i + 2] = 0; }
+    }
+  }
+  // 2. Detect 5 direction rows from horizontal projection.
+  const rowProj = new Uint32Array(H);
+  for (let y = 40; y < H; y++) {
+    let c = 0;
+    for (let x = 195; x < W; x++) if (maxRgb(px(x, y)) > 22) c++;
+    rowProj[y] = c;
+  }
+  const rowRuns = [];
+  let st = -1;
+  for (let y = 40; y <= H; y++) {
+    const on = y < H && rowProj[y] > 4;
+    if (on && st < 0) st = y;
+    else if (!on && st >= 0) {
+      if (y - st >= 50) {
+        if (rowRuns.length && st - rowRuns[rowRuns.length - 1][1] <= 2) rowRuns[rowRuns.length - 1][1] = y;
+        else rowRuns.push([st, y]);
+      }
+      st = -1;
+    }
+  }
+  if (rowRuns.length !== 5) throw new Error('Walk sheet: expected 5 rows, found ' + rowRuns.length + ' ' + JSON.stringify(rowRuns));
+  // 3. Per row: detect grey baseline cluster, strip baseline+blur, find 8 frame column runs.
+  const rawCells = []; // rawCells[r][c] = { cell, gx0, gy0 }
+  const baseYs = [];
+  for (let r = 0; r < 5; r++) {
+    const [ry0, ry1] = rowRuns[r];
+    const neutralCount = new Uint32Array(ry1 - ry0);
+    for (let y = ry0; y < ry1; y++) {
+      let c = 0;
+      for (let x = 195; x < W; x++) {
+        const i = px(x, y);
+        const mx = maxRgb(i), mn = minRgb(i);
+        if (mx > 20 && mx - mn <= 12) c++;
+      }
+      neutralCount[y - ry0] = c;
+    }
+    let maxIdx = 0;
+    for (let k = 1; k < neutralCount.length; k++) if (neutralCount[k] > neutralCount[maxIdx]) maxIdx = k;
+    const maxC = neutralCount[maxIdx];
+    let lo = maxIdx, hi = maxIdx;
+    while (lo > 0 && neutralCount[lo - 1] > 0.55 * maxC) lo--;
+    while (hi < neutralCount.length - 1 && neutralCount[hi + 1] > 0.55 * maxC) hi++;
+    let sumY = 0, cntY = 0;
+    for (let k = lo; k <= hi; k++) { sumY += ry0 + k; cntY++; }
+    const baseY = sumY / cntY;
+    baseYs.push(baseY);
+    const by = Math.round(baseY);
+    for (let y = Math.max(ry0, by - 12); y <= Math.min(ry1 - 1, by + 12); y++) {
+      for (let x = 195; x < W; x++) {
+        const i = px(x, y);
+        const mx = maxRgb(i), mn = minRgb(i);
+        if (mx <= 88 && mx >= 6 && mx - mn <= 17) { d[i] = d[i + 1] = d[i + 2] = 0; }
+      }
+    }
+    // frame columns (sprites are separated by black gaps once baseline is removed)
+    const colProj = new Uint32Array(W - 195);
+    for (let x = 195; x < W; x++) {
+      let c = 0;
+      for (let y = ry0; y < ry1; y++) if (maxRgb(px(x, y)) > 22) c++;
+      colProj[x - 195] = c;
+    }
+    let runs = [];
+    let start = -1;
+    for (let x = 195; x <= W; x++) {
+      const on = x < W && colProj[x - 195] > 1;
+      if (on && start < 0) start = x;
+      else if (!on && start >= 0) {
+        if (x - start >= 4) runs.push([start, x]);
+        start = -1;
+      }
+    }
+    // merge tiny gaps
+    let merged = [];
+    for (const [a, b] of runs) {
+      if (merged.length && a - merged[merged.length - 1][1] < 4) merged[merged.length - 1][1] = b;
+      else merged.push([a, b]);
+    }
+    while (merged.length < 8) {
+      let idx = 0, best = -1;
+      for (let k = 0; k < merged.length; k++) { const w = merged[k][1] - merged[k][0]; if (w > best) { best = w; idx = k; } }
+      const [a, b] = merged[idx];
+      const slo = Math.floor(a + (b - a) * 0.35), shi = Math.floor(a + (b - a) * 0.65);
+      let sp = slo, mn = Infinity;
+      for (let x = slo; x <= shi; x++) { const v = colProj[x - 195]; if (v < mn) { mn = v; sp = x; } }
+      merged.splice(idx, 1, [a, sp], [sp + 1, b]);
+    }
+    while (merged.length > 8) {
+      let idx = 0, gap = Infinity;
+      for (let k = 0; k < merged.length - 1; k++) { const g = merged[k + 1][0] - merged[k][1]; if (g < gap) { gap = g; idx = k; } }
+      merged[idx] = [merged[idx][0], merged[idx + 1][1]];
+      merged.splice(idx + 1, 1);
+    }
+    if (merged.length !== 8) throw new Error('Walk row ' + r + ': expected 8 frame runs, found ' + merged.length + ' ' + JSON.stringify(merged));
+    if (r === 4) {
+      const rep = repairWalkRow4Frame8(png, merged, ry0, ry1);
+      console.log('Walk repair row 4 frame 8: cloned mark mask area=' + rep.area + 'px bbox=[' + rep.bbox.join(',') + '] from clean HIGH frame 4 (dx=' + rep.dx + ',dy=' + rep.dy + ')');
+    }
+    const rowCells = [];
+    for (let c = 0; c < 8; c++) {
+      const x0 = Math.max(195, merged[c][0] - 3), x1 = Math.min(W, merged[c][1] + 3);
+      const cell = extractCleanCell(png, x0, ry0, x1, ry1, ROW_MAP[r].flip, false, false, true);
+      rowCells.push({ cell, gx0: Math.max(0, x0 - 2), gy0: Math.max(0, ry0 - 2) });
+    }
+    rawCells.push(rowCells);
+    console.log('Walk row ' + r + ' (' + ROW_MAP[r].label + '): baseline y=' + baseY.toFixed(1) + ', 8 frames');
+  }
+  // 5. One common scale: reference standing height = current atlas idle S frame 0 height (64).
+  const idleRef = oldMeta.frames.find(f => f.clip === 'idle' && f.dir === 'S' && f.frame === 0);
+  const targetH = idleRef ? idleRef.h : (opts.figurePx || 64);
+  const refBh = rawCells[0][0].cell.bh;
+  let scale = targetH / refBh;
+  const maxBh = Math.max(...rawCells.flat().map(r => r.cell.bh));
+  const maxAllowedH = oldMeta.cell.h - 16;
+  while (Math.round(maxBh * scale) > maxAllowedH) scale *= 0.995;
+  console.log('Walk scale: ref standing ' + refBh + 'px -> target ' + targetH + 'px, scale=' + scale.toFixed(4) + ' (max source h=' + maxBh + ' -> ' + Math.round(maxBh * scale) + 'px)');
+  const items = [];
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 8; c++) {
+      const raw = rawCells[r][c];
+      const cell = raw.cell;
+      const rs = resizePreMult(cell, scale);
+      const localFootX = (cell.feetX - cell.bx0) * scale;
+      const globalTop = raw.gy0 + cell.by0;
+      const localFootY = (baseYs[r] - globalTop) * scale;
+      items.push({ clip: 'walk', dir: ROW_MAP[r].dir, frame: c, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });
+    }
+  }
+  return { items, scale, baseYs };
+}
+
+/** Walk-only patch on existing atlas: replace 40 walk frames, keep all 280 other frames pixel+offset identical. */
+function patchWalkFromAtlas(opts) {
+  const atlasJson = path.join(opts.out, 'atlas.json');
+  const atlasPng = path.join(opts.out, 'atlas.png');
+  if (!fs.existsSync(atlasJson) || !fs.existsSync(atlasPng)) throw new Error('--walk-from patch mode requires existing atlas.json/atlas.png in ' + opts.out);
+  const oldMeta = JSON.parse(fs.readFileSync(atlasJson, 'utf8'));
+  const oldPng = PNG.sync.read(fs.readFileSync(atlasPng));
+  if (!opts.walkFrom || !fs.existsSync(opts.walkFrom)) throw new Error('Walk sheet not found: ' + opts.walkFrom);
+  const { items: walkItems, scale, baseYs } = extractWalkItems(opts.walkFrom, oldMeta, opts);
+  const walkMap = new Map(walkItems.map(it => [it.dir + '|' + it.frame, it]));
+  if (walkMap.size !== 40) throw new Error('Expected 40 walk frames, built ' + walkMap.size);
+  const scaledItems = [];
+  for (const f of oldMeta.frames) {
+    if (f.clip === 'walk') {
+      const it = walkMap.get(f.dir + '|' + f.frame);
+      if (!it) throw new Error('Missing new walk item ' + f.dir + '|' + f.frame);
+      scaledItems.push(it);
+    } else {
+      // Copy the existing packed crop pixel-for-pixel; preserve pivot-relative offsets exactly.
+      const rgba = new Uint8Array(f.w * f.h * 4);
+      for (let y = 0; y < f.h; y++) {
+        const si = ((f.y + y) * oldPng.width + f.x) * 4;
+        rgba.set(oldPng.data.subarray(si, si + f.w * 4), y * f.w * 4);
+      }
+      scaledItems.push({
+        clip: f.clip, dir: f.dir, frame: f.frame, w: f.w, h: f.h, rgba,
+        localFootX: oldMeta.pivot.x - f.offsetX,
+        localFootY: oldMeta.pivot.y - f.offsetY,
+      });
+    }
+  }
+  // Geometry must stay identical (cell/pivot) so all other clips render unchanged.
+  const maxLeft = Math.max(...scaledItems.map(it => it.localFootX));
+  const maxRight = Math.max(...scaledItems.map(it => it.w - it.localFootX));
+  const halfW = Math.ceil(Math.max(maxLeft, maxRight) + 3);
+  const cellW = halfW * 2;
+  const cellH = Math.ceil(Math.max(...scaledItems.map(it => it.h)) + 16);
+  const pivotX = halfW, pivotY = cellH - 8;
+  if (cellW !== oldMeta.cell.w || cellH !== oldMeta.cell.h || pivotX !== oldMeta.pivot.x || pivotY !== oldMeta.pivot.y) {
+    throw new Error('Walk patch would change atlas geometry: cell ' + cellW + 'x' + cellH + ' pivot ' + pivotX + ',' + pivotY + ' vs existing ' + JSON.stringify(oldMeta.cell) + ' ' + JSON.stringify(oldMeta.pivot));
+  }
+  const clipOrder = Object.keys(oldMeta.clips);
+  const clipMetaMap = {};
+  for (const c of clipOrder) clipMetaMap[c] = { ...oldMeta.clips[c] };
+  const packOpts = {
+    id: oldMeta.id, dir: opts.dir, prefix: '', out: opts.out,
+    index: opts.noIndex ? null : opts.index, era: 'stone_age', role: oldMeta.role || 'chief',
+    figurePx: oldMeta.figurePx || opts.figurePx, framesPerRow: 8, verify: null, noWatermark: true, replace: [],
+  };
+  packAndWrite(scaledItems, clipOrder, clipMetaMap, packOpts, {
+    id: oldMeta.id, role: oldMeta.role || 'chief',
+    pxPerUnit: oldMeta.pxPerUnit || opts.figurePx,
+    figurePx: oldMeta.figurePx || opts.figurePx,
+  });
+  console.log('Walk-only patch complete: 40 walk frames replaced, ' + (scaledItems.length - 40) + ' other frames preserved (scale=' + scale.toFixed(4) + ', foot baselines=' + baseYs.map(v => v.toFixed(1)).join('/') + ')');
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.walkFrom) { patchWalkFromAtlas(opts); return; }
   // 1. Load the 7 source sheets read-only and strip the Gemini watermark.
   const sheets = {};
   for (const clip of CLIP_ORDER) {
