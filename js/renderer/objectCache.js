@@ -260,6 +260,20 @@ export class ObjectChunkCache {
     const rec = old || { canvas: null, emitters: [], used: this.frame };
     this.recs.set(cy * this.cols + cx, rec);
     const cver = objectChunkVersion(m, cx, cy);
+    // Build-time paint fact (no canvas readback): true iff no tile in this chunk can paint
+    // via the caller's drawTile/drawObject path (conservative over-approximation: any
+    // building/object/bridge deck, field not under rail/road, or paintable deposit).
+    // Describes THIS record's canvas exactly, including while dirty/stale awaiting rebuild,
+    // so GPU uploaders can skip known-empty canvases even during dirty zoom transitions.
+    let anyPaint = false;
+    for (let y = y0; y <= y1 && !anyPaint; y++) for (let x = x0; x <= x1; x++) {
+      const t = m.tiles[y * W + x];
+      if (!t) continue;
+      if (t.bridgeDeck !== undefined || t.building || t.object) { anyPaint = true; break; }
+      if (t.field !== undefined && !t.rail && !t.road) { anyPaint = true; break; }
+      if (t.deposit && t.terrain !== 'water' && !t.rail && !t.road && t.deposit.type !== 'timber') { anyPaint = true; break; }
+    }
+    rec.emptyPainted = !anyPaint;
     if (cw * ch > 2600 * 1800) { rec.canvas = null; rec.sig = sig; rec.cver = cver; rec.scale = scale; return rec; }
     if (!rec.canvas) rec.canvas = document.createElement('canvas');
     const canvas = rec.canvas;

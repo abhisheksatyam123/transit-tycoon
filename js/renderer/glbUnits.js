@@ -148,6 +148,9 @@ if (typeof window !== 'undefined') window.__glbUnitsStats = glbStats;
 
 /** Registry state. bodies: LRU (Map order = recency), pending: in-flight loads, failed: keys never retried. */
 const reg = { index: null, indexUrl: null, bodies: new Map(), pending: new Map(), failed: new Map(), pinned: new Set() };
+// T3 overlay memo caches (static index data only; invalidated with index/epoch). Keyed by type+era / entry+clips.
+const _unitBodiesCache = new Map(); const _usableCache = new Map(); const _weaponKeysCache = new Map(); const _resolveCache = new Map(); const _variantNumCache = new Map();
+function _clearResolveCaches(){ _unitBodiesCache.clear(); _usableCache.clear(); _weaponKeysCache.clear(); _resolveCache.clear(); _variantNumCache.clear(); }
 let stateEpoch = 0;
 /** Monotonic generation bumped on body eviction / retry reset; readiness caches compare against it. */
 export function glbStateEpoch() { return stateEpoch; }
@@ -230,10 +233,12 @@ export function glbFrameIndex(clip, bakedFrames, frame, gameFrames, phase = null
 
 /** Stable integer for a unit id (numbers: |trunc|; strings: 31-hash); null/undefined -> null (default look). */
 export function glbVariantNumber(id) {
+  if (typeof id === 'string' && id.length && _variantNumCache.has(id)) return _variantNumCache.get(id);
   if (typeof id === 'number' && Number.isFinite(id)) return Math.abs(Math.trunc(id));
   if (typeof id === 'string' && id.length) {
     let h = 0;
     for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+    if (_variantNumCache.size < 8192) _variantNumCache.set(id, h);
     return h;
   }
   return null;
@@ -272,7 +277,16 @@ export function glbEntryEra(entryKey, e = null) {
 
 /** Index entry usable for a unit of era `eraId` (null = unknown): drawable kind, not retired, era-scoped entries only in their era. */
 function entryUsable(entryKey, eraId) {
-  if (typeof entryKey !== 'string' || RETIRED_ENTRY_KEYS.has(entryKey)) return false;
+  if (typeof entryKey !== 'string') return false;
+  const _ck = entryKey + '|' + (eraId ?? '');
+  const _hit = _usableCache.get(_ck);
+  if (_hit !== undefined) return _hit;
+  const _res = _entryUsableInner(entryKey, eraId);
+  if (_usableCache.size < 8192) _usableCache.set(_ck, _res);
+  return _res;
+}
+function _entryUsableInner(entryKey, eraId) {
+  if (RETIRED_ENTRY_KEYS.has(entryKey)) return false;
   const ents = reg.index && reg.index.entries;
   const e = ents && hasOwn(ents, entryKey) ? ents[entryKey] : null;
   if (!e || (e.kind !== 'anim' && e.kind !== 'static') || typeof e.dir !== 'string') return false;
@@ -283,9 +297,13 @@ function entryUsable(entryKey, eraId) {
 /** Weapon sprites for a body: none on Stone Age bakes (gear is in the mesh); else unit weapons minus entry.embeddedProps. */
 function weaponKeysFor(entryKey, unitWeapons) {
   if (STONE_AGE_CHAR_SET.has(entryKey) || !Array.isArray(unitWeapons)) return [];
+  const _wk = unitWeapons.length <= 8 ? entryKey + '|' + unitWeapons.join('\u001f') : null;
+  if (_wk) { const _h = _weaponKeysCache.get(_wk); if (_h) return _h; }
   const e = reg.index.entries[entryKey];
   const embedded = e && Array.isArray(e.embeddedProps) ? e.embeddedProps : [];
-  return unitWeapons.filter((s, i, a) => typeof s === 'string' && s && !embedded.includes(s) && a.indexOf(s) === i);
+  const _out = unitWeapons.filter((s, i, a) => typeof s === 'string' && s && !embedded.includes(s) && a.indexOf(s) === i);
+  if (_wk && _weaponKeysCache.size < 8192) _weaponKeysCache.set(_wk, _out);
+  return _out;
 }
 
 /**
@@ -294,18 +312,21 @@ function weaponKeysFor(entryKey, unitWeapons) {
  */
 export function glbUnitBodies(typeId, eraIndex = null) {
   if (!reg.index || typeof typeId !== 'string' || !typeId) return null;
+  const _bk = typeId + '|' + (eraIndex ?? '');
+  if (_unitBodiesCache.has(_bk)) return _unitBodiesCache.get(_bk);
   const eraId = glbEraId(eraIndex);
   const units = reg.index.units || {};
   for (const k of glbIndexEraCandidates(typeId, eraIndex)) {
     const u = hasOwn(units, k) ? units[k] : null;
     if (!u || !Array.isArray(u.bodies)) continue;
     const bodies = u.bodies.filter((b) => entryUsable(b, eraId));
-    if (bodies.length) return { key: k, bodies, weapons: Array.isArray(u.weapons) ? u.weapons : [] };
+    if (bodies.length) { const _r = { key: k, bodies, weapons: Array.isArray(u.weapons) ? u.weapons : [] }; if (_unitBodiesCache.size < 2048) _unitBodiesCache.set(_bk, _r); return _r; }
   }
   if (eraId === GLB_STONE_AGE_ERA && hasOwn(GLB_STONE_AGE_UNITS, typeId)) {
     const bodies = GLB_STONE_AGE_UNITS[typeId].filter((b) => entryUsable(b, eraId));
-    if (bodies.length) return { key: 'stone_age:' + typeId, bodies, weapons: [] };
+    if (bodies.length) { const _r = { key: 'stone_age:' + typeId, bodies, weapons: [] }; if (_unitBodiesCache.size < 2048) _unitBodiesCache.set(_bk, _r); return _r; }
   }
+  if (_unitBodiesCache.size < 2048) _unitBodiesCache.set(_bk, null);
   return null;
 }
 
@@ -313,7 +334,7 @@ export function glbUnitBodies(typeId, eraIndex = null) {
  * Resolve the body for a unit: { bodyKey, src: 'index', entryKey, weaponKeys, weapons, mul, static } or null (vector
  * figure). Bodies still loading are resolved too (callers get null sprites and the vector figure until decoded).
  */
-export function glbResolve({ kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = {}) {
+function _glbResolveInner({ kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = {}) {
   if (!featureOn('glbUnits') || !reg.index) return null;
   const type = typeof typeId === 'string' && typeId ? typeId : kind;
   const ub = glbUnitBodies(type, eraIndex);
@@ -345,6 +366,22 @@ export function glbResolve({ kind, typeId = null, variant, eraIndex = null, pose
   const roleMul = role.roleKey ? role.height : 1;
   const widthMul = role.roleKey ? role.width : roleMul;
   return { bodyKey, src: 'index', entryKey, clip, weaponKeys, weapons: weaponKeys.length > 0, mul: roleMul, widthMul, roleKey: role.roleKey, varMul: mul, static: e.kind === 'static' };
+}
+
+export function glbResolve(args = {}) {
+  const { kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = args || {};
+  if (!featureOn('glbUnits') || !reg.index) return null;
+  const _rk = (typeof typeId === 'string' && typeId ? typeId : (kind ?? '')) + '|' + (variant ?? '') + '|' + (eraIndex ?? '') + '|' + (pose ?? '') + '|' + (carry ?? '');
+  const _c = _resolveCache.get(_rk);
+  if (_c !== undefined) {
+    if (_c === null) return null;
+    if (reg.failed.has(_c.bodyKey)) return null; // failed bodies are dynamic state, never cached as resolved
+    return { ..._c, weaponKeys: _c.weaponKeys.slice() };
+  }
+  const r = _glbResolveInner(args);
+  if (r === null) { if (_resolveCache.size < 16384) _resolveCache.set(_rk, null); return null; }
+  if (!reg.failed.has(r.bodyKey) && _resolveCache.size < 16384) _resolveCache.set(_rk, r);
+  return { ...r, weaponKeys: r.weaponKeys.slice() };
 }
 
 /** Cache / GPU slot key part: 'v' = vector figure for this unit now, else the baked body + weapons + height class. */
@@ -421,6 +458,7 @@ async function loadIndex() {
       return false;
     }
     reg.index = idx;
+    _clearResolveCaches();
     reg.indexUrl = url.href;
     notifyGlbAssetLoaded();
     glbStats.indexUrl = url.href;
@@ -649,7 +687,7 @@ export function pinGlbBodyKeys(keys) {
 
 /** Clear failed-body/index state so a crash-free retry (or page reload path) can re-attempt fetches. */
 export function resetGlbForRetry() {
-  stateEpoch++;
+  stateEpoch++; _clearResolveCaches();
   reg.failed.clear();
   reg.pinned.clear();
   glbStats.lastError = null;
@@ -937,10 +975,10 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
 export const __glbTest = {
   setIndex(idx, url = 'http://test.invalid/assets/glb/index.json') {
     stateEpoch++;
-    reg.index = idx; reg.indexUrl = url; glbStats.mode = 'index'; glbStats.indexUrl = url; glbStats.ready = true;
+    reg.index = idx; _clearResolveCaches(); reg.indexUrl = url; glbStats.mode = 'index'; glbStats.indexUrl = url; glbStats.ready = true;
   },
   reset() {
-    stateEpoch++;
+    stateEpoch++; _clearResolveCaches();
     reg.index = null; reg.indexUrl = null; reg.bodies.clear(); reg.pending.clear(); reg.failed.clear(); reg.pinned.clear();
     glbStats.ready = false; glbStats.loading = false; glbStats.error = null; glbStats.mode = 'none'; glbStats.indexUrl = null;
     glbStats.evictions = 0; glbStats.fallbacks = 0; glbStats.notReady = 0; glbStats.sprites = 0; glbStats.lastError = null;

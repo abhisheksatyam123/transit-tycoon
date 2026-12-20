@@ -1838,8 +1838,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
       if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null))) {
         drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
       }
-      drawGatherFeedback(ctx, item.entity, item.sx, item.sy, zoom, timeSec);
-      drawRoleAttackCue(ctx, item.entity, item.sx, item.sy, zoom, timeSec);
+      { const _eu = item.entity; const _act = _eu.action;
+        if (zoom >= 0.6 && (_act === 'chop' || _act === 'forage' || _act === 'mine' || (_act === 'haul' && (Number(_eu.carryAmt) || 0) > 0))) drawGatherFeedback(ctx, _eu, item.sx, item.sy, zoom, timeSec);
+        if (zoom >= 0.6 && _act === 'attack' && attackCueKindFor(_eu.typeId)) drawRoleAttackCue(ctx, _eu, item.sx, item.sy, zoom, timeSec);
+      }
       // HP bar belongs to the unit's depth slot: anything sorted in front (trees, buildings) occludes both.
       {
         const hu = item.entity;

@@ -654,8 +654,9 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null
       frame = Math.floor((dist / 1.1) * WALK_FRAMES) % WALK_FRAMES;
       phase = (((dist / 1.1) % 1) + 1) % 1;
     } else if (pose === 'idle') {
-      frame = Math.floor(timeSecFor(u, tick) * 2) % IDLE_FRAMES;
-      phase = ((((timeSecFor(u, tick) * 2) / IDLE_FRAMES) % 1) + 1) % 1;
+      const _sec = timeSecFor(u, tick);
+      frame = Math.floor(_sec * 2) % IDLE_FRAMES;
+      phase = (((( _sec * 2) / IDLE_FRAMES) % 1) + 1) % 1;
     } else {
       // Work/attack: one full sheet cycle per action-specific period (slow, readable swings; was 4-6 fps).
       const cycleSec = WORK_CYCLE_SEC[pose] ?? 1.2;

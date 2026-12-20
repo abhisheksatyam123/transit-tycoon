@@ -262,14 +262,18 @@ export function civDisplayUnit(u, now = performance.now()) {
   const d = u ? disp.get(u.id) : null;
   if (!d) return { x: u.x, y: u.y, unit: u };
   const p = { x: d.px, y: d.py };
-  const view = Object.create(u);
+  // T3: reuse the pooled view object when the proto chain is unchanged between calls
+  // for this unit (same sim unit object). Callers read synchronously within the frame;
+  // fields below are fully rewritten every call. Falls back to a fresh Object.create.
+  let view = d.view;
+  if (!view || Object.getPrototypeOf(view) !== u) { view = Object.create(u); d.view = view; }
   view.screenFacing = d.face;
   view.screenDir8 = d.dir8;
   view.walkDist = d.dist;
   view.sheetTimeSec = animSec;
   // A unit still gliding to its work tile/target must not swing a tool: show the walk pose until it arrives.
   const inTransit = Math.hypot(d.tx - d.px, d.ty - d.py) > TRANSIT_TILES; // drawn vs sim target (fresh: updated on the tick before drawing)
-  if (WORK_ACTIONS_POSE.has(u.action) && inTransit) view.action = 'walk';
-  if (WALK_ACTIONS.has(u.action) || view.action === 'walk') view.animTick = d.dist / STRIDE_TILES_PER_TICK;
+  if (WORK_ACTIONS_POSE.has(u.action) && inTransit) view.action = 'walk'; else delete view.action;
+  if (WALK_ACTIONS.has(u.action) || view.action === 'walk') view.animTick = d.dist / STRIDE_TILES_PER_TICK; else delete view.animTick;
   return { x: p.x, y: p.y, unit: view };
 }

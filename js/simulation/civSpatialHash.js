@@ -6,13 +6,27 @@
 
 export const CELL_SIZE = 8;
 
+/** Max |cell coord| accepted by the numeric fast path: |c|*2^32 + c stays within Number.MAX_SAFE_INTEGER. */
+const CELL_KEY_LIMIT = 2097151; // 2^21 - 1
+const CELL_KEY_STRIDE = 4294967296; // 2^32, > 2 * CELL_KEY_LIMIT so the numeric key is collision-free
+
 /**
- * Compute a deterministic bucket key for integer grid cell coordinates.
+ * Compute a deterministic bucket key for integer grid cell coordinates (cx, cy).
+ * Uses an exact integer key for the normal bounded map-coordinate range to avoid
+ * per-probe string allocation; falls back to the original string form for huge,
+ * non-integer or non-finite coordinates so arbitrary callers keep exact behavior.
  * @param {number} cx
  * @param {number} cy
- * @returns {string}
+ * @returns {number|string}
  */
-function cellKey(cx, cy) {
+export function cellKey(cx, cy) {
+  if (
+    cx >= -CELL_KEY_LIMIT && cx <= CELL_KEY_LIMIT &&
+    cy >= -CELL_KEY_LIMIT && cy <= CELL_KEY_LIMIT &&
+    (cx | 0) === cx && (cy | 0) === cy
+  ) {
+    return cx * CELL_KEY_STRIDE + cy;
+  }
   return `${cx},${cy}`;
 }
 

@@ -975,6 +975,12 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       emit: () => {},
       onDrawChunk: (idx, rec) => {
         if (!rec.canvas) return;
+        // Skip GPU upload+draw when the cache tagged this record's canvas as painting
+        // nothing at build time (fully transparent). The tag describes the canvas as
+        // built, so it stays correct for dirty/stale records mid-zoom-transition:
+        // known-empty canvases are never uploaded, and no actual object is ever skipped
+        // (a rebuilt non-empty record clears the tag before upload).
+        if (rec.emptyPainted) return;
         const tex = this._chunkTex.sync(`o:${idx}`, rec.canvas, rec.sig, rec.scale);
         if (tex) this._visObj.push({ tex, rec });
       },

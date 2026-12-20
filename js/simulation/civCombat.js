@@ -14,6 +14,7 @@ import {
   getFactionTechMultipliers,
 } from './civUnits.js';
 import {
+  cellKey,
   createCivSpatialHash,
   rebuildCivSpatialHash,
   queryUnitsInRadius,
@@ -163,10 +164,17 @@ function hostileCached(state, factionA, factionB) {
   const dip = state?.civDiplomacy;
   let per = hostilityCache.get(dip ?? state);
   const tick = state?.tick ?? 0;
-  if (!per || per.tick !== tick) hostilityCache.set(dip ?? state, per = { tick, m: new Map() });
+  if (!per || per.tick !== tick) {
+    // NaN sentinel never equals a faction id, so the fast path starts cold on every reset.
+    per = { tick, m: new Map(), a: NaN, b: NaN, v: false };
+    hostilityCache.set(dip ?? state, per);
+  }
+  // Hot path: combat repeatedly asks about the same attacker/defender faction pair in a tick.
+  if (per.a === factionA && per.b === factionB) return per.v;
   const key = factionA + '\0' + factionB;
   let v = per.m.get(key);
   if (v === undefined) per.m.set(key, v = isHostileFactionRaw(state, factionA, factionB));
+  per.a = factionA; per.b = factionB; per.v = v;
   return v;
 }
 function isHostileFaction(state, factionA, factionB) {
@@ -318,7 +326,7 @@ function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionI
 
   for (let cx = minCx; cx <= maxCx; cx++) {
     for (let cy = minCy; cy <= maxCy; cy++) {
-      const bucket = spatialHash.buckets.get(`${cx},${cy}`);
+      const bucket = spatialHash.buckets.get(cellKey(cx, cy));
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const other = bucket[i];

@@ -6,32 +6,31 @@
  * Zero DOM, zero `performance.now`, zero UI/renderer imports, zero circular imports.
  */
 
-import { queryUnitsInRadius, rebuildCivSpatialHash } from './civSpatialHash.js';
+import { cellKey, queryUnitsInRadius, rebuildCivSpatialHash } from './civSpatialHash.js';
 import { hasSplineBridgeAt } from './splineNet.js';
 
 const LOS_SAMPLE_STEP = 0.45;
 const DEFAULT_SEP_RADIUS = 0.92;
 const HARD_MIN_DIST = 0.62;
+// Conservative squared-distance rejection threshold for the pass-2 Math.hypot check.
+// Only pairs safely beyond HARD_MIN_DIST skip Math.hypot; borderline pairs still run the
+// original Math.hypot/`>=` comparison so results stay bit-for-bit identical.
+const HARD_MIN_DIST_SQ_SAFE = HARD_MIN_DIST * HARD_MIN_DIST * (1 + 1e-6);
 const GATHER_CLAMP_RANGE = 0.91; // stays safely inside civGathering GATHER_RANGE (0.95) so gatherers never twitch
 const SEPARATION_CELL_SIZE = Math.max(2.5, DEFAULT_SEP_RADIUS * 2);
 const SEPARATION_NUDGE_SCALE = 0.09;
 
 // Non-physical / hidden unit states never participate in collision or separation.
-const INACTIVE_SEPARATION_ACTIONS = new Set([
-  'dead',
-  'riding',
-  'sleep',
-  'wait_transit',
-]);
+// Direct string comparisons beat Set.has in the per-neighbour separation loops.
+function isInactiveSeparationAction(action) {
+  return action === 'dead' || action === 'riding' || action === 'sleep' || action === 'wait_transit';
+}
 
 // Working units stay anchored inside GATHER_RANGE/BUILD_RANGE while still separating from each other
 // and acting as solid obstacles for walking units so nobody merges onto the same spot.
-const WORK_ACTIONS = new Set([
-  'chop',
-  'forage',
-  'mine',
-  'build',
-]);
+function isWorkAction(action) {
+  return action === 'chop' || action === 'forage' || action === 'mine' || action === 'build';
+}
 
 /**
  * Determine the traversal domain of a unit ('land' | 'naval' | 'air').
@@ -240,15 +239,14 @@ export function smoothUnitPath(state, startX, startY, waypoints, domain = 'land'
 }
 
 /**
- * Compute a smooth inverse-distance local separation (repulsion) vector `(sx, sy)`
- * for `unit` against nearby active units in `spatialHash`, clamped to max magnitude `1.0`.
- *
+ * Out-param form of computeSeparationVector(): writes the clamped separation vector into `out`.
  * @param {object} unit
  * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
- * @param {number} [sepRadius=0.85]
+ * @param {number} sepRadius
+ * @param {{ sx: number, sy: number }} out
  * @returns {{ sx: number, sy: number }}
  */
-export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_SEP_RADIUS) {
+function separationVectorInto(unit, spatialHash, sepRadius, out) {
   if (
     !unit ||
     !Number.isFinite(unit.x) ||
@@ -258,40 +256,45 @@ export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_S
     !Number.isFinite(sepRadius) ||
     sepRadius <= 0
   ) {
-    return { sx: 0, sy: 0 };
+    out.sx = 0;
+    out.sy = 0;
+    return out;
   }
 
   const cs = Number(spatialHash.cellSize) > 0 ? Number(spatialHash.cellSize) : SEPARATION_CELL_SIZE;
   const r2 = sepRadius * sepRadius;
-  const minCx = Math.floor((unit.x - sepRadius) / cs);
-  const maxCx = Math.floor((unit.x + sepRadius) / cs);
-  const minCy = Math.floor((unit.y - sepRadius) / cs);
-  const maxCy = Math.floor((unit.y + sepRadius) / cs);
+  const ux = unit.x;
+  const uy = unit.y;
+  const uid = unit.id;
+  const minCx = Math.floor((ux - sepRadius) / cs);
+  const maxCx = Math.floor((ux + sepRadius) / cs);
+  const minCy = Math.floor((uy - sepRadius) / cs);
+  const maxCy = Math.floor((uy + sepRadius) / cs);
 
   let sx = 0;
   let sy = 0;
 
   for (let cx = minCx; cx <= maxCx; cx++) {
     for (let cy = minCy; cy <= maxCy; cy++) {
-      const bucket = spatialHash.buckets.get(`${cx},${cy}`);
+      const bucket = spatialHash.buckets.get(cellKey(cx, cy));
       if (!bucket) continue;
       for (let i = 0; i < bucket.length; i++) {
         const other = bucket[i];
         if (
           !other ||
-          other.id === unit.id ||
-          INACTIVE_SEPARATION_ACTIONS.has(other.action) ||
+          other.id === uid ||
+          isInactiveSeparationAction(other.action) ||
           other.insideBuildingId != null
         ) {
           continue;
         }
-        const dx = unit.x - other.x;
-        const dy = unit.y - other.y;
+        const dx = ux - other.x;
+        const dy = uy - other.y;
         const d2 = dx * dx + dy * dy;
         if (d2 >= r2) continue;
 
         if (d2 < 1e-8) {
-          const angle = (((Number(unit.id) || 0) * 1.61803398875) % 1) * Math.PI * 2;
+          const angle = (((Number(uid) || 0) * 1.61803398875) % 1) * Math.PI * 2;
           sx += Math.cos(angle);
           sy += Math.sin(angle);
         } else {
@@ -310,7 +313,22 @@ export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_S
     sy /= mag;
   }
 
-  return { sx, sy };
+  out.sx = sx;
+  out.sy = sy;
+  return out;
+}
+
+/**
+ * Compute a smooth inverse-distance local separation (repulsion) vector `(sx, sy)`
+ * for `unit` against nearby active units in `spatialHash`, clamped to max magnitude `1.0`.
+ *
+ * @param {object} unit
+ * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
+ * @param {number} [sepRadius=DEFAULT_SEP_RADIUS]
+ * @returns {{ sx: number, sy: number }}
+ */
+export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_SEP_RADIUS) {
+  return separationVectorInto(unit, spatialHash, sepRadius, { sx: 0, sy: 0 });
 }
 
 /**
@@ -394,15 +412,18 @@ export function applyLocalSeparationPass(state, spatialHash) {
   const units = state.civUnits;
 
   // Pass 1: smooth steering separation (working units act as obstacles AND gently space themselves inside GATHER_RANGE).
+  const sepOut = { sx: 0, sy: 0 };
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
-    if (!u || INACTIVE_SEPARATION_ACTIONS.has(u.action) || u.insideBuildingId != null) continue;
+    if (!u || isInactiveSeparationAction(u.action) || u.insideBuildingId != null) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
 
-    const { sx, sy } = computeSeparationVector(u, sepHash, DEFAULT_SEP_RADIUS);
+    separationVectorInto(u, sepHash, DEFAULT_SEP_RADIUS, sepOut);
+    const sx = sepOut.sx;
+    const sy = sepOut.sy;
     if (sx === 0 && sy === 0) continue;
 
-    const isWorking = WORK_ACTIONS.has(u.action);
+    const isWorking = isWorkAction(u.action);
     const scale = isWorking ? SEPARATION_NUDGE_SCALE * 0.5 : SEPARATION_NUDGE_SCALE;
     const domain = resolveUnitDomain(u);
     let nx = u.x + sx * scale;
@@ -433,9 +454,10 @@ export function applyLocalSeparationPass(state, spatialHash) {
     let movedAny = false;
     for (let i = 0; i < units.length; i++) {
       const a = units[i];
-      if (!a || INACTIVE_SEPARATION_ACTIONS.has(a.action) || a.insideBuildingId != null) continue;
+      if (!a || isInactiveSeparationAction(a.action) || a.insideBuildingId != null) continue;
       if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
       const domA = resolveUnitDomain(a);
+      const aWork = isWorkAction(a.action);
       const minCx = Math.floor((a.x - HARD_MIN_DIST) / cs);
       const maxCx = Math.floor((a.x + HARD_MIN_DIST) / cs);
       const minCy = Math.floor((a.y - HARD_MIN_DIST) / cs);
@@ -443,19 +465,20 @@ export function applyLocalSeparationPass(state, spatialHash) {
 
       for (let cx = minCx; cx <= maxCx; cx++) {
         for (let cy = minCy; cy <= maxCy; cy++) {
-          const bucket = sepHash.buckets.get(cx + ',' + cy);
+          const bucket = sepHash.buckets.get(cellKey(cx, cy));
           if (!bucket) continue;
           for (let j = 0; j < bucket.length; j++) {
             const b = bucket[j];
-            if (!b || b.id <= a.id || INACTIVE_SEPARATION_ACTIONS.has(b.action) || b.insideBuildingId != null) continue;
+            if (!b || b.id <= a.id || isInactiveSeparationAction(b.action) || b.insideBuildingId != null) continue;
             if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
-            const domB = resolveUnitDomain(b);
-            if (domA !== domB) continue; // air units never collide with ground/naval units
-
             let dx = b.x - a.x;
             let dy = b.y - a.y;
+            // Conservative broad-phase reject: only skip Math.hypot when clearly beyond the hard radius.
+            if (dx * dx + dy * dy > HARD_MIN_DIST_SQ_SAFE) continue;
             let dist = Math.hypot(dx, dy);
             if (dist >= HARD_MIN_DIST) continue;
+            const domB = resolveUnitDomain(b);
+            if (domA !== domB) continue; // air units never collide with ground/naval units
 
             if (dist < 1e-6) {
               const ang = ((((Number(a.id) || 0) * 2.399963229728653) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -466,8 +489,7 @@ export function applyLocalSeparationPass(state, spatialHash) {
             const push = (HARD_MIN_DIST - dist) * 0.5;
             const ux = dx / dist;
             const uy = dy / dist;
-            const aWork = WORK_ACTIONS.has(a.action);
-            const bWork = WORK_ACTIONS.has(b.action);
+            const bWork = isWorkAction(b.action);
             // If only one unit is working, shift the walking unit more so gatherers keep steady footing.
             const wA = aWork === bWork ? 0.5 : (aWork ? 0.2 : 0.8);
             const wB = 1 - wA;
