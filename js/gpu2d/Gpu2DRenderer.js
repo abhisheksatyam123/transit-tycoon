@@ -23,7 +23,7 @@ import { drawTransport, drawTramOverlay } from '../renderer/layers/transport.js'
 import { drawNetTile } from '../renderer/net/drawTile.js';
 import { setSpriteLod } from '../renderer/sprites/canvas.js';
 import { ObjectChunkCache } from '../renderer/objectCache.js';
-import { drawObject, resolveRoadSegmentPose, computeRoadVehicleMotion } from '../renderer/layers/objects.js';
+import { drawObject, drawSegment, resolveRoadSegmentPose, computeRoadVehicleMotion } from '../renderer/layers/objects.js';
 import { computeTrainMotion } from '../renderer/trainAnim.js';
 import { computeShipMotion } from '../renderer/shipAnim.js';
 import { isReduceMotion } from '../renderer/vehicleFx.js';
@@ -174,6 +174,8 @@ class NativeTerrainGroundCache extends GroundCache {
   }
 }
 
+function camMovedBudget(lastKey, cam) { return lastKey !== cam.x.toFixed(2) + ':' + cam.y.toFixed(2) + ':' + cam.zoom.toFixed(4) + ':' + cam.viewW + 'x' + cam.viewH; }
+
 export class Gpu2DRenderer extends BaseOverlayRenderer {
   /**
    * @param {HTMLCanvasElement} canvas
@@ -228,6 +230,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._nextSpriteId = 0;
     this._sizeKey = '';
     this._demandDirty = true;
+    this._canvasFallback = false;
+    this._canvasFallbackReason = null;
     this._lastCamKey = '';
     this._lastTick = -1;
     this._demandCleanups = [];
@@ -293,9 +297,19 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
             this._initBackend(this._initOpts || {}).catch(() => {});
           }
         }, 1200);
+      } else if ((this._deviceLostRetries || 0) >= 2) {
+        this._activateCanvasFallback('device lost');
       }
     };
-    const be = opts.backend || (diag === 'nogpu' ? diagStubBackend() : await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost }));
+    let be;
+    try {
+      be = opts.backend || (diag === 'nogpu' ? diagStubBackend() : await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost }));
+    } catch (err) {
+      console.warn('[gpu2d] WebGPU unavailable, using Canvas fallback:', err?.message || err);
+      this._activateCanvasFallback(String(err?.message || err));
+      return;
+    }
+    if (diag === 'nogpu' || be.kind === 'diag-stub') { this._activateCanvasFallback('diag=nogpu'); return; }
     globalThis.__ttTrace?.('renderer: backend ready', { diag, canvasW: this.gpuCanvas.width, canvasH: this.gpuCanvas.height });
     if (this._destroyed) {
       be.dispose?.();
@@ -351,6 +365,103 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     }
     this._demandDirty = true;
     this._scheduleChunkWarmup();
+  }
+
+  _activateCanvasFallback(reason) {
+    if (this._canvasFallback) return;
+    this._canvasFallback = true;
+    this._canvasFallbackReason = reason || 'unavailable';
+    this._canvasFallbackActive = true;
+    this.backend = 'canvas2d';
+    this.overlayOnly = false;
+    this.gpuInstancer = null;
+    try { this.gpuCanvas.style.display = 'none'; } catch {}
+    try { if (this.canvas?.style) this.canvas.style.background = '#141210'; } catch {}
+    if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = false; this._groundCache.nativeNetwork = false; this._groundCache.invalidate?.(); }
+    this._demandDirty = true;
+    globalThis.__ttTrace?.('renderer: canvas fallback', { reason: this._canvasFallbackReason });
+  }
+
+  // Canvas world pass (no WebGPU): sky, cached ground/object chunks, depth-ordered vehicles.
+  // Runs inside BaseOverlayRenderer.render under its world transform, before civ units/HUD.
+  _renderCanvasWorld(ctx, range, cam, z) {
+    const state = this.game?.state;
+    if (!state?.map || !ctx) return;
+    const map = state.map;
+    const t0 = performance.now();
+    ctx.fillStyle = '#101c10';
+    ctx.fillRect(cam.x - cam.viewW / cam.zoom, cam.y - cam.viewH / cam.zoom, (cam.viewW * 2) / cam.zoom, (cam.viewH * 2) / cam.zoom);
+    const pixelScale = cam.zoom * this.dpr;
+    const view = { x0: cam.x - cam.viewW / (2 * cam.zoom), y0: cam.y - cam.viewH / (2 * cam.zoom), x1: cam.x + cam.viewW / (2 * cam.zoom), y1: cam.y + cam.viewH / (2 * cam.zoom) };
+    const checkSig = (this.frame & 31) === 0;
+    this._groundCache.draw(ctx, range, pixelScale, checkSig, 6, view, null, camMovedBudget(this._lastCamKey, cam) ? 4 : 8);
+    const groundMs = performance.now() - t0;
+    const tObj0 = performance.now();
+    const tr = loadTransparency();
+    const indLookup = (id) => this.industryById(id);
+    const waterAt = (tx, ty) => {
+      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
+      return !!nt && (nt.terrain === 'water' || nt.terrain === 'river' || nt.terrain === 'canal');
+    };
+    const fieldAt = (tx, ty) => {
+      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
+      return !!nt && !!nt.building && nt.building.type === 'field';
+    };
+    const objKey = getSeason() + ':' + Math.round(getWinterBlend() * 10) + ':' + (tr?.trees ?? 0) + ':' + (tr?.houses ?? 0) + ':' + (tr?.industries ?? 0) + ':' + (tr?.buildings ?? 0);
+    const occScale = pixelScale <= 0.55 ? 0.5 : 1;
+    this._occArgs = { objKey, occScale, indLookup, waterAt, fieldAt, tr };
+    this._objCache.draw(ctx, range, pixelScale, {
+      key: objKey,
+      buckets: this.buckets,
+      view,
+      smokeOn: false,
+      frame: this.frame,
+      budgetMs: 6,
+      maxBuilds: 3,
+      drawTile: (c, x, y) => {
+        const t = map.tiles[y * map.width + x];
+        if (!t) return null;
+        const alpha = tr ? tileTransparency(t, tr) : 1;
+        if (alpha <= 0) return null;
+        const p = this.tileCenterScreen(x, y);
+        if (alpha < 1) c.globalAlpha = alpha;
+        if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, p.x, p.y, this.heights, map, x, y, periodThemeActive());
+        const piece = drawObject(c, t, x, y, p.x, p.y, indLookup, waterAt, fieldAt, null);
+        if (alpha < 1) c.globalAlpha = 1;
+        return piece ? { piece, sx: p.x, sy: p.y } : null;
+      },
+      emit: () => {},
+    });
+    const objMs = performance.now() - tObj0;
+    // Vehicles in diagonal (depth) order, interleaved with nothing else in fallback: civ units draw later in base HUD.
+    const tVeh0 = performance.now();
+    const groups = new Map();
+    if (state.groups) for (const g of state.groups) groups.set(g.id, g.colour || null);
+    const segEm = this.colorGrade ? nightEmissiveFactor(hourFromTick(state.tick | 0)) : 0;
+    for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
+      const list = this.buckets[d];
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const seg = list[i];
+        if (!seg || seg._kind === 'aircraft' || seg.part === 'aircraft') continue;
+        if (seg._gc == null && seg._info && seg._info.groupId != null) seg._gc = groups.get(seg._info.groupId) || '';
+        if (seg._emissiveStrength === undefined) seg._emissiveStrength = segEm;
+        const layer = (seg.part === 'loco' || seg.part === 'wagon' || seg.part === 'railcar') ? 'rail' : (seg.part === 'ship' ? null : 'road');
+        const p = this.tileCenterScreen(seg.x, seg.y, layer);
+        try { drawSegment(ctx, seg, p.x, p.y, seg._vid != null && seg._vid === this.selectedVehicleId); } catch { /* one bad segment must not blank the fallback frame */ }
+      }
+    }
+    const vehMs = performance.now() - tVeh0;
+    this._canvasPhases = { overlay: 0, ground: groundMs, obj: objMs, occ: 0, veh: vehMs, gpu: 0 };
+    if (this.perfFrame) {
+      this.perfFrame.ground = this._groundCache?.perf || null;
+      this.perfFrame.groundPending = this._groundCache?.pending || 0;
+      this.perfFrame.obj = this._objCache?.perf || null;
+      this.perfFrame.phases = { overlay: 0, ground: groundMs, obj: objMs, occ: 0, veh: vehMs, gpu: 0 };
+    }
+    this._lastCamKey = cam.x.toFixed(2) + ':' + cam.y.toFixed(2) + ':' + cam.zoom.toFixed(4) + ':' + cam.viewW + 'x' + cam.viewH;
+    this._lastTick = state.tick | 0;
+    this._demandDirty = false;
   }
 
   // Spread first-frame chunk builds/uploads over idle time instead of one 200ms+ frame.
@@ -635,6 +746,21 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (!state?.map) return;
 
     const isPaused = Boolean((typeof opts === 'boolean' ? opts : opts?.paused) || state?.paused);
+    if (this._canvasFallback) {
+      this.gpuInstancer = null;
+      const tOv = performance.now();
+      super.render(dt, typeof opts === 'boolean' ? { paused: opts } : opts);
+      if (this.perfFrame) {
+        this.perfFrame.ground = this._groundCache?.perf || null;
+        this.perfFrame.groundPending = this._groundCache?.pending || 0;
+        this.perfFrame.obj = this._objCache?.perf || null;
+        this.perfFrame.phases = { ...(this._canvasPhases || { ground: 0, obj: 0, occ: 0, veh: 0, gpu: 0 }), overlay: performance.now() - tOv };
+      }
+      this.gpuTimes.overlay = performance.now() - tOv;
+      toylandState.animFrame = this.animFrame;
+      industryAnimState.frame = this.animFrame;
+      return;
+    }
 
     // period (pre-industrial campaign) art theme: flip once, invalidate ground + object chunks once
     const periodChanged = setPeriodTheme(periodThemeFromState(state));
