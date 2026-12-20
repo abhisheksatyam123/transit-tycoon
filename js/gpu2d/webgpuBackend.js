@@ -10,6 +10,58 @@ import { isPixelArtEnabled } from './pixelArt.js';
 const UNIFORM_FLOATS = 12;
 const UNIFORM_BYTES = UNIFORM_FLOATS * 4;
 
+
+/**
+ * One-shot upload probe: copyExternalImageToTexture can silently upload blank pixels
+ * on some Safari/WebGPU stacks. Uploads a known 1x1 canvas both ways (external copy
+ * and writeTexture), reads back one texel each, reports healthy values via telemetry.
+ * External copies destination textures with TEXTURE_BINDING|COPY_DST|COPY_SRC|RENDER_ATTACHMENT
+ * (Dawn requires RENDER_ATTACHMENT for external-image destinations); readback uses a
+ * 1x1 copy into a 256-byte buffer (bytesPerRow must be a 256 multiple for encoder copies;
+ * GPUQueue.writeTexture needs no such alignment). All probe resources are destroyed.
+ * @param {GPUDevice} device
+ * @param {string} format preferred canvas format, echoed into the report
+ * @returns {Promise<{extOk:boolean, extPx:number[]|null, wtPx:number[]|null, format:string, stage:string, err?:string}>}
+ */
+export async function probeCanvasUploads(device, format) {
+  const report = { extOk: false, extPx: null, wtPx: null, format, stage: 'start' };
+  const disposables = [];
+  const readTexel = async (tex) => {
+    const buf = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    disposables.push(buf);
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: 256, rowsPerImage: 1 }, [1, 1]);
+    device.queue.submit([enc.finish()]);
+    await buf.mapAsync(GPUMapMode.READ);
+    try { return [...new Uint8Array(buf.getMappedRange()).slice(0, 4)]; } finally { buf.unmap(); }
+  };
+  try {
+    const probeTex = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
+    disposables.push(probeTex);
+    try {
+      const probeCanvas = document.createElement('canvas');
+      probeCanvas.width = 4; probeCanvas.height = 4;
+      const pc = probeCanvas.getContext('2d');
+      pc.fillStyle = 'rgb(200,100,50)'; pc.fillRect(0, 0, 4, 4);
+      device.queue.copyExternalImageToTexture({ source: probeCanvas }, { texture: probeTex, origin: [0, 0] }, [4, 4]);
+      report.extOk = true;
+    } catch { report.extOk = false; }
+    report.extPx = await readTexel(probeTex).catch(() => null);
+    report.stage = 'ext-done';
+    const tex2 = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
+    disposables.push(tex2);
+    device.queue.writeTexture({ texture: tex2, origin: [0, 0] }, new Uint8Array([200, 100, 50, 255]), { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1]);
+    report.wtPx = await readTexel(tex2).catch(() => null);
+    report.stage = 'done';
+  } catch (e) {
+    report.stage = 'probe-failed';
+    report.err = String(e?.message || e).slice(0, 120);
+  } finally {
+    for (const r of disposables) { try { r.destroy?.(); } catch { /* already gone */ } }
+  }
+  return report;
+}
+
 /**
  * Create a native WebGPU 2D backend attached to `canvas`.
  * Throws if WebGPU is unavailable so the caller can fall back to WebGL2.
@@ -50,52 +102,12 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   }
 
   const format = gpu.getPreferredCanvasFormat ? gpu.getPreferredCanvasFormat() : 'bgra8unorm';
-  // One-shot WebKit upload probe: copyExternalImageToTexture can silently upload blank
-  // pixels on some Safari/WebGPU stacks (worldInstancer.js already avoids it for non-canvas
-  // sources). Upload a known 4x4 canvas both ways, read back one texel, report via telemetry.
-  let uploadProbe = null;
-  try {
-    const probeCanvas = document.createElement('canvas');
-    probeCanvas.width = 4; probeCanvas.height = 4;
-    const pc = probeCanvas.getContext('2d');
-    pc.fillStyle = 'rgb(200,100,50)'; pc.fillRect(0, 0, 4, 4);
-    const probeTex = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
-    let extOk = false;
-    try { device.queue.copyExternalImageToTexture({ source: probeCanvas }, { texture: probeTex, origin: [0, 0] }, [4, 4]); extOk = true; } catch { extOk = false; }
-    const readTexel = async () => {
-      try {
-        const buf = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-        const enc = device.createCommandEncoder();
-        enc.copyTextureToBuffer({ texture: probeTex }, { buffer: buf, bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
-        device.queue.submit([enc.finish()]);
-        await buf.mapAsync(GPUMapMode.READ);
-        const px = new Uint8Array(buf.getMappedRange()).slice(0, 4);
-        buf.unmap(); buf.destroy?.();
-        return [...px];
-      } catch { return null; }
-    };
-    const extPxPromise = readTexel();
-    extPxPromise.then((extPx) => { globalThis.__ttUploadProbe = { extOk, extPx, wtPx: null, format, stage: 'ext-done' };
-      // writeTexture path into a second texture for comparison
-      let wtPx = null;
-      try {
-        const tex2 = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
-        const data = new Uint8Array(256);
-        for (let i = 0; i < 16; i++) { data[i * 4] = 200; data[i * 4 + 1] = 100; data[i * 4 + 2] = 50; data[i * 4 + 3] = 255; }
-        device.queue.writeTexture({ texture: tex2, origin: [0, 0] }, data, { bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
-        const buf2 = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-        const enc2 = device.createCommandEncoder();
-        enc2.copyTextureToBuffer({ texture: tex2 }, { buffer: buf2, bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
-        device.queue.submit([enc2.finish()]);
-        buf2.mapAsync(GPUMapMode.READ).then(() => {
-          wtPx = [...new Uint8Array(buf2.getMappedRange()).slice(0, 4)];
-          buf2.unmap(); buf2.destroy?.(); tex2.destroy?.();
-          uploadProbe = { extOk, extPx, wtPx, format, stage: 'done' };
-          globalThis.__ttUploadProbe = uploadProbe;
-        }).catch((e) => { uploadProbe = { extOk, extPx, wtPx: null, format, stage: 'wt-map-failed', err: String(e && e.message || e).slice(0,120) }; globalThis.__ttUploadProbe = uploadProbe; });
-      } catch { uploadProbe = { extOk, extPx, wtPx, format }; globalThis.__ttUploadProbe = uploadProbe; }
-    });
-  } catch { /* probe optional */ }
+  // One-shot WebKit upload probe (see probeCanvasUploads): reports via __ttUploadProbe.
+  probeCanvasUploads(device, format).then((uploadProbe) => {
+    globalThis.__ttUploadProbe = uploadProbe;
+  }).catch((e) => {
+    globalThis.__ttUploadProbe = { extOk: false, extPx: null, wtPx: null, format, stage: 'probe-failed', err: String(e?.message || e).slice(0, 120) };
+  });
 
   ctx.configure({ device, format, alphaMode: 'premultiplied' });
   tr('gpu: configured', { format, w: canvas.width, h: canvas.height });
