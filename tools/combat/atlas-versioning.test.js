@@ -20,20 +20,19 @@ test('versionedAtlasUrl sets ?v= and leaves unversioned untouched', () => {
   expect(G.versionedAtlasUrl(u, '')).toBe(u);
 });
 
-test('chief index entry: revision when present keys the PNG URL used by loaders', () => {
+test('chief + spearman index entries: mandatory atlasRevision matches PNG digest', () => {
   const idx = JSON.parse(readFileSync(new URL('../../assets/glb/index.json', import.meta.url).pathname, 'utf8'));
-  const e = idx.entries['characters/stone_age_chief'];
-  const rev = G.atlasRevisionFor(e);
-  // bytes fallback always available pre-T3b; atlasRevision (16 hex) once DeepSeek publishes it.
-  expect(rev).toBeTruthy();
-  if (e.atlasRevision) {
+  for (const key of ['characters/stone_age_chief', 'characters/spearman']) {
+    const e = idx.entries[key];
+    const rev = G.atlasRevisionFor(e);
+    expect(rev).toBeTruthy();
     expect(e.atlasRevision).toMatch(/^[0-9a-f]{16}$/);
-    const png = readFileSync(new URL('../../assets/glb/characters/stone_age_chief/atlas.png', import.meta.url));
-    const digest = createHash('sha256').update(png).digest('hex').slice(0, 16);
-    expect(e.atlasRevision).toBe(digest);
+    const png = readFileSync(new URL('../../assets/glb/' + e.dir + 'atlas.png', import.meta.url));
+    expect(e.atlasRevision).toBe(createHash('sha256').update(png).digest('hex').slice(0, 16));
+    expect(e.bytes).toBe(png.length);
+    const url = G.versionedAtlasUrl(new URL(e.dir + 'atlas.png', 'http://test/assets/glb/index.json'), rev);
+    expect(url.searchParams.get('v')).toBe(rev);
   }
-  const url = G.versionedAtlasUrl(new URL(e.dir + 'atlas.png', 'http://test/assets/glb/index.json'), rev);
-  expect(url.searchParams.get('v')).toBe(rev);
 });
 
 test('cache mode: only 16-hex content revision uses default caching; bytes- revalidates', () => {
