@@ -351,7 +351,7 @@ export function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, b
     const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
     const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
     // Keep colored/warm dark hair/outlines solid; strip near-black matte
-    return mx <= 24 && (mx - mn) <= 14;
+    return (mx <= 24 && (mx - mn) <= 14) || (mx <= 44 && (mx - mn) <= 10);
   };
 
   const q = new Int32Array(w * h);
@@ -418,10 +418,55 @@ export function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, b
       const touchesBg = (x > 0 && bg[p - 1]) || (x < w - 1 && bg[p + 1]) || (y > 0 && bg[p - w]) || (y < h - 1 && bg[p + w]);
       if (touchesBg) {
         const mx = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+        const mn = Math.min(rgba[i], rgba[i + 1], rgba[i + 2]);
         if (mx < 36) {
           // Soft dark matte feather so outlines stay crisp on green grass
           rgba[i + 3] = Math.round(Math.max(0, (mx - 6) / 30) * 255);
+        } else if (mx < 190) {
+          // Matte unpremultiply for edge pixels: observed = fg*cov + black*(1-cov) over the
+          // black sheet background. Estimate fg from the first inward non-bg neighbour and
+          // coverage from luminance ratio; restore fg colour at covenant alpha. Real warm
+          // outlines keep their hue (cov~1 -> unchanged); bleed pixels fade out.
+          let fgI = -1;
+          outer: for (let r2 = 2; r2 <= 6; r2++) {
+            const dirs2 = [[r2,0],[-r2,0],[0,r2],[0,-r2],[r2,r2],[-r2,-r2],[r2,-r2],[-r2,r2]];
+            for (const [dx, dy] of dirs2) {
+              const nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+              const np = ny * w + nx;
+              if (!bg[np]) { fgI = np; break outer; }
+            }
+          }
+          if (fgI >= 0) {
+            const fmx = Math.max(rgba[fgI*4], rgba[fgI*4+1], rgba[fgI*4+2]);
+            if (fmx > mx + 8) {
+              const cov = Math.max(0, Math.min(1, mx / Math.max(1, fmx)));
+              if (cov < 0.45) { rgba[i] = rgba[i+1] = rgba[i+2] = rgba[i+3] = 0; bg[p] = 1; }
+              else {
+                rgba[i] = rgba[fgI*4]; rgba[i+1] = rgba[fgI*4+1]; rgba[i+2] = rgba[fgI*4+2];
+                rgba[i+3] = Math.round(cov * 255);
+              }
+            }
+          }
         }
+      }
+    }
+  }
+
+  // Remove tiny disconnected dark crumbs (matte shards) anywhere in the cell.
+  {
+    const seen2 = new Uint8Array(w * h); const comp2 = [];
+    for (let p0 = 0; p0 < w * h; p0++) {
+      if (bg[p0] || seen2[p0] || rgba[p0*4+3] === 0) continue;
+      comp2.length = 0; let cq2 = 0; comp2.push(p0); seen2[p0] = 1; let sm = 0;
+      while (cq2 < comp2.length) {
+        const cp = comp2[cq2++]; const cx = cp % w, cy = (cp / w) | 0;
+        sm += Math.max(rgba[cp*4], rgba[cp*4+1], rgba[cp*4+2]);
+        const nbs = [cx > 0 ? cp - 1 : -1, cx < w - 1 ? cp + 1 : -1, cy > 0 ? cp - w : -1, cy < h - 1 ? cp + w : -1];
+        for (const np of nbs) { if (np >= 0 && !bg[np] && !seen2[np] && rgba[np*4+3] > 0) { seen2[np] = 1; comp2.push(np); } }
+      }
+      if (comp2.length <= 8 && sm / Math.max(1, comp2.length) < 80) {
+        for (const cp of comp2) { rgba[cp*4] = rgba[cp*4+1] = rgba[cp*4+2] = rgba[cp*4+3] = 0; bg[cp] = 1; }
       }
     }
   }
@@ -435,6 +480,7 @@ export function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, b
       const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
+      if (mx > 150 && (mx - mn) < 42) return false; // bright near-grey blade/metal highlight: never haze
       if (mx <= 48 && (mx - mn) <= 20) return true;
       if (mx <= 185 && r >= g && g >= b && g >= r * 0.78 && (r - b) >= 8) return true;
       if (mx <= 220 && r >= g && g >= b && g >= r * 0.85 && (r - b) >= 12) return true;

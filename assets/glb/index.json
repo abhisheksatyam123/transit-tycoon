@@ -716,20 +716,20 @@
     "NW",
     "N"
    ],
-   "bytes": 1426466,
+   "bytes": 4274399,
    "hasMask": false,
-   "atlasRevision": "a752265116fb321d",
+   "atlasRevision": "c4f53189aecf8c76",
    "role": "spearman",
    "cell": {
-    "w": 128,
-    "h": 84
+    "w": 248,
+    "h": 152
    },
    "pivot": {
-    "x": 64,
-    "y": 76
+    "x": 124,
+    "y": 144
    },
-   "pxPerUnit": 64,
-   "figurePx": 64,
+   "pxPerUnit": 128,
+   "figurePx": 128,
    "gear": "embedded",
    "source": "sheet-direct"
   },

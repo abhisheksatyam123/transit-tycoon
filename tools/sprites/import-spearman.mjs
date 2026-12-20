@@ -290,7 +290,7 @@ function main() {
           else { tmp.data[di] = tmp.data[di + 1] = tmp.data[di + 2] = 0; }
           tmp.data[di + 3] = 255;
         }
-        const cell = extractCleanCell(tmp, 0, 0, tw, th, ROW_MAP[r].flip, true, false, false);
+        const cell = extractCleanCell(tmp, 0, 0, tw, th, ROW_MAP[r].flip, false, false, false); // no glowAlpha: it erodes silver blade/gold art
         row.push({ cell, originY: y0, baseY: sh.baseYs[r], srcRow: r, srcCol: c });
       }
       cells.push(row);
@@ -300,27 +300,47 @@ function main() {
   }
   // Death SW final has a bottom-right mark; use the clean corresponding SIDE RIGHT final (same flip applied).
   rawCells.death[4][7] = { ...rawCells.death[2][7] };
-  // Common scale: old figurePx 64 matched by idle FRONT frame 0 height (same figure scale as old atlas).
-  const oldIdle = oldMeta.frames.find(f => f.clip === 'idle' && f.dir === 'S' && f.frame === 0);
-  const targetH = oldIdle ? oldIdle.h : opts.figurePx;
+  // Native resolution: keep source idle S f0 bbox height (no downscale). Runtime normalises
+  // by alpha height (glbUnits finishBody k = VECTOR_FIG_H_CANVAS/alphaH) and viewer by
+  // figurePx, so on-screen/world size is unchanged while detail is preserved.
   const refBh = rawCells.idle[0][0].cell.bh;
+  const targetH = 128; // 2x of legacy 64: fits 2048px shelf + 24MB decode budget; native 152 exceeds both
   const scale = targetH / refBh;
   console.log('Scale: idle S f0 source height ' + refBh + 'px -> ' + targetH + 'px (scale=' + scale.toFixed(4) + ')');
-  // Per-row sole-contact correction from idle: sole bottom (originY+by1) vs detected baseY, median per row.
-  const rowFix = [];
-  for (let r = 0; r < 5; r++) {
-    const res = rawCells.idle[r].map(rc => (rc.originY + rc.cell.by1) - rc.baseY);
-    res.sort((a, b) => a - b);
-    rowFix.push((res.length ? res[Math.floor(res.length / 2)] : 0) + 1.5 + [0, 0, 0, -2, -1.2][r]); // + diag-row sole residual (empirical)
+  // Per-(clip,row) sole-contact correction: median ((originY+by1) - baseY) over that clip/row's
+  // 8 frames, so every sheet's own baseline detection error is absorbed locally.
+  const rowFixByClip = {};
+  for (const clip of ['idle', 'walk', 'attack', 'gather', 'hit', 'death']) {
+    rowFixByClip[clip] = [];
+    for (let r = 0; r < 5; r++) {
+      const res = rawCells[clip][r].map(rc => {
+        // main-component sole bottom within the extracted cell (excludes detached spear/dust below feet)
+        const cell = rc.cell, W2 = cell.w, H2 = cell.h, seen2 = new Uint8Array(W2 * H2);
+        let bestMaxY = rc.originY + cell.by0;
+        for (let yy = 0; yy < H2; yy++) for (let xx = 0; xx < W2; xx++) {
+          const pp = yy * W2 + xx;
+          if (seen2[pp] || cell.rgba[pp * 4 + 3] <= 20) continue;
+          const stack = [pp]; seen2[pp] = 1; let mx = yy, cnt = 0;
+          while (stack.length) { const cp = stack.pop(); cnt++; const cx2 = cp % W2, cy2 = (cp / W2) | 0; if (cy2 > mx) mx = cy2;
+            for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nx = cx2 + dx, ny = cy2 + dy; if (nx < 0 || ny < 0 || nx >= W2 || ny >= H2) continue; const np = ny * W2 + nx; if (!seen2[np] && cell.rgba[np * 4 + 3] > 20) { seen2[np] = 1; stack.push(np); } } }
+          if (cnt > 40) bestMaxY = Math.max(bestMaxY, rc.originY + mx);
+          else bestMaxY = bestMaxY; // small comps ignored for sole
+          void cnt;
+        }
+        return bestMaxY - rc.baseY;
+      });
+      res.sort((a, b) => a - b);
+      rowFixByClip[clip].push((res.length ? res[Math.floor(res.length / 2)] : 0) + 1.5 + [0, 0, 0, 0.9, 0][r]);
+    }
   }
-  console.log('Row sole corrections (source px): ' + rowFix.map(v => v.toFixed(1)).join('/'));
+  console.log('Per-clip sole corrections idle: ' + rowFixByClip.idle.map(v => v.toFixed(1)).join('/'));
   const scaledItems = [];
   for (const clip of ['idle', 'walk', 'attack', 'gather', 'hit', 'death']) {
     for (let r = 0; r < 5; r++) for (let c = 0; c < 8; c++) {
       const raw = rawCells[clip][r][c]; const cell = raw.cell;
       const rs = resizePreMult(cell, scale);
       const localFootX = (cell.feetX - cell.bx0) * scale;
-      const localFootY = (raw.baseY + rowFix[raw.srcRow] - (raw.originY + cell.by0)) * scale;
+      const localFootY = (raw.baseY + rowFixByClip[clip][raw.srcRow] - (raw.originY + cell.by0)) * scale;
       scaledItems.push({ clip, dir: ROW_MAP[r].dir, frame: c, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });
     }
   }
@@ -330,10 +350,10 @@ function main() {
   const packOpts = {
     id: 'spearman', dir: opts.sheets || '.', prefix: '', out: opts.out,
     index: opts.noIndex ? null : opts.index, era: 'stone_age', role: 'spearman',
-    figurePx: opts.figurePx, framesPerRow: 8, verify: null, noWatermark: true, replace: [],
+    figurePx: targetH, framesPerRow: 8, verify: null, noWatermark: true, replace: [],
   };
   packAndWrite(scaledItems, clipOrder, clipMetaMap, packOpts, {
-    id: 'spearman', role: 'spearman', pxPerUnit: opts.figurePx, figurePx: opts.figurePx,
+    id: 'spearman', role: 'spearman', pxPerUnit: targetH, figurePx: targetH,
   });
   console.log('Spearman import complete: 6 clips x 5 dirs x 8 frames = ' + scaledItems.length + ' frames');
 }
