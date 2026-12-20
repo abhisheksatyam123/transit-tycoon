@@ -10,7 +10,7 @@
 import { initCivState, spawnCivUnit, issueUnitOrder, placeCivBuilding, computeFactionPopStats } from './civUnits.js';
 import { initCivDiplomacy, setDiplomacyState } from './civDiplomacy.js';
 import { invalidateCivPathCache } from './civPathfinder.js';
-import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
+import { CIV_UNIT_BY_ID, CIV_UNIT_TYPES, CIV_BUILDING_BY_ID } from '../config/civUnits.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
 
 /** Re-send idle units towards the enemy centre this often (ticks; 5 s at 1x). */
@@ -19,8 +19,49 @@ export const BATTLE_LAB_REORDER_TICKS = 200;
 export const BATTLE_LAB_MAX_TICKS = 12000;
 /** Gap between the two front ranks (tiles). */
 const FRONT_GAP = 16;
-const COLS = 10;
 const PITCH = 1.1;
+/** Columns per block: 12 for 100-unit armies (9 ranks), 56 for 500-unit armies (9 ranks, a 62-tile front). */
+const colsFor = (n) => (n > 150 ? 56 : 12);
+/** Supply reach of a barracks (civSupply.js FRIENDLY_BUILDING_SUPPLY_RADIUS), measured from the building centre. */
+const SUPPLY_REACH = 12;
+/** Barracks spacing along the rear line, so every unit in the block is within SUPPLY_REACH. */
+const SUPPLY_SPACING = 7;
+
+/** Support units that change a battle (heal, command aura, supply); other civilians are economy units. */
+const BATTLE_SUPPORT = new Set(['general', 'monk', 'supply_wagon']);
+/** Every land and air unit type that fights, plus battle support (naval units need water; the arena is dry). */
+export const BATTLE_LAB_ALL_TYPES = Object.freeze(CIV_UNIT_TYPES
+  .filter((u) => u.domain !== 'naval' && ((u.role !== 'civilian' && (Number(u.attack) || 0) > 0) || BATTLE_SUPPORT.has(u.id)))
+  .map((u) => u.id));
+const ERA_ORDER = Object.freeze(CIV_ERAS.map((e) => e.id));
+
+/**
+ * Split `total` units over `types` in proportion to `weight(type)` (largest remainder), at least 1 of each.
+ * @param {string[]} types
+ * @param {number} total
+ * @param {(typeId: string) => number} [weight]
+ * @returns {Record<string, number>}
+ */
+export function battleLabAllocate(types, total, weight = () => 1) {
+  const w = types.map((t) => Math.max(0.0001, Number(weight(t)) || 0));
+  const spare = total - types.length;
+  const sum = w.reduce((a, b) => a + b, 0);
+  const raw = w.map((x) => (x / sum) * spare);
+  const n = raw.map((x) => 1 + Math.floor(x));
+  let left = total - n.reduce((a, b) => a + b, 0);
+  const order = raw.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; left > 0; k++, left--) n[order[k % order.length][1]]++;
+  const out = {};
+  types.forEach((t, i) => { out[t] = n[i]; });
+  return out;
+}
+const eraOf = (t) => ERA_ORDER.indexOf(CIV_UNIT_BY_ID[t]?.eraId);
+const GUNPOWDER = ERA_ORDER.indexOf('gunpowder_maritime');
+const OLD_TYPES = BATTLE_LAB_ALL_TYPES.filter((t) => eraOf(t) < GUNPOWDER);
+const NEW_TYPES = BATTLE_LAB_ALL_TYPES.filter((t) => eraOf(t) >= GUNPOWDER);
+const isSupport = (t) => BATTLE_SUPPORT.has(t);
+/** Even spread; support units (general, monk, supply wagon) at a third of a combat type's share. */
+const evenWeight = (t) => (isSupport(t) ? 0.34 : 1);
 
 const sc = (o) => Object.freeze({ ...o, blue: Object.freeze(o.blue), red: Object.freeze(o.red) });
 export const BATTLE_LAB_SCENARIOS = Object.freeze([
@@ -55,6 +96,16 @@ export const BATTLE_LAB_SCENARIOS = Object.freeze([
     why: 'Tanks, IFVs, machine guns, AA and artillery against anti-tank squads, helicopters, snipers and commandos.',
     blue: { battle_tank: 20, mechanized_infantry: 30, machine_gunner: 30, aa_gun: 10, artillery: 10 },
     red: { anti_tank_squad: 30, attack_helicopter: 20, sniper: 20, commando: 30 } }),
+  sc({ id: 'mass_all_mirror', era: '500 v 500', title: 'Every unit type, mirror',
+    why: 'Both armies field all ' + BATTLE_LAB_ALL_TYPES.length + ' land and air unit types from Stone Age to Singularity, in the same numbers.',
+    blue: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight), red: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight) }),
+  sc({ id: 'mass_all_melee_vs_ranged', era: '500 v 500', title: 'Every unit type: shock army vs fire army',
+    why: 'Both armies have every unit type. Blue leans on melee, cavalry and armour (x3); Red on ranged, firearms and siege (x3).',
+    blue: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, (t) => (isSupport(t) ? 0.34 : battleLabRank(t) === 0 ? 3 : 1)),
+    red: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, (t) => (isSupport(t) ? 0.34 : battleLabRank(t) >= 1 ? 3 : 1)) }),
+  sc({ id: 'mass_ancient_vs_modern', era: '500 v 500', title: 'Ancient and medieval vs gunpowder and modern',
+    why: 'Blue: every unit type from the Stone Age to the Medieval era (' + OLD_TYPES.length + ' types). Red: every type from Gunpowder to Singularity (' + NEW_TYPES.length + ' types).',
+    blue: battleLabAllocate(OLD_TYPES, 500, evenWeight), red: battleLabAllocate(NEW_TYPES, 500, evenWeight) }),
 ]);
 export const BATTLE_LAB_BY_ID = Object.freeze(Object.fromEntries(BATTLE_LAB_SCENARIOS.map((s) => [s.id, s])));
 
@@ -98,11 +149,16 @@ function flattenArena(state) {
   return { width: map.width, height: map.height };
 }
 
-function spawnBlock(state, factionId, comp, frontX, dir, midY, ids) {
+function spawnBlock(state, factionId, comp, frontX, dir, midY, ids, axisX) {
   const types = [];
   for (const [t, n] of Object.entries(comp)) for (let i = 0; i < n; i++) types.push(t);
-  types.sort((a, b) => battleLabRank(a) - battleLabRank(b));
-  types.forEach((t, i) => {
+  // rank first (front / ranged / siege), then interleave types so each rank mixes its unit types
+  const seen = {};
+  const key = types.map((t) => { seen[t] = (seen[t] || 0) + 1; return [battleLabRank(t), seen[t], t]; });
+  key.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
+  const COLS = colsFor(types.length);
+  const rows = Math.ceil(types.length / COLS);
+  key.forEach(([, , t], i) => {
     const row = Math.floor(i / COLS);
     const col = i % COLS;
     const u = spawnCivUnit(state, { factionId, typeId: t, x: frontX - dir * row * PITCH, y: midY + (col - (COLS - 1) / 2) * PITCH });
@@ -112,8 +168,22 @@ function spawnBlock(state, factionId, comp, frontX, dir, midY, ids) {
       ids.push(u.id);
     }
   });
-  const rearX = Math.round(frontX - dir * 14);
-  for (const dy of [-9, 0, 9]) placeCivBuilding(state, { factionId, typeId: 'barracks', x: rearX, y: Math.round(midY + dy), completed: true });
+  // Supply: a line of barracks just behind the last rank, every SUPPLY_SPACING tiles, centred so that the front rank
+  // is within SUPPLY_REACH. Positions are computed for the west block and mirrored exactly (by building centre, which
+  // is what civSupply measures from) for the east block, so neither side is better supplied.
+  const fp = CIV_BUILDING_BY_ID.barracks?.footprint || { w: 3, h: 2 };
+  const back = (rows - 1) * PITCH;
+  const centreBehindFront = back + 2.5;
+  const westFront = dir > 0 ? frontX : 2 * axisX - frontX;
+  const westX = Math.round(westFront - centreBehindFront - fp.w / 2);
+  const x = dir > 0 ? westX : 2 * axisX - westX - fp.w;
+  const halfW = ((COLS - 1) * PITCH) / 2;
+  const n = Math.max(2, Math.ceil((2 * halfW) / SUPPLY_SPACING) + 1);
+  for (let i = 0; i < n; i++) {
+    const dy = -halfW + (2 * halfW * i) / (n - 1);
+    placeCivBuilding(state, { factionId, typeId: 'barracks', x, y: Math.round(midY + dy - fp.h / 2), completed: true });
+  }
+  void SUPPLY_REACH;
 }
 
 /**
@@ -151,8 +221,10 @@ export function createBattleLabScenario(state, opts = {}) {
   const { width, height } = flattenArena(state);
   const cx = Math.floor(width / 2);
   const cy = Math.floor(height / 2);
-  const leftFront = cx - FRONT_GAP / 2;
-  const rightFront = cx + FRONT_GAP / 2;
+  // Mirror axis x = cx. The 0.45 offset keeps every rank off whole-tile x values (pitch 1.1), so a unit and its mirror
+  // image always fall in mirrored tiles (floor(x) of an integer x would put one of them a tile off).
+  const leftFront = cx - FRONT_GAP / 2 - 0.45;
+  const rightFront = cx + FRONT_GAP / 2 + 0.45;
 
   const faction = (id, name, color, comp) => ({
     id, name, color, isPlayer: true, eraIndex: armyEraIndex(comp), eraId: CIV_ERAS[armyEraIndex(comp)]?.id,
@@ -165,7 +237,7 @@ export function createBattleLabScenario(state, opts = {}) {
   const ids = { 1: [], 2: [] };
   const isLeft = (fid) => (fid === 1) === blueLeft;
   for (const fid of blueFirst ? [1, 2] : [2, 1]) {
-    spawnBlock(state, fid, fid === 1 ? def.blue : def.red, isLeft(fid) ? leftFront : rightFront, isLeft(fid) ? 1 : -1, cy, ids[fid]);
+    spawnBlock(state, fid, fid === 1 ? def.blue : def.red, isLeft(fid) ? leftFront : rightFront, isLeft(fid) ? 1 : -1, cy, ids[fid], cx);
   }
   for (const fid of [1, 2]) {
     issueUnitOrder(state, ids[fid], { type: 'attack_move', x: isLeft(fid) ? rightFront + 12 : leftFront - 12, y: cy });

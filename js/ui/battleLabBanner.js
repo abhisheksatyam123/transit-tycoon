@@ -4,6 +4,7 @@
  */
 import { BATTLE_LAB_SCENARIOS, BATTLE_LAB_BY_ID } from '../simulation/civBattleLab.js';
 import { BASE_TPS } from './loop.js';
+import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
 
 const NAMES = { 1: 'Blue', 2: 'Red' };
 const COLORS = { 1: '#60a5fa', 2: '#f87171' };
@@ -36,14 +37,38 @@ export function mountBattleLabBanner(app, signal) {
   title.textContent = def ? 'Battle Lab: ' + def.title : 'Battle Lab';
   const comp = document.createElement('div');
   comp.style.cssText = 'font-size:11px;color:#cfc6b6;';
-  const fmt = (c) => Object.entries(c).map(([t, n]) => n + ' ' + t.replace(/_/g, ' ')).join(', ');
+  const unitName = (t) => CIV_UNIT_BY_ID[t]?.name || t.replace(/_/g, ' ');
+  const fmt = (c) => Object.entries(c).map(([t, n]) => n + ' ' + unitName(t)).join(', ');
   if (def) {
     comp.innerHTML = '';
     for (const fid of [1, 2]) {
-      const span = document.createElement('div');
-      span.style.color = COLORS[fid];
-      span.textContent = NAMES[fid] + ': ' + fmt(fid === 1 ? def.blue : def.red);
-      comp.appendChild(span);
+      const c = fid === 1 ? def.blue : def.red;
+      const types = Object.keys(c).length;
+      const total = Object.values(c).reduce((a, b) => a + b, 0);
+      if (types <= 6) {
+        const span = document.createElement('div');
+        span.style.color = COLORS[fid];
+        span.textContent = NAMES[fid] + ': ' + fmt(c);
+        comp.appendChild(span);
+      } else {
+        // big mixed armies: one line, full roster on demand
+        const det = document.createElement('details');
+        det.style.cssText = 'color:' + COLORS[fid] + ';text-align:left;max-height:30vh;overflow:auto;';
+        const sum = document.createElement('summary');
+        sum.style.cssText = 'cursor:pointer;text-align:center;';
+        sum.textContent = NAMES[fid] + ': ' + total + ' units, ' + types + ' unit types (show)';
+        const body = document.createElement('div');
+        body.style.cssText = 'font-size:11px;color:#cfc6b6;padding:2px 6px;';
+        body.textContent = fmt(c);
+        det.append(sum, body);
+        comp.appendChild(det);
+      }
+    }
+    if (Object.values(def.blue).reduce((a, b) => a + b, 0) > 150) {
+      const hint = document.createElement('div');
+      hint.style.cssText = 'font-size:11px;color:#9c927f;margin-top:2px;';
+      hint.textContent = 'Zoomed out, 500+ units on screen are drawn as icons; zoom in to see the figures.';
+      comp.appendChild(hint);
     }
   }
   const score = document.createElement('div');

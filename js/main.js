@@ -413,7 +413,12 @@ async function main() {
   syncCampaignMinimapFrame(app);
   if (game?.state?.settings?.civRtsMode) {
     if (source === 'campaign') renderer.camera.zoom = 1.65;
-    if (source === 'battle') renderer.camera.zoom = 1.5; // both 100-unit blocks and the gap between them on screen
+    if (source === 'battle') {
+      // 100 v 100: both blocks on screen. 500 v 500: the centre of the clash; the renderer draws icons instead of
+      // figures when more than 500 units are on screen below zoom 1.35 (civWorldLayer.js density LOD).
+      const lab = game.state.civRts?.battleLab;
+      renderer.camera.zoom = lab && (lab.start?.[1] || 0) > 150 ? 1.4 : 1.5;
+    }
     if (!centerOnCivCapital(game)) app.centerOnInterest();
     civRtsHud.update();
   } else {
