@@ -2,7 +2,8 @@
 /**
  * Serve dist/ (from `bun run build:web`) on PORT (default 5174) for a local/tailnet check of the bundled build.
  * Sends ETag (size + mtime) so reloads revalidate with 304, gzips text on the fly, and marks the hashed
- * code-split chunks immutable. Env: PORT, TT_HOST (bind address; default 0.0.0.0).
+ * code-split chunks immutable. Env: PORT, TT_HOST (bind address; default 0.0.0.0), TT_DIST_DIR.
+ * TT_TLS_DIR points to cert.pem and key.pem for HTTPS. Set TT_TELEMETRY_WRITE_ONLY=1 on shared LANs.
  */
 import { join, normalize, extname, sep, resolve } from 'node:path';
 import { statSync, readFileSync, appendFileSync, mkdirSync, existsSync } from 'node:fs';
@@ -11,6 +12,8 @@ const ROOT = normalize(RAW_ROOT).replace(new RegExp(`${sep.replace(/[.*+?^${}()|
 const ROOT_PREFIX = ROOT.endsWith(sep) ? ROOT : ROOT + sep;
 const gz = new Map();
 const PORT = Number(process.env.PORT) || 5174;
+const tlsDir = process.env.TT_TLS_DIR;
+const tls = tlsDir ? { cert: Bun.file(join(tlsDir, 'cert.pem')), key: Bun.file(join(tlsDir, 'key.pem')) } : undefined;
 /** Frontend telemetry sink: POST /telemetry appends one JSON record per line to .host/telemetry.ndjson;
  *  GET /telemetry?n=50 returns the last n records as a JSON array. Written by js/telemetry/perf.js. */
 const TELE_DIR = join(import.meta.dir, '..', '.host');
@@ -30,7 +33,7 @@ async function telemetry(req) {
     appendFileSync(TELE_FILE, batch.map((r) => JSON.stringify({ at, ua, ...r })).join('\n') + '\n');
     return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   }
-  if (req.method === 'GET') {
+  if (req.method === 'GET' && process.env.TT_TELEMETRY_WRITE_ONLY !== '1') {
     const n = Math.min(500, Math.max(1, Number(new URL(req.url).searchParams.get('n')) || 50));
     const lines = existsSync(TELE_FILE) ? readFileSync(TELE_FILE, 'utf8').split('\n').filter(Boolean) : [];
     return Response.json(lines.slice(-n).map((l) => JSON.parse(l)), { headers: { 'Cache-Control': 'no-store' } });
@@ -54,6 +57,8 @@ function etagOf(full, st) { return `W/"${st.size.toString(16)}-${Math.floor(st.m
 
 Bun.serve({
   port: PORT,
+  tls,
+  maxRequestBodySize: TELE_MAX_BODY,
   hostname: process.env.TT_HOST || '0.0.0.0',
   async fetch(req) {
     let p = decodeURIComponent(new URL(req.url).pathname);
@@ -84,4 +89,4 @@ Bun.serve({
     return new Response(f, { headers });
   },
 });
-console.log(`serving dist/ on http://${process.env.TT_HOST || '0.0.0.0'}:${PORT}`);
+console.log('serving', ROOT, `on ${tls ? 'https' : 'http'}://${process.env.TT_HOST || '0.0.0.0'}:${PORT}`);

@@ -37,6 +37,7 @@ import { Game } from './simulation/game.js';
 import { createRenderer } from './renderer/createRenderer.js';
 import { recordFrame, addTelemetrySource, reportError } from './telemetry/perf.js';
 import { countVehicles } from './telemetry/vehicleStats.js';
+import { createBattleTelemetry } from './telemetry/battleStats.js';
 import { Minimap } from './renderer/minimap.js';
 import { setCargoColors } from './renderer/sprites/vehicles.js';
 import { App } from './ui/app.js';
@@ -521,6 +522,11 @@ async function main() {
   const input = setupInput(app, canvas, shortcuts);
 
   let lastWin = 0, lastStatus = 0, lastSel = 0;
+  const battleStats = source === 'battle' ? createBattleTelemetry() : null;
+  if (battleStats) {
+    addTelemetrySource('battle', battleStats.take);
+    document.addEventListener('visibilitychange', battleStats.interrupt, { signal });
+  }
   trace('main: starting loop');
   const loop = startLoop({
     getGame: () => app.game,
@@ -536,6 +542,7 @@ async function main() {
       app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
     },
     frame(dt, now) {
+      battleStats?.frame(now, app.game.state, app.effectiveSpeed(), document.hidden);
       input.update(dt);
       app.updateFollow();
       workerOffload.step(app, renderer, now, isSimCacheDue);
