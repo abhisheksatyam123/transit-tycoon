@@ -115,6 +115,8 @@ const CLIP_FOR_POSE = Object.freeze({
   chop: 'attack', mine: 'attack', build: 'attack', forage: 'attack', gather: 'gather', attack: 'attack',
   hit: 'hit',
   death: 'death',
+  // Chieftain-only visual gestures (render-only; selected in civVectorUnits, never sim actions).
+  rally: 'rally', command: 'command', ground_slam: 'ground_slam',
 });
 /** Game source dir (screenDir8: 0 N, 1 NE, 2 E, 3 SE, 4 S) -> baked dir + flip. SE/E/NE are flips of SW/W/NW. */
 const DIR_FOR_SRC = Object.freeze({
@@ -187,6 +189,9 @@ const CLIP_FALLBACKS = Object.freeze({
   gather: ['gather', 'attack', 'idle'],
   attack: ['attack', 'idle'],
   idle: ['idle', 'walk'],
+  rally: ['rally', 'idle', 'walk'],
+  command: ['command', 'idle', 'walk'],
+  ground_slam: ['ground_slam', 'attack', 'idle'],
 });
 export function glbClipForPoseIn(pose, clips) {
   const direct = glbClipForPose(pose);

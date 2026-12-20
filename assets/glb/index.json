@@ -599,7 +599,10 @@
     "walk": 8,
     "attack": 8,
     "hit": 8,
-    "death": 8
+    "death": 8,
+    "rally": 8,
+    "command": 8,
+    "ground_slam": 8
    },
    "dirs": [
     "S",
@@ -608,16 +611,16 @@
     "NW",
     "N"
    ],
-   "bytes": 1269639,
+   "bytes": 2271098,
    "hasMask": false,
    "role": "chief",
    "cell": {
-    "w": 108,
-    "h": 81
+    "w": 112,
+    "h": 83
    },
    "pivot": {
-    "x": 54,
-    "y": 73
+    "x": 56,
+    "y": 75
    },
    "pxPerUnit": 64,
    "figurePx": 64,

@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { PNG } from 'pngjs';
 
 const KEYWORD = 'singularity-atlas';
@@ -157,7 +158,7 @@ function findRuns(arr, thresh, minLen) {
  * corner across all loaded sheets (where pure black background pixels reveal alpha = lum/255).
  * Returns { cx, cy, half, alpha: Float32Array } or null if no watermark is detected.
  */
-function detectGeminiWatermark(sheets) {
+export function detectGeminiWatermark(sheets) {
   if (!sheets.length) return null;
   const W = sheets[0].png.width, H = sheets[0].png.height;
   // Probe typical bottom-right corner box (scaled to image size)
@@ -284,7 +285,7 @@ function detectGeminiWatermark(sheets) {
  * Invert translucent white Gemini star watermark across every sheet in place.
  * Note: black background stays near-zero; skin/hair/spear/dark outlines are restored accurately.
  */
-function removeGeminiWatermark(png, wm) {
+export function removeGeminiWatermark(png, wm) {
   if (!wm) return;
   const W = png.width, H = png.height, d = png.data;
   for (let sy = -wm.half; sy < wm.half; sy++) {
@@ -317,7 +318,7 @@ function removeGeminiWatermark(png, wm) {
 }
 
 /** Extract a cell RGBA buffer and remove black background via border flood-fill + anti-halo cleanup. */
-function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, bootPivot = false) {
+export function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, bootPivot = false, cyanGlowAlpha = false) {
   const pad = 2;
   const cx0 = Math.max(0, x0 - pad), cy0 = Math.max(0, y0 - pad);
   const cx1 = Math.min(png.width, x1 + pad), cy1 = Math.min(png.height, y1 + pad);
@@ -473,6 +474,61 @@ function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, bootPivo
     }
   }
 
+
+  // Optional: convert exterior additive cyan/blue spell glow over black into luminous translucent alpha.
+  // New Chieftain art has cyan staff flames, beams, auras and slam shockwaves painted over pure black;
+  // without this those pixels stay opaque dark-blue haze around the figure.
+  if (cyanGlowAlpha) {
+    const isCyanHaze = (i) => {
+      if (rgba[i + 3] === 0) return false;
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      if (b < 12) return false;
+      return b > r + 6 && b >= g * 0.5 && g >= r * 0.5;
+    };
+    const cv = new Uint8Array(w * h);
+    const cm = new Uint8Array(w * h); // 1 = cyan/blue glow pixel, 2 = enclosed dark background/glow core
+    const cstate = new Uint8Array(w * h); // 1 = exterior seed, 2 = reached through glow
+    const cq = new Int32Array(w * h);
+    let cqh = 0, cqt = 0;
+    for (let p = 0; p < w * h; p++) {
+      if (bg[p] || rgba[p * 4 + 3] === 0) { cv[p] = 1; cstate[p] = 1; cq[cqt++] = p; }
+    }
+    while (cqh < cqt) {
+      const p = cq[cqh++];
+      const x = p % w, y = (p / w) | 0;
+      const stt = cstate[p];
+      const nbs = [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1];
+      for (const np of nbs) {
+        if (np < 0 || cv[np]) continue;
+        const i = np * 4;
+        if (isCyanHaze(i)) { cv[np] = 1; cm[np] = 1; cstate[np] = 2; cq[cqt++] = np; continue; }
+        if (stt === 2) {
+          const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          // Dark background/glow core enclosed inside an aura ring or beam: only accept near-black
+          // or bluish-dark pixels so warm dark character outlines inside the ring are preserved.
+          const darkBlue = b > r + 4 && mx <= 48;
+          const nearBlack = mx <= 22;
+          if (darkBlue || nearBlack) { cv[np] = 1; cm[np] = 2; cstate[np] = 2; cq[cqt++] = np; }
+        }
+      }
+    }
+    for (let p = 0; p < w * h; p++) {
+      if (!cm[p]) continue;
+      const i = p * 4;
+      if (cm[p] === 2) { rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i + 3] = 0; bg[p] = 1; continue; }
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const mx = Math.max(r, g, b);
+      if (mx <= 32) { rgba[i] = rgba[i + 1] = rgba[i + 2] = rgba[i + 3] = 0; bg[p] = 1; continue; }
+      const a = Math.min(1, Math.max(0, (mx - 32) / 170));
+      const inv = 1 / Math.max(0.25, a);
+      rgba[i] = Math.min(255, Math.round(r * inv));
+      rgba[i + 1] = Math.min(255, Math.round(g * inv));
+      rgba[i + 2] = Math.min(255, Math.round(b * inv));
+      rgba[i + 3] = Math.round(a * rgba[i + 3]);
+    }
+  }
+
   let bx0 = w, by0 = h, bx1 = -1, by1 = -1;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -505,7 +561,7 @@ function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, bootPivo
 }
 
 /** Downscale cropped character region with premultiplied bilinear area averaging (crisp, zero dark fringes). */
-function resizePreMult(cell, scale) {
+export function resizePreMult(cell, scale) {
   const sw = cell.bw, sh = cell.bh;
   const dw = Math.max(1, Math.round(sw * scale));
   const dh = Math.max(1, Math.round(sh * scale));
@@ -664,7 +720,7 @@ function medianNum(xs) {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 }
 
-function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOverrides) {
+export function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOverrides) {
   const pack = shelfPack(scaledItems, 2);
   const atlas = new PNG({ width: pack.W, height: pack.H });
   const maxLeft = Math.max(...scaledItems.map(it => it.localFootX));
@@ -1006,4 +1062,7 @@ function main() {
   });
 }
 
-main();
+const isDirectRun = typeof import.meta.main === 'boolean'
+  ? import.meta.main
+  : !!process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isDirectRun) main();

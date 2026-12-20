@@ -31,6 +31,7 @@
  */
 
 import { tileToScreen } from './iso.js';
+import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
 import { featureOn } from '../config/features.js';
 import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, glbIndexReady, glbPlanBodyReady, preloadGlbPlan, pinGlbBodyKeys, resetGlbForRetry, glbStateEpoch, GLB_FETCH_TIMEOUT_MS } from './glbUnits.js';
 import { loadUnitSpriteAtlas, hasUnitSprite as hasAtlasUnitSprite, getUnitSprite as getAtlasUnitSprite } from './unitSpriteAtlas.js';
@@ -620,6 +621,42 @@ function flinchPhase(u, tick, kind, basePose, eraIndex, carry) {
   return elapsed / HIT_FLINCH_TICKS;
 }
 
+/* Chieftain visual gestures (render-only, deterministic from sim tick; no sim writes).
+ * rally/command: one-time 0.8s windows (32 ticks @40TPS) after battleLab.startTick while walk/idle.
+ * ground_slam: occasional strike variation. civCombat resets attackCooldown to the static period
+ * on the strike tick, then decrements it every tick while action stays 'attack', so
+ * strikeTick = tick - (period - remaining) and bucket = floor(strikeTick / period) are cycle-stable.
+ * Buckets are tick-based, so intermittent combat yields occasional (not literally every-4th) slams.
+ * All gated on the same GLB body actually having the clip; hot path checks typeId first. */
+const GESTURE_TICKS = 32;
+const SLAM_BUCKET_MOD = 4;
+function battleElapsed(tick) {
+  const start = Number(resolveGameState()?.civRts?.battleLab?.startTick);
+  const t = Number(tick);
+  return Number.isFinite(start) && Number.isFinite(t) ? t - start : null;
+}
+function hasClip(u, kind, eraIndex, pose) {
+  if (!featureOn('glbUnits')) return false;
+  const r = glbResolve({ kind, typeId: u.typeId, variant: u.id, eraIndex: realUnitEra(u, eraIndex), pose, carry: null });
+  return !!r && !r.static && r.clip === pose;
+}
+/** Returns {pose, phase} for a chieftain gesture, or null. Pose+phase computed together (single timing read). */
+function chieftainGesture(u, tick, basePose, eraIndex, kind) {
+  if (basePose === 'attack') {
+    const period = Math.max(1, Math.round(Number(CIV_UNIT_BY_ID[u.typeId]?.attackCooldown) || 24));
+    const remain = Number(u.attackCooldown), t = Number(tick);
+    if (!Number.isFinite(remain) || remain <= 0 || !Number.isFinite(t)) return null;
+    const elapsed = Math.min(period - 1, Math.max(0, period - Math.round(remain)));
+    const strikeTick = t - elapsed;
+    if ((((Math.floor(strikeTick / period) % SLAM_BUCKET_MOD) + SLAM_BUCKET_MOD) % SLAM_BUCKET_MOD) !== SLAM_BUCKET_MOD - 1) return null;
+    return hasClip(u, kind, eraIndex, 'ground_slam') ? { pose: 'ground_slam', phase: elapsed / period } : null;
+  }
+  const e = battleElapsed(tick);
+  if (e === null || e < 0 || e >= GESTURE_TICKS * 2) return null;
+  const pose = e < GESTURE_TICKS ? (basePose === 'walk' ? 'rally' : null) : (basePose === 'walk' || basePose === 'idle' ? 'command' : null);
+  return pose && hasClip(u, kind, eraIndex, pose) ? { pose, phase: (e % GESTURE_TICKS) / GESTURE_TICKS } : null;
+}
+
 function workerResource(unit, pose) {
   if (pose === 'forage') return 'food';
   if (pose === 'haul' || ((pose === 'walk' || pose === 'death') && unit.targetResourceId != null) ||
@@ -634,8 +671,9 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null
   const basePose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
   const hitPhase = basePose === 'death' ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);
-  const pose = hitPhase === null ? basePose : 'hit';
-  const frames = framesForVectorPose(pose);
+  const gesture = (hitPhase === null && u.typeId === 'chieftain') ? chieftainGesture(u, tick, basePose, eraIndex, kind) : null;
+  const pose = hitPhase === null ? (gesture?.pose || basePose) : 'hit';
+  const frames = (pose === 'rally' || pose === 'command' || pose === 'ground_slam') ? 8 : framesForVectorPose(pose);
   let frame = 0;
   let sub = 0;
   // cycle position in [0,1) for GLB bakes (any baked frame count; see glbFrameIndex); null for death
@@ -657,6 +695,9 @@ export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null
     if (pose === 'hit') {
       phase = hitPhase;
       frame = Math.floor(hitPhase * frames);
+    } else if (pose === 'rally' || pose === 'command' || pose === 'ground_slam') {
+      phase = gesture?.phase ?? 0;
+      frame = Math.floor(phase * 8) % 8;
     } else if (pose === 'walk' || pose === 'haul') {
       let dist = Number(u.walkDist);
       if (!Number.isFinite(dist)) {

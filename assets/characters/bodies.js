@@ -9,6 +9,7 @@
 // Standalone previews are not part of the game registry or the Stone Age roster.
 const params = new URLSearchParams(location.search);
 const standalone = params.get('character') === 'axeman';
+const initialUnit = (v) => !standalone && UNITS.includes(v) ? v : UNITS[0];
 const UNITS = standalone ? ['axeman'] : [
   'clubman', 'spearman', 'villager_stone_age_male', 'villager_stone_age_female', 'stone_age_miner', 'stone_age_archer',
   'stone_age_chief', 'stone_age_scout', 'stone_age_shaman', 'stone_age_oldman', 'stone_age_stone_thrower'
@@ -23,7 +24,7 @@ const ROLES = {
   stone_age_miner: { name: 'Miner', action: 'Mine' },
   axeman: { name: 'Axeman', action: 'Chop' },
   stone_age_archer: { name: 'Archer', action: 'Shoot' },
-  stone_age_chief: { name: 'Chief', action: 'Command strike' },
+  stone_age_chief: { name: 'Chief', action: 'Staff strike' },
   stone_age_scout: { name: 'Scout', action: 'Club strike' },
   stone_age_shaman: { name: 'Shaman', action: 'Staff cast' },
   stone_age_oldman: { name: 'Elder', action: 'Cane strike' },
@@ -43,7 +44,7 @@ const LAST_ZOOM_KEY = 'bodies.zoom';
 const HD_ENABLED = !standalone && params.get('hd') === '1';
 
 const state = {
-  unit: UNITS[0], clip: DEFAULT_CLIP, dir: 'S', zoom: 'fit', speed: 1, playing: true, pixel: false, large: false, t: 0,
+  unit: initialUnit(params.get('character')), clip: DEFAULT_CLIP, dir: 'S', zoom: 'fit', speed: 1, playing: true, pixel: false, large: false, t: 0,
   source: 'game'                      // 'game' | 'hd' (hd only when ?hd=1 and the review index loaded)
 };
 // cache.units: game atlases for the roster and game-size stage (current roster). cache.hd: one HD atlas at a time.
@@ -235,7 +236,7 @@ function renderTiles() {
     drawUnit(ctx, u, { x, y, scale, clip: state.clip, dir: state.dir, t: state.t, pixel: state.pixel });
   }
 }
-function clipLabel(clip, stem) { return clip === 'attack' && ROLES[stem] ? ROLES[stem].action : clip; }
+function clipLabel(clip, stem) { return clip === 'attack' && ROLES[stem] ? ROLES[stem].action : clip === 'ground_slam' ? 'Ground Slam' : clip; }
 function updateCaption() {
   const u = cache.units[state.unit];
   const R = ROLES[state.unit] || { name: state.unit, action: '' };
@@ -266,6 +267,7 @@ function reflect() {
     const ok = !u || u.status !== 'ready' || hasClip(u, b.dataset.clip);
     b.disabled = !ok;
     if (b.dataset.clip === 'gather') b.hidden = !hasClip(u, 'gather');
+    if (b.classList.contains('chief-only')) b.hidden = !(state.unit === 'stone_age_chief' && hasClip(u, b.dataset.clip));
     b.setAttribute('aria-pressed', String(state.clip === b.dataset.clip));
   });
   document.querySelectorAll('[data-dir]').forEach(b => {
