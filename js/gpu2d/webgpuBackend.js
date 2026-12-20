@@ -20,6 +20,9 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   if (!gpu) throw new Error('WebGPU not available (navigator.gpu missing — enable dom.webgpu.enabled in Firefox about:config)');
   const tr = (s, d) => globalThis.__ttTrace?.(s, d);
   const diag = globalThis.__ttDiag || '';
+  // Apple mobile WebKit (iPad/iPhone, incl. CriOS/FxiOS) silently uploads blank pixels via
+  // copyExternalImageToTexture for HTMLCanvasElement sources: force the getImageData/writeTexture path there.
+  const appleMobileWebKit = /iP(hone|ad|od)|CriOS|FxiOS|EdgiOS|OPiOS/.test(globalThis.navigator?.userAgent || '');
   tr('gpu: requestAdapter start');
   const adapter = await gpu.requestAdapter();
   tr('gpu: adapter', adapter ? { fallback: adapter.isFallbackAdapter ?? adapter.info?.isFallbackAdapter, vendor: adapter.info?.vendor, arch: adapter.info?.architecture, desc: adapter.info?.description } : null);
@@ -213,7 +216,7 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
     const cw = Math.max(1, w | 0);
     const ch = Math.max(1, h | 0);
     // Prefer zero-readback GPU-to-GPU copyExternalImageToTexture (avoids 10+ MB getImageData stalls on pan).
-    if (typeof device.queue.copyExternalImageToTexture === 'function') {
+    if (!appleMobileWebKit && typeof device.queue.copyExternalImageToTexture === 'function') {
       try {
         device.queue.copyExternalImageToTexture(
           { source },

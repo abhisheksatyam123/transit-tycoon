@@ -235,8 +235,11 @@ export class ShelfAtlas {
     const tex = this.pageTexture(slot.page);
     if (!tex) return true;
     const q = this.device.queue;
-    const isCanvas = (typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement) ||
-      (typeof OffscreenCanvas !== 'undefined' && source instanceof OffscreenCanvas);
+    // Apple mobile WebKit silently uploads blank pixels for canvas sources via copyExternalImageToTexture;
+    // fall through to the rasterised writeTexture path there (same guard as webgpuBackend.js).
+    const appleMobileWebKit = /iP(hone|ad|od)|CriOS|FxiOS|EdgiOS|OPiOS/.test(globalThis.navigator?.userAgent || '');
+    const isCanvas = !appleMobileWebKit && ((typeof HTMLCanvasElement !== 'undefined' && source instanceof HTMLCanvasElement) ||
+      (typeof OffscreenCanvas !== 'undefined' && source instanceof OffscreenCanvas));
     if (isCanvas && source.width === slot.w && source.height === slot.h) {
       try {
         q.copyExternalImageToTexture({ source }, { texture: tex, origin: [slot.x, slot.y], premultipliedAlpha: true }, [slot.w, slot.h]);

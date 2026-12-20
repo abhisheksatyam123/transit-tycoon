@@ -89,3 +89,46 @@ test('separation pass keeps units apart without external hash', () => {
   applyLocalSeparationPass(s, null);
   const [a,b]=s.civUnits; expect(Math.hypot(a.x-b.x,a.y-b.y)).toBeGreaterThan(0.19);
 });
+
+import { ShelfAtlas } from '../../js/gpu2d/worldInstancer.js';
+
+test('Apple mobile WebKit canvas uploads bypass copyExternalImageToTexture (blank on CriOS)', () => {
+  const UA = 'Mozilla/5.0 (iPad; CPU OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 CriOS/159.0 Mobile/15E148';
+  const prevNav = globalThis.navigator;
+  const prevDoc = globalThis.document;
+  const prevHC = globalThis.HTMLCanvasElement;
+  const prevGTU = globalThis.GPUTextureUsage;
+  globalThis.GPUTextureUsage = { TEXTURE_BINDING: 1, COPY_DST: 2, RENDER_ATTACHMENT: 4 };
+  globalThis.HTMLCanvasElement = class HTMLCanvasElement { constructor() { this.width = 0; this.height = 0; } };
+  globalThis.document = { createElement: () => ({
+    width: 0, height: 0,
+    getContext() { return {
+      clearRect() {}, drawImage() {},
+      getImageData(x, y, w, h) { const d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { d[i*4] = 200; d[i*4+1] = 100; d[i*4+2] = 50; d[i*4+3] = 128; } return { data: d }; },
+    }; },
+  }) };
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: UA }, configurable: true, writable: true });
+    const calls = { ext: 0, write: 0 };
+    const device = {
+      createTexture: () => ({ destroy() {} }),
+      queue: {
+        copyExternalImageToTexture() { calls.ext++; },
+        writeTexture() { calls.write++; },
+      },
+    };
+    const atlas = new ShelfAtlas(device);
+    const src = new globalThis.HTMLCanvasElement();
+    src.width = 10; src.height = 4;
+    src.getContext = () => ({ getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(128) }) });
+    const slot = atlas.add('webkit:canvas', src, 10, 4);
+    expect(slot).toBeTruthy();
+    expect(calls.ext).toBe(0);
+    expect(calls.write).toBe(1);
+  } finally {
+    if (prevNav !== undefined) Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true, writable: true });
+    globalThis.document = prevDoc;
+    globalThis.HTMLCanvasElement = prevHC;
+    globalThis.GPUTextureUsage = prevGTU;
+  }
+});
