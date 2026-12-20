@@ -11,6 +11,7 @@ import { CORE_BUILDING_MODEL_TYPES } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES } from './models/ronWonderModels.js';
 
 import { formatBuildingHpLabel } from './civSelectionCues.js';
+import { roleSilhouetteFor } from './roleSilhouette.js';
 
 const AOE_SET = new Set(Array.isArray(AOE_BUILDING_MODEL_TYPES) ? AOE_BUILDING_MODEL_TYPES : []);
 const CORE_SET = new Set(Array.isArray(CORE_BUILDING_MODEL_TYPES) ? CORE_BUILDING_MODEL_TYPES : []);
@@ -230,7 +231,10 @@ export function getUnitHpBarLayout(typeId, zoom) {
   const isAir = id === 'fighter_jet' || id === 'stealth_bomber' || id === 'attack_helicopter';
   const isLarge = LARGE_UNIT_TYPES.has(id);
   const isMedium = MEDIUM_UNIT_TYPES.has(id);
-  const localY = isAir ? -40 : isLarge ? -34 : isMedium ? -34 : -25;
+  // T4: keep the bar just above the role-scaled head (figure ~26.6px tall at zoom 1,
+  // head clearance ~2px). Unmapped roles return height 1 -> unchanged -25 baseline.
+  const roleH = roleSilhouetteFor(id, null).height;
+  const localY = isAir ? -40 : isLarge ? -34 : isMedium ? -34 : Math.round(-(26.6 * roleH + 2.5));
   return {
     topOffset: localY * zoom,
     width: Math.max(isLarge ? 22 : 16, (isLarge ? 24 : 16) * zoom),

@@ -1,6 +1,8 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
 import { setFeatures } from './config/features.js';
 import { preloadGlbUnits } from './renderer/glbUnits.js';
+import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civVectorUnits.js';
+import { showLoading, hideLoading, setLoadingText, showLoadingFailure } from './ui/loading.js';
 import { createCityHud } from './ui/cityHud.js';
 import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
 import { createSplineBuildTool } from './ui/tools/splineBuildTool.js';
@@ -147,7 +149,16 @@ async function main() {
   installAudioUnlock();
 
   trace('main: before initialGame');
-  const { game, source, bootLoadError } = await initialGame();
+  let boot;
+  try {
+    boot = await initialGame();
+  } catch (err) {
+    trace('main: initialGame FAILED', String(err?.message || err));
+    console.error('[boot] initial game/sprite loading failed:', err);
+    showLoadingFailure('Could not load unit sprites', err);
+    return;
+  }
+  const { game, source, bootLoadError } = boot;
   trace('main: initialGame done');
   window.__game = game;
   let renderer;
@@ -541,10 +552,79 @@ async function main() {
     addTelemetrySource('battle', battleStats.take);
     document.addEventListener('visibilitychange', battleStats.interrupt, { signal });
   }
+  // T3a late-spawn gate: any new unit type/era that is not yet resident pauses sim + rendering behind
+  // the loading overlay until its final sprite is ready; failures keep the overlay with a Reload action.
+  let unitSpriteHold = false;
+  let unitSpriteGateFailed = false;
+  let unitSpriteGateFailedSig = '';
+  let unitSpriteGatePromise = null;
+  let lastGateState = null;
+  let lastGateCount = -1;
+  let lastGateNextId = -1;
+  let lastGateEraSig = '';
+  const gateErrorHandler = () => {};
+  function gateEraSignature(st) {
+    const fs = Array.isArray(st?.civFactions) ? st.civFactions : [];
+    let sig = '';
+    for (let i = 0; i < fs.length; i++) {
+      const f = fs[i];
+      if (f) sig += (f.id ?? '') + ':' + (Number(f.eraIndex) || 0) + ',';
+    }
+    return sig;
+  }
+  function checkUnitSpriteGate() {
+    if (unitSpriteGatePromise) return true;
+    const st = app.game && app.game.state;
+    if (!st) return false;
+    if (st !== lastGateState) {
+      lastGateState = st;
+      lastGateCount = -1;
+      lastGateNextId = -1;
+      lastGateEraSig = '';
+      unitSpriteGateFailed = false;
+      unitSpriteGateFailedSig = '';
+    }
+    const count = Array.isArray(st.civUnits) ? st.civUnits.length : 0;
+    const nextId = Number(st.nextCivId) || 0;
+    const eraSig = gateEraSignature(st);
+    const rosterSig = count + '|' + nextId + '|' + eraSig;
+    if (unitSpriteGateFailed) {
+      // A new roster signature (spawn/era change) clears the previous failure latch and retries once.
+      if (unitSpriteGateFailedSig === rosterSig) return true;
+      unitSpriteGateFailed = false;
+      unitSpriteGateFailedSig = '';
+      lastGateCount = -1;
+      lastGateNextId = -1;
+      lastGateEraSig = '';
+    }
+    if (count === lastGateCount && nextId === lastGateNextId && eraSig === lastGateEraSig) return false;
+    lastGateCount = count;
+    lastGateNextId = nextId;
+    lastGateEraSig = eraSig;
+    if (isUnitRosterSpriteReady(st)) return false;
+    unitSpriteHold = true;
+    const baseText = 'Loading unit sprites…';
+    showLoading(baseText);
+    unitSpriteGatePromise = preloadUnitSpritesForState(st, { onProgress: (msg) => setLoadingText(msg ? (baseText + ' ' + msg) : baseText) })
+      .then(() => {
+        unitSpriteHold = false;
+        unitSpriteGatePromise = null;
+        hideLoading();
+      })
+      .catch((err) => {
+        unitSpriteGatePromise = null;
+        unitSpriteHold = true;
+        unitSpriteGateFailed = true;
+        unitSpriteGateFailedSig = rosterSig;
+        console.error('[sprite-gate] late-spawn sprite load failed:', err);
+        showLoadingFailure('Could not load unit sprites', err);
+      });
+    return true;
+  }
   trace('main: starting loop');
   const loop = startLoop({
     getGame: () => app.game,
-    getSpeed: () => app.effectiveSpeed(),
+    getSpeed: () => (unitSpriteHold ? 0 : app.effectiveSpeed()),
     onBeforeStep: (tick) => mp.onBeforeStep(tick),
     onAfterStep: (state) => tickMultiCoreWorkers(state, app.simWorkerPool),
     getMaxTick: () => mp.getMaxTick(),
@@ -556,6 +636,7 @@ async function main() {
       app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
     },
     frame(dt, now) {
+      if (checkUnitSpriteGate()) return;
       battleStats?.frame(now, app.game.state, app.effectiveSpeed(), document.hidden);
       input.update(dt);
       app.updateFollow();

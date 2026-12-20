@@ -25,10 +25,9 @@ import { openCivModelViewer, closeCivModelViewer, isCivModelViewerOpen } from '.
 import { createCivMinimap } from './civMinimap.js';
 import { hudIcon } from '../hudIcons.js';
 import { getTreeGrove } from '../../simulation/civTrees.js';
-import { vectorKindForTypeId, getVectorUnitSprite, glbUnitTypeMapped, getGlbTypeUnitSprite } from '../../renderer/civVectorUnits.js';
+import { getUnitPortraitSprite, preloadUnitSpritesForTypes } from '../../renderer/civVectorUnits.js';
 import { onGlbAssetLoaded } from '../../renderer/glbUnits.js';
-import { drawCivUnitModel } from '../../renderer/civUnitModels.js';
-import { computeUnitPose } from '../../renderer/civAnim.js';
+/* T3c: unit portraits use final raster sprites only (GLB sheets first, then offline atlas). No live Canvas 2.5D/vector models, no SVG. */
 
 const PLAYER_FACTION_ID = 1;
 
@@ -560,71 +559,39 @@ function cropAndCenterCanvasToDataUrl(srcCanvas, outSize = 48, pad = 3) {
   return out.toDataURL();
 }
 
+function cropSpriteRectToDataUrl(canvas, sx, sy, sw, sh, outSize = 48, pad = 3) {
+  if (!canvas || !(sw > 0) || !(sh > 0)) return null;
+  const full = document.createElement('canvas'); full.width = sw; full.height = sh;
+  const fctx = full.getContext('2d'); if (!fctx) return null;
+  fctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+  return cropAndCenterCanvasToDataUrl(full, outSize, pad);
+}
+
+function getFinalPortraitSprite(typeId, eraIndex = 0, teamColor = '#2563eb') {
+  // Canonical final-sprite path (DeepSeek T3a): genuine GLB sheet first (incl. Stone villager),
+  // else offline atlas — resolved by getUnitPortraitSprite; never a live model, never an
+  // alternate atlas load for Stone GLB types, never SVG.
+  const d = getUnitPortraitSprite(String(typeId || 'villager'), Number(eraIndex) || 0, teamColor);
+  if (!d || !d.canvas) return null;
+  return cropSpriteRectToDataUrl(d.canvas, d.sx || 0, d.sy || 0, Math.max(1, d.sw || 0), Math.max(1, d.sh || 0));
+}
+
+// T3c: pending portrait loads are BOUNDED (max 2 attempts/key) so a permanently-missing
+// asset settles into a visible unavailable state instead of looping pending->retry forever.
+const portraitPending = new Set();
+const portraitAttempts = new Map();
 function getUnitPortraitSrc(typeId, eraIndex = 0, teamColor = '#2563eb') {
   const tid = String(typeId || 'villager');
   const era = Number(eraIndex) || 0;
-  if ((tid === 'villager' || tid === 'citizen') && era <= 0) {
-    return 'assets/painted/stone/villager.svg';
-  }
   const color = typeof teamColor === 'string' && teamColor ? teamColor : '#2563eb';
   const cacheKey = `${tid}|${era}|${color}`;
-  if (unitPortraitCache.has(cacheKey)) {
-    return unitPortraitCache.get(cacheKey);
-  }
+  if (unitPortraitCache.has(cacheKey)) return unitPortraitCache.get(cacheKey);
   let dataUrl = null;
   if (typeof document !== 'undefined') {
-    try {
-      const vKind = vectorKindForTypeId(tid);
-      if (vKind) {
-        // A4b: era is the real era index here (glb index entries are era-specific); vector bucket derived inside
-        const sprite = getVectorUnitSprite(vKind, 3, 'idle', 0, color, null, era, 0, undefined, tid, era);
-        if (sprite?.canvas) {
-          dataUrl = cropAndCenterCanvasToDataUrl(sprite.canvas, 48, 3);
-        }
-      }
-      if (!dataUrl && glbUnitTypeMapped({ typeId: tid, id: 0, eraIndex: era })) {
-        const sprite = getGlbTypeUnitSprite({ typeId: tid, id: 0, eraIndex: era }, { srcDir: 'S', pose: 'idle', frame: 0, dir8: 4 }, color, era, 1);
-        if (sprite?.canvas) dataUrl = cropAndCenterCanvasToDataUrl(sprite.canvas, 48, 3);
-      }
-      if (!dataUrl) {
-        const scratch = document.createElement('canvas');
-        scratch.width = 96;
-        scratch.height = 96;
-        const ctx = scratch.getContext('2d');
-        if (ctx) {
-          const def = UNIT_BY_ID[tid];
-          const mockUnit = {
-            id: 0,
-            typeId: tid,
-            role: def?.role || 'infantry',
-            unitClass: def?.unitClass || 'infantry',
-            animProfile: def?.animProfile,
-            eraIndex: era,
-            action: 'idle',
-            dir: Math.PI * 0.25,
-            hp: def?.hp || 100,
-            maxHp: def?.hp || 100,
-          };
-          let animPose = null;
-          try { animPose = computeUnitPose(mockUnit, 0); } catch (_) { animPose = null; }
-          drawCivUnitModel(ctx, mockUnit, {
-            x: 48,
-            y: 74,
-            scale: 1.65,
-            eraIndex: era,
-            nightAlpha: 0,
-            timeSec: 0,
-            animPose,
-            teamColor: color,
-          });
-          dataUrl = cropAndCenterCanvasToDataUrl(scratch, 48, 3);
-        }
-      }
-    } catch (_) {
-      dataUrl = null;
-    }
+    try { dataUrl = getFinalPortraitSprite(tid, era, color); } catch (_) { dataUrl = null; }
   }
-  unitPortraitCache.set(cacheKey, dataUrl);
+  if (!dataUrl) unitPortraitCache.delete(cacheKey);
+  else unitPortraitCache.set(cacheKey, dataUrl);
   return dataUrl;
 }
 
@@ -639,22 +606,24 @@ function appendIllustratedUnitIcon(parent, typeId, defName, eraIndex = 0, teamCo
     parent.appendChild(img);
     return;
   }
-  const uDef = UNIT_BY_ID[typeId];
-  const fallbackKey = (typeId === 'villager' || uDef?.role === 'civilian')
-    ? 'population'
-    : (uDef?.isNaval || uDef?.unitClass === 'naval')
-      ? 'ship'
-      : (uDef?.isAir || uDef?.unitClass === 'air')
-        ? 'plane'
-        : 'military';
-  try {
-    const icon = hudIcon(fallbackKey);
-    icon.classList.add('campaign-hud-thumb-svg');
-    parent.appendChild(icon);
-  } catch (_) {
-    parent.textContent = (defName || String(typeId || '?')).charAt(0).toUpperCase();
-  }
+  // Not loaded yet: visible pending state (never a stale blank, SVG icon, or live model).
+  const ph = document.createElement('span');
+  ph.className = 'campaign-unit-portrait-pending';
+  ph.textContent = '…';
+  ph.title = (defName || String(typeId || '?')) + ' — loading sprite…';;
+  parent.appendChild(ph);
+  const tidS = String(typeId || 'villager'); const eraN = Number(eraIndex) || 0;
+  const aKey = tidS + '|' + eraN + '|' + teamColor;
+  const attempts = (portraitAttempts.get(aKey) || 0) + 1;
+  portraitAttempts.set(aKey, attempts);
+  if (attempts > 2) { ph.className = 'campaign-unit-portrait-pending'; ph.textContent = '!'; ph.title = (defName || tidS) + ' — sprite unavailable'; return; }
+  schedulePortraitLoad(tidS, eraN, teamColor, () => {
+    if (!ph.isConnected) return;
+    ph.remove();
+    appendIllustratedUnitIcon(parent, typeId, defName, eraIndex, teamColor);
+  });
 }
+
 
 /** Campaign build-menu categories (bottom-right panel tabs), in display order. */
 const CAMPAIGN_BUILD_TABS = Object.freeze([

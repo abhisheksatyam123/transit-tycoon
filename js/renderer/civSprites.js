@@ -6,10 +6,8 @@
  */
 
 import { computeUnitPose } from './civAnim.js';
-import { drawCivUnitModel } from './civUnitModels.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
 import { drawGlbResourceNode } from './glbStatics.js';
-import { getPaintedUnit, drawPaintedUnit } from './paintedSprites.js';
 import {
   drawVectorUnit,
   flushVectorCorpsesForFrame,
@@ -1686,32 +1684,17 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
 
   const pose = computeUnitPose(unit, tick);
   const typeId = unit.typeId || pose.typeId || 'villager';
-  const isVectorKind = Boolean(vectorKindForTypeId(typeId));
-  // A4b: non-vector types with a glb index entry (mounts, siege, naval, air, mech, drones) take the same drawVectorUnit
-  // path (glb sprite first); until their body is decoded drawVectorUnit returns false and the old art draws.
-  const vectorLike = isVectorKind || glbUnitTypeMapped(unit);
-  if (!vectorLike && pose.alpha <= 0.01) return;
-
-  // Procedural vector units (civVectorUnits.js): villager / clubman / spearman /
-  // champion / crossbowman / monk / scholar are drawn from the cached vector rig
-  // and skip the old model (and painted sheet). Selection ring / HP / badge overlays unchanged.
   let vectorEraIndex = 0;
-  if (vectorLike) {
-    if (Number.isFinite(extraOpts?.eraIndex)) {
-      vectorEraIndex = extraOpts.eraIndex;
-    } else if (Number.isFinite(unit.eraIndex)) {
-      vectorEraIndex = unit.eraIndex;
-    }
+  if (Number.isFinite(extraOpts?.eraIndex)) {
+    vectorEraIndex = extraOpts.eraIndex;
+  } else if (Number.isFinite(unit.eraIndex)) {
+    vectorEraIndex = unit.eraIndex;
   }
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
-  const vectorDrawn = vectorLike
-    ? drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex)
-    : false;
-  if (vectorLike && !vectorDrawn && unit.action === 'dead') return;
-  if (!vectorDrawn && pose.alpha <= 0.01) return;
-  // Painted-art drop-in hook: ready painted sprite replaces the procedural unit model;
-  // overlays (HP, unsupplied, veterancy) below still render. Falls through otherwise.
-  const paintedEntry = vectorDrawn ? null : getPaintedUnit(typeId);
+  // Sprite-only unit path: final GLB sheet first, else offline PNG atlas. No procedural vector rig,
+  // painted SVG or civUnitModels fallback is ever drawn for a live unit.
+  const vectorDrawn = drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex);
+  if (!vectorDrawn) return;
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
   const isLarge =
     typeId === 'battle_tank' ||
@@ -1728,34 +1711,6 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
     typeId === 'autonomous_drone' ||
     typeId === 'galley' ||
     typeId === 'fighter_jet';
-
-  if (vectorDrawn) {
-    // Vector rig already drawn above; fall through to the overlays below.
-  } else if (paintedEntry) {
-    drawPaintedUnit(ctx, paintedEntry, { sx, sy, zoom, unit, tick, alpha: pose.alpha });
-  } else {
-    // Delegate 2.5D unit & citizen model rendering to civUnitModels.js
-    drawCivUnitModel(ctx, unit, {
-      x: sx,
-      y: sy,
-      scale: zoom,
-      eraIndex: Number.isFinite(extraOpts?.eraIndex)
-        ? extraOpts.eraIndex
-        : Number.isFinite(unit.eraIndex)
-          ? unit.eraIndex
-          : 0,
-      nightAlpha: Number.isFinite(extraOpts?.nightAlpha)
-        ? extraOpts.nightAlpha
-        : Number.isFinite(unit.nightAlpha)
-          ? unit.nightAlpha
-          : 0,
-      timeSec: Number.isFinite(extraOpts?.timeSec) ? extraOpts.timeSec : tick / 30,
-      tick,
-      animPose: pose,
-      teamColor: factionColor || '#3b82f6',
-      selected: Boolean(unit.selected),
-    });
-  }
 
   // Unsupplied & veterancy badge overlay (HP bars come from civMarkers.js)
   const hasHp = Number.isFinite(unit.hp) && Number.isFinite(unit.maxHp) && unit.maxHp > 0;

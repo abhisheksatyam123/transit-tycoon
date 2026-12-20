@@ -1,12 +1,13 @@
 import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
 import { Game } from './simulation/game.js';
 import { SCENARIO_IDS } from './simulation/scenarios/index.js';
-import { runWithLoading, buildingLabel } from './ui/loading.js';
+import { runWithLoading, buildingLabel, setLoadingText } from './ui/loading.js';
 import { readSlot } from './ui/storage.js';
 import { lockAutosaveSlot, suspendAllAutosaves } from './ui/autosaveGuard.js';
 import { BATTLE_LAB_BY_ID } from './simulation/civBattleLab.js';
 import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
 import { logger } from './ui/logger.js';
+import { preloadUnitSpritesForState } from './renderer/civVectorUnits.js';
 
 /**
  * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.
@@ -15,33 +16,55 @@ import { logger } from './ui/logger.js';
 function scenarioFromUrl(q) {
   const scenario = q.get('scenario');
   if (!scenario || scenario === 'random' || !SCENARIO_IDS.includes(scenario)) return null;
-  const seed = Number(q.get('seed'));
-  return { scenario, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 0 };
+  return { scenario, seed: Number.isFinite(Number(q.get('seed'))) && Number(q.get('seed')) > 0 ? Math.floor(Number(q.get('seed'))) : 0 };
+}
+
+/** Sprite-only startup gate: resolve/load every final unit sprite required by the created game state. */
+async function gateUnitSprites(game, label) {
+  if (!game || !game.state) return game;
+  const base = label || 'Loading unit sprites…';
+  setLoadingText(base);
+  await preloadUnitSpritesForState(game.state, {
+    onProgress: (msg) => setLoadingText(msg ? (base + ' ' + msg) : base),
+  });
+  return game;
 }
 
 /**
- * Explicit scenario first, then autosave, then a fresh campaign (random map for automation).
+ * Explicit battle/scenario first, then autosave, then a fresh campaign (random map for automation).
  *
- * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
- * player and this function locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
+ * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns
+ * the player and this function locks the 'autosave' slot for this session so this fresh game cannot
+ * overwrite it.
  * @returns {Promise<{game:any, source:'battle'|'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null}>}
  */
 export async function initialGame() {
   const q = new URLSearchParams(location.search);
   const battle = q.get('battle');
   if (battle && BATTLE_LAB_BY_ID[battle]) {
-    // ?battle=<id>[&seed=N][&swap=1]: a 100 v 100 Battle Lab arena to watch. Never loads or writes any save.
+    // ?battle=<id>[&seed=N][&swap=1]: Battle Lab arena to watch. Never loads or writes any save.
     suspendAllAutosaves();
     const seed = Number(q.get('seed'));
-    const game = await runWithLoading('Setting up the battle…', () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 }));
     const swap = q.get('swap') === '1';
-    const res = game.civSpawnBattleLab({ id: battle, blueLeft: !swap, blueFirst: !swap });
-    if (res && res.ok) return { game, source: 'battle', bootLoadError: null };
+    let spawned = false;
+    const game = await runWithLoading('Setting up the battle…', async () => {
+      const g = await Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 });
+      const res = g.civSpawnBattleLab({ id: battle, blueLeft: !swap, blueFirst: !swap });
+      if (!res || !res.ok) return null;
+      spawned = true;
+      await gateUnitSprites(g, 'Loading battle sprites…');
+      return g;
+    });
+    if (spawned && game) return { game, source: 'battle', bootLoadError: null };
   }
   const req = scenarioFromUrl(q);
   if (req) {
     // ?scenario=<id>[&seed=N]: build that scenario (skips the autosave; deterministic for a seed)
-    const game = await runWithLoading(buildingLabel(req.scenario), () => Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) }));
+    const game = await runWithLoading(buildingLabel(req.scenario), async () => {
+      const g = await Game.create({ scenario: req.scenario, ...(req.seed ? { seed: req.seed } : {}) });
+      await gateUnitSprites(g, 'Loading unit sprites…');
+      return g;
+    });
     return { game, source: 'scenario', bootLoadError: null };
   }
   const clim = q.get('climate');
@@ -53,7 +76,12 @@ export async function initialGame() {
       if (!logger.warn('boot', 'Autosave is corrupt; starting a new game', bootLoadError)) console.warn('Autosave is corrupt; starting a new game', bootLoadError);
     } else if (slot.status === 'ok') {
       try {
-        return { game: await Game.deserializeAsync(slot.data), source: 'autosave', bootLoadError: null };
+        const game = await runWithLoading('Loading saved game…', async () => {
+          const g = await Game.deserializeAsync(slot.data);
+          await gateUnitSprites(g, 'Loading unit sprites…');
+          return g;
+        });
+        return { game, source: 'autosave', bootLoadError: null };
       } catch (err) {
         bootLoadError = err;
         if (!logger.warn('boot', 'Autosave could not be loaded; starting a new game', err)) console.warn('Autosave could not be loaded; starting a new game', err);
@@ -63,7 +91,11 @@ export async function initialGame() {
   if (bootLoadError) lockAutosaveSlot();
   // One game: a fresh boot always starts the Singularity campaign, whatever play style an older version remembered.
   if (!navigator.webdriver || q.get('singularity') === '1') {
-    const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 }));
+    const game = await runWithLoading(buildingLabel(SINGULARITY_SCENARIO_ID), async () => {
+      const g = await Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Math.floor(Math.random() * 1e9) || 1 });
+      await gateUnitSprites(g, 'Loading unit sprites…');
+      return g;
+    });
     return { game, source: 'campaign', bootLoadError };
   }
   // Automation retains the random-map path unless ?singularity=1 is requested.
@@ -74,5 +106,9 @@ export async function initialGame() {
   const mapgen = tl && TOWN_LAYOUT_MODES.includes(tl) && tl !== 'mixed' ? { ...mapgenOpt, townLayout: tl } : mapgenOpt;
   const settings = playStyleSettings(loadPlayStyle());
   const opts = Object.keys(settings).length ? { seed: Math.floor(Math.random() * 1e9), mapgen, settings } : { seed: Math.floor(Math.random() * 1e9), mapgen };
-  return { game: Game.create(opts), source: 'random', bootLoadError };
+  return runWithLoading(buildingLabel('random'), async () => {
+    const g = await Game.create(opts);
+    await gateUnitSprites(g, 'Loading unit sprites…');
+    return { game: g, source: 'random', bootLoadError };
+  });
 }

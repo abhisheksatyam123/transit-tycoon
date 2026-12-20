@@ -21,6 +21,7 @@ import { getGlbStaticSprite, statics as glbStaticStats } from '../glbStatics.js'
 import { glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame } from '../glbUnits.js';
 import {
   vectorKindForTypeId, vectorPoseForUnit, getVectorUnitSprite, vectorSpriteLayout, normalizeVectorEra,
+  resolveVectorDir8,
   VECTOR_CELL_W, VECTOR_CELL_H, VECTOR_UNIT_SCALE, glbUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteGlbTypeDraw, framesForVectorPose,
 } from '../civVectorUnits.js';
 import {
@@ -30,6 +31,7 @@ import {
   drawTradeCaravanRoute,
 } from '../models/civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
+import { attackCueKindFor, attackCueFor, roleSilhouetteFor } from '../roleSilhouette.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
 import {
   appendCivWildlife,
@@ -1130,11 +1132,9 @@ export function pushUnitXrays(gi, units, occluders) {
 function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null) {
   if (!gi || !unit || !(zoom > 0)) return false;
   try {
-    // A4b: non-vector types with a glb index entry (mounts, siege, naval, air, mech, drones) go through the same slots
     const kind = vectorKindForTypeId(unit.typeId);
-    if (!kind && !glbUnitTypeMapped(unit)) return false;
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
-    if (action === 'riding' || action === 'sleep' || action === 'dead') return false;
+    if (action === 'dead') return false;
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
     const sel = vectorPoseForUnit(unit, tick, performance.now(), realEra);
     if (!sel || sel.pose === 'death') return false;
@@ -1147,16 +1147,27 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
       }
     }
     const era = normalizeVectorEra(realEra ?? 0);
-    let lay = null;
     const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
       // baked frame of a GLB body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
       + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || '');
+    const spr0 = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
+    if (!spr0 || !spr0.canvas) return false;
+    if (spr0.direct) {
+      // Offline PNG atlas sprite (T3b): upload the packed cell once and push its source-rect UV frame.
+      const frame = gi.getSheetFrame('us:' + key, spr0.canvas, { x: spr0.sx, y: spr0.sy, w: spr0.sw, h: spr0.sh });
+      if (!frame) return false;
+      const w = spr0.worldW * zoom, h = spr0.worldH * zoom;
+      const px = spr0.worldW > 0 ? spr0.pivotX / spr0.worldW : 0.5;
+      const py = spr0.worldH > 0 ? spr0.pivotY / spr0.worldH : 1;
+      const ok = pushUnitFrame(gi, frame, sx, sy, w, h, px, py, !!spr0.flip, xrayOut);
+      if (ok && !kind) noteGlbTypeDraw('gpu:' + unit.typeId + ':atlas');
+      return ok;
+    }
+    let lay = null;
     const slot = gi.getSlot(key, () => {
-      const spr = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
-      if (!spr || !spr.canvas) return null;
-      lay = vectorSpriteLayout(spr);
-      lay.static = !!spr.static;
-      return { source: spr.canvas, w: spr.canvas.width, h: spr.canvas.height, maxDim: GPU_UNIT_SLOT_MAX };
+      lay = vectorSpriteLayout(spr0);
+      lay.static = !!spr0.static;
+      return { source: spr0.canvas, w: spr0.canvas.width, h: spr0.canvas.height, maxDim: GPU_UNIT_SLOT_MAX };
     });
     if (!slot) return false;
     // trimmed sprites: the quad covers only the canvas (figure bbox) at the same scale; pivot/feet stay on the cell pivot
@@ -1168,11 +1179,10 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     const qw = sz * lay.w / lay.full, qh = sh * lay.h / lay.fullH;
     const px = (lay.px - lay.ox) / lay.w, py = (lay.py - lay.oy) / lay.h;
     const ok = pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut);
-    if (ok && !kind) noteGlbTypeDraw(`gpu:${unit.typeId}:${lay.static ? 'static' : 'anim'}`);
+    if (ok && !kind) noteGlbTypeDraw('gpu:' + unit.typeId + ':' + (lay.static ? 'static' : 'anim'));
     return ok;
   } catch { return false; }
 }
-
 function pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut) {
   const ok = gi.push(slot, sx, sy, qw, qh, px, py, { flip });
   if (ok && xrayOut) {
@@ -1209,6 +1219,62 @@ export function drawGatherFeedback(ctx, u, sx, sy, zoom, timeSec) {
       ctx.globalAlpha = 1 - ph;
       ctx.fillRect(sx + dir * (6 + ph * 12) * zoom, sy - (12 + Math.sin(ph * Math.PI) * 4) * zoom, 1.8 * zoom, 1.2 * zoom);
     }
+  }
+  ctx.restore();
+  return true;
+}
+
+/**
+ * T4 art-directed attack cue for mapped Stone Age roles (archer/spearman only).
+ * Brief, event-windowed (attack pose release/thrust), anchored at the weapon side of
+ * the figure and aimed along facing. Drawn in the Canvas feedback pass after the unit
+ * (both backends: GPU units are instanced first, this overlay paints above). No cost
+ * outside the release window; gated like gather feedback (zoom>=0.6).
+ */
+export function drawRoleAttackCue(ctx, u, sx, sy, zoom, timeSec) {
+  if (!ctx || !u || !(zoom >= 0.6)) return false;
+  if (u.action !== 'attack') return false;
+  const kind = attackCueKindFor(u.typeId);
+  if (!kind) return false;
+  const sec = Number.isFinite(Number(u.sheetTimeSec)) ? Number(u.sheetTimeSec)
+    : Number.isFinite(Number(u.animTick)) ? Number(u.animTick) / 40
+    : Number(timeSec);
+  if (!Number.isFinite(sec)) return false;
+  const phase = ((sec % 1) + 1) % 1; // attack cycle is 1.0s (WORK_CYCLE_SEC.attack)
+  const hPx = 26.6 * zoom * roleSilhouetteFor(u.typeId, null).height;
+  const cue = attackCueFor(kind, phase, resolveVectorDir8(u), hPx);
+  if (!cue) return false;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = cue.alpha;
+  ctx.lineCap = 'round';
+  if (kind === 'archer') {
+    // Warm gold release streak leaving the bow hand, fading + a small spark fan at the tip.
+    ctx.strokeStyle = cue.color; ctx.lineWidth = Math.max(1, 1.6 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(sx + cue.from[0], sy + cue.from[1]);
+    ctx.lineTo(sx + cue.to[0], sy + cue.to[1]);
+    ctx.stroke();
+    ctx.strokeStyle = '#fff3c9'; ctx.lineWidth = Math.max(1, 0.9 * zoom);
+    const tx = sx + cue.to[0], ty = sy + cue.to[1];
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath(); ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + (cue.to[0] - cue.from[0]) * 0.18 + i * 1.5 * zoom, ty + i * 2.2 * zoom);
+      ctx.stroke();
+    }
+  } else {
+    // Pale cool spear-tip sweep along the thrust line.
+    ctx.strokeStyle = cue.color; ctx.lineWidth = Math.max(1, 1.3 * zoom);
+    ctx.beginPath();
+    ctx.moveTo(sx + cue.from[0], sy + cue.from[1]);
+    ctx.lineTo(sx + cue.to[0], sy + cue.to[1]);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1, 0.8 * zoom);
+    const tx = sx + cue.to[0], ty = sy + cue.to[1];
+    ctx.beginPath();
+    ctx.moveTo(tx - 2.4 * zoom, ty); ctx.lineTo(tx + 2.4 * zoom, ty);
+    ctx.moveTo(tx, ty - 2.4 * zoom); ctx.lineTo(tx, ty + 2.4 * zoom);
+    ctx.stroke();
   }
   ctx.restore();
   return true;
@@ -1769,10 +1835,11 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         ? CIV_UNIT_LOD_THRESHOLD
         : denseLodThreshold;
       const unitEraIndex = factionEraById.get(item.factionId);
-      if (!(gi && zoom >= unitThreshold && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null))) {
+      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null))) {
         drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
       }
       drawGatherFeedback(ctx, item.entity, item.sx, item.sy, zoom, timeSec);
+      drawRoleAttackCue(ctx, item.entity, item.sx, item.sy, zoom, timeSec);
       // HP bar belongs to the unit's depth slot: anything sorted in front (trees, buildings) occludes both.
       {
         const hu = item.entity;

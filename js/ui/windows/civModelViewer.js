@@ -16,7 +16,9 @@ import {
   CIV_BUILDINGS,
   CIV_BUILDING_BY_ID,
 } from '../../config/civUnits.js';
-import { computeUnitPose } from '../../renderer/civAnim.js';
+import { getFinalUnitSpriteForType, preloadUnitSpritesForTypes } from '../../renderer/civVectorUnits.js';
+import { drawFootLockedShadow } from '../../renderer/civVectorUnits.js';
+/* T3c: unit previews use final raster sprites only (GLB first, then atlas). No live models for units; buildings/vehicles/env unchanged. */
 import {
   UNIT_INVENTORY_SLOTS,
   getDefaultUnitInventory,
@@ -1262,60 +1264,34 @@ export function openCivModelViewer(game = null) {
 
     if (tab === 'units') {
       const def = CIV_UNIT_BY_ID[id];
-      const inventory = scaleMult > 1 && uiState.focused?.id === id && uiState.inventory
-        ? uiState.inventory
-        : (CUSTOMIZABLE_UNIT_IDS.has(id) ? getDefaultInventorySafe(id, uiState.eraIndex) : undefined);
-
-      const mockUnit = {
-        id: 1,
-        typeId: id,
-        factionId: 1,
-        role: def?.role || 'infantry',
-        mounted: isUnitMounted(id, def),
-        action: uiState.unitAction,
-        dir: Math.floor((timeSec * 0.45) % 8),
-        carryType: uiState.unitAction === 'haul' ? 'wood' : null,
-        carryAmt: uiState.unitAction === 'haul' ? 8 : 0,
-        hp: def?.hp || 100,
-        maxHp: def?.hp || 100,
-        selected: scaleMult > 1,
-        ...(inventory ? { inventory } : {}),
-      };
-      const tick = timeSec * 30;
-      let animPose = null;
-      try {
-        animPose = computeUnitPose(mockUnit, tick);
-      } catch {
-        animPose = buildFallbackPose(uiState.unitAction, timeSec);
-      }
-      if (!animPose) animPose = buildFallbackPose(uiState.unitAction, timeSec);
-
-      const drawFn = modelLoaders.unitMod?.drawCivUnitModel;
-      if (typeof drawFn === 'function') {
-        ctx.save();
-        try {
-          drawFn(ctx, mockUnit, {
-            x: cx,
-            y: cy,
-            scale: 1.55 * scaleMult,
-            eraIndex: uiState.eraIndex,
-            nightAlpha,
-            timeSec,
-            animPose,
-            teamColor: uiState.teamColor,
-            selected: scaleMult > 1,
-            ...(inventory ? { inventory } : {}),
-          });
-        } catch {
-          drawFallbackModelBadge(ctx, w, h, def ? def.name : titleCaseId(id), nightAlpha);
+      const era = uiState.eraIndex || 0;
+      const action = uiState.unitAction || 'idle';
+      const dir8 = Math.floor((timeSec * 0.45) % 8);
+      const frame = action === 'walk' || action === 'haul' ? Math.floor(timeSec * 4) % 4
+        : action === 'attack' || action === 'chop' || action === 'mine' || action === 'build' || action === 'forage' ? Math.floor(timeSec * 3) % 2
+        : action === 'dead' ? Math.min(2, Math.floor(timeSec * 2))
+        : Math.floor(timeSec * 1) % 2;
+      const scale = 1.55 * scaleMult;
+      // Canonical final sprite (GLB first inside getFinalUnitSprite, else atlas). Descriptor math per DeepSeek contract.
+      const spr = getFinalUnitSpriteForType(id, era, { action, dir8, frame, teamColor: uiState.teamColor });
+      if (spr) {
+        // Foot shadow only for figure sprites without baked shadows (GLB/vector rigs); procedural atlas art bakes its own.
+        if (!spr.direct || spr.kind === 'glb' || spr.kind === 'vector') {
+          ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale);
+          try { drawFootLockedShadow(ctx, spr.feet || [{ x: 0, y: 0, lift: 0 }], !!spr.flip); } catch {}
+          ctx.restore();
         }
+        ctx.save();
+        if (spr.flip) { ctx.translate(cx, cy); ctx.scale(-1, 1); ctx.drawImage(spr.canvas, spr.sx, spr.sy, spr.sw, spr.sh, -spr.pivotX * scale, -spr.pivotY * scale, spr.worldW * scale, spr.worldH * scale); }
+        else ctx.drawImage(spr.canvas, spr.sx, spr.sy, spr.sw, spr.sh, cx - spr.pivotX * scale, cy - spr.pivotY * scale, spr.worldW * scale, spr.worldH * scale);
         ctx.restore();
       } else {
+        // Not loaded / unavailable: badge stays visible; canonical preload (GLB plan or selective atlas) fills later frames. No live model.
+        preloadUnitSpritesForTypes([id], era).catch(() => {});
         drawFallbackModelBadge(ctx, w, h, def ? def.name : titleCaseId(id), nightAlpha);
       }
       return;
     }
-
     if (tab === 'buildings') {
       const def = CIV_BUILDING_BY_ID[id];
       const cRatio = uiState.constructionPct / 100;

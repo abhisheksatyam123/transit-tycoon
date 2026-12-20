@@ -31,6 +31,7 @@ import { readPngAtlasMeta } from './pngMeta.js';
 
 import { featureOn } from '../config/features.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
+import { roleSilhouetteFor } from './roleSilhouette.js';
 
 /** Era id of the Stone Age (CIV_ERAS[0].id). */
 export const GLB_STONE_AGE_ERA = 'stone_age';
@@ -65,6 +66,8 @@ export const GLB_INDEX_DIR = 'assets/glb/';
 export const GLB_INDEX_SCHEMA = 'glb-assets/1';
 /** Decoded RGBA budget for loaded bodies (atlas + weapons + mask + team tints). Constant. */
 export const GLB_BUDGET_BYTES = 24 * 1024 * 1024;
+/** Per-request network timeout for GLB atlas/index fetches (bounded startup gating). */
+export const GLB_FETCH_TIMEOUT_MS = 12000;
 /** Team-tinted atlases kept per body (each counts toward the budget). */
 const TINT_CACHE_PER_BODY = 12;
 /** Transparent margin kept around the trimmed sprite bbox (texture filtering). */
@@ -144,7 +147,10 @@ Object.defineProperties(glbStats, {
 if (typeof window !== 'undefined') window.__glbUnitsStats = glbStats;
 
 /** Registry state. bodies: LRU (Map order = recency), pending: in-flight loads, failed: keys never retried. */
-const reg = { index: null, indexUrl: null, bodies: new Map(), pending: new Map(), failed: new Map() };
+const reg = { index: null, indexUrl: null, bodies: new Map(), pending: new Map(), failed: new Map(), pinned: new Set() };
+let stateEpoch = 0;
+/** Monotonic generation bumped on body eviction / retry reset; readiness caches compare against it. */
+export function glbStateEpoch() { return stateEpoch; }
 const load = { promise: null, listeners: [] };
 const assetListeners = new Set();
 export function onGlbAssetLoaded(fn) { if (typeof fn !== 'function') return () => {}; assetListeners.add(fn); return () => assetListeners.delete(fn); }
@@ -159,6 +165,34 @@ const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 /** Baked clip for a canonical game pose (civVectorUnits normalizeVectorPose output), or null when unsupported. */
 export function glbClipForPose(pose) {
   return hasOwn(CLIP_FOR_POSE, pose) ? CLIP_FOR_POSE[pose] : null;
+}
+
+/**
+ * Nearest available clip inside the SAME body for a canonical game pose (never cross-unit art).
+ * Used when an entry has partial clips (e.g. female villager has no death; bodies without 'hit').
+ * Returns the direct clip when clips is absent or the clip is present, else a same-body fallback.
+ */
+const CLIP_FALLBACKS = Object.freeze({
+  hit: ['idle', 'attack'],
+  death: ['death', 'idle', 'walk'],
+  haul: ['walk', 'idle'],
+  walk: ['walk', 'idle'],
+  chop: ['attack', 'gather', 'idle'],
+  mine: ['attack', 'gather', 'idle'],
+  build: ['attack', 'gather', 'idle'],
+  forage: ['gather', 'attack', 'idle'],
+  gather: ['gather', 'attack', 'idle'],
+  attack: ['attack', 'idle'],
+  idle: ['idle', 'walk'],
+});
+export function glbClipForPoseIn(pose, clips) {
+  const direct = glbClipForPose(pose);
+  if (!clips || typeof clips !== 'object') return direct;
+  if (direct && clips[direct]) return direct;
+  const list = CLIP_FALLBACKS[pose] || (direct ? [direct] : ['idle']);
+  for (const c of list) if (clips[c]) return c;
+  const any = Object.keys(clips).find((k) => clips[k]);
+  return any || direct;
 }
 
 /** Baked dir + flip for a game source dir (0..4), or null for anything else. */
@@ -296,16 +330,21 @@ export function glbResolve({ kind, typeId = null, variant, eraIndex = null, pose
     }
     if (!entryUsable(entryKey, GLB_STONE_AGE_ERA)) return null;
     // The basket action is not an attack, building or woodcutting animation.
-    if (entryKey === 'characters/villager_stone_age_female' && glbClipForPose(pose) === 'attack' && pose !== 'forage') return null;
-  }
+    }
   const e = reg.index.entries[entryKey];
-  const clip = glbClipForPose(pose);
-  if (clip && e.kind === 'anim' && e.clips && !e.clips[clip]) return null; // intentionally partial sheets use the vector fallback
+  const clip = e.kind === 'anim' ? glbClipForPoseIn(pose, e.clips) : 'static';
+  if (e.kind === 'anim' && !clip) return null;
   const weaponKeys = weaponKeysFor(entryKey, ub.weapons);
   const bodyKey = 'idx:' + entryKey + (weaponKeys.length ? '+' + weaponKeys.join('+') : '');
   if (reg.failed.has(bodyKey)) return null;
   const mul = n === null ? 1 : GLB_HEIGHT_MULS[(n >> 1) % GLB_HEIGHT_MULS.length];
-  return { bodyKey, src: 'index', entryKey, weaponKeys, weapons: weaponKeys.length > 0, mul, static: e.kind === 'static' };
+  // T4: role silhouette (mapped Stone Age sheets only). Height replaces the id-random
+  // variety band for role-mapped units so builds read by role, not by spawn order;
+  // width stays near-intrinsic (height * small build adjustment in roleSilhouette.js).
+  const role = roleSilhouetteFor(type, entryKey);
+  const roleMul = role.roleKey ? role.height : 1;
+  const widthMul = role.roleKey ? role.width : roleMul;
+  return { bodyKey, src: 'index', entryKey, clip, weaponKeys, weapons: weaponKeys.length > 0, mul: roleMul, widthMul, roleKey: role.roleKey, varMul: mul, static: e.kind === 'static' };
 }
 
 /** Cache / GPU slot key part: 'v' = vector figure for this unit now, else the baked body + weapons + height class. */
@@ -314,7 +353,7 @@ export function glbVariantKey(kind, variant, typeId = null, eraIndex = null, pos
   const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return 'v';
   if (!bodyFor(r)) return 'v';
-  return 'g' + r.bodyKey + (r.weapons ? '+w' : '') + '@' + r.mul;
+  return 'g' + r.bodyKey + (r.weapons ? '+w' : '') + '@' + r.mul + 'x' + (r.widthMul ?? r.mul);
 }
 
 /**
@@ -328,7 +367,7 @@ export function glbSpriteFrameKey({ kind, typeId = null, variant, eraIndex = nul
   const body = reg.bodies.get(r.bodyKey);
   if (!body) return null;
   if (r.static) return 'b0';
-  const clip = glbClipForPose(pose);
+  const clip = r.clip || glbClipForPose(pose);
   if (!clip) return null;
   return 'b' + glbFrameIndex(clip, body.counts[clip] || 1, frame, gameFrames, phase);
 }
@@ -371,13 +410,12 @@ export function preloadGlbUnits() {
   return load.promise;
 }
 
-/** Reads ?glbroot index. Returns true when a valid glb-assets/1 index was loaded; any problem -> false (vector only). */
+/** Reads ?glbroot index. Returns true when a valid glb-assets/1 index was loaded; any problem -> false. */
 async function loadIndex() {
   try {
     const url = new URL(glbIndexDir() + 'index.json', document.baseURI);
-    const r = await fetch(url);
-    if (!r.ok) return false;
-    const idx = JSON.parse(await r.text());
+    const buf = await fetchBuf(url);
+    const idx = JSON.parse(new TextDecoder().decode(buf));
     if (!idx || idx.schema !== GLB_INDEX_SCHEMA || !idx.units || !idx.entries) {
       glbStats.lastError = 'index.json: schema is not ' + GLB_INDEX_SCHEMA;
       return false;
@@ -393,10 +431,21 @@ async function loadIndex() {
   }
 }
 
-async function fetchBuf(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(String(url) + ' HTTP ' + r.status);
-  return r.arrayBuffer();
+/** Bounded fetch: aborts after timeoutMs so a stalled request can never hang startup gating. */
+async function fetchBuf(url, { timeoutMs = GLB_FETCH_TIMEOUT_MS } = {}) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  try {
+    const r = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+    if (!r.ok) throw new Error(String(url) + ' HTTP ' + r.status);
+    return await r.arrayBuffer();
+  } catch (err) {
+    const msg = String((err && err.message) || err || '');
+    if (ctrl && (err?.name === 'AbortError' || /abort/i.test(msg))) throw new Error(String(url) + ' timeout after ' + timeoutMs + 'ms');
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function parseJson(buf) { return JSON.parse(new TextDecoder().decode(buf)); }
@@ -519,12 +568,13 @@ function enforceBudget(protect) {
   let total = totalDecodedBytes();
   while (total > GLB_BUDGET_BYTES) {
     let victim = null;
-    for (const k of reg.bodies.keys()) { if (k !== protect) { victim = k; break; } }
+    for (const k of reg.bodies.keys()) { if (k !== protect && !reg.pinned.has(k)) { victim = k; break; } }
     if (victim === null) break;
     const b = reg.bodies.get(victim);
     total -= bodyBytes(b);
     reg.bodies.delete(victim);
     releaseBody(b);
+    stateEpoch++;
     glbStats.evictions++;
   }
 }
@@ -585,6 +635,64 @@ function indexBodyLoader(r) {
       optionalMask: r.static === true,
     });
   };
+}
+
+/** True when the decoded body for a resolved plan is currently resident (and not evicted). */
+export function glbPlanBodyReady(plan) {
+  return !!(plan && reg.bodies.has(plan.bodyKey));
+}
+
+/** Pin/unpin resolved body keys so the LRU budget never evicts sprites required by the active roster. */
+export function pinGlbBodyKeys(keys) {
+  for (const k of keys || []) if (typeof k === 'string' && k) reg.pinned.add(k);
+}
+
+/** Clear failed-body/index state so a crash-free retry (or page reload path) can re-attempt fetches. */
+export function resetGlbForRetry() {
+  stateEpoch++;
+  reg.failed.clear();
+  reg.pinned.clear();
+  glbStats.lastError = null;
+  glbStats.error = null;
+  if (!reg.index || glbStats.mode !== 'index') {
+    reg.index = null;
+    reg.indexUrl = null;
+    load.promise = null;
+    glbStats.ready = false;
+    glbStats.loading = false;
+    glbStats.mode = 'none';
+    glbStats.indexUrl = null;
+  }
+}
+
+/**
+ * Await one resolved plan's decoded body, with bounded per-attempt timeout and retries.
+ * Failed keys are cleared before retry (startLoad normally never retries a key).
+ */
+export async function preloadGlbPlan(plan, { retries = 1, timeoutMs = GLB_FETCH_TIMEOUT_MS } = {}) {
+  if (!plan) return null;
+  if (reg.bodies.has(plan.bodyKey)) return getBody(plan.bodyKey);
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const body = await withTimeout(startLoad(plan.bodyKey, indexBodyLoader(plan)), timeoutMs, plan.bodyKey);
+      pinGlbBodyKeys([plan.bodyKey]);
+      return body;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) reg.failed.delete(plan.bodyKey);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || plan.bodyKey));
+}
+
+function withTimeout(promise, ms, label) {
+  if (!(ms > 0) || typeof setTimeout !== 'function') return promise;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(String(label || 'load') + ' timeout after ' + ms + 'ms')), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
 }
 
 /* ----------------------------------------------------------------------------------------------------------------- */
@@ -729,16 +837,17 @@ export function glbUnitSheetFrame(unit, sel, eraIndex, gameFrames) {
   if (!r || r.static || r.weapons || !STONE_AGE_CHAR_SET.has(r.entryKey)) return null;
   const body = bodyFor(r);
   if (!body || body.maskR) return null;
-  const clip = glbClipForPose(sel.pose), dir = glbDirForSource(sel.srcDir);
+  const clip = r.clip || glbClipForPose(sel.pose), dir = glbDirForSource(sel.srcDir);
   if (!clip || !dir) return null;
   const fi = glbFrameIndex(clip, body.counts[clip], sel.frame, gameFrames, sel.phase);
   const name = clip + '|' + dir.dir;
   const f = body.frames.get(name + '|' + fi) || body.frames.get(name);
   if (!f) return null;
-  const scale = body.k * r.mul / 2;
+  const scaleH = body.k * r.mul / 2;
+  const scaleW = body.k * (r.widthMul ?? r.mul) / 2;
   return {
     key: 'u:sheet:' + r.bodyKey, source: body.atlas, frame: f, flip: dir.flip !== !!sel.mirror,
-    width: f.w * scale, height: f.h * scale, cellH: spriteFeetRow(f, scale) + 20,
+    width: f.w * scaleW, height: f.h * scaleH, cellH: spriteFeetRow(f, scaleH) + 20,
     px: (f.pivot.x - f.offsetX) / f.w, py: (f.pivot.y - f.offsetY) / f.h,
   };
 }
@@ -760,7 +869,7 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
     const d = Number.isFinite(Number(dir8)) ? ((Math.round(Number(dir8)) % 8) + 8) % 8 : 4;
     dirName = DIR8_NAME[d]; flip = false;
   } else {
-    clip = glbClipForPose(pose);
+    clip = r.clip || glbClipForPose(pose);
     const dir = glbDirForSource(srcDir);
     if (!clip || !dir) return null;
     dirName = dir.dir; flip = dir.flip;
@@ -777,15 +886,18 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
     const colour = typeof teamColor === 'string' && /^#[0-9a-f]{6}$/i.test(teamColor) ? teamColor.toLowerCase() : DEFAULT_TEAM;
     const tinted = tintedAtlas(body, colour);
     const canvas = document.createElement('canvas');
-    const K = body.k * r.mul * (sc / 2);
+    const KH = body.k * r.mul * (sc / 2);
+    const KW = body.k * (r.widthMul ?? r.mul) * (sc / 2);
+    const K = KH; // height scale drives feet row / cell height below
     const px = f.pivot.x, py = f.pivot.y;
     // A5b: a figure taller than the 108-row feet line (composites at refHeight scale) gets a taller cell: feet move
     // down so the top of the alpha stays inside the canvas. Cell rows are returned as cellH/pivotY (layout-aware).
+    // T4 roles taller than the villager (chief/spearman) grow cellH the same way via KH.
     const feetRow = spriteFeetRow(f, K / sc);
     const cellH = feetRow + 20;
     // Wide swings (notably the miner's rock) can reach beyond the nominal 128px cell.
     // Pad only the scratch canvas; subtract the padding from trim to preserve the scale and pivot.
-    const reach = Math.max(px - f.offsetX, f.offsetX + f.w - px) * K;
+    const reach = Math.max(px - f.offsetX, f.offsetX + f.w - px) * KW;
     const padX = Math.max(0, Math.ceil(reach) - 64 * sc);
     canvas.width = 128 * sc + 2 * padX;
     canvas.height = cellH * sc;
@@ -793,7 +905,7 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
     if (!ctx) throw new Error('no 2d context');
     ctx.imageSmoothingEnabled = true;
     ctx.translate(64 * sc + padX, feetRow * sc);
-    ctx.scale((flip ? -1 : 1) * K, K);
+    ctx.scale((flip ? -1 : 1) * KW, KH);
     const wItems = r.weapons ? (body.weaponFrames.get(clip + '|' + dirName + '|' + fi) || []) : [];
     const weaponPass = (front) => {
       for (const it of wItems) {
@@ -824,10 +936,12 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
  */
 export const __glbTest = {
   setIndex(idx, url = 'http://test.invalid/assets/glb/index.json') {
+    stateEpoch++;
     reg.index = idx; reg.indexUrl = url; glbStats.mode = 'index'; glbStats.indexUrl = url; glbStats.ready = true;
   },
   reset() {
-    reg.index = null; reg.indexUrl = null; reg.bodies.clear(); reg.pending.clear(); reg.failed.clear();
+    stateEpoch++;
+    reg.index = null; reg.indexUrl = null; reg.bodies.clear(); reg.pending.clear(); reg.failed.clear(); reg.pinned.clear();
     glbStats.ready = false; glbStats.loading = false; glbStats.error = null; glbStats.mode = 'none'; glbStats.indexUrl = null;
     glbStats.evictions = 0; glbStats.fallbacks = 0; glbStats.notReady = 0; glbStats.sprites = 0; glbStats.lastError = null;
   },

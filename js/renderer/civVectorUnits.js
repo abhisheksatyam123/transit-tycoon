@@ -32,7 +32,8 @@
 
 import { tileToScreen } from './iso.js';
 import { featureOn } from '../config/features.js';
-import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe } from './glbUnits.js';
+import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, glbIndexReady, glbPlanBodyReady, preloadGlbPlan, pinGlbBodyKeys, resetGlbForRetry, glbStateEpoch, GLB_FETCH_TIMEOUT_MS } from './glbUnits.js';
+import { loadUnitSpriteAtlas, hasUnitSprite as hasAtlasUnitSprite, getUnitSprite as getAtlasUnitSprite } from './unitSpriteAtlas.js';
 
 /** W3: the sprite cell is 128x128 (pivot 64,108); art is authored in a 64x64 logical space (x VECTOR_ART_SCALE). */
 export const VECTOR_CELL_W = 128;
@@ -2297,7 +2298,7 @@ function rasterize(kind, srcDir, pose, frame, teamColor, carry, era, sub = 0) {
  * (0 N, 1 NE, 2 E, 3 SE, 4 S); mirroring happens at draw time.
  * `eraIndex`: 0 = Stone, 1 = Bronze, 3 = Medieval (normalized & included in cache key).
  */
-export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null, eraIndex = 0, sub = 0, variant = undefined, typeId = null, realEraIndex = null, zoom = null, phase = null) {
+export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carryType = null, eraIndex = 0, sub = 0, variant = undefined, typeId = null, realEraIndex = null, zoom = null, phase = null, allowVectorFallback = true) {
   const k = VALID_KINDS.has(kind) ? kind : (vectorKindForTypeId(kind) || 'villager');
   const era = normalizeVectorEra(eraIndex);
   const dirKey = DIR5[srcDir8] ? Number(srcDir8) : 3;
@@ -2332,7 +2333,10 @@ export function getVectorUnitSprite(kind, srcDir8, pose, frame, teamColor, carry
     }
   }
   // The vector figure has no flinch pose: stand still while a 'hit' GLB body is not available.
-  if (p === 'hit') return getVectorUnitSprite(kind, srcDir8, 'idle', 0, teamColor, carryType, eraIndex, 0, variant, typeId, realEraIndex, zoom, null);
+  if (p === 'hit') return getVectorUnitSprite(kind, srcDir8, 'idle', 0, teamColor, carryType, eraIndex, 0, variant, typeId, realEraIndex, zoom, null, allowVectorFallback);
+  // Runtime sprite-only policy: never rasterize the procedural vector rig for live units.
+  // (The default true path stays exported only for the offline sprite baker in tools/sprites.)
+  if (!allowVectorFallback) return null;
   const sb = p === 'walk' || p === 'haul' || p === 'death' ? 0 : ((Math.round(Number(sub) || 0) % WORK_SUB) + WORK_SUB) % WORK_SUB;
   const key = `${k}|${era}|${dirKey}|${p}|${f}|${sb}|${carry}|${colorKey}`;
   const hit = spriteCache.get(key);
@@ -2414,6 +2418,22 @@ function drawSpriteCanvas(ctx, sprite) {
   const L = vectorSpriteLayout(sprite);
   const r = (VECTOR_CELL_W / VECTOR_ART_SCALE) / L.full;
   ctx.drawImage(sprite.canvas, -LPX + L.ox * r, -LPY + L.oy * r, L.w * r, L.h * r);
+}
+
+/** Draw an offline-atlas descriptor directly in screen pixels (ctx origin already at feet anchor). */
+function drawDirectSprite(ctx, spr, scale) {
+  const src = spr && spr.canvas;
+  if (!src || !(src.width > 0) || !(spr.worldW > 0) || !(spr.worldH > 0)) return false;
+  const w = spr.worldW * scale, h = spr.worldH * scale;
+  if (spr.flip) {
+    ctx.save();
+    ctx.scale(-1, 1);
+    ctx.drawImage(src, spr.sx, spr.sy, spr.sw, spr.sh, -spr.pivotX * scale, -spr.pivotY * scale, w, h);
+    ctx.restore();
+  } else {
+    ctx.drawImage(src, spr.sx, spr.sy, spr.sw, spr.sh, -spr.pivotX * scale, -spr.pivotY * scale, w, h);
+  }
+  return true;
 }
 
 // Once the baked bodies are loaded, drop cached vector figures so units switch to them on the next frame.
@@ -2552,20 +2572,30 @@ function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
       ? ((Math.round(c.screenDir8) % 8) + 8) % 8
       : resolveVectorDir8(c);
     const mapped = DIR8_MAP[dir8];
-    const sel = { srcDir: mapped.src, mirror: mapped.mirror, pose: 'death', frame: entry.frame, carry: c.carry };
+    const sel = { srcDir: mapped.src, mirror: mapped.mirror, dir8: dir8, pose: 'death', frame: entry.frame, carry: c.carry };
     const sheet = glbUnitSheetFrame(c, sel, c.realEra, DEATH_FRAMES);
-    const sprite = sheet ? null : getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, c.carry, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
+    const sprite = sheet ? null : getFinalUnitSprite({ id: c.id, typeId: c.typeId }, sel, c.factionColor, c.realEra ?? null, zoom);
     if (!sheet && !sprite?.canvas) continue;
     const deathSt = poseParams(kind, 'death', entry.frame).deathStage;
     ctx.save();
     ctx.translate(sp.x, sp.y);
     ctx.globalAlpha *= entry.alpha;
-    ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
-    drawVectorGroundShadow(ctx, true, deathSt);
-    if (sheet) drawDeathSheet(ctx, sheet);
-    else {
-      if (mapped.mirror) ctx.scale(-1, 1);
-      drawSpriteCanvas(ctx, sprite);
+    if (sprite && sprite.direct) {
+      if (sprite.kind === 'vector') {
+        ctx.save();
+        ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
+        drawVectorGroundShadow(ctx, true, deathSt);
+        ctx.restore();
+      }
+      drawDirectSprite(ctx, sprite, zoom);
+    } else {
+      ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
+      drawVectorGroundShadow(ctx, true, deathSt);
+      if (sheet) drawDeathSheet(ctx, sheet);
+      else {
+        if (mapped.mirror) ctx.scale(-1, 1);
+        drawSpriteCanvas(ctx, sprite);
+      }
     }
     ctx.restore();
     drawn++;
@@ -2749,13 +2779,302 @@ export function getGlbTypeUnitSprite(unit, sel, teamColor, realEra = null, zoom 
   return gs;
 }
 
-/** Draw-path sprite for any unit: vector kinds via getVectorUnitSprite, other mapped types via getGlbTypeUnitSprite. */
-export function getUnitDrawSprite(unit, sel, teamColor, realEra = null, zoom = null) {
-  const kind = unit ? vectorKindForTypeId(unit.typeId) : null;
-  if (kind) {
-    return getVectorUnitSprite(kind, sel.srcDir, sel.pose, sel.frame, teamColor, sel.carry, normalizeVectorEra(realEra ?? 0), sel.sub, unit.id, unit.typeId, realEra, zoom, sel.phase ?? null);
+/* -------------------------------------------------------------------------- */
+/* T3a: final-sprite lookup (GLB first, offline PNG atlas for uncovered)      */
+/* -------------------------------------------------------------------------- */
+
+const OFFLINE_SPRITE_CACHE_MAX = 4096;
+const offlineSpriteCache = new Map();
+
+function offlineTypeIdFor(typeId) {
+  const t = typeof typeId === 'string' && typeId ? typeId : 'villager';
+  return (t === 'worker' || t === 'citizen') ? 'villager' : t;
+}
+
+/** Final-sprite descriptor for a unit type NOT covered by a final GLB sheet (sync after preload; null if missing). */
+function getOfflineUnitSprite(unit, sel, teamColor, realEra) {
+  const typeId = offlineTypeIdFor(unit && unit.typeId);
+  const era = Number.isFinite(Number(realEra)) ? Number(realEra) : 0;
+  const action = sel && typeof sel.pose === 'string' ? sel.pose : 'idle';
+  const dir8 = sel && Number.isFinite(Number(sel.dir8)) ? Number(sel.dir8) : 3;
+  const frame = sel && Number.isFinite(Number(sel.frame)) ? Number(sel.frame) : 0;
+  const tc = typeof teamColor === 'string' && teamColor ? teamColor.toLowerCase() : '#3b82f6';
+  const key = typeId + '|' + era + '|' + action + '|' + dir8 + '|' + frame + '|' + tc;
+  const hit = offlineSpriteCache.get(key);
+  if (hit && hit.canvas && hit.canvas.width > 0) return hit;
+  if (hit) offlineSpriteCache.delete(key);
+  const desc = getAtlasUnitSprite(typeId, era, { action, dir8, frame, teamColor: tc });
+  if (!desc || !desc.canvas) return null;
+  const out = Object.assign({}, desc, { direct: true, static: false });
+  if (offlineSpriteCache.size >= OFFLINE_SPRITE_CACHE_MAX) {
+    const oldest = offlineSpriteCache.keys().next().value;
+    offlineSpriteCache.delete(oldest);
   }
-  return getGlbTypeUnitSprite(unit, sel, teamColor, realEra, zoom);
+  offlineSpriteCache.set(key, out);
+  return out;
+}
+
+/**
+ * Draw-path sprite for any unit under the sprite-only policy:
+ * existing final GLB sheets first (Stone Age), else the offline PNG atlas (T3b) for uncovered types/eras.
+ * Never falls back to the procedural vector rig or civUnitModels. Returns null only when the final sprite
+ * is genuinely unavailable (startup/late-spawn gates prevent this before a unit is drawn).
+ */
+export function getFinalUnitSprite(unit, sel, teamColor, realEra = null, zoom = null) {
+  if (!unit || !sel) return null;
+  const typeId = offlineTypeIdFor(typeof unit.typeId === 'string' && unit.typeId ? unit.typeId : 'villager');
+  const era = realEra ?? realUnitEra(unit, null);
+  const kind = vectorKindForTypeId(typeId);
+  if (kind) {
+    const glb = getVectorUnitSprite(
+      kind, sel.srcDir, sel.pose, sel.frame, teamColor, sel.carry,
+      normalizeVectorEra(era ?? 0), sel.sub, unit.id, typeId, era, zoom, sel.phase ?? null, false,
+    );
+    if (glb) return glb;
+    return getOfflineUnitSprite({ typeId }, sel, teamColor, era);
+  }
+  const glb = getGlbTypeUnitSprite(Object.assign({}, unit, { typeId }), sel, teamColor, era, zoom);
+  if (glb) return glb;
+  return getOfflineUnitSprite({ typeId }, sel, teamColor, era);
+}
+
+/** Back-compat alias used by the GPU path, death/corpse renderer and tests: always final sprites. */
+export function getUnitDrawSprite(unit, sel, teamColor, realEra = null, zoom = null) {
+  return getFinalUnitSprite(unit, sel, teamColor, realEra, zoom);
+}
+
+/** Convert a legacy GLB/vector sprite object (trimmed cell canvas + pivot) to the uniform portrait descriptor. */
+function spriteToPortraitDescriptor(spr, flip = false) {
+  if (!spr || !spr.direct) {
+    if (!spr || !spr.canvas || !(spr.canvas.width > 0)) return null;
+    const L = vectorSpriteLayout(spr);
+    const k = ((VECTOR_CELL_W / VECTOR_ART_SCALE) / L.full) * (VECTOR_UNIT_SCALE * VECTOR_ART_SCALE);
+    return {
+      canvas: spr.canvas, sx: 0, sy: 0, sw: spr.canvas.width, sh: spr.canvas.height,
+      worldW: spr.canvas.width * k, worldH: spr.canvas.height * k,
+      pivotX: (L.px - L.ox) * k, pivotY: (L.py - L.oy) * k,
+      flip: Boolean(flip), kind: 'glb', key: spr.key || 'glb', direct: true,
+    };
+  }
+  if (!spr.canvas || !(spr.canvas.width > 0)) return null;
+  return Object.assign({}, spr, { flip: Boolean(flip) || Boolean(spr.flip) });
+}
+
+/** Uniform descriptor for UI portraits / model viewer: existing GLB sheet first, else offline atlas; sync after preload. */
+export function getFinalUnitSpriteForType(typeId, eraIndex = 0, opts = {}) {
+  if (typeof typeId !== 'string' || !typeId) return null;
+  const normTypeId = offlineTypeIdFor(typeId);
+  const action = opts.action || 'idle';
+  const teamColor = opts.teamColor || '#2563eb';
+  const frame = Number(opts.frame) || 0;
+  const era = Number.isFinite(Number(eraIndex)) ? Math.max(0, Math.trunc(Number(eraIndex))) : 0;
+  const d8 = ((Math.round(Number(opts.dir8 ?? 4) || 0) % 8) + 8) % 8;
+  const mapped = DIR8_MAP[d8] || DIR8_MAP[4];
+  const pose = normalizeVectorPose(vectorKindForTypeId(normTypeId), action);
+  const sel = { srcDir: mapped.src, mirror: mapped.mirror, dir8: d8, pose, frame, carry: null, sub: 0, phase: null };
+  const spr = getFinalUnitSprite({ id: 0, typeId: normTypeId }, sel, teamColor, era, null);
+  if (!spr) return null;
+  if (spr.direct) return Object.assign({}, spr, { flip: Boolean(spr.flip) });
+  return spriteToPortraitDescriptor(spr, Boolean(mapped.mirror) && !spr.static);
+}
+
+/** Portrait descriptor (idle, facing S) for HUD icons: final GLB / offline atlas sprite, or null when not loaded. */
+export function getUnitPortraitSprite(typeId, eraIndex = 0, teamColor = '#2563eb') {
+  return getFinalUnitSpriteForType(typeId, eraIndex, { action: 'idle', dir8: 4, frame: 0, teamColor });
+}
+
+/* -------------------------------------------------------------------------- */
+/* T3a: startup readiness / selective preload gate helpers                    */
+/* -------------------------------------------------------------------------- */
+
+const ALL_UNIT_POSES = Object.freeze(['idle', 'walk', 'attack', 'death', 'hit', 'gather', 'haul', 'chop', 'mine', 'build', 'forage']);
+const ALL_UNIT_CARRIES = Object.freeze([null, 'wood', 'stone', 'gold', 'ore', 'food']);
+
+const glbPlansCache = new Map();
+const spriteReadyProbeCache = new Map();
+
+function collectGlbPlansFor(descriptor) {
+  const typeId = descriptor.typeId;
+  const kind = descriptor.kind;
+  if (!featureOn('glbUnits') || !glbIndexReady()) return new Map();
+  const epoch = glbStateEpoch();
+  const ck = typeId + '|' + descriptor.era + '|' + (kind || '-');
+  const cached = glbPlansCache.get(ck);
+  if (cached && cached.epoch === epoch) return cached.plans;
+  const plans = new Map();
+  for (let v = 0; v < 4; v++) {
+    for (let i = 0; i < ALL_UNIT_POSES.length; i++) {
+      const pose = ALL_UNIT_POSES[i];
+      for (let c = 0; c < ALL_UNIT_CARRIES.length; c++) {
+        const r = glbResolve({ kind, typeId, variant: v, eraIndex: descriptor.era, pose, carry: ALL_UNIT_CARRIES[c] });
+        if (r) plans.set(r.bodyKey, r);
+      }
+    }
+  }
+  if (plans.size) glbPlansCache.set(ck, { epoch, plans });
+  return plans;
+}
+
+function descriptorForUnit(unit, personaEra) {
+  const raw = (unit && typeof unit.typeId === 'string' && unit.typeId) ? unit.typeId : 'villager';
+  const typeId = offlineTypeIdFor(raw);
+  const era = Number.isFinite(Number(personaEra)) ? Math.max(0, Math.trunc(Number(personaEra))) : 0;
+  return { typeId, era, kind: vectorKindForTypeId(typeId), key: typeId + '|' + era };
+}
+
+function withBoundedWait(promise, ms, label) {
+  const limit = Number.isFinite(ms) && ms > 0 ? ms : GLB_FETCH_TIMEOUT_MS;
+  if (typeof setTimeout !== 'function') return promise;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(String(label || 'load') + ' timed out after ' + limit + 'ms')), limit);
+  });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+async function ensureGlbIndexBounded(timeoutMs, retries) {
+  if (!featureOn('glbUnits')) return false;
+  if (glbIndexReady()) return true;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) resetGlbForRetry();
+    try {
+      await withBoundedWait(preloadGlbUnits() || Promise.resolve(), timeoutMs, 'GLB asset index');
+      if (glbIndexReady()) return true;
+      lastErr = new Error(glbStats.lastError || glbStats.error || 'GLB index unavailable');
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('GLB asset index unavailable');
+}
+
+async function ensureAtlasKeysBounded(keys, opts) {
+  const timeoutMs = opts.timeoutMs;
+  const retries = opts.retries;
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await withBoundedWait(
+        loadUnitSpriteAtlas(attempt === 0 ? { keys: keys } : { keys: keys, force: true }),
+        timeoutMs,
+        'unit sprite atlas',
+      );
+      if (res && res.ok) return res;
+      const miss = res && res.missing && res.missing.length ? ('missing sprites: ' + res.missing.join(', ')) : null;
+      lastErr = new Error((res && (res.error || miss)) || 'unit sprite atlas failed');
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('unit sprite atlas failed');
+}
+
+async function runSpritePreload(descriptors, opts = {}) {
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : GLB_FETCH_TIMEOUT_MS;
+  const retries = Number.isFinite(opts.retries) ? Math.max(0, Math.trunc(opts.retries)) : 1;
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+  const uniq = new Map();
+  for (const d of descriptors) if (d && d.typeId) uniq.set(d.typeId + '|' + d.era, d);
+  const list = [...uniq.values()];
+  if (onProgress) onProgress('');
+  if (featureOn('glbUnits')) await ensureGlbIndexBounded(timeoutMs, retries);
+  const glbPlans = new Map();
+  const offlineByKey = new Map();
+  for (const d of list) {
+    const plans = collectGlbPlansFor(d);
+    if (plans.size) { plans.forEach((r, k) => glbPlans.set(k, r)); }
+    else offlineByKey.set(d.key, { typeId: offlineTypeIdFor(d.typeId), era: d.era });
+  }
+  const offlineTypes = new Set();
+  offlineByKey.forEach((o) => offlineTypes.add(o.typeId));
+  const jobs = [];
+  if (glbPlans.size) {
+    const planList = [...glbPlans.values()];
+    jobs.push((async () => {
+      let done = 0;
+      await Promise.all(planList.map(async (plan) => {
+        await preloadGlbPlan(plan, { retries: retries, timeoutMs: timeoutMs });
+        done++;
+        if (onProgress) onProgress(done + '/' + planList.length);
+      }));
+    })());
+  }
+  if (offlineTypes.size) {
+    const keys = [...offlineTypes];
+    jobs.push((async () => {
+      await ensureAtlasKeysBounded(keys, { timeoutMs: timeoutMs, retries: retries });
+      for (const o of offlineByKey.values()) {
+        const probe = getAtlasUnitSprite(o.typeId, o.era, { action: 'idle', dir8: 4, frame: 0, teamColor: '#ff00ff' });
+        if (!probe || !probe.canvas) throw new Error('Missing unit sprite sheet for ' + o.typeId + ' (era ' + o.era + ')');
+      }
+    })());
+  }
+  await Promise.all(jobs);
+  return { ok: true, types: list.map((d) => d.key), glbBodies: [...glbPlans.keys()], offline: [...offlineTypes] };
+}
+
+/** Preload every final sprite needed for the current state's units (GLB bodies + selective offline atlas keys). */
+export function preloadUnitSpritesForState(state, opts = {}) {
+  const factions = Array.isArray(state && state.civFactions) ? state.civFactions : [];
+  const eraByFaction = new Map();
+  for (const f of factions) if (f && Number.isFinite(Number(f.eraIndex))) eraByFaction.set(f.id, Number(f.eraIndex));
+  const fallbackEra = Number.isFinite(Number(state && state.civRts && state.civRts.eraIndex)) ? Number(state.civRts.eraIndex) : 0;
+  const units = Array.isArray(state && state.civUnits) ? state.civUnits : [];
+  const descriptors = [];
+  for (const u of units) {
+    if (!u) continue;
+    const era = eraByFaction.has(u.factionId) ? eraByFaction.get(u.factionId) : fallbackEra;
+    descriptors.push(descriptorForUnit(u, era));
+  }
+  if (Array.isArray(opts.extraTypes)) for (const t of opts.extraTypes) descriptors.push({ typeId: t, era: opts.eraIndex ?? fallbackEra, kind: vectorKindForTypeId(t), key: t + '|' + (opts.eraIndex ?? fallbackEra) });
+  return runSpritePreload(descriptors, opts);
+}
+
+/** Preload final sprites for arbitrary typeIds at an era (UI portraits, model viewer, tools). */
+export function preloadUnitSpritesForTypes(typeIds, eraIndex = 0, opts = {}) {
+  const era = Number.isFinite(Number(eraIndex)) ? Math.max(0, Math.trunc(Number(eraIndex))) : 0;
+  const descriptors = [];
+  for (const t of typeIds || []) {
+    if (typeof t === 'string' && t) descriptors.push({ typeId: t, era, kind: vectorKindForTypeId(t), key: t + '|' + era });
+  }
+  return runSpritePreload(descriptors, opts);
+}
+
+/** Sync readiness check for a unit descriptor (used by the late-spawn gate before ticking/rendering). */
+export function isUnitSpriteReadyForUnit(unit, eraIndex = null) {
+  const d = descriptorForUnit(unit, eraIndex ?? 0);
+  const sig = d.typeId + '|' + d.era;
+  const epoch = glbStateEpoch();
+  if (spriteReadyProbeCache.get(sig) === epoch) return true;
+  const plans = collectGlbPlansFor(d);
+  if (plans.size) {
+    for (const p of plans.values()) if (!glbPlanBodyReady(p)) return false;
+    spriteReadyProbeCache.set(sig, epoch);
+    return true;
+  }
+  const tid = offlineTypeIdFor(d.typeId);
+  if (!hasAtlasUnitSprite(tid, d.era)) return false;
+  const probe = getAtlasUnitSprite(tid, d.era, { action: 'idle', dir8: 4, frame: 0, teamColor: '#ff00ff' });
+  if (!probe || !probe.canvas || !(probe.canvas.width > 0)) return false;
+  spriteReadyProbeCache.set(sig, epoch);
+  return true;
+}
+
+/** True when state's unit roster is fully covered by resident final sprites (no new type/era). */
+export function isUnitRosterSpriteReady(state) {
+  const factions = Array.isArray(state && state.civFactions) ? state.civFactions : [];
+  const eraByFaction = new Map();
+  for (const f of factions) if (f && Number.isFinite(Number(f.eraIndex))) eraByFaction.set(f.id, Number(f.eraIndex));
+  const fallbackEra = Number.isFinite(Number(state && state.civRts && state.civRts.eraIndex)) ? Number(state.civRts.eraIndex) : 0;
+  const units = Array.isArray(state && state.civUnits) ? state.civUnits : [];
+  for (const u of units) {
+    if (!u) continue;
+    const era = eraByFaction.has(u.factionId) ? eraByFaction.get(u.factionId) : fallbackEra;
+    if (!isUnitSpriteReadyForUnit(u, era)) return false;
+  }
+  return true;
+}
+
+export async function getUnitPortraitSpriteAsync(typeId, eraIndex = 0, teamColor = '#2563eb') {
+  await preloadUnitSpritesForTypes([typeId], eraIndex);
+  return getUnitPortraitSprite(typeId, eraIndex, teamColor);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2796,10 +3115,6 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
     syncCorpseState(state);
 
     const kind = vectorKindForTypeId(unit.typeId);
-    if (!kind && !glbUnitTypeMapped(unit)) return false;
-    const action = typeof unit.action === 'string' ? unit.action : 'idle';
-    if (action === 'riding' || action === 'sleep') return false;
-
     const now = nowMs();
     const sel = vectorPoseForUnit(unit, tick, now, eraIndex);
     const era = resolveUnitEra(unit, eraIndex);
@@ -2824,19 +3139,32 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
 
     if (kind) {
       vectorEraDrawCounts[era] = (vectorEraDrawCounts[era] || 0) + 1;
-      const keKey = `${kind}:${era}`;
+      const keKey = kind + ':' + era;
       vectorKindEraDrawCounts[keKey] = (vectorKindEraDrawCounts[keKey] || 0) + 1;
     } else {
-      noteGlbTypeDraw(`${unit.typeId}:${sprite.static ? 'static' : 'anim'}`);
+      noteGlbTypeDraw(unit.typeId + ':' + (sprite.direct ? 'atlas' : (sprite.static ? 'static' : 'anim')));
     }
     // static 8-dir sprites are drawn as-is (no mirroring); anim sprites use the pose mirror
-    const mirror = Boolean(sel.mirror) && !sprite?.static;
+    const mirror = Boolean(sel.mirror) && !sprite?.static && !sprite?.direct;
 
     const s = zoom * VECTOR_UNIT_SCALE;
-    const deathSt = isDeath ? poseParams(kind, 'death', sel.frame).deathStage : null;
+    const deathSt = isDeath ? poseParams(kind || 'villager', 'death', sel.frame).deathStage : null;
     ctx.save();
     ctx.translate(sx, sy);
     ctx.globalAlpha *= finalAlpha;
+    if (sprite && sprite.direct) {
+      // procedural sheets already carry their ground shadow; vector-rig sheets use the shared foot-locked shadow.
+      if (sprite.kind === 'vector') {
+        ctx.save();
+        ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
+        if (isDeath) drawVectorGroundShadow(ctx, isDeath, deathSt);
+        else drawFootLockedShadow(ctx, FEET, Boolean(sel.mirror));
+        ctx.restore();
+      }
+      const ok = drawDirectSprite(ctx, sprite, zoom);
+      ctx.restore();
+      return ok;
+    }
     ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
     // Single shadow source: foot-locked AO + cast for living units; collapse blob for death.
     if (isDeath) drawVectorGroundShadow(ctx, isDeath, deathSt);

@@ -67,7 +67,7 @@ export function mountBattleLabBanner(app, signal) {
     if (Object.values(def.blue).reduce((a, b) => a + b, 0) > 150) {
       const hint = document.createElement('div');
       hint.style.cssText = 'font-size:11px;color:#9c927f;margin-top:2px;';
-      hint.textContent = 'Zoomed out, 500+ units on screen are drawn as icons; zoom in to see the figures.';
+      hint.textContent = '500+ units: all unit sprites stay visible when zoomed out.';
       comp.appendChild(hint);
     }
   }
