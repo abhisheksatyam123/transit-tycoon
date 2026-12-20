@@ -92,13 +92,19 @@ function wetTileAt(map, tx, ty) {
 export function isLandFootDry(state, x, y) {
   const map = state?.map;
   if (!map || !Array.isArray(map.tiles)) return true;
-  const offs = [[0, 0], [0.25, 0.25], [-0.25, 0.25], [0.25, -0.25], [-0.25, -0.25]];
-  for (const [ox, oy] of offs) {
-    const px = x + ox;
-    const py = y + oy;
-    if (wetTileAt(map, Math.floor(px), Math.floor(py)) || wetTileAt(map, Math.round(px), Math.round(py))) {
-      if (!hasSplineBridgeAt(state, px, py)) return false;
+  const fx = Math.floor(x), fy = Math.floor(y);
+  const rx = Math.round(x), ry = Math.round(y);
+  let wet = wetTileAt(map, fx, fy) || wetTileAt(map, rx, ry);
+  if (wet) {
+    // only the wet tiles can lack a bridge; test the 5 probe points against those two tiles
+    const offs = [[0, 0], [0.25, 0.25], [-0.25, 0.25], [0.25, -0.25], [-0.25, -0.25]];
+    for (const [ox, oy] of offs) {
+      const px = x + ox, py = y + oy;
+      const onWet = (Math.floor(px) === fx && Math.floor(py) === fy) || (Math.floor(px) === rx && Math.floor(py) === ry) ||
+        (Math.round(px) === fx && Math.round(py) === fy) || (Math.round(px) === rx && Math.round(py) === ry);
+      if (onWet && !hasSplineBridgeAt(state, px, py)) return false;
     }
+    return true;
   }
   return true;
 }
@@ -422,7 +428,7 @@ export function applyLocalSeparationPass(state, spatialHash) {
 
   // Pass 2: symmetric hard minimum-distance resolution so units never stack/merge on the same pixel.
   const cs = Number(sepHash.cellSize) > 0 ? Number(sepHash.cellSize) : SEPARATION_CELL_SIZE;
-  sepHash = rebuildCivSpatialHash(sepHash, units);
+  if (sepHash !== spatialHash) sepHash = rebuildCivSpatialHash(sepHash, units);
   for (let iter = 0; iter < 2; iter++) {
     let movedAny = false;
     for (let i = 0; i < units.length; i++) {
@@ -480,7 +486,7 @@ export function applyLocalSeparationPass(state, spatialHash) {
       }
     }
     if (!movedAny) break;
-    if (iter === 0) sepHash = rebuildCivSpatialHash(sepHash, units);
+    if (iter === 0 && sepHash !== spatialHash) sepHash = rebuildCivSpatialHash(sepHash, units);
   }
 
   return nudged;

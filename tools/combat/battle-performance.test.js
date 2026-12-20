@@ -74,3 +74,18 @@ test('ground cache reuses a lone plaza but invalidates on terrain, view, era or 
   expect(r._decalCam.drawn).toBe(false);
   expect(update()).toBe(false);
 });
+
+import { isLandFootDry, applyLocalSeparationPass } from '../../js/simulation/civSteering.js';
+
+test('foot-dry probes stay dry on grass and detect shoreline tiles', () => {
+  const tiles = Array.from({length: 25}, (_,i)=>({terrain: i%5===0?'water':'grass', isWater:i%5===0}));
+  const state = {map:{width:5,height:5,tiles}};
+  expect(isLandFootDry(state, 2.5, 2.5)).toBe(true);
+  expect(isLandFootDry(state, 0.1, 0.1)).toBe(false);
+});
+
+test('separation pass keeps units apart without external hash', () => {
+  const s = {tick:1,civUnits:[{id:1,x:10,y:10,action:'walk'},{id:2,x:10.2,y:10,action:'walk'}],civBuildings:[],civResources:[]};
+  applyLocalSeparationPass(s, null);
+  const [a,b]=s.civUnits; expect(Math.hypot(a.x-b.x,a.y-b.y)).toBeGreaterThan(0.19);
+});

@@ -350,6 +350,27 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       };
     }
     this._demandDirty = true;
+    this._scheduleChunkWarmup();
+  }
+
+  // Spread first-frame chunk builds/uploads over idle time instead of one 200ms+ frame.
+  _scheduleChunkWarmup() {
+    if (typeof requestIdleCallback !== 'function' || !this.game?.state?.map || this._warmupTimer) return;
+    const step = (deadline) => {
+      this._warmupTimer = null;
+      if (this._destroyed || this._unloading || document.hidden) return;
+      const t0 = performance.now();
+      try { this.render(0, { paused: true }); } catch { return; }
+      // First slices also compile WebGPU pipelines for later encoders; budget them separately.
+      const budget = this._warmupSeen ? 8 : 24;
+      this._warmupSeen = true;
+      // One small slice per idle callback keeps pipeline/chunk warmup off the interactive frame.
+      if ((performance.now() - t0) < budget && deadline.timeRemaining() > 2 &&
+          ((this._groundCache?.pending || 0) > 0 || (this._objCache?.stats?.stale > 0) || (this._objCache?.stats?.live > 0))) {
+        this._warmupTimer = requestIdleCallback(step, { timeout: 50 });
+      }
+    };
+    this._warmupTimer = requestIdleCallback(step, { timeout: 50 });
   }
 
   _initDemand() {
@@ -1024,6 +1045,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     try { this._worldGpu?.dispose(); } catch {}
     this._worldGpu = null;
     this.gpuInstancer = null;
+    if (this._warmupTimer && typeof cancelIdleCallback === 'function') cancelIdleCallback(this._warmupTimer);
+    this._warmupTimer = null;
     try { if (this._decalTex) this._gpuBackend?.destroyTexture(this._decalTex); } catch {}
     this._decalTex = null; this.groundDecalCanvas = null; this.groundDecalCtx = null;
     this._chunkTex?.dispose?.();

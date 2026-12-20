@@ -157,7 +157,22 @@ function tickVfxEvents(state, dtSec = VFX_TICK_DT_SEC) {
  * @param {number|string} factionB
  * @returns {boolean} True if `factionA` may attack `factionB`.
  */
+const hostilityCache = new WeakMap();
+function hostileCached(state, factionA, factionB) {
+  if (factionA === factionB) return false;
+  const dip = state?.civDiplomacy;
+  let per = hostilityCache.get(dip ?? state);
+  const tick = state?.tick ?? 0;
+  if (!per || per.tick !== tick) hostilityCache.set(dip ?? state, per = { tick, m: new Map() });
+  const key = factionA + '\0' + factionB;
+  let v = per.m.get(key);
+  if (v === undefined) per.m.set(key, v = isHostileFactionRaw(state, factionA, factionB));
+  return v;
+}
 function isHostileFaction(state, factionA, factionB) {
+  return hostileCached(state, factionA, factionB);
+}
+function isHostileFactionRaw(state, factionA, factionB) {
   if (factionA === factionB) return false;
   const dip = state?.civDiplomacy;
   if (!dip || typeof dip !== 'object') return true;
@@ -314,7 +329,7 @@ function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionI
         const d2 = dx * dx + dy * dy;
         if (d2 <= bestD2) {
           // Only pay for diplomacy and stealth if this candidate can win the tie.
-          if (!isHostileFaction(state, attackerFactionId, other.factionId)) continue;
+          if (!hostileCached(state, attackerFactionId, other.factionId)) continue;
           if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
           bestD2 = d2;
           best = other;
@@ -343,7 +358,7 @@ function findNearestEnemyBuilding(state, x, y, maxDist, attackerFactionId) {
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
     if (!b || (Number(b.hp) || 0) <= 0) continue;
-    if (!isHostileFaction(state, attackerFactionId, b.factionId)) continue;
+    if (!hostileCached(state, attackerFactionId, b.factionId)) continue;
     const d = distanceToBuilding(x, y, b);
     if (d <= bestDist) {
       bestDist = d;
@@ -554,7 +569,7 @@ function applyWarElephantSplash(
       other &&
       other.id !== primaryTarget.id &&
       other.action !== 'dead' &&
-      isHostileFaction(state, attackerFactionId, other.factionId),
+      hostileCached(state, attackerFactionId, other.factionId),
   );
   for (let i = 0; i < nearby.length; i++) {
     applyUnitDamage(
@@ -833,7 +848,7 @@ export function tickCivCombat(state, spatialHash) {
       if (
         explicitUnit &&
         explicitUnit.action !== 'dead' &&
-        isHostileFaction(state, u.factionId, explicitUnit.factionId) &&
+        hostileCached(state, u.factionId, explicitUnit.factionId) &&
         explicitUnit.insideBuildingId == null &&
         !isUnitStealthedTo(explicitUnit, u.factionId, state)
       ) {
@@ -853,7 +868,7 @@ export function tickCivCombat(state, spatialHash) {
       if (
         explicitBuilding &&
         (Number(explicitBuilding.hp) || 0) > 0 &&
-        isHostileFaction(state, u.factionId, explicitBuilding.factionId)
+        hostileCached(state, u.factionId, explicitBuilding.factionId)
       ) {
         targetBuilding = explicitBuilding;
       } else {
@@ -1196,7 +1211,7 @@ export function tickDefensiveBuildingVolleys(state, unitGrid, nowTick, opts) {
       if (!u || u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
         return false;
       }
-      return (Number(u.hp) || 0) > 0 && isHostileFaction(state, b.factionId, u.factionId);
+      return (Number(u.hp) || 0) > 0 && hostileCached(state, b.factionId, u.factionId);
     });
     if (enemies.length === 0) continue;
 
