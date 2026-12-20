@@ -611,7 +611,7 @@
     "NW",
     "N"
    ],
-   "bytes": 2287106,
+   "bytes": 2286727,
    "hasMask": false,
    "role": "chief",
    "cell": {
@@ -625,7 +625,8 @@
    "pxPerUnit": 64,
    "figurePx": 64,
    "gear": "embedded",
-   "source": "sheet-direct"
+   "source": "sheet-direct",
+   "atlasRevision": "07548fa9181262a9"
   },
   "characters/stone_age_stone_thrower": {
    "category": "characters",

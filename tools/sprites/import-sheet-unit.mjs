@@ -24,6 +24,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 
 const KEYWORD = 'singularity-atlas';
@@ -67,6 +68,10 @@ function makeChunk(typeStr, data) {
   crc.writeUInt32BE(crc32(Buffer.concat([type, data])), 0);
   return Buffer.concat([len, type, data, crc]);
 }
+function atlasRevision(pngBuf) {
+  return createHash('sha256').update(pngBuf).digest('hex').slice(0, 16);
+}
+
 function embedJsonInPng(pngBuf, obj) {
   const jsonBuf = Buffer.from(JSON.stringify(obj), 'utf8');
   const header = Buffer.concat([
@@ -810,6 +815,7 @@ export function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOver
       dirs: ['S', 'SW', 'W', 'NW', 'N'],
       bytes: finalPng.length,
       hasMask: false,
+      atlasRevision: atlasRevision(finalPng),
       role: metaOverrides.role,
       cell: { w: cellW, h: cellH },
       pivot: { x: pivotX, y: pivotY },

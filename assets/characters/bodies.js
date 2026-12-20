@@ -58,11 +58,22 @@ function kb(n) { return n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 10485
 
 // ---- data -----------------------------------------------------------------
 async function fetchBuf(url) {
-  const r = await fetch(url);
+  const r = await fetch(url, { cache: 'no-cache' });
   if (!r.ok) throw new Error(url.pathname.split('/').slice(-2).join('/') + ' HTTP ' + r.status);
   return r.arrayBuffer();
 }
 async function fetchJson(url) { return JSON.parse(new TextDecoder().decode(await fetchBuf(url))); }
+/** Content-revision cache key (mirrors glbUnits): index atlasRevision, else bytes-<n>, else null. */
+function atlasRevisionFor(entry) {
+  if (!entry) return null;
+  if (typeof entry.atlasRevision === 'string' && entry.atlasRevision) return entry.atlasRevision;
+  const b = Number(entry.bytes);
+  return Number.isFinite(b) && b > 0 ? 'bytes-' + Math.round(b) : null;
+}
+function versionedUrl(url, revision) {
+  if (!revision) return url;
+  const u = new URL(url.href); u.searchParams.set('v', revision); return u;
+}
 function decodeImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -74,7 +85,10 @@ function decodeImage(url) {
 // one atlas.json + atlas.png pair -> drawable record. Returns { atlas, img, frames, counts, mirror, dirs, figurePx, bytes }
 async function loadAtlas(jsonUrl, bytesHint) {
   const atlas = await fetchJson(jsonUrl);
-  const img = await decodeImage(new URL(atlas.image, jsonUrl));
+  const img = await decodeImage(versionedUrl(new URL(atlas.image, jsonUrl), new URL(jsonUrl).searchParams.get('v')));
+  // Guard: never pair sidecar rects with a different-version PNG (dimensions must match metadata).
+  const expW = atlas.size && atlas.size.w, expH = atlas.size && atlas.size.h;
+  if (expW && expH && (img.naturalWidth !== expW || img.naturalHeight !== expH)) throw new Error('atlas size mismatch ' + img.naturalWidth + 'x' + img.naturalHeight + ' vs metadata ' + expW + 'x' + expH);
   const frames = new Map(); const counts = {};
   for (const f of atlas.frames) {
     frames.set(f.clip + '|' + f.dir + '|' + f.frame, f);
@@ -92,7 +106,8 @@ async function loadUnit(stem) {
   const entry = standalone ? { dir: './axeman/' } : cache.index?.entries?.['characters/' + stem];
   if (!entry) return (cache.units[stem] = { stem, status: 'missing' });
   try {
-    const jsonUrl = new URL(entry.dir + 'atlas.json', cache.indexUrl);
+    const rev = atlasRevisionFor(entry);
+    const jsonUrl = versionedUrl(new URL(entry.dir + 'atlas.json', cache.indexUrl), rev);
     const rec = await loadAtlas(jsonUrl, entry.bytes);
     if (standalone) rec.bytes = performance.getEntriesByName(rec.img.src)[0]?.encodedBodySize || 0;
     cache.bytes += rec.bytes; cache.decoded += rec.decoded;
@@ -111,7 +126,8 @@ async function loadHd(stem) {
   if (!entry) return null;
   const promise = (async () => {
     try {
-      const rec = await loadAtlas(new URL(entry.dir + 'atlas.json', cache.hdIndexUrl), entry.bytes);
+      const rev = atlasRevisionFor(entry);
+      const rec = await loadAtlas(versionedUrl(new URL(entry.dir + 'atlas.json', cache.hdIndexUrl), rev), entry.bytes);
       cache.hdLoads++; cache.hdBytes = rec.bytes; cache.hdDecoded = rec.decoded;
       return (cache.hd = { stem, status: 'ready', ...rec });
     } catch (err) {

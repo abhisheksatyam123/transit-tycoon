@@ -464,11 +464,33 @@ export function preloadGlbUnits() {
   return load.promise;
 }
 
+
+/** Content-revision cache key for an index entry: `atlasRevision` (first 16 hex of PNG SHA256,
+ *  written by importers) wins; fallback `bytes-<n>` from index bytes, else null (plain URL).
+ *  Keyed URLs guarantee frame rects + pixels come from the same atlas version even when a
+ *  stale PNG sits in HTTP cache under the unversioned URL (24h max-age). */
+export function atlasRevisionFor(entry) {
+  if (!entry) return null;
+  if (typeof entry.atlasRevision === 'string' && entry.atlasRevision) return entry.atlasRevision;
+  const b = Number(entry.bytes);
+  return Number.isFinite(b) && b > 0 ? 'bytes-' + Math.round(b) : null;
+}
+export function atlasCacheMode(url) {
+  const v = url && new URL(url).searchParams.get('v');
+  return v && /^[0-9a-f]{16}$/.test(v) ? 'default' : 'no-cache';
+}
+export function versionedAtlasUrl(url, revision) {
+  if (!revision) return url;
+  const u = new URL(url.href);
+  u.searchParams.set('v', revision);
+  return u;
+}
+
 /** Reads ?glbroot index. Returns true when a valid glb-assets/1 index was loaded; any problem -> false. */
 async function loadIndex() {
   try {
     const url = new URL(glbIndexDir() + 'index.json', document.baseURI);
-    const buf = await fetchBuf(url);
+    const buf = await fetchBuf(url, { cache: 'no-cache' });
     const idx = JSON.parse(new TextDecoder().decode(buf));
     if (!idx || idx.schema !== GLB_INDEX_SCHEMA || !idx.units || !idx.entries) {
       glbStats.lastError = 'index.json: schema is not ' + GLB_INDEX_SCHEMA;
@@ -487,11 +509,11 @@ async function loadIndex() {
 }
 
 /** Bounded fetch: aborts after timeoutMs so a stalled request can never hang startup gating. */
-async function fetchBuf(url, { timeoutMs = GLB_FETCH_TIMEOUT_MS } = {}) {
+async function fetchBuf(url, { timeoutMs = GLB_FETCH_TIMEOUT_MS, cache } = {}) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const r = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+    const r = await fetch(url, { ...(ctrl ? { signal: ctrl.signal } : {}), ...(cache ? { cache } : {}) });
     if (!r.ok) throw new Error(String(url) + ' HTTP ' + r.status);
     return await r.arrayBuffer();
   } catch (err) {
@@ -529,17 +551,20 @@ function alphaHeight(canvas, f) {
 /** Decode one body: atlas + mask + json and its weapon sheets. parts: [{ atlas: URL, json: URL, props: [name...] }]. */
 async function decodeBody(key, { atlasUrl, maskUrl, jsonUrl, parts, optionalMask = false }) {
   // optionalMask (static 8-dir vehicles, A4b): no team-colour mask baked -> the body is drawn untinted
-  const maskP = optionalMask || !maskUrl ? Promise.resolve(null) : fetchBuf(maskUrl);
+  // Only a content-hash revision (16 hex) is immutable; bytes-* keys must still revalidate (same length != same contents).
+  const revCache = (u) => { const m = atlasCacheMode(u); return m === 'default' ? undefined : m; };
+  const maskP = optionalMask || !maskUrl ? Promise.resolve(null) : fetchBuf(maskUrl, { cache: revCache(maskUrl) });
   const [atlasBuf, maskBuf, ...partBufs] = await Promise.all([
-    fetchBuf(atlasUrl), maskP,
-    ...parts.flatMap((p) => [fetchBuf(p.atlas), fetchBuf(p.json)]),
+    fetchBuf(atlasUrl, { cache: revCache(atlasUrl) }), maskP,
+    ...parts.flatMap((p) => [fetchBuf(p.atlas, { cache: revCache(p.atlas) }), fetchBuf(p.json, { cache: 'no-cache' })]),
   ]);
   // Prefer embedded metadata inside atlas.png (single self-contained image per unit); fall back to atlas.json.
   let json = await readPngAtlasMeta(atlasBuf);
   if (!json && jsonUrl) {
-    json = parseJson(await fetchBuf(jsonUrl));
+    json = parseJson(await fetchBuf(jsonUrl, { cache: revCache(jsonUrl) }));
   }
   const atlas = await decodeCanvas(atlasBuf, 'image/png');
+  if (json.size && (atlas.width !== json.size.w || atlas.height !== json.size.h)) throw new Error(key + ' atlas size mismatch ' + atlas.width + 'x' + atlas.height + ' vs metadata ' + json.size.w + 'x' + json.size.h);
   let maskR;
   if (maskBuf) {
     const mask = await decodeCanvas(maskBuf, 'image/png');
@@ -680,13 +705,14 @@ function indexBodyLoader(r) {
   return () => {
     const e = reg.index.entries[r.entryKey];
     const base = new URL(e.dir, reg.indexUrl);
+    const rev = atlasRevisionFor(e);
     const parts = r.weaponKeys.map((wk) => ({
-      atlas: new URL('weapons/' + wk + '/atlas.png', base),
-      json: new URL('weapons/' + wk + '/atlas.json', base),
+      atlas: versionedAtlasUrl(new URL('weapons/' + wk + '/atlas.png', base), rev),
+      json: versionedAtlasUrl(new URL('weapons/' + wk + '/atlas.json', base), rev),
       props: [wk],
     }));
     return decodeBody(r.bodyKey, {
-      atlasUrl: new URL('atlas.png', base), maskUrl: r.static === true || e.hasMask === false ? null : new URL('mask.png', base), jsonUrl: new URL('atlas.json', base), parts,
+      atlasUrl: versionedAtlasUrl(new URL('atlas.png', base), rev), maskUrl: r.static === true || e.hasMask === false ? null : versionedAtlasUrl(new URL('mask.png', base), rev), jsonUrl: versionedAtlasUrl(new URL('atlas.json', base), rev), parts,
       optionalMask: r.static === true,
     });
   };

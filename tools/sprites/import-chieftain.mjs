@@ -56,6 +56,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { PNG } from 'pngjs';
 import {
   detectGeminiWatermark, removeGeminiWatermark, extractCleanCell, resizePreMult, packAndWrite,
@@ -785,6 +786,23 @@ function extractWalkItems(walkPath, oldMeta, opts) {
   return { items, scale, baseYs };
 }
 
+// One-off cleanup for the legacy attack W frame 4 export: only fires when the unscaled 78x57 RGBA
+// matches the exact e984b69 baseline frame, then clears the 117 foreign sliver/speck pixels (row spans).
+const ATTACK_W_F4_GUARD = '7bcf3863d6019f2d';
+const ATTACK_W_F4_CLEAR = '29:0,30:0-1,31:0-2,32:0-4,33:0-5,34:0-7,35:0-8,36:0-9,37:0-9,38:0-10,39:0-10,40:0-10,41:0-1,41:5-10,42:0,42:5-10,43:6-9,44:6-9,45:6-8,46:6-7,53:1-2';
+function cleanAttackWF4Baseline(item) {
+  if (item.w !== 78 || item.h !== 57) return;
+  if (createHash('sha256').update(item.rgba).digest('hex').slice(0, 16) !== ATTACK_W_F4_GUARD) return;
+  for (const span of ATTACK_W_F4_CLEAR.split(',')) {
+    const [y, xs] = span.split(':');
+    const p = xs.split('-').map(Number), a = p[0], b = p[1] ?? a;
+    for (let x = a; x <= b; x++) {
+      const i = (Number(y) * 78 + x) * 4;
+      item.rgba[i] = item.rgba[i + 1] = item.rgba[i + 2] = item.rgba[i + 3] = 0;
+    }
+  }
+}
+
 /** Walk-only patch on existing atlas: replace 40 walk frames, keep all 280 other frames pixel+offset identical. */
 function patchWalkFromAtlas(opts) {
   const atlasJson = path.join(opts.out, 'atlas.json');
@@ -922,6 +940,7 @@ function main() {
     const localFootX = isDeath ? rs.w * 0.5 : (rf.cell.feetX - rf.cell.bx0) * scale;
     const localFootY = rs.h;
     const item = { clip: rf.clip, dir: rf.dir, frame: rf.frame, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY };
+    if (rf.clip === 'attack' && rf.dir === 'W' && rf.frame === 4) cleanAttackWF4Baseline(item);
     scaledItems.push(item);
     if (rf.clip === 'idle') {
       // Derive matching stepping walk from this idle frame.
