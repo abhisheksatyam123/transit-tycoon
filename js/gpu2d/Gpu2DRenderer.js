@@ -138,9 +138,66 @@ function gpuNetCovered(map, t, x, y) {
   return !!t && netActive() && !packActive() && isPlainNetTile(t) && netDrawsSurface(map, t, x, y);
 }
 
+/**
+ * Conservative "provably paints nothing" test for one chunk in the native-terrain
+ * stepJob below. A tile contributes canvas pixels only via: lock (drawGround),
+ * drawTransport (station/depot grounds need tile.building; road/rail/trk need the
+ * matching fields; overBridge/bridgeDeck route to the objects pass, never here;
+ * a bare tile with no road/rail/trk/building/station falls through every branch —
+ * drawTransportRoad's final else-if chain draws nothing when rail/road/station
+ * are all absent), tram overlay (tile.tram), and net ribbons over the chunk's
+ * road/rail tile list (job.roads, which includes the 1-tile ring). Roads entirely
+ * covered by the native NetworkGpuPass are also canvas-free. Terrain-only tiles
+ * (grass/water/forest/buildings) paint nothing here: buildings are the objects
+ * pass, terrain base is the WGSL pass.
+ * @param {GroundCache} cache the NativeTerrainGroundCache instance
+ * @param {{cx:number, cy:number, roads:number[]}} job
+ * @returns {boolean}
+ */
+function nativeChunkProvablyEmpty(cache, job) {
+  const m = cache.map;
+  if (!m || !m.tiles || !job) return false;
+  const x0 = job.cx * 16, y0 = job.cy * 16; // CHUNK = 16 (groundCache.js)
+  const x1 = Math.min(m.width, x0 + 16) - 1, y1 = Math.min(m.height, y0 + 16) - 1;
+  // any net ribbon tile (interior + ring) that the native network does not fully own
+  // still paints onto this chunk's canvas.
+  for (let i = 0; i < job.roads.length; i += 2) {
+    const x = job.roads[i], y = job.roads[i + 1];
+    const rt = m.tiles[y * m.width + x];
+    if (cache.nativeNetwork) {
+      if (gpuNetCovered(m, rt, x, y) || (rt && !rt.road && !rt.rail && rt.bridgeDeck === undefined)) continue;
+    }
+    return false; // may paint a ribbon here
+  }
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const t = m.tiles[y * m.width + x];
+      if (!t) continue;
+      if (t.lock || t.tram || t.road || t.rail || t.trk || t.bridgeDeck !== undefined || t.building) return false;
+    }
+  }
+  return true;
+}
+
 class NativeTerrainGroundCache extends GroundCache {
   constructor() { super(); this.nativeTerrain = false; this.nativeNetwork = false; }
+  /**
+   * Start a chunk job, marking it empty when native terrain provably paints
+   * nothing there. Empty jobs finish instantly (no canvas paint, no upload);
+   * signature/scale invalidation is untouched — becoming non-empty changes the
+   * signature, so the next draw() rebuilds normally.
+   * @param {number} cx
+   * @param {number} cy
+   * @param {number} sig
+   */
+  startJob(cx, cy, sig) {
+    const job = super.startJob(cx, cy, sig);
+    if (this.nativeTerrain && nativeChunkProvablyEmpty(this, job)) job.empty = true;
+    return job;
+  }
+  /** Empty native jobs complete immediately without painting tiles. */
   stepJob(job, deadline) {
+    if (this.nativeTerrain && job.empty) { job.k = job.order.length; job.r = job.roads.length; return true; }
     if (!this.nativeTerrain) return super.stepJob(job, deadline);
     const m = this.map, ctx = job.ctx, order = job.order;
     setSpriteLod(job.scale);
@@ -168,11 +225,36 @@ class NativeTerrainGroundCache extends GroundCache {
     }
     return job.k >= order.length && job.r >= roads.length;
   }
+  /**
+   * Empty native chunks finish as canvas-less records: nothing to upload or draw
+   * (the WGSL terrain is underneath). This override (not base GroundCache.finishJob,
+   * which knows nothing of `empty`) releases the old canvas and the job canvas,
+   * then stores a canvas-less record; Gpu2DRenderer.onDrawChunk skips the sync
+   * for such records. Signature/scale are preserved so rebuilds still trigger.
+   * @param {any} job
+   * @param {boolean} [skipBands]
+   */
+  finishJob(job, skipBands = false) {
+    if (this.nativeTerrain && job.empty) {
+      const old = this.chunks[job.idx];
+      if (old && old.canvas) { old.canvas.width = 0; old.canvas.height = 0; }
+      if (job.canvas) { job.canvas.width = 0; job.canvas.height = 0; }
+      if (job.placeholderCanvas) { job.placeholderCanvas.width = 0; job.placeholderCanvas.height = 0; job.placeholderCanvas = null; }
+      this.jobs.delete(job.idx);
+      this.chunks[job.idx] = { canvas: null, wx: job.wx, wy: job.wy, ww: job.ww, wh: job.wh, sig: job.stale ? -1 : job.sig, cver: job.cver, scale: job.scale, used: this.frame, paint: null, empty: true };
+      if (this.perf) this.perf.built++;
+      return this.chunks[job.idx];
+    }
+    return super.finishJob(job, skipBands);
+  }
   /** No opaque coloured stand-in: the WGSL terrain is already underneath. */
   placeholder(ctx, cx, cy) {
     if (!this.nativeTerrain) return super.placeholder(ctx, cx, cy);
   }
 }
+
+// Test seam (no production effect): lets tools/combat drive the real native cache.
+export { NativeTerrainGroundCache, nativeChunkProvablyEmpty };
 
 function camMovedBudget(lastKey, cam) { return lastKey !== cam.x.toFixed(2) + ':' + cam.y.toFixed(2) + ':' + cam.zoom.toFixed(4) + ':' + cam.viewW + 'x' + cam.viewH; }
 
@@ -845,7 +927,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._visGround.length = 0;
     const checkSig = (this.frame & 31) === 0;
     this._groundCache.draw(null, range, pixelScale, checkSig, 6, view, (idx, rec) => {
-      if (!rec.canvas) return;
+      if (!rec.canvas || rec.empty) return;
       const tex = this._chunkTex.sync(`g:${idx}`, rec.canvas, rec.sig, rec.scale);
       if (tex) this._visGround.push({ tex, rec });
     }, groundBudgetMs);
