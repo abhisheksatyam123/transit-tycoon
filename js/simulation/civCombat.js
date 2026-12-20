@@ -308,12 +308,14 @@ function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionI
       for (let i = 0; i < bucket.length; i++) {
         const other = bucket[i];
         if (!other || other.action === 'dead') continue;
-        if (!isHostileFaction(state, attackerFactionId, other.factionId)) continue;
-        if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
+        if (attackerFactionId === other.factionId) continue;
         const dx = other.x - x;
         const dy = other.y - y;
         const d2 = dx * dx + dy * dy;
         if (d2 <= bestD2) {
+          // Only pay for diplomacy and stealth if this candidate can win the tie.
+          if (!isHostileFaction(state, attackerFactionId, other.factionId)) continue;
+          if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
           bestD2 = d2;
           best = other;
         }

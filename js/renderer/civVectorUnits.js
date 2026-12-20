@@ -32,7 +32,7 @@
 
 import { tileToScreen } from './iso.js';
 import { featureOn } from '../config/features.js';
-import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe } from './glbUnits.js';
+import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe } from './glbUnits.js';
 
 /** W3: the sprite cell is 128x128 (pivot 64,108); art is authored in a 64x64 logical space (x VECTOR_ART_SCALE). */
 export const VECTOR_CELL_W = 128;
@@ -2401,6 +2401,14 @@ export function vectorSpriteLayout(spr) {
   };
 }
 
+/** Death fades stay on Canvas. Read the PNG rectangle directly, without trimming a canvas for each frame. */
+function drawDeathSheet(ctx, sheet) {
+  const f = sheet.frame;
+  const w = sheet.width / VECTOR_ART_SCALE, h = sheet.height / VECTOR_ART_SCALE;
+  if (sheet.flip) ctx.scale(-1, 1);
+  ctx.drawImage(sheet.source, f.x, f.y, f.w, f.h, -sheet.px * w, -sheet.py * h + (sheet.cellH - VECTOR_CELL_H) / VECTOR_ART_SCALE, w, h);
+}
+
 /** Draw a cached sprite's canvas in logical (64-grid, feet-anchored) space, as the full-cell draw did. */
 function drawSpriteCanvas(ctx, sprite) {
   const L = vectorSpriteLayout(sprite);
@@ -2544,16 +2552,21 @@ function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
       ? ((Math.round(c.screenDir8) % 8) + 8) % 8
       : resolveVectorDir8(c);
     const mapped = DIR8_MAP[dir8];
-    const sprite = getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, c.carry, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
-    if (!sprite || !sprite.canvas) continue;
+    const sel = { srcDir: mapped.src, mirror: mapped.mirror, pose: 'death', frame: entry.frame, carry: c.carry };
+    const sheet = glbUnitSheetFrame(c, sel, c.realEra, DEATH_FRAMES);
+    const sprite = sheet ? null : getVectorUnitSprite(kind, mapped.src, 'death', entry.frame, c.factionColor, c.carry, c.eraIndex, 0, c.id, c.typeId, c.realEra ?? null, zoom);
+    if (!sheet && !sprite?.canvas) continue;
     const deathSt = poseParams(kind, 'death', entry.frame).deathStage;
     ctx.save();
     ctx.translate(sp.x, sp.y);
     ctx.globalAlpha *= entry.alpha;
     ctx.scale(s * VECTOR_ART_SCALE, s * VECTOR_ART_SCALE);
     drawVectorGroundShadow(ctx, true, deathSt);
-    if (mapped.mirror) ctx.scale(-1, 1);
-    drawSpriteCanvas(ctx, sprite);
+    if (sheet) drawDeathSheet(ctx, sheet);
+    else {
+      if (mapped.mirror) ctx.scale(-1, 1);
+      drawSpriteCanvas(ctx, sprite);
+    }
     ctx.restore();
     drawn++;
   }
@@ -2804,8 +2817,10 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
     const finalAlpha = sel.pose === 'death' ? baseAlpha * sel.deathAlpha : baseAlpha;
     if (finalAlpha <= 0.01) return sel.pose === 'death' ? false : true;
 
-    const sprite = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
-    if (!sprite || !sprite.canvas) return false;
+    const isDeath = sel.pose === 'death';
+    const sheet = isDeath && kind && glbUnitSheetFrame(unit, sel, realEra, DEATH_FRAMES);
+    const sprite = sheet ? null : getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
+    if (!sheet && !sprite?.canvas) return false;
 
     if (kind) {
       vectorEraDrawCounts[era] = (vectorEraDrawCounts[era] || 0) + 1;
@@ -2815,10 +2830,9 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
       noteGlbTypeDraw(`${unit.typeId}:${sprite.static ? 'static' : 'anim'}`);
     }
     // static 8-dir sprites are drawn as-is (no mirroring); anim sprites use the pose mirror
-    const mirror = Boolean(sel.mirror) && !sprite.static;
+    const mirror = Boolean(sel.mirror) && !sprite?.static;
 
     const s = zoom * VECTOR_UNIT_SCALE;
-    const isDeath = sel.pose === 'death';
     const deathSt = isDeath ? poseParams(kind, 'death', sel.frame).deathStage : null;
     ctx.save();
     ctx.translate(sx, sy);
@@ -2827,8 +2841,11 @@ export function drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
     // Single shadow source: foot-locked AO + cast for living units; collapse blob for death.
     if (isDeath) drawVectorGroundShadow(ctx, isDeath, deathSt);
     else drawFootLockedShadow(ctx, sprite.feet, mirror);
-    if (mirror) ctx.scale(-1, 1);
-    drawSpriteCanvas(ctx, sprite);
+    if (sheet) drawDeathSheet(ctx, sheet);
+    else {
+      if (mirror) ctx.scale(-1, 1);
+      drawSpriteCanvas(ctx, sprite);
+    }
     ctx.restore();
     return true;
   } catch {

@@ -4,6 +4,8 @@
  * trees and units. Deterministic (no Math.random); never mutates state.
  */
 
+import { HALF_W, HALF_H } from './iso.js';
+
 const MAX_LINK_TILES = 8;
 const HUB_TYPES = new Set(['civic_center', 'town_center']);
 
@@ -39,6 +41,17 @@ function eraResolver(state) {
     const e = byFaction.has(b.factionId) ? byFaction.get(b.factionId) : (Number.isFinite(b.era) ? b.era : fallback);
     return Math.max(0, Math.min(7, Math.floor(e)));
   };
+}
+
+/** Inputs to the village artwork, excluding camera and terrain. HP only matters at death. */
+export function villageGroundKey(state) {
+  const eraOf = eraResolver(state);
+  const items = [];
+  for (const b of state.civBuildings || []) {
+    if (!b || b.completed === false || (Number.isFinite(b.hp) && b.hp <= 0)) continue;
+    items.push([b.id, b.factionId, b.typeId, b.x, b.y, b.w, b.h, eraOf(b)]);
+  }
+  return JSON.stringify(items);
 }
 
 function centerOf(b) {
@@ -201,7 +214,7 @@ function scatterRimDetail(ctx, projectTile, state, b, bx0, by0, bx1, by1, m, zoo
   }
 }
 
-export function drawVillagePlazas(ctx, state, projectTileRaw, zoom, bounds = null) {
+export function drawVillagePlazas(ctx, state, projectTileRaw, zoom, bounds = null, view = null) {
   if (!ctx || !state || typeof projectTileRaw !== 'function' || !(zoom > 0)) return 0;
   const live = liveBuildings(state, bounds);
   if (live.length === 0) return 0;
@@ -216,6 +229,13 @@ export function drawVillagePlazas(ctx, state, projectTileRaw, zoom, bounds = nul
     const w = Number.isFinite(b.w) && b.w > 0 ? b.w : 1;
     const h = Number.isFinite(b.h) && b.h > 0 ? b.h : 1;
     const m = plazaMargin(b.typeId, w, h);
+    if (view) {
+      // A level yard projects to a diamond. Include feathering, scattered grass and stroke widths.
+      const p = projectTile(c.x, c.y);
+      const extent = ((w + h) * 0.5 + 3 * m) * zoom;
+      const rx = HALF_W * extent + 6 * zoom + 2, ry = HALF_H * extent + 6 * zoom + 2;
+      if (p && (p.x < -rx || p.y < -ry || p.x > view.viewW + rx || p.y > view.viewH + ry)) continue;
+    }
     const bx0 = b.x - 0.5, by0 = b.y - 0.5, bx1 = b.x + w - 0.5, by1 = b.y + h - 0.5;
     const outer = landCells(state, bx0 - m, by0 - m, bx1 + m, by1 + m);
     if (outer.length === 0) continue;
@@ -273,11 +293,13 @@ function pathStyle(era) {
 
 /**
  * Draw plazas + footpaths. `projectTile(tx, ty)` returns `{x, y}` screen px.
+ * Optional decal view records any on-screen geometry, including plazas without links.
  * Footpaths never cross water (links are rejected if the segment touches a water tile).
  */
-export function drawVillageFootpaths(ctx, state, projectTile, zoom, bounds = null) {
+export function drawVillageFootpaths(ctx, state, projectTile, zoom, bounds = null, view = null) {
   if (!ctx || !state || typeof projectTile !== 'function' || !(zoom > 0)) return 0;
-  drawVillagePlazas(ctx, state, projectTile, zoom, bounds);
+  const plazas = drawVillagePlazas(ctx, state, projectTile, zoom, bounds, view);
+  if (view) view.drawn = plazas > 0;
   const links = computeVillageLinks(state, bounds);
   if (links.length === 0) return 0;
   ctx.save();
@@ -302,6 +324,13 @@ export function drawVillageFootpaths(ctx, state, projectTile, zoom, bounds = nul
     const cx = pm.x * 2 - (pa.x + pb.x) / 2, cy = pm.y * 2 - (pa.y + pb.y) / 2;
     const path = () => { ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.quadraticCurveTo(cx, cy, pb.x, pb.y); };
     const w = st.w * zoom;
+    if (view) {
+      // A quadratic curve stays inside the convex hull of its endpoints and control point.
+      const pad = w + 2;
+      if (Math.max(pa.x, cx, pb.x) < -pad || Math.min(pa.x, cx, pb.x) > view.viewW + pad ||
+          Math.max(pa.y, cy, pb.y) < -pad || Math.min(pa.y, cy, pb.y) > view.viewH + pad) continue;
+      view.drawn = true;
+    }
     path(); ctx.strokeStyle = st.feather; ctx.lineWidth = w * 1.5; ctx.stroke();
     path(); ctx.strokeStyle = st.core; ctx.lineWidth = w; ctx.stroke();
     if (zoom >= 0.4 && (era >= 6 || st.joint)) {

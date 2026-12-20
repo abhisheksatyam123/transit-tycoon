@@ -346,6 +346,16 @@ export class WorldInstancer {
     return s;
   }
 
+  /** A frame is a UV view, not another allocation in the atlas. Touch the sheet on each use for LRU safety. */
+  getSheetFrame(key, source, frame) {
+    const { x, y, w, h } = frame;
+    if (!(w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= source.width && y + h <= source.height)) return null;
+    const sheet = this.getSlot(key, () => ({ source, w: source.width, h: source.height }));
+    if (!sheet) return null;
+    const size = this.atlas.size, left = sheet.x + x, top = sheet.y + y;
+    return { page: sheet.page, gen: sheet.gen, u0: left / size, v0: top / size, u1: (left + w) / size, v1: (top + h) / size };
+  }
+
   beginFrame() {
     if (this._unloading) return;
     this.atlas.frame++;

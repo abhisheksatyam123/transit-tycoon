@@ -49,7 +49,8 @@ import { industryAnimState } from '../renderer/pack/industries.js';
 import { ensureClimatePack } from '../renderer/pack/index.js';
 import { HALF_W, HALF_H, HEIGHT_STEP, tileToScreen } from '../renderer/iso.js';
 import { QuadBatch, FLOATS_PER_QUAD } from './quadBatch.js';
-import { getChunkVersion } from '../simulation/map.js';
+import { CHUNK_SIZE, getChunkVersion } from '../simulation/map.js';
+import { villageGroundKey } from '../renderer/civVillageGround.js';
 import { SpriteAtlas } from './spriteAtlas.js';
 import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.js';
 /** GPU strategic markers for Civ units; off because the overlay already draws every unit (see render()). */
@@ -301,6 +302,10 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       return;
     }
     this._gpuBackend = be;
+    // Never reuse a texture from a lost device.
+    this._decalTex = null;
+    this._decalCam = null;
+    this._decalDirty = false;
     this.backend = 'webgpu';
     this._deviceLostRetries = 0;
     this._chunkTex = new ChunkTextureCache(be, 128);
@@ -395,6 +400,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
   setGame(game) {
     super.setGame(game);
+    this._decalCam = null;
+    this._decalDirty = false;
     const st = game?.state;
     if (!st?.map) return;
     setPoseMap(st.map);
@@ -491,6 +498,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
   invalidateGround(area = null, netKind = null) {
     super.invalidateGround(area, netKind);
+    this._decalCam = null;
+    this._decalDirty = false;
     this._terrainGpu?.markDirty();
     this._networkGpu?.markDirty();
     const ground = this.ground || this._groundCache;
@@ -543,11 +552,26 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     return true;
   }
 
-  /** Called by BaseOverlayRenderer on every NON-skipped overlay frame: clears the decal canvas and returns its ctx (or null w/o GPU instancer). */
+  /** Cache both populated and empty decals. A cache hit must not redirect paint to the UI overlay. */
   beginGroundDecal(cam) {
-    if (!this.gpuInstancer || !this._gpuBackend) { this.groundDecalCtx = null; return null; }
+    const state = this.game.state;
     const w = this.canvas.width | 0, h = this.canvas.height | 0;
-    if (!w || !h) return null;
+    if (!state.settings?.civRtsMode || !w || !h || !this._gpuBackend) return null;
+    const prev = this._decalCam;
+    const key = villageGroundKey(state);
+    // Terrain changes affect water clipping and elevation. Include neighbouring chunks for links and yards.
+    const range = cam.visibleTileRange();
+    let terrain = '';
+    for (let y = Math.floor(range.y0 / CHUNK_SIZE) - 1; y <= Math.floor(range.y1 / CHUNK_SIZE) + 1; y++) {
+      for (let x = Math.floor(range.x0 / CHUNK_SIZE) - 1; x <= Math.floor(range.x1 / CHUNK_SIZE) + 1; x++) {
+        terrain += getChunkVersion(state.map, x, y) + ',';
+      }
+    }
+    if (prev && prev.map === state.map && prev.key === key && prev.terrain === terrain &&
+        prev.x === cam.x && prev.y === cam.y && prev.zoom === cam.zoom && prev.viewW === cam.viewW &&
+        prev.viewH === cam.viewH && prev.w === w && prev.h === h && prev.dpr === this.dpr) return null;
+    this._decalCam = null;
+    this._decalDirty = false;
     if (!this.groundDecalCanvas) {
       this.groundDecalCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
       this.groundDecalCtx = null;
@@ -562,13 +586,15 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     c.clearRect(0, 0, w, h);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this._decalDirty = true;
-    this._decalCam = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: cam.viewW, viewH: cam.viewH };
+    this._demandDirty = true;
+    this._decalCam = { x: cam.x, y: cam.y, zoom: cam.zoom, viewW: cam.viewW, viewH: cam.viewH,
+      w, h, dpr: this.dpr, map: state.map, key, terrain, drawn: false };
     return c;
   }
 
   _drawGroundDecal() {
     const tex = this._decalTex, c = this._decalCam;
-    if (!tex || !c || !this._gpuBackend) return;
+    if (!tex || !c?.drawn || !this._gpuBackend) return;
     this._chunkQuad.clear();
     this._chunkQuad.push(c.x - c.viewW / (2 * c.zoom), c.y - c.viewH / (2 * c.zoom), c.viewW / c.zoom, c.viewH / c.zoom, 0, 0, 1, 1, 1, 1, 1, 1);
     this._gpuBackend.drawBatch(tex, this._chunkQuad.activeView(), 1);
@@ -875,7 +901,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     // Phase 2: Pure WebGPU render pass (ground chunks -> object chunks -> depth-interleaved vehicles & foreground buildings)
     const tGpu0 = performance.now();
     if (this._decalDirty && this.groundDecalCanvas) {
-      this._decalTex = this._gpuBackend.uploadTexture(this._decalTex, this.groundDecalCanvas, this.groundDecalCanvas.width, this.groundDecalCanvas.height);
+      if (this._decalCam?.drawn) {
+        this._decalTex = this._gpuBackend.uploadTexture(this._decalTex, this.groundDecalCanvas, this.groundDecalCanvas.width, this.groundDecalCanvas.height);
+      }
       this._decalDirty = false;
     }
     const started = this._gpuBackend.beginFrame({

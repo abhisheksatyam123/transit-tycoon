@@ -716,6 +716,33 @@ export function drawGlbEntryDirect(ctx, entryKey, { clip = 'idle', dir = 'S', fl
   return true;
 }
 
+// Match the scratch-cell height used by Canvas, including tall poses above the normal feet row.
+function spriteFeetRow(f, scale) {
+  return Math.max(108, Math.ceil((f.pivot.y - f.offsetY) * scale) + 8);
+}
+
+/** Maskless character sheets need only one GPU upload. Pose, size and mirroring are instance data.
+ * Keep the composite path for masks, separate equipment, static vehicles and unloaded bodies. */
+export function glbUnitSheetFrame(unit, sel, eraIndex, gameFrames) {
+  if (!glbStats.ready) return null;
+  const r = glbResolve({ typeId: unit.typeId, variant: unit.id, eraIndex, pose: sel.pose, carry: sel.carry });
+  if (!r || r.static || r.weapons || !STONE_AGE_CHAR_SET.has(r.entryKey)) return null;
+  const body = bodyFor(r);
+  if (!body || body.maskR) return null;
+  const clip = glbClipForPose(sel.pose), dir = glbDirForSource(sel.srcDir);
+  if (!clip || !dir) return null;
+  const fi = glbFrameIndex(clip, body.counts[clip], sel.frame, gameFrames, sel.phase);
+  const name = clip + '|' + dir.dir;
+  const f = body.frames.get(name + '|' + fi) || body.frames.get(name);
+  if (!f) return null;
+  const scale = body.k * r.mul / 2;
+  return {
+    key: 'u:sheet:' + r.bodyKey, source: body.atlas, frame: f, flip: dir.flip !== !!sel.mirror,
+    width: f.w * scale, height: f.h * scale, cellH: spriteFeetRow(f, scale) + 20,
+    px: (f.pivot.x - f.offsetX) / f.w, py: (f.pivot.y - f.offsetY) / f.h,
+  };
+}
+
 /**
  * Build one baked sprite (same object shape as getVectorUnitSprite, canvas trimmed + `trim` offset) or null: not ready,
  * unsupported pose / dir, not mapped, body still loading, or any error (counted in glbStats.fallbacks).
@@ -754,8 +781,7 @@ export function buildGlbUnitSprite({ kind, srcDir, pose, carry = null, frame, ga
     const px = f.pivot.x, py = f.pivot.y;
     // A5b: a figure taller than the 108-row feet line (composites at refHeight scale) gets a taller cell: feet move
     // down so the top of the alpha stays inside the canvas. Cell rows are returned as cellH/pivotY (layout-aware).
-    const topPx = Math.max(0, -(f.offsetY - py) * K);
-    const feetRow = Math.max(108, Math.ceil(topPx / sc) + 8);
+    const feetRow = spriteFeetRow(f, K / sc);
     const cellH = feetRow + 20;
     // Wide swings (notably the miner's rock) can reach beyond the nominal 128px cell.
     // Pad only the scratch canvas; subtract the padding from trim to preserve the scale and pivot.

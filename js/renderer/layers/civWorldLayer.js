@@ -18,7 +18,7 @@ import {
 import { drawCivBuildingModel, skipLegacyPainted } from '../civBuildingModels.js';
 import { getPaintedBuilding } from '../paintedSprites.js';
 import { getGlbStaticSprite, statics as glbStaticStats } from '../glbStatics.js';
-import { glbVariantKey, glbSpriteFrameKey } from '../glbUnits.js';
+import { glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame } from '../glbUnits.js';
 import {
   vectorKindForTypeId, vectorPoseForUnit, getVectorUnitSprite, vectorSpriteLayout, normalizeVectorEra,
   VECTOR_CELL_W, VECTOR_CELL_H, VECTOR_UNIT_SCALE, glbUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteGlbTypeDraw, framesForVectorPose,
@@ -1138,6 +1138,14 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
     const sel = vectorPoseForUnit(unit, tick, performance.now(), realEra);
     if (!sel || sel.pose === 'death') return false;
+    const sheet = kind && glbUnitSheetFrame(unit, sel, realEra, framesForVectorPose(sel.pose));
+    if (sheet) {
+      const frame = gi.getSheetFrame(sheet.key, sheet.source, sheet.frame);
+      if (frame) {
+        const k = VECTOR_UNIT_SCALE * zoom;
+        return pushUnitFrame(gi, frame, sx, sy, sheet.width * k, sheet.height * k * VECTOR_CELL_H / sheet.cellH, sheet.px, sheet.py, sheet.flip, xrayOut);
+      }
+    }
     const era = normalizeVectorEra(realEra ?? 0);
     let lay = null;
     const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
@@ -1159,15 +1167,20 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     const sh = sz * (VECTOR_CELL_H / VECTOR_CELL_W);
     const qw = sz * lay.w / lay.full, qh = sh * lay.h / lay.fullH;
     const px = (lay.px - lay.ox) / lay.w, py = (lay.py - lay.oy) / lay.h;
-    const ok = gi.push(slot, sx, sy, qw, qh, px, py, { flip });
+    const ok = pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut);
     if (ok && !kind) noteGlbTypeDraw(`gpu:${unit.typeId}:${lay.static ? 'static' : 'anim'}`);
-    if (ok && xrayOut) {
-      // body box: central 40% width, upper 80% height of the quad
-      const r = gi.lastRect;
-      xrayOut.push({ slot, sx, sy, sw: qw, sh: qh, px, py, flip, seq: xrayOut.seq, x0: r.x + r.w * 0.3, x1: r.x + r.w * 0.7, y0: r.y + r.h * 0.1, y1: r.y + r.h * 0.9 });
-    }
     return ok;
   } catch { return false; }
+}
+
+function pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut) {
+  const ok = gi.push(slot, sx, sy, qw, qh, px, py, { flip });
+  if (ok && xrayOut) {
+    // body box: central 40% width, upper 80% height of the quad
+    const r = gi.lastRect;
+    xrayOut.push({ slot, sx, sy, sw: qw, sh: qh, px, py, flip, seq: xrayOut.seq, x0: r.x + r.w * 0.3, x1: r.x + r.w * 0.7, y0: r.y + r.h * 0.1, y1: r.y + r.h * 0.9 });
+  }
+  return ok;
 }
 
 /** Basket-fill progress bar over a working/carrying villager + wood-chip flecks while chopping. */
@@ -1373,7 +1386,11 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   // Worn footpaths sit directly on the ground, under every depth-sorted item.
   // W6a: with the WebGPU instancer the plaza/footpath ground decals go to the GPU decal canvas (under shadows+sprites), not the top overlay.
   const decalCtx = gi && viewport?.groundDecalCtx ? viewport.groundDecalCtx : null;
-  drawVillageFootpaths(decalCtx || ctx, state, (tx, ty, level) => projectTile(state, camera, heights, tx, ty, level), zoom, tileBounds);
+  const decalView = gi && viewport?.groundDecalView;
+  // A view without a fresh context means the GPU already has the current decal.
+  if (!decalView || decalCtx) {
+    drawVillageFootpaths(decalCtx || ctx, state, (tx, ty, level) => projectTile(state, camera, heights, tx, ty, level), zoom, tileBounds, decalView);
+  }
 
   let drawList = [];
   // ALL resource nodes (campaign + standard) join the same depth sort as buildings/units/trees,

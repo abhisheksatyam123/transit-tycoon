@@ -573,7 +573,7 @@ export class BaseOverlayRenderer {
     this.resourceLabels = [];
     if (this.game?.state?.settings?.civRtsMode) {
       const _t = performance.now(), _a = this._ovOps;
-      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, resourceLabels: this.resourceLabels, transparency: tr, gpuInstancer: this.gpuInstancer || null, groundDecalCtx: this.groundDecalCtx || null, occluderAt: typeof this.civOccluderAt === 'function' ? (x, y) => this.civOccluderAt(x, y) : null }, this.overlay);
+      drawCivRtsWorld(ctx, this.game.state, cam, { width: cam.viewW, height: cam.viewH, heights: this.heights, resourceLabels: this.resourceLabels, transparency: tr, gpuInstancer: this.gpuInstancer || null, groundDecalCtx: this.groundDecalCtx || null, groundDecalView: this._decalCam || null, occluderAt: typeof this.civOccluderAt === 'function' ? (x, y) => this.civOccluderAt(x, y) : null }, this.overlay);
       this._ovAnimOps += this._ovOps - _a;
       ovp('civRtsWorld', _t);
     } else if (this.game?.state?.map) {
