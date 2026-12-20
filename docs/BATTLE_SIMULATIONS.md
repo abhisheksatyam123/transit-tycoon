@@ -32,7 +32,7 @@ The page builds the same battle as the first run below. The banner has speed but
 | [Every unit type, mirror](#mass-all-mirror) | 12 Clubman, 11 Spearman, 11 Archer, 11 War Chariot, 11 Heavy Cavalry, 11 Musketeer, 11 Field Cannon, 11 Armored Car, 11 Main Battle Tank, 11 Precision Artillery, 11 Autonomous Drone, 11 Singularity Mech, 11 Fighter Jet, 11 Stealth Bomber, 11 Hand Cannoneer, 11 Rifleman, 11 Sniper, 11 Machine Gunner, 11 Rail Sniper, 11 Horse Archer, 11 Armored Knight, 11 Dragoon, 11 Mounted Rifleman, 11 Mechanized Infantry, 11 Hover Cavalry, 11 Battering Ram, 11 Mangonel, 11 Trebuchet, 11 Bombard Cannon, 11 Pikeman, 11 Champion, 11 Elite Skirmisher, 11 Crossbowman, 11 Grenadier, 11 Anti-Tank Rocket Squad, 5 Monk, 11 Hussar, 11 Paladin, 11 Camel Rider, 11 Camel Archer, 11 War Elephant, 5 General, 11 Commando, 5 Supply Wagon, 11 Flamethrower, 11 Anti-Air Flak Gun, 11 Attack Helicopter | 12 Clubman, 11 Spearman, 11 Archer, 11 War Chariot, 11 Heavy Cavalry, 11 Musketeer, 11 Field Cannon, 11 Armored Car, 11 Main Battle Tank, 11 Precision Artillery, 11 Autonomous Drone, 11 Singularity Mech, 11 Fighter Jet, 11 Stealth Bomber, 11 Hand Cannoneer, 11 Rifleman, 11 Sniper, 11 Machine Gunner, 11 Rail Sniper, 11 Horse Archer, 11 Armored Knight, 11 Dragoon, 11 Mounted Rifleman, 11 Mechanized Infantry, 11 Hover Cavalry, 11 Battering Ram, 11 Mangonel, 11 Trebuchet, 11 Bombard Cannon, 11 Pikeman, 11 Champion, 11 Elite Skirmisher, 11 Crossbowman, 11 Grenadier, 11 Anti-Tank Rocket Squad, 5 Monk, 11 Hussar, 11 Paladin, 11 Camel Rider, 11 Camel Archer, 11 War Elephant, 5 General, 11 Commando, 5 Supply Wagon, 11 Flamethrower, 11 Anti-Air Flak Gun, 11 Attack Helicopter | 2–2–0 | 21.7 s | 46.0 |
 | [Every unit type: shock army vs fire army](#mass-all-melee-vs-ranged) | 18 Clubman, 18 Spearman, 7 Archer, 7 War Chariot, 18 Heavy Cavalry, 7 Musketeer, 7 Field Cannon, 18 Armored Car, 18 Main Battle Tank, 7 Precision Artillery, 18 Autonomous Drone, 18 Singularity Mech, 18 Fighter Jet, 18 Stealth Bomber, 7 Hand Cannoneer, 7 Rifleman, 7 Sniper, 7 Machine Gunner, 7 Rail Sniper, 7 Horse Archer, 18 Armored Knight, 6 Dragoon, 6 Mounted Rifleman, 18 Mechanized Infantry, 6 Hover Cavalry, 6 Battering Ram, 6 Mangonel, 6 Trebuchet, 6 Bombard Cannon, 18 Pikeman, 18 Champion, 6 Elite Skirmisher, 6 Crossbowman, 6 Grenadier, 6 Anti-Tank Rocket Squad, 3 Monk, 18 Hussar, 18 Paladin, 18 Camel Rider, 6 Camel Archer, 18 War Elephant, 3 General, 6 Commando, 3 Supply Wagon, 6 Flamethrower, 6 Anti-Air Flak Gun, 18 Attack Helicopter | 6 Clubman, 6 Spearman, 15 Archer, 15 War Chariot, 6 Heavy Cavalry, 15 Musketeer, 15 Field Cannon, 6 Armored Car, 6 Main Battle Tank, 15 Precision Artillery, 6 Autonomous Drone, 6 Singularity Mech, 6 Fighter Jet, 6 Stealth Bomber, 15 Hand Cannoneer, 15 Rifleman, 15 Sniper, 15 Machine Gunner, 15 Rail Sniper, 15 Horse Archer, 6 Armored Knight, 15 Dragoon, 15 Mounted Rifleman, 6 Mechanized Infantry, 15 Hover Cavalry, 15 Battering Ram, 15 Mangonel, 15 Trebuchet, 15 Bombard Cannon, 6 Pikeman, 6 Champion, 15 Elite Skirmisher, 15 Crossbowman, 15 Grenadier, 15 Anti-Tank Rocket Squad, 2 Monk, 6 Hussar, 5 Paladin, 5 Camel Rider, 15 Camel Archer, 5 War Elephant, 2 General, 15 Commando, 2 Supply Wagon, 15 Flamethrower, 15 Anti-Air Flak Gun, 5 Attack Helicopter | 4–0–0 | 17.3 s | 143.5 |
 | [Ancient and medieval vs gunpowder and modern](#mass-ancient-vs-modern) | 24 Clubman, 24 Spearman, 24 Archer, 24 War Chariot, 24 Heavy Cavalry, 24 Hand Cannoneer, 24 Horse Archer, 24 Armored Knight, 24 Battering Ram, 24 Mangonel, 24 Trebuchet, 24 Pikeman, 24 Champion, 23 Elite Skirmisher, 23 Crossbowman, 9 Monk, 23 Hussar, 23 Paladin, 23 Camel Rider, 23 Camel Archer, 23 War Elephant, 9 General, 9 Supply Wagon | 21 Musketeer, 21 Field Cannon, 21 Armored Car, 21 Main Battle Tank, 21 Precision Artillery, 21 Autonomous Drone, 21 Singularity Mech, 21 Fighter Jet, 21 Stealth Bomber, 21 Rifleman, 21 Sniper, 21 Machine Gunner, 21 Rail Sniper, 21 Dragoon, 21 Mounted Rifleman, 21 Mechanized Infantry, 21 Hover Cavalry, 21 Bombard Cannon, 21 Grenadier, 21 Anti-Tank Rocket Squad, 20 Commando, 20 Flamethrower, 20 Anti-Air Flak Gun, 20 Attack Helicopter | 0–4–0 | 10.9 s | 462.5 |
-| [Built-in Mass War at 100 per side](#mass-war-100) | 7 Pikeman, 7 swordsman, 7 Champion, 7 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter | 7 Pikeman, 7 swordsman, 7 Champion, 7 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter | 0–2–0 | 16.7 s | 20.0 |
+| [Built-in Mass War at 100 per side](#mass-war-100) | 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter | 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter | 0–2–0 | 18.8 s | 11.0 |
 
 <a id="stone-mirror"></a>
 ## Stone Age: Mirror match (fairness check)
@@ -630,68 +630,66 @@ Per unit type, averaged over the 4 runs:
 
 The game's own createMassBattleScenario (js/simulation/civWarScenario.js) with perSide 100: its own layout, bases and towers, and the rival AI driving Red.
 
-- **Blue** (100 units, cost 23180): 7 Pikeman, 7 swordsman, 7 Champion, 7 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter
-- **Red** (100 units, cost 23180): 7 Pikeman, 7 swordsman, 7 Champion, 7 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter
+- **Blue** (100 units, cost 24010): 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter
+- **Red** (100 units, cost 24010): 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter
 
 | Run | Winner | Survivors (Blue v Red) | Winner HP left | First blood | Duration |
 |---|---|---|---|---|---|
-| run 1 | Red | 0 v 20 | 22% | 1.2 s | 16.7 s |
-| run 2 | Red | 0 v 20 | 22% | 1.2 s | 16.7 s |
+| run 1 | Red | 0 v 11 | 11% | 2.5 s | 18.8 s |
+| run 2 | Red | 0 v 11 | 11% | 2.5 s | 18.8 s |
 
 Per unit type, averaged over the 2 runs:
 
 | Side | Unit | Fielded | Survived | Kills | Damage dealt | Damage taken | Damage dealt per unit |
 |---|---|---|---|---|---|---|---|
-| Blue | Anti-Air Flak Gun | 3.0 | 0.0 | 7.0 | 1201 | 661 | 400.4 |
-| Blue | Archer | 5.0 | 0.0 | 1.0 | 174 | 250 | 34.8 |
-| Blue | Attack Helicopter | 2.0 | 0.0 | 2.0 | 222 | 580 | 111.0 |
-| Blue | Main Battle Tank | 3.0 | 0.0 | 2.0 | 912 | 1282 | 303.9 |
-| Blue | Bombard Cannon | 3.0 | 0.0 | 3.0 | 619 | 495 | 206.3 |
-| Blue | Champion | 7.0 | 0.0 | 0.0 | 0 | 1015 | 0.0 |
-| Blue | Crossbowman | 5.0 | 0.0 | 3.0 | 379 | 375 | 75.9 |
-| Blue | Dragoon | 4.0 | 0.0 | 3.0 | 387 | 608 | 96.9 |
-| Blue | Flamethrower | 4.0 | 0.0 | 0.0 | 0 | 580 | 0.0 |
+| Blue | Anti-Air Flak Gun | 3.0 | 0.0 | 7.0 | 1324 | 692 | 441.3 |
+| Blue | Archer | 5.0 | 0.0 | 0.0 | 75 | 250 | 15.0 |
+| Blue | Attack Helicopter | 2.0 | 0.0 | 4.0 | 660 | 580 | 329.9 |
+| Blue | Main Battle Tank | 3.0 | 0.0 | 6.0 | 754 | 1337 | 251.2 |
+| Blue | Bombard Cannon | 3.0 | 0.0 | 4.0 | 725 | 495 | 241.6 |
+| Blue | Champion | 9.0 | 0.0 | 0.0 | 61 | 1305 | 6.8 |
+| Blue | Crossbowman | 5.0 | 0.0 | 3.0 | 464 | 377 | 92.8 |
+| Blue | Dragoon | 4.0 | 0.0 | 2.0 | 439 | 600 | 109.7 |
+| Blue | Flamethrower | 4.0 | 0.0 | 0.0 | 68 | 580 | 17.0 |
 | Blue | General | 3.0 | 0.0 | 0.0 | 0 | 720 | 0.0 |
-| Blue | Horse Archer | 4.0 | 0.0 | 0.0 | 127 | 382 | 31.8 |
-| Blue | Armored Knight | 4.0 | 0.0 | 0.0 | 20 | 840 | 5.0 |
-| Blue | Machine Gunner | 4.0 | 0.0 | 11.0 | 1923 | 580 | 480.8 |
-| Blue | Mechanized Infantry | 3.0 | 0.0 | 10.0 | 1160 | 1031 | 386.7 |
-| Blue | Monk | 2.0 | 0.0 | 0.0 | 0 | 123 | 0.0 |
-| Blue | Mounted Rifleman | 3.0 | 0.0 | 6.0 | 568 | 495 | 189.2 |
-| Blue | Musketeer | 4.0 | 0.0 | 2.0 | 399 | 340 | 99.7 |
-| Blue | Pikeman | 7.0 | 0.0 | 0.0 | 7 | 665 | 1.0 |
-| Blue | Rifleman | 4.0 | 0.0 | 5.0 | 874 | 422 | 218.6 |
-| Blue | Elite Skirmisher | 7.0 | 0.0 | 0.0 | 167 | 455 | 23.9 |
-| Blue | Sniper | 4.0 | 0.0 | 22.0 | 2108 | 436 | 527.1 |
+| Blue | Horse Archer | 4.0 | 0.0 | 0.0 | 20 | 380 | 5.0 |
+| Blue | Armored Knight | 4.0 | 0.0 | 0.0 | 0 | 840 | 0.0 |
+| Blue | Machine Gunner | 4.0 | 0.0 | 14.0 | 2439 | 607 | 609.9 |
+| Blue | Mechanized Infantry | 3.0 | 0.0 | 8.0 | 1404 | 1040 | 468.0 |
+| Blue | Monk | 2.0 | 0.0 | 0.0 | 0 | 122 | 0.0 |
+| Blue | Mounted Rifleman | 3.0 | 0.0 | 8.0 | 747 | 549 | 249.0 |
+| Blue | Musketeer | 4.0 | 0.0 | 2.0 | 418 | 342 | 104.4 |
+| Blue | Pikeman | 10.0 | 0.0 | 0.0 | 13 | 950 | 1.3 |
+| Blue | Rifleman | 4.0 | 0.0 | 6.0 | 1066 | 457 | 266.5 |
+| Blue | Elite Skirmisher | 9.0 | 0.0 | 1.0 | 127 | 585 | 14.1 |
+| Blue | Sniper | 4.0 | 0.0 | 18.0 | 2306 | 422 | 576.5 |
 | Blue | Supply Wagon | 2.0 | 0.0 | 0.0 | 0 | 324 | 0.0 |
-| Blue | swordsman | 7.0 | 0.0 | 0.0 | 0 | 350 | 0.0 |
-| Blue | Trebuchet | 3.0 | 0.0 | 3.0 | 766 | 555 | 255.3 |
-| Blue | War Elephant | 3.0 | 0.0 | 0.0 | 49 | 1380 | 16.2 |
-| Red | Anti-Air Flak Gun | 3.0 | 3.0 | 10.0 | 1333 | 0 | 444.4 |
-| Red | Archer | 5.0 | 0.0 | 0.0 | 82 | 250 | 16.4 |
-| Red | Attack Helicopter | 2.0 | 0.0 | 5.0 | 1252 | 641 | 626.1 |
-| Red | Main Battle Tank | 3.0 | 1.0 | 5.0 | 1087 | 1004 | 362.4 |
-| Red | Bombard Cannon | 3.0 | 3.0 | 2.0 | 406 | 0 | 135.5 |
-| Red | Champion | 7.0 | 0.0 | 0.0 | 0 | 1015 | 0.0 |
-| Red | Crossbowman | 5.0 | 0.0 | 3.0 | 745 | 379 | 148.9 |
-| Red | Dragoon | 4.0 | 0.0 | 4.0 | 422 | 609 | 105.5 |
-| Red | Flamethrower | 4.0 | 0.0 | 1.0 | 19 | 580 | 4.8 |
+| Blue | Trebuchet | 3.0 | 0.0 | 6.0 | 924 | 583 | 308.0 |
+| Blue | War Elephant | 3.0 | 0.0 | 0.0 | 0 | 1383 | 0.0 |
+| Red | Anti-Air Flak Gun | 3.0 | 1.0 | 8.0 | 1490 | 451 | 496.7 |
+| Red | Archer | 5.0 | 0.0 | 0.0 | 121 | 250 | 24.2 |
+| Red | Attack Helicopter | 2.0 | 0.0 | 7.0 | 804 | 639 | 402.2 |
+| Red | Main Battle Tank | 3.0 | 0.0 | 6.0 | 1080 | 1369 | 359.8 |
+| Red | Bombard Cannon | 3.0 | 3.0 | 6.0 | 783 | 138 | 261.0 |
+| Red | Champion | 9.0 | 0.0 | 0.0 | 32 | 1305 | 3.6 |
+| Red | Crossbowman | 5.0 | 0.0 | 3.0 | 431 | 377 | 86.3 |
+| Red | Dragoon | 4.0 | 0.0 | 2.0 | 324 | 608 | 81.0 |
+| Red | Flamethrower | 4.0 | 0.0 | 0.0 | 32 | 580 | 8.0 |
 | Red | General | 3.0 | 0.0 | 0.0 | 0 | 720 | 0.0 |
-| Red | Horse Archer | 4.0 | 0.0 | 0.0 | 71 | 380 | 17.8 |
+| Red | Horse Archer | 4.0 | 0.0 | 1.0 | 58 | 380 | 14.5 |
 | Red | Armored Knight | 4.0 | 0.0 | 0.0 | 0 | 840 | 0.0 |
-| Red | Machine Gunner | 4.0 | 3.0 | 21.0 | 2487 | 155 | 621.9 |
-| Red | Mechanized Infantry | 3.0 | 2.0 | 13.0 | 2042 | 931 | 680.5 |
-| Red | Monk | 2.0 | 0.0 | 0.0 | 0 | 121 | 0.0 |
-| Red | Mounted Rifleman | 3.0 | 0.0 | 6.0 | 568 | 547 | 189.5 |
-| Red | Musketeer | 4.0 | 0.0 | 1.0 | 490 | 341 | 122.6 |
-| Red | Pikeman | 7.0 | 0.0 | 0.0 | 7 | 665 | 1.0 |
-| Red | Rifleman | 4.0 | 2.0 | 8.0 | 1201 | 272 | 300.3 |
-| Red | Elite Skirmisher | 7.0 | 0.0 | 1.0 | 136 | 455 | 19.4 |
-| Red | Sniper | 4.0 | 3.0 | 17.0 | 2420 | 109 | 604.9 |
-| Red | Supply Wagon | 2.0 | 0.0 | 0.0 | 0 | 309 | 0.0 |
-| Red | swordsman | 7.0 | 0.0 | 0.0 | 0 | 350 | 0.0 |
-| Red | Trebuchet | 3.0 | 3.0 | 2.0 | 157 | 0 | 52.4 |
-| Red | War Elephant | 3.0 | 0.0 | 1.0 | 18 | 1389 | 6.0 |
+| Red | Machine Gunner | 4.0 | 0.0 | 18.0 | 2737 | 600 | 684.4 |
+| Red | Mechanized Infantry | 3.0 | 0.0 | 11.0 | 1758 | 1032 | 585.9 |
+| Red | Monk | 2.0 | 0.0 | 0.0 | 0 | 120 | 0.0 |
+| Red | Mounted Rifleman | 3.0 | 0.0 | 7.0 | 1003 | 618 | 334.4 |
+| Red | Musketeer | 4.0 | 0.0 | 2.0 | 453 | 340 | 113.3 |
+| Red | Pikeman | 10.0 | 0.0 | 0.0 | 11 | 950 | 1.1 |
+| Red | Rifleman | 4.0 | 0.0 | 4.0 | 948 | 423 | 237.0 |
+| Red | Elite Skirmisher | 9.0 | 0.0 | 1.0 | 158 | 585 | 17.6 |
+| Red | Sniper | 4.0 | 4.0 | 21.0 | 2549 | 0 | 637.2 |
+| Red | Supply Wagon | 2.0 | 0.0 | 0.0 | 0 | 323 | 0.0 |
+| Red | Trebuchet | 3.0 | 3.0 | 2.0 | 690 | 0 | 230.1 |
+| Red | War Elephant | 3.0 | 0.0 | 1.0 | 56 | 1386 | 18.7 |
 
 ![units alive over time](battle-sim/mass_war_100-timeline.svg)
 

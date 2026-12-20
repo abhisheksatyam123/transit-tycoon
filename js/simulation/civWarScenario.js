@@ -18,7 +18,7 @@ import {
 import { initCivDiplomacy, setDiplomacyState } from './civDiplomacy.js';
 import { rebuildCivTerritory } from './civTerritory.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
-import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { CIV_BUILDING_BY_ID, CIV_UNIT_BY_ID } from '../config/civUnits.js';
 
 const WATER_TERRAINS = new Set(['water', 'deep_water', 'river', 'ocean', 'sea']);
 
@@ -26,7 +26,8 @@ const TACTICAL_RANKS = Object.freeze([
   Object.freeze({
     name: 'infantry',
     share: 0.28,
-    types: Object.freeze(['pikeman', 'swordsman', 'champion', 'skirmisher']),
+    // only unit types that exist in CIV_UNIT_TYPES ('swordsman' never did: it spawned with no stats and stood still)
+    types: Object.freeze(['pikeman', 'champion', 'skirmisher']),
   }),
   Object.freeze({
     name: 'ranged_firearms',
@@ -145,9 +146,11 @@ function buildRankPlan(perSide) {
 
   return TACTICAL_RANKS.map((rank, rIdx) => {
     const n = counts[rIdx];
-    const list = new Array(n);
-    for (let i = 0; i < n; i++) {
-      list[i] = rank.types[i % rank.types.length];
+    // only real unit types: an unknown id would spawn a unit with no stats that never fights
+    const known = rank.types.filter((t) => CIV_UNIT_BY_ID[t]);
+    const list = new Array(known.length ? n : 0);
+    for (let i = 0; i < list.length; i++) {
+      list[i] = known[i % known.length];
     }
     return { rankIndex: rIdx, types: list };
   });

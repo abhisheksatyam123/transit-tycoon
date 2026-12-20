@@ -151,7 +151,8 @@ function flattenArena(state) {
 
 function spawnBlock(state, factionId, comp, frontX, dir, midY, ids, axisX) {
   const types = [];
-  for (const [t, n] of Object.entries(comp)) for (let i = 0; i < n; i++) types.push(t);
+  // only unit types that exist in CIV_UNIT_TYPES: an unknown id would spawn a unit with no stats that never fights
+  for (const [t, n] of Object.entries(comp)) if (CIV_UNIT_BY_ID[t]) for (let i = 0; i < n; i++) types.push(t);
   // rank first (front / ranged / siege), then interleave types so each rank mixes its unit types
   const seen = {};
   const key = types.map((t) => { seen[t] = (seen[t] || 0) + 1; return [battleLabRank(t), seen[t], t]; });

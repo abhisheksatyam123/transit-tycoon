@@ -7,7 +7,9 @@
 import { tickCivRts } from '../../js/simulation/civTick.js';
 import { spawnCivUnit, issueUnitOrder } from '../../js/simulation/civUnits.js';
 import { getUnitCounterMultiplier, tickDefensiveBuildingVolleys } from '../../js/simulation/civCombat.js';
-import { CIV_UNIT_TYPES, CIV_BUILDINGS } from '../../js/config/civUnits.js';
+import { CIV_UNIT_TYPES, CIV_BUILDINGS, CIV_UNIT_BY_ID } from '../../js/config/civUnits.js';
+import { BATTLE_LAB_SCENARIOS } from '../../js/simulation/civBattleLab.js';
+import { createMassBattleScenario } from '../../js/simulation/civWarScenario.js';
 
 let passed = 0;
 function check(name, cond, detail) {
@@ -133,5 +135,15 @@ const unit = (s, f, t, x, y) => spawnCivUnit(s, { factionId: f, typeId: t, x, y 
     const arrows = s.civProjectiles.length;
     check('volley arrows for ' + def.id + ' = config volleyArrows (' + (def.volleyArrows || 0) + ')', arrows === (def.volleyArrows || 0), { arrows });
   }
+}
+// 10. Battles only use unit types that exist.
+{
+  const bad = [];
+  for (const sc of BATTLE_LAB_SCENARIOS) for (const c of [sc.blue, sc.red]) for (const t of Object.keys(c)) if (!CIV_UNIT_BY_ID[t]) bad.push(sc.id + ':' + t);
+  check('every Battle Lab unit type exists', bad.length === 0, bad);
+  const s = { tick: 0, settings: {} };
+  createMassBattleScenario(s, { perSide: 500 });
+  const unknown = [...new Set(s.civUnits.filter((u) => !CIV_UNIT_BY_ID[u.typeId]).map((u) => u.typeId))];
+  check('built-in 500v500 Mass War spawns only existing unit types', unknown.length === 0 && s.civUnits.length === 1000, { unknown, n: s.civUnits.length });
 }
 console.log('PASS ' + passed + ' checks');
