@@ -368,19 +368,31 @@ function _glbResolveInner({ kind, typeId = null, variant, eraIndex = null, pose 
   return { bodyKey, src: 'index', entryKey, clip, weaponKeys, weapons: weaponKeys.length > 0, mul: roleMul, widthMul, roleKey: role.roleKey, varMul: mul, static: e.kind === 'static' };
 }
 
-export function glbResolve(args = {}) {
-  const { kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = args || {};
+/**
+ * Single memoized resolve lookup shared by the public defensive-copy API and internal read-only hot paths.
+ * Returns the shared memo entry (or a fresh uncached inner result) — callers must treat it as read-only.
+ * `typeId` wins when non-empty, else `kind` (same key contract as before).
+ */
+function resolveLookup(kind, typeId, variant, eraIndex, pose, carry) {
   if (!featureOn('glbUnits') || !reg.index) return null;
   const _rk = (typeof typeId === 'string' && typeId ? typeId : (kind ?? '')) + '|' + (variant ?? '') + '|' + (eraIndex ?? '') + '|' + (pose ?? '') + '|' + (carry ?? '');
   const _c = _resolveCache.get(_rk);
   if (_c !== undefined) {
     if (_c === null) return null;
     if (reg.failed.has(_c.bodyKey)) return null; // failed bodies are dynamic state, never cached as resolved
-    return { ..._c, weaponKeys: _c.weaponKeys.slice() };
+    return _c;
   }
-  const r = _glbResolveInner(args);
+  const r = _glbResolveInner({ kind, typeId, variant, eraIndex, pose, carry });
   if (r === null) { if (_resolveCache.size < 16384) _resolveCache.set(_rk, null); return null; }
   if (!reg.failed.has(r.bodyKey) && _resolveCache.size < 16384) _resolveCache.set(_rk, r);
+  return r;
+}
+
+export function glbResolve(args = {}) {
+  const { kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = args || {};
+  const r = resolveLookup(kind, typeId, variant, eraIndex, pose, carry);
+  if (!r) return null;
+  // Defensive copy: callers may mutate their result (weaponKeys push, role fields) without poisoning the memo.
   return { ...r, weaponKeys: r.weaponKeys.slice() };
 }
 
@@ -867,27 +879,58 @@ function spriteFeetRow(f, scale) {
   return Math.max(108, Math.ceil((f.pivot.y - f.offsetY) * scale) + 8);
 }
 
+/** Internal read-only resolve for hot paths: delegates to resolveLookup (one implementation/key/memo as glbResolve)
+ * without the per-call copy/spread allocation. Callers must not mutate the returned object. */
+function resolveRaw(typeId, variant, eraIndex, pose, carry) {
+  return resolveLookup(undefined, typeId, variant, eraIndex, pose, carry);
+}
+
+/** Shared immutable sheet geometry per decoded body (WeakMap keyed by body: dies with eviction/reset).
+ * Geometry depends only on body + clip/dir/frame/flip + role scales; units of the same role/dir/frame share one object. */
+const sheetGeomCache = new WeakMap();
+
 /** Maskless character sheets need only one GPU upload. Pose, size and mirroring are instance data.
  * Keep the composite path for masks, separate equipment, static vehicles and unloaded bodies. */
 export function glbUnitSheetFrame(unit, sel, eraIndex, gameFrames) {
   if (!glbStats.ready) return null;
-  const r = glbResolve({ typeId: unit.typeId, variant: unit.id, eraIndex, pose: sel.pose, carry: sel.carry });
+  const r = resolveRaw(unit.typeId, unit.id, eraIndex, sel.pose, sel.carry);
   if (!r || r.static || r.weapons || !STONE_AGE_CHAR_SET.has(r.entryKey)) return null;
   const body = bodyFor(r);
   if (!body || body.maskR) return null;
   const clip = r.clip || glbClipForPose(sel.pose), dir = glbDirForSource(sel.srcDir);
   if (!clip || !dir) return null;
   const fi = glbFrameIndex(clip, body.counts[clip], sel.frame, gameFrames, sel.phase);
-  const name = clip + '|' + dir.dir;
+  const flip = dir.flip !== !!sel.mirror;
+  const mul = r.mul, widthMul = r.widthMul ?? r.mul;
+  const dirName = dir.dir;
+  let clips = sheetGeomCache.get(body);
+  if (!clips) { clips = new Map(); sheetGeomCache.set(body, clips); }
+  let dirs = clips.get(clip);
+  if (!dirs) { dirs = new Map(); clips.set(clip, dirs); }
+  let frames = dirs.get(dirName);
+  if (!frames) { frames = []; dirs.set(dirName, frames); }
+  const ix = fi * 2 + (flip ? 1 : 0);
+  let list = frames[ix];
+  if (list) {
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (s.mul === mul && s.widthMul === widthMul) return s.g;
+    }
+  }
+  const name = clip + '|' + dirName;
   const f = body.frames.get(name + '|' + fi) || body.frames.get(name);
   if (!f) return null;
-  const scaleH = body.k * r.mul / 2;
-  const scaleW = body.k * (r.widthMul ?? r.mul) / 2;
-  return {
-    key: 'u:sheet:' + r.bodyKey, source: body.atlas, frame: f, flip: dir.flip !== !!sel.mirror,
+  const scaleH = body.k * mul / 2;
+  const scaleW = body.k * widthMul / 2;
+  // Shared descriptor: freeze on insertion so no consumer can poison other units' cached geometry.
+  const g = Object.freeze({
+    key: 'u:sheet:' + r.bodyKey, source: body.atlas, frame: f, flip,
     width: f.w * scaleW, height: f.h * scaleH, cellH: spriteFeetRow(f, scaleH) + 20,
     px: (f.pivot.x - f.offsetX) / f.w, py: (f.pivot.y - f.offsetY) / f.h,
-  };
+  });
+  if (!list) list = frames[ix] = [];
+  if (list.length < 8) list.push({ mul, widthMul, g });
+  return g;
 }
 
 /**

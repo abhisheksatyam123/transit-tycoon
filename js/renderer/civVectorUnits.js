@@ -390,12 +390,18 @@ function resolveUnitEra(unit, explicitEraIndex) {
  * underlying unit object so WeakMap<unit, firstDeadTick> persists across frames
  * without mutating any unit field.
  */
+// Safe because unit proxies are created once per sim unit and never re-prototyped (civMotion pools the view
+// only while Object.getPrototypeOf(view) === u, creating a new view otherwise); WeakMap dies with the object.
+const canonicalUnitCache = new WeakMap();
 function canonicalUnitKey(unit) {
   if (!unit || typeof unit !== 'object') return null;
+  const cached = canonicalUnitCache.get(unit);
+  if (cached !== undefined) return cached;
   let cur = unit;
   while (true) {
     const proto = Object.getPrototypeOf(cur);
     if (!proto || proto === Object.prototype || !Object.prototype.hasOwnProperty.call(proto, 'typeId')) {
+      canonicalUnitCache.set(unit, cur);
       return cur;
     }
     cur = proto;
@@ -453,11 +459,15 @@ function screenDir8FromTileDir(dir) {
  */
 export function resolveVectorDir8(unit) {
   const u = unit || {};
-  if (Number.isFinite(Number(u.screenDir8))) {
-    const d = Math.round(Number(u.screenDir8));
+  const sd = u.screenDir8;
+  const sdN = typeof sd === 'number' ? sd : Number(sd);
+  if (Number.isFinite(sdN)) {
+    const d = Math.round(sdN);
     return ((d % 8) + 8) % 8;
   }
-  if (Number.isFinite(Number(u.dir))) return screenDir8FromTileDir(Number(u.dir));
+  const dr = u.dir;
+  const drN = typeof dr === 'number' ? dr : Number(dr);
+  if (Number.isFinite(drN)) return screenDir8FromTileDir(drN);
   if (u.screenFacing === -1) return 6;
   if (u.screenFacing === 1) return 2;
   return 3;
@@ -594,8 +604,10 @@ export const HIT_FLINCH_TICKS = 16;
  * (with the same outfit as its current pose), else null. Bodies without the clip keep their normal pose.
  */
 function flinchPhase(u, tick, kind, basePose, eraIndex, carry) {
-  const t0 = Number(u.lastHitTick);
-  const t = Number(tick);
+  const rawT0 = u.lastHitTick;
+  if (rawT0 === undefined) return null; // Number(undefined) is NaN: same as the finite check below
+  const t0 = typeof rawT0 === 'number' ? rawT0 : Number(rawT0);
+  const t = typeof tick === 'number' ? tick : Number(tick);
   if (!Number.isFinite(t0) || t0 < 0 || !Number.isFinite(t)) return null;
   const elapsed = t - t0;
   if (elapsed < 0 || elapsed >= HIT_FLINCH_TICKS) return null;
@@ -616,9 +628,9 @@ function workerResource(unit, pose) {
 }
 
 /** Pose + frame + carry + direction for a live unit (read-only). */
-export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null) {
+export function vectorPoseForUnit(unit, tick = 0, now = nowMs(), eraIndex = null, kindOverride = undefined) {
   const u = unit || {};
-  const kind = vectorKindForTypeId(u.typeId);
+  const kind = kindOverride !== undefined ? kindOverride : vectorKindForTypeId(u.typeId);
   const basePose = normalizeVectorPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
   const hitPhase = basePose === 'death' ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);

@@ -1129,16 +1129,19 @@ export function pushUnitXrays(gi, units, occluders) {
   }
   return n;
 }
-function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null) {
+// Shared push options: worldInstancer.push reads opts synchronously (flip only) and never stores it.
+const PUSH_FLIP_OPTS = Object.freeze({ flip: true });
+function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null, now = performance.now()) {
   if (!gi || !unit || !(zoom > 0)) return false;
   try {
     const kind = vectorKindForTypeId(unit.typeId);
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'dead') return false;
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
-    const sel = vectorPoseForUnit(unit, tick, performance.now(), realEra);
+    const sel = vectorPoseForUnit(unit, tick, now, realEra, kind);
     if (!sel || sel.pose === 'death') return false;
-    const sheet = kind && glbUnitSheetFrame(unit, sel, realEra, framesForVectorPose(sel.pose));
+    const poseFrames = framesForVectorPose(sel.pose);
+    const sheet = kind && glbUnitSheetFrame(unit, sel, realEra, poseFrames);
     if (sheet) {
       const frame = gi.getSheetFrame(sheet.key, sheet.source, sheet.frame);
       if (frame) {
@@ -1149,7 +1152,7 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     const era = normalizeVectorEra(realEra ?? 0);
     const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
       // baked frame of a GLB body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
-      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: framesForVectorPose(sel.pose), phase: sel.phase }) || '');
+      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: poseFrames, phase: sel.phase }) || '');
     const spr0 = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
     if (!spr0 || !spr0.canvas) return false;
     if (spr0.direct) {
@@ -1184,7 +1187,7 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
   } catch { return false; }
 }
 function pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut) {
-  const ok = gi.push(slot, sx, sy, qw, qh, px, py, { flip });
+  const ok = gi.push(slot, sx, sy, qw, qh, px, py, flip ? PUSH_FLIP_OPTS : null);
   if (ok && xrayOut) {
     // body box: central 40% width, upper 80% height of the quad
     const r = gi.lastRect;
@@ -1835,7 +1838,7 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         ? CIV_UNIT_LOD_THRESHOLD
         : denseLodThreshold;
       const unitEraIndex = factionEraById.get(item.factionId);
-      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null))) {
+      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null, frameNow))) {
         drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
       }
       { const _eu = item.entity; const _act = _eu.action;
