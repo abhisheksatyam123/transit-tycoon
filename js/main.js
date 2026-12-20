@@ -175,6 +175,20 @@ async function main() {
   window.__renderer = renderer;
   app.simPool = createSimWorkerPool({ workerCount: 2, lazy: true });
   addTelemetrySource('simPool', () => app.simPool && app.simPool.getStats()); // worker pool panel data, in telemetry
+  addTelemetrySource('gpuProbe', () => globalThis.__ttUploadProbe || null);
+  addTelemetrySource('renderer', () => {
+    try {
+      const r = renderer;
+      const wg = r._worldGpu;
+      return {
+        backend: r.backend, fallback: !!r._canvasFallback, reason: r._canvasFallbackReason || null,
+        format: r._gpuBackend?.format || null, isLost: !!r._gpuBackend?.isLost,
+        instances: wg?.stats.instances ?? null, shadows: wg?.stats.shadows ?? null,
+        pages: wg?.atlas.pageCount ?? null, slots: wg?.atlas.spriteCount ?? null,
+        uploads: wg?.atlas.uploads ?? null, chunkUploads: r._chunkTex?.uploads ?? null,
+      };
+    } catch (e) { return { error: String(e && e.message || e) }; }
+  });
   const initHorizon = game.state?.settings?.asyncWorkerHorizon ?? 0;
   try {
     app.simWorkerPool = createMultiCoreWorkerPool({ enabled: true, horizon: initHorizon, lazy: true });

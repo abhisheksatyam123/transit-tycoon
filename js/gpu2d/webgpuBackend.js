@@ -30,6 +30,7 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   let disposed = false;
   device.addEventListener?.('uncapturederror', (ev) => {
     console.error('[webgpu2d] uncaptured GPU error:', ev?.error?.message || ev);
+    try { (globalThis.__ttUploadProbe = globalThis.__ttUploadProbe || {}).uncaptured = String(ev?.error?.message || ev).slice(0,160); } catch {}
   });
   device.lost?.then((info) => {
     const wasDisposed = disposed;
@@ -46,6 +47,53 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   }
 
   const format = gpu.getPreferredCanvasFormat ? gpu.getPreferredCanvasFormat() : 'bgra8unorm';
+  // One-shot WebKit upload probe: copyExternalImageToTexture can silently upload blank
+  // pixels on some Safari/WebGPU stacks (worldInstancer.js already avoids it for non-canvas
+  // sources). Upload a known 4x4 canvas both ways, read back one texel, report via telemetry.
+  let uploadProbe = null;
+  try {
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 4; probeCanvas.height = 4;
+    const pc = probeCanvas.getContext('2d');
+    pc.fillStyle = 'rgb(200,100,50)'; pc.fillRect(0, 0, 4, 4);
+    const probeTex = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+    let extOk = false;
+    try { device.queue.copyExternalImageToTexture({ source: probeCanvas }, { texture: probeTex, origin: [0, 0] }, [4, 4]); extOk = true; } catch { extOk = false; }
+    const readTexel = async () => {
+      try {
+        const buf = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const enc = device.createCommandEncoder();
+        enc.copyTextureToBuffer({ texture: probeTex }, { buffer: buf, bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
+        device.queue.submit([enc.finish()]);
+        await buf.mapAsync(GPUMapMode.READ);
+        const px = new Uint8Array(buf.getMappedRange()).slice(0, 4);
+        buf.unmap(); buf.destroy?.();
+        return [...px];
+      } catch { return null; }
+    };
+    const extPxPromise = readTexel();
+    extPxPromise.then((extPx) => { globalThis.__ttUploadProbe = { extOk, extPx, wtPx: null, format, stage: 'ext-done' };
+      // writeTexture path into a second texture for comparison
+      let wtPx = null;
+      try {
+        const tex2 = device.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+        const data = new Uint8Array(256);
+        for (let i = 0; i < 16; i++) { data[i * 4] = 200; data[i * 4 + 1] = 100; data[i * 4 + 2] = 50; data[i * 4 + 3] = 255; }
+        device.queue.writeTexture({ texture: tex2, origin: [0, 0] }, data, { bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
+        const buf2 = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const enc2 = device.createCommandEncoder();
+        enc2.copyTextureToBuffer({ texture: tex2 }, { buffer: buf2, bytesPerRow: 256, rowsPerImage: 4 }, [4, 4]);
+        device.queue.submit([enc2.finish()]);
+        buf2.mapAsync(GPUMapMode.READ).then(() => {
+          wtPx = [...new Uint8Array(buf2.getMappedRange()).slice(0, 4)];
+          buf2.unmap(); buf2.destroy?.(); tex2.destroy?.();
+          uploadProbe = { extOk, extPx, wtPx, format, stage: 'done' };
+          globalThis.__ttUploadProbe = uploadProbe;
+        }).catch((e) => { uploadProbe = { extOk, extPx, wtPx: null, format, stage: 'wt-map-failed', err: String(e && e.message || e).slice(0,120) }; globalThis.__ttUploadProbe = uploadProbe; });
+      } catch { uploadProbe = { extOk, extPx, wtPx, format }; globalThis.__ttUploadProbe = uploadProbe; }
+    });
+  } catch { /* probe optional */ }
+
   ctx.configure({ device, format, alphaMode: 'premultiplied' });
   tr('gpu: configured', { format, w: canvas.width, h: canvas.height });
   // Submit an immediate initial clear frame so Firefox WebRender never stalls waiting
