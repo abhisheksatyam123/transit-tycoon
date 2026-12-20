@@ -274,6 +274,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
   async _initBackend(opts) {
     const diag = globalThis.__ttDiag || '';
+    // Apple mobile WebKit uploads blank canvas textures through BOTH WebGPU upload paths in
+    // practice (ground stays dark, figures vanish; Canvas-drawn HP/effects still show), so
+    // skip WebGPU entirely there and use the verified Canvas world pass. Desktop untouched.
+    const appleMobileWebKit = /iP(hone|ad|od)|CriOS|FxiOS|EdgiOS|OPiOS/.test(globalThis.navigator?.userAgent || '');
+    if (appleMobileWebKit && !opts.backend) { this._activateCanvasFallback('apple-mobile-webkit'); return; }
     const onDeviceLost = () => {
       if (this._destroyed || this._unloading) return;
       this._gpuBackend = null;

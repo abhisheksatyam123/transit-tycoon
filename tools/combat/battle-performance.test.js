@@ -132,3 +132,22 @@ test('Apple mobile WebKit canvas uploads bypass copyExternalImageToTexture (blan
     globalThis.GPUTextureUsage = prevGTU;
   }
 });
+
+test('Apple mobile WebKit forces Canvas fallback at backend init', async () => {
+  const { Gpu2DRenderer } = await import('../../js/gpu2d/Gpu2DRenderer.js');
+  const prevNav = globalThis.navigator;
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  try {
+    Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (iPad; CPU OS 27_2_1 like Mac OS X) CriOS/159.0 Mobile/15E148' }, configurable: true, writable: true });
+    const r = Object.create(Gpu2DRenderer.prototype);
+    r._canvasFallback = false; r._activateCanvasFallback = function (reason) { this._canvasFallback = true; this._canvasFallbackReason = reason; };
+    await r._initBackend({});
+    expect(r._canvasFallback).toBe(true);
+    expect(r._canvasFallbackReason).toContain('apple-mobile');
+  } finally {
+    if (prevNav !== undefined) Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true, writable: true });
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
+});
