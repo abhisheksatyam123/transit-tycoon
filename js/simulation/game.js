@@ -98,6 +98,7 @@ import { isCivRtsMode, tickCivRts } from './civTick.js';
 import { bootstrapCivRtsWorld } from './civBootstrap.js';
 import { campaignCivBootstrapOpts, syncCampaignCivEra, campaignCivEraBlock, feedCampaignResearchFromCivScience, tickCampaignVillagerGrowth } from './campaignCiv.js';
 import { createMassBattleScenario } from './civWarScenario.js';
+import { createBattleLabScenario } from './civBattleLab.js';
 import { embarkUnitIntoTransport, disembarkTransport } from './civNaval.js';
 import { applyCivSkirmishPreset } from './civSkirmishPresets.js';
 import { launchSiloMissile, launchCarrierSortie } from './civAirMissile.js';
@@ -1247,6 +1248,8 @@ export class Game {
   civVictoryStatus() { return evaluateCivVictory(this.state); }
   /** Spawn a 500 vs 500 combined-arms mass war scenario between Blue Coalition and Red Dominion. */
   civSpawnMassWar(opts = {}) { return createMassBattleScenario(this.state, opts); }
+  /** Replace the Civ+RTS world with a 100 v 100 Battle Lab scenario (js/simulation/civBattleLab.js): { id, blueLeft?, blueFirst? }. */
+  civSpawnBattleLab(opts = {}) { return createBattleLabScenario(this.state, typeof opts === 'string' ? { id: opts } : opts); }
   /** Embark a land unit into a nearby friendly transport ship. */
   civEmbarkUnit(unitIdOrOpts = {}, transportId) {
     if (unitIdOrOpts && typeof unitIdOrOpts === 'object') {

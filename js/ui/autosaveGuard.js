@@ -15,5 +15,13 @@ export function unlockAutosaveSlot() { locked = false; }
 /** @returns {boolean} true while the 'autosave' slot must not be overwritten. */
 export function autosaveSlotLocked() { return locked; }
 
+let suspended = false;
+
+/** Stop every autosave (Continue slot and the auto-1..3 ring) for this session: e.g. a ?battle= viewer. */
+export function suspendAllAutosaves() { suspended = true; }
+
+/** @returns {boolean} true while no autosave of any kind may be written. */
+export function allAutosavesSuspended() { return suspended; }
+
 /** Test helper: clear the guard (the game itself never needs this). */
-export function resetAutosaveGuard() { locked = false; }
+export function resetAutosaveGuard() { locked = false; suspended = false; }

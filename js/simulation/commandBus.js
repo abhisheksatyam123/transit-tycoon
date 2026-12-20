@@ -181,6 +181,7 @@ export const COMMAND_META = Object.freeze({
   selectResearch: meta(-1, false, false),
   unlockTech: meta(1, false, false),
   civSpawnMassWar: meta(-1, false, false),
+  civSpawnBattleLab: meta(-1, false, false),
   civEmbarkUnit: meta(-1, false, false),
   civDisembarkTransport: meta(-1, false, false),
   civLoadSkirmishPreset: meta(-1, false, false),
@@ -268,6 +269,7 @@ export function supportsDryRun(name) {
 export const HOST_ONLY_COMMANDS = new Set([
   'setSetting',
   'civSpawnMassWar',
+  'civSpawnBattleLab',
   'civLoadSkirmishPreset',
   'triggerCityEvent',
 ]);

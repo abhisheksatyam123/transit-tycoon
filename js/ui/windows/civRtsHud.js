@@ -5779,7 +5779,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     ensureCivVictoryModule();
     const victorySnap = readVictorySummarySnapshot(state);
     const isMatchOver = Boolean(victorySnap?.over || state?.civVictory);
-    if (isMatchOver && !victorySummaryAutoOpened) {
+    // Battle Lab (?battle=): the banner shows the result; keep the battlefield visible (summary still opens on demand)
+    if (isMatchOver && !victorySummaryAutoOpened && !state?.civRts?.battleLab) {
       victorySummaryAutoOpened = true;
       openVictorySummary();
     } else if (!isMatchOver && victorySummaryAutoOpened) {

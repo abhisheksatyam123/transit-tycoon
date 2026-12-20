@@ -4,7 +4,7 @@
  */
 import { getSetting } from '../simulation/settings.js';
 import { saveToSlotAsync, saveToSlot, slotMeta } from './storage.js';
-import { autosaveSlotLocked } from './autosaveGuard.js';
+import { autosaveSlotLocked, allAutosavesSuspended } from './autosaveGuard.js';
 import {
   AUTOSAVE_SLOTS,
   advanceAutosaveCounter,
@@ -69,7 +69,8 @@ export class AutosaveController {
     this._saveToSlotAsync = opts.saveToSlotAsync || saveToSlotAsync;
     this._saveToSlot = opts.saveToSlot || saveToSlot;
     this._slotMeta = opts.slotMeta || slotMeta;
-    this._autosaveSlotLocked = opts.autosaveSlotLocked || autosaveSlotLocked;
+    // a suspended session (Battle Lab viewer) writes no slot at all: the ring is covered in autosave()
+    this._autosaveSlotLocked = opts.autosaveSlotLocked || (() => autosaveSlotLocked() || allAutosavesSuspended());
     this._loadAutosavePrefs = opts.loadAutosavePrefs || loadAutosavePrefs;
     this._getSetting = opts.getSetting || getSetting;
     this._modalOpen = opts.modalOpen || defaultModalOpen;
@@ -108,7 +109,7 @@ export class AutosaveController {
    */
   autosave() {
     const app = this.app;
-    if (this._disposed || this.autosaveBusy || !app?.game || app.game.state?.editor || app.isMultiplayerGuest?.() || this._modalOpen()) {
+    if (this._disposed || this.autosaveBusy || !app?.game || app.game.state?.editor || app.isMultiplayerGuest?.() || this._modalOpen() || allAutosavesSuspended()) {
       return;
     }
     this.autosaveBusy = true;

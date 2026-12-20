@@ -318,6 +318,7 @@ Still open:
 bun tools/combat/damage-matrix.mjs             # rewrite docs/COMBAT_DAMAGE_MATRIX.md + docs/combat-damage-matrix.csv
 bun tools/combat/damage-matrix.mjs --check     # fails if those files no longer match the code
 bun tools/combat/damage-matrix.mjs --validate  # fights every pair to the death in the real sim and compares time-to-kill
+bun tools/combat/battle-sim.mjs                # 100 v 100 Battle Lab battles -> docs/BATTLE_SIMULATIONS.md (watch live: ?battle=<id>)
 bun tools/combat/combat-regression.mjs         # behaviour checks: fighting back, leash, force move, idle after kill,
                                                # attack-move, hit timing, counters and volleys from config
 ```

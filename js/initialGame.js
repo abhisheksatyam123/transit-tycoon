@@ -3,7 +3,8 @@ import { Game } from './simulation/game.js';
 import { SCENARIO_IDS } from './simulation/scenarios/index.js';
 import { runWithLoading, buildingLabel } from './ui/loading.js';
 import { readSlot } from './ui/storage.js';
-import { lockAutosaveSlot } from './ui/autosaveGuard.js';
+import { lockAutosaveSlot, suspendAllAutosaves } from './ui/autosaveGuard.js';
+import { BATTLE_LAB_BY_ID } from './simulation/civBattleLab.js';
 import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
 import { logger } from './ui/logger.js';
 
@@ -23,10 +24,20 @@ function scenarioFromUrl(q) {
  *
  * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns the
  * player and this function locks the 'autosave' slot for this session so this fresh game cannot overwrite it.
- * @returns {Promise<{game:any, source:'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null}>}
+ * @returns {Promise<{game:any, source:'battle'|'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null}>}
  */
 export async function initialGame() {
   const q = new URLSearchParams(location.search);
+  const battle = q.get('battle');
+  if (battle && BATTLE_LAB_BY_ID[battle]) {
+    // ?battle=<id>[&seed=N][&swap=1]: a 100 v 100 Battle Lab arena to watch. Never loads or writes any save.
+    suspendAllAutosaves();
+    const seed = Number(q.get('seed'));
+    const game = await runWithLoading('Setting up the battle…', () => Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 }));
+    const swap = q.get('swap') === '1';
+    const res = game.civSpawnBattleLab({ id: battle, blueLeft: !swap, blueFirst: !swap });
+    if (res && res.ok) return { game, source: 'battle', bootLoadError: null };
+  }
   const req = scenarioFromUrl(q);
   if (req) {
     // ?scenario=<id>[&seed=N]: build that scenario (skips the autosave; deterministic for a seed)

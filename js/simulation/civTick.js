@@ -17,6 +17,7 @@ import { tickCivSupply } from './civSupply.js';
 import { tickCivDiplomacy } from './civDiplomacy.js';
 import { tickCivWonders } from './civWonders.js';
 import { evaluateCivVictory } from './civVictory.js';
+import { tickBattleLab } from './civBattleLab.js';
 
 /**
  * Return true when Civ+RTS mode is enabled on the given game state.
@@ -65,6 +66,7 @@ export function tickCivRts(state, dtSec = 1 / 60) {
   applyLocalSeparationPass(state, hash);
   rebuildCivSpatialHash(hash, state.civUnits || []);
   tickCivCombat(state, hash);
+  tickBattleLab(state);
   tickCivNaval(state);
   tickCivAirMissile(state);
   tickCivSupply(state);

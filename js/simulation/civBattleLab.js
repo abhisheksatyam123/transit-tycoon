@@ -1,0 +1,230 @@
+/**
+ * Battle Lab: 100 v 100 unit-type battles on a flat arena, shared by the live game (`?battle=<id>`) and the
+ * headless report tool (tools/combat/battle-sim.mjs), so what you watch is what the report measures.
+ *
+ * Setup: the whole map becomes flat grass; two 100-unit blocks start 16 tiles apart (melee/armour in front,
+ * ranged behind, siege/support at the back); 3 barracks behind each block keep its units supplied.
+ * Both factions are player-controlled (the rival AI stays out); both get an attack-move to the enemy rear, and
+ * tickBattleLab re-sends idle units towards the enemy centre every 5 s. Zero DOM, zero renderer/UI imports.
+ */
+import { initCivState, spawnCivUnit, issueUnitOrder, placeCivBuilding, computeFactionPopStats } from './civUnits.js';
+import { initCivDiplomacy, setDiplomacyState } from './civDiplomacy.js';
+import { invalidateCivPathCache } from './civPathfinder.js';
+import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
+import { CIV_ERAS } from '../config/civRtsEras.js';
+
+/** Re-send idle units towards the enemy centre this often (ticks; 5 s at 1x). */
+export const BATTLE_LAB_REORDER_TICKS = 200;
+/** Give up after this many ticks (5 game minutes at 1x). */
+export const BATTLE_LAB_MAX_TICKS = 12000;
+/** Gap between the two front ranks (tiles). */
+const FRONT_GAP = 16;
+const COLS = 10;
+const PITCH = 1.1;
+
+const sc = (o) => Object.freeze({ ...o, blue: Object.freeze(o.blue), red: Object.freeze(o.red) });
+export const BATTLE_LAB_SCENARIOS = Object.freeze([
+  sc({ id: 'stone_mirror', era: 'Stone Age', title: 'Mirror match (fairness check)',
+    why: 'Identical armies. A lopsided result means bias in the simulation, not unit strength.',
+    blue: { clubman: 60, spearman: 40 }, red: { clubman: 60, spearman: 40 } }),
+  sc({ id: 'stone_spear_vs_club', era: 'Stone Age', title: 'Spearmen vs Clubmen',
+    why: 'Spearman: 70 HP, 9 attack, 1 armor. Clubman: 55 HP, 7 attack, 0 armor.',
+    blue: { spearman: 100 }, red: { clubman: 100 } }),
+  sc({ id: 'stone_raid_villagers', era: 'Stone Age', title: 'Clubmen raid 100 Villagers',
+    why: 'Villagers fight back (3 attack, 40 HP), but only against the unit that hit them.',
+    blue: { clubman: 100 }, red: { villager: 100 } }),
+  sc({ id: 'pikes_vs_knights', era: 'Counter', title: 'Pikemen vs Knights',
+    why: 'Pikeman x1.8 vs cavalry (95 HP, 2 armor) against Knights (210 HP, 7 armor, 28 attack).',
+    blue: { pikeman: 100 }, red: { knight: 100 } }),
+  sc({ id: 'archers_vs_champions', era: 'Counter', title: 'Archers vs Champions',
+    why: 'Archers (range 5, x1.35 vs infantry) against heavy infantry (145 HP, 5 armor).',
+    blue: { archer: 100 }, red: { champion: 100 } }),
+  sc({ id: 'classical_combined', era: 'Iron / Classical', title: 'Classical combined arms',
+    why: 'Pike wall + archers + camels + elephants against skirmishers, camel archers, pikes and elephants.',
+    blue: { pikeman: 40, archer: 30, camel_rider: 20, war_elephant: 10 },
+    red: { skirmisher: 30, camel_archer: 30, pikeman: 25, war_elephant: 15 } }),
+  sc({ id: 'medieval_combined', era: 'Medieval', title: 'Medieval combined arms',
+    why: 'Pikes, crossbows, knights and mangonels against champions, hussars, crossbows and elephants.',
+    blue: { pikeman: 30, crossbowman: 30, knight: 25, champion: 10, mangonel: 5 },
+    red: { champion: 40, hussar: 30, crossbowman: 20, war_elephant: 10 } }),
+  sc({ id: 'gunpowder_vs_medieval', era: 'Gunpowder vs Medieval', title: 'Muskets and cannon vs knights',
+    why: 'A gunpowder army against a medieval one of the same size.',
+    blue: { musketeer: 60, dragoon: 25, field_cannon: 15 },
+    red: { knight: 40, champion: 30, crossbowman: 30 } }),
+  sc({ id: 'modern_combined', era: 'Modern', title: 'Armour vs anti-armour infantry',
+    why: 'Tanks, IFVs, machine guns, AA and artillery against anti-tank squads, helicopters, snipers and commandos.',
+    blue: { battle_tank: 20, mechanized_infantry: 30, machine_gunner: 30, aa_gun: 10, artillery: 10 },
+    red: { anti_tank_squad: 30, attack_helicopter: 20, sniper: 20, commando: 30 } }),
+]);
+export const BATTLE_LAB_BY_ID = Object.freeze(Object.fromEntries(BATTLE_LAB_SCENARIOS.map((s) => [s.id, s])));
+
+/** Formation rank: 0 front (melee, armour, air), 1 ranged, 2 siege / support. */
+export function battleLabRank(typeId) {
+  const d = CIV_UNIT_BY_ID[typeId];
+  if (!d) return 1;
+  if (d.role === 'siege' || (d.role === 'civilian' && d.unitClass === 'support')) return 2;
+  if ((Number(d.range) || 0) >= 2.5 && d.role !== 'armor' && d.role !== 'air_ai') return 1;
+  return 0;
+}
+
+/** Era index (CIV_ERAS) an army is drawn in: the latest era among its unit types. */
+function armyEraIndex(comp) {
+  let best = 0;
+  for (const t of Object.keys(comp)) {
+    const i = CIV_ERAS.findIndex((e) => e.id === CIV_UNIT_BY_ID[t]?.eraId);
+    if (i > best) best = i;
+  }
+  return best;
+}
+
+/** Whole map: flat grass, no trees, rocks, water or deposits (a clean arena, like the mass-war preset). */
+function flattenArena(state) {
+  const map = state.map;
+  if (!map || !Array.isArray(map.tiles)) return { width: 112, height: 112 };
+  for (const t of map.tiles) {
+    if (!t) continue;
+    t.terrain = 'grass';
+    t.height = 0;
+    t.isWater = false;
+    t.trees = 0;
+    t.wilderness = false;
+    t.rail = 0;
+    t.road = 0;
+    t.building = null;
+    t.owner = null;
+    if ('deposit' in t) t.deposit = null;
+  }
+  state.civTrees = {};
+  return { width: map.width, height: map.height };
+}
+
+function spawnBlock(state, factionId, comp, frontX, dir, midY, ids) {
+  const types = [];
+  for (const [t, n] of Object.entries(comp)) for (let i = 0; i < n; i++) types.push(t);
+  types.sort((a, b) => battleLabRank(a) - battleLabRank(b));
+  types.forEach((t, i) => {
+    const row = Math.floor(i / COLS);
+    const col = i % COLS;
+    const u = spawnCivUnit(state, { factionId, typeId: t, x: frontX - dir * row * PITCH, y: midY + (col - (COLS - 1) / 2) * PITCH });
+    if (u) {
+      u.dir = dir > 0 ? 0 : 4;
+      u.supplied = true;
+      ids.push(u.id);
+    }
+  });
+  const rearX = Math.round(frontX - dir * 14);
+  for (const dy of [-9, 0, 9]) placeCivBuilding(state, { factionId, typeId: 'barracks', x: rearX, y: Math.round(midY + dy), completed: true });
+}
+
+/**
+ * Replace the Civ+RTS world with a Battle Lab scenario.
+ * @param {object} state
+ * @param {{ id: string, blueLeft?: boolean, blueFirst?: boolean }} opts  blueFirst: Blue units are spawned (and so
+ *   processed each tick) before Red's; blueLeft: Blue starts on the west side.
+ * @returns {{ ok: boolean, reason?: string, id?: string, blueCount?: number, redCount?: number, centerX?: number, centerY?: number }}
+ */
+export function createBattleLabScenario(state, opts = {}) {
+  const def = BATTLE_LAB_BY_ID[opts?.id];
+  if (!state || typeof state !== 'object') return { ok: false, reason: 'invalid_state' };
+  if (!def) return { ok: false, reason: 'unknown_battle' };
+  const blueLeft = opts.blueLeft !== false;
+  const blueFirst = opts.blueFirst !== false;
+
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  state.settings.civRtsMode = true;
+  if (!state.civRts || typeof state.civRts !== 'object' || Array.isArray(state.civRts)) state.civRts = {};
+  if (!state.civRts.wonderTimers || typeof state.civRts.wonderTimers !== 'object') state.civRts.wonderTimers = {};
+
+  state.civFactions = [];
+  state.civBuildings = [];
+  state.civUnits = [];
+  state.civResources = [];
+  state.civProjectiles = [];
+  state.civFloatingEvents = [];
+  state.civSelectedUnitIds = [];
+  state.civGame = [];
+  state.civGameSeeded = true; // no deer herds on the arena
+  state.civVictory = null;
+  state.nextCivId = Math.max(1, Number(state.nextCivId) || 1);
+  initCivState(state);
+
+  const { width, height } = flattenArena(state);
+  const cx = Math.floor(width / 2);
+  const cy = Math.floor(height / 2);
+  const leftFront = cx - FRONT_GAP / 2;
+  const rightFront = cx + FRONT_GAP / 2;
+
+  const faction = (id, name, color, comp) => ({
+    id, name, color, isPlayer: true, eraIndex: armyEraIndex(comp), eraId: CIV_ERAS[armyEraIndex(comp)]?.id,
+    stockpile: {}, unlockedTechs: [], activeResearch: null, popCap: 0, capitalX: cx, capitalY: cy,
+  });
+  state.civFactions.push(faction(1, 'Blue', '#2563eb', def.blue), faction(2, 'Red', '#dc2626', def.red));
+  initCivDiplomacy(state, { defaultState: 'war' });
+  setDiplomacyState(state, 1, 2, 'war');
+
+  const ids = { 1: [], 2: [] };
+  const isLeft = (fid) => (fid === 1) === blueLeft;
+  for (const fid of blueFirst ? [1, 2] : [2, 1]) {
+    spawnBlock(state, fid, fid === 1 ? def.blue : def.red, isLeft(fid) ? leftFront : rightFront, isLeft(fid) ? 1 : -1, cy, ids[fid]);
+  }
+  for (const fid of [1, 2]) {
+    issueUnitOrder(state, ids[fid], { type: 'attack_move', x: isLeft(fid) ? rightFront + 12 : leftFront - 12, y: cy });
+  }
+  computeFactionPopStats(state, 1);
+  computeFactionPopStats(state, 2);
+  invalidateCivPathCache(state);
+  state.civTerritoryDirty = true;
+  state.civRts.territoryDirty = true;
+
+  const tick = Number.isFinite(state.tick) ? state.tick : 0;
+  state.civRts.battleLab = {
+    id: def.id, title: def.title, blueLeft, blueFirst,
+    startTick: tick, endTick: null, winner: null, timedOut: false,
+    start: { 1: ids[1].length, 2: ids[2].length }, alive: { 1: ids[1].length, 2: ids[2].length },
+  };
+  return { ok: true, id: def.id, blueCount: ids[1].length, redCount: ids[2].length, centerX: cx, centerY: cy };
+}
+
+const aliveUnit = (u) => u && u.action !== 'dead' && (Number(u.hp) || 0) > 0;
+
+/**
+ * Per-tick Battle Lab bookkeeping (no-op without an active lab): alive counts, end of battle, and every
+ * BATTLE_LAB_REORDER_TICKS an attack-move for idle units towards the enemy centre (as a player would).
+ * @param {object} state
+ */
+export function tickBattleLab(state) {
+  const lab = state?.civRts?.battleLab;
+  if (!lab || lab.endTick != null || !Array.isArray(state.civUnits)) return;
+  const tick = Number.isFinite(state.tick) ? state.tick : 0;
+  const alive = { 1: 0, 2: 0 };
+  const sum = { 1: [0, 0], 2: [0, 0] };
+  for (const u of state.civUnits) {
+    if (!aliveUnit(u) || (u.factionId !== 1 && u.factionId !== 2)) continue;
+    alive[u.factionId]++;
+    sum[u.factionId][0] += u.x;
+    sum[u.factionId][1] += u.y;
+  }
+  lab.alive = alive;
+  if (alive[1] === 0 || alive[2] === 0) {
+    lab.endTick = tick;
+    lab.winner = alive[1] > 0 ? 1 : alive[2] > 0 ? 2 : 0;
+    return;
+  }
+  if (tick - lab.startTick >= BATTLE_LAB_MAX_TICKS) {
+    lab.endTick = tick;
+    lab.winner = 0;
+    lab.timedOut = true;
+    return;
+  }
+  if ((tick - lab.startTick) % BATTLE_LAB_REORDER_TICKS !== 0 || tick === lab.startTick) return;
+  for (const fid of [1, 2]) {
+    const foe = 3 - fid;
+    const tx = sum[foe][0] / alive[foe];
+    const ty = sum[foe][1] / alive[foe];
+    const idle = [];
+    for (const u of state.civUnits) {
+      if (aliveUnit(u) && u.factionId === fid && u.action === 'idle' && (Number(CIV_UNIT_BY_ID[u.typeId]?.attack) || 0) > 0) idle.push(u.id);
+    }
+    if (idle.length) issueUnitOrder(state, idle, { type: 'attack_move', x: tx, y: ty });
+  }
+}

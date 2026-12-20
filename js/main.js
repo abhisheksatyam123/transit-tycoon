@@ -60,6 +60,7 @@ import { initLogger, logger } from './ui/logger.js';
 import { helpDismissed } from './ui/helpPrefs.js';
 import { createMultiplayerController, createMpHud } from './ui/mpHud.js';
 import { getRoomCodeFromUrl } from './net/protocol.js';
+import { mountBattleLabBanner } from './ui/battleLabBanner.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
@@ -412,6 +413,7 @@ async function main() {
   syncCampaignMinimapFrame(app);
   if (game?.state?.settings?.civRtsMode) {
     if (source === 'campaign') renderer.camera.zoom = 1.65;
+    if (source === 'battle') renderer.camera.zoom = 1.5; // both 100-unit blocks and the gap between them on screen
     if (!centerOnCivCapital(game)) app.centerOnInterest();
     civRtsHud.update();
   } else {
@@ -637,6 +639,7 @@ async function main() {
     if (shouldShowTitle()) openTitleMenu(app, { loaded: true });
     else app.toast('Continuing your autosaved game — New Game to start over', 'info');
   }
+  else if (source === 'battle') mountBattleLabBanner(app, signal); // ?battle=<id>: no title menu, live scoreboard
   else if (source === 'scenario') app.toast('Scenario ready: ' + game.state.vehicles.length + ' vehicles', 'good');
   else if (source === 'campaign' && !shouldShowTitle()) return; // Guide is available from the campaign dock.
   else if (shouldShowTitle()) openTitleMenu(app); // plain boot: title menu (replaces the help popup)
