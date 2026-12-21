@@ -653,7 +653,7 @@ export class BaseOverlayRenderer {
     this._ovOps = 0;
     this._ovAnimOps = 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (!this._canvasFallbackActive) ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.groundDecalCtx = (this.gpuInstancer && typeof this.beginGroundDecal === 'function') ? this.beginGroundDecal(cam) : null;
     ctx.setTransform(z, 0, 0, z, (cam.viewW / 2 - cam.x * cam.zoom) * this.dpr, (cam.viewH / 2 - cam.y * cam.zoom) * this.dpr);
     ctx.imageSmoothingEnabled = true;
@@ -667,9 +667,7 @@ export class BaseOverlayRenderer {
     this.vfx.begin(tiles, W, animFrame);
 
     const activeWeather = this._resolveActiveWeather(state);
-    // Canvas fallback (Gpu2DRenderer without WebGPU): world chunks/vehicles painted first, this pass must not clear them.
-    // GPU mode: overlay must stay transparent above the GPU world — only the Canvas fallback paints the 2D world here.
-    if (this._canvasFallbackActive && typeof this._renderCanvasWorld === 'function') this._renderCanvasWorld(ctx, range, cam, z);
+    // GPU mode: overlay stays transparent above the WebGPU world; there is no Canvas world pass.
     this._renderUnderlaysAndGroundOverlays(ctx, map, range, cam, revealEra);
     const tr = loadTransparency();
 

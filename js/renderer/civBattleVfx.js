@@ -286,10 +286,10 @@ function drawHealPulseVfx(ctx, progress, radius, nightAlpha) {
   }
 }
 
-/* Shaman Healing Pulse caster feedback: a compact, cheap teal-green magic burst that reads
- * with the Recover clip's green staff glow. Flat rings / strokes only (no gradients, shadows,
- * or per-patient scaling); event.radius is the pulse's tile radius (4.5), mapped to a small
- * caster ring so one successful pulse draws one readable feedback rather than one per patient. */
+/* Shaman gradual-regen caster feedback: a compact, cheap teal-green ring that reads
+ * with the Recover clip. Flat rings / strokes only (no gradients, shadows,
+ * or per-patient scaling); event.radius is the regen tile radius, mapped to a small
+ * caster ring so one healing interval draws one readable feedback, not one per patient. */
 function drawShamanHealVfx(ctx, progress, radius, nightAlpha) {
   const fade = clamp(1 - progress, 0, 1);
   const expand = Math.pow(progress, 0.65);

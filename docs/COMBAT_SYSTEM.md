@@ -319,3 +319,38 @@ bun tools/combat/battle-sim.mjs                # 100 v 100 Battle Lab battles ->
 ```
 
 - The damage matrix in `docs/COMBAT_DAMAGE_MATRIX.md` / `docs/combat-damage-matrix.csv` is a snapshot measured by running the real `tickCivCombat` for each pair (attacker unkillable, 1 tile apart). Its generator script has been removed; treat the matrix as a point-in-time snapshot, not a live check.
+
+---
+
+## Stone Age roles, Shaman/Chief auras, and attack classification
+
+> Current behaviour summary (no line citations — verify in `js/config/civUnits.js` and `js/simulation/civCombat.js`). Unit stats live in `civUnits.js`; combat runs in `civCombat.js` at 40 ticks/sec.
+
+### Melee contact by role
+- **Clubman / Old Man / Chieftain (Crush):** close brawlers — they walk into contact (centre distance at the shared brawler range) before striking. Damage is instant on the swing.
+- **Spearman (Pierce):** longer reach than a brawler (spear range > brawler range) — thrusts from just outside club range; visually the long spear + thrust cue. Still melee, still instant.
+- **Archer (Pierce):** true ranged — fires real projectiles at range 5 tiles from behind the line; arrows travel and land after a flight delay. No runtime glow/streak cue is drawn; the baked bow/arrow frames plus projectiles show the shot.
+
+### Shaman — support, stays back, gradual regen
+- The Shaman positions behind/away from contact (support AI) and keeps healing allies without charging in.
+- **Aura:** injured friendly units within 4.5 tiles (`SHAMAN_HEALING_PULSE.healRadius`) slowly regain health: +1 HP every 20 ticks — 2 HP/s at the game's 40 ticks/sec.
+- **Non-stacking:** a patient locked by one Shaman's interval is not healed again by another Shaman (or the Monk aura) during that interval. There is no burst heal and no cooldown-gated pulse.
+- The Recover/cast gesture is cosmetic feedback for a healing interval, not a cast with a hit moment.
+- Shaman attack itself is short staff strikes (Crush label).
+
+### Chieftain — command aura
+- Friendly units within 5 tiles (`GENERAL_AURA_RADIUS`) of a Chieftain (or General) gain the command aura (`GENERAL_DAMAGE_DEALT_MULT` / `GENERAL_DAMAGE_TAKEN_MULT` in config): **+15% attack, −25% damage taken**.
+- The aura is a passive radius effect; the Chieftain also fights at brawler range (Crush).
+
+### Attack types (Hack / Pierce / Crush)
+- The selected-unit stats show the unit's attack type, e.g. `⚔ 7 · 🛡 0 · ➶ 0.7 · Crush attack`, via `getUnitDamageType(def)` in `civUnits.js`: an explicit `damageType` wins, otherwise the type is inferred from the projectile (arrows/javelins/bullets pierce; cannon/artillery crush; plain melee crushes). Units that don't attack show no type.
+- Attack type does not by itself change damage — there is no per-type armor resistance yet. Actual damage still comes from `attack`, `armor`, `bonusVs` counters, tech multipliers, supply, and aura multipliers. Don't read Pierce/Hack/Crush as "effective against" categories until a resistance matrix exists.
+
+### Stone Age quick reference
+| Unit | Label (`damageType`) | Role in fight |
+|---|---|---|
+| Clubman, Old Man | Crush | Close brawler, contact range |
+| Spearman | Pierce | Longer melee reach, thrust |
+| Archer | Pierce | Ranged 5, projectiles |
+| Shaman | Crush | Back-line support; nearby allies regain +2 HP/s within 4.5 tiles, non-stacking |
+| Chieftain | Crush | Brawler + command aura (5 tiles): allies +15% attack, −25% damage taken |

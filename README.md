@@ -13,11 +13,13 @@ connect towns and industries, run trains, buses and trucks, and keep your compan
 
 ```sh
 # From the repository root
-bun run dev        # http://localhost:5173  (PORT=xxxx to override)
+bun run dev        # http://localhost:5173  (PORT=xxxx to override; localhost is a secure context)
 bun run check      # verify all module imports/exports resolve
 bun run build:web  # build the production site
 ```
 No build step and no runtime dependencies: the browser loads native ES modules from `js/`.
+
+> **Browser requirement — WebGPU only.** The game world is drawn only with WebGPU; there is no Canvas fallback. Use a current Chrome, Edge, Firefox or Safari with hardware acceleration enabled, served from a **secure context**: `https://…` on a LAN/Tailscale address, or `http://localhost` for local dev (browsers treat localhost as secure). Plain `http://` on a LAN IP will show a “This game requires WebGPU” page with a secure-version link — use HTTPS instead. (2D canvas is still used internally for HUD/minimap overlays and offscreen sprite baking; those are not alternative game backends.)
 
 ## Publish the web build (static hosting)
 The dev path (`bun run dev`, native ES modules from `js/`) is unchanged and is what the tests and e2e use.
@@ -47,8 +49,7 @@ sh tools/host.sh install # optional: systemd --user service, starts on boot (lin
 ```
 
 `tools/host.sh` binds to this host's Tailscale IPv4 (`TT_HOST=<ip>`), so only tailnet devices can reach it
-(`PORT` defaults to 8080; `BUILD=1 sh tools/host.sh start` rebuilds first). Open `http://<magicdns-name>:8080`
-from any device on the tailnet. The host answers `GET /healthz` with `{ok, build:{commit,builtAt}, uptimeS}`,
+(`PORT` defaults to 8080; `BUILD=1 sh tools/host.sh start` rebuilds first). For game use, open the **HTTPS** tailnet URL (`tailscale serve`, below) — plain `http://<magicdns-name>:8080` on a tailnet/LAN address is not a secure context and WebGPU will refuse to start. (Local `http://localhost:…` dev is fine.) The host answers `GET /healthz` with `{ok, build:{commit,builtAt}, uptimeS}`,
 and `bun run host:check` validates the live site (200s, gzip, ETag/304, immutable chunks, atlas assets).
 For HTTPS with a real `*.ts.net` certificate, proxy through Tailscale:
 
@@ -145,7 +146,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short:
 |---|---|
 | `js/config/` | Game data tables: cargo, industries, vehicles, costs, names, traffic tunables. |
 | `js/simulation/` | Pure, deterministic simulation (no DOM); `Game` in `game.js`; traffic and diagnostics. |
-| `js/renderer/` | Isometric canvas renderer, sloped terrain, ground chunk cache, layers, minimap. |
+| `js/renderer/` | WebGPU isometric renderer glue, sloped terrain, ground chunk cache, layers (2D canvas only for overlays/minimap and offscreen sprite baking); game backend is `js/gpu2d/` WebGPU. |
 | `js/input/` | Mouse/keyboard input -> camera and active tool. |
 | `js/ui/` | Toolbar, status bar, windows (one file each), build tools (one file each). |
 | `js/audio/` | Synthesized sound effects. |

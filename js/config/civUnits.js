@@ -34,6 +34,7 @@
  *   speed: number,
  *   attackCooldown: number,
  *   projectileType: null|'arrow'|'javelin'|'bullet'|'cannonball'|'tank_shell'|'artillery_shell'|'laser',
+ *   damageType?: 'hack'|'pierce'|'crush',
  *   bonusVs: Readonly<Record<string, number>>,
  *   carryCap: number,
  *   gatherRate: number,
@@ -45,6 +46,9 @@
  *   desc: string
  * }>}
  */
+/** Shared close-melee reach: above civSteering HARD_MIN_DIST (0.62) so separation cannot stall attacks. */
+export const BRAWLER_RANGE = 0.68;
+
 export const CIV_UNIT_TYPES = Object.freeze([
   Object.freeze({
     id: 'villager',
@@ -64,7 +68,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 40,
     attack: 3,
     armor: 0,
-    range: 1.2,
+    range: BRAWLER_RANGE,
+    damageType: 'crush',
     speed: 0.033,
     attackCooldown: 30,
     projectileType: null,
@@ -92,7 +97,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 55,
     attack: 7,
     armor: 0,
-    range: 1.2,
+    range: BRAWLER_RANGE,
+    damageType: 'crush',
     speed: 0.036,
     attackCooldown: 24,
     projectileType: null,
@@ -120,7 +126,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 70,
     attack: 9,
     armor: 1,
-    range: 1.3,
+    range: 0.95,
+    damageType: 'pierce',
     speed: 0.036,
     attackCooldown: 24,
     projectileType: null,
@@ -204,7 +211,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 155,
     attack: 22,
     armor: 4,
-    range: 1.3,
+    range: 0.78,
+    damageType: 'pierce',
     speed: 0.063,
     attackCooldown: 24,
     projectileType: null,
@@ -749,7 +757,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 210,
     attack: 28,
     armor: 7,
-    range: 1.3,
+    range: 0.78,
+    damageType: 'hack',
     speed: 0.0588,
     attackCooldown: 26,
     projectileType: null,
@@ -896,6 +905,7 @@ export const CIV_UNIT_TYPES = Object.freeze([
     speed: 0.0288,
     attackCooldown: 42,
     projectileType: null,
+    damageType: 'crush',
     bonusVs: Object.freeze({ building: 2.0, siege: 1.4 }),
     carryCap: 0,
     gatherRate: 0,
@@ -1006,7 +1016,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 95,
     attack: 12,
     armor: 2,
-    range: 1.5,
+    range: 1.05,
+    damageType: 'pierce',
     speed: 0.0372,
     attackCooldown: 24,
     projectileType: null,
@@ -1034,7 +1045,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 145,
     attack: 23,
     armor: 5,
-    range: 1.3,
+    range: BRAWLER_RANGE,
+    damageType: 'hack',
     speed: 0.0372,
     attackCooldown: 22,
     projectileType: null,
@@ -1234,7 +1246,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 140,
     attack: 20,
     armor: 3,
-    range: 1.3,
+    range: 0.78,
+    damageType: 'pierce',
     speed: 0.072,
     attackCooldown: 20,
     projectileType: null,
@@ -1262,7 +1275,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 280,
     attack: 34,
     armor: 9,
-    range: 1.3,
+    range: 0.78,
+    damageType: 'hack',
     speed: 0.0612,
     attackCooldown: 24,
     projectileType: null,
@@ -1290,7 +1304,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 145,
     attack: 18,
     armor: 3,
-    range: 1.3,
+    range: 0.78,
+    damageType: 'hack',
     speed: 0.0672,
     attackCooldown: 22,
     projectileType: null,
@@ -1346,7 +1361,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 460,
     attack: 44,
     armor: 8,
-    range: 1.5,
+    range: 0.92,
+    damageType: 'crush',
     speed: 0.0408,
     attackCooldown: 32,
     projectileType: null,
@@ -1465,7 +1481,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 240,
     attack: 12,
     armor: 6,
-    range: 1.4,
+    range: BRAWLER_RANGE,
+    damageType: 'hack',
     speed: 0.066,
     attackCooldown: 26,
     projectileType: null,
@@ -1496,7 +1513,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 85,
     attack: 14,
     armor: 1,
-    range: 1.4,
+    range: BRAWLER_RANGE,
+    damageType: 'hack',
     speed: 0.057,
     attackCooldown: 24,
     projectileType: null,
@@ -1734,7 +1752,8 @@ export const CIV_UNIT_TYPES = Object.freeze([
     hp: 75,
     attack: 4,
     armor: 2,
-    range: 1.2,
+    range: BRAWLER_RANGE,
+    damageType: 'crush',
     speed: 0.0336,
     attackCooldown: 30,
     projectileType: null,
@@ -1817,25 +1836,42 @@ const stoneBattleUnits = [
     desc: 'Stone Age bowman who fires over the front line.',
   }),
   stoneBattleUnit('clubman', 'oldman', 'Old Man', {
-    hp: 40, attack: 4, speed: 0.03, attackCooldown: 30, bonusVs: Object.freeze({}),
+    hp: 40, attack: 4, range: BRAWLER_RANGE, damageType: 'crush', speed: 0.03, attackCooldown: 30, bonusVs: Object.freeze({}),
     desc: 'Tribal elder who strikes at close range with a cane.',
   }),
   stoneBattleUnit('clubman', 'shaman', 'Shaman', {
-    hp: 45, attack: 4, range: 2.5, attackCooldown: 32, bonusVs: Object.freeze({}),
-    desc: 'Channel Healing Pulse to mend wounded allies, and strikes enemies with a staff.',
+    hp: 45, attack: 4, range: 0.95, damageType: 'crush', attackCooldown: 32, bonusVs: Object.freeze({}),
+    desc: 'Gradually regenerates wounded allies nearby, and strikes enemies with a staff.',
   }),
   stoneBattleUnit('clubman', 'chieftain', 'Chieftain', {
-    hp: 160, attack: 12, armor: 3, range: 1.4, bonusVs: Object.freeze({}),
+    hp: 160, attack: 12, armor: 3, range: BRAWLER_RANGE, damageType: 'crush', bonusVs: Object.freeze({}),
     desc: 'Tribal leader who strengthens nearby fighters in battle.',
   }),
 ];
 
-/** Shaman Healing Pulse: burst = ~1s of previous 6 HP/s aura, at Recover midpoint. */
+/** Shared General/Chieftain command aura radius (tiles); renderer circles and combat both consume this. */
+/** Shared damage-type default by delivery projectile; explicit def.damageType (melee weapons, siege) overrides.
+ *  Zero-attack / non-combat defs are unclassified (null). Consume via getUnitDamageType() — not def.damageType alone. */
+export const DAMAGE_TYPE_BY_PROJECTILE = Object.freeze({
+  arrow: 'pierce', javelin: 'pierce', bullet: 'pierce', laser: 'pierce', tank_shell: 'pierce',
+  cannonball: 'crush', artillery_shell: 'crush',
+});
+export function getUnitDamageType(def) {
+  if (!def || !(Number(def.attack) > 0)) return null;
+  if (def.damageType) return def.damageType;
+  if (def.projectileType == null) return 'crush';
+  return DAMAGE_TYPE_BY_PROJECTILE[def.projectileType] ?? null;
+}
+
+export const GENERAL_AURA_RADIUS = 5.0;
+export const GENERAL_DAMAGE_DEALT_MULT = 1.15;
+export const GENERAL_DAMAGE_TAKEN_MULT = 0.75;
+
+/** Shaman gradual regen: +1 HP per 20 ticks (=2 HP/s at BASE_TPS 40) inside healRadius. castTicks drives the Recover gesture only. */
 export const SHAMAN_HEALING_PULSE = Object.freeze({
-  healAmount: 12, // ~1s at actual 40 TPS of old 6/20-per-tick aura (12 HP/s actual)
   healRadius: 4.5,
-  cooldownTicks: 40,
-  castHitTicks: 16,
+  healAmountPerInterval: 1,
+  healIntervalTicks: 20,
   castTicks: 32,
 });
 

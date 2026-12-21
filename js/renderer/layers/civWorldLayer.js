@@ -66,7 +66,8 @@ import { drawGroundFloraPass } from '../civGroundFlora.js';
 import { getTerritoryBorderSegments } from '../../simulation/civTerritory.js';
 import { getDayHour } from '../../simulation/dayCycle.js';
 import { isUnitStealthedTo } from '../../simulation/civNaval.js';
-import { tileToScreen, screenToTileFloat, TILE_W, HEIGHT_STEP } from '../iso.js';
+import { tileToScreen, screenToTileFloat, TILE_W, HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { GENERAL_AURA_RADIUS, SHAMAN_HEALING_PULSE } from '../../config/civUnits.js';
 
 const HIGH_DENSITY_UNIT_COUNT = 250;
 const ULTRA_DENSITY_UNIT_COUNT = 500;
@@ -165,6 +166,69 @@ function projectTile(state, camera, heights, tx, ty, level = null) {
   const h = level ? sampleElevation(state, heights, level.x, level.y) : sampleElevation(state, heights, tx, ty);
   const wp = tileToScreen(tx, ty, h);
   return camera.worldToScreen(wp.x, wp.y);
+}
+
+// Support-aura ground ellipses (shaman heal / chieftain-general command aura).
+// Radii are simulation truth (tile units, Euclidean in tile space): shaman
+// SHAMAN_HEALING_PULSE.healRadius, chieftain GENERAL_AURA_RADIUS. tileToScreen
+// is the linear map (x-y)*HALF_W, (x+y)*HALF_H, so a tile circle of radius r
+// projects to screen rx = sqrt(2)*r*HALF_W*zoom, ry = sqrt(2)*r*HALF_H*zoom
+// (boundary point (r/sqrt2,-r/sqrt2) -> x = sqrt(2)*r*HALF_W, y = 0).
+// WebGPU: the main 2D ctx is a DOM overlay ABOVE the GPU world canvas, so
+// Canvas2D ellipses land OVER sprites. Instead submit two baked outline
+// sprites through the existing WorldInstancer (uploaded once via getSlot;
+// per-frame cost is one instance each). Pushed before the depth-sorted loop
+// => drawn after terrain, before units, and {shadow:false} keeps them out of
+// the sheared-shadow layer. WebGPU-only: no Canvas2D aura pass.
+const AURA_SPRITE_W = 512, AURA_SPRITE_H = 256, AURA_SPRITE_RX = 232, AURA_SPRITE_RY = 116;
+// Baked ellipse radii are 232/256 = 116/128 of the sprite half-extent, so the
+// GPU quad must be expanded by 256/232 for the displayed centerline to land
+// exactly on the sim radius in BOTH axes (stroke half-width stays inside the
+// 24px/12px transparent padding: 232+1.5 < 256, 116+1.5 < 128).
+const AURA_QUAD_EXPAND = 256 / 232;
+function auraSpriteSlot(gi, key, rgba) {
+  return gi.getSlot(key, () => {
+    const cv = gpuMakeCanvas(AURA_SPRITE_W, AURA_SPRITE_H);
+    const c = cv && cv.getContext('2d');
+    if (!c) return null;
+    c.strokeStyle = rgba;
+    c.lineWidth = 3; // sprite shader discards alpha<0.36 edge texels: ~2px visible at z1, ~1px at z0.5, ~5px at z2.5
+    c.beginPath();
+    c.ellipse(AURA_SPRITE_W / 2, AURA_SPRITE_H / 2, AURA_SPRITE_RX, AURA_SPRITE_RY, 0, 0, Math.PI * 2);
+    c.stroke();
+    return { source: cv, w: AURA_SPRITE_W, h: AURA_SPRITE_H };
+  });
+}
+function gpuAddSupportAuras(gi, state, camera, heights, zoom, tileBounds, viewW, viewH) {
+  if (!gi || !camera || !Array.isArray(state?.civUnits)) return false;
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const sxFactor = Math.SQRT2 * HALF_W * z;
+  const syFactor = Math.SQRT2 * HALF_H * z;
+  const slots = {
+    shaman: auraSpriteSlot(gi, 'aura:shaman', 'rgba(45,212,191,0.55)'),
+    chieftain: auraSpriteSlot(gi, 'aura:chieftain', 'rgba(250,204,21,0.55)'),
+  };
+  if (!slots.shaman || !slots.chieftain) return false;
+  let pushed = 0;
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const u = state.civUnits[i];
+    let r = 0, slot = null;
+    if (u && u.typeId === 'shaman') { r = SHAMAN_HEALING_PULSE.healRadius; slot = slots.shaman; }
+    else if (u && u.typeId === 'chieftain') { r = GENERAL_AURA_RADIUS; slot = slots.chieftain; }
+    else continue;
+    if (!u || u.action === 'dead' || u.action === 'riding' || u.insideBuildingId != null) continue;
+    if (u.factionId !== PLAYER_FACTION_ID && isUnitStealthedTo(u, PLAYER_FACTION_ID, state)) continue;
+    if (!Number.isFinite(u.x) || !Number.isFinite(u.y) || !Number.isFinite(r)) continue;
+    if (isTileOutsideBounds(tileBounds, u.x, u.y)) continue;
+    const sp = projectTile(state, camera, heights, u.x, u.y);
+    const rx = r * sxFactor;
+    if (!Number.isFinite(sp.x) || !Number.isFinite(sp.y)) continue;
+    if (sp.x + rx < 0 || sp.x - rx > viewW || sp.y + rx * (HALF_H / HALF_W) < 0 || sp.y - rx * (HALF_H / HALF_W) > viewH) continue;
+    // pivot (0.5,0.5): anchor is the ellipse center, quad spans sp.y +/- ry.
+    const ry = Math.max(1, r * syFactor);
+    if (gi.push(slot, sp.x, sp.y, 2 * rx * AURA_QUAD_EXPAND, 2 * ry * AURA_QUAD_EXPAND, 0.5, 0.5, { shadow: false })) pushed++;
+  }
+  return true;
 }
 
 /**
@@ -1251,21 +1315,7 @@ export function drawRoleAttackCue(ctx, u, sx, sy, zoom, timeSec) {
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = cue.alpha;
   ctx.lineCap = 'round';
-  if (kind === 'archer') {
-    // Warm gold release streak leaving the bow hand, fading + a small spark fan at the tip.
-    ctx.strokeStyle = cue.color; ctx.lineWidth = Math.max(1, 1.6 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(sx + cue.from[0], sy + cue.from[1]);
-    ctx.lineTo(sx + cue.to[0], sy + cue.to[1]);
-    ctx.stroke();
-    ctx.strokeStyle = '#fff3c9'; ctx.lineWidth = Math.max(1, 0.9 * zoom);
-    const tx = sx + cue.to[0], ty = sy + cue.to[1];
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath(); ctx.moveTo(tx, ty);
-      ctx.lineTo(tx + (cue.to[0] - cue.from[0]) * 0.18 + i * 1.5 * zoom, ty + i * 2.2 * zoom);
-      ctx.stroke();
-    }
-  } else {
+  {
     // Pale cool spear-tip sweep along the thrust line.
     ctx.strokeStyle = cue.color; ctx.lineWidth = Math.max(1, 1.3 * zoom);
     ctx.beginPath();
@@ -1460,6 +1510,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
   if (!decalView || decalCtx) {
     drawVillageFootpaths(decalCtx || ctx, state, (tx, ty, level) => projectTile(state, camera, heights, tx, ty, level), zoom, tileBounds, decalView);
   }
+  // Support auras on the live main ctx (NOT the camera-cached GPU ground decal,
+  // which would burn in moving units): redrawn every frame, under all sprites
+  // on both backends, at every zoom (no LOD gate).
+  gpuAddSupportAuras(gi, state, camera, heights, zoom, tileBounds, viewW, viewH); // WebGPU-only; no Canvas2D aura pass
 
   let drawList = [];
   // ALL resource nodes (campaign + standard) join the same depth sort as buildings/units/trees,

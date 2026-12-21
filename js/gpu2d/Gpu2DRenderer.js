@@ -1,9 +1,9 @@
 /**
- * 2D-Sprite WebGPU / WebGL2 Isometric Renderer (`?renderer=gpu2d`).
+ * 2D-Sprite WebGPU-only Isometric Renderer (`?renderer=gpu2d`).
  *
  * Keeps 100% of Singularity's hand-crafted 2D SVG & OpenGFX isometric art while moving
  * compositing, terrain/object chunk blitting, instanced vehicle rendering, and time-of-day
- * color grading onto the GPU (native WebGPU with automatic WebGL2 fallback, zero Three.js).
+ * color grading onto the GPU (native WebGPU only — no Canvas2D world fallback, zero Three.js).
  *
  * Architecture:
  * - Background `#world-gpu2d` canvas renders:
@@ -64,7 +64,7 @@ import { netActive } from '../renderer/net/state.js';
 import { netDrawsSurface } from '../renderer/net/drawTile.js';
 import { packActive } from '../renderer/pack/state.js';
 import { campaignCivEraIndex } from '../simulation/campaignCiv.js';
-import { createWebGpu2DBackend } from './webgpuBackend.js';
+import { createWebGpu2DBackend, WebGpuUnavailableError } from './webgpuBackend.js';
 
 const DEMAND_EVENTS = ['pointermove', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'wheel', 'touchstart', 'touchmove', 'resize', 'contextmenu'];
 
@@ -116,16 +116,6 @@ function skyClearColor(emissive) {
     day[2] + (night[2] - day[2]) * e,
     1,
   ];
-}
-
-/** TEMP diagnostic no-op backend (`?diag=nogpu`): never touches WebGPU, to bisect the Firefox stall. */
-function diagStubBackend() {
-  const rec = () => ({ tex: null, view: null, bindGroup: null, w: 1, h: 1 });
-  return {
-    kind: 'diag-stub', stats: { calls: 0, quads: 0 },
-    resize() {}, createAtlasTexture: rec, uploadTexture: (e) => e || rec(), uploadSubTexture() {}, destroyTexture() {},
-    beginFrame: () => false, drawBatch() {}, endFrame() {}, dispose() {},
-  };
 }
 
 /**
@@ -262,7 +252,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
   /**
    * @param {HTMLCanvasElement} canvas
    * @param {any} game
-   * @param {{ backend?: any, secondary?: boolean, fixedView?: boolean, heights?: any }} [opts]
+   * @param {{ secondary?: boolean, fixedView?: boolean, heights?: any }} [opts]
    */
   constructor(canvas, game, opts = {}) {
     super(canvas, game, { ...opts, overlayOnly: true, _deferSetGame: true });
@@ -312,8 +302,10 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._nextSpriteId = 0;
     this._sizeKey = '';
     this._demandDirty = true;
-    this._canvasFallback = false;
-    this._canvasFallbackReason = null;
+    this._gpuFatalError = null;
+    this._gpuRecovering = false;
+    this._gpuInitInFlight = false;
+    this._gpuRecovering = false;
     this._lastCamKey = '';
     this._lastTick = -1;
     this._demandCleanups = [];
@@ -346,6 +338,15 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     };
   }
 
+  // True whenever no usable WebGPU world backend exists: boot/reinit in flight,
+  // device-lost recovery pending (1.2s timer), backend lost, or terminal fatal.
+  // The sim loop must return speed 0 while this is true (no blind ticks / fast-forward).
+  get gpuUsable() {
+    if (this._gpuFatalError || this._gpuRecovering || this._gpuInitInFlight || this._reinitTimer) return false;
+    const be = this._gpuBackend;
+    return !!(be && !be.isLost && this._worldGpu && this._terrainGpu && this._networkGpu);
+  }
+
   get ground() {
     return this._groundCache;
   }
@@ -356,13 +357,20 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
 
   async _initBackend(opts) {
     const diag = globalThis.__ttDiag || '';
-    // Apple mobile WebKit uploads blank canvas textures through BOTH WebGPU upload paths in
-    // practice (ground stays dark, figures vanish; Canvas-drawn HP/effects still show), so
-    // skip WebGPU entirely there and use the verified Canvas world pass. Desktop untouched.
-    const appleMobileWebKit = /iP(hone|ad|od)|CriOS|FxiOS|EdgiOS|OPiOS/.test(globalThis.navigator?.userAgent || '');
-    if (appleMobileWebKit && !opts.backend) { this._activateCanvasFallback('apple-mobile-webkit'); return; }
-    const onDeviceLost = () => {
+    // WebGPU-only: no Canvas world fallback on any platform (incl. Apple/mobile, whose
+    // blank-upload quirk is handled inside the GPU upload paths + probe). Fail loudly instead.
+    if (this._gpuInitInFlight) return this._gpuInitPromise;
+    this._gpuInitInFlight = true;
+    const run = this._initBackendInner(opts, diag);
+    this._gpuInitPromise = run.finally(() => { this._gpuInitInFlight = false; this._gpuInitPromise = null; });
+    return this._gpuInitPromise;
+  }
+  async _initBackendInner(opts, diag) {
+    const onDeviceLost = (info) => {
       if (this._destroyed || this._unloading) return;
+      // reason 'destroyed' = device.destroy() called by our own teardown/replacement: not a failure, never recover/fatal.
+      if (info?.reason === 'destroyed') return;
+      this._gpuRecovering = true; // pause sim immediately, including the 1.2s wait before reinit
       this._gpuBackend = null;
       this._chunkTex = null;
       try { this._terrainGpu?.markUnloading?.(); } catch {}
@@ -380,23 +388,32 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         this._deviceLostRetries = (this._deviceLostRetries || 0) + 1;
         this._reinitTimer = setTimeout(() => {
           this._reinitTimer = null;
-          if (!this._destroyed && !this._unloading && (typeof document === 'undefined' || !document.hidden)) {
-            this._initBackend(this._initOpts || {}).catch(() => {});
+          if (this._destroyed || this._unloading || this._gpuFatalError) { this._gpuRecovering = false; return; }
+          if (typeof document !== 'undefined' && document.hidden) { // stay recovering; retry when visible again
+            const onVis = () => { if (document.hidden || this._destroyed || this._unloading) return;
+              document.removeEventListener('visibilitychange', onVis);
+              this._initBackend(this._initOpts || {}).catch((e)=>{ if(!this._destroyed && !this._unloading) this._enterGpuFatal(e); }); };
+            document.addEventListener('visibilitychange', onVis); return;
           }
+          this._initBackend(this._initOpts || {}).catch((e)=>{ if(!this._destroyed && !this._unloading) this._enterGpuFatal(e); });
         }, 1200);
       } else if ((this._deviceLostRetries || 0) >= 2) {
-        this._activateCanvasFallback('device lost');
+        this._enterGpuFatal(new WebGpuUnavailableError('device-lost','WebGPU device was lost and could not be recreated. Your game session is preserved; reload to resume.'));
       }
     };
     let be;
     try {
-      be = opts.backend || (diag === 'nogpu' ? diagStubBackend() : await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost }));
+      be = await createWebGpu2DBackend(this.gpuCanvas, { onDeviceLost });
     } catch (err) {
-      console.warn('[gpu2d] WebGPU unavailable, using Canvas fallback:', err?.message || err);
-      this._activateCanvasFallback(String(err?.message || err));
-      return;
+      const e = err instanceof WebGpuUnavailableError ? err : new WebGpuUnavailableError('device-unavailable', String(err?.message || err), err);
+      if (this._destroyed) { be?.dispose?.(); return; }
+      this._enterGpuFatal(e);
+      throw e; // boot path (createGpu2DRenderer) must fail; mid-game reinit path catches via _enterGpuFatal
     }
-    if (diag === 'nogpu' || be.kind === 'diag-stub') { this._activateCanvasFallback('diag=nogpu'); return; }
+    if (!be || be.kind !== 'webgpu' || !be.device || !be.runInPass || !be.format) {
+      const e = new WebGpuUnavailableError('device-unavailable','WebGPU backend did not provide a usable device/render pass.');
+      this._enterGpuFatal(e); throw e;
+    }
     globalThis.__ttTrace?.('renderer: backend ready', { diag, canvasW: this.gpuCanvas.width, canvasH: this.gpuCanvas.height });
     if (this._destroyed) {
       be.dispose?.();
@@ -417,24 +434,23 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     try { this._worldGpu?.dispose(); } catch {}
     this._worldGpu = null;
     this.gpuInstancer = null;
-    if (be.device && be.runInPass && be.format) {
-      try {
-        this._worldGpu = new WorldInstancer(be.device, be.format);
-        this.gpuInstancer = this._worldGpu;
-      } catch (e) { console.warn('[gpu2d] world instancer disabled:', e); this._worldGpu = null; this.gpuInstancer = null; }
+    try {
+      this._worldGpu = new WorldInstancer(be.device, be.format);
+      this.gpuInstancer = this._worldGpu;
+      this._terrainGpu = new TerrainGpuPass(be.device, be.format);
+      if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = true; this._groundCache.invalidate?.(); }
+      this._networkGpu = new NetworkGpuPass(be.device, be.format);
+      if (this._groundCache && 'nativeNetwork' in this._groundCache) { this._groundCache.nativeNetwork = true; this._groundCache.invalidate?.(); }
+    } catch (e) {
+      const err = new WebGpuUnavailableError('device-unavailable','WebGPU world rendering passes failed to initialise: '+(e?.message||e), e);
+      try{this._worldGpu?.dispose?.();}catch{} this._worldGpu=null; this.gpuInstancer=null;
+      this._enterGpuFatal(err); throw err;
     }
-    if (be.device && be.runInPass && be.format) {
-      try {
-        this._terrainGpu = new TerrainGpuPass(be.device, be.format);
-        if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = true; this._groundCache.invalidate?.(); }
-      } catch (e) { console.warn('[gpu2d] native terrain disabled:', e); this._terrainGpu = null; }
-      if (this._terrainGpu) {
-        try {
-          this._networkGpu = new NetworkGpuPass(be.device, be.format);
-          if (this._groundCache && 'nativeNetwork' in this._groundCache) { this._groundCache.nativeNetwork = true; this._groundCache.invalidate?.(); }
-        } catch (e) { console.warn('[gpu2d] native network disabled:', e); this._networkGpu = null; }
-      }
+    if (!this._worldGpu || !this._terrainGpu || !this._networkGpu) {
+      const err = new WebGpuUnavailableError('device-unavailable','WebGPU world rendering passes are unavailable.');
+      this._enterGpuFatal(err); throw err;
     }
+    this._gpuFatalError = null;
     this._atlas = new SpriteAtlas(be, { atlasSize: 2048, cellSize: 128 });
     this._sizeKey = '';
     this._syncSize();
@@ -454,101 +470,22 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._scheduleChunkWarmup();
   }
 
-  _activateCanvasFallback(reason) {
-    if (this._canvasFallback) return;
-    this._canvasFallback = true;
-    this._canvasFallbackReason = reason || 'unavailable';
-    this._canvasFallbackActive = true;
-    this.backend = 'canvas2d';
-    this.overlayOnly = false;
-    this.gpuInstancer = null;
-    try { this.gpuCanvas.style.display = 'none'; } catch {}
-    try { if (this.canvas?.style) this.canvas.style.background = '#141210'; } catch {}
-    if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = false; this._groundCache.nativeNetwork = false; this._groundCache.invalidate?.(); }
-    this._demandDirty = true;
-    globalThis.__ttTrace?.('renderer: canvas fallback', { reason: this._canvasFallbackReason });
-  }
 
-  // Canvas world pass (no WebGPU): sky, cached ground/object chunks, depth-ordered vehicles.
-  // Runs inside BaseOverlayRenderer.render under its world transform, before civ units/HUD.
-  _renderCanvasWorld(ctx, range, cam, z) {
-    const state = this.game?.state;
-    if (!state?.map || !ctx) return;
-    const map = state.map;
-    const t0 = performance.now();
-    ctx.fillStyle = '#101c10';
-    ctx.fillRect(cam.x - cam.viewW / cam.zoom, cam.y - cam.viewH / cam.zoom, (cam.viewW * 2) / cam.zoom, (cam.viewH * 2) / cam.zoom);
-    const pixelScale = cam.zoom * this.dpr;
-    const view = { x0: cam.x - cam.viewW / (2 * cam.zoom), y0: cam.y - cam.viewH / (2 * cam.zoom), x1: cam.x + cam.viewW / (2 * cam.zoom), y1: cam.y + cam.viewH / (2 * cam.zoom) };
-    const checkSig = (this.frame & 31) === 0;
-    this._groundCache.draw(ctx, range, pixelScale, checkSig, 6, view, null, camMovedBudget(this._lastCamKey, cam) ? 4 : 8);
-    const groundMs = performance.now() - t0;
-    const tObj0 = performance.now();
-    const tr = loadTransparency();
-    const indLookup = (id) => this.industryById(id);
-    const waterAt = (tx, ty) => {
-      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
-      return !!nt && (nt.terrain === 'water' || nt.terrain === 'river' || nt.terrain === 'canal');
-    };
-    const fieldAt = (tx, ty) => {
-      const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
-      return !!nt && !!nt.building && nt.building.type === 'field';
-    };
-    const objKey = getSeason() + ':' + Math.round(getWinterBlend() * 10) + ':' + (tr?.trees ?? 0) + ':' + (tr?.houses ?? 0) + ':' + (tr?.industries ?? 0) + ':' + (tr?.buildings ?? 0);
-    const occScale = pixelScale <= 0.55 ? 0.5 : 1;
-    this._occArgs = { objKey, occScale, indLookup, waterAt, fieldAt, tr };
-    this._objCache.draw(ctx, range, pixelScale, {
-      key: objKey,
-      buckets: this.buckets,
-      view,
-      smokeOn: false,
-      frame: this.frame,
-      budgetMs: 6,
-      maxBuilds: 3,
-      drawTile: (c, x, y) => {
-        const t = map.tiles[y * map.width + x];
-        if (!t) return null;
-        const alpha = tr ? tileTransparency(t, tr) : 1;
-        if (alpha <= 0) return null;
-        const p = this.tileCenterScreen(x, y);
-        if (alpha < 1) c.globalAlpha = alpha;
-        if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, p.x, p.y, this.heights, map, x, y, periodThemeActive());
-        const piece = drawObject(c, t, x, y, p.x, p.y, indLookup, waterAt, fieldAt, null);
-        if (alpha < 1) c.globalAlpha = 1;
-        return piece ? { piece, sx: p.x, sy: p.y } : null;
-      },
-      emit: () => {},
-    });
-    const objMs = performance.now() - tObj0;
-    // Vehicles in diagonal (depth) order, interleaved with nothing else in fallback: civ units draw later in base HUD.
-    const tVeh0 = performance.now();
-    const groups = new Map();
-    if (state.groups) for (const g of state.groups) groups.set(g.id, g.colour || null);
-    const segEm = this.colorGrade ? nightEmissiveFactor(hourFromTick(state.tick | 0)) : 0;
-    for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
-      const list = this.buckets[d];
-      if (!list) continue;
-      for (let i = 0; i < list.length; i++) {
-        const seg = list[i];
-        if (!seg || seg._kind === 'aircraft' || seg.part === 'aircraft') continue;
-        if (seg._gc == null && seg._info && seg._info.groupId != null) seg._gc = groups.get(seg._info.groupId) || '';
-        if (seg._emissiveStrength === undefined) seg._emissiveStrength = segEm;
-        const layer = (seg.part === 'loco' || seg.part === 'wagon' || seg.part === 'railcar') ? 'rail' : (seg.part === 'ship' ? null : 'road');
-        const p = this.tileCenterScreen(seg.x, seg.y, layer);
-        try { drawSegment(ctx, seg, p.x, p.y, seg._vid != null && seg._vid === this.selectedVehicleId); } catch { /* one bad segment must not blank the fallback frame */ }
-      }
-    }
-    const vehMs = performance.now() - tVeh0;
-    this._canvasPhases = { overlay: 0, ground: groundMs, obj: objMs, occ: 0, veh: vehMs, gpu: 0 };
-    if (this.perfFrame) {
-      this.perfFrame.ground = this._groundCache?.perf || null;
-      this.perfFrame.groundPending = this._groundCache?.pending || 0;
-      this.perfFrame.obj = this._objCache?.perf || null;
-      this.perfFrame.phases = { overlay: 0, ground: groundMs, obj: objMs, occ: 0, veh: vehMs, gpu: 0 };
-    }
-    this._lastCamKey = cam.x.toFixed(2) + ':' + cam.y.toFixed(2) + ':' + cam.zoom.toFixed(4) + ':' + cam.viewW + 'x' + cam.viewH;
-    this._lastTick = state.tick | 0;
-    this._demandDirty = false;
+  // Terminal (unrecoverable) GPU failure: show DOM error, stop world rendering, never Canvas. Idempotent.
+  _enterGpuFatal(err) {
+    if (this._gpuFatalError || this._destroyed) return;
+    this._gpuFatalError = err instanceof WebGpuUnavailableError ? err : new WebGpuUnavailableError('device-lost', String(err?.message || err), err);
+    this._gpuRecovering = false;
+    if (this._reinitTimer) { clearTimeout(this._reinitTimer); this._reinitTimer = null; }
+    this._gpuBackend = null; this._chunkTex = null; this._atlas = null;
+    try { this._terrainGpu?.markUnloading?.(); } catch {}
+    try { this._networkGpu?.markUnloading?.(); } catch {}
+    try { this._worldGpu?.markUnloading?.(); } catch {}
+    this._terrainGpu = null; this._networkGpu = null; this._worldGpu = null; this.gpuInstancer = null;
+    if (this._groundCache && 'nativeTerrain' in this._groundCache) { this._groundCache.nativeTerrain = false; this._groundCache.nativeNetwork = false; }
+    globalThis.__ttTrace?.('renderer: gpu fatal', { kind: this._gpuFatalError.kind, message: this._gpuFatalError.message });
+    try { globalThis.__showWebGpuError?.(this._gpuFatalError); } catch {}
+    try { window.__gpuFatalError = this._gpuFatalError; } catch {}
   }
 
   // Spread first-frame chunk builds/uploads over idle time instead of one 200ms+ frame.
@@ -833,21 +770,11 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (!state?.map) return;
 
     const isPaused = Boolean((typeof opts === 'boolean' ? opts : opts?.paused) || state?.paused);
-    if (this._canvasFallback) {
-      this.gpuInstancer = null;
-      const tOv = performance.now();
-      super.render(dt, typeof opts === 'boolean' ? { paused: opts } : opts);
-      if (this.perfFrame) {
-        this.perfFrame.ground = this._groundCache?.perf || null;
-        this.perfFrame.groundPending = this._groundCache?.pending || 0;
-        this.perfFrame.obj = this._objCache?.perf || null;
-        this.perfFrame.phases = { ...(this._canvasPhases || { ground: 0, obj: 0, occ: 0, veh: 0, gpu: 0 }), overlay: performance.now() - tOv };
-      }
-      this.gpuTimes.overlay = performance.now() - tOv;
-      toylandState.animFrame = this.animFrame;
-      industryAnimState.frame = this.animFrame;
-      return;
-    }
+    // Fatal GPU state (boot failure or unrecoverable device loss): draw nothing, never Canvas.
+    // DOM error overlay + sim freeze are handled by main.js via __showWebGpuError / gpuFatal check.
+    if (this._gpuFatalError) { this.gpuInstancer = null; return; }
+    // Reinit in flight (device lost, retry pending): freeze world, keep last GPU frame; pause so sim does not advance blind.
+    if (!this.gpuUsable) { this.gpuInstancer = null; return; }
 
     // period (pre-industrial campaign) art theme: flip once, invalidate ground + object chunks once
     const periodChanged = setPeriodTheme(periodThemeFromState(state));
@@ -1250,6 +1177,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._gpuRecovering = false;
     if (this._reinitTimer) {
       clearTimeout(this._reinitTimer);
       this._reinitTimer = null;

@@ -6,7 +6,7 @@
  * Zero DOM, zero `performance.now`, zero renderer/UI imports.
  */
 
-import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
+import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID, GENERAL_AURA_RADIUS, GENERAL_DAMAGE_DEALT_MULT, GENERAL_DAMAGE_TAKEN_MULT, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
 import { getFactionTechModifiers } from '../config/civRtsEras.js';
 import {
   initCivState,
@@ -34,9 +34,7 @@ const VFX_TICK_DT_SEC = 1 / 20;
 const DEFENSIVE_PURSUIT_RADIUS = 5;
 const UNSUPPLIED_ATTACK_MULT = 0.75;
 
-const GENERAL_AURA_RADIUS = 5.0;
-const GENERAL_DAMAGE_DEALT_MULT = 1.15;
-const GENERAL_DAMAGE_TAKEN_MULT = 0.75;
+// GENERAL_AURA_RADIUS / GENERAL_DAMAGE_*_MULT imported from config (single source for sim, renderer circles, HUD).
 
 const MONK_HEAL_RADIUS = 4.5;
 const MONK_HEAL_PER_TICK = 6 / 20; // +6 HP/sec at 20 ticks/sec
@@ -691,6 +689,54 @@ export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderT
  * @param {object} state
  * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
  */
+/** Shaman support positioning (stateless, one enemy query).
+ *  Forward axis = shaman -> nearest threat (enemy relative to the shaman, never a combat-pair vector).
+ *  No threat: follow the fighter centroid relative to the shaman (trailing hold, no fixed world side —
+ *  so it is symmetric for both factions). With a threat: sit ~2.75 tiles behind the local melee line
+ *  (nearest engaged/injured fighters) along that axis, clamped to >=3.5 tiles from the foe; if already
+ *  inside 3.5, retreat directly away from the foe (safety over heal coverage, tighter deadband).
+ *  Returns handled=false when no fighting escort exists (last-survivor falls through to normal combat). */
+function shamanSupportAnchor(state, activeHash, u) {
+  const STANDOFF = 3.5, BEHIND = 2.75, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, SCAN = 10;
+  const fighters = queryUnitsInRadius(activeHash, u.x, u.y, SCAN,
+    (o) => o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' && o.insideBuildingId == null &&
+      Number(o.maxHp) > 0 && o.typeId !== 'shaman' && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0);
+  if (!fighters.length) return { handled: false };
+  // Local melee line: fighters that are engaged (have a target) or injured, nearest to the shaman;
+  // fall back to all fighters. Archived/rear ranged types are not the line to hide behind.
+  const engaged = fighters.filter((f) => f.targetUnitId != null || f.action === 'attack' || (Number(f.hp) || 0) < (Number(f.maxHp) || 0));
+  const line = engaged.length ? engaged : fighters;
+  let cx = 0, cy = 0;
+  for (const f of line) { cx += f.x; cy += f.y; }
+  cx /= line.length; cy /= line.length;
+  const foe = findNearestEnemyUnit(state, activeHash, u.x, u.y, SCAN + 2, u.factionId);
+  let gx, gy, deadband = DEADBAND;
+  if (foe) {
+    const dx = foe.x - u.x, dy = foe.y - u.y, d = Math.hypot(dx, dy) || 1;
+    const fx = dx / d, fy = dy / d; // forward: shaman -> threat
+    if (d < STANDOFF) {
+      gx = foe.x - fx * STANDOFF; gy = foe.y - fy * STANDOFF; // direct retreat to the standoff ring
+      deadband = RETREAT_DEADBAND;
+    } else {
+      gx = cx - fx * BEHIND; gy = cy - fy * BEHIND; // behind the melee-line centroid
+      const gd = Math.hypot(gx - foe.x, gy - foe.y);
+      if (gd < STANDOFF) { gx = foe.x - fx * STANDOFF; gy = foe.y - fy * STANDOFF; } // clamp: never closer than standoff
+    }
+  } else {
+    // No threat scanned: hold trailing the fighter centroid (shaman->fighters vector, faction-symmetric).
+    gx = cx; gy = cy;
+    const d = Math.hypot(cx - u.x, cy - u.y);
+    if (d > 1.2) { const k = (d - 1.2) / d; gx = u.x + (cx - u.x) * k; gy = u.y + (cy - u.y) * k; } // stop 1.2 short of centroid
+  }
+  const map = state.map;
+  if (map && Number.isFinite(map.width) && Number.isFinite(map.height)) {
+    gx = Math.max(0.6, Math.min(map.width - 0.6, gx)); gy = Math.max(0.6, Math.min(map.height - 0.6, gy));
+  }
+  if (Math.hypot(gx - u.x, gy - u.y) > deadband) {
+    u.targetX = gx; u.targetY = gy; u.waypoints = null; u.action = 'walk'; u.dir = facingDirection(u.x, u.y, gx, gy);
+  } else if (u.action === 'attack' || u.action === 'walk') { u.action = 'idle'; u.vx = 0; u.vy = 0; }
+  return { handled: true };
+}
 export function tickCivCombat(state, spatialHash) {
   initCivState(state);
   tickVfxEvents(state);
@@ -790,52 +836,39 @@ export function tickCivCombat(state, spatialHash) {
     }
   }
 
-  // 0a. Shaman Healing Pulse: each shaman casts independently (no faction lock).
-  // Cast starts when an eligible patient will be free of shamanHealUntilTick by the hit tick.
-  // Burst resolves once at elapsed==castHitTicks; shamanCastTick persists until elapsed>=castTicks.
-  // Successful patients get shamanHealUntilTick=hit+cooldownTicks: skipped by shaman bursts and monk aura until then.
+  // 0a. Shaman gradual regen: +1 HP per healIntervalTicks inside healRadius (no burst).
+  // Single-claim per patient via shamanHealUntilTick lock set on heal (also blocks monk aura meanwhile): no stacking.
   const shamanNowTick = Number.isFinite(state.tick) ? state.tick : 0;
+  for (const list of shamansByFaction.values()) for (const sh of list) if (Number.isFinite(sh.shamanCastTick) && shamanNowTick - sh.shamanCastTick >= SHAMAN_HEALING_PULSE.castTicks) delete sh.shamanCastTick;
   const patientLocked = (other) => Number.isFinite(other.shamanHealUntilTick) && shamanNowTick < other.shamanHealUntilTick;
   const eligiblePatient = (other, selfId, factionId) =>
     other && other.id !== selfId && other.factionId === factionId && other.action !== 'dead' &&
     other.insideBuildingId == null && (Number(other.maxHp) || 0) > 0 && (Number(other.hp) || 0) < Number(other.maxHp);
-  for (const [factionId, shamans] of shamansByFaction) {
-    for (const sh of shamans) {
-      const castTick = Number.isFinite(sh.shamanCastTick) ? sh.shamanCastTick : null;
-      if (castTick != null) {
-        const elapsed = shamanNowTick - castTick;
-        if (elapsed >= SHAMAN_HEALING_PULSE.castTicks) { delete sh.shamanCastTick; continue; }
-        if (elapsed !== SHAMAN_HEALING_PULSE.castHitTicks) continue;
+  if (shamanNowTick % SHAMAN_HEALING_PULSE.healIntervalTicks === 0) {
+    for (const [factionId, shamans] of shamansByFaction) {
+      for (const sh of shamans) {
+        if (sh.action === 'dead' || sh.insideBuildingId != null) continue;
+        if (Number.isFinite(sh.shamanCastTick) && shamanNowTick - sh.shamanCastTick >= SHAMAN_HEALING_PULSE.castTicks) delete sh.shamanCastTick;
         const patients = queryUnitsInRadius(activeHash, sh.x, sh.y, SHAMAN_HEALING_PULSE.healRadius,
           (other) => eligiblePatient(other, sh.id, factionId) && !patientLocked(other));
         let healedAny = false;
         for (const patient of patients) {
           if (patientLocked(patient) || !eligiblePatient(patient, sh.id, factionId)) continue;
           const prevHp = Number(patient.hp) || 0;
-          const nextHp = Math.min(Number(patient.maxHp), prevHp + SHAMAN_HEALING_PULSE.healAmount);
-          patient.hp = nextHp;
-          if (nextHp > prevHp) {
-            healedAny = true;
-            patient.shamanHealUntilTick = shamanNowTick + SHAMAN_HEALING_PULSE.cooldownTicks;
-            recordWarHeal(state, factionId, nextHp - prevHp);
-            pushVfxEvent(state, 'heal_pulse', patient.x, patient.y, '#4ade80', 1.1, 0.55);
-          }
+          const actual = Math.min(SHAMAN_HEALING_PULSE.healAmountPerInterval, Number(patient.maxHp) - prevHp);
+          if (actual <= 0) continue;
+          patient.hp = prevHp + actual;
+          healedAny = true;
+          patient.shamanHealUntilTick = shamanNowTick + SHAMAN_HEALING_PULSE.healIntervalTicks;
+          recordWarHeal(state, factionId, actual);
         }
-        if (healedAny) pushVfxEvent(state, 'shaman_heal', sh.x, sh.y, '#4ade80', SHAMAN_HEALING_PULSE.healRadius, 0.55);
-        continue;
+        if (healedAny) {
+          if (!Number.isFinite(sh.shamanCastTick) || shamanNowTick - sh.shamanCastTick >= SHAMAN_HEALING_PULSE.castTicks) sh.shamanCastTick = shamanNowTick;
+          pushVfxEvent(state, 'shaman_heal', sh.x, sh.y, '#4ade80', SHAMAN_HEALING_PULSE.healRadius, 0.55);
+        }
       }
-      const readyTick = Number.isFinite(sh.shamanHealReadyTick) ? sh.shamanHealReadyTick : 0;
-      if (shamanNowTick < readyTick) continue;
-      const hitTick = shamanNowTick + SHAMAN_HEALING_PULSE.castHitTicks;
-      const candidate = queryUnitsInRadius(activeHash, sh.x, sh.y, SHAMAN_HEALING_PULSE.healRadius,
-        (other) => eligiblePatient(other, sh.id, factionId) &&
-          !(Number.isFinite(other.shamanHealUntilTick) && hitTick < other.shamanHealUntilTick));
-      if (candidate.length === 0) continue;
-      sh.shamanCastTick = shamanNowTick;
-      sh.shamanHealReadyTick = shamanNowTick + SHAMAN_HEALING_PULSE.cooldownTicks;
     }
   }
-
   // 0. Monk healing aura (+6 HP/sec to injured friendly units within 4.5 tiles).
   const monkHealedThisTick = new Set();
   for (const [factionId, monks] of monksByFaction) {
@@ -941,6 +974,17 @@ export function tickCivCombat(state, spatialHash) {
       } else {
         u.targetBuildingId = null;
       }
+    }
+
+    // Shaman support: manual orders win. 'move' orders set forceMove+playerOrdered and 'attackMove' sets
+    // attackMove+playerOrdered (civUnits.issueUnitOrder); battle-lab AI reissues attackMove every reorder tick.
+    // Suppress support only for a genuine single-step 'move' (forceMove && playerOrdered && !attackMove) so a
+    // player walk command is never overridden, while battle-lab attackMove reissues do not self-disable support:
+    // when support handles the shaman it sets action walk without touching playerOrdered, and next tick we treat
+    // playerOrdered+attackMove (not forceMove) as AI-managed. stand_ground fighters never get support pushes.
+    const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
+    if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
+      if (shamanSupportAnchor(state, activeHash, u).handled) continue;
     }
 
     if (!isCivilian && !targetUnit && !targetBuilding) {

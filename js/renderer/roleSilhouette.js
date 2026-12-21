@@ -8,8 +8,8 @@ export const ROLE_SILHOUETTES = Object.freeze({
   // typeId / entryKey -> [height, buildAdjustment]
   chieftain:            [1.26, 1.08],
   'characters/stone_age_chief': [1.26, 1.08],
-  spearman:             [1.18, 0.92],
-  'characters/spearman': [1.18, 0.92],
+  spearman:             [1.45, 0.92],
+  'characters/spearman': [1.45, 0.92],
   villager:             [1.00, 1.00],
   'characters/villager_stone_age_male': [1.00, 1.00],
   'characters/villager_stone_age_female': [0.93, 0.96],
@@ -44,7 +44,7 @@ export function roleSilhouetteFor(typeId, entryKey) {
 
 /** Attack-cue kind for a typeId, or null. Only mapped Stone Age roles carry cues. */
 export function attackCueKindFor(typeId) {
-  if (typeId === 'archer' || typeId === 'stone_age_archer') return 'archer';
+  // Archer intentionally absent: real projectiles carry the shot (no runtime streak).
   if (typeId === 'spearman') return 'spearman';
   return null;
 }
@@ -56,8 +56,8 @@ export const DIR8_VEC = Object.freeze([
 ]);
 
 /**
- * Brief attack cue geometry, anchored at the figure. Pure function for tests/art.
- * phase in [0,1) of the 1.0s attack cycle; the cue lives only in the release/thrust
+ * Spearman thrust cue geometry, anchored at the figure. Pure function for tests/art.
+ * phase in [0,1) of the 1.0s attack cycle; the cue lives only in the thrust
  * window and fades within it, so idle/walk frames contribute zero cost/noise.
  * Returns null outside the window. `hPx` = on-screen figure height in px (zoom-scaled).
  */
@@ -66,19 +66,6 @@ export function attackCueFor(kind, phase, dir8, hPx) {
   if (!(p >= 0 && p < 1) || !(hPx > 0)) return null;
   const d = ((Math.round(Number(dir8)) % 8) + 8) % 8;
   const [dx, dy] = DIR8_VEC[d];
-  if (kind === 'archer') {
-    // Release window: warm gold streak leaving the bow hand (~55% height, forward of chest).
-    if (p < 0.35 || p > 0.72) return null;
-    const t = (p - 0.35) / 0.37; // 0..1 across window
-    const reach = (0.32 + 0.55 * t) * hPx;
-    return {
-      kind, t,
-      from: [dx * 0.10 * hPx, -0.58 * hPx],
-      to: [dx * (0.10 + reach / hPx) * hPx, -0.58 * hPx + dy * 0.10 * hPx],
-      alpha: Math.sin(t * Math.PI),
-      color: '#ffd27a',
-    };
-  }
   if (kind === 'spearman') {
     // Thrust window: pale cool sweep along the spear line, tip-first.
     if (p < 0.30 || p > 0.68) return null;

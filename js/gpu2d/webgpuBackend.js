@@ -62,14 +62,22 @@ export async function probeCanvasUploads(device, format) {
   return report;
 }
 
+/** Typed WebGPU boot failure. kind: insecure-context | no-gpu | adapter-unavailable | device-unavailable | context-unavailable | device-lost | probe-failed */
+export class WebGpuUnavailableError extends Error {
+  constructor(kind, message, cause) { super(message); this.name='WebGpuUnavailableError'; this.kind=kind; if(cause) this.cause=cause; }
+}
+/** True when this origin can expose WebGPU (secure context; localhost counts as secure). */
+export function webGpuSecureContextOk(){ try { return !!(globalThis.isSecureContext ?? globalThis.window?.isSecureContext); } catch { return false; } }
+
 /**
  * Create a native WebGPU 2D backend attached to `canvas`.
- * Throws if WebGPU is unavailable so the caller can fall back to WebGL2.
+ * Throws WebGpuUnavailableError (kind) if WebGPU is unavailable; the game is WebGPU-only and never falls back.
  * @param {HTMLCanvasElement} canvas
  */
 export async function createWebGpu2DBackend(canvas, opts = {}) {
   const gpu = globalThis.navigator?.gpu;
-  if (!gpu) throw new Error('WebGPU not available (navigator.gpu missing — enable dom.webgpu.enabled in Firefox about:config)');
+  if (!webGpuSecureContextOk()) throw new WebGpuUnavailableError('insecure-context','WebGPU requires a secure context (HTTPS or localhost); this page is not secure.');
+  if (!gpu) throw new WebGpuUnavailableError('no-gpu','WebGPU not available (navigator.gpu missing — use a current Chrome/Edge/Firefox/Safari, or enable dom.webgpu.enabled in Firefox about:config).');
   const tr = (s, d) => globalThis.__ttTrace?.(s, d);
   const diag = globalThis.__ttDiag || '';
   // Apple mobile WebKit (iPad/iPhone, incl. CriOS/FxiOS) silently uploads blank pixels via
@@ -78,8 +86,10 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
   tr('gpu: requestAdapter start');
   const adapter = await gpu.requestAdapter();
   tr('gpu: adapter', adapter ? { fallback: adapter.isFallbackAdapter ?? adapter.info?.isFallbackAdapter, vendor: adapter.info?.vendor, arch: adapter.info?.architecture, desc: adapter.info?.description } : null);
-  if (!adapter) throw new Error('WebGPU adapter unavailable (navigator.gpu.requestAdapter() returned null)');
-  const device = await adapter.requestDevice();
+  if (!adapter) throw new WebGpuUnavailableError('adapter-unavailable','WebGPU adapter unavailable (navigator.gpu.requestAdapter() returned null).');
+  let device;
+  try { device = await adapter.requestDevice(); } catch (e) { throw new WebGpuUnavailableError('device-unavailable','WebGPU device request failed: '+(e?.message||e), e); }
+  if (!device) throw new WebGpuUnavailableError('device-unavailable','WebGPU device request returned no device.');
   tr('gpu: device ok');
   let deviceLost = false;
   let disposed = false;
@@ -91,14 +101,14 @@ export async function createWebGpu2DBackend(canvas, opts = {}) {
     const wasDisposed = disposed;
     deviceLost = true;
     disposed = true;
-    if (wasDisposed) return;
+    if (wasDisposed || info?.reason === 'destroyed') return; // own teardown: backend.dispose()/device.destroy(), not a failure
     console.error('[webgpu2d] GPU device lost:', info?.reason, info?.message);
     try { opts?.onDeviceLost?.(info); } catch { /* ignore */ }
   });
   const ctx = canvas.getContext('webgpu');
   if (!ctx) {
     device.destroy?.();
-    throw new Error('Failed to acquire webgpu canvas context');
+    throw new WebGpuUnavailableError('context-unavailable','Failed to acquire webgpu canvas context.');
   }
 
   const format = gpu.getPreferredCanvasFormat ? gpu.getPreferredCanvasFormat() : 'bgra8unorm';

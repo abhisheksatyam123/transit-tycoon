@@ -14,7 +14,13 @@ import {
 import {
   CIV_BUILDINGS,
   CIV_UNIT_TYPES,
+  GENERAL_AURA_RADIUS,
+  GENERAL_DAMAGE_DEALT_MULT,
+  GENERAL_DAMAGE_TAKEN_MULT,
+  SHAMAN_HEALING_PULSE,
+  getUnitDamageType,
 } from '../../config/civUnits.js';
+import { BASE_TPS } from '../loop.js';
 import {
   getDayHour,
   getDayPhase,
@@ -3307,7 +3313,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       tile.className = 'campaign-unit-portrait campaign-sel-portrait-square';
       tile.style.borderColor = color;
       tile.dataset.unitType = u.typeId;
-      const tipText = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${curHp}/${maxHp}` : ''}`;
+      const tipText = `${defName} #${u.id}${maxHp > 0 ? ` — HP ${curHp}/${maxHp} attack attack` : ''}`;
       tile.title = tipText;
       tile.setAttribute('aria-label', tipText);
       appendIllustratedUnitIcon(tile, u.typeId, defName, uEra, color);
@@ -3372,13 +3378,31 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const atkSel = Number(firstUnit.attack ?? firstDef?.attack);
       const armSel = Number(firstUnit.armor ?? firstDef?.armor);
       const rngSel = Number(firstUnit.range ?? firstDef?.range);
-      if (Number.isFinite(atkSel) || Number.isFinite(armSel) || Number.isFinite(rngSel)) {
+      const dmgTypeRaw = getUnitDamageType(firstDef);
+      const dmgTypeSel = dmgTypeRaw ? dmgTypeRaw[0].toUpperCase() + dmgTypeRaw.slice(1) : '';
+      if (Number.isFinite(atkSel) || Number.isFinite(armSel) || Number.isFinite(rngSel) || dmgTypeSel) {
         const fmtStat = (/** @type {number} */ v) => (Number.isFinite(v) ? String(Math.round(v * 10) / 10) : '—');
         const statsLine = document.createElement('div');
         statsLine.className = 'campaign-sel-stats';
         statsLine.title = 'Attack / Armor / Range';
-        statsLine.textContent = `⚔ ${fmtStat(atkSel)} · 🛡 ${fmtStat(armSel)} · ➶ ${fmtStat(rngSel)}`;
+        statsLine.textContent = `⚔ ${fmtStat(atkSel)} · 🛡 ${fmtStat(armSel)} · ➶ ${fmtStat(rngSel)}${dmgTypeSel ? ` · ${dmgTypeSel} attack attack` : ''}`;
         wrap.appendChild(statsLine);
+      }
+      // Support effects from shared config constants (single source).
+      const selTypeId = String(firstUnit.typeId ?? firstDef?.id ?? '');
+      let auraTextSel = '';
+      if (selTypeId === 'shaman' && SHAMAN_HEALING_PULSE) {
+        const hpPerSec = Math.round((SHAMAN_HEALING_PULSE.healAmountPerInterval * BASE_TPS / SHAMAN_HEALING_PULSE.healIntervalTicks) * 10) / 10;
+        auraTextSel = `✚ Regen: +${hpPerSec} HP/s · ${SHAMAN_HEALING_PULSE.healRadius} tiles`;
+      } else if (selTypeId === 'chieftain') {
+        auraTextSel = `⚑ ${GENERAL_AURA_RADIUS} tiles · +${Math.round((GENERAL_DAMAGE_DEALT_MULT - 1) * 100)}% attack · −${Math.round((1 - GENERAL_DAMAGE_TAKEN_MULT) * 100)}% damage taken`;
+      }
+      if (auraTextSel) {
+        const auraLine = document.createElement('div');
+        auraLine.className = 'campaign-sel-stats';
+        auraLine.title = selTypeId === 'shaman' ? 'Nearby wounded allies slowly regain health' : 'Nearby allies fight stronger';
+        auraLine.textContent = auraTextSel;
+        wrap.appendChild(auraLine);
       }
     }
 
@@ -4281,11 +4305,11 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           if (!eraOk) {
             lockReasonShort = `Req: ${reqEraName}`;
             tBtn.dataset.lockReason = 'era';
-            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Requires ${reqEraName}${reqTechDef ? ` & Tech: ${reqTechDef.name}` : ''}`;
+            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Requires ${reqEraName}${reqTechDef ? ` & Tech: ${reqTechDef.name} attack attack` : ''}`;
           } else if (!techOk) {
             lockReasonShort = `Tech: ${reqTechDef?.name || uDef.techReq}`;
             tBtn.dataset.lockReason = 'tech';
-            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Research ${reqTechDef?.name || uDef.techReq}${reqTechDef?.desc ? ` (${reqTechDef.desc})` : ''}`;
+            tBtn.title = `${uDef.name}${tagSuffix} — Cost: ${formatCostCompact(uDef.cost)} — Locked: Research ${reqTechDef?.name || uDef.techReq}${reqTechDef?.desc ? ` (${reqTechDef.desc}) attack attack` : ''}`;
           } else if (!affordOk) {
             lockReasonShort = 'Need resources';
             tBtn.dataset.lockReason = 'cost';
@@ -5677,7 +5701,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         ? ` • 🏛️ Wonder${Number(b.wonderPoints) > 0 ? ` (+${b.wonderPoints} WP)` : ''}${b.wonderBonus ? `: ${b.wonderBonus}` : ''}`
         : '';
       if (!eraOk) {
-        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Requires ${reqEraName}${reqTechName ? ` & Tech: ${reqTechName}` : ''}`;
+        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Requires ${reqEraName}${reqTechName ? ` & Tech: ${reqTechName} attack attack` : ''}`;
       } else if (!techOk) {
         btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Research ${reqTechName}`;
       } else {

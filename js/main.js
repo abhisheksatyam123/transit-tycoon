@@ -133,6 +133,45 @@ function withLabel(label, hint) {
   return h.toLowerCase().startsWith(String(label).toLowerCase()) ? h : `${label}: ${h}`;
 }
 
+
+/** Secure (HTTPS) version of this page on the known LAN HTTPS port, preserving host/path/query/hash.
+ *  Only for the app's known mapping http:8088 -> https:8449 (same host). null otherwise. Never auto-navigates. */
+function secureLanUrl() {
+  try {
+    const u = new URL(location.href);
+    const isLocal = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1';
+    if (u.protocol === 'https:' || isLocal) return null; // already secure-context eligible
+    if (u.protocol !== 'http:' || u.port !== '8088') return null;
+    u.protocol = 'https:'; u.port = '8449';
+    return u.toString();
+  } catch { return null; }
+}
+function escHtml(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+/** Non-deceptive WebGPU error overlay. Game is WebGPU-only: no Canvas world fallback is ever used. */
+function showWebGpuError(err) {
+  const kind = err?.kind || 'unknown';
+  const vp = document.getElementById('viewport') || document.body;
+  if (!vp || document.getElementById('webgpu-error')) return;
+  const secure = secureLanUrl();
+  const insecure = kind === 'insecure-context' || !globalThis.isSecureContext;
+  const box = document.createElement('div');
+  box.id = 'webgpu-error';
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#141210;color:#f3ede0;font:14px/1.5 system-ui,sans-serif;z-index:99;';
+  const title = 'WebGPU required';
+  const body = insecure
+    ? 'This game needs WebGPU, which browsers only allow on a secure page. Open it over HTTPS' + (secure ? ' using the link below' : ' (or on localhost)') + ' -- the game is paused and has not switched to another renderer.'
+    : 'Your browser could not start WebGPU, so the game is paused. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration on, opened over HTTPS. ' + (err?.message ? escHtml(err.message) + ' ' : '') + 'Your session is preserved; reload to retry.';
+  box.innerHTML = `<div style="max-width:520px;padding:18px 22px;border:1px solid #e0a12b;border-radius:8px;background:#1f1c18;">
+    <h2 style="margin:0 0 8px;color:#e0a12b;font-size:16px;">${title}</h2>
+    <p style="margin:0 0 10px;">${body}</p>
+    ${secure ? `<p style="margin:0 0 12px;"><a href="${escHtml(secure)}" style="color:#ffd98a;font-weight:600;">Open the secure (HTTPS) game</a></p>` : ''}
+    <button id="webgpu-retry" type="button" style="padding:8px 14px;border:1px solid #e0a12b;border-radius:6px;background:#2a2118;color:#f3ede0;cursor:pointer;">Reload</button></div>`;
+  vp.appendChild(box);
+  box.querySelector('#webgpu-retry')?.addEventListener('click', () => location.reload());
+}
+globalThis.__showWebGpuError = showWebGpuError;
+
 /** Boot the app. */
 async function main() {
   const ac = new AbortController();
@@ -166,13 +205,7 @@ async function main() {
     trace('main: createRenderer FAILED', String(err?.message || err));
     const msg = err && err.message ? err.message : String(err);
     console.error('[boot] WebGPU renderer initialization failed:', err);
-    const vp = $('viewport');
-    if (vp) {
-      const box = document.createElement('div');
-      box.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#141210;color:#f3ede0;font:14px/1.5 system-ui,sans-serif;z-index:99;';
-      box.innerHTML = `<div style="max-width:520px;padding:18px 22px;border:1px solid #e0a12b;border-radius:8px;background:#1f1c18;"><h2 style="margin:0 0 8px;color:#e0a12b;font-size:16px;">WebGPU Initialization Failed</h2><p style="margin:0 0 8px;">${msg.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p><p style="margin:0;color:#b7ab99;font-size:12px;">Check browser DevTools Console (F12) for details, or verify WebGPU is enabled on this origin.</p></div>`;
-      vp.appendChild(box);
-    }
+    showWebGpuError(err);
     return;
   }
   renderer.resize();
@@ -189,7 +222,7 @@ async function main() {
       const r = renderer;
       const wg = r._worldGpu;
       return {
-        backend: r.backend, fallback: !!r._canvasFallback, reason: r._canvasFallbackReason || null,
+        backend: r.backend, gpuFatal: r._gpuFatalError ? (r._gpuFatalError.kind || String(r._gpuFatalError.message||'')) : null,
         format: r._gpuBackend?.format || null, isLost: !!r._gpuBackend?.isLost,
         instances: wg?.stats.instances ?? null, shadows: wg?.stats.shadows ?? null,
         pages: wg?.atlas.pageCount ?? null, slots: wg?.atlas.spriteCount ?? null,
@@ -621,7 +654,7 @@ async function main() {
   trace('main: starting loop');
   const loop = startLoop({
     getGame: () => app.game,
-    getSpeed: () => (unitSpriteHold ? 0 : app.effectiveSpeed()),
+    getSpeed: () => (unitSpriteHold || !renderer.gpuUsable ? 0 : app.effectiveSpeed()),
     onBeforeStep: (tick) => mp.onBeforeStep(tick),
     onAfterStep: (state) => tickMultiCoreWorkers(state, app.simWorkerPool),
     getMaxTick: () => mp.getMaxTick(),
@@ -641,7 +674,7 @@ async function main() {
       setAudioCamera(renderer.camera);
       const tRender = performance.now();
       globalThis.__ttTraceRender?.();
-      renderer.render(dt, { paused: app.effectiveSpeed() === 0 });
+      renderer.render(dt, { paused: !renderer.gpuUsable || app.effectiveSpeed() === 0 });
       recordFrame(renderer.perfFrame, performance.now() - tRender); // frontend telemetry (telemetry/perf.js)
       renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)

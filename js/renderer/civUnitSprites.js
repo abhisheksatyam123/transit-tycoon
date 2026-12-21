@@ -479,10 +479,9 @@ function chieftainGesture(u, tick, basePose, eraIndex, kind) {
 }
 
 
-/* Shaman Healing Pulse gesture (render-only, deterministic from sim tick; no sim writes).
- * Civ combat sets unit.shamanCastTick at cast start (absolute tick, 0 is valid) and keeps it
- * through the full castTicks (32 ticks = 0.8s at 40 TPS, the Recover clip); the heal burst lands
- * at castHitTicks (16 = clip midpoint). The Recover clip plays from that real cast tick over
+/* Shaman gradual-regen gesture (render-only, deterministic from sim tick; no sim writes).
+ * Civ combat sets unit.shamanCastTick when a regen interval heals (absolute tick, 0 is valid)
+ * and keeps it through castTicks (the Recover clip). The Recover clip plays from that tick over
  * idle/walk/attack alike, so ordinary offensive attacks never trigger a false healing animation.
  * Hit flinch and death are prioritized by unitPoseFor before this gesture is consulted.
  * A missing/non-finite cast tick, a tick before the cast, an expired cast, or a body without

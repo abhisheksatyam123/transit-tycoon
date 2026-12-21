@@ -152,6 +152,7 @@ sh tools/host.sh uninstall
 - Runtime files (pid + log) live in `.host/` (git-ignored). `dist/` is rebuilt only when missing, or with `BUILD=1`.
 - `install` requires user systemd; this host has `Linger=yes`, so the unit also starts at boot without a login.
 - Health check: `curl -fsS http://<tailscale-ip>:8080/` must return 200; `bun run check:dist` validates the bundle.
+- **WebGPU requires a secure context.** The game backend is WebGPU-only (no Canvas fallback): open it over `https://<host>.<tailnet>.ts.net/` via `tailscale serve` (below), or over `http://localhost` locally. Plain `http://` on a tailnet/LAN IP is insecure — browsers block WebGPU there and the game shows a “requires WebGPU” page with a secure-version link. Use a current Chrome, Edge, Firefox or Safari with hardware acceleration enabled. HUD/minimap overlays and offscreen sprite baking still use 2D canvas internally; those are not alternative backends.
 
 ### HTTPS on the tailnet (`tailscale serve`)
 Tailscale can terminate TLS with a real `*.ts.net` certificate (no self-signed warnings on mobile):
@@ -173,4 +174,6 @@ Do **not** use `tailscale funnel` unless you intend to make the game publicly re
   the node is removed and re-added.
 - Devices must be on the same tailnet and have Tailscale running; `tailscale status` shows them as online.
 - For a plain LAN (no Tailscale), `TT_HOST=0.0.0.0 PORT=8080 sh tools/host.sh start` exposes the build to the
-  local network instead; combine with the host firewall as needed.
+  local network instead; combine with the host firewall as needed. Note plain LAN `http://` is not a secure
+  context, so WebGPU won't start there — put a TLS terminator (e.g. your own HTTPS reverse proxy / self-signed
+  cert accepted by the client) in front, or use `http://localhost` on the host itself. There is no Canvas/`?diag=`/force-canvas fallback to switch to.
