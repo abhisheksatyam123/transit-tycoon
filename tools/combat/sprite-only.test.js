@@ -48,10 +48,10 @@ test('glbResolve resolves partial sheets with a same-body clip fallback', () => 
   expect(femAttack).not.toBeNull();
   expect(femAttack.entryKey).toBe('characters/villager_stone_age_female');
   expect(femAttack.clip).toBe('attack');
-  // Clubman has no hit clip but has idle -> own idle frame.
+  // Clubman now ships a direct hit clip: hit pose resolves to it on own body.
   const clubHit = G.glbResolve({ typeId: 'clubman', variant: 0, eraIndex: 0, pose: 'hit' });
   expect(clubHit.entryKey).toBe('characters/clubman');
-  expect(clubHit.clip).toBe('idle');
+  expect(clubHit.clip).toBe('hit');
 });
 
 test('live runtime vector-rig fallback is disabled (rasterize never called)', () => {

@@ -496,8 +496,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "walk": 8,
+    "attack": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -507,20 +508,22 @@
     "NW",
     "N"
    ],
-   "bytes": 725228,
+   "bytes": 1281161,
    "hasMask": false,
+   "atlasRevision": "5c769760f12c4c36",
    "role": "clubman",
    "cell": {
-    "w": 78,
-    "h": 68
+    "w": 112,
+    "h": 88
    },
    "pivot": {
-    "x": 39,
-    "y": 53.76
+    "x": 56,
+    "y": 80
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.96,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/stone_age_oldman": {
    "category": "characters",
@@ -779,11 +782,9 @@
    "mount": null
   },
   "clubman": {
-   "bodies": [
+   "entries": [
     "characters/clubman"
-   ],
-   "weapons": [],
-   "mount": null
+   ]
   },
   "spearman": {
    "entries": [
