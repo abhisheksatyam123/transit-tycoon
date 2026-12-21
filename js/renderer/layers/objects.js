@@ -95,7 +95,7 @@ import { drawObjectTile } from '../pack/objects2.js';
 import { getLastEmissiveStrength } from './colorGradePass.js';
 import { computeTrainMotion, drawLocomotiveAnimOverlay, drawRailContactShadow } from '../trainAnim.js';
 import { computeShipMotion, drawShipAnimOverlay } from '../shipAnim.js';
-import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
+import { getVehicleSprite, drawVehicleSprite } from '../vehicleSprites.js';
 import { isReduceMotion, getLastFxFrame } from '../vehicleFx.js';
 
 /** Array memos for the hottest sprites (avoid string keys per tile per frame). */
@@ -1021,10 +1021,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     // player ships: group/type colour (seg._gc) else the chosen company colour (palette.js); rivals keep the hull colours
     const shipCol = seg._gc || (seg._info && seg._info.ownerId == null ? playerVehicleColour() || undefined : undefined);
     const vsh = vectorShipSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol, seg.ang);
-    // A4c: GLB static 8-dir ship sprite (ships/<modelId>) when baked, else the current hull art
-    const glbShip = getGlbVehicleSprite('ships', seg._info ? seg._info.modelId : '', seg.ang);
+    // A4c: SPRITE static 8-dir ship sprite (ships/<modelId>) when baked, else the current hull art
+    const spriteShip = getVehicleSprite('ships', seg._info ? seg._info.modelId : '', seg.ang);
     const drawHull = (hx, hy) => {
-      if (glbShip) { drawGlbVehicleSprite(ctx, glbShip, hx, hy); return; }
+      if (spriteShip) { drawVehicleSprite(ctx, spriteShip, hx, hy); return; }
       if (vsh) { blit(ctx, vsh, hx, hy); return; }
       if (packActive() && drawPackShipSegment(ctx, seg, hx, hy)) return;
       const ms = shipSegmentSprite(seg._info ? seg._info.modelId : '', seg.dir, shipCol);
@@ -1064,10 +1064,10 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
   }
   // vector art wins over the OpenGFX pack (same precedence as roads / houses / trees); the pack and the
   // procedural sprite stay as the classic fallback when Path2D is missing or vehicleStyle is 'classic'
-  // A4c: GLB static 8-dir sprite (vehicles/<modelId>) when baked, else the current art (no slope gate here: seg has no height)
-  const glbRoad = seg._info && seg._info.modelId ? getGlbVehicleSprite('vehicles', seg._info.modelId, seg.ang) : null;
-  const vs = glbRoad ? null : vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic, seg.ang);
-  const s = glbRoad ? null : vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
+  // A4c: SPRITE static 8-dir sprite (vehicles/<modelId>) when baked, else the current art (no slope gate here: seg has no height)
+  const spriteRoad = seg._info && seg._info.modelId ? getVehicleSprite('vehicles', seg._info.modelId, seg.ang) : null;
+  const vs = spriteRoad ? null : vectorVehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc, seg.artic, seg.ang);
+  const s = spriteRoad ? null : vs || vehicleSprite(seg.part, seg.dir, seg.cargoId, fill, seg._info, seg._gc);
   if (selected) {
     drawSelectionHalo(ctx, sx, sy, 14, 7);
   }
@@ -1136,11 +1136,11 @@ export function drawSegment(ctx, seg, sx, sy, selected) {
     ctx.save();
     ctx.translate(sx + mx, sy + my);
     if (bankRad) ctx.rotate(bankRad);
-    if (glbRoad) drawGlbVehicleSprite(ctx, glbRoad, 0, 0);
+    if (spriteRoad) drawVehicleSprite(ctx, spriteRoad, 0, 0);
     else if (vs || !(packActive() && drawPackSegment(ctx, seg, 0, 0, fill))) blit(ctx, s, 0, 0);
     ctx.restore();
   } else {
-    if (glbRoad) drawGlbVehicleSprite(ctx, glbRoad, sx, sy);
+    if (spriteRoad) drawVehicleSprite(ctx, spriteRoad, sx, sy);
     else if (vs || !(packActive() && drawPackSegment(ctx, seg, sx, sy, fill))) blit(ctx, s, sx, sy);
   }
 

@@ -1,7 +1,7 @@
 // bodies.js - Stone Age animations viewer (Character Studio). Canvas2D only: plays the baked character sprites, never
-// renders GLB files. Data:
-//   ../glb/index.json                 game atlases, entries 'characters/<stem>' (dir, bytes, clips, dirs)
-//   ../glb/review/index.json          optional HD review atlases (?hd=1 only), entries '<stem>' (dir, cell, figurePx)
+// renders raw 3D files. Data:
+//   ../sprites/index.json                 game atlases, entries 'characters/<stem>' (dir, bytes, clips, dirs)
+//   ../sprites/review/index.json          optional HD review atlases (?hd=1 only), entries '<stem>' (dir, cell, figurePx)
 //   <dir>/atlas.json + atlas.png      schema compact-atlas/1 (frames, clips with fps/loop, mirror, pivot, figurePx)
 // Scale is per atlas: figure height on screen = zoom x game size (35 px at 1x) for both game and HD sprites, so
 // relative size is identical and HD only adds detail.
@@ -48,7 +48,7 @@ async function fetchBuf(url) {
   return r.arrayBuffer();
 }
 async function fetchJson(url) { return JSON.parse(new TextDecoder().decode(await fetchBuf(url))); }
-/** Content-revision cache key (mirrors glbUnits): index atlasRevision, else bytes-<n>, else null. */
+/** Content-revision cache key (mirrors spriteAtlases): index atlasRevision, else bytes-<n>, else null. */
 function atlasRevisionFor(entry) {
   if (!entry) return null;
   if (typeof entry.atlasRevision === 'string' && entry.atlasRevision) return entry.atlasRevision;
@@ -88,7 +88,7 @@ async function loadAtlas(jsonUrl, bytesHint) {
 // game atlas for one unit (roster and game-size stage): status 'ready' | 'missing' | 'error'
 async function loadUnit(stem) {
   if (cache.units[stem]) return cache.units[stem];
-  const entry = standalone ? { dir: './axeman/' } : cache.index?.entries?.['characters/' + stem];
+  const entry = standalone ? { dir: '../sprites/characters/axeman/' } : cache.index?.entries?.['characters/' + stem];
   if (!entry) return (cache.units[stem] = { stem, status: 'missing' });
   try {
     const rev = atlasRevisionFor(entry);
@@ -427,7 +427,7 @@ window.bodiesStudio = {
   if (!standalone) buildRoster();
   try { const z = Number(localStorage.getItem(LAST_ZOOM_KEY)); if ([1, 2, 4].includes(z)) state.zoom = z; else if (localStorage.getItem(LAST_ZOOM_KEY) === 'fit') state.zoom = 'fit'; } catch (_) { /* ignore */ }
   try {
-    cache.indexUrl = standalone ? import.meta.url : new URL('../glb/index.json', import.meta.url);
+    cache.indexUrl = standalone ? import.meta.url : new URL('../sprites/index.json', import.meta.url);
     if (!standalone) cache.index = await fetchJson(cache.indexUrl);
     await Promise.all(UNITS.map(loadUnit));
     setStatus('');
@@ -435,7 +435,7 @@ window.bodiesStudio = {
   for (const stem of UNITS) if (!cache.units[stem]) cache.units[stem] = { stem, status: 'missing' };
   if (HD_ENABLED) {
     try {
-      cache.hdIndexUrl = new URL('../glb/review/index.json', import.meta.url);
+      cache.hdIndexUrl = new URL('../sprites/review/index.json', import.meta.url);
       cache.hdIndex = await fetchJson(cache.hdIndexUrl);
       state.source = 'hd';
       const hd = await loadHd(state.unit);

@@ -463,7 +463,7 @@ function applyUnitDamage(
   const dealt = Math.min(prevHp, effectiveDamage);
   targetUnit.hp = prevHp - effectiveDamage;
   const isKill = prevHp > 0 && targetUnit.hp <= 0;
-  // Render-only flinch timing (civVectorUnits.js plays the 'hit' clip for a few ticks after this).
+  // Render-only flinch timing (civUnitSprites.js plays the 'hit' clip for a few ticks after this).
   targetUnit.lastHitTick = Number.isFinite(state.tick) ? state.tick : 0;
   if (attackerUnit && attackerUnit.id != null) targetUnit.lastAttackerId = attackerUnit.id;
 

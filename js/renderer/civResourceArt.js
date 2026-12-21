@@ -14,7 +14,7 @@
  */
 
 import { drawInteractiveTreeGrove } from './civTreeArt.js';
-import { drawGlbResourceNode } from './glbStatics.js';
+import { drawSpriteResourceNode } from './staticSprites.js';
 
 const TAU = Math.PI * 2;
 
@@ -438,8 +438,8 @@ export function drawCivResourceArt(ctx, sx, sy, zoom, res, tick = 0, nightAlpha 
   if (!(amt > 0)) return;
   const pct = clamp(amt / maxAmt, 0, 1);
   const seed = seedOf(res);
-  // A4a: GLB deposit ('props/<type>_deposit') when a static entry is ready (shoreline nudge not applied to GLB).
-  if (!res.isTreeGrove && drawGlbResourceNode(ctx, { ...res, seed }, sx, sy, zoom)) return;
+  // A4a: SPRITE deposit ('props/<type>_deposit') when a static entry is ready (shoreline nudge not applied to SPRITE).
+  if (!res.isTreeGrove && drawSpriteResourceNode(ctx, { ...res, seed }, sx, sy, zoom)) return;
   const type = typeof res.type === 'string' ? res.type.toLowerCase() : 'stone';
 
   ctx.save();

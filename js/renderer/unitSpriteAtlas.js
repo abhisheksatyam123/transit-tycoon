@@ -1,11 +1,11 @@
 /**
- * Runtime atlas for unit types WITHOUT a final GLB/raster sheet (T3b).
- * Never serves Stone GLB-covered ids in Stone era (villager/clubman/spearman/
- * stone_age_archer/oldman/shaman/chieftain) — those keep their GLB sheets.
- * Assets offline-baked by tools/sprites/generate-units.mjs. Team colour baked
+ * Runtime atlas for unit types WITHOUT a final SPRITE/raster sheet (T3b).
+ * Never serves Stone SPRITE-covered ids in Stone era (villager/clubman/spearman/
+ * stone_age_archer/oldman/shaman/chieftain) — those keep their SPRITE sheets.
+ * Assets are offline sprite sheets under assets/sprites/units/ (see that folder's manifest). Team colour baked
  * magenta; retint cached per sheet+team with a strict LRU bound (see stats).
- * Splash/fallback: getUnitSprite is SYNC after preload (canvas already decoded).
- * Async variant getUnitSpriteAsync kept for tests/tools.
+ * Splash/fallback: getAtlasUnitSprite is SYNC after preload (canvas already decoded).
+ * Async variant getAtlasUnitSpriteAsync kept for tests/tools.
  */
 const STONE_COVERED = new Set(['villager','clubman','spearman','stone_age_archer','oldman','shaman','chieftain']);
 const MAX_TINTED_FRAMES = 4096; const MAX_TINT_BYTES = 192*1024*1024; const MAX_TEAM_COLORS = 16;
@@ -14,7 +14,7 @@ let manifest=null, manifestUrl=null, loadPromise=null, ready=false, loadError=nu
 const sheets=new Map(); // key -> {entry,img(Image|canvas),canvas}
 const tinted=new Map(); // key|color -> canvas (LRU, bounded)
 const teamColorsSeen=new Set();
-function defaultManifestUrl(){ try{return new URL('assets/unit-sprites/manifest.json', document.baseURI).href;}catch{return new URL('../../assets/unit-sprites/manifest.json', import.meta.url).href;} }
+function defaultManifestUrl(){ try{return new URL('assets/sprites/units/manifest.json', document.baseURI).href;}catch{return new URL('../../assets/sprites/units/manifest.json', import.meta.url).href;} }
 function assetUrl(file){ const base=manifestUrl||defaultManifestUrl(); return new URL(file, base).href; }
 function eraBucket(era){ if(typeof era==='string'){const s=era.toLowerCase(); if(s.includes('med')||s.includes('feud'))return'@medieval'; if(s.includes('bron')||s.includes('iron')||s.includes('class'))return'@bronze'; const n=Number(s); return eraBucket(n);} const n=Number(era??0); return n>=3?'@medieval':n>=1?'@bronze':''; }
 function isStoneEra(era){ return era===undefined||era===null||era===0||era==='stone_age'; }
@@ -45,7 +45,7 @@ export async function loadUnitSpriteAtlas(opts={}){
   const run=(async()=>{
     try{
       if(!manifest){
-        const cands=[manifestUrl]; try{const alt=new URL('../../assets/unit-sprites/manifest.json',import.meta.url).href; if(!cands.includes(alt))cands.push(alt);}catch{}
+        const cands=[manifestUrl]; try{const alt=new URL('../../assets/sprites/units/manifest.json',import.meta.url).href; if(!cands.includes(alt))cands.push(alt);}catch{}
         let ok=null,lastErr=null;
         for(const u of cands){try{const r=await fetch(u); if(!r.ok)throw new Error('manifest '+r.status+' '+u); ok=await r.json(); manifestUrl=u; break;}catch(e){lastErr=e;}}
         if(!ok)throw lastErr||new Error('manifest unavailable');
@@ -115,7 +115,7 @@ function spriteFor(typeId,era,opts,imgOverride){
   return {canvas:img,image:img,kind:entry.kind,sx:cropped?0:fr.x,sy:cropped?0:fr.y,sw:entry.cellW,sh:entry.cellH,worldW,worldH,pivotX,pivotY,width:worldW,height:worldH,flip:pk.flip,action:pk.action,dir8:pk.dir8,key,cellW:entry.cellW,cellH:entry.cellH};
 }
 /** Sync lookup (requires loadUnitSpriteAtlas first). Returns null if not ready/entry missing. */
-export function getUnitSprite(typeId,eraIndex,opts={}){ return spriteFor(typeId,eraIndex,opts); } // null if sheet not loaded
-export async function getUnitSpriteAsync(typeId,eraIndex,opts={}){ const s=spriteFor(typeId,eraIndex,opts); if(s)return s; await loadUnitSpriteAtlas({keys:[typeId]}); return spriteFor(typeId,eraIndex,opts); }
+export function getAtlasUnitSprite(typeId,eraIndex,opts={}){ return spriteFor(typeId,eraIndex,opts); } // null if sheet not loaded
+export async function getAtlasUnitSpriteAsync(typeId,eraIndex,opts={}){ const s=spriteFor(typeId,eraIndex,opts); if(s)return s; await loadUnitSpriteAtlas({keys:[typeId]}); return spriteFor(typeId,eraIndex,opts); }
 export function drawUnitSprite(ctx,sprite,x,y,{scale=1,alpha=1,flip}={}){ if(!ctx||!sprite)return false; ctx.save();ctx.globalAlpha*=alpha; const w=sprite.worldW*scale,h=sprite.worldH*scale; const img=sprite.canvas||sprite.image; if(flip??sprite.flip){ctx.translate(x,y);ctx.scale(-1,1);ctx.drawImage(img,sprite.sx,sprite.sy,sprite.sw,sprite.sh,-sprite.pivotX*scale,-sprite.pivotY*scale,w,h);}else ctx.drawImage(img,sprite.sx,sprite.sy,sprite.sw,sprite.sh,x-sprite.pivotX*scale,y-sprite.pivotY*scale,w,h); ctx.restore(); return true;}
 export const _test={keyFor,pick,resolveAction,STONE_COVERED,eraBucket};

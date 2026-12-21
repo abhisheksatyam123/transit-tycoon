@@ -17,13 +17,13 @@ import {
 } from '../civSprites.js';
 import { drawCivBuildingModel, skipLegacyPainted } from '../civBuildingModels.js';
 import { getPaintedBuilding } from '../paintedSprites.js';
-import { getGlbStaticSprite, statics as glbStaticStats } from '../glbStatics.js';
-import { glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame } from '../glbUnits.js';
+import { getStaticSprite, statics as spriteStaticStats } from '../staticSprites.js';
+import { spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame } from '../spriteAtlases.js';
 import {
-  vectorKindForTypeId, vectorPoseForUnit, getVectorUnitSprite, vectorSpriteLayout, normalizeVectorEra,
-  resolveVectorDir8,
-  VECTOR_CELL_W, VECTOR_CELL_H, VECTOR_UNIT_SCALE, glbUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteGlbTypeDraw, framesForVectorPose,
-} from '../civVectorUnits.js';
+  unitSpriteKindForTypeId, unitPoseFor, getUnitSprite, unitSpriteLayout, normalizeUnitSpriteEra,
+  resolveUnitDir8,
+  SPRITE_CELL_W, SPRITE_CELL_H, UNIT_SPRITE_SCALE, spriteUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteSpriteTypeDraw, framesForUnitPose,
+} from '../civUnitSprites.js';
 import {
   drawBattleVfxEvent,
   drawStrategicMissile,
@@ -57,7 +57,7 @@ import { drawCivResourceArt } from '../civResourceArt.js';
 import { setCampaignGround, getSeason } from '../canvasArt/infrastructure/groundArt.js';
 import { sortIsoRenderItems } from '../isoDepthSort.js';
 import {
-  drawInteractiveTreeGrove, groveLook, treeInstances, groveGlbSprites, treeWindShear, treeWindTime, TREE_SWAY_MIN_ZOOM,
+  drawInteractiveTreeGrove, groveLook, treeInstances, groveSprites, treeWindShear, treeWindTime, TREE_SWAY_MIN_ZOOM,
   shoreOffset,
 } from '../civTreeArt.js';
 import { drawVillageFootpaths } from '../civVillageGround.js';
@@ -937,17 +937,17 @@ function gpuMakeCanvas(w, h) {
   return null;
 }
 
-/** GPU slot resolution for one GLB tree frame: crisp when zoomed in, small (less minification shimmer) zoomed out. */
-const GPU_GLB_TREE_DIM_NEAR = 192, GPU_GLB_TREE_DIM_FAR = 96;
+/** GPU slot resolution for one SPRITE tree frame: crisp when zoomed in, small (less minification shimmer) zoomed out. */
+const GPU_SPRITE_TREE_DIM_NEAR = 192, GPU_SPRITE_TREE_DIM_FAR = 96;
 /** Shared screen-rect scratch for the per-tree path's x-ray occluder (union of the grove's tree quads). */
 const gpuTreeUnion = { x: 0, y: 0, w: 0, h: 0 };
 
 /**
- * One GLB tree frame cropped out of its shared atlas into its own GPU atlas slot. Keys are model/frame/size-band only
+ * One SPRITE tree frame cropped out of its shared atlas into its own GPU atlas slot. Keys are model/frame/size-band only
  * (13 models x 3 yaw frames x 2 bands max): never time, grove or seed, so wind costs no texture uploads.
  */
-function gpuGlbTreeSlot(gi, s, far) {
-  const dim = far ? GPU_GLB_TREE_DIM_FAR : GPU_GLB_TREE_DIM_NEAR;
+function gpuSpriteTreeSlot(gi, s, far) {
+  const dim = far ? GPU_SPRITE_TREE_DIM_FAR : GPU_SPRITE_TREE_DIM_NEAR;
   return gi.getSlot('gt:' + s.key + ':' + s.frame + ':' + dim, () => {
     const w = Math.max(1, Math.round(s.sw)), h = Math.max(1, Math.round(s.sh));
     const cv = gpuMakeCanvas(w, h);
@@ -959,7 +959,7 @@ function gpuGlbTreeSlot(gi, s, far) {
 }
 
 /**
- * Trees on the GPU. GLB-ready groves: the painted ground layer (shadow, stumps, litter) as one baked quad plus one quad
+ * Trees on the GPU. SPRITE-ready groves: the painted ground layer (shadow, stumps, litter) as one baked quad plus one quad
  * per standing tree, each with its own root-anchored wind shear (WorldInstancer opts.shear) and silhouette shadow.
  * Otherwise the painted grove bake (one quad, cached per look) sheared gently about its base. Selected/hovered groves
  * return false and are drawn by the Canvas path with the same instances, models and wind.
@@ -970,8 +970,8 @@ export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
   const mask = item.waterMask | 0;
   const look = groveLook(grove, { season, waterMask: mask });
   const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed, look.tx, look.ty) : [];
-  const glbS = groveGlbSprites(insts);
-  if (glbS) return gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS);
+  const spriteS = groveSprites(insts);
+  if (spriteS) return gpuAddSpriteTrees(gi, grove, item, zoom, windT, look, insts, spriteS);
   const key = 'tree:' + look.species + ':' + look.variant + ':' + look.stage + ':' + look.season + ':' + look.mask;
   const slot = gi.getSlot(key, () => {
     const S = GPU_TREE_SIZE * GPU_TREE_RES;
@@ -986,7 +986,7 @@ export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
   return gi.push(slot, item.sx, item.sy, sz, sz, GPU_TREE_ANCHOR_X / GPU_TREE_SIZE, GPU_TREE_ANCHOR_Y / GPU_TREE_SIZE, null);
 }
 
-function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
+function gpuAddSpriteTrees(gi, grove, item, zoom, windT, look, insts, spriteS) {
   const season = look.season, mask = look.mask;
   const gkey = 'treeg:' + look.species + ':' + look.variant + ':' + look.stage + ':' + season + ':' + mask;
   const ground = gi.getSlot(gkey, () => {
@@ -1001,7 +1001,7 @@ function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
   const far = zoom < TREE_SWAY_MIN_ZOOM;
   const slots = new Array(insts.length);
   for (let i = 0; i < insts.length; i++) {
-    slots[i] = gpuGlbTreeSlot(gi, glbS[i], far);
+    slots[i] = gpuSpriteTreeSlot(gi, spriteS[i], far);
     if (!slots[i]) return false; // nothing pushed yet: the Canvas path draws the whole grove instead
   }
   const sz = GPU_TREE_SIZE * zoom;
@@ -1011,9 +1011,9 @@ function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
   const U = gpuTreeUnion;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pushed = 0;
   for (let i = 0; i < insts.length; i++) {
-    const t = insts[i], s = glbS[i];
+    const t = insts[i], s = spriteS[i];
     if (!(t.h > 0) || !(s.pivotY > 0)) continue;
-    const k = (t.h / s.pivotY) * zoom; // screen px per atlas px (drawGlbTree scale)
+    const k = (t.h / s.pivotY) * zoom; // screen px per atlas px (drawSpriteTree scale)
     if (!gi.push(slots[i], ox + t.x * zoom, oy + t.y * zoom, s.sw * k, s.sh * k, s.pivotX / s.sw, s.pivotY / s.sh, null)) continue;
     pushed++;
     const r = gi.lastRect;
@@ -1022,8 +1022,8 @@ function gpuAddGlbTrees(gi, grove, item, zoom, windT, look, insts, glbS) {
     if (r.x + r.w > x1) x1 = r.x + r.w;
     if (r.y + r.h > y1) y1 = r.y + r.h;
   }
-  glbStaticStats.trees += pushed; // same counter as Canvas drawGlbTree: GLB trees actually submitted
-  glbStaticStats.treesGpu += pushed;
+  spriteStaticStats.trees += pushed; // same counter as Canvas drawSpriteTree: SPRITE trees actually submitted
+  spriteStaticStats.treesGpu += pushed;
   if (x1 > x0 && gi.lastRect) {
     U.x = x0; U.y = y0; U.w = x1 - x0; U.h = y1 - y0;
     Object.assign(gi.lastRect, U); // x-ray occluder = the grove's standing trees, not just the last one pushed
@@ -1040,8 +1040,8 @@ function gpuAddBuilding(gi, item) {
   if (pct < 1 || hp < 0.75) return false; // scaffolds/damage overlays stay on Canvas2D
   const era = clamp(Number.isFinite(item.eraIndex) ? item.eraIndex : 0, 0, 7);
   if (skipLegacyPainted(typeId, era)) return false;
-  // A4a: a ready GLB static takes precedence; the procedural bake (gpuAddProceduralBuilding) draws it.
-  if (getGlbStaticSprite('buildings', typeId, 0, era)) return false;
+  // A4a: a ready SPRITE static takes precedence; the procedural bake (gpuAddProceduralBuilding) draws it.
+  if (getStaticSprite('buildings', typeId, 0, era)) return false;
   const entry = getPaintedBuilding(typeId, era);
   const img = entry && entry.img;
   const w = img ? Number(img.naturalWidth) || 0 : 0;
@@ -1072,8 +1072,8 @@ function gpuAddProceduralBuilding(gi, item, factionColor) {
   const S = big ? 384 : 256;
   const baseY = Math.round(S * (big ? 0.8 : 0.78));
   const baseX = S / 2;
-  const glbTag = getGlbStaticSprite('buildings', typeId, 0, era) ? ':glb' : '';
-  const key = 'proc:' + typeId + ':' + era + ':' + factionColor + ':' + fw + 'x' + fh + glbTag;
+  const spriteTag = getStaticSprite('buildings', typeId, 0, era) ? ':sprite' : '';
+  const key = 'proc:' + typeId + ':' + era + ':' + factionColor + ':' + fw + 'x' + fh + spriteTag;
   const slot = gi.getSlot(key, () => {
     const cv = gpuMakeCanvas(S, S);
     const c = cv && cv.getContext('2d');
@@ -1134,25 +1134,25 @@ const PUSH_FLIP_OPTS = Object.freeze({ flip: true });
 function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null, now = performance.now()) {
   if (!gi || !unit || !(zoom > 0)) return false;
   try {
-    const kind = vectorKindForTypeId(unit.typeId);
+    const kind = unitSpriteKindForTypeId(unit.typeId);
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'dead') return false;
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
-    const sel = vectorPoseForUnit(unit, tick, now, realEra, kind);
+    const sel = unitPoseFor(unit, tick, now, realEra, kind);
     if (!sel || sel.pose === 'death') return false;
-    const poseFrames = framesForVectorPose(sel.pose);
-    const sheet = kind && glbUnitSheetFrame(unit, sel, realEra, poseFrames);
+    const poseFrames = framesForUnitPose(sel.pose);
+    const sheet = kind && spriteUnitSheetFrame(unit, sel, realEra, poseFrames);
     if (sheet) {
       const frame = gi.getSheetFrame(sheet.key, sheet.source, sheet.frame);
       if (frame) {
-        const k = VECTOR_UNIT_SCALE * zoom;
-        return pushUnitFrame(gi, frame, sx, sy, sheet.width * k, sheet.height * k * VECTOR_CELL_H / sheet.cellH, sheet.px, sheet.py, sheet.flip, xrayOut);
+        const k = UNIT_SPRITE_SCALE * zoom;
+        return pushUnitFrame(gi, frame, sx, sy, sheet.width * k, sheet.height * k * SPRITE_CELL_H / sheet.cellH, sheet.px, sheet.py, sheet.flip, xrayOut);
       }
     }
-    const era = normalizeVectorEra(realEra ?? 0);
-    const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + glbVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
-      // baked frame of a GLB body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
-      + ':' + (glbSpriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: poseFrames, phase: sel.phase }) || '');
+    const era = normalizeUnitSpriteEra(realEra ?? 0);
+    const key = 'u:' + (kind || unit.typeId) + ':' + sel.srcDir + ':' + sel.dir8 + ':' + sel.pose + ':' + sel.frame + ':' + (sel.sub || 0) + ':' + factionColor + ':' + (sel.carry || '') + ':' + era + ':e' + (realEra ?? '-') + ':' + spriteVariantKey(kind, unit.id, unit.typeId, realEra, sel.pose, sel.carry)
+      // baked frame of a SPRITE body: bakes may hold more frames than the vector cycle, so the game frame alone is not unique
+      + ':' + (spriteFrameKey({ kind, typeId: unit.typeId, variant: unit.id, eraIndex: realEra, pose: sel.pose, carry: sel.carry, frame: sel.frame, gameFrames: poseFrames, phase: sel.phase }) || '');
     const spr0 = getUnitDrawSprite(unit, sel, factionColor, realEra, zoom);
     if (!spr0 || !spr0.canvas) return false;
     if (spr0.direct) {
@@ -1163,12 +1163,12 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
       const px = spr0.worldW > 0 ? spr0.pivotX / spr0.worldW : 0.5;
       const py = spr0.worldH > 0 ? spr0.pivotY / spr0.worldH : 1;
       const ok = pushUnitFrame(gi, frame, sx, sy, w, h, px, py, !!spr0.flip, xrayOut);
-      if (ok && !kind) noteGlbTypeDraw('gpu:' + unit.typeId + ':atlas');
+      if (ok && !kind) noteSpriteTypeDraw('gpu:' + unit.typeId + ':atlas');
       return ok;
     }
     let lay = null;
     const slot = gi.getSlot(key, () => {
-      lay = vectorSpriteLayout(spr0);
+      lay = unitSpriteLayout(spr0);
       lay.static = !!spr0.static;
       return { source: spr0.canvas, w: spr0.canvas.width, h: spr0.canvas.height, maxDim: GPU_UNIT_SLOT_MAX };
     });
@@ -1177,12 +1177,12 @@ function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOu
     if (lay) slotLayouts.set(slot, lay); else lay = slotLayouts.get(slot);
     if (!lay) return false;
     const flip = !!sel.mirror && !lay.static; // 8-dir static sprites are never mirrored
-    const sz = VECTOR_CELL_W * VECTOR_UNIT_SCALE * zoom;
-    const sh = sz * (VECTOR_CELL_H / VECTOR_CELL_W);
+    const sz = SPRITE_CELL_W * UNIT_SPRITE_SCALE * zoom;
+    const sh = sz * (SPRITE_CELL_H / SPRITE_CELL_W);
     const qw = sz * lay.w / lay.full, qh = sh * lay.h / lay.fullH;
     const px = (lay.px - lay.ox) / lay.w, py = (lay.py - lay.oy) / lay.h;
     const ok = pushUnitFrame(gi, slot, sx, sy, qw, qh, px, py, flip, xrayOut);
-    if (ok && !kind) noteGlbTypeDraw('gpu:' + unit.typeId + ':' + (lay.static ? 'static' : 'anim'));
+    if (ok && !kind) noteSpriteTypeDraw('gpu:' + unit.typeId + ':' + (lay.static ? 'static' : 'anim'));
     return ok;
   } catch { return false; }
 }
@@ -1245,7 +1245,7 @@ export function drawRoleAttackCue(ctx, u, sx, sy, zoom, timeSec) {
   if (!Number.isFinite(sec)) return false;
   const phase = ((sec % 1) + 1) % 1; // attack cycle is 1.0s (WORK_CYCLE_SEC.attack)
   const hPx = 26.6 * zoom * roleSilhouetteFor(u.typeId, null).height;
-  const cue = attackCueFor(kind, phase, resolveVectorDir8(u), hPx);
+  const cue = attackCueFor(kind, phase, resolveUnitDir8(u), hPx);
   if (!cue) return false;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';

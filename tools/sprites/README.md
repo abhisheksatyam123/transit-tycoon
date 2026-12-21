@@ -15,3 +15,17 @@ No 3D model inbox and no browser 3D baker are used.
 
 Run an importer with `--help` for its sheet/output options; each writes/consumes PNG files via its own defaults.
 
+
+## Paths (2026-12-21 layout)
+
+- Atlases write to `assets/sprites/characters/<id>/` and register in `assets/sprites/index.json`
+  (schema `sprite-atlases/1`; entries `characters/<stem>` / `trees/<stem>`, `dir` relative to the index,
+  existing format IDs/metadata preserved — importers only add/update their entry).
+- Runtime: `js/renderer/spriteAtlases.js` (index, `?spriteroot=` / `?spritetrim=` debug overrides),
+  `staticSprites.js`, `vehicleSprites.js`, `civUnitSprites.js`; HUD/paints via `paintedSprites.js`
+  (`assets/sprites/buildings/manifest.json`), legacy unit sheets `assets/sprites/units/`.
+- Authoring sources: `assets/source/sprites/` (formerly `art/sprites/`; not shipped). Public standalone
+  viewers remain at `assets/characters/` and `assets/trees/` — do not point importers there.
+- `embed-atlas-meta.mjs` defaults to `--dir assets/sprites/characters`. `tools/cut-sprite-sheet.py`
+  defaults now read `assets/source/sprites/era1_stone_age/units/...` and write
+  `assets/source/samples/...` (scratch, not shipped — unit art never under buildings/).

@@ -217,9 +217,9 @@ Notable later values:
 
 - **HP** starts at config `hp`. At 0 or below the unit gets `action = 'dead'`.
   - It stops, is removed from its home, and is deleted from the simulation after 60 ticks.
-  - The renderer keeps the corpse visible for about 3.65 s (`civVectorUnits.js:114-122`).
+  - The renderer keeps the corpse visible for about 3.65 s (`civUnitSprites.js:114-122`).
 - **Flinch**: every hit records `lastHitTick` and `lastAttackerId` on the target (`civCombat.js:442`).
-  - The renderer plays the body's `hit` clip for 16 ticks, then returns to the normal pose (`flinchPhase`, `civVectorUnits.js:591`).
+  - The renderer plays the body's `hit` clip for 16 ticks, then returns to the normal pose (`flinchPhase`, `civUnitSprites.js:591`).
   - Bodies without a `hit` clip keep their normal pose. Today only the Spearman has one in game; Clubman and villager sheets have none.
 - **Kill credit** (`awardUnitKill`, `civCombat.js:391`): the killer's `kills` goes up by 1.
   - At 3 kills the unit becomes Veteran (+15% max HP); at 8 kills, Elite (+30%). The max HP gained is also healed.
@@ -297,7 +297,7 @@ Still open:
 6. **Tick-rate comments** assume 20 ticks per second, but the game runs at 40, so Monk healing is 12 HP/s and attrition 3 HP/s.
    The behaviour is unchanged; only the comments are misleading.
 10. **Auto-targets are re-picked every tick** (§4), so armies spread damage instead of focusing.
-12. **The attack animation is not synced to hits**: it loops on a fixed 1.0 s cycle (`civVectorUnits.js:109`), while a Clubman hits every 0.6 s.
+12. **The attack animation is not synced to hits**: it loops on a fixed 1.0 s cycle (`civUnitSprites.js:109`), while a Clubman hits every 0.6 s.
 13. **No domain restrictions**: melee land units can damage aircraft and ships.
 
 ## 13. What the player sees

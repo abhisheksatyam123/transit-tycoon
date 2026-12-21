@@ -1,5 +1,5 @@
 {
- "schema": "glb-assets/1",
+ "schema": "sprite-atlases/1",
  "cell": 64,
  "pxPerUnit": 40.96,
  "stylize": {

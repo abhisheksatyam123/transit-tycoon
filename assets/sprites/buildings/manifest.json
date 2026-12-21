@@ -1,0 +1,321 @@
+{
+  "buildings": {
+    "civic_center": {
+      "src": "assets/sprites/buildings/stone/civic_center.png",
+      "anchorX": 0.5,
+      "anchorY": 0.766,
+      "scale": 0.394,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/civic_center.png",
+        "1": "assets/sprites/buildings/bronze/civic_center.png",
+        "3": "assets/sprites/buildings/medieval/civic_center.png"
+      }
+    },
+    "mud_hut": {
+      "src": "assets/sprites/buildings/stone/mud_hut.png",
+      "anchorX": 0.5,
+      "anchorY": 0.789,
+      "scale": 0.232,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/mud_hut.png"
+      }
+    },
+    "granary": {
+      "src": "assets/sprites/buildings/stone/granary.png",
+      "anchorX": 0.5,
+      "anchorY": 0.766,
+      "scale": 0.27,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/granary.png",
+        "3": "assets/sprites/buildings/medieval/granary.png"
+      }
+    },
+    "lumber_camp": {
+      "src": "assets/sprites/buildings/stone/lumber_camp.png",
+      "anchorX": 0.5,
+      "anchorY": 0.742,
+      "scale": 0.276,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/lumber_camp.png"
+      }
+    },
+    "barracks": {
+      "src": "assets/sprites/buildings/stone/barracks.png",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/barracks.png",
+        "1": "assets/sprites/buildings/bronze/barracks.png",
+        "3": "assets/sprites/buildings/medieval/barracks.png"
+      }
+    },
+    "storage_pit": {
+      "src": "assets/sprites/buildings/stone/storage_pit.png",
+      "anchorX": 0.5,
+      "anchorY": 0.711,
+      "scale": 0.27,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/storage_pit.png",
+        "3": "assets/sprites/buildings/medieval/storage_pit.png"
+      }
+    },
+    "palisade_wall": {
+      "src": "assets/sprites/buildings/stone/palisade_wall.png",
+      "anchorX": 0.5,
+      "anchorY": 0.62,
+      "scale": 0.28,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/palisade_wall.png"
+      }
+    },
+    "palisade_gate": {
+      "src": "assets/sprites/buildings/stone/palisade_gate.png",
+      "anchorX": 0.5,
+      "anchorY": 0.789,
+      "scale": 0.27,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/palisade_gate.png"
+      }
+    },
+    "watch_tower": {
+      "src": "assets/sprites/buildings/stone/watch_tower.png",
+      "anchorX": 0.5,
+      "anchorY": 0.82,
+      "scale": 0.3,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/watch_tower.png",
+        "1": "assets/sprites/buildings/bronze/watch_tower.png",
+        "3": "assets/sprites/buildings/medieval/watch_tower.png"
+      }
+    },
+    "adobe_house": {
+      "src": "assets/sprites/buildings/bronze/adobe_house.png",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/adobe_house.png"
+      }
+    },
+    "granary_silo": {
+      "src": "assets/sprites/buildings/bronze/granary_silo.png",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/granary_silo.png"
+      }
+    },
+    "storage_depot": {
+      "src": "assets/sprites/buildings/bronze/storage_depot.png",
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/storage_depot.png",
+        "3": "assets/sprites/buildings/medieval/storage_depot.png"
+      }
+    },
+    "bronze_smithy": {
+      "src": "assets/sprites/buildings/bronze/bronze_smithy.png",
+      "anchorX": 0.5,
+      "anchorY": 0.742,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/bronze_smithy.png"
+      }
+    },
+    "pottery_kiln": {
+      "src": "assets/sprites/buildings/bronze/pottery_kiln.png",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/pottery_kiln.png"
+      }
+    },
+    "irrigation_sluice": {
+      "src": "assets/sprites/buildings/bronze/irrigation_sluice.png",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/irrigation_sluice.png"
+      }
+    },
+    "mudbrick_wall": {
+      "src": "assets/sprites/buildings/bronze/mudbrick_wall.png",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.28,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/mudbrick_wall.png"
+      }
+    },
+    "wall_gate": {
+      "src": "assets/sprites/buildings/bronze/wall_gate.png",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.27,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/wall_gate.png"
+      }
+    },
+    "chariot_yard": {
+      "src": "assets/sprites/buildings/bronze/chariot_yard.png",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/chariot_yard.png"
+      }
+    },
+    "river_port": {
+      "src": "assets/sprites/buildings/bronze/river_port.png",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "1": "assets/sprites/buildings/bronze/river_port.png"
+      }
+    },
+    "manor_house": {
+      "src": "assets/sprites/buildings/medieval/manor_house.png",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/manor_house.png"
+      }
+    },
+    "watermill": {
+      "src": "assets/sprites/buildings/medieval/watermill.png",
+      "anchorX": 0.5,
+      "anchorY": 0.715,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/watermill.png"
+      }
+    },
+    "blacksmith": {
+      "src": "assets/sprites/buildings/medieval/blacksmith.png",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/blacksmith.png"
+      }
+    },
+    "market": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/market.png"
+      }
+    },
+    "stone_wall": {
+      "src": "assets/sprites/buildings/medieval/stone_wall.png",
+      "anchorX": 0.5,
+      "anchorY": 0.78,
+      "scale": 0.28,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/stone_wall.png"
+      }
+    },
+    "gatehouse": {
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "scale": 0.3,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/gatehouse.png"
+      }
+    },
+    "siege_workshop": {
+      "anchorX": 0.5,
+      "anchorY": 0.746,
+      "scale": 0.36,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/siege_workshop.png"
+      }
+    },
+    "shipyard": {
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/shipyard.png"
+      }
+    },
+    "dock": {
+      "src": "assets/sprites/buildings/medieval/dock.png",
+      "anchorX": 0.5,
+      "anchorY": 0.75,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/dock.png"
+      }
+    },
+    "castle": {
+      "src": "assets/sprites/buildings/medieval/castle.png",
+      "anchorX": 0.5,
+      "anchorY": 0.766,
+      "scale": 0.44,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/castle.png"
+      }
+    },
+    "monastery": {
+      "anchorX": 0.5,
+      "anchorY": 0.742,
+      "scale": 0.34,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/monastery.png"
+      }
+    },
+    "gunsmith_armory": {
+      "src": "assets/sprites/buildings/medieval/gunsmith_armory.png",
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/gunsmith_armory.png"
+      }
+    },
+    "scaffold_tower": {
+      "src": "assets/sprites/buildings/stone/scaffold_tower.png",
+      "anchorX": 0.5,
+      "anchorY": 0.836,
+      "scale": 0.28,
+      "eras": {
+        "0": "assets/sprites/buildings/stone/scaffold_tower.png"
+      }
+    },
+    "timber_house": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.27,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/timber_house.png"
+      }
+    },
+    "watchtower": {
+      "anchorX": 0.5,
+      "anchorY": 0.82,
+      "scale": 0.3,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/watchtower.png"
+      }
+    },
+    "archery_range": {
+      "anchorX": 0.5,
+      "anchorY": 0.727,
+      "scale": 0.283,
+      "eras": {
+        "3": "assets/sprites/buildings/medieval/archery_range.png"
+      }
+    }
+  },
+  "units": {}
+}

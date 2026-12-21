@@ -681,7 +681,7 @@ function tickCivGatheringInner(state) {
         const dist = Math.hypot(res.x - u.x, res.y - u.y);
         if (dist <= GATHER_RANGE) {
           u.action = res.type === 'wood' ? 'chop' : res.type === 'food' ? 'forage' : 'mine';
-          // Face the tree / bush being worked (8-way dir read by civVectorUnits).
+          // Face the tree / bush being worked (8-way dir read by civUnitSprites).
           u.dir = ((Math.round(Math.atan2(res.y - u.y, res.x - u.x) / (Math.PI / 4)) % 8) + 8) % 8;
           u.vx = 0;
           u.vy = 0;

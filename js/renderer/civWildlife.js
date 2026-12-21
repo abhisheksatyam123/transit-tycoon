@@ -10,18 +10,18 @@
  * per map in renderer-local memory. Nothing here ever writes to game state.
  */
 
-import { drawGlbEntryDirect } from './glbUnits.js';
+import { drawSpriteEntryDirect } from './spriteAtlases.js';
 
 const TAU = Math.PI * 2;
 /**
- * glb animal body fit (A5b), in ctx units (ctx = zoom * size, anchor = animal ground point):
- *  - GLB_ANIMAL_HEIGHT: alpha-bbox height of the drawn GLB body. Procedural deer alpha = 25.6 units at zoom 1.6
+ * sprite animal body fit (A5b), in ctx units (ctx = zoom * size, anchor = animal ground point):
+ *  - ANIMAL_SPRITE_HEIGHT: alpha-bbox height of the drawn SPRITE body. Procedural deer alpha = 25.6 units at zoom 1.6
  *    (41 px, measured a5b-measure.mjs before-proc); the A4b fixture drew 28 px at 17 units (ratio 1.03) -> 25 units.
- *  - GLB_ANIMAL_FOOT_DY: ground correction. The GLB alpha bottom sat 1.25 units below the anchor (procedural feet:
+ *  - ANIMAL_SPRITE_FOOT_DY: ground correction. The SPRITE alpha bottom sat 1.25 units below the anchor (procedural feet:
  *    +6.25 units), scaled with the height fit: 6.25 - 1.25 * 25/17 = 4.4 units.
  */
-const GLB_ANIMAL_HEIGHT = 25;
-const GLB_ANIMAL_FOOT_DY = 4.4;
+const ANIMAL_SPRITE_HEIGHT = 25;
+const ANIMAL_SPRITE_FOOT_DY = 4.4;
 const BUILDING_CLEARANCE = 6.05;
 const BUILDING_CLEARANCE_SQ = BUILDING_CLEARANCE * BUILDING_CLEARANCE;
 const FLEE_UNIT_RADIUS = 2.0;
@@ -858,20 +858,20 @@ function drawDeerCarcass(ctx, a) {
  * Draw one ground animal pushed into the world layer's depth-sorted drawList.
  */
 /**
- * glb animal body for a live deer/boar (index entry 'animals/deer' | 'animals/boar'): clip from the animal state
+ * sprite animal body for a live deer/boar (index entry 'animals/deer' | 'animals/boar'): clip from the animal state
  * (flee -> run, moving -> walk, else idle), walk phase from the gait, other phases from sim time. false = keep vector art.
  */
-function drawWildlifeGlb(ctx, a) {
-  const p = wildlifeGlbPlan(a);
+function drawWildlifeSprite(ctx, a) {
+  const p = wildlifeSpritePlan(a);
   ctx.save();
-  ctx.translate(0, GLB_ANIMAL_FOOT_DY);
-  const ok = drawGlbEntryDirect(ctx, p.entryKey, { clip: p.clip, dir: 'W', flip: false, phase: p.phase, heightUnits: GLB_ANIMAL_HEIGHT });
+  ctx.translate(0, ANIMAL_SPRITE_FOOT_DY);
+  const ok = drawSpriteEntryDirect(ctx, p.entryKey, { clip: p.clip, dir: 'W', flip: false, phase: p.phase, heightUnits: ANIMAL_SPRITE_HEIGHT });
   ctx.restore();
   return ok;
 }
 
 /** Pure: index entry key, clip and phase in [0,1) for a live animal (exported for tests). */
-export function wildlifeGlbPlan(a) {
+export function wildlifeSpritePlan(a) {
   const kind = a && a.kind === 'boar' ? 'boar' : 'deer';
   const t = Number(a && a.timeSec) || 0;
   const clip = a && a.flee ? 'run' : (Number(a && a.moveBlend) > 0.5 ? 'walk' : 'idle');
@@ -893,8 +893,8 @@ export function drawCivWildlife(ctx, sx, sy, zoom, animal, nightAlpha = 0) {
   ctx.scale(a.screenFace >= 0 ? a.size : -a.size, a.size);
   if (a.dead) {
     drawDeerCarcass(ctx, a);
-  } else if (drawWildlifeGlb(ctx, a)) {
-    // A4b: baked deer/boar body from assets/glb index entries 'animals/<kind>' (anim clips walk/idle/run)
+  } else if (drawWildlifeSprite(ctx, a)) {
+    // A4b: baked deer/boar body from assets/sprite index entries 'animals/<kind>' (anim clips walk/idle/run)
   } else if (a.kind === 'boar') {
     drawBoar(ctx, a, a.timeSec || 0);
   } else {

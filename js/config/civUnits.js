@@ -2939,7 +2939,7 @@ export const CIV_BUILDINGS = Object.freeze([
   // reference tiles (Manor House, Watermill, Blacksmith, Stone Wall, Dock).
   // The other seven grid tiles reuse existing defs (granary, storage_depot,
   // market, gatehouse, watch_tower, barracks, siege_workshop) with era-3
-  // painted variants in assets/painted/medieval/.
+  // painted variants in assets/sprites/buildings/medieval/.
   Object.freeze({
     id: 'manor_house',
     name: 'Manor House',

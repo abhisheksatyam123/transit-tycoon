@@ -1,6 +1,6 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
-import { preloadGlbUnits } from './renderer/glbUnits.js';
-import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civVectorUnits.js';
+import { preloadSpriteUnits } from './renderer/spriteAtlases.js';
+import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civUnitSprites.js';
 import { showLoading, hideLoading, setLoadingText, showLoadingFailure } from './ui/loading.js';
 import { createCityHud } from './ui/cityHud.js';
 import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
@@ -138,7 +138,7 @@ async function main() {
   const ac = new AbortController();
   const { signal } = ac;
   // Start loading baked sprite atlases (unconditional, non-blocking).
-  preloadGlbUnits();
+  preloadSpriteUnits();
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const canvas = /** @type {HTMLCanvasElement} */ ($('world'));
   const hintEl = $('tool-hint');

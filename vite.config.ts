@@ -39,7 +39,7 @@ const bundleSimWorkers = (): Plugin => ({
 });
 
 /**
- * The game fetches assets/opengfx/* by runtime URL, so copy the folder as-is next to the bundle,
+ * The game fetches assets/* by runtime URL, so copy shipped runtime assets next to the bundle (excluding assets/source, READMEs and caches),
  * and write build.json ({ commit, builtAt, base }) for hosting health checks (/healthz).
  */
 const copyGameAssetsAndStamp = (): Plugin => {
@@ -55,7 +55,15 @@ const copyGameAssetsAndStamp = (): Plugin => {
       const outDir = resolve(rootDir, resolved?.build.outDir || process.env.TT_OUT_DIR || 'dist');
       const base = resolved?.base || normalizeBasePath(process.env.BASE_PATH);
       mkdirSync(outDir, { recursive: true });
-      cpSync(resolve(rootDir, 'assets'), join(outDir, 'assets'), { recursive: true });
+      // Ship runtime assets only: exclude authoring sources (assets/source), README/docs, and build caches.
+      const isShippedAsset = (src: string) => {
+        const rel = src.split(/[\\/]/).join('/');
+        if (rel.includes('/assets/source/') || rel.endsWith('/assets/source')) return false;
+        if (/(^|\/)README\.md$/i.test(rel)) return false;
+        if (rel.endsWith('/.cache.json')) return false;
+        return true;
+      };
+      cpSync(resolve(rootDir, 'assets'), join(outDir, 'assets'), { recursive: true, filter: isShippedAsset });
 
       let commit = 'unknown';
       try {

@@ -15,7 +15,7 @@ import { AOE_BUILDING_MODEL_TYPES, drawAoeBuildingModel } from './models/aoeBuil
 import { CORE_BUILDING_MODEL_TYPES, drawCoreBuildingModel } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES, drawRonBuildingModel } from './models/ronWonderModels.js';
 import { getPaintedBuilding, drawPaintedBuilding, drawPaintedGrounding, drawPaintedSilhouetteShadow } from './paintedSprites.js';
-import { drawGlbBuilding } from './glbStatics.js';
+import { drawSpriteBuilding } from './staticSprites.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1566,14 +1566,14 @@ export function drawCivBuildingModel(ctx, building, opts = {}) {
   const baseRx = clamp(10 + (fw + fh) * 3.5, 17, 48);
   const baseRy = baseRx * 0.5;
 
-  // A4a GLB drop-in: finished, undamaged buildings with a ready assets/glb 'buildings/<typeId>' static entry.
+  // A4a SPRITE drop-in: finished, undamaged buildings with a ready assets/sprite 'buildings/<typeId>' static entry.
   // Construction and damage overlays keep the existing art; painted/procedural remain the fallback.
   if (pct >= 1 && hpRatio >= 0.75) {
     ctx.save();
     ctx.translate(x, y);
-    const glbDrawn = drawGlbBuilding(ctx, typeId, era, scale, fw, fh);
+    const spriteDrawn = drawSpriteBuilding(ctx, typeId, era, scale, fw, fh);
     ctx.restore();
-    if (glbDrawn) return;
+    if (spriteDrawn) return;
   }
 
   // Painted-art drop-in hook: if a ready painted sprite exists, draw it in place

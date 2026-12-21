@@ -25,9 +25,10 @@ import { openCivModelViewer, closeCivModelViewer, isCivModelViewerOpen } from '.
 import { createCivMinimap } from './civMinimap.js';
 import { hudIcon } from '../hudIcons.js';
 import { getTreeGrove } from '../../simulation/civTrees.js';
-import { getUnitPortraitSprite, preloadUnitSpritesForTypes } from '../../renderer/civVectorUnits.js';
-import { onGlbAssetLoaded } from '../../renderer/glbUnits.js';
-/* T3c: unit portraits use final raster sprites only (GLB sheets first, then offline atlas). No live Canvas 2.5D/vector models, no SVG. */
+import { getUnitPortraitSprite, preloadUnitSpritesForTypes } from '../../renderer/civUnitSprites.js';
+import { getPaintedBuildingSrc, onPaintedManifestLoaded } from '../../renderer/paintedSprites.js';
+import { onSpriteAssetLoaded } from '../../renderer/spriteAtlases.js';
+/* T3c: unit portraits use final raster sprites only (SPRITE sheets first, then offline atlas). No live Canvas 2.5D/vector models, no SVG. */
 
 const PLAYER_FACTION_ID = 1;
 
@@ -423,57 +424,14 @@ function appendCostChips(parent, cost, stockpile = null) {
   }
 }
 
-const PAINTED_BUILDING_ICON_PATHS = Object.freeze({
-  civic_center: { 0: 'assets/painted/stone/civic_center.png', 1: 'assets/painted/bronze/civic_center.png', 3: 'assets/painted/medieval/civic_center.png' },
-  mud_hut: { 0: 'assets/painted/stone/mud_hut.png' },
-  granary: { 0: 'assets/painted/stone/granary.png', 3: 'assets/painted/medieval/granary.png' },
-  lumber_camp: { 0: 'assets/painted/stone/lumber_camp.png' },
-  barracks: { 0: 'assets/painted/stone/barracks.png', 1: 'assets/painted/bronze/barracks.png', 3: 'assets/painted/medieval/barracks.png' },
-  storage_pit: { 0: 'assets/painted/stone/storage_pit.png', 3: 'assets/painted/medieval/storage_pit.png' },
-  palisade_wall: { 0: 'assets/painted/stone/palisade_wall.png' },
-  palisade_gate: { 0: 'assets/painted/stone/palisade_gate.png' },
-  watch_tower: { 0: 'assets/painted/stone/watch_tower.png', 1: 'assets/painted/bronze/watch_tower.png', 3: 'assets/painted/medieval/watch_tower.png' },
-  watchtower: { 0: 'assets/painted/stone/watch_tower.png', 1: 'assets/painted/bronze/watch_tower.png', 3: 'assets/painted/medieval/watch_tower.png' },
-  scaffold_tower: { 0: 'assets/painted/stone/scaffold_tower.png' },
-  adobe_house: { 1: 'assets/painted/bronze/adobe_house.png' },
-  granary_silo: { 1: 'assets/painted/bronze/granary_silo.png' },
-  storage_depot: { 1: 'assets/painted/bronze/storage_depot.png', 3: 'assets/painted/medieval/storage_depot.png' },
-  bronze_smithy: { 1: 'assets/painted/bronze/bronze_smithy.png' },
-  pottery_kiln: { 1: 'assets/painted/bronze/pottery_kiln.png' },
-  irrigation_sluice: { 1: 'assets/painted/bronze/irrigation_sluice.png' },
-  mudbrick_wall: { 1: 'assets/painted/bronze/mudbrick_wall.png' },
-  wall_gate: { 1: 'assets/painted/bronze/wall_gate.png' },
-  chariot_yard: { 1: 'assets/painted/bronze/chariot_yard.png' },
-  chariot_stable: { 1: 'assets/painted/bronze/chariot_yard.png' },
-  river_port: { 1: 'assets/painted/bronze/river_port.png' },
-  manor_house: { 3: 'assets/painted/medieval/manor_house.png' },
-  watermill: { 3: 'assets/painted/medieval/watermill.png' },
-  blacksmith: { 3: 'assets/painted/medieval/blacksmith.png' },
-  market: { 3: 'assets/painted/medieval/market.png' },
-  stone_wall: { 3: 'assets/painted/medieval/stone_wall.png' },
-  gatehouse: { 3: 'assets/painted/medieval/gatehouse.png' },
-  siege_workshop: { 3: 'assets/painted/medieval/siege_workshop.png' },
-  shipyard: { 3: 'assets/painted/medieval/shipyard.png' },
-  dock: { 3: 'assets/painted/medieval/dock.png' },
-  castle: { 3: 'assets/painted/medieval/castle.png' },
-  monastery: { 3: 'assets/painted/medieval/monastery.png' },
-  gunsmith_armory: { 3: 'assets/painted/medieval/gunsmith_armory.png' },
-});
+// Building thumbnails resolve through the shared painted-sprite manifest
+// (js/renderer/paintedSprites.js getPaintedBuildingSrc) instead of duplicating
+// per-era paths here. chariot_stable is a HUD-only alias of chariot_yard art.
+const BUILDING_ICON_ALIASES = Object.freeze({ chariot_stable: 'chariot_yard', watchtower: 'watch_tower' });
 
 function resolveBuildingPaintedPath(typeId, eraIndex = 0) {
-  const rec = PAINTED_BUILDING_ICON_PATHS[typeId];
-  if (!rec) return null;
-  const e = Number(eraIndex) || 0;
-  if (e <= 3) {
-    const keys = Object.keys(rec).map(Number).sort((a, b) => a - b);
-    let chosen = null;
-    for (let i = 0; i < keys.length; i++) {
-      if (keys[i] <= e) chosen = rec[keys[i]];
-    }
-    if (!chosen && keys.length > 0) chosen = rec[keys[0]];
-    return chosen;
-  }
-  return null;
+  const id = BUILDING_ICON_ALIASES[typeId] || typeId;
+  return getPaintedBuildingSrc(id, eraIndex);
 }
 
 function buildingHudIconKey(bDef, typeId) {
@@ -518,7 +476,8 @@ function appendIllustratedBuildingIcon(parent, typeId, bDef, eraIndex = 0) {
 }
 
 const unitPortraitCache = new Map();
-onGlbAssetLoaded(() => unitPortraitCache.clear());
+onSpriteAssetLoaded(() => unitPortraitCache.clear());
+
 
 function cropAndCenterCanvasToDataUrl(srcCanvas, outSize = 48, pad = 3) {
   if (!srcCanvas || typeof document === 'undefined') return null;
@@ -568,9 +527,9 @@ function cropSpriteRectToDataUrl(canvas, sx, sy, sw, sh, outSize = 48, pad = 3) 
 }
 
 function getFinalPortraitSprite(typeId, eraIndex = 0, teamColor = '#2563eb') {
-  // Canonical final-sprite path (DeepSeek T3a): genuine GLB sheet first (incl. Stone villager),
+  // Canonical final-sprite path (DeepSeek T3a): genuine SPRITE sheet first (incl. Stone villager),
   // else offline atlas — resolved by getUnitPortraitSprite; never a live model, never an
-  // alternate atlas load for Stone GLB types, never SVG.
+  // alternate atlas load for Stone SPRITE types, never SVG.
   const d = getUnitPortraitSprite(String(typeId || 'villager'), Number(eraIndex) || 0, teamColor);
   if (!d || !d.canvas) return null;
   return cropSpriteRectToDataUrl(d.canvas, d.sx || 0, d.sy || 0, Math.max(1, d.sw || 0), Math.max(1, d.sh || 0));
@@ -1099,6 +1058,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let victorySummaryModalOpen = false;
   let victorySummaryAutoOpened = false;
   let lastSelSignature = '';
+  // Flips once when painted manifest lands; included in sel sig so thumbs re-render once (no loop).
+  let paintedManifestReady = false;
+  const offPaintedManifestLoaded = onPaintedManifestLoaded(() => { paintedManifestReady = true; });
   // Campaign split panels: active build-menu tab, plus a selection harvested
   // from state.civSelectedUnitIds / unit.selected flags (the campaign
   // verification path sets those directly, bypassing the RTS controller).
@@ -3908,6 +3870,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       sel.activeFormation || 'line',
       selectedUnits[0]?.stance || '',
       eraIdx,
+      paintedManifestReady ? 1 : 0,
       unlockedSet.size,
       Math.floor(stockpile.food || 0),
       Math.floor(stockpile.wood || 0),
@@ -5791,6 +5754,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     if (typeof document !== 'undefined' && document.body?.classList) {
       document.body.classList.remove('civ-rts-active');
     }
+    offPaintedManifestLoaded?.();
     minimap?.destroy?.();
     closeCivModelViewer();
     window.removeEventListener('keydown', onKeyDown, true);

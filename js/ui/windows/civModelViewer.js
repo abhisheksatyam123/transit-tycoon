@@ -16,9 +16,9 @@ import {
   CIV_BUILDINGS,
   CIV_BUILDING_BY_ID,
 } from '../../config/civUnits.js';
-import { getFinalUnitSpriteForType, preloadUnitSpritesForTypes } from '../../renderer/civVectorUnits.js';
-import { drawFootLockedShadow } from '../../renderer/civVectorUnits.js';
-/* T3c: unit previews use final raster sprites only (GLB first, then atlas). No live models for units; buildings/vehicles/env unchanged. */
+import { getFinalUnitSpriteForType, preloadUnitSpritesForTypes } from '../../renderer/civUnitSprites.js';
+import { drawFootLockedShadow } from '../../renderer/civUnitSprites.js';
+/* T3c: unit previews use final raster sprites only (SPRITE first, then atlas). No live models for units; buildings/vehicles/env unchanged. */
 import {
   UNIT_INVENTORY_SLOTS,
   getDefaultUnitInventory,
@@ -39,7 +39,7 @@ const UNIT_ANIM_STATES = Object.freeze([
   'sleep',
 ]);
 
-const VECTOR_FOOT_UNIT_IDS = Object.freeze([
+const FOOT_UNIT_IDS = Object.freeze([
   'villager',
   'clubman',
   'spearman',
@@ -519,7 +519,7 @@ export function openCivModelViewer(game = null) {
     if (tab === 'units') {
       // Sprite-only viewer: unit roster comes from the unit type catalogue (baked sprites), never old vector models.
       const base = CIV_UNIT_TYPES.map((u) => u.id);
-      const missing = VECTOR_FOOT_UNIT_IDS.filter((vid) => !base.includes(vid));
+      const missing = FOOT_UNIT_IDS.filter((vid) => !base.includes(vid));
       return missing.length > 0 ? [...base, ...missing] : base;
     }
     if (tab === 'buildings') {
@@ -1269,11 +1269,11 @@ export function openCivModelViewer(game = null) {
         : action === 'dead' ? Math.min(2, Math.floor(timeSec * 2))
         : Math.floor(timeSec * 1) % 2;
       const scale = 1.55 * scaleMult;
-      // Canonical final sprite (GLB first inside getFinalUnitSprite, else atlas). Descriptor math per DeepSeek contract.
+      // Canonical final sprite (SPRITE first inside getFinalUnitSprite, else atlas). Descriptor math per DeepSeek contract.
       const spr = getFinalUnitSpriteForType(id, era, { action, dir8, frame, teamColor: uiState.teamColor });
       if (spr) {
-        // Foot shadow only for figure sprites without baked shadows (GLB/vector rigs); procedural atlas art bakes its own.
-        if (!spr.direct || spr.kind === 'glb' || spr.kind === 'vector') {
+        // Foot shadow only for figure sprites without baked shadows (SPRITE/vector rigs); procedural atlas art bakes its own.
+        if (!spr.direct || spr.kind === 'sprite' || spr.kind === 'vector') {
           ctx.save(); ctx.translate(cx, cy); ctx.scale(scale, scale);
           try { drawFootLockedShadow(ctx, spr.feet || [{ x: 0, y: 0, lift: 0 }], !!spr.flip); } catch {}
           ctx.restore();
@@ -1283,7 +1283,7 @@ export function openCivModelViewer(game = null) {
         else ctx.drawImage(spr.canvas, spr.sx, spr.sy, spr.sw, spr.sh, cx - spr.pivotX * scale, cy - spr.pivotY * scale, spr.worldW * scale, spr.worldH * scale);
         ctx.restore();
       } else {
-        // Not loaded / unavailable: badge stays visible; canonical preload (GLB plan or selective atlas) fills later frames. No live model.
+        // Not loaded / unavailable: badge stays visible; canonical preload (SPRITE plan or selective atlas) fills later frames. No live model.
         preloadUnitSpritesForTypes([id], era).catch(() => {});
         drawFallbackModelBadge(ctx, w, h, def ? def.name : titleCaseId(id), nightAlpha);
       }

@@ -120,7 +120,7 @@ export const WATER = {
  * `campaignGroundEnabled()`; snow keeps the standard palette.
  */
 export const CAMPAIGN_GROUND_COLORS = {
-  // Rich earthy painted meadow harmonised with assets/painted/ PNGs & interactive groves
+  // Rich earthy painted meadow harmonised with assets/sprites/buildings/ PNGs & interactive groves
   grass: { base: '#799945', alt: '#6b8a3d', tuft: '#3f5b25', tuftLit: '#a8c26d', flower: '#f6ecc4', light: 1.04, tone: 1.15 },
   forest: { base: '#557333', alt: '#637f39', tuft: '#385222', tuftLit: '#8aa55a', flower: null, light: 0.94, tone: 1.15 },
   desert: { base: '#d3b67c', alt: '#c2a165', tuft: '#a8874c', tuftLit: '#f3dfae', flower: null, light: 1.05, tone: 1.15 },

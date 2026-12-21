@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * import-spearman.mjs — direct sheet importer for the updated Stone Age Spearman (no GLB/models).
+ * import-spearman.mjs — direct sheet importer for the updated Stone Age Spearman (sprite-only, no 3D models).
  *
  * Input: six task/user-supplied 5-direction x 8-frame sheets (JPEG or PNG, black background):
  *   walk, attack, hit, death, gather, idle.
@@ -36,7 +36,7 @@ const DIRS = ['S', 'SW', 'W', 'NW', 'N'];
 
 function expandHome(p) { return p && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p; }
 function parseArgs(argv) {
-  const opts = { sheets: null, out: 'assets/glb/characters/spearman', index: 'assets/glb/index.json', noIndex: false, figurePx: 64 };
+  const opts = { sheets: null, out: 'assets/sprites/characters/spearman', index: 'assets/sprites/index.json', noIndex: false, figurePx: 64 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--sheets') opts.sheets = expandHome(argv[++i]);
@@ -231,7 +231,7 @@ function assignFrames(png, rowCenters, rowAnchors) {
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const files = findSheetFiles(opts);
-  const metaPath = opts.meta || 'assets/glb/characters/spearman/atlas.json';
+  const metaPath = opts.meta || 'assets/sprites/characters/spearman/atlas.json';
   const oldMeta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
   const sheets = {};
   for (const clip of CLIPS) {
@@ -301,7 +301,7 @@ function main() {
   // Death SW final has a bottom-right mark; use the clean corresponding SIDE RIGHT final (same flip applied).
   rawCells.death[4][7] = { ...rawCells.death[2][7] };
   // Native resolution: keep source idle S f0 bbox height (no downscale). Runtime normalises
-  // by alpha height (glbUnits finishBody k = VECTOR_FIG_H_CANVAS/alphaH) and viewer by
+  // by alpha height (spriteAtlases finishBody k = SPRITE_FIG_H_CANVAS/alphaH) and viewer by
   // figurePx, so on-screen/world size is unchanged while detail is preserved.
   const refBh = rawCells.idle[0][0].cell.bh;
   const targetH = opts.figurePx || 64; // standard 64px figurePx (Chief parity); logical size preserved via pxPerUnit=figurePx

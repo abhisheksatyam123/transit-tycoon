@@ -1,6 +1,6 @@
 /**
- * Tree sprite gallery. Draws the baked static tree atlases listed in assets/glb/index.json
- * (entries 'trees/<id>': atlas.json + atlas.png). Never loads raw GLBs.
+ * Tree sprite gallery. Draws the baked static tree atlases listed in assets/sprites/index.json
+ * (entries 'trees/<id>': atlas.json + atlas.png). Never loads raw 3D models.
  *
  * Atlas contract (T2, compact-atlas/1, kind 'static', clip 'static'):
  *   frames[]: { rot (baked model yaw, deg), x, y, w, h (rect in atlas), pivotInRect:{x,y} (root = trunk base) }
@@ -12,7 +12,7 @@
 import { TREES } from './catalog.js';
 import { treeSway } from './wind.js';
 
-const INDEX_URL = new URL('../glb/index.json', import.meta.url);
+const INDEX_URL = new URL('../sprites/index.json', import.meta.url);
 const FIT_W = 0.84; // share of canvas width for the widest sprite side pair at scale 100%
 const FIT_H = 0.84; // share of canvas height for up+down at scale 100%
 const SHADOW_SHARE = 0.92; // shadow radius as a share of the tree's half-width
@@ -289,7 +289,7 @@ async function init() {
     if (!res.ok) throw new Error('index.json ' + res.status);
     index = await res.json();
   } catch (err) {
-    els.status.textContent = 'Could not read assets/glb/index.json: ' + err.message;
+    els.status.textContent = 'Could not read assets/sprites/index.json: ' + err.message;
     return;
   }
   const entries = (index && index.entries) || {};

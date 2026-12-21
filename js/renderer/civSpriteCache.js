@@ -107,7 +107,7 @@ export function drawCivUnitLod(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
   if (!ctx || !unit || !(zoom > 0)) return;
 
   // Sprite-only policy (T3a): distant/dense LOD always keeps the unit's real final sprite
-  // (GLB sheet or offline PNG atlas). The old strategic vector diamond/chevron icons are gone.
+  // (SPRITE sheet or offline PNG atlas). The old strategic vector diamond/chevron icons are gone.
   drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick, Number.isFinite(eraIndex) ? { eraIndex } : null);
   return;
 

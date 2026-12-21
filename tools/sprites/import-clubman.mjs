@@ -2,7 +2,7 @@
 /**
  * import-clubman.mjs — direct sheet importer for Clubman -> clubman.
  * Inputs: five 2688x1512 sheets rows FRONT(S)/BACK(N)/SIDE RIGHT(E->flip W)/DIAG UP-RIGHT(NE->flip NW)/DIAG DOWN-RIGHT(SE->flip SW) x8: idle,walk,attack,hit,death
- * CLI: bun tools/sprites/import-clubman.mjs --idle <p> --walk <p> --attack <p> --hit <p> --death <p> [--out assets/glb/characters/clubman]
+ * CLI: bun tools/sprites/import-clubman.mjs --idle <p> --walk <p> --attack <p> --hit <p> --death <p> [--out assets/sprites/characters/clubman]
  *      [--figure-px 64] [--no-index]
  * Pipeline adapts import-spearman.mjs: mask label column, strip thin grey baselines, remove Gemini
  * watermark via shared detector, connected-component assignment (handles recover glow bridging rows
@@ -34,7 +34,7 @@ const CLIP_META = {
 
 function expandHome(p) { return p && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p; }
 function parseArgs(argv) {
-  const opts = { out: 'assets/glb/characters/clubman', index: 'assets/glb/index.json', noIndex: false, figurePx: 64 };
+  const opts = { out: 'assets/sprites/characters/clubman', index: 'assets/sprites/index.json', noIndex: false, figurePx: 64 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') opts.out = expandHome(argv[++i]);

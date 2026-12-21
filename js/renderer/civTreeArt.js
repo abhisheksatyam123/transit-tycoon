@@ -7,7 +7,7 @@
  * dark root AO at the trunk base so nothing floats. Deterministic, no Math.random.
  */
 
-import { getGlbStaticSprite, drawGlbTree, glbStaticHasEntry, statics as glbStaticStats } from './glbStatics.js';
+import { getStaticSprite, drawSpriteTree, staticSpriteHasEntry, statics as spriteStaticStats } from './staticSprites.js';
 import { treeModelId } from '../../assets/trees/catalog.js';
 
 const TAU = Math.PI * 2;
@@ -467,7 +467,7 @@ export function crownApexY(species, variant, stage, shore = false) {
  * A4a: per-tree instances of a grove, same items, order and stage scaling as paintSprite/crownApexY.
  * Returns [{ x, y, h, kind, idx, model, frame, swaySeed }] in grove local px: x/y = trunk base, h = base-to-crown-apex
  * height (the art's current height), kind = procedural kind, idx = layout slot, model = catalog tree id
- * (groveTreeModel), frame = GLB yaw variant (wraps over the baked frames), swaySeed = per-tree wind seed.
+ * (groveTreeModel), frame = SPRITE yaw variant (wraps over the baked frames), swaySeed = per-tree wind seed.
  * `groveSeed` (the grove's full uint32 seed) only feeds model/frame/wind choice; defaults to `variant`.
  */
 export function treeInstances(species, variant, stage, shore = false, groveSeed = variant, tx = null, ty = null) {
@@ -492,18 +492,18 @@ export function treeInstances(species, variant, stage, shore = false, groveSeed 
 }
 
 /**
- * GLB sprites for every standing tree of a grove, or null unless ALL are ready (a grove never mixes GLB and painted
+ * SPRITE sprites for every standing tree of a grove, or null unless ALL are ready (a grove never mixes SPRITE and painted
  * trees; it keeps the painted art until the last needed atlas has loaded). A missing catalog entry falls back to the
  * tree's base kind (oak/pine/birch) when the index has that one. Starts loads as a side effect (never blocks).
  */
-export function groveGlbSprites(insts) {
+export function groveSprites(insts) {
   if (!insts.length) return null;
   let out = null;
   let ready = true;
   for (let i = 0; i < insts.length; i++) {
     const t = insts[i];
-    const id = glbStaticHasEntry('trees', t.model) ? t.model : t.kind;
-    const s = getGlbStaticSprite('trees', id, t.frame);
+    const id = staticSpriteHasEntry('trees', t.model) ? t.model : t.kind;
+    const s = getStaticSprite('trees', id, t.frame);
     if (!s) { ready = false; continue; }
     (out || (out = []))[i] = s;
   }
@@ -675,7 +675,7 @@ export const TREE_SPRITE_LAYOUT = Object.freeze({ w: SPR_W, h: SPR_H, anchorX: A
 
 /**
  * Draw one grove with its base at screen (sx, sy).
- * Standing trees sway gently in the wind about their own root (assets/trees/wind.js): GLB trees per tree (model,
+ * Standing trees sway gently in the wind about their own root (assets/trees/wind.js): SPRITE trees per tree (model,
  * yaw frame and phase per tree), the painted fallback grove as one subtle shear about its base. The sway is a draw-time
  * transform only; cached art is never re-rasterised per frame.
  * @param {CanvasRenderingContext2D} ctx
@@ -712,18 +712,18 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
     ring(ctx, 37, 'rgba(255, 224, 140, 0.22)', INK, 4);
     ring(ctx, 37, null, '#f2c85a', 2.2);
   }
-  // GLB static trees (trees/<catalog id>) per grove instance over the painted ground layer (stumps/litter/shadow);
+  // SPRITE static trees (trees/<catalog id>) per grove instance over the painted ground layer (stumps/litter/shadow);
   // the painted grove stays until every needed atlas is ready.
   const insts = stage > 0 ? treeInstances(species, variant, stage, shore, seed, tx, ty) : [];
-  const glbS = groveGlbSprites(insts);
-  if (glbS) {
+  const spriteS = groveSprites(insts);
+  if (spriteS) {
     const g = groveGroundSprite(look, zoom);
     if (g) ctx.drawImage(g.canvas, -ANCHOR_X, -ANCHOR_Y, g.w, g.h);
     for (let i = 0; i < insts.length; i++) {
       const t = insts[i];
       ctx.save();
       ctx.translate(t.x, t.y);
-      drawGlbTree(ctx, glbS[i], t.h);
+      drawSpriteTree(ctx, spriteS[i], t.h);
       ctx.restore();
     }
   } else {

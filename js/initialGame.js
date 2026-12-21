@@ -7,7 +7,7 @@ import { lockAutosaveSlot, suspendAllAutosaves } from './ui/autosaveGuard.js';
 import { BATTLE_LAB_BY_ID } from './simulation/civBattleLab.js';
 import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
 import { logger } from './ui/logger.js';
-import { preloadUnitSpritesForState } from './renderer/civVectorUnits.js';
+import { preloadUnitSpritesForState } from './renderer/civUnitSprites.js';
 
 /**
  * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.

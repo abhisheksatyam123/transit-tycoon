@@ -50,7 +50,7 @@
  *   bun tools/sprites/import-chieftain.mjs --dir ~/Downloads
  *
  * Only writes: <out>/atlas.png, <out>/atlas.json and (unless --no-index) the
- * characters/stone_age_chief entry in assets/glb/index.json.
+ * characters/stone_age_chief entry in assets/sprites/index.json.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,8 +99,8 @@ function expandHome(p) {
 function parseArgs(argv) {
   const opts = {
     dir: path.join(os.homedir(), 'Downloads'),
-    out: 'assets/glb/characters/stone_age_chief',
-    index: 'assets/glb/index.json',
+    out: 'assets/sprites/characters/stone_age_chief',
+    index: 'assets/sprites/index.json',
     figurePx: 64,
     noIndex: false,
     walkFrom: null,

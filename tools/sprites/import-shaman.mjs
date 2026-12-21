@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
- * import-shaman.mjs — direct sheet importer for the enhanced Stone Age Shaman (no GLB/models).
+ * import-shaman.mjs — direct sheet importer for the enhanced Stone Age Shaman (sprite-only, no 3D models).
  * Inputs: five 2688x1512 sheets, 5 direction rows (FRONT/BACK/SIDE RIGHT/DIAG UP-RIGHT/DIAG DOWN-RIGHT) x 8 frames:
  *   idle, walk, recover, hit, death. Legacy Staff Cast (attack) clip removed entirely (user request).
  * CLI: bun tools/sprites/import-shaman.mjs --idle <p> --walk <p> --recover <p> --hit <p> --death <p>
- *      [--out assets/glb/characters/stone_age_shaman]
+ *      [--out assets/sprites/characters/stone_age_shaman]
  *      [--figure-px 64] [--no-index]
  * Pipeline adapts import-spearman.mjs: mask label column, strip thin grey baselines, remove Gemini
  * watermark via shared detector, connected-component assignment (handles recover glow bridging rows
@@ -36,7 +36,7 @@ const CLIP_META = {
 
 function expandHome(p) { return p && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p; }
 function parseArgs(argv) {
-  const opts = { out: 'assets/glb/characters/stone_age_shaman', index: 'assets/glb/index.json', noIndex: false, figurePx: 64 };
+  const opts = { out: 'assets/sprites/characters/stone_age_shaman', index: 'assets/sprites/index.json', noIndex: false, figurePx: 64 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') opts.out = expandHome(argv[++i]);

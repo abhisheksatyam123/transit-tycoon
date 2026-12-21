@@ -7,9 +7,9 @@
  *   - Rail: steam_train (eras 0-4), diesel_train (era 5), bullet_train (era 6), maglev_train (era 7)
  */
 
-import { getGlbVehicleSprite, drawGlbVehicleSprite } from './glbVehicles.js';
+import { getVehicleSprite, drawVehicleSprite } from './vehicleSprites.js';
 
-/** On-screen length (px at zoom 1) of each procedural spline model: the scale reference for its GLB replacement (A4c). */
+/** On-screen length (px at zoom 1) of each procedural spline model: the scale reference for its SPRITE replacement (A4c). */
 const SPLINE_LENGTH_PX = Object.freeze({
   carriage: 19.5, city_bus: 15.6, articulated_bus: 22.8, cargo_truck: 26, city_car: 15.6, auto_shuttle: 15.2,
   steam_train: 19.6, diesel_train: 20.4, bullet_train: 21.6, maglev_train: 22.4,
@@ -930,12 +930,12 @@ export function drawSplineVehicleModel(ctx, vehicle, opts = {}) {
 
   const modelId = resolveSplineVehicleModelId(vehicle, eraIndex);
 
-  // A4c: GLB static 8-dir sprite (vehicles/<vehicle.modelId>) when baked; needs the tile heading. Sloped cars keep the art.
-  if (Number.isFinite(opts.headingRad) && !opts.glbSloped) {
-    const g = getGlbVehicleSprite('vehicles', vehicle?.modelId || modelId, opts.headingRad, eraIndex, {
+  // A4c: SPRITE static 8-dir sprite (vehicles/<vehicle.modelId>) when baked; needs the tile heading. Sloped cars keep the art.
+  if (Number.isFinite(opts.headingRad) && !opts.spriteSloped) {
+    const g = getVehicleSprite('vehicles', vehicle?.modelId || modelId, opts.headingRad, eraIndex, {
       lengthPx: SPLINE_LENGTH_PX[modelId],
     });
-    if (g && drawGlbVehicleSprite(ctx, g, x, y, scale)) return;
+    if (g && drawVehicleSprite(ctx, g, x, y, scale)) return;
   }
 
   ctx.save();

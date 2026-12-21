@@ -7,13 +7,13 @@
 
 import { computeUnitPose } from './civAnim.js';
 import { drawResourceNodeModel, drawBattleProjectileModel } from './models/civEnvironmentModels.js';
-import { drawGlbResourceNode } from './glbStatics.js';
+import { drawSpriteResourceNode } from './staticSprites.js';
 import {
-  drawVectorUnit,
-  flushVectorCorpsesForFrame,
-  vectorKindForTypeId,
-  glbUnitTypeMapped,
-} from './civVectorUnits.js';
+  drawUnitSprite,
+  flushUnitCorpsesForFrame,
+  unitSpriteKindForTypeId,
+  spriteUnitTypeMapped,
+} from './civUnitSprites.js';
 
 const TWO_PI = Math.PI * 2;
 
@@ -1680,7 +1680,7 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
 
   // Draw any detached vector corpses (units already removed from state.civUnits)
   // once per frame before live units so live units remain on top.
-  flushVectorCorpsesForFrame(ctx, zoom, unit, tick);
+  flushUnitCorpsesForFrame(ctx, zoom, unit, tick);
 
   const pose = computeUnitPose(unit, tick);
   const typeId = unit.typeId || pose.typeId || 'villager';
@@ -1691,9 +1691,9 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
     vectorEraIndex = unit.eraIndex;
   }
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
-  // Sprite-only unit path: final GLB sheet first, else offline PNG atlas. No procedural vector rig,
+  // Sprite-only unit path: final SPRITE sheet first, else offline PNG atlas. No procedural vector rig,
   // painted SVG fallback is ever drawn for a live unit.
-  const vectorDrawn = drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex);
+  const vectorDrawn = drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex);
   if (!vectorDrawn) return;
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
   const isLarge =
@@ -2379,8 +2379,8 @@ export function drawCivResourceNode(ctx, sx, sy, zoom, res, tick = 0) {
   const timeSec = (Number.isFinite(tick) ? tick : 0) / 60;
   const nightAlpha = Number.isFinite(res.nightAlpha) ? clamp(res.nightAlpha, 0, 1) : 0;
 
-  // A4a: GLB deposit ('props/<type>_deposit') when a static entry is ready; procedural node otherwise.
-  if (drawGlbResourceNode(ctx, res, sx, sy, zoom)) return;
+  // A4a: SPRITE deposit ('props/<type>_deposit') when a static entry is ready; procedural node otherwise.
+  if (drawSpriteResourceNode(ctx, res, sx, sy, zoom)) return;
 
   drawResourceNodeModel(ctx, res, {
     x: sx,

@@ -1,7 +1,7 @@
 /**
  * Painted-art drop-in sprite pipeline for civilization buildings and units.
  *
- * Loads `assets/painted/manifest.json` exactly once (fetch failures are ignored),
+ * Loads `assets/sprites/buildings/manifest.json` exactly once (fetch failures are ignored),
  * preloads every referenced image with `new Image()`, and exposes:
  *   - `getPaintedBuilding(typeId, eraIndex)` -> ready image entry or null
  *   - `getPaintedUnit(typeId)`              -> ready image entry or null
@@ -13,14 +13,14 @@
  * {
  *   "buildings": {
  *     "<typeId>": {
- *       "src": "assets/painted/x.png",
+ *       "src": "assets/sprites/buildings/x.png",
  *       "anchorX": 0.5, "anchorY": 0.85, "scale": 1.0,
- *       "eras": { "<eraIndex>": "assets/painted/x-era.png" }
+ *       "eras": { "<eraIndex>": "assets/sprites/buildings/x-era.png" }
  *     }
  *   },
  *   "units": {
  *     "<typeId>": {
- *       "src": "assets/painted/y.png",
+ *       "src": "assets/sprites/buildings/y.png",
  *       "anchorX": 0.5, "anchorY": 0.95, "scale": 1.0,
  *       "frames": 1, "flipForFacing": true
  *     }
@@ -28,7 +28,7 @@
  * }
  */
 
-const MANIFEST_URL = 'assets/painted/manifest.json';
+const MANIFEST_URL = 'assets/sprites/buildings/manifest.json';
 
 const state = {
   started: false,
@@ -39,6 +39,8 @@ const state = {
   /** @type {Map<string, HTMLImageElement>} */
   unitImages: new Map(),
 };
+
+const manifestWaiters = new Set();
 
 function isObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -119,6 +121,7 @@ function loadManifestOnce() {
           preloadEntry(state.unitImages, typeId, state.manifest.units[typeId]);
         }
         state.loaded = true;
+        for (const cb of [...manifestWaiters]) { try { cb(); } catch { /* ignore */ } manifestWaiters.delete(cb); }
       })
       .catch(() => {
         // fetch/parse failures are ignored; game keeps procedural art
@@ -214,6 +217,41 @@ export function getPaintedBuilding(typeId, eraIndex = 0) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Manifest src for a building (HUD thumbnails): highest era variant <= requested,
+ * else the lowest available variant, else the base src. Returns null before the
+ * manifest loads or beyond PAINTED_MAX_ERA. Unlike getPaintedBuilding this does
+ * not require the decoded image to be ready — the <img> loads it itself.
+ */
+export function getPaintedBuildingSrc(typeId, eraIndex = 0) {
+  try {
+    if (typeof typeId !== 'string' || !typeId || !state.loaded) return null;
+    const entry = state.manifest.buildings[typeId];
+    if (!isObject(entry)) return null;
+    const era = Math.round(finiteOr(Number(eraIndex), 0));
+    const cap = PAINTED_MAX_ERA[typeId];
+    if (cap !== undefined && era > cap) return null;
+    if (era > 3) return null;
+    const eraRec = isObject(entry.eras) ? entry.eras : null;
+    let src = null;
+    if (eraRec) {
+      const keys = Object.keys(eraRec).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+      for (const k of keys) if (k <= era) src = eraRec[k];
+      if (!src && keys.length) src = eraRec[keys[0]];
+    }
+    if (typeof src !== 'string' || !src) src = typeof entry.src === 'string' ? entry.src : null;
+    return src;
+  } catch { return null; }
+}
+
+/** Call cb once the building manifest has loaded (immediately if already loaded). */
+export function onPaintedManifestLoaded(cb) {
+  if (typeof cb !== 'function') return () => {};
+  if (state.loaded) { cb(); return () => {}; }
+  manifestWaiters.add(cb);
+  return () => manifestWaiters.delete(cb);
 }
 
 /**

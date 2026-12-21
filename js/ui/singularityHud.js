@@ -1,4 +1,4 @@
-import { getPaintedBuilding } from '../renderer/paintedSprites.js';
+import { getPaintedBuilding, getPaintedBuildingSrc } from '../renderer/paintedSprites.js';
 import { hudIcon } from './hudIcons.js';
 import { roadSurfaceForButton } from './roadSurfaceButton.js';
 import { ERA_START_YEAR } from '../config/eraTable.js';
@@ -567,17 +567,18 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
     setText(summary, (p.current - m.current) + ' civilians  ·  ' + m.current + ' military');
     setText(hint, era.index === 0 ? 'Gather food and timber. Build shelter for your settlement.' : era.subtitle);
     const art = era.index > 3 ? null : era.index === 3 ? 'medieval' : era.index >= 1 ? 'bronze' : 'stone';
-    capital.hidden = !art;
-    emblem.hidden = !!art;
+    const capitalSrcPre = art ? getPaintedBuildingSrc('civic_center', era.index) : null;
+    capital.hidden = !capitalSrcPre;
+    emblem.hidden = !!capitalSrcPre;
     if (!art && emblem.dataset.era !== era.id) {
       emblem.dataset.era = era.id; emblem.textContent = '';
       emblem.setAttribute('aria-label', String(era.name ?? 'Era') + ' emblem');
       emblem.append(hudIcon(EMBLEMS[era.index] || 'city', era.index));
       h('span', 'shud-emblem-num', era.roman ?? '', emblem);
     }
-    if (art && capital.dataset.art !== art) {
-      capital.dataset.art = art;
-      capital.src = 'assets/painted/' + art + '/civic_center.png';
+    if (capitalSrcPre && capital.dataset.art !== String(era.index)) {
+      capital.dataset.art = String(era.index);
+      capital.src = capitalSrcPre;
     }
     setText(clockEl, tb.clock);
 

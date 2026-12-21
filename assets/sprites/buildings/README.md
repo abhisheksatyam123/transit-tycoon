@@ -1,8 +1,10 @@
 # Painted Art Drop-In Pipeline
 
+> **Ownership:** this folder is the *shipped* painted-building art only (`manifest.json` + era PNGs under `stone/ bronze/ medieval/`). Unit sheets and sample/test art do **not** belong here — they live under `assets/source/samples/` (not shipped) or `assets/sprites/characters|units/`. See `assets/README.md` and `assets/source/README.md`.
+
 This folder lets painted PNG art replace the procedural Canvas2D art for any
 civilization building type or unit type. The game reads
-`assets/painted/manifest.json` once at startup and preloads every image listed
+`assets/sprites/buildings/manifest.json` once at startup and preloads every image listed
 there. If an entry is missing, malformed, or its image has not finished loading,
 the renderer silently falls back to today's procedural drawing.
 
@@ -12,18 +14,18 @@ the renderer silently falls back to today's procedural drawing.
 {
   "buildings": {
     "mud_hut": {
-      "src": "assets/painted/mud_hut.png",
+      "src": "assets/sprites/buildings/mud_hut.png",
       "anchorX": 0.5,
       "anchorY": 0.85,
       "scale": 1.0,
       "eras": {
-        "2": "assets/painted/mud_hut_bronze.png"
+        "2": "assets/sprites/buildings/mud_hut_bronze.png"
       }
     }
   },
   "units": {
     "villager": {
-      "src": "assets/painted/villager.png",
+      "src": "assets/source/samples/villager.png",
       "anchorX": 0.5,
       "anchorY": 0.95,
       "scale": 1.0,
@@ -57,7 +59,7 @@ the renderer silently falls back to today's procedural drawing.
 
   ```json
   {
-    "src": "assets/painted/stone/forager_walk.png",
+    "src": "assets/source/samples/forager_walk.png",
     "cellW": 64,
     "cellH": 64,
     "pivotX": 32,
@@ -149,13 +151,13 @@ manifest works; ids not listed keep their procedural art.
 
 ## Testing a sprite
 
-A sample painted hut PNG lives at `assets/painted/sample/hut.png`. To preview
+A sample painted hut PNG lives at `assets/source/samples/hut.png` (authoring-only, not shipped; copy it in temporarily to preview, then remove). To preview
 it, temporarily add to `manifest.json`:
 
 ```json
 {
   "buildings": {
-    "mud_hut": { "src": "assets/painted/sample/hut.png" }
+    "mud_hut": { "src": "assets/source/samples/hut.png" }
   },
   "units": {}
 }

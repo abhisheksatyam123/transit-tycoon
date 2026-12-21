@@ -1110,13 +1110,13 @@ function drawSplineVehicles(
         : Number.isFinite(v.angle)
           ? worldAngleToScreenAngle(v.angle)
           : 0;
-      // A4c: tile heading for the GLB 8-dir sprite; cars climbing a slope (>= 0.5 height step over 1 tile) keep the procedural art
-      let glbSloped = false;
+      // A4c: tile heading for the SPRITE 8-dir sprite; cars climbing a slope (>= 0.5 height step over 1 tile) keep the procedural art
+      let spriteSloped = false;
       if (Number.isFinite(car.angle)) {
         const ca = Math.cos(car.angle) * 0.5, sa = Math.sin(car.angle) * 0.5;
-        glbSloped = Math.abs(sampleElevation(state, heights, car.x + ca, car.y + sa) - sampleElevation(state, heights, car.x - ca, car.y - sa)) >= 0.5;
+        spriteSloped = Math.abs(sampleElevation(state, heights, car.x + ca, car.y + sa) - sampleElevation(state, heights, car.x - ca, car.y - sa)) >= 0.5;
       }
-      projected.push({ sp, sAngle, wAngle: car.angle, glbSloped, color: car.color || teamColor, index: c });
+      projected.push({ sp, sAngle, wAngle: car.angle, spriteSloped, color: car.color || teamColor, index: c });
     }
 
     // Draw articulated coupler bars between consecutive cars
@@ -1152,7 +1152,7 @@ function drawSplineVehicles(
         y: item.sp.y,
         angle: item.sAngle,
         headingRad: item.wAngle,
-        glbSloped: item.glbSloped,
+        spriteSloped: item.spriteSloped,
         scale: zoom,
         eraIndex,
         nightAlpha,

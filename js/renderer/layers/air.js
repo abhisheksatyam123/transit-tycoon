@@ -10,7 +10,7 @@ import { MODEL_BY_ID } from '../../config/vehicles.js';
 import { vehicleStyle, vehicleArtReady } from '../canvasArt/vehicles/vehicleArt.js';
 import { aircraftArtReady, vectorAircraftSprite } from '../canvasArt/vehicles/aircraftArt.js';
 import { angleFromDir } from '../canvasArt/isoAngle.js';
-import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
+import { getVehicleSprite, drawVehicleSprite } from '../vehicleSprites.js';
 import { HALF_W, HALF_H } from '../iso.js';
 
 /** True for a helicopter model id. */
@@ -149,10 +149,10 @@ export function drawAircraftLayer(ctx, segs, toScreen, selV, opts = null) {
     }
     // s._gc: group livery (renderer.js; undefined = default colours). Helicopters have no OpenGFX sprite in the atlas: always the procedural rotor model
     // vector style: the SVG aircraft model (16-angle smooth rotation) wins over the OpenGFX pack, falling back cleanly to aircraftSprite if null
-    // A4c: GLB static 8-dir aircraft sprite (aircraft/<model>) when baked (the ground shadow above stays)
-    const glbAir = getGlbVehicleSprite('aircraft', s._model, ang);
-    if (glbAir) {
-      drawGlbVehicleSprite(ctx, glbAir, p.x, liftY);
+    // A4c: SPRITE static 8-dir aircraft sprite (aircraft/<model>) when baked (the ground shadow above stays)
+    const spriteAir = getVehicleSprite('aircraft', s._model, ang);
+    if (spriteAir) {
+      drawVehicleSprite(ctx, spriteAir, p.x, liftY);
     } else if (vec) {
       const sp = vecAir ? vectorAircraftSprite(s._model, h, s._gc || '#2563eb', ang) : null;
       blit(ctx, sp || aircraftSprite(s._model, h, lv, false, s._gc, true), p.x, liftY);

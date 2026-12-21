@@ -10,7 +10,7 @@
  * Verifies round-trip byte-for-byte against `atlas.json`.
  *
  * Usage:
- *   bun tools/sprites/embed-atlas-meta.mjs [--dir assets/glb/characters] [--dry-run]
+ *   bun tools/sprites/embed-atlas-meta.mjs [--dir assets/sprites/characters] [--dry-run]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,7 +115,7 @@ function embedJsonInPng(pngBuf, jsonBuf, keyword = KEYWORD) {
 }
 
 function parseArgs(argv) {
-  const opts = { dir: 'assets/glb/characters', dryRun: false };
+  const opts = { dir: 'assets/sprites/characters', dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dir') opts.dir = argv[++i];
     else if (argv[i] === '--dry-run') opts.dryRun = true;

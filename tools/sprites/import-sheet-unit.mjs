@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * import-sheet-unit.mjs - Direct 2D spritesheet importer (NO GLB / Blender / Three.js).
+ * import-sheet-unit.mjs - Direct 2D spritesheet importer (sprite-only; no Blender / Three.js).
  *
  * Takes 5-row (FRONT/BACK/SIDE-RIGHT/DIAG-UP-RIGHT/DIAG-DOWN-RIGHT) x N-frame sprite sheets
  * on a black background (with optional left label column and optional bottom-right Gemini star
@@ -8,7 +8,7 @@
  * alpha inversion, flips right-facing rows into the engine's S/SW/W/NW/N atlas convention,
  * shelf-packs ALL animations into ONE single self-contained `atlas.png` (with embedded `iTXt`
  * metadata chunk `singularity-atlas`), writes `atlas.json` sidecar, and updates
- * `assets/glb/index.json` (unless --no-index). For sheets without an idle animation,
+ * `assets/sprites/index.json` (unless --no-index). For sheets without an idle animation,
  * --idle-from walk:0 uses a single standing frame from each direction.
  *
  * Usage:
@@ -16,7 +16,7 @@
  *     --id spearman \
  *     --dir ~/Downloads \
  *     --prefix stoneage_spearman_ \
- *     --out assets/glb/characters/spearman \
+ *     --out assets/sprites/characters/spearman \
  *     --verify tasks/2026-12-19-spearman-sprites/artifacts/spearman-verify.png
  */
 import fs from 'node:fs';
@@ -104,7 +104,7 @@ function parseArgs(argv) {
     dir: path.join(os.homedir(), 'Downloads'),
     prefix: 'stoneage_spearman_',
     out: null,
-    index: 'assets/glb/index.json',
+    index: 'assets/sprites/index.json',
     figurePx: 64,
     framesPerRow: 8,
     verify: null,
@@ -138,7 +138,7 @@ function parseArgs(argv) {
     else if (a === '--patch-clip') opts.patchClips.push(argv[++i]);
     else if (a === '--glow-alpha-clip') opts.glowAlphaClips.add(argv[++i]);
   }
-  if (!opts.out) opts.out = path.join('assets/glb/characters', opts.id);
+  if (!opts.out) opts.out = path.join('assets/sprites/characters', opts.id);
   if (!opts.role) opts.role = opts.id;
   return opts;
 }
@@ -928,6 +928,7 @@ export function packAndWrite(scaledItems, clipOrder, clipMetaMap, opts, metaOver
   if (opts.index && fs.existsSync(opts.index)) {
     const idx = JSON.parse(fs.readFileSync(opts.index, 'utf8'));
     const entryKey = 'characters/' + metaOverrides.id;
+    idx.schema = 'sprite-atlases/1';
     idx.entries = idx.entries || {};
     idx.entries[entryKey] = {
       category: 'characters',
