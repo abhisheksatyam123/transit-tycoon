@@ -64,11 +64,16 @@ const isSupport = (t) => BATTLE_SUPPORT.has(t);
 const evenWeight = (t) => (isSupport(t) ? 0.34 : 1);
 
 const STONE_ARMY = Object.freeze({ clubman: 175, spearman: 175, stone_age_archer: 120, oldman: 15, shaman: 14, chieftain: 1 });
+/** Small inspection army: every Stone Age combat type, 10 per side (3+2+2+1+1+1). */
+const STONE_10_ARMY = Object.freeze({ clubman: 3, spearman: 2, stone_age_archer: 2, oldman: 1, shaman: 1, chieftain: 1 });
 const sc = (o) => Object.freeze({ ...o, blue: Object.freeze(o.blue), red: Object.freeze(o.red) });
 export const BATTLE_LAB_SCENARIOS = Object.freeze([
   sc({ id: 'stone_mirror', era: 'Stone Age', title: 'Mirror match (fairness check)',
     why: 'Identical armies. A lopsided result means bias in the simulation, not unit strength.',
     blue: { clubman: 60, spearman: 40 }, red: { clubman: 60, spearman: 40 } }),
+  sc({ id: 'stone_10v10', era: 'Stone Age', title: 'Stone Age 10 v 10 (animation check)',
+    why: '10 v 10 inspection mirror: 3 Clubmen, 2 Spearmen, 2 Archers, 1 Old Man, 1 Shaman and 1 Chieftain per side.',
+    blue: STONE_10_ARMY, red: STONE_10_ARMY }),
   sc({ id: 'stone_spear_vs_club', era: 'Stone Age', title: 'Spearmen vs Clubmen',
     why: 'Spearman: 70 HP, 9 attack, 1 armor. Clubman: 55 HP, 7 attack, 0 armor.',
     blue: { spearman: 100 }, red: { clubman: 100 } }),
