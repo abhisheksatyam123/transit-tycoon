@@ -8,8 +8,8 @@ export const ROLE_SILHOUETTES = Object.freeze({
   // typeId / entryKey -> [height, buildAdjustment]
   chieftain:            [1.26, 1.08],
   'characters/stone_age_chief': [1.26, 1.08],
-  spearman:             [1.45, 0.92],
-  'characters/spearman': [1.45, 0.92],
+  spearman:             [1.27, 0.771],
+  'characters/spearman': [1.27, 0.771],
   villager:             [1.00, 1.00],
   'characters/villager_stone_age_male': [1.00, 1.00],
   'characters/villager_stone_age_female': [0.93, 0.96],

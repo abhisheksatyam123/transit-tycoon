@@ -201,6 +201,14 @@ function auraSpriteSlot(gi, key, rgba) {
 }
 function gpuAddSupportAuras(gi, state, camera, heights, zoom, tileBounds, viewW, viewH) {
   if (!gi || !camera || !Array.isArray(state?.civUnits)) return false;
+  // Selection-only: mirror the selected-unit marker / civGpuBatcher canonical
+  // source (state.civSelectedUnitIds, kept in sync with u.selected by
+  // rtsSelectTool.syncOverlayAndUnits). Avoid scanning all units when nothing
+  // is selected; group selection shows auras only for its shaman/chieftain
+  // members, and dead/stealthed/hidden units are filtered below.
+  const rawSelectedIds = Array.isArray(state.civSelectedUnitIds) ? state.civSelectedUnitIds : [];
+  if (rawSelectedIds.length === 0) return false;
+  const selectedIds = new Set(rawSelectedIds);
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const sxFactor = Math.SQRT2 * HALF_W * z;
   const syFactor = Math.SQRT2 * HALF_H * z;
@@ -213,8 +221,9 @@ function gpuAddSupportAuras(gi, state, camera, heights, zoom, tileBounds, viewW,
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
     let r = 0, slot = null;
-    if (u && u.typeId === 'shaman') { r = SHAMAN_HEALING_PULSE.healRadius; slot = slots.shaman; }
-    else if (u && u.typeId === 'chieftain') { r = GENERAL_AURA_RADIUS; slot = slots.chieftain; }
+    if (!u || (!u.selected && !selectedIds.has(u.id))) continue;
+    if (u.typeId === 'shaman') { r = SHAMAN_HEALING_PULSE.healRadius; slot = slots.shaman; }
+    else if (u.typeId === 'chieftain') { r = GENERAL_AURA_RADIUS; slot = slots.chieftain; }
     else continue;
     if (!u || u.action === 'dead' || u.action === 'riding' || u.insideBuildingId != null) continue;
     if (u.factionId !== PLAYER_FACTION_ID && isUnitStealthedTo(u, PLAYER_FACTION_ID, state)) continue;

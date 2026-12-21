@@ -18,6 +18,7 @@ import { applicableUnitIds } from './groupOrders.js';
 
 import { siteAtTile, siteOrderPayload, selectedBuilderIds, readSites, workerOrderOpts } from './siteOrders.js';
 import { campaignActive } from '../../simulation/campaignIndustries.js';
+import { getUnitHpBarLayout, estimateBuildingRoofHeight } from '../../renderer/civMarkers.js';
 export const PLAYER_FACTION_ID = 1;
 
 export const SELECTABLE_PRODUCTION_BUILDINGS = Object.freeze([
@@ -48,6 +49,11 @@ const STANCE_SET = new Set(RTS_STANCES);
 
 const MARQUEE_DRAG_THRESHOLD_PX = 6;
 const UNIT_CLICK_SCREEN_RADIUS_PX = 20;
+// Body capsule: segment feet->head (head above feet from getUnitHpBarLayout, which mirrors
+// the ~26.6px*zoom*roleHeight render in civWorldLayer). Radius scales with zoom, clamped so
+// taps far from any figure still deliberately miss at low zoom.
+const UNIT_CAPSULE_RADIUS_MIN_PX = 12;
+const UNIT_CAPSULE_RADIUS_MAX_PX = 28;
 const UNIT_CLICK_TILE_RADIUS = 1.25;
 const DOUBLE_CLICK_MS = 360;
 const DOUBLE_CLICK_TYPE_RADIUS = 18;
@@ -314,7 +320,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
   };
 
   const confirmPlacement = () => (pendingAnchor ? placePending(pendingAnchor) : { ok: false, reason: 'no_ghost' });
-  const cancelPlacement = () => { pendingBuildTypeId = null; pendingAnchor = null; notify(); };
+  const cancelPlacement = () => { pendingBuildTypeId = null; pendingAnchor = null; if (renderer?.overlay) renderer.overlay.toolActive = false; notify(); };
   const armMove = (armed = true) => { syncOverlayAndUnits(); moveArmed = Boolean(armed) && selectedUnitIds.length > 0; if (moveArmed) { rallyArmed = false; attackMoveArmed = false; pendingBuildTypeId = null; pendingAnchor = null; } notify(); return moveArmed; };
   const armRally = (armed = true) => { rallyArmed = Boolean(armed) && selectedBuildingId != null; if (rallyArmed) { moveArmed = false; pendingBuildTypeId = null; pendingAnchor = null; } notify(); return rallyArmed; };
   const setTouchSelectMode = (on) => { touchSelectMode = Boolean(on); if (touchSelectMode) { moveArmed = false; } notify(); return touchSelectMode; };
@@ -358,6 +364,9 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
     }
 
     if (renderer && renderer.overlay) {
+      // Ring visibility: rtsEntityMode/toolActive written at tool lifecycle (app.setTool,
+      // setPendingBuild/cancel below) and refreshed here from controller state only.
+      renderer.overlay.rtsEntityMode = isActive();
       renderer.overlay.rtsMarquee = marquee ? { ...marquee } : null;
       renderer.overlay.selectedBuildingId = selectedBuildingId;
       renderer.overlay.selectedTreeTile = selectedTreeTile ? { ...selectedTreeTile } : null;
@@ -493,6 +502,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
 
   const setPendingBuild = (typeId) => {
     pendingBuildTypeId = typeof typeId === 'string' && typeId.length > 0 ? typeId : null;
+    if (renderer?.overlay) renderer.overlay.toolActive = Boolean(pendingBuildTypeId);
     pendingAnchor = null;
     moveArmed = false;
     rallyArmed = false;
@@ -624,6 +634,22 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
    * @param {{ x: number, y: number }} p
    * @param {{ x: number, y: number } | null} t
    */
+  // Distance from screen point p to the vertical feet->head capsule of unit u (screen px).
+  // Head = feet + getUnitHpBarLayout topOffset (negative, i.e. above feet on screen).
+  const unitCapsuleDist = (p, u, scr) => {
+    const zoom = Number(renderer?.camera?.zoom) || 1;
+    const headOff = getUnitHpBarLayout(u.typeId, zoom).topOffset;
+    const r = Math.min(UNIT_CAPSULE_RADIUS_MAX_PX, Math.max(UNIT_CAPSULE_RADIUS_MIN_PX, UNIT_CLICK_SCREEN_RADIUS_PX * zoom));
+    const endPad = Math.min(12, Math.max(6, 5 * zoom));
+    const ax = scr.x, ay = scr.y + endPad * 0.8, bx = scr.x, by = scr.y + headOff - endPad;
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    let tt = len2 > 0 ? ((p.x - ax) * dx + (p.y - ay) * dy) / len2 : 0;
+    tt = Math.max(0, Math.min(1, tt));
+    const d = Math.hypot(p.x - (ax + dx * tt), p.y - (ay + dy * tt));
+    return { d, r };
+  };
+
   const pickPlayerUnit = (p, t) => {
     const state = getState();
     const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
@@ -634,18 +660,14 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
       const u = units[i];
       if (!u || u.factionId !== PLAYER_FACTION_ID || u.action === 'dead') continue;
       const scr = projectTileToScreen(renderer, u.x, u.y);
-      if (scr) {
-        const d = Math.hypot(scr.x - p.x, scr.y - p.y);
-        if (d <= UNIT_CLICK_SCREEN_RADIUS_PX && d < bestDist) {
-          bestDist = d;
-          best = u;
-        }
+      if (scr && p) {
+        const { d, r } = unitCapsuleDist(p, u, scr);
+        // Normalised by radius so a nearer figure beats a farther larger one in crowds.
+        const nd = d / r;
+        if (d <= r && nd < bestDist) { bestDist = nd; best = u; }
       } else if (t) {
         const d = Math.hypot(u.x - t.x, u.y - t.y);
-        if (d <= UNIT_CLICK_TILE_RADIUS && d < bestDist) {
-          bestDist = d;
-          best = u;
-        }
+        if (d <= UNIT_CLICK_TILE_RADIUS && d < bestDist) { bestDist = d; best = u; }
       }
     }
     return best;
@@ -655,7 +677,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
    * Pick a friendly building at tile `t`, prioritizing production buildings.
    * @param {{ x: number, y: number } | null} t
    */
-  const pickFriendlyBuilding = (t) => {
+  const pickFriendlyBuilding = (t, p = null) => {
     if (!t) return null;
     const state = getState();
     const buildings = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
@@ -667,7 +689,32 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.factionId !== PLAYER_FACTION_ID || (b.hp !== undefined && b.hp <= 0)) continue;
-      if (!tileHitsBuilding(b, t.x, t.y, 0.5)) continue;
+      // Screen-body hit: a click above the footprint (on the sprite/walls/roof) projects to
+      // tiles screen-north of the footprint. Re-test with the point shifted down-screen by a
+      // bounded amount (~1.2 tiles of vertical sprite), still requiring horizontal footprint
+      // overlap, so ground clicks beside/behind the building don't false-positive.
+      const tileHit = tileHitsBuilding(b, t.x, t.y, 0.25);
+      let aboveHit = false;
+      if (!tileHit && p && renderer) {
+        // Roof/body hit: shift the click down-screen by the visible roof height and require
+        // the shifted tile to land IN the footprint, plus the click itself within the
+        // footprint's screen column (same tile x after shift is impossible in iso, so use
+        // horizontal screen alignment with the footprint centre instead of tile bounds).
+        const zoom = Number(renderer.camera?.zoom) || 1;
+        const roofPx = estimateBuildingRoofHeight(b.typeId, b.eraIndex ?? b.era ?? 0, b.completed === false ? (Number.isFinite(b.buildProgress) && Number.isFinite(b.buildWork) && b.buildWork > 0 ? b.buildProgress / b.buildWork : 0.5) : 1) * zoom;
+        const shiftPx = roofPx;
+        const t2 = pickMapTile(renderer, p.x, p.y + shiftPx);
+        const fw = Math.max(1, b.w || 1), fh = Math.max(1, b.h || 1);
+        // Footprint ground centre (average of corner tiles), NOT a single tile centre:
+        // for a 3x2 this is tile (x+w/2, y+h/2), ~26px below the (x+(w-1)/2) tile centre.
+        const centre = projectTileToScreen(renderer, b.x + fw * 0.5, b.y + fh * 0.5);
+        const halfWpx = (fw + fh) * 16 * zoom;
+        const halfHpx = (fw + fh) * 8 * zoom;
+        const inSpriteBox = centre && Math.abs(p.x - centre.x) <= halfWpx && p.y >= centre.y - roofPx - halfHpx && p.y <= centre.y + halfHpx;
+        const aligned = Boolean(inSpriteBox);
+        if (t2 && aligned && tileHitsBuilding(b, t2.x, t2.y, 0.25)) aboveHit = true;
+      }
+      if (!tileHit && !aboveHit) continue;
       const d = distToBuildingCenter(b, t.x, t.y);
       if (PRODUCTION_BUILDING_SET.has(b.typeId)) {
         if (d < bestProdDist) {
@@ -936,7 +983,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
       return true;
     }
 
-    const bldHit = pickFriendlyBuilding(tile);
+    const bldHit = pickFriendlyBuilding(tile, pt);
     if (bldHit) {
       selectedUnitIds = [];
       selectedBuildingId = bldHit.id;
@@ -1216,7 +1263,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
     if (selectedUnitIds.length > 0 && !attackMoveArmed && tile) {
       // tapping one of your own units / a finished building re-selects; everything else is a command
       const unitHit = pickPlayerUnit(p, tile);
-      const bld = pickFriendlyBuilding(tile);
+      const bld = pickFriendlyBuilding(tile, p);
       const selectsInstead = unitHit || (bld && bld.completed !== false);
       if (!selectsInstead && handleRightClick(p, e)) return true;
     }

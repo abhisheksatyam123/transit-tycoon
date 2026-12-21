@@ -2,7 +2,8 @@ import { getPaintedBuilding, getPaintedBuildingSrc } from '../renderer/paintedSp
 import { hudIcon } from './hudIcons.js';
 import { roadSurfaceForButton } from './roadSurfaceButton.js';
 import { ERA_START_YEAR } from '../config/eraTable.js';
-import { CIV_BUILDINGS, CIV_UNIT_TYPES } from '../config/civUnits.js';
+import { CIV_BUILDINGS, CIV_UNIT_TYPES, CIV_UNIT_BY_ID, GENERAL_AURA_RADIUS, GENERAL_DAMAGE_DEALT_MULT, GENERAL_DAMAGE_TAKEN_MULT, SHAMAN_HEALING_PULSE, getUnitDamageType } from '../config/civUnits.js';
+import { BASE_TPS } from './loop.js';
 import { getTreeGrove } from '../simulation/civTrees.js';
 import { groupOrderCounts, groupOrderBlockReason, applicableUnitIds } from './tools/groupOrders.js';
 // Unified era-themed Singularity HUD shell. Pure DOM; consumes a plain snapshot.
@@ -223,7 +224,7 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
     if (b && !b.disabled) runInspectorAction(b.dataset.act);
   });
   const BLD = new Map((CIV_BUILDINGS || []).map((b) => [b.id, b]));
-  const UNT = new Map((CIV_UNIT_TYPES || []).map((u) => [u.id, u]));
+  const UNT = new Map([...(CIV_UNIT_TYPES||[]), ...Object.values(CIV_UNIT_BY_ID||{})].map((u) => [u.id, u]));
   const cap = (v) => String(v || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const RES_NAMES = { food: 'Berry Bush', berry: 'Berry Bush', berries: 'Berry Bush', wood: 'Timber', stone: 'Stone Outcrop', gold: 'Gold Vein', iron: 'Iron Vein', coal: 'Coal Seam', oil: 'Oil Well' };
   const TASKS = { idle: 'Idle', walk: 'Walking', move: 'Walking', build: 'Building', building: 'Building', attack: 'Fighting', gather: 'Gathering' };
@@ -251,6 +252,54 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
     const parts = tally(list, unitTask).map(([t, n]) => t + ' ' + n);
     return parts.slice(0, 2).join(' · ') + (parts.length > 2 ? ' · +' + (parts.length - 2) : '');
   }
+  /** Shared entity detail strings (single source for HUD panels): combat line + support aura/effect line from config. */
+  // Compact entity detail lines, shared by unit/building inspector models.
+  // Values come straight from config defs (no rounding of reach: 0.95 stays 0.95; Range uses NBSP so label+value never split).
+  const fmtStat = (v) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '');
+  function unitCombatLine(u, def) {
+    const atk = Number(u?.attack ?? def?.attack);
+    if (!(atk > 0)) return '';
+    const parts = ['Atk ' + fmtStat(atk) + ' ' + cap(getUnitDamageType(def) || 'damage')];
+    const arm = Number(u?.armor ?? def?.armor);
+    if (Number.isFinite(arm)) parts.push('Armor ' + fmtStat(arm));
+    const rng = Number(u?.range ?? def?.range);
+    if (Number.isFinite(rng) && rng > 0) parts.push('Range\u00a0' + fmtStat(rng));
+    return parts.join(' \u00b7 ');
+  }
+  function unitAuraLine(u, def) {
+    const id = String(u?.typeId ?? def?.id ?? '');
+    if (id === 'shaman') {
+      const perSec = Math.round((SHAMAN_HEALING_PULSE.healAmountPerInterval * BASE_TPS / SHAMAN_HEALING_PULSE.healIntervalTicks) * 10) / 10;
+      return 'Heal: +' + perSec + ' HP/s (r ' + SHAMAN_HEALING_PULSE.healRadius + ')';
+    }
+    if (id === 'chieftain' || id === 'general') {
+      const dealt = Math.round((GENERAL_DAMAGE_DEALT_MULT - 1) * 100);
+      const taken = Math.round((1 - GENERAL_DAMAGE_TAKEN_MULT) * 100);
+      return GENERAL_AURA_RADIUS + ' tiles \u00b7 +' + dealt + '% attack \u00b7 \u2212' + taken + '% damage taken';
+    }
+    return '';
+  }
+  function buildingDetailLine(b, def, done) {
+    const parts = [];
+    const pop = Number(def?.popCap ?? def?.residents);
+    if (pop > 0) parts.push('Housing +' + pop);
+    if (done && Number(def?.attack) > 0) parts.push('Atk ' + def.attack + ' \u00b7 Range\u00a0' + (def.attackRange || '\u2014'));
+    if (done && Number(def?.sciencePerDay) > 0) parts.push('Science +' + def.sciencePerDay + '/day');
+    if (done && Number(def?.computePerDay) > 0) parts.push('Compute +' + def.computePerDay + '/day');
+    if (Array.isArray(def?.dropoffResources) && def.dropoffResources.length) {
+      parts.push('Drop-off: ' + (def.dropoffResources.includes('all') ? 'all' : def.dropoffResources.join(', ')));
+    }
+    return parts.join(' \u00b7 ');
+  }
+  // Short trains summary: first two era-available examples + '+N more' (never full roster).
+  function trainsSummary(b, def, trains, done) {
+    if (!done || !trains.length) return '';
+    const eraIdx = Number(b?.factionId != null ? (getGame?.()?.state?.civFactions || []).find((f) => f.id === b.factionId)?.eraIndex : 0) || 0;
+    const avail = trains.filter((t) => { const d = UNT.get(t); return !d || (Number(d.eraMin ?? 0) <= eraIdx && d.battleLabOnly !== true); });
+    const list = (avail.length ? avail : trains).map((t) => UNT.get(t)?.name || cap(t));
+    const head = list.slice(0, 2).join(', ');
+    return 'Trains: ' + head + (list.length > 2 ? ' +' + (list.length - 2) + ' more' : '');
+  }
   function inspectorModel() {
     const game = getGame?.(); const state = game?.state; const sel = getRts?.()?.getSelection?.();
     if (!state || !sel) return null;
@@ -264,8 +313,10 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
       const villagers = units.every((x) => x.typeId === 'villager');
       const carry = Number(u.carryAmt) > 0 ? cap(u.carryType || 'Resources') + ' ' + Math.round(u.carryAmt) + '/' + (Number(u.carryCap ?? u.carryCapacity) || 10) : 'Basket empty';
       const group = units.length > 1;
+      const combat = group ? '' : unitCombatLine(u, def);
+      const aura = group ? '' : unitAuraLine(u, def);
       return { kind: 'unit', title: group ? 'SELECTED ' + units.length + ' UNITS' : 'SELECTED UNIT', name: group ? groupName(units) : nm,
-        l1: mx ? hp + '/' + mx + ' HP' : '', l2: group ? groupTasks(units) : 'Task: ' + unitTask(u), l3: !group && villagers ? carry : '',
+        l1: mx ? hp + '/' + mx + ' HP' : '', l2: group ? groupTasks(units) : ['Task: ' + unitTask(u), combat].filter(Boolean).join(' · '), l3: !group && villagers ? carry : aura,
         ids: units.map((x) => x.id),
         acts: villagers
           ? [['construct', 'Construct'], ['mud_hut', 'Mud Hut'], ['lumber_camp', 'Lumber Camp'], ['gather', 'Gather Nearest'], ['stop', 'Stop'], ['deselect', 'Deselect']]
@@ -291,8 +342,8 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
       acts.push(['deselect', 'Deselect']);
       return { kind: 'building', title: 'SELECTED BUILDING', name: def?.name || cap(b.typeId), id: b.id,
         l1: maxHp ? Math.round(Number(b.hp ?? maxHp)) + '/' + maxHp + ' HP' : '',
-        l2: done ? (def?.popBonus || def?.housing ? 'Housing +' + (def.popBonus || def.housing) : 'Operational') : 'Building ' + prog + '%',
-        l3: q ? 'Training queue: ' + q : '', bid: b.id, acts: acts.slice(0, 6) };
+        l2: done ? (buildingDetailLine(b, def, done) || 'Operational') : 'Building ' + prog + '%',
+        l3: [q ? 'Training queue: ' + q : '', trainsSummary(b, def, trains, done)].filter(Boolean).join(' · '), bid: b.id, acts: acts.slice(0, 6) };
     }
     const tt = sel.selectedTreeTile;
     const grove = tt ? getTreeGrove(state, tt.tx, tt.ty) : null;

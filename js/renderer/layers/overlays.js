@@ -20,6 +20,8 @@ export function setOverlayHeights(heights) {
 /**
  * @typedef {Object} OverlayState
  * @property {{x:number,y:number}|null} hover
+ * @property {boolean} [rtsEntityMode] RTS entity mode (derived by renderer): hide hover/selection tile rings, keep tracking
+ * @property {boolean} [toolActive] an explicit tool/placement is armed: tile rings allowed again
  * @property {{tiles:{x:number,y:number}[], ok:boolean, label?:string}|null} preview
  * @property {{x:number,y:number}[]|null} catchment
  * @property {{x:number,y:number}[]|null} selection
@@ -35,6 +37,8 @@ export function setOverlayHeights(heights) {
 export function createOverlayState() {
   return {
     hover: null,
+    rtsEntityMode: false,
+    toolActive: false,
     preview: null,
     catchment: null,
     selection: null,
@@ -234,7 +238,7 @@ export function drawCatchment(ctx, map, list) {
 export function drawUnderlays(ctx, map, o) {
   if (o.catchment) drawCatchment(ctx, map, o.catchment);
   else if (catchSrc) resetOverlayCache();
-  if (o.selection) for (const t of o.selection) drawHighlightRing(ctx, map, t.x, t.y, { mode: 'selection' });
+  if (o.selection && !o.rtsEntityMode) for (const t of o.selection) drawHighlightRing(ctx, map, t.x, t.y, { mode: 'selection' });
 }
 
 /**
@@ -394,7 +398,7 @@ export function drawOverlays(ctx, map, o) {
     const stroke = o.preview.ok ? OVERLAY.validStroke : OVERLAY.invalidStroke;
     for (const t of o.preview.tiles) tileDiamond(ctx, map, t.x, t.y, fill, stroke, 1);
   }
-  if (o.hover) drawHighlightRing(ctx, map, o.hover.x, o.hover.y, { mode: 'hover' });
+  if (o.hover && !(o.rtsEntityMode && !o.toolActive && !o.preview)) drawHighlightRing(ctx, map, o.hover.x, o.hover.y, { mode: 'hover' });
   if (o.mapPings && o.mapPings.length) drawMapPings(ctx, map, o.mapPings);
 }
 

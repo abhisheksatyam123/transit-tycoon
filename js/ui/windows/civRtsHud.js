@@ -582,11 +582,21 @@ function appendIllustratedUnitIcon(parent, typeId, defName, eraIndex = 0, teamCo
   const attempts = (portraitAttempts.get(aKey) || 0) + 1;
   portraitAttempts.set(aKey, attempts);
   if (attempts > 2) { ph.className = 'campaign-unit-portrait-pending'; ph.textContent = '!'; ph.title = (defName || tidS) + ' — sprite unavailable'; return; }
-  schedulePortraitLoad(tidS, eraN, teamColor, () => {
-    if (!ph.isConnected) return;
-    ph.remove();
-    appendIllustratedUnitIcon(parent, typeId, defName, eraIndex, teamColor);
-  });
+  // Actual scheduler (was undefined: ReferenceError on every pending selection portrait).
+  // Deduped per key via portraitPending; the attempt cap above bounds retries, and the
+  // callback re-enters appendIllustratedUnitIcon (which hits attempts>2 -> '!' terminal state).
+  if (!portraitPending.has(aKey)) {
+    portraitPending.add(aKey);
+    (async () => {
+      try { await preloadUnitSpritesForTypes([tidS], eraN); } catch (_) { /* settle pending below */ }
+      finally {
+        portraitPending.delete(aKey);
+        if (!ph.isConnected) return;
+        ph.remove();
+        appendIllustratedUnitIcon(parent, typeId, defName, eraIndex, teamColor);
+      }
+    })();
+  }
 }
 
 

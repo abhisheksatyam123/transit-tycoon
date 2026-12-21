@@ -178,9 +178,14 @@ body.shud-active { --dock: clamp(142px,19vh,180px); --left: 31%; --right: 26%; }
 .shud > .shud-overview .shud-info.shud-inspect-info { flex-direction:column; align-items:stretch; justify-content:center; gap:2px; min-width:0; }
 .shud > .shud-overview .shud-info.shud-inspect-info > *:not(.shud-emblem) { flex:0 0 auto; width:100%; min-width:0; margin:0; }
 .shud > .shud-overview .shud-info.shud-inspect-info > .shud-panel-title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.shud-inspect-info .shud-inspect-name, .shud-inspect-info .shud-inspect-l1, .shud-inspect-info .shud-inspect-l2, .shud-inspect-info .shud-inspect-l3 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.shud-inspect-info .shud-inspect-name, .shud-inspect-info .shud-inspect-l1, .shud-inspect-info .shud-inspect-l2, .shud-inspect-info .shud-inspect-l3 { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; line-height:1.3; }
 .shud .shud-selbtn.is-on { outline:2px solid #22d3ee; background:linear-gradient(180deg,#0e7490,#164e63); }
 .shud .shud-sel-confirm { background:linear-gradient(180deg,#16a34a,#14532d); }
 .shud .shud-sel-confirm:disabled { opacity:.45; }
 .shud .shud-sel-cancel { background:linear-gradient(180deg,#b91c1c,#7f1d1d); }
 .shud-options .shud-command { min-height:40px; touch-action:manipulation; }
+@media(max-width:900px){.shud > .shud-overview .shud-info.shud-inspect-info{display:flex !important;}.shud-inspect-info .shud-hint{display:block !important;}}
+/* T4 compact (<=1150px): inspector actions must shrink/wrap inside the overview column, not overflow into build grid. */
+@media(max-width:1150px){.shud > .shud-overview .shud-inspect-options{min-width:0;}.shud > .shud-overview .shud-inspect-options .shud-command{min-height:0;font-size:9px;padding:2px 3px;overflow:hidden;}}
+@media(max-width:900px){.shud > .shud-overview{grid-template-columns:58% 42%;}.shud > .shud-overview .shud-inspect-options{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,auto);}.shud > .shud-overview .shud-inspect-options .shud-command{min-width:0;white-space:normal;}}
+@media(max-width:900px){.shud > .shud-overview{display:grid !important;grid-template-columns:minmax(0,58%) minmax(0,42%) !important;}.shud > .shud-overview .shud-inspect-info{min-width:0 !important;}}

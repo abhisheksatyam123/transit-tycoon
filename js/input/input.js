@@ -354,7 +354,8 @@ export function setupInput(app, canvas, shortcuts) {
     if (!inMap(t)) return;
     // Civ+RTS: a tap/click on bare ground, a unit, civ building, tree or resource node is an RTS select/deselect,
     // never the generic OpenTTD "Grassland Tile" popup (Inspect/Query tool or the HUD Tile Info button opens it explicitly).
-    if (app.rtsController?.isActive?.() && !app.tool && !app.game.tile(t.x, t.y).building) {
+    // Transit tiles (station/depot) keep their dedicated windows even in RTS; civ tiles don't.
+    if (app.rtsController?.isActive?.() && !app.tool && !transitHit(p)) {
       app.wm?.close?.('tileInfo');
       return;
     }

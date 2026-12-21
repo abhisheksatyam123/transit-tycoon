@@ -278,6 +278,8 @@ export class App {
     syncBuilderDock(this, this.tool?.id ?? null);
     const ov = this.renderer.overlay;
     ov.preview = null;
+    // Single source for hover-ring visibility: actual tool lifecycle, updated on every transition.
+    ov.toolActive = Boolean(this.tool);
     if (!this.tool) this.refreshSelectionCatchment();
     else ov.catchment = null;
     this.ui.updateHint();
