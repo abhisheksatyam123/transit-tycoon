@@ -1,6 +1,6 @@
 /**
  * Road Builder drag ghost (T7, P1 render): while the player drags a road, draw the route as a translucent
- * copy of the real road art (svg/roadSvg.js junction sprites) in the selected road type's width and markings,
+ * copy of the real road art (svg/roadArt.js junction sprites) in the selected road type's width and markings,
  * instead of plain tile diamonds. Red wash when the route is invalid; white chevrons on one-way types.
  *
  * Contract: `preview = { tiles, ok, label, roadType: <id>, roadSurface?: 'dirt'|'gravel'|'cobble'|'asphalt', path: [{x,y},...] }`
@@ -10,7 +10,7 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { drawSloped } from '../slope.js';
 import { makeSprite } from '../sprites/canvas.js';
-import { svgJunctionSprite, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
+import { junctionSprite, roadCanvasReady } from '../canvasArt/infrastructure/roadArt.js';
 import { OVERLAY } from '../palette.js';
 import { tileDiamond } from './overlays.js';
 import { roadType } from '../../config/roadTypes.js';
@@ -21,7 +21,7 @@ const DIRS = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]];
 const opposite = (b) => ((b << 2) | (b >> 2)) & 15;
 /** Ghost opacity of the road art (the real road under it stays readable). */
 const GHOST_ALPHA = 0.6;
-/** Unsurfaced road surfaces that change the road art (roadSvg.js unsurfacedBands). Asphalt = the default art. */
+/** Unsurfaced road surfaces that change the road art (roadArt.js unsurfacedBands). Asphalt = the default art. */
 const ART_SURFACES = new Set(['dirt', 'gravel', 'cobble']);
 
 /**
@@ -89,7 +89,7 @@ export function drawRoadGhost(ctx, map, heights, preview) {
   const path = preview && preview.path;
   if (!preview || !preview.roadType || !path || !path.length) return false;
   const type = roadType(preview.roadType);
-  if (!type || !svgCanvasReady()) return false;
+  if (!type || !roadCanvasReady()) return false;
   const style = { paved: !!type.sidewalk, cls: 0, hwy: !!type.highway, lanes: type.lanes, surface: ghostSurface(preview.roadSurface) };
   const masks = ghostMasks(map, path);
   const W = map.width, H = map.height;
@@ -101,7 +101,7 @@ export function drawRoadGhost(ctx, map, heights, preview) {
   for (let i = 0; i < path.length; i++) {
     const { x, y } = path[i];
     if (!masks[i] || x < 0 || y < 0 || x >= W || y >= H) continue;
-    const sp = svgJunctionSprite(masks[i], style, makeSprite);
+    const sp = junctionSprite(masks[i], style, makeSprite);
     if (!sp) continue;
     drawSloped(ctx, sp, (x - y) * HALF_W, (x + y) * HALF_H, corners(x, y));
   }

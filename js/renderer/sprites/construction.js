@@ -11,7 +11,7 @@ import { RAIL_CONSTRUCTION_VEHICLES } from '../../config/railConstructionBuildin
 import { isReduceMotion } from '../vehicleFx.js';
 import { getLastEmissiveStrength } from '../layers/colorGradePass.js';
 import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
-import { angleFromDir } from '../svg/isoAngle.js';
+import { angleFromDir } from '../canvasArt/isoAngle.js';
 
 /** Safe fallback specs for Track 18-1 CO dispatch vehicles when catalog lookup is unavailable. */
 const FALLBACK_CO_DISPATCH_VEHICLES = {

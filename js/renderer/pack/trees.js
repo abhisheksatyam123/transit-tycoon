@@ -147,7 +147,7 @@ function countBits(v) {
 /**
  * Tree slots of a forest tile (OpenTTD DrawTile_Trees layout + GetTreeCount): the popcount of the tile
  * hash picks the 4-position layout group, the hash bits 2..3 the layout and bits 3..4 the tree count
- * (1..4). Shared with the vector renderer (svg/treeSvg.js) so only the look changes, not placement.
+ * (1..4). Shared with the vector renderer (svg/treeArt.js) so only the look changes, not placement.
  * @param {number} hash tile hash
  * @returns {{tmp:number, count:number, pos:number[][]}}
  */

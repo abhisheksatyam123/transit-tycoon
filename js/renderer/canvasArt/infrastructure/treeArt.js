@@ -1,8 +1,8 @@
 /**
- * SVG-authored tree art (render-only). Forest-tile trees are described as small SVG scenes in sprite
+ * Path2D procedural tree art (render-only). Forest-tile trees are described as small Path2D scenes in sprite
  * space (origin = tree base on the tile plane, y up = negative) and rasterised synchronously with
  * `new Path2D(d)` into a sprite canvas (`sprites/canvas.js` makeSprite) — the same approach as
- * svg/roadSvg.js and svg/buildingSvg.js: no <img> decoding, no per-frame path building.
+ * canvasArt/roadArt.js and canvasArt/buildingArt.js: no <img> decoding, no per-frame path building.
  *
  * Design: flat-shaded, crisp 1px darker outlines, soft elliptical ground shadows, palette harmonised
  * with the road art (`COLORS.median` green family) and the forest ground. Three temperate archetypes —
@@ -25,7 +25,7 @@ import { arcticState } from '../../pack/arctic.js';
 import { tropicState } from '../../pack/tropic.js';
 import { toylandState } from '../../pack/toyland.js';
 import { snowDensity, tropicZoneAt } from '../../../simulation/climate.js';
-import { getSeason, getWinterBlend } from './groundSvg.js';
+import { getSeason, getWinterBlend } from './groundArt.js';
 
 /** Style switch storage key (default 'vector'). */
 const KEY = 'tt.treeStyle';
@@ -36,7 +36,7 @@ export const TREE_H = 52;
 export const TREE_AX = 22;
 export const TREE_AY = 46;
 
-/** Foliage palette, close to roadSvg.COLORS.median '#5f8f3c' and the terrain grass/forest greens. */
+/** Foliage palette, close to roadArt.COLORS.median '#5f8f3c' and the terrain grass/forest greens. */
 export const LEAF = ['#5f9b3f', '#66a546', '#57943a', '#6faa4a', '#5a9d3e'];
 /** 4-season temperate broadleaf palettes: fresh spring chartreuse, deep summer, warm autumn, frost-olive winter. */
 export const SEASON_LEAF = {
@@ -57,7 +57,7 @@ const TRUNK_DARK = '#46301c';
 const SNOW = '#eef3f7';
 const SNOW_DARK = '#c3d1d8';
 
-/** SVG coordinate rounding. */
+/** Path2D coordinate rounding. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Even cubic-bezier arc constant for an ellipse quarter. */
@@ -479,19 +479,9 @@ export function treeScene(kind, variant, snowy = false, season = 'summer') {
   return { kind: k, snowy: isSnowy, season: s, w: TREE_W, h: TREE_H, ax: TREE_AX, ay: TREE_AY, items };
 }
 
-/** Standalone SVG document of a tree scene (inspection / tests), sprite space with y down. */
-export function treeSceneSvg(scene) {
-  let body = '';
-  for (const it of scene.items) {
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function treeSvgReady() {
+export function treeArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -514,7 +504,7 @@ try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '
 
 /** Draw a tree scene onto a sprite context (origin = tree base). Returns false without Path2D. */
 export function drawTreeScene(ctx, scene) {
-  if (!treeSvgReady()) return false;
+  if (!treeArtReady()) return false;
   const paths = new Map();
   for (const it of scene.items) {
     let p = paths.get(it.d);
@@ -535,7 +525,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorTreeSprite(kind, variant, snowy = false, season = getSeason()) {
-  if (style !== 'vector' || !treeSvgReady()) return null;
+  if (style !== 'vector' || !treeArtReady()) return null;
   // source resolution follows the camera: 2x is already 1:1 at zoom 2 (and at zoom 1 with dpr 2), 4x only
   // when the device actually shows more than 2 world px per world unit (MAX_ZOOM = 4)
   const scale = spritePixelScale() > 2.2 ? 4 : 2;
@@ -627,7 +617,7 @@ function climateAt(x, y, min) {
  * @returns {boolean} false when the classic renderer must draw the trees
  */
 export function drawVectorTrees(ctx, x, y, hash, sx, sy, species) {
-  if (style !== 'vector' || !treeSvgReady()) return false;
+  if (style !== 'vector' || !treeArtReady()) return false;
   // tile top corner at the MIN corner height (OpenTTD TileHeight = min), see pack/trees.js
   const mean = ((x + y) * HALF_H - sy) / HEIGHT_STEP;
   const min = Math.floor(mean + 1e-6);

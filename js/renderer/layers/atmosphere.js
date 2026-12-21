@@ -9,7 +9,7 @@ import { getTimeOfDay, getWeatherState } from '../../simulation/atmosphere.js';
 import { isReduceMotion } from '../vehicleFx.js';
 import { getCityBuildingIndex } from './cityBuildings.js';
 import { industryStyle, industryPiece } from '../sprites/industries.js';
-import { getSeason } from '../svg/infrastructure/groundSvg.js';
+import { getSeason } from '../canvasArt/infrastructure/groundArt.js';
 
 /** Deterministic integer hash for window lit patterns and weather particle positions. */
 function hashInt(a, b, c = 0) {

@@ -181,7 +181,7 @@ export function drapeGhostPoints(heights, pts, flatH = null) {
   return scr;
 }
 
-/** Ribbon colours of the unsurfaced road surfaces (same hues as roadSvg.js unsurfacedBands). */
+/** Ribbon colours of the unsurfaced road surfaces (same hues as roadArt.js unsurfacedBands). */
 const RIBBON_SURFACE = {
   dirt: { body: 'rgba(139,111,71,1)', edge: 'rgba(111,112,70,0.9)' },
   gravel: { body: 'rgba(158,155,144,1)', edge: 'rgba(124,123,103,0.9)' },
@@ -210,7 +210,7 @@ export function drawGhostRibbon(ctx, heights, pts, o) {
     for (let i = 2; i < scr.length; i += 2) ctx.lineTo(scr[i], scr[i + 1]);
     if (o.loop) ctx.closePath();
   };
-  // earth/gravel/cobble roads (matching roadSvg.js unsurfacedBands): their own body colour, no painted edge or
+  // earth/gravel/cobble roads (matching roadArt.js unsurfacedBands): their own body colour, no painted edge or
   // centre dash; asphalt (or no surface) keeps the painted carriageway. Invalid previews stay red.
   const earth = o.ok ? RIBBON_SURFACE[o.surface] : null;
   const asphalt = earth ? earth.body : o.ok ? 'rgba(55,60,68,1)' : 'rgba(185,28,28,1)';

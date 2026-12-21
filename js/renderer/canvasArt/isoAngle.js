@@ -1,6 +1,6 @@
 /**
  * Shared arbitrary-angle 3D isometric projection, back-face culling, and normal
- * shading for pure-code SVG moving bodies (trains, buses, trams, cars, trucks,
+ * shading for pure-code Path2D moving bodies (trains, buses, trams, cars, trucks,
  * ships, aircraft). Enables smooth 16-heading (22.5-degree) rotation along curved
  * roads, roundabouts, curved rails, diagonal tracks, and flight/water paths.
  *
@@ -30,7 +30,7 @@ export const HEADING_STEPS = 16;
 const TWO_PI = Math.PI * 2;
 const INK = 'rgba(15,23,42,0.72)';
 
-/** Round SVG coordinate to 0.1 px. */
+/** Round Path2D coordinate to 0.1 px. */
 export const f1 = (n) => Math.round(n * 10) / 10;
 
 /**
@@ -98,7 +98,7 @@ export function isoRotPt(a, b, z, ang) {
 }
 
 /**
- * Build a closed SVG path string from an array of [sx, sy] points.
+ * Build a closed Path2D path string from an array of [sx, sy] points.
  * @param {[number, number][]} pts
  * @returns {string}
  */

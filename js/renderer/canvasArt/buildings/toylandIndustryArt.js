@@ -1,13 +1,13 @@
 /**
- * Pure-code SVG-authored Toyland industry art (render-only).
+ * Pure-code Path2D procedural Toyland industry art (render-only).
  * Covers all 11 Toyland industries from js/config/industries.js so the entire game has 100%
- * pure-code SVG industry coverage with zero raster fallback.
+ * pure-code Path2D industry coverage with zero raster fallback.
  *
- * Every tile is described as a deterministic SVG scene in sprite space (origin = tile centre,
+ * Every tile is described as a deterministic Path2D scene in sprite space (origin = tile centre,
  * y up = negative) using the same isometric P(u, v, z) projection (HALF_W=32, HALF_H=16),
  * flat-shaded isometric lighting (left dark, right mid, top light), crisp 1px outlines,
  * soft ground contact shadows, glossy tank/vat speculars, striped awnings, and
- * synchronous Path2D(d) + makeSprite caching as js/renderer/svg/industrySvg.js.
+ * synchronous Path2D(d) + makeSprite caching as js/renderer/canvasArt/industryArt.js.
  */
 import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
@@ -17,7 +17,7 @@ import { shade } from '../../palette.js';
 export const TALL = 122;
 
 /** All 11 Toyland industry type IDs covered by this module. */
-export const TOYLAND_SVG_IDS = Object.freeze([
+export const TOYLAND_ART_IDS = Object.freeze([
   'cotton_candy_forest',
   'sweet_factory',
   'plastic_fountains',
@@ -31,7 +31,7 @@ export const TOYLAND_SVG_IDS = Object.freeze([
   'sugar_mine',
 ]);
 
-const TOYLAND_ID_SET = new Set(TOYLAND_SVG_IDS);
+const TOYLAND_ID_SET = new Set(TOYLAND_ART_IDS);
 
 /** Ground pad tint per Toyland industry type. */
 export const TOYLAND_GROUND = Object.freeze({
@@ -100,7 +100,7 @@ export const TOYLAND_LAYOUT = Object.freeze({
   sugar_mine: ['sugarHeadframe', 'sugarMounds', 'sugarConveyor', 'sugarShed'],
 });
 
-/** SVG coordinate rounding (1 decimal place). */
+/** Path2D coordinate rounding (1 decimal place). */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Project a tile-space point (u along +x, v along +y, z up in px) to sprite px. */
@@ -1234,8 +1234,8 @@ export function toylandIndPiece(typeId, dx, dy, w) {
 }
 
 /**
- * Build the deterministic SVG scene of one Toyland industry tile.
- * @param {string} typeId one of {@link TOYLAND_SVG_IDS}
+ * Build the deterministic Path2D scene of one Toyland industry tile.
+ * @param {string} typeId one of {@link TOYLAND_ART_IDS}
  * @param {string} [piece] piece name from {@link TOYLAND_LAYOUT} (defaults to first piece of typeId)
  * @param {number} [variant=0] 0..3 deterministic detail jitter
  * @returns {{w:number,h:number,ax:number,ay:number,items:object[]}|null}
@@ -1256,32 +1256,13 @@ export function toylandIndScene(typeId, piece, variant = 0) {
   return { w: TILE_W, h: TILE_H + TALL, ax: HALF_W, ay: HALF_H + TALL, items };
 }
 
-/**
- * Standalone SVG document of a Toyland industry scene (inspection / tests).
- * @param {{w:number,h:number,ax:number,ay:number,items:object[]}|null} scene
- * @returns {string}
- */
-export function toylandIndSceneSvg(scene) {
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"`
-      : '';
-    const op = it.alpha !== undefined && it.alpha !== null ? ` opacity="${f1(it.alpha)}"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${op}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /**
  * Draw a Toyland industry scene onto a sprite context (origin = tile centre).
  * Returns false without Path2D/document or when scene is null.
  */
 export function drawToylandIndScene(ctx, scene) {
-  if (!toylandIndSvgReady() || !scene) return false;
+  if (!toylandIndArtReady() || !scene) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1309,7 +1290,7 @@ export function drawToylandIndScene(ctx, scene) {
 }
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function toylandIndSvgReady() {
+export function toylandIndArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1317,8 +1298,8 @@ export function toylandIndSvgReady() {
 const sprites = new Map();
 
 /**
- * Resolve and draw one Toyland industry tile in pure-code SVG vector style.
- * Matches vectorIndustryTile(typeId, dx, dy, w, variant) contract in js/renderer/svg/industrySvg.js.
+ * Resolve and draw one Toyland industry tile in pure-code Path2D vector style.
+ * Matches vectorIndustryTile(typeId, dx, dy, w, variant) contract in js/renderer/canvasArt/industryArt.js.
  * @param {string} typeId Toyland industry type id (e.g. 'sweet_factory')
  * @param {number} dx local offset in the footprint
  * @param {number} dy local offset in the footprint
@@ -1327,7 +1308,7 @@ const sprites = new Map();
  * @returns {{sprite:import('../../sprites/canvas.js').Sprite, piece:string}|null}
  */
 export function vectorToylandIndustryTile(typeId, dx, dy, w, variant = 0) {
-  if (!toylandIndSvgReady()) return null;
+  if (!toylandIndArtReady()) return null;
   const id = normalizeToylandId(typeId);
   if (!id) return null;
   const piece = toylandIndPiece(id, dx, dy, w);

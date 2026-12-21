@@ -1,8 +1,8 @@
 /**
- * SVG-authored industry art (render-only). Every industry tile is described as a small SVG scene in
+ * Path2D procedural industry art (render-only). Every industry tile is described as a small Path2D scene in
  * sprite space (origin = tile centre, y up = negative) and rasterised synchronously with `new Path2D(d)`
- * into a sprite canvas (`sprites/canvas.js` makeSprite) — the same approach as svg/roadSvg.js,
- * svg/buildingSvg.js and svg/treeSvg.js: no <img> decoding, no per-frame path building.
+ * into a sprite canvas (`sprites/canvas.js` makeSprite) — the same approach as canvasArt/roadArt.js,
+ * canvasArt/buildingArt.js and canvasArt/treeArt.js: no <img> decoding, no per-frame path building.
  *
  * Design: multi-tile industries keep the classic footprint, anchor and per-tile piece layout
  * (sprites/industries.js LAYOUT: a tile's local offset (dx,dy) picks a piece from the type's layout, so
@@ -31,7 +31,7 @@ const KEY = 'tt.industryStyle';
 /** Tallest sprite needed (chimney/flare tops fit inside). */
 export const TALL = 122;
 
-/** SVG coordinate rounding. */
+/** Path2D coordinate rounding. */
 const f1 = (n) => Math.round(n * 10) / 10;
 /** Clamp coordinate to tile interior so shadows never bleed outside the sprite bounds. */
 const clampTile = (n) => Math.max(-0.49, Math.min(0.49, n));
@@ -53,7 +53,7 @@ function tileD(flat) {
   return polyD(pts);
 }
 
-/** A filled face with a crisp subtle ink outline (item shape used by drawIndustryScene / industrySceneSvg). */
+/** A filled face with a crisp subtle ink outline (item shape used by drawIndustryScene / drawIndustryScene). */
 function face(items, flat, fill, outline = null, w = 0.52) {
   const d = tileD(flat);
   if (outline) items.push({ d, fill, stroke: outline, w });
@@ -596,8 +596,8 @@ function tank(items, u, v, r0, h, color, opts = {}) {
   }
 }
 
-/** Small deciduous/pine tree in the SVG look (forest industry pieces). */
-function treeSvg(items, r, u, v, s, conifer) {
+/** Small deciduous/pine tree in the Path2D look (forest industry pieces). */
+function treeArt(items, r, u, v, s, conifer) {
   const shadeCol = shade('#3f7f37', 0.64 + r() * 0.24);
   items.push({ d: uvEllipseD(clampTile(u - 0.02), clampTile(v + 0.02), 0.15, (5.5 * s) / HALF_W, (4.5 * s) / HALF_W), fill: 'rgba(18,24,33,0.18)' });
   line(items, [u, v, 0.1], [u, v, 5 * s], '#5d4a30', 0.95);
@@ -628,7 +628,7 @@ function logBeam(items, u, v, len, rad, z, axis, color = '#8a5a2b') {
 }
 
 /**
- * Shared industrial palette (muted, close to roadSvg.COLORS and buildingSvg WALLS): warm brick, weathered
+ * Shared industrial palette (muted, close to roadArt.COLORS and buildingArt WALLS): warm brick, weathered
  * concrete, blue-grey steel, dark slate roofs, timber, glass and the bulk-material earth tones.
  */
 export const PAL = {
@@ -936,7 +936,7 @@ const PIECES = {
     const pts = [];
     for (let i = 0; i < 7; i++) pts.push([(r() - 0.5) * 0.78, (r() - 0.5) * 0.78, 0.65 + r() * 0.5, r() < 0.5]);
     pts.sort((a, b) => a[0] + a[1] - b[0] - b[1]);
-    for (const [u, v, s, conifer] of pts) treeSvg(items, r, u, v, s, conifer);
+    for (const [u, v, s, conifer] of pts) treeArt(items, r, u, v, s, conifer);
   },
 
   logs(items, r) {
@@ -1488,7 +1488,7 @@ const PIECES = {
 
 /** Draw an industry scene onto a sprite context (origin = tile centre). Returns false without Path2D. */
 export function drawIndustryScene(ctx, scene) {
-  if (!industrySvgReady()) return false;
+  if (!industryArtReady()) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1509,7 +1509,7 @@ export function drawIndustryScene(ctx, scene) {
 }
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function industrySvgReady() {
+export function industryArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1531,7 +1531,7 @@ let style = 'vector';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'classic') style = 'classic'; } catch { /* private mode */ }
 
 /**
- * Build the SVG scene of one industry tile.
+ * Build the Path2D scene of one industry tile.
  * @param {string} styleKey vector style from {@link industryVectorStyle}
  * @param {string} piece from {@link industryVectorPiece}
  * @param {number} variant 0..3 (deterministic heap/tree jitter)
@@ -1550,21 +1550,6 @@ export function industryScene(styleKey, piece, variant) {
   return { w: TILE_W, h: TILE_H + TALL, ax: HALF_W, ay: HALF_H + TALL, items };
 }
 
-/**
- * Standalone SVG document of an industry scene (inspection / tests), sprite space with y down.
- * @param {object} scene
- * @returns {string}
- */
-export function industrySceneSvg(scene) {
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Sprite cache keyed by "style:piece:variant". */
 const sprites = new Map();
@@ -1578,7 +1563,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorIndustrySprite(styleKey, piece, variant) {
-  if (style !== 'vector' || !industrySvgReady() || !COVERED.has(styleKey)) return null;
+  if (style !== 'vector' || !industryArtReady() || !COVERED.has(styleKey)) return null;
   const v = Math.abs(variant | 0) % 4;
   const key = styleKey + ':' + piece + ':' + v + (periodThemeActive() ? ':p' : '');
   let sp = sprites.get(key);
@@ -1598,7 +1583,7 @@ export function vectorIndustrySprite(styleKey, piece, variant) {
  * @returns {{sprite:import('../../sprites/canvas.js').Sprite, piece:string}|null} null = use the classic renderer
  */
 export function vectorIndustryTile(typeId, dx, dy, w, variant) {
-  if (style !== 'vector' || !industrySvgReady()) return null;
+  if (style !== 'vector' || !industryArtReady()) return null;
   const key = industryVectorStyle(typeId);
   if (!key) return null;
   const piece = industryVectorPiece(key, dx, dy, w);

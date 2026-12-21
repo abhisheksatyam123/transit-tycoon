@@ -4,7 +4,7 @@
  * Replaces the OpenGFX pixel deck (pack/bridgeDeck.js) on every bridge deck tile. Each tile is drawn
  * as a smooth, anti-aliased slab exactly as wide as the road on it (roadTypes.carriageHalfWidth) plus a
  * kerb/parapet strip, with its SW & SE fascia visible. The road surface is the SVG bridge ribbon from
- * svg/infrastructure/roadSvg.js (same look and lane count as the approach road). Railings, trusses,
+ * svg/infrastructure/roadArt.js (same look and lane count as the approach road). Railings, trusses,
  * cables, arches, towers and piers are per bridge family (config/bridges.js ids).
  *
  * Geometry: tile-local (cu, cv) in [-0.5, 0.5]^2 with cu along +x and cv along +y. Screen point of
@@ -17,7 +17,7 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { carriageHalfWidth, visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { makeSprite } from './canvas.js';
-import { svgDeckRoadArt, svgCanvasReady, SVG_PAD_X, SVG_PAD_Y, SVG_SEAM } from '../svg/infrastructure/roadSvg.js';
+import { deckRoadArt, roadCanvasReady, ROAD_PAD_X, ROAD_PAD_Y, ROAD_SEAM } from '../canvasArt/infrastructure/roadArt.js';
 import { drawSloped } from '../slope.js';
 import { deckCorners, groundHAt, drawDeckGroundShadow, drawRampAbutment } from './landBridge.js';
 
@@ -208,9 +208,9 @@ function lerp2(p, q, t) { return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1])
 
 const surfaceCache = new Map();
 
-/** Cached SVG bridge road ribbon (roadSvg svgDeckRoadArt) as an anchored sprite, or null (no Path2D / DOM). */
+/** Cached SVG bridge road ribbon (roadSvg deckRoadArt) as an anchored sprite, or null (no Path2D / DOM). */
 function roadSurface(f) {
-  if (!svgCanvasReady()) return null;
+  if (!roadCanvasReady()) return null;
   const t = f.tile;
   const lanes = visualLanes(t) || 2;
   const paved = isPavedRoad(t);
@@ -219,10 +219,10 @@ function roadSurface(f) {
   if (surfaceCache.has(key)) return surfaceCache.get(key);
   let sp = null;
   try {
-    const art = svgDeckRoadArt(f.mask, s);
+    const art = deckRoadArt(f.mask, s);
     if (art) {
-      sp = makeSprite(2 * HALF_W + 2 * SVG_PAD_X, 2 * HALF_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, art);
-      sp.seam = SVG_SEAM;
+      sp = makeSprite(2 * HALF_W + 2 * ROAD_PAD_X, 2 * HALF_H + 2 * ROAD_PAD_Y, HALF_W + ROAD_PAD_X, HALF_H + ROAD_PAD_Y, art);
+      sp.seam = ROAD_SEAM;
     }
   } catch {
     sp = null;

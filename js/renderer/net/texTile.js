@@ -12,8 +12,8 @@ import { getNet } from './index.js';
 import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
 import { modernRoads, shadeRoad, roadSurfaceOf } from './roadStyle.js';
 import { periodThemeActive } from '../periodTheme.js';
-import { U, ribbonItems, drawItems, svgCanvasReady, SVG_SEAM, SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
-import { railRibbonItems } from '../svg/infrastructure/railSvg.js';
+import { U, ribbonItems, drawItems, roadCanvasReady, ROAD_SEAM, ROAD_PAD_X, ROAD_PAD_Y } from '../canvasArt/infrastructure/roadArt.js';
+import { railRibbonItems } from '../canvasArt/infrastructure/railArt.js';
 
 let bxBuf = new Float32Array(64);
 const BBOX_M = 0.55; // > sqrt(0.27): span bbox margin for paint()
@@ -350,8 +350,8 @@ function netTileSprite0(map, x, y, ogfx) {
   const W = modern ? 128 : 64, H = modern ? 64 : 32;
   if (!tmp || tmp.width !== W) { tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; tmpCtx = tmp.getContext('2d'); img = tmpCtx.createImageData(W, H); }
   img.data.fill(0);
-  // modern roads + vector rail: SVG-authored vector ribbons (roadSvg.js + railSvg.js)
-  if (modern && svgCanvasReady()) {
+  // modern roads + vector rail: SVG-authored vector ribbons (roadArt.js + railArt.js)
+  if (modern && roadCanvasReady()) {
     const onWater = map.tiles[i].terrain === 'water';
     const roadScene = svgRoadScene(map, x, y, onWater);
     const railScene = svgRailScene(map, x, y, onWater);
@@ -363,7 +363,7 @@ function netTileSprite0(map, x, y, ogfx) {
     const b = paint(img.data, W, H, map, 'rail', x, y, ogfx);
     if (!b) return null;
     tmpCtx.putImageData(img, 0, 0);
-    const sp = makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => {
+    const sp = makeSprite(TILE_W + 2 * ROAD_PAD_X, TILE_H + 2 * ROAD_PAD_Y, HALF_W + ROAD_PAD_X, HALF_H + ROAD_PAD_Y, (ctx) => {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(tmp, -TILE_W / 2, -TILE_H / 2, TILE_W, TILE_H);
     });
@@ -409,8 +409,8 @@ function svgSpriteFor(scene) {
     svgSprites.delete(oldestKey);
     disposeTexSprite(oldest);
   }
-  const sp = makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => drawItems(ctx, scene.items));
-  sp.seam = SVG_SEAM;
+  const sp = makeSprite(TILE_W + 2 * ROAD_PAD_X, TILE_H + 2 * ROAD_PAD_Y, HALF_W + ROAD_PAD_X, HALF_H + ROAD_PAD_Y, (ctx) => drawItems(ctx, scene.items));
+  sp.seam = ROAD_SEAM;
   svgSprites.set(scene.key, sp);
   return sp;
 }

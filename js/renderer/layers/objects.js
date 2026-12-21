@@ -17,7 +17,7 @@ import { periodThemeActive, periodEra } from '../periodTheme.js';
 import { playerVehicleColour } from '../palette.js';
 import { waypointSprite, roadWaypointSprite } from '../sprites/waypoint.js';
 import { shipDockSprite, buoySprite, shipDepotSprite, shipSegmentSprite } from '../sprites/ships.js';
-import { vectorShipSprite, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../svg/vehicles/shipSvg.js';
+import { vectorShipSprite, vectorDockSprite, vectorShipDepotSprite, vectorBuoySprite } from '../canvasArt/vehicles/shipArt.js';
 import { drawPackSegment } from '../pack/vehicles.js';
 import { drawPackShipSegment, drawPackDock, drawPackShipDepot, drawPackBuoy } from '../pack/ships.js';
 import { getPoseMap, smoothPose, angleFromBit, poseCovered, poseAtArc, curvatureAtArc } from '../net/pose.js';
@@ -82,15 +82,15 @@ import { packActive } from '../pack/state.js';
 import { drawOgfxBuilding } from '../pack/objects.js';
 import {
   vectorHouseSprite, vectorLargeHouseSprite, vectorHouseActive,
-} from '../svg/buildings/buildingSvg.js';
+} from '../canvasArt/buildings/buildingArt.js';
 import { arcticState } from '../pack/arctic.js';
 import { tropicState } from '../pack/tropic.js';
 import { toylandState } from '../pack/toyland.js';
-import { getWinterBlend, normalizeWinterBlend, groundSvgReady } from '../svg/infrastructure/groundSvg.js';
-import { vectorVehicleSprite } from '../svg/vehicles/vehicleSvg.js';
-import { vectorIndustryTile } from '../svg/buildings/industrySvg.js';
-import { vectorToylandIndustryTile } from '../svg/buildings/toylandIndustrySvg.js';
-import { vectorRailStationSprite, vectorStopSprite, vectorDepotSprite } from '../svg/infrastructure/stationSvg.js';
+import { getWinterBlend, normalizeWinterBlend, groundArtReady } from '../canvasArt/infrastructure/groundArt.js';
+import { vectorVehicleSprite } from '../canvasArt/vehicles/vehicleArt.js';
+import { vectorIndustryTile } from '../canvasArt/buildings/industryArt.js';
+import { vectorToylandIndustryTile } from '../canvasArt/buildings/toylandIndustryArt.js';
+import { vectorRailStationSprite, vectorStopSprite, vectorDepotSprite } from '../canvasArt/infrastructure/stationArt.js';
 import { drawObjectTile } from '../pack/objects2.js';
 import { getLastEmissiveStrength } from './colorGradePass.js';
 import { computeTrainMotion, drawLocomotiveAnimOverlay, drawRailContactShadow } from '../trainAnim.js';
@@ -481,7 +481,7 @@ function drawBarnGroundShadow(ctx, sx, sy) {
 
 export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, fieldIsField) {
   const b = tile.building;
-  // vector house art (svg/buildingSvg.js): ordinary 1x1 town houses
+  // vector house art (svg/buildingArt.js): ordinary 1x1 town houses
   // houses and multi-tile footprints take precedence over the pack / procedural sprites.
   // Toyland keeps its own art; arctic / tropic tint the shared vector scene builders.
   const climate = toylandState.on ? null : arcticState.on ? 'arctic' : tropicState.on ? 'tropic' : null;
@@ -501,7 +501,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       if (sp) { blit(ctx, sp, sx, sy); return null; }
     }
   }
-  // vector industry art (svg/industrySvg.js): covers the temperate, extra-chain and tropic industry
+  // vector industry art (svg/industryArt.js): covers the temperate, extra-chain and tropic industry
   // types and takes precedence over the pack / procedural sprites; toyland and uncovered types fall
   // through to the existing renderer. The classic piece name is returned for the smoke emitters.
   if (b && b.type === 'industry' && industryById) {
@@ -525,7 +525,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
   if (!b) {
     if (tile.object) { drawObjectTile(ctx, tile.object, x, y, sx, sy); return null; } // cmdObject.js objects
     if (tile.field !== undefined && !tile.rail && !tile.road) { // T29 farm field (opt-in farmFields)
-      if ((groundSvgReady() || packActive()) && fieldIsField && drawOgfxField(ctx, x, y, sx, sy, fieldIsField)) return null;
+      if ((groundArtReady() || packActive()) && fieldIsField && drawOgfxField(ctx, x, y, sx, sy, fieldIsField)) return null;
       blit(ctx, fieldSprite(x + y), sx, sy);
       return null;
     }
@@ -588,8 +588,8 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       if (b.kind === 'rail' && b.metro && tile.tunnel) {
         blit(ctx, metroEntranceSprite(b.axis === 'y' ? 'y' : 'x', b.color), sx, sy);
       }
-      // vector station art (svg/stationSvg.js): canopies / station house and stop shelters.
-      // Docks and buoys: svg/shipSvg.js above. Airports, waypoints and metro entrances stay on their classic sprites.
+      // vector station art (svg/stationArt.js): canopies / station house and stop shelters.
+      // Docks and buoys: svg/shipArt.js above. Airports, waypoints and metro entrances stay on their classic sprites.
       else if (b.kind === 'rail' && (vsp = vectorRailStationSprite(tile, b, stationTint(b)))) blit(ctx, vsp, sx, sy);
       else if ((b.kind === 'bus' || b.kind === 'truck' || b.kind === 'tram') && (vsp = vectorStopSprite(b, stationTint(b)))) blit(ctx, vsp, sx, sy);
       else if (b.kind === 'rail' && b.style === 'brick' && packActive()) return null; // OpenGFX station building drawn by transport layer

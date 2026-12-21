@@ -6,7 +6,7 @@
  */
 import { HALF_W, HALF_H, HEIGHT_STEP as S } from './iso.js';
 import { blit } from './sprites/canvas.js';
-import { groundSvgReady } from './svg/infrastructure/groundSvg.js';
+import { groundArtReady } from './canvasArt/infrastructure/groundArt.js';
 
 const EPS = 1e-6;
 /** outward expansion of clip polygons (hides seams between triangles) */
@@ -21,7 +21,7 @@ const EDGE_SPAN = (2 * HALF_W * HALF_H) / Math.hypot(HALF_W, HALF_H);
  * @returns {boolean}
  */
 export function smoothSlopes() {
-  return groundSvgReady();
+  return groundArtReady();
 }
 
 /**

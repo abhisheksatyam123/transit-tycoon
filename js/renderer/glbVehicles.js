@@ -4,7 +4,7 @@
  * Entries: assets/glb/index.json `entries['vehicles/<id>' | 'ships/<id>' | 'aircraft/<id>']` with kind 'static' and the
  * 8 dirs S,SW,W,NW,N,NE,E,SE baked by pipeline/static (front +Z; dir S = camera at +Z, az = k*PI/4, no mirroring).
  *
- * Heading: `headingRad` is the game's tile-space heading (same convention as js/renderer/svg/isoAngle.js: 0 = +u,
+ * Heading: `headingRad` is the game's tile-space heading (same convention as js/renderer/canvasArt/isoAngle.js: 0 = +u,
  * PI/2 = +v; tile x -> GLB x, tile y -> GLB z). The game camera is the 2:1 iso camera at GLB az = PI/4.
  *   front relative to camera  phi = atan2(m.right, m.toCam) = PI/2 - (h + PI/4)
  *   baked dir k (az_k = k*PI/4) has front relative to camera phi_k = -az_k

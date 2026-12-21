@@ -1,5 +1,5 @@
 /**
- * SVG-authored ground art (render-only). The meadow / water / sand / rock / snow field is a vector
+ * Path2D procedural ground art (render-only). The meadow / water / sand / rock / snow field is a vector
  * surface, not a mosaic of baked sprites: each tile is filled with a colour that is a pure function of
  * its four CORNER vertices, and the interior is a linear gradient between those corner colours (two
  * triangles, split along the N-S diagonal like slope.js). Because every tile computes the same colour
@@ -7,7 +7,7 @@
  * seams and no tile-aligned brightness stripes, only gentle relief.
  *
  * The corner colour combines
- *  - a flat terrain palette (harmonised with svg/roadSvg.js + sprites/palette.js),
+ *  - a flat terrain palette (harmonised with canvasArt/roadArt.js + sprites/palette.js),
  *  - low-frequency value noise sampled on the VERTEX grid (continuous across tiles, very low
  *    amplitude), and
  *  - smooth hill lighting: a Lambert term from the heightfield normal at the corner (sun from the
@@ -18,7 +18,7 @@
  *
  * Style switch mirrors buildings/roads: `groundStyle()` / `setGroundStyle('vector'|'classic')`,
  * persisted in localStorage key `tt.groundStyle`, default 'vector'. Without Path2D or a canvas
- * (bun tests) `groundSvgReady()` is false and callers keep the existing pack/procedural ground.
+ * (bun tests) `groundArtReady()` is false and callers keep the existing pack/procedural ground.
  * Chunk cache invalidation: `onGroundStyleChange(fn)` is called on a switch (groundCache.js registers
  * `invalidate()`).
  */
@@ -53,7 +53,7 @@ let style = 'vector';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'classic') style = 'classic'; } catch { /* private mode */ }
 
 /** Whether the vector ground backend can draw here (style on, Path2D + canvas available). */
-export function groundSvgReady() {
+export function groundArtReady() {
   return style === 'vector' && typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -88,7 +88,7 @@ export function setCampaignGround(on) {
 /* ------------------------------------------------------------------ palette */
 
 /**
- * Flat ground palettes per terrain kind, harmonised with roadSvg.COLORS (meadow verge #5f8f3c,
+ * Flat ground palettes per terrain kind, harmonised with roadArt.COLORS (meadow verge #5f8f3c,
  * shoulder #8c826c) and sprites/palette.js TERRAIN. base fills the tile; tint warms/cools the noise.
  */
 export const GROUND_COLORS = {
@@ -120,7 +120,7 @@ export const WATER = {
  * `campaignGroundEnabled()`; snow keeps the standard palette.
  */
 export const CAMPAIGN_GROUND_COLORS = {
-  // Rich earthy painted meadow harmonised with assets/painted/ SVGs & interactive groves
+  // Rich earthy painted meadow harmonised with assets/painted/ PNGs & interactive groves
   grass: { base: '#799945', alt: '#6b8a3d', tuft: '#3f5b25', tuftLit: '#a8c26d', flower: '#f6ecc4', light: 1.04, tone: 1.15 },
   forest: { base: '#557333', alt: '#637f39', tuft: '#385222', tuftLit: '#8aa55a', flower: null, light: 0.94, tone: 1.15 },
   desert: { base: '#d3b67c', alt: '#c2a165', tuft: '#a8874c', tuftLit: '#f3dfae', flower: null, light: 1.05, tone: 1.15 },
@@ -738,7 +738,7 @@ function triGradient(ctx, ax, ay, bx, by, cx, cy, ca, cb, cc) {
  * @returns {boolean} false when the vector backend cannot draw (caller keeps the classic path)
  */
 export function drawVectorGround(ctx, map, x, y, sx, sy, c, hs, snowWhite = false, wb = winterBlend) {
-  if (!groundSvgReady() || typeof ctx.createLinearGradient !== 'function') return false;
+  if (!groundArtReady() || typeof ctx.createLinearGradient !== 'function') return false;
   const tile = map.tiles[y * map.width + x];
   const water = isWaterTile(tile);
   let kind = water ? 'water' : (tile.terrain || 'grass');

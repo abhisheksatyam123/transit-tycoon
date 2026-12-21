@@ -11,7 +11,7 @@ import { orient, obox, shadow } from './iso3d.js';
 import { setCargoColorMap, cargoColor } from './cargoColors.js';
 import { drawBus, drawTrolley, drawTruck } from './buses.js';
 import { drawTram } from './trams.js';
-import { vectorVehicleSprite } from '../svg/vehicles/vehicleSvg.js';
+import { vectorVehicleSprite } from '../canvasArt/vehicles/vehicleArt.js';
 import { drawEngine, drawMetroCar, drawWagon, ENGINE_FAMILY } from './trains.js';
 
 const cache = new SpriteCache();
@@ -25,7 +25,7 @@ export const PRIMITIVE_VEHICLE_IDS = Object.freeze([
   'horse_stagecoach',
 ]);
 const PRIMITIVE_SET = new Set(PRIMITIVE_VEHICLE_IDS);
-/** Primitive models not yet present in svg/vehicles/vehicleSvg.js ANIMAL_MODELS (avoid modern truck/bus fallback). */
+/** Primitive models not yet present in svg/vehicles/vehicleArt.js ANIMAL_MODELS (avoid modern truck/bus fallback). */
 const CUSTOM_PRIMITIVE_ONLY = new Set(['heavy_ox_wagon', 'horse_stagecoach']);
 
 /**

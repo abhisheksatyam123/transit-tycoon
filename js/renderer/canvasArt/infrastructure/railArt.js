@@ -1,11 +1,11 @@
 /**
- * SVG-authored rail & ballast art (render-only). Mirrors roadSvg.js resolution (U = 128, SVG_PAD_X = 4,
- * SVG_PAD_Y = 2) and uses the same Path2D scratch compositor (drawItems) so rail tracks, ballast beds,
+ * Path2D procedural rail & ballast art (render-only). Mirrors roadArt.js resolution (U = 128, ROAD_PAD_X = 4,
+ * ROAD_PAD_Y = 2) and uses the same Path2D scratch compositor (drawItems) so rail tracks, ballast beds,
  * sleepers, tie-plates, steel rails, and water bridge decks render with crisp vector materiality.
  */
-import { U, SVG_PAD_X, SVG_PAD_Y, SVG_SEAM, polyD, drawItems } from './roadSvg.js';
+import { U, ROAD_PAD_X, ROAD_PAD_Y, ROAD_SEAM, polyD, drawItems } from './roadArt.js';
 
-export { U, SVG_PAD_X, SVG_PAD_Y, SVG_SEAM, drawItems };
+export { U, ROAD_PAD_X, ROAD_PAD_Y, ROAD_SEAM, drawItems };
 
 export const RAIL_COLORS = {
   ballastShoulder: '#675e52',
@@ -39,7 +39,7 @@ const mod = (a, m) => ((a % m) + m) % m;
 const round1 = (v) => Math.round(v * 10) / 10;
 
 /**
- * Offset a flat polyline [x0,y0,x1,y1,...] in SVG units by `d` along its local normal.
+ * Offset a flat polyline [x0,y0,x1,y1,...] in canvas units by `d` along its local normal.
  * @param {number[]} p
  * @param {number} d
  * @returns {number[]}
@@ -58,7 +58,7 @@ export function offsetPolyline(p, d) {
 }
 
 /**
- * Build vector scene items for one or more rail polylines in tile-local SVG space.
+ * Build vector scene items for one or more rail polylines in tile-local canvas space.
  * @param {{p:number[], t0:number, round?:boolean}[]} polys
  * @param {{bridge?:boolean, concrete?:boolean}} [opts]
  * @returns {object[]}

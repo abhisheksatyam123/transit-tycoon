@@ -54,7 +54,7 @@ import {
   isOwnSelectableBuilding,
 } from '../civSelectionCues.js';
 import { drawCivResourceArt } from '../civResourceArt.js';
-import { setCampaignGround, getSeason } from '../svg/infrastructure/groundSvg.js';
+import { setCampaignGround, getSeason } from '../canvasArt/infrastructure/groundArt.js';
 import { sortIsoRenderItems } from '../isoDepthSort.js';
 import {
   drawInteractiveTreeGrove, groveLook, treeInstances, groveGlbSprites, treeWindShear, treeWindTime, TREE_SWAY_MIN_ZOOM,

@@ -29,7 +29,7 @@ import {
   onSeasonChange,
   computeSeason,
   normalizeSeason,
-} from './svg/infrastructure/groundSvg.js';
+} from './canvasArt/infrastructure/groundArt.js';
 
 /**
  * Draw a chunk canvas inside a rectangular clip. Measured in the renderer (draw-bench.log): the same
@@ -135,7 +135,7 @@ export class GroundCache {
     this.winterBlend = null;
     /** @type {string|null} Optional per-cache override for active season; null tracks global season. */
     this.season = null;
-    // ground art style switch (svg/groundSvg.js: vector/classic): repaint every cached chunk
+    // ground art style switch (svg/groundArt.js: vector/classic): repaint every cached chunk
     this._unsubGroundStyle = onGroundStyleChange(() => this.invalidate());
     // discrete temperate winter snow tier switch (0 | 0.45 | 0.85): repaint cached chunks on transition only
     this._unsubWinterBlend = onWinterBlendChange(() => this.invalidate());
@@ -339,7 +339,7 @@ export class GroundCache {
         if (rbt[i] || gbt[i]) roads.push(x, y);
       }
     }
-    resetGroundVertexCache(); // vector ground vertex light cache is per chunk (see svg/groundSvg.js)
+    resetGroundVertexCache(); // vector ground vertex light cache is per chunk (see svg/groundArt.js)
     const cver = groundChunkVersion(m, cx, cy);
     return { idx: cy * this.cols + cx, cx, cy, sig, cver, scale, wx, wy, ww, wh, canvas, ctx, order, roads, k: 0, r: 0, stale: false, used: this.frame };
   }

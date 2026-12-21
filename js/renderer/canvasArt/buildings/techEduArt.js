@@ -1,10 +1,10 @@
 /**
- * Pure-code isometric SVG buildings for the Tech, Research & Education (`tech_edu`) category.
+ * Pure-code isometric Path2D buildings for the Tech, Research & Education (`tech_edu`) category.
  *
- * Every building is authored as a deterministic isometric SVG scene in sprite space
+ * Every building is authored as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative, TILE_W = 64, TILE_H = 32) and
  * rasterised synchronously with `new Path2D(d)` into a cached sprite canvas via
- * `makeSprite`, matching `svg/civicSvg.js` — zero raster images, zero `<img>`, and
+ * `makeSprite`, matching `canvasArt/civicArt.js` — zero raster images, zero `<img>`, and
  * zero per-frame path construction.
  *
  * Covers all 4 `tech_edu` buildings:
@@ -21,7 +21,7 @@ import { HALF_W, HALF_H } from '../../iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
 
-/** Tallest sprite headroom above the back-most tile corner (matches civicSvg.js). */
+/** Tallest sprite headroom above the back-most tile corner (matches civicArt.js). */
 export const TALL = 116;
 
 /** Ordered frozen list of all 4 Tech, Research & Education building IDs. */
@@ -133,10 +133,10 @@ const PAL = {
 };
 
 /* ============================================================================================== *
- * Isometric Projection & Pure-Code SVG Path Primitives
+ * Isometric Projection & Pure-Code Path2D Path Primitives
  * ============================================================================================== */
 
-/** Round SVG coordinates to 0.1px for compact, deterministic path strings. */
+/** Round Path2D coordinates to 0.1px for compact, deterministic path strings. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Linear interpolation helper. */
@@ -147,7 +147,7 @@ function P(u, v, z = 0) {
   return [(u - v) * HALF_W, (u + v) * HALF_H - z];
 }
 
-/** Closed polygon SVG path string from [x, y] pairs. */
+/** Closed polygon Path2D path string from [x, y] pairs. */
 function polyD(pts) {
   let d = 'M' + f1(pts[0][0]) + ' ' + f1(pts[0][1]);
   for (let i = 1; i < pts.length; i++) {
@@ -156,7 +156,7 @@ function polyD(pts) {
   return d + 'Z';
 }
 
-/** Closed polygon SVG path string from flat tile-space [u, v, z, ...] triples. */
+/** Closed polygon Path2D path string from flat tile-space [u, v, z, ...] triples. */
 function tileD(flat) {
   const pts = [];
   for (let i = 0; i < flat.length; i += 3) {
@@ -183,7 +183,7 @@ function line(items, a, b, stroke, w = 1.0) {
   });
 }
 
-/** Screen-space circle as two SVG arcs (Path2D friendly). */
+/** Screen-space circle as two arc commands (Path2D friendly). */
 function circleD(cx, cy, r) {
   return `M${f1(cx - r)} ${f1(cy)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx + r)} ${f1(cy)}`
     + `A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx - r)} ${f1(cy)}Z`;
@@ -1129,15 +1129,15 @@ const BUILDERS = Object.freeze({
 });
 
 /* ============================================================================================== *
- * Public Scene, SVG Export, Drawing & Sprite Cache API
+ * Public Scene, Drawing & Sprite Cache API
  * ============================================================================================== */
 
 /**
- * Build the deterministic isometric SVG scene for a Tech, Research & Education building.
+ * Build the deterministic isometric Path2D scene for a Tech, Research & Education building.
  * @param {string} id one of TECH_EDU_IDS
  * @returns {{id:string,w:number,h:number,ax:number,ay:number,items:object[]}|null}
  */
-export function techEduSvgScene(id) {
+export function techEduScene(id) {
   if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(BUILDERS, id)) return null;
   const meta = TECH_EDU_META[id];
   const idx = TECH_EDU_IDS.indexOf(id);
@@ -1153,29 +1153,9 @@ export function techEduSvgScene(id) {
   return { id, w, h, ax, ay, items };
 }
 
-/**
- * Render a Tech, Research & Education building into a standalone pure-vector `<svg>` string.
- * Returns `''` for unknown IDs.
- * @param {string} id one of TECH_EDU_IDS
- * @returns {string}
- */
-export function techEduSvgString(id) {
-  const scene = techEduSvgScene(id);
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"`
-      : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available (browser). */
-export function techEduSvgReady() {
+export function techEduArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1187,7 +1167,7 @@ export function techEduSvgReady() {
  * @returns {boolean}
  */
 export function drawTechEduScene(ctx, scene) {
-  if (!techEduSvgReady() || !scene) return false;
+  if (!techEduArtReady() || !scene) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1231,11 +1211,11 @@ const spriteCache = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function getTechEduSprite(id) {
-  if (!techEduSvgReady()) return null;
+  if (!techEduArtReady()) return null;
   if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(BUILDERS, id)) return null;
   let sp = spriteCache.get(id);
   if (sp === undefined) {
-    const scene = techEduSvgScene(id);
+    const scene = techEduScene(id);
     if (!scene) return null;
     sp = makeSprite(scene.w, scene.h, scene.ax, scene.ay, (ctx) => drawTechEduScene(ctx, scene));
     spriteCache.set(id, sp);

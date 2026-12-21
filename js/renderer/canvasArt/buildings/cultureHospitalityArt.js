@@ -1,11 +1,11 @@
 /**
- * Pure-code isometric SVG building art for two city-builder categories:
+ * Pure-code isometric Path2D building art for two city-builder categories:
  * - Culture & Sports (`culture`): `art_museum`, `concert_hall`, `stadium`, `cinema_plaza`
  * - Hospitality (`hospitality`): `boutique_hotel`, `grand_hotel`, `night_market`, `resort_spa`
  *
- * Every building is authored as a deterministic isometric SVG scene in sprite space
+ * Every building is authored as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative) and rasterised synchronously with
- * `new Path2D(d)` into a cached sprite canvas (`makeSprite`), matching `civicSvg.js` —
+ * `new Path2D(d)` into a cached sprite canvas (`makeSprite`), matching `civicArt.js` —
  * zero raster images, zero `<img>` decoding, and zero per-frame path construction.
  *
  * Projection: `P(u, v, z) = [(u - v) * HALF_W, (u + v) * HALF_H - z]`
@@ -15,7 +15,7 @@ import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
 
-/** Tallest sprite headroom above the back-most tile corner (matches civicSvg.js). */
+/** Tallest sprite headroom above the back-most tile corner (matches civicArt.js). */
 export const TALL = 116;
 
 /** Frozen ordered list of all 8 Culture & Sports and Hospitality building IDs. */
@@ -98,7 +98,7 @@ export const CULTURE_HOSPITALITY_META = Object.freeze({
   }),
 });
 
-/** Architectural & accent palette harmonised with civicSvg.js and worldCityBuildingsSvg.js. */
+/** Architectural & accent palette harmonised with civicArt.js and worldCityBuildingsArt.js. */
 const PAL = {
   // Paving, masonry & stone
   travertine: '#e6dfd0',
@@ -165,7 +165,7 @@ const PAL = {
  * Isometric Projection & Geometry Primitives
  * ============================================================================================== */
 
-/** Round SVG coordinates to 0.1px for compact, deterministic path data. */
+/** Round Path2D coordinates to 0.1px for compact, deterministic path data. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Linear interpolation helper. */
@@ -217,7 +217,7 @@ function line(items, a, b, stroke, w = 1.0) {
   items.push({ d: 'M' + f1(p[0]) + ' ' + f1(p[1]) + 'L' + f1(q[0]) + ' ' + f1(q[1]), stroke, w });
 }
 
-/** Screen-space circle as two SVG arcs (Path2D friendly). */
+/** Screen-space circle as two arc commands (Path2D friendly). */
 function circleD(cx, cy, r) {
   return `M${f1(cx - r)} ${f1(cy)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx + r)} ${f1(cy)}`
     + `A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx - r)} ${f1(cy)}Z`;
@@ -1296,16 +1296,16 @@ const BUILDERS = {
 };
 
 /* ============================================================================================== *
- * Public Scene, SVG Export, Drawing & Sprite Cache API
+ * Public Scene, Drawing & Sprite Cache API
  * ============================================================================================== */
 
 /**
- * Build the deterministic isometric SVG scene for a Culture & Sports or Hospitality building.
+ * Build the deterministic isometric Path2D scene for a Culture & Sports or Hospitality building.
  * @param {string} id one of CULTURE_HOSPITALITY_IDS
  * @param {number} [variant=0] deterministic variant seed (0..7)
  * @returns {{id:string,name:string,category:string,w:number,h:number,ax:number,ay:number,items:object[],paths:object[]}|null}
  */
-export function cultureHospitalitySvgScene(id, variant = 0) {
+export function cultureHospitalityScene(id, variant = 0) {
   const fn = BUILDERS[id];
   const meta = CULTURE_HOSPITALITY_META[id];
   if (!fn || !meta) return null;
@@ -1333,30 +1333,9 @@ export function cultureHospitalitySvgScene(id, variant = 0) {
   };
 }
 
-/**
- * Render a Culture & Sports or Hospitality building into a standalone zero-raster SVG string.
- * Returns `''` for unknown IDs or invalid input.
- * @param {string|object|null} id building ID (or scene object)
- * @param {number} [variant=0]
- * @returns {string}
- */
-export function cultureHospitalitySvgString(id, variant = 0) {
-  const scene = typeof id === 'string' ? cultureHospitalitySvgScene(id, variant) : id;
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"`
-      : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available. */
-function svgReady() {
+function artReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1366,8 +1345,8 @@ function svgReady() {
  * @param {{items:object[]}|null} scene
  * @returns {boolean}
  */
-function drawScene(ctx, scene) {
-  if (!svgReady() || !scene) return false;
+export function drawScene(ctx, scene) {
+  if (!artReady() || !scene) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1412,12 +1391,12 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function getCultureHospitalitySprite(id, variant = 0) {
-  if (!svgReady() || !BUILDERS[id]) return null;
+  if (!artReady() || !BUILDERS[id]) return null;
   const v = Math.abs(variant | 0) % 8;
   const key = `${id}|${v}`;
   let sp = sprites.get(key);
   if (sp === undefined) {
-    const scene = cultureHospitalitySvgScene(id, v);
+    const scene = cultureHospitalityScene(id, v);
     if (!scene) return null;
     sp = makeSprite(scene.w, scene.h, scene.ax, scene.ay, (ctx) => drawScene(ctx, scene));
     sprites.set(key, sp);

@@ -6,7 +6,7 @@
  */
 import { makeSprite, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { SVG_PAD_X, SVG_PAD_Y } from '../svg/infrastructure/roadSvg.js';
+import { ROAD_PAD_X, ROAD_PAD_Y } from '../canvasArt/infrastructure/roadArt.js';
 import { P, quad } from './shapes.js';
 import { drawRails, drawRoad } from './transport.js';
 import { V_SEP } from './roadDiag.js';
@@ -26,7 +26,7 @@ const DECK = 5;
  * @returns {HTMLCanvasElement}
  */
 export function gradeSepSprite(roadMask, railMask, cls = 3, roadArt = null, artKey = '') {
-  return cache.get(`g:${roadMask}:${railMask}:${cls}:${artKey}`, () => makeSprite(TILE_W + 2 * SVG_PAD_X, TILE_H + 16 + SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + 16, (ctx) => {
+  return cache.get(`g:${roadMask}:${railMask}:${cls}:${artKey}`, () => makeSprite(TILE_W + 2 * ROAD_PAD_X, TILE_H + 16 + ROAD_PAD_Y, HALF_W + ROAD_PAD_X, HALF_H + 16, (ctx) => {
     // railway at ground level, same drawing as the plain rail sprite
     drawRails(ctx, railMask, true, false, true);
     // soft cast shadow across the ground-level track beneath the road span

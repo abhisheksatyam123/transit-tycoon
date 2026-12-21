@@ -1,5 +1,5 @@
 /**
- * SVG-authored ship art (render-only), the vector twin of sprites/ships.js shipSegmentSprite.
+ * Path2D procedural ship art (render-only), the vector twin of sprites/ships.js shipSegmentSprite.
  * Same sprite box / anchor (56x56 @ 28,37) and the same hull footprint (half length 0.36, half
  * beam 0.11 tiles, bow along the travel direction), so ships sit on the water exactly as before.
  *
@@ -10,14 +10,14 @@
  * the Panamax container vessel (coloured container stacks). Player ships take the company / group
  * colour on the hull, like the classic sprite.
  *
- * Follows the road-vehicle style switch (svg/vehicleSvg.js vehicleStyle, `tt.vehicleStyle`):
+ * Follows the road-vehicle style switch (canvasArt/vehicleArt.js vehicleStyle, `tt.vehicleStyle`):
  * classic style or no Path2D (bun tests) → vectorShipSprite returns null and the caller keeps the
  * OpenGFX / procedural ship.
  */
 import { HALF_W, HALF_H } from '../../iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
-import { ellipseD, face, vbox, drawVehicleScene, vehicleStyle, vehicleSvgReady } from './vehicleSvg.js';
+import { ellipseD, face, vbox, drawVehicleScene, vehicleStyle, vehicleArtReady } from './vehicleArt.js';
 import { angleToBin, binToAngle, isoRotPt, polyPath, verticalLight, rotPoly, rotBox } from '../isoAngle.js';
 
 const SIZE = 56, AX = 28, AY = 37;
@@ -257,8 +257,8 @@ const sprites = new Map();
  * @param {number|null} [angleRad] optional tile-space heading angle (radians, 16-bin smooth rotation)
  */
 export function vectorShipSprite(modelId, dir, colour, angleRad) {
-  if (vehicleStyle() !== 'vector' || !vehicleSvgReady()) return null;
-  // T45: sailing ships / steamer have no SVG art; fall through to the procedural historic hull (sprites/ships.js)
+  if (vehicleStyle() !== 'vector' || !vehicleArtReady()) return null;
+  // T45: sailing ships / steamer have no Path2D art; fall through to the procedural historic hull (sprites/ships.js)
   if (modelId === 'ship_caravel' || modelId === 'ship_galleon' || modelId === 'ship_steamer') return null;
   const hasAngle = typeof angleRad === 'number' && Number.isFinite(angleRad);
   const bin = hasAngle ? angleToBin(angleRad) : null;
@@ -421,7 +421,7 @@ const infra = new Map();
 
 /** Cached vector sprite for a water-infrastructure scene, or null (classic style / no Path2D). */
 function infraSprite(key, build) {
-  if (vehicleStyle() !== 'vector' || !vehicleSvgReady()) return null;
+  if (vehicleStyle() !== 'vector' || !vehicleArtReady()) return null;
   const scale = spritePixelScale() > 2.2 ? 4 : 2;
   const k = `${key}:${scale}`;
   let sp = infra.get(k);

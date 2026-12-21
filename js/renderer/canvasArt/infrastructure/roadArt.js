@@ -1,17 +1,15 @@
 /**
- * SVG-authored road art (render-only). Every road tile is described as a small SVG scene in TOP-DOWN tile
+ * Path2D procedural road art (render-only). Every road tile is described as a small Path2D scene in TOP-DOWN tile
  * space (viewBox unit square scaled to 0..U, tile centre at U/2): a stack of strokes along the road
  * centreline(s) — sidewalk, paving joints, kerb, gutter, asphalt, edge/lane/centre markings — plus fill
- * paths for junction plazas, kerb corner fillets (SVG arc commands), zebra crossings and stop lines.
+ * paths for junction plazas, kerb corner fillets (arc commands), zebra crossings and stop lines.
  * Lateral markings (edge lines, lane dashes, double yellow) are concentric "bands": a wide stroke of the
  * marking colour overdrawn by a narrower asphalt stroke, so curves, straights and junctions share one
  * crisp vector style.
  *
- * Scene items: { d: SVG path data, stroke|fill: colour, w: stroke width, dash?: [on, off], off?: dash
- * offset, cap?: 'butt'|'round' } (all lengths in SVG units). Two backends render the SAME items:
- *  - itemsToSvg(): a standalone SVG document (iso `matrix(...)` projection + diamond clipPath), for
- *    export / inspection / tests;
- *  - drawItems(): synchronous canvas rendering via `new Path2D(d)` with identical SVG stroke semantics
+ * Scene items: { d: Path2D path data, stroke|fill: colour, w: stroke width, dash?: [on, off], off?: dash
+ * offset, cap?: 'butt'|'round' } (all lengths in canvas units). Rendered by
+ * drawItems(): synchronous canvas rendering via `new Path2D(d)` with identical stroke semantics
  *    (width, dasharray, dashoffset, linecap, linejoin). Chunk builds in groundCache are synchronous on the
  *    main thread, so this avoids async <img> decoding pop-in and per-shape image loads.
  * When Path2D is unavailable (bun tests), callers fall back to the per-pixel shader (net/roadStyle.js).
@@ -19,20 +17,20 @@
 import { HALF_W, HALF_H } from '../../iso.js';
 import { MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../../config/roadTypes.js';
 
-/** SVG units per tile edge. */
+/** canvas units per tile edge. */
 export const U = 128;
-/** Clip overhang beyond the tile edge (SVG units): neighbouring tiles overlap, so no AA seams. */
+/** Clip overhang beyond the tile edge (canvas units): neighbouring tiles overlap, so no AA seams. */
 const OVER = 6;
-/** drawSloped triangle-clip growth (world px) for SVG sprites: keeps the OVER overhang on sloped tiles. */
-export const SVG_SEAM = 1.8;
+/** drawSloped triangle-clip growth (world px) for Path2D sprites: keeps the OVER overhang on sloped tiles. */
+export const ROAD_SEAM = 1.8;
 /**
- * Sprite padding (world px) around the tile diamond for SVG road art. The OVER overhang above is wider than
+ * Sprite padding (world px) around the tile diamond for Path2D road art. The OVER overhang above is wider than
  * the bare TILE_W x TILE_H bounding box, so sprites made without this margin cut every stroke exactly on the
  * bbox edge: adjacent tiles then met with sub-pixel anti-aliased gaps (blue pinholes in the highway median,
  * notches in the edge lines). Padding realises the designed overlap between neighbouring sprites.
  */
-export const SVG_PAD_X = 4;
-export const SVG_PAD_Y = 2;
+export const ROAD_PAD_X = 4;
+export const ROAD_PAD_Y = 2;
 
 /** Sidewalk outer half width: a thin grass verge hides the neighbouring ground sprites' pixel edges. */
 const WALK = 0.47;
@@ -202,7 +200,7 @@ export function roadBands(s) {
 
 const f1 = (v) => (Math.round(v * 10) / 10).toString();
 
-/** Polyline [x0,y0,x1,y1,...] (SVG units) -> path data. */
+/** Polyline [x0,y0,x1,y1,...] (canvas units) -> path data. */
 export function polyD(p) {
   let d = 'M' + f1(p[0]) + ' ' + f1(p[1]);
   for (let k = 2; k < p.length; k += 2) d += 'L' + f1(p[k]) + ' ' + f1(p[k + 1]);
@@ -214,7 +212,7 @@ const mod = (a, m) => ((a % m) + m) % m;
 /**
  * Ribbon scene for degree-2 tiles: every band stroked along every polyline (band-major, so overlapping
  * ribbons union cleanly).
- * @param {{p:number[], t0:number}[]} polys tile-local polylines (SVG units) with arc length (tile units) at p[0]
+ * @param {{p:number[], t0:number}[]} polys tile-local polylines (canvas units) with arc length (tile units) at p[0]
  * @param {{paved:boolean, cls:number, hwy:boolean}} s
  * @returns {object[]} items
  */
@@ -239,7 +237,7 @@ export function ribbonItems(polys, s) {
 /** Arm unit vectors (tile space, y down) for road mask bits N=1, E=2, S=4, W=8. */
 const ARMS = [[1, 0, -1], [2, 1, 0], [4, 0, 1], [8, -1, 0]];
 
-/** Polyline (flat SVG units) of the two-arm node path: arm a edge -> arm b edge. Curves keep the midpoint at index. */
+/** Polyline (flat canvas units) of the two-arm node path: arm a edge -> arm b edge. Curves keep the midpoint at index. */
 function twoArmPath(a, b) {
   const c = U / 2, R = U / 2 + 8;
   const [, ax, ay] = a, [, bx, by] = b;
@@ -257,7 +255,7 @@ function twoArmPath(a, b) {
   return { p, mid: (N / 2 + 1) * 2 };
 }
 
-/** Length (tile units) of a flat polyline (SVG units). */
+/** Length (tile units) of a flat polyline (canvas units). */
 function arcTiles(p) {
   let L = 0;
   for (let k = 2; k < p.length; k += 2) L += Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
@@ -535,27 +533,9 @@ export function junctionItems(mask, s, opts = {}) {
 /** Iso projection of tile space (0..U, centre U/2) onto a sprite context whose origin is the tile centre. */
 export const ISO = [HALF_W / U, HALF_H / U, -HALF_W / U, HALF_H / U, 0, -HALF_H];
 
-/**
- * Standalone SVG document of a tile scene: 2*TILE_W x 2*TILE_H pixels, iso-projected and clipped to the
- * tile diamond (with a small overhang).
- * @param {object[]} items
- * @returns {string}
- */
-export function itemsToSvg(items) {
-  const m = [ISO[0], ISO[1], ISO[2], ISO[3], HALF_W, 0].join(' ');
-  let body = '';
-  for (const it of items) {
-    if (it.fill) { body += `<path d="${it.d}" fill="${it.fill}"/>`; continue; }
-    body += `<path d="${it.d}" fill="none" stroke="${it.stroke}" stroke-width="${f1(it.w)}" stroke-linecap="${it.cap || 'butt'}" stroke-linejoin="round"`
-      + (it.dash ? ` stroke-dasharray="${it.dash.map(f1).join(' ')}" stroke-dashoffset="${f1(it.off || 0)}"` : '') + '/>';
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${4 * HALF_W}" height="${4 * HALF_H}" viewBox="0 0 ${2 * HALF_W} ${2 * HALF_H}">`
-    + `<defs><clipPath id="tile"><rect x="${-OVER}" y="${-OVER}" width="${U + 2 * OVER}" height="${U + 2 * OVER}"/></clipPath></defs>`
-    + `<g transform="matrix(${m})" clip-path="url(#tile)">${body}</g></svg>`;
-}
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function svgCanvasReady() {
+export function roadCanvasReady() {
   return typeof Path2D !== 'undefined';
 }
 
@@ -566,7 +546,7 @@ export function clearRoadSprites() { junctionSprites.clear(); scratch = null; sc
 
 /**
  * Render a tile scene into a sprite context (origin = tile centre, logical world px), via Path2D.
- * The scene is drawn on a scratch layer, clipped there once (destination-in, like the SVG clipPath on the
+ * The scene is drawn on a scratch layer, clipped there once (destination-in, like a clipPath on the
  * group), then composited, so content already in the target (rails under a deck) is untouched.
  * @param {CanvasRenderingContext2D} ctx
  * @param {object[]} items
@@ -611,7 +591,7 @@ export function drawItems(ctx, items) {
 const junctionSprites = new Map();
 
 /**
- * SVG-authored junction / dead-end sprite (cached) for drawSloped, or null without Path2D.
+ * Path2D procedural junction / dead-end sprite (cached) for drawSloped, or null without Path2D.
  * @param {number} mask road mask
  * @param {{paved:boolean, cls:number, hwy:boolean}} s
  * @param {(w:number,h:number,ax:number,ay:number,draw:(ctx:CanvasRenderingContext2D)=>void)=>any} makeSprite
@@ -645,8 +625,8 @@ function armStub(arm, ns) {
   return out;
 }
 
-export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = undefined) {
-  if (!svgCanvasReady()) return null;
+export function junctionSprite(mask, s, makeSprite, armStyles = null, t0 = undefined) {
+  if (!roadCanvasReady()) return null;
   const own = lanesOf(s);
   let key = (mask & 15) + '|' + styleCode(s);
   if (s.bridge) key += '|bridge'; // parapeted water junction: must not share the land sprite
@@ -672,8 +652,8 @@ export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = un
   // stubs on top: the paved neighbour's kerbs/sidewalks run 0.2 tile into the junction and end in a
   // round nose, its carriageway fills between them (then the junction surface takes over)
   for (let k = 0; k < stubs.length; k += 2) items.push(...armStub(stubs[k], stubs[k + 1]));
-  sp = items.length ? makeSprite(2 * HALF_W + 2 * SVG_PAD_X, 2 * HALF_H + 2 * SVG_PAD_Y, HALF_W + SVG_PAD_X, HALF_H + SVG_PAD_Y, (ctx) => drawItems(ctx, items)) : null;
-  if (sp) sp.seam = SVG_SEAM;
+  sp = items.length ? makeSprite(2 * HALF_W + 2 * ROAD_PAD_X, 2 * HALF_H + 2 * ROAD_PAD_Y, HALF_W + ROAD_PAD_X, HALF_H + ROAD_PAD_Y, (ctx) => drawItems(ctx, items)) : null;
+  if (sp) sp.seam = ROAD_SEAM;
   junctionSprites.set(key, sp);
   return sp;
 }
@@ -684,8 +664,8 @@ export function svgJunctionSprite(mask, s, makeSprite, armStyles = null, t0 = un
  * @param {{paved:boolean, cls:number, hwy:boolean}} s
  * @returns {((ctx:CanvasRenderingContext2D)=>void)|null}
  */
-export function svgCrossingRoadArt(mask, s) {
-  if (!svgCanvasReady()) return null;
+export function crossingRoadArt(mask, s) {
+  if (!roadCanvasReady()) return null;
   const items = junctionItems(mask & 15, s, { noMarks: true });
   if (items.length) {
     const c = U / 2;
@@ -713,13 +693,13 @@ export function svgCrossingRoadArt(mask, s) {
 }
 
 /**
- * Raised road-deck painter for grade separations (road over rail): bridge-style SVG bands.
+ * Raised road-deck painter for grade separations (road over rail): bridge-style Path2D bands.
  * @param {number} mask road mask
  * @param {{paved:boolean, cls:number, hwy:boolean}} s
  * @returns {((ctx:CanvasRenderingContext2D)=>void)|null}
  */
-export function svgDeckRoadArt(mask, s, t0 = undefined) {
-  if (!svgCanvasReady()) return null;
+export function deckRoadArt(mask, s, t0 = undefined) {
+  if (!roadCanvasReady()) return null;
   const items = junctionItems(mask & 15, { ...s, bridge: true }, { t0 });
   return items.length ? (ctx) => drawItems(ctx, items) : null;
 }

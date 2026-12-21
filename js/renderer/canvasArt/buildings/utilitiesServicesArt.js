@@ -1,10 +1,10 @@
 /**
- * Pure-code isometric SVG buildings for Utilities (`utilities`) and Public Services (`services`).
+ * Pure-code isometric Path2D buildings for Utilities (`utilities`) and Public Services (`services`).
  *
- * Every building is authored as a deterministic isometric SVG scene in sprite space
+ * Every building is authored as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative) and rasterised synchronously with
  * `new Path2D(d)` into a cached sprite canvas (`sprites/canvas.js` `makeSprite`), matching
- * `svg/civicSvg.js` — zero raster images, zero `<img>` decoding, and zero per-frame path
+ * `canvasArt/civicArt.js` — zero raster images, zero `<img>` decoding, and zero per-frame path
  * construction.
  *
  * Covers 8 buildings across 2 categories:
@@ -224,7 +224,7 @@ const PAL = {
   thermalDark: '#c2410c',
 };
 
-/** SVG coordinate rounding to 0.1px. */
+/** Path2D coordinate rounding to 0.1px. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Linear interpolation. */
@@ -283,7 +283,7 @@ function uEllipseD(u, v, z, ru, rz, n = 18) {
   return polyD(pts);
 }
 
-/** Screen-space circle as two SVG arcs (Path2D friendly). */
+/** Screen-space circle as two arc commands (Path2D friendly). */
 function circleD(cx, cy, r) {
   return `M${f1(cx - r)} ${f1(cy)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx + r)} ${f1(cy)}`
     + `A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx - r)} ${f1(cy)}Z`;
@@ -1219,7 +1219,7 @@ function buildCityHall(items) {
 }
 
 /* ============================================================================================== *
- * Public Scene, SVG Export, Drawing & Sprite Cache API
+ * Public Scene, Drawing & Sprite Cache API
  * ============================================================================================== */
 
 /* ============================================================================================== *
@@ -1557,11 +1557,11 @@ const BUILDERS = Object.freeze({
 });
 
 /**
- * Build the deterministic isometric SVG scene for a Utilities or Public Services building.
+ * Build the deterministic isometric Path2D scene for a Utilities or Public Services building.
  * @param {string} id one of UTILITIES_SERVICES_IDS
  * @returns {{id:string,name:string,category:string,fw:number,fh:number,w:number,h:number,ax:number,ay:number,items:object[]}|null}
  */
-export function utilitiesServicesSvgScene(id, opts = null) {
+export function utilitiesServicesScene(id, opts = null) {
   if (typeof id !== 'string') return null;
   const fn = Object.prototype.hasOwnProperty.call(BUILDERS, id) ? BUILDERS[id] : null;
   if (!fn) return null;
@@ -1578,35 +1578,15 @@ export function utilitiesServicesSvgScene(id, opts = null) {
   return { id: meta.id, name: meta.name, category: meta.category, fw, fh, w, h, ax, ay, items };
 }
 
-/**
- * Render a Utilities or Public Services building into a standalone `<svg>` document string
- * (pure vector `<path>` elements only, zero raster images).
- * @param {string} id one of UTILITIES_SERVICES_IDS
- * @returns {string}
- */
-export function utilitiesServicesSvgString(id) {
-  const scene = utilitiesServicesSvgScene(id);
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"`
-      : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available. */
-function svgReady() {
+function artReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
 /** Draw a scene onto a sprite 2D context (origin = anchor) using synchronous Path2D. */
-function drawScene(ctx, scene) {
-  if (!svgReady() || !scene) return false;
+export function drawScene(ctx, scene) {
+  if (!artReady() || !scene) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1650,13 +1630,13 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function getUtilitiesServicesSprite(id, opts = null) {
-  if (!svgReady() || typeof id !== 'string') return null;
+  if (!artReady() || typeof id !== 'string') return null;
   if (!Object.prototype.hasOwnProperty.call(BUILDERS, id)) return null;
   const omitBlades = Boolean(opts && opts.omitBlades && id === 'wind_turbine');
   const key = omitBlades ? `${id}:noBlades` : id;
   let sp = sprites.get(key);
   if (sp === undefined) {
-    const scene = utilitiesServicesSvgScene(id, omitBlades ? { omitBlades: true } : null);
+    const scene = utilitiesServicesScene(id, omitBlades ? { omitBlades: true } : null);
     if (!scene) return null;
     sp = makeSprite(scene.w, scene.h, scene.ax, scene.ay, (ctx) => drawScene(ctx, scene));
     sprites.set(key, sp);

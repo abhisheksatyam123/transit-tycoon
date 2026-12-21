@@ -1,9 +1,9 @@
 /**
- * SVG-authored station art (render-only): rail platforms, rail station canopies / station
- * houses, and bus / truck / tram stop shelters. Scenes are described as small SVG path
+ * Path2D procedural station art (render-only): rail platforms, rail station canopies / station
+ * houses, and bus / truck / tram stop shelters. Scenes are described as small Path2D path
  * lists in sprite space (origin = tile centre, y up = negative) and rasterised synchronously
  * with `new Path2D(d)` into a sprite canvas (`sprites/canvas.js` makeSprite) — the same
- * approach as svg/roadSvg.js and svg/buildingSvg.js. No <img> decoding, no per-frame paths.
+ * approach as canvasArt/roadArt.js and canvasArt/buildingArt.js. No <img> decoding, no per-frame paths.
  *
  * Palette: the platform top reuses the road sidewalk colour (`ROAD.walk`), the safety line the
  * road white (`ROAD.white`) and the tactile strip the road yellow (`ROAD.yellow`), so a station
@@ -29,7 +29,7 @@
 import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
 import { shade, COMPANY } from '../../palette.js';
-import { COLORS as ROAD } from './roadSvg.js';
+import { COLORS as ROAD } from './roadArt.js';
 
 /** Style switch storage key (default 'vector'). */
 const KEY = 'tt.stationStyle';
@@ -60,7 +60,7 @@ const PLAT = {
   white: '#f4f4ee',
 };
 
-/** SVG coordinate rounding. */
+/** Path2D coordinate rounding. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Project a tile-space point (u along +x, v along +y, z up in px) to sprite px. */
@@ -569,7 +569,7 @@ export function stopScene(kind, axis, style = null, tint = null) {
 
 /** Draw a station scene onto a sprite context (origin = tile centre). Returns false without Path2D. */
 export function drawStationScene(ctx, scene) {
-  if (!stationSvgReady()) return false;
+  if (!stationArtReady()) return false;
   const paths = new Map();
   ctx.save();
   for (const it of scene.items) {
@@ -596,24 +596,9 @@ export function drawStationScene(ctx, scene) {
   return true;
 }
 
-/**
- * Standalone SVG document of a station scene (inspection / tests), sprite space with y down.
- * @param {object} scene
- * @returns {string}
- */
-export function stationSceneSvg(scene) {
-  let body = '';
-  for (const it of scene.items) {
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"` : '';
-    const dash = it.dash ? ` stroke-dasharray="${it.dash.map(f1).join(' ')}" stroke-dashoffset="${f1(it.off || 0)}"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${dash}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function stationSvgReady() {
+export function stationArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -635,7 +620,7 @@ let style = 'vector';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'classic') style = 'classic'; } catch { /* private mode */ }
 
 /** True when the vector backend should draw stations (style 'vector' + Path2D available). */
-export function stationVectorActive() { return style === 'vector' && stationSvgReady(); }
+export function stationVectorActive() { return style === 'vector' && stationArtReady(); }
 
 /** Sprite scale: 2x normally, 4x when zoomed past 2x (thin platform lines stay crisp). */
 function spriteScale() { return spritePixelScale() > 2.2 ? 4 : 2; }

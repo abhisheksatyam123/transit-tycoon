@@ -1,9 +1,9 @@
 /**
- * SVG-authored isometric aircraft & helicopter art (render-only).
+ * Path2D procedural isometric aircraft & helicopter art (render-only).
  * Every aircraft model from `config/aircraft.js` across 4 aviation generations (1940s props,
  * 1950s–70s early jets, 1980s–90s narrowbody & widebody jets, 2010s+ next-gen regional jet,
  * plus utility & executive helicopters) is described as a deterministic flat-shaded isometric
- * SVG scene in sprite space (origin = ground anchor, y up = negative) and rasterised
+ * Path2D scene in sprite space (origin = ground anchor, y up = negative) and rasterised
  * synchronously with `new Path2D(d)` into a sprite canvas (`sprites/canvas.js` makeSprite).
  *
  * Eight compass headings: `dirIdx` 0..7 = N, NE, E, SE, S, SW, W, NW.
@@ -45,7 +45,7 @@ const BELLY_GREY = '#cbd5e1';
 
 /** Quarter-ellipse cubic-bezier constant. */
 const K = 0.5522847498;
-/** Round SVG coordinates to 0.1 px. */
+/** Round Path2D coordinates to 0.1 px. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Compass heading angles in isometric tile (u, v) space: 0=N, 1=NE, 2=E, 3=SE, 4=S, 5=SW, 6=W, 7=NW. */
@@ -71,7 +71,7 @@ function normLivery(livery) {
   return typeof livery === 'string' && /^#[0-9a-fA-F]{6}$/.test(livery) ? livery : DEFAULT_LIVERY;
 }
 
-/** Axis-aligned ellipse SVG path data. */
+/** Axis-aligned ellipse Path2D path data. */
 function ellipseD(cx, cy, rx, ry) {
   const kx = rx * K;
   const ky = ry * K;
@@ -82,7 +82,7 @@ function ellipseD(cx, cy, rx, ry) {
     + `C${f1(cx - kx)} ${f1(cy + ry)} ${f1(cx - rx)} ${f1(cy + ky)} ${f1(cx - rx)} ${f1(cy)}Z`;
 }
 
-/** Build a closed SVG path string from screen-space [x, y] pairs. */
+/** Build a closed Path2D path string from screen-space [x, y] pairs. */
 function polyD(pts) {
   let d = '';
   for (let i = 0; i < pts.length; i++) {
@@ -91,7 +91,7 @@ function polyD(pts) {
   return d + 'Z';
 }
 
-/** Build an open SVG polyline path string from screen-space [x, y] pairs. */
+/** Build an open Path2D polyline path string from screen-space [x, y] pairs. */
 function lineD(pts) {
   let d = '';
   for (let i = 0; i < pts.length; i++) {
@@ -1253,10 +1253,10 @@ export const EXTRA_AIRCRAFT_SPECS = Object.freeze({
   },
 });
 
-export const AIRCRAFT_SVG_IDS = Object.freeze(Object.keys(AIRCRAFT_SPECS));
+export const AIRCRAFT_ART_IDS = Object.freeze(Object.keys(AIRCRAFT_SPECS));
 
 /**
- * Build a deterministic isometric SVG scene for an aircraft or helicopter.
+ * Build a deterministic isometric Path2D scene for an aircraft or helicopter.
  * Unknown model IDs fall back gracefully to `ac_a320`.
  * @param {string} modelId
  * @param {number} [dirIdx=2] compass heading 0..7 (N, NE, E, SE, S, SW, W, NW)
@@ -1299,27 +1299,9 @@ export function aircraftScene(modelId, dirIdx = 2, livery = DEFAULT_LIVERY, angl
   return scene;
 }
 
-/**
- * Serialise an aircraft scene to a standalone SVG document string.
- * @param {{w:number,h:number,ax:number,ay:number,items:object[]}} scene
- * @returns {string}
- */
-export function aircraftSceneSvg(scene) {
-  let body = '';
-  for (const it of scene.items) {
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"`
-        + (it.cap ? ` stroke-linecap="${it.cap}"` : '')
-      : '';
-    const op = it.opacity != null ? ` opacity="${f1(it.opacity)}"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${op}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function aircraftSvgReady() {
+export function aircraftArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1331,7 +1313,7 @@ export function aircraftSvgReady() {
  * @returns {boolean}
  */
 export function drawAircraftScene(ctx, scene) {
-  if (!aircraftSvgReady()) return false;
+  if (!aircraftArtReady()) return false;
   const paths = new Map();
   ctx.save();
   ctx.lineJoin = 'round';
@@ -1372,7 +1354,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorAircraftSprite(modelId, dirIdx = 2, livery = DEFAULT_LIVERY, angleRad = null) {
-  if (!aircraftSvgReady()) return null;
+  if (!aircraftArtReady()) return null;
   const known = Object.prototype.hasOwnProperty.call(AIRCRAFT_SPECS, modelId);
   const resolvedId = known ? modelId : 'ac_a320';
   const h = normDir(dirIdx);

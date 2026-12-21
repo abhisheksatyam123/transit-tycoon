@@ -1,8 +1,8 @@
 /**
- * SVG-authored town-house art (render-only). Ordinary 1x1 town houses / apartment blocks are described
- * as small SVG scenes in sprite space (origin = tile centre, y up negative) and rasterised synchronously
+ * Path2D procedural town-house art (render-only). Ordinary 1x1 town houses / apartment blocks are described
+ * as small Path2D scenes in sprite space (origin = tile centre, y up negative) and rasterised synchronously
  * with `new Path2D(d)` into a sprite canvas (sprites/canvas.js `makeSprite`), the same approach as
- * svg/roadSvg.js — no <img> decoding, no per-frame path building.
+ * canvasArt/roadArt.js — no <img> decoding, no per-frame path building.
  *
  * Design: detailed isometric architecture on a 64x32 tile. Each variant has a deterministic palette
  * and window pattern (seeded by level + variant), grounded plots with directional contact shadows,
@@ -29,7 +29,7 @@ export const WALLS = ['#b66b50', '#eadfc8', '#7d90a1', '#699187', '#d8bc8b', '#d
 /** Roof palette: warm terracotta, architectural slate, deep charcoal, cedar umber, copper-slate, sienna. */
 export const ROOFS = ['#9b4c36', '#4a5766', '#3b4754', '#725140', '#50726a', '#894734'];
 
-/** Ground / detail colours (harmonised with roadSvg.COLORS and the terrain palette). */
+/** Ground / detail colours (harmonised with roadArt.COLORS and the terrain palette). */
 const GROUND = {
   garden: '#6e9e49',
   lawn: '#629140',
@@ -65,7 +65,7 @@ const GROUND = {
 /** Deterministic integer hash -> colour index. */
 function mix(v, n) { return ((v % n) + n) % n; }
 
-/** SVG coordinate rounding. */
+/** Path2D coordinate rounding. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Parse '#rrggbb' and multiply channels by k (0..1 darker, >1 lighter). */
@@ -93,7 +93,7 @@ function tileD(flat) {
   return polyD(pts);
 }
 
-/** A filled face with optional crisp ~1px outline (the item shape used by drawHouseScene / houseSceneSvg). */
+/** A filled face with optional crisp ~1px outline (the item shape used by drawHouseScene / drawHouseScene). */
 function face(items, flat, fill, outline = null, w = 0.9) {
   const d = tileD(flat);
   if (outline) items.push({ d, fill, stroke: outline, w });
@@ -293,7 +293,7 @@ const GRID = [
 ];
 
 /**
- * Build the SVG scene of one house variant.
+ * Build the Path2D scene of one house variant.
  * @param {number} level 1..4
  * @param {number} variant 0..15
  * @param {{climate?: 'arctic'|'tropic'|null, snowy?: boolean}} [opts]
@@ -1036,7 +1036,7 @@ export function largeFrontTile(size, ax, ay) {
 }
 
 /**
- * Build the SVG scene of a multi-tile house (2x1 or 2x2 footprint). The scene is authored from the
+ * Build the Path2D scene of a multi-tile house (2x1 or 2x2 footprint). The scene is authored from the
  * front tile's centre; ax/ay shift it so the footprint lands on the right tiles.
  * @param {string} size '2x2' or '1x2' (2 wide x 1 deep)
  * @param {number} variant 0..15
@@ -1177,7 +1177,7 @@ export function largeHouseScene(size, variant, climate = null, snowy = false) {
 }
 
 /** True when the vector backend should draw houses (style 'vector' + Path2D available). */
-export function vectorHouseActive() { return style === 'vector' && buildingSvgReady(); }
+export function vectorHouseActive() { return style === 'vector' && buildingArtReady(); }
 
 /** Cache for multi-tile house sprites, keyed by size|variant|climate|snow. */
 const largeSprites = new Map();
@@ -1204,24 +1204,9 @@ export function vectorLargeHouseSprite(size, variant, climate = null, snowy = fa
   return sp;
 }
 
-/**
- * Standalone SVG document of a house scene (inspection / tests), sprite space with y down.
- * @param {object} scene
- * @returns {string}
- */
-export function houseSceneSvg(scene) {
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function buildingSvgReady() {
+export function buildingArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1244,7 +1229,7 @@ try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === '
 
 /** Draw a scene onto a sprite context (origin = tile centre). Returns false without Path2D. */
 export function drawHouseScene(ctx, scene) {
-  if (!buildingSvgReady()) return false;
+  if (!buildingArtReady()) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1278,7 +1263,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorHouseSprite(level, variant, climate = null, snowy = false) {
-  if (style !== 'vector' || !buildingSvgReady()) return null;
+  if (style !== 'vector' || !buildingArtReady()) return null;
   const lv = Math.max(1, Math.min(5, level | 0));
   const v = Math.abs(variant | 0) % 16;
   const key = `${lv}|${v}|${climate || ''}|${snowy ? 1 : 0}`;

@@ -143,7 +143,7 @@ function fillPts(ctx, Q, pts, color) {
   ctx.fill();
 }
 
-/** Ink used for vector-style outlines (same as svg/vehicleSvg.js INK). */
+/** Ink used for vector-style outlines (same as svg/vehicleArt.js INK). */
 const INK = '#12171f';
 
 /** Stroke a closed polygon of frame points (vector-style outline). */

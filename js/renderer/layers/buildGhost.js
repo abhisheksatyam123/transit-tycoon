@@ -2,7 +2,7 @@
  * Build / upgrade / bulldoze preview ghost (T2). A dry run may return `plan: PlanTile[]` (contract in
  * tasks/2026-12-01-road-hover-ghost/todo.md): the exact tiles a click would change. When the overlay preview
  * carries a plan, this module draws exactly those tiles:
- *  - build / upgrade road tiles: real road art (svg/roadSvg.js) at GHOST_ALPHA with a soft light-blue glow;
+ *  - build / upgrade road tiles: real road art (svg/roadArt.js) at GHOST_ALPHA with a soft light-blue glow;
  *    upgrade tiles get a small up-arrow; one-way tiles get white chevrons;
  *  - remove tiles: red translucent (road art tinted red, other kinds as a red tile);
  *  - island / rail / other tiles: translucent diamonds;
@@ -14,7 +14,7 @@
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
 import { drawSloped } from '../slope.js';
 import { makeSprite } from '../sprites/canvas.js';
-import { svgJunctionSprite, svgCanvasReady } from '../svg/infrastructure/roadSvg.js';
+import { junctionSprite, roadCanvasReady } from '../canvasArt/infrastructure/roadArt.js';
 import { OVERLAY } from '../palette.js';
 import { tileDiamond } from './overlays.js';
 import { roadType, roadTypeOf } from '../../config/roadTypes.js';
@@ -212,7 +212,7 @@ function typeFor(id) {
 }
 
 /**
- * Road art style for svgJunctionSprite from a plan tile (per-tile lanes/highway override the type). The surface is
+ * Road art style for junctionSprite from a plan tile (per-tile lanes/highway override the type). The surface is
  * the tile's roadSurface, else the preview's (`fallbackSurface`), so a dirt plan draws earth, not painted asphalt.
  */
 function styleFor(item, fallbackId, fallbackSurface) {
@@ -270,8 +270,8 @@ function drawChevron(ctx, item, heights, lift = 0) {
 
 /** Draw the translucent road art of one plan tile, or nothing when it has no mask / SVG roads are off. */
 function drawArt(ctx, item, heights, fallbackId, fallbackSurface) {
-  if (item.mask === null || !item.mask || !svgCanvasReady()) return false;
-  const sp = svgJunctionSprite(item.mask, styleFor(item, fallbackId, fallbackSurface), makeSprite);
+  if (item.mask === null || !item.mask || !roadCanvasReady()) return false;
+  const sp = junctionSprite(item.mask, styleFor(item, fallbackId, fallbackSurface), makeSprite);
   if (!sp) return false;
   const c = heights ? heights.tileCorners(item.x, item.y) : [0, 0, 0, 0];
   drawSloped(ctx, sp, (item.x - item.y) * HALF_W, (item.x + item.y) * HALF_H, c);
@@ -518,9 +518,9 @@ function drawBridgeDeck(ctx, map, heights, it, h, pv, ok) {
   ctx.stroke();
   ctx.restore();
   // road art on the deck (flat at h or sloped on ramp)
-  if (it.layer === 'road' && it.mask && svgCanvasReady()) {
+  if (it.layer === 'road' && it.mask && roadCanvasReady()) {
     const style = { ...styleFor(it, pv.roadType, pv.roadSurface), bridge: isWaterTile(map, x, y) };
-    const sp = svgJunctionSprite(it.mask, style, makeSprite);
+    const sp = junctionSprite(it.mask, style, makeSprite);
     if (sp) {
       ctx.save();
       ctx.globalAlpha = GHOST_ALPHA;

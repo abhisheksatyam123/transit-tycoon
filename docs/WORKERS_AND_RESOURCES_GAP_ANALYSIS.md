@@ -58,7 +58,7 @@ All four former W&R:SR stretch items are now implemented, integrated, and verifi
 - **Track D — 16×16 Chunk Spatial Index, Heating/Waste Diagnostics & 180-Day Soak:** Tile-chunk spatial index achieving `< 5ms` for 100 queries across 2,400 buildings on 512×512 maps, plus winter heating and waste overflow diagnostics and a 180-day soak test (`js/simulation/spatialIndex.js`: `createSpatialIndex`, `queryRect`, `queryRadius`, `rebuildBuildingIndex`; `js/simulation/diagChecksRepublic.js`: `republic-heating-cold`, `republic-waste-overflow`; `tests/spatialIndexAndSoak.test.js`).
 
 ### Wave 4 Integration & Code Pruning (2026-12-08) — Closed
-- **13 New Pure-Code Isometric Building SVGs (`supplyIndustrySvg.js`, 35 Total):** Authored and wired 13 new building SVGs (`aggregate_yard`, `open_storage`, `liquid_tank_farm`, `grain_silo`, `gravel_quarry`, `sawmill_plant`, `brickworks`, `cement_mill`, `oil_pumpjack`, `asphalt_plant`, `chemical_plant`, `fabric_clothes_factory`, `construction_office`) live into `js/renderer/layers/cityBuildings.js` and `js/ui/windows/buildingCatalog.js` (`tests/supplyIndustrySvg.test.js`).
+- **13 New Pure-Code Isometric Building SVGs (`supplyIndustryArt.js`, 35 Total):** Authored and wired 13 new building SVGs (`aggregate_yard`, `open_storage`, `liquid_tank_farm`, `grain_silo`, `gravel_quarry`, `sawmill_plant`, `brickworks`, `cement_mill`, `oil_pumpjack`, `asphalt_plant`, `chemical_plant`, `fabric_clothes_factory`, `construction_office`) live into `js/renderer/layers/cityBuildings.js` and `js/ui/windows/buildingCatalog.js` (`tests/supplyIndustrySvg.test.js`).
 - **End-to-End Secondary Resources Wiring:** Wired all 10 secondary resources (`gravel`, `wood`, `crude_oil`, `boards`, `bricks`, `cement`, `bitumen`, `asphalt`, `chemicals`, `clothes`) across `js/config/cargos.js`, `js/simulation/supplyFreightBridge.js`, `js/simulation/refit.js`, `js/simulation/customs.js`, `js/simulation/deposits.js`, `js/simulation/cityBuildings.js`, and `js/simulation/citizenNeeds.js` (including domestic `clothes` consumption and winter cold mitigation; `tests/secondaryResourcesE2e.test.js`).
 - **`realistic_republic` Preset, One-Click Launch & Day-1 Dual-Bloc Boot:** Exposed the `realistic_republic` play-style preset across `js/ui/newGamePrefs.js`, `js/ui/windows/newGame.js`, and one-click launch on `js/ui/titleMenu.js` (`tests/newGamePrefs.test.js`), added `SETTING_META` entries for `realisticConstruction` and `noInstantConstruction` in `js/ui/settingsGroups.js`, and wired Day-1 dual-bloc East/West border customs initialization in `js/simulation/game.js`.
 - **Spatial Index Hot Paths, Save Migration Hardening & Inspector Diagnostics:** Wired `js/simulation/spatialIndex.js` into `js/simulation/publicServices.js` and `js/simulation/distribution.js` hot paths, hardened `js/simulation/save.js:migrate()` for `customs.priceMultipliers`/`byBloc` and `wasteNetwork`, and surfaced `wasteRatio`, `heatingRatio`, `depositRichness`, and `customsBloc` in the Building Inspector (`tests/wave4InspectorAndSpatial.test.js`).
@@ -972,7 +972,7 @@ Wave 11 extends Singularity's tech-driven progression past Age V (`high_tech_rep
 
 ### 6.5 Multiplayer `age6` Victory Mode & SVG / UI Polish
 - **`js/simulation/mpVictory.js` & `server/rooms.js`:** Expanded `VICTORY_MODES` and `VALID_VICTORY_MODES` to `['sandbox', 'age5', 'age6', 'net_worth']`; `age6` triggers victory strictly at Age VI (not Age V), and sandbox standings scale age progress by `TECH_AGES.length - 1`.
-- **Vector SVG & UI:** Added zero-raster isometric SVGs for `ai_data_center` (`js/renderer/svg/buildings/techEduSvg.js`, 5 buildings), `robotics_factory`, `automation_hub`, and `arcology_spire` (`js/renderer/svg/buildings/supplyIndustrySvg.js`, 38 buildings), plus Age VI autonomous aircraft/eVTOL sprites (`js/renderer/svg/vehicles/aircraftSvg.js`) and Supply Chain / Tech Tree UI updates (`js/ui/windows/supplyChain.js`).
+- **Vector SVG & UI:** Added zero-raster isometric SVGs for `ai_data_center` (`js/renderer/canvasArt/buildings/techEduArt.js`, 5 buildings), `robotics_factory`, `automation_hub`, and `arcology_spire` (`js/renderer/canvasArt/buildings/supplyIndustryArt.js`, 38 buildings), plus Age VI autonomous aircraft/eVTOL sprites (`js/renderer/canvasArt/vehicles/aircraftArt.js`) and Supply Chain / Tech Tree UI updates (`js/ui/windows/supplyChain.js`).
 
 ### 6.6 Wave 11 Verification Summary
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1197 files` (0 violations).
@@ -1037,8 +1037,8 @@ Wave 13 remediates architectural, economic, rendering, and competitive multiplay
   - Expanded `stateChecksum` coverage (tech ID strings, `mpVictory`, `cityBuildings`, `vehicles`, construction offices, settings) and hardened `save.js` to restore `con.nextVehicleId` from max `office.vehicles[].id` and validate `state.mpVictory`.
 
 ### 8.3 Track 13C — Multi-Tile Isometric SVGs, Vertiports & Age VI Sprite Rendering
-- Aligned multi-tile isometric building SVG footprints, anchors, and draw layering across `js/renderer/svg/buildings/supplyIndustrySvg.js`, `js/renderer/svg/buildings/buildingSvg.js`, and `js/renderer/layers/cityBuildings.js`.
-- Wired Age VI autonomous vehicle/aircraft sprites, vertiport ground pads, and Level-5 smart-city house sprites across `js/renderer/sprites/airport.js`, `js/renderer/layers/transport.js`, `js/renderer/layers/objects.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, `js/renderer/svg/vehicles/aircraftSvg.js`, `js/renderer/sprites/trains.js`, `js/renderer/sprites/aircraft.js`, `js/renderer/sprites/houses.js`, and `js/renderer/pack/houses.js`.
+- Aligned multi-tile isometric building SVG footprints, anchors, and draw layering across `js/renderer/canvasArt/buildings/supplyIndustryArt.js`, `js/renderer/canvasArt/buildings/buildingArt.js`, and `js/renderer/layers/cityBuildings.js`.
+- Wired Age VI autonomous vehicle/aircraft sprites, vertiport ground pads, and Level-5 smart-city house sprites across `js/renderer/sprites/airport.js`, `js/renderer/layers/transport.js`, `js/renderer/layers/objects.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, `js/renderer/canvasArt/vehicles/aircraftArt.js`, `js/renderer/sprites/trains.js`, `js/renderer/sprites/aircraft.js`, `js/renderer/sprites/houses.js`, and `js/renderer/pack/houses.js`.
 
 ### 8.4 Track 13D — UI/UX & Competitive MP Readouts
 - Added quick-action CTAs (`Build Housing…`, `Tech Tree…`) inside the Town Window (`js/ui/windows/town.js`) during manual town evolution.
@@ -1371,7 +1371,7 @@ Wave 20 completes Phase C of the WRSR parity roadmap alongside live multi-core w
 ### 15.5 Art, Accessibility & Winter Terrain Polish
 - **Reduced-Motion Accessibility (`js/renderer/layers/atmosphere.js`, `js/renderer/trainAnim.js`, `js/renderer/layers/objects.js`):** Honored `reduceMotion` preferences across weather/blizzard particles, train animation effects, and object motion loops.
 - **High-Contrast Selection & Railhead Dispatch UI (`js/renderer/layers/objects.js`, `js/ui/windows/eraDispatchModal.js`, `js/ui/windows/simWorkers.js`, `css/lensDock.css`):** Added dark-backed dual-stroke `drawSelectionHalo` for vehicles and ships, unified `eraDispatchModal.js` and `simWorkers.js` on Railhead Dispatch CSS tokens with luminance-aware contrast, and added 720p vertical scroll handling in `css/lensDock.css`.
-- **Strategic LOD Prisms & Winter/Coastal Terrain (`js/renderer/nationSpatialLod.js`, `js/renderer/layers/terrain.js`, `js/renderer/svg/infrastructure/groundSvg.js`):** Upgraded `drawStrategicLodBuilding` to 3-face NW-lit isometric prisms (`LOD_CATEGORY_SHADES`), added discrete `winterBlend` temperate snow tinting, and added 1-level coastal embankments on shorelines bordering water.
+- **Strategic LOD Prisms & Winter/Coastal Terrain (`js/renderer/nationSpatialLod.js`, `js/renderer/layers/terrain.js`, `js/renderer/canvasArt/infrastructure/groundArt.js`):** Upgraded `drawStrategicLodBuilding` to 3-face NW-lit isometric prisms (`LOD_CATEGORY_SHADES`), added discrete `winterBlend` temperate snow tinting, and added 1-level coastal embankments on shorelines bordering water.
 
 ### 15.6 Updated WRSR Parity Progress
 With Wave 20 Phase C complete, Singularity's Realistic Republic Mode reaches **~99% functional parity** with *Workers & Resources: Soviet Republic*'s core logistics, physical infrastructure, survival, macroeconomic, and civic loops:
@@ -1411,7 +1411,7 @@ Wave 21 hardens Phase C across player-facing UX discovery, bespoke isometric vec
 - **RCO Construction Hub & Pure-Code Illustrations (`js/ui/windows/constructionManager.js`, `js/ui/illustrations.js`):** Added `STALL_REASON_LABELS` and Rail Construction Office tracking in the Construction Hub alongside pure-code SVG illustrations for Phase C infrastructure.
 
 ### 16.3 Bespoke Isometric SVGs, Work-Train Silhouettes & Nighttime Emissives
-- **Bespoke Isometric Building SVGs (`js/renderer/svg/buildings/utilitiesServicesSvg.js`, `js/renderer/svg/buildings/supplyIndustrySvg.js`):** Authored dedicated isometric vector buildings for `heat_exchanger` and `rail_construction_office`.
+- **Bespoke Isometric Building SVGs (`js/renderer/canvasArt/buildings/utilitiesServicesArt.js`, `js/renderer/canvasArt/buildings/supplyIndustryArt.js`):** Authored dedicated isometric vector buildings for `heat_exchanger` and `rail_construction_office`.
 - **Distinct RCO Work Trains & Static Rail Bogies (`js/renderer/sprites/construction.js`, `js/renderer/sprites/trains.js`):** Added distinct `tracklayer_edk` and `catenary_car` silhouettes with strictly static rail bogies (zero spinning locomotive wheels or spokes).
 - **Conduit Z-Order, Zoom LOD & Nighttime Emissives (`js/renderer/renderer.js`, `js/renderer/layers/utilityOverlays.js`, `js/renderer/layers/conduits.js`):** Fixed `drawUtilityConduits` Z-order and zoom propagation, added per-corner terrain ring alignment, pylon insulators, conduit terminals, and category-aware nighttime emissives with blackout response.
 
@@ -1437,7 +1437,7 @@ Wave 21 hardens Phase C across player-facing UX discovery, bespoke isometric vec
   - `tests/toolbarModeGroups.test.js` (`7/7`), `tests/bridgeOver.test.js` (`9/9`), `tests/roadDirBridge.test.js` (`19/19`), `tests/buildingSvg.test.js` (`8/8`), `tests/engineList.test.js` (`16/16`), `tests/townCargogenMode.test.js` (`11/11`).
 - **Combined Wave 2–21 Regression Sweep (`96/96` Suites Green, `965/965` `bun:test` Checks + `5/5` Standalone Suites Passing, `0` Failures):**
   - Executed on Node `v18.20.4` via ephemeral `/tmp` ESM `bun:test` loader shim (`tests/setup/allFeatures.js` preloaded, shim deleted immediately after run).
-- **Live HTTP Smoke Test (`PORT=48215 node server.js`):** Verified `200 OK` on all 9 endpoints: `/` (`1723 B`), `/js/ui/toolbar.js` (`46182 B`), `/js/ui/toolActionBar.js` (`35505 B`), `/js/ui/windows/buildingInspector.js` (`57421 B`), `/js/ui/windows/constructionManager.js` (`40226 B`), `/js/renderer/svg/buildings/utilitiesServicesSvg.js` (`66789 B`), `/js/renderer/svg/buildings/supplyIndustrySvg.js` (`119848 B`), `/js/simulation/railConstruction.js` (`32450 B`), and `/js/simulation/save.js` (`41534 B`), followed by clean `SIGTERM` shutdown.
+- **Live HTTP Smoke Test (`PORT=48215 node server.js`):** Verified `200 OK` on all 9 endpoints: `/` (`1723 B`), `/js/ui/toolbar.js` (`46182 B`), `/js/ui/toolActionBar.js` (`35505 B`), `/js/ui/windows/buildingInspector.js` (`57421 B`), `/js/ui/windows/constructionManager.js` (`40226 B`), `/js/renderer/canvasArt/buildings/utilitiesServicesArt.js` (`66789 B`), `/js/renderer/canvasArt/buildings/supplyIndustryArt.js` (`119848 B`), `/js/simulation/railConstruction.js` (`32450 B`), and `/js/simulation/save.js` (`41534 B`), followed by clean `SIGTERM` shutdown.
 
 ---
 
@@ -1589,13 +1589,13 @@ Wave 24 hardens multiplayer command authority, server resilience, lockstep sync,
 Wave 25 resolves isometric depth-sorting and tall-tower clipping defects, enforces strict LRU sprite-cache memory bounds with offscreen canvas disposal, unifies pause and `reduceMotion` compliance across particles and overlays, and polishes the Scenario Editor, New Game dialog, input/multi-touch/hotkey ergonomics, Quick Start Guide, Republic Dispatches, and Nation Chronicle across two parallel developer tracks—while maintaining 100% Classic Mode determinism (`seed 1 days 60 hash e4b6eae2393204a6 chars 775825`), strictly zero spinning locomotive wheels, and zero circular-import violations across `1,254` files.
 
 ### 20.1 Track 1 — Renderer Depth-Sorting, Cache Bounding & Pause/Reduce-Motion Compliance
-- **Land Bridge Back/Front Split, Isometric Depth-Sorting & Tall Tower Clipping (`js/renderer/sprites/landBridge.js`, `js/renderer/renderer.js`, `js/renderer/layers/cityBuildings.js`, `js/renderer/objectCache.js`, `js/renderer/camera.js`, `js/renderer/sprites/viaductRail.js`, `js/renderer/svg/infrastructure/groundSvg.js`):**
+- **Land Bridge Back/Front Split, Isometric Depth-Sorting & Tall Tower Clipping (`js/renderer/sprites/landBridge.js`, `js/renderer/renderer.js`, `js/renderer/layers/cityBuildings.js`, `js/renderer/objectCache.js`, `js/renderer/camera.js`, `js/renderer/sprites/viaductRail.js`, `js/renderer/canvasArt/infrastructure/groundArt.js`):**
   - Split `drawLandBridgeDeck` into `drawLandBridgeBack` (piers, deck slab, back parapet) and `drawLandBridgeFront` (front parapet chords only); `renderer.js` invokes `drawLandBridgeBack` before vehicles/city buildings, `drawLandBridgeFront` after vehicles, and renders aircraft above `drawTimeOfDayColorGrade` and `drawAtmosphereOverlay`.
   - Bucketed visible city buildings in `prepareCityBuildingBuckets` by south-most footprint diagonal (`frontD`) and added shared `getCityBuildingIndex` caching with automatic invalidation on array mutation.
-  - Raised `objectCache.js` `PAD_TOP`, `camera.js` `visibleTileRange` bottom padding, and `renderer.js` bottom cull margin to `>= 340px` (`r.y1 + 340`) to eliminate tall-tower top clipping; added viewport culling to `drawHighSpeedViaductEdge` and seamless N+W shoreline wrap chaining (`3 -> 0`) in `groundSvg.js` `drawWater`.
-- **Bounded LRU Sprite Caches, HiDPI Nation Sprites & Listener Disposal (`js/renderer/nationSpriteCache.js`, `js/renderer/sprites/canvas.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, `js/renderer/net/texTile.js`, `js/renderer/groundCache.js`):**
+  - Raised `objectCache.js` `PAD_TOP`, `camera.js` `visibleTileRange` bottom padding, and `renderer.js` bottom cull margin to `>= 340px` (`r.y1 + 340`) to eliminate tall-tower top clipping; added viewport culling to `drawHighSpeedViaductEdge` and seamless N+W shoreline wrap chaining (`3 -> 0`) in `groundArt.js` `drawWater`.
+- **Bounded LRU Sprite Caches, HiDPI Nation Sprites & Listener Disposal (`js/renderer/nationSpriteCache.js`, `js/renderer/sprites/canvas.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, `js/renderer/net/texTile.js`, `js/renderer/groundCache.js`):**
   - Updated `nationSpriteCache.js` to draw HiDPI-baked sprites with 5-arg logical `drawImage` scaling and zero evicted canvases (`width = height = 0`).
-  - Bounded `SpriteCache` (`SPRITE_CACHE_MAX <= 1024`), `vehicleSvg.js` (`VEH_SPRITE_CACHE_MAX <= 512`, excluding per-instance `info.id` from cache keys), and `texTile.js` (`SVG_SPRITES_MAX <= 2048`) with canvas zeroing on LRU eviction; added `GroundCache.dispose()` to unsubscribe both ground-style and winter-blend listeners.
+  - Bounded `SpriteCache` (`SPRITE_CACHE_MAX <= 1024`), `vehicleArt.js` (`VEH_SPRITE_CACHE_MAX <= 512`, excluding per-instance `info.id` from cache keys), and `texTile.js` (`SVG_SPRITES_MAX <= 2048`) with canvas zeroing on LRU eviction; added `GroundCache.dispose()` to unsubscribe both ground-style and winter-blend listeners.
 - **Pause Freeze, Particle Culling & `reduceMotion` Compliance (`js/renderer/particles.js`, `js/renderer/renderer.js`, `js/renderer/bubbles.js`, `js/renderer/vehicleFx.js`, `js/renderer/layers/colorGradePass.js`, `js/renderer/layers/disasters.js`, `js/renderer/layers/overlays.js`, `js/renderer/layers/objects.js`):**
   - `renderer.render(dt, { paused: true })` freezes `renderer.frame`, `toylandState.animFrame`, `industryAnimState.frame`, `Smoke`, and floating text; `Smoke.draw` freezes at `dt === 0`, culls off-screen particles, and applies `dt`-scaled exponential damping.
   - `isReduceMotion()` gates Toyland bubbles, night emissive flicker, UFO strobe rotation, service-vehicle lightbar strobes, and pulsing map pings (rendering a single steady ring + ground anchor dot); `drawTimeOfDayColorGrade` skips zero-alpha passes.
@@ -1736,13 +1736,13 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
   - Fixed `stress_xl` rail locomotive assignment so electric engines (`eng_heavy_freight`, `eng_shinkansen`, `eng_metro_emu`) and maglev engines (`eng_maglev_x`) are routed strictly to electrified (`elecLocos` / `elecFreightLocos`) and maglev (`maglevLocos`) lines rather than non-electrified `plain` track (resolving `103` lost trains -> `0` lost vehicles).
 
 ### 23.2 Track 2 — Civic/Residential/Utility SVG Wiring, Multi-Tile Footprints, Vehicle/Aircraft/Ship Parity & Night Blackouts
-- **City, Civic & Multi-Tile Industry SVG Wiring (`js/renderer/layers/cityBuildings.js`, `js/renderer/svg/buildings/utilitiesServicesSvg.js`, `js/renderer/svg/buildings/supplyIndustrySvg.js`):**
-  - Wired `civicSvg`, `cityResidentialSvg`, and 4 newly authored city buildings (`utilitiesServicesSvg.js`, `UTILITIES_SERVICES_IDS = 8`) into `cityBuildings.js` via `drawImage` and invoked `drawCityBuildingNightWindows` when `nightDarkness > 0.25`.
-  - Scaled multi-tile supply/industry buildings (`SUPPLY_IND_SVG_IDS = 38`) beyond `TILE_W` (`64px`) in `SUPPLY_IND_FOOTPRINTS` and `vectorSupplyIndSprite` (`supplyIndustrySvg.js`).
-- **Vehicle, Aircraft & Ship Parity (`js/renderer/svg/vehicles/vehicleSvg.js`, `js/renderer/svg/vehicles/aircraftSvg.js`, `js/renderer/sprites/trains.js`, `js/renderer/sprites/aircraft.js`, `js/renderer/sprites/ships.js`):**
-  - Added distinct vector SVGs for `wag_maglev_pass`, `wag_mono_pass`, and `wag_water` in `vehicleSvg.js` with strictly static rail bogies and zero spinning locomotive wheels in `trains.js` and `construction.js`.
-  - Added distinct geometry for `air_turboprop` and `air_widebody_ng` in `aircraftSvg.js` / `aircraft.js`, and distinct `HULL` colors for `ship_hydrofoil` and `ship_panamax` in `ships.js`.
-- **Night Blackouts & UI Illustrations (`js/renderer/layers/colorGradePass.js`, `js/ui/illustrations.js`, `js/renderer/svg/README.md`):**
+- **City, Civic & Multi-Tile Industry SVG Wiring (`js/renderer/layers/cityBuildings.js`, `js/renderer/canvasArt/buildings/utilitiesServicesArt.js`, `js/renderer/canvasArt/buildings/supplyIndustryArt.js`):**
+  - Wired `civicSvg`, `cityResidentialSvg`, and 4 newly authored city buildings (`utilitiesServicesArt.js`, `UTILITIES_SERVICES_IDS = 8`) into `cityBuildings.js` via `drawImage` and invoked `drawCityBuildingNightWindows` when `nightDarkness > 0.25`.
+  - Scaled multi-tile supply/industry buildings (`SUPPLY_IND_ART_IDS = 38`) beyond `TILE_W` (`64px`) in `SUPPLY_IND_FOOTPRINTS` and `vectorSupplyIndSprite` (`supplyIndustryArt.js`).
+- **Vehicle, Aircraft & Ship Parity (`js/renderer/canvasArt/vehicles/vehicleArt.js`, `js/renderer/canvasArt/vehicles/aircraftArt.js`, `js/renderer/sprites/trains.js`, `js/renderer/sprites/aircraft.js`, `js/renderer/sprites/ships.js`):**
+  - Added distinct vector SVGs for `wag_maglev_pass`, `wag_mono_pass`, and `wag_water` in `vehicleArt.js` with strictly static rail bogies and zero spinning locomotive wheels in `trains.js` and `construction.js`.
+  - Added distinct geometry for `air_turboprop` and `air_widebody_ng` in `aircraftArt.js` / `aircraft.js`, and distinct `HULL` colors for `ship_hydrofoil` and `ship_panamax` in `ships.js`.
+- **Night Blackouts & UI Illustrations (`js/renderer/layers/colorGradePass.js`, `js/ui/illustrations.js`, `js/renderer/canvasArt/README.md`):**
   - Updated `colorGradePass.js` to skip emissive night lighting on unpowered stations/depots and unpowered or non-operational `nationBuildings`.
   - Added distinct `vehicleIllustrationSvg` and `buildingIllustrationSvg` entries in `js/ui/illustrations.js` for metro, trolley, semi, maglev wagon, substation, and `water_pump`.
 
@@ -1761,7 +1761,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
   - `tests/wave28SvgArtSpritesAndEmissives.test.js` (`10/10`)
 - **Combined Wave 2–28 Regression Sweep:**
   - Executed on Node `v18.20.4` via ephemeral `/tmp` ESM `bun:test` shim (`tests/setup/allFeatures.js` preloaded, shim deleted immediately after run): `650/655` files (`5,259/5,265` checks) passing across Wave 2–28 (`4` remaining failures are Wave 29 WIP/Node-test files `labels.test.js`, `vehicleCatalogExpanded.test.js`, `wave20MultiCoreAndScenarios.test.js`, `wave29SaveStorageAndDiagnostics.test.js`, plus `roundAHonk.test.js` `mock.module` worker-thread isolation under Node `--loader`).
-- **Live HTTP Smoke Check (`PORT=48285 node server.js`):** Verified `200 OK` on all 9 endpoints (`/`, `/index.html`, `/js/main.js`, `/js/simulation/randomGoals.js`, `/js/ui/windows/scenarioEditor.js`, `/js/renderer/layers/cityBuildings.js`, `/js/renderer/svg/buildings/utilitiesServicesSvg.js`, `/js/renderer/svg/vehicles/vehicleSvg.js`, `/js/ui/illustrations.js`), followed by clean server shutdown.
+- **Live HTTP Smoke Check (`PORT=48285 node server.js`):** Verified `200 OK` on all 9 endpoints (`/`, `/index.html`, `/js/main.js`, `/js/simulation/randomGoals.js`, `/js/ui/windows/scenarioEditor.js`, `/js/renderer/layers/cityBuildings.js`, `/js/renderer/canvasArt/buildings/utilitiesServicesArt.js`, `/js/renderer/canvasArt/vehicles/vehicleArt.js`, `/js/ui/illustrations.js`), followed by clean server shutdown.
 
 ---
 
@@ -1903,23 +1903,23 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ## 27. Wave 32 — Terrain, Cliff, Road, Rail & Bridge Texture; Building Facade, Foliage, Station & Industry Materiality
 
 ### 27.1 Track 1 — Terrain, Cliff, Water, Road, Rail & Bridge Surface Texture
-- **Deterministic Terrain Micro-Texture, Slopes & Water Depth (`js/renderer/svg/infrastructure/groundSvg.js`, `38050 B`):**
+- **Deterministic Terrain Micro-Texture, Slopes & Water Depth (`js/renderer/canvasArt/infrastructure/groundArt.js`, `38050 B`):**
   - Added deterministic multi-frequency micro-texture dabs (`drawMicroTexture`) on flat and sloped land tiles respecting `winterBlend` without `Math.random`.
   - Upgraded `slopeOfHeights` (`3×3` blend matching `softSlope`) and widened `slopeLight` bounds; enhanced `drawWater` with depth-noise modulation dabs, open-water ripple strokes, coastal shelf bands, and layered secondary coastal foam flecks.
 - **Cliff Detail, Map-Edge Skirt Strata & Verge Gravel (`js/renderer/layers/terrain.js`, `37980 B`):**
   - Upgraded `drawCliffWalls` / `drawCliffFaceDetail` with clipped deterministic fissures, scree pebbles, turf-lip shadow, and coastal moss/tide-line banding.
   - Added soil/bedrock strata along map-edge skirts in `drawGround` and verge gravel detailing in `drawTerrainRichness`.
-- **Road & Junction Materiality (`js/renderer/svg/infrastructure/roadSvg.js`, `29067 B`; `js/renderer/net/roadStyle.js`, `9683 B`):**
+- **Road & Junction Materiality (`js/renderer/canvasArt/infrastructure/roadArt.js`, `29067 B`; `js/renderer/net/roadStyle.js`, `9683 B`):**
   - Enriched `roadBands` and `junctionItems` with tire-wear tracks, aggregate grain, kerb bevels, paver variation, and bridge coping.
   - Updated `shadeRoad` for deterministic pixel-level tire-track and aggregate variation.
-- **Rail, Ballast, Sleepers & Viaduct/Bridge Integration (`js/renderer/svg/infrastructure/railSvg.js`, `5879 B`; `js/renderer/net/texTile.js`, `25863 B`; `js/renderer/net/drawRail.js`, `3353 B`; `js/renderer/layers/transport.js`, `20518 B`):**
+- **Rail, Ballast, Sleepers & Viaduct/Bridge Integration (`js/renderer/canvasArt/infrastructure/railArt.js`, `5879 B`; `js/renderer/net/texTile.js`, `25863 B`; `js/renderer/net/drawRail.js`, `3353 B`; `js/renderer/layers/transport.js`, `20518 B`):**
   - Added `railRibbonItems` emitting ballast beds, sleepers, tie-plates, dual rails, and bridge-deck mode, wired cleanly into `svgRailScene` and `netTileSprite` in `texTile.js`.
   - Updated `drawRailSpan` and `drawTramOverlay` to render ballast/tie-plate and railhead highlight details.
 
 ### 27.2 Track 2 — Building Facade/Roof Texture, Volumetric Tree Canopies, Station & Industry Materiality
 - **SVG Building & Infrastructure Materiality (Zero `Math.random`):**
-  - Enriched facade brick/masonry courses, roof shingle/rib textures, window reveals, yard joints, weathering, and faceted material mounds across `civicSvg.js` (`90164 B`), `cityResidentialSvg.js` (`81123 B`), `utilitiesServicesSvg.js` (`80207 B`), `supplyIndustrySvg.js` (`125286 B`), `cultureHospitalitySvg.js` (`70588 B`), `techEduSvg.js` (`61636 B`), `buildingSvg.js` (`61758 B`), and `industrySvg.js` (`84711 B`), preserving all frozen catalog IDs and smoke anchors (`UTILITIES_SMOKE_ANCHORS`, `SUPPLY_SMOKE_ANCHORS`).
-  - Upgraded `treeSvg.js` (`22000 B`) with volumetric multi-cluster foliage canopies, bark striations, and snowy caps; upgraded `stationSvg.js` (`33664 B`) with ballast, sleepers, canopy ribs, and wall courses.
+  - Enriched facade brick/masonry courses, roof shingle/rib textures, window reveals, yard joints, weathering, and faceted material mounds across `civicArt.js` (`90164 B`), `cityResidentialArt.js` (`81123 B`), `utilitiesServicesArt.js` (`80207 B`), `supplyIndustryArt.js` (`125286 B`), `cultureHospitalityArt.js` (`70588 B`), `techEduArt.js` (`61636 B`), `buildingArt.js` (`61758 B`), and `industryArt.js` (`84711 B`), preserving all frozen catalog IDs and smoke anchors (`UTILITIES_SMOKE_ANCHORS`, `SUPPLY_SMOKE_ANCHORS`).
+  - Upgraded `treeArt.js` (`22000 B`) with volumetric multi-cluster foliage canopies, bark striations, and snowy caps; upgraded `stationArt.js` (`33664 B`) with ballast, sleepers, canopy ribs, and wall courses.
 - **Canvas2D Layer Texture Passes (`js/renderer/layers/cityBuildings.js`, `58852 B`; `js/renderer/layers/buildingStyles.js`, `51564 B`; `js/renderer/layers/objects.js`, `47617 B`):**
   - Added deterministic building/park texture passes in `drawCityBuildings` (zero state mutation), brick/shingle/window textures across `SUPPORTED_BUILDING_STYLES` in `drawStyledBuilding`, and deterministic forest-floor undergrowth (`drawForestFloorUndergrowth`) and winter frost caps (`drawWinterFrostCap`) in `objects.js`.
 
@@ -1952,7 +1952,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
   - Upgraded `gradeSepSprite` with clean bridge/underpass materiality and shadow-lip contrast.
 - **Canvas2D Vehicle Sprites (`trains.js`, `18593 B`; `cars.js`, `16238 B`; `ships.js`, `8874 B`; `aircraft.js`, `23657 B`; `construction.js`, `20576 B`):**
   - Enriched `drawEngine` / `drawWagon` (cab rivets, louvers, bogie frames, couplers, roof vents, zero spinning locomotive wheels), `carSprite` across `CAR_TYPES` (windshield highlights, grille/bumper trim, wheel-well shading), `shipSegmentSprite` / `shipDockSprite` / `buoySprite` / `shipDepotSprite` (hull plates, deck hatches, wake foam), `aircraftSprite` (fuselage panel lines, wing/tail shading, cockpit glass), and `drawConstructionVehicle` (boom hydraulics, cab glass, tread/wheel detail).
-- **SVG Vehicle & Aircraft Catalogs (`js/renderer/svg/vehicles/vehicleSvg.js`, `194320 B`; `js/renderer/svg/vehicles/aircraftSvg.js`, `56298 B`):**
+- **SVG Vehicle & Aircraft Catalogs (`js/renderer/canvasArt/vehicles/vehicleArt.js`, `194320 B`; `js/renderer/canvasArt/vehicles/aircraftArt.js`, `56298 B`):**
   - Upgraded `carScene`, `vehicleScene`, `wagonScene`, `truckScene`, `engineScene`, and `aircraftScene` (`AIRCRAFT_SVG_IDS`, `EXTRA_AIRCRAFT_SPECS`) with deterministic metallic/glass shading, trim lines, and crisp silhouette separation.
 
 ### 28.2 Track 2 — Railhead Dispatch v2 HUD, Window Chrome, Minimap & Chart Polish
@@ -1966,7 +1966,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ### 28.3 Wave 33 Verification Summary & Release Archive
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1273 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
-- **Worker Export & Locomotive Wheels Invariants:** Verified strictly zero `export *` statements in `js/workers/**` and strictly zero spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
+- **Worker Export & Locomotive Wheels Invariants:** Verified strictly zero `export *` statements in `js/workers/**` and strictly zero spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
 - **Legacy Test Alignment:** `0` legacy test edits required; all existing Wave 2–32 tests passed unmodified alongside Wave 33.
 - **Wave 33 Test Suites (`2/2` Green, `19/19` Checks Passing, `0` Failures):**
   - `tests/wave33VehicleAndBridgeBeauty.test.js` (`11/11`)
@@ -1991,15 +1991,15 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
   - Enhanced `drawWaterLife` with animated shoreline surf, glints, and time-of-day water reflections; refined `air.js` aerial shadows/contrails, `particles.js` smoke/weather particles, `vehicleFx.js` kinetic/exhaust FX, and `renderer.js` pass ordering.
 
 ### 29.2 Track 2 — Building Grounding, Depots, Signals & Catenary
-- **Building & Foliage Grounding (`js/renderer/svg/buildings/buildingSvg.js`, `63042 B`; `js/renderer/layers/cityBuildings.js`, `59680 B`; `js/renderer/svg/infrastructure/treeSvg.js`, `22154 B`; `js/renderer/layers/objects.js`, `47822 B`):**
-  - Added snow-aware grounding skirts, contact shadows, and seasonal foundation integration across `buildingSvg.js`, `cityBuildings.js`, `treeSvg.js`, and `objects.js`.
-- **Depots, Stations, Rail, Signals & Catenary (`js/renderer/svg/infrastructure/stationSvg.js`, `42377 B`; `js/renderer/net/drawRail.js`, `6721 B`; `js/renderer/sprites/transport.js`, `21921 B`; `js/renderer/layers/signals.js`, `15043 B`; `js/renderer/layers/catenary.js`, `28684 B`):**
-  - Upgraded depot bays, station grounding/canopies (`stationSvg.js`), rail buffer stops/ballast (`drawRail.js`, `transport.js`), signal bases/relay boxes/emissive lamp halos (`signals.js`), and overhead catenary masts/wires (`catenary.js`).
+- **Building & Foliage Grounding (`js/renderer/canvasArt/buildings/buildingArt.js`, `63042 B`; `js/renderer/layers/cityBuildings.js`, `59680 B`; `js/renderer/canvasArt/infrastructure/treeArt.js`, `22154 B`; `js/renderer/layers/objects.js`, `47822 B`):**
+  - Added snow-aware grounding skirts, contact shadows, and seasonal foundation integration across `buildingArt.js`, `cityBuildings.js`, `treeArt.js`, and `objects.js`.
+- **Depots, Stations, Rail, Signals & Catenary (`js/renderer/canvasArt/infrastructure/stationArt.js`, `42377 B`; `js/renderer/net/drawRail.js`, `6721 B`; `js/renderer/sprites/transport.js`, `21921 B`; `js/renderer/layers/signals.js`, `15043 B`; `js/renderer/layers/catenary.js`, `28684 B`):**
+  - Upgraded depot bays, station grounding/canopies (`stationArt.js`), rail buffer stops/ballast (`drawRail.js`, `transport.js`), signal bases/relay boxes/emissive lamp halos (`signals.js`), and overhead catenary masts/wires (`catenary.js`).
 
 ### 29.3 Wave 34 Verification Summary & Release Archive
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1275 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
-- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
+- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
 - **Legacy Test Alignment:**
   - `tests/wave22SignalVisualsAndStationUi.test.js` (`11737 B`): Added `strokeRect()` stub to `makeMockCtx()` for Wave 34's `drawSignalBase` concrete pad/relay-box outline strokes, and filtered `pathLamps` lens arcs (`r < 4`) so the 2-lens path signal invariant holds cleanly alongside Wave 34's emissive halo arcs (`r = 5.2`).
   - `tests/wave29WeatherDisastersAndViewports.test.js` (`12643 B`): Added `translate()`, `rotate()`, and `scale()` stubs to the `drawAtmosphereOverlay` mock context.
@@ -2022,15 +2022,15 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ### 30.1 Track 1 — Airports, Seaports, Industrial & Construction Liveliness
 - **Night Emissives & Atmosphere (`js/renderer/layers/colorGradePass.js`, `37018 B`; `js/renderer/layers/atmosphere.js`, `31810 B`):**
   - Extended `drawWarmEmissivePools`, `drawTimeOfDayColorGrade`, and `drawNightBuildingLights` / `drawAtmosphereOverlay` with crisp dusk/night harbor, runway, industrial, and construction-site emissive pools and balanced diffused night grading.
-- **Airports & Seaports (`js/renderer/sprites/airport.js`, `15286 B`; `js/renderer/layers/objects.js`, `48044 B`; `js/renderer/svg/vehicles/shipSvg.js`, `21787 B`; `js/renderer/sprites/ships.js`, `11071 B`):**
+- **Airports & Seaports (`js/renderer/sprites/airport.js`, `15286 B`; `js/renderer/layers/objects.js`, `48044 B`; `js/renderer/canvasArt/vehicles/shipArt.js`, `21787 B`; `js/renderer/sprites/ships.js`, `11071 B`):**
   - Upgraded `airportGround` runway/apron markings and `drawAirportAnimOverlay` animated radar/beacon tower & helipad overlays wired through `drawObject`.
   - Enriched `dockScene` and `shipDockSprite` with STS gantry crane silhouettes, container stacks, mooring bollards, and crisp quay/apron detailing.
-- **Construction Sites & Industries (`js/renderer/layers/construction.js`, `8974 B`; `js/renderer/sprites/construction.js`, `21825 B`; `js/renderer/svg/buildings/industrySvg.js`, `86843 B`):**
+- **Construction Sites & Industries (`js/renderer/layers/construction.js`, `8974 B`; `js/renderer/sprites/construction.js`, `21825 B`; `js/renderer/canvasArt/buildings/industryArt.js`, `86843 B`):**
   - Upgraded `drawConstructionSites` and `drawConstructionVehicle` (excavators, cranes, concrete mixers with tilted drum — zero spinning rail/locomotive wheels) and enriched `industryScene` silhouettes, stacks, and industrial yard details.
 
 ### 30.2 Track 2 — Intersections, Tunnels, Biome Skirts & World Labels
-- **Road Intersections, Crosswalks & Tunnels (`js/renderer/svg/infrastructure/roadSvg.js`, `31255 B`; `js/renderer/sprites/tunnelPortal.js`, `5767 B`; `js/renderer/sprites/transport.js`, `21921 B`):**
-  - Enhanced `roadBands`, `junctionItems`, and `svgCrossingRoadArt` with crisp kerb edges, crosswalk zebra bars, white stop bars, and yellow crossing warning ticks.
+- **Road Intersections, Crosswalks & Tunnels (`js/renderer/canvasArt/infrastructure/roadArt.js`, `31255 B`; `js/renderer/sprites/tunnelPortal.js`, `5767 B`; `js/renderer/sprites/transport.js`, `21921 B`):**
+  - Enhanced `roadBands`, `junctionItems`, and `crossingRoadArt` with crisp kerb edges, crosswalk zebra bars, white stop bars, and yellow crossing warning ticks.
   - Upgraded `tunnelPortalSprite` and `drawTunnelPortal` with recessed masonry/concrete portals, headwall trim, and deep portal shadow integration.
 - **Biome-Aware Map Skirts & World Labels (`js/renderer/layers/terrain.js`, `40796 B`; `js/renderer/layers/labels.js`, `8600 B`; `js/renderer/labels.js`, `4362 B`; `js/renderer/layers/overlays.js`, `14345 B`; `js/renderer/layers/buildGhost.js`, `35017 B`; `js/renderer/layers/placementPreview.js`, `11941 B`; `js/renderer/layers/trafficControl.js`, `5553 B`):**
   - Added biome-aware map skirts in `drawGround` (`terrain.js`) matching snow, temperate, desert, and water edges.
@@ -2039,7 +2039,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ### 30.3 Wave 35 Verification Summary & Release Archive
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1277 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
-- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
+- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
 - **Legacy Test Alignment:** `0` legacy test edits required; all existing Wave 2–34 tests passed unmodified alongside Wave 35.
 - **Wave 35 Test Suites (`2/2` Green, `22/22` Checks Passing, `0` Failures):**
   - `tests/wave35AirportsPortsAndConstruction.test.js` (`13911 B`, `11/11`)
@@ -2057,13 +2057,13 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ## 31. Wave 36 — Biome Palette Harmony, 4-Season Foliage, Shorelines & Farms; Route Overlays, Inspector Telemetry & HUD Polish
 
 ### 31.1 Dev 1 — Landscape Biomes, 4-Season Foliage, Shorelines & Vector Farms
-- **4-Season & Biome Vertex Blending (`js/renderer/svg/infrastructure/groundSvg.js`, `43669 B`; `js/renderer/groundCache.js`, `25305 B`; `js/renderer/renderer.js`, `66307 B`):**
+- **4-Season & Biome Vertex Blending (`js/renderer/canvasArt/infrastructure/groundArt.js`, `43669 B`; `js/renderer/groundCache.js`, `25305 B`; `js/renderer/renderer.js`, `66307 B`):**
   - Added smooth 4-corner biome/elevation vertex blending, deterministic micro-texture dabs, and seasonal winter snow-blend interpolation across grass, meadow, alpine, desert, and farm tiles.
   - Wired seasonal/biome cache keys and pass parameters through `groundCache.js` and `renderer.js`.
-- **Organic Shorelines & Submerged Shoals (`js/renderer/svg/infrastructure/groundSvg.js`, `43669 B`; `js/renderer/layers/terrain.js`, `50862 B`):**
+- **Organic Shorelines & Submerged Shoals (`js/renderer/canvasArt/infrastructure/groundArt.js`, `43669 B`; `js/renderer/layers/terrain.js`, `50862 B`):**
   - Added deterministic submerged sandbar/shoal tinting (`rgba(156, 192, 166, ...)`), layered coastal foam, and smooth water-to-land shoreline transitions while preserving seamless `3 -> 0` corner wrap chaining.
-- **4-Season Foliage & Vector Farm Fields (`js/renderer/svg/infrastructure/treeSvg.js`, `24608 B`; `js/renderer/layers/objects.js`, `49878 B`; `js/renderer/pack/fields.js`, `13217 B`):**
-  - Upgraded `treeSvg.js` and `objects.js` with 4-season foliage palettes (spring blossom, summer lush, autumn amber/rust, winter frost/snow caps) and enhanced `pack/fields.js` with crisp vector farm furrows, crop rows, and seasonal field states.
+- **4-Season Foliage & Vector Farm Fields (`js/renderer/canvasArt/infrastructure/treeArt.js`, `24608 B`; `js/renderer/layers/objects.js`, `49878 B`; `js/renderer/pack/fields.js`, `13217 B`):**
+  - Upgraded `treeArt.js` and `objects.js` with 4-season foliage palettes (spring blossom, summer lush, autumn amber/rust, winter frost/snow caps) and enhanced `pack/fields.js` with crisp vector farm furrows, crop rows, and seasonal field states.
 
 ### 31.2 Dev 2 — Route Overlays, Inspector Telemetry & HUD Polish
 - **Route, Traffic & Utility Overlays (`js/renderer/layers/linkOverlay.js`, `7749 B`; `js/renderer/layers/overlays.js`, `17866 B`; `js/renderer/layers/utilityOverlays.js`, `40009 B`; `js/renderer/palette.js`, `4090 B`):**
@@ -2076,7 +2076,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ### 31.3 Wave 36 Verification Summary & Release Archive
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1279 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
-- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
+- **Worker Export & Locomotive Wheels Invariants:** Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
 - **Legacy Test Alignment:**
   - `tests/wave25RendererPerfAndZOrder.test.js` (`20695 B`): Aligned `shoreStrokes` expectation (`6` -> `7`) for tile `(1,1)` to account for Wave 36's submerged sandbar/shoal tint stroke while preserving the `moveCount === 1` wrap-around chaining invariant on every shore stroke.
   - `tests/wave27WindowManagerChartsAndCss.test.js` (`26341 B`): Aligned `.qs-guide` placement regex to `top: 10px; left: 14px; right: auto; bottom: auto;` matching Wave 36's intentional move to clear `#lens-dock`.
@@ -2101,24 +2101,24 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 - **Night Emissives & Landmark Micro-Life (`js/renderer/layers/atmosphere.js`, `34672 B`; `js/renderer/layers/cityBuildings.js`, `69148 B`):**
   - Added level-scaled isometric night windows, warm storefront sidewalk spill, animated landmark micro-life (water ripples, rooftop HVAC fans, pulsing marquees), and plaza apron patrons.
   - Added a defensive `drawEllipsePath` helper in `cityBuildings.js` (checking `typeof ctx.ellipse === 'function'`, falling back to `ctx.translate`/`ctx.scale`/`ctx.arc` and `ctx.arc`) so headless/mock 2D contexts never throw `TypeError`.
-- **Architectural Materiality & Roof Archetypes (`js/renderer/svg/buildings/buildingSvg.js`, `73625 B`; `js/renderer/svg/buildings/cityResidentialSvg.js`, `82820 B`; `js/renderer/svg/buildings/civicSvg.js`, `91391 B`; `js/renderer/svg/buildings/techEduSvg.js`, `62920 B`; `js/renderer/svg/buildings/cultureHospitalitySvg.js`, `71872 B`):**
+- **Architectural Materiality & Roof Archetypes (`js/renderer/canvasArt/buildings/buildingArt.js`, `73625 B`; `js/renderer/canvasArt/buildings/cityResidentialArt.js`, `82820 B`; `js/renderer/canvasArt/buildings/civicArt.js`, `91391 B`; `js/renderer/canvasArt/buildings/techEduArt.js`, `62920 B`; `js/renderer/canvasArt/buildings/cultureHospitalityArt.js`, `71872 B`):**
   - Added recessed window depth, corner quoins, mansard roofs, 4 flat-roof archetypes, and snow-cap roofs across residential, civic, tech/education, and culture/hospitality building catalogs.
 
 ### 32.2 Dev 2 — High-Voltage Conduits, Rolling Stock & Industrial Materiality
 - **Utility Overlays & Factory Conduits (`js/renderer/layers/utilityOverlays.js`, `49608 B`; `js/renderer/layers/conduits.js`, `20724 B`):**
   - Fixed the odd-tile mid-air power-span bug and upgraded power lines with 3-bay lattice steel pylons, 3-disc ceramic insulator strings (`#d6d3d1` base / `#bae6fd` lens), 5-wire sagged catenary spans, and twin insulated heating pipes.
   - Upgraded `conduits.js` with 3-tone pipelines, covered conveyor galleries, 3D-shaded endpoint transfer chutes (`#475569`/`#94a3b8`/`#cbd5e1`), and defensive `ctx.closePath` guards for minimal mock contexts.
-- **Rolling Stock & 16-Angle Parity (`js/renderer/svg/vehicles/vehicleSvg.js`, `220792 B`; `js/renderer/sprites/trains.js`, `19452 B`):**
+- **Rolling Stock & 16-Angle Parity (`js/renderer/canvasArt/vehicles/vehicleArt.js`, `220792 B`; `js/renderer/sprites/trains.js`, `19452 B`):**
   - Added a dedicated `maglev` vector family, diesel/electric roof detailing, cargo-aware freight flatcars/hoppers, and full 16-angle sprite parity (strictly zero spinning locomotive wheels).
-- **Industrial Materiality (`js/renderer/svg/buildings/utilitiesServicesSvg.js`, `85968 B`; `js/renderer/svg/buildings/supplyIndustrySvg.js`, `129324 B`):**
+- **Industrial Materiality (`js/renderer/canvasArt/buildings/utilitiesServicesArt.js`, `85968 B`; `js/renderer/canvasArt/buildings/supplyIndustryArt.js`, `129324 B`):**
   - Weathered `buildCoalPowerPlant`, `buildRepairWorkshop`, `substation`, and `cyl` industrial silhouettes while preserving all frozen catalog counts.
 
 ### 32.3 Wave 37 Verification Summary & Release Archive
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1281 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
 - **Worker Export, Locomotive Wheels & Frozen Catalog Invariants:**
-  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
-  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_SVG_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
+  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
+  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_ART_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
 - **Legacy Test Alignment:**
   - `tests/wave21ArtAndSprites.test.js` (`20471 B`): Aligned pylon ceramic insulator fill expectation (`#e2e8f0` -> `#d6d3d1`) and endpoint transfer chute bevel fill expectation (`#64748b` -> `#475569`) to match Wave 37's intentional porcelain insulator and 3D-shaded chute palettes while preserving all geometry and zoom-LOD invariants.
 - **Wave 37 Test Suites (`2/2` Green, `20/20` Checks Passing, `0` Failures):**
@@ -2142,10 +2142,10 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
   - Added land-bridge ground cast shadows, sloped ramp retaining abutments, and parapet drainage scuppers.
 - **Streetlamp Materiality & Nocturnal Pools (`js/renderer/layers/lightPoles.js`, `17039 B`):**
   - Added frosted daytime streetlamp globes and strengthened nocturnal asphalt light pools for sharper street-level readability at night.
-- **Rail Turnout Hardware & Urban Road Details (`js/renderer/layers/transport.js`, `20568 B`; `js/renderer/svg/infrastructure/railSvg.js`, `6236 B`; `js/renderer/svg/infrastructure/roadSvg.js`, `34727 B`):**
+- **Rail Turnout Hardware & Urban Road Details (`js/renderer/layers/transport.js`, `20568 B`; `js/renderer/canvasArt/infrastructure/railArt.js`, `6236 B`; `js/renderer/canvasArt/infrastructure/roadArt.js`, `34727 B`):**
   - Added rail junction turnout frogs, check-rails, switch-stands, and fishplate/oil ballast patina.
   - Added urban manhole covers, storm-drain grates, lane chevrons, and dead-end safety bollards along city road networks.
-- **Station Facade & Platform Life (`js/renderer/svg/infrastructure/stationSvg.js`, `44269 B`; `js/renderer/layers/streetLife.js`, `11410 B`):**
+- **Station Facade & Platform Life (`js/renderer/canvasArt/infrastructure/stationArt.js`, `44269 B`; `js/renderer/layers/streetLife.js`, `11410 B`):**
   - Added station facade clocks, canopy departure boards, and axis-aligned platform commuters.
 
 ### 33.2 Dev 2 — HUD/Lens Dock Craft, Minimap Radar & Nocturnal Atmosphere
@@ -2162,8 +2162,8 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1283 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
 - **Worker Export, Locomotive Wheels & Frozen Catalog Invariants:**
-  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
-  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_SVG_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
+  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
+  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_ART_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
 - **Legacy Test Alignment:**
   - `tests/wave31TerrainAndAtmosphereLife.test.js` (`14636 B`): Aligned `nightRes` layer count expectation (`layers: 4` -> `layers: 5`) to account for Wave 38's intentional nocturnal directional lunar rim-light sheen layer in `colorGradePass.js` while keeping `dayRes` (`layers: 4`) and all gradient-stop invariants intact.
 - **Wave 38 Test Suites (`2/2` Green, `25/25` Checks Passing, `0` Failures):**
@@ -2183,11 +2183,11 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 ## 34. Wave 39 — Art-Directed Frostline Ecotone, Unified NW Lighting, Water Bathymetry & Harbor Reflections, Live Ships, Enamel Plaques & Railhead Chrome
 
 ### 34.1 Dev 1 — Frostline Ecotone, Unified NW Lighting, Water Bathymetry, Harbor Reflections & Atmospheric Mist
-- **Arctic Frostline Ecotone, Sastrugi Snow & Patchy Winter Frost (`js/renderer/svg/infrastructure/groundSvg.js`, `50964 B`; `js/renderer/layers/terrain.js`, `53381 B`):**
+- **Arctic Frostline Ecotone, Sastrugi Snow & Patchy Winter Frost (`js/renderer/canvasArt/infrastructure/groundArt.js`, `50964 B`; `js/renderer/layers/terrain.js`, `53381 B`):**
   - Added a 2-tile Arctic Frostline tundra ecotone (`#7b845c → #a8b8b6`), raised `GROUND_COLORS.snow.light` to `0.55` with sculpted NE–SW sastrugi drift ribbons (`#c5d6e4` body, `#f4f8fc` crest), and upgraded temperate winter grass (`winterBlend = 0.45`) to noise- and elevation-modulated patchy frost (`#d8e4dc`, alpha `0.22..0.38`).
-- **Unified NW Key-Light & Forest Silhouettes (`js/renderer/svg/infrastructure/treeSvg.js`, `28897 B`):**
+- **Unified NW Key-Light & Forest Silhouettes (`js/renderer/canvasArt/infrastructure/treeArt.js`, `28897 B`):**
   - Flipped vector tree ground shadows from `(-3.5, +1.8)` to `(+3.5, +1.8)` to unify directional key lighting across terrain, buildings, cliffs, and flora; added `birchScene` and `poplarScene` tree silhouettes with softer canopy outlines.
-- **Corner-Interpolated Water Bathymetry, Bridge Shadows & Waterfront Reflections (`js/renderer/svg/infrastructure/groundSvg.js`, `50964 B`; `js/renderer/layers/terrain.js`, `53381 B`; `js/renderer/layers/waterLife.js`, `24127 B`; `js/renderer/renderer.js`, `68172 B`):**
+- **Corner-Interpolated Water Bathymetry, Bridge Shadows & Waterfront Reflections (`js/renderer/canvasArt/infrastructure/groundArt.js`, `50964 B`; `js/renderer/layers/terrain.js`, `53381 B`; `js/renderer/layers/waterLife.js`, `24127 B`; `js/renderer/renderer.js`, `68172 B`):**
   - Replaced flat per-tile water bathymetry diamonds with smooth corner-interpolated bathymetry gradients, added night-safe organic broken shoreline foam (`WATER.foam` alpha `0.32`), weather-gated water glints, continuous SE bridge water shadow quads with animated downstream pier-wake V-ripples, and 3-tone (`amber` `#f2b24c`, `cyan` `#6bc4d8`, `orange` `#e86c2c`) shimmering 1–3 tile night waterfront city reflections.
 - **Cliffs, Waterline Boulders, Farms & Atmospheric Mist (`js/renderer/layers/terrain.js`, `53381 B`; `js/renderer/pack/fields.js`, `19201 B`; `js/renderer/layers/atmosphere.js`, `40516 B`; `js/renderer/particles.js`, `14148 B`):**
   - Added cliff embankment SE shadows, waterline boulders, farm headland furrows, road-facing timber gates, troughs/scarecrows, elevation-gated `drawValleyMist`, cloudy-day ambient motes, and `KIND_AMBIENT_LEAF` / `KIND_RAPIDS_MIST` particle kinds.
@@ -2208,12 +2208,12 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 - **Import Architecture Check:** `node tools/check-imports.js` -> `OK: 1286 files` (`0` violations).
 - **Determinism World Hash:** `node tools/world-hash.js` -> `seed 1 days 60 hash e4b6eae2393204a6 chars 775825` (exact Classic Mode match).
 - **Worker Export, Locomotive Wheels & Frozen Catalog Invariants:**
-  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/svg/vehicles/vehicleSvg.js`, and `js/renderer/trainAnim.js`.
-  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_SVG_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
+  - Verified strictly `0` `export *` statements in `js/workers/**` and strictly `0` spinning locomotive/rail wheels across `js/renderer/sprites/trains.js`, `js/renderer/sprites/construction.js`, `js/renderer/canvasArt/vehicles/vehicleArt.js`, and `js/renderer/trainAnim.js`.
+  - Verified frozen catalog counts: `CONSTRUCTION_VEHICLES=7`, `ROBOTIC_CONSTRUCTION_VEHICLES=3`, `SITE_RESOURCES=2`, `UTILITIES_SERVICES_IDS=8`, `SUPPLY_IND_ART_IDS=38`, `AIRCRAFT_SVG_IDS=12`.
 - **Legacy Test Alignment (6 intentional Wave 39 art-directed upgrades):**
   - `tests/wave20ArtVisualPolish.test.js`: Aligned temperate winter grass blue-channel threshold (`+40` -> `+25`) for Wave 39's organic patchy frost (`#d8e4dc`, alpha `0.22..0.38`) while keeping monotonic winter -> blizzard progression and desert invariance intact.
   - `tests/wave25RendererPerfAndZOrder.test.js`: Excluded Wave 39's organic broken shoreline foam strokes (`WATER.foamGlow`, `WATER.foam`, secondary foam flecks) when verifying `moveCount === 1` continuity on the 4 chained bathymetric/shelf shore strokes across the `3 -> 0` wrap.
-  - `tests/wave31TerrainAndAtmosphereLife.test.js`: Aligned water bathymetry check to verify monotonic coastal -> mid -> deep luminance darkening from Wave 39's smooth corner-interpolated bathymetry in `groundSvg.js` (with `Path2D` mocked in headless Node).
+  - `tests/wave31TerrainAndAtmosphereLife.test.js`: Aligned water bathymetry check to verify monotonic coastal -> mid -> deep luminance darkening from Wave 39's smooth corner-interpolated bathymetry in `groundArt.js` (with `Path2D` mocked in headless Node).
   - `tests/wave32TerrainAndInfraTexture.test.js`: Compared serialized `recA.ops` vs `recB.ops` (avoiding fresh gradient closure identity mismatch) and accepted Wave 39 sastrugi micro-texture colors (`197, 214, 228` / `244, 248, 252`).
   - `tests/wave34GroundingSignalsAndDepots.test.js`: Updated `treeSvg` ground shadow direction assertion from `(-3.5, +1.8)` to `(+3.5, +1.8)` for unified NW key lighting.
   - `tests/wave38HudMinimapAndAtmosphere.test.js`: Updated nocturnal warm-amber waterfront reflection color check to Wave 39's `rgba(242, 178, 76, ...)` (`#f2b24c`, `lw` `0.85..1.35`) while keeping moon-wavelet, `reduceMotion`, and daytime-suppression checks intact.

@@ -1,11 +1,11 @@
 /**
- * Pure-code isometric SVG assets for all 15 Residential & Commercial City Buildings
+ * Pure-code isometric Path2D assets for all 15 Residential & Commercial City Buildings
  * in `js/config/cityBuildings.js` (render-only module).
  *
- * Each building is authored as a deterministic isometric SVG scene in sprite space
+ * Each building is authored as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative) and rasterised synchronously via
- * `new Path2D(d)` into a sprite canvas (`makeSprite`), matching `buildingSvg.js` and
- * `industrySvg.js` — zero raster images, zero `<img>` decoding, zero per-frame path work.
+ * `new Path2D(d)` into a sprite canvas (`makeSprite`), matching `buildingArt.js` and
+ * `industryArt.js` — zero raster images, zero `<img>` decoding, zero per-frame path work.
  *
  * Projection: `P(u, v, z) = [(u - v) * HALF_W, (u + v) * HALF_H - z]` (HALF_W=32, HALF_H=16).
  * Lighting: directional shading (left face dark 0.74, right face mid 0.88, top/roof light 1.10)
@@ -17,7 +17,7 @@ import { makeSprite, texRng } from '../../sprites/canvas.js';
 import { shade } from '../../palette.js';
 
 /** Ordered list of all 15 residential & commercial city building IDs covered by this module. */
-export const CITY_RES_SVG_IDS = Object.freeze([
+export const CITY_RES_ART_IDS = Object.freeze([
   // Residential (9)
   'cottage',
   'suburban_villa',
@@ -37,7 +37,7 @@ export const CITY_RES_SVG_IDS = Object.freeze([
   'mega_tower',
 ]);
 
-/** Shared environmental & detail colours harmonised with roadSvg / buildingSvg. */
+/** Shared environmental & detail colours harmonised with roadArt / buildingArt. */
 const ENV = {
   garden: '#6e9e49',
   lawn: '#629140',
@@ -79,7 +79,7 @@ const ENV = {
   pot: '#b46244',
 };
 
-/** SVG coordinate rounding to 0.1px. */
+/** Path2D coordinate rounding to 0.1px. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Normalise variant into deterministic 0..3 range. */
@@ -92,14 +92,14 @@ function P(u, v, z = 0) {
   return [(u - v) * HALF_W, (u + v) * HALF_H - z];
 }
 
-/** Closed polygon SVG path from [x, y] pairs. */
+/** Closed polygon Path2D path from [x, y] pairs. */
 function polyD(pts) {
   let d = 'M' + f1(pts[0][0]) + ' ' + f1(pts[0][1]);
   for (let i = 1; i < pts.length; i++) d += 'L' + f1(pts[i][0]) + ' ' + f1(pts[i][1]);
   return d + 'Z';
 }
 
-/** Closed polygon SVG path from flat tile-space [u, v, z, ...] array. */
+/** Closed polygon Path2D path from flat tile-space [u, v, z, ...] array. */
 function tileD(flat) {
   const pts = [];
   for (let i = 0; i < flat.length; i += 3) pts.push(P(flat[i], flat[i + 1], flat[i + 2]));
@@ -1405,8 +1405,8 @@ const BUILDERS = {
 };
 
 /**
- * Build the deterministic isometric SVG scene for one residential/commercial city building.
- * @param {string} buildingId one of `CITY_RES_SVG_IDS`
+ * Build the deterministic isometric Path2D scene for one residential/commercial city building.
+ * @param {string} buildingId one of `CITY_RES_ART_IDS`
  * @param {number} [variant=0] deterministic variation (0..3)
  * @returns {{id:string, variant:number, w:number, h:number, ax:number, ay:number, footprintW:number, footprintH:number, items:object[]}|null}
  */
@@ -1414,7 +1414,7 @@ export function cityResScene(buildingId, variant = 0) {
   const spec = BUILDERS[buildingId];
   if (!spec) return null;
   const v = normVariant(variant);
-  const idx = CITY_RES_SVG_IDS.indexOf(buildingId);
+  const idx = CITY_RES_ART_IDS.indexOf(buildingId);
   const r = texRng((idx + 1) * 997 + v * 131 + 17);
   const items = [];
   spec.build(items, v, r);
@@ -1427,25 +1427,9 @@ export function cityResScene(buildingId, variant = 0) {
   return { id: buildingId, variant: v, w, h, ax, ay, footprintW: fw, footprintH: fh, items };
 }
 
-/**
- * Export a scene as a standalone SVG document string with sprite-space viewBox.
- * @param {ReturnType<typeof cityResScene>} scene
- * @returns {string}
- */
-export function cityResSceneSvg(scene) {
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let content = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round"` : '';
-    content += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${content}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available (browser). */
-export function cityResSvgReady() {
+export function cityResArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1456,7 +1440,7 @@ export function cityResSvgReady() {
  * @returns {boolean}
  */
 export function drawCityResScene(ctx, scene) {
-  if (!cityResSvgReady() || !scene || !Array.isArray(scene.items)) return false;
+  if (!cityResArtReady() || !scene || !Array.isArray(scene.items)) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1497,7 +1481,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorCityResSprite(buildingId, variant = 0) {
-  if (!cityResSvgReady() || !BUILDERS[buildingId]) return null;
+  if (!cityResArtReady() || !BUILDERS[buildingId]) return null;
   const v = normVariant(variant);
   const key = `${buildingId}:${v}`;
   let sp = sprites.get(key);

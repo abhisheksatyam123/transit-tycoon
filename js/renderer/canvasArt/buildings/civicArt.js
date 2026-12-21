@@ -1,10 +1,10 @@
 /**
- * SVG-authored civic and public-service building art (render-only).
+ * Path2D procedural civic and public-service building art (render-only).
  *
- * Every civic building is described as a deterministic isometric SVG scene in sprite space
+ * Every civic building is described as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative) and rasterised synchronously with
  * `new Path2D(d)` into a cached sprite canvas (`sprites/canvas.js` `makeSprite`), matching
- * `svg/buildingSvg.js` and `svg/industrySvg.js` — zero raster images, zero `<img>` decoding,
+ * `canvasArt/buildingArt.js` and `canvasArt/industryArt.js` — zero raster images, zero `<img>` decoding,
  * and zero per-frame path construction.
  *
  * Covers all 11 civic/service buildings:
@@ -33,10 +33,10 @@ export const CIVIC_FOOTPRINTS = Object.freeze({
   customs_house: [3, 2],
 });
 
-/** All 11 civic/service building IDs with pure-code isometric SVG scenes. */
-export const CIVIC_SVG_IDS = Object.freeze(Object.keys(CIVIC_FOOTPRINTS));
+/** All 11 civic/service building IDs with pure-code isometric Path2D scenes. */
+export const CIVIC_ART_IDS = Object.freeze(Object.keys(CIVIC_FOOTPRINTS));
 
-/** Harmonised muted-modern architectural palette (aligned with buildingSvg & industrySvg). */
+/** Harmonised muted-modern architectural palette (aligned with buildingArt & industryArt). */
 const PAL = {
   // Ground & landscaping
   lawn: '#6c9c49',
@@ -86,7 +86,7 @@ const PAL = {
   whitePure: '#f8fafc',
 };
 
-/** SVG coordinate rounding to 0.1px. */
+/** Path2D coordinate rounding to 0.1px. */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Project tile-space point (u along +x, v along +y, z up in px) to sprite px. */
@@ -177,7 +177,7 @@ function vEllipseD(u, v, z, rv, rz, n = 18) {
   return polyD(pts);
 }
 
-/** Screen-space circle as two SVG arcs (Path2D friendly). */
+/** Screen-space circle as two arc commands (Path2D friendly). */
 function circleD(cx, cy, r) {
   return `M${f1(cx - r)} ${f1(cy)}A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx + r)} ${f1(cy)}`
     + `A${f1(r)} ${f1(r)} 0 1 0 ${f1(cx - r)} ${f1(cy)}Z`;
@@ -1663,12 +1663,12 @@ const BUILDERS = {
 };
 
 /* ============================================================================================== *
- * Public Scene, SVG Export, Drawing & Sprite Cache API
+ * Public Scene, Drawing & Sprite Cache API
  * ============================================================================================== */
 
 /**
- * Build the deterministic isometric SVG scene for a civic/service building.
- * @param {string} buildingId one of CIVIC_SVG_IDS
+ * Build the deterministic isometric Path2D scene for a civic/service building.
+ * @param {string} buildingId one of CIVIC_ART_IDS
  * @param {number} [variant=0] deterministic variant seed (0..7)
  * @returns {{w:number,h:number,ax:number,ay:number,items:object[]}|null}
  */
@@ -1677,7 +1677,7 @@ export function civicScene(buildingId, variant = 0) {
   if (!fn) return null;
   const [fw, fh] = CIVIC_FOOTPRINTS[buildingId];
   const v = Math.abs(variant | 0) % 8;
-  const idx = CIVIC_SVG_IDS.indexOf(buildingId);
+  const idx = CIVIC_ART_IDS.indexOf(buildingId);
   const r = texRng(3100 + idx * 137 + v * 29);
   const items = [];
   fn(items, v, r);
@@ -1688,27 +1688,9 @@ export function civicScene(buildingId, variant = 0) {
   return { w, h, ax, ay, items };
 }
 
-/**
- * Render a civic scene into a standalone SVG document string (sprite space, y down).
- * @param {{w:number,h:number,ax:number,ay:number,items:object[]}|null} scene
- * @returns {string}
- */
-export function civicSceneSvg(scene) {
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke
-      ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"`
-      : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available (browser). */
-export function civicSvgReady() {
+export function civicArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -1719,7 +1701,7 @@ export function civicSvgReady() {
  * @returns {boolean}
  */
 export function drawCivicScene(ctx, scene) {
-  if (!civicSvgReady() || !scene) return false;
+  if (!civicArtReady() || !scene) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -1764,7 +1746,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorCivicSprite(buildingId, variant = 0) {
-  if (!civicSvgReady() || !BUILDERS[buildingId]) return null;
+  if (!civicArtReady() || !BUILDERS[buildingId]) return null;
   const v = Math.abs(variant | 0) % 8;
   const key = `${buildingId}|${v}`;
   let sp = sprites.get(key);

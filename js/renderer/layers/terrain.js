@@ -16,7 +16,7 @@ import { tropicActive, drawTropicDesert } from '../pack/tropic.js';
 import { toylandActive, drawToylandGround } from '../pack/toyland.js';
 import { tropicZoneAt } from '../../simulation/climate.js';
 import { drawCanalPack, drawRiverPack, drawRiverBanks, extraActive, RIVER_BANKS, RIVER_INSET } from '../pack/extra.js';
-import { drawVectorGround, groundSvgReady, getWinterBlend, normalizeWinterBlend, getSeason, valueNoise, campaignGroundEnabled } from '../svg/infrastructure/groundSvg.js';
+import { drawVectorGround, groundArtReady, getWinterBlend, normalizeWinterBlend, getSeason, valueNoise, campaignGroundEnabled } from '../canvasArt/infrastructure/groundArt.js';
 
 /** flat corner heights (river/shore helpers) */
 const flat = (c) => c[0] === c[1] && c[1] === c[2] && c[2] === c[3];
@@ -240,7 +240,7 @@ export function drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, w
     }
   };
 
-  // 1. Open water bathymetry is rendered smoothly per-corner in groundSvg.js (no flat per-tile diamonds).
+  // 1. Open water bathymetry is rendered smoothly per-corner in groundArt.js (no flat per-tile diamonds).
   if (tile.terrain === 'water' || flowing) return;
 
   ctx.save();
@@ -1301,11 +1301,11 @@ export function drawGround(ctx, map, x, y, sx, sy, frame, c, heights = null, win
   const flowing = !!(tile.river || tile.canal);
   const lakeH = k === 5 && !flowing && typeof tile.waterH === 'number' && tile.waterH > 0 ? tile.waterH : 0;
   const wc = lakeH ? [lakeH, lakeH, lakeH, lakeH] : c;
-  // vector ground style (svg/groundSvg.js): one continuous meadow/water field with corner-interpolated
+  // vector ground style (svg/groundArt.js): one continuous meadow/water field with corner-interpolated
   // lighting; takes over the whole ground (packs, arctic/tropic/toyland decorations) while active
-  if (groundSvgReady()) {
+  if (groundArtReady()) {
     if (y === H - 1 || x === W - 1) drawSkirt(ctx, x, y, W, H, sx, sy, wc, tile);
-    // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundSvg.js)
+    // arctic games keep white snow; temperate games render snow patches as meadow/rock (see groundArt.js)
     if (drawVectorGround(ctx, map, x, y, sx, sy, wc, heights, arcticState.on, winterBlend)) {
       drawTerrainRichness(ctx, map, x, y, sx, sy, wc, c, tile, hash, campaignGroundEnabled() ? 0 : winterBlend);
       drawCampaignGround(ctx, x, y, sx, sy, wc, tile, hash, false, map);

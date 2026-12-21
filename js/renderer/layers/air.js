@@ -7,9 +7,9 @@ import { blit } from '../sprites/canvas.js';
 import { packActive } from '../pack/state.js';
 import { drawPackAircraft } from '../pack/vehicles.js';
 import { MODEL_BY_ID } from '../../config/vehicles.js';
-import { vehicleStyle, vehicleSvgReady } from '../svg/vehicles/vehicleSvg.js';
-import { aircraftSvgReady, vectorAircraftSprite } from '../svg/vehicles/aircraftSvg.js';
-import { angleFromDir } from '../svg/isoAngle.js';
+import { vehicleStyle, vehicleArtReady } from '../canvasArt/vehicles/vehicleArt.js';
+import { aircraftArtReady, vectorAircraftSprite } from '../canvasArt/vehicles/aircraftArt.js';
+import { angleFromDir } from '../canvasArt/isoAngle.js';
 import { getGlbVehicleSprite, drawGlbVehicleSprite } from '../glbVehicles.js';
 import { HALF_W, HALF_H } from '../iso.js';
 
@@ -79,8 +79,8 @@ export function pruneAir(seen) {
  */
 export function drawAircraftLayer(ctx, segs, toScreen, selV, opts = null) {
   segs.sort((a, b) => a.x + a.y - (b.x + b.y));
-  const vec = vehicleStyle() === 'vector' && vehicleSvgReady();
-  const vecAir = vec && aircraftSvgReady();
+  const vec = vehicleStyle() === 'vector' && vehicleArtReady();
+  const vecAir = vec && aircraftArtReady();
   const optEmissive = opts && Number.isFinite(Number(opts.emissiveStrength)) ? Number(opts.emissiveStrength) : 0;
   const tick = opts && Number.isFinite(Number(opts.tick)) ? Number(opts.tick) : 0;
   const hasLines = typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function' && typeof ctx.stroke === 'function';

@@ -7,12 +7,12 @@ import { money } from '../format.js';
 import { CITY_BUILDINGS, CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { isBuildingUnlocked, getBuildingTechRequirement } from '../../simulation/cityServices.js';
 import { localCompanyId } from '../localCompany.js';
-import { UTILITIES_SERVICES_IDS, utilitiesServicesSvgString } from '../../renderer/svg/buildings/utilitiesServicesSvg.js';
-import { CULTURE_HOSPITALITY_IDS, cultureHospitalitySvgString } from '../../renderer/svg/buildings/cultureHospitalitySvg.js';
-import { TECH_EDU_IDS, techEduSvgString } from '../../renderer/svg/buildings/techEduSvg.js';
-import { CIVIC_SVG_IDS, civicScene, civicSceneSvg } from '../../renderer/svg/buildings/civicSvg.js';
-import { CITY_RES_SVG_IDS, cityResScene, cityResSceneSvg } from '../../renderer/svg/buildings/cityResidentialSvg.js';
-import { SUPPLY_IND_SVG_IDS, supplyIndScene, supplyIndSceneSvg } from '../../renderer/svg/buildings/supplyIndustrySvg.js';
+import { UTILITIES_SERVICES_IDS, getUtilitiesServicesSprite } from '../../renderer/canvasArt/buildings/utilitiesServicesArt.js';
+import { CULTURE_HOSPITALITY_IDS, getCultureHospitalitySprite } from '../../renderer/canvasArt/buildings/cultureHospitalityArt.js';
+import { TECH_EDU_IDS, getTechEduSprite } from '../../renderer/canvasArt/buildings/techEduArt.js';
+import { CIVIC_ART_IDS, vectorCivicSprite } from '../../renderer/canvasArt/buildings/civicArt.js';
+import { CITY_RES_ART_IDS, vectorCityResSprite } from '../../renderer/canvasArt/buildings/cityResidentialArt.js';
+import { SUPPLY_IND_ART_IDS, vectorSupplyIndSprite } from '../../renderer/canvasArt/buildings/supplyIndustryArt.js';
 
 /** Ordered filter pills shown at the top of the catalog. */
 export const CATALOG_CATEGORIES = Object.freeze([
@@ -33,9 +33,9 @@ export const CATALOG_CATEGORIES = Object.freeze([
 const UTILITIES_SET = new Set(UTILITIES_SERVICES_IDS);
 const CULTURE_SET = new Set(CULTURE_HOSPITALITY_IDS);
 const TECH_EDU_SET = new Set([...TECH_EDU_IDS, 'ai_data_center']);
-const CIVIC_SET = new Set(CIVIC_SVG_IDS);
-const RES_SET = new Set(CITY_RES_SVG_IDS);
-const SUPPLY_IND_SET = new Set([...SUPPLY_IND_SVG_IDS, 'robotics_factory', 'automation_hub', 'arcology_spire']);
+const CIVIC_SET = new Set(CIVIC_ART_IDS);
+const RES_SET = new Set(CITY_RES_ART_IDS);
+const SUPPLY_IND_SET = new Set([...SUPPLY_IND_ART_IDS, 'robotics_factory', 'automation_hub', 'arcology_spire']);
 
 const CATEGORY_FALLBACK_COLORS = Object.freeze({
   utilities: { wall: '#cbd5e1', roof: '#0ea5e9', accent: '#38bdf8' },
@@ -82,7 +82,24 @@ export function filterCatalogBuildings(buildings, { category = 'all', query = ''
   });
 }
 
-function buildFallbackSvg(id) {
+function poly(ctx, points, fill, strokeWidth = 0.9, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (strokeWidth > 0) {
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = strokeWidth;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Path2D-drawn stylized isometric fallback, rasterized to a PNG data URL (128x112 backing store). */
+function buildFallbackImage(id) {
   const spec = CITY_BUILDING_BY_ID[id] || null;
   const fallback = CATEGORY_FALLBACK_COLORS[spec?.category] || CATEGORY_FALLBACK_COLORS.industrial;
   const wall = spec?.colors?.wall || fallback.wall;
@@ -91,67 +108,95 @@ function buildFallbackSvg(id) {
   const floors = Math.max(1, Math.min(4, Number(spec?.floors) || 2));
   const h = 14 + floors * 6;
   const topY = 42 - h;
-  const winRows = [];
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+  poly(ctx, [[32, 52], [56, 40], [32, 28], [8, 40]], '#1e293b', 0, 0.55);
+  poly(ctx, [[12, topY + 8], [32, topY + 18], [32, 48], [12, 38]], wall, 0.9, 0.92);
+  poly(ctx, [[52, topY + 8], [32, topY + 18], [32, 48], [52, 38]], wall, 0.9, 0.72);
+  poly(ctx, [[32, topY - 2], [52, topY + 8], [32, topY + 18], [12, topY + 8]], roof);
+  poly(ctx, [[32, topY + 1], [45, topY + 7.5], [32, topY + 14], [19, topY + 7.5]], accent, 0, 0.45);
+  ctx.fillStyle = '#0f172a';
   for (let r = 0; r < floors; r++) {
     const wy = topY + 7 + r * 6;
     if (wy < 39) {
-      winRows.push(
-        `<rect x="17" y="${wy}" width="4" height="3" rx="0.6" fill="#0f172a" opacity="0.55"/>`,
-        `<rect x="24" y="${wy + 2}" width="4" height="3" rx="0.6" fill="#0f172a" opacity="0.55"/>`,
-        `<rect x="36" y="${wy + 2}" width="4" height="3" rx="0.6" fill="#e0f2fe" opacity="0.65"/>`,
-        `<rect x="43" y="${wy}" width="4" height="3" rx="0.6" fill="#e0f2fe" opacity="0.65"/>`,
-      );
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(17, wy, 4, 3);
+      ctx.fillRect(24, wy + 2, 4, 3);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(36, wy + 2, 4, 3);
+      ctx.fillRect(43, wy, 4, 3);
+      ctx.restore();
+      ctx.fillStyle = '#0f172a';
     }
   }
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 56" width="64" height="56" aria-hidden="true">`
-    + `<polygon points="32,52 56,40 32,28 8,40" fill="#1e293b" opacity="0.55"/>`
-    + `<polygon points="12,${topY + 8} 32,${topY + 18} 32,48 12,38" fill="${wall}" stroke="#0f172a" stroke-width="0.9" opacity="0.92"/>`
-    + `<polygon points="52,${topY + 8} 32,${topY + 18} 32,48 52,38" fill="${wall}" stroke="#0f172a" stroke-width="0.9" opacity="0.72"/>`
-    + `<polygon points="32,${topY - 2} 52,${topY + 8} 32,${topY + 18} 12,${topY + 8}" fill="${roof}" stroke="#0f172a" stroke-width="0.9"/>`
-    + `<polygon points="32,${topY + 1} 45,${topY + 7.5} 32,${topY + 14} 19,${topY + 7.5}" fill="${accent}" opacity="0.45"/>`
-    + winRows.join('')
-    + `</svg>`
-  );
+  return canvas.toDataURL('image/png');
+}
+
+function spriteToThumbnailPng(sprite) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  // Trim transparent padding so the building fills the thumbnail frame.
+  const src = sprite.canvas;
+  const sctx = src.getContext('2d');
+  const data = sctx.getImageData(0, 0, src.width, src.height).data;
+  let minX = src.width, minY = src.height, maxX = -1, maxY = -1;
+  for (let y = 0; y < src.height; y++) {
+    for (let x = 0; x < src.width; x++) {
+      if (data[(y * src.width + x) * 4 + 3] > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const sw = maxX >= 0 ? maxX - minX + 1 : src.width;
+  const sh = maxY >= 0 ? maxY - minY + 1 : src.height;
+  const sx = maxX >= 0 ? minX : 0;
+  const sy = maxY >= 0 ? minY : 0;
+  const scale = Math.min(120 / sw, 104 / sh);
+  const dw = sw * scale;
+  const dh = sh * scale;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, sx, sy, sw, sh, (128 - dw) / 2, (112 - dh) / 2, dw, dh);
+  return canvas.toDataURL('image/png');
 }
 
 /**
- * Returns a pure-code SVG thumbnail string for a city building id.
- * Uses the renderer's vector SVG builders when available, with a stylized isometric fallback.
+ * Returns a PNG data-URL thumbnail for a city building id, rasterized from the
+ * procedural Path2D sprite (64x56 CSS layout, 2x backing store), with a Path2D-drawn fallback.
  * @param {string} id
  * @returns {string}
  */
-export function getBuildingThumbnailSvg(id) {
+export function getBuildingThumbnailImage(id) {
   const key = String(id || '');
   if (THUMB_CACHE.has(key)) return THUMB_CACHE.get(key);
-
-  let svg = '';
+  let png = '';
   try {
-    if (UTILITIES_SET.has(key)) {
-      svg = utilitiesServicesSvgString(key) || '';
-    } else if (CULTURE_SET.has(key)) {
-      svg = cultureHospitalitySvgString(key, 0) || '';
-    } else if (TECH_EDU_SET.has(key)) {
-      svg = techEduSvgString(key) || '';
-    } else if (CIVIC_SET.has(key)) {
-      const scene = civicScene(key, 0);
-      svg = scene ? civicSceneSvg(scene) : '';
-    } else if (RES_SET.has(key)) {
-      const scene = cityResScene(key, 0);
-      svg = scene ? cityResSceneSvg(scene) : '';
-    } else if (SUPPLY_IND_SET.has(key)) {
-      const scene = supplyIndScene(key, 0);
-      svg = scene ? supplyIndSceneSvg(scene) : '';
-    }
+    let sprite = null;
+    if (UTILITIES_SET.has(key)) sprite = getUtilitiesServicesSprite(key);
+    else if (CULTURE_SET.has(key)) sprite = getCultureHospitalitySprite(key, 0);
+    else if (TECH_EDU_SET.has(key)) sprite = getTechEduSprite(key);
+    else if (CIVIC_SET.has(key)) sprite = vectorCivicSprite(key, 0);
+    else if (RES_SET.has(key)) sprite = vectorCityResSprite(key, 0);
+    else if (SUPPLY_IND_SET.has(key)) sprite = vectorSupplyIndSprite(key, 0);
+    if (sprite && sprite.canvas && sprite.w > 0 && sprite.h > 0) png = spriteToThumbnailPng(sprite);
   } catch {
-    svg = '';
+    png = '';
   }
-
-  if (!svg || !svg.includes('<svg')) {
-    svg = buildFallbackSvg(key);
-  }
-  THUMB_CACHE.set(key, svg);
-  return svg;
+  if (!png) png = buildFallbackImage(key);
+  THUMB_CACHE.set(key, png);
+  return png;
 }
 
 /**
@@ -340,7 +385,7 @@ export function openBuildingCatalog(app, arg) {
 
         for (const spec of items) {
           const lock = getBuildingLock(spec.id);
-          const thumb = el('div.bc-thumb', { html: getBuildingThumbnailSvg(spec.id) });
+          const thumb = el('div.bc-thumb', {}, el('img.bc-thumb-img', { src: getBuildingThumbnailImage(spec.id), alt: '', width: 64, height: 56 }));
           const lockBadge = lock
             ? el('div.bc-lock-badge', { text: `🔒 ${lock.name}` })
             : null;

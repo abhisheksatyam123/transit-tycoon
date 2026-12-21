@@ -1,6 +1,6 @@
 /**
  * Road driving-side and per-lane lateral geometry (render-only): computes exact
- * lane-center offsets from a road's drawn centerline (matching js/renderer/svg/infrastructure/roadSvg.js
+ * lane-center offsets from a road's drawn centerline (matching js/renderer/canvasArt/infrastructure/roadArt.js
  * carriageway half-widths and planted/painted medians) for 1..6 lane roads,
  * one-way streets, highways, boulevards, roundabouts, and overtaking.
  * Pure data + math; imports only config/roadTypes.js.
@@ -19,7 +19,7 @@ export const HWY_LANE_OFFSET = 0.23;
 
 /**
  * Exact lateral carriageway & lane geometry for a road tile (all units in tiles),
- * synchronized 1-to-1 with `roadBands()` in `js/renderer/svg/infrastructure/roadSvg.js`.
+ * synchronized 1-to-1 with `roadBands()` in `js/renderer/canvasArt/infrastructure/roadArt.js`.
  * @param {any} tile
  * @returns {{lanes:number, hwy:boolean, oneWay:boolean, outerEdge:number, medianHalf:number, cruise:number, pass:number, forwardLanes:number[]}}
  */
@@ -28,9 +28,9 @@ export function roadLaneGeometry(tile) {
   const hwy = !!(tile && (tile.highway === 1 || tile.roadHighway));
   const oneWay = !!(tile && tile.oneWay);
   const A = carriageHalfWidth(lanes);
-  // Outer drivable asphalt edge (matches roadSvg.js roadBands)
+  // Outer drivable asphalt edge (matches roadArt.js roadBands)
   const outerEdge = hwy ? Math.min(0.5, A + 0.09) - 0.026 : Math.max(0.06, A - 0.012);
-  // Center divider / planted median half-width (matches roadSvg.js roadBands)
+  // Center divider / planted median half-width (matches roadArt.js roadBands)
   const medianHalf = oneWay
     ? 0
     : hwy

@@ -1,9 +1,9 @@
 /**
- * SVG-authored road-vehicle art (render-only). Town cars, player buses / trolleybuses / trams and
- * player trucks are described as small SVG scenes in sprite space (origin = tile centre, y up =
+ * Path2D procedural road-vehicle art (render-only). Town cars, player buses / trolleybuses / trams and
+ * player trucks are described as small Path2D scenes in sprite space (origin = tile centre, y up =
  * negative) and rasterised synchronously with `new Path2D(d)` into a sprite canvas
- * (`sprites/canvas.js` makeSprite) — the same approach as svg/roadSvg.js, svg/buildingSvg.js and
- * svg/treeSvg.js: no <img> decoding, no per-frame path building.
+ * (`sprites/canvas.js` makeSprite) — the same approach as canvasArt/roadArt.js, canvasArt/buildingArt.js and
+ * canvasArt/treeArt.js: no <img> decoding, no per-frame path building.
  *
  * Rail geometry follows the classic sprites; road vehicles (cars, buses, trams, trucks) use their own
  * low/long proportions (ROAD_CARS and the road* builders: convex solids with back-face culling and
@@ -23,7 +23,7 @@
  * is coloured by cargo type / fill. Rail vehicles: locomotives per engine family (small/big steam,
  * diesel, electric, HST power car), wagons per cargo (coach, mail, tank, flat, cattle, van, hopper with
  * fill-dependent load) and metro cars with the line-colour stripe — same geometry as
- * sprites/trains.js. Ships live in svg/shipSvg.js (same style switch); aircraft stay classic.
+ * sprites/trains.js. Ships live in canvasArt/shipArt.js (same style switch); aircraft stay classic.
  *
  * Night: the renderer draws animated headlight cones and the night tint in
  * `layers/atmosphere.js` (a separate screen-space pass), so the sprites themselves stay daylight
@@ -60,7 +60,7 @@ const BUS_LIVERIES = [['#e0f2fe', '#1d4ed8'], ['#dcfce7', '#15803d'], ['#fef08a'
 /** Player truck cab paint picks, same list as sprites/vehicles.js. */
 const CAB_COLORS = ['#1e6fd9', '#f2c230', '#b91c1c', '#e5e7eb', '#166534'];
 
-/** SVG coordinate rounding (0.1 px is plenty at 2x/4x source resolution). */
+/** Path2D coordinate rounding (0.1 px is plenty at 2x/4x source resolution). */
 const f1 = (n) => Math.round(n * 10) / 10;
 
 /** Even cubic-bezier arc constant for an ellipse quarter. */
@@ -4012,7 +4012,7 @@ let style = 'vector';
 try { if (typeof localStorage !== 'undefined' && localStorage.getItem(KEY) === 'classic') style = 'classic'; } catch { /* private mode */ }
 
 /** Whether the synchronous Path2D backend is available (browser). */
-export function vehicleSvgReady() {
+export function vehicleArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -4062,7 +4062,7 @@ function lruSet(map, key, val, max = VEH_SPRITE_CACHE_MAX) {
 
 /** Draw a scene onto a sprite context (origin = tile centre). Returns false without Path2D. */
 export function drawVehicleScene(ctx, scene) {
-  if (!vehicleSvgReady()) return false;
+  if (!vehicleArtReady()) return false;
   const paths = new Map();
   for (const it of scene.items) {
     let p = paths.get(it.d);
@@ -4085,7 +4085,7 @@ function spriteScale() { return spritePixelScale() > 2.2 ? 4 : 2; }
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorCarSprite(type, color, dir, angleRad) {
-  if (style !== 'vector' || !vehicleSvgReady()) return null;
+  if (style !== 'vector' || !vehicleArtReady()) return null;
   const t = ((type | 0) % CAR_TYPES.length + CAR_TYPES.length) % CAR_TYPES.length;
   const c = ((color | 0) % CAR_PALETTE.length + CAR_PALETTE.length) % CAR_PALETTE.length;
   const dd = normDir(dir);
@@ -4116,7 +4116,7 @@ export function vectorCarSprite(type, color, dir, angleRad) {
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorVehicleSprite(part, dir, cargo, fill, info, gc, sec, angleRad) {
-  if (style !== 'vector' || !vehicleSvgReady()) return null;
+  if (style !== 'vector' || !vehicleArtReady()) return null;
   if (part !== 'bus' && part !== 'truck' && part !== 'loco' && part !== 'wagon') return null;
   const q = Math.round(Math.max(0, Math.min(1, fill || 0)) * 4) / 4;
   const dd = normDir(dir);

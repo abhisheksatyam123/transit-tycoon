@@ -9,12 +9,12 @@
 import { blitPack } from './draw.js';
 import { HALF_W, HALF_H } from '../iso.js';
 import {
-  groundSvgReady,
+  groundArtReady,
   hash01,
   getSeason,
   getWinterBlend,
   normalizeWinterBlend,
-} from '../svg/infrastructure/groundSvg.js';
+} from '../canvasArt/infrastructure/groundArt.js';
 
 const SPR_FARMLAND_BARE = 4126;
 const SPR_FARMLAND_STATE_STEP = 19;
@@ -41,7 +41,7 @@ function fieldGroundSprite(x, y) {
  * @returns {boolean} false when the pack has no farmland sprite (caller draws procedurally)
  */
 export function drawOgfxField(ctx, x, y, sx, sy, isField, isRoad = null) {
-  if (groundSvgReady()) return drawVectorField(ctx, x, y, sx, sy, isField, isRoad);
+  if (groundArtReady()) return drawVectorField(ctx, x, y, sx, sy, isField, isRoad);
   const topX = sx, topY = sy - HALF_H;
   if (!blitPack(ctx, fieldGroundSprite(x, y), topX, topY)) return false;
   // Diamond edges (tileToScreen: +x is down-right, +y down-left): NW faces (x-1,y), NE faces (x,y-1),

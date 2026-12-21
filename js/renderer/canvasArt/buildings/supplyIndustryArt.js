@@ -1,10 +1,10 @@
 /**
- * Pure-code isometric SVG assets for all 35 Modern Supply-Chain Industries, Mines, Farms, Fuel,
+ * Pure-code isometric Path2D assets for all 35 Modern Supply-Chain Industries, Mines, Farms, Fuel,
  * & Utility Buildings (render-only module).
  *
  * Every building is authored as an isometric scene in tile/sprite space (origin = tile centre,
  * HALF_W = 32, HALF_H = 16, y up = negative) and rasterised synchronously with `new Path2D(d)`
- * into an offscreen sprite canvas (`sprites/canvas.js` makeSprite) — matching `svg/industrySvg.js`.
+ * into an offscreen sprite canvas (`sprites/canvas.js` makeSprite) — matching `canvasArt/industryArt.js`.
  * No raster images, no <img> decoding, no per-frame path building.
  *
  * Visual standard: cohesive 3-face isometric lighting (lit top, mid right, dark left), subtle
@@ -20,7 +20,7 @@ import { shade } from '../../palette.js';
 /** Tallest sprite headroom above the tile diamond (fits tall stacks, flare, pylons, water tower). */
 export const TALL = 104;
 
-/** SVG coordinate rounding to 0.1px for compact, deterministic path strings. */
+/** Path2D coordinate rounding to 0.1px for compact, deterministic path strings. */
 const f1 = (n) => Math.round(n * 10) / 10;
 /** Clamp tile-space coordinate so contact shadows stay cleanly inside the tile diamond. */
 const clampTile = (n) => Math.max(-0.49, Math.min(0.49, n));
@@ -501,7 +501,7 @@ function miniCar(items, u, v, z, color, axis = 'u') {
   }
 }
 
-/** Shared architectural palette harmonised with industrySvg.js. */
+/** Shared architectural palette harmonised with industryArt.js. */
 const PAL = {
   concrete: '#b5afa4',
   concreteLight: '#d2cdc2',
@@ -539,7 +539,7 @@ const PAL = {
 };
 
 /**
- * Per-building isometric SVG scene builders (all 35 Supply-Chain, Storage, Construction & Utility buildings).
+ * Per-building isometric Path2D scene builders (all 35 Supply-Chain, Storage, Construction & Utility buildings).
  * @type {Record<string, (items:object[], r:()=>number, variant:number)=>void>}
  */
 const BUILDERS = {
@@ -2073,14 +2073,14 @@ export const SUPPLY_SMOKE_ANCHORS = Object.freeze({
   ]),
 });
 
-export const SUPPLY_IND_SVG_IDS = Object.freeze(
+export const SUPPLY_IND_ART_IDS = Object.freeze(
   Object.keys(BUILDERS).filter((id) => id !== 'rail_construction_office'),
 );
 
 /**
- * Build the deterministic 1x1-bounded isometric SVG scene for a supply-chain industry or utility building
+ * Build the deterministic 1x1-bounded isometric Path2D scene for a supply-chain industry or utility building
  * (used by catalog thumbnails and unit tests).
- * @param {string} buildingId one of {@link SUPPLY_IND_SVG_IDS}
+ * @param {string} buildingId one of {@link SUPPLY_IND_ART_IDS}
  * @param {number} [variant=0] 0..3 deterministic detail variant
  * @returns {{id:string,variant:number,w:number,h:number,ax:number,ay:number,items:object[]}|null}
  */
@@ -2094,7 +2094,7 @@ export function supplyIndScene(buildingId, variant = 0) {
 }
 
 /**
- * Build the true multi-tile front-tile-anchored isometric SVG scene for world rendering
+ * Build the true multi-tile front-tile-anchored isometric Path2D scene for world rendering
  * (returns a 1x1 scene for 1x1 buildings, and a full (fw x fh) front-tile-anchored scene
  * for multi-tile Age VI buildings like robotics_factory, automation_hub, arcology_spire).
  * @param {string} buildingId
@@ -2126,25 +2126,9 @@ export function supplyIndMultiScene(buildingId, variant = 0) {
   return { id: buildingId, variant: v, fw, fh, w, h, ax, ay, frontAnchored: true, items };
 }
 
-/**
- * Serialize a supply-chain industry scene into a valid standalone SVG document string.
- * @param {{w:number,h:number,ax:number,ay:number,items:object[]}|null} scene
- * @returns {string}
- */
-export function supplyIndSceneSvg(scene) {
-  if (!scene || !Array.isArray(scene.items)) return '';
-  let body = '';
-  for (const it of scene.items) {
-    const m = it.m ? ` transform="matrix(${it.m.map(f1).join(' ')})"` : '';
-    const stroke = it.stroke ? ` stroke="${it.stroke}" stroke-width="${f1(it.w || 1)}" stroke-linejoin="round" stroke-linecap="round"` : '';
-    body += `<path d="${it.d}" fill="${it.fill || 'none'}"${stroke}${m}/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${scene.w}" height="${scene.h}"`
-    + ` viewBox="${-scene.ax} ${-scene.ay} ${scene.w} ${scene.h}">${body}</svg>`;
-}
 
 /** Whether the synchronous Path2D + canvas backend is available (browser). */
-export function supplyIndSvgReady() {
+export function supplyIndArtReady() {
   return typeof Path2D !== 'undefined' && typeof document !== 'undefined';
 }
 
@@ -2155,7 +2139,7 @@ export function supplyIndSvgReady() {
  * @returns {boolean}
  */
 export function drawSupplyIndScene(ctx, scene) {
-  if (!supplyIndSvgReady() || !scene || !Array.isArray(scene.items)) return false;
+  if (!supplyIndArtReady() || !scene || !Array.isArray(scene.items)) return false;
   const paths = new Map();
   let lastM = null;
   ctx.save();
@@ -2185,7 +2169,7 @@ const sprites = new Map();
  * @returns {import('../../sprites/canvas.js').Sprite|null}
  */
 export function vectorSupplyIndSprite(buildingId, variant = 0, opts = null) {
-  if (!supplyIndSvgReady() || typeof buildingId !== 'string' || !Object.prototype.hasOwnProperty.call(BUILDERS, buildingId)) {
+  if (!supplyIndArtReady() || typeof buildingId !== 'string' || !Object.prototype.hasOwnProperty.call(BUILDERS, buildingId)) {
     return null;
   }
   const v = Math.abs(variant | 0) % 4;
