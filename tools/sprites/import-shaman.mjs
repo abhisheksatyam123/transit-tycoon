@@ -112,8 +112,18 @@ function cleanSheet(png, clip) {
   // Header mask: zero everything left of labelX, plus top band above first baseline-170 for walk.
   for (let y = 0; y < H; y++) for (let x = 0; x < labelX; x++) { const i = px(x, y); d[i] = d[i + 1] = d[i + 2] = 0; }
   if (clip === 'walk') {
-    const yTop = Math.max(0, Math.round(baseYs[0] - 210));
-    for (let y = 0; y < yTop; y++) for (let x = labelX; x < W; x++) { const i = px(x, y); d[i] = d[i + 1] = d[i + 2] = 0; }
+    // Phase headers (CONTACT/LOW/...) sit above the first row, separated by a blank gap
+    // (walk sheet: text y~34-60, gap y61-81, antler tips from y~82; first baseline y~353).
+    // Mask only rows above that gap. The previous fixed baseline-210 (=y143) cut through
+    // antlers/hair/staff orbs in every direction. Fall back to masking nothing if no gap.
+    const rowFg = new Int32Array(H);
+    for (let y = 0; y < Math.round(baseYs[0]); y++) for (let x = labelX; x < W; x++) { const i = px(x, y); if (Math.max(d[i], d[i + 1], d[i + 2]) > 40) rowFg[y]++; }
+    let yMask = 0, gapStart = -1;
+    for (let y = 0; y < rowFg.length; y++) {
+      if (rowFg[y] === 0) { if (gapStart < 0) gapStart = y; if (y - gapStart >= 9) { yMask = gapStart; break; } }
+      else gapStart = -1;
+    }
+    for (let y = 0; y < yMask; y++) for (let x = labelX; x < W; x++) { const i = px(x, y); d[i] = d[i + 1] = d[i + 2] = 0; }
   }
   const rowCenters = baseYs.map((b, r) => {
     const top = r === 0 ? 0 : (baseYs[r - 1] + b) / 2;
