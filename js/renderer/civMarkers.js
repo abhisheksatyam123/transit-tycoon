@@ -11,7 +11,7 @@ import { CORE_BUILDING_MODEL_TYPES } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES } from './models/ronWonderModels.js';
 
 import { formatBuildingHpLabel } from './civSelectionCues.js';
-import { roleSilhouetteFor } from './roleSilhouette.js';
+import { roleSilhouetteFor, unitBodyScale } from './roleSilhouette.js';
 
 const AOE_SET = new Set(Array.isArray(AOE_BUILDING_MODEL_TYPES) ? AOE_BUILDING_MODEL_TYPES : []);
 const CORE_SET = new Set(Array.isArray(CORE_BUILDING_MODEL_TYPES) ? CORE_BUILDING_MODEL_TYPES : []);
@@ -236,7 +236,7 @@ export function getUnitHpBarLayout(typeId, zoom) {
   const roleH = roleSilhouetteFor(id, null).height;
   const localY = isAir ? -40 : isLarge ? -34 : isMedium ? -34 : Math.round(-(26.6 * roleH + 2.5));
   return {
-    topOffset: localY * zoom,
+    topOffset: localY * zoom * unitBodyScale(id),
     width: Math.max(isLarge ? 22 : 16, (isLarge ? 24 : 16) * zoom),
     height: Math.max(3, 3.2 * zoom),
     border: Math.max(1, 0.8 * zoom),

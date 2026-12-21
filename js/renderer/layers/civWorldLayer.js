@@ -21,7 +21,6 @@ import { getStaticSprite, statics as spriteStaticStats } from '../staticSprites.
 import { spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame } from '../spriteAtlases.js';
 import {
   unitSpriteKindForTypeId, unitPoseFor, getUnitSprite, unitSpriteLayout, normalizeUnitSpriteEra,
-  resolveUnitDir8,
   SPRITE_CELL_W, SPRITE_CELL_H, UNIT_SPRITE_SCALE, spriteUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteSpriteTypeDraw, framesForUnitPose,
 } from '../civUnitSprites.js';
 import {
@@ -31,7 +30,7 @@ import {
   drawTradeCaravanRoute,
 } from '../civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
-import { attackCueKindFor, attackCueFor, roleSilhouetteFor } from '../roleSilhouette.js';
+import { unitBodyScale } from '../roleSilhouette.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
 import {
   appendCivWildlife,
@@ -1300,48 +1299,6 @@ export function drawGatherFeedback(ctx, u, sx, sy, zoom, timeSec) {
   return true;
 }
 
-/**
- * T4 art-directed attack cue for mapped Stone Age roles (archer/spearman only).
- * Brief, event-windowed (attack pose release/thrust), anchored at the weapon side of
- * the figure and aimed along facing. Drawn in the Canvas feedback pass after the unit
- * (both backends: GPU units are instanced first, this overlay paints above). No cost
- * outside the release window; gated like gather feedback (zoom>=0.6).
- */
-export function drawRoleAttackCue(ctx, u, sx, sy, zoom, timeSec) {
-  if (!ctx || !u || !(zoom >= 0.6)) return false;
-  if (u.action !== 'attack') return false;
-  const kind = attackCueKindFor(u.typeId);
-  if (!kind) return false;
-  const sec = Number.isFinite(Number(u.sheetTimeSec)) ? Number(u.sheetTimeSec)
-    : Number.isFinite(Number(u.animTick)) ? Number(u.animTick) / 40
-    : Number(timeSec);
-  if (!Number.isFinite(sec)) return false;
-  const phase = ((sec % 1) + 1) % 1; // attack cycle is 1.0s (WORK_CYCLE_SEC.attack)
-  const hPx = 26.6 * zoom * roleSilhouetteFor(u.typeId, null).height;
-  const cue = attackCueFor(kind, phase, resolveUnitDir8(u), hPx);
-  if (!cue) return false;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = cue.alpha;
-  ctx.lineCap = 'round';
-  {
-    // Pale cool spear-tip sweep along the thrust line.
-    ctx.strokeStyle = cue.color; ctx.lineWidth = Math.max(1, 1.3 * zoom);
-    ctx.beginPath();
-    ctx.moveTo(sx + cue.from[0], sy + cue.from[1]);
-    ctx.lineTo(sx + cue.to[0], sy + cue.to[1]);
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(1, 0.8 * zoom);
-    const tx = sx + cue.to[0], ty = sy + cue.to[1];
-    ctx.beginPath();
-    ctx.moveTo(tx - 2.4 * zoom, ty); ctx.lineTo(tx + 2.4 * zoom, ty);
-    ctx.moveTo(tx, ty - 2.4 * zoom); ctx.lineTo(tx, ty + 2.4 * zoom);
-    ctx.stroke();
-  }
-  ctx.restore();
-  return true;
-}
-
 function drawTreeItem(ctx, item, zoom, windT = treeWindTime()) {
   drawInteractiveTreeGrove(ctx, item.sx, item.sy, zoom, item.grove, {
     hovered: item.hovered,
@@ -1901,12 +1858,12 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         ? CIV_UNIT_LOD_THRESHOLD
         : denseLodThreshold;
       const unitEraIndex = factionEraById.get(item.factionId);
-      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, zoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null, frameNow))) {
-        drawCivUnitLod(ctx, item.sx, item.sy, zoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
+      const bodyZoom = zoom * unitBodyScale(item.entity.typeId);
+      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, bodyZoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null, frameNow))) {
+        drawCivUnitLod(ctx, item.sx, item.sy, bodyZoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
       }
       { const _eu = item.entity; const _act = _eu.action;
         if (zoom >= 0.6 && (_act === 'chop' || _act === 'forage' || _act === 'mine' || (_act === 'haul' && (Number(_eu.carryAmt) || 0) > 0))) drawGatherFeedback(ctx, _eu, item.sx, item.sy, zoom, timeSec);
-        if (zoom >= 0.6 && _act === 'attack' && attackCueKindFor(_eu.typeId)) drawRoleAttackCue(ctx, _eu, item.sx, item.sy, zoom, timeSec);
       }
       // HP bar belongs to the unit's depth slot: anything sorted in front (trees, buildings) occludes both.
       {

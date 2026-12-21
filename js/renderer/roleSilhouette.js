@@ -1,4 +1,4 @@
-/** Role silhouette scaling + attack cues for mapped Stone Age sprite sheets (T4).
+/** Role silhouette scaling for mapped Stone Age sprite sheets (T4).
  * Pure data/math, no DOM. Heights are matched to the approved user reference lineup
  * on the common villager=1.00 baseline, but widths stay close to intrinsic aspect:
  * widthScale = heightScale * build (build within 0.92..1.10) so spears stay honest.
@@ -42,42 +42,7 @@ export function roleSilhouetteFor(typeId, entryKey) {
   return { roleKey: key, height: h, width: round3(h * build) };
 }
 
-/** Attack-cue kind for a typeId, or null. Only mapped Stone Age roles carry cues. */
-export function attackCueKindFor(typeId) {
-  // Archer intentionally absent: real projectiles carry the shot (no runtime streak).
-  if (typeId === 'spearman') return 'spearman';
-  return null;
-}
-
-/** Screen-space direction (unit vector) for screenDir8 0=N..7=NW, y down. */
-export const DIR8_VEC = Object.freeze([
-  [0, -1], [0.7071, -0.7071], [1, 0], [0.7071, 0.7071],
-  [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071],
-]);
-
-/**
- * Spearman thrust cue geometry, anchored at the figure. Pure function for tests/art.
- * phase in [0,1) of the 1.0s attack cycle; the cue lives only in the thrust
- * window and fades within it, so idle/walk frames contribute zero cost/noise.
- * Returns null outside the window. `hPx` = on-screen figure height in px (zoom-scaled).
- */
-export function attackCueFor(kind, phase, dir8, hPx) {
-  const p = Number(phase);
-  if (!(p >= 0 && p < 1) || !(hPx > 0)) return null;
-  const d = ((Math.round(Number(dir8)) % 8) + 8) % 8;
-  const [dx, dy] = DIR8_VEC[d];
-  if (kind === 'spearman') {
-    // Thrust window: pale cool sweep along the spear line, tip-first.
-    if (p < 0.30 || p > 0.68) return null;
-    const t = (p - 0.30) / 0.38;
-    const base = 0.18 * hPx, tip = (0.30 + 0.62 * t) * hPx;
-    return {
-      kind, t,
-      from: [dx * base, -0.62 * hPx + dy * base * 0.35],
-      to: [dx * tip, -0.62 * hPx + dy * tip * 0.35],
-      alpha: Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.85),
-      color: '#cfe8ff',
-    };
-  }
-  return null;
+/** Scale the final body around its feet, independently of atlas cell dimensions. */
+export function unitBodyScale(typeId) {
+  return typeId === 'chieftain' ? 1.4 : 1;
 }

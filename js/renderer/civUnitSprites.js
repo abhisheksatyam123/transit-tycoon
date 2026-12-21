@@ -446,7 +446,7 @@ function flinchPhase(u, tick, kind, basePose, eraIndex, carry) {
 /* Chieftain visual gestures (render-only, deterministic from sim tick; no sim writes).
  * rally/command: one-time 0.8s windows (32 ticks @40TPS) after battleLab.startTick while walk/idle.
  * ground_slam: occasional strike variation. civCombat resets attackCooldown to the static period
- * on the strike tick, then decrements it every tick while action stays 'attack', so
+ * on the strike tick, then decrements it even when movement replaces the attack action, so
  * strikeTick = tick - (period - remaining) and bucket = floor(strikeTick / period) are cycle-stable.
  * Buckets are tick-based, so intermittent combat yields occasional (not literally every-4th) slams.
  * All gated on the same SPRITE body actually having the clip; hot path checks typeId first. */
@@ -463,14 +463,16 @@ function hasClip(u, kind, eraIndex, pose) {
 }
 /** Returns {pose, phase} for a chieftain gesture, or null. Pose+phase computed together (single timing read). */
 function chieftainGesture(u, tick, basePose, eraIndex, kind) {
-  if (basePose === 'attack') {
+  if (basePose === 'death' || u.forceMove === true) return null;
+  if (u.attackCooldown > 0) {
     const period = Math.max(1, Math.round(Number(CIV_UNIT_BY_ID[u.typeId]?.attackCooldown) || 24));
     const remain = Number(u.attackCooldown), t = Number(tick);
     if (!Number.isFinite(remain) || remain <= 0 || !Number.isFinite(t)) return null;
     const elapsed = Math.min(period - 1, Math.max(0, period - Math.round(remain)));
     const strikeTick = t - elapsed;
-    if ((((Math.floor(strikeTick / period) % SLAM_BUCKET_MOD) + SLAM_BUCKET_MOD) % SLAM_BUCKET_MOD) !== SLAM_BUCKET_MOD - 1) return null;
-    return hasClip(u, kind, eraIndex, 'ground_slam') ? { pose: 'ground_slam', phase: elapsed / period } : null;
+    const slam = Math.floor(strikeTick / period) % SLAM_BUCKET_MOD === SLAM_BUCKET_MOD - 1;
+    const pose = slam && hasClip(u, kind, eraIndex, 'ground_slam') ? 'ground_slam' : 'attack';
+    return { pose, phase: elapsed / period };
   }
   const e = battleElapsed(tick);
   if (e === null || e < 0 || e >= GESTURE_TICKS * 2) return null;
@@ -511,9 +513,10 @@ export function unitPoseFor(unit, tick = 0, now = nowMs(), eraIndex = null, kind
   const kind = kindOverride !== undefined ? kindOverride : unitSpriteKindForTypeId(u.typeId);
   const basePose = normalizeUnitPose(kind, typeof u.action === 'string' ? u.action : 'idle');
   const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
-  const hitPhase = basePose === 'death' ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);
-  const gesture = (hitPhase === null && u.typeId === 'chieftain') ? chieftainGesture(u, tick, basePose, eraIndex, kind)
-    : (hitPhase === null && u.typeId === 'shaman') ? shamanRecoverGesture(u, tick, basePose, eraIndex, kind) : null;
+  const chief = u.typeId === 'chieftain' ? chieftainGesture(u, tick, basePose, eraIndex, kind) : null;
+  const striking = chief?.pose === 'attack' || chief?.pose === 'ground_slam';
+  const hitPhase = basePose === 'death' || striking ? null : flinchPhase(u, tick, kind, basePose, eraIndex, baseCarry);
+  const gesture = hitPhase === null && u.typeId === 'shaman' ? shamanRecoverGesture(u, tick, basePose, eraIndex, kind) : chief;
   const pose = hitPhase === null ? (gesture?.pose || basePose) : 'hit';
   const frames = (pose === 'rally' || pose === 'command' || pose === 'ground_slam' || pose === 'recover') ? 8 : framesForUnitPose(pose);
   let frame = 0;
@@ -537,9 +540,9 @@ export function unitPoseFor(unit, tick = 0, now = nowMs(), eraIndex = null, kind
     if (pose === 'hit') {
       phase = hitPhase;
       frame = Math.floor(hitPhase * frames);
-    } else if (pose === 'rally' || pose === 'command' || pose === 'ground_slam' || pose === 'recover') {
-      phase = gesture?.phase ?? 0;
-      frame = Math.floor(phase * 8) % 8;
+    } else if (gesture) {
+      phase = gesture.phase;
+      frame = Math.floor(phase * frames);
     } else if (pose === 'walk' || pose === 'haul') {
       let dist = Number(u.walkDist);
       if (!Number.isFinite(dist)) {

@@ -46,6 +46,17 @@ const CITY_CAPTURE_RESTORE_RATIO = 0.35;
 
 /** A civilian fighting back gives up when its attacker gets farther away than this (tiles). */
 const CIVILIAN_RETALIATE_LEASH = 6;
+
+/** Chieftain bodyguard behaviour (autonomous nearby fighters only; see assignment prepass in tickCivCombat). */
+const CHIEF_GUARD_ASSIGN_RADIUS = 3.5;
+const CHIEF_GUARD_RELEASE_RADIUS = 12;
+const CHIEF_GUARD_THREAT_RADIUS = 4.5;
+const CHIEF_GUARD_LEASH = 5;
+const CHIEF_GUARD_MAX_PER_CHIEF = 10;
+const CHIEF_GUARD_SLOT_RADIUS = 1.8;
+const CHIEF_GUARD_SLOT_STEP = 0.4;
+const CHIEF_GUARD_HOLD_DEADBAND = 0.5;
+const GOLDEN_ANGLE = 2.399963229728653;
 const EXPLOSIVE_UNITS = new Set([
   'trebuchet',
   'mangonel',
@@ -737,6 +748,78 @@ function shamanSupportAnchor(state, activeHash, u) {
   } else if (u.action === 'attack' || u.action === 'walk') { u.action = 'idle'; u.vx = 0; u.vy = 0; }
   return { handled: true };
 }
+/** Pick the hostile unit a bodyguard should defend against: enemies attacking or close to the chief. */
+function findGuardTarget(state, activeHash, guard, chief) {
+  const nearby = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_THREAT_RADIUS, (o) =>
+    o && o !== chief && o.action !== 'dead' && (Number(o.hp) || 0) > 0 && o.insideBuildingId == null &&
+    hostileCached(state, guard.factionId, o.factionId) && o.factionId !== chief.factionId &&
+    !isUnitStealthedTo(o, guard.factionId, state));
+  let best = null;
+  let bestPriority = 2;
+  let bestD2 = Infinity;
+  for (let i = 0; i < nearby.length; i++) {
+    const o = nearby[i];
+    const dx = o.x - chief.x;
+    const dy = o.y - chief.y;
+    const d2 = dx * dx + dy * dy;
+    const reach = Number(CIV_UNIT_BY_ID[o.typeId]?.range) || 1.2;
+    const priority = o.targetUnitId === chief.id || d2 <= (reach + 0.4) * (reach + 0.4) ? 0 : 1;
+    if (
+      priority < bestPriority ||
+      (priority === bestPriority && (d2 < bestD2 || (d2 === bestD2 && o.id < best.id)))
+    ) {
+      best = o;
+      bestPriority = priority;
+      bestD2 = d2;
+    }
+  }
+  return best;
+}
+
+/** Follow the chief: mirror its movement while it walks (equal speed, so chasing a moving slot would fall behind),
+ *  and gather into a deterministic spread ring once it stops. Idle inside the deadband to avoid jitter/clumping. */
+function holdGuardSlot(state, guard, chief) {
+  const cvx = Number(chief.vx) || 0;
+  const cvy = Number(chief.vy) || 0;
+  const chiefSpeed = Math.hypot(cvx, cvy);
+  let gx;
+  let gy;
+  if (chiefSpeed > 1e-6) {
+    // Step parallel to the chief, keeping the escort's current relative offset (no late spawn drift).
+    const lead = 0.5;
+    gx = guard.x + (cvx / chiefSpeed) * lead;
+    gy = guard.y + (cvy / chiefSpeed) * lead;
+    guard.waypoints = null;
+    guard.targetX = gx;
+    guard.targetY = gy;
+    guard.action = 'walk';
+    guard.dir = facingDirection(guard.x, guard.y, gx, gy);
+    return;
+  }
+  const angle = (guard.id * GOLDEN_ANGLE) % (Math.PI * 2);
+  const radius = CHIEF_GUARD_SLOT_RADIUS + (guard.id % 3) * CHIEF_GUARD_SLOT_STEP;
+  gx = chief.x + Math.cos(angle) * radius;
+  gy = chief.y + Math.sin(angle) * radius;
+  const map = state.map;
+  if (map && Number.isFinite(map.width) && Number.isFinite(map.height)) {
+    gx = Math.max(0.6, Math.min(map.width - 0.6, gx));
+    gy = Math.max(0.6, Math.min(map.height - 0.6, gy));
+  }
+  if (Math.hypot(gx - guard.x, gy - guard.y) > CHIEF_GUARD_HOLD_DEADBAND) {
+    if (!Number.isFinite(guard.targetX) || !Number.isFinite(guard.targetY) || Math.hypot(guard.targetX - gx, guard.targetY - gy) > 1) {
+      guard.waypoints = null;
+    }
+    guard.targetX = gx;
+    guard.targetY = gy;
+    guard.action = 'walk';
+    guard.dir = facingDirection(guard.x, guard.y, gx, gy);
+  } else if (guard.action === 'attack' || guard.action === 'walk') {
+    guard.action = 'idle';
+    guard.vx = 0;
+    guard.vy = 0;
+  }
+}
+
 export function tickCivCombat(state, spatialHash) {
   initCivState(state);
   tickVfxEvents(state);
@@ -752,6 +835,7 @@ export function tickCivCombat(state, spatialHash) {
   const generalsByFaction = new Map();
   const monksByFaction = new Map();
   const shamansByFaction = new Map();
+  const chieftainsByFaction = new Map();
 
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
@@ -770,6 +854,14 @@ export function tickCivCombat(state, spatialHash) {
         generalsByFaction.set(u.factionId, list);
       }
       list.push(u);
+      if (u.typeId === 'chieftain') {
+        let chiefs = chieftainsByFaction.get(u.factionId);
+        if (!chiefs) {
+          chiefs = [];
+          chieftainsByFaction.set(u.factionId, chiefs);
+        }
+        chiefs.push(u);
+      }
     } else if (u.typeId === 'monk') {
       let list = monksByFaction.get(u.factionId);
       if (!list) {
@@ -832,6 +924,70 @@ export function tickCivCombat(state, spatialHash) {
       );
       for (let j = 0; j < buffed.length; j++) {
         generalAuraUnitIds.add(buffed[j].id);
+      }
+    }
+  }
+
+  // 0a. Chieftain bodyguard assignments: stable, capped and deterministic.
+  // Autonomous nearby fighters (not shamans/civilians/other chieftains, no manual order, not stand_ground) are
+  // assigned once to the nearest under-cap chief and keep that slot until released (chief dead, far away, or
+  // ordered manually far off). This runs before the combat loop so assignment does not depend on unit order.
+  if (chieftainsByFaction.size) {
+    const guardsByChiefId = new Map();
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const u = state.civUnits[i];
+      if (!u || u.guardChiefId == null) continue;
+      const chief = unitById.get(u.guardChiefId);
+      const valid =
+        chief != null &&
+        chief !== u &&
+        chief.action !== 'dead' &&
+        chief.factionId === u.factionId &&
+        (Number(chief.hp) || 0) > 0 &&
+        u.action !== 'dead' &&
+        u.insideBuildingId == null &&
+        u.action !== 'riding' &&
+        u.embarkedIn == null &&
+        u.role !== 'civilian' &&
+        u.typeId !== 'chieftain' &&
+        u.typeId !== 'shaman' &&
+        u.stance !== 'stand_ground' &&
+        (Number(CIV_UNIT_BY_ID[u.typeId]?.attack) || 0) > 0 &&
+        Math.hypot(u.x - chief.x, u.y - chief.y) <= CHIEF_GUARD_RELEASE_RADIUS;
+      if (!valid) {
+        u.guardChiefId = null;
+        continue;
+      }
+      const count = guardsByChiefId.get(chief.id) || 0;
+      if (count >= CHIEF_GUARD_MAX_PER_CHIEF) {
+        u.guardChiefId = null;
+        continue;
+      }
+      guardsByChiefId.set(chief.id, count + 1);
+    }
+    for (const [factionId, chiefs] of chieftainsByFaction) {
+      for (let c = 0; c < chiefs.length; c++) {
+        const chief = chiefs[c];
+        let count = guardsByChiefId.get(chief.id) || 0;
+        if (count >= CHIEF_GUARD_MAX_PER_CHIEF) continue;
+        const candidates = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_ASSIGN_RADIUS, (o) =>
+          o && o !== chief && o.factionId === factionId && o.guardChiefId == null &&
+          o.action !== 'dead' && o.insideBuildingId == null && o.action !== 'riding' && o.embarkedIn == null &&
+          o.role !== 'civilian' && o.typeId !== 'chieftain' && o.typeId !== 'shaman' &&
+          o.stance !== 'stand_ground' && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0 &&
+          o.targetUnitId == null && o.targetBuildingId == null && o.targetResourceId == null &&
+          o.targetDeerId == null && o.forceMove !== true);
+        if (!candidates.length) continue;
+        candidates.sort((a, b) => {
+          const da = Math.hypot(a.x - chief.x, a.y - chief.y);
+          const db = Math.hypot(b.x - chief.x, b.y - chief.y);
+          return da - db || a.id - b.id;
+        });
+        for (let k = 0; k < candidates.length && count < CHIEF_GUARD_MAX_PER_CHIEF; k++) {
+          candidates[k].guardChiefId = chief.id;
+          count++;
+        }
+        guardsByChiefId.set(chief.id, count);
       }
     }
   }
@@ -987,7 +1143,22 @@ export function tickCivCombat(state, spatialHash) {
       if (shamanSupportAnchor(state, activeHash, u).handled) continue;
     }
 
-    if (!isCivilian && !targetUnit && !targetBuilding) {
+    const guardChief =
+      !isCivilian && u.guardChiefId != null && u.targetUnitId == null && u.targetBuildingId == null
+        ? unitById.get(u.guardChiefId)
+        : null;
+    const guarding =
+      guardChief != null &&
+      guardChief.action !== 'dead' &&
+      (Number(guardChief.hp) || 0) > 0 &&
+      guardChief.factionId === u.factionId &&
+      u.typeId !== 'chieftain' &&
+      u.typeId !== 'shaman' &&
+      stance !== 'stand_ground' &&
+      !genuineMoveOrder;
+    if (guarding) {
+      targetUnit = findGuardTarget(state, activeHash, u, guardChief);
+    } else if (!isCivilian && !targetUnit && !targetBuilding) {
       targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
       if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
         targetBuilding = findNearestEnemyBuilding(
@@ -1001,6 +1172,10 @@ export function tickCivCombat(state, spatialHash) {
     }
 
     if (!targetUnit && !targetBuilding) {
+      if (guarding) {
+        holdGuardSlot(state, u, guardChief);
+        continue;
+      }
       // Nothing left to fight: stop swinging. Attack-move resumes its walk to the ordered point (postX/postY).
       if (u.attackMove) {
         const offCourse = u.targetX !== postX || u.targetY !== postY || u.action !== 'walk';
@@ -1044,6 +1219,11 @@ export function tickCivCombat(state, spatialHash) {
       tx = (Number(targetBuilding.x) || 0) + (Number(targetBuilding.w) || 1) * 0.5;
       ty = (Number(targetBuilding.y) || 0) + (Number(targetBuilding.h) || 1) * 0.5;
       dist = distanceToBuilding(u.x, u.y, targetBuilding);
+    }
+
+    if (guarding && Math.hypot(u.x - guardChief.x, u.y - guardChief.y) > CHIEF_GUARD_LEASH) {
+      holdGuardSlot(state, u, guardChief);
+      continue;
     }
 
     if (dist > range) {
