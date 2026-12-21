@@ -31,7 +31,7 @@
  */
 
 import { tileToScreen } from './iso.js';
-import { CIV_UNIT_BY_ID } from '../config/civUnits.js';
+import { CIV_UNIT_BY_ID, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
 import { featureOn } from '../config/features.js';
 import { glbStats, glbResolve, glbVariantKey, glbSpriteFrameKey, glbUnitSheetFrame, buildGlbUnitSprite, glbSpriteScaleFor, preloadGlbUnits, onGlbUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, glbIndexReady, glbPlanBodyReady, preloadGlbPlan, pinGlbBodyKeys, resetGlbForRetry, glbStateEpoch, GLB_FETCH_TIMEOUT_MS } from './glbUnits.js';
 import { loadUnitSpriteAtlas, hasUnitSprite as hasAtlasUnitSprite, getUnitSprite as getAtlasUnitSprite } from './unitSpriteAtlas.js';
@@ -658,20 +658,24 @@ function chieftainGesture(u, tick, basePose, eraIndex, kind) {
 }
 
 
-/* Shaman visual gesture (render-only, deterministic from sim tick; no sim writes).
- * The enhanced Shaman's in-battle heal/support strike renders with the new `recover`
- * clip where it previously rendered `attack`, only when the loaded body actually has
- * that clip (hasClip checks r.clip === pose). Otherwise falls back to `attack` untouched.
- * civCombat resets attackCooldown on the strike tick and decrements it while action
- * stays 'attack', so elapsed/period is a cycle-stable phase (same derivation as
- * chieftainGesture ground_slam). Gated on typeId first (hot path). */
+/* Shaman Healing Pulse gesture (render-only, deterministic from sim tick; no sim writes).
+ * Civ combat sets unit.shamanCastTick at cast start (absolute tick, 0 is valid) and keeps it
+ * through the full castTicks (32 ticks = 0.8s at 40 TPS, the Recover clip); the heal burst lands
+ * at castHitTicks (16 = clip midpoint). The Recover clip plays from that real cast tick over
+ * idle/walk/attack alike, so ordinary offensive attacks never trigger a false healing animation.
+ * Hit flinch and death are prioritized by vectorPoseForUnit before this gesture is consulted.
+ * A missing/non-finite cast tick, a tick before the cast, an expired cast, or a body without
+ * the clip all fall through to the unit's normal pose. Gated on typeId first (hot path). */
+const SHAMAN_CAST_TICKS = Math.max(1, Math.round(Number(SHAMAN_HEALING_PULSE?.castTicks) || 32));
 function shamanRecoverGesture(u, tick, basePose, eraIndex, kind) {
-  if (basePose !== 'attack') return null;
-  const period = Math.max(1, Math.round(Number(CIV_UNIT_BY_ID[u.typeId]?.attackCooldown) || 32));
-  const remain = Number(u.attackCooldown), t = Number(tick);
-  if (!Number.isFinite(remain) || remain <= 0 || !Number.isFinite(t)) return null;
-  const elapsed = Math.min(period - 1, Math.max(0, period - Math.round(remain)));
-  return hasClip(u, kind, eraIndex, 'recover') ? { pose: 'recover', phase: elapsed / period } : null;
+  if (basePose === 'death') return null;
+  const start = u.shamanCastTick;
+  if (!Number.isFinite(start) || start < 0) return null;
+  const t = Number(tick);
+  if (!Number.isFinite(t)) return null;
+  const elapsed = t - start;
+  if (elapsed < 0 || elapsed >= SHAMAN_CAST_TICKS) return null;
+  return hasClip(u, kind, eraIndex, 'recover') ? { pose: 'recover', phase: elapsed / SHAMAN_CAST_TICKS } : null;
 }
 
 function workerResource(unit, pose) {

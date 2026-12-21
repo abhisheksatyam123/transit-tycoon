@@ -6,6 +6,8 @@
 // Scale is per atlas: figure height on screen = zoom x game size (35 px at 1x) for both game and HD sprites, so
 // relative size is identical and HD only adds detail.
 
+import { ROLES, defaultClipFor, chooseClipFor, clipLabel } from './bodiesClipModel.js';
+
 // Standalone previews are not part of the game registry or the Stone Age roster.
 const params = new URLSearchParams(location.search);
 const standalone = params.get('character') === 'axeman';
@@ -14,23 +16,6 @@ const UNITS = standalone ? ['axeman'] : [
   'clubman', 'spearman', 'villager_stone_age_male', 'villager_stone_age_female', 'stone_age_miner', 'stone_age_archer',
   'stone_age_chief', 'stone_age_scout', 'stone_age_shaman', 'stone_age_oldman', 'stone_age_stone_thrower'
 ];
-// Display name, action-slot label and default clip per unit. Every unit defaults to the 'attack' clip; the action label
-// names what that slot shows for its role.
-const ROLES = {
-  clubman: { name: 'Clubman', action: 'Club strike' },
-  spearman: { name: 'Spearman', action: 'Thrust' },
-  villager_stone_age_male: { name: 'Farmer', action: 'Hoe' },
-  villager_stone_age_female: { name: 'Gatherer', action: 'Gather' },
-  stone_age_miner: { name: 'Miner', action: 'Mine' },
-  axeman: { name: 'Axeman', action: 'Chop' },
-  stone_age_archer: { name: 'Archer', action: 'Shoot' },
-  stone_age_chief: { name: 'Chief', action: 'Staff strike' },
-  stone_age_scout: { name: 'Scout', action: 'Club strike' },
-  stone_age_shaman: { name: 'Shaman', action: 'Staff cast' },
-  stone_age_oldman: { name: 'Elder', action: 'Cane strike' },
-  stone_age_stone_thrower: { name: 'Stone thrower', action: 'Sling' }
-};
-const DEFAULT_CLIP = 'attack';
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const GAME_PX = 35;                 // one figure at game size on screen (CSS px), as in the game
 const DEFAULT_FIG_PX = 41;          // figure height in cell px of the game atlases (atlas.json pivot note); HD atlases carry figurePx
@@ -44,7 +29,7 @@ const LAST_ZOOM_KEY = 'bodies.zoom';
 const HD_ENABLED = !standalone && params.get('hd') === '1';
 
 const state = {
-  unit: initialUnit(params.get('character')), clip: DEFAULT_CLIP, dir: 'S', zoom: 'fit', speed: 1, playing: true, pixel: false, large: false, t: 0,
+  unit: initialUnit(params.get('character')), clip: defaultClipFor(initialUnit(params.get('character'))), dir: 'S', zoom: 'fit', speed: 1, playing: true, pixel: false, large: false, t: 0,
   source: 'game'                      // 'game' | 'hd' (hd only when ?hd=1 and the review index loaded)
 };
 // cache.units: game atlases for the roster and game-size stage (current roster). cache.hd: one HD atlas at a time.
@@ -252,14 +237,13 @@ function renderTiles() {
     drawUnit(ctx, u, { x, y, scale, clip: state.clip, dir: state.dir, t: state.t, pixel: state.pixel });
   }
 }
-function clipLabel(clip, stem) { return clip === 'attack' && ROLES[stem] ? ROLES[stem].action : clip === 'ground_slam' ? 'Ground Slam' : clip === 'recover' ? 'Recover' : clip; }
 function updateCaption() {
   const u = cache.units[state.unit];
   const R = ROLES[state.unit] || { name: state.unit, action: '' };
   const { u: shown, source } = stageRecord();
   $('#sa-name').textContent = R.name;
   $('#sa-name').title = state.unit;
-  $('#role-note').textContent = 'Action: ' + R.action + '.';
+  $('#role-note').textContent = 'Action: ' + (R.note || (R.action + '.'));
   const badge = $('#src-badge');
   badge.textContent = (standalone ? 'Preview · ' : source === 'hd' ? 'HD sprite · ' : 'Game sprite · ') + (shown && shown.atlas ? shown.atlas.cell.w : '') + ' px cells';
   badge.dataset.kind = source;
@@ -278,10 +262,12 @@ function render() { renderStage(); renderTiles(); updateCaption(); }
 function reflect() {
   const u = cache.units[state.unit];
   const R = ROLES[state.unit];
+  const actionClip = defaultClipFor(state.unit);
   document.querySelectorAll('[data-clip]').forEach(b => {
     if (b.dataset.clip === 'attack' && R) b.textContent = R.action;
     const ok = !u || u.status !== 'ready' || hasClip(u, b.dataset.clip);
     b.disabled = !ok;
+    if (b.classList.contains('clip-action')) b.hidden = actionClip !== 'attack';
     if (b.dataset.clip === 'gather') b.hidden = !hasClip(u, 'gather');
     if (b.classList.contains('chief-only')) b.hidden = !(state.unit === 'stone_age_chief' && hasClip(u, b.dataset.clip));
     if (b.classList.contains('shaman-only')) b.hidden = !(state.unit === 'stone_age_shaman' && hasClip(u, b.dataset.clip));
@@ -347,7 +333,7 @@ async function select(stem) {
   state.t = 0;
   const u = await loadUnit(stem);
   if (state.unit !== stem) return;
-  if (!hasClip(u, state.clip)) state.clip = DEFAULT_CLIP;
+  state.clip = chooseClipFor(stem, u && u.status === 'ready' ? u.counts : null, state.clip);
   if (state.source === 'hd') {
     const hd = await loadHd(stem);
     if (!hd && state.unit === stem) { state.source = 'game'; }
@@ -385,7 +371,7 @@ function setZoom(v) {
   reflect(); render();
 }
 function bind() {
-  document.querySelectorAll('[data-clip]').forEach(b => b.addEventListener('click', () => { state.clip = b.dataset.clip; state.t = 0; reflect(); render(); }));
+  document.querySelectorAll('[data-clip]').forEach(b => b.addEventListener('click', () => { if (b.disabled || b.hidden) return; state.clip = b.dataset.clip; state.t = 0; reflect(); render(); }));
   document.querySelectorAll('[data-dir]').forEach(b => b.addEventListener('click', () => { state.dir = b.dataset.dir; reflect(); render(); }));
   document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => setZoom(b.dataset.zoom)));
   document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => { state.speed = Number(b.dataset.speed); reflect(); }));
@@ -458,7 +444,7 @@ window.bodiesStudio = {
   const firstReady = UNITS.find(s => cache.units[s].status === 'ready');
   if (firstReady && cache.units[state.unit].status !== 'ready') state.unit = firstReady;
   const u = cache.units[state.unit];
-  if (u && u.status === 'ready' && !hasClip(u, state.clip)) state.clip = 'idle';
+  if (u && u.status === 'ready') state.clip = chooseClipFor(state.unit, u.counts, state.clip);
   reflect(); refreshRosterStatus(); render();
   requestAnimationFrame(tick);
   document.body.dataset.ready = '1';

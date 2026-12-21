@@ -22,7 +22,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { PNG } from 'pngjs';
-import { extractCleanCell, resizePreMult, packAndWrite } from './import-sheet-unit.mjs';
+import { extractCleanCell, resizePreMult, packAndWrite, despillDarkEdge, pruneDarkResidue } from './import-sheet-unit.mjs';
 
 const CLIPS = ['idle', 'walk', 'attack', 'gather', 'hit', 'death'];
 const ROW_MAP = [
@@ -304,7 +304,7 @@ function main() {
   // by alpha height (glbUnits finishBody k = VECTOR_FIG_H_CANVAS/alphaH) and viewer by
   // figurePx, so on-screen/world size is unchanged while detail is preserved.
   const refBh = rawCells.idle[0][0].cell.bh;
-  const targetH = 128; // 2x of legacy 64: fits 2048px shelf + 24MB decode budget; native 152 exceeds both
+  const targetH = opts.figurePx || 64; // standard 64px figurePx (Chief parity); logical size preserved via pxPerUnit=figurePx
   const scale = targetH / refBh;
   console.log('Scale: idle S f0 source height ' + refBh + 'px -> ' + targetH + 'px (scale=' + scale.toFixed(4) + ')');
   // Per-(clip,row) sole-contact correction: median ((originY+by1) - baseY) over that clip/row's
@@ -339,6 +339,7 @@ function main() {
     for (let r = 0; r < 5; r++) for (let c = 0; c < 8; c++) {
       const raw = rawCells[clip][r][c]; const cell = raw.cell;
       const rs = resizePreMult(cell, scale);
+      despillDarkEdge(rs.rgba, rs.w, rs.h); pruneDarkResidue(rs.rgba, rs.w, rs.h, 8); // edge-band despill + speck prune
       const localFootX = (cell.feetX - cell.bx0) * scale;
       const localFootY = (raw.baseY + rowFixByClip[clip][raw.srcRow] - (raw.originY + cell.by0)) * scale;
       scaledItems.push({ clip, dir: ROW_MAP[r].dir, frame: c, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });

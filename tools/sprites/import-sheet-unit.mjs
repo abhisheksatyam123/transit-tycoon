@@ -611,6 +611,83 @@ export function extractCleanCell(png, x0, y0, x1, y1, flip, glowAlpha = false, b
   return { w, h, rgba, bx0, by0, bx1, by1, bw: bx1 - bx0 + 1, bh: by1 - by0 + 1, feetX, feetY: by1 };
 }
 
+/** Opt-in black-matte despill for edge band only (Spearman/Shaman). Replaces/drops dark neutral
+ * fringe pixels that touch transparency (or are semi-transparent) when a much brighter opaque
+ * neighbour sits within 2px inward. Interior dark features, saturated glow and coloured dark
+ * pixels (staff/spear/antlers) are untouched: they either lack a brighter neighbour or are saturated. */
+export function despillDarkEdge(rgba, w, h) {
+  let changed = 0;
+  const src = rgba.slice();
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const i=(y*w+x)*4, a=src[i+3]; if(!a) continue;
+    const mx=Math.max(src[i],src[i+1],src[i+2]), mn=Math.min(src[i],src[i+1],src[i+2]);
+    if (mx>=64 || mx-mn>=28) continue; // coloured / not near-black: glow, wood, skin shadow
+    let touches=false, best=-1, bestMx=mx;
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nx=x+dx,ny=y+dy; if(nx<0||ny<0||nx>=w||ny>=h||src[(ny*w+nx)*4+3]===0) touches=true; }
+    if (!touches && a>=200) continue;
+    outer: for(let r2=1;r2<=2;r2++) for(const [dx,dy] of [[r2,0],[-r2,0],[0,r2],[0,-r2],[r2,r2],[-r2,-r2],[r2,-r2],[-r2,r2]]) {
+      const nx=x+dx,ny=y+dy; if(nx<0||ny<0||nx>=w||ny>=h) continue; const np=ny*w+nx;
+      if(src[np*4+3]<200) continue; const nmx=Math.max(src[np*4],src[np*4+1],src[np*4+2]);
+      if(nmx>bestMx){bestMx=nmx;best=np; if(nmx>=mx+50) break outer;}
+    }
+    if (best<0 || bestMx < mx+50) continue;
+    changed++;
+    // Recolor to interior neighbour keeping original alpha: preserves AA coverage/shape, no hard cutoff.
+    rgba[i]=src[best*4]; rgba[i+1]=src[best*4+1]; rgba[i+2]=src[best*4+2]; if(a>=200) rgba[i+3]=255;
+  }
+  return changed;
+}
+
+/** Opt-in residue prune: clear small disconnected dark-neutral components (matte shards,
+ * baseline specks, cut glow fragments). Saturated glow sparkles and larger art are kept. */
+export function pruneDarkResidue(rgba, w, h, maxComp = 14) {
+  const seen = new Uint8Array(w * h); let cleared = 0;
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || rgba[s * 4 + 3] <= 20) continue;
+    const comp = []; let q = 0; comp.push(s); seen[s] = 1; let sumMx = 0, sumSat = 0;
+    while (q < comp.length) { const cp = comp[q++], i = cp * 4;
+      const mx = Math.max(rgba[i], rgba[i+1], rgba[i+2]), mn = Math.min(rgba[i], rgba[i+1], rgba[i+2]);
+      sumMx += mx; sumSat += mx - mn;
+      const x = cp % w, y = (cp / w) | 0;
+      for (const np of [x > 0 ? cp - 1 : -1, x < w - 1 ? cp + 1 : -1, y > 0 ? cp - w : -1, y < h - 1 ? cp + w : -1])
+        if (np >= 0 && !seen[np] && rgba[np * 4 + 3] > 20) { seen[np] = 1; comp.push(np); }
+    }
+    if (comp.length <= maxComp && (sumMx / comp.length < 75 || sumSat / comp.length >= 12) && sumSat / comp.length < 45) {
+      for (const cp of comp) { rgba[cp*4] = rgba[cp*4+1] = rgba[cp*4+2] = rgba[cp*4+3] = 0; cleared++; }
+    }
+  }
+  return cleared;
+}
+
+/** Opt-in: remove isolated components that touch the cell border (neighbour-frame leakage,
+ * baseline streaks, slivers) while keeping the largest (main sprite+glow) component intact.
+ * Also removes thin wide streaks (h<=3, w>=12) anywhere when disconnected from main. */
+export function pruneEdgeComponents(rgba, w, h) {
+  const seen = new Uint8Array(w * h); const comps = [];
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || rgba[s * 4 + 3] <= 20) continue;
+    const comp = []; let q = 0; comp.push(s); seen[s] = 1;
+    let minX=w,maxX=-1,minY=h,maxY=-1,touch=false;
+    while (q < comp.length) { const cp = comp[q++], x = cp % w, y = (cp / w) | 0;
+      if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y;
+      if(x===0||y===0||x===w-1||y===h-1) touch=true;
+      for (const np of [x>0?cp-1:-1, x<w-1?cp+1:-1, y>0?cp-w:-1, y<h-1?cp+w:-1])
+        if (np>=0 && !seen[np] && rgba[np*4+3] > 20) { seen[np]=1; comp.push(np); } }
+    comps.push({comp,minX,maxX,minY,maxY,touch});
+  }
+  if (!comps.length) return 0;
+  comps.sort((a,b)=>b.comp.length-a.comp.length);
+  const mainLen = comps[0].comp.length; let cleared = 0;
+  for (let i = 1; i < comps.length; i++) { const c = comps[i];
+    const bw = c.maxX-c.minX+1, bh = c.maxY-c.minY+1;
+    const streak = bh <= 3 && bw >= 12;
+    if ((c.touch && c.comp.length <= Math.max(160, mainLen*0.08)) || (streak && c.comp.length <= mainLen*0.08)) {
+      for (const cp of c.comp) { rgba[cp*4]=rgba[cp*4+1]=rgba[cp*4+2]=rgba[cp*4+3]=0; cleared++; }
+    }
+  }
+  return cleared;
+}
+
 /** Downscale cropped character region with premultiplied bilinear area averaging (crisp, zero dark fringes). */
 export function resizePreMult(cell, scale) {
   const sw = cell.bw, sh = cell.bh;

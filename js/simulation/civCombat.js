@@ -6,7 +6,7 @@
  * Zero DOM, zero `performance.now`, zero renderer/UI imports.
  */
 
-import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID } from '../config/civUnits.js';
+import { CIV_UNIT_BY_ID, CIV_BUILDING_BY_ID, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
 import { getFactionTechModifiers } from '../config/civRtsEras.js';
 import {
   initCivState,
@@ -705,12 +705,17 @@ export function tickCivCombat(state, spatialHash) {
   const unitById = new Map();
   const generalsByFaction = new Map();
   const monksByFaction = new Map();
+  const shamansByFaction = new Map();
 
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
     if (!u) continue;
     unitById.set(u.id, u);
-    if (u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
+    if (u.action === 'dead' || u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) {
+      if ('shamanCastTick' in u) delete u.shamanCastTick;
+      if ('shamanHealUntilTick' in u) delete u.shamanHealUntilTick;
+      continue;
+    }
 
     if (u.typeId === 'general' || u.typeId === 'chieftain') {
       let list = generalsByFaction.get(u.factionId);
@@ -719,11 +724,18 @@ export function tickCivCombat(state, spatialHash) {
         generalsByFaction.set(u.factionId, list);
       }
       list.push(u);
-    } else if (u.typeId === 'monk' || u.typeId === 'shaman') {
+    } else if (u.typeId === 'monk') {
       let list = monksByFaction.get(u.factionId);
       if (!list) {
         list = [];
         monksByFaction.set(u.factionId, list);
+      }
+      list.push(u);
+    } else if (u.typeId === 'shaman') {
+      let list = shamansByFaction.get(u.factionId);
+      if (!list) {
+        list = [];
+        shamansByFaction.set(u.factionId, list);
       }
       list.push(u);
     }
@@ -778,6 +790,52 @@ export function tickCivCombat(state, spatialHash) {
     }
   }
 
+  // 0a. Shaman Healing Pulse: each shaman casts independently (no faction lock).
+  // Cast starts when an eligible patient will be free of shamanHealUntilTick by the hit tick.
+  // Burst resolves once at elapsed==castHitTicks; shamanCastTick persists until elapsed>=castTicks.
+  // Successful patients get shamanHealUntilTick=hit+cooldownTicks: skipped by shaman bursts and monk aura until then.
+  const shamanNowTick = Number.isFinite(state.tick) ? state.tick : 0;
+  const patientLocked = (other) => Number.isFinite(other.shamanHealUntilTick) && shamanNowTick < other.shamanHealUntilTick;
+  const eligiblePatient = (other, selfId, factionId) =>
+    other && other.id !== selfId && other.factionId === factionId && other.action !== 'dead' &&
+    other.insideBuildingId == null && (Number(other.maxHp) || 0) > 0 && (Number(other.hp) || 0) < Number(other.maxHp);
+  for (const [factionId, shamans] of shamansByFaction) {
+    for (const sh of shamans) {
+      const castTick = Number.isFinite(sh.shamanCastTick) ? sh.shamanCastTick : null;
+      if (castTick != null) {
+        const elapsed = shamanNowTick - castTick;
+        if (elapsed >= SHAMAN_HEALING_PULSE.castTicks) { delete sh.shamanCastTick; continue; }
+        if (elapsed !== SHAMAN_HEALING_PULSE.castHitTicks) continue;
+        const patients = queryUnitsInRadius(activeHash, sh.x, sh.y, SHAMAN_HEALING_PULSE.healRadius,
+          (other) => eligiblePatient(other, sh.id, factionId) && !patientLocked(other));
+        let healedAny = false;
+        for (const patient of patients) {
+          if (patientLocked(patient) || !eligiblePatient(patient, sh.id, factionId)) continue;
+          const prevHp = Number(patient.hp) || 0;
+          const nextHp = Math.min(Number(patient.maxHp), prevHp + SHAMAN_HEALING_PULSE.healAmount);
+          patient.hp = nextHp;
+          if (nextHp > prevHp) {
+            healedAny = true;
+            patient.shamanHealUntilTick = shamanNowTick + SHAMAN_HEALING_PULSE.cooldownTicks;
+            recordWarHeal(state, factionId, nextHp - prevHp);
+            pushVfxEvent(state, 'heal_pulse', patient.x, patient.y, '#4ade80', 1.1, 0.55);
+          }
+        }
+        if (healedAny) pushVfxEvent(state, 'shaman_heal', sh.x, sh.y, '#4ade80', SHAMAN_HEALING_PULSE.healRadius, 0.55);
+        continue;
+      }
+      const readyTick = Number.isFinite(sh.shamanHealReadyTick) ? sh.shamanHealReadyTick : 0;
+      if (shamanNowTick < readyTick) continue;
+      const hitTick = shamanNowTick + SHAMAN_HEALING_PULSE.castHitTicks;
+      const candidate = queryUnitsInRadius(activeHash, sh.x, sh.y, SHAMAN_HEALING_PULSE.healRadius,
+        (other) => eligiblePatient(other, sh.id, factionId) &&
+          !(Number.isFinite(other.shamanHealUntilTick) && hitTick < other.shamanHealUntilTick));
+      if (candidate.length === 0) continue;
+      sh.shamanCastTick = shamanNowTick;
+      sh.shamanHealReadyTick = shamanNowTick + SHAMAN_HEALING_PULSE.cooldownTicks;
+    }
+  }
+
   // 0. Monk healing aura (+6 HP/sec to injured friendly units within 4.5 tiles).
   const monkHealedThisTick = new Set();
   for (const [factionId, monks] of monksByFaction) {
@@ -795,7 +853,8 @@ export function tickCivCombat(state, spatialHash) {
           other.action !== 'dead' &&
           other.insideBuildingId == null &&
           (Number(other.maxHp) || 0) > 0 &&
-          (Number(other.hp) || 0) < Number(other.maxHp),
+          (Number(other.hp) || 0) < Number(other.maxHp) &&
+          !(Number.isFinite(other.shamanHealUntilTick) && shamanNowTick < other.shamanHealUntilTick),
       );
       for (let j = 0; j < injured.length; j++) {
         const patient = injured[j];

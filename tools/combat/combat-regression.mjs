@@ -166,6 +166,9 @@ const unit = (s, f, t, x, y) => spawnCivUnit(s, { factionId: f, typeId: t, x, y 
   const elder = unit(s, 1, 'oldman', 10, 10);
   elder.hp -= 5;
   unit(s, 1, 'shaman', 12, 10);
+  // Healing Pulse: no heal before cast midpoint, then exact burst on hit tick.
+  run(s, 16);
+  check('Shaman does not heal before cast midpoint', elder.hp === elder.maxHp - 5);
   run(s, 1);
   check('Shaman heals nearby allies', elder.hp > elder.maxHp - 5);
 }

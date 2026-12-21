@@ -426,7 +426,6 @@
    "clips": {
     "idle": 8,
     "walk": 8,
-    "attack": 8,
     "recover": 8,
     "hit": 8,
     "death": 8
@@ -438,17 +437,17 @@
     "NW",
     "N"
    ],
-   "bytes": 1554037,
+   "bytes": 1297391,
    "hasMask": false,
-   "atlasRevision": "d1f22fe0672a06c4",
+   "atlasRevision": "eaa9ee45e641d85c",
    "role": "shaman",
    "cell": {
-    "w": 102,
-    "h": 88
+    "w": 94,
+    "h": 98
    },
    "pivot": {
-    "x": 51,
-    "y": 80
+    "x": 47,
+    "y": 90
    },
    "pxPerUnit": 64,
    "figurePx": 64,
@@ -718,20 +717,20 @@
     "NW",
     "N"
    ],
-   "bytes": 4274399,
+   "bytes": 1387998,
    "hasMask": false,
-   "atlasRevision": "c4f53189aecf8c76",
+   "atlasRevision": "8a8aac4112ca2404",
    "role": "spearman",
    "cell": {
-    "w": 248,
-    "h": 152
+    "w": 128,
+    "h": 84
    },
    "pivot": {
-    "x": 124,
-    "y": 144
+    "x": 64,
+    "y": 76
    },
-   "pxPerUnit": 128,
-   "figurePx": 128,
+   "pxPerUnit": 64,
+   "figurePx": 64,
    "gear": "embedded",
    "source": "sheet-direct"
   },

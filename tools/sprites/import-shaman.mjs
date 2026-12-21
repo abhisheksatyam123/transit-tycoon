@@ -2,11 +2,10 @@
 /**
  * import-shaman.mjs — direct sheet importer for the enhanced Stone Age Shaman (no GLB/models).
  * Inputs: five 2688x1512 sheets, 5 direction rows (FRONT/BACK/SIDE RIGHT/DIAG UP-RIGHT/DIAG DOWN-RIGHT) x 8 frames:
- *   idle, walk, recover, hit, death. No new ATTACK sheet: existing attack clip is preserved by
- *   re-packing its 40 frames from the current atlas at the common scale/cell/pivot.
+ *   idle, walk, recover, hit, death. Legacy Staff Cast (attack) clip removed entirely (user request).
  * CLI: bun tools/sprites/import-shaman.mjs --idle <p> --walk <p> --recover <p> --hit <p> --death <p>
- *      [--out assets/glb/characters/stone_age_shaman] [--old-atlas assets/glb/characters/stone_age_shaman/atlas.png]
- *      [--figure-px 128] [--no-index]
+ *      [--out assets/glb/characters/stone_age_shaman]
+ *      [--figure-px 64] [--no-index]
  * Pipeline adapts import-spearman.mjs: mask label column, strip thin grey baselines, remove Gemini
  * watermark via shared detector, connected-component assignment (handles recover glow bridging rows
  * by anchoring rows to detected baselines), common scale from idle standing height, mirror rows
@@ -16,10 +15,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { PNG } from 'pngjs';
-import { extractCleanCell, resizePreMult, packAndWrite, detectGeminiWatermark, removeGeminiWatermark } from './import-sheet-unit.mjs';
+import { extractCleanCell, resizePreMult, packAndWrite, despillDarkEdge, pruneDarkResidue, pruneEdgeComponents, detectGeminiWatermark, removeGeminiWatermark } from './import-sheet-unit.mjs';
 
 const NEW_CLIPS = ['idle', 'walk', 'recover', 'hit', 'death'];
-const ALL_CLIPS = ['idle', 'walk', 'attack', 'recover', 'hit', 'death'];
+const ALL_CLIPS = ['idle', 'walk', 'recover', 'hit', 'death'];
 const ROW_MAP = [
   { label: 'FRONT', dir: 'S', flip: false },
   { label: 'BACK', dir: 'N', flip: false },
@@ -30,7 +29,6 @@ const ROW_MAP = [
 const CLIP_META = {
   idle:    { frames: 8, loop: true,  duration: 1.3333, fps: 6 },
   walk:    { frames: 8, loop: true,  duration: 0.8,    fps: 10 },
-  attack:  { frames: 8, loop: true,  duration: 0.8,    fps: 10 },
   recover: { frames: 8, loop: false, duration: 0.8,    fps: 10 },
   hit:     { frames: 8, loop: false, duration: 0.6667, fps: 12 },
   death:   { frames: 8, loop: false, duration: 1.0,    fps: 8 },
@@ -38,15 +36,13 @@ const CLIP_META = {
 
 function expandHome(p) { return p && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p; }
 function parseArgs(argv) {
-  const opts = { out: 'assets/glb/characters/stone_age_shaman', index: 'assets/glb/index.json', noIndex: false, figurePx: 128, oldAtlas: 'assets/glb/characters/stone_age_shaman/atlas.png', oldMetaPath: 'assets/glb/characters/stone_age_shaman/atlas.json' };
+  const opts = { out: 'assets/glb/characters/stone_age_shaman', index: 'assets/glb/index.json', noIndex: false, figurePx: 64 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') opts.out = expandHome(argv[++i]);
     else if (a === '--index') opts.index = expandHome(argv[++i]);
     else if (a === '--no-index') opts.noIndex = true;
-    else if (a === '--figure-px') opts.figurePx = Number(argv[++i]) || 128;
-    else if (a === '--old-atlas') opts.oldAtlas = expandHome(argv[++i]);
-    else if (a === '--old-meta') opts.oldMetaPath = expandHome(argv[++i]);
+    else if (a === '--figure-px') opts.figurePx = Number(argv[++i]) || 64;
     else if (NEW_CLIPS.includes(a.slice(2))) opts[a.slice(2)] = expandHome(argv[++i]);
     else if (a.startsWith('--')) throw new Error('Unknown arg ' + a);
   }
@@ -198,6 +194,77 @@ function assignFrames(png, rowCenters, rowAnchors, labelX) {
 }
 
 
+/** Recover-only: clear dark-neutral glow-matte bleed (mx<55, sat<22) at distance>=3px from
+ * sprite core (non-green opaque pixels), sparing outline pixels, bottom shadow band and green glow. */
+function pruneGlowMatte(cell) {
+  const { w, h, rgba } = cell;
+  const dist = new Int16Array(w * h).fill(-1); const q = new Int32Array(w * h); let qh = 0, qt = 0;
+  for (let i = 0; i < w * h; i++) { const di = i * 4; if (!rgba[di+3]) continue;
+    const r=rgba[di],g=rgba[di+1],b=rgba[di+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    const isCore = rgba[di+3] > 200 && !(g > r + 12 && g >= b) && (mx > 55 || mx - mn >= 22);
+    if (isCore) { dist[i] = 0; q[qt++] = i; } }
+  while (qh < qt) { const cp = q[qh++], x = cp % w, y = (cp / w) | 0;
+    for (const np of [x>0?cp-1:-1, x<w-1?cp+1:-1, y>0?cp-w:-1, y<h-1?cp+w:-1])
+      if (np>=0 && dist[np]<0 && rgba[np*4+3]) { dist[np]=dist[cp]+1; q[qt++]=np; } }
+  let cleared = 0;
+  // Sheet-type gray baseline: thin horizontal neutral blue-gray runs (incl. bottom band,
+  // outside the green foot ring). Green ring/shadow is saturated -> untouched.
+  const isBaseCand = (i) => { const di=i*4; if(!rgba[di+3]||dist[i]<3) return false;
+    const r=rgba[di],g=rgba[di+1],b=rgba[di+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    return mx<115 && mx-mn<26 && b>=r-6 && !(g>r+12&&g>=b); }; // note: (3,18,15)-type sat 15 below 26, handled by below-ring pass
+  for (let i=0;i<w*h;i++){ const di=i*4; if(!rgba[di+3]||dist[i]<3) continue;
+    const r=rgba[di],g=rgba[di+1],b=rgba[di+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    const y=(i/w)|0;
+    if (mx<55 && mx-mn<22 && y < h-14) { rgba[di]=rgba[di+1]=rgba[di+2]=rgba[di+3]=0; cleared++; continue; }
+    if (isBaseCand(i)) {
+      // only thin runs: >=8 consecutive candidates horizontally, run height likely 1-2px
+      let run=1; for(let k=i-1;k>=0&&isBaseCand(k)&&(k%w)!==w-1;k--) run++; for(let k=i+1;k<w*h&&isBaseCand(k)&&(k%w)!==0;k++) run++;
+      if (run>=6) { rgba[di]=rgba[di+1]=rgba[di+2]=rgba[di+3]=0; cleared++; }
+    } }
+  // Thin horizontal baseline: on any row, neutral-dark runs >=6px that extend beyond the
+  // green (g>r+15) span on that row are protrusions — clear only outside the green span.
+  for (let y = Math.max(0, h - 40); y < h; y++) {
+    let gMin = w, gMax = -1;
+    for (let x = 0; x < w; x++) { const di=(y*w+x)*4; if (rgba[di+3]>20 && rgba[di+1] > rgba[di] + 15) { if(x<gMin)gMin=x; if(x>gMax)gMax=x; } }
+    if (gMax < 0) continue;
+    let x = 0;
+    while (x < w) { const di=(y*w+x)*4;
+      const cand = (xx) => { const di=(y*w+xx)*4; if(!rgba[di+3]) return false; const r=rgba[di],g=rgba[di+1],b=rgba[di+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); return mx<64 && mx-mn<30; }; // very dark neutral incl dark-tinted glow matte; bright green sparkles (mx>=64) spared
+      if (!cand(x)) { x++; continue; }
+      let x1 = x; while (x1 + 1 < w && cand(x1+1)) x1++;
+      if (x1 - x + 1 >= 4 && (x < gMin || x1 > gMax)) {
+        for (let k = x; k <= x1; k++) if (k < gMin || k > gMax) { const dk=(y*w+k)*4; rgba[dk]=rgba[dk+1]=rgba[dk+2]=rgba[dk+3]=0; cleared++; }
+      }
+      x = x1 + 1;
+    }
+  }
+  // Below-ring shards: rows below the last green-span row (bottom band): clear dark-neutral runs >=3.
+  let lastGreenY = -1;
+  for (let y = h - 1; y >= Math.max(0, h - 40) && lastGreenY < 0; y--)
+    for (let x = 0; x < w; x++) { const di=(y*w+x)*4; if (rgba[di+3]>20 && rgba[di+1] > rgba[di] + 15) { lastGreenY = y; break; } }
+  let ringMin = w, ringMax = -1;
+  if (lastGreenY >= 0) for (let x = 0; x < w; x++) { const di=(lastGreenY*w+x)*4; if (rgba[di+3]>20 && rgba[di+1] > rgba[di] + 15) { if(x<ringMin)ringMin=x; if(x>ringMax)ringMax=x; } }
+  if (lastGreenY >= 0) for (let y = lastGreenY + 1; y < h; y++) {
+    let x = 0;
+    while (x < w) { const di=(y*w+x)*4;
+      const cand2 = (xx) => { const d2=(y*w+xx)*4; if(!rgba[d2+3]) return false; const r=rgba[d2],g=rgba[d2+1],b=rgba[d2+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); return mx<64 && mx-mn<30; }; // very dark neutral incl dark-tinted glow matte; bright green sparkles (mx>=64) spared
+      if (!cand2(x)) { x++; continue; }
+      let x1 = x; while (x1 + 1 < w && cand2(x1+1)) x1++;
+      if (x1 - x + 1 >= 1) for (let k = x; k <= x1; k++) { /* below last green row: very-dark matte is never ring/shadow; clear */ const dk=(y*w+k)*4; rgba[dk]=rgba[dk+1]=rgba[dk+2]=rgba[dk+3]=0; cleared++; }
+      x = x1 + 1;
+    }
+  }
+  // Final packed-cell safety: very-dark neutral (mx<64,sat<30) in bottom 12 rows, any x.
+  for (let y = Math.max(0, h - 12); y < h; y++) for (let x = 0; x < w; x++) { const di=(y*w+x)*4; if(!rgba[di+3]) continue;
+    const r=rgba[di],g=rgba[di+1],b=rgba[di+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+    if (mx<115 && mx-mn<30) { rgba[di]=rgba[di+1]=rgba[di+2]=rgba[di+3]=0; cleared++; } } // bottom 12 rows only
+  // Also: neutral blue-gray protrusion rows just above bottom band (y<h-12): clear runs >=8 left of first green px on row
+  for (let y = Math.max(0, h - 30); y < h - 12; y++) { let g0=-1; for(let x=0;x<w;x++){const d2=(y*w+x)*4; if(rgba[d2+3]>20&&rgba[d2+1]>rgba[d2]+15){g0=x;break;}} if(g0<1) continue;
+    let x=0; while(x<g0){ const d2=(y*w+x)*4; const cand3=(xx)=>{const d3=(y*w+xx)*4; if(!rgba[d3+3])return false; const r=rgba[d3],g=rgba[d3+1],b=rgba[d3+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b); return mx<115&&mx-mn<30;};
+      if(!cand3(x)){x++;continue;} let x1=x; while(x1+1<g0&&cand3(x1+1))x1++; if(x1-x+1>=3) for(let k=x;k<=x1;k++){const dk=(y*w+k)*4; rgba[dk]=rgba[dk+1]=rgba[dk+2]=rgba[dk+3]=0; cleared++;} x=x1+1; } }
+  return cleared;
+}
+
 /** Convert additive green glow (over black) in an extracted cell to translucent alpha. Skin/brown unaffected (r>=g). */
 function greenGlowAlpha(cell) {
   const { w, h, rgba } = cell;
@@ -223,22 +290,6 @@ function greenGlowAlpha(cell) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const oldMeta = JSON.parse(fs.readFileSync(opts.oldMetaPath, 'utf8'));
-  // Preserve old attack frames first (before any overwrite of atlas files).
-  const oldPng = loadPng(opts.oldAtlas);
-  const oldAttack = {}; // dir -> frame -> {png cell rgba,w,h,offsetX,offsetY}
-  for (const f of oldMeta.frames.filter(f => f.clip === 'attack')) {
-    const { x, y, w, h } = f;
-    const rgba = new Uint8Array(w * h * 4);
-    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
-      const si = ((y + yy) * oldPng.width + (x + xx)) * 4, di = (yy * w + xx) * 4;
-      rgba[di] = oldPng.data[si]; rgba[di + 1] = oldPng.data[si + 1]; rgba[di + 2] = oldPng.data[si + 2]; rgba[di + 3] = oldPng.data[si + 3];
-    }
-    (oldAttack[f.dir] = oldAttack[f.dir] || [])[f.frame] = { rgba, w, h, offsetX: f.offsetX, offsetY: f.offsetY, pivot: f.pivot };
-  }
-  const dirCount = Object.keys(oldAttack).length;
-  if (dirCount !== 5 || Object.values(oldAttack).some(a => a.length !== 8)) throw new Error('Old attack incomplete: ' + dirCount + ' dirs');
-
   const sheets = {};
   const pngList = [];
   for (const clip of NEW_CLIPS) {
@@ -302,7 +353,7 @@ function main() {
           const rx0 = c === 0 ? lx : Math.round((a[c - 1] + a[c]) / 2);
           const rx1 = c === 7 ? W : Math.round((a[c] + a[c + 1]) / 2);
           const ry1 = Math.min(H, Math.round(sh.baseYs[r] + 18));
-          const ry0 = Math.max(r === 0 ? 0 : Math.round(sh.baseYs[r - 1] + 18), Math.round(sh.baseYs[r] - 285));
+          const ry0 = Math.max(r === 0 ? 0 : Math.round(sh.baseYs[r - 1] + 18), Math.round(sh.baseYs[r] - 330));
           x0 = rx0; x1 = rx1; y0 = ry0; y1 = ry1; useRect = true;
         }
         const tw = x1 - x0, th = y1 - y0;
@@ -314,7 +365,7 @@ function main() {
           tmp.data[di + 3] = 255;
         }
         const cell = extractCleanCell(tmp, 0, 0, tw, th, ROW_MAP[r].flip, false, false, false);
-        if (clip === 'recover') greenGlowAlpha(cell);
+        if (clip === 'recover') { pruneDarkResidue(cell.rgba, cell.w, cell.h); pruneGlowMatte(cell); despillDarkEdge(cell.rgba, cell.w, cell.h); greenGlowAlpha(cell); pruneGlowMatte(cell); pruneEdgeComponents(cell.rgba, cell.w, cell.h); pruneDarkResidue(cell.rgba, cell.w, cell.h); }
         row.push({ cell, originY: y0, baseY: sh.baseYs[r], srcRow: r, srcCol: c });
       }
       cells.push(row);
@@ -356,39 +407,16 @@ function main() {
     for (let r = 0; r < 5; r++) for (let c = 0; c < 8; c++) {
       const raw = rawCells[clip][r][c]; const cell = raw.cell;
       const rs = resizePreMult(cell, scale);
+      despillDarkEdge(rs.rgba, rs.w, rs.h); // edge-band black-matte despill (Chief-parity); green glow is saturated, untouched
+      if (clip === 'recover') { pruneGlowMatte({w:rs.w,h:rs.h,rgba:rs.rgba}); pruneEdgeComponents(rs.rgba, rs.w, rs.h); pruneDarkResidue(rs.rgba, rs.w, rs.h); }
+      else { pruneEdgeComponents(rs.rgba, rs.w, rs.h); pruneDarkResidue(rs.rgba, rs.w, rs.h, 12); } // baseline streaks/specks
       const localFootX = (cell.feetX - cell.bx0) * scale;
       const localFootY = (raw.baseY + rowFixByClip[clip][raw.srcRow] - (raw.originY + cell.by0)) * scale;
       scaledItems.push({ clip, dir: ROW_MAP[r].dir, frame: c, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });
     }
   }
-  // Preserved attack: resize old frames by (targetH / old figure height scale).
-  // old frames are tight crops with pivot (51,73) in old cell; foot = pivot - offset.
-  // New foot position: localFootX = old w - (pivotX - offsetX) scaled; equivalently feetX in crop = pivot.x - offsetX.
-  // Height scale: old idle figurePx 64 -> targetH, so attack crops scale by targetH/64 per-axis uniformly,
-  // and new cells' feet align via localFootY = cropH*scale - (pivot.y - offsetY_old?)...
-  // Simpler & consistent: treat old crop as cell with bw=w,bh=h, feetX = pivot.x - offsetX, feetY(bottom) = pivot.y - offsetY.
-  const oldFig = oldMeta.figurePx || 64;
-  const atkScale = targetH / oldFig;
-  for (const rm of ROW_MAP) {
-    const dir = rm.dir;
-    for (let c = 0; c < 8; c++) {
-      const fr = oldAttack[dir][c];
-      if (!fr) throw new Error('Missing old attack ' + dir + ' f' + c);
-      // Build a pseudo-cell for resizePreMult: tight bbox = full crop (alpha already trimmed to rect).
-      const cell = { w: fr.w, h: fr.h, rgba: fr.rgba, bw: fr.w, bh: fr.h, bx0: 0, by0: 0, bx1: fr.w - 1, by1: fr.h - 1, feetX: fr.pivot.x - fr.offsetX, feetY: fr.h - 1 };
-      const rs = resizePreMult(cell, atkScale);
-      const localFootX = cell.feetX * atkScale;
-      // feetY in new terms: distance from crop top to sole = (pivot.y - offsetY) in old px.
-      const localFootY = (fr.pivot.y - fr.offsetY) * atkScale;
-      scaledItems.push({ clip: 'attack', dir, frame: c, w: rs.w, h: rs.h, rgba: rs.rgba, localFootX, localFootY });
-    }
-  }
-
   const clipMetaMap = {};
   for (const c of ALL_CLIPS) clipMetaMap[c] = { ...CLIP_META[c] };
-  // Prefer preserving exact old clip meta where clip existed before (identical values anyway except recover).
-  for (const c of Object.keys(oldMeta.clips)) if (CLIP_META[c]) clipMetaMap[c] = { ...oldMeta.clips[c] };
-
   const packOpts = {
     id: 'stone_age_shaman', dir: opts.out, prefix: '', out: opts.out,
     index: opts.noIndex ? null : opts.index, era: 'stone_age', role: 'shaman',
@@ -397,6 +425,6 @@ function main() {
   packAndWrite(scaledItems, ALL_CLIPS, clipMetaMap, packOpts, {
     id: 'stone_age_shaman', role: 'shaman', pxPerUnit: targetH, figurePx: targetH,
   });
-  console.log('Shaman import complete: 6 clips x 5 dirs x 8 frames = ' + scaledItems.length + ' frames, figurePx=' + targetH);
+  console.log('Shaman import complete: 5 clips x 5 dirs x 8 frames = ' + scaledItems.length + ' frames, figurePx=' + targetH + ' (attack/Staff Cast removed)');
 }
 main();

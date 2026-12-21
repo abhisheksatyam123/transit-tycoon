@@ -17,6 +17,7 @@ export const BATTLE_VFX_KINDS = Object.freeze([
   'explosion',
   'hit_spark',
   'heal_pulse',
+  'shaman_heal',
   'city_capture',
 ]);
 
@@ -285,6 +286,70 @@ function drawHealPulseVfx(ctx, progress, radius, nightAlpha) {
   }
 }
 
+/* Shaman Healing Pulse caster feedback: a compact, cheap teal-green magic burst that reads
+ * with the Recover clip's green staff glow. Flat rings / strokes only (no gradients, shadows,
+ * or per-patient scaling); event.radius is the pulse's tile radius (4.5), mapped to a small
+ * caster ring so one successful pulse draws one readable feedback rather than one per patient. */
+function drawShamanHealVfx(ctx, progress, radius, nightAlpha) {
+  const fade = clamp(1 - progress, 0, 1);
+  const expand = Math.pow(progress, 0.65);
+  const r = clamp(radius * 5.5, 18, 40);
+  const boost = 0.78 + clamp(nightAlpha, 0, 1) * 0.2;
+
+  // Soft flat teal core (single translucent ellipse, no radial gradient)
+  drawEllipse(
+    ctx,
+    0,
+    -3 - expand * 2,
+    r * (0.4 + expand * 0.26),
+    r * (0.2 + expand * 0.13),
+    'rgba(45,212,191,' + (0.15 * fade).toFixed(3) + ')',
+  );
+
+  // Expanding green ground ring (isometric 2:1)
+  drawEllipse(
+    ctx,
+    0,
+    1.0,
+    r * (0.32 + expand * 0.96),
+    r * (0.16 + expand * 0.48),
+    null,
+    'rgba(52,211,153,' + (boost * fade).toFixed(3) + ')',
+    Math.max(1.0, 2.4 * fade),
+  );
+
+  // Inner teal ring lifting toward the staff head at clip midpoint
+  drawEllipse(
+    ctx,
+    0,
+    -4.5 * expand,
+    r * (0.2 + expand * 0.62),
+    r * (0.1 + expand * 0.31),
+    null,
+    'rgba(45,212,191,' + (0.82 * boost * fade).toFixed(3) + ')',
+    Math.max(0.8, 1.6 * fade),
+  );
+
+  // Rising '+' glyphs (flat strokes; mint and teal-green, odd/even alternating)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI * 0.9 + (i / 4) * Math.PI * 0.8;
+    const gx = Math.cos(a) * r * (0.4 + expand * 0.36);
+    const gy = -8 - expand * 21 - ((i * 7) % 11) + Math.sin(a) * r * 0.16;
+    const gs = 2.1 + (i % 2) * 0.9;
+    ctx.strokeStyle = i % 2 === 0
+      ? 'rgba(110,231,183,' + (0.95 * fade).toFixed(3) + ')'
+      : 'rgba(94,234,212,' + (0.9 * fade).toFixed(3) + ')';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(gx - gs, gy);
+    ctx.lineTo(gx + gs, gy);
+    ctx.moveTo(gx, gy - gs);
+    ctx.lineTo(gx, gy + gs);
+    ctx.stroke();
+  }
+}
+
 function drawCityCaptureVfx(ctx, progress, radius, teamColor, nightAlpha) {
   const fade = clamp(1 - progress, 0, 1);
   const expand = Math.pow(progress, 0.6);
@@ -395,6 +460,9 @@ export function drawBattleVfxEvent(ctx, event, opts = {}) {
       break;
     case 'heal_pulse':
       drawHealPulseVfx(ctx, progress, radius, nightAlpha);
+      break;
+    case 'shaman_heal':
+      drawShamanHealVfx(ctx, progress, radius, nightAlpha);
       break;
     case 'city_capture':
       drawCityCaptureVfx(ctx, progress, radius, color, nightAlpha);

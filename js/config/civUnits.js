@@ -1822,13 +1822,22 @@ const stoneBattleUnits = [
   }),
   stoneBattleUnit('clubman', 'shaman', 'Shaman', {
     hp: 45, attack: 4, range: 2.5, attackCooldown: 32, bonusVs: Object.freeze({}),
-    desc: 'Heals nearby allies and strikes enemies with a staff.',
+    desc: 'Channel Healing Pulse to mend wounded allies, and strikes enemies with a staff.',
   }),
   stoneBattleUnit('clubman', 'chieftain', 'Chieftain', {
     hp: 160, attack: 12, armor: 3, range: 1.4, bonusVs: Object.freeze({}),
     desc: 'Tribal leader who strengthens nearby fighters in battle.',
   }),
 ];
+
+/** Shaman Healing Pulse: burst = ~1s of previous 6 HP/s aura, at Recover midpoint. */
+export const SHAMAN_HEALING_PULSE = Object.freeze({
+  healAmount: 12, // ~1s at actual 40 TPS of old 6/20-per-tick aura (12 HP/s actual)
+  healRadius: 4.5,
+  cooldownTicks: 40,
+  castHitTicks: 16,
+  castTicks: 32,
+});
 
 /**
  * Lookup map of unit type definitions keyed by unit id.
