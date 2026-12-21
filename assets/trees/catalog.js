@@ -2,7 +2,8 @@
  * Shared tree model catalog and deterministic species-to-variant selector.
  * Pure ESM (no DOM, no Node APIs, no fixtures).
  *
- * Each entry maps 1:1 to `models-inbox/trees/<id>.glb` and baked atlas key `trees/<id>`.
+ * Each entry maps 1:1 to the baked sprite-atlas key `trees/<id>` (atlas assets under `assets/glb/trees/<id>/`).
+ * Tree rendering is sprite-atlas based (former 3D-model sources removed).
  */
 
 export const TREES = Object.freeze([

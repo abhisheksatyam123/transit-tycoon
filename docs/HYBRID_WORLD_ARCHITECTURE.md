@@ -6,7 +6,7 @@ Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separ
 | :--- | :--- | :--- | :--- |
 | **Layer 1: World & Territory** | Discrete integer tile grid (`map.width * map.height`) | Terrain, elevation, biomes, resource deposits, national territory borders, Wonders, and skirmish map presets | `map.js`, `heightmap.js`, `deposits.js`, `civTerritory.js`, `civWonders.js`, `civSkirmishPresets.js` |
 | **Layer 2: Transport Graph** | Continuous world-space nodes + cubic Bézier splines | Arbitrary-angle roads, highways, railways, live citizen stop-to-vehicle boarding, and active Trade Carts | `splineNet.js`, `splinePathfinder.js`, `splineVehicles.js`, `splineNetLayer.js`, `splineBuildTool.js`, `civTransitBridge.js` |
-| **Layer 3: Continuous Unit Space** | Floating-point `(x, y)` coordinates + spatial hash + WebGPU batching | Any-angle movement, 48/tick A* pathing, string-pulling, local separation, combat/auras, and 500v500 rendering | `civSteering.js`, `civPathfinder.js`, `civSpatialHash.js`, `civUnits.js`, `civCombat.js`, `civWorldLayer.js`, `civUnitModels.js` |
+| **Layer 3: Continuous Unit Space** | Floating-point `(x, y)` coordinates + spatial hash + WebGPU batching | Any-angle movement, 48/tick A* pathing, string-pulling, local separation, combat/auras, and 500v500 rendering | `civSteering.js`, `civPathfinder.js`, `civSpatialHash.js`, `civUnits.js`, `civCombat.js`, `civWorldLayer.js`, `civSprites.js` |
 
 ---
 
@@ -43,7 +43,7 @@ All **57 trainable Civ-RTS units** (villagers, infantry, chariots, battle tanks,
 - **Budgeted Macro Pathfinding (`civPathfinder.js`)**: Bounded 8-way A* over Layer 1 terrain (`'land'`, `'naval'`, `'air'`) enforces a strict **`MAX_ASTAR_PATHS_PER_TICK = 48`** per-tick pathfinding budget paired with an LRU path cache, keeping frame times smooth even during **500 vs 500 Mass War** engagements.
 - **String-Pulling Path Smoothing (`civSteering.js`)**: `smoothUnitPath` applies greedy line-of-sight pruning (`hasLineOfSight`, sampling at 0.45-tile intervals against terrain and completed building footprints) to strip grid zigzag corners so units march in clean straight lines at any angle.
 - **RVO / Boids Local Separation (`civSteering.js` + `civSpatialHash.js`)**: `computeSeparationVector` queries `civSpatialHash.js` (`CELL_SIZE = 8`) for nearby active units and computes a smooth inverse-distance repulsion vector (clamped to magnitude `1.0`). `applyLocalSeparationPass` nudges active units apart each tick while enforcing domain passability so land units never clip into water, naval units stay on water, and large formations flow organically without stacking.
-- **WebGPU Unit Batching & Procedural Models (`civWorldLayer.js`, `civUnitModels.js`, `civSpriteCache.js`)**: Renders all **61 unit model IDs** and **5-slot unit gear loadouts** (`civUnitInventory.js`, 62 catalog entries / 61 equippable items) via batched WebGPU/Canvas2D sprite passes with LOD culling, enabling smooth 500v500 battle rendering.
+- **WebGPU Unit Batching & Sprite-atlas Models (`civWorldLayer.js`, `civSprites.js`, `civSpriteCache.js`)**: Units render via sprite atlases — the legacy procedural vector unit-model fallback has been removed — and **5-slot unit gear loadouts** (`civUnitInventory.js`, 62 catalog entries / 61 equippable items) via batched WebGPU/Canvas2D sprite passes with LOD culling, enabling smooth 500v500 battle rendering.
 
 ---
 
@@ -51,7 +51,7 @@ All **57 trainable Civ-RTS units** (villagers, infantry, chariots, battle tanks,
 
 | System | Implemented Capabilities | Primary Modules |
 | :--- | :--- | :--- |
-| **Content & Progression** | 8 Eras, **74 technologies**, **57 trainable units**, **31 buildings** (6 World Wonders + 2 fortifications + AA/Missile Silo), **61 unit model IDs**, **5-slot gear system** (62 catalog entries / 61 equippable), **30 procedural Web Audio SFX** (`MAX_CIV_VOICES = 24`) | `civRtsEras.js`, `civUnits.js`, `civUnitInventory.js`, `civUnitModels.js`, `civSfx.js` |
+| **Content & Progression** | 8 Eras, **74 technologies**, **57 trainable units**, **31 buildings** (6 World Wonders + 2 fortifications + AA/Missile Silo), **61 unit model IDs**, **5-slot gear system** (62 catalog entries / 61 equippable), **30 procedural Web Audio SFX** (`MAX_CIV_VOICES = 24`) | `civRtsEras.js`, `civUnits.js`, `civUnitInventory.js`, `civSprites.js`, `civSfx.js` |
 | **Tactical Combat & Auras** | Hard/soft unit counters, General (+damage/armor), Monk (heal/conversion), and Supply Wagon (attrition immunity + reload) auras, hostile border attrition, City Capture assimilation | `civCombat.js`, `civSupply.js`, `civTerritory.js` |
 | **Strategic & Covert Ops** | Diplomacy & Tribute (War, Peace, Alliance, Trade Pact, resource gifts), Spy infiltration/sabotage/bribe ops, Wonder Victory countdowns, Objectives & Victory Summary | `civDiplomacy.js`, `civWonders.js`, `civVictory.js` |
 | **Naval, Air & Missile Warfare** | Naval Transports (embark/disembark land squads), Submarine stealth & detection, Carrier sorties, Fighter/Bomber raids, AA interception, ICBM/Tactical Missile strikes | `civNaval.js`, `civAirMissile.js` |

@@ -19,7 +19,7 @@ function fixtureIndex() {
 }
 let api = null;
 beforeAll(() => {
-  resetFeatures(); setFeatures({ glbUnits: true });
+  resetFeatures(); // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest?.reset?.();
   api = G.__glbTest;
   api?.setIndex?.(fixtureIndex());

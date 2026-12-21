@@ -21,7 +21,7 @@ function load(gestures, startTick = 1000) {
   globalThis.window = { __renderer: { game: { state: { tick: startTick, civRts: { battleLab: { startTick } } } } } };
 }
 const poseAt = (u, t) => vectorPoseForUnit(u, t, t * 25, 0).pose;
-beforeAll(() => { resetFeatures(); setFeatures({ glbUnits: true }); });
+beforeAll(() => { resetFeatures(); }); // sprites unconditional
 afterAll(() => { G.__glbTest.reset(); resetFeatures(); delete globalThis.window; });
 
 test('rally (32 ticks) then command (32 ticks), one-time, during opening walk', () => {

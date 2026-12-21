@@ -21,7 +21,7 @@ const MIRROR = { SE: 'flip(SW)', E: 'flip(W)', NE: 'flip(NW)' };
 
 beforeAll(() => {
   resetFeatures();
-  setFeatures({ glbUnits: true });
+  // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest.reset();
   G.__glbTest.setIndex(idx);
 });

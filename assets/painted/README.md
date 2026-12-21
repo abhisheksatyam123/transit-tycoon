@@ -153,13 +153,13 @@ manifest works; ids not listed keep their procedural art.
 
 ## Testing a sprite
 
-A sample painted hut SVG lives at `assets/painted/sample/hut.svg`. To preview
+A sample painted hut PNG lives at `assets/painted/sample/hut.png`. To preview
 it, temporarily add to `manifest.json`:
 
 ```json
 {
   "buildings": {
-    "mud_hut": { "src": "assets/painted/sample/hut.svg" }
+    "mud_hut": { "src": "assets/painted/sample/hut.png" }
   },
   "units": {}
 }

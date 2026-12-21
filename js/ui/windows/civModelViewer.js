@@ -286,7 +286,6 @@ const ERA_BY_ID = Object.fromEntries(CIV_ERAS.map((e) => [e.id, e]));
 const modelLoaders = {
   loaded: false,
   loading: null,
-  unitMod: null,
   buildingMod: null,
   vehicleMod: null,
   envMod: null,
@@ -297,12 +296,10 @@ async function loadModelRenderers() {
   if (modelLoaders.loading) return modelLoaders.loading;
 
   modelLoaders.loading = Promise.allSettled([
-    import('../../renderer/civUnitModels.js'),
     import('../../renderer/civBuildingModels.js'),
     import('../../renderer/splineVehicleModels.js'),
     import('../../renderer/models/civEnvironmentModels.js'),
-  ]).then(([uRes, bRes, vRes, eRes]) => {
-    modelLoaders.unitMod = uRes.status === 'fulfilled' ? uRes.value : null;
+  ]).then(([bRes, vRes, eRes]) => {
     modelLoaders.buildingMod = bRes.status === 'fulfilled' ? bRes.value : null;
     modelLoaders.vehicleMod = vRes.status === 'fulfilled' ? vRes.value : null;
     modelLoaders.envMod = eRes.status === 'fulfilled' ? eRes.value : null;
@@ -520,8 +517,8 @@ export function openCivModelViewer(game = null) {
 
   const getIdsForTab = (tab) => {
     if (tab === 'units') {
-      const ids = modelLoaders.unitMod?.UNIT_MODEL_IDS;
-      const base = Array.isArray(ids) && ids.length > 0 ? ids : CIV_UNIT_TYPES.map((u) => u.id);
+      // Sprite-only viewer: unit roster comes from the unit type catalogue (baked sprites), never old vector models.
+      const base = CIV_UNIT_TYPES.map((u) => u.id);
       const missing = VECTOR_FOOT_UNIT_IDS.filter((vid) => !base.includes(vid));
       return missing.length > 0 ? [...base, ...missing] : base;
     }

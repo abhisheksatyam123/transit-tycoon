@@ -4,13 +4,12 @@ import { expect, test, beforeAll, afterAll } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import * as G from '../../js/renderer/glbUnits.js';
 import * as V from '../../js/renderer/civVectorUnits.js';
-import { resetFeatures, setFeatures } from '../../js/config/features.js';
+import { resetFeatures, currentFeatures } from '../../js/config/features.js';
 
 const idx = JSON.parse(readFileSync(new URL('../../assets/glb/index.json', import.meta.url).pathname, 'utf8'));
 
 beforeAll(() => {
   resetFeatures();
-  setFeatures({ glbUnits: true });
   G.__glbTest.reset();
   G.__glbTest.setIndex(idx);
 });
@@ -54,13 +53,15 @@ test('glbResolve resolves partial sheets with a same-body clip fallback', () => 
   expect(clubHit.clip).toBe('hit');
 });
 
+test('no glbUnits feature flag; sprite path is unconditional', () => { expect(currentFeatures()).not.toHaveProperty('glbUnits'); });
+
 test('live runtime vector-rig fallback is disabled (rasterize never called)', () => {
   const prevDoc = globalThis.document;
   let created = 0;
-  globalThis.document = { createElement() { created++; throw new Error('vector rasterizer called'); } };
+  globalThis.document = { createElement() { created++; throw new Error('procedural rasterizer called'); } };
   try {
-    // Even with GLB unavailable, allowVectorFallback=false returns null before rasterize().
-    const spr = V.getVectorUnitSprite('warrior', 3, 'idle', 0, '#3b82f6', null, 0, 0, undefined, 'clubman', 0, 1, null, false);
+    // No procedural fallback exists: missing/unloaded sprite returns null and creates no canvas.
+    const spr = V.getVectorUnitSprite('warrior', 3, 'idle', 0, '#3b82f6', null, 0, 0, undefined, 'clubman', 0, 1, null);
     expect(spr).toBeNull();
     expect(created).toBe(0);
     // getFinalUnitSprite for an uncovered/unloaded type also returns null, never rasterizes.

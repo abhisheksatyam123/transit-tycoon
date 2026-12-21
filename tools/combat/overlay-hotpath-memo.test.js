@@ -40,7 +40,7 @@ function sheetSel(over = {}) {
 }
 let api;
 beforeAll(() => {
-  resetFeatures(); setFeatures({ glbUnits: true });
+  resetFeatures(); // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest.reset();
   G.__glbTest.setIndex(fixtureIndex());
   api = G.__glbTest;

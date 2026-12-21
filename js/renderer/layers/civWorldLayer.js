@@ -29,7 +29,7 @@ import {
   drawStrategicMissile,
   drawSonarSweep,
   drawTradeCaravanRoute,
-} from '../models/civBattleVfx.js';
+} from '../civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
 import { attackCueKindFor, attackCueFor, roleSilhouetteFor } from '../roleSilhouette.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';

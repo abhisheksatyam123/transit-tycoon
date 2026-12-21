@@ -122,7 +122,7 @@ test('HP bar clears the role-scaled head; unmapped LARGE unchanged', () => {
 
 test('glbResolve applies role mul/widthMul only to mapped Stone Age sheets (production path)', () => {
   const idx = JSON.parse(readFileSync(new URL('../../assets/glb/index.json', import.meta.url).pathname, 'utf8'));
-  resetFeatures(); setFeatures({ glbUnits: true });
+  resetFeatures(); // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest.reset(); G.__glbTest.setIndex(idx);
   const sp = G.glbResolve({ typeId: 'spearman', variant: 1, eraIndex: 0, pose: 'idle' });
   expect(sp.entryKey).toBe('characters/spearman');
@@ -149,7 +149,7 @@ test('glbResolve applies role mul/widthMul only to mapped Stone Age sheets (prod
 
 test('glbUnitSheetFrame: role scales change quad size and grow cellH for tall roles (WebGPU path)', () => {
   const idx = JSON.parse(readFileSync(new URL('../../assets/glb/index.json', import.meta.url).pathname, 'utf8'));
-  resetFeatures(); setFeatures({ glbUnits: true });
+  resetFeatures(); // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest.reset(); G.__glbTest.setIndex(idx);
   // insert decoded-like bodies so bodyFor() resolves
   for (const key of ['idx:characters/spearman', 'idx:characters/villager_stone_age_male', 'idx:characters/stone_age_chief']) {

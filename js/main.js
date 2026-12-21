@@ -1,5 +1,4 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
-import { setFeatures } from './config/features.js';
 import { preloadGlbUnits } from './renderer/glbUnits.js';
 import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civVectorUnits.js';
 import { showLoading, hideLoading, setLoadingText, showLoadingFailure } from './ui/loading.js';
@@ -138,9 +137,7 @@ function withLabel(label, hint) {
 async function main() {
   const ac = new AbortController();
   const { signal } = ac;
-  // URL override of the glbUnits flag (?glb=0 vector units / ?glb=1 GLB-baked bodies), then start loading the baked bodies (non-blocking).
-  const glbParam = new URLSearchParams(location.search).get('glb');
-  if (glbParam === '0' || glbParam === '1') setFeatures({ glbUnits: glbParam === '1' });
+  // Start loading baked sprite atlases (unconditional, non-blocking).
   preloadGlbUnits();
   const $ = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
   const canvas = /** @type {HTMLCanvasElement} */ ($('world'));

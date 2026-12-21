@@ -577,7 +577,7 @@ export function createSingularityHud({ container, minimapWrap, onCommand, onTogg
     }
     if (art && capital.dataset.art !== art) {
       capital.dataset.art = art;
-      capital.src = 'assets/painted/' + art + '/civic_center.svg';
+      capital.src = 'assets/painted/' + art + '/civic_center.png';
     }
     setText(clockEl, tb.clock);
 

@@ -5,7 +5,7 @@ import * as G from '../../js/renderer/glbUnits.js';
 import { vectorPoseForUnit } from '../../js/renderer/civVectorUnits.js';
 import { CIV_UNIT_BY_ID, SHAMAN_HEALING_PULSE } from '../../js/config/civUnits.js';
 import { resetFeatures, setFeatures } from '../../js/config/features.js';
-import { BATTLE_VFX_KINDS, drawBattleVfxEvent } from '../../js/renderer/models/civBattleVfx.js';
+import { BATTLE_VFX_KINDS, drawBattleVfxEvent } from '../../js/renderer/civBattleVfx.js';
 const PERIOD = CIV_UNIT_BY_ID.shaman.attackCooldown;
 const CAST_TICKS = SHAMAN_HEALING_PULSE.castTicks; // 32 ticks = 0.8s at 40 TPS
 const HIT_TICKS = SHAMAN_HEALING_PULSE.castHitTicks; // 16 = clip midpoint
@@ -22,7 +22,7 @@ const clubman = (o = {}) => ({ typeId: 'clubman', id: 7, factionId: 1, x: 10, y:
 function load(shamanClips) { G.__glbTest.reset(); G.__glbTest.setIndex(fixtureIndex(shamanClips)); globalThis.window = { __renderer: { game: { state: { tick: 2000, civRts: {} } } } }; }
 const selAt = (u, t) => vectorPoseForUnit(u, t, t * 25, 0);
 const poseAt = (u, t) => selAt(u, t).pose;
-beforeAll(() => { resetFeatures(); setFeatures({ glbUnits: true }); });
+beforeAll(() => { resetFeatures(); }); // sprites unconditional
 afterAll(() => { G.__glbTest.reset(); resetFeatures(); delete globalThis.window; });
 
 test('cast config is 32 ticks (0.8s @ 40TPS) with burst at midpoint 16', () => {

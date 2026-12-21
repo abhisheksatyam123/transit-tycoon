@@ -20,7 +20,7 @@ const SHAMAN_5 = { idle: 8, walk: 8, recover: 8, hit: 8, death: 8 };
 
 beforeAll(() => {
   resetFeatures();
-  setFeatures({ glbUnits: true });
+  // sprite atlases are unconditional (no glbUnits flag)
   G.__glbTest.reset();
   G.__glbTest.setIndex(idx);
 });

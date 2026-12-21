@@ -29,7 +29,6 @@
  */
 import { readPngAtlasMeta } from './pngMeta.js';
 
-import { featureOn } from '../config/features.js';
 import { CIV_ERAS } from '../config/civRtsEras.js';
 import { roleSilhouetteFor } from './roleSilhouette.js';
 
@@ -344,11 +343,10 @@ export function glbUnitBodies(typeId, eraIndex = null) {
 }
 
 /**
- * Resolve the body for a unit: { bodyKey, src: 'index', entryKey, weaponKeys, weapons, mul, static } or null (vector
- * figure). Bodies still loading are resolved too (callers get null sprites and the vector figure until decoded).
+ * Resolve the body for a unit: { bodyKey, src: 'index', entryKey, weaponKeys, weapons, mul, static } or null (no sprite). Bodies still loading are resolved too (callers get null sprites and the vector figure until decoded).
  */
 function _glbResolveInner({ kind, typeId = null, variant, eraIndex = null, pose = null, carry = null } = {}) {
-  if (!featureOn('glbUnits') || !reg.index) return null;
+  if (!reg.index) return null;
   const type = typeof typeId === 'string' && typeId ? typeId : kind;
   const ub = glbUnitBodies(type, eraIndex);
   if (!ub) return null;
@@ -387,7 +385,7 @@ function _glbResolveInner({ kind, typeId = null, variant, eraIndex = null, pose 
  * `typeId` wins when non-empty, else `kind` (same key contract as before).
  */
 function resolveLookup(kind, typeId, variant, eraIndex, pose, carry) {
-  if (!featureOn('glbUnits') || !reg.index) return null;
+  if (!reg.index) return null;
   const _rk = (typeof typeId === 'string' && typeId ? typeId : (kind ?? '')) + '|' + (variant ?? '') + '|' + (eraIndex ?? '') + '|' + (pose ?? '') + '|' + (carry ?? '');
   const _c = _resolveCache.get(_rk);
   if (_c !== undefined) {
@@ -409,9 +407,9 @@ export function glbResolve(args = {}) {
   return { ...r, weaponKeys: r.weaponKeys.slice() };
 }
 
-/** Cache / GPU slot key part: 'v' = vector figure for this unit now, else the baked body + weapons + height class. */
+/** Cache / GPU slot key part: 'v' = no baked body for this unit now, else the baked body + weapons + height class. */
 export function glbVariantKey(kind, variant, typeId = null, eraIndex = null, pose = null, carry = null) {
-  if (!featureOn('glbUnits') || !glbStats.ready) return 'v';
+  if (!glbStats.ready) return 'v';
   const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return 'v';
   if (!bodyFor(r)) return 'v';
@@ -419,11 +417,11 @@ export function glbVariantKey(kind, variant, typeId = null, eraIndex = null, pos
 }
 
 /**
- * Cache / GPU slot key part for the baked frame ('b<i>') of a loaded body, or null (vector figure / not loaded yet).
+ * Cache / GPU slot key part for the baked frame ('b<i>') of a loaded body, or null (no baked body / not loaded yet).
  * Two game frames that land on different baked frames must not share a cached sprite (and vice versa).
  */
 export function glbSpriteFrameKey({ kind, typeId = null, variant, eraIndex = null, pose, carry = null, frame = 0, gameFrames = 1, phase = null } = {}) {
-  if (!featureOn('glbUnits') || !glbStats.ready) return null;
+  if (!glbStats.ready) return null;
   const r = glbResolve({ kind, typeId, variant, eraIndex, pose, carry });
   if (!r) return null;
   const body = reg.bodies.get(r.bodyKey);
@@ -446,11 +444,10 @@ export function onGlbUnitsReady(fn) {
 
 /**
  * Start loading (idempotent): ready as soon as index.json is parsed (mode 'index'); bodies load per entry on first use.
- * No / invalid index: ready with mode 'none' (every unit keeps the vector figure; glbStats.lastError says why).
- * Returns the promise, or null when the flag is off.
+ * No / invalid index: ready with mode 'none' (sprites draw nothing; glbStats.lastError says why).
+ * Returns the load promise.
  */
 export function preloadGlbUnits() {
-  if (!featureOn('glbUnits')) return null;
   if (!load.promise) {
     glbStats.loading = true;
     load.promise = (async () => {
@@ -877,7 +874,7 @@ export function glbSpriteScaleFor(zoom = null) {
 
 /** Index entry for a direct key (e.g. 'animals/deer'), resolved without the units table; null when missing/failed. */
 export function glbResolveEntry(entryKey) {
-  if (!featureOn('glbUnits') || !reg.index || typeof entryKey !== 'string' || RETIRED_ENTRY_KEYS.has(entryKey)) return null;
+  if (!reg.index || typeof entryKey !== 'string' || RETIRED_ENTRY_KEYS.has(entryKey)) return null;
   const ents = reg.index.entries;
   const e = ents && hasOwn(ents, entryKey) ? ents[entryKey] : null;
   if (!e || (e.kind !== 'anim' && e.kind !== 'static') || typeof e.dir !== 'string') return null;
@@ -1132,5 +1129,5 @@ export function glbBodyPeek(key) {
 
 /** Index state for static assets (A4c glbVehicles.js): enabled flag, parsed glb-assets/1 index and its URL (null until loaded). */
 export function glbIndexState() {
-  return { enabled: featureOn('glbUnits'), index: reg.index, indexUrl: reg.indexUrl };
+  return { enabled: true, index: reg.index, indexUrl: reg.indexUrl };
 }

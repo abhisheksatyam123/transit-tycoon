@@ -11,10 +11,7 @@
  * - viaducts (default on): straight elevated decks built at a chosen height (simulation/viaduct.js). Off: refused.
  * - blueprints (default on): copy/paste track/road/station/signal layouts (simulation/blueprint.js).
  * - waterLevels (default on): raise/lower enclosed lake water levels (simulation/cmdWater.js).
- * - glbUnits (default on): units mapped in assets/glb/index.json (Stone Age villager / clubman / spearman in the Stone
- *   Age, plus animals, riders, vehicles, buildings) are drawn from their GLB bakes (js/renderer/glbUnits.js) instead of the
- *   procedural art. Off, or while an asset is not loaded yet, or for any unmapped unit / era / pose / error, the
- *   procedural figure is drawn (automatic fallback). URL override: `?glb=0` / `?glb=1` (applied at boot in js/main.js).
+ * - Sprite atlases (assets/glb/index.json baked PNG sheets, js/renderer/glbUnits.js) are unconditional: no feature flag and no ?glb= override. A missing/unloaded sprite draws nothing; there is no procedural/vector fallback.
  * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
  *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
  *   it never refuses; ratings still move (penalties, monthly drift, town actions).
@@ -23,7 +20,7 @@
  * keep their coverage while terraform tests keep the 1-level baseline; tests/features.test.js checks the shipped defaults.
  */
 
-/** Shipped defaults (focus mode, plus steepLand, viaducts, waterLevels, blueprints and glbUnits). Frozen; use setFeatures() in tests and tools. */
+/** Shipped defaults (focus mode, plus steepLand, viaducts, waterLevels and blueprints). Frozen; use setFeatures() in tests and tools. */
 export const DEFAULT_FEATURES = Object.freeze({
   metro: false,
   trams: false,
@@ -32,7 +29,6 @@ export const DEFAULT_FEATURES = Object.freeze({
   steepLand: true,
   viaducts: true,
   waterLevels: true,
-  glbUnits: true,
 });
 
 /** Live flags (mutable only through setFeatures / resetFeatures). */

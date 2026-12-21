@@ -1,210 +1,210 @@
 {
   "buildings": {
     "civic_center": {
-      "src": "assets/painted/stone/civic_center.svg",
+      "src": "assets/painted/stone/civic_center.png",
       "anchorX": 0.5,
       "anchorY": 0.766,
       "scale": 0.394,
       "eras": {
-        "0": "assets/painted/stone/civic_center.svg",
-        "1": "assets/painted/bronze/civic_center.svg",
-        "3": "assets/painted/medieval/civic_center.svg"
+        "0": "assets/painted/stone/civic_center.png",
+        "1": "assets/painted/bronze/civic_center.png",
+        "3": "assets/painted/medieval/civic_center.png"
       }
     },
     "mud_hut": {
-      "src": "assets/painted/stone/mud_hut.svg",
+      "src": "assets/painted/stone/mud_hut.png",
       "anchorX": 0.5,
       "anchorY": 0.789,
       "scale": 0.232,
       "eras": {
-        "0": "assets/painted/stone/mud_hut.svg"
+        "0": "assets/painted/stone/mud_hut.png"
       }
     },
     "granary": {
-      "src": "assets/painted/stone/granary.svg",
+      "src": "assets/painted/stone/granary.png",
       "anchorX": 0.5,
       "anchorY": 0.766,
       "scale": 0.27,
       "eras": {
-        "0": "assets/painted/stone/granary.svg",
-        "3": "assets/painted/medieval/granary.svg"
+        "0": "assets/painted/stone/granary.png",
+        "3": "assets/painted/medieval/granary.png"
       }
     },
     "lumber_camp": {
-      "src": "assets/painted/stone/lumber_camp.svg",
+      "src": "assets/painted/stone/lumber_camp.png",
       "anchorX": 0.5,
       "anchorY": 0.742,
       "scale": 0.276,
       "eras": {
-        "0": "assets/painted/stone/lumber_camp.svg"
+        "0": "assets/painted/stone/lumber_camp.png"
       }
     },
     "barracks": {
-      "src": "assets/painted/stone/barracks.svg",
+      "src": "assets/painted/stone/barracks.png",
       "anchorX": 0.5,
       "anchorY": 0.727,
       "scale": 0.283,
       "eras": {
-        "0": "assets/painted/stone/barracks.svg",
-        "1": "assets/painted/bronze/barracks.svg",
-        "3": "assets/painted/medieval/barracks.svg"
+        "0": "assets/painted/stone/barracks.png",
+        "1": "assets/painted/bronze/barracks.png",
+        "3": "assets/painted/medieval/barracks.png"
       }
     },
     "storage_pit": {
-      "src": "assets/painted/stone/storage_pit.svg",
+      "src": "assets/painted/stone/storage_pit.png",
       "anchorX": 0.5,
       "anchorY": 0.711,
       "scale": 0.27,
       "eras": {
-        "0": "assets/painted/stone/storage_pit.svg",
-        "3": "assets/painted/medieval/storage_pit.svg"
+        "0": "assets/painted/stone/storage_pit.png",
+        "3": "assets/painted/medieval/storage_pit.png"
       }
     },
     "palisade_wall": {
-      "src": "assets/painted/stone/palisade_wall.svg",
+      "src": "assets/painted/stone/palisade_wall.png",
       "anchorX": 0.5,
       "anchorY": 0.62,
       "scale": 0.28,
       "eras": {
-        "0": "assets/painted/stone/palisade_wall.svg"
+        "0": "assets/painted/stone/palisade_wall.png"
       }
     },
     "palisade_gate": {
-      "src": "assets/painted/stone/palisade_gate.svg",
+      "src": "assets/painted/stone/palisade_gate.png",
       "anchorX": 0.5,
       "anchorY": 0.789,
       "scale": 0.27,
       "eras": {
-        "0": "assets/painted/stone/palisade_gate.svg"
+        "0": "assets/painted/stone/palisade_gate.png"
       }
     },
     "watch_tower": {
-      "src": "assets/painted/stone/watch_tower.svg",
+      "src": "assets/painted/stone/watch_tower.png",
       "anchorX": 0.5,
       "anchorY": 0.82,
       "scale": 0.3,
       "eras": {
-        "0": "assets/painted/stone/watch_tower.svg",
-        "1": "assets/painted/bronze/watch_tower.svg",
-        "3": "assets/painted/medieval/watch_tower.svg"
+        "0": "assets/painted/stone/watch_tower.png",
+        "1": "assets/painted/bronze/watch_tower.png",
+        "3": "assets/painted/medieval/watch_tower.png"
       }
     },
     "adobe_house": {
-      "src": "assets/painted/bronze/adobe_house.svg",
+      "src": "assets/painted/bronze/adobe_house.png",
       "anchorX": 0.5,
       "anchorY": 0.727,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/adobe_house.svg"
+        "1": "assets/painted/bronze/adobe_house.png"
       }
     },
     "granary_silo": {
-      "src": "assets/painted/bronze/granary_silo.svg",
+      "src": "assets/painted/bronze/granary_silo.png",
       "anchorX": 0.5,
       "anchorY": 0.75,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/granary_silo.svg"
+        "1": "assets/painted/bronze/granary_silo.png"
       }
     },
     "storage_depot": {
-      "src": "assets/painted/bronze/storage_depot.svg",
+      "src": "assets/painted/bronze/storage_depot.png",
       "anchorX": 0.5,
       "anchorY": 0.72,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/storage_depot.svg",
-        "3": "assets/painted/medieval/storage_depot.svg"
+        "1": "assets/painted/bronze/storage_depot.png",
+        "3": "assets/painted/medieval/storage_depot.png"
       }
     },
     "bronze_smithy": {
-      "src": "assets/painted/bronze/bronze_smithy.svg",
+      "src": "assets/painted/bronze/bronze_smithy.png",
       "anchorX": 0.5,
       "anchorY": 0.742,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/bronze_smithy.svg"
+        "1": "assets/painted/bronze/bronze_smithy.png"
       }
     },
     "pottery_kiln": {
-      "src": "assets/painted/bronze/pottery_kiln.svg",
+      "src": "assets/painted/bronze/pottery_kiln.png",
       "anchorX": 0.5,
       "anchorY": 0.78,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/pottery_kiln.svg"
+        "1": "assets/painted/bronze/pottery_kiln.png"
       }
     },
     "irrigation_sluice": {
-      "src": "assets/painted/bronze/irrigation_sluice.svg",
+      "src": "assets/painted/bronze/irrigation_sluice.png",
       "anchorX": 0.5,
       "anchorY": 0.78,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/irrigation_sluice.svg"
+        "1": "assets/painted/bronze/irrigation_sluice.png"
       }
     },
     "mudbrick_wall": {
-      "src": "assets/painted/bronze/mudbrick_wall.svg",
+      "src": "assets/painted/bronze/mudbrick_wall.png",
       "anchorX": 0.5,
       "anchorY": 0.78,
       "scale": 0.28,
       "eras": {
-        "1": "assets/painted/bronze/mudbrick_wall.svg"
+        "1": "assets/painted/bronze/mudbrick_wall.png"
       }
     },
     "wall_gate": {
-      "src": "assets/painted/bronze/wall_gate.svg",
+      "src": "assets/painted/bronze/wall_gate.png",
       "anchorX": 0.5,
       "anchorY": 0.78,
       "scale": 0.27,
       "eras": {
-        "1": "assets/painted/bronze/wall_gate.svg"
+        "1": "assets/painted/bronze/wall_gate.png"
       }
     },
     "chariot_yard": {
-      "src": "assets/painted/bronze/chariot_yard.svg",
+      "src": "assets/painted/bronze/chariot_yard.png",
       "anchorX": 0.5,
       "anchorY": 0.75,
       "scale": 0.283,
       "eras": {
-        "1": "assets/painted/bronze/chariot_yard.svg"
+        "1": "assets/painted/bronze/chariot_yard.png"
       }
     },
     "river_port": {
-      "src": "assets/painted/bronze/river_port.svg",
+      "src": "assets/painted/bronze/river_port.png",
       "anchorX": 0.5,
       "anchorY": 0.75,
       "scale": 0.283,
       "eras": {
-        "1": "assets/painted/bronze/river_port.svg"
+        "1": "assets/painted/bronze/river_port.png"
       }
     },
     "manor_house": {
-      "src": "assets/painted/medieval/manor_house.svg",
+      "src": "assets/painted/medieval/manor_house.png",
       "anchorX": 0.5,
       "anchorY": 0.727,
       "scale": 0.27,
       "eras": {
-        "3": "assets/painted/medieval/manor_house.svg"
+        "3": "assets/painted/medieval/manor_house.png"
       }
     },
     "watermill": {
-      "src": "assets/painted/medieval/watermill.svg",
+      "src": "assets/painted/medieval/watermill.png",
       "anchorX": 0.5,
       "anchorY": 0.715,
       "scale": 0.27,
       "eras": {
-        "3": "assets/painted/medieval/watermill.svg"
+        "3": "assets/painted/medieval/watermill.png"
       }
     },
     "blacksmith": {
-      "src": "assets/painted/medieval/blacksmith.svg",
+      "src": "assets/painted/medieval/blacksmith.png",
       "anchorX": 0.5,
       "anchorY": 0.727,
       "scale": 0.27,
       "eras": {
-        "3": "assets/painted/medieval/blacksmith.svg"
+        "3": "assets/painted/medieval/blacksmith.png"
       }
     },
     "market": {
@@ -212,16 +212,16 @@
       "anchorY": 0.727,
       "scale": 0.283,
       "eras": {
-        "3": "assets/painted/medieval/market.svg"
+        "3": "assets/painted/medieval/market.png"
       }
     },
     "stone_wall": {
-      "src": "assets/painted/medieval/stone_wall.svg",
+      "src": "assets/painted/medieval/stone_wall.png",
       "anchorX": 0.5,
       "anchorY": 0.78,
       "scale": 0.28,
       "eras": {
-        "3": "assets/painted/medieval/stone_wall.svg"
+        "3": "assets/painted/medieval/stone_wall.png"
       }
     },
     "gatehouse": {
@@ -229,7 +229,7 @@
       "anchorY": 0.72,
       "scale": 0.3,
       "eras": {
-        "3": "assets/painted/medieval/gatehouse.svg"
+        "3": "assets/painted/medieval/gatehouse.png"
       }
     },
     "siege_workshop": {
@@ -237,7 +237,7 @@
       "anchorY": 0.746,
       "scale": 0.36,
       "eras": {
-        "3": "assets/painted/medieval/siege_workshop.svg"
+        "3": "assets/painted/medieval/siege_workshop.png"
       }
     },
     "shipyard": {
@@ -245,25 +245,25 @@
       "anchorY": 0.75,
       "scale": 0.283,
       "eras": {
-        "3": "assets/painted/medieval/shipyard.svg"
+        "3": "assets/painted/medieval/shipyard.png"
       }
     },
     "dock": {
-      "src": "assets/painted/medieval/dock.svg",
+      "src": "assets/painted/medieval/dock.png",
       "anchorX": 0.5,
       "anchorY": 0.75,
       "scale": 0.283,
       "eras": {
-        "3": "assets/painted/medieval/dock.svg"
+        "3": "assets/painted/medieval/dock.png"
       }
     },
     "castle": {
-      "src": "assets/painted/medieval/castle.svg",
+      "src": "assets/painted/medieval/castle.png",
       "anchorX": 0.5,
       "anchorY": 0.766,
       "scale": 0.44,
       "eras": {
-        "3": "assets/painted/medieval/castle.svg"
+        "3": "assets/painted/medieval/castle.png"
       }
     },
     "monastery": {
@@ -271,25 +271,25 @@
       "anchorY": 0.742,
       "scale": 0.34,
       "eras": {
-        "3": "assets/painted/medieval/monastery.svg"
+        "3": "assets/painted/medieval/monastery.png"
       }
     },
     "gunsmith_armory": {
-      "src": "assets/painted/medieval/gunsmith_armory.svg",
+      "src": "assets/painted/medieval/gunsmith_armory.png",
       "anchorX": 0.5,
       "anchorY": 0.727,
       "scale": 0.283,
       "eras": {
-        "3": "assets/painted/medieval/gunsmith_armory.svg"
+        "3": "assets/painted/medieval/gunsmith_armory.png"
       }
     },
     "scaffold_tower": {
-      "src": "assets/painted/stone/scaffold_tower.svg",
+      "src": "assets/painted/stone/scaffold_tower.png",
       "anchorX": 0.5,
       "anchorY": 0.836,
       "scale": 0.28,
       "eras": {
-        "0": "assets/painted/stone/scaffold_tower.svg"
+        "0": "assets/painted/stone/scaffold_tower.png"
       }
     },
     "timber_house": {
@@ -297,7 +297,7 @@
       "anchorY": 0.727,
       "scale": 0.27,
       "eras": {
-        "3": "assets/painted/medieval/timber_house.svg"
+        "3": "assets/painted/medieval/timber_house.png"
       }
     },
     "watchtower": {
@@ -305,7 +305,7 @@
       "anchorY": 0.82,
       "scale": 0.3,
       "eras": {
-        "3": "assets/painted/medieval/watchtower.svg"
+        "3": "assets/painted/medieval/watchtower.png"
       }
     },
     "archery_range": {
@@ -313,7 +313,7 @@
       "anchorY": 0.727,
       "scale": 0.283,
       "eras": {
-        "3": "assets/painted/medieval/archery_range.svg"
+        "3": "assets/painted/medieval/archery_range.png"
       }
     }
   },

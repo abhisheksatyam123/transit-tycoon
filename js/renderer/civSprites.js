@@ -1692,7 +1692,7 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   }
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
   // Sprite-only unit path: final GLB sheet first, else offline PNG atlas. No procedural vector rig,
-  // painted SVG or civUnitModels fallback is ever drawn for a live unit.
+  // painted SVG fallback is ever drawn for a live unit.
   const vectorDrawn = drawVectorUnit(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex);
   if (!vectorDrawn) return;
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
