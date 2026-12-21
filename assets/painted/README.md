@@ -89,10 +89,6 @@ the renderer silently falls back to today's procedural drawing.
   - A unit entry may combine `scale` with `sheets`; `src`/`anchorX`/`anchorY`/
     `frames`/`flipForFacing` still apply to the legacy single-image format.
 
-  A generated 8x8 test sheet demonstrating the canonical layout (test figure,
-  direction arrow, and frame numbers) lives at
-  `assets/painted/test/dirsheet_test.png`; regenerate it with
-  `bun tools/make-dirsheet-test.mjs`.
 - `anchorX` / `anchorY` — normalized point inside the image (0..1) that is
   placed on the entity's screen anchor. For buildings that is the ground/tile
   anchor of the footprint (default `0.5, 0.85`); for units it is the feet

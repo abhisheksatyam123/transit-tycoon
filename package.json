@@ -18,8 +18,7 @@
     "dev:vite": "vite --port 5174",
     "build:vite": "vite build",
     "typecheck": "tsc --noEmit",
-    "bench:render": "bun tools/bench-render.js",
-    "sprites:coverage": "bun tools/sprites/coverage-check.mjs"
+    "bench:render": "bun tools/bench-render.js"
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.74",

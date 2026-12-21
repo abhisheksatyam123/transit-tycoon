@@ -312,18 +312,10 @@ Still open:
 | Veteran / Elite promotion | floating "★ Veteran!" / "★★ Elite!" text |
 | Civic Center captured | blue ring effect and "Civic Center Captured!" text |
 
-## 14. Regenerating and checking
+## 14. Regenerating
 
 ```
-bun tools/combat/damage-matrix.mjs             # rewrite docs/COMBAT_DAMAGE_MATRIX.md + docs/combat-damage-matrix.csv
-bun tools/combat/damage-matrix.mjs --check     # fails if those files no longer match the code
-bun tools/combat/damage-matrix.mjs --validate  # fights every pair to the death in the real sim and compares time-to-kill
 bun tools/combat/battle-sim.mjs                # 100 v 100 Battle Lab battles -> docs/BATTLE_SIMULATIONS.md (watch live: ?battle=<id>)
-bun tools/combat/combat-regression.mjs         # behaviour checks: fighting back, leash, force move, idle after kill,
-                                               # attack-move, hit timing, counters and volleys from config
 ```
 
-- **How the matrix is measured:** each pair is spawned 1 tile apart and the real `tickCivCombat` is run, with the attacker made unkillable.
-  Civilians are given the target the way an Attack order would.
-- **How the behaviour checks run:** `combat-regression.mjs` runs the full `tickCivRts` pipeline.
-- **When to re-run:** after any change to unit stats or combat code; then commit the regenerated files.
+- The damage matrix in `docs/COMBAT_DAMAGE_MATRIX.md` / `docs/combat-damage-matrix.csv` is a snapshot measured by running the real `tickCivCombat` for each pair (attacker unkillable, 1 tile apart). Its generator script has been removed; treat the matrix as a point-in-time snapshot, not a live check.

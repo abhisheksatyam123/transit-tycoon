@@ -15,12 +15,3 @@ No 3D model inbox and no browser 3D baker are used.
 
 Run an importer with `--help` for its sheet/output options; each writes/consumes PNG files via its own defaults.
 
-## Coverage check
-
-```sh
-bun tools/sprites/coverage-check.mjs — or the sprites:coverage script
-# equivalent:
-bun tools/sprites/coverage-check.mjs
-```
-
-This verifies every unit in `js/config/civUnits.js` has sprite coverage and fails on missing coverage.
