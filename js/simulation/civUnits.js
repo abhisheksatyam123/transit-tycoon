@@ -19,7 +19,7 @@ import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect, hasSplineBridg
 import { isLandFootDry } from './civSteering.js';
 export { getGatehouseTransitEffect };
 
-export const MAX_SIM_CITIZENS = 1500;
+export const MAX_SIM_CITIZENS = 2000; // fits the 1000 v 1000 Battle Lab scenario (js/simulation/civBattleLab.js)
 
 export const UNIT_ACTIONS = Object.freeze([
   'idle',

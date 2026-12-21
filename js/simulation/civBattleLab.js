@@ -64,6 +64,8 @@ const isSupport = (t) => BATTLE_SUPPORT.has(t);
 const evenWeight = (t) => (isSupport(t) ? 0.34 : 1);
 
 const STONE_ARMY = Object.freeze({ clubman: 175, spearman: 175, stone_age_archer: 120, oldman: 15, shaman: 14, chieftain: 1 });
+/** 1000 v 1000 Stone Age mirror: STONE_ARMY doubled, keeping the single Chieftain (351+350+240+30+28+1 = 1000). */
+const STONE_2K_ARMY = Object.freeze({ clubman: 351, spearman: 350, stone_age_archer: 240, oldman: 30, shaman: 28, chieftain: 1 });
 /** Small inspection army: every Stone Age combat type, 10 per side (3+2+2+1+1+1). */
 const STONE_10_ARMY = Object.freeze({ clubman: 3, spearman: 2, stone_age_archer: 2, oldman: 1, shaman: 1, chieftain: 1 });
 const sc = (o) => Object.freeze({ ...o, blue: Object.freeze(o.blue), red: Object.freeze(o.red) });
@@ -105,6 +107,9 @@ export const BATTLE_LAB_SCENARIOS = Object.freeze([
   sc({ id: 'mass_stone_mirror', era: '500 v 500', title: 'Stone Age mirror',
     why: 'Each army has one Chieftain, Shamans, elders, archers and a front line of Clubmen and Spearmen.',
     blue: STONE_ARMY, red: STONE_ARMY }),
+  sc({ id: 'mass2k_stone_mirror', era: '1000 v 1000', title: 'Stone Age mirror (1000 v 1000)',
+    why: 'STONE_ARMY doubled: one Chieftain, 28 Shamans, 30 elders, 240 archers and 701 Clubmen and Spearmen per side.',
+    blue: STONE_2K_ARMY, red: STONE_2K_ARMY }),
   sc({ id: 'mass_all_mirror', era: '500 v 500', title: 'Every unit type, mirror',
     why: 'Both armies field all ' + BATTLE_LAB_ALL_TYPES.length + ' land and air unit types from Stone Age to Singularity, in the same numbers.',
     blue: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight), red: battleLabAllocate(BATTLE_LAB_ALL_TYPES, 500, evenWeight) }),
