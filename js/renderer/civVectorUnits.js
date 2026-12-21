@@ -71,7 +71,7 @@ export const VECTOR_ERAS = Object.freeze([0, 1, 3]);
 
 /** Canonical poses per vector kind. */
 export const VECTOR_POSES_BY_KIND = Object.freeze({
-  villager: Object.freeze(['idle', 'walk', 'haul', 'chop', 'mine', 'forage', 'build', 'attack', 'death']),
+  villager: Object.freeze(['idle', 'walk', 'haul', 'chop', 'mine', 'forage', 'build', 'attack', 'farm', 'death']),
   warrior: Object.freeze(['idle', 'walk', 'attack', 'death']),
   spearman: Object.freeze(['idle', 'walk', 'attack', 'gather', 'death']),
   champion: Object.freeze(['idle', 'walk', 'attack', 'death']),
@@ -112,7 +112,7 @@ const INTERP_WORK_POSES = new Set(['chop', 'mine', 'build', 'forage']);
 /** Villager work bob per key (was frame===1 ? -1.2 : frame===2 ? 0.4 : -0.3; frames 0/3 -0.3). */
 const WORK_BOB_KEYS = Object.freeze([-0.3, -1.2, 0.4, -0.3]);
 /** Full swing period per work/attack pose (s) on the 4-frame GPU sheets; was 4-6 fps (0.17-1 s per cycle). */
-const WORK_CYCLE_SEC = Object.freeze({ chop: 1.8, mine: 1.9, forage: 2.0, gather: 2.0, build: 1.4, attack: 1.0 });
+const WORK_CYCLE_SEC = Object.freeze({ chop: 1.8, mine: 1.9, forage: 2.0, gather: 2.0, build: 1.4, attack: 1.0, farm: 0.8 });
 const IDLE_FRAMES = 4;
 const WALK_FRAMES = 8;
 const DEATH_FRAMES = 6;
@@ -435,7 +435,7 @@ export function normalizeVectorPose(kind, raw) {
   if (kind === 'monk' && (a === 'heal' || a === 'convert')) return 'attack';
   if (a === 'gather' && kind === 'villager') return 'forage';
   if ((a === 'gather' || a === 'forage') && kind === 'spearman') return 'gather';
-  if (a === 'chop' || a === 'mine' || a === 'forage' || a === 'build' || a === 'attack') {
+  if (a === 'chop' || a === 'mine' || a === 'forage' || a === 'build' || a === 'attack' || a === 'farm') {
     if (kind === 'villager') return a;
     return (a === 'attack' || a === 'chop' || a === 'mine' || a === 'build') ? 'attack' : 'idle';
   }
@@ -2963,7 +2963,7 @@ export function getUnitPortraitSprite(typeId, eraIndex = 0, teamColor = '#2563eb
 /* T3a: startup readiness / selective preload gate helpers                    */
 /* -------------------------------------------------------------------------- */
 
-const ALL_UNIT_POSES = Object.freeze(['idle', 'walk', 'attack', 'death', 'hit', 'gather', 'haul', 'chop', 'mine', 'build', 'forage']);
+const ALL_UNIT_POSES = Object.freeze(['idle', 'walk', 'attack', 'death', 'hit', 'gather', 'haul', 'chop', 'mine', 'build', 'forage', 'farm']);
 const ALL_UNIT_CARRIES = Object.freeze([null, 'wood', 'stone', 'gold', 'ore', 'food']);
 
 const glbPlansCache = new Map();

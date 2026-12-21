@@ -1,11 +1,15 @@
 // Pure role/clip mapping for the Stone Age animations viewer (bodies.js). DOM-free so tests can import it.
 // Display name, action/primary clip and its label per unit. Every unit defaults to the 'attack' clip; the
-// action label names what that slot shows for its role. The Shaman has no attack clip: its action slot is Recover.
+// action label names what that slot shows for its role. The Shaman has no attack clip (action slot Recover);
+// the Farmer's 5-clip atlas has no attack clip either (action slot Farm, replacing the old Hoe label).
 export const DEFAULT_CLIP = 'attack';
 export const ROLES = Object.freeze({
   clubman: Object.freeze({ name: 'Clubman', action: 'Club strike' }),
   spearman: Object.freeze({ name: 'Spearman', action: 'Thrust' }),
-  villager_stone_age_male: Object.freeze({ name: 'Farmer', action: 'Hoe' }),
+  villager_stone_age_male: Object.freeze({
+    name: 'Farmer', action: 'Farm', clip: 'farm',
+    note: 'Farm — Till the soil with a stone hoe.'
+  }),
   villager_stone_age_female: Object.freeze({ name: 'Gatherer', action: 'Gather' }),
   stone_age_miner: Object.freeze({ name: 'Miner', action: 'Mine' }),
   axeman: Object.freeze({ name: 'Axeman', action: 'Chop' }),
@@ -46,6 +50,7 @@ export function chooseClipFor(stem, available, current) {
 /** Display label for a clip in the viewer caption and action button. */
 export function clipLabel(clip, stem) {
   if (clip === 'attack' && ROLES[stem]) return ROLES[stem].action;
+  if (clip === 'farm') return 'Farm';
   if (clip === 'ground_slam') return 'Ground Slam';
   if (clip === 'recover') return 'Recover';
   return clip;

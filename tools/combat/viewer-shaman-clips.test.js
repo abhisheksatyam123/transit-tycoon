@@ -39,8 +39,9 @@ test('Shaman defaults and initial selection load a valid clip (Recover), others 
   expect(chooseClipFor('stone_age_shaman', { idle: 8, walk: 8, hit: 8, death: 8 }, 'attack')).toBe('idle');
   // not loaded yet: preferred clip is still valid once loaded
   expect(chooseClipFor('stone_age_shaman', null, 'attack')).toBe('recover');
-  // every other roster role is unchanged and defaults to its attack clip
-  for (const stem of ['clubman', 'spearman', 'villager_stone_age_male', 'villager_stone_age_female', 'stone_age_miner',
+  // every other non-Farmer roster role is unchanged and defaults to its attack clip
+  // (Farmer uses the farm action clip; covered in farmer-clips.test.js)
+  for (const stem of ['clubman', 'spearman', 'villager_stone_age_female', 'stone_age_miner',
     'stone_age_archer', 'stone_age_chief', 'stone_age_scout', 'stone_age_oldman', 'stone_age_stone_thrower', 'axeman']) {
     expect(defaultClipFor(stem)).toBe('attack');
     expect(chooseClipFor(stem, ATTACK_UNIT, defaultClipFor(stem))).toBe('attack');

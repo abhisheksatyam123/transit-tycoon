@@ -271,6 +271,7 @@ function reflect() {
     if (b.dataset.clip === 'gather') b.hidden = !hasClip(u, 'gather');
     if (b.classList.contains('chief-only')) b.hidden = !(state.unit === 'stone_age_chief' && hasClip(u, b.dataset.clip));
     if (b.classList.contains('shaman-only')) b.hidden = !(state.unit === 'stone_age_shaman' && hasClip(u, b.dataset.clip));
+    if (b.classList.contains('farmer-only')) b.hidden = !(state.unit === 'villager_stone_age_male' && hasClip(u, 'farm'));
     b.setAttribute('aria-pressed', String(state.clip === b.dataset.clip));
   });
   document.querySelectorAll('[data-dir]').forEach(b => {

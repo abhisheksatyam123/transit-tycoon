@@ -671,8 +671,9 @@
    "kind": "anim",
    "clips": {
     "idle": 8,
-    "walk": 12,
-    "attack": 16,
+    "farm": 8,
+    "walk": 8,
+    "hit": 8,
     "death": 8
    },
    "dirs": [
@@ -682,20 +683,22 @@
     "NW",
     "N"
    ],
-   "bytes": 698494,
+   "bytes": 1199480,
    "hasMask": false,
+   "atlasRevision": "f90a681fb35a47ac",
    "role": "farmer",
    "cell": {
-    "w": 72,
-    "h": 65
+    "w": 108,
+    "h": 86
    },
    "pivot": {
-    "x": 36,
-    "y": 53.76
+    "x": 54,
+    "y": 78
    },
-   "pxPerUnit": 40.96,
-   "figurePx": 40.82,
-   "gear": "embedded"
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   },
   "characters/spearman": {
    "category": "characters",

@@ -20,9 +20,9 @@ test('versionedAtlasUrl sets ?v= and leaves unversioned untouched', () => {
   expect(G.versionedAtlasUrl(u, '')).toBe(u);
 });
 
-test('chief + spearman + shaman index entries: mandatory atlasRevision matches PNG digest', () => {
+test('chief + spearman + shaman + farmer index entries: mandatory atlasRevision matches PNG digest', () => {
   const idx = JSON.parse(readFileSync(new URL('../../assets/glb/index.json', import.meta.url).pathname, 'utf8'));
-  for (const key of ['characters/stone_age_chief', 'characters/spearman', 'characters/stone_age_shaman']) {
+  for (const key of ['characters/stone_age_chief', 'characters/spearman', 'characters/stone_age_shaman', 'characters/villager_stone_age_male']) {
     const e = idx.entries[key];
     const rev = G.atlasRevisionFor(e);
     expect(rev).toBeTruthy();

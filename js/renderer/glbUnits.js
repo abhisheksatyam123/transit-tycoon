@@ -115,6 +115,8 @@ const CLIP_FOR_POSE = Object.freeze({
   chop: 'attack', mine: 'attack', build: 'attack', forage: 'attack', gather: 'gather', attack: 'attack',
   hit: 'hit',
   death: 'death',
+  // Farmer-only work clip (render-only; selected via same-body fallback when an atlas has no attack).
+  farm: 'farm',
   // Chieftain-only visual gestures (render-only; selected in civVectorUnits, never sim actions).
   rally: 'rally', command: 'command', ground_slam: 'ground_slam',
   // Shaman-only visual gesture (render-only; heal/support strike in civVectorUnits).
@@ -184,12 +186,15 @@ const CLIP_FALLBACKS = Object.freeze({
   death: ['death', 'idle', 'walk'],
   haul: ['walk', 'idle'],
   walk: ['walk', 'idle'],
-  chop: ['attack', 'gather', 'idle'],
-  mine: ['attack', 'gather', 'idle'],
-  build: ['attack', 'gather', 'idle'],
-  forage: ['gather', 'attack', 'idle'],
-  gather: ['gather', 'attack', 'idle'],
-  attack: ['attack', 'idle'],
+  // The Stone Age Farmer atlas replaces its old attack sheet with `farm`; only an entry that actually
+  // carries a farm clip resolves here, so other units keep their own attack/gather clips unchanged.
+  chop: ['attack', 'farm', 'gather', 'idle'],
+  mine: ['attack', 'farm', 'gather', 'idle'],
+  build: ['attack', 'farm', 'gather', 'idle'],
+  forage: ['gather', 'attack', 'farm', 'idle'],
+  gather: ['gather', 'attack', 'farm', 'idle'],
+  attack: ['attack', 'farm', 'idle'],
+  farm: ['farm', 'attack', 'idle'],
   idle: ['idle', 'walk'],
   rally: ['rally', 'idle', 'walk'],
   command: ['command', 'idle', 'walk'],
