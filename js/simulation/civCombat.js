@@ -329,29 +329,49 @@ function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionI
   const maxCx = Math.floor((x + radius) / cs);
   const minCy = Math.floor((y - radius) / cs);
   const maxCy = Math.floor((y + radius) / cs);
+  const ny = maxCy - minCy + 1;
 
   let best = null;
   let bestD2 = r2;
+  let bestOrder = -1;
+
+  const scanCell = (cx, cy) => {
+    const bucket = spatialHash.buckets.get(cellKey(cx, cy));
+    if (!bucket) return;
+    const baseOrder = ((cx - minCx) * ny + (cy - minCy)) * 100000;
+    for (let i = 0; i < bucket.length; i++) {
+      const other = bucket[i];
+      if (!other || other.action === 'dead') continue;
+      if (attackerFactionId === other.factionId) continue;
+      const dx = other.x - x;
+      const dy = other.y - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > bestD2) continue;
+      const order = baseOrder + i;
+      if (d2 === bestD2 && order <= bestOrder) continue;
+      if (!hostileCached(state, attackerFactionId, other.factionId)) continue;
+      if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
+      bestD2 = d2;
+      best = other;
+      bestOrder = order;
+    }
+  };
+
+  const ownCx = Math.floor(x / cs);
+  const ownCy = Math.floor(y / cs);
+  scanCell(ownCx, ownCy);
 
   for (let cx = minCx; cx <= maxCx; cx++) {
+    const cMinX = cx * cs;
+    const cMaxX = cMinX + cs;
+    const dxCell = x < cMinX ? cMinX - x : x > cMaxX ? x - cMaxX : 0;
     for (let cy = minCy; cy <= maxCy; cy++) {
-      const bucket = spatialHash.buckets.get(cellKey(cx, cy));
-      if (!bucket) continue;
-      for (let i = 0; i < bucket.length; i++) {
-        const other = bucket[i];
-        if (!other || other.action === 'dead') continue;
-        if (attackerFactionId === other.factionId) continue;
-        const dx = other.x - x;
-        const dy = other.y - y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= bestD2) {
-          // Only pay for diplomacy and stealth if this candidate can win the tie.
-          if (!hostileCached(state, attackerFactionId, other.factionId)) continue;
-          if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
-          bestD2 = d2;
-          best = other;
-        }
-      }
+      if (cx === ownCx && cy === ownCy) continue;
+      const cMinY = cy * cs;
+      const cMaxY = cMinY + cs;
+      const dyCell = y < cMinY ? cMinY - y : y > cMaxY ? y - cMaxY : 0;
+      if (dxCell * dxCell + dyCell * dyCell > bestD2) continue;
+      scanCell(cx, cy);
     }
   }
   return best;

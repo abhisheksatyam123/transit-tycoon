@@ -1682,7 +1682,7 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   // once per frame before live units so live units remain on top.
   flushUnitCorpsesForFrame(ctx, zoom, unit, tick);
 
-  const pose = computeUnitPose(unit, tick);
+  const pose = computeUnitPose(unit, tick, Number(extraOpts?.lodStep) || 1);
   const typeId = unit.typeId || pose.typeId || 'villager';
   let vectorEraIndex = 0;
   if (Number.isFinite(extraOpts?.eraIndex)) {
@@ -1693,7 +1693,7 @@ export function drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick = 0, ext
   const vectorAlpha = unit.action === 'dead' ? 1 : pose.alpha;
   // Sprite-only unit path: final SPRITE sheet first, else offline PNG atlas. No procedural vector rig,
   // painted SVG fallback is ever drawn for a live unit.
-  const vectorDrawn = drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex);
+  const vectorDrawn = drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick, vectorAlpha, vectorEraIndex, Number(extraOpts?.lodStep) || 1);
   if (!vectorDrawn) return;
   const isAirUnit = typeId === 'fighter_jet' || typeId === 'stealth_bomber';
   const isLarge =

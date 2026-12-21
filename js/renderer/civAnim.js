@@ -341,12 +341,15 @@ function computeTurretAngle(unit, dirAngle, t, action, sweepPhase = 0) {
  * @param {number} [tick=0] - Global simulation/render tick (used if `unit.animTick` is not finite).
  * @returns {object} Procedural pose object with limb angles, offsets, vehicle/naval/air phases, and FX triggers.
  */
-export function computeUnitPose(unit, tick = 0) {
+export function computeUnitPose(unit, tick = 0, lodStep = 1) {
   const u = unit || {};
   const action = typeof u.action === 'string' && u.action.length > 0 ? u.action : 'idle';
   const typeId = typeof u.typeId === 'string' && u.typeId.length > 0 ? u.typeId : 'villager';
   const dir = normalizeDir(u.dir ?? 0);
-  const t = Number.isFinite(u.animTick) ? u.animTick : Number.isFinite(tick) ? tick : 0;
+  let t = Number.isFinite(u.animTick) ? u.animTick : Number.isFinite(tick) ? tick : 0;
+  // Distant/dense LOD (cheat #4): bucket the pose clock so far units animate at a reduced rate.
+  // Death/fade poses stay full-rate; close-up callers pass lodStep=1 (unchanged).
+  if (lodStep > 1 && action !== 'dead') t = Math.floor(t / lodStep) * lodStep;
 
   const stateSpec = ANIMATION_CATALOG.states[action] || ANIMATION_CATALOG.states.idle;
   const profile =

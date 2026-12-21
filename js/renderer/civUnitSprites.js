@@ -508,10 +508,16 @@ function workerResource(unit, pose) {
 }
 
 /** Pose + frame + carry + direction for a live unit (read-only). */
-export function unitPoseFor(unit, tick = 0, now = nowMs(), eraIndex = null, kindOverride = undefined) {
+export function unitPoseFor(unit, tick = 0, now = nowMs(), eraIndex = null, kindOverride = undefined, poseOpts = null) {
   const u = unit || {};
   const kind = kindOverride !== undefined ? kindOverride : unitSpriteKindForTypeId(u.typeId);
   const basePose = normalizeUnitPose(kind, typeof u.action === 'string' ? u.action : 'idle');
+  // Distant/dense LOD (cheat #4): quantize the animation clock for non-death, non-gesture
+  // poses so far units step frames at 1/2 or 1/4 rate and reuse cached sprite frames.
+  // Hit flinch/chief/shaman gestures, death timing and close-up (lodStep<=1) are unchanged.
+  const lodStep = Number(poseOpts?.lodStep) || 1;
+  const lodQuantized = lodStep > 1 && basePose !== 'death' && u.typeId !== 'chieftain' && u.typeId !== 'shaman';
+  const effTick = lodQuantized && Number.isFinite(Number(tick)) ? Math.floor(Number(tick) / lodStep) * lodStep : tick;
   const baseCarry = kind === 'villager' ? workerResource(u, basePose) : null;
   const chief = u.typeId === 'chieftain' ? chieftainGesture(u, tick, basePose, eraIndex, kind) : null;
   const striking = chief?.pose === 'attack' || chief?.pose === 'ground_slam';
@@ -549,16 +555,17 @@ export function unitPoseFor(unit, tick = 0, now = nowMs(), eraIndex = null, kind
         const at = Number(u.animTick);
         dist = Number.isFinite(at) ? at * 0.055 : (Number.isFinite(tick) ? tick * 0.055 : 0);
       }
+      if (lodQuantized) { const _ws = 1.1 / WALK_FRAMES * lodStep; dist = Math.floor(dist / _ws) * _ws; }
       frame = Math.floor((dist / 1.1) * WALK_FRAMES) % WALK_FRAMES;
       phase = (((dist / 1.1) % 1) + 1) % 1;
     } else if (pose === 'idle') {
-      const _sec = timeSecFor(u, tick);
+      const _rawSec = timeSecFor(u, tick); const _sec = lodQuantized ? Math.floor(_rawSec * 40 / lodStep) * lodStep / 40 : _rawSec;
       frame = Math.floor(_sec * 2) % IDLE_FRAMES;
       phase = (((( _sec * 2) / IDLE_FRAMES) % 1) + 1) % 1;
     } else {
       // Work/attack: one full sheet cycle per action-specific period (slow, readable swings; was 4-6 fps).
       const cycleSec = WORK_CYCLE_SEC[pose] ?? 1.2;
-      const sec = timeSecFor(u, tick);
+      const _rawSec2 = timeSecFor(u, tick); const sec = lodQuantized ? Math.floor(_rawSec2 * 40 / lodStep) * lodStep / 40 : _rawSec2;
       phase = (((sec % cycleSec) + cycleSec) % cycleSec) / cycleSec;
       const interp = kind === 'villager' && INTERP_WORK_POSES.has(pose);
       const steps = interp ? WORK_FRAMES * WORK_SUB : WORK_FRAMES;
@@ -1487,7 +1494,7 @@ export function resetUnitEraDrawCounts() {
  * the old model); false to fall through (non-vector kinds, riding/sleep,
  * finished death fade, or no DOM).
  */
-export function drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick = 0, alpha = 1, eraIndex = null) {
+export function drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick = 0, alpha = 1, eraIndex = null, lodStep = 1) {
   try {
     if (!ctx || !unit || !(zoom > 0)) return false;
     const state = resolveGameState();
@@ -1495,7 +1502,7 @@ export function drawUnitSprite(ctx, sx, sy, zoom, unit, factionColor, tick = 0, 
 
     const kind = unitSpriteKindForTypeId(unit.typeId);
     const now = nowMs();
-    const sel = unitPoseFor(unit, tick, now, eraIndex);
+    const sel = unitPoseFor(unit, tick, now, eraIndex, undefined, { lodStep });
     const era = resolveUnitEra(unit, eraIndex);
     const realEra = realUnitEra(unit, eraIndex);
 

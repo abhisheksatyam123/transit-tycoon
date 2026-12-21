@@ -29,7 +29,7 @@ import {
   drawSonarSweep,
   drawTradeCaravanRoute,
 } from '../civBattleVfx.js';
-import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD } from '../civSpriteCache.js';
+import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD, civUnitLodStep } from '../civSpriteCache.js';
 import { unitBodyScale } from '../roleSilhouette.js';
 import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
 import {
@@ -1203,14 +1203,14 @@ export function pushUnitXrays(gi, units, occluders) {
 }
 // Shared push options: worldInstancer.push reads opts synchronously (flip only) and never stores it.
 const PUSH_FLIP_OPTS = Object.freeze({ flip: true });
-function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null, now = performance.now()) {
+function gpuAddUnit(gi, unit, sx, sy, zoom, factionColor, tick, eraIndex, xrayOut = null, now = performance.now(), lodStep = 1) {
   if (!gi || !unit || !(zoom > 0)) return false;
   try {
     const kind = unitSpriteKindForTypeId(unit.typeId);
     const action = typeof unit.action === 'string' ? unit.action : 'idle';
     if (action === 'dead') return false;
     const realEra = realUnitEra(unit, Number.isFinite(Number(eraIndex)) ? Number(eraIndex) : null);
-    const sel = unitPoseFor(unit, tick, now, realEra, kind);
+    const sel = unitPoseFor(unit, tick, now, realEra, kind, { lodStep });
     if (!sel || sel.pose === 'death') return false;
     const poseFrames = framesForUnitPose(sel.pose);
     const sheet = kind && spriteUnitSheetFrame(unit, sel, realEra, poseFrames);
@@ -1859,7 +1859,8 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
         : denseLodThreshold;
       const unitEraIndex = factionEraById.get(item.factionId);
       const bodyZoom = zoom * unitBodyScale(item.entity.typeId);
-      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, bodyZoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null, frameNow))) {
+      const unitLodStep = civUnitLodStep(bodyZoom, unitThreshold, item.entity);
+      if (!(gi && gpuAddUnit(gi, item.entity, item.sx, item.sy, bodyZoom, factionColor, tick, unitEraIndex, item.factionId === PLAYER_FACTION_ID ? xrayUnits : null, frameNow, unitLodStep))) {
         drawCivUnitLod(ctx, item.sx, item.sy, bodyZoom, item.entity, factionColor, tick, unitThreshold, unitEraIndex);
       }
       { const _eu = item.entity; const _act = _eu.action;

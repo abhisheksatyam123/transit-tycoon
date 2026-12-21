@@ -103,12 +103,39 @@ function drawFivePointStar(ctx, cx, cy, outerR, innerR) {
  * @param {number} [lodThreshold=CIV_UNIT_LOD_THRESHOLD] - Zoom threshold below which strategic LOD is used
  * @param {number} [eraIndex] - Optional faction era index forwarded to `drawCivUnit`
  */
+/**
+ * Pose-time quantization step for distant/dense units (audit cheat #4).
+ * 1 = full-rate animation (close-up, selected, generals/chieftains, dead).
+ * Lower zoom relative to the (density-raised) threshold -> coarser steps:
+ * the same final sprite is drawn, but frame/phase advance in 2- or 4-tick
+ * buckets, so distant units reuse cached sprite frames instead of
+ * recomputing a fresh continuous phase every frame. No vector substitutes.
+ */
+export function civUnitLodStep(zoom, lodThreshold = CIV_UNIT_LOD_THRESHOLD, unit = null) {
+  if (!unit || unit.selected || unit.action === 'dead') return 1;
+  const typeId = unit.typeId;
+  if (typeId === 'general' || typeId === 'chieftain') return 1;
+  const z = Number(zoom), th = Number(lodThreshold);
+  if (!(z > 0) || !(th > 0) || z >= th) return 1;
+  const ratio = z / th;
+  return ratio < 0.6 ? 4 : 2;
+}
+
+/** Quantize an animation clock (ticks or seconds-derived) down to a step bucket. */
+export function quantizeAnimClock(v, step) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || !(step > 1)) return n;
+  return Math.floor(n / step) * step;
+}
+
 export function drawCivUnitLod(ctx, sx, sy, zoom, unit, factionColor, tick = 0, lodThreshold = CIV_UNIT_LOD_THRESHOLD, eraIndex = undefined) {
   if (!ctx || !unit || !(zoom > 0)) return;
 
   // Sprite-only policy (T3a): distant/dense LOD always keeps the unit's real final sprite
   // (SPRITE sheet or offline PNG atlas). The old strategic vector diamond/chevron icons are gone.
-  drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick, Number.isFinite(eraIndex) ? { eraIndex } : null);
+  // Distant/dense units only throttle *when* their sprite frame advances (see civUnitLodStep).
+  const lodStep = civUnitLodStep(zoom, lodThreshold, unit);
+  drawCivUnit(ctx, sx, sy, zoom, unit, factionColor, tick, { eraIndex: Number.isFinite(eraIndex) ? eraIndex : undefined, lodStep });
   return;
 
   // Skip fully faded dead units in strategic LOD mode
