@@ -7,7 +7,7 @@
  * Signals are not simulated; head-on trains on single track pass each other.
  */
 import { TICKS_PER_DAY, DIRS, dirBetween } from './constants.js';
-import { landSpeedStep, airSpeedStep, gradeMph, DIAGONAL_STEP, MPH_TO_TILES_PER_TICK, AIR_MPH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
+import { landSpeedStep, airSpeedStep, gradeMph, hillCrawlStep, DIAGONAL_STEP, MPH_TO_TILES_PER_TICK, AIR_MPH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
 
 /** OL taxi speed cap for aircraft on the ground (VehicleHead.cpp:2074/2098 20_mph), in air tiles per tick. */
 const TAXI_TILES = 20 * AIR_MPH_TO_TILES_PER_TICK;
@@ -470,6 +470,8 @@ function move(ctx, v) {
       } else {
         v.speed = landSpeedStep(v, vehicleModel(v), maxTiles, grade); // default: the original OpenLoco path
       }
+      // Campaign only: road vehicles never stall on a hill (classic games keep the OpenLoco stall).
+      if (grade > 0 && state.history10k?.enabled) v.speed = hillCrawlStep(v, vehicleModel(v), v.speed, maxTiles);
     } else {
       v.speed = landSpeedStep(v, vehicleModel(v), maxTiles, grade);
     }
