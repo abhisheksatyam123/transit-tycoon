@@ -6,6 +6,7 @@ import { hashSeed } from './rng.js';
 import { SCENARIO_IDS } from './scenarios/index.js';
 import { OLD8_INDEX_TO_NEW, normalizeEraId, eraIndexForId, eraIdForIndex, eraIndexForYear } from '../config/eraTable.js';
 import { getDefaultUnitInventory, UNIT_INVENTORY_SLOTS } from '../config/civUnitInventory.js';
+import { installUnifiedWallet, installHistory10kViews } from './campaignEconomy.js';
 
 /**
  * Save revision (OpenTTD SaveLoadVersion, simplified): bump SAVE_REVISION when a change needs an explicit
@@ -14,7 +15,7 @@ import { getDefaultUnitInventory, UNIT_INVENTORY_SLOTS } from '../config/civUnit
  * Additive lazy fields need no step: `migrate` below fills their defaults for every save.
  * A save with a higher revision than this build is refused with a clear message instead of loading wrongly.
  */
-export const SAVE_REVISION = 1;
+export const SAVE_REVISION = 2;
 
 /** Resolve a legacy era record to a canonical index (strings first, then old 8-era index, then year). */
 function legacyEraIndex(obj, year) {
@@ -102,6 +103,19 @@ export const MIGRATIONS = [
     // history10k keeps its epoch eraId for the history engine; only a stored numeric eraIndex is remapped.
     if (raw.history10k && typeof raw.history10k === 'object') migrateLegacyEra(raw.history10k, year, true);
   },
+  // rev 1 -> 2 (R13, D6): one goods store and one wallet in the campaign (human_history_10k).
+  //  - history10k.timberStock / stoneStock were mirrors of wood/stone deliveries that the faction stockpile
+  //    already holds (every WOOD/STON settlement delivery credits the stockpile once); they are dropped and
+  //    re-exposed as non-enumerable getters over the stockpile (see campaignEconomy.installHistory10kViews).
+  //  - the player's stockpile.gold is folded into company.money 1:1 (one wallet; migrate() below installs
+  //    the accessor, so stockpile.gold reads/writes company.money and is not saved twice).
+  (raw) => {
+    const h = raw.history10k;
+    if (h && typeof h === 'object' && h.enabled === true) {
+      delete h.timberStock;
+      delete h.stoneStock;
+    }
+  },
 ];
 
 /** Core collections every playable save has (migrate fills other lazy fields). */
@@ -176,6 +190,9 @@ export function validateState(state) {
 
 /** Fill fields added after a save was written (keeps old saves of the same version loadable). */
 export function migrate(state) {
+  // R13 D6 (campaign): one wallet (stockpile.gold <-> company.money accessor) and derived timber/stone views.
+  installUnifiedWallet(state);
+  installHistory10kViews(state);
   // Strip transient _* keys unconditionally (except persistent _cityBuildingSeq)
   for (const k of Object.keys(state)) {
     if (k.startsWith('_') && k !== '_cityBuildingSeq') delete state[k];

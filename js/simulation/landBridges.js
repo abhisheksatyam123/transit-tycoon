@@ -286,6 +286,6 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   }
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   invalidateBlocks(state);
-  spend(state.company, 'construction', cost);
+  if (opts.prepaid !== true) spend(state.company, 'construction', cost);
   return summary;
 }

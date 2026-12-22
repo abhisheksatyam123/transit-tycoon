@@ -36,7 +36,7 @@ import { unbunchListError, unbunchOrderError } from './unbunch.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { updatePlatFit, loadingTicksFor } from './platformLength.js';
 import { gradualLoadingOn, loadAmountFor, gradualWaitTicks, plainParts } from './gradualLoad.js';
-import { recordSettlementDelivery } from './campaignIndustries.js';
+import { recordSettlementDelivery, campaignActive } from './campaignIndustries.js';
 import { creditCampaignCivStockpile } from './campaignCiv.js';
 import { boardCitizensOntoVehicle, disembarkCitizensFromVehicle } from './civTransitBridge.js';
 
@@ -668,8 +668,12 @@ function deliverLoad(ctx, v, st) {
         if (!playerFaction.stockpile || typeof playerFaction.stockpile !== 'object') {
           playerFaction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
         }
-        const goldCredit = Math.max(1, Math.round(pay / 10));
-        playerFaction.stockpile.gold = (Number(playerFaction.stockpile.gold) || 0) + goldCredit;
+        // Campaign D6: one wallet (stockpile.gold reads/writes company.money) and earn(pay) above already
+        // credited this delivery, so do not add the civ gold share again. Other modes keep it.
+        if (!campaignActive(state)) {
+          const goldCredit = Math.max(1, Math.round(pay / 10));
+          playerFaction.stockpile.gold = (Number(playerFaction.stockpile.gold) || 0) + goldCredit;
+        }
         playerFaction.transitDeliveries = (Number(playerFaction.transitDeliveries) || 0) + 1;
         if (!state.civStats || typeof state.civStats !== 'object') {
           state.civStats = { transitDeliveries: 0, transitCommerceGold: 0, transitCargoDelivered: 0 };

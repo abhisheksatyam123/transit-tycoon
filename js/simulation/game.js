@@ -16,6 +16,7 @@ import { tickSingularityCampaignMonthly } from './singularityCampaign.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
+import { installUnifiedWallet, installHistory10kViews } from './campaignEconomy.js';
 import { buildHQ, estimateHQ } from './cmdHQ.js';
 import { acceptTakeover, createHumanRival } from './aiCompanies.js';
 import { companyById, RIVAL_OWNED } from './owner.js';
@@ -299,6 +300,9 @@ export class Game {
       initCivDiplomacy(state);
       rebuildCivTerritory(state);
     }
+    // R13 D6: campaign one wallet and derived stock views (no-op outside the campaign).
+    installUnifiedWallet(state);
+    installHistory10kViews(state);
     if (sc0) {
       state.scenario = sc0.id;
     }
@@ -865,7 +869,12 @@ export class Game {
     const comp = this.state.company;
     const cashBefore = comp ? (comp.money ?? comp.cash ?? 0) : 0;
     const res = fn();
-    if (res && res.ok) recordBuildUndo(this.state, comp, label, snap, cashBefore);
+    if (res && res.ok) {
+      const extra = res.staged && res.jobId != null
+        ? { jobId: res.jobId, goods: res.job && res.job.goodsPaid ? res.job.goodsPaid : null }
+        : null;
+      recordBuildUndo(this.state, comp, label, snap, cashBefore, extra);
+    }
     return res;
   }
   /** Tiles a straight (L-shaped) line build touches: the same route buildLine uses (linePath). */
