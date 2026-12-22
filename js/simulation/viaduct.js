@@ -92,6 +92,6 @@ export function buildViaduct(state, x0, y0, x1, y1, opts = {}) {
   if (pl.levels.length) tropicZonesReset(map);
   const real = buildLandBridge({ state }, x0, y0, x1, y1, { ...opts, layer });
   if (!real.ok) return real; // planning was checked above; should not happen
-  if (levelCost) spend(state.company, 'construction', levelCost);
+  if (levelCost && opts.prepaid !== true) spend(state.company, 'construction', levelCost);
   return { ok: true, cost: levelCost + real.cost, tiles: real.tiles, height: pl.height };
 }

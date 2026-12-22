@@ -861,7 +861,12 @@ export class Game {
     const comp = this.state.company;
     const cashBefore = comp ? (comp.money ?? comp.cash ?? 0) : 0;
     const res = fn();
-    if (res && res.ok) recordBuildUndo(this.state, comp, label, snap, cashBefore);
+    if (res && res.ok) {
+      const extra = res.staged && res.jobId != null
+        ? { jobId: res.jobId, goods: res.job && res.job.goodsPaid ? res.job.goodsPaid : null }
+        : null;
+      recordBuildUndo(this.state, comp, label, snap, cashBefore, extra);
+    }
     return res;
   }
   /** Tiles a straight (L-shaped) line build touches: the same route buildLine uses (linePath). */

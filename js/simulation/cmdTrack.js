@@ -414,7 +414,7 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   markCoordsDirty(map, outer.length ? [...pts, ...outer] : pts);
   invalidateBlocks(state);
-  spend(payee || state.company, 'construction', state.editor ? 0 : cost);
+  if (opts.prepaid !== true) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: n };
 }
 
@@ -810,7 +810,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   if (plan.levels && plan.levels.length && plan.levelArea) markAreaDirty(map, plan.levelArea, 1);
   markIndicesDirty(map, want.keys());
   invalidateBlocks(state);
-  spend(payee || state.company, 'construction', state.editor ? 0 : cost);
+  if (opts.prepaid !== true) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
   return { ok: true, cost, tiles: n, ...bridgeMeta };
 }
 

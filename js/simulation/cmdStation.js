@@ -220,7 +220,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   for (const ep of extraDirty) markTileDirty(map, ep.x, ep.y);
   refreshKinds(st);
   recomputeAcceptance(state, st);
-  spend(companyById(state, opts.owner ?? null), 'construction', cost);
+  if (opts.prepaid !== true) spend(companyById(state, opts.owner ?? null), 'construction', cost);
   return { ok: true, cost, stationId: st.id };
 }
 

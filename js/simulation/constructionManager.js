@@ -26,6 +26,9 @@ import { assignJobBuilders, presentJobBuilders } from './campaignBuilders.js';
 import { getSetting, infiniteMoney } from './settings.js';
 import { ownerMismatch, RIVAL_OWNED, companyById, isHumanOwner } from './owner.js';
 import { campaignActive } from './campaignIndustries.js';
+import { spend, refundSpend } from './economy.js';
+import { transportGoodsFor } from '../config/infraGoods.js';
+import { checkGoodsAffordable, payGoods, refundGoods, scaleGoods } from './campaignEconomy.js';
 import { CUSTOMS_HOUSE_ID } from '../config/customsBuildings.js';
 import { BUILDING_RECIPES, SUPPLY_RESOURCE_BY_ID } from '../config/supplyChain.js';
 import { isStorageBuilding } from './storage.js';
@@ -270,6 +273,10 @@ function ensureOffices(state) {
 /** Execute or dry-run the underlying simulation build command for a job spec. */
 function runBuildCommand(ctx, job, dryRun) {
   const opts = { ...(job.opts || {}), dryRun, instant: true, staged: false };
+  // Campaign direct-paid jobs were charged (money and goods) when queued; the finish must not charge again.
+  // Old campaign jobs from saves before direct payment were never charged, so they pay on completion.
+  if (job.directPay === true && job.paid === true) opts.prepaid = true;
+  else delete opts.prepaid;
   if (job.kind === 'station') {
     if (!_executors.buildRailStation) return { ok: false, error: 'Station build executor not registered' };
     return _executors.buildRailStation(ctx, job.x0, job.y0, job.axis || 'x', job.length || 1, opts);
@@ -1270,28 +1277,52 @@ export function queueConstructionJob(ctx, spec) {
     job.builderGated = true;
     job.builderIds = spec.opts.builderIds.map(Number);
   }
-  // Singularity campaign: before the Industrial Revolution, villagers build from local timber and stone, so no factory
-  // materials (steel/concrete) are required; from the Industrial era on the normal rules apply.
+  // Singularity campaign (D1): transport infrastructure is paid directly when queued (money + goods from the
+  // faction stockpile) and attaches no office-delivered materials. Other modes keep their material rules.
   const h10Era = currentHistory10kEra(state);
-  const preIndustrial = !!h10Era && h10Era.index < 2;
-  const needsMaterials = (!preIndustrial && (spec.requireMaterials === true || getSetting(state, 'realisticConstruction') === true))
-    || (spec.materials && typeof spec.materials === 'object');
-  if (needsMaterials) {
-    const required = (spec.materials && typeof spec.materials === 'object')
-      ? { ...spec.materials }
-      : infraMaterialRequirements(kind, tiles.length, state, candidate.opts);
-    const delivered = {};
-    const reqKeys = Object.keys(required);
-    for (let i = 0; i < reqKeys.length; i++) {
-      delivered[reqKeys[i]] = 0;
+  const directPay = campaignActive(state) && isHumanOwner(state, jobOwnerId);
+  let goodsPaid = null;
+  if (directPay) {
+    job.directPay = true;
+    const eraIndex = h10Era ? h10Era.index : 0;
+    const goods = transportGoodsFor(eraIndex, kind, layer, tiles.length);
+    const afford = checkGoodsAffordable(state, goods);
+    if (!afford.ok) return { ok: false, error: afford.error, reason: 'goods' };
+    const payee = companyById(state, jobOwnerId) || state.company;
+    if (payee && typeof payee.money === 'number' && !infiniteMoney(state)) {
+      const cost = Math.max(0, Math.round(Number(job.cost) || 0));
+      if (cost > 0) {
+        if (payee.money < cost) return { ok: false, error: 'Not enough money' };
+        spend(payee, 'construction', cost);
+      }
     }
-    job.materials = { required, delivered };
+    goodsPaid = goods;
+    payGoods(state, goods);
+    job.paid = true;
+    job.goodsPaid = goodsPaid;
+  } else {
+    // Before the Industrial Revolution villagers build from local timber and stone, so no factory materials
+    // (steel/concrete) are required; from the Industrial era on the normal rules apply.
+    const preIndustrial = !!h10Era && h10Era.index < 2;
+    const needsMaterials = (!preIndustrial && (spec.requireMaterials === true || getSetting(state, 'realisticConstruction') === true))
+      || (spec.materials && typeof spec.materials === 'object');
+    if (needsMaterials) {
+      const required = (spec.materials && typeof spec.materials === 'object')
+        ? { ...spec.materials }
+        : infraMaterialRequirements(kind, tiles.length, state, candidate.opts);
+      const delivered = {};
+      const reqKeys = Object.keys(required);
+      for (let i = 0; i < reqKeys.length; i++) {
+        delivered[reqKeys[i]] = 0;
+      }
+      job.materials = { required, delivered };
+    }
   }
   store.jobs.push(job);
   if (job.builderGated && job.builderIds.length) assignJobBuilders(state, job, job.builderIds);
   notify(ctx, `Construction started: ${job.label}`, 'info', 'general');
   if (ctx.emit) ctx.emit('construction', { status: 'started', job });
-  return { ok: true, job, cost: job.cost };
+  return { ok: true, job, cost: job.cost, ...(goodsPaid ? { goodsPaid } : {}) };
 }
 
 /** Pause an active job. */
@@ -1321,8 +1352,22 @@ export function cancelConstructionJob(ctx, jobId, opts = null) {
   if (ownerMismatch(store.jobs[idx], { owner: officeCallerOwner(ctx.state, opts) })) return { ok: false, error: RIVAL_OWNED };
   const [removed] = store.jobs.splice(idx, 1);
   store.canceled++;
-  notify(ctx, `Construction canceled: ${removed.label}`, 'info', 'general');
-  return { ok: true, job: removed };
+  // Campaign direct payment: refund in proportion to the work not yet done (money + goods).
+  let refunded = 0;
+  let goodsRefund = null;
+  if (removed.directPay === true && removed.paid === true) {
+    const frac = Math.max(0, Math.min(1, 1 - (Number(removed.progress) || 0)));
+    const cost = Math.max(0, Math.round(Number(removed.cost) || 0));
+    refunded = Math.round(cost * frac);
+    const payee = companyById(ctx.state, removed.ownerId ?? null) || ctx.state.company;
+    if (refunded > 0 && payee) refundSpend(payee, 'construction', refunded);
+    if (removed.goodsPaid) {
+      goodsRefund = scaleGoods(removed.goodsPaid, frac);
+      refundGoods(ctx.state, goodsRefund);
+    }
+  }
+  notify(ctx, 'Construction canceled: ' + removed.label, 'info', 'general');
+  return { ok: true, job: removed, ...(refunded || goodsRefund ? { refund: { money: refunded, goods: goodsRefund } } : {}) };
 }
 
 /** Commit a job immediately (used on natural completion and rush-complete). */
@@ -1601,6 +1646,14 @@ export function constructionTick(ctx) {
   const active = store.jobs.filter((j) => j.status === 'active');
   for (const job of active) {
     if (useRco && isRailLayerJob(job)) continue;
+    // Old saves: campaign transport jobs stalled on steel/concrete materials now resume (materials are not
+    // office-delivered in the campaign; they pay on completion, or were already paid when queued).
+    if (job.materials && campaignActive(state) && isHumanOwner(state, job.ownerId ?? null)) {
+      delete job.materials;
+      job.directPay = true;
+      job.stalled = false;
+      job.stallReason = null;
+    }
     let tickStep = 1;
     let maxAllowedTicks = job.totalTicks;
     if (job.builderGated) {
@@ -1614,7 +1667,7 @@ export function constructionTick(ctx) {
       }
       tickStep = Math.min(present, BUILDER_SPEED_CAP);
     }
-    const needsOffice = strict || realisticInfra || Boolean(job.materials);
+    const needsOffice = job.directPay !== true && (strict || realisticInfra || Boolean(job.materials));
     if (!needsOffice) {
       // Progress resumes with no office gating: clear any earlier stall so the job is not shown as stuck.
       job.stalled = false;

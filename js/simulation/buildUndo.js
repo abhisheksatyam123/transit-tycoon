@@ -9,6 +9,7 @@ import { inBounds } from './map.js';
 import { companyById, tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { invalidateBlocks } from './signals.js';
 import { clearTileReservation } from './pathSignals.js';
+import { refundGoods, scaleGoods } from './campaignEconomy.js';
 
 /** Maximum number of undo entries retained on `state.undoStack`. */
 export const MAX_UNDO_ENTRIES = 30;
@@ -93,7 +94,7 @@ export function captureTileRegion(state, coords) {
  * @param {number} cashBefore company cash/money immediately before the build
  * @returns {object} the recorded undo entry
  */
-export function recordBuildUndo(state, company, label, snapshot, cashBefore) {
+export function recordBuildUndo(state, company, label, snapshot, cashBefore, extra = null) {
   if (!state) return null;
   if (!Array.isArray(state.undoStack)) state.undoStack = [];
   const comp = company || state.company;
@@ -109,6 +110,10 @@ export function recordBuildUndo(state, company, label, snapshot, cashBefore) {
     cashBefore: typeof cashBefore === 'number' ? cashBefore : cashAfter,
     cashAfter,
     snapshot: tiles,
+    // Staged infrastructure job queued by this command (campaign direct payment): undo cancels it and
+    // returns the goods paid out of the faction stockpile.
+    ...(extra && extra.jobId != null ? { jobId: extra.jobId } : {}),
+    ...(extra && extra.goods ? { goods: { ...extra.goods } } : {}),
   };
   state.undoStack.push(entry);
   if (state.undoStack.length > MAX_UNDO_ENTRIES) {
@@ -235,6 +240,18 @@ export function undoLastBuild(state, company) {
     }
   }
 
+  // A staged job queued by this command: undo cancels the job (if still open) and refunds its price and
+  // goods in proportion to the work not yet done. If the job already completed, tiles are restored above
+  // and the full price and goods are returned.
+  let jobRemaining = null;
+  if (entry.jobId != null && state.construction && Array.isArray(state.construction.jobs)) {
+    const jIdx = state.construction.jobs.findIndex((j) => j && j.id === entry.jobId && (j.status === 'active' || j.status === 'paused'));
+    if (jIdx >= 0) {
+      const [job] = state.construction.jobs.splice(jIdx, 1);
+      state.construction.canceled = (state.construction.canceled || 0) + 1;
+      jobRemaining = Math.max(0, Math.min(1, 1 - (Number(job.progress) || 0)));
+    }
+  }
   const comp = companyById(state, callerCompanyId) || company || state.company;
   // Refund exactly what this build cost (cash before -> after the build). Using the cash NOW would refund every
   // purchase made since (build $450, buy a $50,000 vehicle, undo -> $50,450) and swallow income earned since.
@@ -242,14 +259,20 @@ export function undoLastBuild(state, company) {
   const spent = typeof entry.cashAfter === 'number'
     ? entry.cashBefore - entry.cashAfter
     : entry.cashBefore - readCompanyCash(comp);
-  const refunded = Math.max(0, spent);
+  const refunded = Math.round(Math.max(0, spent) * (jobRemaining == null ? 1 : jobRemaining));
   if (refunded > 0) refundCompanyCash(comp, refunded);
+  let goodsRefunded = null;
+  if (entry.goods) {
+    goodsRefunded = scaleGoods(entry.goods, jobRemaining == null ? 1 : jobRemaining);
+    refundGoods(state, goodsRefunded);
+  }
 
   return {
     ok: true,
     label: entry.label,
     restoredTiles,
     refunded,
+    ...(goodsRefunded ? { goodsRefunded } : {}),
   };
 }
 

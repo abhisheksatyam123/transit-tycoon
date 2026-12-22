@@ -59,6 +59,20 @@ export function spend(company, type, amount) {
 }
 
 /**
+ * Refund (part of) a previous expense under `type`: adds cash and reverses the ledger/expenditure.
+ */
+export function refundSpend(company, type, amount) {
+  if (!company || !(amount > 0)) return;
+  company.money += amount;
+  if (company.ledger && company.ledger.current) {
+    const cur = company.ledger.current;
+    cur.expenses = Math.max(0, (Number(cur.expenses) || 0) - amount);
+    cur.byType[type] = Math.max(0, (Number(cur.byType[type]) || 0) - amount);
+  }
+  noteExpenditure(company, type, amount);
+}
+
+/**
  * Earn money (positive amount) as income.
  */
 export function earn(company, amount, type = 'income') {

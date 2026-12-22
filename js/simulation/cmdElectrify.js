@@ -85,7 +85,7 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
     else map.tiles[i].elec = 1;
     markTileDirty(map, i % map.width, Math.floor(i / map.width));
   }
-  if (!opts.unelectrify) spend(state.company, 'construction', cost);
+  if (!opts.unelectrify && opts.prepaid !== true) spend(state.company, 'construction', cost);
   return { ok: true, cost, tiles: targets.length };
 }
 
