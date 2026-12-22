@@ -330,6 +330,7 @@ function codeEdits(ctx, src, file, fileNew, lang, edits, note, offset = 0) {
   }
 
   for (const c of r.comments) {
+    edits.prose?.push([c.start + offset, c.end + offset]);
     const raw = src.slice(c.start, c.end);
     for (const m of raw.matchAll(/(?<![\w./-])\.\.?\/[\w./-]*[\w/-]/g)) {
       const res = rebase(ctx, m[0], file, fileNew);
@@ -402,8 +403,14 @@ function textEdits(ctx, src, file, fileNew, edits, note) {
     const slash = core.endsWith('/') ? '/' : '';
     if (slash) core = core.slice(0, -1);
     const full = ctx.all.has(core) && ctx.newPath(core) !== core;
-    const folder = core.includes('/') && !ctx.all.has(core) && ctx.dirMoved(core);
-    if (full && !(core.includes('/') || /[\\/]/.test(token))) { /* a root file named alone: treat as bare */ } else if (full || folder) {
+    let folder = (core.includes('/') || slash) && !ctx.all.has(core) && ctx.dirMoved(core);
+    // In prose "tools/tests" must not turn into the plain word "tests": the reverse move could not find it again.
+    if (folder && !slash && !ctx.mapDir(core).includes('/') && (file.endsWith('.md') || edits.prose?.some(([a, b]) => s >= a && e <= b))) {
+      note('review', s, `folder ${token} is now ${ctx.mapDir(core)}/: reword by hand`);
+      continue;
+    }
+    // A file at the root named without any slash is treated like a bare name.
+    if ((full && (core.includes('/') || prefix)) || folder) {
       edits.push({ start: s + prefix.length, end: e - slash.length, text: full ? ctx.newPath(core) : ctx.mapDir(core), kind: 'full path' });
       continue;
     }
@@ -425,6 +432,7 @@ function textEdits(ctx, src, file, fileNew, edits, note) {
 /** @returns {{content:string, edits:object[], notes:object[]}} */
 export function rewriteFile(ctx, file, src) {
   const edits = [], notes = [];
+  edits.prose = [];
   const fileNew = ctx.moves.get(file) ?? file;
   const line = (pos) => src.slice(0, pos).split('\n').length;
   const note = (level, pos, msg) => notes.push({ level, file: fileNew, line: line(pos), msg });
