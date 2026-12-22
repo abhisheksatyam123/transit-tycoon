@@ -52,7 +52,6 @@ const metrics = { hits: 0, misses: 0, size: 0, directDraws: 0 };
 let windReduced = false;
 /** Synced each overlay frame from the accessibility reduce-motion preference (baseOverlayRenderer). */
 export function setTreeWindReduced(v) { windReduced = !!v; }
-export function isTreeWindReduced() { return windReduced; }
 /** Shared wind clock (seconds) so Canvas and GPU trees agree within a frame. */
 export function treeWindTime() {
   return typeof performance !== 'undefined' && performance.now ? performance.now() / 1000 : Date.now() / 1000;
@@ -747,16 +746,4 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
     ctx.fillRect(-14, y + 1, 28 * p, 2);
   }
   ctx.restore();
-}
-
-export function clearTreeArtCache() {
-  cache.clear();
-  metrics.hits = 0;
-  metrics.misses = 0;
-  metrics.size = 0;
-  metrics.directDraws = 0;
-}
-
-export function getTreeArtMetrics() {
-  return { hits: metrics.hits, misses: metrics.misses, size: cache.size, directDraws: metrics.directDraws };
 }

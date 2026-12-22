@@ -729,8 +729,6 @@ function putSprite(key, sprite) {
   }
 }
 
-export function unitSpriteCacheSize() { return spriteCache.size; }
-export function unitSpriteCacheBytes() { return spriteCacheBytes; }
 setSpriteCacheProbe(() => ({ count: spriteCache.size, bytes: spriteCacheBytes }));
 
 export function clearUnitSpriteCache() {
@@ -824,40 +822,6 @@ export function clearUnitCorpses() {
   lastCorpseFlushTick = NaN;
   flushedInUnitPass = false;
   lastFallbackPerfFrame = null;
-}
-
-/** Read-only debug getter: current number of tracked corpses. */
-export function unitCorpseCount() {
-  return unitCorpses.size;
-}
-
-/**
- * Read-only debug getter: returns a cloned snapshot array of all tracked
- * corpses along with their current computed animation `frame`, `alpha`,
- * `elapsedMs`, and `done` status.
- */
-export function getUnitCorpsesDebug(now = nowMs()) {
-  const out = [];
-  for (const c of unitCorpses.values()) {
-    const dt = computeDeathTimingFromStart(c.firstDeadTime, now);
-    out.push(Object.freeze({
-      id: c.id,
-      typeId: c.typeId,
-      x: c.x,
-      y: c.y,
-      dir: c.dir,
-      screenDir8: c.screenDir8,
-      factionId: c.factionId,
-      factionColor: c.factionColor,
-      eraIndex: c.eraIndex,
-      firstDeadTime: c.firstDeadTime,
-      elapsedMs: Math.max(0, now - c.firstDeadTime),
-      frame: dt.frame,
-      alpha: dt.alpha,
-      done: dt.done,
-    }));
-  }
-  return Object.freeze(out);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1119,12 +1083,8 @@ export function spriteUnitTypeMapped(unit) {
 }
 
 const spriteTypeDrawCounts = Object.create(null);
-/** Debug: sprite draws of non-vector units by `typeId:static|anim` (and `gpu:<typeId>:...` from the WebGPU slot path). */
-export function getSpriteTypeDrawCounts() { return { ...spriteTypeDrawCounts }; }
 /** Count one sprite draw of a non-vector unit in the debug table (called by the GPU slot path too). */
 export function noteSpriteTypeDraw(key) { spriteTypeDrawCounts[key] = (spriteTypeDrawCounts[key] || 0) + 1; }
-export function resetSpriteTypeDrawCounts() { for (const k of Object.keys(spriteTypeDrawCounts)) delete spriteTypeDrawCounts[k]; }
-
 /**
  * Sprite for a non-vector unit from its index entry: 'static' entries (8-dir vehicles) use sel.dir8 without mirroring,
  * anim entries (riders, animals, mechs) use the same pose / dir / frame mapping as the vector kinds.

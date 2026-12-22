@@ -1404,10 +1404,5 @@ export function getCultureHospitalitySprite(id, variant = 0) {
   return sp;
 }
 
-/** Clear the cached Culture/Hospitality building sprites. */
-export function clearCultureHospitalitySprites() {
-  sprites.clear();
-}
-
 // Keep TILE_W / TILE_H referenced to confirm isometric grid alignment (64x32).
 export const ISO_TILE_SIZE = Object.freeze({ w: TILE_W, h: TILE_H });

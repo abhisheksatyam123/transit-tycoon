@@ -69,9 +69,6 @@ export function setTransparencyValue(id, value) {
   return cache;
 }
 
-/** Drop the cached prefs (tests). */
-export function resetTransparencyCache() { cache = undefined; }
-
 /**
  * Alpha for a map tile's static object under the toggles: 1 = normal, TRANSPARENT_ALPHA = faded, 0 = hidden.
  * @param {object} tile

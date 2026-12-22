@@ -1644,9 +1644,4 @@ export function getUtilitiesServicesSprite(id, opts = null) {
   return sp;
 }
 
-/** Clear the Utilities & Public Services sprite cache. */
-export function clearUtilitiesServicesSprites() {
-  sprites.clear();
-}
-
 export { TILE_W, TILE_H };
