@@ -6,6 +6,8 @@ import { inBounds } from '../../world/map.js';
 import { ERR } from '../build/trackRules.js';
 import { constructionTotal } from '../../company/prices.js';
 import { spend } from '../../company/economy.js';
+import { campaignRefusal, campaignGoodsBill } from '../../progression/campaignCharge.js';
+import { payGoods } from '../../company/campaignEconomy.js';
 import { tileOwnerId, RIVAL_OWNED } from '../../core/owner.js';
 import { visualLanes } from '../../../config/transport/roadTypes.js';
 
@@ -129,9 +131,19 @@ export function adjustRoadLanes(state, company, coords, delta, opts = {}) {
   const comp = company || state.company;
   if (comp && comp.money < cost) return { ok: false, error: ERR.money };
   const lanes = targets[targets.length - 1].next;
+  let bill = { goods: null };
+  if (delta > 0) {
+    // campaign: 3 lanes is an avenue; 4 and more become highway (setLanes)
+    const widest = Math.max(...targets.map((t) => t.next));
+    const locked = widest >= 3 ? campaignRefusal(state, 'road', widest >= 4 ? 'highway' : 'avenue') : null;
+    if (locked) return { ok: false, error: locked, reason: locked };
+    bill = campaignGoodsBill(state, targets.length, callerOwner);
+    if (!bill.ok) return bill;
+  }
   const out = { ok: true, cost, changed: targets.length, lanes, skipped: roads - targets.length };
   if (opts.dryRun) return out;
   if (comp) spend(comp, 'construction', cost);
+  if (bill.goods) { payGoods(state, bill.goods); out.goodsPaid = bill.goods; }
   for (const { tile, next } of targets) setLanes(tile, next, delta);
   return out;
 }

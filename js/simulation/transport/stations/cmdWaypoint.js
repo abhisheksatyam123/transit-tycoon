@@ -4,6 +4,8 @@
  * (lazy: only waypoint tiles carry it). Trains order it as a "go via" stop: they pass without stopping and the order
  * advances (movement.js onPathEnd). Refused on curves, junctions, stations, signals, bridges, tunnels and road tiles.
  */
+import { campaignRefusal, campaignGoodsBill } from '../../progression/campaignCharge.js';
+import { payGoods } from '../../company/campaignEconomy.js';
 import { COSTS } from '../../../config/transport/costs.js';
 import { constructionTotal } from '../../company/prices.js';
 import { spend } from '../../company/economy.js';
@@ -103,6 +105,8 @@ export function buildRoadWaypoint(ctx, x, y, opts = {}) {
   const err = roadWaypointError(state, x, y);
   if (err) return { ok: false, error: err };
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
+  const locked = campaignRefusal(state, 'road', 'oneway');
+  if (locked) return { ok: false, error: locked, reason: locked };
   const refused = refusalAt(state, x, y);
   if (refused) return { ok: false, error: refused };
   const t = getTile(state.map, x, y);
@@ -110,7 +114,10 @@ export function buildRoadWaypoint(ctx, x, y, opts = {}) {
   const cost = constructionTotal(state, COSTS.roadWaypoint);
   const money = checkMoney(state, cost, payee);
   if (money) return money;
+  const bill = campaignGoodsBill(state, 1, opts.owner ?? null, 'station');
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost, stationId: null };
+  if (bill.goods) payGoods(state, bill.goods);
   const st = stampOwner(state, createStation(state, x, y), opts.owner ?? null);
   st.name = `Road waypoint ${st.id}`;
   invalidateBlocks(state);
@@ -119,7 +126,7 @@ export function buildRoadWaypoint(ctx, x, y, opts = {}) {
   st.tiles.push({ x, y, kind: 'waypoint', road: true, radius: 0 });
   refreshKinds(st);
   spend(payee, 'construction', cost);
-  return { ok: true, cost, stationId: st.id };
+  return { ok: true, cost, stationId: st.id, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /** Road waypoint tile (waypoint station building with road: true). */

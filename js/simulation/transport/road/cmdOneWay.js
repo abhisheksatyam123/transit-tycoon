@@ -6,6 +6,7 @@ import { straightAxis } from '../build/network.js';
 import { coordsOk, ERR } from '../build/trackRules.js';
 import { tileOwnerId, RIVAL_OWNED } from '../../core/owner.js';
 import { markTileDirty } from '../../world/map.js';
+import { campaignRefusal } from '../../progression/campaignCharge.js';
 
 /** Next state in the cycle: 0 two-way, 1 +axis only, 2 -axis only. */
 function nextOneWay(v) { return v === 1 ? 2 : v === 2 ? 0 : 1; }
@@ -39,6 +40,9 @@ export function toggleOneWay(ctx, x, y, opts = {}) {
   const tileOwner = tileOwnerId(t);
   if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tileOwner !== undefined && tileOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED };
   const next = nextOneWay(t.oneWay | 0);
+  // campaign: only introducing a one-way is gated; an existing one can always be cycled or removed
+  const locked = !t.oneWay && next ? campaignRefusal(state, 'road', 'oneway') : null;
+  if (locked) return { ok: false, error: locked, reason: locked };
   if (opts.dryRun) return { ok: true, cost: 0, tiles: 1, state: next };
   if (next) t.oneWay = next; else delete t.oneWay;
   markTileDirty(state.map, x, y);
