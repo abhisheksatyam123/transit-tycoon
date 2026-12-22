@@ -23,19 +23,12 @@ bun run serve:dist
 
 ## 2. Directory Layout & Artifacts
 
-After `bun run build:web`, the `dist/` directory has the following structure (~11.3 MB total uncompressed, 2,217 files):
+After `bun run build:web` (Vite, `vite.config.ts`), `dist/` contains:
 
-- `index.html` (~1.6 KB): The HTML entry point with `<link rel="modulepreload">` for code-split chunks and early preloads for OpenGFX atlas/manifest.
-- `js/`:
-  - `main.js` (~740 KB minified): Bundled entry point for the simulation, UI, audio, and renderer.
-  - `saveWorker.js` (~600 B): Dedicated Web Worker for asynchronous save compression.
-  - `chunk-*.js`: Code-split dynamic chunks loaded on demand.
-- `css/`:
-  - `main.css`, `windows.css` (~40 KB): Dark-glass HUD stylesheets.
-- `assets/`:
-  - `opengfx/`: Sprite atlases (`atlas0.png`, `manifest.json`), extra sprites, arctic, tropic, toyland packs.
-  - `landmarks/`: Hi-res 3D isometric building sprites for landmarks.
-  - `scenarios/`: Pre-baked scenario data (e.g. `moscow-day0.json`).
+- `index.html`: the HTML entry point.
+- `vite-assets/`: content-hashed JS bundles, lazily loaded chunks, Web Workers and CSS.
+- `assets/`: runtime game assets (`opengfx/`, `sprites/`, `characters/`, `trees/`, `audio/`).
+- `build.json`: commit, build time and base path (used by `/healthz`).
 
 ---
 
@@ -53,7 +46,7 @@ bun run build:web --base /singularity/
 BASE_PATH=/singularity/ bun run build:web
 ```
 
-This automatically injects `<base href="/singularity/">` into `dist/index.html`.
+Script and stylesheet URLs in `dist/index.html` are then prefixed with `/singularity/`.
 
 ---
 
@@ -71,11 +64,10 @@ Static file hosts should be configured with the following MIME types and caching
 ### Compression (Gzip / Brotli)
 Enable gzip or brotli compression on text-based assets (`.js`, `.css`, `.json`, `.html`).
 PNG files are already compressed; recompressing them is unnecessary.
-Expected compressed payload size is ~2.5 MB total (main bundle drops from ~740 KB to ~160 KB gzip).
 
 ### Cache-Control Recommendations
 - `index.html`: `no-cache` or `max-age=0, must-revalidate` (so browser always checks for newest build).
-- `js/chunk-*.js`: `public, max-age=31536000, immutable` (content-hashed chunks).
+- `vite-assets/*`: `public, max-age=31536000, immutable` (content-hashed files).
 - `assets/**`: `public, max-age=86400` (or immutable if versioned).
 
 ---
@@ -98,8 +90,8 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    # Cache immutable JS chunks
-    location ~* ^/js/chunk-[a-z0-9]+\.js$ {
+    # Cache immutable hashed files
+    location /vite-assets/ {
         expires 1y;
         add_header Cache-Control "public, immutable";
     }
@@ -119,7 +111,7 @@ example.com {
     encode gzip zstd
     file_server
 
-    @chunks path /js/chunk-*
+    @chunks path /vite-assets/*
     header @chunks Cache-Control "public, max-age=31536000, immutable"
 
     @html path /index.html
