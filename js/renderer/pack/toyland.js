@@ -6,7 +6,6 @@
  * GPL-2.0 (OpenTTD).
  */
 import { blitPackFrom } from './draw.js';
-import { spawnBubble } from '../effects/bubbles.js';
 import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../core/iso.js';
 import { slopeBits } from './slope.js';
 import { drawSloped } from '../terrain/slope.js';
@@ -46,7 +45,7 @@ const TOY_MD = [[255, 255, 0], [0, 255, 0], [1, 255, 0], [2, 255, 0], [3, 255, 0
 /** One OTTD animation step per this many renderer frames (approximate; OTTD steps on game ticks). */
 const ANIM_STEP_FRAMES = 3;
 /** Toy factory: OTTD gfx of the special draw proc (TOYLAND_INDUSTRY_CHILDREN keys) that animates. */
-const ANIM_GFX = { toffee: 165, bubble: 162, toy: 143 };
+const ANIM_GFX = { toffee: 165, toy: 143 };
 
 /** Animated child sprites [spriteId, cx, cy] for an animated special-proc gfx at tile (x,y); null when static. */
 function toylandAnimKids(gfx, x, y) {
@@ -315,8 +314,6 @@ export function drawToylandIndustryTile(ctx, ind, x, y, topX, topY) {
   // OTTD special draw proc (industry_cmd.cpp): child sprites at screen offsets from the tile origin; animated frame (TY5)
   const kids = toylandAnimKids(gfx, x, y) || TOYLAND_INDUSTRY_CHILDREN[gfx] || [];
   for (const [sid, cx, cy] of kids) blitPackFrom(pack, ctx, String(sid), topX + cx, topY + cy);
-  // IA5 bubble generator (OTTD EV_BUBBLE): spawn a render-only bubble when the generator animates (one step in four, once per step)
-  if (gfx === ANIM_GFX.bubble && toylandState.animFrame % ANIM_STEP_FRAMES === 0 && (Math.floor(toylandState.animFrame / ANIM_STEP_FRAMES) + tileHash(x, y)) % 4 === 0) spawnBubble(topX, topY);
   return true;
 }
 

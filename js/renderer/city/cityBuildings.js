@@ -911,10 +911,8 @@ function drawFacadeWindows(ctx, botA, botB, topA, topB, cols, rows, windowColor,
   }
 }
 
-/** Stage 3 (floors > 0): Isometric 3D extruded building with shaded facades, parapet, and window grid. */
-function drawCompleteBuilding(ctx, ox, oy, meta, elev, tick = 0, b = null) {
-  const newCatId = b && (b.buildingId || b.specId || b.id);
-  const supplyVariant = b?.variant ?? ((ox * 7 + oy * 13) & 3);
+/** The catalogue art of a completed building, if there is any; `front`: anchored on the front-most tile. */
+function catalogSprite(newCatId, supplyVariant) {
   const utilSpr = newCatId && getUtilitiesServicesSprite(newCatId, newCatId === 'wind_turbine' ? { omitBlades: true } : null);
   const cultSpr = !utilSpr && newCatId && getCultureHospitalitySprite(newCatId);
   const techSpr = !utilSpr && !cultSpr && newCatId && getTechEduSprite(newCatId);
@@ -929,9 +927,20 @@ function drawCompleteBuilding(ctx, ox, oy, meta, elev, tick = 0, b = null) {
       ? vectorSupplyIndSprite('sawmill_plant', supplyVariant, { multi: true })
       : (newCatId === 'heating_plant' ? vectorSupplyIndSprite('power_plant', supplyVariant, { multi: true }) : null))
     : null;
-  const catSpr = utilSpr || cultSpr || techSpr || civicSpr || cityResSpr || supplySpr || fallbackSpr;
+  return {
+    sprite: utilSpr || cultSpr || techSpr || civicSpr || cityResSpr || supplySpr || fallbackSpr,
+    front: !!(utilSpr || cultSpr || techSpr || civicSpr || cityResSpr),
+  };
+}
+
+/** Stage 3 (floors > 0): Isometric 3D extruded building with shaded facades, parapet, and window grid. */
+function drawCompleteBuilding(ctx, ox, oy, meta, elev, tick = 0, b = null) {
+  const newCatId = b && (b.buildingId || b.specId || b.id);
+  const supplyVariant = b?.variant ?? ((ox * 7 + oy * 13) & 3);
+  const found = catalogSprite(newCatId, supplyVariant);
+  const catSpr = found.sprite;
   if (catSpr) {
-    const frontAnchored = !!(utilSpr || cultSpr || techSpr || civicSpr || cityResSpr || catSpr.w > TILE_W || catSpr.frontAnchored);
+    const frontAnchored = !!(found.front || catSpr.w > TILE_W || catSpr.frontAnchored);
     if (frontAnchored) {
       const pt = tileToScreen(ox + meta.w - 1, oy + meta.h - 1, elev);
       blit(ctx, catSpr, pt.x, pt.y);
@@ -1444,6 +1453,17 @@ export function drawCityBuildingLiveProps(ctx, b, ox, oy, meta, elev, tick = 0, 
   }
 }
 
+/** Frames of the looping animation shared by all city buildings of one look. */
+export const CITY_ANIM_FRAMES = 8;
+/** A turning crane needs more: 16 steps per turn, close to the 0.36 rad step of the unshared art. */
+export const CITY_CRANE_FRAMES = 16;
+
+/** True when drawCityBuildingLiveProps draws something that moves on this completed building. */
+function isAnimatedProp(bid, zoom) {
+  return bid === 'wind_turbine' || BEACON_BUILDING_IDS.has(bid) || FLAGPOLE_SPECS.has(bid) || WATER_RIPPLE_SPECS.has(bid)
+    || HVAC_FAN_SPECS.has(bid) || MARQUEE_SPECS.has(bid) || (zoom >= 0.65 && PLAZA_PATRON_IDS.has(bid));
+}
+
 const RESIDENTIAL_CHIMNEY_ANCHORS = Object.freeze({
   bakery_cafe: Object.freeze([{ u: 0.1, v: -0.2, z: 28, kind: 'steam', size: 2.2 }]),
   cottage: Object.freeze([{ u: -0.15, v: -0.15, z: 22, kind: 'smoke', size: 1.8 }]),
@@ -1620,7 +1640,58 @@ export function prepareCityBuildingBuckets(game, heights, range, opts = null) {
     ctx.restore();
   };
 
-  return { buckets, foreground, extraFront, count, drawItem };
+  /**
+   * What a building looks like, independent of where it stands: equal keys mean equal pixels, so the GPU renderer
+   * paints each look once. `paint` draws it on flat ground at the canonical tile (cox, coy); moving parts are a
+   * few animation frames shared by every building of that look.
+   */
+  const lookOf = (item) => {
+    const { ox, oy, meta, b } = item;
+    // the art hashes the tile position (colour variant, lit windows): four canonical positions keep that variety
+    const pos = (ox * 7 + oy * 13) & 3;
+    const cox = 0, coy = pos;
+    const bid = b.buildingId || b.specId || b.id || '';
+    const { byId, byCoord } = getCityBuildingIndex(state);
+    const rec = (byId && b.id != null ? byId.get(b.id) : null) || (byCoord ? byCoord.get(`${ox},${oy}`) : null);
+    const recId = rec && rec.id != null ? rec.id : b.id;
+    const grid = state.powerGrid?.byBuilding;
+    const power = typeof b.powerRatio === 'number' ? b.powerRatio
+      : (typeof rec?.powerRatio === 'number' ? rec.powerRatio
+        : (recId != null && typeof grid?.[recId] === 'number' ? grid[recId] : 1));
+    const night = nightDarkness > 0.25 ? nightDarkness : 0;
+    const idle = night > 0 && (b.lastRan === false || rec?.lastRan === false || b.operational === false || rec?.operational === false);
+    const alert = showAmbientBadges ? republicBuildingAlert(state, b, rec, meta) : null;
+    // procedural styles puff smoke; they are only drawn when the building has no catalogue art
+    const styled = !!meta.style && !catalogSprite(bid, b.variant ?? pos).sprite;
+    const moving = !reduceMotion && (meta.stage < 3 || meta.floors === 0 || styled || isAnimatedProp(bid, zoom));
+    const frames = meta.stage === 2 ? CITY_CRANE_FRAMES : CITY_ANIM_FRAMES;
+    const phase = moving ? ((Math.floor(tick / 8) + pos) % frames) : 0;
+    // the crane turns a full circle over the shared frames; other props step as before and repeat
+    const artTick = meta.stage === 2 ? (phase * Math.PI * 2) / (0.045 * frames) : phase * 8;
+    const patrons = zoom >= 0.65 && PLAZA_PATRON_IDS.has(bid) ? 1 : 0;
+    const base = [bid, meta.stage, meta.floors, meta.w, meta.h, b.rot ?? 0, meta.visualScale, meta.category,
+      meta.style ? JSON.stringify(meta.style) : '', meta.colors.wall, meta.colors.roof, meta.colors.accent,
+      b.variant ?? '', pos, power === 0 ? 0 : 1, idle ? 1 : 0, Math.round(night * 4), alert?.text ?? '', patrons,
+      isHidePeopleSprites() ? 1 : 0, reduceMotion ? 1 : 0].join('|');
+    const paint = (ctx) => {
+      const lit = { ...b, powerRatio: power, lastRan: idle ? false : undefined, operational: undefined };
+      ctx.save();
+      if (meta.stage === 0) drawStageExcavation(ctx, cox, coy, meta, 0, artTick, reduceMotion);
+      else if (meta.stage === 1) drawStageFoundation(ctx, cox, coy, meta, 0, artTick, reduceMotion);
+      else if (meta.stage === 2) drawStageFrame(ctx, cox, coy, meta, 0, artTick);
+      else if (meta.floors === 0) drawCompletePark(ctx, cox, coy, meta, 0, artTick, reduceMotion);
+      else {
+        drawCompleteBuilding(ctx, cox, coy, meta, 0, artTick, lit);
+        drawCityBuildingLiveProps(ctx, lit, cox, coy, meta, 0, artTick, reduceMotion, zoom, night);
+      }
+      if (night > 0) drawCityBuildingNightWindows(ctx, lit, cox, coy, meta, 0, night, {});
+      if (alert) drawAmbientAlertBadge(ctx, cox, coy, meta, 0, alert);
+      ctx.restore();
+    };
+    return { base, key: base + '|' + phase, cox, coy, paint };
+  };
+
+  return { buckets, foreground, extraFront, count, drawItem, lookOf, elevAt: hAt };
 }
 
 export function drawCityBuildings(ctx, game, heights, range, opts = null) {

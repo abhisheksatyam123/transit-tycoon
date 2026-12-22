@@ -40,6 +40,7 @@ import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from '../rendere
 import { setPoseMap, smoothPose, poseCovered, angleFromBit } from '../renderer/net/pose.js';
 import { loadTransparency, tileTransparency, catenaryAlpha } from '../renderer/core/transparency.js';
 import { drawTrackDecor } from '../renderer/transport/trackDecor.js';
+import { catenaryPiecesByTile, drawCatenaryPiece } from '../renderer/transport/catenary.js';
 import { drawHighSpeedViaducts } from '../renderer/sprites/viaductRail.js';
 import { drawBridgeWaterShadow } from '../renderer/layers/waterLife.js';
 import { classAlpha } from '../renderer/core/transparency.js';
@@ -60,7 +61,10 @@ import { SpriteAtlas } from './spriteAtlas.js';
 import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.js';
 /** GPU strategic markers for Civ units; off because the overlay already draws every unit (see render()). */
 const CIV_GPU_LOD_MARKERS = false;
+/** Building tiles redrawn per frame over vehicles, signals, walkers and wires (they share the atlas pages). */
+const MAX_OCCLUDERS = 256;
 import { ChunkTextureCache } from './chunkTextureCache.js';
+import { CityAtlas } from './cityAtlas.js';
 import { TerrainGpuPass } from './terrainGpu.js';
 import { resolvePixelArtScale } from './pixelArt.js';
 import { WorldInstancer } from './worldInstancer.js';
@@ -304,7 +308,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._occluderCache = new Map();
     this._chunkTex = null;
     this._worldSprites = new WorldSprites();
-    this._cityTex = null;
+    this._cityAtlas = null;
     this._atlas = null;
     this._spriteCanvasIds = new WeakMap();
     this._nextSpriteId = 0;
@@ -380,7 +384,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       if (info?.reason === 'destroyed') return;
       this._gpuRecovering = true; // pause sim immediately, including the 1.2s wait before reinit
       this._gpuBackend = null;
-      this._chunkTex = null; this._cityTex = null;
+      this._chunkTex = null; this._cityAtlas = null;
       try { this._terrainGpu?.markUnloading?.(); } catch {}
       try { this._networkGpu?.markUnloading?.(); } catch {}
       this._terrainGpu = null; this._networkGpu = null;
@@ -435,7 +439,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this.backend = 'webgpu';
     this._deviceLostRetries = 0;
     this._chunkTex = new ChunkTextureCache(be, 128);
-    this._cityTex = new ChunkTextureCache(be, 192);
+    this._cityAtlas = new CityAtlas(be);
     this._terrainGpu?.dispose();
     this._terrainGpu = null;
     this._networkGpu?.dispose();
@@ -486,7 +490,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._gpuFatalError = err instanceof WebGpuUnavailableError ? err : new WebGpuUnavailableError('device-lost', String(err?.message || err), err);
     this._gpuRecovering = false;
     if (this._reinitTimer) { clearTimeout(this._reinitTimer); this._reinitTimer = null; }
-    this._gpuBackend = null; this._chunkTex = null; this._cityTex = null; this._atlas = null;
+    this._gpuBackend = null; this._chunkTex = null; this._cityAtlas = null; this._atlas = null;
     try { this._terrainGpu?.markUnloading?.(); } catch {}
     try { this._networkGpu?.markUnloading?.(); } catch {}
     try { this._worldGpu?.markUnloading?.(); } catch {}
@@ -570,18 +574,18 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const st = game?.state;
     if (!st?.map) return;
     setPoseMap(st.map);
-    const cli = st.climate;
     setHidePeopleSprites(shouldHidePeopleSprites(st) || Boolean(st?.settings?.civRtsMode));
-    setArcticClimate(isArctic(cli), snowLineOf(st));
-    setTropicClimate(isTropic(cli));
-    setToylandClimate(isToyland(cli));
-    ensureClimatePack(cli, () => this.invalidateGround());
+    // the climate tests take the whole state; the pack loader takes the climate id ('temperate' loads nothing)
+    setArcticClimate(isArctic(st), snowLineOf(st));
+    setTropicClimate(isTropic(st), st.map);
+    setToylandClimate(isToyland(st), st.map);
+    ensureClimatePack(st.mapgen?.climate);
     this._groundCache.reset(st.map, this.heights);
     this._objCache.bind(st.map);
     this._clearOccluders();
     this._chunkTex?.clear();
     this._worldSprites.invalidate();
-    this._cityTex?.clear();
+    this._cityAtlas?.clear();
     this._demandDirty = true;
   }
 
@@ -651,7 +655,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       rec: { wx: p.x - AX, wy: p.y - AY, ww: OCC_W, wh: OCC_H },
     };
     this._occluderCache.set(ti, entry);
-    if (this._occluderCache.size > 192) { // shared by vehicle occluders (<=48) and Civ unit occluders
+    if (this._occluderCache.size > MAX_OCCLUDERS + 64) { // shared by world-sprite occluders and Civ unit occluders
       let oldestKey = -1, oldestFrame = Infinity;
       for (const [k, v] of this._occluderCache) {
         if (v.lastUsed < oldestFrame) { oldestFrame = v.lastUsed; oldestKey = k; }
@@ -795,6 +799,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     if (setPeriodEra(periodEraFromState(state)) || periodChanged) {
       this._groundCache?.invalidate?.();
       this._objCache?.invalidate?.();
+      this._cityAtlas?.clear();
     }
 
     // Ensure overlay never calls device.queue uploads if backend is missing or lost.
@@ -817,7 +822,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const camMoved = camKey !== this._lastCamKey;
     const moved = camMoved || tick !== this._lastTick;
     const objPending = (this._objCache?.stats?.stale > 0) || (this._objCache?.stats?.live > 0);
-    const needsWorld = resized || moved || this._demandDirty || (this._groundCache?.pending > 0) || objPending;
+    const needsWorld = resized || moved || this._demandDirty || (this._groundCache?.pending > 0) || objPending || this._worldSprites.cityPending > 0;
 
     if (!this._gpuBackend || this._gpuBackend.isLost || !this._chunkTex || !this._atlas) return;
     if (!needsWorld && isPaused) return;
@@ -856,7 +861,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const atlasUpBefore = this._atlas.uploads;
     const uploadsBefore = chunkUpBefore + atlasUpBefore;
     this._chunkTex.beginFrame();
-    this._cityTex.beginFrame();
+    this._cityAtlas.beginFrame();
     this._atlas.beginFrame();
 
     // Phase 1 (BEFORE beginFrame): collect visible chunks, upload dirty textures, and pack vehicle atlas
@@ -898,12 +903,23 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const spriteView = {
       game: this.game, state, heights: this.heights, range, zoom: cam.zoom, pixelScale, animFrame: this.animFrame | 0,
       emissive, tr, smoke: this.smoke, smokeOn: !isPaused, reduceMotion: isReduceMotion(), overlay: this.overlay,
+      atlas: this._cityAtlas, budgetMs: camMoved ? 4 : 8, wireAlpha,
     };
     const sprites = this._worldSprites;
     sprites.collect(spriteView);
     const city = sprites.cityBuildings(spriteView);
+    const trainTiles = [];
+    for (const list of this.buckets) {
+      for (const seg of list || []) {
+        if (seg && (seg.part === 'loco' || seg.part === 'wagon' || seg.part === 'railcar')) {
+          trainTiles.push(Math.round(seg.y) * map.width + Math.round(seg.x));
+        }
+      }
+    }
+    const wires = sprites.wires(spriteView, trainTiles);
     const lamps = Math.round(emissive * 2) / 2;
     const detail = pixelScale > 0.55;
+    let wirePieces = null; // curved catenary of the chunk being painted
     this._objCache.draw(null, range, pixelScale, {
       extraFront: sprites.front,
       // ground layers under every object of the chunk: toyland industry ground, monorail / maglev viaducts
@@ -920,6 +936,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
             if (ind) drawToylandIndustryGround(c, ind, x, y, p.x, p.y - HALF_H);
           }
         }
+        wirePieces = wireAlpha > 0 ? catenaryPiecesByTile(map, { x0, y0, x1, y1 }, this.heights) : null;
         if (viaduct) drawHighSpeedViaducts(c, map, { x0, y0, x1, y1 }, this.heights, null);
       },
       afterTiles: () => { toylandState.groundDone = false; },
@@ -933,13 +950,15 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       drawTile: (c, x, y) => {
         const t = map.tiles[y * map.width + x];
         if (!t) return null;
+        const wires = wirePieces?.get(y * map.width + x);
         const alpha = tr ? tileTransparency(t, tr) : 1;
-        if (alpha <= 0) return null;
+        if (alpha <= 0) { drawCatenaryPiece(c, wires, wireAlpha); return null; }
         const p = this.tileCenterScreen(x, y);
         const sx = p.x, sy = p.y;
         if (alpha < 1) c.globalAlpha = alpha;
         if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, sx, sy, this.heights, map, x, y, periodThemeActive());
         drawTrackDecor(c, t, map, this.heights, x, y, sx, sy, wireAlpha, detail, lamps);
+        drawCatenaryPiece(c, wires, wireAlpha);
         const piece = drawObject(c, t, x, y, sx, sy, indLookup, waterAt, fieldAt, null);
         if (alpha < 1) c.globalAlpha = 1;
         return piece ? { piece, sx, sy } : null;
@@ -973,13 +992,14 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       let occBuilt = 0;
       const maxNewOcc = camMoved ? 4 : 12;
       for (const ti of this._objCache.front) {
-        if (occCount >= 48) break;
+        if (occCount >= MAX_OCCLUDERS) break;
         const tx = ti % W;
         const ty = (ti / W) | 0;
         if (tx < range.x0 || tx > range.x1 || ty < range.y0 || ty > range.y1) continue;
         const t = map.tiles[ti];
         if (!t || (!t.building && !t.object)) continue;
-        if (t.building && t.building.type === 'field') continue;
+        // fields lie flat; city buildings are drawn by the city pass, their tiles paint nothing here
+        if (t.building && (t.building.type === 'field' || (t.building.type === 'city' && !t.object))) continue;
         const ver = getChunkVersion(map, tx >> 4, ty >> 4);
         const sig = `${objKey}:${ver}:${occScale}`;
         const cached = this._occluderCache.get(ti);
@@ -989,13 +1009,14 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         }
         const entry = this._getOccluder(map, tx, ty, t, objKey, occScale, indLookup, waterAt, fieldAt, tr);
         if (!entry) continue;
-        const tex = this._chunkTex.sync(`f:${ti}`, entry.canvas, entry.sig, entry.scale);
-        if (!tex) continue;
+        const key = 'occ|' + sprites.generation + '|' + entry.sig + '|' + ti;
+        const e = this._cityAtlas.get(key) || this._cityAtlas.add(key, entry.canvas, entry.canvas.width, entry.canvas.height, {});
         occCount++;
         const diag = tx + ty;
         let arr = this._frontByDiag.get(diag);
         if (!arr) { arr = []; this._frontByDiag.set(diag, arr); }
-        arr.push({ tex, rec: entry.rec });
+        const r = entry.rec;
+        arr.push({ tex: e.tex, u0: e.u0, v0: e.v0, u1: e.u1, v1: e.v1, x: r.wx, y: r.wy, w: r.ww, h: r.wh });
       }
     }
     const occMs = performance.now() - tOcc0;
@@ -1007,15 +1028,23 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const animFrame = this.animFrame | 0;
     const rm = isReduceMotion();
     let batchStart = 0;
+    let batchTex = this._atlas.texture; // vehicles and props; city buildings come from their own atlas pages
     const flush = () => {
       if (this._vehicleBatch.count > batchStart) {
-        this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
+        this._depthOps.push({ tex: batchTex, start: batchStart, count: this._vehicleBatch.count - batchStart });
         batchStart = this._vehicleBatch.count;
       }
     };
+    const useTexture = (tex) => {
+      if (tex === batchTex) return;
+      flush();
+      batchTex = tex;
+    };
     const pushSprite = (q) => {
       const uv = this._atlas.acquire(q.key, q.canvas);
-      if (uv) this._vehicleBatch.push(q.x, q.y, q.w, q.h, uv.u0, uv.v0, uv.u1, uv.v1, 1, 1, 1, q.a);
+      if (!uv) return;
+      useTexture(this._atlas.texture);
+      this._vehicleBatch.push(q.x, q.y, q.w, q.h, uv.u0, uv.v0, uv.u1, uv.v1, 1, 1, 1, q.a);
     };
     for (const q of sprites.under) pushSprite(q);
     flush();
@@ -1097,6 +1126,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
           const lift = (seg.bridgeLift || 0) * HEIGHT_STEP;
           const wx = sx - sax;
           const wy = sy - lift - say;
+          useTexture(this._atlas.texture);
           this._vehicleBatch.push(
             wx, wy, sw, sh,
             uv.u0, uv.v0, uv.u1, uv.v1,
@@ -1106,18 +1136,18 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       }
       const towers = city?.get(d);
       if (towers && cityAlpha > 0) {
-        const list = [];
-        for (const e of towers) {
-          const tex = this._cityTex.sync(e.key, e.canvas, e.sig, e.scale);
-          if (tex) list.push({ tex, rec: e.rec });
+        for (const q of towers) {
+          useTexture(q.tex);
+          this._vehicleBatch.push(q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, 1, 1, 1, 1);
         }
-        flush();
-        this._depthOps.push({ kind: 'occ', list });
       }
-      const occs = this._frontByDiag.get(d);
-      if (occs && occs.length) {
-        flush();
-        this._depthOps.push({ kind: 'occ', list: occs });
+      for (const q of wires.get(d) || []) {
+        useTexture(q.tex);
+        this._vehicleBatch.push(q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, 1, 1, 1, 1);
+      }
+      for (const q of this._frontByDiag.get(d) || []) {
+        useTexture(q.tex);
+        this._vehicleBatch.push(q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, 1, 1, 1, 1);
       }
       const props = sprites.byDiag.get(d);
       if (props) for (const q of props) pushSprite(q);
@@ -1184,19 +1214,12 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     }
     for (let i = 0; i < this._depthOps.length; i++) {
       const op = this._depthOps[i];
-      if (op.kind === 'veh') {
-        if (this._atlas.texture && op.count > 0) {
-          const viewSlice = this._vehicleBatch.data.subarray(
-            op.start * FLOATS_PER_QUAD,
-            (op.start + op.count) * FLOATS_PER_QUAD,
-          );
-          this._gpuBackend.drawBatch(this._atlas.texture, viewSlice, op.count);
-        }
-      } else {
-        const occs = op.list;
-        for (let j = 0; j < occs.length; j++) {
-          this._drawSingleChunkQuad(occs[j].tex, occs[j].rec);
-        }
+      if (op.tex && op.count > 0) {
+        const viewSlice = this._vehicleBatch.data.subarray(
+          op.start * FLOATS_PER_QUAD,
+          (op.start + op.count) * FLOATS_PER_QUAD,
+        );
+        this._gpuBackend.drawBatch(op.tex, viewSlice, op.count);
       }
     }
 
@@ -1206,7 +1229,6 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._gpuBackend.endFrame();
     this._worldGpu?.flushDeferred?.();
     this._chunkTex.flushDestroyed();
-    this._cityTex.flushDestroyed();
     const gpuPassMs = performance.now() - tGpu0;
     const st = this._gpuBackend.stats;
     this.gpuTimes.world = performance.now() - tWorld;
@@ -1264,8 +1286,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._decalTex = null; this.groundDecalCanvas = null; this.groundDecalCtx = null;
     this._chunkTex?.dispose?.();
     this._chunkTex = null;
-    this._cityTex?.dispose?.();
-    this._cityTex = null;
+    this._cityAtlas?.dispose?.();
+    this._cityAtlas = null;
     this._atlas?.dispose?.();
     this._atlas = null;
     (this.ground || this._groundCache)?.dispose?.();

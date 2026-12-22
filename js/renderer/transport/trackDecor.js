@@ -2,7 +2,7 @@
  * Static per-tile transport decorations painted into the GPU renderer's cached object chunks:
  * aqueduct decks, one-way road arrows, overhead wires (rail catenary, tram wires), street and
  * trackside lamp posts, parked cars and the freight on truck stops.
- * Curved catenary along smooth rail spans is drawn by the overlay pass (baseOverlayRenderer.js).
+ * Curved catenary along smooth rail spans is painted next to these, tile by tile (catenary.js drawCatenaryPiece).
  */
 import { drawAqueductDeck } from '../sprites/aqueduct.js';
 import { drawOneWayArrow } from './oneway.js';
