@@ -940,9 +940,26 @@ export function tickCivCombat(state, spatialHash) {
     state.civSfxQueue.splice(0, state.civSfxQueue.length - MAX_SFX_QUEUE);
   }
 
-  const activeHash = resolveSpatialHash(state, spatialHash);
+  const ctx = createCombatContext(state, spatialHash);
+  collectCommandAura(ctx);
+  assignChiefGuards(ctx);
+  applyHealingAuras(ctx);
 
-  // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
+  // Finish each attacker before considering the next: deaths and retaliation are immediate.
+  for (let i = 0; i < state.civUnits.length; i++) {
+    tickCombatant(ctx, state.civUnits[i]);
+  }
+
+  // Watchtower, Castle & Civic Center defensive arrow volleys (their arrows fly this same tick).
+  const nowTick = Number.isFinite(state.tick) ? state.tick : 0;
+  tickDefensiveBuildingVolleys(state, ctx.activeHash, nowTick, ctx);
+  // Advance all in-flight projectiles and resolve impacts.
+  advanceCombatProjectiles(ctx);
+}
+
+// Builds the unit-by-id table and the per-faction support lists. Also MUTATES units: a dead, garrisoned,
+// riding or embarked unit loses its shaman cast / heal-lock fields here.
+function indexUnitsAndClearStaleShamanState(state) {
   const unitById = new Map();
   const generalsByFaction = new Map();
   const monksByFaction = new Map();
@@ -997,6 +1014,16 @@ export function tickCivCombat(state, spatialHash) {
       fightersByFaction.set(u.factionId, (fightersByFaction.get(u.factionId) || 0) + 1);
     }
   }
+  return { unitById, generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction };
+}
+
+function createCombatContext(state, spatialHash) {
+  const activeHash = resolveSpatialHash(state, spatialHash);
+
+  // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
+  const {
+    unitById, generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction,
+  } = indexUnitsAndClearStaleShamanState(state);
 
   const buildingById = new Map();
   for (let i = 0; i < state.civBuildings.length; i++) {
@@ -1028,9 +1055,19 @@ export function tickCivCombat(state, spatialHash) {
     }
     return m;
   };
+  return {
+    state, activeHash, unitById, buildingById, factionById, getTechMods, getMults,
+    generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction,
+    generalAuraUnitIds: new Set(),
+    // Scratch fields overwritten for each attacker; never persist them on a unit.
+    def: null, stance: null, range: 0, postX: 0, postY: 0,
+    targetUnit: null, targetBuilding: null,
+  };
+}
 
+function collectCommandAura(ctx) {
+  const { activeHash, generalsByFaction, generalAuraUnitIds } = ctx;
   // Pre-compute General Command Aura buffed unit IDs via spatial hash (O(G * k)).
-  const generalAuraUnitIds = new Set();
   for (const [factionId, generals] of generalsByFaction) {
     for (let g = 0; g < generals.length; g++) {
       const gen = generals[g];
@@ -1046,84 +1083,89 @@ export function tickCivCombat(state, spatialHash) {
       }
     }
   }
+}
 
-  // 0a. Chieftain bodyguard assignments: stable, capped and deterministic.
+function assignChiefGuards(ctx) {
+  const { state, activeHash, unitById, chieftainsByFaction, fightersByFaction } = ctx;
+  if (!chieftainsByFaction.size) return;
+  // Chieftain bodyguard assignments: stable, capped and deterministic.
   // Autonomous nearby fighters (not shamans/civilians/other chieftains, no manual order, not stand_ground) are
   // assigned once to the nearest under-cap chief and keep that slot until released (chief dead, far away, or
   // ordered manually far off). This runs before the combat loop so assignment does not depend on unit order.
-  if (chieftainsByFaction.size) {
-    // Reserve about half of a small army as an independent fighting line so bodyguard rings never leave the
-    // chief/protection detail as the only fighters (which would stall the line); large armies keep the 10 cap.
-    const guardCapByFaction = new Map();
-    for (const [factionId, chiefs] of chieftainsByFaction) {
-      const n = fightersByFaction.get(factionId) || 0;
-      // Always leave at least one independent fighter per faction when any fighter lives, even with several
-      // chiefs: split the reserved-guard budget fairly across living chiefs.
-      const baseCap = n <= 1 ? 0 : Math.min(CHIEF_GUARD_MAX_PER_CHIEF, Math.floor(n / 2));
-      const cap = Math.min(baseCap, Math.floor((n - 1) / Math.max(1, chiefs.length)));
-      guardCapByFaction.set(factionId, Math.max(0, cap));
+  // Reserve about half of a small army as an independent fighting line so bodyguard rings never leave the
+  // chief/protection detail as the only fighters (which would stall the line); large armies keep the 10 cap.
+  const guardCapByFaction = new Map();
+  for (const [factionId, chiefs] of chieftainsByFaction) {
+    const n = fightersByFaction.get(factionId) || 0;
+    // Always leave at least one independent fighter per faction when any fighter lives, even with several
+    // chiefs: split the reserved-guard budget fairly across living chiefs.
+    const baseCap = n <= 1 ? 0 : Math.min(CHIEF_GUARD_MAX_PER_CHIEF, Math.floor(n / 2));
+    const cap = Math.min(baseCap, Math.floor((n - 1) / Math.max(1, chiefs.length)));
+    guardCapByFaction.set(factionId, Math.max(0, cap));
+  }
+  const guardsByChiefId = new Map();
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const u = state.civUnits[i];
+    if (!u || u.guardChiefId == null) continue;
+    const chief = unitById.get(u.guardChiefId);
+    const valid =
+      chief != null &&
+      chief !== u &&
+      chief.action !== 'dead' &&
+      chief.factionId === u.factionId &&
+      (Number(chief.hp) || 0) > 0 &&
+      u.action !== 'dead' &&
+      u.insideBuildingId == null &&
+      u.action !== 'riding' &&
+      u.embarkedIn == null &&
+      u.role !== 'civilian' &&
+      u.typeId !== 'chieftain' &&
+      u.typeId !== 'shaman' &&
+      u.stance !== 'stand_ground' &&
+      (Number(CIV_UNIT_BY_ID[u.typeId]?.attack) || 0) > 0 &&
+      Math.hypot(u.x - chief.x, u.y - chief.y) <= CHIEF_GUARD_RELEASE_RADIUS;
+    if (!valid) {
+      u.guardChiefId = null;
+      continue;
     }
-    const guardsByChiefId = new Map();
-    for (let i = 0; i < state.civUnits.length; i++) {
-      const u = state.civUnits[i];
-      if (!u || u.guardChiefId == null) continue;
-      const chief = unitById.get(u.guardChiefId);
-      const valid =
-        chief != null &&
-        chief !== u &&
-        chief.action !== 'dead' &&
-        chief.factionId === u.factionId &&
-        (Number(chief.hp) || 0) > 0 &&
-        u.action !== 'dead' &&
-        u.insideBuildingId == null &&
-        u.action !== 'riding' &&
-        u.embarkedIn == null &&
-        u.role !== 'civilian' &&
-        u.typeId !== 'chieftain' &&
-        u.typeId !== 'shaman' &&
-        u.stance !== 'stand_ground' &&
-        (Number(CIV_UNIT_BY_ID[u.typeId]?.attack) || 0) > 0 &&
-        Math.hypot(u.x - chief.x, u.y - chief.y) <= CHIEF_GUARD_RELEASE_RADIUS;
-      if (!valid) {
-        u.guardChiefId = null;
-        continue;
-      }
-      const count = guardsByChiefId.get(chief.id) || 0;
-      if (count >= (guardCapByFaction.get(u.factionId) ?? 0)) {
-        u.guardChiefId = null;
-        continue;
-      }
-      guardsByChiefId.set(chief.id, count + 1);
+    const count = guardsByChiefId.get(chief.id) || 0;
+    if (count >= (guardCapByFaction.get(u.factionId) ?? 0)) {
+      u.guardChiefId = null;
+      continue;
     }
-    for (const [factionId, chiefs] of chieftainsByFaction) {
-      for (let c = 0; c < chiefs.length; c++) {
-        const chief = chiefs[c];
-        let count = guardsByChiefId.get(chief.id) || 0;
-        const cap = guardCapByFaction.get(factionId) ?? 0;
-        if (count >= cap) continue;
-        const candidates = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_ASSIGN_RADIUS, (o) =>
-          o && o !== chief && o.factionId === factionId && o.guardChiefId == null &&
-          o.action !== 'dead' && o.insideBuildingId == null && o.action !== 'riding' && o.embarkedIn == null &&
-          o.role !== 'civilian' && o.typeId !== 'chieftain' && o.typeId !== 'shaman' &&
-          o.stance !== 'stand_ground' && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0 &&
-          o.targetUnitId == null && o.targetBuildingId == null && o.targetResourceId == null &&
-          o.targetDeerId == null && o.forceMove !== true);
-        if (!candidates.length) continue;
-        candidates.sort((a, b) => {
-          const da = Math.hypot(a.x - chief.x, a.y - chief.y);
-          const db = Math.hypot(b.x - chief.x, b.y - chief.y);
-          return da - db || a.id - b.id;
-        });
-        for (let k = 0; k < candidates.length && count < cap; k++) {
-          candidates[k].guardChiefId = chief.id;
-          count++;
-        }
-        guardsByChiefId.set(chief.id, count);
+    guardsByChiefId.set(chief.id, count + 1);
+  }
+  for (const [factionId, chiefs] of chieftainsByFaction) {
+    for (let c = 0; c < chiefs.length; c++) {
+      const chief = chiefs[c];
+      let count = guardsByChiefId.get(chief.id) || 0;
+      const cap = guardCapByFaction.get(factionId) ?? 0;
+      if (count >= cap) continue;
+      const candidates = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_ASSIGN_RADIUS, (o) =>
+        o && o !== chief && o.factionId === factionId && o.guardChiefId == null &&
+        o.action !== 'dead' && o.insideBuildingId == null && o.action !== 'riding' && o.embarkedIn == null &&
+        o.role !== 'civilian' && o.typeId !== 'chieftain' && o.typeId !== 'shaman' &&
+        o.stance !== 'stand_ground' && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0 &&
+        o.targetUnitId == null && o.targetBuildingId == null && o.targetResourceId == null &&
+        o.targetDeerId == null && o.forceMove !== true);
+      if (!candidates.length) continue;
+      candidates.sort((a, b) => {
+        const da = Math.hypot(a.x - chief.x, a.y - chief.y);
+        const db = Math.hypot(b.x - chief.x, b.y - chief.y);
+        return da - db || a.id - b.id;
+      });
+      for (let k = 0; k < candidates.length && count < cap; k++) {
+        candidates[k].guardChiefId = chief.id;
+        count++;
       }
+      guardsByChiefId.set(chief.id, count);
     }
   }
+}
 
-  // 0a. Shaman gradual regen: +1 HP per healIntervalTicks inside healRadius (no burst).
+function applyHealingAuras(ctx) {
+  const { state, activeHash, shamansByFaction, monksByFaction } = ctx;
+  // Shaman gradual regen: +1 HP per healIntervalTicks inside healRadius (no burst).
   // Single-claim per patient via shamanHealUntilTick lock set on heal (also blocks monk aura meanwhile): no stacking.
   const shamanNowTick = Number.isFinite(state.tick) ? state.tick : 0;
   for (const list of shamansByFaction.values()) for (const sh of list) if (Number.isFinite(sh.shamanCastTick) && shamanNowTick - sh.shamanCastTick >= SHAMAN_HEALING_PULSE.castTicks) delete sh.shamanCastTick;
@@ -1156,7 +1198,7 @@ export function tickCivCombat(state, spatialHash) {
       }
     }
   }
-  // 0. Monk healing aura (+6 HP/sec to injured friendly units within 4.5 tiles).
+  // Monk healing aura (+6 HP/sec to injured friendly units within 4.5 tiles).
   const monkHealedThisTick = new Set();
   for (const [factionId, monks] of monksByFaction) {
     for (let i = 0; i < monks.length; i++) {
@@ -1190,335 +1232,373 @@ export function tickCivCombat(state, spatialHash) {
       }
     }
   }
+}
 
-  // 1. Military units combat loop.
-  for (let i = 0; i < state.civUnits.length; i++) {
-    const u = state.civUnits[i];
-    if (!u || u.action === 'dead') continue;
-    if (u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) continue;
-    const isCivilian = u.role === 'civilian';
-    // Civilians never search for enemies: they fight only an explicit target (player Attack order or retaliation).
-    // Their targetBuildingId is a construction / home target, so it is never treated as an attack target.
-    if (isCivilian && u.targetUnitId == null) continue;
+function tickCombatant(ctx, u) {
+  if (!u || u.action === 'dead') return;
+  if (u.insideBuildingId != null || u.action === 'riding' || u.embarkedIn != null) return;
+  const isCivilian = u.role === 'civilian';
+  // Civilians never search for enemies: they fight only an explicit target (player Attack order or retaliation).
+  // Their targetBuildingId is a construction / home target, so it is never treated as an attack target.
+  if (isCivilian && u.targetUnitId == null) return;
 
-    if (u.attackCooldown > 0) u.attackCooldown -= 1;
+  if (u.attackCooldown > 0) u.attackCooldown -= 1;
 
-    // Move order = force move: no auto-targeting until the unit arrives (civUnits clears forceMove on arrival).
-    if (u.forceMove === true) {
-      if (u.action === 'walk' && u.targetUnitId == null && u.targetBuildingId == null) continue;
-      u.forceMove = false;
-    }
+  // Move order = force move: no auto-targeting until the unit arrives (civUnits clears forceMove on arrival).
+  if (u.forceMove === true) {
+    if (u.action === 'walk' && u.targetUnitId == null && u.targetBuildingId == null) return;
+    u.forceMove = false;
+  }
 
-    const def =
-      CIV_UNIT_BY_ID[u.typeId] ??
-      (u.typeId === 'submarine'
-        ? { id: 'submarine', role: 'naval', attack: 58, range: 6.5, attackCooldown: 30, projectileType: 'torpedo' }
-        : null);
-    if ((Number(def?.attack) || 0) <= 0) continue;
+  const def =
+    CIV_UNIT_BY_ID[u.typeId] ??
+    (u.typeId === 'submarine'
+      ? { id: 'submarine', role: 'naval', attack: 58, range: 6.5, attackCooldown: 30, projectileType: 'torpedo' }
+      : null);
+  if ((Number(def?.attack) || 0) <= 0) return;
 
-    const range = Number(def?.range) || 1.2;
-    const stance = u.stance || 'aggressive';
-    const postX = Number.isFinite(u.postX) ? u.postX : u.x;
-    const postY = Number.isFinite(u.postY) ? u.postY : u.y;
-    const aggroRadius =
-      stance === 'stand_ground'
-        ? range
-        : stance === 'defensive'
-          ? Math.max(range, DEFENSIVE_PURSUIT_RADIUS)
-          : Math.max(range + 4, 7);
+  const range = Number(def?.range) || 1.2;
+  const stance = u.stance || 'aggressive';
+  const postX = Number.isFinite(u.postX) ? u.postX : u.x;
+  const postY = Number.isFinite(u.postY) ? u.postY : u.y;
+  ctx.def = def;
+  ctx.range = range;
+  ctx.stance = stance;
+  ctx.postX = postX;
+  ctx.postY = postY;
+  const aggroRadius =
+    stance === 'stand_ground'
+      ? range
+      : stance === 'defensive'
+        ? Math.max(range, DEFENSIVE_PURSUIT_RADIUS)
+        : Math.max(range + 4, 7);
 
-    let targetUnit = null;
-    let targetBuilding = null;
+  if (!resolveAttackOrder(ctx, u, isCivilian)) return;
+  acquireCombatTarget(ctx, u, isCivilian, aggroRadius);
+}
 
-    if (u.targetUnitId != null) {
-      const explicitUnit = unitById.get(u.targetUnitId);
-      if (
-        explicitUnit &&
-        explicitUnit.action !== 'dead' &&
-        hostileCached(state, u.factionId, explicitUnit.factionId) &&
-        explicitUnit.insideBuildingId == null &&
-        !isUnitStealthedTo(explicitUnit, u.factionId, state)
-      ) {
-        targetUnit = explicitUnit;
-      } else {
-        u.targetUnitId = null;
-      }
-    }
+// False means a civilian's fight ended and no automatic targeting may follow.
+function resolveAttackOrder(ctx, u, isCivilian) {
+  const { state, unitById, buildingById } = ctx;
+  let targetUnit = null;
+  let targetBuilding = null;
 
-    if (isCivilian) {
-      if (!targetUnit) {
-        endCivilianFight(u);
-        continue;
-      }
-    } else if (!targetUnit && u.targetBuildingId != null) {
-      const explicitBuilding = buildingById.get(u.targetBuildingId);
-      if (
-        explicitBuilding &&
-        (Number(explicitBuilding.hp) || 0) > 0 &&
-        hostileCached(state, u.factionId, explicitBuilding.factionId)
-      ) {
-        targetBuilding = explicitBuilding;
-      } else {
-        u.targetBuildingId = null;
-      }
-    }
-
-    // Shaman support: manual orders win. 'move' orders set forceMove+playerOrdered and 'attackMove' sets
-    // attackMove+playerOrdered (civUnits.issueUnitOrder); battle-lab AI reissues attackMove every reorder tick.
-    // Suppress support only for a genuine single-step 'move' (forceMove && playerOrdered && !attackMove) so a
-    // player walk command is never overridden, while battle-lab attackMove reissues do not self-disable support:
-    // when support handles the shaman it sets action walk without touching playerOrdered, and next tick we treat
-    // playerOrdered+attackMove (not forceMove) as AI-managed. stand_ground fighters never get support pushes.
-    const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
-    if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
-      if (shamanSupportAnchor(state, activeHash, u).handled) continue;
-    }
-    // Chieftain rear support: explicit unit/building attacks, force-move and stand-ground win; battle-lab
-    // attack-move is AI-managed (same rule as shaman support). Falls through to normal combat when no
-    // friendly fighters remain, so the last chief can finish the fight.
+  if (u.targetUnitId != null) {
+    const explicitUnit = unitById.get(u.targetUnitId);
     if (
-      u.typeId === 'chieftain' && stance !== 'stand_ground' && !genuineMoveOrder && u.forceMove !== true &&
-      u.targetUnitId == null && u.targetBuildingId == null
+      explicitUnit &&
+      explicitUnit.action !== 'dead' &&
+      hostileCached(state, u.factionId, explicitUnit.factionId) &&
+      explicitUnit.insideBuildingId == null &&
+      !isUnitStealthedTo(explicitUnit, u.factionId, state)
     ) {
-      if (chieftainSupportAnchor(state, activeHash, u).handled) continue;
-    }
-
-    const guardChief =
-      !isCivilian && u.guardChiefId != null && u.targetUnitId == null && u.targetBuildingId == null
-        ? unitById.get(u.guardChiefId)
-        : null;
-    const guarding =
-      guardChief != null &&
-      guardChief.action !== 'dead' &&
-      (Number(guardChief.hp) || 0) > 0 &&
-      guardChief.factionId === u.factionId &&
-      u.typeId !== 'chieftain' &&
-      u.typeId !== 'shaman' &&
-      stance !== 'stand_ground' &&
-      !genuineMoveOrder;
-    if (guarding) {
-      targetUnit = findGuardTarget(state, activeHash, u, guardChief);
-    } else if (!isCivilian && !targetUnit && !targetBuilding) {
-      targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
-      if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
-        targetBuilding = findNearestEnemyBuilding(
-          state,
-          u.x,
-          u.y,
-          u.attackMove ? aggroRadius : range,
-          u.factionId,
-        );
-      }
-    }
-
-    if (!targetUnit && !targetBuilding) {
-      if (guarding) {
-        holdGuardSlot(state, u, guardChief);
-        continue;
-      }
-      // Nothing left to fight: stop swinging. Attack-move resumes its walk to the ordered point (postX/postY).
-      if (u.attackMove) {
-        const offCourse = u.targetX !== postX || u.targetY !== postY || u.action !== 'walk';
-        if (offCourse) {
-          if (Math.hypot(u.x - postX, u.y - postY) > 0.75) {
-            u.targetX = postX;
-            u.targetY = postY;
-            u.waypoints = null; // chase waypoints are stale; movement re-paths to the ordered point
-            u.action = 'walk';
-          } else {
-            u.action = 'idle';
-            u.attackMove = false;
-            u.vx = 0;
-            u.vy = 0;
-          }
-        }
-      } else if (u.action === 'attack') {
-        u.action = 'idle';
-        u.vx = 0;
-        u.vy = 0;
-      }
-      if (stance === 'defensive' && u.action === 'idle') {
-        const distFromPost = Math.hypot(u.x - postX, u.y - postY);
-        if (distFromPost > 0.75) {
-          u.targetX = postX;
-          u.targetY = postY;
-          u.action = 'walk';
-        }
-      }
-      continue;
-    }
-
-    let tx;
-    let ty;
-    let dist;
-    if (targetUnit) {
-      tx = targetUnit.x;
-      ty = targetUnit.y;
-      dist = Math.hypot(tx - u.x, ty - u.y);
+      targetUnit = explicitUnit;
     } else {
-      tx = (Number(targetBuilding.x) || 0) + (Number(targetBuilding.w) || 1) * 0.5;
-      ty = (Number(targetBuilding.y) || 0) + (Number(targetBuilding.h) || 1) * 0.5;
-      dist = distanceToBuilding(u.x, u.y, targetBuilding);
-    }
-
-    if (guarding && Math.hypot(u.x - guardChief.x, u.y - guardChief.y) > CHIEF_GUARD_LEASH) {
-      holdGuardSlot(state, u, guardChief);
-      continue;
-    }
-
-    if (dist > range) {
-      if (isCivilian && u.retaliating && dist > CIVILIAN_RETALIATE_LEASH) {
-        endCivilianFight(u);
-        continue;
-      }
-      if (stance === 'stand_ground') {
-        continue;
-      }
-      if (stance === 'defensive') {
-        const targetDistFromPost = Math.hypot(tx - postX, ty - postY);
-        const unitDistFromPost = Math.hypot(u.x - postX, u.y - postY);
-        if (
-          targetDistFromPost > DEFENSIVE_PURSUIT_RADIUS ||
-          unitDistFromPost > DEFENSIVE_PURSUIT_RADIUS
-        ) {
-          u.targetUnitId = null;
-          u.targetBuildingId = null;
-          if (unitDistFromPost > 0.75) {
-            u.targetX = postX;
-            u.targetY = postY;
-            u.action = 'walk';
-          } else {
-            u.action = 'idle';
-          }
-          continue;
-        }
-      }
-      u.dir = facingDirection(u.x, u.y, tx, ty);
-      // New chase goal: drop the old order's A* waypoints, which would otherwise keep steering the unit
-      // to its previous destination (civUnits.js movement follows waypoints before targetX/targetY).
-      if (!Number.isFinite(u.targetX) || !Number.isFinite(u.targetY) || Math.hypot(u.targetX - tx, u.targetY - ty) > 1) {
-        u.waypoints = null;
-      }
-      u.targetX = tx;
-      u.targetY = ty;
-      u.action = 'walk';
-      continue;
-    }
-
-    u.dir = facingDirection(u.x, u.y, tx, ty);
-
-    if (u.attackCooldown <= 0) {
-      u.action = 'attack';
-      u.vx = 0;
-      u.vy = 0;
-      u.attackCooldown = Math.max(1, Number(def?.attackCooldown) || 24);
-      if (u.typeId === 'submarine') {
-        u.revealedUntilTick = (Number.isFinite(state.tick) ? state.tick : 0) + 45;
-      }
-
-      const attackerMult = getMults(u.factionId);
-      const baseAttack = Number(def?.attack) || 5;
-      const counterMult = targetUnit
-        ? getUnitCounterMultiplier(u.typeId, targetUnit.role, targetUnit.typeId)
-        : getUnitCounterMultiplier(u.typeId, 'building', null);
-      const supplyMult = u.supplied === false ? UNSUPPLIED_ATTACK_MULT : 1.0;
-      const generalOffenseMult = generalAuraUnitIds.has(u.id) ? GENERAL_DAMAGE_DEALT_MULT : 1.0;
-      const veterancyMult = getUnitVeterancy(u).attackMult;
-
-      const armorPiercing = def?.armorPiercing === true;
-      let targetArmor = 0;
-      if (!armorPiercing) {
-        if (targetUnit) {
-          const targetDef = CIV_UNIT_BY_ID[targetUnit.typeId];
-          targetArmor = (Number(targetDef?.armor) || 0) + getMults(targetUnit.factionId).armorBonus;
-        } else if (targetBuilding) {
-          targetArmor = getMults(targetBuilding.factionId).armorBonus;
-        }
-      }
-
-      const attackerTechMods = getTechMods(u.factionId);
-      const defenderTechMods = targetUnit ? getTechMods(targetUnit.factionId) : getTechMods(targetBuilding?.factionId);
-      const armorMitigation = armorPiercing ? 1 : (defenderTechMods?.militaryArmorMult || 1);
-      const damage = Math.max(
-        1,
-        Math.round(
-          (baseAttack *
-            attackerMult.attackMult *
-            attackerTechMods.militaryAttackMult *
-            counterMult *
-            supplyMult *
-            generalOffenseMult *
-            veterancyMult -
-            targetArmor) /
-            armorMitigation,
-        ),
-      );
-
-      if (def?.projectileType) {
-        state.civProjectiles.push({
-          id: allocCivId(state),
-          factionId: u.factionId,
-          attackerId: u.id,
-          attackerTypeId: u.typeId,
-          type: def.projectileType,
-          fromX: u.x,
-          fromY: u.y,
-          toX: tx,
-          toY: ty,
-          progress: 0,
-          speed: projectileSpeedForType(def.projectileType),
-          damage,
-          targetUnitId: targetUnit ? targetUnit.id : null,
-          targetBuildingId: targetBuilding ? targetBuilding.id : null,
-        });
-        queueSfx(state, sfxForProjectile(def.projectileType, def.animProfile));
-      } else {
-        if (targetUnit) {
-          applyUnitDamage(
-            state,
-            targetUnit,
-            damage,
-            u.factionId,
-            generalAuraUnitIds,
-            factionById,
-            buildingById,
-            u,
-          );
-          if (EXPLOSIVE_UNITS.has(u.typeId)) {
-            pushVfxEvent(state, 'explosion', targetUnit.x, targetUnit.y, '#f97316', 1.6, 0.45);
-          } else {
-            pushVfxEvent(state, 'hit_spark', targetUnit.x, targetUnit.y, '#fde047', 0.65, 0.25);
-          }
-          if (u.typeId === 'war_elephant') {
-            applyWarElephantSplash(
-              state,
-              activeHash,
-              targetUnit,
-              damage,
-              u.factionId,
-              generalAuraUnitIds,
-              factionById,
-              buildingById,
-            );
-          }
-        } else if (targetBuilding) {
-          applyBuildingDamage(state, targetBuilding, damage, u.factionId, buildingById);
-          if (EXPLOSIVE_UNITS.has(u.typeId)) {
-            pushVfxEvent(state, 'explosion', tx, ty, '#f97316', 1.6, 0.45);
-          } else {
-            pushVfxEvent(state, 'hit_spark', tx, ty, '#fde047', 0.65, 0.25);
-          }
-        }
-        queueSfx(state, 'melee');
-      }
+      u.targetUnitId = null;
     }
   }
 
-  // 2. Watchtower, Castle & Civic Center defensive arrow volleys.
-  const nowTick = Number.isFinite(state.tick) ? state.tick : 0;
-  tickDefensiveBuildingVolleys(state, activeHash, nowTick, { getMults });
+  if (isCivilian) {
+    if (!targetUnit) {
+      endCivilianFight(u);
+      return false;
+    }
+  } else if (!targetUnit && u.targetBuildingId != null) {
+    const explicitBuilding = buildingById.get(u.targetBuildingId);
+    if (
+      explicitBuilding &&
+      (Number(explicitBuilding.hp) || 0) > 0 &&
+      hostileCached(state, u.factionId, explicitBuilding.factionId)
+    ) {
+      targetBuilding = explicitBuilding;
+    } else {
+      u.targetBuildingId = null;
+    }
+  }
+  ctx.targetUnit = targetUnit;
+  ctx.targetBuilding = targetBuilding;
+  return true;
+}
 
-  // 3. Advance all in-flight projectiles and resolve impacts.
+function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
+  const { state, activeHash, stance, range, unitById } = ctx;
+  let { targetUnit, targetBuilding } = ctx;
+  // Shaman support: manual orders win. 'move' orders set forceMove+playerOrdered and 'attackMove' sets
+  // attackMove+playerOrdered (civUnits.issueUnitOrder); battle-lab AI reissues attackMove every reorder tick.
+  // Suppress support only for a genuine single-step 'move' (forceMove && playerOrdered && !attackMove) so a
+  // player walk command is never overridden, while battle-lab attackMove reissues do not self-disable support:
+  // when support handles the shaman it sets action walk without touching playerOrdered, and next tick we treat
+  // playerOrdered+attackMove (not forceMove) as AI-managed. stand_ground fighters never get support pushes.
+  const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
+  if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
+    if (shamanSupportAnchor(state, activeHash, u).handled) return;
+  }
+  // Chieftain rear support: explicit unit/building attacks, force-move and stand-ground win; battle-lab
+  // attack-move is AI-managed (same rule as shaman support). Falls through to normal combat when no
+  // friendly fighters remain, so the last chief can finish the fight.
+  if (
+    u.typeId === 'chieftain' && stance !== 'stand_ground' && !genuineMoveOrder && u.forceMove !== true &&
+    u.targetUnitId == null && u.targetBuildingId == null
+  ) {
+    if (chieftainSupportAnchor(state, activeHash, u).handled) return;
+  }
+
+  const guardChief =
+    !isCivilian && u.guardChiefId != null && u.targetUnitId == null && u.targetBuildingId == null
+      ? unitById.get(u.guardChiefId)
+      : null;
+  const guarding =
+    guardChief != null &&
+    guardChief.action !== 'dead' &&
+    (Number(guardChief.hp) || 0) > 0 &&
+    guardChief.factionId === u.factionId &&
+    u.typeId !== 'chieftain' &&
+    u.typeId !== 'shaman' &&
+    stance !== 'stand_ground' &&
+    !genuineMoveOrder;
+  if (guarding) {
+    targetUnit = findGuardTarget(state, activeHash, u, guardChief);
+  } else if (!isCivilian && !targetUnit && !targetBuilding) {
+    targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
+    if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
+      targetBuilding = findNearestEnemyBuilding(
+        state,
+        u.x,
+        u.y,
+        u.attackMove ? aggroRadius : range,
+        u.factionId,
+      );
+    }
+  }
+
+  if (!targetUnit && !targetBuilding) {
+    if (guarding) {
+      holdGuardSlot(state, u, guardChief);
+      return;
+    }
+    resumeCombatOrders(ctx, u);
+    return;
+  }
+
+  ctx.targetUnit = targetUnit;
+  ctx.targetBuilding = targetBuilding;
+  engageCombatTarget(ctx, u, isCivilian, guarding ? guardChief : null);
+}
+
+function resumeCombatOrders(ctx, u) {
+  const { postX, postY, stance } = ctx;
+  // Nothing left to fight: stop swinging. Attack-move resumes its walk to the ordered point (postX/postY).
+  if (u.attackMove) {
+    const offCourse = u.targetX !== postX || u.targetY !== postY || u.action !== 'walk';
+    if (offCourse) {
+      if (Math.hypot(u.x - postX, u.y - postY) > 0.75) {
+        u.targetX = postX;
+        u.targetY = postY;
+        u.waypoints = null; // chase waypoints are stale; movement re-paths to the ordered point
+        u.action = 'walk';
+      } else {
+        u.action = 'idle';
+        u.attackMove = false;
+        u.vx = 0;
+        u.vy = 0;
+      }
+    }
+  } else if (u.action === 'attack') {
+    u.action = 'idle';
+    u.vx = 0;
+    u.vy = 0;
+  }
+  if (stance === 'defensive' && u.action === 'idle') {
+    const distFromPost = Math.hypot(u.x - postX, u.y - postY);
+    if (distFromPost > 0.75) {
+      u.targetX = postX;
+      u.targetY = postY;
+      u.action = 'walk';
+    }
+  }
+}
+
+function engageCombatTarget(ctx, u, isCivilian, guardChief) {
+  const { state, targetUnit, targetBuilding, range } = ctx;
+  let tx;
+  let ty;
+  let dist;
+  if (targetUnit) {
+    tx = targetUnit.x;
+    ty = targetUnit.y;
+    dist = Math.hypot(tx - u.x, ty - u.y);
+  } else {
+    tx = (Number(targetBuilding.x) || 0) + (Number(targetBuilding.w) || 1) * 0.5;
+    ty = (Number(targetBuilding.y) || 0) + (Number(targetBuilding.h) || 1) * 0.5;
+    dist = distanceToBuilding(u.x, u.y, targetBuilding);
+  }
+
+  if (guardChief && Math.hypot(u.x - guardChief.x, u.y - guardChief.y) > CHIEF_GUARD_LEASH) {
+    holdGuardSlot(state, u, guardChief);
+    return;
+  }
+
+  if (dist > range) {
+    pursueCombatTarget(ctx, u, isCivilian, tx, ty, dist);
+    return;
+  }
+
+  u.dir = facingDirection(u.x, u.y, tx, ty);
+  if (u.attackCooldown <= 0) resolveCombatAttack(ctx, u, tx, ty);
+}
+
+function pursueCombatTarget(ctx, u, isCivilian, tx, ty, dist) {
+  const { stance, postX, postY } = ctx;
+  if (isCivilian && u.retaliating && dist > CIVILIAN_RETALIATE_LEASH) {
+    endCivilianFight(u);
+    return;
+  }
+  if (stance === 'stand_ground') {
+    return;
+  }
+  if (stance === 'defensive') {
+    const targetDistFromPost = Math.hypot(tx - postX, ty - postY);
+    const unitDistFromPost = Math.hypot(u.x - postX, u.y - postY);
+    if (
+      targetDistFromPost > DEFENSIVE_PURSUIT_RADIUS ||
+      unitDistFromPost > DEFENSIVE_PURSUIT_RADIUS
+    ) {
+      u.targetUnitId = null;
+      u.targetBuildingId = null;
+      if (unitDistFromPost > 0.75) {
+        u.targetX = postX;
+        u.targetY = postY;
+        u.action = 'walk';
+      } else {
+        u.action = 'idle';
+      }
+      return;
+    }
+  }
+  u.dir = facingDirection(u.x, u.y, tx, ty);
+  // New chase goal: drop the old order's A* waypoints, which would otherwise keep steering the unit
+  // to its previous destination (civUnits.js movement follows waypoints before targetX/targetY).
+  if (!Number.isFinite(u.targetX) || !Number.isFinite(u.targetY) || Math.hypot(u.targetX - tx, u.targetY - ty) > 1) {
+    u.waypoints = null;
+  }
+  u.targetX = tx;
+  u.targetY = ty;
+  u.action = 'walk';
+}
+
+function calculateAttackDamage(ctx, u) {
+  const { getMults, getTechMods, generalAuraUnitIds, def, targetUnit, targetBuilding } = ctx;
+  const attackerMult = getMults(u.factionId);
+  const baseAttack = Number(def?.attack) || 5;
+  const counterMult = targetUnit
+    ? getUnitCounterMultiplier(u.typeId, targetUnit.role, targetUnit.typeId)
+    : getUnitCounterMultiplier(u.typeId, 'building', null);
+  const supplyMult = u.supplied === false ? UNSUPPLIED_ATTACK_MULT : 1.0;
+  const generalOffenseMult = generalAuraUnitIds.has(u.id) ? GENERAL_DAMAGE_DEALT_MULT : 1.0;
+  const veterancyMult = getUnitVeterancy(u).attackMult;
+
+  const armorPiercing = def?.armorPiercing === true;
+  let targetArmor = 0;
+  if (!armorPiercing) {
+    if (targetUnit) {
+      const targetDef = CIV_UNIT_BY_ID[targetUnit.typeId];
+      targetArmor = (Number(targetDef?.armor) || 0) + getMults(targetUnit.factionId).armorBonus;
+    } else if (targetBuilding) {
+      targetArmor = getMults(targetBuilding.factionId).armorBonus;
+    }
+  }
+
+  const attackerTechMods = getTechMods(u.factionId);
+  const defenderTechMods = targetUnit ? getTechMods(targetUnit.factionId) : getTechMods(targetBuilding?.factionId);
+  const armorMitigation = armorPiercing ? 1 : (defenderTechMods?.militaryArmorMult || 1);
+  return Math.max(
+    1,
+    Math.round(
+      (baseAttack *
+        attackerMult.attackMult *
+        attackerTechMods.militaryAttackMult *
+        counterMult *
+        supplyMult *
+        generalOffenseMult *
+        veterancyMult -
+        targetArmor) /
+        armorMitigation,
+    ),
+  );
+}
+
+function resolveCombatAttack(ctx, u, tx, ty) {
+  const { state, activeHash, def, targetUnit, targetBuilding, generalAuraUnitIds, factionById, buildingById } = ctx;
+  u.action = 'attack';
+  u.vx = 0;
+  u.vy = 0;
+  u.attackCooldown = Math.max(1, Number(def?.attackCooldown) || 24);
+  if (u.typeId === 'submarine') {
+    u.revealedUntilTick = (Number.isFinite(state.tick) ? state.tick : 0) + 45;
+  }
+
+  const damage = calculateAttackDamage(ctx, u);
+  if (def?.projectileType) {
+    state.civProjectiles.push({
+      id: allocCivId(state),
+      factionId: u.factionId,
+      attackerId: u.id,
+      attackerTypeId: u.typeId,
+      type: def.projectileType,
+      fromX: u.x,
+      fromY: u.y,
+      toX: tx,
+      toY: ty,
+      progress: 0,
+      speed: projectileSpeedForType(def.projectileType),
+      damage,
+      targetUnitId: targetUnit ? targetUnit.id : null,
+      targetBuildingId: targetBuilding ? targetBuilding.id : null,
+    });
+    queueSfx(state, sfxForProjectile(def.projectileType, def.animProfile));
+  } else {
+    if (targetUnit) {
+      applyUnitDamage(
+        state,
+        targetUnit,
+        damage,
+        u.factionId,
+        generalAuraUnitIds,
+        factionById,
+        buildingById,
+        u,
+      );
+      if (EXPLOSIVE_UNITS.has(u.typeId)) {
+        pushVfxEvent(state, 'explosion', targetUnit.x, targetUnit.y, '#f97316', 1.6, 0.45);
+      } else {
+        pushVfxEvent(state, 'hit_spark', targetUnit.x, targetUnit.y, '#fde047', 0.65, 0.25);
+      }
+      if (u.typeId === 'war_elephant') {
+        applyWarElephantSplash(
+          state,
+          activeHash,
+          targetUnit,
+          damage,
+          u.factionId,
+          generalAuraUnitIds,
+          factionById,
+          buildingById,
+        );
+      }
+    } else if (targetBuilding) {
+      applyBuildingDamage(state, targetBuilding, damage, u.factionId, buildingById);
+      if (EXPLOSIVE_UNITS.has(u.typeId)) {
+        pushVfxEvent(state, 'explosion', tx, ty, '#f97316', 1.6, 0.45);
+      } else {
+        pushVfxEvent(state, 'hit_spark', tx, ty, '#fde047', 0.65, 0.25);
+      }
+    }
+    queueSfx(state, 'melee');
+  }
+}
+
+function advanceCombatProjectiles(ctx) {
+  const { state, unitById, generalAuraUnitIds, factionById, buildingById } = ctx;
   for (let i = state.civProjectiles.length - 1; i >= 0; i--) {
     const p = state.civProjectiles[i];
     if (!p) {
