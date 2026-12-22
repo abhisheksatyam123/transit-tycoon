@@ -214,7 +214,7 @@ attempt('queued upgrade', () => {
   for (let i = 0; i < 3000 && g.state.construction.jobs.some((j) => j.id === q.job.id); i++) g.step();
   const t = g.state.map.tiles[50 * g.state.map.width + 57];
   check('upgrade job finished', t.roadType === 'avenue', t.roadType);
-  check('upgrade job not charged again', goods(g) === after.split('|')[1], after + ' -> ' + snap(g));
+  check('upgrade job not charged again', snap(g) === after, after + ' -> ' + snap(g));
 });
 attempt('grid shortage', () => {
   const g = campaign(5, 0);
