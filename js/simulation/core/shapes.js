@@ -1,6 +1,6 @@
 /**
  * Pure road/rail shape geometry (no DOM, deterministic). Shared by the core
- * builder (cmdTrack.js) and the build tools' previews.
+ * builder (simulation/transport/build/cmdTrack.js) and the build tools' previews.
  *
  * All paths are 4-connected lists of {x,y} tiles without duplicates and without
  * 2x2 blocks. Monotone walks guarantee the no-2x2 property (a monotone chain

@@ -6,7 +6,7 @@
  * be taken; any other tile refuses the upgrade. Refused while a plane is on the ground in the footprint or
  * stopped in the hangar (wait until empty).
  *
- * Money (the player's demolish rules, cmdTrack.js): the old airport is paid for per tile
+ * Money (the player's demolish rules, simulation/transport/build/cmdTrack.js): the old airport is paid for per tile
  * (COSTS.demolishStation, no refund), the new one at the buildAirport price (type cost, clearing, houses).
  * Monthly, one airport per rival (called from aiCompanies.updateMonthly). Nothing draws from the rng.
  */

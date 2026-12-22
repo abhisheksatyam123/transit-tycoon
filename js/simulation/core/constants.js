@@ -20,13 +20,13 @@ export const DIR_BY_BIT = { 1: DIRS[0], 2: DIRS[1], 4: DIRS[2], 8: DIRS[3] };
 /** Bits of a straight piece along an axis. */
 export const AXIS_BITS = { x: 2 | 8, y: 1 | 4 };
 
-/** Ticks per game day: OpenLoco day counter (loco/gameLoop.js DAY_INCREMENT 682 -> 65536/682 = 96.09 ticks). */
+/** Ticks per game day: OpenLoco day counter (simulation/core/gameLoop.js DAY_INCREMENT 682 -> 65536/682 = 96.09 ticks). */
 export const TICKS_PER_DAY = 96;
 
 /** Catchment radius per station kind. */
-export const CATCHMENT = { rail: 4, bus: 3, truck: 3, tram: 3, airport: 6 }; // airports: per type via airportTypes.js (city 6, small/heliport 4); this is the fallback
+export const CATCHMENT = { rail: 4, bus: 3, truck: 3, tram: 3, airport: 6 }; // airports: per type via simulation/transport/air/airportTypes.js (city 6, small/heliport 4); this is the fallback
 
-/** Airport footprint (tiles). Local layout: see cmdAirport.js. */
+/** Airport footprint (tiles). Local layout: see simulation/transport/air/cmdAirport.js. */
 export const AIRPORT_W = 6;
 export const AIRPORT_H = 4;
 
@@ -42,7 +42,7 @@ export const LOAN_STEP = 10000;
 /** Yearly interest rate on the loan (charged monthly). */
 export const INTEREST_RATE = 0.05;
 
-/** km/h -> tiles per tick: OpenLoco motion units (R13a, loco/vehicleMotion.js). */
+/** km/h -> tiles per tick: OpenLoco motion units (R13a, simulation/transport/vehicles/vehicleMotion.js). */
 export { KMH_TO_TILES_PER_TICK, AIR_KMH_TO_TILES_PER_TICK } from '../transport/vehicles/vehicleMotion.js';
 
 /** Spacing (in tiles) between consecutive train segments. */

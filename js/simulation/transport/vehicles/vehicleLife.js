@@ -1,6 +1,6 @@
 /**
  * Yearly vehicle bookkeeping (profit rollover, new-model news). Daily/monthly logic (ageing, reliability,
- * breakdowns, running costs, value decay) lives in loco/vehicle.js + loco/vehicleManager.js.
+ * breakdowns, running costs, value decay) lives in simulation/transport/vehicles/vehicleUpkeep.js + simulation/transport/vehicles/vehicleManager.js.
  */
 import { ALL_VEHICLE_MODELS } from '../../../config/transport/vehicles.js';
 import { notify } from '../../core/news.js';

@@ -2,7 +2,7 @@
  * Service intervals (OpenTTD vehicle service interval / CMD_CHANGE_SERVICE_INT, simplified).
  * Per vehicle (stored only when set, so old saves are unchanged):
  *   serviceIntervalDays  days between services (absent = off)
- *   lastServiceDay       absolute day number of the last service (dayNumber in date.js)
+ *   lastServiceDay       absolute day number of the last service (dayNumber in simulation/core/date.js)
  *   serviceDue           interval elapsed; the vehicle heads to the nearest depot once it is running
  *                        (i.e. after its current stop)
  *   serviceTrip          the current depot trip is a service trip: the vehicle is serviced and leaves

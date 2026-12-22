@@ -2,7 +2,7 @@
  * Toyland climate (opt-in 'toyland', pack/toyland.js): OpenGFX toyland ground (bare, grass, rough, rocky) and toyland
  * town houses from the TOYLAND pack (assets/opengfx/toyland, tools/ogfx/extract_toyland.js). Ported from OpenTTD
  * clear_cmd.cpp (DrawClearLandTile: density-dependent ground group + SlopeToSpriteOffset), town_land.h (1x1 houses with
- * HouseZone::ClimateToyland, see toyland_table.js) and tree_land.h (TREE_TOYLAND rows, see toyland_table.js).
+ * HouseZone::ClimateToyland, see renderer/pack/tables/toyland_table.js) and tree_land.h (TREE_TOYLAND rows, see renderer/pack/tables/toyland_table.js).
  * GPL-2.0 (OpenTTD).
  */
 import { blitPackFrom } from './draw.js';
@@ -73,7 +73,7 @@ export function setToylandClimate(on, map = null) {
   applyToylandView();
 }
 
-/** Base OpenGFX sprite id -> toyland pack sprite id, for every override block (TY4, toyland_overrides.js). */
+/** Base OpenGFX sprite id -> toyland pack sprite id, for every override block (TY4, renderer/pack/tables/toyland_overrides.js). */
 export const TOYLAND_OVERRIDE_MAP = (() => {
   const m = new Map();
   for (const [a, b, base] of TOYLAND_OVERRIDE_BLOCKS) for (let t = a; t <= b; t++) m.set(base + t - a, t);

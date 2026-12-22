@@ -3,8 +3,8 @@
  * sales, service and utility upkeep, the trade balance and loans in both currencies. Opt-in setting `stateBudget`
  * (false by default, true in the Republic preset). Off: no state, no money moved, saves unchanged.
  *
- * The monthly money pass that already exists (`loco/companyManager.js:updateMonthly1`) charges loan interest,
- * property upkeep, service upkeep and city taxes, and `supplyChain.js` credits export revenue ('commerce') as goods
+ * The monthly money pass that already exists (`simulation/company/companyManager.js:updateMonthly1`) charges loan interest,
+ * property upkeep, service upkeep and city taxes, and `simulation/industry/supplyChain.js` credits export revenue ('commerce') as goods
  * are produced. Those lines are *booked* here from the same sources but not moved twice: the record carries the full
  * ledger `net = income - expense` and `cashNet = net - settled income + settled expense`, the part this module
  * actually moves (wages, retail, utilities).
@@ -12,7 +12,7 @@
  *
  * Bankruptcy (briefing: consequence at BANKRUPT_GRACE_MONTHS months stuck at the loan ceiling with negative cash):
  * a forced borrow up to the cap, a flag and a happiness penalty exposed through `budgetHappinessDelta()` (the
- * cityServices.js hook the lead wires next to `taxHappinessDelta`). Hard-currency debt lives in
+ * simulation/city/cityServices.js hook the lead wires next to `taxHappinessDelta`). Hard-currency debt lives in
  * `state.stateBudget.hardDebt` and warns at HARD_CURRENCY_DEBT_LIMIT.
  *
  * Pure/deterministic: no Math.random, no Date.now, plain-JSON state, object keys walked in sorted order.
@@ -48,7 +48,7 @@ export const BUDGET_LOAN_STEP = 10000;
 
 /**
  * Ledger lines the existing monthly pass settles in cash (booked here, not moved again):
- * trade = supplyChain.js exports credited as 'commerce'; taxes = cityBudget.monthlyTaxIncome;
+ * trade = simulation/industry/supplyChain.js exports credited as 'commerce'; taxes = cityBudget.monthlyTaxIncome;
  * upkeep = serviceUpkeep; interest = the loan interest CompanyManager charges. Wages, retail and utilities are the
  * lines this module moves.
  */
@@ -92,7 +92,7 @@ export function ensureStateBudget(state) {
 
 /**
  * Staffed workers: `state.workforce.byBuilding` sums `staffed` when the `workforce` setting is on; otherwise the
- * completed buildings' jobs at WAGE_OCCUPANCY_DEFAULT (workforce.js:84 is the same `spec.jobs` source).
+ * completed buildings' jobs at WAGE_OCCUPANCY_DEFAULT (simulation/industry/workforce.js:84 is the same `spec.jobs` source).
  */
 export function staffedWorkers(state, companyId = null) {
   const cid = companyId ?? null;
@@ -173,7 +173,7 @@ export function budgetInterest(state, loan) {
 /**
  * Trade line: export revenue credited since the start of the month. `noteBudgetSupplyTick` accumulates
  * supplyChain.dailyRevenue when the lead wires it; otherwise the month's 'commerce' ledger entry (the same money,
- * credited at supplyChain.js:441) is the source of record.
+ * credited at simulation/industry/supplyChain.js:441) is the source of record.
  */
 export function budgetTrade(state) {
   const sb = state.stateBudget;
@@ -215,7 +215,7 @@ export function customsHard(state) {
   };
 }
 
-/** Happiness penalty of the budget for cityServices.js: negative while bankrupt, 0 when off or healthy. */
+/** Happiness penalty of the budget for simulation/city/cityServices.js: negative while bankrupt, 0 when off or healthy. */
 export function budgetHappinessDelta(state) {
   if (!state || !stateBudgetEnabled(state)) return 0;
   const sb = state.stateBudget;

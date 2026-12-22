@@ -84,7 +84,7 @@ function ownerName(state, owner, rivalId, x, y) {
   return 'None';
 }
 
-/** Track-type name of a tile's rail (config/railTypes.js; absent trk = plain rail). */
+/** Track-type name of a tile's rail (config/transport/railTypes.js; absent trk = plain rail). */
 function trackName(tile) {
   const rt = RAIL_TYPES[tile.trk || 0];
   return rt ? rt.name : 'Rail';
@@ -142,7 +142,7 @@ export function tileInfo(state, x, y, clear = null) {
     out.deposit = tile.deposit;
     L.push(`Deposit: ${depName} (${richPct}% richness)`);
   }
-  // typed player bridge (config/bridges.js): default bridges (no bridgeType) show nothing extra
+  // typed player bridge (config/transport/bridges.js): default bridges (no bridgeType) show nothing extra
   if (tile.bridgeType !== undefined) {
     const bt = bridgeTypeOf(tile.bridgeType);
     if (bt) L.push(`Bridge: ${bt.name}, max speed ${bt.speed} km/h`);

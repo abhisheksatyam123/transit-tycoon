@@ -1,17 +1,17 @@
 /**
  * Progression registry lookup: one rule set for "is this buildable thing unlocked?".
- * Data lives in config/unlocks.js (edit the table there). Pure: never mutates `state`.
+ * Data lives in config/progression/unlocks.js (edit the table there). Pure: never mutates `state`.
  *
  * Progression modes (first match wins, same order as the legacy gates):
  *  - 'campaign': 10,000-year campaign (`state.history10k.enabled`). The entry's `era` (0..5, see
- *                config/history10k.js) and optional `tech` (config/history10kTechs.js) gate it; calendar
+ *                config/progression/history10k.js) and optional `tech` (config/progression/history10kTechs.js) gate it; calendar
  *                years and obsolete years are ignored (D3, D10: never take an option away).
  *  - 'ages'     : Tech-Driven Ages. Tech = entry.ages; no calendar years.
  *  - 'gated'    : techTreeGating only. Calendar year window AND entry.ages tech
  *                 (bridges: year only, as isBridgeTypeUnlocked has always done).
  *  - 'calendar' : Classic. Calendar year window only (vehicles also honour obsoleteYear).
  *
- * Import rule: depends on config/ and simulation/researchState.js + settings.js only.
+ * Import rule: depends on config/ and simulation/progression/researchState.js + simulation/core/settings.js only.
  * Must NOT import techTree.js (that imports this module).
  */
 import { UNLOCKS } from '../../config/progression/unlocks.js';
@@ -62,7 +62,7 @@ export function progressionOf(state) {
 
 /**
  * Campaign-only vehicles (config `nationOnly: true` on animal carts): purchasable only in the
- * 10,000-year campaign, matching `modelAvailable` in vehicles.js. The flag's historical name
+ * 10,000-year campaign, matching `modelAvailable` in simulation/transport/vehicles/vehicles.js. The flag's historical name
  * predates the unified campaign, which is now its only surviving user.
  */
 function campaignOnlyVehicleBlocked(state, entry) {

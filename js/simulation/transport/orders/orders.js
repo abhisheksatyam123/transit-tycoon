@@ -65,7 +65,7 @@ export const UNLOAD_MODES = ['normal', 'all', 'transfer', 'none'];
 export const STOP_MODES = ['non', 'all', 'via'];
 /**
  * Train stop location (OpenTTD OrderStopLocation, order_type.h): 'near' = near end, 'middle', 'far' = far end.
- * Lazy: absent = 'far' (the default, OTTD FarEnd); only train station orders keep it (routing.js trainStopPath).
+ * Lazy: absent = 'far' (the default, OTTD FarEnd); only train station orders keep it (simulation/transport/routing/routing.js trainStopPath).
  */
 export const STOP_LOCATIONS = ['near', 'middle', 'far'];
 export const STOP_AT = STOP_LOCATIONS;
@@ -106,7 +106,7 @@ export function unloadMode(order) {
 export function orderFlagText(o) {
   if (!o) return '';
   const parts = [];
-  if (isDepotOrder(o)) { // go-to-depot order (see movement.js depotOrderVisit)
+  if (isDepotOrder(o)) { // go-to-depot order (see simulation/transport/vehicles/movement.js depotOrderVisit)
     if (o.serviceOnly) parts.push('service if needed');
     if (o.halt) parts.push('stop in depot');
     if (o.unbunch) parts.push('unbunch');
@@ -246,7 +246,7 @@ function inSlice(v, cargoId, capacity, fn) {
 
 /**
  * Platform length (OpenTTD): a train longer than its platform loads and unloads only the wagons inside it
- * (platformLength.js). v.platFit = wagons inside (absent = whole train). The engine carries no cargo, so the
+ * (simulation/transport/rail/platformLength.js). v.platFit = wagons inside (absent = whole train). The engine carries no cargo, so the
  * inside share of a plain train is platFit / wagons of its load and capacity.
  */
 function platCapacity(v) {

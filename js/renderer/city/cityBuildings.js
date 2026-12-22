@@ -70,7 +70,7 @@ function hashWinInt(a, b, c = 0) {
 /**
  * Shared cached lookup index for `state.cityBuildings` (byId & byCoord),
  * invalidated automatically when the array identity, length, or endpoints change.
- * Reused across cityBuildings.js, colorGradePass.js, and atmosphere.js.
+ * Reused across cityBuildings.js, renderer/effects/colorGradePass.js, and renderer/effects/atmosphere.js.
  */
 const _cityIdxCache = new WeakMap();
 const EMPTY_CITY_INDEX = Object.freeze({ byId: null, byCoord: null });

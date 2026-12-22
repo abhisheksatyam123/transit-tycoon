@@ -298,7 +298,7 @@ function isPaved(map, e) {
   return isPavedRoad(ti >= 0 ? map.tiles[ti] : null);
 }
 
-/** Visual lane count (config/roadTypes.js) of the edge's first tile: the width the edge's ribbon is drawn at. */
+/** Visual lane count (config/transport/roadTypes.js) of the edge's first tile: the width the edge's ribbon is drawn at. */
 function edgeLanes(map, e) {
   const ti = e.tiles.length ? e.tiles[0] : e.a;
   return ti >= 0 ? visualLanes(map.tiles[ti]) : 0;

@@ -212,7 +212,7 @@ export function presidentDisplayName(state) {
 
 /**
  * Default label of a waypoint (its station record name when never renamed): "Waypoint n" for rail,
- * "Road waypoint n" for road (cmdWaypoint.js). The station record always holds a name; blank resets to this.
+ * "Road waypoint n" for road (simulation/transport/stations/cmdWaypoint.js). The station record always holds a name; blank resets to this.
  */
 export function waypointDefaultName(st) {
   return st && st.tiles && st.tiles.length && st.tiles[0].road ? `Road waypoint ${st.id}` : `Waypoint ${st.id}`;

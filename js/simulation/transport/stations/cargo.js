@@ -110,7 +110,7 @@ function addToStation(state, st, cargoId, amount, sx, sy) {
 
 /**
  * World creation: set up the OpenLoco-style production state of every industry
- * (daily production itself lives in loco/industryManager.js + loco/industry.js).
+ * (daily production itself lives in simulation/industry/industryManager.js + simulation/industry/industryRecord.js).
  */
 export function industriesMonthStart(state, _rng) {
   for (const ind of state.industries) ensureIndustryState(ind, state);

@@ -184,7 +184,7 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
 
   // Waiting passengers on rail/bus/tram/metro platform
   if (isCivRts) {
-    // Civ-RTS mode renders real simulated citizens and commuter badges in civWorldLayer.js.
+    // Civ-RTS mode renders real simulated citizens and commuter badges in renderer/civ/civWorldLayer.js.
     ctx.restore();
     return;
   }

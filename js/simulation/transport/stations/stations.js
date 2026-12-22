@@ -227,7 +227,7 @@ function withCampaignTransitAcceptance(state, x, y, base) {
   return { ...base, ...extra };
 }
 
-/** Optional hook registered by supplyFreightBridge.js to reapply bridged supply-chain acceptances (acyclic). */
+/** Optional hook registered by simulation/industry/supplyFreightBridge.js to reapply bridged supply-chain acceptances (acyclic). */
 let bridgedAcceptanceHook = null;
 
 export function registerBridgedAcceptanceHook(fn) {

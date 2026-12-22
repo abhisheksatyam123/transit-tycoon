@@ -268,7 +268,7 @@ export function replaceVehicle(ctx, v, newModelId, reason = 'autoreplace', opts 
 }
 
 /**
- * Hook for a vehicle stopped in a depot (loco/vehicle.js vehicleDaily), or on an automatic service visit to a depot
+ * Hook for a vehicle stopped in a depot (simulation/transport/vehicles/vehicleUpkeep.js vehicleDaily), or on an automatic service visit to a depot
  * (opts.serviceVisit, movement.js serviceAtDepot: the replacement keeps the route). Applies the company's autoreplace
  * rule for its model first, else autorenew (setting, past max age).
  * @returns {object|null} the new vehicle, or null when nothing happened

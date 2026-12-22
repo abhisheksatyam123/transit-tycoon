@@ -533,7 +533,7 @@ export function drawObject(ctx, tile, x, y, sx, sy, industryById, waterAt, field
       drawDepositOutcrop(ctx, tile, x, y, sx, sy);
     }
     // Trees are NOT baked here: interactive painterly groves are drawn in the unified depth-sorted overlay pass
-    // (civWorldLayer.js, civTreeArt.js) so buildings/units/trees sort exactly.
+    // (renderer/civ/civWorldLayer.js, civTreeArt.js) so buildings/units/trees sort exactly.
     return null;
   }
   switch (b.type) {

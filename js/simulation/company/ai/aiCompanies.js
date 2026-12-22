@@ -13,7 +13,7 @@
  *  - HQ: built once near the largest town when the rival can afford it;
  *  - takeover: after a long negative-value run an offer is posted (the player can buy the company);
  *    a rival whose company value stays below zero for 12 months is wound up (bankruptcy).
- * The League and Companies windows show rival money, loan, value and vehicles. Rival shares: see shares.js.
+ * The League and Companies windows show rival money, loan, value and vehicles. Rival shares: see simulation/company/shares.js.
  */
 import { getSetting, infiniteMoney } from '../../core/settings.js';
 import { createCompany, borrow, repay, spend, earn, monthlyLoanInterest } from '../economy.js';
@@ -350,7 +350,7 @@ export function acceptTakeover(ctx, rivalId) {
 
 /**
  * Move everything a rival owns to the player (vehicles, roads, stations, depots, HQ, cash, loan) and close
- * the rival. The price is paid by the caller (takeover offer or the 4th share, see shares.js).
+ * the rival. The price is paid by the caller (takeover offer or the 4th share, see simulation/company/shares.js).
  */
 export function transferRival(ctx, r, newOwnerId = null) {
   const { state } = ctx;

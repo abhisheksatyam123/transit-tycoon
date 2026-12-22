@@ -9,7 +9,7 @@
  * Aggregate cohorts only (no individual citizens), one pool per residential source, in ascending id order:
  *   - completed residential city buildings (`spec.pop > 0`), key `b<id>`. The new total is written back
  *     into `state.cityBuildings[i].pop` (clamped to the catalogue capacity), so citizen needs and the
- *     workforce model see the current residents (workforce.js reads `b.pop` while the setting is on).
+ *     workforce model see the current residents (simulation/industry/workforce.js reads `b.pop` while the setting is on).
  *   - towns, key `t<id>`. A town's `population` is owned by OpenLoco's house count
  *     (`towns.recomputePopulation`, called by `townGrowth.rollTownStats`), so it is NOT written here: the
  *     town pool is capped at the house-derived figure and only falls below it when people leave (the

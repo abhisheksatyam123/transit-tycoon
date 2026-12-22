@@ -105,7 +105,7 @@ export function getTimeOfDay(state) {
 
 /**
  * Determine whether snow is permitted for the given state (arctic climate or winter months 12, 1, 2).
- * Handles both explicit 1-indexed `state.month` (1..12) and `state.date.month` (0..11 from date.js, or 12).
+ * Handles both explicit 1-indexed `state.month` (1..12) and `state.date.month` (0..11 from simulation/core/date.js, or 12).
  * @param {any} s
  * @returns {boolean}
  */
@@ -123,7 +123,7 @@ function isSnowAllowed(s) {
   }
   if (s.date && s.date.month !== undefined && s.date.month !== null) {
     const dm = Math.floor(Number(s.date.month));
-    // date.js uses 0-indexed months (0=Jan, 1=Feb, 11=Dec); also accept 12 if passed 1-indexed.
+    // simulation/core/date.js uses 0-indexed months (0=Jan, 1=Feb, 11=Dec); also accept 12 if passed 1-indexed.
     const m1 = dm === 12 ? 12 : dm + 1;
     return m1 === 12 || m1 === 1 || m1 === 2;
   }

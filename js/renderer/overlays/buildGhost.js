@@ -7,7 +7,7 @@
  *  - remove tiles: red translucent (road art tinted red, other kinds as a red tile);
  *  - island / rail / other tiles: translucent diamonds;
  *  - invalid (ok === false): red wash over the plan tiles, or red diamonds on the cursor tiles when the plan is empty.
- * Without a plan the callers keep the old behaviour (roadGhost.js drawRoadGhost, plain diamonds).
+ * Without a plan the callers keep the old behaviour (renderer/transport/roadGhost.js drawRoadGhost, plain diamonds).
  *
  * Pure parts (testable without a canvas): planItems, planSummary, ghostLabel.
  */
@@ -250,7 +250,7 @@ function drawUpArrow(ctx, sx, sy) {
   ctx.stroke();
 }
 
-/** One-way chevron along the tile's primary axis (oneWay 1 = +x / +y direction, 2 = reverse), as roadGhost.js does. */
+/** One-way chevron along the tile's primary axis (oneWay 1 = +x / +y direction, 2 = reverse), as renderer/transport/roadGhost.js does. */
 function drawChevron(ctx, item, heights, lift = 0) {
   const along = item.mask !== null && (item.mask & 10) !== 0 ? [1, 0] : [0, 1]; // E|W axis or N|S
   const sgn = item.oneWay === 1 ? 1 : -1;
@@ -753,7 +753,7 @@ export function drawPlanGhost(ctx, map, heights, pv, range) {
 }
 
 /**
- * Preview dispatch for the renderer. A plan wins (exact tiles); otherwise the road drag ghost (roadGhost.js,
+ * Preview dispatch for the renderer. A plan wins (exact tiles); otherwise the road drag ghost (renderer/transport/roadGhost.js,
  * guessed masks) when the preview has a road type. Returns true when the ghost replaced the tile diamonds.
  * An invalid plan preview with no drawable tiles shows red diamonds on the cursor tiles.
  * @param {CanvasRenderingContext2D} ctx

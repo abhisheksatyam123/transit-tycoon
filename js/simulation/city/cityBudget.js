@@ -99,7 +99,7 @@ export function monthlyTaxIncome(state) {
 }
 
 /**
- * The city's two state-budget lines (R13 stateBudget.js): monthly taxes in, civic service upkeep out. Both are 0
+ * The city's two state-budget lines (R13 simulation/company/stateBudget.js): monthly taxes in, civic service upkeep out. Both are 0
  * when their own settings are off, so this is a pure read of the existing numbers and changes nothing by itself.
  * @returns {{taxes:number, upkeep:number}}
  */

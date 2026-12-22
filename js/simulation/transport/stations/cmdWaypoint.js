@@ -2,7 +2,7 @@
  * Rail waypoint (OpenTTD waypoint_cmd.cpp CmdBuildRailWaypoint, simplified to one tile): a station record of kind
  * 'waypoint' on a straight, plain rail tile. The tile keeps its rail; `tile.building` = {type:'station', kind:'waypoint'}
  * (lazy: only waypoint tiles carry it). Trains order it as a "go via" stop: they pass without stopping and the order
- * advances (movement.js onPathEnd). Refused on curves, junctions, stations, signals, bridges, tunnels and road tiles.
+ * advances (simulation/transport/vehicles/movement.js onPathEnd). Refused on curves, junctions, stations, signals, bridges, tunnels and road tiles.
  */
 import { campaignRefusal, campaignGoodsBill } from '../../progression/campaignCharge.js';
 import { payGoods } from '../../company/campaignEconomy.js';

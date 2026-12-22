@@ -18,14 +18,14 @@
  *   - team colour: body * (1 - w) + (luminance * 1.8 * team) * w, w = mask / 255.
  *
  * Sprite shape = getUnitSprite (cell 128 x scale 2). Since A2 the canvas is TRIMMED to the alpha bbox (+2 px):
- * `sprite.trim = {x, y}` is its offset inside the full 256 px cell frame; use unitSpriteLayout() in civUnitSprites.js
+ * `sprite.trim = {x, y}` is its offset inside the full 256 px cell frame; use unitSpriteLayout() in renderer/civ/civUnitSprites.js
  * to place it (pivot and on-screen size unchanged). Canvases are no longer 256x256 per sprite.
  *
  * Memory (A2): decoded bodies live in an LRU bounded by SPRITE_BUDGET_BYTES (24 MB RGBA, counting team tints). Loading is
  * lazy per entry: the first unit that needs an entry starts its fetch; until decoded, callers get no sprite.
  * Nothing here is awaited by the renderer. Debug: window.__spriteAtlasesStats.
  *
- * Imports only the feature flag and the era table: never imports civUnitSprites.js (no cycle).
+ * Imports only the feature flag and the era table: never imports renderer/civ/civUnitSprites.js (no cycle).
  */
 import { readPngAtlasMeta } from './pngMeta.js';
 
@@ -131,7 +131,7 @@ const DIR_FOR_SRC = Object.freeze({
 });
 const DEFAULT_TEAM = '#3b82f6';
 
-/** Sprite-cache probe, installed by civUnitSprites.js (spriteUnits never imports it). Returns {count, bytes}. */
+/** Sprite-cache probe, installed by renderer/civ/civUnitSprites.js (spriteUnits never imports it). Returns {count, bytes}. */
 let spriteProbe = () => ({ count: 0, bytes: 0 });
 export function setSpriteCacheProbe(fn) { if (typeof fn === 'function') spriteProbe = fn; }
 
@@ -372,7 +372,7 @@ function _spriteResolveInner({ kind, typeId = null, variant, eraIndex = null, po
   const mul = n === null ? 1 : SPRITE_HEIGHT_MULS[(n >> 1) % SPRITE_HEIGHT_MULS.length];
   // T4: role silhouette (mapped Stone Age sheets only). Height replaces the id-random
   // variety band for role-mapped units so builds read by role, not by spawn order;
-  // width stays near-intrinsic (height * small build adjustment in roleSilhouette.js).
+  // width stays near-intrinsic (height * small build adjustment in renderer/civ/roleSilhouette.js).
   const role = roleSilhouetteFor(type, entryKey);
   const roleMul = role.roleKey ? role.height : 1;
   const widthMul = role.roleKey ? role.width : roleMul;
@@ -1145,12 +1145,12 @@ export function spriteBodyFailed(key) {
 
 export { decodeCanvas as spriteDecodeCanvas, fetchBuf as spriteFetchBuf, parseJson as spriteParseJson, enforceBudget as spriteEnforceBudget };
 
-/** Sync read of a shared-LRU body (touches recency); null when not loaded / evicted. Used by vehicleSprites.js (A4c). */
+/** Sync read of a shared-LRU body (touches recency); null when not loaded / evicted. Used by renderer/transport/vehicleSprites.js (A4c). */
 export function spriteBodyPeek(key) {
   return getBody(key);
 }
 
-/** Index state for static assets (A4c vehicleSprites.js): enabled flag, parsed sprite-atlases/1 index and its URL (null until loaded). */
+/** Index state for static assets (A4c renderer/transport/vehicleSprites.js): enabled flag, parsed sprite-atlases/1 index and its URL (null until loaded). */
 export function spriteIndexState() {
   return { enabled: true, index: reg.index, indexUrl: reg.indexUrl };
 }

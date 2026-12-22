@@ -1,7 +1,7 @@
 /**
  * Display-only currency and speed units (OpenTTD currency.cpp / units_velocity).
  * Pure: no DOM, no localStorage. Internal money values never change; the display value is value * rate.
- * The browser picks the currency/unit (ui/units.js); simulation code passes an explicit code.
+ * The browser picks the currency/unit (ui/core/units.js); simulation code passes an explicit code.
  */
 
 const NBSP = '\u00a0';

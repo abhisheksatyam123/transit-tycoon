@@ -40,7 +40,7 @@ export function isTypedSignal(sig) {
 }
 
 /**
- * Gate for a train about to step from a onto b (movement.js nextBlocker, rail only).
+ * Gate for a train about to step from a onto b (simulation/transport/vehicles/movement.js nextBlocker, rail only).
  * Refuses a step onto a tile reserved by another live train, the wrong side of a one-way or path signal,
  * and a path signal whose route ahead cannot be reserved. Path signals reserve on approach.
  * @returns {object|null} SIGNAL_HOLD when refused, null when the train may enter the tile

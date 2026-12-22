@@ -1,7 +1,7 @@
 /**
  * Pure read-only cheat flag predicates (zero simulation imports).
- * Extracted from cheats.js so low-level simulation modules (cmdTrack, loco/station, planeCrash)
- * can query cheat flags without creating a circular dependency through aiCompanies.js.
+ * Extracted from cheats.js so low-level simulation modules (cmdTrack, simulation/transport/stations/stationCargo, planeCrash)
+ * can query cheat flags without creating a circular dependency through simulation/company/ai/aiCompanies.js.
  */
 
 /** Generic on/off cheat flags stored lazily in state.cheats. */

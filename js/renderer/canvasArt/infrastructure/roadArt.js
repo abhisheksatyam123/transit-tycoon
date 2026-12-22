@@ -65,7 +65,7 @@ const widestFirst = (b) => b.sort((p, q) => q.h - p.h);
  * bands of arms with different lane counts.
  *
  * Lanes (style.lanes, see lanesOf): the carriage half width is A = carriageHalfWidth(lanes) and dashed
- * white dividers split [medianHalf .. outerEdge] into equal-width lanes synchronized with config/roadSide.js
+ * white dividers split [medianHalf .. outerEdge] into equal-width lanes synchronized with config/transport/roadSide.js
  * (1 lane: none; 2: centre dash; 3: dividers at +-outerEdge/3; 4-5: double yellow centre + 1 divider/side;
  * 6: planted median at the centre + 2 dividers/side).
  * @param {{paved:boolean, cls:number, hwy:boolean, lanes?:number, bridge?:boolean}} s
@@ -135,7 +135,7 @@ export function roadBands(s) {
     out.push({ h: o + 0.007, c: C.white, dash: [0.25, 0.25], phase: 0, mark: true, role: 'mark' });
     out.push({ h: o - 0.007, c: C.asphalt, mark: true, role: 'mark' });
   };
-  // Equal-division dashed white dividers across [medianHalf .. outerEdge], matching config/roadSide.js
+  // Equal-division dashed white dividers across [medianHalf .. outerEdge], matching config/transport/roadSide.js
   const laneMarks = (medianHalf, outerEdge) => {
     if (n === 3) {
       pushDivider(outerEdge / 3);

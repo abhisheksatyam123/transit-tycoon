@@ -1,6 +1,6 @@
 /**
  * Exact drawn shapes for the road net (render-only). A Circle / Curve drag stores its ellipse on the new road
- * tiles (tile.rshape = [cx, cy, a, b], simulation/cmdTrack.js). Runs of tiles that share one rshape are drawn on
+ * tiles (tile.rshape = [cx, cy, a, b], simulation/transport/build/cmdTrack.js). Runs of tiles that share one rshape are drawn on
  * that ellipse instead of the generic fit (fit.js smoothPath): a ring stays round, and when another road joins
  * it, the arcs between the junctions stay on the circle (only the last ~0.7 tile bends to the junction's
  * edge midpoint), instead of being re-fitted into flat sides and kinks.

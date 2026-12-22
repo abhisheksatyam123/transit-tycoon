@@ -427,7 +427,7 @@ function tickCivGatheringInner(state) {
       u.action === 'sleep' ||
       u.insideBuildingId != null ||
       u.embarkedIn != null ||
-      // Fighting (retaliation or a player Attack order; civCombat.js): the job resumes when the fight ends.
+      // Fighting (retaliation or a player Attack order; simulation/civ/combat/civCombat.js): the job resumes when the fight ends.
       u.targetUnitId != null
     ) {
       continue;

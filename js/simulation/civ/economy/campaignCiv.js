@@ -94,7 +94,7 @@ function countPlayerVillagers(state, factionId) {
 /**
  * Keep the home settlement's campaign population in step with its villager units: a floor of
  * villagers * CAMPAIGN_PEOPLE_PER_VILLAGER people. The floor only ever raises the number — any
- * higher population grown by the agriculture/food model (wildernessMap.js) is preserved, so the
+ * higher population grown by the agriculture/food model (simulation/world/wildernessMap.js) is preserved, so the
  * campaign number follows the villagers plus the existing food model, deterministically.
  * @returns {number} the villager-derived floor population
  */

@@ -49,7 +49,7 @@ export const INDUSTRY_OTTD = {
   water_supply: 'water_supply',
   printing_works: 'printing_works',
   food_plant: 'food_plant',
-  // TP sub-tropical chain (OpenTTD build_industry.h families; see ottd_tables.js)
+  // TP sub-tropical chain (OpenTTD build_industry.h families; see renderer/pack/tables/ottd_tables.js)
   rubber_plantation: 'rubber_plantation',
   fruit_plantation: 'fruit_plantation',
   maize_farm: 'farm2',

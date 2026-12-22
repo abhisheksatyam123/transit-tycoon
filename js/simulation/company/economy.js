@@ -1,5 +1,5 @@
 /**
- * Company finances: ledger, loan, interest, upkeep (cargo payment: loco/economy.js).
+ * Company finances: ledger, loan, interest, upkeep (cargo payment: simulation/company/cargoPayment.js).
  */
 import { COSTS } from '../../config/transport/costs.js';
 import { noteExpenditure, companyDefaults } from './company.js';
@@ -184,7 +184,7 @@ function recordOwner(state, b) {
 
 /**
  * Close the ledger month `ended`: push it to history and start a new current month. Called by
- * loco/companyManager.js after all monthly managers ran (interest/property are charged by Company::updateMonthly1).
+ * simulation/company/companyManager.js after all monthly managers ran (interest/property are charged by Company::updateMonthly1).
  */
 export function closeLedgerMonth(state, ended) {
   const company = state.company;

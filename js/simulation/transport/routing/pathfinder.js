@@ -109,7 +109,7 @@ export function findPath(map, start, goals, layer, opts = {}) {
   const maxNodes = opts.maxNodes ?? n;
   const avoid = opts.avoidFirst ? opts.avoidFirst.y * width + opts.avoidFirst.x : -1;
   const electric = !!opts.electric && layer === 'rail';
-  // monorail / maglev trains (config/railTypes.js): only track of their own type (tile.trk, absent = 0)
+  // monorail / maglev trains (config/transport/railTypes.js): only track of their own type (tile.trk, absent = 0)
   const trkReq = layer === 'rail' && opts.trk !== undefined ? opts.trk : -1;
   const pathCostsActive = !!opts.pathCosts && layer === 'rail';
   const simState = opts.state || null;
@@ -151,14 +151,14 @@ export function findPath(map, start, goals, layer, opts = {}) {
       if (trkReq >= 0 && (nt.trk | 0) !== trkReq) continue; // wrong track type for this train
       // one-way roads (T42): both the tile left and the tile entered must allow this travel direction
       if (layer === 'road' && (tile.oneWay || nt.oneWay) && !(oneWayAllows(tile, d.dx, d.dy) && oneWayAllows(nt, d.dx, d.dy))) continue;
-      // junction turn restrictions (laneControl.js): enforce tile.turnRules when approaching from came[cur]
+      // junction turn restrictions (simulation/transport/road/laneControl.js): enforce tile.turnRules when approaching from came[cur]
       if (layer === 'road' && tile.turnRules && came[cur] >= 0) {
         const prevIdx = came[cur];
         const px = prevIdx % width, py = (prevIdx - px) / width;
         const fromDir = dirBetween(cx, cy, px, py);
         if (fromDir && !isTurnAllowed(tile, fromDir, d.bit)) continue;
       }
-      // one-way / typed rail signals (pathSignals.js typedGate): a train never plans a step against the signal's direction
+      // one-way / typed rail signals (simulation/transport/signals/pathSignals.js typedGate): a train never plans a step against the signal's direction
       // (a heavy cost, not a wall: a single-track line whose only route is against a one-way signal still plans and holds)
       const against = layer === 'rail' && nt.signal && isTypedSignal(nt.signal) && nt.signal.dir !== d.bit && !(currentVeh && currentVeh.forceProceed);
       const prev = came[cur];

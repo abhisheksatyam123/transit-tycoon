@@ -1,6 +1,6 @@
 /**
  * Derived rail block cache per map (WeakMap, never saved).
- * Split into a zero-dependency leaf module so map.js and signals.js stay acyclic.
+ * Split into a zero-dependency leaf module so simulation/world/map.js and signals.js stay acyclic.
  */
 
 /** Derived block data per map: { blockOf: Int32Array (-1 = signal or no rail), bounded: Set<id>, count } | null. */

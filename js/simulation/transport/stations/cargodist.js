@@ -12,11 +12,11 @@
  *   next hop table (nh[station][dest]) and the demand shares (dem[station] = [dest, share]).
  * - Packets: a station generating passengers/mail splits them over destinations by demand (parcel.dest).
  *   Vehicles only load parcels whose next hop is their next stop; unloading delivers at the destination
- *   and transfers parcels whose route leaves the vehicle here (orders.js).
+ *   and transfers parcels whose route leaves the vehicle here (simulation/transport/orders/orders.js).
  *
  * Simplifications vs OpenTTD: no capacity-constrained MCF (demand is not throttled by edge capacity), a single
  * path per (source, destination) instead of a multi-path split, the monthly rebuild instead of the
- * incremental job scheduler (OpenTTD default cadence is every 4 days with 16-day recalc_time; TT is monthly, known gap, see GAPS.md). The link graph is drawn by the link overlay (renderer/layers/linkOverlay.js, hotkey ,).
+ * incremental job scheduler (OpenTTD default cadence is every 4 days with 16-day recalc_time; TT is monthly, known gap, see GAPS.md). The link graph is drawn by the link overlay (renderer/overlays/linkOverlay.js, hotkey ,).
  */
 import { getSetting } from '../../core/settings.js';
 import { manhattan } from '../../core/state.js';
@@ -111,7 +111,7 @@ export function cdApplies(state, cargoId) {
   return cdMode(state, cargoId) !== 'manual';
 }
 
-/** Link graph settings (OpenTTD LinkGraphSettings, mapped to our model; see settings.js). */
+/** Link graph settings (OpenTTD LinkGraphSettings, mapped to our model; see simulation/core/settings.js). */
 export function demandSizeExponent(state) { return getSetting(state, 'linkgraphDemandSize') / 100; }
 export function demandDistanceK(state) { return getSetting(state, 'linkgraphDemandDistance') / 100; }
 /** Augmenting paths per demand pair (OpenTTD accuracy: flow per push = demand / accuracy, so paths = accuracy / 2). */

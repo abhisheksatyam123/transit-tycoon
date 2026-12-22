@@ -1,9 +1,9 @@
 /**
  * "Level the ground" for a shaped road drag (Circle / Curve, Road Builder > Draw > Ground). A road tile's surface
- * is set by its four corner vertices, and vertex (x,y) is tile (x,y)'s height (renderer/heights.js), so a road
+ * is set by its four corner vertices, and vertex (x,y) is tile (x,y)'s height (renderer/terrain/heights.js), so a road
  * tile is flat when tiles (x,y), (x+1,y), (x,y+1), (x+1,y+1) share one height. Pinning those tiles for every
  * path tile to one height (the median, least earth moved) makes the whole road flat: a circle on a hill then
- * draws as a true ellipse instead of following every slope. The terraform cascade (cmdTerraform.js level with
+ * draws as a true ellipse instead of following every slope. The terraform cascade (simulation/world/cmdTerraform.js level with
  * opts.tiles) keeps every other tile within one level of its neighbours.
  */
 

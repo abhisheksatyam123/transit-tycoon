@@ -613,7 +613,7 @@ function normStage(grove) {
 
 /**
  * Inland nudge (local px) for a shoreline grove. Bits: 1 = ty-1 (screen up-right), 2 = tx+1 (down-right),
- * 4 = ty+1 (down-left), 8 = tx-1 (up-left); iso axes from iso.js tileToScreen.
+ * 4 = ty+1 (down-left), 8 = tx-1 (up-left); iso axes from renderer/core/iso.js tileToScreen.
  */
 export function shoreOffset(mask) {
   let x = 0;

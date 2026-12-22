@@ -6,7 +6,7 @@
  * into blocks at signal tiles. Blocks are derived data: computed by a flood fill over rail connectivity,
  * cached per map (WeakMap, never saved) and dropped by invalidateBlocks() whenever rail or signals change.
  *
- * Rule (movement.js nextBlocker): a train may enter a block that touches a signal only when no OTHER train
+ * Rule (simulation/transport/vehicles/movement.js nextBlocker): a train may enter a block that touches a signal only when no OTHER train
  * has a body cell in that block. A train already inside a block is never stopped by it, and blocks with no
  * signal behave exactly as before (head-on trains pass), so unsignalled networks are unchanged.
  */

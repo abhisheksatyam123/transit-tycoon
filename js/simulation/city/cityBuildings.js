@@ -388,7 +388,7 @@ export function validateBuildingPlacement(state, buildingId, cx, cy, rot = 0, op
  */
 export function placeCityBuilding(state, company, buildingId, cx, cy, rot = 0, opts = {}) {
   if (opts && opts.levelGround) {
-    // level the footprint to one height first (levelFootprint.js), one action: refused -> ground untouched.
+    // level the footprint to one height first (simulation/world/levelFootprint.js), one action: refused -> ground untouched.
     // opts.dryRun prices it (level + building) without changing anything.
     const v0 = validateBuildingPlacement(state, buildingId, cx, cy, rot, { ...opts, skipEnv: true });
     if (!v0.ok) return { ok: false, error: v0.error, id: null, cost: 0, tiles: v0.tiles, building: null, suitability: v0.suitability };

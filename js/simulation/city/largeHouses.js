@@ -14,7 +14,7 @@ import { tileHasSpecialInfra } from './towns.js';
 
 /**
  * Multi-tile groups (OpenTTD _original_house_specs; ids and climates come from the OpenTTD spec, not from
- * renderer/pack/large_house_table.js, which only holds per-part sprite data): first part id, size, offsets (dx, dy) of each part, earliest year, and the
+ * renderer/pack/tables/large_house_table.js, which only holds per-part sprite data): first part id, size, offsets (dx, dy) of each part, earliest year, and the
  * climates it may be built in ('temperate', 'arctic-below' / 'arctic-above' = sub-arctic below / above the snow line,
  * 'tropic' = sub-tropic). OpenTTD places part p at TileDiffXY(0,1)/(1,0)/(1,1) in ITS axes; our x axis is OpenTTD's y
  * (screen sx = (x - y) * W/2), so dx/dy are swapped.

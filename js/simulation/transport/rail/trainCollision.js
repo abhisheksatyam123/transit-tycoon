@@ -1,10 +1,10 @@
 /**
  * Vehicle collisions (OpenTTD train_cmd.cpp CheckTrainCollision / TrainCrashed, roadveh_cmd.cpp RoadVehCrash).
- * Setting vehicleCollisions (default off: nothing is checked, no random draws). Called from movement.js move()
+ * Setting vehicleCollisions (default off: nothing is checked, no random draws). Called from simulation/transport/vehicles/movement.js move()
  * when a train's head has just entered a tile (ctx.collide = setting on).
  *
  *  - Train vs train: a head entering a tile where another train's body covers it, moving the OTHER way, crashes
- *    both trains (head-on). Same-direction trains never crash (blocking.js holds the follower). Trains in a
+ *    both trains (head-on). Same-direction trains never crash (simulation/transport/signals/blocking.js holds the follower). Trains in a
  *    station (state 'loading') and in depots are not part of this check (not indexed / skipped).
  *  - Train vs road vehicle at a barred level crossing (OpenTTD TrainCollideWithRoadVehicle): a road vehicle whose
  *    body covers the crossing is destroyed (trainEntersCrossing; on a level crossing tile).
@@ -44,7 +44,7 @@ function wreck(ctx, v, randomVictims = false) {
 }
 
 /**
- * Called from movement.js move() when train v's head has just entered tile (x,y): crashes it head-on with another
+ * Called from simulation/transport/vehicles/movement.js move() when train v's head has just entered tile (x,y): crashes it head-on with another
  * train whose body covers the tile, then checks a barred level crossing.
  */
 export function trainEnters(ctx, v, x, y) {
@@ -108,7 +108,7 @@ export function trainEntersCrossing(ctx, v, x, y) {
   const { state } = ctx;
   const tile = getTile(state.map, x, y);
   if (!isLevelCrossing(tile)) return;
-  // road layer of the per-tick occupancy index (blocking.js): O(vehicles on this tile), not O(all vehicles)
+  // road layer of the per-tick occupancy index (simulation/transport/signals/blocking.js): O(vehicles on this tile), not O(all vehicles)
   const list = ctx.occupancy ? vehiclesOn(ctx, 'road', x, y) : null; // null: nothing on the tile
   if (!list) return;
   for (const r of list) {

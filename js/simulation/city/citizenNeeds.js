@@ -3,7 +3,7 @@
  *
  * Residents eat food and use goods that shops hold. Shops are completed `commercial` city
  * buildings; they must be refilled by freight (supplyFreightBridge) or local distribution
- * (distribution.js) — this module only consumes what is there and reports the satisfaction.
+ * (simulation/industry/distribution.js) — this module only consumes what is there and reports the satisfaction.
  *
  * Gated by the `citizenNeeds` setting (Republic preset turns it on). With the setting off
  * `updateCitizenNeeds()` returns null, `state.citizenNeeds` is never created and shops accept
@@ -132,7 +132,7 @@ function clamp01(v) {
   return n < 0 ? 0 : (n > 1 ? 1 : n);
 }
 
-/** Resolve 1-indexed calendar month (1..12) from state.date.month (0..11 in date.js, or 12 if 1-indexed). */
+/** Resolve 1-indexed calendar month (1..12) from state.date.month (0..11 in simulation/core/date.js, or 12 if 1-indexed). */
 function calendarMonthOf(date) {
   const raw = date && typeof date.month === 'number' ? Math.floor(date.month) : 0;
   if (!Number.isFinite(raw)) return 1;

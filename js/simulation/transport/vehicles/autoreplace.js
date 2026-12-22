@@ -265,7 +265,7 @@ function clearWhenOld(company, modelId) {
  * comparison is vacuous; the cap form is kept instead: with this on, a replaced train keeps at most
  * min(oldWagons, min(maxTrainWagons, floor(2*maxTrainLength + 1e-9) - 1)) wagons (autorenew.js).
  *
- * The company setting `renewKeepLength` (settings.js) is the default. A group can override it lazily through
+ * The company setting `renewKeepLength` (simulation/core/settings.js) is the default. A group can override it lazily through
  * company.groupReplaceWagonRemoval = { [groupId]: true|false }; an absent entry follows the company setting live (a
  * deviation from OpenTTD's copy-at-creation: no key is written unless the group is set). Both keys are absent in
  * default games, so saves stay unchanged (no SAVE_REVISION bump).

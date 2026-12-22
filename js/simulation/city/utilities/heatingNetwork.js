@@ -3,7 +3,7 @@
  * Pure and deterministic (zero DOM, zero Math.random, zero UI/renderer imports).
  *
  * `state.heatingNetwork` is lazily created only when `recomputeHeatingNetwork(state)` is invoked
- * (gated by `republicMode` in `supplyChain.js` and `citizenNeeds.js`), keeping Classic Mode
+ * (gated by `republicMode` in `simulation/industry/supplyChain.js` and `simulation/city/citizenNeeds.js`), keeping Classic Mode
  * world hashes byte-identical.
  */
 import { CITY_BUILDING_BY_ID } from '../../../config/city/cityBuildings.js';

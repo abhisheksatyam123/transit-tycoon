@@ -1,6 +1,6 @@
 /**
  * Path2D procedural isometric aircraft & helicopter art (render-only).
- * Every aircraft model from `config/aircraft.js` across 4 aviation generations (1940s props,
+ * Every aircraft model from `config/transport/aircraft.js` across 4 aviation generations (1940s props,
  * 1950s–70s early jets, 1980s–90s narrowbody & widebody jets, 2010s+ next-gen regional jet,
  * plus utility & executive helicopters) is described as a deterministic flat-shaded isometric
  * Path2D scene in sprite space (origin = ground anchor, y up = negative) and rasterised

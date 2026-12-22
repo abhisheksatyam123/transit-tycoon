@@ -407,7 +407,7 @@ export class GroundCache {
           : PLACEHOLDER_COLOUR[t.terrain] || PLACEHOLDER;
         const path = paths[col] || (paths[col] = new Path2D());
         const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
-        // (sx, sy) is the tile centre (as in stepJob); corners N, E, S, W like iso.js
+        // (sx, sy) is the tile centre (as in stepJob); corners N, E, S, W like renderer/core/iso.js
         path.moveTo(sx, sy - HALF_H - hs.cornerH(x, y) * HEIGHT_STEP);
         path.lineTo(sx + HALF_W, sy - hs.cornerH(x + 1, y) * HEIGHT_STEP);
         path.lineTo(sx, sy + HALF_H - hs.cornerH(x + 1, y + 1) * HEIGHT_STEP);

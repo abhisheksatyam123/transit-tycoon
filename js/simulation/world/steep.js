@@ -3,7 +3,7 @@
  * on, neighbouring tile heights may differ by 2 levels (terraform cascade, cmdTerraform.js MAX_STEP), and a
  * tile whose four corners span 2 levels is steep. Steep tiles carry no track, road, station or depot.
  * With the feature off nothing here changes behaviour (steep tiles can still come from map generation).
- * Corners follow renderer/heights.js: [N,E,S,W] = tile heights (N, E, SE, S) with edge clamping.
+ * Corners follow renderer/terrain/heights.js: [N,E,S,W] = tile heights (N, E, SE, S) with edge clamping.
  */
 import { featureOn } from '../../config/features.js';
 
@@ -23,7 +23,7 @@ export function maxStep() {
 }
 
 /**
- * Corner heights [N,E,S,W] of tile (x,y), clamped to the map edge (same vertex model as renderer/heights.js).
+ * Corner heights [N,E,S,W] of tile (x,y), clamped to the map edge (same vertex model as renderer/terrain/heights.js).
  * @param {{width:number,height:number,tiles:any[]}} map
  * @returns {number[]}
  */

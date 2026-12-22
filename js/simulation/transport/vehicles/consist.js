@@ -2,7 +2,7 @@
  * Train consists (OpenTTD consist editor, simplified). A train has one engine and `v.wagons` wagons.
  * Plain trains (all wagons the same model and cargo) keep only the single-model fields (wagonModelId, cargoId,
  * capacity). A mixed train (e.g. 3 coal hoppers + 2 coaches) also has `v.consist`: one {modelId, cargoId} per
- * wagon, in running order from the engine. Its load is kept per cargo in `v.loads[cargoId]` (see orders.js).
+ * wagon, in running order from the engine. Its load is kept per cargo in `v.loads[cargoId]` (see simulation/transport/orders/orders.js).
  * `v.consist` is deleted again as soon as the consist is uniform, so plain trains and old saves are unchanged.
  */
 import { MODEL_BY_ID } from '../../../config/transport/vehicles.js';

@@ -20,7 +20,7 @@ const SINGLE = new Map();
  * Extra engines attached behind the lead engine are capped so a consist has at most 4 engines total
  * (OpenTTD has no cap; TT uses this to keep the depot editor and the motion model sane).
  * An extra engine does NOT count toward maxTrainWagons or the vehicle limit: the train's wagons are
- * unchanged and vehicleLimit.js counts consists, not engines (OpenTTD would count engines).
+ * unchanged and simulation/company/vehicleLimit.js counts consists, not engines (OpenTTD would count engines).
  */
 export const MAX_EXTRA_ENGINES = 3;
 /** Frozen engine-list cache for multi-engine consists, keyed by the lazy v.engines array then by lead model. */

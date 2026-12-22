@@ -490,7 +490,7 @@ export function bootstrapCivRtsWorld(state, opts = {}) {
     }
   }
 
-  // 6. Deer herds on graze land > 8 tiles out (hunting; civGame.js)
+  // 6. Deer herds on graze land > 8 tiles out (hunting; simulation/civ/economy/civHerds.js)
   seedCivGame(state);
 
   computeFactionPopStats(state, playerFaction.id);

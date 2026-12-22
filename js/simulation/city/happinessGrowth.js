@@ -3,9 +3,9 @@
  *
  * Once a month every town's happiness (cityServices.computeCityHappiness: health, education and recreation
  * coverage from civic city buildings, environment = noise and pollution, citywide road speed) adjusts the town's
- * build speed (loco/town.js sets it from last month's deliveries, 1..4):
+ * build speed (simulation/city/townTick.js sets it from last month's deliveries, 1..4):
  *   happiness >= 80 -> +2, >= 40 -> +1, < 20 -> -1 (never below 1), < 10 -> 0 (no new houses).
- * The result is capped at MAX_HAPPY_BUILD_SPEED (the growth table in loco/townGrow.js goes further).
+ * The result is capped at MAX_HAPPY_BUILD_SPEED (the growth table in simulation/city/townGrow.js goes further).
  * Pure and deterministic: the worker environment cache is bypassed (forceEnv), no rng is drawn.
  * Off (default): nothing runs and no state is written, so saves and world hashes are unchanged.
  */

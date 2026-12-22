@@ -70,7 +70,7 @@ const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
  *
  * Known limitation (decision D22), bug fixed behind `turns`: with turns=false (default, world-hash
  * stable) the run bit never becomes 1 on a straight step (`run === 1 ? 1 : 0` at the nrun computation),
- * so a turn is never legal and the search only returns straight lines. `loco/townGrow` compensates
+ * so a turn is never legal and the search only returns straight lines. `simulation/city/townGrow` compensates
  * with `bfsRoadPath` when this returns null. With turns=true (setting townRoadTurns, opt-in) the run
  * counter is fixed (see findTurnPath): roads can bend, and the fallback is rarely needed.
  * Rival freight uses its own BFS planner.

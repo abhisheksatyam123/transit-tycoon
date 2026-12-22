@@ -119,7 +119,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
   }
   if (spec && MODEL_BY_ID[spec.modelId] && MODEL_BY_ID[spec.modelId].kind === 'tram' && !depotOnTram(state, depot)) return { ok: false, error: 'Trams need a road depot next to tram track' };
   if (spec && depot.kind === 'rail') {
-    // monorail / maglev trains only on their own track type (OpenTTD rail type compatibility, config/railTypes.js)
+    // monorail / maglev trains only on their own track type (OpenTTD rail type compatibility, config/transport/railTypes.js)
     const multi = getSetting(state, 'multiEngineConsists') === true;
     const ids = [spec.modelId, spec.wagonModelId];
     if (multi && Array.isArray(spec.engines)) ids.push(...spec.engines);

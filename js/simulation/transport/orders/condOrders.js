@@ -23,7 +23,7 @@ export function condOperand(state, v, variable) {
     case 'age': return Math.floor((v.age || 0) / 365);
     // OpenTTD: (max_age - age) / DAYS_IN_LEAP_YEAR, C division truncates toward zero (negative once past max age).
     case 'lifetime': return Math.trunc((effectiveMaxAge(state, v) - (v.age || 0)) / 365) || 0; // || 0: no -0 (extendVehicleLife via effectiveMaxAge)
-    // Model max reliability in percent (TT model.reliability 0..1; vehicles.js createVehicle baseReliability).
+    // Model max reliability in percent (TT model.reliability 0..1; simulation/transport/vehicles/vehicles.js createVehicle baseReliability).
     case 'maxReliability': return Math.round((v.baseReliability ?? 0) * 100);
     case 'service': return serviceDueNow(state, v) ? 1 : 0;
     case 'drivingBackwards': return (v.kind === 'train' && Boolean(v.flipped)) ? 1 : 0;
@@ -52,7 +52,7 @@ export function condTrue(state, v, c) {
 /**
  * G7 lateness clock on a timetabled conditional wait (OpenTTD vehicle.cpp:2458 rule). Off (default) = no-op.
  * Starts the hold on first sight (`condSince`), holds the vehicle in state 'condWait' until the lateness-adjusted
- * wait has passed (movement.js wakes it at `retryTick`), then books actual minus timetabled wait and returns false.
+ * wait has passed (simulation/transport/vehicles/movement.js wakes it at `retryTick`), then books actual minus timetabled wait and returns false.
  * @returns {boolean} true while the vehicle must keep holding
  */
 function condWaitHolding(state, v, cur) {

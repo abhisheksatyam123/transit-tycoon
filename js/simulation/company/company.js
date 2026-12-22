@@ -7,7 +7,7 @@
  * State: the Singularity company record (economy.js createCompany) is extended with the OpenLoco fields below; every
  * field has a default via ensureCompany() so old saves load. Monthly ledgers (company.ledger) stay the UI's source;
  * `expenditures` mirrors OpenLoco's per-year expenditure[type] table (index 0 = current year, 4 years kept).
- * Mapping: train.veh2->totalRecentProfit() = sum of v.profit[] (loco/vehicle.js, last 4 months); refundCost = v.value.
+ * Mapping: train.veh2->totalRecentProfit() = sum of v.profit[] (simulation/transport/vehicles/vehicleUpkeep.js, last 4 months); refundCost = v.value.
  * Emotions / observation / AI thoughts are not ported (single human company, no owner portrait).
  */
 

@@ -257,7 +257,7 @@ export function generateWildernessMap(state, seed = 10000, opts = {}) {
     rating: 60,
     happiness: 65,
     isCapital: true,
-    // the statistics counters towns.js gives every town
+    // the statistics counters simulation/city/towns.js gives every town
     passengersLastMonth: 0, passengersTransported: 0, goodsDelivered: 0, growthCounter: 0,
     mailLastMonth: 0, passengersThisMonth: 0, transportedThisMonth: 0, mailThisMonth: 0,
     goodsThisMonth: 0, deliveredPassThisMonth: 0,

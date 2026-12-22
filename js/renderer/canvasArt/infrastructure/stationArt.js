@@ -8,7 +8,7 @@
  * Palette: the platform top reuses the road sidewalk colour (`ROAD.walk`), the safety line the
  * road white (`ROAD.white`) and the tactile strip the road yellow (`ROAD.yellow`), so a station
  * platform reads as part of the same vector town. Roofs are flat-shaded from the station style
- * tint (config/stationTypes.js) with the company blue as the default, matching the classic
+ * tint (config/transport/stationTypes.js) with the company blue as the default, matching the classic
  * canopy in sprites/buildings.js.
  *
  * Tiling: the platform ground scene is straight and symmetric along the station axis, and its

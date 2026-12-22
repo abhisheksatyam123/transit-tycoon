@@ -1,7 +1,7 @@
 /**
  * Static object chunk cache. drawObject() output (houses, trees, industry, fields, ...) of 8x8 tile
  * blocks is pre-rendered into offscreen canvases, so a frame costs one drawImage per visible chunk
- * instead of one sprite draw per tile. Same idea as groundCache.js: zoom-quantised raster scale,
+ * instead of one sprite draw per tile. Same idea as renderer/terrain/groundCache.js: zoom-quantised raster scale,
  * signature invalidation, stale chunks drawn scaled until rebuilt, LRU release.
  *
  * Depth order: every visible chunk is drawn from cache before the vehicle loop. Objects that can

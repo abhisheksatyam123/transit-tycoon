@@ -1,6 +1,6 @@
 /**
  * Inflation-adjusted prices (OpenLoco Economy::getInflationAdjustedCost). All money amounts that are
- * defined as static table values (config/costs.js, vehicle/aircraft `cost`, running costs) go through
+ * defined as static table values (config/transport/costs.js, vehicle/aircraft `cost`, running costs) go through
  * these helpers so they grow with inflation. At game start costScale == 1, so prices equal table values.
  * Results are always integers.
  */

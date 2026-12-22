@@ -7,7 +7,7 @@
  *
  * Dispatched fleet roles (routed over the road graph via `findPath` and advanced tile-by-tile):
  *  - `snowplow`: patrols snowy road tiles within `TECH_SERVICE_RADIUS` (20) and sets
- *    `tile.snowClearedUntil = state.tick + 3 * TICKS_PER_DAY` (movement.js skips snow penalty).
+ *    `tile.snowClearedUntil = state.tick + 3 * TICKS_PER_DAY` (simulation/transport/vehicles/movement.js skips snow penalty).
  *  - `garbage`: routes `office -> highest-waste building -> nearest recycling_plant/recycling_center -> office`,
  *    collecting up to `25` waste units and crediting `state.technicalServices.collectedWasteCycle`.
  *  - `firetruck`: dispatches from `fire_station` or `technical_services_office` to buildings with

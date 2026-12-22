@@ -6,7 +6,7 @@
 
 /** Defaults; adding a key here must keep current behaviour for existing games. */
 export const DEFAULT_SETTINGS = {
-  /** Dynamic timed city & industry contracts (contracts.js). Off (default) = unchanged. */
+  /** Dynamic timed city & industry contracts (simulation/company/contracts.js). Off (default) = unchanged. */
   contracts: false,
   /** Distinct AI rival archetypes (freight, airline, commuter) with specialized expansion & pruning. Off = balanced. */
   aiArchetypes: false,
@@ -22,21 +22,21 @@ export const DEFAULT_SETTINGS = {
   techDrivenAges: false,
   /** Dynamic city-wide events (festivals, expos, blizzards, booms, stadium nights) applying temporary economy/traffic multipliers. Off = unchanged. */
   cityEvents: false,
-  /** Town happiness (services, environment, traffic; cityServices.js) changes how fast a town grows (happinessGrowth.js). Off = unchanged. */
+  /** Town happiness (services, environment, traffic; simulation/city/cityServices.js) changes how fast a town grows (simulation/city/happinessGrowth.js). Off = unchanged. */
   happinessGrowth: false,
-  /** Civic city buildings (clinics, schools, parks...) cost a monthly upkeep (serviceUpkeep.js). Off = unchanged (services cost only their build price). */
+  /** Civic city buildings (clinics, schools, parks...) cost a monthly upkeep (simulation/city/serviceUpkeep.js). Off = unchanged (services cost only their build price). */
   serviceUpkeep: false,
-  /** Monthly city taxes on served towns and city buildings; above-neutral rates lower happiness (cityBudget.js). Off = unchanged. */
+  /** Monthly city taxes on served towns and city buildings; above-neutral rates lower happiness (simulation/city/cityBudget.js). Off = unchanged. */
   cityTaxes: false,
   /** City tax rate in percent (0..20, neutral 6). Only used when cityTaxes is on. */
   cityTaxRate: 6,
-  /** Zoned land develops only while its R/C/I demand is positive (cityDemand.js). Off = zones always develop. */
+  /** Zoned land develops only while its R/C/I demand is positive (simulation/city/cityDemand.js). Off = zones always develop. */
   rciDemand: false,
   /** Republic mode (Workers & Resources style state economy): hides zoning, town founding, subsidies, and town authority UI. Off = unchanged. */
   republicMode: false,
   /** Manual town evolution until Information Age: blocks autonomous town growth, zoning development, and town building funding until Information Age (Age V / Nation Era 5). Off = unchanged. */
   manualTownEvolutionUntilInfoAge: false,
-  /** Workforce (workforce.js): city buildings produce only when workers can reach them on foot or by your transit. Off = unchanged. */
+  /** Workforce (simulation/industry/workforce.js): city buildings produce only when workers can reach them on foot or by your transit. Off = unchanged. */
   workforce: false,
   /** Economy mode: 'classic' (default, unchanged) or 'workforce' (focused 15-resource chain, trucks/buses/trains only, people as aggregate resource pools). */
   economyMode: 'classic',
@@ -50,36 +50,36 @@ export const DEFAULT_SETTINGS = {
   industryDepletion: false,
   /** Factorio-to-Singularity progression mode: manufacture products, sell for wealth, fund research, achieve Singularity. Off = unchanged. */
   singularityMode: false,
-  /** Physical resources (supplyChain.js): W&R-style goods are stored at each building and only move by vehicle. Off = global stockpile, unchanged. */
+  /** Physical resources (simulation/industry/supplyChain.js): W&R-style goods are stored at each building and only move by vehicle. Off = global stockpile, unchanged. */
   physicalResources: false,
-  /** Material construction (constructionSites.js): staged city buildings need delivered materials to progress. Off = unchanged. */
+  /** Material construction (simulation/city/constructionSites.js): staged city buildings need delivered materials to progress. Off = unchanged. */
   materialConstruction: false,
-  /** Multi-material construction bills (constructionSites.js): sites require gravel, asphalt, boards, bricks, cement, steel, concrete by category. Off = unchanged ({ steel, concrete }). */
+  /** Multi-material construction bills (simulation/city/constructionSites.js): sites require gravel, asphalt, boards, bricks, cement, steel, concrete by category. Off = unchanged ({ steel, concrete }). */
   multiMaterialConstruction: false,
-  /** Physical dispatch fleet engine (dispatchTrips.js): CO and DO trucks physically drive road paths and credit targets on arrival. Off = unchanged. */
+  /** Physical dispatch fleet engine (simulation/transport/routing/dispatchTrips.js): CO and DO trucks physically drive road paths and credit targets on arrival. Off = unchanged. */
   physicalDispatch: false,
-  /** Distribution offices (distribution.js): warehouses and local trucking between nearby buildings. Off = unchanged. */
+  /** Distribution offices (simulation/industry/distribution.js): warehouses and local trucking between nearby buildings. Off = unchanged. */
   distributionOffices: false,
-  /** Citizen needs (citizenNeeds.js): residents consume food and goods from shops; unmet needs lower happiness. Off = unchanged. */
+  /** Citizen needs (simulation/city/citizenNeeds.js): residents consume food and goods from shops; unmet needs lower happiness. Off = unchanged. */
   citizenNeeds: false,
-  /** Power grid (powerGrid.js): power plants burn fuel, substations distribute power, unpowered buildings slow down. Off = unchanged. */
+  /** Power grid (simulation/city/utilities/powerGrid.js): power plants burn fuel, substations distribute power, unpowered buildings slow down. Off = unchanged. */
   powerGrid: false,
-  /** Population dynamics (population.js): residents age, die, are born, need education to fill skilled jobs, and migrate. Off = unchanged. */
+  /** Population dynamics (simulation/city/population.js): residents age, die, are born, need education to fill skilled jobs, and migrate. Off = unchanged. */
   populationDynamics: false,
-  /** Water network (waterNetwork.js): pumps, pipes and treatment plants supply water and take sewage away. Off = unchanged. */
+  /** Water network (simulation/city/utilities/waterNetwork.js): pumps, pipes and treatment plants supply water and take sewage away. Off = unchanged. */
   waterNetwork: false,
-  /** Public services (publicServices.js): police, fire, health and education cover buildings within capacity; fires and crime cost buildings or happiness. Off = unchanged. */
+  /** Public services (simulation/city/publicServices.js): police, fire, health and education cover buildings within capacity; fires and crime cost buildings or happiness. Off = unchanged. */
   publicServices: false,
-  /** Fuel supply (fuel.js): depots and fuel stations stock fuel, vehicles burn it per trip, a fleet without fuel stops. Off = unchanged. */
+  /** Fuel supply (simulation/transport/vehicles/fuel.js): depots and fuel stations stock fuel, vehicles burn it per trip, a fleet without fuel stops. Off = unchanged. */
   fuelSupply: false,
-  /** Customs and trade (customs.js): exports are settled at a customs house, prices drift monthly, a second hard currency. Off = unchanged. */
+  /** Customs and trade (simulation/company/customs.js): exports are settled at a customs house, prices drift monthly, a second hard currency. Off = unchanged. */
   customs: false,
-  /** State budget (stateBudget.js): monthly ledger of wages, retail, upkeep, trade and loans in both currencies. Off = unchanged. */
+  /** State budget (simulation/company/stateBudget.js): monthly ledger of wages, retail, upkeep, trade and loans in both currencies. Off = unchanged. */
   stateBudget: false,
   /** monthly inflation of costs and cargo payments (OpenLoco Economy::updateMonthly) */
   /** building eras (gap #31b): towns build period-appropriate houses by year. Off = unchanged. */
   buildingEras: false,
-  /** multi-tile houses (OpenTTD 1x2 / 2x2 temperate houses, largeHouses.js): towns may build them. Off = unchanged. */
+  /** multi-tile houses (OpenTTD 1x2 / 2x2 temperate houses, simulation/city/largeHouses.js): towns may build them. Off = unchanged. */
   largeHouses: false,
   /** OpenTTD invisibility: Ctrl+Shift+1..8 HIDES the matching transparency class instead of fading it (input.js). Off = Ctrl+Shift+digit is the same alias as Ctrl+digit (fade). Display only; never read by the simulation. */
   transparencyInvisibleHides: false,
@@ -92,11 +92,11 @@ export const DEFAULT_SETTINGS = {
   financeByVehicleType: false,
   /** cargo payment rate in percent of the OpenLoco formula */
   cargoPaymentPercent: 100,
-  /** OpenTTD difficulty.vehicle_costs: percent scale on vehicle purchase prices and monthly running costs (prices.js vehiclePrice, loco/vehicle.js monthlyRunningCost). 100 = unchanged. */
+  /** OpenTTD difficulty.vehicle_costs: percent scale on vehicle purchase prices and monthly running costs (simulation/company/prices.js vehiclePrice, simulation/transport/vehicles/vehicleUpkeep.js monthlyRunningCost). 100 = unchanged. */
   vehicleCostPercent: 100,
-  /** OpenTTD difficulty.construction_cost: percent scale on all construction, demolition and terraform costs (prices.js constructionTotal/buildCost). 100 = unchanged. */
+  /** OpenTTD difficulty.construction_cost: percent scale on all construction, demolition and terraform costs (simulation/company/prices.js constructionTotal/buildCost). 100 = unchanged. */
   constructionCostPercent: 100,
-  /** OpenTTD cargo aging in vehicles: cargo ages in 2.5-day periods while carried, so payment uses whole periods (orders.js transitDays). Off = continuous days. */
+  /** OpenTTD cargo aging in vehicles: cargo ages in 2.5-day periods while carried, so payment uses whole periods (simulation/transport/orders/orders.js transitDays). Off = continuous days. */
   cargoAgeInVehicle: false,
   /** vehicle breakdowns: 'none' | 'reduced' | 'normal' */
   breakdowns: 'normal',
@@ -119,9 +119,9 @@ export const DEFAULT_SETTINGS = {
   autorenew: false,
   /** platformLength (OpenTTD economy.cpp LoadUnloadVehicle): a train longer than its platform loads and unloads only the wagons inside it. Off = unchanged. */
   platformLength: false,
-  /** OpenTTD order.station_length_loading_penalty (def true in OpenTTD; TT default off = unchanged): a train longer than its platform takes longer to load (platformLength.js loadingTicksFor). */
+  /** OpenTTD order.station_length_loading_penalty (def true in OpenTTD; TT default off = unchanged): a train longer than its platform takes longer to load (simulation/transport/rail/platformLength.js loadingTicksFor). */
   stationLengthLoadingPenalty: false,
-  /** OpenTTD order.gradual_loading (def true in OpenTTD; TT default off = one-step loading): vehicles load in cycles of their load amount per part (gradualLoad.js). */
+  /** OpenTTD order.gradual_loading (def true in OpenTTD; TT default off = one-step loading): vehicles load in cycles of their load amount per part (simulation/transport/orders/gradualLoad.js). */
   gradualLoading: false,
   /**
    * OpenTTD refit of a loaded vehicle (vehicle_cmd.cpp:376-506: no "must be empty" check). Default off = TT's
@@ -136,9 +136,9 @@ export const DEFAULT_SETTINGS = {
    * so a refit on that order never runs.
    */
   depotRefitAlwaysVisits: false,
-  /** OpenTTD GetRefitCost (vehicle_cmd.cpp:319-354): per-model refit cost, permille of purchase price (model.refitCost). A cargo-carrying part without refitCost falls back to the flat 10%; the locomotive without refitCost is free of charge (contributes 0). Default off = flat 10% of the whole vehicle (refit.js). */
+  /** OpenTTD GetRefitCost (vehicle_cmd.cpp:319-354): per-model refit cost, permille of purchase price (model.refitCost). A cargo-carrying part without refitCost falls back to the flat 10%; the locomotive without refitCost is free of charge (contributes 0). Default off = flat 10% of the whole vehicle (simulation/transport/vehicles/refit.js). */
   modelRefitCost: false,
-  /** OpenTTD CARGO_AUTO_REFIT (economy.cpp HandleStationRefit): an empty vehicle loading at a station order with refitAuto refits to the cargo with most waiting for its next stop. Default off (orders.js autoRefitTarget). */
+  /** OpenTTD CARGO_AUTO_REFIT (economy.cpp HandleStationRefit): an empty vehicle loading at a station order with refitAuto refits to the cargo with most waiting for its next stop. Default off (simulation/transport/orders/orders.js autoRefitTarget). */
   stationAutoRefit: false,
   /** OpenTTD difficulty.infinite_money (def false): companies can always pay; affordability and bankruptcy checks are skipped (settings.js infiniteMoney). */
   infiniteMoney: false,
@@ -150,9 +150,9 @@ export const DEFAULT_SETTINGS = {
   townFounding: 'forbidden',
   /** pathCosts: OpenTTD YAPF-like rail pathfinder costs (slopes, curves, station bypass, occupied blocks, red signals). Off by default: preserves determinism. */
   pathCosts: false,
-  /** tree growth: forest tiles occasionally spread to adjacent free grass once a month (treeGrowth.js). Off by default. */
+  /** tree growth: forest tiles occasionally spread to adjacent free grass once a month (simulation/world/treeGrowth.js). Off by default. */
   treeGrowth: false,
-  /** autoslope (OpenTTD construction.autoslope, default true): terraform under rail/road is allowed when every affected track stays on a valid slope (cmdTerraform.js). On by default (approved D5). */
+  /** autoslope (OpenTTD construction.autoslope, default true): terraform under rail/road is allowed when every affected track stays on a valid slope (simulation/world/cmdTerraform.js). On by default (approved D5). */
   autoslope: true,
   /** gradients: OL pitch force (Vehicle2.cpp:193): uphill slopes subtract weight*sin*256 ebp from the tractive term, downhill adds it (vehicleMotion.gradeMph / landSpeedStep); heavy trains on steep grades stall. Off by default: changes deterministic results. */
   gradients: false,
@@ -160,15 +160,15 @@ export const DEFAULT_SETTINGS = {
   trainSlopeSteepness: 3,
   /** roadSlopeSteepness: OpenTTD vehicle.roadveh_slope_steepness (default 7 %, range 0-10). Scales the road-vehicle grade term in gradeMph; only matters when gradients is on. */
   roadSlopeSteepness: 7,
-  /** trainAcceleration: 'original' (current TT model, default) | 'realistic' (OTTD curve speed limits + tractive effort / drag / slope acceleration, loco/trainRealistic.js). Changes results; off by default. */
+  /** trainAcceleration: 'original' (current TT model, default) | 'realistic' (OTTD curve speed limits + tractive effort / drag / slope acceleration, simulation/transport/vehicles/trainRealistic.js). Changes results; off by default. */
   trainAcceleration: 'original',
-  /** roadAcceleration: 'original' (current OpenLoco landSpeedStep, default) | 'realistic' (OTTD power / tractive effort / drag with the full loaded weight, plus the 75 % cardinal and 50 % reverse caps, loco/roadRealistic.js). Changes results; off by default. */
+  /** roadAcceleration: 'original' (current OpenLoco landSpeedStep, default) | 'realistic' (OTTD power / tractive effort / drag with the full loaded weight, plus the 75 % cardinal and 50 % reverse caps, simulation/transport/vehicles/roadRealistic.js). Changes results; off by default. */
   roadAcceleration: 'original',
   /** wagonSpeedLimits: OpenTTD vehicle.wagon_speed_limits (train_cmd.cpp ConsistChanged): a train is limited by
    * the slowest wagon with a nonzero speed; a wagon speed of 0 (or absent) = unlimited. Off = the engine speed only
    * (current behaviour). No wagon data has a nonzero speed yet, so even On is inert today. */
   wagonSpeedLimits: false,
-  /** roadOvertaking: OpenTTD road vehicle overtaking (roadOvertake.js): a faster road vehicle passes a slower one on a straight plain road when the opposite lane is free. Trams never. Off by default: changes results. */
+  /** roadOvertaking: OpenTTD road vehicle overtaking (simulation/transport/road/roadOvertake.js): a faster road vehicle passes a slower one on a straight plain road when the opposite lane is free. Trams never. Off by default: changes results. */
   roadOvertaking: false,
   /** OpenTTD pf.roadveh_queue (pathfinding_settings.ini, def true; roadveh_cmd.cpp:919): a road vehicle waits for
    * a free bay at a road stop and enters when one frees. True = current TT behaviour (road vehicles always queue).
@@ -190,7 +190,7 @@ export const DEFAULT_SETTINGS = {
   enginePreview: false,
   /** OpenTTD engine.cpp block_preview (20 months): a company that declined or let an engine preview time out is not offered that model for 20 months. Off = offered again at once (current). Lazy: rec.block is written only when on. */
   enginePreviewBlock: false,
-  /** shares: OpenTTD company shares (4 x 25%) in rival companies; the 4th share takes the company over (shares.js). Off by default. */
+  /** shares: OpenTTD company shares (4 x 25%) in rival companies; the 4th share takes the company over (simulation/company/shares.js). Off by default. */
   shares: false,
   /** T29 OpenTTD temperate bank (produces/accepts Valuables) placed in towns of 1200+ people by the map generator. Off by default. */
   extraIndustries: false,
@@ -200,13 +200,13 @@ export const DEFAULT_SETTINGS = {
   disableElrails: false,
   /** OpenTTD difficulty.train_flip_reverse_allowed (def 'all'): 'all' = trains may turn around anywhere; 'endOfLine' = only where the track ends (one rail link); 'none' = trains never turn around (they wait). Applies to the reverse command and to blocked-train turnarounds. */
   trainFlipReverse: 'all',
-  /** OpenTTD pf.reverse_at_signals (pathfinding_settings.ini:55, def true): a train held at a red signal turns round after the blocked timeout. TT already did this (movement.js hold, BLOCK_TIMEOUT_TICKS), so true = current behaviour. Off = trains wait at red signals and never turn round. */
+  /** OpenTTD pf.reverse_at_signals (pathfinding_settings.ini:55, def true): a train held at a red signal turns round after the blocked timeout. TT already did this (simulation/transport/vehicles/movement.js hold, BLOCK_TIMEOUT_TICKS), so true = current behaviour. Off = trains wait at red signals and never turn round. */
   reverseAtSignals: true,
-  /** OpenTTD vehicle.smoke_amount (def 2): 0 = no vehicle smoke, 1 = half as much (chance halved), 2 = normal. Render-only (renderer/vehicleFx.js); no effect on simulation. */
+  /** OpenTTD vehicle.smoke_amount (def 2): 0 = no vehicle smoke, 1 = half as much (chance halved), 2 = normal. Render-only (renderer/transport/vehicleFx.js); no effect on simulation. */
   smokeAmount: 2,
   /** OpenTTD economy.larger_towns (town_cmd.cpp:2441, def 0): every Nth generated town is a city (random phase). 0 = no cities (no draws). */
   largerTowns: 0,
-  /** OpenTTD economy.town_min_distance (town_cmd.cpp:373): minimum Manhattan distance between generated towns. 0 = automatic spacing (towns.js). */
+  /** OpenTTD economy.town_min_distance (town_cmd.cpp:373): minimum Manhattan distance between generated towns. 0 = automatic spacing (simulation/city/towns.js). */
   townMinDistance: 0,
   /** OpenTTD economy.town_layout (economy_settings.ini: town_layout): road grid used by generated towns. 'mixed' = each site gets its own layout (the classic generator). Only new maps; the generator reads state.mapgen.townLayout, this setting only remembers the New Game default. */
   townLayout: 'mixed',
@@ -214,7 +214,7 @@ export const DEFAULT_SETTINGS = {
   initialCitySize: 2,
   /** OpenTTD economy.multiple_industry_per_town: allow more than one industry of the same type in/near a town. Off = one of each type per town. */
   multipleIndustryPerTown: false,
-  /** OpenTTD construction.raw_industry_construction (settings_type.h:496): 'normal' funds raw industries at a site (default); 'none' blocks raw (primary) industries; 'prospect' prospects them at a random site with the type's chance (cmdFound.js). Processing industries are always fundable. */
+  /** OpenTTD construction.raw_industry_construction (settings_type.h:496): 'normal' funds raw industries at a site (default); 'none' blocks raw (primary) industries; 'prospect' prospects them at a random site with the type's chance (simulation/city/cmdFound.js). Processing industries are always fundable. */
   rawIndustryConstruction: 'normal',
   /** T29 OpenLoco farm fields: farms plant field tiles around themselves and production scales with them. Off by default. */
   farmFields: false,
@@ -226,17 +226,17 @@ export const DEFAULT_SETTINGS = {
   climateGrowthOttd: false,
   /** gap #25 AI competitor companies (0..3 rivals, bus routes). 0 = none: nothing runs, no state is created. */
   aiCompanies: 0,
-  /** OpenTTD difficulty.competitor_speed (0 very slow .. 4 very fast, default 2 medium): how often AI rivals take build/think actions (aiCompanies.js thinkPasses). 2 = once a month, as before. */
+  /** OpenTTD difficulty.competitor_speed (0 very slow .. 4 very fast, default 2 medium): how often AI rivals take build/think actions (simulation/company/ai/aiCompanies.js thinkPasses). 2 = once a month, as before. */
   competitorSpeed: 2,
-  /** OpenTTD max_trains / max_roadveh / max_aircraft / max_ships: vehicles per company (vehicleLimit.js). Default 500 as OpenTTD. */
+  /** OpenTTD max_trains / max_roadveh / max_aircraft / max_ships: vehicles per company (simulation/company/vehicleLimit.js). Default 500 as OpenTTD. */
   maxTrains: 500,
   maxRoadVeh: 500,
   maxAircraft: 500,
   maxShips: 500,
-  /** articulatedRV: articulated buses / lorries / trams (config ARTIC_VEHICLE_MODELS, articulated.js). Off = not offered. */
+  /** articulatedRV: articulated buses / lorries / trams (config ARTIC_VEHICLE_MODELS, simulation/transport/vehicles/articulated.js). Off = not offered. */
   articulatedRV: false,
   /** economy recessions (OpenTTD fluct): cargo and passengers halved for ~a year, every 1-3 years. Off by default. */
-  /** EF economy type (OpenTTD economy.type, economy_settings.ini:197): 'openloco' = current TT/OpenLoco monthly production up/down and closures (default); 'frozen' = OpenTTD Frozen (ChangeIndustryProduction early return, industry_cmd.cpp:2926): no production changes and no closures; new industries still appear; 'smooth' = OpenTTD Smooth (industry_cmd.cpp:2943, loco/industry.js smoothMonthlyChange): small monthly % changes and closure at minimum. */
+  /** EF economy type (OpenTTD economy.type, economy_settings.ini:197): 'openloco' = current TT/OpenLoco monthly production up/down and closures (default); 'frozen' = OpenTTD Frozen (ChangeIndustryProduction early return, industry_cmd.cpp:2926): no production changes and no closures; new industries still appear; 'smooth' = OpenTTD Smooth (industry_cmd.cpp:2943, simulation/industry/industryRecord.js smoothMonthlyChange): small monthly % changes and closure at minimum. */
   economyType: 'openloco',
   economyRecessions: false,
   /** disasters (OpenTTD difficulty.disasters): a zeppelin crashes on an airport runway and blocks landings for a while; a small UFO destroys a road vehicle. Off by default. */
@@ -247,7 +247,7 @@ export const DEFAULT_SETTINGS = {
   levelCrossings: true,
   /** train vs road vehicle / head-on train destruction (OpenTTD train_cmd.cpp). Off by default (trains halt cleanly without destruction). */
   vehicleCollisions: false,
-  /** Deterministic rail & road collision simulator (collisionSim.js): head-on, junction, rear-end, and crossing impacts. Off = unchanged. */
+  /** Deterministic rail & road collision simulator (simulation/transport/rail/collisionSim.js): head-on, junction, rear-end, and crossing impacts. Off = unchanged. */
   realisticCollisions: false,
   /** station rating penalty when a train crashes (OpenTTD train_cmd.cpp ~3360: ModifyStationRatingAround -160, radius 30): the crashed train's company's stations within 30 tiles lose 160 rating points. Needs vehicleCollisions. Off by default. */
   trainCrashStationRating: false,
@@ -300,7 +300,7 @@ export const DEFAULT_SETTINGS = {
   /** percent of capacity the first MCF pass saturates (OpenTTD short_path_saturation). 100 = current; OTTD default 80. */
   linkgraphShortPathSaturation: 100,
   /** infrastructure maintenance (OpenTTD economy.infrastructure_maintenance, economy.cpp CompaniesGenStatistics): monthly
-   * fee for track, road and station tiles by count (infrastructure.js). Off = no fee (unchanged). */
+   * fee for track, road and station tiles by count (simulation/company/infrastructure.js). Off = no fee (unchanged). */
   infraMaintenance: false,
   /** bankruptcy by loan (OpenTTD economy.cpp CompanyCheckBankrupt:557): a company is only in trouble when money - loan < -maxLoan.
    * Off = any negative balance counts as bankrupt (TT current behaviour). OpenTTD has no switch: always on. */
@@ -345,13 +345,13 @@ export const DEFAULT_SETTINGS = {
   shipTurnCost: false,
   /** Ships may step diagonally on the water grid (8-way, sqrt(2) per diagonal step, corner rule: no cutting land, no canal/lock/aqueduct diagonals). NOT OpenTTD or OpenLoco (both 4-connected). Default false = 4-way routes and movement, as before. */
   shipDiagonal: false,
-  /** OpenTTD vehicle.cpp:1397-1398 / roadveh_cmd.cpp:1587-1592: a broken-down road/rail/ship vehicle stops dead until repaired (movement.js 'broken') and does not end the breakdown at a stop. Default false = OpenLoco crawl (maxSpeed/4, ships 5 mph). Aircraft and UFO-frozen keep their behaviour. */
+  /** OpenTTD vehicle.cpp:1397-1398 / roadveh_cmd.cpp:1587-1592: a broken-down road/rail/ship vehicle stops dead until repaired (simulation/transport/vehicles/movement.js 'broken') and does not end the breakdown at a stop. Default false = OpenLoco crawl (maxSpeed/4, ships 5 mph). Aircraft and UFO-frozen keep their behaviour. */
   breakdownStop: false,
   /** OpenTTD vehicle.cpp:1454-1466: reliability decay doubles per year past max age (x2..x32). Default false = current TT (one step). */
   ageDecayOttd: false,
   /** OpenTTD vehicle.cpp:189-203: every depot entry services (reliability to max, timers reset). Default false = only with serviceIntervalDays. */
   serviceOnDepotVisit: false,
-  /** Aqueduct length (aqueduct.js planAqueduct): off = legacy check n-2 > maxBridgeLength, which is 2 tiles more lenient than bridges and tunnels. On = full head-to-head span n > maxBridgeLength, like bridges and tunnels (fixes the off-by-two). Default false = current TT behaviour. */
+  /** Aqueduct length (simulation/transport/water/aqueduct.js planAqueduct): off = legacy check n-2 > maxBridgeLength, which is 2 tiles more lenient than bridges and tunnels. On = full head-to-head span n > maxBridgeLength, like bridges and tunnels (fixes the off-by-two). Default false = current TT behaviour. */
   aqueductFullSpanLimit: false,
   /** OpenTTD vehicle.freight_trains: default number of wagons when buying a freight train (0 = automatic, the current 4). */
   freightTrainWagons: 0,
@@ -367,7 +367,7 @@ export const DEFAULT_SETTINGS = {
   selectGoods: true,
   /** OpenTTD order.improved_load (economy.cpp ReserveConsist; def true in OpenTTD). TT default off = current greedy loading. On = among vehicles loading the same cargo at a station, the earliest arrival is served first. */
   improvedLoad: false,
-  /** OpenTTD difficulty.town_council_tolerance (difficulty_settings.ini:298, def 0): 0 Lenient, 1 Tolerant, 2 Hostile, 3 Permissive; townAuthority.js refuseBelow. */
+  /** OpenTTD difficulty.town_council_tolerance (difficulty_settings.ini:298, def 0): 0 Lenient, 1 Tolerant, 2 Hostile, 3 Permissive; simulation/city/townAuthority.js refuseBelow. */
   townCouncilTolerance: 0,
   /** OpenTTD economy.dist_local_authority (economy_settings.ini, def 20, min 5): manhattan radius (tiles) of a town's local authority. authorityTown / refusalAt / monthly rating use it. */
   distLocalAuthority: 20,
@@ -375,7 +375,7 @@ export const DEFAULT_SETTINGS = {
   allowTownBribe: true,
   /** TT opt-in town action: donate money to the local authority for a rating gain (no random failure). OpenTTD 16.x has no give-money town action; economy.give_money is company-to-company. Default off = action hidden and refused. */
   localGiveMoney: false,
-  /** OpenTTD economy.feeder_payment_share: percent of a transfer leg's income credited to the feeder (orders.js transferCredit). Default 75. */
+  /** OpenTTD economy.feeder_payment_share: percent of a transfer leg's income credited to the feeder (simulation/transport/orders/orders.js transferCredit). Default 75. */
   feederPaymentShare: 75,
   /** OpenTTD station.station_spread: max bounding-box side (tiles) of one player station (default 12 = STATION_SPREAD). */
   stationSpread: 12,
@@ -444,13 +444,13 @@ export const DEFAULT_SETTINGS = {
   groupAutorenew: false,
   /** Multi-Core Worker async horizon (0 = off / synchronous; >0 = tick horizon for worker offload). Off by default. */
   asyncWorkerHorizon: 0,
-  /** Physical utility corridors (utilityLinks.js): require explicit power lines, water pipes, and heating pipes to connect utility nodes. Off = auto-linked within range. */
+  /** Physical utility corridors (simulation/city/utilities/utilityLinks.js): require explicit power lines, water pipes, and heating pipes to connect utility nodes. Off = auto-linked within range. */
   physicalUtilityCorridors: false,
-  /** Explicit factory conduits (factoryConduits.js): allow bulk conveyor belts and fluid pipelines between completed nearby buildings. Off = unchanged. */
+  /** Explicit factory conduits (simulation/industry/factoryConduits.js): allow bulk conveyor belts and fluid pipelines between completed nearby buildings. Off = unchanged. */
   factoryConduits: false,
-  /** Rail Construction Office & tracklayers (railConstruction.js): route rail/catenary construction jobs through connected RCO tracklayers. Off = unchanged. */
+  /** Rail Construction Office & tracklayers (simulation/transport/rail/railConstruction.js): route rail/catenary construction jobs through connected RCO tracklayers. Off = unchanged. */
   railConstructionOffice: false,
-  /** Civ+RTS mode (civTick.js): real-time civilization units, gathering, territory, combat, rival AI, and transit commutes. Off = unchanged. */
+  /** Civ+RTS mode (simulation/civ/world/civTick.js): real-time civilization units, gathering, territory, combat, rival AI, and transit commutes. Off = unchanged. */
   civRtsMode: false,
   /** Number of simulation ticks per Civ+RTS day/night cycle. */
   dayCycleTicks: 480,

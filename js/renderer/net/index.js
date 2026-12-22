@@ -7,7 +7,7 @@
  *  - edge: { pts: Float32Array [x0,y0,x1,y1,...] (tile units, tile (x,y) centre = (x,y), edges at ±0.5),
  *            len: Float32Array cumulative arc length per point, tiles: Int32Array interior tile indices in order,
  *            a, b: node tile index at each end (-1 for a closed loop), cls: road class (tile.avenue|0),
- *            lanes: visual lane count of the first tile (config/roadTypes.js visualLanes),
+ *            lanes: visual lane count of the first tile (config/transport/roadTypes.js visualLanes),
  *            freeA / freeB: true when that end is a free road dead end drawn by the ribbon (round cap, tile covered) }
  *  - road lane change: a degree-2 road tile with a connected neighbour of fewer visual lanes is a node (see laneStep).
  *  - byTile[i]: array of { e, i0, i1 } point-index spans of edges whose ribbon may touch tile i (or undefined).

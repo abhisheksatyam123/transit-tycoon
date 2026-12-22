@@ -5,7 +5,7 @@
  * Civ-RTS housing buildings and in the settlement population itself. This module feeds the
  * existing OpenTTD-style town cargo path once per production chunk (days 1, 8, 15, 22):
  *  - total passengers = settlement population / 3 per month, mail = population / 15 when the
- *    era has an unlocked mail carrier (same OpenTTD rates as loco/tileManager.js houses),
+ *    era has an unlocked mail carrier (same OpenTTD rates as simulation/city/tileManager.js houses),
  *    scaled by townCargoScale and the city-events passenger multiplier;
  *  - the settlement's monthly total is split over its completed homes (civ housing + civic
  *    centre) by residents, so each stopped-at home is a source at that building's footprint;
@@ -125,7 +125,7 @@ function footprint(b, width, height) {
 
 /**
  * Deliver this day's campaign settlement passengers/mail.
- * Called by loco/tileManager.js on the production days with its current coverage index.
+ * Called by simulation/city/tileManager.js on the production days with its current coverage index.
  * @param {object} game { state, rng, ... } (rng unused: production is deterministic)
  * @param {Map<number, number[]>} coverage tile index -> station ids (buildCoverage)
  * @returns {{ passengers: number, mail: number, deliveredPassengers: number, deliveredMail: number }}

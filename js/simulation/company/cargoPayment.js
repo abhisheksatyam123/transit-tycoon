@@ -7,7 +7,7 @@
  * each month until 2030. Deviation: Singularity prices are tuned for the *start* date of a game, so cost tables use the
  * ratio factors/base (costScale, 1.0 at game start) and the cargo payment factors below are calibrated for factor 1024.
  *
- * Cargo mapping (config/cargos.js -> CargoObject): paymentFactor = round(basePay*1024); premiumDays = days1;
+ * Cargo mapping (config/industry/cargos.js -> CargoObject): paymentFactor = round(basePay*1024); premiumDays = days1;
  * maxNonPremiumDays = days2; nonPremiumRate = 32768/days2 (loses 50% over days2 days, as the old timeFactor did);
  * penaltyRate = 257 (65536/255, linear to ~0 over 255 more days); paymentIndex = COST_INDEX.cargo[id] (synthetic, since
  * Singularity has no object file).
@@ -21,7 +21,7 @@ const INFLATION_FACTORS = [20, 20, 20, 20, 23, 20, 23, 23, 20, 17, 17, 20, 20, 2
 /** Cost indices into the 32 currency multiplication factors (synthetic mapping for Singularity). */
 export const COST_INDEX = {
   general: 0, construction: 11, vehicles: 12, running: 13, property: 14,
-  // The supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS, physicalResources games) reuse the factor of the
+  // The supply-only cargos (config/industry/cargos.js SUPPLY_ONLY_CARGOS, physicalResources games) reuse the factor of the
   // closest classic class so their payment inflates like the goods they replace (they never appear in classic games).
   cargo: { PASS: 1, MAIL: 2, COAL: 3, WOOD: 4, OIL: 5, GRAI: 6, LVST: 7, IORE: 8, STEL: 9, GOOD: 10,
     BAUX: 3, CONC: 3, ALUM: 9, ELEC: 10, VEHI: 10, CGDS: 10 },

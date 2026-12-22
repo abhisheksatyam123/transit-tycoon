@@ -1,6 +1,6 @@
 /**
  * Per-tick vehicle state machine: movement along paths, arrival, loading, lost handling.
- * Queueing (blocking.js): a vehicle does not enter a tile still occupied by a vehicle moving the same way
+ * Queueing (simulation/transport/signals/blocking.js): a vehicle does not enter a tile still occupied by a vehicle moving the same way
  * ahead of it, so it queues behind it (oncoming traffic passes; a road stop bay blocks both ways), and
  * vehicles loading at a stop block the bay. A vehicle blocked by a moving vehicle for BLOCK_TIMEOUT_TICKS turns
  * around (trains reverse, road vehicles back up one tile), then waits another full timeout.
@@ -76,7 +76,7 @@ const SNOW_ROAD_SPEED_MUL = 0.85;
 export function vehicleTick(ctx, v) {
   if (v.kind === 'aircraft' && v.state !== 'running' && v.state !== 'broken') v.alt = 0;
   if (v.blockedTicks && v.state !== 'running' && !crawling(v)) clearBlock(v);
-  if (v.resv) releaseReservations(ctx.state, v); // path signal reservations (pathSignals.js); only when held
+  if (v.resv) releaseReservations(ctx.state, v); // path signal reservations (simulation/transport/signals/pathSignals.js); only when held
   switch (v.state) {
     case 'depot':
       if (v.ubHold) unbunchRelease(ctx, v); // waiting to unbunch: leaves when its spread departure is due
@@ -122,9 +122,9 @@ export function vehicleTick(ctx, v) {
       // in Republic mode out-of-fuel vehicles enter a 20% limp-home crawl (applied in move/moveShip)
       // so they can crawl to their next refuel stop/depot instead of permanently bricking a save.
       if (fuelEnabled(ctx.state) && !getSetting(ctx.state, 'republicMode') && vehicleFuelRatio(ctx.state, v.id) <= 0) { v.speed = 0; return; }
-      if (v.overtakeId !== undefined) overtakeTick(ctx, v); // OpenTTD overtaking state (roadOvertake.js)
+      if (v.overtakeId !== undefined) overtakeTick(ctx, v); // OpenTTD overtaking state (simulation/transport/road/roadOvertake.js)
       if (v.kind === 'ship') { moveShip(ctx, v); return; }
-      if (v.kind === 'aircraft' && v.ftaGroundEnd != null) { // FTA ground phase (airportGround.js)
+      if (v.kind === 'aircraft' && v.ftaGroundEnd != null) { // FTA ground phase (simulation/transport/air/airportGround.js)
         if (v.pathIndex > v.ftaGroundEnd) clearGround(v); // airborne (or taxi finished): flight rules again
         else if (ftaBlocked(ctx.state, v)) { v.ftaWait = (v.ftaWait || 0) + 1; v.speed = 0; v.alt = 0; return; }
         else if (v.ftaWait) delete v.ftaWait;
@@ -158,7 +158,7 @@ export function replan(ctx, v) {
     if (v.fuelDetour) delete v.fuelDetour;
   }
   if (noDepotTrip && v.orders.length && skipNotDueDepotOrders(state, v)) { v.state = 'stopped'; v.speed = 0; v.path = []; v.pathIndex = 0; v.progress = 0; return false; }
-  // conditional orders (condOrders.js): evaluated only here, when the vehicle advances to them
+  // conditional orders (simulation/transport/orders/condOrders.js): evaluated only here, when the vehicle advances to them
   if (noDepotTrip && v.orders.length && !resolveConditionals(state, v)) { if (v.state !== 'condWait') v.state = 'stopped'; v.speed = 0; v.path = []; v.pathIndex = 0; v.progress = 0; return false; }
   const order = noDepotTrip && v.orders.length ? currentOrder(v) : null;
   const toDepotOrder = isDepotOrder(order);
@@ -304,7 +304,7 @@ function ftaLand(ctx, v, st, b) {
   return true;
 }
 
-/** Move a ship along its water path (shipPath.js): no queueing, no signals; links are open water tiles. */
+/** Move a ship along its water path (simulation/transport/water/shipPath.js): no queueing, no signals; links are open water tiles. */
 function moveShip(ctx, v) {
   const { state } = ctx;
   if (!v.path.length || v.pathIndex >= v.path.length - 1) { onPathEnd(ctx, v); return; }
@@ -334,7 +334,7 @@ function moveShip(ctx, v) {
 /**
  * Orders with a stop mode (OpenTTD ONSF_*), checked on each tile a train or road vehicle enters mid-path:
  * - 'all' (stop at all stations): a station of the vehicle's company on the path stops it; it loads / unloads
- *   there and then continues to the current order (orders.js loadingTick).
+ *   there and then continues to the current order (simulation/transport/orders/orders.js loadingTick).
  * - 'via' (go via): entering the order's own station passes it: the order counts as reached, no stop.
  * @returns {boolean} true when the vehicle stopped or moved on to another order (its path was replaced)
  */
@@ -402,7 +402,7 @@ function move(ctx, v) {
     // OpenTTD vehicle.wagon_speed_limits: a train may also be capped by its slowest wagon (setting off = v.maxSpeed).
     let maxTiles = v.kind === 'train' ? consistMaxSpeedTiles(state, v) : v.maxSpeed;
     if (cur && cur.maxSpeed > 0) { const c = cur.maxSpeed * KMH_TO_TILES_PER_TICK; if (c < maxTiles) maxTiles = c; }
-    // Typed bridge (config/bridges.js, OTTD train_cmd.cpp:437 / roadveh): the bridge's speed caps trains and road
+    // Typed bridge (config/transport/bridges.js, OTTD train_cmd.cpp:437 / roadveh): the bridge's speed caps trains and road
     // vehicles on its tiles. Untyped tiles (the default bridge) only pay one property read.
     if (v.kind === 'train' || v.kind === 'road') {
       const W = state.map.width;
@@ -420,7 +420,7 @@ function move(ctx, v) {
         }
       }
     }
-    // Road surface (roadSurface.js): dirt/cobble tiles cap road vehicles; no field (asphalt/classic) = no cap.
+    // Road surface (simulation/transport/road/roadSurface.js): dirt/cobble tiles cap road vehicles; no field (asphalt/classic) = no cap.
     if (v.kind === 'road') {
       const st = state.map.tiles[v.ty * state.map.width + v.tx];
       const sCap = st && st.roadSurface !== undefined ? roadSurfaceSpeedCap(st) : Infinity;
@@ -553,7 +553,7 @@ function move(ctx, v) {
         if (hit) { v.progress = 0; applyCollisionImpact(ctx, v, other, p.x, p.y, kind); return; }
       }
     }
-    if (ctx.collide && v.kind === 'train') trainEnters(ctx, v, p.x, p.y); // vehicleCollisions: train-train + crossings (trainCollision.js)
+    if (ctx.collide && v.kind === 'train') trainEnters(ctx, v, p.x, p.y); // vehicleCollisions: train-train + crossings (simulation/transport/rail/trainCollision.js)
     if (v.pathIndex >= v.path.length - 1) { v.progress = 0; onPathEnd(ctx, v); return; }
     if (passStation(ctx, v)) { v.progress = 0; return; } // stop 'all' / 'via' at a station on the way
     if (!linkOk(state, layer, v)) { v.progress = 0; replan(ctx, v); return; }
@@ -569,7 +569,7 @@ function crossingBarred(ctx, a, b) {
 /** Set by nextBlocker: true when the returned blocker is a red signal (signalBlocker or typedGate), not a vehicle. */
 let heldAtSignal = false;
 
-/** Vehicle ahead on the next tile of the path that blocks v (see blocking.js), or null. */
+/** Vehicle ahead on the next tile of the path that blocks v (see simulation/transport/signals/blocking.js), or null. */
 function nextBlocker(ctx, v) {
   heldAtSignal = false;
   const layer = occupancyLayer(v, ctx.state);
@@ -617,7 +617,7 @@ function nextBlocker(ctx, v) {
       const merge = laneMergeBlocker(ctx, v, layer, a.x, a.y, b, dir);
       if (merge) return merge;
     }
-    // cross traffic about to enter the same tile from a perpendicular approach: serialise it (blocking.js)
+    // cross traffic about to enter the same tile from a perpendicular approach: serialise it (simulation/transport/signals/blocking.js)
     const cross = approachBlocker(ctx, v, layer, b.x, b.y, dir);
     if (cross && cross.id !== v.overtakeId) return cross;
     const W = ctx.state.map.width;
@@ -675,7 +675,7 @@ function forceCovers(ctx, v, a, b) {
 }
 
 /**
- * Signals (signals.js): a train entering a signal block from outside it is held while another train has a
+ * Signals (simulation/transport/signals/signals.js): a train entering a signal block from outside it is held while another train has a
  * body cell in that block. A train already inside the block, or stepping between tiles of one block, is
  * never held by the rule. Blocks without a signal are not guarded (returns null).
  */
@@ -690,7 +690,7 @@ function signalBlocker(ctx, v, a, b, force) {
 
 /**
  * Vehicles that start from the same depot tile in one tick: the lower id leaves first, the other waits
- * on its own first tile until the lower id has moved on (blocking.js indexes body cells only).
+ * on its own first tile until the lower id has moved on (simulation/transport/signals/blocking.js indexes body cells only).
  */
 function startTie(ctx, v) {
   if (v.pathIndex !== 0 || v.progress !== 0 || !v.path.length) return null;
@@ -1085,7 +1085,7 @@ function onPathEnd(ctx, v) {
     if (st && ftaLand(ctx, v, st, b)) return; // landed on the runway: taxi to a terminal (or hold)
   }
   if (order && b && b.type === 'station' && b.kind === 'waypoint' && b.stationId === order.stationId && (v.kind === 'train' || v.kind === 'road')) {
-    advanceOrder(v); replan(ctx, v); return; // rail / road waypoint reached: passed, no stop (cmdWaypoint.js)
+    advanceOrder(v); replan(ctx, v); return; // rail / road waypoint reached: passed, no stop (simulation/transport/stations/cmdWaypoint.js)
   }
   if (order && b && b.type === 'station' && b.stationId === order.stationId && stopKindOk(v, b.kind)) {
     const st = findStation(state, order.stationId);

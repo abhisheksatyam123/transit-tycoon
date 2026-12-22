@@ -62,7 +62,7 @@ export function getTileLaneCapacity(tile) {
 }
 
 /**
- * Lane count a lane edit starts from: the count the player sees (config/roadTypes.js visualLanes, which also
+ * Lane count a lane edit starts from: the count the player sees (config/transport/roadTypes.js visualLanes, which also
  * reads `tile.avenue` classes), so widening a 6-lane avenue goes to MAX, not from 2 to 3.
  * @param {object} tile road tile
  * @returns {number}

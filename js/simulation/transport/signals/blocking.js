@@ -9,7 +9,7 @@
  * Body cells: a train covers its whole history (its trailing segments); a road vehicle covers its head
  * tile and the tile it just left (history[0..1]), so a queued truck stops one empty tile behind.
  *
- * Blocking rules (movement.js move):
+ * Blocking rules (simulation/transport/vehicles/movement.js move):
  *  - trains: only a train moving the same way blocks (head-on trains pass: no signals / passing loops yet);
  *  - road vehicles: only a vehicle moving the same way blocks (oncoming traffic passes), except on a stop tile;
  *  - a vehicle loading at a stop tile blocks the vehicles behind it until it leaves;
@@ -102,7 +102,7 @@ function bodyKeys(state, v, pool, layer) {
     keys[0] = v.ty * w + v.tx;
     return keys;
   }
-  // articulated road vehicles cover every tile their parts span (articulated.js); plain ones the head and the tile behind
+  // articulated road vehicles cover every tile their parts span (simulation/transport/vehicles/articulated.js); plain ones the head and the tile behind
   const span = layer === 'road' ? articSpan(v) : 0;
   const n = layer === 'road' ? Math.min(span ? Math.ceil(span) + 2 : 2, h.length) : h.length;
   const keys = takeKeyArray(pool, n) || new Array(n);
@@ -161,7 +161,7 @@ function acquireOccupancy() {
 export function releaseOccupancy(occ) {
   if (!occ || occ.released) return;
   occ.released = true;
-  // movement.breaksCycle lazily caches vehicle-id -> vehicle on the index (movement.js blockTS); that cache is
+  // movement.breaksCycle lazily caches vehicle-id -> vehicle on the index (simulation/transport/vehicles/movement.js blockTS); that cache is
   // only valid for the state snapshot it was built from, so drop it with the rest of the scratch data.
   occ.byId = null;
   for (const keys of occ.keys.values()) occ.keyPool.push(keys);

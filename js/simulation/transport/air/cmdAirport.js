@@ -39,7 +39,7 @@ export function buildAirport(ctx, x, y, opts = {}) {
     }
     return { ok: false, error: type.name + ' not yet available (from ' + type.introYear + ')' };
   }
-  if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (levelFootprint.js)
+  if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (simulation/world/levelFootprint.js)
     const fp = coordsOk(map, x, y, x + type.w - 1, y + type.h - 1) ? { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 } : null;
     if (fp) return levelThenBuild(ctx, fp, opts, (c, o) => buildAirport(c, x, y, o));
   }
@@ -107,7 +107,7 @@ export function buildAirport(ctx, x, y, opts = {}) {
     if (tagged) building.airportType = typeId;
     if (p.part === type.depotPart) building.depotId = depotIds.get(`${p.x},${p.y}`);
     t.building = building;
-    t.owner = opts.owner != null ? 'rival' : 'company'; // rival airport tiles: no player upkeep (economy.js)
+    t.owner = opts.owner != null ? 'rival' : 'company'; // rival airport tiles: no player upkeep (simulation/company/economy.js)
     st.tiles.push({ x: p.x, y: p.y, kind: 'airport' });
   }
   const area = { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 };

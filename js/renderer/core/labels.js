@@ -1,7 +1,7 @@
 /**
  * Map name signs (OpenTTD style): town names and station names drawn in screen space.
  * Pure helpers (prefs, culling, geometry, styling) live here so they can be unit-tested; the draw
- * and hit-test code is in layers/labels.js. Display-only: never touches the simulation.
+ * and hit-test code is in renderer/overlays/labelLayer.js. Display-only: never touches the simulation.
  */
 import { companyById, companyOf } from '../../simulation/core/owner.js';
 import { COMPANY } from './palette.js';

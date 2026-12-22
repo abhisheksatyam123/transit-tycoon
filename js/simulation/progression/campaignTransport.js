@@ -1,6 +1,6 @@
 /**
  * Campaign transport options query (R14): what the current 10,000-year era allows, what comes next and why
- * something is locked. Pure read of state + the one unlock table (config/unlocks.js); never mutates `state`.
+ * something is locked. Pure read of state + the one unlock table (config/progression/unlocks.js); never mutates `state`.
  * The HUD Transport menu uses it; multiplayer commands enforce the same table in simulation (unlocks.js).
  */
 import { UNLOCKS } from '../../config/progression/unlocks.js';

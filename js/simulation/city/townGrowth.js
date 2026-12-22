@@ -1,5 +1,5 @@
 /**
- * Monthly town statistics and delivery counters (growth itself: loco/town.js + townGrow.js).
+ * Monthly town statistics and delivery counters (growth itself: simulation/city/townTick.js + townGrow.js).
  */
 import { recomputePopulation } from './towns.js';
 import { pushNews } from '../core/news.js';
@@ -22,7 +22,7 @@ function formatEraTownMilestone(state, town) {
 }
 
 /**
- * Month end statistics roll for a town (growth itself is driven per town tick by loco/town.js,
+ * Month end statistics roll for a town (growth itself is driven per town tick by simulation/city/townTick.js,
  * see Town::tick / Town::updateMonthly there): last-month figures, counters reset, population, news.
  */
 export function rollTownStats(state, town) {
@@ -59,7 +59,7 @@ export function recordTownDelivery(town, cargoId, amount, state = null) {
   if (cargoId === 'GOOD' || cargoId === 'FOOD' || cargoId === 'BMAT') { town.goodsThisMonth = (town.goodsThisMonth || 0) + amount; town.goodsDelivered = (town.goodsDelivered || 0) + amount; } // FOOD/BMAT: T-IN
   // `|| 0`: campaign saves made before the counters existed hold them missing or null
   else if (cargoId === 'PASS' || cargoId === 'MAIL') town.deliveredPassThisMonth = (town.deliveredPassThisMonth || 0) + amount;
-  // sub-arctic (opt-in): food delivered this month is kept for the snow-line growth rule (climate.js); lazy field
+  // sub-arctic (opt-in): food delivered this month is kept for the snow-line growth rule (simulation/world/climate.js); lazy field
   if (cargoId === 'FOOD' && (isArctic(state) || isTropic(state))) town.foodThisMonth = (town.foodThisMonth || 0) + amount;
   if (cargoId === 'WATER' && isTropic(state)) town.waterThisMonth = (town.waterThisMonth || 0) + amount;
 }

@@ -85,7 +85,7 @@ export function createGroup(ctx, name, opts = {}) {
  * Move a group under another group (OpenTTD group_cmd.cpp CmdAlterGroup reparent); parentId null = top level.
  * Rejects an unknown parent, the group itself and a cycle (walk up, max depth = group count), and with
  * strictGroupKind on a parent of another vehicle type. `group.parentId` is lazy (absent = top level).
- * Bumps company.groupColourRev: group livery inherits through the parent chain (renderer/groupLivery.js).
+ * Bumps company.groupColourRev: group livery inherits through the parent chain (renderer/transport/groupLivery.js).
  * @returns {{ok:true,cost:0}|{ok:false,error:string}}
  */
 export function alterGroupParent(ctx, id, parentId, opts = {}) {
@@ -226,7 +226,7 @@ export function addSharedVehiclesToGroup(ctx, vehicleId, groupId, opts = {}) {
  * Group livery (OpenTTD CmdSetGroupLivery, simplified to the primary colour): the vehicles of the group are
  * drawn in `colour` instead of the company colour. `colour` is one of COMPANY_COLOURS' hex values, or null to
  * reset to the company colour. Stored lazily: `group.colour` is absent while unset; `company.groupColourRev`
- * bumps on each change so the renderer's lookup cache (renderer/groupLivery.js) rebuilds.
+ * bumps on each change so the renderer's lookup cache (renderer/transport/groupLivery.js) rebuilds.
  * Player-only (groups belong to the player company): a rival owner is refused.
  * @returns {{ok:true,cost:0}|{ok:false,error:string}}
  */
@@ -295,7 +295,7 @@ const TYPE_COLOUR_KEYS = ['rail', 'road', 'tram', 'air', 'ship'];
  * vehicles of `type` are drawn in `colour` instead of the company colour (group colour still wins). `type` is one
  * of TYPE_COLOUR_KEYS; `colour` is '#rrggbb' (any colour), or null/'' to reset to the company colour.
  * Stored lazily in `company.typeColours` ({type: hex}); the key is deleted while empty. `company.typeColourRev`
- * bumps on each change so the renderer's lookup cache (renderer/groupLivery.js) rebuilds.
+ * bumps on each change so the renderer's lookup cache (renderer/transport/groupLivery.js) rebuilds.
  * Player-only: a rival owner is refused.
  * @returns {{ok:true,cost:0}|{ok:false,error:string}}
  */

@@ -8,7 +8,7 @@
  */
 import { getSetting } from '../../core/settings.js';
 
-/** Blocker object for a road vehicle held before a barred crossing (blocking.js hold()). */
+/** Blocker object for a road vehicle held before a barred crossing (simulation/transport/signals/blocking.js hold()). */
 export const CROSSING_HOLD = Object.freeze({ id: -1, state: 'crossing' });
 
 /** Level crossing tile: road and rail together, not grade separated, not in a tunnel. */

@@ -171,7 +171,7 @@ function tickVfxEvents(state, dtSec = VFX_TICK_DT_SEC) {
 
 /**
  * Resolve the diplomatic relation between two factions directly from `state.civDiplomacy`
- * without importing `civDiplomacy.js` (prevents circular dependencies).
+ * without importing `simulation/civ/ai/civDiplomacy.js` (prevents circular dependencies).
  * @param {object} state
  * @param {number|string} factionA
  * @param {number|string} factionB
@@ -1517,7 +1517,7 @@ function pursueCombatTarget(ctx, u, isCivilian, tx, ty, dist) {
   }
   u.dir = facingDirection(u.x, u.y, tx, ty);
   // New chase goal: drop the old order's A* waypoints, which would otherwise keep steering the unit
-  // to its previous destination (civUnits.js movement follows waypoints before targetX/targetY).
+  // to its previous destination (simulation/civ/units/civUnits.js movement follows waypoints before targetX/targetY).
   if (!Number.isFinite(u.targetX) || !Number.isFinite(u.targetY) || Math.hypot(u.targetX - tx, u.targetY - ty) > 1) {
     u.waypoints = null;
   }

@@ -4,7 +4,7 @@
  * state.company.hq = {x, y, level} (absent = no HQ) and on its four tiles as tile.building = {type:'hq', dx, dy, level}.
  * The level follows the company performance index (Company::getHeadquarterPerformanceVariation, 0..4) and is
  * refreshed monthly; a level-up makes news. Building again elsewhere relocates the HQ (the old one is removed).
- * Demolishing an HQ tile removes the whole HQ without refund (see cmdTrack.js demolish).
+ * Demolishing an HQ tile removes the whole HQ without refund (see simulation/transport/build/cmdTrack.js demolish).
  */
 import { COSTS } from '../../config/transport/costs.js';
 import { constructionTotal } from './prices.js';

@@ -29,7 +29,7 @@
  * delivery (`state.technicalServices?.tankerWaterUntil?.[c.id] > state.tick`) receive emergency
  * `ratio = 0.65`.
  *
- * A pump "runs" in a supply cycle when its recipe ran: supplyChain.js writes `building.lastRan` for
+ * A pump "runs" in a supply cycle when its recipe ran: simulation/industry/supplyChain.js writes `building.lastRan` for
  * water buildings while the setting is on, and this module reads it at the start of the next cycle
  * (networks are recomputed each supply cycle, v1), so a pump that first gets workers supplies water
  * one cycle later — the usual one-cycle lag of the rest of the supply chain.

@@ -55,7 +55,7 @@ function migrateLegacyEra(obj, year, keepEraId) {
 }
 
 /**
- * rev0 `horse_cart` was the passenger bus (the freight def of the same id was shadowed in vehicles.js); the bus is now
+ * rev0 `horse_cart` was the passenger bus (the freight def of the same id was shadowed in simulation/transport/vehicles/vehicles.js); the bus is now
  * `horse_carriage`. Rewrite only vehicles whose own fields say passenger (cargoId PASS, roadType bus, or kind bus);
  * freight carts (any other cargo) keep `horse_cart`. Model-id keyed company tables (rev0 could only name the bus)
  * move with it. Idempotent: a migrated save no longer names the passenger cart `horse_cart`.
@@ -211,7 +211,7 @@ export function migrate(state) {
   state.company.negativeMonths ??= 0;
   if (state.scenario && state.scenario !== 'random' && !SCENARIO_IDS.includes(state.scenario)) throw new Error('Unsupported save: city scenarios (' + state.scenario + ') were removed from the game');
   if (state.editor) throw new Error('Unsupported save: scenario editor maps were removed from the game');
-  // curveLimit is NO_LIMIT (Infinity) on a straight path (loco/trainRealistic.js); JSON.stringify
+  // curveLimit is NO_LIMIT (Infinity) on a straight path (simulation/transport/vehicles/trainRealistic.js); JSON.stringify
   // writes Infinity as null, so restore it here instead of leaving null for numeric readers.
   if (Array.isArray(state.vehicles)) {
     for (const v of state.vehicles) {

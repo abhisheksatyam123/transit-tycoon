@@ -102,7 +102,7 @@ export function drawTramOverlay(ctx, tile, sx, sy, c) {
 }
 
 /**
- * Monorail / maglev node track (tile.trk, config/railTypes.js): delegates to drawHighSpeedViaductNode
+ * Monorail / maglev node track (tile.trk, config/transport/railTypes.js): delegates to drawHighSpeedViaductNode
  * at HIGH_SPEED_VIADUCT_LIFT_LEVELS * HEIGHT_STEP (8 px) so curved viaduct spans and junctions/nodes
  * meet seamlessly with zero vertical seam.
  */
@@ -405,7 +405,7 @@ function drawTransportRoad(ctx, tile, sx, sy, c, map, x, y, diag = false, state 
       if (map && netActive() && netCovers(map, 'rail', x, y)) return; // smooth viaduct edge drawn in renderer.js
       drawTrackTypeRails(ctx, tile, sx, sy, c, x, y);
       return;
-    } // monorail / maglev (config/railTypes.js)
+    } // monorail / maglev (config/transport/railTypes.js)
     drawSloped(ctx, rails[i] || (rails[i] = railSprite(rail, rv === 1)), sx, sy, c);
   }
 }

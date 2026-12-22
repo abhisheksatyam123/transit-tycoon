@@ -150,7 +150,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     }
   }
 
-  // Bridge type (config/bridges.js): absent = the standard bridge (no speed cap, base cost). In the campaign
+  // Bridge type (config/transport/bridges.js): absent = the standard bridge (no speed cap, base cost). In the campaign
   // even the untyped wooden bridge follows the era table (bridge:wooden, Bronze & Iron).
   if (opts.bridgeType === undefined) {
     const woodErr = unlockRefusal(state, 'bridge', 'wooden');
@@ -244,7 +244,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
       }
       t.height = c.to;
     }
-    tropicZonesReset(map); // sub-tropical zones depend on heights (climate.js)
+    tropicZonesReset(map); // sub-tropical zones depend on heights (simulation/world/climate.js)
   }
 
   for (const p of pts) {

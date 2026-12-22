@@ -163,7 +163,7 @@ export function isDiagonalStep(a, b) {
   return !!a && !!b && a.x !== b.x && a.y !== b.y;
 }
 
-/** Progress cost of the step from path[i] to path[i+1]: a diagonal step is sqrt(2) tiles (as road/rail, movement.js). */
+/** Progress cost of the step from path[i] to path[i+1]: a diagonal step is sqrt(2) tiles (as road/rail, simulation/transport/vehicles/movement.js). */
 export function shipStepLen(path, i) {
   return isDiagonalStep(path[i], path[i + 1]) ? DIAGONAL_STEP : 1;
 }

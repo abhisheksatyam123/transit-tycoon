@@ -100,7 +100,7 @@ export function vehicleOnTile(state, x, y) {
  * as `opts.platforms` parallel platforms (default 1, stacked on the perpendicular axis) in one
  * command. Tiles may be empty land or straight rail along the axis. Adjacent own station tiles
  * merge, unless the merged station would exceed STATION_SPREAD (refused).
- * `opts.style` picks a station style (config/stationTypes.js) available in the current year.
+ * `opts.style` picks a station style (config/transport/stationTypes.js) available in the current year.
  * @returns {{ok:true,cost:number,stationId:number}|{ok:false,error:string}}
  */
 export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
@@ -115,7 +115,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   const style = opts.style && opts.style !== DEFAULT_STYLE ? opts.style : null;
   if (style && !styleAvailable('rail', style, state.date.year)) return { ok: false, error: 'Station style not available' };
   const factor = style ? styleById('rail', style).costFactor : 1;
-  // track type of the platforms (config/railTypes.js): plain by default; monorail/maglev stations carry tile.trk
+  // track type of the platforms (config/transport/railTypes.js): plain by default; monorail/maglev stations carry tile.trk
   const techErr = checkRailTech(state, opts);
   if (techErr) return techErr;
   const trk = opts.trk | 0;
@@ -126,7 +126,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
       tiles.push(axis === 'x' ? { x: x + i, y: y + p } : { x: x + p, y: y + i });
     }
   }
-  if (opts.levelGround) return levelThenBuild(ctx, tiles, opts, (c, o) => buildRailStation(c, x, y, axis, length, o)); // levelFootprint.js
+  if (opts.levelGround) return levelThenBuild(ctx, tiles, opts, (c, o) => buildRailStation(c, x, y, axis, length, o)); // simulation/world/levelFootprint.js
   const last = tiles[tiles.length - 1];
   if (!coordsOk(map, x, y, last.x, last.y)) return { ok: false, error: ERR.bounds };
   if (steepRefused(map, tiles)) return { ok: false, error: STEEP_ERR };
@@ -272,7 +272,7 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   if (objectError(t)) return { ok: false, error: objectError(t) };
   if (t.building) return { ok: false, error: ERR[t.building.type] || 'Tile occupied' };
   if (t.rail) return { ok: false, error: ERR.track };
-  // OpenTTD construction.road_stop_on_town_road (station_cmd.cpp, def true): town roads are t.owner 'town' (as cmdOneWay.js); off = no bus/truck stop on them
+  // OpenTTD construction.road_stop_on_town_road (station_cmd.cpp, def true): town roads are t.owner 'town' (as simulation/transport/road/cmdOneWay.js); off = no bus/truck stop on them
   if (kind !== 'tram' && t.road && t.owner === 'town' && getSetting(state, 'roadStopOnTownRoad') === false) return { ok: false, error: 'Drive-through stops cannot be built on town roads (game settings)' };
   // OpenTTD construction.road_stop_on_competitor_road (world_settings.ini ~544, def true): a road owned by another company (t.owner 'rival' or 'company' with a different builder; rival id in t.rivalId, player = null) is refused when off
   if (kind !== 'tram' && t.road && (t.owner === 'rival' || t.owner === 'company') && roadOwnerId(t) !== (opts.owner ?? null) && getSetting(state, 'roadStopOnCompetitorRoad') === false) return { ok: false, error: 'Drive-through stops cannot be built on competitor roads (game settings)' };
@@ -401,7 +401,7 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
     const nx = x + d.dx, ny = y + d.dy;
     const nt = map.tiles[ny * map.width + nx];
     let ntChanged = false;
-    if (kind === 'rail' && nt.trk) t.trk = nt.trk; // monorail / maglev depot: carries the track type of its exit (config/railTypes.js)
+    if (kind === 'rail' && nt.trk) t.trk = nt.trk; // monorail / maglev depot: carries the track type of its exit (config/transport/railTypes.js)
     if (nt[kind] && !canAddBits(nt, kind, OPPOSITE[dir])) {
       const next = nt[kind] | OPPOSITE[dir];
       if (next !== nt[kind]) { nt[kind] = next; ntChanged = true; }

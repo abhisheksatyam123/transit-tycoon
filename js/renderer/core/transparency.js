@@ -22,7 +22,7 @@ export const TRANSPARENCY_OPTIONS = [
   { id: 'catenary', label: 'Catenary' },
   // OpenTTD TransparencyOption::Text (src/transparency.h:31, 'loading and cost/income text'), applied in
   // src/texteff.cpp:120: hides the map text effects. TT has no per-vehicle loading text; its map text effects
-  // are the floating income popups (renderer/layers/overlays.js FloatingTexts).
+  // are the floating income popups (renderer/overlays/overlays.js FloatingTexts).
   { id: 'text', label: 'Text' },
 ];
 
@@ -82,7 +82,7 @@ export function tileTransparency(tile, tr) {
     if (b.type === 'station' && tr.stations) return classFade(tr.stations);
     return 1;
   }
-  // OpenTTD TO_STRUCTURES: map objects (cmdObject.js) are drawn by layers/objects.js drawObjectTile.
+  // OpenTTD TO_STRUCTURES: map objects (cmdObject.js) are drawn by renderer/terrain/objects.js drawObjectTile.
   if (tile.object && tr.structures) return classFade(tr.structures);
   if (tile.terrain === 'forest' && tr.trees && !tile.rail && !tile.road) return 0;
   return 1;

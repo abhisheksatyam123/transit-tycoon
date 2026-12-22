@@ -20,7 +20,7 @@ import { getSetting } from '../../core/settings.js';
 export const REFIT_COST_FRACTION = 0.1;
 
 /**
- * Supply-only cargos (config/cargos.js SUPPLY_ONLY_CARGOS) a freight vehicle of a static cargo class also
+ * Supply-only cargos (config/industry/cargos.js SUPPLY_ONLY_CARGOS) a freight vehicle of a static cargo class also
  * carries while the `physicalResources` setting is on (classic / non-republic mode). Keyed by the static
  * cargo that defines the class: bulk hoppers (COAL / IORE) take bauxite and concrete, flat/steel wagons
  * take aluminium, and goods vans take electronics, vehicles, consumer goods and the liquid utility cargos
@@ -323,7 +323,7 @@ function dropLoad(load) {
 /**
  * Keep at most `keep` units aboard (same-cargo refit to a smaller capacity): the excess is lost, and cargodist
  * destinations are pruned to the kept units so the packet stays consistent. The feeder share (cargo picked up
- * elsewhere) is prorated to the kept units, like cutLoad in orders.js; the excess share is lost with the cargo.
+ * elsewhere) is prorated to the kept units, like cutLoad in simulation/transport/orders/orders.js; the excess share is lost with the cargo.
  */
 export function truncateLoad(load, keep) {
   if (!load || !(load.amount > keep)) return;

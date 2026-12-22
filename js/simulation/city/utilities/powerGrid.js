@@ -17,7 +17,7 @@
  * buildings, and per-substation load (`assignedDemand / substationCap`) clamps downstream
  * `powerRatio` whenever a substation is overloaded (`load > 1`).
  *
- * A plant "runs" in a supply cycle when its fuel recipe ran: supplyChain.js writes
+ * A plant "runs" in a supply cycle when its fuel recipe ran: simulation/industry/supplyChain.js writes
  * `building.lastRan = true/false` for power buildings while the setting is on, and this module
  * reads it at the start of the next cycle (networks are recomputed each supply cycle, v1).
  * Because the recompute happens before production, a plant that first gets fuel powers the grid

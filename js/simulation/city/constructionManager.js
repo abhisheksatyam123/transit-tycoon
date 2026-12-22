@@ -135,7 +135,7 @@ export const INFRA_MULTI_MATERIAL_PER_TILE = Object.freeze({
   viaduct:  Object.freeze({ gravel: 1, concrete: 3, steel: 3 }),
 });
 
-/** Registered build command executors (populated by cmdTrack.js / cmdStation.js to avoid circular imports). */
+/** Registered build command executors (populated by simulation/transport/build/cmdTrack.js / simulation/transport/stations/cmdStation.js to avoid circular imports). */
 const _executors = {
   buildLine: null,
   buildTunnel: null,

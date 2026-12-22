@@ -5,7 +5,7 @@
  * as a smooth, anti-aliased slab exactly as wide as the road on it (roadTypes.carriageHalfWidth) plus a
  * kerb/parapet strip, with its SW & SE fascia visible. The road surface is the SVG bridge ribbon from
  * svg/infrastructure/roadArt.js (same look and lane count as the approach road). Railings, trusses,
- * cables, arches, towers and piers are per bridge family (config/bridges.js ids).
+ * cables, arches, towers and piers are per bridge family (config/transport/bridges.js ids).
  *
  * Geometry: tile-local (cu, cv) in [-0.5, 0.5]^2 with cu along +x and cv along +y. Screen point of
  * (cu, cv) at height z (levels): sx + (cu - cv) * HALF_W, baseSy + (cu + cv) * HALF_H - z * HEIGHT_STEP.
@@ -47,7 +47,7 @@ const BALLAST = '#8f8a7e';
 
 // ---------------------------------------------------------------- pure helpers (exported for tests)
 
-/** Bridge family for a config/bridges.js id; missing / unknown ids (old saves) draw as concrete. */
+/** Bridge family for a config/transport/bridges.js id; missing / unknown ids (old saves) draw as concrete. */
 export function bridgeFamily(type) {
   if (!type) return 'concrete';
   if (type === 'wooden') return 'timber';

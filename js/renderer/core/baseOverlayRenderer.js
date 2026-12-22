@@ -98,7 +98,7 @@ export class BaseOverlayRenderer {
     this.overlay.mapPings = [];
     this.floating = new FloatingTexts();
     this.smoke = new Smoke();
-    /** vehicle effects by type (vehicleFx.js); render-only */
+    /** vehicle effects by type (renderer/transport/vehicleFx.js); render-only */
     this.vfx = new VehicleFx();
     this.frame = 0;
     this.animFrame = 0;
@@ -113,7 +113,7 @@ export class BaseOverlayRenderer {
     /** link graph overlay (hotkey c); per-cargo filter, lazily filled by the legend */
     this.showLinks = false;
     this.linkCargos = null;
-    /** screen-space hit rects of the name signs from the last frame (see layers/labels.js) */
+    /** screen-space hit rects of the name signs from the last frame (see renderer/overlays/labelLayer.js) */
     this.labelHits = [];
     /** OpenGFX pack drawing active (see pack/index.js); false = procedural */
     this.packOn = false;

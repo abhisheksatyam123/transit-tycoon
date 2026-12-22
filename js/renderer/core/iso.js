@@ -70,7 +70,7 @@ function inTri(px, py, ax, ay, bx, by, cx, cy) {
 
 /**
  * Height-aware pick against the DRAWN surface: each tile's ground is the quad of its four corner
- * heights [N,E,S,W] (split into two triangles like heights.js). Among tiles whose quad contains the
+ * heights [N,E,S,W] (split into two triangles like renderer/terrain/heights.js). Among tiles whose quad contains the
  * point, the front-most one (largest x+y) wins. Falls back to the flat pick when nothing matches.
  * @param {number} sx
  * @param {number} sy

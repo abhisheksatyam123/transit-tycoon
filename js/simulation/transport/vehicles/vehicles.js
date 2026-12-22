@@ -86,7 +86,7 @@ export function hasElectrifiedTrack(state) {
   return false;
 }
 
-/** True when at least one tile carries the given track type (tile.trk, config/railTypes.js). Lazy scan. */
+/** True when at least one tile carries the given track type (tile.trk, config/transport/railTypes.js). Lazy scan. */
 export function hasTrackType(state, trk) {
   const tiles = state.map && state.map.tiles;
   if (!tiles || !trk) return false;
@@ -120,7 +120,7 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
   const campaign = campaignMatch(state);
   if (techDriven || campaign) {
     // Classic year windows (introYear / obsoleteYear) are ignored in the campaign (D3, D10): the
-    // campaign era table in unlocks.js gates vehicles instead, so an offered model is never taken away.
+    // campaign era table in simulation/progression/unlocks.js gates vehicles instead, so an offered model is never taken away.
     if (!isVehicleUnlocked(state, model, neverExpire)) {
       const req = getTransportTechRequirement(model);
       const msg = progressionUnlockMessage(state, model) || (req ? 'Requires research: ' + req.name : 'Model not yet available');
@@ -331,13 +331,13 @@ export function vehicleModel(v) {
 
 /**
  * OpenTTD holding ring position of a holding plane (display only): the sim holds on its square loop of corners
- * (airportFsa.js holdFlyLeg); the drawn head follows the OTTD AirportMovingData holding nodes instead. The leg is
+ * (simulation/transport/air/airportFsa.js holdFlyLeg); the drawn head follows the OTTD AirportMovingData holding nodes instead. The leg is
  * the plane's progress from the previous corner to its target corner. Null for helicopters or unknown types.
  */
 function holdDrawPosFor(v) {
   const h = v.hold;
   if (!h || !h.t || isHelicopter(v)) return null;
-  // sim corner order (airportFsa.js CORNERS): N, E, S, W. The target is the corner picked last (h.i - 1).
+  // sim corner order (simulation/transport/air/airportFsa.js CORNERS): N, E, S, W. The target is the corner picked last (h.i - 1).
   const target = ((h.i - 1) % 4 + 4) % 4, from = (target + 3) % 4;
   const n = Math.max(1, v.path.length - 1);
   const f = ((v.pathIndex || 0) + (v.progress || 0)) / n; // progress along the current leg (tiles)

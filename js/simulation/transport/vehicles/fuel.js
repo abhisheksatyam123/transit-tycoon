@@ -568,7 +568,7 @@ function chargeCustomsFuel(state, target, customsEntry, want) {
 /**
  * Refuel a liquid-fuel vehicle immediately if `(tx, ty)` (or the vehicle's current tile)
  * is within refueling range of a stocked `gas_station` / `fuel_depot` or active border `customs_house`.
- * Safe to invoke on station arrival/load/unload (`orders.js`), fuel detour arrival (`movement.js`),
+ * Safe to invoke on station arrival/load/unload (`simulation/transport/orders/orders.js`), fuel detour arrival (`movement.js`),
  * as well as daily `tickFuel`.
  *
  * @param {object} state game state

@@ -1,7 +1,7 @@
 /**
  * U1a: campaign builder helpers shared by civUnits / civGathering / game and constructionManager (U1b).
  * Villager-only building: a construction job or civ building advances only while an assigned, living player
- * villager is physically present in build range. Pure over `state`; imports nothing from constructionManager.js.
+ * villager is physically present in build range. Pure over `state`; imports nothing from simulation/city/constructionManager.js.
  */
 import { hasLineOfSight } from '../units/civSteering.js';
 import { issueUnitOrder, getCivUnit } from '../units/civUnits.js';

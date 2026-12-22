@@ -1,8 +1,8 @@
 /**
  * Found a town and fund an industry (OpenTTD CMD_FOUND_TOWN / CMD_BUILD_INDUSTRY, OpenLoco
  * CreateTown / CreateIndustry). Both create the record through the same helpers as the map generator
- * (towns.js createTown, industries.js placeIndustry), so a player-made town or industry is indistinguishable
- * from a generated one. Prices are flat base amounts from config/costs.js scaled by inflation (prices.js).
+ * (towns.js createTown, simulation/industry/industries.js placeIndustry), so a player-made town or industry is indistinguishable
+ * from a generated one. Prices are flat base amounts from config/transport/costs.js scaled by inflation (simulation/company/prices.js).
  *
  * estimateFoundTown / estimateFundIndustry are pure and shared with the UI preview (dryRun option of the
  * commands). Money is charged to the company as construction spending.

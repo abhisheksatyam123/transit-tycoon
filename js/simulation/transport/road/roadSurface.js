@@ -2,7 +2,7 @@
  * Road surfaces (pure, no DOM). A road tile may carry `tile.roadSurface` =
  * 'dirt' | 'cobble' | 'asphalt'. Missing/invalid means 'asphalt' (old saves and
  * default games), so no migration is needed. Tiles without the field are never
- * capped; a stamped surface caps road-vehicle speed (movement.js).
+ * capped; a stamped surface caps road-vehicle speed (simulation/transport/vehicles/movement.js).
  */
 
 import { campaignCivEraIndex } from '../../civ/economy/campaignCiv.js';

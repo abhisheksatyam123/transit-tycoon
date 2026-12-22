@@ -47,7 +47,7 @@ export function orderGoals(state, v) {
   const kind = stopKindFor(v);
   if (kind === 'airport') return airGoals(state, st, v);
   if (kind === 'ship') return shipGoals(state.map, st);
-  // waypoints (cmdWaypoint.js) are goal tiles too (go via: the path ends there): rail for trains, road for road vehicles
+  // waypoints (simulation/transport/stations/cmdWaypoint.js) are goal tiles too (go via: the path ends there): rail for trains, road for road vehicles
   // Single pass into one array: same predicate, same tile order as the old filter().map().
   const out = [];
   for (const t of st.tiles) {
@@ -220,7 +220,7 @@ export function needsElectric(v, state) {
   return !!m && m.traction === 'electric';
 }
 
-/** Track type (config/railTypes.js) a train's locomotive runs on: 0 plain rail (default), 2 monorail, 3 maglev. */
+/** Track type (config/transport/railTypes.js) a train's locomotive runs on: 0 plain rail (default), 2 monorail, 3 maglev. */
 export function trainTrack(v) {
   if (v.kind !== 'train') return 0;
   const m = MODEL_BY_ID[v.modelId];

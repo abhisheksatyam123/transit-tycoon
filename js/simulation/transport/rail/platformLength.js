@@ -3,7 +3,7 @@
  * wagons that stand inside the platform; economy.cpp LoadUnloadVehicle, train_cmd.cpp stop position).
  *
  * Model: each train vehicle (engine or wagon) occupies SEGMENT_SPACING tiles, the same spacing that draws
- * the consist (vehicles.js getVehicleSegments), i.e. 2 vehicles per tile (OpenTTD: 8 length units per
+ * the consist (simulation/transport/vehicles/vehicles.js getVehicleSegments), i.e. 2 vehicles per tile (OpenTTD: 8 length units per
  * vehicle, 16 per tile). The head stops at the far end of the platform run, so the FIRST wagons from the
  * head are inside the platform and the rest hang outside it.
  *

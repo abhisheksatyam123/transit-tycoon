@@ -22,7 +22,7 @@ const FRONT_GAP = 16;
 const PITCH = 1.1;
 /** Columns per block: 12 for 100-unit armies (9 ranks), 56 for 500-unit armies (9 ranks, a 62-tile front). */
 const colsFor = (n) => (n > 150 ? 56 : 12);
-/** Supply reach of a barracks (civSupply.js FRIENDLY_BUILDING_SUPPLY_RADIUS), measured from the building centre. */
+/** Supply reach of a barracks (simulation/civ/combat/civSupply.js FRIENDLY_BUILDING_SUPPLY_RADIUS), measured from the building centre. */
 const SUPPLY_REACH = 12;
 /** Barracks spacing along the rear line, so every unit in the block is within SUPPLY_REACH. */
 const SUPPLY_SPACING = 7;
@@ -255,7 +255,7 @@ export function createBattleLabScenario(state, opts = {}) {
   const faction = (id, name, color, comp) => ({
     id, name, color, isPlayer: true, eraIndex: armyEraIndex(comp), eraId: CIV_ERAS[armyEraIndex(comp)]?.id,
     stockpile: {}, unlockedTechs: [], activeResearch: null, popCap: 0, capitalX: cx, capitalY: cy,
-    battleLab: true, // raises the unit limit (civUnits.js simUnitCap)
+    battleLab: true, // raises the unit limit (simulation/civ/units/civUnits.js simUnitCap)
   });
   state.civFactions.push(faction(1, 'Blue', '#2563eb', def.blue), faction(2, 'Red', '#dc2626', def.red));
   initCivDiplomacy(state, { defaultState: 'war' });

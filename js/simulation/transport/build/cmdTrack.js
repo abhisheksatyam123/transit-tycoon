@@ -573,7 +573,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       }
     }
   }
-  // Road Builder road type (config/roadTypes.js): opts.roadType sets lanes and highway (opts.lanes/highway are ignored).
+  // Road Builder road type (config/transport/roadTypes.js): opts.roadType sets lanes and highway (opts.lanes/highway are ignored).
   // opts.upgrade converts the existing road tiles of the line in place (up or down); tiles without road are skipped.
   const typed = layer === 'road' && opts.roadType !== undefined && opts.roadType !== null ? roadTypeById(opts.roadType) : null;
   if (layer === 'road' && opts.roadType !== undefined && opts.roadType !== null && !typed) return { ok: false, error: 'Unknown road type' };
@@ -587,7 +587,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   // water on the line is only allowed as a bridge deck between two land heads (auto-leveling uneven banks when enabled)
   const plan = planBridges(map, pts, getSetting(state, 'maxBridgeLength'), state, opts);
   if (!plan.ok) return plan;
-  // steepLand: no track on steep (double-height) tiles (steep.js); exempt existing bridge heads (playerBridge) and planned water bridge deck/heads
+  // steepLand: no track on steep (double-height) tiles (simulation/world/steep.js); exempt existing bridge heads (playerBridge) and planned water bridge deck/heads
   const steepPts = pts.filter((p) => {
     const idx = p.y * map.width + p.x;
     const t = map.tiles[idx];
@@ -600,7 +600,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   if (getSetting(state, 'buildOnSlopes') === false) {
     for (const p of pts) if (!isLevelTile(map, p.x, p.y)) return { ok: false, error: ERR.slope };
   }
-  // track type (OpenTTD RailType, config/railTypes.js): 0 = plain rail (default, untouched). Monorail / maglev lines
+  // track type (OpenTTD RailType, config/transport/railTypes.js): 0 = plain rail (default, untouched). Monorail / maglev lines
   // carry tile.trk; existing track of another type on the line is converted (OpenTTD CmdConvertRail).
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
@@ -792,7 +792,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     const t = map.tiles[i];
     if (onLine.has(i) && !plan.deck.has(i)) clearTerrain(t);
     if (layer === 'rail' && (t.rail | bits) !== t.rail) delete t.signal; // new rail bits: signal no longer on straight track
-    // drawn shape (Circle / Curve, shapes.js geom): new road tiles remember the exact ellipse so the renderer keeps it
+    // drawn shape (Circle / Curve, simulation/core/shapes.js geom): new road tiles remember the exact ellipse so the renderer keeps it
     // round when other roads join later; any other new road tile drops a stale one. An existing road tile the shape
     // runs over (a junction with that road now) takes the shape when it has none, so neighbouring junctions on the
     // ring stay on the ellipse too; a tile with its own stored shape keeps it.
@@ -990,7 +990,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       jobs.push({ x, y, kind: 'station' }); cost += COSTS.demolishStation; continue;
     }
       if (b && b.type === 'industry') {
-        if (magicBulldozer(state) && b.industryId != null) { jobs.push({ x, y, kind: 'industry', industryId: b.industryId }); continue; } // cheat: magic bulldozer (cheats.js)
+        if (magicBulldozer(state) && b.industryId != null) { jobs.push({ x, y, kind: 'industry', industryId: b.industryId }); continue; } // cheat: magic bulldozer (simulation/company/cheats.js)
         sawIndustry = true; continue;
       }
       if (b && b.type === 'depot') {
@@ -1075,7 +1075,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
       if (hitOwnedLink) jobs.push({ x, y, kind: 'link' });
   }
   if (jobs.length === 0) return { ok: false, error: sawIndustry ? "Can't demolish an industry" : 'Nothing to demolish' };
-  const refused = magicBulldozer(state) ? null : demolishRefusal(state, jobs); // magic bulldozer ignores the town authority (cheats.js)
+  const refused = magicBulldozer(state) ? null : demolishRefusal(state, jobs); // magic bulldozer ignores the town authority (simulation/company/cheats.js)
   if (refused) return { ok: false, error: refused };
   cost = constructionTotal(state, cost);
   const payee = companyById(state, caller) || state.company;
@@ -1227,7 +1227,7 @@ export function demolish(ctx, x0, y0, x1, y1, opts = {}) {
   }
   markCoordsDirty(map, dirtyCoords);
   invalidateBlocks(state);
-  spend(payee, 'construction', state.editor ? 0 : cost); // scenario editor is free (cmdTerraform.js)
+  spend(payee, 'construction', state.editor ? 0 : cost); // scenario editor is free (simulation/world/cmdTerraform.js)
   // expanded footprint (bridges/tunnels/aqueducts/airports can reach far outside the drag rect): renderer invalidation area
   let ax0 = xa, ay0 = ya, ax1 = xb, ay1 = yb;
   for (const c of cells) { if (c.x < ax0) ax0 = c.x; if (c.y < ay0) ay0 = c.y; if (c.x > ax1) ax1 = c.x; if (c.y > ay1) ay1 = c.y; }

@@ -330,7 +330,7 @@ export class Game {
     return serializeState(this.state, opts);
   }
 
-  /** Time-sliced serialize (same string as serialize()); the caller holds the sim (see saveHold.js). */
+  /** Time-sliced serialize (same string as serialize()); the caller holds the sim (see simulation/core/save/saveHold.js). */
   serializeAsync(stats, onChunk, opts) {
     return serializeStateAsync(this.state, stats, onChunk, opts);
   }
@@ -396,7 +396,7 @@ export class Game {
   off(event, fn) { this.events.off(event, fn); }
   emit(event, payload) { this.events.emit(event, payload); }
 
-  /** Advance the simulation by one tick (OpenLoco GameScene::tick, see loco/gameLoop.js). */
+  /** Advance the simulation by one tick (OpenLoco GameScene::tick, see simulation/core/gameLoop.js). */
   step() {
     const prevDay = this.state.date ? this.state.date.day : undefined;
     const prevMonth = this.state.date ? this.state.date.month : undefined;
@@ -520,7 +520,7 @@ export class Game {
   buildLandBridge(x0, y0, x1, y1, opts) {
     return this._withUndo('Build Rail Bridge', this._lineUndoCoords(x0, y0, x1, y1, opts, true), opts, () => withLineArea(buildLine(this.ctx, 'rail', x0, y0, x1, y1, { ...(opts || {}), bridge: true }), x0, y0, x1, y1));
   }
-  /** Viaduct: straight elevated deck at 1..4 levels above the highest ground under it (simulation/viaduct.js). */
+  /** Viaduct: straight elevated deck at 1..4 levels above the highest ground under it (simulation/transport/build/viaduct.js). */
   buildViaduct(x0, y0, x1, y1, opts) {
     return this._withUndo('Build Viaduct', this._lineUndoCoords(x0, y0, x1, y1, opts, true), opts, () => withLineArea(buildViaduct(this.state, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
   }
@@ -528,7 +528,7 @@ export class Game {
   buildRoad(x0, y0, x1, y1, opts) {
     return this._withUndo('Build Road', this._lineUndoCoords(x0, y0, x1, y1, opts), opts, () => withLineArea(buildLine(this.ctx, 'road', x0, y0, x1, y1, opts || {}), x0, y0, x1, y1));
   }
-  /** Build a multi-block city street grid across [x0..x1] x [y0..y1] (Trafficity-style; roadGrid.js). */
+  /** Build a multi-block city street grid across [x0..x1] x [y0..y1] (Trafficity-style; simulation/transport/road/roadGrid.js). */
   /** Plan a RollerCoaster-Tycoon-style sequential piece (straight, curved bridge, ramp, overpass). */
   planRctPiece(cursor, pieceId, opts) {
     return planRctPieceCmd(this.state, cursor, pieceId, opts || {});
@@ -551,9 +551,9 @@ export class Game {
     const res = undoRctPieceCmd(this.ctx, undoRecord);
     return pts.length ? withPathArea(res, pts) : res;
   }
-  /** Blueprint dry run: the rotated layout placed at (x,y) (blueprint.js planPaste). */
+  /** Blueprint dry run: the rotated layout placed at (x,y) (simulation/transport/build/blueprint.js planPaste). */
   planBlueprint(bp, x, y, rot) { return planBlueprintPaste(this.state, bp, x, y, rot); }
-  /** Paste a blueprint as one undoable action (blueprint.js pasteBlueprint). */
+  /** Paste a blueprint as one undoable action (simulation/transport/build/blueprint.js pasteBlueprint). */
   pasteBlueprint(bp, x, y, rot, opts) { return pasteBlueprintCmd(this, bp, x, y, rot, opts || {}); }
   buildRoadGrid(x0, y0, x1, y1, opts) {
     const coords = gridTiles(x0, y0, x1, y1, opts && opts.spacing);
@@ -576,7 +576,7 @@ export class Game {
     return this._withUndo('Build Road Path', Array.isArray(path) ? path : [], opts, () => withPathArea(buildLine(this.ctx, 'road', 0, 0, 0, 0, { ...(opts || {}), path }), path));
   }
   /**
-   * buildRoadPath with opts.levelGround: level the ground under the path to one height (levelRoad.js), then build
+   * buildRoadPath with opts.levelGround: level the ground under the path to one height (simulation/transport/road/levelRoad.js), then build
    * the road, as one action (one cost, one undo). The dry run is the real pair on a shadow state; the build is
    * checked on a shadow first, so a refused road never leaves the ground changed. The result adds levelCost and
    * levelTiles; the plan marks height-only tiles op 'level' (kind 'ground').
@@ -606,9 +606,9 @@ export class Game {
   convertRoad(x0, y0, x1, y1, opts) { return withLineArea(convertRoad(this.ctx, x0, y0, x1, y1, opts || {}), x0, y0, x1, y1); }
   /** Block signal on a straight rail tile (T3b). opts.dryRun = check and price only. */
   buildSignal(x, y, opts) { return buildSignal(this.ctx, x, y, opts); }
-  /** Drag signals along a run of tiles (signalRun.js): build every opts.spacing tiles, or opts.remove all. */
+  /** Drag signals along a run of tiles (simulation/transport/signals/signalRun.js): build every opts.spacing tiles, or opts.remove all. */
   buildSignalRun(tiles, opts) { return buildSignalRun(this.ctx, tiles, opts); }
-  /** Auto signals along the whole rail section under (x,y) (signalRun.js buildSignalSection; undoable). */
+  /** Auto signals along the whole rail section under (x,y) (simulation/transport/signals/signalRun.js buildSignalSection; undoable). */
   buildSignalSection(x, y, opts) { return this._withUndo('Auto signals', traceRailSection(this.state, x, y), opts, () => buildSignalSectionCmd(this.ctx, x, y, opts || {})); }
   /** One-way road toggle on a straight road tile (T42): two-way -> +axis -> -axis -> two-way. */
   toggleOneWay(x, y, opts) { return toggleOneWay(this.ctx, x, y, opts); }
@@ -635,13 +635,13 @@ export class Game {
   /** Company HQ with top-left tile (x,y) (OpenTTD CMD_BUILD_OBJECT OBJECT_HQ). opts.dryRun = check only. */
   buildHQ(x, y, opts) { return buildHQ(this.ctx, x, y, opts); }
   estimateHQ(x, y) { return estimateHQ(this.state, x, y); }
-  /** Answer an engine preview offer for the player (enginePreview.js; setting 'enginePreview'). */
+  /** Answer an engine preview offer for the player (simulation/transport/vehicles/enginePreview.js; setting 'enginePreview'). */
   answerEnginePreview(modelId, accept) { return answerEnginePreview(this.ctx, modelId, accept); }
-  /** Buy a rival that has a takeover offer (aiCompanies.js). */
+  /** Buy a rival that has a takeover offer (simulation/company/ai/aiCompanies.js). */
   acceptTakeover(rivalId) { return acceptTakeover(this.ctx, rivalId); }
-  /** Buy or sell one 25% share of a rival (shares.js; setting 'shares'). */
+  /** Buy or sell one 25% share of a rival (simulation/company/shares.js; setting 'shares'). */
   tradeShare(rivalId, action, ownerOrOpts) { return tradeShare(this.ctx, rivalId, action, ownerOrOpts ?? (this.state.activeCompanyId ?? null)); }
-  /** Placeable object on tile (x,y): type 'transmitter' | 'lighthouse' | 'owned' (cmdObject.js). */
+  /** Placeable object on tile (x,y): type 'transmitter' | 'lighthouse' | 'owned' (simulation/world/cmdObject.js). */
   buildObject(type, x, y, opts) { return buildObject(this.ctx, type, x, y, opts); }
   estimateObject(type, x, y) { return estimateObject(this.state, type, x, y); }
   /** Pure cost/validity preview: kind 'town'|'industry' (typeId for industry). */
@@ -649,25 +649,25 @@ export class Game {
   buildRailStation(x, y, axis, length, opts) { return buildRailStation(this.ctx, x, y, axis, length, opts); }
   buildRoadStop(x, y, kind, opts) { return buildRoadStop(this.ctx, x, y, kind, opts); }
   buildDepot(x, y, kind, dir, opts) { return buildDepot(this.ctx, x, y, kind, dir, opts); }
-  /** Airport footprint with top-left corner (x,y); see cmdAirport.js. */
+  /** Airport footprint with top-left corner (x,y); see simulation/transport/air/cmdAirport.js. */
   buildAirport(x, y, opts) { return buildAirport(this.ctx, x, y, opts); }
 
   /** Campaign transport options (R14): available, next and locked items for the current era. Pure read. */
   campaignTransportOptions() { return campaignTransportOptions(this.state); }
-  /** Ship infrastructure (cmdShip.js): dock on land, ship depot and buoy on water. */
+  /** Ship infrastructure (simulation/transport/water/cmdShip.js): dock on land, ship depot and buoy on water. */
   buildDock(x, y, opts) { return buildDock(this.ctx, x, y, opts); }
   buildShipDepot(x, y, opts) { return buildShipDepot(this.ctx, x, y, opts); }
   buildBuoy(x, y, opts) { return buildBuoy(this.ctx, x, y, opts); }
-  /** Rail waypoint on a straight rail tile (cmdWaypoint.js): trains order it as go-via. */
+  /** Rail waypoint on a straight rail tile (simulation/transport/stations/cmdWaypoint.js): trains order it as go-via. */
   buildRailWaypoint(x, y, opts) { return buildRailWaypoint(this.ctx, x, y, opts); }
-  /** Road waypoint on a straight road tile (cmdWaypoint.js buildRoadWaypoint): road vehicles order it as go-via. */
+  /** Road waypoint on a straight road tile (simulation/transport/stations/cmdWaypoint.js buildRoadWaypoint): road vehicles order it as go-via. */
   buildRoadWaypoint(x, y, opts) { return buildRoadWaypoint(this.ctx, x, y, opts); }
-  /** Canal along a straight line (x0,y0)-(x1,y1) on flat land (cmdCanal.js). */
+  /** Canal along a straight line (x0,y0)-(x1,y1) on flat land (simulation/transport/water/cmdCanal.js). */
   buildCanal(x0, y0, x1, y1, opts) { return buildCanal(this.ctx, x0, y0, x1, y1, opts); }
-  /** Lock with middle tile (x,y) on a straight inclined slope (cmdCanal.js). */
+  /** Lock with middle tile (x,y) on a straight inclined slope (simulation/transport/water/cmdCanal.js). */
   buildLock(x, y, opts) { return buildLock(this.ctx, x, y, opts); }
   buyVehicle(depotId, spec, opts) { return vcmd.buyVehicle(this.ctx, depotId, spec, opts); }
-  /** Player company colour (companyColour.js): one of COMPANY_COLOURS, refused when a rival uses it. */
+  /** Player company colour (simulation/company/companyColour.js): one of COMPANY_COLOURS, refused when a rival uses it. */
   setCompanyColour(hex) { return setCompanyColour(this.ctx, hex); }
   setOrders(id, orders, opts) { return vcmd.setOrders(this.ctx, id, orders, opts); }
   /** Change the load/unload flags of one order: flags {load?, unload?}. */
@@ -693,19 +693,19 @@ export class Game {
   /** Rename commands (cmdRename.js): name is validated and stored in the entity's name field. */
   renameStation(id, name, opts) { return renameStation(this.ctx, id, name, opts); }
   moveStationSign(id, x, y, opts) { return moveStationSign(this.ctx, id, x, y, opts); }
-  /** Open (closed=false) or close (true) an airport station to landings (cmdAirport.js setAirportClosed). */
+  /** Open (closed=false) or close (true) an airport station to landings (simulation/transport/air/cmdAirport.js setAirportClosed). */
   setAirportClosed(id, closed, opts) { return setAirportClosed(this.ctx, id, closed, opts); }
   renameVehicle(id, name, opts) { return renameVehicle(this.ctx, id, name, opts); }
-  /** Vehicle groups (cmdGroup.js): create / rename / delete a group; assign vehicles. */
+  /** Vehicle groups (simulation/company/cmdGroup.js): create / rename / delete a group; assign vehicles. */
   createGroup(name, opts) { return gcmd.createGroup(this.ctx, name, opts); }
   renameGroup(id, name, opts) { return gcmd.renameGroup(this.ctx, id, name, opts); }
   deleteGroup(id, opts) { return gcmd.deleteGroup(this.ctx, id, opts); }
-  /** Nested groups: move a group under another group, or to the top level with null (cmdGroup.js alterGroupParent). */
+  /** Nested groups: move a group under another group, or to the top level with null (simulation/company/cmdGroup.js alterGroupParent). */
   alterGroupParent(id, parentId, opts) { return gcmd.alterGroupParent(this.ctx, id, parentId, opts); }
-  /** Group livery: colour hex from COMPANY_COLOURS, or null = company colour (cmdGroup.js setGroupColour). */
+  /** Group livery: colour hex from COMPANY_COLOURS, or null = company colour (simulation/company/cmdGroup.js setGroupColour). */
   setGroupColour(id, colour, opts) { return gcmd.setGroupColour(this.ctx, id, colour, opts); }
   setGroupFlag(id, flag, value, opts) { return gcmd.setGroupFlag(this.ctx, id, flag, value, opts); }
-  /** Per-vehicle-type colour scheme: type 'rail'|'road'|'tram'|'air'|'ship', colour '#rrggbb' or null (cmdGroup.js setTypeColour). */
+  /** Per-vehicle-type colour scheme: type 'rail'|'road'|'tram'|'air'|'ship', colour '#rrggbb' or null (simulation/company/cmdGroup.js setTypeColour). */
   setTypeColour(type, colour, opts) { return gcmd.setTypeColour(this.ctx, type, colour, opts); }
   /** Per-vehicle paint (OpenLoco kPaintBrush): '#rrggbb' or null = clear; overrides group/type/company colour. */
   setVehicleColour(vehicleId, colour, opts) { return gcmd.setVehicleColour(this.ctx, vehicleId, colour, opts); }
@@ -720,7 +720,7 @@ export class Game {
   renameDepot(id, name, opts) { return renameDepot(this.ctx, id, name, opts); }
   /** Rename a rail/road waypoint (cmdRename.js renameWaypoint). */
   renameWaypoint(id, name, opts) { return renameWaypoint(this.ctx, id, name, opts); }
-  /** Town authority action ('advertise_small'|'advertise_medium'|'advertise_large'|'statue'|'fund'); see townAuthority.js. */
+  /** Town authority action ('advertise_small'|'advertise_medium'|'advertise_large'|'statue'|'fund'); see simulation/city/townAuthority.js. */
   townAction(townId, actionId, opts) { return townAction(this.ctx, townId, actionId, opts); }
   /** OpenTTD CmdTownRating: set a company's rating in a town. */
   setTownRating(townId, companyId, rating, opts) { return setTownRating(this.ctx, townId, companyId, rating, opts); }
@@ -732,12 +732,12 @@ export class Game {
   /** President rename, lazy company.presidentName; blank = reset. */
   renamePresident(name, opts) { return renamePresident(this.ctx, name, opts); }
   setCompanyManagerFace(faceId, opts) { return setCompanyManagerFace(this.ctx, faceId, opts); }
-  /** Map signs (cmdSign.js): place on a tile, edit by id (empty text deletes), delete by id. */
+  /** Map signs (simulation/world/cmdSign.js): place on a tile, edit by id (empty text deletes), delete by id. */
   placeSign(x, y, text, opts) { return placeSign(this.ctx, x, y, text, opts); }
   editSign(id, text, opts) { return editSign(this.ctx, id, text, opts); }
   deleteSign(id, opts) { return deleteSign(this.ctx, id, opts); }
   moveSign(id, x, y, opts) { return moveSign(this.ctx, id, x, y, opts); }
-  /** Hide/unhide an engine in the build-vehicle list (cmdEngineVisibility.js; UI list only, still buyable). */
+  /** Hide/unhide an engine in the build-vehicle list (simulation/transport/vehicles/cmdEngineVisibility.js; UI list only, still buyable). */
   setEngineHidden(modelId, hidden, opts) { return setEngineHidden(this.ctx, modelId, hidden, opts); }
   /** Clone a vehicle (same model/consist, copies orders; shareOrders joins its shared order list). */
   cloneVehicle(id, opts) { return vcmd.cloneVehicle(this.ctx, id, opts); }
@@ -805,9 +805,9 @@ export class Game {
   repay(amount, opts) { const c = companyById(this.state, opts?.owner); return c ? repay(c, amount) : { ok: false, error: 'Unknown company' }; }
   /** Update a game setting through the Game command boundary (settings.js). */
   setSetting(key, value) { setSetting(this.state, key, value); return { ok: true, key, value }; }
-  /** Borrow from the Republic state budget (local or hard currency; stateBudget.js). */
+  /** Borrow from the Republic state budget (local or hard currency; simulation/company/stateBudget.js). */
   budgetBorrow(amount, currency = 'local') { return budgetBorrowCmd(this.state, amount, currency); }
-  /** Repay a Republic state budget loan (local or hard currency; stateBudget.js). */
+  /** Repay a Republic state budget loan (local or hard currency; simulation/company/stateBudget.js). */
   budgetRepay(amount, currency = 'local') { return budgetRepayCmd(this.state, amount, currency); }
   /** Loan autopay (OpenLoco CompanyFlags::autopayLoan, CompanyWindow loan_autopay): on = repay from cash daily (companyManager.updateDaily). Default false (companyDefaults), so the default save and hash are unchanged. */
   setLoanAutopay(on, opts) { const c = companyById(this.state, opts?.owner); if (!c) return { ok: false, error: 'Unknown company' }; c.autopayLoan = !!on; return { ok: true, cost: 0, autopayLoan: !!on }; }
@@ -1002,7 +1002,7 @@ export class Game {
   placeCityBuilding(buildingId, cx, cy, rot = 0, opts = {}) {
     const spec = CITY_BUILDING_BY_ID[buildingId];
     let fp = spec ? rotatedFootprint(spec, cx, cy, rot).tiles : [{ x: cx, y: cy }];
-    // levelGround: the undo area also covers the neighbours the level cascade moves (levelFootprint.js)
+    // levelGround: the undo area also covers the neighbours the level cascade moves (simulation/world/levelFootprint.js)
     if (opts && opts.levelGround) fp = [...fp, ...planLevelFootprint(this.state, fp).changes.map((c) => ({ x: c.x, y: c.y }))];
     return this._withUndo(`Build ${spec ? spec.name : buildingId}`, fp, opts, () =>
       placeCityBuildingCmd(this.state, this.state.company, buildingId, cx, cy, rot, opts)
@@ -1472,7 +1472,7 @@ export class Game {
   isTechUnlocked(techId, companyId) { return isTechUnlockedOf(this.state, techId, companyId); }
   getTechBonuses(companyId) { return getTechBonusesOf(this.state, companyId); }
   computeCityHappiness() { return computeCityHappinessOf(this.state); }
-  /** R/C/I demand (-100..100 each, cityDemand.js) at the current citywide happiness. */
+  /** R/C/I demand (-100..100 each, simulation/city/cityDemand.js) at the current citywide happiness. */
   getRciDemand() { return computeRciDemand(this.state, { happiness: computeCityHappinessOf(this.state).overall }); }
   getBuildingInspection(x, y) { return getBuildingInspectionOf(this.state, x, y); }
   isBuildingUnlocked(buildingId) { return isBuildingUnlockedOf(this.state, buildingId); }

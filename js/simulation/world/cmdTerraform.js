@@ -1,7 +1,7 @@
 /**
  * Terraform commands (OpenTTD terraform_cmd.cpp / tree_cmd.cpp, OpenLoco Terraform/*).
  *
- * Height model: one integer height per tile (0..7), which is the tile's N corner (see renderer/heights.js).
+ * Height model: one integer height per tile (0..7), which is the tile's N corner (see renderer/terrain/heights.js).
  * A "corner" raise/lower therefore moves the tile's own height by one level. Neighbour rule: every pair of
  * 8-adjacent tiles differs by at most 1 level after the change. Changes cascade to neighbours (raise pulls
  * low neighbours up to h-1, lower pushes high neighbours down to h+1). The command is refused when a changed
@@ -245,7 +245,7 @@ function evaluate(state, op, rect, opts = {}) {
   const heightCap = getSetting(state, 'mapHeightLimit') ?? MAX_HEIGHT; // construction.map_height_limit (default = MAX_HEIGHT)
   const allowShoreLand = opts.allowShoreLand === true;
   // rect tiles are pinned to their target height; every other tile relaxes toward the neighbour rule.
-  // Level with opts.tiles + opts.height pins just those tiles (e.g. the ground under a Circle road, levelRoad.js)
+  // Level with opts.tiles + opts.height pins just those tiles (e.g. the ground under a Circle road, simulation/transport/road/levelRoad.js)
   const pinned = new Map(); // idx -> target height
   const pin = (x, y, v) => {
     const h = tiles[y * W + x].height;

@@ -150,7 +150,7 @@ function HOUSE_TABLE_OK(id) {
   return !!packState.pack?.sprites?.[String(id)];
 }
 
-/** Population buckets per level (1..4) for the sub-arctic house pools (OpenTTD population, see arctic_house_table.js). */
+/** Population buckets per level (1..4) for the sub-arctic house pools (OpenTTD population, see renderer/pack/tables/arctic_house_table.js). */
 const ARCTIC_POP_MAX = [25, 90, 150, Infinity];
 
 /**

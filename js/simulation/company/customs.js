@@ -1331,7 +1331,7 @@ export function settleExport(state, resId, units, opts = null, ownerId = null) {
 /**
  * Export settlement gate for a recipe building: goods leave only through customs. When the building
  * has no customs-covered freight station within reach the produced units earn nothing and are
- * recorded as blocked in `state.customs` (the shortage list contract in supplyChain.js is untouched).
+ * recorded as blocked in `state.customs` (the shortage list contract in simulation/industry/supplyChain.js is untouched).
  *
  * In Republic Mode (`physicalCustomsOnly(state)`), building-level auto-export payouts are disabled
  * so goods must be physically hauled by vehicles to a Customs station.

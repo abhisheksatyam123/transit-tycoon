@@ -2,8 +2,8 @@
  * Placeable map objects (OpenTTD object_cmd.cpp CMD_BUILD_OBJECT for OBJECT_TRANSMITTER, OBJECT_LIGHTHOUSE,
  * OBJECT_OWNED_LAND; object_land.h). Stored lazily as tile.object = {type:'transmitter'|'lighthouse'|'owned'}.
  * Objects occupy one tile and are removed by demolish (no refund, like the HQ). Towns never build on an
- * object tile (towns.js / loco/townGrow.js), so owned land keeps a tile free of houses and roads.
- * The Company HQ is a separate 2x2 object (cmdHQ.js) and is not stored here.
+ * object tile (simulation/city/towns.js / simulation/city/townGrow.js), so owned land keeps a tile free of houses and roads.
+ * The Company HQ is a separate 2x2 object (simulation/company/cmdHQ.js) and is not stored here.
  */
 import { COSTS } from '../../config/transport/costs.js';
 import { constructionTotal } from '../company/prices.js';
