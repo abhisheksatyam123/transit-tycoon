@@ -18,7 +18,7 @@ import { loadUnits, setUnits, DATE_FORMATS } from '../units.js';
 import { UI_SCALES, loadA11y, setA11y, applyA11y } from '../a11yPrefs.js';
 import { getSignalSpacing, setSignalSpacing } from '../signalSpacing.js';
 import { saveNewGameSetting, clearNewGameSettings } from '../newGamePrefs.js';
-import { logger, LEVELS } from '../logger.js';
+import { logger } from '../logger.js';
 
 /**
  * @param {import('../app.js').App} app

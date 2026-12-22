@@ -7,7 +7,7 @@
 import { el, setText } from '../dom.js';
 import { num } from '../format.js';
 import { listOrEmpty, packetTotal } from './common.js';
-import { matchesName, filterStations } from './listSort.js';
+import { filterStations } from './listSort.js';
 import { nameSearch } from './sortControls.js';
 import { appendOrder } from '../tools/addOrder.js';
 import { isWaypointRecord } from '../../simulation/cmdRename.js';

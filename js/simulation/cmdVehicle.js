@@ -14,7 +14,7 @@ import {
   history10kVehicleRequirement,
   currentHistory10kEra,
 } from '../config/historicalVehicles.js';
-import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement } from './techTree.js';
+import { isTransportUnlocked, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement } from './techTree.js';
 import { listCapacity } from './consist.js';
 import { allocId } from './state.js';
 import { normaliseOrders, setOrderField, isDepotOrder, noteDepotDeparture, orderIdentity } from './orders.js';
@@ -33,7 +33,7 @@ import { resetUnbunch, unbunchDepart } from './unbunch.js';
 import { applyServiceInterval, MAX_SERVICE_INTERVAL } from './service.js';
 import { dayNumber } from './date.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
-import { refitCargos, refitCore, effectiveCargos, strictCargoClassesEnabled, vehicleCanCarryCargo } from './refit.js';
+import { refitCore, effectiveCargos, strictCargoClassesEnabled, vehicleCanCarryCargo } from './refit.js';
 import { DIRS, SEGMENT_SPACING } from './constants.js';
 import { companyOf, ownerMismatch, companyById, stampOwner, RIVAL_OWNED } from './owner.js';
 import { wagonList, setWagonList, wagonUnitPrice } from './consist.js';

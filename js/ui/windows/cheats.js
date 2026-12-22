@@ -6,7 +6,7 @@
  */
 import { el } from '../dom.js';
 import { money } from '../format.js';
-import { moneyCheat, clearDebtCheat, acquireCompanyCheat, changeYearCheat, setMagicBulldozer, magicBulldozer, isCheated, MONEY_CHEAT_AMOUNT, setCheatFlag, cheatFlag, activeCompanyId, markCheated } from '../../simulation/cheats.js';
+import { changeYearCheat, setMagicBulldozer, magicBulldozer, isCheated, MONEY_CHEAT_AMOUNT, setCheatFlag, cheatFlag, activeCompanyId, markCheated } from '../../simulation/cheats.js';
 import { localCompany } from '../localCompany.js';
 
 /** @param {import('../app.js').App} app */

@@ -324,7 +324,6 @@ function main() {
           while (stack.length) { const cp = stack.pop(); cnt++; const cx2 = cp % W2, cy2 = (cp / W2) | 0; if (cy2 > mx) mx = cy2;
             for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nx = cx2 + dx, ny = cy2 + dy; if (nx < 0 || ny < 0 || nx >= W2 || ny >= H2) continue; const np = ny * W2 + nx; if (!seen2[np] && cell.rgba[np * 4 + 3] > 20) { seen2[np] = 1; stack.push(np); } } }
           if (cnt > 40) bestMaxY = Math.max(bestMaxY, rc.originY + mx);
-          else bestMaxY = bestMaxY; // small comps ignored for sole
           void cnt;
         }
         return bestMaxY - rc.baseY;

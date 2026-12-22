@@ -11,7 +11,7 @@ import { blitPack, DEFAULT_CC } from './draw.js';
 import { packState } from './state.js';
 import { HALF_H } from '../iso.js';
 import { playerVehicleColour } from '../palette.js';
-import { TOYLAND_VEH_ART, TOYLAND_VEH_KEY, toylandVehicleSpriteId } from './toyland_vehicles.js';
+import { TOYLAND_VEH_ART, toylandVehicleSpriteId } from './toyland_vehicles.js';
 import { MODEL_BY_ID } from '../../config/vehicles.js';
 
 /** Engine sprite base per rail image index (table/train_sprites.h _engine_sprite_base). */

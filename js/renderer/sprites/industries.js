@@ -4,7 +4,7 @@
  */
 import { makeSprite, texRng, SpriteCache } from './canvas.js';
 import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { shade } from '../palette.js';
+import '../palette.js';
 import { box, gableRoof, quad, poly, cylinder, tree, windows, P } from './shapes.js';
 
 const cache = new SpriteCache();

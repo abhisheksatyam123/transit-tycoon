@@ -5,7 +5,7 @@
  * as a 45° chamfer (see sprites/roadDiag.js); isolated turns stay arcs.
  */
 import { drawTramPack } from '../pack/extra.js';
-import { railSprite, roadSprite, earthRoadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
+import { railSprite, roadSprite, earthRoadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
 import { railStationGround } from '../sprites/buildings.js';
 import { drawSloped } from '../slope.js';
 import { drawPackTransport } from '../pack/transport.js';
@@ -19,8 +19,8 @@ import { netActive } from '../net/state.js';
 import { drawHighSpeedViaductNode } from '../sprites/viaductRail.js';
 import { gradeSepSprite } from '../sprites/gradeSep.js';
 import { metroPlazaGround } from '../sprites/metroPlaza.js';
-import { metroEntranceSprite } from '../sprites/metro.js';
-import { blit, makeSprite } from '../sprites/canvas.js';
+import '../sprites/metro.js';
+import { makeSprite } from '../sprites/canvas.js';
 import { modernRoads, junctionSprite, roadSurfaceOf } from '../net/roadStyle.js';
 import { junctionSprite as canvasJunctionSprite, crossingRoadArt, deckRoadArt, roadCanvasReady } from '../canvasArt/infrastructure/roadArt.js';
 import { vectorPlatformSprite, stationVectorActive } from '../canvasArt/infrastructure/stationArt.js';

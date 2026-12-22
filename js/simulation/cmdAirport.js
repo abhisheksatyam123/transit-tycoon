@@ -3,20 +3,20 @@
  * heliport 1x1; see airportTypes.js), a hangar (or helipad) tile that also registers an air depot,
  * and removal. City is the default: its records carry no `airportType` field (saves unchanged).
  */
-import { airportType, airportTypeId, AIRPORT_TYPES, DEFAULT_AIRPORT_TYPE } from './airportTypes.js';
+import { airportType, AIRPORT_TYPES, DEFAULT_AIRPORT_TYPE } from './airportTypes.js';
 import { constructionTotal } from './prices.js';
 import { COSTS } from '../config/costs.js';
 import { spend } from './economy.js';
 import { ERR, clearingCost, clearTerrain, coordsOk, checkMoney, objectError } from './trackRules.js';
 import { createStation, adjacentStation, spreadOk, refreshKinds, recomputeAcceptance } from './stations.js';
 import { allocId, findTown, nearestTown } from './state.js';
-import { removeStationTile, removeDepot, spreadLimit, distantJoinRefused } from './cmdStation.js';
+import { spreadLimit, distantJoinRefused } from './cmdStation.js';
 import { companyById, ownerMismatch, stampOwner, RIVAL_OWNED } from './owner.js';
 import { findStation } from './state.js';
 import { clearHouseAt } from './largeHouses.js';
 import { levelThenBuild } from './levelFootprint.js';
-import { getSetting } from './settings.js';
-import { isAirportTypeUnlocked, getTransportTechRequirement, getProgressionRequirement, isProgressionGated } from './techTree.js';
+import './settings.js';
+import { isAirportTypeUnlocked, getProgressionRequirement, isProgressionGated } from './techTree.js';
 import { markAreaDirty } from './map.js';
 
 /**

@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { PNG } from 'pngjs';
-import { extractCleanCell, resizePreMult, packAndWrite, despillDarkEdge, pruneDarkResidue, pruneEdgeComponents, detectGeminiWatermark, removeGeminiWatermark } from './import-sheet-unit.mjs';
+import { extractCleanCell, resizePreMult, packAndWrite, despillDarkEdge, pruneDarkResidue, detectGeminiWatermark, removeGeminiWatermark } from './import-sheet-unit.mjs';
 
 const NEW_CLIPS = ['idle', 'farm', 'walk', 'hit', 'death'];
 const ALL_CLIPS = ['idle', 'farm', 'walk', 'hit', 'death'];

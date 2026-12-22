@@ -3,7 +3,7 @@
  */
 import { DIRS, OPPOSITE } from './constants.js';
 import { inBounds } from './map.js';
-import { mkIssue, emitItems, labelComponents, labelComponentsAll } from './diagIssue.js';
+import { mkIssue, emitItems, labelComponentsAll } from './diagIssue.js';
 
 /** Radius (tiles) of the town core whose road network must be a single piece. */
 export const TOWN_CORE_RADIUS = 12;

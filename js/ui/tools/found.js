@@ -7,7 +7,7 @@
  */
 import { createPlacementTool } from './placement.js';
 import { INDUSTRY_BY_ID } from '../../config/industries.js';
-import { money } from '../format.js';
+import '../format.js';
 import { costText } from '../editorCost.js';
 import { isRawIndustry, rawIndustryMode } from '../../simulation/cmdFound.js';
 import { campaignActive } from '../../simulation/campaignIndustries.js';

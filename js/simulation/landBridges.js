@@ -26,7 +26,6 @@ import {
   isRoadTypeUnlocked,
   isBridgeTypeUnlocked,
   autoBridgeTypeForState,
-  getTransportTechRequirement,
   getProgressionRequirement,
   isProgressionGated,
 } from './techTree.js';
