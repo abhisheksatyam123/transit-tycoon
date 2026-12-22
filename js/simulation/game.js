@@ -28,6 +28,7 @@ import { industriesMonthStart } from './cargo.js';
 import { catchmentTiles, recomputeAllAcceptance } from './stations.js';
 import { getVehicleSegments } from './vehicles.js';
 import { buildLine, demolish, convertRoad } from './cmdTrack.js';
+import { campaignTransportOptions } from './campaignTransport.js';
 import { buildTwinRailPath as buildTwinRailPathCmd, offsetParallelPath } from './parallelRail.js';
 import { planAutoTunnel as planAutoTunnelCmd } from './cmdTrack.js';
 import { convertRail } from './cmdElectrify.js';
@@ -642,6 +643,9 @@ export class Game {
   buildDepot(x, y, kind, dir, opts) { return buildDepot(this.ctx, x, y, kind, dir, opts); }
   /** Airport footprint with top-left corner (x,y); see cmdAirport.js. */
   buildAirport(x, y, opts) { return buildAirport(this.ctx, x, y, opts); }
+
+  /** Campaign transport options (R14): available, next and locked items for the current era. Pure read. */
+  campaignTransportOptions() { return campaignTransportOptions(this.state); }
   /** Ship infrastructure (cmdShip.js): dock on land, ship depot and buoy on water. */
   buildDock(x, y, opts) { return buildDock(this.ctx, x, y, opts); }
   buildShipDepot(x, y, opts) { return buildShipDepot(this.ctx, x, y, opts); }

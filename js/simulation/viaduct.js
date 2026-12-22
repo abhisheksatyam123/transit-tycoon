@@ -13,6 +13,7 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { tropicZonesReset } from './climate.js';
 import { getSetting } from './settings.js';
+import { unlockRefusal } from './unlocks.js';
 
 export const VIADUCT_MIN_LEVELS = 1;
 export const VIADUCT_MAX_LEVELS = 4;
@@ -74,6 +75,8 @@ export function buildViaduct(state, x0, y0, x1, y1, opts = {}) {
   const map = state.map;
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   const layer = opts.layer === 'road' ? 'road' : 'rail';
+  const eraErr = unlockRefusal(state, 'viaduct', layer);
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const maxLen = getSetting(state, 'maxBridgeLength');
   const pl = planViaduct(state, x0, y0, x1, y1, opts.levels === undefined ? 1 : opts.levels, layer, maxLen);
   if (!pl.ok) return pl;

@@ -18,7 +18,7 @@ import {
 import { TICKS_PER_DAY } from './constants.js';
 import { getSetting } from './settings.js';
 import { isTechDrivenAges, getResearchTarget, isTechUnlocked } from './researchState.js';
-import { isUnlocked, researchUnlocked, transportRef, unlockEntry } from './unlocks.js';
+import { isUnlocked, researchUnlocked, transportRef, unlockEntry, unlockRefusal, progressionOf } from './unlocks.js';
 export { isTechDrivenAges, getResearchTarget, isTechUnlocked };
 import { companyById } from './owner.js';
 import { workforceEnabled, staffingRatio } from './workforce.js';
@@ -166,7 +166,24 @@ export function getProgressionRequirement(state, modelOrKey) {
  * @returns {boolean}
  */
 export function isProgressionGated(state) {
-  return isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true;
+  return progressionOf(state) === 'campaign' || isTechDrivenAges(state) || getSetting(state, 'techTreeGating') === true;
+}
+
+/**
+ * Refusal text for a locked transport key / model in the active progression: the campaign era or
+ * campaign technology when that is the reason, else the Ages tech name. Null when unlocked.
+ *
+ * @param {object} state game state
+ * @param {string|object} modelOrKey vehicle model, transport key or alias
+ * @returns {string|null}
+ */
+export function progressionUnlockMessage(state, modelOrKey) {
+  const ref = transportRef(modelOrKey);
+  if (!ref) return null;
+  const msg = unlockRefusal(state, ref.category, ref.id);
+  if (msg) return msg;
+  if (isUnlocked(state, ref.category, ref.id) === false) return 'Not available yet';
+  return null;
 }
 
 /**

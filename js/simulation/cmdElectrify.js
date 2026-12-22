@@ -8,7 +8,7 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { ERR, coordsOk, checkMoney } from './trackRules.js';
-import { isTrackTypeUnlocked, getTransportTechRequirement } from './techTree.js';
+import { isTrackTypeUnlocked, progressionUnlockMessage } from './techTree.js';
 import { getSetting } from './settings.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { markTileDirty } from './map.js';
@@ -24,8 +24,7 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
   const map = state.map;
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   if (!opts.unelectrify && !isTrackTypeUnlocked(state, 0, true)) {
-    const req = getTransportTechRequirement('electric_rail');
-    const msg = `Requires research: ${req ? req.name : 'Semiconductors'}`;
+    const msg = progressionUnlockMessage(state, 'electric_rail') || 'Requires research: Semiconductors';
     return { ok: false, error: msg, reason: msg };
   }
   const xa = Math.min(x0, x1), xb = Math.max(x0, x1), ya = Math.min(y0, y1), yb = Math.max(y0, y1);

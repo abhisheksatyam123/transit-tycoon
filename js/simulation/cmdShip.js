@@ -19,6 +19,7 @@ import { findStation } from './state.js';
 import { allocId } from './state.js';
 import { getTile, markTileDirty } from './map.js';
 import { shipPassable } from './shipPath.js';
+import { unlockRefusal } from './unlocks.js';
 
 /** Catchment radius of dock tiles (OpenTTD dock catchment); buoys have none. */
 export const DOCK_RADIUS = 4;
@@ -62,6 +63,8 @@ function dockError(map, x, y) {
  */
 export function buildDock(ctx, x, y, opts = {}) {
   const { state } = ctx;
+  const eraErr = unlockRefusal(state, 'dock', 'dock');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   const err = dockError(map, x, y);
@@ -101,6 +104,8 @@ export function buildDock(ctx, x, y, opts = {}) {
  */
 export function buildShipDepot(ctx, x, y, opts = {}) {
   const { state } = ctx;
+  const eraErr = unlockRefusal(state, 'depot', 'ship');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   const t = getTile(map, x, y);
@@ -129,6 +134,8 @@ export function buildShipDepot(ctx, x, y, opts = {}) {
  */
 export function buildBuoy(ctx, x, y, opts = {}) {
   const { state } = ctx;
+  const eraErr = unlockRefusal(state, 'dock', 'buoy');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   const t = getTile(map, x, y);

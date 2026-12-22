@@ -5,7 +5,7 @@ import { MODEL_BY_ID, ALL_VEHICLE_MODELS } from '../config/vehicles.js';
 import { effectiveCargos } from './refit.js';
 import { INDUSTRY_BY_ID } from '../config/industries.js';
 import { getSetting } from './settings.js';
-import { isTechDrivenAges, isVehicleUnlocked, getTransportTechRequirement } from './techTree.js';
+import { isTechDrivenAges, isVehicleUnlocked, getTransportTechRequirement, progressionUnlockMessage } from './techTree.js';
 import { featureOn } from '../config/features.js';
 import { isTropic, isToyland } from './climate.js';
 import { KMH_TO_TILES_PER_TICK, AIR_KMH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
@@ -101,10 +101,13 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
   const model = MODEL_BY_ID[spec && spec.modelId];
   if (!model || model.kind === 'wagon') return { ok: false, error: 'Unknown vehicle model' };
   const techDriven = !!state && isTechDrivenAges(state);
-  if (techDriven) {
+  const campaign = !!(state && state.history10k && state.history10k.enabled);
+  if (techDriven || campaign) {
+    // Classic year windows (introYear / obsoleteYear) are ignored in the campaign (D3, D10): the
+    // campaign era table in unlocks.js gates vehicles instead, so an offered model is never taken away.
     if (!isVehicleUnlocked(state, model, neverExpire)) {
       const req = getTransportTechRequirement(model);
-      const msg = req ? `Requires research: ${req.name}` : 'Model not yet available';
+      const msg = progressionUnlockMessage(state, model) || (req ? 'Requires research: ' + req.name : 'Model not yet available');
       return { ok: false, error: msg, reason: msg };
     }
   } else {
@@ -128,15 +131,15 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
       for (const id of spec.engines) {
         const em = MODEL_BY_ID[id];
         if (!em || em.kind !== 'engine') return { ok: false, error: 'Unknown engine model' };
-        if (techDriven) {
+        if (techDriven || campaign) {
           if (!isVehicleUnlocked(state, em, neverExpire)) {
             const req = getTransportTechRequirement(em);
-            const msg = req ? `Requires research: ${req.name}` : `${em.name} is not yet available`;
+            const msg = progressionUnlockMessage(state, em) || (req ? 'Requires research: ' + req.name : em.name + ' is not yet available');
             return { ok: false, error: msg, reason: msg };
           }
         } else {
-          if (em.introYear > year) return { ok: false, error: `${em.name} is not yet available` };
-          if (!purchasable(em, year, neverExpire)) return { ok: false, error: `${em.name} is obsolete` };
+          if (em.introYear > year) return { ok: false, error: em.name + ' is not yet available' };
+          if (!purchasable(em, year, neverExpire)) return { ok: false, error: em.name + ' is obsolete' };
         }
         engines.push(em.id);
         cost += em.cost;

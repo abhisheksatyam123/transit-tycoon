@@ -17,6 +17,7 @@ import { clearHouseAt } from './largeHouses.js';
 import { levelThenBuild } from './levelFootprint.js';
 import './settings.js';
 import { isAirportTypeUnlocked, getProgressionRequirement, isProgressionGated } from './techTree.js';
+import { unlockRefusal } from './unlocks.js';
 import { markAreaDirty } from './map.js';
 
 /**
@@ -33,11 +34,10 @@ export function buildAirport(ctx, x, y, opts = {}) {
   if (!isAirportTypeUnlocked(state, typeId, opts.owner)) {
     if (isProgressionGated(state)) {
       const req = getProgressionRequirement(state, typeId) || getProgressionRequirement(state, 'airport');
-      const techName = (req && req.name) ? req.name : 'Aviation';
-      const msg = `Requires research: ${techName}`;
+      const msg = unlockRefusal(state, 'airport', typeId) || ('Requires research: ' + (req ? req.name : 'Aviation'));
       return { ok: false, error: msg, reason: msg };
     }
-    return { ok: false, error: `${type.name} not yet available (from ${type.introYear})` };
+    return { ok: false, error: type.name + ' not yet available (from ' + type.introYear + ')' };
   }
   if (opts.levelGround) { // level the footprint to one height, then build: one action, one cost (levelFootprint.js)
     const fp = coordsOk(map, x, y, x + type.w - 1, y + type.h - 1) ? { x0: x, y0: y, x1: x + type.w - 1, y1: y + type.h - 1 } : null;

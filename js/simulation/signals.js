@@ -17,6 +17,7 @@ import { spend } from './economy.js';
 import { companyById, tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { ERR, checkMoney, coordsOk } from './trackRules.js';
 import { invalidateBlocks, getCachedBlocks, setCachedBlocks } from './blockCache.js';
+import { unlockRefusal } from './unlocks.js';
 
 export { invalidateBlocks };
 
@@ -54,6 +55,8 @@ export function buildSignal(ctx, x, y, opts = {}) {
   if ((t.owner === 'rival' && t.rivalId == null && callerOwner == null) || (tileOwner !== undefined && tileOwner !== callerOwner)) return { ok: false, error: RIVAL_OWNED };
   const type = opts.type || 'block';
   if (!SIGNAL_KINDS.includes(type)) return { ok: false, error: 'Unknown signal type' };
+  const eraErr = unlockRefusal(state, 'signal', type);
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const cost = constructionTotal(state, COSTS.signal);
   const payee = companyById(state, opts.owner ?? null);
   if (opts.owner != null && !payee) return { ok: false, error: 'Unknown company' };
