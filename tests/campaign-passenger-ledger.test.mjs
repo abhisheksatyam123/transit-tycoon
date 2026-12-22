@@ -27,6 +27,7 @@ function world(huts, stops = 1) {
   s.history10k.historicalYear = era.startYear;
   syncCampaignCivEra(s);
   s.company.money = 1e8;
+  Object.assign(s.civFactions[0].stockpile, { wood: 1e5, stone: 1e5, iron: 1e5 }); // goods for stations, stops, depots and rail
   for (let y = 56; y <= 68; y++) for (let x = 56; x <= 78; x++) {
     const t = s.map.tiles[y * s.map.width + x];
     if (!t.building && !t.road && !t.rail) Object.assign(t, { terrain: 'grass', height: 1, deposit: null, trees: 0, wilderness: false });

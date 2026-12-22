@@ -24,7 +24,7 @@ export const TRAFFIC_LIGHT_CYCLE_TICKS = 32;
 const HIGHWAY_UPGRADE_COST = 90;
 const ROUNDABOUT_COST = 1200;
 const INTERCHANGE_COST = 3600;
-const TRAFFIC_LIGHT_COST = 250;
+export const TRAFFIC_LIGHT_COST = 250;
 
 /** Count cardinal road links on a tile (3 or 4 = junction). */
 export function roadDegree(roadBits) {

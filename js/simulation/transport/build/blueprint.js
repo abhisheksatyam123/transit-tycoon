@@ -10,6 +10,10 @@
  *   sig: 1 (block) or {type, dir}; stop: {kind:'rail'|'bus'|'truck', axis:'x'|'y'}; depot: {kind, dir}.
  * Tiles that are bridges, tunnels, water, trams or other buildings are not copied (counted in `skipped`).
  */
+import { defaultRoadSurfaceFor } from '../road/roadSurface.js';
+import { campaignMatch } from '../../progression/campaignMatch.js';
+import { campaignRefusal } from '../../progression/campaignCharge.js';
+import { immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 import { AXIS_BITS } from '../../core/constants.js';
 import { getTile, inBounds } from '../../world/map.js';
 import { COSTS } from '../../../config/transport/costs.js';
@@ -127,6 +131,21 @@ export function rotateBlueprint(bp, rot = 0) {
   return { v: 1, w, h, tiles };
 }
 
+/** Campaign era refusal for one blueprint tile record, or null. */
+function lockedItem(state, q) {
+  const list = [];
+  if (q.rail) list.push(['rail', String(q.trk || 0)]);
+  if (q.road) list.push(['road', 'street']);
+  if (q.sig) list.push(['signal', q.sig.type]);
+  if (q.stop) list.push(q.stop.kind === 'rail' ? ['station', 'rail'] : ['stop', q.stop.kind]);
+  if (q.depot) list.push(['depot', q.depot.kind]);
+  for (const [category, id] of list) {
+    const msg = campaignRefusal(state, category, id);
+    if (msg) return msg;
+  }
+  return null;
+}
+
 /** Apply the blueprint's commands at (x,y) on ctx.state (the real or the shadow state). */
 function applyBlueprint(ctx, bp, x, y) {
   const state = ctx.state;
@@ -137,6 +156,21 @@ function applyBlueprint(ctx, bp, x, y) {
   let count = 0;
   const fail = (error, X, Y) => ({ ok: false, error, badTiles: [{ x: X, y: Y }] });
   const owner = companyById(state, null);
+  // campaign era gate for every item first, so a paste is refused whole with the reason
+  for (const q of bp.tiles) {
+    const locked = lockedItem(state, q);
+    if (locked) { const { X, Y } = at(q); return fail(locked, X, Y); }
+  }
+  // goods of the new track, priced per layer like one job (stations, depots: their own commands)
+  const paid = {};
+  const addPaid = (goods) => { for (const [k, v] of Object.entries(goods || {})) paid[k] = (paid[k] || 0) + v; };
+  for (const layer of ['rail', 'road']) {
+    const fresh = bp.tiles.filter((q) => !q.stop && !q.depot && q[layer]
+      && (q[layer] & ~(map.tiles[(y + q.dy) * W + x + q.dx][layer] | 0))).length;
+    const bill = immediateGoodsBill(state, {}, layer, layer, fresh);
+    if (!bill.ok) return bill;
+    if (bill.goods) { payGoods(state, bill.goods); addPaid(bill.goods); }
+  }
   // 1. surface track and road (stops and depots take their own bits in step 2)
   for (const q of bp.tiles) {
     if (q.stop || q.depot) continue;
@@ -152,6 +186,7 @@ function applyBlueprint(ctx, bp, x, y) {
       const c = constructionTotal(state, layer === 'rail' ? COSTS.rail : COSTS.road);
       const money = checkMoney(state, c, owner);
       if (money) return fail(money.error, X, Y);
+      if (layer === 'road' && !t.road && campaignMatch(state)) t.roadSurface = defaultRoadSurfaceFor(state);
       t[layer] = (t[layer] | 0) | want;
       if (layer === 'rail' && q.trk) t.trk = q.trk;
       if (!t.owner) t.owner = 'company';
@@ -171,6 +206,7 @@ function applyBlueprint(ctx, bp, x, y) {
     else r = buildDepot(ctx, X, Y, q.depot.kind, q.depot.dir, { player: true });
     if (!r || !r.ok) return fail(r ? r.error : 'Build failed', X, Y);
     cost += r.cost || 0;
+    addPaid(r.goodsPaid || r.job?.goodsPaid);
     count++;
     if (q.stop) {
       // the stop keeps the outward links of its source tile along its axis (the track next to it)
@@ -190,7 +226,7 @@ function applyBlueprint(ctx, bp, x, y) {
     count++;
   }
   invalidateBlocks(state);
-  return { ok: true, cost, tiles: count };
+  return { ok: true, cost, tiles: count, ...(Object.keys(paid).length ? { goodsPaid: paid } : {}) };
 }
 
 /** Bounding box of a list of {x,y} tiles. */
@@ -255,7 +291,7 @@ export function pasteBlueprint(game, bp, x, y, rot = 0, opts = {}) {
   const coords = rb.tiles.map((q) => ({ x: x + q.dx, y: y + q.dy }));
   const res = game._withUndo('Paste blueprint', coords, {}, () => applyBlueprint(game.ctx, rb, x, y));
   if (!res.ok) return { ok: false, error: res.error, errors: [], plan: [] };
-  return { ok: true, cost: res.cost, errors: [], plan: plan.plan, area: plan.area, tiles: res.tiles };
+  return { ok: true, cost: res.cost, errors: [], plan: plan.plan, area: plan.area, tiles: res.tiles, ...(res.goodsPaid ? { goodsPaid: res.goodsPaid } : {}) };
 }
 
 // ---- named list via injected storage adapter (max BLUEPRINT_MAX) ----

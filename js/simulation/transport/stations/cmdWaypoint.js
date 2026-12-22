@@ -44,6 +44,8 @@ function waypointError(state, x, y) {
 export function buildRailWaypoint(ctx, x, y, opts = {}) {
   const { state } = ctx;
   if (!coordsOk(state.map, x, y)) return { ok: false, error: ERR.bounds };
+  const locked = campaignRefusal(state, 'station', 'rail');
+  if (locked) return { ok: false, error: locked, reason: locked };
   const err = waypointError(state, x, y);
   if (err) return { ok: false, error: err };
   const t = getTile(state.map, x, y);
@@ -52,6 +54,8 @@ export function buildRailWaypoint(ctx, x, y, opts = {}) {
   const cost = constructionTotal(state, COSTS.railWaypoint);
   const money = checkMoney(state, cost, payee);
   if (money) return money;
+  const bill = campaignGoodsBill(state, 1, opts.owner ?? null, 'station');
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost, stationId: null };
   const st = createStation(state, x, y);
   st.name = `Waypoint ${st.id}`;
@@ -61,7 +65,8 @@ export function buildRailWaypoint(ctx, x, y, opts = {}) {
   st.tiles.push({ x, y, kind: 'waypoint', radius: 0 });
   refreshKinds(st);
   spend(payee, 'construction', cost);
-  return { ok: true, cost, stationId: st.id };
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, stationId: st.id, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /** True when a station is a rail waypoint (every tile of kind 'waypoint', none of them road). */

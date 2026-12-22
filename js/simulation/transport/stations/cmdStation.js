@@ -19,7 +19,7 @@ import { getSetting } from '../../core/settings.js';
 import { isTrackTypeUnlocked, isProgressionGated } from '../../progression/techTree.js';
 import { unlockRefusal, transportRef, isUnlocked } from '../../progression/unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from '../../city/constructionManager.js';
-import { PREPAID } from '../../company/campaignEconomy.js';
+import { PREPAID, immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 import { featureOn } from '../../../config/features.js';
 import { steepRefused, STEEP_ERR } from '../../world/steep.js';
 import { invalidateBlocks } from '../signals/signals.js';
@@ -159,7 +159,8 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   // a station of another company next door is not joined (OpenTTD builds a separate station)
   const existing = join || adjacentStations(state, tiles).find((st) => !ownerMismatch(st, opts)) || null;
   if (opts.player && existing && !spreadOk(existing, tiles, spreadLimit(state))) return { ok: false, error: 'Station too spread out' };
-  if (opts.dryRun) return { ok: true, cost, stationId: existing ? existing.id : null };
+  const bill = immediateGoodsBill(state, opts, 'station', 'rail', 1);
+  if (opts.dryRun) return bill.ok ? { ok: true, cost, stationId: existing ? existing.id : null } : bill;
   if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true) && !opts.instant && isHumanOwner(state, opts.owner ?? null)) {
     const q = queueConstructionJob(ctx, {
       kind: 'station',
@@ -175,6 +176,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     if (!q.ok) return q;
     return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, stationId: null };
   }
+  if (!bill.ok) return bill;
   const st = existing || stampOwner(state, createStation(state, x, y), opts.owner ?? null);
   invalidateBlocks(ctx.state);
   const extraDirty = [];
@@ -223,7 +225,8 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   refreshKinds(st);
   recomputeAcceptance(state, st);
   if (!opts[PREPAID]) spend(companyById(state, opts.owner ?? null), 'construction', cost);
-  return { ok: true, cost, stationId: st.id };
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, stationId: st.id, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /** Owner id of a road tile: null = player ('company'), else the rival id ('rival' tiles, t.rivalId). */
@@ -306,6 +309,8 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   // a station of another company next door is not joined (OpenTTD builds a separate station)
   const existing = join || adjacentStations(state, [{ x, y }]).find((st) => !ownerMismatch(st, opts)) || null;
   if (opts.player && existing && !spreadOk(existing, [{ x, y }], spreadLimit(state))) return { ok: false, error: 'Station too spread out' };
+  const bill = immediateGoodsBill(state, opts, 'station', 'road', 1);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost, stationId: existing ? existing.id : null };
   const st = existing || stampOwner(state, createStation(state, x, y), opts.owner ?? null);
   clearTerrain(t);
@@ -334,7 +339,8 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   refreshKinds(st);
   recomputeAcceptance(state, st);
   spend(companyById(state, opts.owner ?? null), 'construction', cost);
-  return { ok: true, cost, stationId: st.id };
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, stationId: st.id, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 export const STOP_SIDE_ERR = 'Depot exit would face the side of a station: place it beside plain track or road';
@@ -382,6 +388,8 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   cost = constructionTotal(state, cost);
   const money = checkMoney(state, cost, companyById(state, opts.owner ?? null));
   if (money) return money;
+  const bill = immediateGoodsBill(state, opts, 'station', kind, 1);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost, depotId: null };
   const id = allocId(state);
   clearTerrain(t);
@@ -410,7 +418,8 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   if (!state.scenario || state.tick > 0) depot.builtDate = { year: state.date.year, month: state.date.month, day: state.date.day };
   state.depots.push(depot);
   spend(companyById(state, opts.owner ?? null), 'construction', cost);
-  return { ok: true, cost, depotId: id };
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, depotId: id, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /**

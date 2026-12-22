@@ -9,6 +9,10 @@
  *   - dir:    0=N, 1=E, 2=S, 3=W (entry travel heading; enters tile from (dir+2)%4)
  *   - elev:   entry elevation level (integer >= 0; > ground height => elevated bridge deck)
  */
+import { defaultRoadSurfaceFor } from '../road/roadSurface.js';
+import { campaignMatch } from '../../progression/campaignMatch.js';
+import { campaignRefusal } from '../../progression/campaignCharge.js';
+import { immediateGoodsBill, payGoods, refundGoods, scaleGoods } from '../../company/campaignEconomy.js';
 import { DIRS } from '../../core/constants.js';
 import { inBounds } from '../../world/map.js';
 import { COSTS } from '../../../config/transport/costs.js';
@@ -382,6 +386,15 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
     bCostMult = bridgeCostMult(btype);
   }
 
+  // campaign: the one unlock table decides first, with its era message
+  const eraGates = [layer === 'rail' ? ['rail', String(opts.trk | 0)] : ['road', opts.roadType || (opts.highway ? 'highway' : (opts.lanes >= 6 ? 'boulevard' : opts.lanes >= 4 ? 'avenue' : 'street'))]];
+  if (layer === 'rail' && opts.electric) eraGates.push(['rail', '1']);
+  if (layer === 'road' && opts.roadSurface) eraGates.push(['surface', opts.roadSurface]);
+  for (const [category, id] of eraGates) {
+    const locked = campaignRefusal(state, category, id);
+    if (locked) return { ok: false, error: locked, reason: locked };
+  }
+
   // Rail track type validation
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (layer === 'rail' && !isTrackTypeUnlocked(state, trk, !!opts.electric)) {
@@ -489,6 +502,11 @@ function planRctPieceCore(state, cursor, pieceId, opts = {}) {
   }
 
   cost = constructionTotal(state, cost);
+  if (isBridge) {
+    const locked = campaignRefusal(state, 'bridge', btype ? btype.id : 'wooden');
+    if (locked) return { ok: false, error: locked, reason: locked };
+  }
+
   return {
     ok: true,
     layer,
@@ -516,6 +534,7 @@ function snapshotTile(t) {
     lanes: t.lanes,
     roadLanes: t.roadLanes,
     roadType: t.roadType,
+    roadSurface: t.roadSurface,
     avenue: t.avenue,
     rshape: t.rshape ? [...t.rshape] : undefined,
     playerBridge: t.playerBridge,
@@ -557,8 +576,13 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
 
   const money = checkMoney(state, plan.cost);
   if (money) return money;
+  if (plan.tunnel) return opts.dryRun ? plan : placeTunnelPiece(ctx, cursor, plan, opts); // buildTunnel bills itself
+  // campaign: goods of the new tiles, priced like a job of the same kind; checked before anything changes
+  const pieceLayer = plan.layer;
+  const fresh = plan.tiles.filter((p) => p.overBridge || (p.bits & ~(map.tiles[p.idx][pieceLayer] | 0))).length;
+  const bill = immediateGoodsBill(state, opts, plan.isBridge ? 'flyover' : pieceLayer, pieceLayer, fresh);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return plan;
-  if (plan.tunnel) return placeTunnelPiece(ctx, cursor, plan, opts);
 
   // opts.level: the piece only plans on levelled ground -> level for real (heights recorded for undo), then place
   let levelCost = 0;
@@ -589,6 +613,8 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
     const t = map.tiles[pt.idx];
     recordSnap(pt.idx);
     if (!pt.elevated) clearTerrain(t);
+    // campaign: a new road tile gets the chosen surface, else the era default (none would count as asphalt)
+    if (layer === 'road' && campaignMatch(state) && (opts.roadSurface || !t.road)) t.roadSurface = opts.roadSurface || defaultRoadSurfaceFor(state);
 
     if (pt.overBridge === layer && t[layer]) {
       // Same-layer overpass: keep ground bits in t[layer], store elevated overpass bits in t.overBits
@@ -667,8 +693,9 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
   invalidateBlocks(state);
   const payee = companyById(state, callerOwner) || state.company;
   spend(payee, 'construction', plan.cost);
+  if (bill.goods) payGoods(state, bill.goods);
 
-  const undoRecord = recordRctUndo(state, callerOwner, cursor, plan.cost + levelCost, undoSnaps, heightSnaps);
+  const undoRecord = recordRctUndo(state, callerOwner, cursor, plan.cost + levelCost, undoSnaps, heightSnaps, { goods: bill.goods });
   return {
     ok: true,
     cost: plan.cost + levelCost,
@@ -679,6 +706,7 @@ export function placeRctPiece(ctx, cursor, pieceId, opts = {}) {
     nextCursor: plan.nextCursor,
     prevCursor: { ...cursor },
     undoRecord,
+    ...(bill.goods ? { goodsPaid: bill.goods } : {}),
     ...(plan.bridgeType ? { bridgeType: plan.bridgeType } : {}),
   };
 }
@@ -712,16 +740,19 @@ function placeTunnelPiece(ctx, cursor, plan, opts) {
     }
   }
   const callerOwner = opts.owner !== undefined ? opts.owner : (state.activeCompanyId ?? null);
-  const undoRecord = recordRctUndo(state, callerOwner, cursor, r.cost, undoSnaps, []);
+  // a staged tunnel is a construction job: undo cancels it and returns what it charged
+  const goods = r.goodsPaid || r.job?.goodsPaid || null;
+  const undoRecord = recordRctUndo(state, callerOwner, cursor, r.cost, undoSnaps, [], { goods, jobId: r.jobId });
   return {
     ok: true, cost: r.cost, tiles: plan.tiles.length, isBridge: false, isRamp: false, isTunnel: true,
     tunnelLength: plan.tunnelLength, nextCursor: plan.nextCursor, prevCursor: { ...cursor },
     undoRecord,
+    ...(goods ? { goodsPaid: goods } : {}),
   };
 }
 
 /** Record an authoritative RCT undo entry on `state.rctUndoStack` (lazily initialized). */
-function recordRctUndo(state, companyId, cursor, cost, snaps, heightSnaps) {
+function recordRctUndo(state, companyId, cursor, cost, snaps, heightSnaps, { goods = null, jobId = null } = {}) {
   if (!Array.isArray(state.rctUndoStack)) state.rctUndoStack = [];
   const prev = state.rctUndoStack.length > 0 ? state.rctUndoStack[state.rctUndoStack.length - 1] : null;
   const id = prev ? prev.id + 1 : 1;
@@ -732,6 +763,8 @@ function recordRctUndo(state, companyId, cursor, cost, snaps, heightSnaps) {
     prevCursor: { ...cursor },
     cost: Math.max(0, Number(cost) || 0),
     snaps,
+    ...(goods ? { goods: { ...goods } } : {}),
+    ...(jobId != null ? { jobId } : {}),
     ...(heightSnaps && heightSnaps.length ? { heightSnaps } : {}),
   };
   state.rctUndoStack.push(entry);
@@ -802,14 +835,32 @@ export function undoRctPiece(ctx, undoRecord) {
   }
 
   state.rctUndoStack.splice(matchIdx, 1);
+  // read before the tiles are restored: did a queued tunnel job finish?
+  const jobFinished = entry.jobId != null && !!map.tiles[entry.snaps[0].idx]?.tunnelPortal;
   for (const { idx, snap } of entry.snaps) {
     restoreTile(map.tiles[idx], snap);
   }
   const comp = companyById(state, callerCompanyId) || state.company;
-  if (entry.cost > 0 && comp) {
-    comp.money += entry.cost;
+  let refunded = entry.cost;
+  let goods = entry.goods || null;
+  if (entry.jobId != null) {
+    // only what the job still holds: a job cancelled or failed earlier was already refunded
+    const jobs = state.construction?.jobs || [];
+    const i = jobs.findIndex((j) => j && j.id === entry.jobId && (j.status === 'active' || j.status === 'paused'));
+    if (i >= 0) {
+      const [job] = jobs.splice(i, 1);
+      state.construction.canceled = (state.construction.canceled || 0) + 1;
+      const left = 1 - Math.max(0, Math.min(1, Number(job.progress) || 0));
+      refunded = Math.round((Number(job.moneyPaid) || 0) * left);
+      goods = scaleGoods(job.goodsPaid, left);
+    } else if (!jobFinished) {
+      refunded = 0;
+      goods = null;
+    }
   }
+  if (refunded > 0 && comp) comp.money += refunded;
+  if (goods) refundGoods(state, goods);
   for (const { idx, h } of entry.heightSnaps || []) map.tiles[idx].height = h;
   invalidateBlocks(state);
-  return { ok: true, cursor: { ...entry.prevCursor }, refunded: entry.cost };
+  return { ok: true, cursor: { ...entry.prevCursor }, refunded, ...(goods ? { goodsRefunded: goods } : {}) };
 }

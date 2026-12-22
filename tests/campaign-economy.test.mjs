@@ -174,6 +174,7 @@ for (let era = 0; era <= 5; era++) {
 
   // Steel in the Industrial era: the ox wagon carries STEL on roads (heavy_ox_wagon minHistoryEra 1).
   const g2 = campaign(2);
+  Object.assign(g2.state.civFactions[0].stockpile, { iron: 100 }); // goods for the road depot
   const dep2 = g2.buildDepot(62, 51, 'road', 2);
   // A depot needs a road tile beside it; build the same short road first.
   const r2 = g2.buildRoadPath(path, { levelGround: true });

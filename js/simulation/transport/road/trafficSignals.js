@@ -4,6 +4,12 @@
  * priority, and deterministic junction crossing physics.
  * Pure & deterministic — no DOM, no Math.random, no UI/renderer imports.
  */
+import { campaignMatch } from '../../progression/campaignMatch.js';
+import { TRAFFIC_LIGHT_COST } from './trafficInfra.js';
+import { constructionTotal } from '../../company/prices.js';
+import { checkMoney } from '../build/trackRules.js';
+import { spend } from '../../company/economy.js';
+import { companyById } from '../../core/owner.js';
 import { campaignRefusal } from '../../progression/campaignCharge.js';
 import { DIRS, OPPOSITE, dirBetween } from '../../core/constants.js';
 import { inBounds, getTile } from '../../world/map.js';
@@ -160,6 +166,13 @@ export function configureTrafficLight(state, x, y, opts = {}) {
     if (opts && opts.enableIfUnset) {
       const locked = campaignRefusal(state, 'road', 'highway');
       if (locked) return { ok: false, error: locked, reason: locked };
+      // campaign: new lights are never free (same price as setIntersectionControl)
+      if (campaignMatch(state)) {
+        const cost = constructionTotal(state, TRAFFIC_LIGHT_COST);
+        const money = checkMoney(state, cost, opts.owner);
+        if (money) return money;
+        spend(companyById(state, opts.owner ?? null), 'construction', cost);
+      }
       tile.trafficControl = 'lights';
     } else {
       return { ok: false, error: 'Tile does not have traffic lights enabled' };

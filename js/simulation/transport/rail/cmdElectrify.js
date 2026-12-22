@@ -12,7 +12,7 @@ import { isTrackTypeUnlocked, progressionUnlockMessage } from '../../progression
 import { getSetting } from '../../core/settings.js';
 import { queueConstructionJob, registerConstructionExecutors } from '../../city/constructionManager.js';
 import { markTileDirty } from '../../world/map.js';
-import { PREPAID } from '../../company/campaignEconomy.js';
+import { PREPAID, immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 
 /**
  * @param {{state:any}} ctx
@@ -55,7 +55,8 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
     const money = checkMoney(state, cost);
     if (money) return money;
   }
-  if (opts.dryRun) return { ok: true, cost, tiles: targets.length, newTiles: targets.length };
+  const bill = opts.unelectrify ? { ok: true, goods: null } : immediateGoodsBill(state, opts, 'catenary', 'rail', targets.length);
+  if (opts.dryRun) return bill.ok ? { ok: true, cost, tiles: targets.length, newTiles: targets.length } : bill;
 
   // Wave 20 Track C3: route rail electrification through staged catenary construction when active
   if (
@@ -80,13 +81,15 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
     return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, tiles: targets.length };
   }
 
+  if (!bill.ok) return bill;
   for (const i of targets) {
     if (opts.unelectrify) delete map.tiles[i].elec;
     else map.tiles[i].elec = 1;
     markTileDirty(map, i % map.width, Math.floor(i / map.width));
   }
   if (!opts.unelectrify && !opts[PREPAID]) spend(state.company, 'construction', cost);
-  return { ok: true, cost, tiles: targets.length };
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, tiles: targets.length, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 registerConstructionExecutors({ convertRail });

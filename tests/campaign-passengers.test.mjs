@@ -27,6 +27,7 @@ s.history10k.eraId = era.id;
 s.history10k.historicalYear = era.startYear;
 syncCampaignCivEra(s);
 s.company.money = 1e8;
+Object.assign(s.civFactions[0].stockpile, { wood: 1e5, stone: 1e5, iron: 1e5 }); // goods for stations, stops, depots and rail
 // Test site: flat ground around First Valley (terrain only; settlement buildings are the real campaign ones).
 for (let y = 56; y <= 68; y++) for (let x = 60; x <= 78; x++) {
   const t = s.map.tiles[y * s.map.width + x];

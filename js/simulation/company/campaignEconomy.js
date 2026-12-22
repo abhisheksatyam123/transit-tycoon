@@ -21,13 +21,13 @@ export const PREPAID = Symbol('prepaid');
 export const FROM_JOB = Symbol('fromJob');
 
 /**
- * Goods bill of a road build that does not go through a construction job (campaign, human owner): the same
- * price a queued job pays for `units` new tiles. Rail builds outside a job keep taking money only.
+ * Goods bill of a build that does not go through a construction job (campaign, human owner): the same
+ * price a queued job of this kind and layer pays for `units` new tiles (stations, stops, depots: flat).
  * @returns {{ok:true, goods:Record<string,number>|null}|{ok:false, error:string, reason:'goods'}}
  */
 export function immediateGoodsBill(state, opts, kind, layer, units) {
   const owner = opts.owner !== undefined ? (opts.owner ?? null) : (state.activeCompanyId ?? null);
-  if (layer !== 'road' || opts[PREPAID] || opts[FROM_JOB] || state.editor || !(units > 0)
+  if (opts[PREPAID] || opts[FROM_JOB] || state.editor || !(units > 0)
     || !campaignMatch(state) || !isHumanOwner(state, owner)) return { ok: true, goods: null };
   const era = currentHistory10kEra(state);
   const goods = transportGoodsFor(era ? era.index : 0, kind, layer, units);

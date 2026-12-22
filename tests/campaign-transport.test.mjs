@@ -31,6 +31,7 @@ function world(era, year) {
   syncCampaignCivEra(s);
   Object.assign(s.settings, { stagedConstruction: false, realisticConstruction: false, materialConstruction: false, industryStaffing: false });
   s.company.money = 1e8;
+  Object.assign(s.civFactions[0].stockpile, { wood: 1e5, stone: 1e5, iron: 1e5 }); // goods for stations, stops, depots and rail
   for (let y = 6; y <= 50; y++) for (let x = 6; x <= 66; x++) {
     const t = tile(g, x, y);
     if (!t.building) set(g, x, y, 'grass', 1);

@@ -2,6 +2,8 @@
  * Twin Parallel Rail Building (2 rails in parallel with opposite one-way directions).
  * Pure deterministic simulation module: zero DOM, zero Math.random.
  */
+import { campaignMatch } from '../../progression/campaignMatch.js';
+import { sandboxPlan } from '../build/buildPreview.js';
 import { COSTS } from '../../../config/transport/costs.js';
 import { dirBetween } from '../../core/constants.js';
 import { buildLine } from '../build/cmdTrack.js';
@@ -190,6 +192,13 @@ export function buildTwinRailPath(ctx, path, opts = {}) {
   const preCost = (dryA.cost || 0) + (dryB.cost || 0);
   const money = checkMoney(state, preCost, payee || state.company);
   if (money) return { ok: false, error: money.error, cost: 0, plan: [], pathA, pathB, signalsPlaced: 0 };
+
+  // the two lines may each queue a paid job: run the whole command on a shadow state first, so a shortage of
+  // money or goods for the second line never leaves the first one paid
+  if (!opts.preflight && campaignMatch(state)) {
+    const pre = sandboxPlan(state, [...pathA, ...pathB], (c) => buildTwinRailPath(c, path, { ...opts, preflight: true }));
+    if (!pre.ok) return { ok: false, error: pre.error, cost: 0, plan: [], pathA, pathB, signalsPlaced: 0 };
+  }
 
   const targetCompany = payee || state.company;
   const savedCash = targetCompany ? targetCompany.cash : undefined;
