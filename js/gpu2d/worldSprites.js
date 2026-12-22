@@ -13,6 +13,7 @@ import { signalAspect } from '../simulation/transport/signals/pathSignals.js';
 import { drawSignalPost, drawReservedTile, signalPostSideSign } from '../renderer/transport/signals.js';
 import { drawTunnelPortal } from '../renderer/transport/transport.js';
 import { stationCommuters, sidewalkWalkers, hasAdjacentUrban, drawTinyPerson, drawSuitcase, isHidePeopleSprites } from '../renderer/city/streetLife.js';
+import { catenaryPiecesByTile, drawCatenaryPiece, catenaryPieceBounds } from '../renderer/transport/catenary.js';
 import { prepareCityBuildingBuckets } from '../renderer/city/cityBuildings.js';
 import { waterReflection, drawReflectionRibbons } from '../renderer/layers/waterLife.js';
 import { classAlpha } from '../renderer/core/transparency.js';
@@ -28,7 +29,12 @@ export class WorldSprites {
   constructor() {
     this.index = new Map();
     this.sprites = new Map();
-    this.city = new Map();
+    this.city = new Map(); // building tile -> atlas key it showed last
+    this.cityPending = 0;
+    this.cityFront = null; // tiles in front of the city buildings of this frame
+    this.generation = 0;
+    this.paintCanvas = null;
+    this.cutCanvas = null;
     this.aspects = new Map();
     this.aspectTick = -1;
     this.frame = 0;
@@ -41,6 +47,7 @@ export class WorldSprites {
 
   /** Forget what the tiles held (after a build command or a new game). */
   invalidate() {
+    this.generation++;
     this.index.clear();
     this.city.clear();
     this.aspects.clear();
@@ -204,50 +211,150 @@ export class WorldSprites {
   }
 
   /**
-   * City buildings, one canvas each, redrawn only when their look changes. Adds their front tiles to `front`.
-   * @returns {Map<number, {key:string, canvas:any, sig:number, scale:number, rec:any}[]>|null} by front diagonal
+   * City buildings as quads of the shared city atlas (`o.atlas`), one look painted once however many buildings
+   * have it. Painting is budgeted per frame; `cityPending` counts the buildings still waiting for their new look.
+   * Adds their front tiles to `front`.
+   * @returns {Map<number, {tex:any,x:number,y:number,w:number,h:number,u0:number,v0:number,u1:number,v1:number}[]>|null} by front diagonal
    */
   cityBuildings(o) {
-    const { state, heights, range } = o;
-    if (!state.cityBuildings?.length) return null;
+    const { state, heights, range, atlas } = o;
+    this.cityPending = 0;
+    this.cityFront = null;
+    if (!state.cityBuildings?.length || !atlas) return null;
     const pass = prepareCityBuildingBuckets(o.game, heights, range, {
       zoom: o.zoom, utilityOverlay: !!o.overlay.utilityOverlay, nightDarkness: o.emissive,
       reduceMotion: o.reduceMotion, smoke: o.smoke, smokeOn: o.smokeOn,
     });
     if (!pass.count) return null;
     for (const i of pass.extraFront) this.front.add(i);
-    const scale = o.pixelScale <= 0.55 ? 0.5 : o.pixelScale <= 1.45 ? 1 : 2;
+    this.cityFront = pass.extraFront;
+    const scale = rasterScale(o.pixelScale);
+    const season = getSeason();
     const dMin = range.x0 + range.y0, dMax = range.x1 + range.y1;
-    const look = scale + ':' + Math.round(o.emissive * 4) + ':' + getSeason();
     const out = new Map();
+    const t0 = performance.now(), budgetMs = o.budgetMs ?? 8;
+    let built = 0;
     const add = (item) => {
-      const { ox, oy, meta, b } = item;
+      const { ox, oy, frontD } = item;
       const id = oy * state.map.width + ox;
-      // moving parts (cranes, lamps, doors) advance every 8 ticks, staggered over the buildings
-      const beat = o.reduceMotion ? 0 : ((state.tick | 0) + id) >> 3;
-      const key = look + ':' + meta.stage + ':' + meta.floors + ':' + beat + ':' + (b.powerRatio ?? '') + ':' + (b.bottleneck ?? '');
-      let e = this.city.get(id);
-      if (!e || e.look !== key || e.b !== b) {
-        const elev = heights.tileH ? heights.tileH(ox, oy) : state.map.tiles[id].height;
-        const x0 = (ox - oy - meta.h) * HALF_W - 24, x1 = (ox + meta.w - oy) * HALF_W + 24;
-        const y0 = (ox + oy) * HALF_H - elev * HEIGHT_STEP - HALF_H - 220;
-        const y1 = (ox + oy + meta.w + meta.h) * HALF_H - elev * HEIGHT_STEP + 16;
-        const canvas = e?.canvas || document.createElement('canvas');
-        canvas.width = Math.ceil((x1 - x0) * scale);
-        canvas.height = Math.ceil((y1 - y0) * scale);
-        const g = canvas.getContext('2d');
-        g.setTransform(scale, 0, 0, scale, -x0 * scale, -y0 * scale);
-        pass.drawItem(g, item);
-        e = { look: key, b, canvas, key: 'c:' + id, scale, sig: ((e?.sig || 0) + 1) | 0, rec: { wx: x0, wy: y0, ww: x1 - x0, wh: y1 - y0 } };
-        this.city.set(id, e);
+      const look = pass.lookOf(item);
+      const key = scale + '|' + season + '|' + look.key;
+      let e = atlas.get(key);
+      if (!e && (built === 0 || performance.now() - t0 < budgetMs)) {
+        e = this.paintLook(atlas, key, look, item.meta, scale);
+        built++;
       }
-      const d = Math.max(dMin, Math.min(dMax, item.frontD));
+      if (!e) {
+        // keep showing the previous frame of this building until its new one is painted
+        this.cityPending++;
+        const last = this.city.get(id);
+        e = last !== undefined ? atlas.get(last) : undefined;
+      } else this.city.set(id, key);
+      if (!e?.tex) return;
+      const d = Math.max(dMin, Math.min(dMax, frontD));
       let list = out.get(d);
       if (!list) out.set(d, list = []);
-      list.push(e);
+      list.push({
+        tex: e.tex, u0: e.u0, v0: e.v0, u1: e.u1, v1: e.v1, w: e.ww, h: e.wh,
+        x: e.wx + (ox - oy - (look.cox - look.coy)) * HALF_W,
+        y: e.wy + (ox + oy - (look.cox + look.coy)) * HALF_H - pass.elevAt(ox, oy) * HEIGHT_STEP,
+      });
     };
     for (const list of pass.buckets.values()) for (const it of list) add(it);
     for (const it of pass.foreground) add(it);
     return out;
   }
+
+  /**
+   * Curved catenary that has to be painted again above something drawn after the object chunks: the trains under
+   * it, and city buildings standing behind it. The rest is part of the chunks (drawCatenaryPiece there).
+   * @param {Iterable<number>} trainTiles tiles with rail vehicles
+   * @returns {Map<number, any[]>} atlas quads by diagonal
+   */
+  wires(o, trainTiles) {
+    const { state, heights, range, atlas, wireAlpha } = o;
+    const out = new Map();
+    const map = state.map, W = map.width;
+    if (!atlas || !(wireAlpha > 0)) return out;
+    const scale = rasterScale(o.pixelScale);
+    const tiles = new Set(trainTiles);
+    for (const k of this.cityFront || []) if (map.tiles[k].elec) tiles.add(k);
+    for (const k of tiles) {
+      const t = map.tiles[k];
+      if (!t?.elec || !t.rail) continue;
+      const x = k % W, y = (k - x) / W;
+      if (x < range.x0 || x > range.x1 || y < range.y0 || y > range.y1) continue;
+      const key = 'wire|' + this.generation + '|' + getChunkVersion(map, x >> 4, y >> 4) + '|' + scale + '|' + wireAlpha + '|' + k;
+      const e = atlas.get(key) || this.paintWires(atlas, key, map, x, y, heights, scale, wireAlpha);
+      if (!e.tex) continue;
+      let list = out.get(x + y);
+      if (!list) out.set(x + y, list = []);
+      list.push({ tex: e.tex, u0: e.u0, v0: e.v0, u1: e.u1, v1: e.v1, x: e.wx, y: e.wy, w: e.ww, h: e.wh });
+      this.coverFront(map, x, y);
+    }
+    return out;
+  }
+
+  paintWires(atlas, key, map, x, y, heights, scale, alpha) {
+    const piece = catenaryPiecesByTile(map, { x0: x, y0: y, x1: x, y1: y }, heights)?.get(y * map.width + x);
+    if (!piece) return atlas.add(key, null, 0, 0, {});
+    const b = catenaryPieceBounds(piece);
+    const w = Math.ceil(b.w * scale) + 2, h = Math.ceil(b.h * scale) + 2;
+    const canvas = this.workCanvas('paintCanvas', w, h);
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    g.setTransform(scale, 0, 0, scale, 1 - b.x * scale, 1 - b.y * scale);
+    drawCatenaryPiece(g, piece, alpha);
+    return atlas.add(key, canvas, w, h, { wx: b.x - 1 / scale, wy: b.y - 1 / scale, ww: w / scale, wh: h / scale });
+  }
+
+  workCanvas(name, w, h) {
+    const canvas = this[name] || (this[name] = document.createElement('canvas'));
+    canvas.width = w;
+    canvas.height = h;
+    return canvas;
+  }
+
+  /** Paint one look, cut it to its opaque pixels and put it into the atlas. */
+  paintLook(atlas, key, look, meta, scale) {
+    const { cox, coy } = look;
+    const x0 = (cox - coy - meta.h) * HALF_W - 48, x1 = (cox + meta.w - coy) * HALF_W + 48;
+    const y0 = (cox + coy) * HALF_H - HALF_H - 260;
+    const y1 = (cox + coy + meta.w + meta.h) * HALF_H + 24;
+    // very large footprints are painted at a lower resolution so that they fit an atlas page
+    const s = Math.min(scale, (atlas.size - 64) / (x1 - x0), (atlas.size - 64) / (y1 - y0));
+    const W = Math.ceil((x1 - x0) * s), H = Math.ceil((y1 - y0) * s);
+    const canvas = this.workCanvas('paintCanvas', W, H);
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    g.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
+    look.paint(g);
+    const box = opaqueBox(g.getImageData(0, 0, W, H).data, W, H);
+    if (!box) return atlas.add(key, null, 0, 0, {});
+    const w = box.w + 2, h = box.h + 2; // transparent border against bleeding from atlas neighbours
+    const cut = this.workCanvas('cutCanvas', w, h);
+    cut.getContext('2d').drawImage(canvas, box.x, box.y, box.w, box.h, 1, 1, box.w, box.h);
+    return atlas.add(key, cut, w, h, { wx: x0 + (box.x - 1) / s, wy: y0 + (box.y - 1) / s, ww: w / s, wh: h / s });
+  }
+}
+
+/** Resolution of the atlas art for the current zoom. */
+const rasterScale = (pixelScale) => (pixelScale <= 0.55 ? 0.5 : pixelScale <= 1.45 ? 1 : 2);
+
+/** Smallest rectangle holding every visible pixel of RGBA data, or null. */
+function opaqueBox(data, width, height) {
+  const px = new Uint32Array(data.buffer, data.byteOffset, width * height);
+  const alpha = 0xff000000;
+  let top = -1, bottom = -1, left = width, right = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let a = 0;
+    while (a < width && !(px[row + a] & alpha)) a++;
+    if (a === width) continue;
+    let b = width - 1;
+    while (!(px[row + b] & alpha)) b--;
+    if (top < 0) top = y;
+    bottom = y;
+    if (a < left) left = a;
+    if (b > right) right = b;
+  }
+  return top < 0 ? null : { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
 }

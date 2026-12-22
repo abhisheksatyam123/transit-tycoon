@@ -3,8 +3,8 @@
  *  - Smooth curved rail spans (net/index.js): galvanized steel H-beam masts with concrete
  *    plinths, angled cantilever struts, horizontal registration arms, ceramic insulators,
  *    dual-stroke high-contrast contact wire, parallel upper messenger wire, and vertical
- *    dropper hangers following the exact curved rail polyline and terrain heights
- *    (`drawCurvedRailCatenary`).
+ *    dropper hangers following the exact curved rail polyline and terrain heights,
+ *    cut into per-tile pieces (`catenaryPiecesByTile`, `drawCatenaryPiece`).
  *  - Node tiles (junctions, switches, crossings, stations, depots) or classic non-net mode:
  *    matching H-beam mast, ceramic insulators, dual-stroke contact + messenger wires, and
  *    dropper hangers connecting to each electrified neighbour's shared tile-edge midpoint
@@ -284,7 +284,7 @@ function drawInsulatorBatch(ctx, masts) {
 
 /**
  * Pure geometry sampler for one smooth rail net edge's curved catenary wires, masts, and droppers.
- * Used by `drawCurvedRailCatenary` and unit tests.
+ * Used by `catenaryPiecesByTile`.
  * @param {any} map
  * @param {{pts:Float32Array, len:Float32Array, tiles?:Int32Array, a?:number, b?:number}} edge
  * @param {{surfaceH?:(px:number,py:number)=>number}|null} [heights]
@@ -320,6 +320,7 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
 
   // Group contiguous electrified polyline segments into wire runs
   const runs = [];
+  const tileAt = (px, py) => Math.round(py) * map.width + Math.round(px);
   let curRun = null;
   for (let k = 0; k + 1 < n; k++) {
     const mx = (P[2 * k] + P[2 * k + 2]) * 0.5;
@@ -334,7 +335,8 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
       curRun = [{ x: sxArr[k], y: syArr[k], wy: syArr[k] - POLE, my: syArr[k] - POLE - MESSENGER_LIFT + sag0 }];
       runs.push(curRun);
     }
-    curRun.push({ x: sxArr[k + 1], y: syArr[k + 1], wy: syArr[k + 1] - POLE, my: syArr[k + 1] - POLE - MESSENGER_LIFT + sag1 });
+    // `tile`: the tile the piece ending at this point lies on (the depth sort paints wires tile by tile)
+    curRun.push({ x: sxArr[k + 1], y: syArr[k + 1], wy: syArr[k + 1] - POLE, my: syArr[k + 1] - POLE - MESSENGER_LIFT + sag1, tile: tileAt(mx, my) });
   }
   if (!runs.length) return null;
 
@@ -376,6 +378,7 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
         const ux = ox / ol;
         const uy = oy / ol;
         masts.push({
+          tile: tileAt(px, py),
           isPortal: true,
           fx: wx - ux * MAST_OFFSET,
           fy: gy - uy * MAST_OFFSET * 0.55,
@@ -395,6 +398,7 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
       let ny = tx / tl;
       if (ny > 0) { nx = -nx; ny = -ny; }
       masts.push({
+        tile: tileAt(px, py),
         fx: wx + nx * MAST_OFFSET,
         fy: gy + ny * MAST_OFFSET * 0.55,
         wx,
@@ -419,6 +423,7 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
       const gy = syArr[seg] + (syArr[seg + 1] - syArr[seg]) * t;
       const sag = messengerSag(s, totalLen);
       droppers.push({
+        tile: tileAt(px, py),
         x,
         wy: gy - POLE,
         my: gy - POLE - MESSENGER_LIFT + sag,
@@ -430,128 +435,128 @@ export function sampleCurvedCatenaryEdge(map, edge, heights = null) {
 }
 
 /**
- * Draw curved overhead catenary wires, vertical dropper hangers, and galvanized H-beam masts
- * for all visible electrified smooth rail edges.
- * Called once per frame from `renderer.js` when the smooth net renderer is active.
+ * Curved catenary of the smooth rail net cut into per-tile pieces, so that wires, droppers and masts can be
+ * painted with their tile in the depth-sorted world pass (buildings in front of the track cover them).
+ * @param {{x0:number,y0:number,x1:number,y1:number}} area tiles to cover
+ * @returns {Map<number, {runs:any[][], masts:any[], droppers:any[]}>|null} tile index -> pieces
  */
-export function drawCurvedRailCatenary(ctx, map, range, heights, r, alpha = 1) {
-  if (!map || !netActive() || alpha <= 0) return;
+export function catenaryPiecesByTile(map, area, heights) {
+  if (!map || !netActive()) return null;
   const net = getNet(map, 'rail');
-  if (!net || !net.edges || !net.edges.length) return;
-
+  if (!net?.edges?.length) return null;
   const W = map.width;
-  const H = map.height;
-  const x0 = Math.max(0, (range.x0 | 0) - 1);
-  const x1 = Math.min(W - 1, (range.x1 | 0) + 1);
-  const y0 = Math.max(0, (range.y0 | 0) - 1);
-  const y1 = Math.min(H - 1, (range.y1 | 0) + 1);
-
+  const inArea = (k) => { const x = k % W, y = (k - x) / W; return x >= area.x0 && x <= area.x1 && y >= area.y0 && y <= area.y1; };
   const edgeIds = new Set();
-  for (let y = y0; y <= y1; y++) {
-    const row = y * W;
-    for (let x = x0; x <= x1; x++) {
-      const list = net.byTile[row + x];
-      if (!list) continue;
-      for (let i = 0; i < list.length; i++) edgeIds.add(list[i].e);
+  // one tile of margin: a curve may cross a tile that does not list its edge
+  for (let y = Math.max(0, area.y0 - 1); y <= Math.min(map.height - 1, area.y1 + 1); y++) {
+    for (let x = Math.max(0, area.x0 - 1); x <= Math.min(W - 1, area.x1 + 1); x++) {
+      for (const hit of net.byTile[y * W + x] || []) edgeIds.add(hit.e);
     }
   }
-  if (!edgeIds.size) return;
+  const out = new Map();
+  const at = (k) => {
+    let p = out.get(k);
+    if (!p) out.set(k, p = { runs: [], masts: [], droppers: [] });
+    return p;
+  };
+  for (const ei of edgeIds) {
+    const sampled = sampleCurvedCatenaryEdge(map, net.edges[ei], heights);
+    if (!sampled) continue;
+    for (const run of sampled.runs) {
+      let piece = null, tile = -1;
+      for (let k = 1; k < run.length; k++) {
+        if (run[k].tile !== tile) {
+          tile = run[k].tile;
+          piece = inArea(tile) ? [run[k - 1]] : null;
+          if (piece) at(tile).runs.push(piece);
+        }
+        piece?.push(run[k]);
+      }
+    }
+    for (const m of sampled.masts) if (inArea(m.tile)) at(m.tile).masts.push(m);
+    for (const d of sampled.droppers) if (inArea(d.tile)) at(d.tile).droppers.push(d);
+  }
+  return out;
+}
 
+/** Paint one tile's pieces of the curved catenary (ctx in world coordinates). */
+export function drawCatenaryPiece(ctx, sampled, alpha = 1) {
+  if (!sampled || alpha <= 0) return;
   ctx.save();
   if (alpha !== 1) ctx.globalAlpha = alpha;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  for (const ei of edgeIds) {
-    const sampled = sampleCurvedCatenaryEdge(map, net.edges[ei], heights);
-    if (!sampled) continue;
+  // 1. Galvanized steel H-beam masts, plinths, shadows, and portal cantilevers
+  if (sampled.masts.length) {
+    drawMastBatch(ctx, sampled.masts);
+  }
 
-    // Filter masts to the visible viewport
-    let visMasts = sampled.masts;
-    if (r && visMasts.length) {
-      visMasts = visMasts.filter((m) =>
-        !(m.wx < r.x0 - 48 || m.wx > r.x1 + 48 || m.wy < r.y0 - 48 || m.wy > r.y1 + 48)
-      );
-    }
-
-    // 1. Galvanized steel H-beam masts, plinths, shadows, and portal cantilevers
-    if (visMasts.length) {
-      drawMastBatch(ctx, visMasts);
-    }
-
-    // 2. Vertical dropper hangers connecting upper messenger wire to lower contact wire
-    if (sampled.droppers && sampled.droppers.length) {
-      let visDroppers = sampled.droppers;
-      if (r) {
-        visDroppers = visDroppers.filter((d) =>
-          !(d.x < r.x0 - 32 || d.x > r.x1 + 32 || d.wy < r.y0 - 32 || d.wy > r.y1 + 32)
-        );
-      }
-      if (visDroppers.length) {
-        ctx.strokeStyle = DROPPER_CASING;
-        ctx.lineWidth = 1.35;
-        ctx.beginPath();
-        for (let i = 0; i < visDroppers.length; i++) {
-          const d = visDroppers[i];
-          ctx.moveTo(d.x, d.my);
-          ctx.lineTo(d.x, d.wy);
-        }
-        ctx.stroke();
-
-        ctx.strokeStyle = DROPPER_CORE;
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        for (let i = 0; i < visDroppers.length; i++) {
-          const d = visDroppers[i];
-          ctx.moveTo(d.x, d.my);
-          ctx.lineTo(d.x, d.wy);
-        }
-        ctx.stroke();
-      }
-    }
-
-    // 3. Parallel upper catenary messenger wire (subtle dark backing + metallic #94a3b8)
-    ctx.strokeStyle = MESSENGER_CASING;
-    ctx.lineWidth = 1.7;
-    ctx.beginPath();
-    for (const run of sampled.runs) {
-      ctx.moveTo(run[0].x, run[0].my);
-      for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].my);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = MESSENGER_CORE;
-    ctx.lineWidth = 1.05;
-    ctx.beginPath();
-    for (const run of sampled.runs) {
-      ctx.moveTo(run[0].x, run[0].my);
-      for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].my);
-    }
-    ctx.stroke();
-
-    // 4. Dual-stroke high-contrast contact wire (dark outline + bright copper-silver core)
-    ctx.strokeStyle = WIRE_CASING;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    for (const run of sampled.runs) {
-      ctx.moveTo(run[0].x, run[0].wy);
-      for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].wy);
-    }
-    ctx.stroke();
-
-    ctx.strokeStyle = WIRE_CORE;
+  // 2. Vertical dropper hangers connecting upper messenger wire to lower contact wire
+  if (sampled.droppers.length) {
+    const visDroppers = sampled.droppers;
+    ctx.strokeStyle = DROPPER_CASING;
     ctx.lineWidth = 1.35;
     ctx.beginPath();
-    for (const run of sampled.runs) {
-      ctx.moveTo(run[0].x, run[0].wy);
-      for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].wy);
+    for (let i = 0; i < visDroppers.length; i++) {
+      const d = visDroppers[i];
+      ctx.moveTo(d.x, d.my);
+      ctx.lineTo(d.x, d.wy);
     }
     ctx.stroke();
 
-    // 5. Sky-blue/white ceramic insulator accents at cantilever wire attachment points
-    if (visMasts.length) {
-      drawInsulatorBatch(ctx, visMasts);
+    ctx.strokeStyle = DROPPER_CORE;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < visDroppers.length; i++) {
+      const d = visDroppers[i];
+      ctx.moveTo(d.x, d.my);
+      ctx.lineTo(d.x, d.wy);
     }
+    ctx.stroke();
+  }
+
+  // 3. Parallel upper catenary messenger wire (subtle dark backing + metallic #94a3b8)
+  ctx.strokeStyle = MESSENGER_CASING;
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  for (const run of sampled.runs) {
+    ctx.moveTo(run[0].x, run[0].my);
+    for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].my);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = MESSENGER_CORE;
+  ctx.lineWidth = 1.05;
+  ctx.beginPath();
+  for (const run of sampled.runs) {
+    ctx.moveTo(run[0].x, run[0].my);
+    for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].my);
+  }
+  ctx.stroke();
+
+  // 4. Dual-stroke high-contrast contact wire (dark outline + bright copper-silver core)
+  ctx.strokeStyle = WIRE_CASING;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  for (const run of sampled.runs) {
+    ctx.moveTo(run[0].x, run[0].wy);
+    for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].wy);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = WIRE_CORE;
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+  for (const run of sampled.runs) {
+    ctx.moveTo(run[0].x, run[0].wy);
+    for (let k = 1; k < run.length; k++) ctx.lineTo(run[k].x, run[k].wy);
+  }
+  ctx.stroke();
+
+  // 5. Sky-blue/white ceramic insulator accents at cantilever wire attachment points
+  if (sampled.masts.length) {
+    drawInsulatorBatch(ctx, sampled.masts);
   }
 
   ctx.restore();
@@ -559,7 +564,7 @@ export function drawCurvedRailCatenary(ctx, map, range, heights, r, alpha = 1) {
 
 /**
  * Per-tile catenary for node tiles (junctions, switches, crossings, stations, depots) or
- * non-net classic mode. Skips tiles covered by `drawCurvedRailCatenary`.
+ * non-net classic mode. Skips tiles covered by the curved catenary.
  *
  * @param {CanvasRenderingContext2D} ctx world-space context (tile transform active)
  * @param {object} tile the electrified rail tile (tile.elec)
@@ -574,7 +579,7 @@ export function drawCurvedRailCatenary(ctx, map, range, heights, r, alpha = 1) {
  * @param {{surfaceH?:(px:number,py:number)=>number}|null} [heights]
  */
 export function drawCatenary(ctx, tile, east, south, sx, sy, alpha = 1, map = null, x = 0, y = 0, heights = null) {
-  // Smooth rail edge tiles are drawn continuously along the track curve by drawCurvedRailCatenary
+  // Smooth rail edge tiles are drawn along the track curve by drawCatenaryPiece
   if (map && netActive() && netCovers(map, 'rail', x, y)) return;
 
   const top = sy - POLE;
@@ -843,4 +848,17 @@ export function drawTramWires(ctx, tile, sx, sy, c, alpha = 1) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** World rect holding everything drawCatenaryPiece paints for one tile's pieces. */
+export function catenaryPieceBounds(piece) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const run of piece.runs) for (const p of run) { add(p.x, p.my); add(p.x, p.y); }
+  for (const d of piece.droppers) add(d.x, d.my);
+  for (const m of piece.masts) {
+    add(m.fx, m.fy); add(m.fx, m.my - 4); add(m.wx, m.wy);
+    if (m.isPortal) { add(m.fx2, m.fy2); add(m.fx2, m.my2 - 4); add(m.wx2, m.wy2); }
+  }
+  return { x: x0 - 6, y: y0 - 4, w: x1 - x0 + 12, h: y1 - y0 + 8 };
 }

@@ -55,8 +55,7 @@ import { articParts } from '../../simulation/transport/vehicles/articulated.js';
 import { signalPostSide, signalPostSideSign } from '../transport/signals.js';
 import { drawLabels } from '../overlays/labelLayer.js';
 import { loadLabelPrefs } from './labels.js';
-import { loadTransparency, catenaryAlpha } from './transparency.js';
-import { drawCurvedRailCatenary } from '../transport/catenary.js';
+import { loadTransparency } from './transparency.js';
 import { drawLinkOverlay } from '../overlays/linkOverlay.js';
 import { drawAircraftLayer, pruneAir } from '../transport/air.js';
 import { drawRouteRadarOverlay } from '../overlays/routeRadarOverlay.js';
@@ -677,9 +676,6 @@ export class BaseOverlayRenderer {
     if (smokeOn && !reduceMotion) this.emitIndustrySmoke(range, r);
 
     this._renderMidOverlays(ctx, state, range, cam, r, simDt, animFrame, segEmissiveStrength, activeWeather, reduceMotion);
-
-    // Overhead wires along smooth rail spans, above the trains running under them.
-    drawCurvedRailCatenary(ctx, map, range, this.heights, r, catenaryAlpha(tr));
 
     if (this.airSegs.length) {
       // T45: aircraft pass (ground shadow + lifted body) -- was never invoked, so planes were invisible
