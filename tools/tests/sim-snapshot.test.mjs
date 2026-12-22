@@ -13,7 +13,9 @@ import {
   createSnapshotPacker, createSnapshotApplier, UNIT_SCHEMA, PROJECTILE_SCHEMA,
 } from '../../js/simworker/snapshot.js';
 
-const F32 = new Set([...UNIT_SCHEMA.f32, ...PROJECTILE_SCHEMA.f32]);
+// Saves are made from the mirror, so no column may round (compared exactly below).
+if (UNIT_SCHEMA.f32.length || PROJECTILE_SCHEMA.f32.length) throw new Error('lossy Float32 snapshot column');
+const F32 = new Set();
 const ids = process.argv.slice(2);
 const SCENARIOS = ids.length ? ids : ['mass_stone_mirror', 'mass_all_mirror', 'mass_ancient_vs_modern'];
 const MIN_TICKS = 600;

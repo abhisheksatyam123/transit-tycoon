@@ -128,7 +128,9 @@ export function mountBattleLabBanner(app, signal) {
       if (fid === 1) score.appendChild(document.createTextNode('  vs  '));
     }
     score.appendChild(document.createTextNode('   ·   ' + secs + ' s'));
-    if (lab.endTick != null) {
+    if (app.simStopped?.()) {
+      status.textContent = 'Simulation stopped after an error. Press Restart.';
+    } else if (lab.endTick != null) {
       status.textContent = lab.winner ? NAMES[lab.winner] + ' wins with ' + lab.alive[lab.winner] + ' units left after ' + secs + ' s' : (lab.timedOut ? 'No winner after 5 minutes' : 'Both armies destroyed');
     } else {
       const sp = app.effectiveSpeed?.() ?? 1;

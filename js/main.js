@@ -668,6 +668,7 @@ async function main() {
       onNotice: (text) => app.toast(text, 'error'),
     });
     window.__simWorker = simWorker; // debug handle
+    app.simStopped = () => simWorker.status === 'dead'; // the battle banner says so
     // rAF stops in a hidden tab, so the loop cannot tell the worker to pause.
     document.addEventListener('visibilitychange', () => { if (document.hidden) simWorker.setSpeed(0); }, { signal });
     app.onGameChanged(() => simWorker.dispose());

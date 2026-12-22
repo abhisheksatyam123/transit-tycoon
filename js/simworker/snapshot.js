@@ -16,9 +16,8 @@
  * Mirror objects keep their identity per id, arrays are updated in place in source order.
  * `packer.pack` drains `state.civSfxQueue` (nothing in the sim reads it); the other source state is not modified.
  *
- * Float64 columns (x, y, hp, maxHp) are exact: positions are drawn, picked and sent back as command coordinates,
- * and HUD code compares hp with maxHp. Float32 columns are only used for direction and animation (about 1e-5 tile
- * error on a 256-tile map). Any value a column cannot hold (other type, NaN, fraction in an int column) travels
+ * Fractions travel in Float64 columns, so they are exact: a save made from the mirror holds what the worker holds,
+ * positions are drawn, picked and sent back as command coordinates, and HUD code compares hp with maxHp. Any value a column cannot hold (other type, NaN, fraction in an int column) travels
  * uncompressed in `odd`, so the encoding never changes a value's type.
  */
 
@@ -30,16 +29,16 @@ const ABSENT = -0x7fffffff;
  * @typedef {{f64:string[], f32:string[], i32:string[], str:string[], bool:string[]}} Schema
  */
 export const UNIT_SCHEMA = {
-  f64: ['x', 'y', 'hp', 'maxHp'],
-  f32: ['vx', 'vy', 'targetX', 'targetY', 'postX', 'postY', 'animPhase'],
+  f64: ['x', 'y', 'hp', 'maxHp', 'vx', 'vy', 'targetX', 'targetY', 'postX', 'postY', 'animPhase'],
+  f32: [],
   i32: ['factionId', 'dir', 'animTick', 'attackCooldown', 'lastHitTick', 'lastAttackerId', 'targetUnitId',
     'targetBuildingId', 'deadTicks'],
   str: ['typeId', 'role', 'action', 'stance'],
   bool: ['forceMove', 'retaliating', 'playerOrdered', 'attackMove', 'supplied'],
 };
 export const PROJECTILE_SCHEMA = {
-  f64: ['fromX', 'fromY', 'toX', 'toY', 'progress'],
-  f32: ['speed', 'damage'],
+  f64: ['fromX', 'fromY', 'toX', 'toY', 'progress', 'speed', 'damage'],
+  f32: [],
   i32: ['factionId', 'attackerId', 'targetUnitId', 'targetBuildingId'],
   str: ['type', 'attackerTypeId'],
   bool: [],
