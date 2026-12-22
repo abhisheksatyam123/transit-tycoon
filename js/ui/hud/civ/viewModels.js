@@ -353,3 +353,35 @@ export function nearestPlayerVillager(state, tx, ty) {
   }
   return best;
 }
+
+/**
+ * Campaign: a selection placed directly on state (state.civSelectedUnitIds or
+ * unit.selected), which drives the campaign selection panel without the RTS controller.
+ */
+export function harvestCampaignSelection(state) {
+  const pfId = (Array.isArray(state.civFactions)
+    ? state.civFactions.find((f) => f && f.isPlayer)?.id
+    : undefined) ?? PLAYER_FACTION_ID;
+  const aliveById = new Map();
+  const stateUnits = Array.isArray(state.civUnits) ? state.civUnits : [];
+  for (let i = 0; i < stateUnits.length; i++) {
+    const u = stateUnits[i];
+    if (!u || u.action === 'dead') continue;
+    if (u.factionId === pfId || u.factionId === PLAYER_FACTION_ID) aliveById.set(u.id, u);
+  }
+  const seen = new Set();
+  const harvested = [];
+  const pushAlive = (id) => {
+    if (seen.has(id) || !aliveById.has(id)) return;
+    seen.add(id);
+    harvested.push(id);
+  };
+  if (Array.isArray(state.civSelectedUnitIds)) {
+    for (let i = 0; i < state.civSelectedUnitIds.length; i++) pushAlive(state.civSelectedUnitIds[i]);
+  }
+  for (let i = 0; i < stateUnits.length; i++) {
+    const u = stateUnits[i];
+    if (u && u.selected) pushAlive(u.id);
+  }
+    return harvested;
+}

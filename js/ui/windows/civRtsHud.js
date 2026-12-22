@@ -2,17 +2,19 @@
  * Civilization + RTS HUD, Command Bar, Live Unit Inspector,
  * 8-Era Industrial Tech Tree Modal, and Diplomacy & Victory Modal.
  *
- * Pure UI module (named exports only).
+ * Pure UI module (named exports only). This file only composes the panels in
+ * js/ui/hud/civ/ and runs the update order; see js/ui/hud/civ/README.md.
  */
 
 import { createCivMinimap } from './civMinimap.js';
-import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
+import { closeCivModelViewer, openCivModelViewer } from './civModelViewer.js';
 import { createBuildPanel } from '../hud/civ/build/buildPanel.js';
 import { createCampaignOrders } from '../hud/civ/campaignOrders.js';
 import { createChronicle } from '../hud/civ/chronicle.js';
 import { createCommandBar } from '../hud/civ/commandBar.js';
 import { createHudContext } from '../hud/civ/context.js';
-import { HUD_BUILDING_BY_ID, PLAYER_FACTION_ID } from '../hud/civ/data.js';
+import { HUD_BUILDING_BY_ID } from '../hud/civ/data.js';
+import { createEscapeHandler } from '../hud/civ/escapeKey.js';
 import { createHeadlessHud } from '../hud/civ/headless.js';
 import { createDiplomacyModal } from '../hud/civ/modals/diplomacy.js';
 import { createObjectivesModal } from '../hud/civ/modals/objectives.js';
@@ -29,13 +31,12 @@ import { createSelectionSection } from '../hud/civ/selection/selectionSection.js
 import { createSfxPlayer } from '../hud/civ/sfx.js';
 import { createStartBuild } from '../hud/civ/startBuild.js';
 import { createTopBar } from '../hud/civ/topBar.js';
-import { countFleetAndUnits } from '../hud/civ/viewModels.js';
+import { countFleetAndUnits, harvestCampaignSelection } from '../hud/civ/viewModels.js';
 
 /**
  * Create the Civilization + RTS HUD overlay, command bar, live inspector,
  * Industrial Tech Tree modal, and Diplomacy & Victory modal.
  *
-
  * @param {{
  *   game: any,
  *   renderer: any,
@@ -47,9 +48,7 @@ import { countFleetAndUnits } from '../hud/civ/viewModels.js';
 export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool, container, onToolClear, onToolbarRefresh } = {}) {
   const ctx = createHudContext({ game, renderer, rtsController, splineBuildTool, onToolClear, onToolbarRefresh });
   ctx.refresh = update;
-  // Campaign split panels: active build-menu tab, plus a selection harvested
-  // from state.civSelectedUnitIds / unit.selected flags (the campaign
-  // verification path sets those directly, bypassing the RTS controller).
+  // Campaign: selection harvested from state (see harvestCampaignSelection).
   let campaignExternalSelIds = [];
   const { getPlayerFaction } = ctx;
   const playNewSfx = createSfxPlayer(ctx);
@@ -88,47 +87,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const skirmishModal = ctx.modals.add('skirmish', createSkirmishModal(ctx)).el;
   const objectivesModal = ctx.modals.add('objectives', createObjectivesModal(ctx)).el;
   const victorySummaryModal = ctx.modals.add('victory', createVictorySummaryModal(ctx)).el;
-  const onKeyDown = (e) => {
-    if (e.key === 'Escape') {
-      if (orders.getArmed()) {
-        e.preventDefault();
-        e.stopPropagation();
-        disarmCampaignOrder();
-      } else if (isCivModelViewerOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        closeCivModelViewer();
-      } else if (chronicle.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        chronicle.close();
-      } else if (ctx.modals.victory.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.victory.close();
-      } else if (ctx.modals.objectives.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.objectives.close();
-      } else if (ctx.modals.skirmish.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.skirmish.close();
-      } else if (ctx.modals.warStats.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.warStats.close();
-      } else if (ctx.modals.diplomacy.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.diplomacy.close();
-      } else if (ctx.modals.tech.isOpen()) {
-        e.preventDefault();
-        e.stopPropagation();
-        ctx.modals.tech.close();
-      }
-    }
-  };
+  const onKeyDown = createEscapeHandler(ctx, { orders, chronicle });
   window.addEventListener('keydown', onKeyDown, true);
 
   const hasNativeMinimap = typeof document !== 'undefined' && typeof document.getElementById === 'function' && Boolean(document.getElementById('minimap-wrap'));
@@ -148,7 +107,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     container.appendChild(root);
   }
 
-  /** Render Formation (Line/Wedge/Box) & Stance (Aggressive/Defensive/Stand Ground) controls. */
   const appendFormationAndStanceControls = createFormationStance(ctx);
   const appendCampaignUnitSelectionHeader = createCampaignUnitHeader(ctx, { orders, setCampaignBuildTab });
 
@@ -184,39 +142,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     }
 
     playNewSfx();
-    // Campaign: harvest a selection placed directly on state
-    // (state.civSelectedUnitIds / unit.selected) BEFORE the controller
-    // sync overwrites it from its own internal list. When present it
-    // drives the campaign selection panel (see renderSelectionPanel);
-    // the controller sync is skipped so the harvested ids survive.
-    campaignExternalSelIds = [];
-    if (inCampaign && state) {
-      const pfId = (Array.isArray(state.civFactions)
-        ? state.civFactions.find((f) => f && f.isPlayer)?.id
-        : undefined) ?? PLAYER_FACTION_ID;
-      const aliveById = new Map();
-      const stateUnits = Array.isArray(state.civUnits) ? state.civUnits : [];
-      for (let i = 0; i < stateUnits.length; i++) {
-        const u = stateUnits[i];
-        if (!u || u.action === 'dead') continue;
-        if (u.factionId === pfId || u.factionId === PLAYER_FACTION_ID) aliveById.set(u.id, u);
-      }
-      const seen = new Set();
-      const harvested = [];
-      const pushAlive = (id) => {
-        if (seen.has(id) || !aliveById.has(id)) return;
-        seen.add(id);
-        harvested.push(id);
-      };
-      if (Array.isArray(state.civSelectedUnitIds)) {
-        for (let i = 0; i < state.civSelectedUnitIds.length; i++) pushAlive(state.civSelectedUnitIds[i]);
-      }
-      for (let i = 0; i < stateUnits.length; i++) {
-        const u = stateUnits[i];
-        if (u && u.selected) pushAlive(u.id);
-      }
-      campaignExternalSelIds = harvested;
-    }
+    // Read it BEFORE the controller sync; when present the sync is skipped so the ids survive.
+    campaignExternalSelIds = inCampaign && state ? harvestCampaignSelection(state) : [];
     if (campaignExternalSelIds.length === 0) {
       rtsController?.syncSelection?.();
     }
@@ -234,7 +161,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const eraIdx = Number(faction?.eraIndex) || 0;
     const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
 
-    // 6. Build palette buttons & Unified Transit/Civ tab visibility
     const pendingBuild = rtsController?.getSelection?.()?.pendingBuildTypeId || null;
     const armedSplineKind = splineBuildTool?.isArmed?.() ? splineBuildTool.getKind?.() : null;
     const armedSplineBridge = Boolean(splineBuildTool?.isArmed?.() && typeof splineBuildTool.isBridge === 'function' && splineBuildTool.isBridge());
