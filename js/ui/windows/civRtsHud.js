@@ -21,6 +21,7 @@ import { BASE_TPS } from '../loop.js';
 import { createCivMinimap } from './civMinimap.js';
 import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
 import { createBuildPanel } from '../hud/civ/build/buildPanel.js';
+import { createCampaignOrders } from '../hud/civ/campaignOrders.js';
 import { createChronicle } from '../hud/civ/chronicle.js';
 import { createCommandBar } from '../hud/civ/commandBar.js';
 import { createHudContext } from '../hud/civ/context.js';
@@ -91,7 +92,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   // from state.civSelectedUnitIds / unit.selected flags (the campaign
   // verification path sets those directly, bypassing the RTS controller).
   let campaignExternalSelIds = [];
-  let campaignArmedOrder = null;
   const { getPlayerFaction } = ctx;
   const playNewSfx = createSfxPlayer(ctx);
   const startBuild = createStartBuild(ctx);
@@ -118,134 +118,10 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const commandBar = createCommandBar({ buildSection, selSection });
   const cmdbar = commandBar.el;
 
-  // Campaign selection commands that need a destination tile (Move and
-  // Set Gathering Point) arm a map-click catcher: the next click on the
-  // world issues exactly the same civOrder / civSetRally call that the
-  // RTS right-click handler in rtsSelectTool.js uses for those orders.
-  const armCatcher = document.createElement('div');
-  armCatcher.className = 'campaign-arm-catcher';
-  armCatcher.hidden = true;
-
-  // True only when this HUD armed attack-move through the RTS controller
-  // (possible only when the controller itself holds the selection; an
-  // externally-harvested campaign selection is armed through the catcher
-  // alone, so clearing must never touch the controller in that case).
-  let campaignAttackMoveControllerArmed = false;
-  function clearControllerAttackMove() {
-    if (!campaignAttackMoveControllerArmed) return;
-    campaignAttackMoveControllerArmed = false;
-    try {
-      rtsController?.setAttackMoveArmed?.(false);
-    } catch (_) {
-      // HUD arming is best-effort; the catcher order below is authoritative.
-    }
-  }
-
-  function disarmCampaignOrder() {
-    const wasArmed = campaignArmedOrder;
-    campaignArmedOrder = null;
-    armCatcher.hidden = true;
-    armCatcher.textContent = '';
-    if (wasArmed?.kind === 'attack-move') clearControllerAttackMove();
-    if (wasArmed) ctx.invalidateSelection();
-  }
-
-  function armCampaignOrder(order) {
-    if (!order) return;
-    campaignArmedOrder = order;
-    armCatcher.hidden = false;
-    armCatcher.textContent = order.kind === 'gather-point'
-      ? 'Click the map to set the gathering point — right-click or Esc to cancel'
-      : order.kind === 'attack-move'
-        ? 'Click the map destination to attack-move — Esc to cancel'
-        : 'Click the map destination — right-click or Esc to cancel';
-    ctx.invalidateSelection();
-    playCivSfx('select');
-  }
-
-  function campaignTileFromClient(clientX, clientY) {
-    const canvasEl = renderer?.canvas;
-    const rect = (canvasEl && typeof canvasEl.getBoundingClientRect === 'function')
-      ? canvasEl.getBoundingClientRect()
-      : armCatcher.getBoundingClientRect();
-    if (!rect) return null;
-    if (typeof renderer?.pickTile !== 'function') return null;
-    const tile = renderer.pickTile(clientX - rect.left, clientY - rect.top);
-    if (!tile || !Number.isFinite(tile.x) || !Number.isFinite(tile.y)) return null;
-    return { x: tile.x, y: tile.y };
-  }
-
-  function issueCampaignCivOrder(unitIds, order) {
-    if (!Array.isArray(unitIds) || unitIds.length === 0 || !order) return false;
-    if (typeof ctx.game?.civOrder === 'function') {
-      ctx.game.civOrder(unitIds.slice(), order);
-    } else if (typeof ctx.game?.dispatch === 'function') {
-      ctx.game.dispatch('civOrder', { unitIds: unitIds.slice(), ...order });
-    } else {
-      return false;
-    }
-    playCivSfx('order');
-    ctx.invalidateSelection();
-    return true;
-  }
-
-  armCatcher.addEventListener('click', (e) => {
-    const armed = campaignArmedOrder;
-    if (!armed) return;
-    disarmCampaignOrder();
-    const tile = campaignTileFromClient(e.clientX, e.clientY);
-    if (!tile) return;
-    if (armed.kind === 'gather-point' && armed.buildingId != null) {
-      const bx = Math.round(tile.x);
-      const by = Math.round(tile.y);
-      if (typeof ctx.game?.civSetRally === 'function') {
-        ctx.game.civSetRally(armed.buildingId, bx, by);
-        playCivSfx('order');
-      } else if (typeof ctx.game?.dispatch === 'function') {
-        ctx.game.dispatch('civSetRally', { buildingId: armed.buildingId, x: bx, y: by });
-        playCivSfx('order');
-      }
-      ctx.invalidateSelection();
-    } else if (armed.kind === 'gather-point') {
-      issueCampaignCivOrder(armed.unitIds, { type: 'gather', x: tile.x, y: tile.y });
-    } else if (armed.kind === 'attack-move') {
-      issueCampaignCivOrder(armed.unitIds, {
-        type: 'attack_move',
-        x: tile.x,
-        y: tile.y,
-        formation: rtsController?.getSelection?.()?.activeFormation || 'line',
-      });
-    } else {
-      issueCampaignCivOrder(armed.unitIds, {
-        type: 'move',
-        x: tile.x,
-        y: tile.y,
-        formation: rtsController?.getSelection?.()?.activeFormation || 'line',
-      });
-    }
-    ctx.refresh();
-  });
-  armCatcher.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    const armed = campaignArmedOrder;
-    // Attack-move is the controller's right-click order: a right-click on
-    // the catcher issues it at that tile instead of merely cancelling.
-    if (armed?.kind === 'attack-move') {
-      disarmCampaignOrder();
-      const tile = campaignTileFromClient(e.clientX, e.clientY);
-      if (tile) {
-        issueCampaignCivOrder(armed.unitIds, {
-          type: 'attack_move',
-          x: tile.x,
-          y: tile.y,
-          formation: rtsController?.getSelection?.()?.activeFormation || 'line',
-        });
-      }
-      ctx.refresh();
-      return;
-    }
-    disarmCampaignOrder();
-  });
+  const orders = createCampaignOrders(ctx);
+  const {
+    el: armCatcher, arm: armCampaignOrder, disarm: disarmCampaignOrder, issue: issueCampaignCivOrder,
+  } = orders;
 
   const techModal = ctx.modals.add('tech', createTechTreeModal(ctx)).el;
   const diploModal = ctx.modals.add('diplomacy', createDiplomacyModal(ctx)).el;
@@ -255,7 +131,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const victorySummaryModal = ctx.modals.add('victory', createVictorySummaryModal(ctx)).el;
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
-      if (campaignArmedOrder) {
+      if (orders.getArmed()) {
         e.preventDefault();
         e.stopPropagation();
         disarmCampaignOrder();
@@ -761,9 +637,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           const ctrlHoldsSel = ids.length > 0 && ids.every((id) => ctrlIds.includes(id));
           if (ctrlHoldsSel && typeof rtsController?.setAttackMoveArmed === 'function') {
             try {
-              campaignAttackMoveControllerArmed = Boolean(rtsController.setAttackMoveArmed(true));
+              orders.setControllerAttackMoveArmed(Boolean(rtsController.setAttackMoveArmed(true)));
             } catch (_) {
-              campaignAttackMoveControllerArmed = false;
+              orders.setControllerAttackMoveArmed(false);
             }
           }
           armCampaignOrder({ kind: 'attack-move', unitIds: ids.slice() });
@@ -772,7 +648,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       );
       attackBtn.classList.toggle(
         'active',
-        campaignArmedOrder?.kind === 'attack-move' || Boolean(rtsController?.getSelection?.()?.attackMoveArmed),
+        orders.getArmed()?.kind === 'attack-move' || Boolean(rtsController?.getSelection?.()?.attackMoveArmed),
       );
       cmdRow.appendChild(attackBtn);
 
@@ -1080,7 +956,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const hasCampaignSel = Boolean(sel.pendingBuildTypeId) || Boolean(bld) || selectedUnits.length > 0 || showTree || showRes;
       selSection.hidden = !hasCampaignSel;
       selSection.classList.toggle('campaign-sel-empty', !hasCampaignSel);
-      if (!hasCampaignSel && campaignArmedOrder) disarmCampaignOrder();
+      if (!hasCampaignSel && orders.getArmed()) disarmCampaignOrder();
     } else {
       selSection.hidden = false;
       selSection.classList.remove('campaign-sel-empty');
@@ -1122,7 +998,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       const carrySig = selectedUnits
         .map((u) => `${Math.floor(Number(u?.carryAmt) || 0)}:${u?.carryType ?? ''}:${u?.targetResourceId ?? ''}:${u?.action ?? ''}`)
         .join(',');
-      campaignCmdSig = `${damagedCountSig}:${anyResSig}:${carrySig}:${campaignArmedOrder?.kind ?? ''}`;
+      campaignCmdSig = `${damagedCountSig}:${anyResSig}:${carrySig}:${orders.getArmed()?.kind ?? ''}`;
     }
 
     const queueSig = bld && Array.isArray(bld.trainQueue)
@@ -1362,7 +1238,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             () => armCampaignOrder({ kind: 'gather-point', buildingId: bld.id, unitIds: [] }),
           );
           gpBtn.classList.add('campaign-bld-rally-btn');
-          gpBtn.classList.toggle('active', campaignArmedOrder?.kind === 'gather-point' && campaignArmedOrder?.buildingId === bld.id);
+          gpBtn.classList.toggle('active', orders.getArmed()?.kind === 'gather-point' && orders.getArmed()?.buildingId === bld.id);
           bActions.appendChild(gpBtn);
           bHead.appendChild(bActions);
         }
