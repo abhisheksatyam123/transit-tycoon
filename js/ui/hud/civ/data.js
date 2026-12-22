@@ -174,3 +174,21 @@ export const CAMPAIGN_BUILD_TABS = Object.freeze([
   Object.freeze({ id: 'defense', label: 'Defense' }),
   Object.freeze({ id: 'ceremony', label: 'Ceremony' }),
 ]);
+
+/** Build palette list: CIV_BUILDINGS plus a Gatehouse fallback when the config has none. */
+export const HUD_BUILDINGS = BUILDING_BY_ID.gatehouse
+  ? CIV_BUILDINGS
+  : [
+      ...CIV_BUILDINGS,
+      {
+        id: 'gatehouse',
+        name: 'Gatehouse',
+        eraId: 'bronze',
+        category: 'defense',
+        cost: { wood: 45, stone: 40 },
+        hp: 650,
+        buildWork: 90,
+        desc: 'Fortified defensive gatehouse that blocks enemy advances and fires garrisoned arrows.',
+      },
+    ];
+export const HUD_BUILDING_BY_ID = Object.fromEntries(HUD_BUILDINGS.map((b) => [b.id, b]));

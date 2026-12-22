@@ -7,7 +7,6 @@
 
 import { playCivSfx } from '../../audio/civSfx.js';
 import {
-  CIV_BUILDINGS,
   CIV_UNIT_TYPES,
   GENERAL_AURA_RADIUS,
   GENERAL_DAMAGE_DEALT_MULT,
@@ -21,17 +20,17 @@ import { hudIcon } from '../hudIcons.js';
 import { BASE_TPS } from '../loop.js';
 import { createCivMinimap } from './civMinimap.js';
 import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
+import { createBuildPanel } from '../hud/civ/build/buildPanel.js';
 import { focusCameraOnTile } from '../hud/civ/camera.js';
 import { createChronicle } from '../hud/civ/chronicle.js';
 import { createHudContext } from '../hud/civ/context.js';
 import {
   BUILDING_BY_ID,
-  CAMPAIGN_BUILD_TABS,
   ERA_BY_ID,
-  EXTRA_BUILDING_IDS,
   EXTRA_TRAIN_UNITS_BY_BUILDING,
   EXTRA_UNIT_IDS,
   FORMATION_OPTIONS,
+  HUD_BUILDING_BY_ID,
   PLAYER_FACTION_ID,
   RES_ICON_BY_ID,
   STANCE_OPTIONS,
@@ -39,7 +38,6 @@ import {
   UNIT_BY_ID,
 } from '../hud/civ/data.js';
 import {
-  campaignBuildCategoryFor,
   canAfford,
   capitalize,
   formatCostCompact,
@@ -54,7 +52,6 @@ import { createHeadlessHud } from '../hud/civ/headless.js';
 import {
   appendCostChips,
   appendIllustratedBuildingIcon,
-  campaignBuildingIconSvg,
   campaignCommandIconSvg,
 } from '../hud/civ/icons.js';
 import { createDiplomacyModal } from '../hud/civ/modals/diplomacy.js';
@@ -91,7 +88,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   // Campaign split panels: active build-menu tab, plus a selection harvested
   // from state.civSelectedUnitIds / unit.selected flags (the campaign
   // verification path sets those directly, bypassing the RTS controller).
-  let activeCampaignBuildTab = 'shelters';
   let campaignExternalSelIds = [];
   let campaignArmedOrder = null;
   const { getPlayerFaction } = ctx;
@@ -114,528 +110,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const cmdbar = document.createElement('div');
   cmdbar.className = 'civ-rts-cmdbar';
 
-  const buildSection = document.createElement('div');
-  buildSection.className = 'civ-cmd-section civ-cmd-build';
-
-  const buildHeader = document.createElement('div');
-  buildHeader.className = 'civ-cmd-header';
-  const buildTitle = document.createElement('span');
-  buildTitle.textContent = 'Unified Transit & Civ';
-
-  const unifiedCounters = document.createElement('div');
-  unifiedCounters.className = 'civ-unified-counters';
-  const trainCountEl = document.createElement('span');
-  trainCountEl.className = 'civ-unified-counter';
-  trainCountEl.dataset.counter = 'trains';
-  trainCountEl.textContent = '🚆 Trains: 0';
-  const roadVehCountEl = document.createElement('span');
-  roadVehCountEl.className = 'civ-unified-counter';
-  roadVehCountEl.dataset.counter = 'road-vehicles';
-  roadVehCountEl.textContent = '🚌 Bus/Truck/Car: 0';
-  const planeCountEl = document.createElement('span');
-  planeCountEl.className = 'civ-unified-counter';
-  planeCountEl.dataset.counter = 'planes';
-  planeCountEl.textContent = '✈️ Planes: 0';
-  const shipCountEl = document.createElement('span');
-  shipCountEl.className = 'civ-unified-counter';
-  shipCountEl.dataset.counter = 'ships';
-  shipCountEl.textContent = '🚢 Ships: 0';
-  const unitCountEl = document.createElement('span');
-  unitCountEl.className = 'civ-unified-counter';
-  unitCountEl.dataset.counter = 'chariots-units';
-  unitCountEl.textContent = '🛞 Chariots: 0 · ⚔️ Units: 0';
-  unifiedCounters.append(trainCountEl, roadVehCountEl, planeCountEl, shipCountEl, unitCountEl);
-
-  const cancelBuildBtn = document.createElement('button');
-  cancelBuildBtn.type = 'button';
-  cancelBuildBtn.className = 'civ-rts-btn';
-  cancelBuildBtn.textContent = 'Cancel Build';
-  cancelBuildBtn.hidden = true;
-  cancelBuildBtn.addEventListener('click', () => {
-    rtsController?.setPendingBuild?.(null);
-    splineBuildTool?.disarm?.();
-    ctx.refresh();
-  });
-  buildHeader.append(buildTitle, unifiedCounters, cancelBuildBtn);
-
-  // Unified Transit & Civ Tabs + Direct Action Strip
-  let activeUnifiedTab = 'all';
-  const unifiedTabsBar = document.createElement('div');
-  unifiedTabsBar.className = 'civ-unified-tabs';
-  unifiedTabsBar.setAttribute('role', 'tablist');
-
-  const unifiedTabDefs = [
-    { id: 'all', label: 'All' },
-    { id: 'transit', label: 'Transit' },
-    { id: 'civ', label: 'Civ & Military' },
-    { id: 'wonders', label: 'Wonders & Tech' },
-  ];
-  /** @type {Map<string, HTMLButtonElement>} */
-  const unifiedTabBtns = new Map();
-
-  const unifiedActionsRow = document.createElement('div');
-  unifiedActionsRow.className = 'civ-unified-actions';
-
-  function setUnifiedTab(tabId) {
-    activeUnifiedTab = tabId;
-    for (const [id, btn] of unifiedTabBtns.entries()) {
-      const on = id === tabId;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    }
-    ctx.refresh();
-  }
-
-  for (let i = 0; i < unifiedTabDefs.length; i++) {
-    const td = unifiedTabDefs[i];
-    const tb = document.createElement('button');
-    tb.type = 'button';
-    tb.role = 'tab';
-    tb.className = td.id === activeUnifiedTab ? 'civ-unified-tab is-active' : 'civ-unified-tab';
-    tb.dataset.unifiedTab = td.id;
-    tb.setAttribute('aria-selected', td.id === activeUnifiedTab ? 'true' : 'false');
-    tb.textContent = td.label;
-    tb.addEventListener('click', () => {
-      playCivSfx('select');
-      setUnifiedTab(td.id);
-    });
-    unifiedTabsBar.appendChild(tb);
-    unifiedTabBtns.set(td.id, tb);
-  }
-
-  function spawnUnifiedSplineVehicle(kind, vehicleType, modelId, label, opts = {}) {
-    const state = ctx.game?.state;
-    if (!state) return;
-    const segs = Array.isArray(state?.splineNet?.segments) ? state.splineNet.segments : [];
-    const seg = segs.find((s) => s && s.kind === kind) || null;
-    if (!seg) {
-      // No matching spline road/rail built yet — arm the appropriate spline build tool
-      rtsController?.setPendingBuild?.(null);
-      splineBuildTool?.arm?.(kind);
-      playCivSfx('select');
-      ctx.refresh();
-      return;
-    }
-    const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
-    const resolvedModelId = modelId || (kind === 'rail'
-      ? (eraIdx <= 4 ? 'steam_train' : eraIdx === 5 ? 'diesel_train' : eraIdx === 6 ? 'bullet_train' : 'maglev_train')
-      : (eraIdx <= 3 ? 'carriage' : eraIdx === 4 ? 'city_bus' : eraIdx === 5 ? 'articulated_bus' : 'auto_shuttle'));
-    const spec = {
-      kind,
-      vehicleType,
-      modelId: resolvedModelId,
-      factionId: PLAYER_FACTION_ID,
-      name: label,
-      startNodeId: seg.fromNodeId ?? seg.a,
-      destNodeId: seg.toNodeId ?? seg.b,
-      cars: Number.isFinite(opts.cars) ? opts.cars : (kind === 'rail' ? 3 : 1),
-      speed: Number.isFinite(opts.speed) ? opts.speed : (kind === 'rail' ? 0.16 : 0.13),
-      capacity: Number.isFinite(opts.capacity) ? opts.capacity : (kind === 'rail' ? 48 : vehicleType === 'bus' ? 24 : vehicleType === 'truck' ? 16 : 4),
-    };
-    if (typeof ctx.game?.spawnUnifiedTransitVehicle === 'function') {
-      ctx.game.spawnUnifiedTransitVehicle(spec);
-    } else if (typeof ctx.game?.dispatch === 'function') {
-      ctx.game.dispatch('spawnUnifiedTransitVehicle', spec);
-    } else if (typeof ctx.game?.spawnSplineTrainOrBus === 'function') {
-      ctx.game.spawnSplineTrainOrBus(spec);
-    }
-    playCivSfx('order');
-    ctx.refresh();
-  }
-
-  function trainUnifiedCivUnit(candidateTypeIds, preferredBuildingIds, fallbackBuildId) {
-    const state = ctx.game?.state;
-    const faction = getPlayerFaction();
-    if (!state || !faction) return;
-    const eraIdx = Number(faction.eraIndex) || 0;
-    const unlockedSet = new Set(Array.isArray(faction.unlockedTechs) ? faction.unlockedTechs : []);
-    const buildings = Array.isArray(state.civBuildings) ? state.civBuildings : [];
-    const playerBuildings = buildings.filter(
-      (b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0,
-    );
-
-    let chosenTypeId = null;
-    for (let i = 0; i < candidateTypeIds.length; i++) {
-      const uDef = UNIT_BY_ID[candidateTypeIds[i]];
-      if (!uDef) continue;
-      const reqEra = uDef.eraIndex ?? uDef.era ?? 0;
-      const reqTech = uDef.techReq ?? uDef.techRequired ?? uDef.requiresTech ?? null;
-      if (eraIdx >= reqEra && (!reqTech || unlockedSet.has(reqTech))) {
-        chosenTypeId = uDef.id;
-        break;
-      }
-    }
-    if (!chosenTypeId) chosenTypeId = candidateTypeIds[candidateTypeIds.length - 1];
-
-    let trainer = null;
-    for (let i = 0; i < preferredBuildingIds.length && !trainer; i++) {
-      trainer = playerBuildings.find((b) => b.typeId === preferredBuildingIds[i]) || null;
-    }
-    if (!trainer) {
-      trainer = playerBuildings.find((b) => b.typeId === 'civic_center') || playerBuildings[0] || null;
-    }
-    if (!trainer) {
-      if (fallbackBuildId) {
-        splineBuildTool?.disarm?.();
-        rtsController?.setPendingBuild?.(fallbackBuildId);
-      }
-      playCivSfx('select');
-      ctx.refresh();
-      return;
-    }
-
-    const res = ctx.game?.civTrain?.(trainer.id, chosenTypeId);
-    if (res && res.ok !== false) {
-      playCivSfx('order');
-    } else if (fallbackBuildId && res?.reason === 'invalid_building') {
-      splineBuildTool?.disarm?.();
-      rtsController?.setPendingBuild?.(fallbackBuildId);
-      playCivSfx('select');
-    }
-    ctx.invalidateSelection();
-    ctx.refresh();
-  }
-
-  function makeUnifiedActionBtn(actionId, group, label, title, onClick) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'civ-unified-action-btn';
-    btn.dataset.unifiedAction = actionId;
-    btn.dataset.unifiedGroup = group;
-    btn.title = title;
-    btn.textContent = label;
-    btn.addEventListener('click', onClick);
-    unifiedActionsRow.appendChild(btn);
-    return btn;
-  }
-
-  // Transit actions
-  const uBuildRoadBtn = makeUnifiedActionBtn('build-road', 'transit', 'Build Road', 'Draw free-form spline road', () => {
-    onToolClear?.();
-    rtsController?.setPendingBuild?.(null);
-    const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
-    if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'road' && !curBridge) splineBuildTool.disarm();
-    else if (splineBuildTool?.arm) splineBuildTool.arm('road');
-    else ctx.game?.setTool?.('road');
-    playCivSfx('select');
-    ctx.refresh();
-    onToolbarRefresh?.();
-  });
-  const uBuildRailBtn = makeUnifiedActionBtn('build-rail', 'transit', 'Build Rail', 'Draw free-form spline railway', () => {
-    onToolClear?.();
-    rtsController?.setPendingBuild?.(null);
-    const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
-    if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'rail' && !curBridge) splineBuildTool.disarm();
-    else if (splineBuildTool?.arm) splineBuildTool.arm('rail');
-    else ctx.game?.setTool?.('rail');
-    playCivSfx('select');
-    ctx.refresh();
-    onToolbarRefresh?.();
-  });
-  const uSpawnTrainBtn = makeUnifiedActionBtn('spawn-train', 'transit', 'Spawn Train', 'Spawn a multi-car train on your spline railway', () => {
-    spawnUnifiedSplineVehicle('rail', 'train', null, 'Express Train', { cars: 3, speed: 0.16, capacity: 48 });
-  });
-  const uSpawnBusBtn = makeUnifiedActionBtn('spawn-bus', 'transit', 'Spawn Bus', 'Spawn a city bus on your spline road', () => {
-    const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
-    spawnUnifiedSplineVehicle('road', 'bus', eraIdx >= 5 ? 'articulated_bus' : 'city_bus', 'City Bus', { cars: 1, speed: 0.13, capacity: 28 });
-  });
-  const uSpawnTruckBtn = makeUnifiedActionBtn('spawn-truck', 'transit', 'Spawn Truck', 'Spawn a cargo truck on your spline road', () => {
-    spawnUnifiedSplineVehicle('road', 'truck', 'cargo_truck', 'Cargo Truck', { cars: 1, speed: 0.11, capacity: 20 });
-  });
-  const uSpawnCarBtn = makeUnifiedActionBtn('spawn-car', 'transit', 'Spawn Car', 'Spawn a road car / shuttle on your spline road', () => {
-    spawnUnifiedSplineVehicle('road', 'car', 'city_car', 'City Car', { cars: 1, speed: 0.16, capacity: 4 });
-  });
-  const uBuildBridgeBtn = makeUnifiedActionBtn('build-bridge', 'transit', 'Build Bridge', 'Build a road/rail bridge across water or arm bridge placement', () => {
-    onToolClear?.();
-    rtsController?.setPendingBuild?.(null);
-    if (typeof splineBuildTool?.arm === 'function') {
-      const curBridge = typeof splineBuildTool.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
-      if (splineBuildTool.isArmed?.() && curBridge) {
-        splineBuildTool.disarm();
-      } else {
-        splineBuildTool.arm('road', { isBridge: true, elevated: true });
-      }
-      playCivSfx('select');
-      ctx.refresh();
-      onToolbarRefresh?.();
-      return;
-    }
-    if (typeof ctx.game?.buildUnifiedBridgeSegment === 'function') {
-      const faction = getPlayerFaction();
-      const cx = Number.isFinite(faction?.capitalX) ? faction.capitalX : 24;
-      const cy = Number.isFinite(faction?.capitalY) ? faction.capitalY : 24;
-      const res = ctx.game.buildUnifiedBridgeSegment(
-        { x: cx - 3, y: cy, z: 1 },
-        { x: cx + 3, y: cy, z: 1 },
-        { kind: 'road', isBridge: true, elevated: true, factionId: PLAYER_FACTION_ID },
-      );
-      if (res && res.ok !== false) {
-        playCivSfx('order');
-        ctx.refresh();
-        return;
-      }
-    }
-    ctx.game?.setTool?.('viaduct');
-    playCivSfx('select');
-    ctx.refresh();
-  });
-  const uSpawnPlaneBtn = makeUnifiedActionBtn('spawn-cargo-plane', 'transit', 'Spawn Cargo Plane', 'Spawn a Cargo Plane or arm Airfield/Airport placement', () => {
-    if (typeof ctx.game?.spawnUnifiedAirOrNavalCraft === 'function') {
-      const res = ctx.game.spawnUnifiedAirOrNavalCraft({ kind: 'air', craftType: 'cargo_plane', factionId: PLAYER_FACTION_ID });
-      if (res && res.ok !== false) {
-        playCivSfx('order');
-        ctx.refresh();
-        return;
-      }
-    }
-    splineBuildTool?.disarm?.();
-    const blds = Array.isArray(ctx.game?.state?.civBuildings) ? ctx.game.state.civBuildings : [];
-    const hasAirfield = blds.some((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'military_airfield');
-    if (hasAirfield || (Array.isArray(ctx.game?.state?.airports) && ctx.game.state.airports.length > 0)) {
-      ctx.game?.setTool?.('airport');
-    } else if (BUILDING_BY_ID.military_airfield) {
-      rtsController?.setPendingBuild?.('military_airfield');
-    } else {
-      ctx.game?.setTool?.('airport');
-    }
-    playCivSfx('select');
-    ctx.refresh();
-  });
-  const uSpawnShipBtn = makeUnifiedActionBtn('spawn-cargo-ship', 'transit', 'Spawn Cargo Ship', 'Spawn a Cargo Ship or arm Shipyard/Dock placement', () => {
-    if (typeof ctx.game?.spawnUnifiedAirOrNavalCraft === 'function') {
-      const res = ctx.game.spawnUnifiedAirOrNavalCraft({ kind: 'naval', craftType: 'cargo_ship', factionId: PLAYER_FACTION_ID });
-      if (res && res.ok !== false) {
-        playCivSfx('order');
-        ctx.refresh();
-        return;
-      }
-    }
-    splineBuildTool?.disarm?.();
-    const blds = Array.isArray(ctx.game?.state?.civBuildings) ? ctx.game.state.civBuildings : [];
-    const shipyard = blds.find((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'shipyard');
-    if (shipyard && typeof ctx.game?.civTrain === 'function') {
-      const res = ctx.game.civTrain(shipyard.id, 'transport_ship');
-      if (res && res.ok !== false) {
-        playCivSfx('order');
-        ctx.refresh();
-        return;
-      }
-    }
-    if (BUILDING_BY_ID.shipyard && !shipyard) {
-      rtsController?.setPendingBuild?.('shipyard');
-    } else {
-      ctx.game?.setTool?.('dock');
-    }
-    playCivSfx('select');
-    ctx.refresh();
-  });
-
-  // Civ & Military actions
-  const uTrainChariotBtn = makeUnifiedActionBtn('train-chariot', 'civ', 'Train Chariot', 'Train a War Chariot at Chariot Stable', () => {
-    trainUnifiedCivUnit(['war_chariot'], ['chariot_stable', 'civic_center'], 'chariot_stable');
-  });
-  const uTrainInfantryBtn = makeUnifiedActionBtn('train-infantry', 'civ', 'Train Infantry', 'Train best unlocked Infantry at Barracks', () => {
-    trainUnifiedCivUnit(['musketeer', 'swordsman', 'spearman', 'militia'], ['barracks', 'civic_center'], 'barracks');
-  });
-  const uTrainArchersBtn = makeUnifiedActionBtn('train-archers', 'civ', 'Train Archers', 'Train Archers / Horse Archers at Archery Range', () => {
-    trainUnifiedCivUnit(['horse_archer', 'archer'], ['archery_range', 'chariot_stable', 'barracks', 'civic_center'], 'archery_range');
-  });
-  const uBuildGatehouseBtn = makeUnifiedActionBtn('build-gatehouse', 'civ', 'Gatehouse', 'Place a fortified Gatehouse defense structure', () => {
-    splineBuildTool?.disarm?.();
-    const targetId = BUILDING_BY_ID.gatehouse ? 'gatehouse' : (HUD_BUILDING_BY_ID.gatehouse ? 'gatehouse' : 'watchtower');
-    const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
-    onToolClear?.();
-    rtsController?.setPendingBuild?.(curPending === targetId ? null : targetId);
-    onToolbarRefresh?.();
-    playCivSfx('select');
-    ctx.refresh();
-  });
-  const uBuildStructuresBtn = makeUnifiedActionBtn('build-structures', 'civ', 'Build Structures', 'Show Civ & Military structures in build palette', () => {
-    playCivSfx('select');
-    setUnifiedTab('civ');
-  });
-  const uWondersBtn = makeUnifiedActionBtn('wonders', 'wonders', 'Wonders', 'Show World Wonders in build palette', () => {
-    playCivSfx('select');
-    setUnifiedTab('wonders');
-  });
-  const uTechBtn = makeUnifiedActionBtn('tech', 'wonders', 'Tech', 'Open 8-Era Industrial Tech Tree', () => {
-    playCivSfx('select');
-    ctx.modals.tech.toggle();
-  });
-
-  const buildGrid = document.createElement('div');
-  buildGrid.className = 'civ-cmd-grid';
-
-  const makeSplineBtn = (kind, label, tip) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'civ-cmd-btn';
-    btn.dataset.splineKind = kind;
-    btn.title = tip;
-    const nameEl = document.createElement('span');
-    nameEl.className = 'civ-cmd-name';
-    nameEl.textContent = label;
-    const costEl = document.createElement('span');
-    costEl.className = 'civ-cmd-cost';
-    costEl.textContent = 'Free-Form';
-    btn.append(nameEl, costEl);
-    btn.addEventListener('click', () => {
-      onToolClear?.();
-      rtsController?.setPendingBuild?.(null);
-      const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
-      if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === kind && !curBridge) {
-        splineBuildTool.disarm();
-      } else {
-        splineBuildTool?.arm?.(kind);
-      }
-      playCivSfx('select');
-      ctx.refresh();
-      onToolbarRefresh?.();
-    });
-    return btn;
-  };
-  const splineRoadBtn = makeSplineBtn('road', 'Spline Road', 'Draw smooth free-form curved roads (Shift for elevated bridge, Right-click/Esc to finish)');
-  const splineRailBtn = makeSplineBtn('rail', 'Spline Rail', 'Draw smooth free-form curved railways (Shift for elevated viaduct, Right-click/Esc to finish)');
-  buildGrid.append(splineRoadBtn, splineRailBtn);
-
-  /** @type {Map<string, HTMLButtonElement>} */
-  const buildBtns = new Map();
-  const getBuildingTrainNames = (b) => {
-    const ids = [];
-    if (Array.isArray(b?.trainsUnits)) {
-      for (let ti = 0; ti < b.trainsUnits.length; ti++) {
-        if (b.trainsUnits[ti] && !ids.includes(b.trainsUnits[ti])) ids.push(b.trainsUnits[ti]);
-      }
-    }
-    for (let ti = 0; ti < CIV_UNIT_TYPES.length; ti++) {
-      const u = CIV_UNIT_TYPES[ti];
-      if (u && u.trainBuilding === b?.id && !ids.includes(u.id)) ids.push(u.id);
-    }
-    return ids.map((uid) => UNIT_BY_ID[uid]?.name || uid);
-  };
-
-  const isBuildingDefWonder = (b) => Boolean(
-    b?.isWonder || b?.category === 'wonder' || String(b?.id || '').startsWith('wonder_'),
-  );
-
-  const HUD_BUILDINGS = BUILDING_BY_ID.gatehouse
-    ? CIV_BUILDINGS
-    : [
-        ...CIV_BUILDINGS,
-        {
-          id: 'gatehouse',
-          name: 'Gatehouse',
-          eraId: 'bronze',
-          category: 'defense',
-          cost: { wood: 45, stone: 40 },
-          hp: 650,
-          buildWork: 90,
-          desc: 'Fortified defensive gatehouse that blocks enemy advances and fires garrisoned arrows.',
-        },
-      ];
-  const HUD_BUILDING_BY_ID = Object.fromEntries(HUD_BUILDINGS.map((b) => [b.id, b]));
+  const buildPanel = createBuildPanel(ctx, { startBuild });
+  const { el: buildSection, setCampaignBuildTab } = buildPanel;
   ctx.buildingLookup = HUD_BUILDING_BY_ID;
-
-  for (let i = 0; i < HUD_BUILDINGS.length; i++) {
-    const b = HUD_BUILDINGS[i];
-    const isWonder = isBuildingDefWonder(b);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = isWonder ? 'civ-cmd-btn is-wonder-btn' : 'civ-cmd-btn';
-    btn.dataset.buildingId = b.id;
-    if (isWonder) btn.dataset.wonder = 'true';
-    const trains = getBuildingTrainNames(b);
-    const trainsNote = trains.length ? ` • Trains: ${trains.join(', ')}` : '';
-    const wonderNote = isWonder
-      ? ` • 🏛️ Wonder${Number(b.wonderPoints) > 0 ? ` (+${b.wonderPoints} WP)` : ''}${b.wonderBonus ? `: ${b.wonderBonus}` : ''}`
-      : '';
-    btn.title = `${b.name}${wonderNote}${trainsNote} — ${b.desc}`;
-
-    const headRow = document.createElement('span');
-    headRow.className = 'civ-cmd-head';
-    if (isWonder) {
-      const wb = document.createElement('span');
-      wb.className = 'civ-hud-badge is-wonder';
-      wb.textContent = Number(b.wonderPoints) > 0 ? `🏛️ +${b.wonderPoints}` : '🏛️';
-      headRow.appendChild(wb);
-    }
-    const nameEl = document.createElement('span');
-    nameEl.className = 'civ-cmd-name';
-    nameEl.textContent = b.name;
-    headRow.appendChild(nameEl);
-
-    const costEl = document.createElement('span');
-    costEl.className = 'civ-cmd-cost';
-    costEl.textContent = formatCostCompact(b.cost);
-    // Campaign build tile: category tab + drawn icon on top (icon only
-    // rendered visually inside the campaign split layout; see CSS).
-    const campCat = campaignBuildCategoryFor(b);
-    btn.dataset.campaignCategory = campCat;
-    const iconEl = document.createElement('span');
-    iconEl.className = 'civ-campaign-build-icon';
-    iconEl.setAttribute('aria-hidden', 'true');
-    iconEl.innerHTML = campaignBuildingIconSvg(campCat);
-    btn.append(iconEl, headRow, costEl);
-    btn.addEventListener('click', () => {
-      startBuild(b.id);
-    });
-    buildGrid.appendChild(btn);
-    buildBtns.set(b.id, btn);
-  }
-  // Campaign build grid is a fixed 4x3 tile layout: dim recessed empty
-  // slots pad the era/tab building tiles out to twelve (a pool of 12 is
-  // created here and ctx.refresh() shows only as many as the 4x3 grid needs,
-  // based on the currently visible building buttons). The slots are
-  // display:none outside campaign mode (see civRts.css), so the sandbox
-  // build palette is unchanged.
-  /** @type {HTMLElement[]} */
-  const buildEmptySlots = [];
-  for (let i = 0; i < 12; i++) {
-    const slot = document.createElement('div');
-    slot.className = 'civ-campaign-build-empty civ-build-empty-slot';
-    slot.dataset.emptySlot = String(i);
-    slot.setAttribute('aria-hidden', 'true');
-    slot.hidden = true;
-    buildGrid.appendChild(slot);
-    buildEmptySlots.push(slot);
-  }
-  // Campaign bottom-right build menu: category tabs across the top. These
-  // filter the same building buttons by campaignBuildCategoryFor(); the row
-  // is only displayed in campaign mode (see CSS) and empty tabs are hidden
-  // by ctx.refresh() whenever the active lists change.
-  const campaignBuildTabs = document.createElement('div');
-  campaignBuildTabs.className = 'civ-campaign-build-tabs';
-  campaignBuildTabs.setAttribute('role', 'tablist');
-  campaignBuildTabs.setAttribute('aria-label', 'Build categories');
-  /** @type {Map<string, HTMLButtonElement>} */
-  const campaignBuildTabBtns = new Map();
-  function setCampaignBuildTab(tabId) {
-    activeCampaignBuildTab = tabId;
-    for (const [id, btn] of campaignBuildTabBtns.entries()) {
-      const on = id === tabId;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    }
-    ctx.refresh();
-  }
-  for (let i = 0; i < CAMPAIGN_BUILD_TABS.length; i++) {
-    const td = CAMPAIGN_BUILD_TABS[i];
-    const tb = document.createElement('button');
-    tb.type = 'button';
-    tb.role = 'tab';
-    tb.className = td.id === activeCampaignBuildTab ? 'civ-campaign-build-tab is-active' : 'civ-campaign-build-tab';
-    tb.dataset.campaignBuildTab = td.id;
-    tb.setAttribute('aria-selected', td.id === activeCampaignBuildTab ? 'true' : 'false');
-    tb.textContent = td.label;
-    tb.addEventListener('click', () => {
-      playCivSfx('select');
-      setCampaignBuildTab(td.id);
-    });
-    campaignBuildTabs.appendChild(tb);
-    campaignBuildTabBtns.set(td.id, tb);
-  }
-
-  buildSection.append(buildHeader, campaignBuildTabs, unifiedTabsBar, unifiedActionsRow, buildGrid);
 
   const selSection = document.createElement('div');
   selSection.className = 'civ-cmd-section civ-cmd-select';
@@ -2747,12 +2224,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     } = counts;
     topBar.update(state, faction, counts);
 
-    trainCountEl.textContent = `🚆 Trains: ${activeTrains}`;
-    roadVehCountEl.textContent = `🚌 Bus/Truck/Car: ${activeRoadVehs}`;
-    planeCountEl.textContent = `✈️ Planes: ${activePlanes}`;
-    shipCountEl.textContent = `🚢 Ships: ${activeShips}`;
-    unitCountEl.textContent = `🛞 Chariots: ${playerChariots} · ⚔️ Units: ${playerUnits}`;
-
     const eraIdx = Number(faction?.eraIndex) || 0;
     const unlockedSet = new Set(Array.isArray(faction?.unlockedTechs) ? faction.unlockedTechs : []);
 
@@ -2760,28 +2231,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const pendingBuild = rtsController?.getSelection?.()?.pendingBuildTypeId || null;
     const armedSplineKind = splineBuildTool?.isArmed?.() ? splineBuildTool.getKind?.() : null;
     const armedSplineBridge = Boolean(splineBuildTool?.isArmed?.() && typeof splineBuildTool.isBridge === 'function' && splineBuildTool.isBridge());
-    splineRoadBtn.classList.toggle('is-active', armedSplineKind === 'road' && !armedSplineBridge);
-    splineRailBtn.classList.toggle('is-active', armedSplineKind === 'rail' && !armedSplineBridge);
-    uBuildRoadBtn.classList.toggle('is-active', armedSplineKind === 'road' && !armedSplineBridge);
-    uBuildRailBtn.classList.toggle('is-active', armedSplineKind === 'rail' && !armedSplineBridge);
-    uBuildBridgeBtn.classList.toggle('is-active', armedSplineBridge);
-    uBuildGatehouseBtn.classList.toggle('is-active', pendingBuild === 'gatehouse');
-    uBuildStructuresBtn.classList.toggle('is-active', activeUnifiedTab === 'civ');
-    uWondersBtn.classList.toggle('is-active', activeUnifiedTab === 'wonders');
-    uTechBtn.classList.toggle('is-active', ctx.modals.tech.isOpen());
-
-    // Filter unified action buttons by active tab
-    const actionBtns = unifiedActionsRow.children;
-    for (let i = 0; i < actionBtns.length; i++) {
-      const ab = actionBtns[i];
-      const grp = ab.dataset.unifiedGroup;
-      ab.hidden = activeUnifiedTab !== 'all' && grp !== activeUnifiedTab;
-    }
-
-    // Spline road/rail quick buttons in buildGrid
-    const showTransitInGrid = activeUnifiedTab === 'all' || activeUnifiedTab === 'transit';
-    splineRoadBtn.hidden = !showTransitInGrid;
-    splineRailBtn.hidden = !showTransitInGrid;
+    buildPanel.update({
+      inCampaign, eraIdx, stockpile, unlockedSet, pendingBuild, armedSplineKind, armedSplineBridge, counts,
+    });
 
     // Singularity campaign: transport is the tile network (carts, roads, rail from the main toolbar), so the free-form
     // spline sandbox ('spawn a train / plane / ship') and its counters are hidden; military actions show up once the
@@ -2809,99 +2261,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     }
     selSection.dataset.shudTheme = shudTheme;
     cmdbar.dataset.campaignTheme = campTheme;
-    if (inCampaign) {
-      buildTitle.textContent = 'Civilization';
-      unitCountEl.textContent = `Villagers ${playerVillagers} · Soldiers ${playerSoldiers}`;
-      for (const el of [trainCountEl, roadVehCountEl, planeCountEl, shipCountEl]) el.hidden = true;
-      for (let i = 0; i < actionBtns.length; i++) if (actionBtns[i].dataset.unifiedGroup === 'transit') actionBtns[i].hidden = true;
-      splineRoadBtn.hidden = true;
-      splineRailBtn.hidden = true;
-      const transitTab = unifiedTabBtns.get('transit');
-      if (transitTab) transitTab.hidden = true;
-      const eraOkFor = (id) => {
-        const def = HUD_BUILDING_BY_ID[id] || BUILDING_BY_ID[id];
-        return !def || eraIdx >= (ERA_BY_ID[def.eraId]?.index ?? 0);
-      };
-      if (!eraOkFor('chariot_stable')) uTrainChariotBtn.hidden = true;
-      if (!eraOkFor('barracks')) uTrainInfantryBtn.hidden = true;
-      if (!eraOkFor('archery_range')) uTrainArchersBtn.hidden = true;
-      if (!eraOkFor('gatehouse')) uBuildGatehouseBtn.hidden = true;
-    }
-    cancelBuildBtn.hidden = !pendingBuild && !armedSplineKind;
-    if (inCampaign) {
-      // Hide campaign build tabs with no era-available buildings, and fall
-      // back to the first non-empty tab when the active one empties out.
-      const campCounts = {};
-      for (let i = 0; i < HUD_BUILDINGS.length; i++) {
-        const b = HUD_BUILDINGS[i];
-        if (eraIdx < (ERA_BY_ID[b.eraId]?.index ?? 0)) continue;
-        const cat = campaignBuildCategoryFor(b);
-        campCounts[cat] = (campCounts[cat] || 0) + 1;
-      }
-      if (!campCounts[activeCampaignBuildTab]) {
-        const firstNonEmpty = CAMPAIGN_BUILD_TABS.find((t) => campCounts[t.id] > 0);
-        if (firstNonEmpty) activeCampaignBuildTab = firstNonEmpty.id;
-      }
-      for (const [tabId, tabBtn] of campaignBuildTabBtns.entries()) {
-        tabBtn.hidden = !campCounts[tabId];
-        const on = tabId === activeCampaignBuildTab;
-        tabBtn.classList.toggle('is-active', on);
-        tabBtn.setAttribute('aria-selected', on ? 'true' : 'false');
-      }
-    }
-    for (let i = 0; i < HUD_BUILDINGS.length; i++) {
-      const b = HUD_BUILDINGS[i];
-      const btn = buildBtns.get(b.id);
-      if (!btn) continue;
-      const reqEraIdx = ERA_BY_ID[b.eraId]?.index ?? 0;
-      const eraOk = eraIdx >= reqEraIdx;
-      const techOk = !b.techReq || unlockedSet.has(b.techReq);
-      const affordOk = canAfford(stockpile, b.cost);
-      const isWonder = isBuildingDefWonder(b);
-      let tabOk = true;
-      if (inCampaign) {
-        const campCat = btn.dataset.campaignCategory || campaignBuildCategoryFor(b);
-        tabOk = campCat === activeCampaignBuildTab;
-      } else if (activeUnifiedTab === 'transit') tabOk = false;
-      else if (activeUnifiedTab === 'wonders') tabOk = isWonder;
-      else if (activeUnifiedTab === 'civ') tabOk = !isWonder;
-      if (inCampaign) {
-        btn.hidden = !tabOk || !eraOk;
-      } else if (EXTRA_BUILDING_IDS.has(b.id)) {
-        btn.hidden = !tabOk || !(eraOk && techOk);
-      } else {
-        btn.hidden = !tabOk;
-      }
-      const reqEraName = ERA_BY_ID[b.eraId]?.name || b.eraId;
-      const reqTechName = b.techReq ? (TECH_BY_ID[b.techReq]?.name || b.techReq) : null;
-      const trains = getBuildingTrainNames(b);
-      const trainsNote = trains.length ? ` • Trains: ${trains.join(', ')}` : '';
-      const wonderNote = isWonder
-        ? ` • 🏛️ Wonder${Number(b.wonderPoints) > 0 ? ` (+${b.wonderPoints} WP)` : ''}${b.wonderBonus ? `: ${b.wonderBonus}` : ''}`
-        : '';
-      if (!eraOk) {
-        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Requires ${reqEraName}${reqTechName ? ` & Tech: ${reqTechName} attack attack` : ''}`;
-      } else if (!techOk) {
-        btn.title = `${b.name}${wonderNote}${trainsNote} — Locked: Research ${reqTechName}`;
-      } else {
-        btn.title = `${b.name}${wonderNote}${trainsNote} — ${b.desc}`;
-      }
-      btn.disabled = !(eraOk && techOk && affordOk);
-      btn.classList.toggle('active', pendingBuild === b.id);
-    }
-    if (inCampaign) {
-      // Pad the fixed 4x3 campaign build grid with dim recessed empty
-      // slots up to twelve tiles (see buildEmptySlots creation above).
-      let visibleBuildCount = 0;
-      for (const btn of buildBtns.values()) {
-        if (!btn.hidden) visibleBuildCount++;
-      }
-      const emptyNeeded = Math.max(0, 12 - visibleBuildCount);
-      for (let i = 0; i < buildEmptySlots.length; i++) {
-        buildEmptySlots[i].hidden = i >= emptyNeeded;
-      }
-    }
-
     // 7. Selection, Control Groups, Chronicle Ticker, Live Inspector & Train panel
     chronicle.render(state);
     updateControlGroupStrip(state);
@@ -2955,37 +2314,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     if (root.parentNode) root.parentNode.removeChild(root);
   }
 
-  const unifiedActionHandlers = {
-    'build-road': () => uBuildRoadBtn.click(),
-    'build-rail': () => uBuildRailBtn.click(),
-    'build-bridge': () => uBuildBridgeBtn.click(),
-    'spawn-train': () => uSpawnTrainBtn.click(),
-    'spawn-bus': () => uSpawnBusBtn.click(),
-    'spawn-truck': () => uSpawnTruckBtn.click(),
-    'spawn-car': () => uSpawnCarBtn.click(),
-    'spawn-cargo-plane': () => uSpawnPlaneBtn.click(),
-    'spawn-cargo-ship': () => uSpawnShipBtn.click(),
-    'train-chariot': () => uTrainChariotBtn.click(),
-    'train-infantry': () => uTrainInfantryBtn.click(),
-    'train-archers': () => uTrainArchersBtn.click(),
-    'build-gatehouse': () => uBuildGatehouseBtn.click(),
-    'build-structures': () => uBuildStructuresBtn.click(),
-    wonders: () => uWondersBtn.click(),
-    tech: () => uTechBtn.click(),
-    diplomacy: () => ctx.modals.diplomacy.toggle(),
-    skirmish: () => ctx.modals.skirmish.toggle(),
-    models: () => openCivModelViewer(ctx.game),
-  };
-
-  function triggerUnifiedAction(actionId) {
-    const fn = unifiedActionHandlers[actionId];
-    if (typeof fn === 'function') {
-      fn();
-      return true;
-    }
-    return false;
-  }
-
   function openModelViewer() {
     openCivModelViewer(ctx.game);
   }
@@ -2995,10 +2323,10 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     update,
     setGame,
     startBuild,
-    triggerUnifiedAction,
+    triggerUnifiedAction: buildPanel.triggerUnifiedAction,
     openModelViewer,
-    setUnifiedTab,
-    getActiveUnifiedTab: () => activeUnifiedTab,
+    setUnifiedTab: buildPanel.setUnifiedTab,
+    getActiveUnifiedTab: buildPanel.getUnifiedTab,
     isTechTreeOpen: () => ctx.modals.tech.isOpen(),
     isDiplomacyOpen: () => ctx.modals.diplomacy.isOpen(),
     isSkirmishOpen: () => ctx.modals.skirmish.isOpen(),
