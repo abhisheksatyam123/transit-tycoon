@@ -21,6 +21,14 @@ import {
 } from './civSpatialHash.js';
 import { FACTION_GRID_CELL_SIZE, createFactionGrid, rebuildFactionGrid } from './factionGrid.js';
 import {
+  createFriendlyQueries,
+  rebuildFriendlyQueries,
+  collectAuraUnits,
+  localLine,
+  nearestLineFighter,
+  threatsAround,
+} from './friendlyQueries.js';
+import {
   recordWarDamage,
   recordWarHeal,
   recordCityCapture,
@@ -331,6 +339,19 @@ function resolveFactionGrid(state) {
     });
   }
   return rebuildFactionGrid(state._combatFactionGrid, state.civUnits);
+}
+
+/** This game's friendly-query buffers (cached non-enumerable on `state`, so saves skip them). */
+function resolveFriendlyQueries(state) {
+  if (!state._combatFriendlyQueries) {
+    Object.defineProperty(state, '_combatFriendlyQueries', {
+      value: createFriendlyQueries(),
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+  }
+  return state._combatFriendlyQueries;
 }
 
 /**
@@ -783,26 +804,21 @@ export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderT
  * @param {object} state
  * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
  */
-/** Shaman support positioning (stateless, one enemy query).
+/** Shaman support positioning (stateless, one friendly-line and one enemy query).
  *  Forward axis = shaman -> nearest threat (enemy relative to the shaman, never a combat-pair vector).
  *  No threat: follow the fighter centroid relative to the shaman (trailing hold, no fixed world side —
  *  so it is symmetric for both factions). With a threat: sit ~2.75 tiles behind the local melee line
  *  (nearest engaged/injured fighters) along that axis, clamped to >=3.5 tiles from the foe; if already
  *  inside 3.5, retreat directly away from the foe (safety over heal coverage, tighter deadband).
  *  Returns handled=false when no fighting escort exists (last-survivor falls through to normal combat). */
-function shamanSupportAnchor(state, activeHash, enemyGrid, u) {
+function shamanSupportAnchor(ctx, u) {
+  const { state, activeHash, enemyGrid, friendly } = ctx;
   const STANDOFF = 3.5, BEHIND = 2.75, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, SCAN = 10;
-  const fighters = queryUnitsInRadius(activeHash, u.x, u.y, SCAN,
-    (o) => o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' && o.insideBuildingId == null &&
-      Number(o.maxHp) > 0 && o.typeId !== 'shaman' && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0);
-  if (!fighters.length) return { handled: false };
-  // Local melee line: fighters that are engaged (have a target) or injured, nearest to the shaman;
+  // Local melee line: fighters that are engaged (have a target) or injured near the shaman;
   // fall back to all fighters. Archived/rear ranged types are not the line to hide behind.
-  const engaged = fighters.filter((f) => f.targetUnitId != null || f.action === 'attack' || (Number(f.hp) || 0) < (Number(f.maxHp) || 0));
-  const line = engaged.length ? engaged : fighters;
-  let cx = 0, cy = 0;
-  for (const f of line) { cx += f.x; cy += f.y; }
-  cx /= line.length; cy /= line.length;
+  const line = localLine(friendly, friendly.supporters, activeHash, u, SCAN, false);
+  if (!line) return { handled: false };
+  const cx = line.x, cy = line.y;
   const foe = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, SCAN + 2, u.factionId, activeHash.cellSize);
   let gx, gy, deadband = DEADBAND;
   if (foe) {
@@ -831,33 +847,23 @@ function shamanSupportAnchor(state, activeHash, enemyGrid, u) {
   } else if (u.action === 'attack' || u.action === 'walk') { u.action = 'idle'; u.vx = 0; u.vy = 0; }
   return { handled: true };
 }
-/** Chieftain rear-line support positioning (stateless, two friendly queries + one enemy query).
+/** Chieftain rear-line support positioning (stateless, one friendly-line and one enemy query).
  *  Trails the nearest independent (non-bodyguard) allied fighting line by ~2.5 tiles: behind the line's
  *  centroid relative to the nearest threat, backing away to a 3.5-tile standoff when a foe gets too close.
  *  Bodyguards are excluded from the line so the chief's own escort ring never anchors him to his own
  *  position (no stall/loop); no threat nearby -> trail the advancing line centroid. If no fighter is in
  *  scan range but friendly fighters still live, regroup toward the nearest one instead of charging.
  *  Returns handled=false when no friendly fighters remain, so the last survivor finishes the fight. */
-function chieftainSupportAnchor(state, activeHash, enemyGrid, u) {
+function chieftainSupportAnchor(ctx, u) {
+  const { state, activeHash, enemyGrid, friendly } = ctx;
   const SCAN = 10, BEHIND = 2.5, STANDOFF = 3.5, RETREAT_TRIGGER = 3.0, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, RETARGET = 0.6;
-  const isFighter = (o) =>
-    o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' &&
-    o.insideBuildingId == null && o.embarkedIn == null && o.action !== 'riding' &&
-    o.role !== 'civilian' && o.typeId !== 'shaman' && o.typeId !== 'chieftain' &&
-    Number(o.maxHp) > 0 && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0;
-  const isIndependent = (o) => isFighter(o) && o.guardChiefId == null;
-  const fighters = queryUnitsInRadius(activeHash, u.x, u.y, SCAN, isIndependent);
+  // Local fighting line: prefer engaged/injured fighters, else the advancing body.
+  const line = localLine(friendly, friendly.independents, activeHash, u, SCAN, true);
   let far = null;
-  if (!fighters.length) {
+  if (!line) {
     // Nothing in scan: if independent fighters still live elsewhere, regroup toward the nearest instead of
     // charging. Bodyguards never count as the line (their ring tracks the chief, not the battle).
-    let nearD2 = Infinity;
-    for (let i = 0; i < state.civUnits.length; i++) {
-      const o = state.civUnits[i];
-      if (!isIndependent(o)) continue;
-      const dx = o.x - u.x, dy = o.y - u.y, d2 = dx * dx + dy * dy;
-      if (d2 < nearD2 || (d2 === nearD2 && o.id < far.id)) { far = o; nearD2 = d2; }
-    }
+    far = nearestLineFighter(friendly, state.civUnits, u);
     if (!far) return { handled: false }; // last survivor: normal combat finishes the fight
   }
   const foe = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, SCAN + 2, u.factionId, activeHash.cellSize);
@@ -876,14 +882,7 @@ function chieftainSupportAnchor(state, activeHash, enemyGrid, u) {
       gx = u.x; gy = u.y;
     }
   } else {
-    // Local fighting line: prefer engaged/injured fighters, else the advancing body.
-    const engaged = fighters.filter((f) =>
-      f.targetUnitId != null || f.targetBuildingId != null || f.action === 'attack' ||
-      (Number(f.hp) || 0) < (Number(f.maxHp) || 0));
-    const line = engaged.length ? engaged : fighters;
-    let cx = 0, cy = 0;
-    for (const f of line) { cx += f.x; cy += f.y; }
-    cx /= line.length; cy /= line.length;
+    const cx = line.x, cy = line.y;
     if (foe) {
       let fx = foe.x - cx, fy = foe.y - cy;
       let fd = Math.hypot(fx, fy);
@@ -924,16 +923,17 @@ function chieftainSupportAnchor(state, activeHash, enemyGrid, u) {
   return { handled: true };
 }
 /** Pick the hostile unit a bodyguard should defend against: enemies attacking or close to the chief. */
-function findGuardTarget(state, activeHash, guard, chief) {
-  const nearby = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_THREAT_RADIUS, (o) =>
-    o && o !== chief && o.action !== 'dead' && (Number(o.hp) || 0) > 0 && o.insideBuildingId == null &&
-    hostileCached(state, guard.factionId, o.factionId) && o.factionId !== chief.factionId &&
-    !isUnitStealthedTo(o, guard.factionId, state));
+function findGuardTarget(ctx, guard, chief) {
+  const { state, enemyGrid, friendly } = ctx;
+  // Shared by every guard of this chief; deaths and stealth change during the loop, so they are tested here.
+  const nearby = threatsAround(friendly, enemyGrid, chief, CHIEF_GUARD_THREAT_RADIUS, (factionId) =>
+    hostileCached(state, chief.factionId, factionId));
   let best = null;
   let bestPriority = 2;
   let bestD2 = Infinity;
   for (let i = 0; i < nearby.length; i++) {
     const o = nearby[i];
+    if (o.action === 'dead' || (Number(o.hp) || 0) <= 0 || isUnitStealthedTo(o, guard.factionId, state)) continue;
     const dx = o.x - chief.x;
     const dy = o.y - chief.y;
     const d2 = dx * dx + dy * dy;
@@ -1006,6 +1006,8 @@ export function tickCivCombat(state, spatialHash) {
   const ctx = createCombatContext(state, spatialHash);
   collectCommandAura(ctx);
   assignChiefGuards(ctx);
+  // After the assignment (bodyguards are not part of the chieftains' line), before anything moves or dies.
+  rebuildFriendlyQueries(ctx.friendly, state.civUnits, ctx.shamansByFaction.size > 0, ctx.chieftainsByFaction.size > 0);
   applyHealingAuras(ctx);
 
   // Finish each attacker before considering the next: deaths and retaliation are immediate.
@@ -1083,6 +1085,7 @@ function indexUnitsAndClearStaleShamanState(state) {
 function createCombatContext(state, spatialHash) {
   const activeHash = resolveSpatialHash(state, spatialHash);
   const enemyGrid = resolveFactionGrid(state);
+  const friendly = resolveFriendlyQueries(state);
 
   // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
   const {
@@ -1120,7 +1123,7 @@ function createCombatContext(state, spatialHash) {
     return m;
   };
   return {
-    state, activeHash, enemyGrid, unitById, buildingById, factionById, getTechMods, getMults,
+    state, activeHash, enemyGrid, friendly, unitById, buildingById, factionById, getTechMods, getMults,
     generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction,
     generalAuraUnitIds: new Set(),
     // Scratch fields overwritten for each attacker; never persist them on a unit.
@@ -1130,23 +1133,9 @@ function createCombatContext(state, spatialHash) {
 }
 
 function collectCommandAura(ctx) {
-  const { activeHash, generalsByFaction, generalAuraUnitIds } = ctx;
-  // Pre-compute General Command Aura buffed unit IDs via spatial hash (O(G * k)).
-  for (const [factionId, generals] of generalsByFaction) {
-    for (let g = 0; g < generals.length; g++) {
-      const gen = generals[g];
-      const buffed = queryUnitsInRadius(
-        activeHash,
-        gen.x,
-        gen.y,
-        GENERAL_AURA_RADIUS,
-        (other) => other && other.factionId === factionId && other.action !== 'dead',
-      );
-      for (let j = 0; j < buffed.length; j++) {
-        generalAuraUnitIds.add(buffed[j].id);
-      }
-    }
-  }
+  const { enemyGrid, generalsByFaction, generalAuraUnitIds, friendly } = ctx;
+  // Pre-compute General Command Aura buffed unit IDs from the generals' own faction cells.
+  collectAuraUnits(friendly, enemyGrid, generalsByFaction, GENERAL_AURA_RADIUS, generalAuraUnitIds);
 }
 
 function assignChiefGuards(ctx) {
@@ -1395,7 +1384,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
   // playerOrdered+attackMove (not forceMove) as AI-managed. stand_ground fighters never get support pushes.
   const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
   if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
-    if (shamanSupportAnchor(state, activeHash, enemyGrid, u).handled) return;
+    if (shamanSupportAnchor(ctx, u).handled) return;
   }
   // Chieftain rear support: explicit unit/building attacks, force-move and stand-ground win; battle-lab
   // attack-move is AI-managed (same rule as shaman support). Falls through to normal combat when no
@@ -1404,7 +1393,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
     u.typeId === 'chieftain' && stance !== 'stand_ground' && !genuineMoveOrder && u.forceMove !== true &&
     u.targetUnitId == null && u.targetBuildingId == null
   ) {
-    if (chieftainSupportAnchor(state, activeHash, enemyGrid, u).handled) return;
+    if (chieftainSupportAnchor(ctx, u).handled) return;
   }
 
   const guardChief =
@@ -1421,7 +1410,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
     stance !== 'stand_ground' &&
     !genuineMoveOrder;
   if (guarding) {
-    targetUnit = findGuardTarget(state, activeHash, u, guardChief);
+    targetUnit = findGuardTarget(ctx, u, guardChief);
   } else if (!isCivilian && !targetUnit && !targetBuilding) {
     targetUnit = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, aggroRadius, u.factionId, activeHash.cellSize);
     if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
