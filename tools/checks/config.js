@@ -22,7 +22,7 @@ export const FORBIDDEN = [
 export const DETERMINISTIC = ['simulation'];
 
 /** Files scanned for imports. */
-export const SCAN = ['js', 'tools', 'server', 'assets', 'index.html', 'server.js', 'vite.config.ts'];
+export const SCAN = ['js', 'tools', 'tests', 'server', 'assets', 'index.html', 'server.js', 'vite.config.ts'];
 /** A file is alive when one of these reaches it (besides index.html and every .html viewer). */
 export const ENTRY_DIRS = ['tools/', 'tests/', 'server/', 'server.js', 'vite.config.ts'];
 /** Every .js file under these must be reachable. */

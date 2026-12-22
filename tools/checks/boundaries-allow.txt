@@ -1,6 +1,9 @@
 # Known boundary violations
 # Shrink only. See tools/checks/ratchet.js.
+# why save.js Date.now: default clock that only sizes async save slices; never reaches state or the save text.
+# why saveCodec.js setTimeout: yields between save slices where MessageChannel is missing; no state change.
 1 global js/simulation/core/save/save.js Date.now
+1 global js/simulation/core/save/saveCodec.js setTimeout
 1 import js/renderer/civ/civWildlife.js -> js/input/wildlifePet.js
 1 import js/renderer/transport/vehicleFx.js -> js/audio/sfx.js
 1 import js/simulation/core/tick.js -> js/workers/poolProtocol.js

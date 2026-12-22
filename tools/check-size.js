@@ -5,7 +5,7 @@ import { SIZE_LIMIT, SIZE_EXEMPT } from './checks/config.js';
 import { root, sources } from './checks/files.js';
 
 const css = readdirSync(join(root, 'css')).map((f) => `css/${f}`);
-const big = [...sources(['js', 'tools', 'server', 'server.js']), ...css]
+const big = [...sources(['js', 'tools', 'tests', 'server', 'server.js']), ...css]
   .filter((f) => !SIZE_EXEMPT.some((re) => re.test(f)))
   .map((f) => [readFileSync(join(root, f), 'utf8').split('\n').length - 1, f])
   .filter(([n]) => n > SIZE_LIMIT)

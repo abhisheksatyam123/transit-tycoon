@@ -2,8 +2,8 @@
 // Existing violations: tools/checks/boundaries-allow.txt (shrink only). Cycles: tools/checks/cycles-allow.txt.
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { parseAst } from 'vite';
 import { LAYERS, FORBIDDEN, DETERMINISTIC, SCAN, ENTRY_DIRS, MUST_BE_REACHED } from './checks/config.js';
+import { bindings, literal, parse } from './checks/ast.js';
 import { root, sources } from './checks/files.js';
 import { add, ratchet } from './checks/ratchet.js';
 
@@ -13,6 +13,11 @@ const DOM = new Set(('window document navigator location history screen localSto
   'HTMLCanvasElement HTMLImageElement Element Node DOMParser XMLHttpRequest OffscreenCanvas ImageData ' +
   'createImageBitmap Path2D self').split(' '));
 const CLOCK = new Set(['Math.random', 'Date.now', 'performance.now']);
+const HOSTS = new Set(['globalThis', 'window', 'self']);
+/** Any use of these is nondeterministic. */
+const BANNED = new Set(['crypto', 'setTimeout', 'setInterval', 'setImmediate', 'requestIdleCallback']);
+/** Objects with one nondeterministic member: handing the object itself around would hide it. */
+const CLOCK_HOSTS = { Math: 'random', Date: 'now', performance: 'now' };
 
 const files = sources(SCAN);
 const known = new Set(files);
@@ -37,40 +42,51 @@ function link(from, spec, line, lazy, relative = from.endsWith('.html')) {
   const to = resolveSpec(from, spec, relative);
   if (!to) return;
   if (known.has(to)) { if (to !== from) edges.get(from).push({ to, line, lazy }); }
-  else if (from.startsWith('js/')) hard.push(`MISSING FILE ${from}:${line} -> ${spec}`);
+  else if (from.startsWith('js/') || from.startsWith('tests/')) hard.push(`MISSING FILE ${from}:${line} -> ${spec}`);
 }
 
-const literal = (n) => (n?.type === 'Literal' && typeof n.value === 'string' ? n.value
-  : n?.type === 'TemplateLiteral' && !n.expressions.length ? n.quasis[0].value.cooked : null);
+const staticKey = (n) => (n.computed ? literal(n.property) : n.property.name);
 
-/** Names bound anywhere in a function (or module) body, not looking into nested functions. */
-function bindings(fn) {
-  const names = new Set();
-  const pattern = (p) => {
-    if (!p) return;
-    if (p.type === 'Identifier') names.add(p.name);
-    else if (p.type === 'ObjectPattern') p.properties.forEach((x) => pattern(x.value || x.argument));
-    else if (p.type === 'ArrayPattern') p.elements.forEach(pattern);
-    else pattern(p.left || p.argument);
-  };
-  (fn.params || []).forEach(pattern);
-  pattern(fn.id);
-  const walk = (n) => {
-    if (Array.isArray(n)) { n.forEach(walk); return; }
-    if (!n || typeof n.type !== 'string') return;
-    if (n.type.includes('Function')) { if (n.type === 'FunctionDeclaration') pattern(n.id); return; }
-    if (n.type === 'VariableDeclarator' || n.type === 'ClassDeclaration') pattern(n.id);
-    if (n.type === 'CatchClause') pattern(n.param);
-    if (/^Import.*Specifier$/.test(n.type)) pattern(n.local);
-    for (const k in n) if (typeof n[k] === 'object') walk(n[k]);
-  };
-  walk(fn.type === 'Program' ? fn.body : [fn.body]);
-  return names;
+/** True when an identifier is only a property or export name, not a reference. */
+const isName = (parent, key) => (key === 'property' && parent.type === 'MemberExpression' && !parent.computed)
+  || (key === 'key' && !parent.computed && !parent.shorthand) || key === 'label' || key === 'exported' || key === 'imported';
+
+/** The global a node refers to (`x`, `globalThis.x`), or null. */
+function globalRef(n, scope) {
+  if (n?.type === 'Identifier') return scope.has(n.name) ? null : n.name;
+  if (n?.type === 'MemberExpression' && HOSTS.has(globalRef(n.object, scope))) return staticKey(n);
+  return null;
+}
+
+function determinism(n, scope, parent, key, report) {
+  if (n.type === 'MemberExpression') {
+    const obj = globalRef(n.object, scope), prop = staticKey(n);
+    if (CLOCK.has(`${obj}.${prop}`)) report(`${obj}.${prop}`, n.start);
+    else if (obj === 'Math' && prop == null) report('Math[computed]', n.start);
+    if (HOSTS.has(obj) && DOM.has(prop)) report(prop, n.start);
+  }
+  if (n.type === 'Identifier' && (!parent || isName(parent, key) || (key === 'id' && parent.type !== 'AssignmentExpression'))) return;
+  if (n.type === 'Identifier' && DOM.has(n.name) && !scope.has(n.name)) report(n.name, n.start);
+  const g = globalRef(n, scope);
+  if (BANNED.has(g)) report(g, n.start);
+  if (!Object.hasOwn(CLOCK_HOSTS, g ?? '')) return;
+  if (key === 'object' && parent.type === 'MemberExpression') return; // judged above
+  if (parent.type === 'UnaryExpression' && parent.operator === 'typeof') return;
+  if (parent.type === 'BinaryExpression' && parent.operator === 'instanceof') return;
+  if (g === 'Date' && key === 'callee') {
+    if (parent.type !== 'NewExpression') report('Date()', parent.start);
+    else if (!parent.arguments.length) report('new Date()', parent.start);
+    return;
+  }
+  // `const { floor } = Math` is fine; `const { random } = Math` and `const M = Math` are not.
+  if (key === 'init' && parent.id?.type === 'ObjectPattern' && parent.id.properties.every((p) => p.type === 'Property'
+    && !p.computed && (p.key.name ?? p.key.value) !== CLOCK_HOSTS[g])) return;
+  report(`${g} (aliased)`, n.start);
 }
 
 function scanModule(file, src) {
   let ast;
-  try { ast = parseAst(src, { lang: file.endsWith('.ts') ? 'ts' : 'js' }, file); } catch (e) {
+  try { ast = parse(file, src); } catch (e) {
     hard.push(`SYNTAX ${file}: ${String(e.message).split('\n')[0]}`);
     return;
   }
@@ -93,18 +109,7 @@ function scanModule(file, src) {
       const fromMeta = n.callee.name === 'URL' && b?.type === 'MemberExpression' && b.object.type === 'MetaProperty';
       if (arg != null && (fromMeta || /^(Shared)?Worker$/.test(n.callee.name))) link(file, arg, lineAt(src, n.start), true, true);
     }
-    if (pure) {
-      if (n.type === 'MemberExpression' && !n.computed && n.object.type === 'Identifier') {
-        const obj = n.object.name, prop = n.property.name;
-        if (obj === 'globalThis') { if (DOM.has(prop)) report(prop, n.start); }
-        else if (CLOCK.has(`${obj}.${prop}`) && !scope.has(obj)) report(`${obj}.${prop}`, n.start);
-      }
-      if (n.type === 'Identifier' && DOM.has(n.name) && !scope.has(n.name)) {
-        const isName = (key === 'property' && parent.type === 'MemberExpression' && !parent.computed)
-          || (key === 'key' && !parent.computed && !parent.shorthand) || key === 'label' || key === 'exported' || key === 'imported';
-        if (!isName) report(n.name, n.start);
-      }
-    }
+    if (pure) determinism(n, scope, parent, key, report);
     for (const k in n) if (n[k] && typeof n[k] === 'object') walk(n[k], scope, n, k);
   };
   walk(ast, bindings(ast), null, '');

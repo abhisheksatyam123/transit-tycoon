@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { add, ratchet } from './checks/ratchet.js';
 
 const root = resolve(import.meta.dir, '..');
-const run = spawnSync(process.execPath, [join(root, 'node_modules/oxlint/bin/oxlint'), '-f', 'json', 'js', 'tools', 'server', 'server.js', 'vite.config.ts'],
+const run = spawnSync(process.execPath, [join(root, 'node_modules/oxlint/bin/oxlint'), '-f', 'json', 'js', 'tools', 'tests', 'server', 'server.js', 'vite.config.ts'],
   { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
 let report;
 try { report = JSON.parse(run.stdout); } catch { console.error(run.stdout, run.stderr, run.error || ''); process.exit(2); }

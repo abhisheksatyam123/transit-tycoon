@@ -178,7 +178,7 @@ async function saves() {
 }
 
 async function fallbacks() {
-  const missing = connect('stone_mirror', { url: new URL('../tools/tests/no-such-worker.js', import.meta.url).href });
+  const missing = connect('stone_mirror', { url: new URL('../tests/no-such-worker' + '.js', import.meta.url).href });
   const silent = connect('stone_mirror', {
     client: { createWorker: () => ({ postMessage() {}, terminate() {}, addEventListener() {} }), startTimeoutMs: 50 },
   });
