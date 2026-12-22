@@ -1289,13 +1289,16 @@ export function queueConstructionJob(ctx, spec) {
     const afford = checkGoodsAffordable(state, goods);
     if (!afford.ok) return { ok: false, error: afford.error, reason: 'goods' };
     const payee = companyById(state, jobOwnerId) || state.company;
+    let moneyPaid = 0;
     if (payee && typeof payee.money === 'number' && !infiniteMoney(state)) {
       const cost = Math.max(0, Math.round(Number(job.cost) || 0));
       if (cost > 0) {
         if (payee.money < cost) return { ok: false, error: 'Not enough money' };
         spend(payee, 'construction', cost);
+        moneyPaid = cost;
       }
     }
+    job.moneyPaid = moneyPaid;
     goodsPaid = goods;
     payGoods(state, goods);
     job.paid = true;
@@ -1357,7 +1360,7 @@ export function cancelConstructionJob(ctx, jobId, opts = null) {
   let goodsRefund = null;
   if (removed.directPay === true && removed.paid === true) {
     const frac = Math.max(0, Math.min(1, 1 - (Number(removed.progress) || 0)));
-    const cost = Math.max(0, Math.round(Number(removed.cost) || 0));
+    const cost = Math.max(0, Math.round(Number(removed.moneyPaid ?? removed.cost) || 0));
     refunded = Math.round(cost * frac);
     const payee = companyById(ctx.state, removed.ownerId ?? null) || ctx.state.company;
     if (refunded > 0 && payee) refundSpend(payee, 'construction', refunded);
