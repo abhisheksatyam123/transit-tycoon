@@ -3,6 +3,7 @@
  * js/ui/loop.js (speed, catch-up limit, per-batch time budget, dropped ticks, stats window). See protocol.js.
  */
 import { Game } from '../simulation/game.js';
+import { serializeState } from '../simulation/save.js';
 import { BASE_TPS, MAX_STEPS_PER_FRAME, MAX_SIM_DT } from '../ui/loop.js';
 import { createSnapshotPacker } from './snapshot.js';
 import { EXTRA_KEYS, SNAPSHOT_WINDOW, WORKER_COMMANDS } from './protocol.js';
@@ -210,12 +211,22 @@ export function createSimHost(io) {
     flush(1); // the player is waiting: allow one snapshot over the window
   }
 
+  /** The save is made here: only the worker has the whole state at one tick. */
+  function save({ id }) {
+    try {
+      post({ type: 'saved', id, data: serializeState(game.state) });
+    } catch (err) {
+      post({ type: 'saved', id, error: String(err?.message || err) });
+    }
+  }
+
   function handle(msg) {
     try {
       switch (msg?.type) {
         case 'init': init(msg); break;
         case 'speed': setSpeed(msg.speed); break;
         case 'cmd': command(msg); break;
+        case 'save': save(msg); break;
         case 'ack':
           if (msg.epoch === epoch) lastAck = msg.seq;
           packer?.recycle(msg.buffers);

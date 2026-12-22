@@ -1,6 +1,7 @@
 /**
  * Main side of the Battle Lab sim worker (see protocol.js). `game` becomes a mirror: its civ state is overwritten
- * by worker snapshots and its state-changing methods are replaced to send commands.
+ * by worker snapshots and its state-changing methods are replaced to send commands. `serializeAsync` asks the worker
+ * for the save, and `savesElsewhere` tells synchronous savers to use it.
  */
 import { COMMAND_META } from '../simulation/commandBus.js';
 import { campaignActive } from '../simulation/campaignIndustries.js';
@@ -11,6 +12,8 @@ const START_TIMEOUT_MS = 10000;
 /** No worker message for this long while running (and this many frames) means it hung or died. */
 const STALL_MS = 5000;
 const STALL_FRAMES = 30;
+/** storage.js streams saves to its packing worker in pieces of about this size. */
+const SAVE_CHUNK_CHARS = 512 * 1024;
 
 const spawnWorker = () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 
@@ -58,9 +61,15 @@ export function createSimWorkerClient(o) {
   const stats = { tps: 0, targetTps: 0, behind: false, behindPct: 100, simMsAvg: 0, lastSimMs: 0, ticksPerFrame: 0, simBudgetCapped: false, droppedTicks: 0, packMs: 0, snapshots: 0 };
   const counters = { commits: 0, commands: 0, rejected: 0 };
   const waiting = new Map();
+  const saves = new Map();
 
   function send(msg, transfer) {
     if (worker) worker.postMessage(msg, transfer || []);
+  }
+
+  function failSaves(reason) {
+    for (const s of saves.values()) s.reject(new Error(reason));
+    saves.clear();
   }
 
   function uninstall() {
@@ -72,6 +81,7 @@ export function createSimWorkerClient(o) {
 
   function terminate() {
     clearTimeout(startTimer);
+    failSaves('the simulation worker stopped');
     if (worker) { worker.onmessage = worker.onerror = worker.onmessageerror = null; worker.terminate(); }
     worker = null;
   }
@@ -123,6 +133,13 @@ export function createSimWorkerClient(o) {
         for (let i = 0; i < m.values.length; i += 2) game.state[m.values[i]] = merge(game.state[m.values[i]], JSON.parse(m.values[i + 1]));
         break;
       case 'event': game.emit(m.name, m.payload); break;
+      case 'saved': {
+        const s = saves.get(m.id);
+        saves.delete(m.id);
+        if (m.error) s?.reject(new Error(m.error));
+        else s?.resolve(m.data);
+        break;
+      }
       case 'result': {
         const done = waiting.get(m.id);
         waiting.delete(m.id);
@@ -229,7 +246,30 @@ export function createSimWorkerClient(o) {
     game[name] = make(fn.bind(game));
   }
 
+  /** Game.serializeAsync's contract: the save string, or its length after handing it to `onChunk` in pieces. */
+  function requestSave(onChunk) {
+    const id = ++cmdId;
+    return new Promise((resolve, reject) => {
+      saves.set(id, {
+        reject,
+        resolve: (data) => {
+          if (!onChunk) { resolve(data); return; }
+          try {
+            for (let i = 0; i < data.length; i += SAVE_CHUNK_CHARS) onChunk(data.slice(i, i + SAVE_CHUNK_CHARS));
+            resolve(data.length);
+          } catch (err) { reject(err); }
+        },
+      });
+      send({ type: 'save', id });
+    });
+  }
+
   function install() {
+    // Until the worker is ready, and once it has died, the mirror is all there is.
+    replace('serializeAsync', (original) => (stats, onChunk, opts) => (status === 'ready' ? requestSave(onChunk) : original(stats, onChunk, opts)));
+    restore.push(['savesElsewhere', false]);
+    Object.defineProperty(game, 'savesElsewhere', { configurable: true, get: () => status === 'ready' });
+
     for (const name of ROUTED_COMMANDS) {
       replace(name, (original) => (...args) => {
         if (name === 'civBuild' && args[3]?.dryRun) return original(...args);

@@ -239,11 +239,15 @@ export function deleteSlot(slot) {
 
 /**
  * Trigger a download of the serialized game as a JSON file.
+ * With the sim in a worker (game.savesElsewhere) the string comes from there and the result is a promise.
  * @param {any} game
  */
-export function exportToFile(game) {
+export function exportToFile(game, data) {
   try {
-    const blob = new Blob([game.serialize()], { type: 'application/json' });
+    if (data === undefined && game.savesElsewhere) {
+      return game.serializeAsync().then((d) => exportToFile(game, d), (err) => ({ ok: false, error: 'Export failed: ' + (err?.message || err) }));
+    }
+    const blob = new Blob([data ?? game.serialize()], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     const d = game.state.date;

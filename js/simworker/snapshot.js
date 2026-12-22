@@ -35,7 +35,100 @@ export const UNIT_SCHEMA = {
     'targetBuildingId', 'deadTicks'],
   str: ['typeId', 'role', 'action', 'stance'],
   bool: ['forceMove', 'retaliating', 'playerOrdered', 'attackMove', 'supplied'],
+  // Not columns (sent only when changed), but common enough to be compared by name in diffUnitCold. A field in no
+  // list here is still sent, just more slowly.
+  cold: ['targetResourceId', 'targetDeerId', 'homeBuildingId', 'workBuildingId', 'insideBuildingId', 'vehicleId',
+    'transit', 'carryType', 'carryAmt', 'wakeOffset', 'orderQueue', 'targetJobId', 'waypoints', 'kills',
+    'veterancyRank', 'shamanCastTick', 'shamanHealUntilTick'],
 };
+
+// The column write of one unit, spelled out. The generic loop (writeRow) reads `o[name]` with a different name each time,
+// which V8 cannot cache; at 4,000 units that was 2.5 ms of every pack. Must list exactly the fields of UNIT_SCHEMA
+// (sim-snapshot.test.mjs checks it).
+function writeUnit(o, i, c, odd, strings) {
+  f64(c.x, i, o.x, 'x', odd);
+  f64(c.y, i, o.y, 'y', odd);
+  f64(c.hp, i, o.hp, 'hp', odd);
+  f64(c.maxHp, i, o.maxHp, 'maxHp', odd);
+  f64(c.vx, i, o.vx, 'vx', odd);
+  f64(c.vy, i, o.vy, 'vy', odd);
+  f64(c.targetX, i, o.targetX, 'targetX', odd);
+  f64(c.targetY, i, o.targetY, 'targetY', odd);
+  f64(c.postX, i, o.postX, 'postX', odd);
+  f64(c.postY, i, o.postY, 'postY', odd);
+  f64(c.animPhase, i, o.animPhase, 'animPhase', odd);
+  i32(c.factionId, i, o.factionId, 'factionId', odd);
+  i32(c.dir, i, o.dir, 'dir', odd);
+  i32(c.animTick, i, o.animTick, 'animTick', odd);
+  i32(c.attackCooldown, i, o.attackCooldown, 'attackCooldown', odd);
+  i32(c.lastHitTick, i, o.lastHitTick, 'lastHitTick', odd);
+  i32(c.lastAttackerId, i, o.lastAttackerId, 'lastAttackerId', odd);
+  i32(c.targetUnitId, i, o.targetUnitId, 'targetUnitId', odd);
+  i32(c.targetBuildingId, i, o.targetBuildingId, 'targetBuildingId', odd);
+  i32(c.deadTicks, i, o.deadTicks, 'deadTicks', odd);
+  str(c.typeId, i, o.typeId, 'typeId', odd, strings);
+  str(c.role, i, o.role, 'role', odd, strings);
+  str(c.action, i, o.action, 'action', odd, strings);
+  str(c.stance, i, o.stance, 'stance', odd, strings);
+  // Two bits each, in UNIT_SCHEMA.bool order.
+  c.bool[i] = bits(o.forceMove, i, 'forceMove', odd)
+    | bits(o.retaliating, i, 'retaliating', odd) << 2
+    | bits(o.playerOrdered, i, 'playerOrdered', odd) << 4
+    | bits(o.attackMove, i, 'attackMove', odd) << 6
+    | bits(o.supplied, i, 'supplied', odd) << 8;
+}
+
+// The change check of the UNIT_SCHEMA.cold fields, spelled out for the same reason as writeUnit: `last` holds the
+// values last sent and has one shape, `o[name]` with a variable name cost 2 ms a pack.
+function diffUnitCold(o, last, id, out) {
+  if (o.targetResourceId !== last.targetResourceId) sendIfChanged(o.targetResourceId, 'targetResourceId', last, id, out);
+  if (o.targetDeerId !== last.targetDeerId) sendIfChanged(o.targetDeerId, 'targetDeerId', last, id, out);
+  if (o.homeBuildingId !== last.homeBuildingId) sendIfChanged(o.homeBuildingId, 'homeBuildingId', last, id, out);
+  if (o.workBuildingId !== last.workBuildingId) sendIfChanged(o.workBuildingId, 'workBuildingId', last, id, out);
+  if (o.insideBuildingId !== last.insideBuildingId) sendIfChanged(o.insideBuildingId, 'insideBuildingId', last, id, out);
+  if (o.vehicleId !== last.vehicleId) sendIfChanged(o.vehicleId, 'vehicleId', last, id, out);
+  if (o.transit !== last.transit) sendIfChanged(o.transit, 'transit', last, id, out);
+  if (o.carryType !== last.carryType) sendIfChanged(o.carryType, 'carryType', last, id, out);
+  if (o.carryAmt !== last.carryAmt) sendIfChanged(o.carryAmt, 'carryAmt', last, id, out);
+  if (o.wakeOffset !== last.wakeOffset) sendIfChanged(o.wakeOffset, 'wakeOffset', last, id, out);
+  if (o.orderQueue !== last.orderQueue) sendIfChanged(o.orderQueue, 'orderQueue', last, id, out);
+  if (o.targetJobId !== last.targetJobId) sendIfChanged(o.targetJobId, 'targetJobId', last, id, out);
+  // A walking unit usually has the same one or two points as last time.
+  if (o.waypoints !== last.waypoints && !samePoints(o.waypoints, last.waypoints)) sendIfChanged(o.waypoints, 'waypoints', last, id, out);
+  if (o.kills !== last.kills) sendIfChanged(o.kills, 'kills', last, id, out);
+  if (o.veterancyRank !== last.veterancyRank) sendIfChanged(o.veterancyRank, 'veterancyRank', last, id, out);
+  if (o.shamanCastTick !== last.shamanCastTick) sendIfChanged(o.shamanCastTick, 'shamanCastTick', last, id, out);
+  if (o.shamanHealUntilTick !== last.shamanHealUntilTick) sendIfChanged(o.shamanHealUntilTick, 'shamanHealUntilTick', last, id, out);
+}
+
+/** Quick yes for two lists of plain {x, y}; anything else gets the general compare. */
+function samePoints(v, c) {
+  if (!Array.isArray(v) || !Array.isArray(c) || v.length !== c.length) return false;
+  for (let i = 0; i < v.length; i++) {
+    const p = v[i], q = c[i];
+    if (!isPoint(p) || !isPoint(q) || p.x !== q.x || p.y !== q.y) return false;
+  }
+  return true;
+}
+function isPoint(p) {
+  if (p === null || typeof p !== 'object') return false;
+  let n = 0;
+  for (const k in p) {
+    if (k !== 'x' && k !== 'y') return false;
+    n++;
+  }
+  return n === 2;
+}
+
+/** The slow half of a by-name check: arrays and objects are compared by content (`last` holds copies). */
+function sendIfChanged(v, key, last, id, out) {
+  const c = last[key];
+  if (Array.isArray(v) && v.length === 0 && Array.isArray(c) && c.length === 0) return; // idle order queue
+  if (sameValue(v, c)) return;
+  last[key] = copyValue(v);
+  out.push(id, key, v);
+}
+
 export const PROJECTILE_SCHEMA = {
   f64: ['fromX', 'fromY', 'toX', 'toY', 'progress', 'speed', 'damage'],
   f32: [],
@@ -63,6 +156,51 @@ const CIVRTS_SKIP = new Set(['vfxEvents', 'missiles', 'controlGroups']);
 const MAX_SFX_QUEUE = 20;
 
 const BYTES_PER_SLOT = (s) => s.f64.length * 8 + (1 + s.f32.length + s.i32.length) * 4 + s.str.length * 2 + (s.bool.length ? 2 : 0);
+
+// One cell of each column type: `odd` takes what the column cannot hold.
+function f64(col, i, x, key, odd) {
+  if (typeof x === 'number' && x === x) col[i] = x;
+  else { col[i] = NaN; if (x !== null) odd.push(i, key, x); }
+}
+function i32(col, i, x, key, odd) {
+  if (typeof x === 'number' && (x | 0) === x && x > ABSENT) col[i] = x;
+  else if (x === null) col[i] = NULL;
+  else { col[i] = ABSENT; if (x !== undefined) odd.push(i, key, x); }
+}
+function str(col, i, x, key, odd, strings) {
+  if (typeof x === 'string') col[i] = strings.code(x);
+  else if (x === null) col[i] = 0;
+  else { col[i] = 1; if (x !== undefined) odd.push(i, key, x); }
+}
+function bits(x, i, key, odd) {
+  if (x === true) return 3;
+  if (x === false) return 2;
+  if (x !== undefined) odd.push(i, key, x);
+  return 0;
+}
+
+/**
+ * The columns of a table by field name. Built with fromEntries on purpose: V8 turns an object that gets this many
+ * properties by assignment into a slow dictionary, which tripled the cost of writeUnit.
+ */
+function named(schema, v) {
+  const cols = [['bool', v.bool]];
+  for (const type of ['f64', 'f32', 'i32', 'str']) for (let n = 0; n < schema[type].length; n++) cols.push([schema[type][n], v[type][n]]);
+  return Object.fromEntries(cols);
+}
+
+/** Column write of one row, for any schema. */
+const writeRow = (schema) => (o, i, c, odd, strings) => {
+  for (const k of schema.f64) f64(c[k], i, o[k], k, odd);
+  for (const k of schema.f32) f64(c[k], i, o[k], k, odd);
+  for (const k of schema.i32) i32(c[k], i, o[k], k, odd);
+  for (const k of schema.str) str(c[k], i, o[k], k, odd, strings);
+  if (schema.bool.length) {
+    let two = 0;
+    for (let b = 0; b < schema.bool.length; b++) two |= bits(o[schema.bool[b]], i, schema.bool[b], odd) << (b * 2);
+    c.bool[i] = two;
+  }
+};
 
 /** Typed views over one table buffer (column-major, widest first so every column is aligned). */
 function views(schema, buffer, cap) {
@@ -155,9 +293,75 @@ function diffRecord(rec, obj, skip, key, out) {
 
 const NONE = new Set();
 
+/** True if `o` still has exactly `keys`, in order. Reads no values, so it stays cheap over many shapes. */
+function sameKeys(o, keys) {
+  const now = Object.keys(o);
+  if (now.length !== keys.length) return false;
+  for (let i = 0; i < now.length; i++) if (now[i] !== keys[i]) return false;
+  return true;
+}
+
+/**
+ * Unit change detector: the same result as diffRecord over every non-column field, but the fields in `schema.cold`
+ * are compared by name (`diffKnown`) and only the others, normally none, by a loop.
+ */
+function createUnitDiff(schema, skip, diffKnown) {
+  const known = new Set(schema.cold);
+  const lastShape = () => Object.fromEntries(schema.cold.map((k) => [k, undefined]));
+
+  function create(o) {
+    const rec = { gen: 0, keys: [], known: lastShape(), extra: new Map() };
+    for (const k in o) {
+      rec.keys.push(k);
+      if (known.has(k)) rec.known[k] = copyValue(o[k]);
+      else if (!skip.has(k)) rec.extra.set(k, copyValue(o[k]));
+    }
+    return rec;
+  }
+
+  /** A field was added or removed (e.g. first kill): send those and remember the new key list. */
+  function reshape(rec, o, id, out) {
+    const had = new Set(rec.keys);
+    rec.keys = [];
+    for (const k in o) {
+      rec.keys.push(k);
+      if (had.delete(k) || skip.has(k)) continue;
+      const v = o[k];
+      if (known.has(k)) rec.known[k] = copyValue(v);
+      else rec.extra.set(k, copyValue(v));
+      out.push(id, k, v);
+    }
+    for (const k of had) {
+      if (skip.has(k)) continue;
+      if (known.has(k)) rec.known[k] = undefined;
+      else rec.extra.delete(k);
+      out.push(id, k, undefined);
+    }
+  }
+
+  function diff(rec, o, id, out) {
+    if (!sameKeys(o, rec.keys)) reshape(rec, o, id, out);
+    diffKnown(o, rec.known, id, out);
+    if (rec.extra.size) {
+      for (const [k, c] of rec.extra) {
+        const v = o[k];
+        if (sameValue(v, c)) continue;
+        rec.extra.set(k, copyValue(v));
+        out.push(id, k, v);
+      }
+    }
+  }
+
+  return { create, diff };
+}
+
+/** The change detector for a table without by-name checks. */
+const loopDiff = (skip) => ({ create: (o) => createRecord(o, skip), diff: (rec, o, id, out) => diffRecord(rec, o, skip, id, out) });
+
 /** Worker side of one typed table. */
-function createTablePacker(schema, skipExtra, strings) {
+function createTablePacker(schema, skipExtra, strings, write = writeRow(schema), makeDiff = null) {
   const skip = new Set(['id', ...schema.f64, ...schema.f32, ...schema.i32, ...schema.str, ...schema.bool, ...skipExtra]);
+  const changes = makeDiff ? makeDiff(skip) : loopDiff(skip);
   const records = new Map();
   const pool = [];
   const bytes = BYTES_PER_SLOT(schema);
@@ -179,6 +383,7 @@ function createTablePacker(schema, skipExtra, strings) {
     const buffer = takeBuffer(n);
     const cap = Math.floor(buffer.byteLength / bytes);
     const v = views(schema, buffer, cap);
+    const columns = named(schema, v);
     const spawn = [];
     const cold = [];
     const odd = [];
@@ -191,45 +396,14 @@ function createTablePacker(schema, skipExtra, strings) {
       live++;
       let rec = records.get(id);
       if (rec === undefined) {
-        rec = createRecord(o, skip);
+        rec = changes.create(o);
         records.set(id, rec);
         spawn.push(o);
       } else {
-        diffRecord(rec, o, skip, id, cold);
+        changes.diff(rec, o, id, cold);
       }
       rec.gen = gen;
-      for (let c = 0; c < schema.f64.length; c++) {
-        const x = o[schema.f64[c]];
-        if (typeof x === 'number' && x === x) v.f64[c][i] = x;
-        else { v.f64[c][i] = NaN; if (x !== null) odd.push(i, schema.f64[c], x); }
-      }
-      for (let c = 0; c < schema.f32.length; c++) {
-        const x = o[schema.f32[c]];
-        if (typeof x === 'number' && x === x) v.f32[c][i] = x;
-        else { v.f32[c][i] = NaN; if (x !== null) odd.push(i, schema.f32[c], x); }
-      }
-      for (let c = 0; c < schema.i32.length; c++) {
-        const x = o[schema.i32[c]];
-        if (typeof x === 'number' && (x | 0) === x && x > ABSENT) v.i32[c][i] = x;
-        else if (x === null) v.i32[c][i] = NULL;
-        else { v.i32[c][i] = ABSENT; if (x !== undefined) odd.push(i, schema.i32[c], x); }
-      }
-      for (let c = 0; c < schema.str.length; c++) {
-        const x = o[schema.str[c]];
-        if (typeof x === 'string') v.str[c][i] = strings.code(x);
-        else if (x === null) v.str[c][i] = 0;
-        else { v.str[c][i] = 1; if (x !== undefined) odd.push(i, schema.str[c], x); }
-      }
-      if (schema.bool.length) {
-        let bits = 0;
-        for (let c = 0; c < schema.bool.length; c++) {
-          const x = o[schema.bool[c]];
-          if (x === true) bits |= 3 << (c * 2);
-          else if (x === false) bits |= 2 << (c * 2);
-          else if (x !== undefined) odd.push(i, schema.bool[c], x);
-        }
-        v.bool[i] = bits;
-      }
+      write(o, i, columns, odd, strings);
     }
     if (records.size > live) for (const [id, rec] of records) if (rec.gen !== gen) records.delete(id);
     return { reliable: { spawn, cold }, frame: { buffer, n, cap, odd } };
@@ -420,7 +594,8 @@ export function createSnapshotPacker(state, { slowEvery = 1 } = {}) {
       return c;
     },
   };
-  const units = createTablePacker(UNIT_SCHEMA, MAIN_OWNED_UNIT_FIELDS, strings);
+  const units = createTablePacker(UNIT_SCHEMA, MAIN_OWNED_UNIT_FIELDS, strings, writeUnit,
+    (skip) => createUnitDiff(UNIT_SCHEMA, skip, diffUnitCold));
   const projectiles = createTablePacker(PROJECTILE_SCHEMA, [], strings);
   const lists = LISTS.map((def) => ({ def, pack: createListPacker(def) }));
   const sent = new Map();

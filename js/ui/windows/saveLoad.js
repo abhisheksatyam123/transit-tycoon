@@ -169,8 +169,8 @@ export function openSave(app) {
       const exportBtn = el('button.btn', {
         type: 'button',
         text: 'Export JSON file',
-        onclick: () => {
-          const res = exportToFile(app.game);
+        onclick: async () => {
+          const res = await exportToFile(app.game);
           if (res && res.ok === false) app.toast?.(res.error || 'Export failed', 'error');
         },
       });
