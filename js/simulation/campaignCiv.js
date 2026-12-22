@@ -26,6 +26,10 @@ export const HISTORY_TO_CIV_ERA = Object.freeze({
 /** Settlement cargo -> Civ stockpile resource. Food cargos use FOOD_VALUE (processed food counts double). */
 const CARGO_TO_STOCK = Object.freeze({ WOOD: 'wood', STON: 'stone', IORE: 'iron', BMAT: 'stone', GOOD: 'gold' });
 
+/** Campaign D5: settlement deliveries of finished GOOD also add a small science trickle (1 science per unit;
+ * CIV_SCIENCE_TO_RP turns it into a few campaign research points at the monthly step). */
+export const GOOD_SCIENCE_PER_UNIT = 1;
+
 /**
  * Share of the player civilization's science GAINED in a month that becomes campaign research points.
  * A normal Stone Age start runs one civic centre (~7.69 science/day, ~231/month for a 30-day month).
@@ -227,4 +231,7 @@ export function creditCampaignCivStockpile(state, cargoId, amount) {
   const key = food ? 'food' : CARGO_TO_STOCK[cargoId];
   if (!key) return;
   f.stockpile[key] = (Number(f.stockpile[key]) || 0) + amount * (food || 1);
+  if (cargoId === 'GOOD') {
+    f.stockpile.science = (Number(f.stockpile.science) || 0) + amount * GOOD_SCIENCE_PER_UNIT;
+  }
 }

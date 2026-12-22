@@ -220,9 +220,9 @@ export const AI_ROBOTICS_VEHICLE_MODELS = [
  */
 export const ANIMAL_VEHICLE_MODELS = [
   { id: 'pack_mule', name: 'Pack Mule', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 0, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 6, capacity: 2, cost: 150, running: 40, reliability: 0.9, cargos: ['GOOD', 'FOOD'], news: false },
-  { id: 'bullock_cart', name: 'Bullock Cart', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 0, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 8, capacity: 6, cost: 400, running: 60, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI'], news: false },
+  { id: 'bullock_cart', name: 'Bullock Cart', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 0, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 8, capacity: 6, cost: 400, running: 60, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'LVST'], news: false },
   { id: 'horse_carriage', name: 'Horse Carriage', kind: 'bus', nationOnly: true, animal: true, primitive: true, minHistoryEra: 1, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 14, capacity: 8, cost: 900, running: 90, reliability: 0.9, cargos: ['PASS'], news: false },
-  { id: 'ox_wagon', name: 'Ox Wagon', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 1, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 10, capacity: 12, cost: 1200, running: 110, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'BMAT'], news: false },
+  { id: 'ox_wagon', name: 'Ox Wagon', kind: 'truck', nationOnly: true, animal: true, primitive: true, minHistoryEra: 1, roadTiers: ['dirt', 'gravel', 'asphalt'], introYear: 0, speed: 10, capacity: 12, cost: 1200, running: 110, reliability: 0.9, cargos: ['WOOD', 'STON', 'GRAI', 'BMAT', 'LVST'], news: false },
 ];
 
 export const ALL_VEHICLE_MODELS = [...VEHICLE_MODELS, ...AIRCRAFT_MODELS, ...SHIP_MODELS, ...EXTRA_VEHICLE_MODELS, ...TOYLAND_VEHICLE_MODELS, ...TOYLAND_BUS_LOCO_MODELS, ...ELECTRIC_VEHICLE_MODELS, ...TRAM_VEHICLE_MODELS, ...RAIL_TYPE_VEHICLE_MODELS, ...ARTIC_VEHICLE_MODELS, ...MODERN_FLEET_MODELS, ...AI_ROBOTICS_VEHICLE_MODELS, ...ANIMAL_VEHICLE_MODELS];
