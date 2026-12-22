@@ -7,6 +7,7 @@
  *   speed {type, speed}                     effective speed; 0 = paused / hidden tab / sprite hold / save hold
  *   cmd   {type, id, name, args, resync?, epoch?}   run game[name](...args); resync = it replaced the world
  *   ack   {type, seq, epoch, buffers}       snapshot `seq` was committed; returns its typed buffers
+ *   save  {type, id}                        serialize the authoritative game at the tick it is at
  *   step  {type, n} / dump {type}           tests only (init with manual:true stops the clock)
  *
  * Worker -> main:
@@ -16,6 +17,7 @@
  *   extras {type, values:[key, json, ...]}  non-civ state that changed (EXTRA_KEYS)
  *   event  {type, name, payload}            a game event ('day', 'month', 'news', ...)
  *   result {type, id, name, result?, error?}
+ *   saved  {type, id, data?, error?}        data = the save string
  *   error  {type, message, stack, fatal}
  *   dump   {type, state}
  *
@@ -28,7 +30,10 @@
 
 export const SNAPSHOT_WINDOW = 2;
 
-/** Non-civ state a lab battle still changes (campaign scenario underneath); shown by the status bar, news and HUD. */
+/**
+ * Non-civ state a lab battle still changes (campaign scenario underneath); shown by the status bar, news and HUD.
+ * The mirror's copy may be up to 0.5 s behind, so saves are not made from the mirror (client.js serializeAsync).
+ */
 export const EXTRA_KEYS = Object.freeze(['towns', 'company', 'news', 'history10k', 'scenarioTicks', 'monthsInChallenge',
   'citizenNeeds', 'population', 'workforce', 'customs', 'economy', 'fuelNetwork']);
 

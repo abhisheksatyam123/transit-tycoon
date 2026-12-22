@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * The Battle Lab sim worker (real Worker) against a main-thread battle: exact state at several ticks, with and
- * without scripted commands sent through the client's mirror game, plus backpressure and start fallbacks.
+ * without scripted commands sent through the client's mirror game, plus saves, backpressure and start fallbacks.
  *
  *   bun tools/tests/sim-worker.test.mjs [id ...]
  */
@@ -151,6 +151,32 @@ async function backpressure() {
   return snaps + ' snapshots for 40 ticks';
 }
 
+/** A save asked of the mirror game comes from the worker: the same game as a main-thread one at that tick. */
+async function saves() {
+  const main = start('mass_stone_mirror');
+  const w = connect('mass_stone_mirror');
+  await w.next('ready');
+  assert(w.game.savesElsewhere, 'the mirror does not say its saves come from the worker');
+  // 130 ticks with no pause for the 0.5 s refresh of non-civ state, so the mirror's copy of it is stale.
+  for (let i = 0; i < 130; i++) main.step();
+  w.client.worker.postMessage({ type: 'step', n: 130 });
+  await w.next('stepped');
+  w.client.sync(0);
+  const parse = (text) => { const s = JSON.parse(text); delete s.civSfxQueue; return s; }; // the packer drains it
+  const want = parse(main.serialize());
+  const chunks = [];
+  const length = await w.game.serializeAsync({}, (c) => chunks.push(c));
+  const whole = await w.game.serializeAsync();
+  assert(length === whole.length && chunks.join('') === whole, 'streamed save differs');
+  const d = diff(want, parse(whole));
+  assert(!d, d);
+  const pending = w.game.serializeAsync();
+  w.client.dispose();
+  assert(await pending.then(() => false, () => true), 'a save pending at dispose was not rejected');
+  assert(!('savesElsewhere' in w.game) && w.game.serializeAsync === Object.getPrototypeOf(w.game).serializeAsync, 'dispose did not restore saving');
+  return whole.length + ' chars equal to the main-thread save at tick 130';
+}
+
 async function fallbacks() {
   const missing = connect('stone_mirror', { url: new URL('./no-such-worker.js', import.meta.url).href });
   const silent = connect('stone_mirror', {
@@ -170,6 +196,7 @@ async function fallbacks() {
 let failed = false;
 const cases = [
   ...SCENARIOS.flatMap((id) => [[id, () => run(id, false)], [id + ' with commands', () => run(id, true)]]),
+  ['save', saves],
   ['backpressure', backpressure],
   ['fallback', fallbacks],
 ];

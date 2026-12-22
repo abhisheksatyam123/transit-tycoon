@@ -49,7 +49,7 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
 
 - Ignored without `?battle=`, and with `?room=`. Joining multiplayer, a new game or a loaded save disposes the worker.
 - If the worker cannot start, the battle runs on the main thread. If it dies later, the battle stops and the banner says so; Restart reloads.
-- A save made from the mirror holds only what is mirrored: map tiles and `civTrees` changes are not sent (Battle Lab arenas are flat grass), and non-civ state (`EXTRA_KEYS`) can lag by up to 0.5 s.
+- Saves (slot and file export) are serialized in the worker at one tick (`serializeAsync`, `savesElsewhere`). The mirror itself is incomplete: map tiles and `civTrees` changes are not sent (Battle Lab arenas are flat grass), and non-civ state (`EXTRA_KEYS`) can lag by up to 0.5 s. A synchronous `serialize()` (only the fallbacks: packing worker or sim worker failed) still reads the mirror.
 - It takes no part in campaign, autosave or lockstep multiplayer.
 
 ## 2. Determinism, Caching & Resilience Rules
