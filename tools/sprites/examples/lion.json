@@ -1,0 +1,68 @@
+{
+  "id": "lion",
+  "background": "black",
+  "scale": 0.2,
+  "rows": [
+    70,
+    380,
+    662,
+    939,
+    1220,
+    1512
+  ],
+  "cols": [
+    322,
+    625,
+    912,
+    1199,
+    1486,
+    1773,
+    2060,
+    2347,
+    2688
+  ],
+  "dirs": [
+    "S",
+    "N",
+    "W",
+    "NW",
+    "SW"
+  ],
+  "flip": [
+    "W",
+    "NW",
+    "SW"
+  ],
+  "seam": 50,
+  "profile": "big-cats",
+  "replace": {
+    "SW:7": 6
+  },
+  "clips": {
+    "walk": {
+      "source": "31CCC2CB-215D-4939-9714-9A1F522E1B69.png",
+      "fps": 10,
+      "loop": true
+    },
+    "sleep": {
+      "source": "22DCECF1-3F97-4675-9D84-BA720AD5A652.png",
+      "fps": 4,
+      "loop": true
+    },
+    "attack": {
+      "source": "206EC000-84ED-4467-B3BF-529C7E603424.png",
+      "fps": 10,
+      "loop": true
+    },
+    "death": {
+      "source": "3C5397D8-37CB-4F1C-AD85-64477B5BBDB3.png",
+      "fps": 8,
+      "loop": false
+    },
+    "pet": {
+      "source": "890FCB7D-2BF1-4DD5-A0C9-F319115FDF65.png",
+      "fps": 8,
+      "loop": true
+    }
+  }
+}

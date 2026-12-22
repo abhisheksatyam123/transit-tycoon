@@ -768,6 +768,98 @@ function shamanSupportAnchor(state, activeHash, u) {
   } else if (u.action === 'attack' || u.action === 'walk') { u.action = 'idle'; u.vx = 0; u.vy = 0; }
   return { handled: true };
 }
+/** Chieftain rear-line support positioning (stateless, two friendly queries + one enemy query).
+ *  Trails the nearest independent (non-bodyguard) allied fighting line by ~2.5 tiles: behind the line's
+ *  centroid relative to the nearest threat, backing away to a 3.5-tile standoff when a foe gets too close.
+ *  Bodyguards are excluded from the line so the chief's own escort ring never anchors him to his own
+ *  position (no stall/loop); no threat nearby -> trail the advancing line centroid. If no fighter is in
+ *  scan range but friendly fighters still live, regroup toward the nearest one instead of charging.
+ *  Returns handled=false when no friendly fighters remain, so the last survivor finishes the fight. */
+function chieftainSupportAnchor(state, activeHash, u) {
+  const SCAN = 10, BEHIND = 2.5, STANDOFF = 3.5, RETREAT_TRIGGER = 3.0, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, RETARGET = 0.6;
+  const isFighter = (o) =>
+    o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' &&
+    o.insideBuildingId == null && o.embarkedIn == null && o.action !== 'riding' &&
+    o.role !== 'civilian' && o.typeId !== 'shaman' && o.typeId !== 'chieftain' &&
+    Number(o.maxHp) > 0 && (Number(CIV_UNIT_BY_ID[o.typeId]?.attack) || 0) > 0;
+  const isIndependent = (o) => isFighter(o) && o.guardChiefId == null;
+  const fighters = queryUnitsInRadius(activeHash, u.x, u.y, SCAN, isIndependent);
+  let far = null;
+  if (!fighters.length) {
+    // Nothing in scan: if independent fighters still live elsewhere, regroup toward the nearest instead of
+    // charging. Bodyguards never count as the line (their ring tracks the chief, not the battle).
+    let nearD2 = Infinity;
+    for (let i = 0; i < state.civUnits.length; i++) {
+      const o = state.civUnits[i];
+      if (!isIndependent(o)) continue;
+      const dx = o.x - u.x, dy = o.y - u.y, d2 = dx * dx + dy * dy;
+      if (d2 < nearD2 || (d2 === nearD2 && o.id < far.id)) { far = o; nearD2 = d2; }
+    }
+    if (!far) return { handled: false }; // last survivor: normal combat finishes the fight
+  }
+  const foe = findNearestEnemyUnit(state, activeHash, u.x, u.y, SCAN + 2, u.factionId);
+  let gx, gy, deadband = DEADBAND;
+  if (far) {
+    const cd = foe ? Math.hypot(u.x - foe.x, u.y - foe.y) : Infinity;
+    const d = Math.hypot(far.x - u.x, far.y - u.y);
+    if (foe && cd < RETREAT_TRIGGER && cd > 1e-6) {
+      gx = foe.x + ((u.x - foe.x) / cd) * STANDOFF;
+      gy = foe.y + ((u.y - foe.y) / cd) * STANDOFF;
+      deadband = RETREAT_DEADBAND;
+    } else if (d > BEHIND) {
+      const k = (d - BEHIND) / d;
+      gx = u.x + (far.x - u.x) * k; gy = u.y + (far.y - u.y) * k;
+    } else {
+      gx = u.x; gy = u.y;
+    }
+  } else {
+    // Local fighting line: prefer engaged/injured fighters, else the advancing body.
+    const engaged = fighters.filter((f) =>
+      f.targetUnitId != null || f.targetBuildingId != null || f.action === 'attack' ||
+      (Number(f.hp) || 0) < (Number(f.maxHp) || 0));
+    const line = engaged.length ? engaged : fighters;
+    let cx = 0, cy = 0;
+    for (const f of line) { cx += f.x; cy += f.y; }
+    cx /= line.length; cy /= line.length;
+    if (foe) {
+      let fx = foe.x - cx, fy = foe.y - cy;
+      let fd = Math.hypot(fx, fy);
+      if (fd < 1e-6) { fx = foe.x - u.x; fy = foe.y - u.y; fd = Math.hypot(fx, fy) || 1; }
+      fx /= fd; fy /= fd;
+      const cdx = u.x - foe.x, cdy = u.y - foe.y, cd = Math.hypot(cdx, cdy);
+      if (cd < RETREAT_TRIGGER) {
+        // Foe too close: back directly away (safety first, tighter deadband). Hysteresis gap below the
+        // STANDOFF ring keeps the chief from flapping between retreat and behind-line slots at the boundary.
+        gx = foe.x + (cd > 1e-6 ? cdx / cd : -fx) * STANDOFF;
+        gy = foe.y + (cd > 1e-6 ? cdy / cd : -fy) * STANDOFF;
+        deadband = RETREAT_DEADBAND;
+      } else {
+        gx = cx - fx * BEHIND; gy = cy - fy * BEHIND; // behind the line centroid, away from the threat
+        if (Math.hypot(gx - foe.x, gy - foe.y) < STANDOFF) { gx = foe.x - fx * STANDOFF; gy = foe.y - fy * STANDOFF; }
+      }
+    } else {
+      // No threat in scan: trail the advancing line centroid by BEHIND along chief -> centroid.
+      const d = Math.hypot(cx - u.x, cy - u.y);
+      if (d > BEHIND) { const k = (d - BEHIND) / d; gx = u.x + (cx - u.x) * k; gy = u.y + (cy - u.y) * k; }
+      else { gx = u.x; gy = u.y; }
+    }
+  }
+  const map = state.map;
+  if (map && Number.isFinite(map.width) && Number.isFinite(map.height)) {
+    gx = Math.max(0.6, Math.min(map.width - 0.6, gx)); gy = Math.max(0.6, Math.min(map.height - 0.6, gy));
+  }
+  if (Math.hypot(gx - u.x, gy - u.y) > deadband) {
+    if (!Number.isFinite(u.targetX) || !Number.isFinite(u.targetY) ||
+      Math.hypot(u.targetX - gx, u.targetY - gy) > RETARGET) {
+      u.waypoints = null; // drop stale A* waypoints from an old order/chase goal
+      u.targetX = gx; u.targetY = gy;
+    }
+    u.action = 'walk'; u.dir = facingDirection(u.x, u.y, gx, gy);
+  } else if (u.action === 'attack' || u.action === 'walk') {
+    u.action = 'idle'; u.vx = 0; u.vy = 0;
+  }
+  return { handled: true };
+}
 /** Pick the hostile unit a bodyguard should defend against: enemies attacking or close to the chief. */
 function findGuardTarget(state, activeHash, guard, chief) {
   const nearby = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_THREAT_RADIUS, (o) =>
@@ -856,6 +948,7 @@ export function tickCivCombat(state, spatialHash) {
   const monksByFaction = new Map();
   const shamansByFaction = new Map();
   const chieftainsByFaction = new Map();
+  const fightersByFaction = new Map();
 
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
@@ -896,6 +989,12 @@ export function tickCivCombat(state, spatialHash) {
         shamansByFaction.set(u.factionId, list);
       }
       list.push(u);
+    }
+    if (
+      u.role !== 'civilian' && u.typeId !== 'shaman' && u.typeId !== 'chieftain' &&
+      (Number(CIV_UNIT_BY_ID[u.typeId]?.attack) || 0) > 0
+    ) {
+      fightersByFaction.set(u.factionId, (fightersByFaction.get(u.factionId) || 0) + 1);
     }
   }
 
@@ -953,6 +1052,17 @@ export function tickCivCombat(state, spatialHash) {
   // assigned once to the nearest under-cap chief and keep that slot until released (chief dead, far away, or
   // ordered manually far off). This runs before the combat loop so assignment does not depend on unit order.
   if (chieftainsByFaction.size) {
+    // Reserve about half of a small army as an independent fighting line so bodyguard rings never leave the
+    // chief/protection detail as the only fighters (which would stall the line); large armies keep the 10 cap.
+    const guardCapByFaction = new Map();
+    for (const [factionId, chiefs] of chieftainsByFaction) {
+      const n = fightersByFaction.get(factionId) || 0;
+      // Always leave at least one independent fighter per faction when any fighter lives, even with several
+      // chiefs: split the reserved-guard budget fairly across living chiefs.
+      const baseCap = n <= 1 ? 0 : Math.min(CHIEF_GUARD_MAX_PER_CHIEF, Math.floor(n / 2));
+      const cap = Math.min(baseCap, Math.floor((n - 1) / Math.max(1, chiefs.length)));
+      guardCapByFaction.set(factionId, Math.max(0, cap));
+    }
     const guardsByChiefId = new Map();
     for (let i = 0; i < state.civUnits.length; i++) {
       const u = state.civUnits[i];
@@ -979,7 +1089,7 @@ export function tickCivCombat(state, spatialHash) {
         continue;
       }
       const count = guardsByChiefId.get(chief.id) || 0;
-      if (count >= CHIEF_GUARD_MAX_PER_CHIEF) {
+      if (count >= (guardCapByFaction.get(u.factionId) ?? 0)) {
         u.guardChiefId = null;
         continue;
       }
@@ -989,7 +1099,8 @@ export function tickCivCombat(state, spatialHash) {
       for (let c = 0; c < chiefs.length; c++) {
         const chief = chiefs[c];
         let count = guardsByChiefId.get(chief.id) || 0;
-        if (count >= CHIEF_GUARD_MAX_PER_CHIEF) continue;
+        const cap = guardCapByFaction.get(factionId) ?? 0;
+        if (count >= cap) continue;
         const candidates = queryUnitsInRadius(activeHash, chief.x, chief.y, CHIEF_GUARD_ASSIGN_RADIUS, (o) =>
           o && o !== chief && o.factionId === factionId && o.guardChiefId == null &&
           o.action !== 'dead' && o.insideBuildingId == null && o.action !== 'riding' && o.embarkedIn == null &&
@@ -1003,7 +1114,7 @@ export function tickCivCombat(state, spatialHash) {
           const db = Math.hypot(b.x - chief.x, b.y - chief.y);
           return da - db || a.id - b.id;
         });
-        for (let k = 0; k < candidates.length && count < CHIEF_GUARD_MAX_PER_CHIEF; k++) {
+        for (let k = 0; k < candidates.length && count < cap; k++) {
           candidates[k].guardChiefId = chief.id;
           count++;
         }
@@ -1161,6 +1272,15 @@ export function tickCivCombat(state, spatialHash) {
     const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
     if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
       if (shamanSupportAnchor(state, activeHash, u).handled) continue;
+    }
+    // Chieftain rear support: explicit unit/building attacks, force-move and stand-ground win; battle-lab
+    // attack-move is AI-managed (same rule as shaman support). Falls through to normal combat when no
+    // friendly fighters remain, so the last chief can finish the fight.
+    if (
+      u.typeId === 'chieftain' && stance !== 'stand_ground' && !genuineMoveOrder && u.forceMove !== true &&
+      u.targetUnitId == null && u.targetBuildingId == null
+    ) {
+      if (chieftainSupportAnchor(state, activeHash, u).handled) continue;
     }
 
     const guardChief =

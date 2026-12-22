@@ -773,6 +773,150 @@
    "figurePx": 64,
    "gear": "embedded",
    "source": "sheet-direct"
+  },
+  "characters/lion": {
+   "category": "characters",
+   "dir": "characters/lion/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "walk": 8,
+    "sleep": 8,
+    "attack": 8,
+    "death": 8,
+    "pet": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 701844,
+   "hasMask": false,
+   "atlasRevision": "5d98e7fc19cc5874",
+   "role": "lion",
+   "cell": {
+    "w": 74,
+    "h": 67
+   },
+   "pivot": {
+    "x": 37,
+    "y": 59
+   },
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
+  },
+  "characters/lioness": {
+   "category": "characters",
+   "dir": "characters/lioness/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "walk": 8,
+    "sleep": 8,
+    "attack": 8,
+    "death": 8,
+    "pet": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 616311,
+   "hasMask": false,
+   "atlasRevision": "f91b676798300e85",
+   "role": "lioness",
+   "cell": {
+    "w": 72,
+    "h": 64
+   },
+   "pivot": {
+    "x": 36,
+    "y": 56
+   },
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
+  },
+  "characters/tiger": {
+   "category": "characters",
+   "dir": "characters/tiger/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "walk": 8,
+    "sleep": 8,
+    "attack": 8,
+    "death": 8,
+    "pet": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 675536,
+   "hasMask": false,
+   "atlasRevision": "2f1254a49d17b436",
+   "role": "tiger",
+   "cell": {
+    "w": 74,
+    "h": 66
+   },
+   "pivot": {
+    "x": 37,
+    "y": 58
+   },
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
+  },
+  "characters/tigress": {
+   "category": "characters",
+   "dir": "characters/tigress/",
+   "era": "stone_age",
+   "kind": "anim",
+   "clips": {
+    "walk": 8,
+    "sleep": 8,
+    "attack": 8,
+    "death": 8,
+    "pet": 8
+   },
+   "dirs": [
+    "S",
+    "SW",
+    "W",
+    "NW",
+    "N"
+   ],
+   "bytes": 641599,
+   "hasMask": false,
+   "atlasRevision": "266f122058a3d866",
+   "role": "tigress",
+   "cell": {
+    "w": 74,
+    "h": 64
+   },
+   "pivot": {
+    "x": 37,
+    "y": 56
+   },
+   "pxPerUnit": 64,
+   "figurePx": 64,
+   "gear": "embedded",
+   "source": "sheet-direct"
   }
  },
  "units": {
@@ -1088,6 +1232,26 @@
    ],
    "weapons": [],
    "mount": null
+  },
+  "lion": {
+   "entries": [
+    "characters/lion"
+   ]
+  },
+  "lioness": {
+   "entries": [
+    "characters/lioness"
+   ]
+  },
+  "tiger": {
+   "entries": [
+    "characters/tiger"
+   ]
+  },
+  "tigress": {
+   "entries": [
+    "characters/tigress"
+   ]
   }
  }
 }

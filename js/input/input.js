@@ -14,6 +14,7 @@ import { getSetting } from '../simulation/settings.js';
 import { runFixedShortcut } from './fixedShortcuts.js';
 import { keyFromEvent, isEditableTarget } from '../ui/hotkeys.js';
 import { dismissTopToast } from '../ui/toast.js';
+import { petWildlifeAt, petWildlifeAnimal, isPettableAnimal } from './wildlifePet.js';
 
 
 const PAN_SPEED = 700; // CSS px per second
@@ -71,6 +72,35 @@ export function setupInput(app, canvas, shortcuts) {
     const t = app.renderer.pickTile(p.x, p.y);
     if (!t || !inMap(t)) return null;
     return { x: t.x + 0.5, y: t.y + 0.5 };
+  };
+
+  // Visual-only pet tap on a living predator cat (lion/lioness/tiger/tigress).
+  // Never consumes the event: selection / hunt orders / tools run exactly as before.
+  // Hit test is in screen space so clicks on the body ABOVE the feet (where the
+  // tall sprite is drawn) count, not just the ground tile under the animal:
+  // the feet project via tileCenterScreen+camera, the box extends up by the
+  // animal's drawn height at the current zoom (petting a tall cat at zoom>=0.55).
+  const tryPetAtScreen = (p) => {
+    const state = app.game?.state;
+    const cam = app.renderer.camera;
+    const list = state?.civGame;
+    if (!Array.isArray(list) || !cam) return null;
+    const zoom = cam.zoom || 1;
+    let best = null, bestD = Infinity;
+    for (const a of list) {
+      if (!isPettableAnimal(a)) continue;
+      const wp = app.renderer.tileCenterScreen?.(a.x, a.y);
+      if (!wp) continue;
+      const sp = cam.worldToScreen(wp.x, wp.y);
+      const hgt = 56 * zoom * (a.size || 1); // ~drawn sprite height at zoom 1
+      const dx = p.x - sp.x, dy = p.y - sp.y;
+      if (Math.abs(dx) > 30 * zoom || dy > 6 * zoom || dy < -hgt) continue; // inside sprite box above feet
+      const d = dx * dx + dy * dy;
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    if (best) return petWildlifeAnimal(best);
+    const t = app.renderer.pickTile(p.x, p.y); // tile-space fallback (e.g. zoomed out)
+    return t && inMap(t) ? petWildlifeAt(state, t.x + 0.5, t.y + 0.5) : null;
   };
 
   const hover = (p, ctrl = false) => {
@@ -236,6 +266,7 @@ export function setupInput(app, canvas, shortcuts) {
       const q = local(e);
       if (st.started) app.rtsController.handlePointerUp(q, e);
       else {
+        if (rtsSelectionEmpty()) tryPetAtScreen(q);
         app.wm?.close?.('tileInfo');
         if (app.rtsController.handleTap?.(q, e) && rtsSelectionEmpty() && transitHit(q)) click(q);
       }
@@ -273,6 +304,7 @@ export function setupInput(app, canvas, shortcuts) {
         }
         // iPad / touch has no right button: a plain tap selects, or orders selected villagers onto a tree / berry bush.
         if (wasClick && app.rtsController?.isActive?.()) {
+          if (rtsSelectionEmpty()) tryPetAtScreen(p);
           app.wm?.close?.('tileInfo'); // drop a stale generic tile popup before selecting the object
           if (app.rtsController.handleTap?.(p, e)) {
             if (rtsSelectionEmpty() && transitHit(p)) click(p); // campaign: vehicle / station / depot
@@ -287,6 +319,7 @@ export function setupInput(app, canvas, shortcuts) {
         const downAt = rtsDownAt;
         rtsDownAt = null;
         const handled = app.rtsController?.handlePointerUp?.(p, e);
+        if (downAt && !downAt.shift && !downAt.consumed && Math.hypot(p.x - downAt.x, p.y - downAt.y) < 4 && rtsSelectionEmpty()) tryPetAtScreen(p);
         app.wm?.close?.('tileInfo');
         // Campaign: a plain tap that selected no unit/building falls through to transit picking (vehicle, station, depot).
         if (handled && downAt && !downAt.shift && !downAt.consumed && Math.hypot(p.x - downAt.x, p.y - downAt.y) < 4 && rtsSelectionEmpty() && transitHit(p)) click(p);
@@ -359,6 +392,7 @@ export function setupInput(app, canvas, shortcuts) {
       app.wm?.close?.('tileInfo');
       return;
     }
+    if (!app.tool && !transitHit(p) && tryPetAtScreen(p)) return; // petted a cat: no inspect menu
     app.inspectTile(t.x, t.y);
   };
 

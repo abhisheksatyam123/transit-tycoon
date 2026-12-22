@@ -853,7 +853,7 @@ export function migrate(state) {
     {
       const cleanedDeer = [];
       const seenDeer = new Set();
-      for (let i = 0; i < state.civGame.length && cleanedDeer.length < 20; i++) {
+      for (let i = 0; i < state.civGame.length && cleanedDeer.length < 20 + 4; i++) {
         const d = state.civGame[i];
         if (!d || typeof d !== 'object' || Array.isArray(d)) continue;
         if (typeof d.id !== 'number' || !Number.isFinite(d.id)) continue;
@@ -881,6 +881,14 @@ export function migrate(state) {
         d.screenFace = d.screenFace === -1 ? -1 : 1;
         d.walkDist = typeof d.walkDist === 'number' && Number.isFinite(d.walkDist) && d.walkDist >= 0 ? d.walkDist : 0;
         d.rng = typeof d.rng === 'number' && Number.isFinite(d.rng) ? d.rng | 0 : (Math.imul(did + 1, 0x9e3779b1) | 0);
+        d.species = d.species === 'lion' || d.species === 'lioness' || d.species === 'tiger' || d.species === 'tigress' ? d.species : 'deer';
+        if (d.species !== 'deer') {
+          d.defensiveSwipeTicks = typeof d.defensiveSwipeTicks === 'number' && Number.isFinite(d.defensiveSwipeTicks) && d.defensiveSwipeTicks > 0 ? Math.min(18, Math.floor(d.defensiveSwipeTicks)) : 0;
+          d.swipeDir = typeof d.swipeDir === 'number' && Number.isFinite(d.swipeDir) ? ((Math.floor(d.swipeDir) % 8) + 8) % 8 : 0;
+          d.swipeFace = d.swipeFace === -1 ? -1 : 1;
+        } else {
+          delete d.defensiveSwipeTicks; delete d.swipeDir; delete d.swipeFace;
+        }
         d.antlers = Boolean(d.antlers);
         d.size = typeof d.size === 'number' && Number.isFinite(d.size) ? Math.max(0.5, Math.min(1.5, d.size)) : 1;
         d.seed01 = typeof d.seed01 === 'number' && Number.isFinite(d.seed01) ? Math.max(0, Math.min(1, d.seed01)) : 0;

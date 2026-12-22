@@ -11,6 +11,7 @@
  */
 
 import { drawSpriteEntryDirect } from './spriteAtlases.js';
+import { wildlifePetElapsed, PET_DURATION } from '../input/wildlifePet.js';
 
 const TAU = Math.PI * 2;
 /**
@@ -870,6 +871,85 @@ function drawWildlifeSprite(ctx, a) {
   return ok;
 }
 
+
+/** Huntable campaign cats (sim `species`), drawn from characters/<species> atlases — never the deer path. */
+const CAT_SPECIES = new Set(['lion', 'lioness', 'tiger', 'tigress']);
+const CAT_SPRITE_HEIGHT = 25; // same fit as deer: alpha body ~25 ctx units (~40 px at zoom 1.6); figurePx 64 atlases
+const CAT_CLIP_DURATION = Object.freeze({ walk: 0.8, sleep: 2, attack: 0.8, death: 1, pet: 1 });
+/**
+ * Sim dir/swipeDir (0..7 world angle atan2(dy,dx): E,SE,S,SW,W,NW,N,NE) -> screen dir for the 5 stored atlas
+ * dirs (S,SW,W,NW,N) with mirroring for SE/E/NE. Screen = iso: sx=dx-dy, sy=(dx+dy)/2.
+ * E->SE(flip SW), SE->S, S->SW, SW->W, W->NW, NW->N, N->NE(flip NW), NE->E(flip W).
+ */
+const SIM_DIR_TO_SCREEN = Object.freeze([
+  { dir: 'SW', flip: true }, { dir: 'S', flip: false }, { dir: 'SW', flip: false }, { dir: 'W', flip: false },
+  { dir: 'NW', flip: false }, { dir: 'N', flip: false }, { dir: 'NW', flip: true }, { dir: 'W', flip: true },
+]);
+function screenDirForSimDir(simDir, fallbackFace) {
+  const d = Number(simDir);
+  if (Number.isInteger(d) && d >= 0 && d <= 7) return SIM_DIR_TO_SCREEN[d];
+  return fallbackFace === -1 ? SIM_DIR_TO_SCREEN[3] : SIM_DIR_TO_SCREEN[7]; // W / E(flip)
+}
+function frac01(v) { return ((Number(v) || 0) % 1 + 1) % 1; }
+
+/**
+ * Pure cat clip plan. Priority: death > pet > attack > walk/flee > sleep(graze/rest).
+ * `nowSec` is only for the pet WeakMap lookup (defaults to performance.now()/1000).
+ * Returns null for non-cats (deer/boar keep wildlifeSpritePlan untouched).
+ */
+export function catSpritePlan(a, nowSec) {
+  if (!a || !CAT_SPECIES.has(a.species)) return null;
+  const entryKey = 'characters/' + a.species;
+  const t = Number(a.timeSec) || 0;
+  const dead = a.dead === true || a.state === 'dead';
+  if (dead) {
+    const el = Number(a.deathElapsed);
+    // Hold last death frame once done (phase .999 -> frame 7, never wraps to 0).
+    const phase = Number.isFinite(el) ? clamp(el / CAT_CLIP_DURATION.death, 0, 0.999) : 0.999;
+    return { entryKey, clip: 'death', dir: screenDirForSimDir(a.dir, a.screenFace).dir, flip: screenDirForSimDir(a.dir, a.screenFace).flip, phase, heightUnits: CAT_SPRITE_HEIGHT };
+  }
+  const petEl = Number.isFinite(a.petElapsed) ? a.petElapsed
+    : (a.sim ? wildlifePetElapsed(a.sim, Number.isFinite(nowSec) ? nowSec : performance.now() / 1000) : null);
+  if (petEl !== null && petEl !== undefined) {
+    const sd = screenDirForSimDir(a.dir, a.screenFace);
+    return { entryKey, clip: 'pet', dir: sd.dir, flip: sd.flip, phase: frac01(petEl / PET_DURATION), heightUnits: CAT_SPRITE_HEIGHT };
+  }
+  const swipe = Number(a.defensiveSwipeTicks) || 0;
+  if (swipe > 0) {
+    const sd = screenDirForSimDir(a.swipeDir, a.swipeFace !== undefined ? a.swipeFace : a.screenFace);
+    const progress = clamp(1 - swipe / 18, 0, 1); // sim sets 18 ticks on trigger
+    return { entryKey, clip: 'attack', dir: sd.dir, flip: sd.flip, phase: clamp(progress, 0, 0.999), heightUnits: CAT_SPRITE_HEIGHT };
+  }
+  const sd = screenDirForSimDir(a.dir, a.screenFace);
+  if (a.state === 'walk' || a.state === 'flee' || a.flee || Number(a.moveBlend) > 0) {
+    return { entryKey, clip: 'walk', dir: sd.dir, flip: sd.flip, phase: Number(a.gait) ? frac01(Number(a.gait) / TAU) : frac01(t / CAT_CLIP_DURATION.walk), heightUnits: CAT_SPRITE_HEIGHT };
+  }
+  // graze / rest / any idle living state -> sleep
+  return { entryKey, clip: 'sleep', dir: sd.dir, flip: sd.flip, phase: frac01((t + (Number(a.seed) || 0) * 7) / CAT_CLIP_DURATION.sleep), heightUnits: CAT_SPRITE_HEIGHT };
+}
+
+function drawCatSprite(ctx, a) {
+  const plan = catSpritePlan(a);
+  if (!plan) return false;
+  ctx.save();
+  ctx.translate(0, ANIMAL_SPRITE_FOOT_DY);
+  const ok = drawSpriteEntryDirect(ctx, plan.entryKey, { clip: plan.clip, dir: plan.dir, flip: plan.flip, phase: plan.phase, heightUnits: plan.heightUnits });
+  ctx.restore();
+  return ok;
+}
+
+/** Loading fallback for cats only: a plain species-tinted body blob — deliberately NOT deer/boar art. */
+function drawCatFallback(ctx, a) {
+  ctx.save();
+  ctx.fillStyle = a.species === 'tiger' || a.species === 'tigress' ? '#c97e3d' : '#b98a4e';
+  ctx.beginPath(); ctx.ellipse(0, -7, 11, 6, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(a.screenFace >= 0 ? 10 : -10, -11, 4.5, 4, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.moveTo(a.screenFace >= 0 ? -10 : 10, -10);
+  ctx.quadraticCurveTo(a.screenFace >= 0 ? -16 : 16, -14, a.screenFace >= 0 ? -15 : 15, -17); ctx.stroke();
+  ctx.restore();
+}
+
 /** Pure: index entry key, clip and phase in [0,1) for a live animal (exported for tests). */
 export function wildlifeSpritePlan(a) {
   const kind = a && a.kind === 'boar' ? 'boar' : 'deer';
@@ -889,6 +969,17 @@ export function drawCivWildlife(ctx, sx, sy, zoom, animal, nightAlpha = 0) {
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(zoom, zoom);
+  if (CAT_SPECIES.has(a.species)) {
+    // Direction/mirroring come from catSpritePlan (stored dir + flip) — no screenFace pre-flip here.
+    ctx.scale(a.size || 1, a.size || 1);
+    if (a.dead) {
+      if (!drawCatSprite(ctx, a)) drawCatFallback(ctx, a);
+    } else if (!drawCatSprite(ctx, a)) {
+      drawCatFallback(ctx, a); // atlas still loading: species blob, never deer art
+    }
+    ctx.restore();
+    return;
+  }
   // Face left/right based on screen-space movement; keep a tiny isometric tilt.
   ctx.scale(a.screenFace >= 0 ? a.size : -a.size, a.size);
   if (a.dead) {
@@ -1054,12 +1145,26 @@ export function appendCivWildlife(state, drawList, opts) {
       if (!sp || !Number.isFinite(sp.x) || !Number.isFinite(sp.y)) continue;
       if (sp.x < -marginX || sp.x > viewW + marginX || sp.y < -marginTop || sp.y > viewH + marginBottom) continue;
       const dead = d.state === 'dead' || !(d.hp > 0);
+      const isCat = CAT_SPECIES.has(d.species);
+      if (isCat) {
+        if (dead) { if (disp.deadSince === undefined) disp.deadSince = timeSec; }
+        else disp.deadSince = undefined;
+      }
       const carcassPct = dead && d.carcassResourceId != null
         ? (carcassPctById.get(d.carcassResourceId) ?? 1)
         : 1;
       groundCandidates.push({
         a: {
-          kind: 'deer',
+          kind: isCat ? d.species : 'deer',
+          species: isCat ? d.species : undefined,
+          sim: isCat ? d : undefined,
+          petElapsed: isCat && !dead ? wildlifePetElapsed(d, timeSec) : null,
+          defensiveSwipeTicks: isCat ? (Number(d.defensiveSwipeTicks) || 0) : 0,
+          swipeDir: d.swipeDir,
+          swipeFace: d.swipeFace,
+          dir: d.dir,
+          state: d.state,
+          deathElapsed: isCat && dead ? Math.max(0, timeSec - (disp.deadSince ?? timeSec)) : undefined,
           dead,
           x: disp.x,
           y: disp.y,

@@ -20,6 +20,8 @@ export const DEER_WALK_SPEED = 0.014; // tiles/tick
 export const DEER_FLEE_SPEED = 0.044; // tiles/tick (villager walk is 0.055)
 export const DEER_FLEE_RADIUS = 2; // tiles
 export const DEER_HERD_COUNT = 4;
+/** Huntable campaign cats, one each; seeded separately so deer RNG/counts are untouched. */
+export const PREDATOR_SPECIES = Object.freeze(['lion', 'lioness', 'tiger', 'tigress']);
 
 const TAU = Math.PI * 2;
 const WATER_TERRAINS = new Set(['water', 'deep_water', 'river', 'ocean', 'sea', 'lake']);
@@ -208,6 +210,7 @@ export function seedCivGame(state) {
         vy: 0,
         hp,
         maxHp: hp,
+        species: 'deer',
         state: 'graze',
         timer: 60 + Math.floor(r2 * 180),
         homeX: placed.x,
@@ -224,6 +227,57 @@ export function seedCivGame(state) {
         size: 0.9 + r2 * 0.2,
         seed01: r1,
         rng: ((Math.floor(r3 * 0x7fffffff) ^ Math.imul(j + 1 + herdIdx * 31, 0x9e3779b1)) | 0),
+        carcassResourceId: null,
+      });
+    }
+  }
+  // Campaign cats: deterministic separate placement (own hash salts, deer loop above untouched).
+  // Only on campaign maps with a real tile grid; battle arena sets civGameSeeded (empty) before this runs.
+  const hasTiles = Array.isArray(map?.tiles) && map.tiles.length > 0;
+  if (hasTiles) {
+    const usedCenters = centers.slice();
+    for (let pi = 0; pi < PREDATOR_SPECIES.length; pi++) {
+      const species = PREDATOR_SPECIES[pi];
+      let placed = null;
+      for (let attempt = 0; attempt < 200 && !placed; attempt++) {
+        const ang = hash01(pi * 271 + attempt, 4711, seed ^ 0x9a11) * TAU;
+        const rHash = hash01(attempt, pi * 337 + 23, seed ^ 0x77c3);
+        const radius = 14 + rHash * 30;
+        const tx = Math.floor(center.x + Math.cos(ang) * radius);
+        const ty = Math.floor(center.y + Math.sin(ang) * radius);
+        if (tx < 2 || ty < 2 || tx >= W - 2 || ty >= H - 2) continue;
+        if (!isGrazeTile(map, tx, ty)) continue;
+        const px = tx + 0.5, py = ty + 0.5;
+        if (Math.hypot(px - center.x, py - center.y) <= 10) continue;
+        let ok = true;
+        for (let u = 0; u < usedCenters.length; u++) {
+          if (Math.hypot(px - usedCenters[u].x, py - usedCenters[u].y) <= 6) { ok = false; break; }
+        }
+        if (!ok) continue;
+        placed = { x: px, y: py };
+      }
+      if (!placed) continue;
+      usedCenters.push(placed);
+      const r1 = hash01(placed.x | 0, placed.y | 0, seed ^ (0x5100 + pi * 101));
+      const r2 = hash01((placed.x | 0) + pi * 13, placed.y | 0, seed ^ (0x5200 + pi * 101));
+      const r3 = hash01((placed.x | 0) + pi * 7, (placed.y | 0) + pi * 3, seed ^ (0x5300 + pi * 101));
+      const hp = 90 + Math.floor(r3 * 61); // 90..150: tougher than deer, still huntable
+      state.civGame.push({
+        id: allocCivId(state),
+        species,
+        x: placed.x, y: placed.y, vx: 0, vy: 0,
+        hp, maxHp: hp,
+        state: 'graze',
+        timer: 120 + Math.floor(r2 * 240),
+        homeX: placed.x, homeY: placed.y,
+        herdId: 10 + pi,
+        targetX: placed.x, targetY: placed.y,
+        fleeX: 1, fleeY: 0, dir: 0,
+        screenFace: r3 > 0.5 ? 1 : -1,
+        walkDist: 0, antlers: false,
+        size: 1.15 + r2 * 0.15,
+        seed01: r1,
+        rng: ((Math.floor(r3 * 0x7fffffff) ^ Math.imul(pi + 11, 0x9e3779b1)) | 0),
         carcassResourceId: null,
       });
     }
@@ -409,6 +463,19 @@ export function tickCivGame(state) {
     // Threat scan: flee when any civ unit is within 2 tiles; while fleeing,
     // keep heading away from the nearest unit within 5 tiles.
     const threat = nearestUnitWithin(state, d, d.state === 'flee' ? 5 : DEER_FLEE_RADIUS);
+    if (d.species && d.species !== 'deer') {
+      if (d.defensiveSwipeTicks > 0) {
+        d.defensiveSwipeTicks -= 1;
+      } else if (threat && d.state !== 'flee') {
+        // Trigger once on first threat (flee entry at <=2 tiles). Expose swipeDir (0-7, toward
+        // threat) + swipeFace for the renderer; sim dir/screenFace keep flee semantics this tick.
+        d.defensiveSwipeTicks = 18;
+        const tdx = threat.x - d.x, tdy = threat.y - d.y;
+        d.swipeDir = ((Math.round(Math.atan2(tdy, tdx) / (Math.PI / 4)) % 8) + 8) % 8;
+        const tsx = tdx - tdy;
+        d.swipeFace = Math.abs(tsx) > 1e-6 ? (tsx >= 0 ? 1 : -1) : d.screenFace;
+      }
+    }
     if (threat) {
       let dx = d.x - threat.x;
       let dy = d.y - threat.y;
