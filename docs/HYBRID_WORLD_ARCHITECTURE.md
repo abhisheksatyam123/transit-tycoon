@@ -1,12 +1,12 @@
 # Hybrid World Architecture
 
-Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, **WebGPU unit batching**, and **500 vs 500 Mass War** scalability.
+Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, WebGPU rendering, and a **500 vs 500 Mass War** scenario. Unit movement, AI and combat are simulated on the main thread only (`tickCivRts`); GPU rendering does not speed them up.
 
 | Layer | Spatial Representation | Responsibility | Primary Modules |
 | :--- | :--- | :--- | :--- |
 | **Layer 1: World & Territory** | Discrete integer tile grid (`map.width * map.height`) | Terrain, elevation, biomes, resource deposits, national territory borders, Wonders, and skirmish map presets | `map.js`, `heightmap.js`, `deposits.js`, `civTerritory.js`, `civWonders.js`, `civSkirmishPresets.js` |
 | **Layer 2: Transport Graph** | Continuous world-space nodes + cubic Bézier splines | Arbitrary-angle roads, highways, railways, live citizen stop-to-vehicle boarding, and active Trade Carts | `splineNet.js`, `splinePathfinder.js`, `splineVehicles.js`, `splineNetLayer.js`, `splineBuildTool.js`, `civTransitBridge.js` |
-| **Layer 3: Continuous Unit Space** | Floating-point `(x, y)` coordinates + spatial hash + WebGPU batching | Any-angle movement, 48/tick A* pathing, string-pulling, local separation, combat/auras, and 500v500 rendering | `civSteering.js`, `civPathfinder.js`, `civSpatialHash.js`, `civUnits.js`, `civCombat.js`, `civWorldLayer.js`, `civSprites.js` |
+| **Layer 3: Continuous Unit Space** | Floating-point `(x, y)` coordinates + spatial hash | Any-angle movement, 48/tick A* pathing, string-pulling, local separation, combat/auras, and 500v500 rendering | `civSteering.js`, `civPathfinder.js`, `civSpatialHash.js`, `civUnits.js`, `civCombat.js`, `civWorldLayer.js`, `civSprites.js` |
 
 ---
 
@@ -36,14 +36,14 @@ Classic tile-based transit games suffer from 4-bit / 8-way cardinal bitmask rest
 
 ---
 
-## Layer 3: Continuous Float Unit Space, 48/Tick A* Budget & WebGPU Unit Batching
+## Layer 3: Continuous Float Unit Space, 48/Tick A* Budget & Unit Rendering
 
 All **57 trainable Civ-RTS units** (villagers, infantry, chariots, battle tanks, naval transports, submarines, aircraft, and drones) live in continuous floating-point world coordinates `(u.x, u.y)` rather than snapping to tile centers:
 
 - **Budgeted Macro Pathfinding (`civPathfinder.js`)**: Bounded 8-way A* over Layer 1 terrain (`'land'`, `'naval'`, `'air'`) enforces a strict **`MAX_ASTAR_PATHS_PER_TICK = 48`** per-tick pathfinding budget paired with an LRU path cache, keeping frame times smooth even during **500 vs 500 Mass War** engagements.
 - **String-Pulling Path Smoothing (`civSteering.js`)**: `smoothUnitPath` applies greedy line-of-sight pruning (`hasLineOfSight`, sampling at 0.45-tile intervals against terrain and completed building footprints) to strip grid zigzag corners so units march in clean straight lines at any angle.
 - **RVO / Boids Local Separation (`civSteering.js` + `civSpatialHash.js`)**: `computeSeparationVector` queries `civSpatialHash.js` (`CELL_SIZE = 8`) for nearby active units and computes a smooth inverse-distance repulsion vector (clamped to magnitude `1.0`). `applyLocalSeparationPass` nudges active units apart each tick while enforcing domain passability so land units never clip into water, naval units stay on water, and large formations flow organically without stacking.
-- **WebGPU Unit Batching & Sprite-atlas Models (`civWorldLayer.js`, `civSprites.js`, `civSpriteCache.js`)**: Units render via sprite atlases — the legacy procedural vector unit-model fallback has been removed — and **5-slot unit gear loadouts** (`civUnitInventory.js`, 62 catalog entries / 61 equippable items) via batched WebGPU/Canvas2D sprite passes with LOD culling, enabling smooth 500v500 battle rendering.
+- **Sprite-atlas Models (`civWorldLayer.js`, `civSprites.js`, `civSpriteCache.js`)**: Units render via sprite atlases — the legacy procedural vector unit-model fallback has been removed — and **5-slot unit gear loadouts** (`civUnitInventory.js`, 62 catalog entries / 61 equippable items) drawn through the WebGPU instancer (`js/gpu2d/worldInstancer.js`) with LOD culling.
 
 ---
 
@@ -61,6 +61,6 @@ All **57 trainable Civ-RTS units** (villagers, infantry, chariots, battle tanks,
 
 ## Architectural Invariants
 
-1. **Pure Simulation Isolation**: All Layer 1–3 simulation modules under `js/simulation/` have **zero DOM**, **zero `performance.now`**, **zero UI/renderer imports**, and **zero circular imports** (verified by `node tools/check-imports.js`).
+1. **Pure Simulation Isolation**: All Layer 1–3 simulation modules under `js/simulation/` have **zero DOM**, **zero `performance.now`**, **zero UI/renderer imports**, and **zero circular imports**.
 2. **Domain Passability Consistency**: Land, naval, and air domains share a single terrain source of truth (`tile.terrain === 'water'`) across `civPathfinder.js`, `civSteering.js`, and `civNaval.js`.
 3. **JSON-Serializable State**: Persistent state containers (`civTerritory`, `civUnits`, `civBuildings`, spline nodes/edges, diplomacy/wonder timers) remain plain JSON-safe arrays and objects; spatial hashes, path caches, and WebGPU sprite batches are ephemeral/non-enumerable.
