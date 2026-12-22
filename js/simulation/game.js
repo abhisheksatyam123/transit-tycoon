@@ -16,6 +16,7 @@ import { tickSingularityCampaignMonthly } from './singularityCampaign.js';
 import { isToyland } from './climate.js';
 import { connectTowns, repairTownRoads } from './townRoads.js';
 import { createCompany, borrow, repay } from './economy.js';
+import { installUnifiedWallet, installHistory10kViews } from './campaignEconomy.js';
 import { buildHQ, estimateHQ } from './cmdHQ.js';
 import { acceptTakeover, createHumanRival } from './aiCompanies.js';
 import { companyById, RIVAL_OWNED } from './owner.js';
@@ -298,6 +299,9 @@ export class Game {
       initCivDiplomacy(state);
       rebuildCivTerritory(state);
     }
+    // R13 D6: campaign one wallet and derived stock views (no-op outside the campaign).
+    installUnifiedWallet(state);
+    installHistory10kViews(state);
     if (sc0) {
       state.scenario = sc0.id;
     }

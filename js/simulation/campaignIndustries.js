@@ -150,8 +150,8 @@ export function consumeSettlementDeliveries(state) {
   const d = h10.deliveredThisMonth || {};
   let food = 0;
   for (const [c, v] of Object.entries(FOOD_VALUE)) food += (d[c] || 0) * v;
-  h10.timberStock = (h10.timberStock || 0) + (d.WOOD || 0);
-  h10.stoneStock = (h10.stoneStock || 0) + (d.STON || 0);
+  // WOOD/STON were already credited once to the faction stockpile on delivery (campaignCiv.js);
+  // history10k.timberStock/stoneStock are derived views of that stockpile (campaignEconomy.js).
   h10.lastMonthDeliveries = d;
   h10.deliveredThisMonth = {};
   return food;

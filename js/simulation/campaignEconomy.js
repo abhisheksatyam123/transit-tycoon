@@ -87,3 +87,64 @@ export function scaleGoods(goods, fraction) {
   }
   return out;
 }
+
+/** Add a stockpile good directly to the player faction (campaign jungle clearing yield, etc.). */
+export function creditGood(state, resId, qty) {
+  const n = Number(qty);
+  if (!resId || !Number.isFinite(n) || n <= 0) return;
+  const stock = ensureStockpile(state);
+  if (!stock) return;
+  stock[resId] = (Number(stock[resId]) || 0) + n;
+}
+
+/**
+ * D6 one wallet: in the campaign the player faction's stockpile.gold is company.money.
+ * The accessor is non-enumerable so saves store only company.money (one value, never both).
+ * A legacy own `gold` value (old save or the fresh bootstrap) is folded into company.money 1:1
+ * once, then removed. Idempotent: calling again only ensures the accessor.
+ * @returns {boolean} true when the campaign wallet is installed
+ */
+export function installUnifiedWallet(state) {
+  if (!state || !state.history10k || state.history10k.enabled !== true) return false;
+  const comp = state.company;
+  if (!comp || typeof comp.money !== 'number') return false;
+  const f = playerCivFaction(state);
+  if (!f) return false;
+  if (!f.stockpile || typeof f.stockpile !== 'object') f.stockpile = {};
+  const sp = f.stockpile;
+  if (Object.prototype.hasOwnProperty.call(sp, 'gold') && typeof Object.getOwnPropertyDescriptor(sp, 'gold').get !== 'function') {
+    const legacyGold = Number(sp.gold);
+    delete sp.gold;
+    if (Number.isFinite(legacyGold) && legacyGold !== 0) comp.money = (Number(comp.money) || 0) + legacyGold;
+  }
+  if (typeof Object.getOwnPropertyDescriptor(sp, 'gold')?.get === 'function') return true;
+  Object.defineProperty(sp, 'gold', {
+    enumerable: false,
+    configurable: true,
+    get() { return Number(comp.money) || 0; },
+    set(v) { comp.money = Number(v) || 0; },
+  });
+  return true;
+}
+
+/**
+ * D6 one goods store: the campaign HUD reads history10k.timberStock / stoneStock as derived views of
+ * the faction stockpile (wood / stone). Non-enumerable getters, never saved.
+ */
+export function installHistory10kViews(state) {
+  const h = state && state.history10k;
+  if (!h || h.enabled !== true) return false;
+  for (const pair of [['timberStock', 'wood'], ['stoneStock', 'stone']]) {
+    const view = pair[0], resId = pair[1];
+    const desc = Object.getOwnPropertyDescriptor(h, view);
+    if (desc && typeof desc.get === 'function') continue;
+    if (Object.prototype.hasOwnProperty.call(h, view)) delete h[view];
+    Object.defineProperty(h, view, {
+      enumerable: false,
+      configurable: true,
+      get() { return stockGood(state, resId); },
+      set(v) { const sp = ensureStockpile(state); if (sp) sp[resId] = Math.max(0, Number(v) || 0); },
+    });
+  }
+  return true;
+}

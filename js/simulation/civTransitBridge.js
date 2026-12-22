@@ -17,6 +17,7 @@ import {
   getCachedSplineNodesById,
 } from './splineNet.js';
 import { creditCompany } from './economy.js';
+import { campaignActive } from './campaignIndustries.js';
 import { findSplinePath } from './splinePathfinder.js';
 import { invalidateCivPathCache } from './civPathfinder.js';
 import { getSplineVehicleWorldPos, spawnSplineVehicle } from './splineVehicles.js';
@@ -1128,7 +1129,8 @@ export function tickUnifiedTransitEconomy(state) {
     const passengerBonus = Array.isArray(v.passengers) ? v.passengers.length * 2 : 0;
     const goldGain = ((Number(profile.gold) || 0) + passengerBonus) * trips;
     if (goldGain > 0) {
-      faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
+      // Campaign D6: one wallet; creditCompany below is the single income (stockpile.gold is company.money).
+      if (!campaignActive(state)) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
       out.goldAdded += goldGain;
       if (faction.isPlayer && state.company && typeof state.company === 'object') {
         creditCompany(state.company, goldGain * 10, 'income');
@@ -1435,7 +1437,8 @@ export function tickUnifiedAirAndNavalTrade(state) {
 
     const goldGain = Number(profile.gold) || 0;
     if (goldGain > 0) {
-      faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
+      // Campaign D6: one wallet; creditCompany below is the single income (stockpile.gold is company.money).
+      if (!campaignActive(state)) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
       out.goldAdded += goldGain;
       if (faction.isPlayer && state.company && typeof state.company === 'object') {
         creditCompany(state.company, goldGain * 10, 'income');

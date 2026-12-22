@@ -17,6 +17,7 @@ import {
 } from '../config/history10k.js';
 import { allocId, manhattan } from './state.js';
 import { consumeSettlementDeliveries } from './campaignIndustries.js';
+import { creditGood, installHistory10kViews } from './campaignEconomy.js';
 
 /** Deterministic integer hash in [0, 0xffffffff]. */
 function hash3(x, y, seed) {
@@ -51,13 +52,13 @@ export function ensureHistory10kState(state) {
       clearingJobs: [], // { x, y, daysLeft, totalDays }
       farmTiles: 0,
       clearedTiles: 0,
-      timberStock: 0,
       foodProducedPerMonth: 0,
       foodDemandPerMonth: 0,
       foodRatio: 1,
       industrializationUnlocked: false,
     };
   }
+  installHistory10kViews(state);
   return state.history10k;
 }
 
@@ -321,7 +322,7 @@ export function tickWildernessClearing(state, days = 1) {
         tile.wilderness = false;
         tile.cleared = true;
         h10.clearedTiles = (h10.clearedTiles || 0) + 1;
-        h10.timberStock = (h10.timberStock || 0) + WILDERNESS_MAP_CONFIG.jungleClearTimberYield;
+        creditGood(state, 'wood', WILDERNESS_MAP_CONFIG.jungleClearTimberYield);
         completed++;
       }
     } else {
