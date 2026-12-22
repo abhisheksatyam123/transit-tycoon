@@ -9,6 +9,8 @@ import { ROAD_TYPES } from '../../config/transport/roadTypes.js';
 import { RAIL_TYPES } from '../../config/transport/railTypes.js';
 import { BRIDGE_TYPES } from '../../config/transport/bridges.js';
 import { MODEL_BY_ID } from '../../config/transport/vehicles.js';
+import { featureOn } from '../../config/features.js';
+import { modelAvailable } from '../transport/vehicles/vehicles.js';
 import { AIRPORT_TYPES } from '../transport/air/airportTypes.js';
 import { ROAD_SURFACES } from '../transport/road/roadSurface.js';
 import {
@@ -48,6 +50,17 @@ const EXTRA_NAMES = Object.freeze({
   'dock:depot': 'Ship depot',
   'dock:buoy': 'Buoy',
 });
+
+/** Refusals the purchase/build commands add on top of the table (opt-in models, switched-off trams). */
+function purchaseBlock(state, category, id) {
+  if (progressionOf(state) !== 'campaign') return null;
+  if ((category === 'tram' || (category === 'stop' && id === 'tram')) && !featureOn('trams')) return 'Trams are disabled';
+  const model = category === 'vehicle' ? MODEL_BY_ID[id] : null;
+  // wagons: the purchase and add-wagon commands apply no opt-in rule to them
+  if (!model || model.kind === 'wagon' || model.primitive || model.animal || modelAvailable(state, model)) return null;
+  if (model.kind === 'tram') return 'Trams are disabled';
+  return 'Not available in this game (needs its own track, setting or climate)';
+}
 
 /** Display name of a table entry. */
 function itemName(category, id) {
@@ -97,7 +110,7 @@ export function campaignTransportOptions(state) {
     const at = key.indexOf(':');
     const category = key.slice(0, at);
     const id = key.slice(at + 1);
-    const reason = unlockRefusal(state, category, id);
+    const reason = unlockRefusal(state, category, id) || purchaseBlock(state, category, id);
     const unlocked = reason == null;
     const req = active ? campaignUnlockRequirement(state, category, id) : null;
     const info = eraInfo(entry.era);

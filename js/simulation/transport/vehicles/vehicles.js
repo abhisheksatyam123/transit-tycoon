@@ -1,6 +1,7 @@
 /**
  * Vehicle creation and visual segments (locomotive + trailing wagons).
  */
+import { campaignMatch } from '../../progression/campaignMatch.js';
 import { MODEL_BY_ID, ALL_VEHICLE_MODELS } from '../../../config/transport/vehicles.js';
 import { effectiveCargos } from './refit.js';
 import { INDUSTRY_BY_ID } from '../../../config/industry/industries.js';
@@ -24,6 +25,21 @@ import { isHelicopter } from '../air/airportTypes.js';
  */
 export function purchasable(model, year, neverExpire = false) {
   return !!model && model.introYear <= year && (neverExpire || !(model.obsoleteYear <= year));
+}
+
+/**
+ * Why `model` cannot be introduced right now (autoreplace, extra engines, wagons), by the same availability rule as
+ * buying a vehicle: campaign match = campaign era table (calendar years ignored) and opt-in rules; Ages = tech;
+ * otherwise the calendar year window. Returns null, 'locked', 'intro' or 'obsolete'.
+ */
+export function modelYearBlock(state, model, year, neverExpire = false) {
+  if (campaignMatch(state)) {
+    if (!isVehicleUnlocked(state, model, neverExpire)) return 'locked';
+    return model.kind === 'wagon' || model.primitive || model.animal || modelAvailable(state, model) ? null : 'locked';
+  }
+  if (!!state && isTechDrivenAges(state)) return isVehicleUnlocked(state, model, neverExpire) ? null : 'locked';
+  if (model.introYear > year) return 'intro';
+  return purchasable(model, year, neverExpire) ? null : 'obsolete';
 }
 
 /** TY5: temperate kinds with OpenTTD toyland equivalents (buses, steam/diesel locos); wagons keep their cargo coverage. */
@@ -101,7 +117,7 @@ export function resolvePurchase(depot, spec, year, neverExpire = false, maxWagon
   const model = MODEL_BY_ID[spec && spec.modelId];
   if (!model || model.kind === 'wagon') return { ok: false, error: 'Unknown vehicle model' };
   const techDriven = !!state && isTechDrivenAges(state);
-  const campaign = !!(state && state.history10k && state.history10k.enabled);
+  const campaign = campaignMatch(state);
   if (techDriven || campaign) {
     // Classic year windows (introYear / obsoleteYear) are ignored in the campaign (D3, D10): the
     // campaign era table in unlocks.js gates vehicles instead, so an offered model is never taken away.

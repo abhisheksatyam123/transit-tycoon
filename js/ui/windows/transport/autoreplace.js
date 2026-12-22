@@ -163,7 +163,7 @@ export function openAutoreplace(app) {
               setText(c[1], `×${countMap[m.id]}`);
               const sel = row._sel;
               row._setRule = setRule;
-              const cands = replacementCandidates(m.id, year, getSetting(g.state, 'neverExpireVehicles'));
+              const cands = replacementCandidates(m.id, year, getSetting(g.state, 'neverExpireVehicles'), g.state);
               sel.onchange = () => {
                 app.exec(setRule(m.id, sel.value || null), { sound: 'click' });
                 refresh();
