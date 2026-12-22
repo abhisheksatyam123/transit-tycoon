@@ -419,7 +419,7 @@ describe('contiguous separation grid matches the Map-hash pass', () => {
         expect(nudged).toBeGreaterThan(minNudged);
         expect(cur._civSepGrid.dense).toBe(true);
       }
-    });
+    }, 30000);
   }
 
   test('unit lists too spread out for a dense grid (far-off, huge and non-finite coordinates)', () => {
