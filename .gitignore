@@ -8,3 +8,6 @@ dist/
 .host/
 tasks/
 dist-vite/
+dist-singularity/
+__pycache__/
+*.pyc
