@@ -11,6 +11,7 @@ import { buildLandBridge } from './landBridges.js';
 import { planTerraform } from '../../world/cmdTerraform.js';
 import { constructionTotal } from '../../company/prices.js';
 import { spend } from '../../company/economy.js';
+import { PREPAID } from '../../company/campaignEconomy.js';
 import { tropicZonesReset } from '../../world/climate.js';
 import { getSetting } from '../../core/settings.js';
 import { unlockRefusal } from '../../progression/unlocks.js';
@@ -87,14 +88,14 @@ export function buildViaduct(state, x0, y0, x1, y1, opts = {}) {
   if (!deck.ok) return deck;
   const levelCost = pl.levelRaw ? constructionTotal(state, pl.levelRaw) : 0;
   const cost = levelCost + deck.cost;
-  const money = checkMoney(state, cost);
+  const money = opts[PREPAID] ? null : checkMoney(state, cost);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: deck.tiles, height: pl.height };
+  if (opts.dryRun) return { ok: true, cost, tiles: deck.tiles, height: pl.height, newTiles: deck.newTiles };
 
   for (const c of pl.levels) map.tiles[c.i].height = c.to;
   if (pl.levels.length) tropicZonesReset(map);
   const real = buildLandBridge({ state }, x0, y0, x1, y1, { ...opts, layer });
   if (!real.ok) return real; // planning was checked above; should not happen
-  if (levelCost && opts.prepaid !== true) spend(state.company, 'construction', levelCost);
-  return { ok: true, cost: levelCost + real.cost, tiles: real.tiles, height: pl.height };
+  if (levelCost && !opts[PREPAID]) spend(state.company, 'construction', levelCost);
+  return { ok: true, cost: levelCost + real.cost, tiles: real.tiles, height: pl.height, ...(real.goodsPaid ? { goodsPaid: real.goodsPaid } : {}) };
 }

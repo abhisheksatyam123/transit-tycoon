@@ -324,6 +324,21 @@ export function withCompanyContext(state, companyId, fn, peerId = undefined) {
   }
 }
 
+/** Option flags only simulation code may set; never accepted from a command caller. */
+const TRUSTED_FLAGS = ['free', 'instant', 'prepaid', 'ignoreTechGate'];
+
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Copy of an argument without trusted flags, including in a nested `opts`. Symbol flags are dropped too. */
+function stripTrusted(arg) {
+  if (!isPlainObject(arg)) return arg;
+  const out = {};
+  for (const key of Object.keys(arg)) {
+    if (!TRUSTED_FLAGS.includes(key)) out[key] = key === 'opts' ? stripTrusted(arg[key]) : arg[key];
+  }
+  return out;
+}
+
 /**
  * Execute an allowlisted command on `game` under optional `meta.companyId` scope.
  * Injects `opts.owner = companyId` into the command's opts argument when supported.
@@ -350,22 +365,18 @@ export function executeCommand(game, cmd, args = [], meta = {}) {
   const callArgs = Array.isArray(args) ? [...args] : [];
   const optsIdx = COMMAND_OPTS_INDEX[cmd];
 
-  if (optsIdx >= 0 && callArgs.length > optsIdx && callArgs[optsIdx] && typeof callArgs[optsIdx] === 'object' && !Array.isArray(callArgs[optsIdx])) {
-    const sanitized = { ...callArgs[optsIdx] };
-    delete sanitized.free;
-    delete sanitized.instant;
-    callArgs[optsIdx] = sanitized;
-  }
-  if (cmd === 'queueConstructionJob' && callArgs[0] && typeof callArgs[0] === 'object' && !Array.isArray(callArgs[0])) {
+  // Strip internal flags from every object argument (and its `opts`), wherever a command takes its options.
+  for (let i = 0; i < callArgs.length; i++) callArgs[i] = stripTrusted(callArgs[i]);
+  if (cmd === 'queueConstructionJob' && isPlainObject(callArgs[0])) {
     const spec = { ...callArgs[0] };
-    if (spec.opts && typeof spec.opts === 'object' && !Array.isArray(spec.opts)) {
-      const sanitizedOpts = { ...spec.opts };
-      delete sanitizedOpts.free;
-      delete sanitizedOpts.instant;
-      spec.opts = sanitizedOpts;
-    }
-    delete spec.free;
-    delete spec.instant;
+    delete spec.materials; // the job's material bill is the simulation's to decide
+    if (companyId !== null) spec.opts = { ...(spec.opts || {}), owner: companyId };
+    callArgs[0] = spec;
+  }
+  if (cmd === 'registerConstructionOffice' && isPlainObject(callArgs[0])) {
+    const spec = { ...callArgs[0] };
+    delete spec.vehicles; // granted free by registration; machinery is bought with assignMachineryToOffice
+    delete spec.materialStock;
     callArgs[0] = spec;
   }
 
