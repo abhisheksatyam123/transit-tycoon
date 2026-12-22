@@ -40,12 +40,16 @@ import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from '../rendere
 import { setPoseMap, smoothPose, poseCovered, angleFromBit } from '../renderer/net/pose.js';
 import { loadTransparency, tileTransparency, catenaryAlpha } from '../renderer/transparency.js';
 import { drawTrackDecor } from '../renderer/layers/trackDecor.js';
+import { drawHighSpeedViaducts } from '../renderer/sprites/viaductRail.js';
+import { drawBridgeWaterShadow } from '../renderer/layers/waterLife.js';
+import { classAlpha } from '../renderer/transparency.js';
+import { WorldSprites } from './worldSprites.js';
 import { shouldHidePeopleSprites } from '../simulation/settings.js';
 import { setHidePeopleSprites } from '../renderer/layers/streetLife.js';
 import { isArctic, snowLineOf, isTropic, isToyland } from '../simulation/climate.js';
 import { setArcticClimate } from '../renderer/pack/arctic.js';
 import { setTropicClimate } from '../renderer/pack/tropic.js';
-import { setToylandClimate, toylandState } from '../renderer/pack/toyland.js';
+import { setToylandClimate, toylandState, drawToylandIndustryGround } from '../renderer/pack/toyland.js';
 import { industryAnimState } from '../renderer/pack/industries.js';
 import { ensureClimatePack } from '../renderer/pack/index.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from '../renderer/iso.js';
@@ -198,6 +202,7 @@ class NativeTerrainGroundCache extends GroundCache {
       job.k += 2;
       const tile = m.tiles[y * m.width + x];
       const sx = (x - y) * HALF_W, sy = (x + y) * HALF_H;
+      if (tile.bridgeDeck !== undefined) drawBridgeWaterShadow(ctx, m, x, y, sx, sy - this.heights.centerH(x, y) * HEIGHT_STEP);
       const c = this.heights.tileCorners(x, y);
       if (tile.lock) drawGround(ctx, m, x, y, sx, sy, 0, c, this.heights, this.activeWinterBlend());
       drawTransport(ctx, tile, sx, sy, c, m, x, y);
@@ -298,6 +303,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._frontByDiag = new Map();
     this._occluderCache = new Map();
     this._chunkTex = null;
+    this._worldSprites = new WorldSprites();
+    this._cityTex = null;
     this._atlas = null;
     this._spriteCanvasIds = new WeakMap();
     this._nextSpriteId = 0;
@@ -373,7 +380,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       if (info?.reason === 'destroyed') return;
       this._gpuRecovering = true; // pause sim immediately, including the 1.2s wait before reinit
       this._gpuBackend = null;
-      this._chunkTex = null;
+      this._chunkTex = null; this._cityTex = null;
       try { this._terrainGpu?.markUnloading?.(); } catch {}
       try { this._networkGpu?.markUnloading?.(); } catch {}
       this._terrainGpu = null; this._networkGpu = null;
@@ -428,6 +435,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this.backend = 'webgpu';
     this._deviceLostRetries = 0;
     this._chunkTex = new ChunkTextureCache(be, 128);
+    this._cityTex = new ChunkTextureCache(be, 192);
     this._terrainGpu?.dispose();
     this._terrainGpu = null;
     this._networkGpu?.dispose();
@@ -478,7 +486,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._gpuFatalError = err instanceof WebGpuUnavailableError ? err : new WebGpuUnavailableError('device-lost', String(err?.message || err), err);
     this._gpuRecovering = false;
     if (this._reinitTimer) { clearTimeout(this._reinitTimer); this._reinitTimer = null; }
-    this._gpuBackend = null; this._chunkTex = null; this._atlas = null;
+    this._gpuBackend = null; this._chunkTex = null; this._cityTex = null; this._atlas = null;
     try { this._terrainGpu?.markUnloading?.(); } catch {}
     try { this._networkGpu?.markUnloading?.(); } catch {}
     try { this._worldGpu?.markUnloading?.(); } catch {}
@@ -572,6 +580,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._objCache.bind(st.map);
     this._clearOccluders();
     this._chunkTex?.clear();
+    this._worldSprites.invalidate();
+    this._cityTex?.clear();
     this._demandDirty = true;
   }
 
@@ -628,7 +638,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const alpha = tr ? tileTransparency(t, tr) : 1;
     if (alpha <= 0) return null;
     if (alpha < 1) c.globalAlpha = alpha;
+    toylandState.groundDone = toylandState.on; // the ground is already in the chunk
     drawObject(c, t, tx, ty, AX, AY, indLookup, waterAt, fieldAt, null);
+    toylandState.groundDone = false;
     if (alpha < 1) c.globalAlpha = 1;
     const p = this.tileCenterScreen(tx, ty);
     entry = {
@@ -657,6 +669,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     super.invalidateGround(area, netKind);
     this._decalCam = null;
     this._decalDirty = false;
+    this._worldSprites?.invalidate();
     this._terrainGpu?.markDirty();
     this._networkGpu?.markDirty();
     const ground = this.ground || this._groundCache;
@@ -843,6 +856,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const atlasUpBefore = this._atlas.uploads;
     const uploadsBefore = chunkUpBefore + atlasUpBefore;
     this._chunkTex.beginFrame();
+    this._cityTex.beginFrame();
     this._atlas.beginFrame();
 
     // Phase 1 (BEFORE beginFrame): collect visible chunks, upload dirty textures, and pack vehicle atlas
@@ -852,6 +866,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const objBudgetMs = camMoved ? 3 : 6;
     const objMaxBuilds = camMoved ? 1 : 3;
     const tGround0 = performance.now();
+    this._groundCache.setBarred(this.game.ctx?.barred || null); // level crossing barriers (levelCrossing.js)
     this._visGround.length = 0;
     const checkSig = (this.frame & 31) === 0;
     this._groundCache.draw(null, range, pixelScale, checkSig, 6, view, (idx, rec) => {
@@ -880,8 +895,35 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     };
     const objKey = `${getSeason()}:${Math.round(getWinterBlend() * 10)}:${tr?.trees ?? 0}:${tr?.houses ?? 0}:${tr?.industries ?? 0}:${tr?.buildings ?? 0}:${tr?.catenary ?? 0}`;
     const wireAlpha = catenaryAlpha(tr);
+    const spriteView = {
+      game: this.game, state, heights: this.heights, range, zoom: cam.zoom, pixelScale, animFrame: this.animFrame | 0,
+      emissive, tr, smoke: this.smoke, smokeOn: !isPaused, reduceMotion: isReduceMotion(), overlay: this.overlay,
+    };
+    const sprites = this._worldSprites;
+    sprites.collect(spriteView);
+    const city = sprites.cityBuildings(spriteView);
+    const lamps = Math.round(emissive * 2) / 2;
+    const detail = pixelScale > 0.55;
     this._objCache.draw(null, range, pixelScale, {
-      key: objKey,
+      extraFront: sprites.front,
+      // ground layers under every object of the chunk: toyland industry ground, monorail / maglev viaducts
+      beforeTiles: (c, x0, y0, x1, y1) => {
+        let viaduct = false;
+        toylandState.groundDone = toylandState.on;
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const t = map.tiles[y * map.width + x];
+            if (t.trk) viaduct = true;
+            if (!toylandState.on || t.building?.type !== 'industry') continue;
+            const ind = this.industryById(t.building.industryId);
+            const p = this.tileCenterScreen(x, y);
+            if (ind) drawToylandIndustryGround(c, ind, x, y, p.x, p.y - HALF_H);
+          }
+        }
+        if (viaduct) drawHighSpeedViaducts(c, map, { x0, y0, x1, y1 }, this.heights, null);
+      },
+      afterTiles: () => { toylandState.groundDone = false; },
+      key: objKey + ':' + lamps,
       buckets: this.buckets,
       view,
       smokeOn: false,
@@ -897,7 +939,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         const sx = p.x, sy = p.y;
         if (alpha < 1) c.globalAlpha = alpha;
         if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, sx, sy, this.heights, map, x, y, periodThemeActive());
-        drawTrackDecor(c, t, map, this.heights, x, y, sx, sy, wireAlpha);
+        drawTrackDecor(c, t, map, this.heights, x, y, sx, sy, wireAlpha, detail, lamps);
         const piece = drawObject(c, t, x, y, sx, sy, indLookup, waterAt, fieldAt, null);
         if (alpha < 1) c.globalAlpha = 1;
         return piece ? { piece, sx, sy } : null;
@@ -965,6 +1007,19 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     const animFrame = this.animFrame | 0;
     const rm = isReduceMotion();
     let batchStart = 0;
+    const flush = () => {
+      if (this._vehicleBatch.count > batchStart) {
+        this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
+        batchStart = this._vehicleBatch.count;
+      }
+    };
+    const pushSprite = (q) => {
+      const uv = this._atlas.acquire(q.key, q.canvas);
+      if (uv) this._vehicleBatch.push(q.x, q.y, q.w, q.h, uv.u0, uv.v0, uv.u1, uv.v1, 1, 1, 1, q.a);
+    };
+    for (const q of sprites.under) pushSprite(q);
+    flush();
+    const cityAlpha = classAlpha(tr, 'buildings');
     for (let d = range.x0 + range.y0; d <= range.x1 + range.y1; d++) {
       const list = this.buckets[d];
       if (list && list.length) {
@@ -1049,18 +1104,25 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
           );
         }
       }
+      const towers = city?.get(d);
+      if (towers && cityAlpha > 0) {
+        const list = [];
+        for (const e of towers) {
+          const tex = this._cityTex.sync(e.key, e.canvas, e.sig, e.scale);
+          if (tex) list.push({ tex, rec: e.rec });
+        }
+        flush();
+        this._depthOps.push({ kind: 'occ', list });
+      }
       const occs = this._frontByDiag.get(d);
       if (occs && occs.length) {
-        if (this._vehicleBatch.count > batchStart) {
-          this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
-          batchStart = this._vehicleBatch.count;
-        }
+        flush();
         this._depthOps.push({ kind: 'occ', list: occs });
       }
+      const props = sprites.byDiag.get(d);
+      if (props) for (const q of props) pushSprite(q);
     }
-    if (this._vehicleBatch.count > batchStart) {
-      this._depthOps.push({ kind: 'veh', start: batchStart, count: this._vehicleBatch.count - batchStart });
-    }
+    flush();
     const vehMs = performance.now() - tVeh0;
     // Civ units are drawn by the overlay layer (civWorldLayer.js: full figures, or its own strategic icons when zoomed
     // out). The GPU LOD diamonds drew a second, faction-coloured diamond under every figure, so they stay off.
@@ -1144,6 +1206,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._gpuBackend.endFrame();
     this._worldGpu?.flushDeferred?.();
     this._chunkTex.flushDestroyed();
+    this._cityTex.flushDestroyed();
     const gpuPassMs = performance.now() - tGpu0;
     const st = this._gpuBackend.stats;
     this.gpuTimes.world = performance.now() - tWorld;
@@ -1201,6 +1264,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     this._decalTex = null; this.groundDecalCanvas = null; this.groundDecalCtx = null;
     this._chunkTex?.dispose?.();
     this._chunkTex = null;
+    this._cityTex?.dispose?.();
+    this._cityTex = null;
     this._atlas?.dispose?.();
     this._atlas = null;
     (this.ground || this._groundCache)?.dispose?.();

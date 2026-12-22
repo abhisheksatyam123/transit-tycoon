@@ -37,7 +37,7 @@ export function deckCorners(tile) {
 /**
  * Pier rectangles (screen px) from the deck underside (deckSy) down to the ground (groundY, scalar or
  * [groundYL, groundYR], + 4 px embed) at the two front edges of the tile.
- * Pure: used by drawLandBridgeDeck for every elevated non-ramp deck (straight and curved).
+ * Pure: used by drawLandBridgeBack / Front for every elevated non-ramp deck (straight and curved).
  * Returns [] when the deck is not above the ground.
  */
 export function landBridgePiers(sx, deckSy, groundY, isSteel = false) {
@@ -599,11 +599,4 @@ export function drawLandBridgeFront(ctx, tile, sx, groundSy, heights, map, x, y)
   if (hasSW) drawDeckParapetEdge(ctx, ptW, ptS, isSteel, true);
   if (hasSE) drawDeckParapetEdge(ctx, ptS, ptE, isSteel, true);
   ctx.restore();
-}
-
-/** Backward-compatible wrapper drawing both back and front passes of a land bridge deck. */
-export function drawLandBridgeDeck(ctx, tile, sx, groundSy, heights, map, x, y) {
-  if (tile.bridgeDeck === undefined) return;
-  drawLandBridgeBack(ctx, tile, sx, groundSy, heights, map, x, y);
-  drawLandBridgeFront(ctx, tile, sx, groundSy, heights, map, x, y);
 }

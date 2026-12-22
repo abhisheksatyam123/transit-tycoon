@@ -208,10 +208,10 @@ export function roadNodeRoute(tile, f) {
 /** Road/rail/station ground of a tile (the body of drawTransport). */
 function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state = null) {
   if (tile.overBridge) {
-    // deck over ground track: only the ground layer is drawn here, the deck by drawLandBridgeDeck (objects pass)
+    // deck over ground track: only the ground layer is drawn here, the deck by drawBridgeVectorTile (object chunks)
     return drawTransportBase(ctx, { ...tile, [tile.overBridge]: 0, bridgeDeck: undefined, overBridge: undefined }, sx, sy, c, map, x, y, state);
   }
-  if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawLandBridgeDeck in objects pass
+  if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawBridgeVectorTile (object chunks)
   // vector rail platforms (canvasArt/stationArt.js): drawn before the smooth-net early-out so a station
   // tile always keeps its raised platforms, white edge line and tactile strip. Null = classic.
   const bld = tile.building;

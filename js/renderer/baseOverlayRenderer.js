@@ -21,6 +21,8 @@ import { drawConstructionSites } from './layers/construction.js';
 import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from './layers/depositsOverlay.js';
 import { getActiveLightingHour, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
+import { drawBubbles } from './bubbles.js';
+import { toylandState } from './pack/toyland.js';
 import { drawSplineNetLayer } from './layers/splineNetLayer.js';
 import { drawCivRtsWorld, drawStandardMapTrees } from './layers/civWorldLayer.js';
 import { nightEmissiveFactor } from './layers/colorGradePass.js';
@@ -547,6 +549,7 @@ export class BaseOverlayRenderer {
     const windX = reduceMotion ? 0 : windSpeed * 0.85;
     const windY = reduceMotion ? 0 : windSpeed * 0.25;
     { const _t = performance.now(), _a = this._ovOps; this.smoke.draw(ctx, simDt, r, { windX, windY, nightEmissive: segEmissiveStrength }); this._ovAnimOps += this._ovOps - _a; ovp('smoke', _t); }
+    { const _a = this._ovOps; drawBubbles(ctx, toylandState.on ? toylandState.pack : null, simDt); this._ovAnimOps += this._ovOps - _a; }
   }
 
   /** Shared late world-space overlays (build ghost, utility overlays, tile overlays, alert badges). */

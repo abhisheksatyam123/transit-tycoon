@@ -13,7 +13,7 @@
  * Pre-signals (entry/exit/combo) live in extra sets 5088+ (extra-signals.pnml) which are not in
  * the base pack, so they stay procedural. When the pack is off they also stay procedural.
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { HALF_W, HALF_H } from '../iso.js';
 import { packActive, packState } from '../pack/state.js';
 import { blitPack, blitPackFrom } from '../pack/draw.js';
 
@@ -244,83 +244,30 @@ const RAIL_EDGE = [
   { bit: 8, dx: -HALF_W * 0.5, dy: -HALF_H * 0.5 },
 ];
 
-/**
- * Draw subtle reserved-track tinting on rails from live `state.resv` entries so players can see
- * active path reservations directly on the track. Render-only; never mutates simulation state.
- * @param {CanvasRenderingContext2D} ctx
- * @param {any} state
- * @param {any} heights
- * @param {{x0:number,x1:number,y0:number,y1:number}} [range]
- * @returns {number} number of reserved tiles drawn
- */
-export function drawReservedTracks(ctx, state, heights, range) {
-  const resv = state && state.resv;
-  const map = state && state.map;
-  if (!resv || !map || !map.tiles) return 0;
-  const keys = Object.keys(resv);
-  if (!keys.length) return 0;
-
-  let liveIds = null;
-  if (Array.isArray(state.vehicles)) {
-    liveIds = new Set();
-    for (let i = 0; i < state.vehicles.length; i++) liveIds.add(state.vehicles[i].id);
-  }
-
-  const W = map.width;
-  const H = map.height;
-  const x0 = range ? range.x0 : 0;
-  const x1 = range ? range.x1 : W - 1;
-  const y0 = range ? range.y0 : 0;
-  const y1 = range ? range.y1 : H - 1;
-
-  let drawn = 0;
+/** Amber wash and rail-aligned strokes on one reserved rail tile centred at (sx, sy). `rail` = connection bits. */
+export function drawReservedTile(ctx, rail, sx, sy) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineWidth = 4;
-  for (let i = 0; i < keys.length; i++) {
-    const k = Number(keys[i]);
-    if (!Number.isInteger(k) || k < 0 || k >= map.tiles.length) continue;
-    const owner = resv[keys[i]];
-    if (owner === undefined || (liveIds && !liveIds.has(owner))) continue;
-    const x = k % W;
-    const y = (k - x) / W;
-    if (x < x0 || x > x1 || y < y0 || y > y1 || y >= H) continue;
-    const tile = map.tiles[k];
-    if (!tile || !tile.rail) continue;
-
-    const h = heights && typeof heights.centerH === 'function'
-      ? heights.centerH(x, y)
-      : (tile.height || 0);
-    const sx = (x - y) * HALF_W;
-    const sy = (x + y) * HALF_H - h * HEIGHT_STEP;
-
-    // Subtle tile wash under the reserved rail segment
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy - HALF_H * 0.55);
-    ctx.lineTo(sx + HALF_W * 0.55, sy);
-    ctx.lineTo(sx, sy + HALF_H * 0.55);
-    ctx.lineTo(sx - HALF_W * 0.55, sy);
-    ctx.closePath();
-    ctx.fill();
-
-    // Tinted rail-aligned strokes along connected rail directions
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.38)';
-    ctx.beginPath();
-    let hasBits = false;
-    for (let e = 0; e < RAIL_EDGE.length; e++) {
-      const edge = RAIL_EDGE[e];
-      if (tile.rail & edge.bit) {
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + edge.dx, sy + edge.dy);
-        hasBits = true;
-      }
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - HALF_H * 0.55);
+  ctx.lineTo(sx + HALF_W * 0.55, sy);
+  ctx.lineTo(sx, sy + HALF_H * 0.55);
+  ctx.lineTo(sx - HALF_W * 0.55, sy);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.38)';
+  ctx.beginPath();
+  for (let e = 0; e < RAIL_EDGE.length; e++) {
+    const edge = RAIL_EDGE[e];
+    if (rail & edge.bit) {
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + edge.dx, sy + edge.dy);
     }
-    if (hasBits) ctx.stroke();
-    drawn++;
   }
+  if (rail & 15) ctx.stroke();
   ctx.restore();
-  return drawn;
 }
 
 /**

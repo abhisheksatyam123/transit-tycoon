@@ -145,12 +145,12 @@ export class ObjectChunkCache {
       h = mix(h, t.field !== undefined ? 3 + (typeof t.field === 'number' ? t.field : 1) : 0);
       if (t.terrain) h = mix(h, strH(String(t.terrain)));
       if (t.bridgeDeck !== undefined) h = mix(h, 977 + (t.bridgeDeck * 8 | 0) * 31 + (t.bridgeRamp ? 7 : 0) + (t.road | 0) * 131 + (t.rail | 0) * 17 + strH(String(t.bridgeType || '')));
-      if (t.road || t.rail || t.tram) h = mix(h, (t.road | 0) + (t.rail | 0) * 16 + (t.tram | 0) * 256 + (t.elec ? 4096 : 0) + (t.oneWay | 0) * 8192);
+      if (t.road || t.rail || t.tram) h = mix(h, (t.road | 0) + (t.rail | 0) * 16 + (t.tram | 0) * 256 + (t.elec ? 4096 : 0) + (t.oneWay | 0) * 8192 + (t.trk | 0) * 131072);
       if (t.aqueduct) h = mix(h, strH(t.aqueduct.id + t.aqueduct.role) + t.aqueduct.level);
       if (t.object) h = mix(h, strH(String(t.object.id ?? t.object.name ?? t.object.type ?? 'o')));
       const b = t.building;
       if (b) {
-        h = mix(h, strH(String(b.type || '')));
+        h = mix(h, strH(String(b.type || '') + (b.kind || '')));
         h = mix(h, strH(String(b.id ?? b.industryId ?? b.buildingId ?? b.specId ?? '')));
         h = mix(h, (b.level | 0) * 13 + (b.variant | 0) * 7 + (b.floors | 0) * 3 + (b.w | 0) * 5 + (b.h | 0) * 11);
         h = mix(h, (b.ax | 0) * 17 + (b.ay | 0) * 19 + (b.anchor ? 1 : 0) + (b.front ? 4 : 0));
@@ -170,7 +170,9 @@ export class ObjectChunkCache {
    * @param {number} pixelScale zoom * dpr (restored after any rebuild)
    * @param {{key:string, buckets:any[][], smokeOn:boolean, frame:number,
    *          drawTile:(c:CanvasRenderingContext2D,x:number,y:number)=>({piece:string,sx:number,sy:number}|null),
-   *          emit:(sx:number,sy:number,piece:string,x:number,y:number)=>void}} o
+   *          emit:(sx:number,sy:number,piece:string,x:number,y:number)=>void,
+   *          beforeTiles?:(c:CanvasRenderingContext2D,x0:number,y0:number,x1:number,y1:number)=>void,
+   *          afterTiles?:()=>void}} o
    */
   draw(ctx, range, pixelScale, o) {
     this.frame++;
@@ -287,6 +289,7 @@ export class ObjectChunkCache {
     setSpriteLod(scale);
     const tTiles = performance.now();
     const emitters = [];
+    o.beforeTiles?.(c, x0, y0, x1, y1);
     // same painter order as the live loop: diagonal by diagonal, then x (overlapping sprites stack identically)
     for (let d = x0 + y0; d <= x1 + y1; d++) {
       const xa = Math.max(x0, d - y1), xb = Math.min(x1, d - y0);
@@ -296,6 +299,7 @@ export class ObjectChunkCache {
         if (r && r.piece) emitters.push({ x, y, sx: r.sx, sy: r.sy, piece: r.piece });
       }
     }
+    o.afterTiles?.();
     setSpriteLod(pixelScale); // back to the frame's sprite LOD
     c.setTransform(1, 0, 0, 1, 0, 0);
     const tB = performance.now();

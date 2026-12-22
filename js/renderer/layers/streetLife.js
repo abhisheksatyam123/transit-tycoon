@@ -41,7 +41,7 @@ function hash2d(x, y, salt = 0) {
   return (h ^ (h >>> 13)) >>> 0;
 }
 
-function hasAdjacentUrban(tile, x, y, map) {
+export function hasAdjacentUrban(tile, x, y, map) {
   if (map && Array.isArray(map.tiles) && map.width > 0 && map.height > 0) {
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for (const [dx, dy] of dirs) {
@@ -60,7 +60,7 @@ function hasAdjacentUrban(tile, x, y, map) {
   return Boolean(tile.hasSidewalk || tile.adjacentUrban || tile.adjacentBuilding);
 }
 
-function drawTinyPerson(ctx, px, py, coatColor, bob = 0, stride = 0) {
+export function drawTinyPerson(ctx, px, py, coatColor, bob = 0, stride = 0) {
   // Ground shadow
   ctx.fillStyle = 'rgba(15,23,42,0.28)';
   ctx.beginPath();
@@ -84,6 +84,57 @@ function drawTinyPerson(ctx, px, py, coatColor, bob = 0, stride = 0) {
   ctx.beginPath();
   ctx.arc(px, py - 5.2 + bob, 1.1, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/**
+ * Where the commuters waiting on a station tile stand in animation frame `t` (0 = still).
+ * @returns {{px:number,py:number,coat:string,bob:number,stride:number,case:string|null}[]}
+ */
+export function stationCommuters(tile, x, y, sx, sy, t = 0) {
+  const st = tile.station || (tile.building && tile.building.type === 'station' ? tile.building : null);
+  if (!st) return [];
+  const stType = String(st.stationType || st.kind || st.type || 'rail').toLowerCase();
+  if (stType === 'truck' || stType === 'cargo' || stType === 'freight') return [];
+  const reduce = t === 0;
+  const isRail = stType === 'rail' || stType === 'train' || stType === 'station';
+  const isY = (st.axis === 'y');
+  const count = 2 + (hash2d(x, y, 101) % 4);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const ph = hash2d(x, y, 300 + i);
+    const phase = (ph % 64) * 0.1;
+    const sway = reduce ? 0 : Math.sin(t * 0.08 + phase) * 0.9;
+    const bob = reduce ? 0 : Math.abs(Math.sin(t * 0.12 + phase)) * -0.45;
+    const coat = PED_COAT_COLORS[ph % PED_COAT_COLORS.length];
+    let px;
+    let py;
+    if (isRail) {
+      // Distribute along actual track axis onto the two raised outer platforms (~9px perpendicular iso offset)
+      const along = -8.5 + (i * (17 / Math.max(1, count - 1))) + ((ph & 3) - 1.5);
+      const platSide = (i % 2 === 0) ? 1 : -1;
+      const perp = platSide * 9;
+      const aTotal = along + sway;
+      if (isY) {
+        px = sx - aTotal * 0.9 + perp;
+        py = sy + aTotal * 0.45 + perp * 0.5 - 3;
+      } else {
+        px = sx + aTotal * 0.9 - perp;
+        py = sy + aTotal * 0.45 + perp * 0.5 - 3;
+      }
+    } else {
+      px = sx - 11 + (i * 6.2) + ((ph & 3) - 1.5) + sway;
+      py = sy - 1.5 + ((i % 2) * 2.5);
+    }
+    // Deterministic tiny suitcase/briefcase beside commuter when (ph & 3) === 0
+    out.push({ px, py, coat, bob, stride: 0, case: (ph & 3) === 0 ? ((ph & 4) ? '#78350f' : '#334155') : null });
+  }
+  return out;
+}
+
+/** Suitcase beside a commuter standing at (px, py). */
+export function drawSuitcase(ctx, px, py, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(px + 1.5, py - 1.8, 2.2, 1.8);
 }
 
 /**
@@ -154,78 +205,26 @@ export function drawStationLife(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1
     ctx.restore();
     return;
   }
-  const isRail = stType === 'rail' || stType === 'train' || stType === 'station';
-  const isY = (st.axis === 'y');
-  const count = 2 + (h % 4);
-  for (let i = 0; i < count; i++) {
-    const ph = hash2d(x, y, 300 + i);
-    const phase = (ph % 64) * 0.1;
-    const sway = reduce ? 0 : Math.sin(t * 0.08 + phase) * 0.9;
-    const bob = reduce ? 0 : Math.abs(Math.sin(t * 0.12 + phase)) * -0.45;
-    const coat = PED_COAT_COLORS[ph % PED_COAT_COLORS.length];
-
-    let px;
-    let py;
-    if (isRail) {
-      // Distribute along actual track axis onto the two raised outer platforms (~9px perpendicular iso offset)
-      const along = -8.5 + (i * (17 / Math.max(1, count - 1))) + ((ph & 3) - 1.5);
-      const platSide = (i % 2 === 0) ? 1 : -1;
-      const perp = platSide * 9;
-      const aTotal = along + sway;
-      if (isY) {
-        px = sx - aTotal * 0.9 + perp;
-        py = sy + aTotal * 0.45 + perp * 0.5 - 3;
-      } else {
-        px = sx + aTotal * 0.9 - perp;
-        py = sy + aTotal * 0.45 + perp * 0.5 - 3;
-      }
-    } else {
-      const baseOffX = -11 + (i * 6.2) + ((ph & 3) - 1.5);
-      const baseOffY = -1.5 + ((i % 2) * 2.5);
-      px = sx + baseOffX + sway;
-      py = sy + baseOffY;
-    }
-
-    drawTinyPerson(ctx, px, py, coat, bob, 0);
-
-    // Deterministic tiny suitcase/briefcase beside commuter when (ph & 3) === 0
-    if ((ph & 3) === 0) {
-      ctx.fillStyle = (ph & 4) ? '#78350f' : '#334155';
-      ctx.fillRect(px + 1.5, py - 1.8, 2.2, 1.8);
-    }
+  for (const q of stationCommuters(tile, x, y, sx, sy, t)) {
+    drawTinyPerson(ctx, q.px, q.py, q.coat, q.bob, 0);
+    if (q.case) drawSuitcase(ctx, q.px, q.py, q.case);
   }
   ctx.restore();
 }
 
 /**
- * Draw strolling pedestrians along paved `tile.road` sidewalks adjacent to city, house, or station tiles.
- * @param {CanvasRenderingContext2D} ctx
- * @param {any} tile
- * @param {number} x
- * @param {number} y
- * @param {number} sx
- * @param {number} sy
- * @param {number} animFrame
- * @param {number} [zoom=1]
- * @param {any} [map=null]
+ * Where the pedestrians of an urban road tile are in animation frame `t` (0 = still).
+ * @returns {{px:number,py:number,coat:string,bob:number,stride:number}[]}
  */
-export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, map = null, opts = null) {
-  const isCivRts = Boolean(opts?.state?.settings?.civRtsMode || opts?.civRtsMode);
-  const hidePeople =
-    isCivRts || (opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites);
-  if (hidePeople) return;
-  if (!ctx || !tile || !tile.road || (Number.isFinite(zoom) && zoom < 0.65)) return;
-  if (!hasAdjacentUrban(tile, x, y, map)) return;
-
-  const reduce = isReduceMotion();
-  const t = reduce ? 0 : (Number(animFrame) || 0);
+export function sidewalkWalkers(tile, x, y, sx, sy, t = 0) {
+  const reduce = t === 0;
+  const out = [];
   const h = hash2d(x, y, 409);
   const count = 1 + (h % 3); // 1..3 pedestrians per urban sidewalk tile
   const mask = Number(tile.road) || 0;
   const hasNS = Boolean(mask & 5);
   const hasEW = Boolean(mask & 10);
 
-  ctx.save();
   for (let i = 0; i < count; i++) {
     const ph = hash2d(x, y, 500 + i);
     const dir = (ph & 1) === 0 ? 1 : -1;
@@ -256,7 +255,34 @@ export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, 
     const bob = reduce ? 0 : Math.abs(Math.sin(t * 0.25 + i * 2.1)) * -0.6;
     const stride = reduce ? 0 : Math.sin(t * 0.35 + i * 2.1);
     const coat = PED_COAT_COLORS[ph % PED_COAT_COLORS.length];
-    drawTinyPerson(ctx, px, py, coat, bob, stride);
+    out.push({ px, py, coat, bob, stride });
+  }
+  return out;
+}
+
+/**
+ * Draw strolling pedestrians along paved `tile.road` sidewalks adjacent to city, house, or station tiles.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {any} tile
+ * @param {number} x
+ * @param {number} y
+ * @param {number} sx
+ * @param {number} sy
+ * @param {number} animFrame
+ * @param {number} [zoom=1]
+ * @param {any} [map=null]
+ */
+export function drawSidewalkPedestrians(ctx, tile, x, y, sx, sy, animFrame = 0, zoom = 1, map = null, opts = null) {
+  const isCivRts = Boolean(opts?.state?.settings?.civRtsMode || opts?.civRtsMode);
+  const hidePeople =
+    isCivRts || (opts && typeof opts.hidePeople === 'boolean' ? opts.hidePeople : _hidePeopleSprites);
+  if (hidePeople) return;
+  if (!ctx || !tile || !tile.road || (Number.isFinite(zoom) && zoom < 0.65)) return;
+  if (!hasAdjacentUrban(tile, x, y, map)) return;
+
+  ctx.save();
+  for (const q of sidewalkWalkers(tile, x, y, sx, sy, isReduceMotion() ? 0 : (Number(animFrame) || 0))) {
+    drawTinyPerson(ctx, q.px, q.py, q.coat, q.bob, q.stride);
   }
   ctx.restore();
 }
