@@ -62,21 +62,25 @@ for (let era = 0; era <= 5; era++) {
     'undo refunds money and goods', 'refunded ' + u.refunded + ', goods ' + JSON.stringify(u.goodsRefunded));
 }
 
-// 3. Proportional refund on cancel of a partly built job (rail, era 0: 1 wood per 2 tiles).
+// 3. Proportional refund on cancel of a partly built job (rail, era 2: iron + wood; rail unlocks in Industrial).
 {
-  const g = campaign(0);
-  const m0 = money(g), w0 = stock(g, 'wood');
+  const g = campaign(2);
+  g.state.civFactions[0].stockpile.iron = 50;
+  const m0 = money(g), w0 = stock(g, 'wood'), i0 = stock(g, 'iron');
   const r = g.buildRail(60, 50, 53, 50);
-  check(r.ok && r.staged, 'era 0 rail queued', r.ok ? '' : r.error);
+  check(r.ok && r.staged, 'era 2 rail queued', r.ok ? '' : r.error);
   if (r.ok) {
     for (let k = 0; k < 80; k++) g.step();
     const job = g.state.construction.jobs.find((j) => j.id === r.jobId);
     const prog = job ? job.progress : 0;
     const c = g.cancelConstructionJob(r.jobId);
     const expectMoney = Math.round(r.cost * (1 - prog));
-    const expectWood = Math.floor(job.goodsPaid.wood * (1 - prog));
-    check(prog > 0 && c.ok && c.refund.money === expectMoney && c.refund.goods.wood === expectWood
-      && money(g) === m0 - r.cost + expectMoney && stock(g, 'wood') === w0 - job.goodsPaid.wood + expectWood,
+    const paid = job.goodsPaid;
+    const expect = (k) => Math.floor((paid[k] || 0) * (1 - prog));
+    check(prog > 0 && c.ok && c.refund.money === expectMoney
+      && money(g) === m0 - r.cost + expectMoney
+      && stock(g, 'wood') === w0 - (paid.wood || 0) + expect('wood')
+      && stock(g, 'iron') === i0 - (paid.iron || 0) + expect('iron'),
       'cancel refunds in proportion', 'progress ' + prog.toFixed(3) + ', money ' + JSON.stringify(c.refund));
   }
 }
