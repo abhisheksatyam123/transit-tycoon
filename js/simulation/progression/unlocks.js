@@ -20,6 +20,7 @@ import { HISTORY_10K_ERAS } from '../../config/progression/history10k.js';
 import { HISTORY_10K_TECHS } from '../../config/progression/history10kTechs.js';
 import { currentHistory10kEra } from '../../config/transport/historicalVehicles.js';
 import { getSetting } from '../core/settings.js';
+import { campaignMatch } from './campaignMatch.js';
 import { isTechDrivenAges, isTechUnlocked } from './researchState.js';
 
 /** Catalog categories a bare transport key may name (catalog ids need no alias). */
@@ -53,7 +54,7 @@ const TECH_BY_ID_10K = Object.freeze(Object.fromEntries(HISTORY_10K_TECHS.map((t
  * @returns {'campaign'|'ages'|'gated'|'calendar'}
  */
 export function progressionOf(state) {
-  if (state && state.history10k && state.history10k.enabled) return 'campaign';
+  if (campaignMatch(state)) return 'campaign';
   if (isTechDrivenAges(state)) return 'ages';
   if (getSetting(state, 'techTreeGating') === true) return 'gated';
   return 'calendar';
@@ -109,7 +110,7 @@ export function transportRef(modelOrKey) {
  * @returns {number}
  */
 export function campaignEraIndex(state) {
-  if (!(state && state.history10k && state.history10k.enabled)) return -1;
+  if (!campaignMatch(state)) return -1;
   const era = currentHistory10kEra(state);
   return era ? era.index : 0;
 }

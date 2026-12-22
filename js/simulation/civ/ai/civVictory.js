@@ -18,6 +18,7 @@ import { CIV_ERA_BY_ID, getCivEraByIndex } from '../../../config/civ/civRtsEras.
 import { getFactionWonderBonuses } from '../economy/civWonders.js';
 import { ensureWarStats } from '../combat/civWarStats.js';
 import { getDiplomacyState, recordCivChronicle } from './civDiplomacy.js';
+import { campaignMatch, treasuryEarned } from '../../progression/campaignMatch.js';
 
 export const VICTORY_TYPES = Object.freeze([
   'singularity',
@@ -38,6 +39,11 @@ const WONDER_POINTS_TARGET = 8;
 const WONDER_POINTS_SUPERCOLLIDER_TARGET = 6;
 const MAX_FLOATING_EVENTS = 40;
 const MAX_CHRONICLE_EVENTS = 120;
+
+/** Gold the economic targets compare with: the campaign player's EARNED treasury, else the stockpile gold. */
+function economicGold(state, f) {
+  return f.isPlayer && campaignMatch(state) ? treasuryEarned(state) : Number(f.stockpile?.gold) || 0;
+}
 
 /**
  * Clamp a numeric percentage into `[0, 100]` integer range.
@@ -284,7 +290,7 @@ export function evaluateCivVictory(state) {
     const territoryPct = !hasRivalWorld ? 0 : territoryWon ? 100 : clampPct((share / TERRITORY_WIN_SHARE) * 100);
 
     // 4. Economic Victory (gold >= 5000 & transitDeliveries >= 50, OR science >= 3000 & era >= 6)
-    const gold = Number(f.stockpile?.gold) || 0;
+    const gold = economicGold(state, f);
     const science = Number(f.stockpile?.science) || 0;
     const factionDeliveries = f.isPlayer
       ? transitDeliveries
@@ -493,7 +499,7 @@ export function getCivScenarioObjectives(state, factionId) {
   const territoryPctNum = Math.round(territoryShare * 100);
   const splineSegs = Array.isArray(state.splineNet?.segments) ? state.splineNet.segments.length : 0;
   const kills = Number(fStats.kills) || 0;
-  const gold = Number(targetFaction.stockpile?.gold) || 0;
+  const gold = economicGold(state, targetFaction);
   const eraIndex = Number(targetFaction.eraIndex) || 0;
   const isSingularityEra = targetFaction.eraId === 'ai_singularity' || eraIndex >= SINGULARITY_ERA_INDEX;
   const hasSingularityTech =

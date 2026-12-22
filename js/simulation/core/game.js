@@ -305,6 +305,8 @@ export class Game {
     // R13 D6: campaign one wallet and derived stock views (no-op outside the campaign).
     installUnifiedWallet(state);
     installHistory10kViews(state);
+    // economic victory counts money earned above this (campaignMatch.js treasuryEarned)
+    if (campaignActive(state)) state.history10k.treasuryBaseline = state.company.money - (state.company.loan || 0);
     if (sc0) {
       state.scenario = sc0.id;
     }

@@ -9,6 +9,7 @@
 import { STOCK_GOOD_NAMES, transportGoodsFor } from '../../config/transport/infraGoods.js';
 import { currentHistory10kEra } from '../../config/transport/historicalVehicles.js';
 import { isHumanOwner } from '../core/owner.js';
+import { campaignMatch } from '../progression/campaignMatch.js';
 
 /**
  * Trusted flags of build command options. Symbol keys cannot be written in JSON command payloads, so only
@@ -27,7 +28,7 @@ export const FROM_JOB = Symbol('fromJob');
 export function immediateGoodsBill(state, opts, kind, layer, units) {
   const owner = opts.owner !== undefined ? (opts.owner ?? null) : (state.activeCompanyId ?? null);
   if (layer !== 'road' || opts[PREPAID] || opts[FROM_JOB] || state.editor || !(units > 0)
-    || !(state.history10k && state.history10k.enabled === true) || !isHumanOwner(state, owner)) return { ok: true, goods: null };
+    || !campaignMatch(state) || !isHumanOwner(state, owner)) return { ok: true, goods: null };
   const era = currentHistory10kEra(state);
   const goods = transportGoodsFor(era ? era.index : 0, kind, layer, units);
   const afford = checkGoodsAffordable(state, goods);
@@ -131,7 +132,7 @@ export function creditGood(state, resId, qty) {
  * @returns {boolean} true when the campaign wallet is installed
  */
 export function installUnifiedWallet(state) {
-  if (!state || !state.history10k || state.history10k.enabled !== true) return false;
+  if (!campaignMatch(state)) return false;
   const comp = state.company;
   if (!comp || typeof comp.money !== 'number') return false;
   const f = playerCivFaction(state);

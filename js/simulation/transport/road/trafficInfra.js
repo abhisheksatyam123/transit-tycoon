@@ -15,6 +15,8 @@ import { coordsOk, checkMoney, ERR } from '../build/trackRules.js';
 import { constructionTotal } from '../../company/prices.js';
 import { spend } from '../../company/economy.js';
 import { companyById } from '../../core/owner.js';
+import { campaignRefusal, campaignGoodsBill } from '../../progression/campaignCharge.js';
+import { payGoods } from '../../company/campaignEconomy.js';
 
 export const TRAFFIC_CONTROL_MODES = ['none', 'lights', 'priority_ns', 'priority_ew'];
 export const TRAFFIC_LIGHT_CYCLE_TICKS = 32;
@@ -56,6 +58,8 @@ export function upgradeHighway(ctx, x0, y0, x1, y1, opts = {}) {
   const { state } = ctx;
   const map = state.map;
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
   const pts = linePath(x0, y0, x1, y1);
   const targets = [];
   for (const p of pts) {
@@ -66,13 +70,16 @@ export function upgradeHighway(ctx, x0, y0, x1, y1, opts = {}) {
   const cost = constructionTotal(state, targets.length * HIGHWAY_UPGRADE_COST);
   const err = checkMoney(state, cost, opts.owner);
   if (err) return { ok: false, error: err };
+  const bill = campaignGoodsBill(state, targets.length, opts.owner ?? null);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost, upgraded: targets.length };
+  if (bill.goods) payGoods(state, bill.goods);
   spend(companyById(state, opts.owner), 'construction', cost);
   for (const t of targets) {
     t.highway = 1;
     t.owner = opts.owner != null ? opts.owner : 'company';
   }
-  return { ok: true, cost, upgraded: targets.length };
+  return { ok: true, cost, upgraded: targets.length, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /** Connect two adjacent road tiles bidirectionally. */
@@ -96,6 +103,9 @@ export function buildRoundabout(ctx, cx, cy, opts = {}) {
   const map = state.map;
   if (!inBounds(map, cx - 1, cy - 1) || !inBounds(map, cx + 1, cy + 1)) return { ok: false, error: ERR.bounds };
 
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       const t = map.tiles[(cy + dy) * map.width + (cx + dx)];
@@ -107,7 +117,10 @@ export function buildRoundabout(ctx, cx, cy, opts = {}) {
   const cost = constructionTotal(state, ROUNDABOUT_COST);
   const err = checkMoney(state, cost, opts.owner);
   if (err) return { ok: false, error: err };
+  const bill = campaignGoodsBill(state, 8, opts.owner ?? null);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost };
+  if (bill.goods) payGoods(state, bill.goods);
 
   spend(companyById(state, opts.owner), 'construction', cost);
   const ring = [
@@ -144,7 +157,7 @@ export function buildRoundabout(ctx, cx, cy, opts = {}) {
       linkRoad(map, rx, ry, ox, oy);
     }
   }
-  return { ok: true, cost, cx, cy };
+  return { ok: true, cost, cx, cy, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /**
@@ -157,6 +170,9 @@ export function buildInterchange(ctx, cx, cy, opts = {}) {
   const map = state.map;
   if (!inBounds(map, cx - 2, cy - 2) || !inBounds(map, cx + 2, cy + 2)) return { ok: false, error: ERR.bounds };
 
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+
   for (let dy = -2; dy <= 2; dy++) {
     for (let dx = -2; dx <= 2; dx++) {
       const t = map.tiles[(cy + dy) * map.width + (cx + dx)];
@@ -168,7 +184,10 @@ export function buildInterchange(ctx, cx, cy, opts = {}) {
   const cost = constructionTotal(state, INTERCHANGE_COST);
   const err = checkMoney(state, cost, opts.owner);
   if (err) return { ok: false, error: err };
+  const bill = campaignGoodsBill(state, 13, opts.owner ?? null);
+  if (!bill.ok) return bill;
   if (opts.dryRun) return { ok: true, cost };
+  if (bill.goods) payGoods(state, bill.goods);
 
   spend(companyById(state, opts.owner), 'construction', cost);
   const setHwy = (x, y) => {
@@ -194,7 +213,7 @@ export function buildInterchange(ctx, cx, cy, opts = {}) {
   for (const [rx, ry, ox, oy] of [[cx, cy - 2, cx, cy - 3], [cx + 2, cy, cx + 3, cy], [cx, cy + 2, cx, cy + 3], [cx - 2, cy, cx - 3, cy]]) {
     if (inBounds(map, ox, oy) && map.tiles[oy * map.width + ox].road) linkRoad(map, rx, ry, ox, oy);
   }
-  return { ok: true, cost, cx, cy };
+  return { ok: true, cost, cx, cy, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /**
@@ -208,6 +227,8 @@ export function setIntersectionControl(ctx, x, y, mode = 'lights', opts = {}) {
   if (!TRAFFIC_CONTROL_MODES.includes(mode)) return { ok: false, error: `Unknown traffic control mode: ${mode}` };
   const t = map.tiles[y * map.width + x];
   if (!t.road || roadDegree(t.road) < 3) return { ok: false, error: 'Traffic control requires a 3-way or 4-way road junction' };
+  const locked = mode === 'lights' ? campaignRefusal(state, 'road', 'highway') : null;
+  if (locked) return { ok: false, error: locked, reason: locked };
   const cost = mode === 'none' ? 0 : constructionTotal(state, TRAFFIC_LIGHT_COST);
   const err = checkMoney(state, cost, opts.owner);
   if (err) return { ok: false, error: err };

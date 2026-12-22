@@ -6,7 +6,8 @@ import { vehiclePrice } from '../../company/prices.js';
 import { findDepot, findVehicle } from '../../core/state.js';
 import { spend, earn } from '../../company/economy.js';
 import { checkMoney } from '../build/trackRules.js';
-import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue, hasElectrifiedTrack, hasTramTrack, hasTrackType } from './vehicles.js';
+import { resolvePurchase, createVehicle, modelAvailable, refundValue, hasElectrifiedTrack, hasTramTrack, hasTrackType, modelYearBlock } from './vehicles.js';
+import { campaignMatch } from '../../progression/campaignMatch.js';
 import { isToyland, isTropic } from '../../world/climate.js';
 import { getSetting, isWorkforceEconomy } from '../../core/settings.js';
 import { isVehicleKindAllowedInWorkforceMode } from '../../../config/industry/workforceEconomy.js';
@@ -15,7 +16,7 @@ import {
   history10kVehicleRequirement,
   currentHistory10kEra,
 } from '../../../config/transport/historicalVehicles.js';
-import { isTransportUnlocked, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement, progressionUnlockMessage } from '../../progression/techTree.js';
+import { isTransportUnlocked, isTechDrivenAges, getProgressionRequirement, progressionUnlockMessage } from '../../progression/techTree.js';
 import { listCapacity } from './consist.js';
 import { allocId } from '../../core/state.js';
 import { normaliseOrders, setOrderField, isDepotOrder, noteDepotDeparture, orderIdentity } from '../orders/orders.js';
@@ -783,11 +784,7 @@ function consistWagonFor(v, year, neverExpire = false, state = null) {
   if (!wagon && v.cargoId) wagon = Object.values(MODEL_BY_ID).find((m) => m.kind === 'wagon' && effectiveCargos(m.cargos, state).includes(v.cargoId));
   if (!wagon) wagon = MODEL_BY_ID.wag_coach;
   if (!wagon || wagon.kind !== 'wagon') return null;
-  if (state && isTechDrivenAges(state)) {
-    if (!isVehicleUnlocked(state, wagon, neverExpire)) return null;
-  } else {
-    if (wagon.introYear > year || !purchasable(wagon, year, neverExpire)) return null;
-  }
+  if (modelYearBlock(state, wagon, year, neverExpire)) return null;
   return wagon;
 }
 
@@ -922,14 +919,10 @@ export function addEngine(ctx, id, modelId, opts = {}) {
   const model = MODEL_BY_ID[modelId];
   if (!model || model.kind !== 'engine') return { ok: false, error: 'Unknown engine model' };
   if (isMultihead(model)) return { ok: false, error: `${model.name} is a whole train engine, not an extra engine` };
-  if (isTechDrivenAges(state)) {
-    if (!isVehicleUnlocked(state, model, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
-      const req = getProgressionRequirement(state, model);
-      const msg = req ? `Requires research: ${req.name}` : `${model.name} is not available`;
-      return { ok: false, error: msg, reason: msg };
-    }
-  } else if (!purchasable(model, state.date.year, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
-    return { ok: false, error: `${model.name} is not available` };
+  if (modelYearBlock(state, model, state.date.year, getSetting(state, 'neverExpireVehicles')) || !modelAvailable(state, model, null)) {
+    const req = isTechDrivenAges(state) ? getProgressionRequirement(state, model) : null;
+    const msg = (campaignMatch(state) && progressionUnlockMessage(state, model)) || (req ? 'Requires research: ' + req.name : model.name + ' is not available');
+    return { ok: false, error: msg, reason: msg };
   }
   const extra = extraEngineCount(v);
   if (extra + 1 > MAX_EXTRA_ENGINES) return { ok: false, error: `A train can have at most ${MAX_EXTRA_ENGINES + 1} engines` };
@@ -1036,16 +1029,14 @@ export function addWagonModel(ctx, id, modelId, opts = {}) {
   const { v } = c;
   const wagon = MODEL_BY_ID[modelId];
   if (!wagon || wagon.kind !== 'wagon') return { ok: false, error: 'Unknown wagon model' };
-  if (isTechDrivenAges(state)) {
-    if (!isVehicleUnlocked(state, wagon, getSetting(state, 'neverExpireVehicles'))) {
-      const req = getProgressionRequirement(state, wagon);
-      const msg = req ? `Requires research: ${req.name}` : 'Wagon not yet available';
-      return { ok: false, error: msg, reason: msg };
-    }
-  } else {
-    if (wagon.introYear > state.date.year) return { ok: false, error: 'Wagon not yet available' };
-    if (!purchasable(wagon, state.date.year, getSetting(state, 'neverExpireVehicles'))) return { ok: false, error: 'Wagon is obsolete' };
+  const block = modelYearBlock(state, wagon, state.date.year, getSetting(state, 'neverExpireVehicles'));
+  if (block === 'locked') {
+    const req = getProgressionRequirement(state, wagon);
+    const msg = (campaignMatch(state) && progressionUnlockMessage(state, wagon)) || (req ? 'Requires research: ' + req.name : 'Wagon not yet available');
+    return { ok: false, error: msg, reason: msg };
   }
+  if (block === 'intro') return { ok: false, error: 'Wagon not yet available' };
+  if (block === 'obsolete') return { ok: false, error: 'Wagon is obsolete' };
   const leadTrk = trainTrack({ kind: 'train', modelId: v.modelId }) || 0;
   const wagTrk = trainTrack({ kind: 'train', modelId: wagon.id }) || 0;
   if (wagTrk !== leadTrk) return { ok: false, error: 'Wagon needs a different track type' };

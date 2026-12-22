@@ -11,6 +11,8 @@ import { spend } from '../../company/economy.js';
 import { getSetting, infiniteMoney } from '../../core/settings.js';
 import { TECH_BY_ID } from '../../../config/progression/techTree.js';
 import { isTechDrivenAges, isTechUnlocked } from '../../progression/techTree.js';
+import { campaignRefusal, campaignGoodsBill } from '../../progression/campaignCharge.js';
+import { payGoods } from '../../company/campaignEconomy.js';
 
 const ROUNDABOUT_COSTS = {
   2: 600,
@@ -220,6 +222,11 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
   if (!(size in ROUNDABOUT_COSTS)) {
     return { ok: false, error: `Unsupported roundabout size: ${size} (expected 2, 3, or 5)` };
   }
+  // the prefab tiles carry no roadSurface, i.e. asphalt; the larger ones are expressway rings
+  const locked = size === 2 ? campaignRefusal(state, 'surface', 'asphalt') : campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+  const bill = campaignGoodsBill(state, size === 2 ? 4 : size === 3 ? 8 : 20, state.activeCompanyId ?? null);
+  if (!bill.ok) return bill;
   const comp = company || state.company;
   const baseCost = constructionTotal(state, ROUNDABOUT_COSTS[size]);
 
@@ -232,6 +239,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
     chargeCompany(state, comp, cost);
+    if (bill.goods) payGoods(state, bill.goods);
     clearFootprint(map, x0, y0, x1, y1);
 
     const ring = [
@@ -254,7 +262,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
       [cx, cy, cx - 1, cy], [cx, cy + 1, cx - 1, cy + 1],
     ];
     for (const [rx, ry, ox, oy] of stitches) stitchIfRoad(map, rx, ry, ox, oy);
-    return { ok: true, size: 2, cost, cx, cy, upgraded, tiles: rectCoords(x0, y0, x1, y1) };
+    return { ok: true, size: 2, cost, cx, cy, upgraded, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: rectCoords(x0, y0, x1, y1) };
   }
 
   if (size === 3) {
@@ -266,6 +274,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
     chargeCompany(state, comp, cost);
+    if (bill.goods) payGoods(state, bill.goods);
     clearFootprint(map, x0, y0, x1, y1);
 
     const center = map.tiles[cy * map.width + cx];
@@ -292,7 +301,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
       [cx - 1, cy, cx - 2, cy],
     ];
     for (const [rx, ry, ox, oy] of approaches) stitchIfRoad(map, rx, ry, ox, oy);
-    return { ok: true, size: 3, cost, cx, cy, upgraded, tiles: rectCoords(x0, y0, x1, y1) };
+    return { ok: true, size: 3, cost, cx, cy, upgraded, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: rectCoords(x0, y0, x1, y1) };
   }
 
   // size === 5: 5x5 grand 4-lane highway roundabout with 3x3 landscaped center & cardinal approach stubs
@@ -306,6 +315,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
   if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
   chargeCompany(state, comp, cost);
+    if (bill.goods) payGoods(state, bill.goods);
   clearFootprint(map, x0, y0, x1, y1);
 
   // Inner 3x3 landscaped island
@@ -355,7 +365,7 @@ export function buildRoundaboutSized(state, company, cx, cy, size = 3) {
     }
   }
 
-  return { ok: true, size: 5, cost, cx, cy, upgraded, tiles: affected };
+  return { ok: true, size: 5, cost, cx, cy, upgraded, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: affected };
 }
 
 /**
@@ -379,6 +389,10 @@ export function buildSpiralRoundabout(state, company, cx, cy) {
   const err = validateRect(map, x0, y0, x1, y1, 'spiral roundabout');
   if (err) return { ok: false, error: err };
 
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+  const bill = campaignGoodsBill(state, 20, state.activeCompanyId ?? null);
+  if (!bill.ok) return bill;
   const comp = company || state.company;
   const upgraded = hasExistingRoundabout(map, x0, y0, x1, y1);
   const baseCost = constructionTotal(state, SPIRAL_ROUNDABOUT_COST);
@@ -386,6 +400,7 @@ export function buildSpiralRoundabout(state, company, cx, cy) {
   if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
   chargeCompany(state, comp, cost);
+  if (bill.goods) payGoods(state, bill.goods);
   clearFootprint(map, x0, y0, x1, y1);
 
   // Inner 3x3 landscaped central island
@@ -456,7 +471,7 @@ export function buildSpiralRoundabout(state, company, cx, cy) {
     }
   }
 
-  return { ok: true, kind: 'spiral_roundabout', size: 5, cost, cx, cy, upgraded, tiles: affected };
+  return { ok: true, kind: 'spiral_roundabout', size: 5, cost, cx, cy, upgraded, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: affected };
 }
 
 /**
@@ -478,11 +493,16 @@ export function buildCloverleafInterchange(state, company, cx, cy) {
   const err = validateRect(map, cx - 3, cy - 3, cx + 3, cy + 3, 'cloverleaf interchange');
   if (err) return { ok: false, error: err };
 
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+  const bill = campaignGoodsBill(state, 25, state.activeCompanyId ?? null);
+  if (!bill.ok) return bill;
   const comp = company || state.company;
   const cost = constructionTotal(state, CLOVERLEAF_COST);
   if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
   chargeCompany(state, comp, cost);
+  if (bill.goods) payGoods(state, bill.goods);
 
   // 4-lane N-S and E-W highway axes (7 tiles each)
   for (let d = -3; d <= 3; d++) {
@@ -521,7 +541,7 @@ export function buildCloverleafInterchange(state, company, cx, cy) {
   ];
   for (const [rx, ry, ox, oy] of approaches) stitchIfRoad(map, rx, ry, ox, oy);
 
-  return { ok: true, kind: 'cloverleaf', cost, cx, cy, tiles: rectCoords(cx - 3, cy - 3, cx + 3, cy + 3) };
+  return { ok: true, kind: 'cloverleaf', cost, cx, cy, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: rectCoords(cx - 3, cy - 3, cx + 3, cy + 3) };
 }
 
 /** Rotate local offset (dx, dy) from canonical stemDir='S' into the requested stem direction. */
@@ -554,11 +574,16 @@ export function buildTrumpetInterchange(state, company, cx, cy, stemDir = 'S') {
   const err = validateRect(map, cx - 2, cy - 2, cx + 2, cy + 2, 'trumpet interchange');
   if (err) return { ok: false, error: err };
 
+  const locked = campaignRefusal(state, 'road', 'highway');
+  if (locked) return { ok: false, error: locked, reason: locked };
+  const bill = campaignGoodsBill(state, 14, state.activeCompanyId ?? null);
+  if (!bill.ok) return bill;
   const comp = company || state.company;
   const cost = constructionTotal(state, TRUMPET_COST);
   if (!canAfford(state, comp, cost)) return { ok: false, error: ERR.money };
 
   chargeCompany(state, comp, cost);
+  if (bill.goods) payGoods(state, bill.goods);
 
   const toWorld = (dx, dy) => {
     const [rx, ry] = rotateOffset(dx, dy, stemDir);
@@ -600,5 +625,5 @@ export function buildTrumpetInterchange(state, company, cx, cy, stemDir = 'S') {
     stitchIfRoad(map, rx, ry, ox, oy);
   }
 
-  return { ok: true, kind: 'trumpet', stemDir, cost, cx, cy, tiles: rectCoords(cx - 2, cy - 2, cx + 2, cy + 2) };
+  return { ok: true, kind: 'trumpet', stemDir, cost, cx, cy, ...(bill.goods ? { goodsPaid: bill.goods } : {}), tiles: rectCoords(cx - 2, cy - 2, cx + 2, cy + 2) };
 }

@@ -4,6 +4,7 @@
  * priority, and deterministic junction crossing physics.
  * Pure & deterministic — no DOM, no Math.random, no UI/renderer imports.
  */
+import { campaignRefusal } from '../../progression/campaignCharge.js';
 import { DIRS, OPPOSITE, dirBetween } from '../../core/constants.js';
 import { inBounds, getTile } from '../../world/map.js';
 import { tileOwnerId, RIVAL_OWNED } from '../../core/owner.js';
@@ -157,6 +158,8 @@ export function configureTrafficLight(state, x, y, opts = {}) {
   }
   if (tile.trafficControl !== 'lights') {
     if (opts && opts.enableIfUnset) {
+      const locked = campaignRefusal(state, 'road', 'highway');
+      if (locked) return { ok: false, error: locked, reason: locked };
       tile.trafficControl = 'lights';
     } else {
       return { ok: false, error: 'Tile does not have traffic lights enabled' };

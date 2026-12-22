@@ -8,6 +8,7 @@
  * Zero DOM, zero UI/renderer imports.
  */
 
+import { campaignSplineVehicleBill, paySplineBill } from './campaignSpline.js';
 import { initSplineNet, sampleSplineAtDistance, getGatehouseTransitEffect, getCachedSplineNodesById } from './splineNet.js';
 import { findSplinePath } from './splinePathfinder.js';
 
@@ -219,6 +220,8 @@ export function spawnSplineVehicle(
     carSpacing,
     capacity,
     passengers,
+    chargeAs,
+    factionId,
   } = {},
 ) {
   const net = initSplineNet(state);
@@ -245,7 +248,11 @@ export function spawnSplineVehicle(
     return null;
   }
 
+  const bill = campaignSplineVehicleBill(state, { kind, type: chargeAs || vehicleType, modelId, cars, factionId });
+  if (!bill.ok) return { ok: false, error: bill.error, reason: bill.reason };
+
   const path = findSplinePath(state, firstFrom, firstTo, kind);
+  paySplineBill(state, bill);
   const id = net.nextVehId++;
 
   const vehicle = {
