@@ -19,7 +19,17 @@ import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect, hasSplineBridg
 import { isLandFootDry } from './civSteering.js';
 export { getGatehouseTransitEffect };
 
-export const MAX_SIM_CITIZENS = 2000; // fits the 1000 v 1000 Battle Lab scenario (js/simulation/civBattleLab.js)
+export const MAX_SIM_CITIZENS = 2000; // campaign, skirmish and multiplayer
+/** Battle Lab battles only (fits the 2000 v 2000 scenario, js/simulation/civBattleLab.js). */
+export const BATTLE_LAB_MAX_SIM_CITIZENS = 5000;
+
+/**
+ * Living-unit limit for this world. The Battle Lab marks its own two factions (`faction.battleLab`) before it spawns;
+ * every other world setup and every new or loaded game has its own unmarked factions, so the mark cannot carry over.
+ */
+export function simUnitCap(state) {
+  return state.civFactions?.[0]?.battleLab === true ? Math.max(MAX_SIM_CITIZENS, BATTLE_LAB_MAX_SIM_CITIZENS) : MAX_SIM_CITIZENS;
+}
 
 export const UNIT_ACTIONS = Object.freeze([
   'idle',
@@ -697,7 +707,7 @@ export function spawnCivUnit(state, { factionId, typeId, x, y, homeBuildingId = 
   for (let i = 0; i < state.civUnits.length; i++) {
     if (state.civUnits[i] && state.civUnits[i].action !== 'dead') aliveCount++;
   }
-  if (aliveCount >= MAX_SIM_CITIZENS) return null;
+  if (aliveCount >= simUnitCap(state)) return null;
 
   const def = lookupById(CIV_UNIT_BY_ID, typeId);
   const role =
@@ -916,7 +926,7 @@ export function trainCivUnit(state, buildingId, typeId) {
   for (let i = 0; i < state.civUnits.length; i++) {
     if (state.civUnits[i] && state.civUnits[i].action !== 'dead') totalAlive++;
   }
-  if (totalAlive + queuedForFaction >= MAX_SIM_CITIZENS) {
+  if (totalAlive + queuedForFaction >= simUnitCap(state)) {
     return { ok: false, reason: 'sim_cap' };
   }
 
