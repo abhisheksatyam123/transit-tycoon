@@ -36,7 +36,8 @@ import { unbunchListError, unbunchOrderError } from './unbunch.js';
 import { MODEL_BY_ID } from '../config/vehicles.js';
 import { updatePlatFit, loadingTicksFor } from './platformLength.js';
 import { gradualLoadingOn, loadAmountFor, gradualWaitTicks, plainParts } from './gradualLoad.js';
-import { recordSettlementDelivery } from './campaignIndustries.js';
+import { recordSettlementDelivery, campaignActive } from './campaignIndustries.js';
+import { recordIndustryCommuters } from './resourceFlow.js';
 import { creditCampaignCivStockpile } from './campaignCiv.js';
 import { boardCitizensOntoVehicle, disembarkCitizensFromVehicle } from './civTransitBridge.js';
 
@@ -687,6 +688,9 @@ function deliverLoad(ctx, v, st) {
 
 /** Hand delivered cargo to an accepting industry or the nearest town. */
 function creditDelivery(state, st, cargoId, amount) {
+  // Campaign: passengers unloaded next to a funded industry staff it as commuters (remote
+  // workers beyond CAMPAIGN_WALK_RADIUS), using the existing industry staffing seat pool.
+  if (campaignActive(state) && cargoId === 'PASS' && amount > 0) recordIndustryCommuters(state, st, amount);
   let acceptingInd = null;
   const seen = new Set();
   for (const p of catchmentTiles(state, st)) {
