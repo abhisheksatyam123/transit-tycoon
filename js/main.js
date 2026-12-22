@@ -48,6 +48,7 @@ import { applyA11y } from './ui/a11yPrefs.js';
 import { createStatusbar } from './ui/statusbar.js';
 import { setupInput } from './input/input.js';
 import { startLoop } from './ui/loop.js';
+import { createSimWorkerClient } from './simworker/client.js';
 import { updateCostReadout } from './ui/costReadout.js';
 import { AutosaveController } from './ui/autosaveController.js';
 import { cargoColorMap } from './ui/cargo.js';
@@ -194,7 +195,7 @@ async function main() {
     showLoadingFailure('Could not load unit sprites', err);
     return;
   }
-  const { game, source, bootLoadError } = boot;
+  const { game, source, bootLoadError, battle } = boot;
   trace('main: initialGame done');
   window.__game = game;
   let renderer;
@@ -651,20 +652,41 @@ async function main() {
       });
     return true;
   }
+  const reportSimError = (err) => {
+    reportError(err, 'simulation');
+    if (!logger.error('simulation', 'Simulation error', err)) console.error('Simulation error', err);
+    app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
+  };
+  // ?simworker=1: Battle Lab battles step in a worker; `game` becomes its mirror. Campaign and multiplayer ignore it.
+  const query = new URLSearchParams(location.search);
+  let simWorker = null;
+  if (source === 'battle' && battle && query.get('simworker') === '1' && !query.has('room')) {
+    simWorker = createSimWorkerClient({
+      game,
+      init: battle,
+      onError: reportSimError,
+      onNotice: (text) => app.toast(text, 'error'),
+    });
+    window.__simWorker = simWorker; // debug handle
+    // rAF stops in a hidden tab, so the loop cannot tell the worker to pause.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) simWorker.setSpeed(0); }, { signal });
+    app.onGameChanged(() => simWorker.dispose());
+  }
+
   trace('main: starting loop');
   const loop = startLoop({
     getGame: () => app.game,
     getSpeed: () => (unitSpriteHold || !renderer.gpuUsable ? 0 : app.effectiveSpeed()),
+    getExternalSim: () => {
+      if (simWorker?.active && mp.isActiveGame?.()) simWorker.dispose(); // multiplayer runs on the main thread
+      return simWorker?.active ? simWorker : null;
+    },
     onBeforeStep: (tick) => mp.onBeforeStep(tick),
     onAfterStep: (state) => tickMultiCoreWorkers(state, app.simWorkerPool),
     getMaxTick: () => mp.getMaxTick(),
     maxSimMs: 30,
     onFrameError: (err) => reportError(err, 'frame'), // telemetry: render errors reach the host automatically
-    onError: (err) => {
-      reportError(err, 'simulation');
-      if (!logger.error('simulation', 'Simulation error', err)) console.error('Simulation error', err);
-      app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
-    },
+    onError: reportSimError,
     frame(dt, now) {
       if (checkUnitSpriteGate()) return;
       battleStats?.frame(now, app.game.state, app.effectiveSpeed(), document.hidden);
@@ -756,6 +778,7 @@ async function main() {
     unsubHotkeys?.();
     unsubGameChanged?.();
     loop.stop();
+    simWorker?.dispose();
     autosave.dispose();
     app.simPool?.destroy?.();
     app.simWorkerPool?.destroy?.();

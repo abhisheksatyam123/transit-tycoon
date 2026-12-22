@@ -13,7 +13,7 @@ export const DEFAULT_MAX_SIM_MS = 18;
 
 /**
  * Start the loop.
- * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onBeforeStep?:(tick:number)=>void, onAfterStep?:(state:any, tick:number)=>void, getMaxTick?:()=>number|null|undefined, onError?:(e:any)=>void, onFrameError?:(e:any)=>void, maxSimMs?:number, maxStepsPerFrame?:number, now?:()=>number, raf?:(fn:FrameRequestCallback)=>any}} o
+ * @param {{getGame:()=>any, getSpeed:()=>number, frame:(dt:number, now:number)=>void, onBeforeStep?:(tick:number)=>void, onAfterStep?:(state:any, tick:number)=>void, getMaxTick?:()=>number|null|undefined, onError?:(e:any)=>void, onFrameError?:(e:any)=>void, getExternalSim?:()=>null|{sync:(speed:number)=>void, stats:any}, maxSimMs?:number, maxStepsPerFrame?:number, now?:()=>number, raf?:(fn:FrameRequestCallback)=>any}} o
  * @returns {{stop:()=>void, stats:{fps:number, tps:number, targetTps:number, behind:boolean, behindPct:number, simMsAvg:number, frameMsAvg:number, lastSimMs:number, ticksPerFrame:number, simBudgetCapped:boolean, droppedTicks:number}}}
  */
 export function startLoop(o) {
@@ -26,6 +26,7 @@ export function startLoop(o) {
   const onBeforeStep = typeof o.onBeforeStep === 'function' ? o.onBeforeStep : null;
   const onAfterStep = typeof o.onAfterStep === 'function' ? o.onAfterStep : null;
   const getMaxTick = typeof o.getMaxTick === 'function' ? o.getMaxTick : null;
+  const getExternalSim = typeof o.getExternalSim === 'function' ? o.getExternalSim : null;
 
   let acc = 0;
   let last = nowFn();
@@ -59,6 +60,15 @@ export function startLoop(o) {
     const inputDt = Math.min(MAX_INPUT_DT, rawDt);
     const simDt = Math.min(MAX_SIM_DT, rawDt);
 
+    // A sim running elsewhere (js/simworker): bring its latest state in before anything reads it this frame.
+    const ext = getExternalSim ? getExternalSim() : null;
+    if (ext) {
+      try { ext.sync(saveHeld() ? 0 : o.getSpeed()); } catch (err) {
+        if (!errored && o.onError) o.onError(err);
+        errored = true;
+      }
+    }
+
     // 1. Input + camera + render run FIRST so camera panning never waits on a sim burst
     try { o.frame(inputDt, tClock); } catch (err) {
       // a render error must never stop the loop (the map would freeze): report it once per message, keep going
@@ -69,7 +79,12 @@ export function startLoop(o) {
     // 2. Simulation catch-up runs within the per-frame time budget
     const speed = saveHeld() ? 0 : o.getSpeed(); // a sliced save is reading the state: no ticks (SV)
     let simElapsed = 0;
-    if (speed > 0) {
+    if (ext) {
+      acc = 0; // it keeps its own clock; only report its numbers
+      Object.assign(stats, ext.stats);
+      stats.targetTps = speed > 0 ? Math.round(BASE_TPS * speed) : 0;
+      dropped = ext.stats.droppedTicks;
+    } else if (speed > 0) {
       const targetTps = Math.round(BASE_TPS * speed);
       stats.targetTps = targetTps;
       acc += simDt * BASE_TPS * speed;
@@ -136,10 +151,15 @@ export function startLoop(o) {
     if (tClock - statT >= 1000) {
       const el = tClock - statT;
       stats.fps = Math.round((frames * 1000) / el);
+      stats.frameMsAvg = frames > 0 ? +(frameMsTotal / frames).toFixed(1) : 0;
+      if (ext) {
+        frames = 0; ticks = 0; frameMsTotal = 0; statT = tClock;
+        rafFn(tick);
+        return;
+      }
       stats.tps = Math.round((ticks * 1000) / el);
       stats.targetTps = speed > 0 ? Math.round(BASE_TPS * speed) : 0;
       stats.simMsAvg = frames > 0 ? +(simMsTotal / frames).toFixed(1) : 0;
-      stats.frameMsAvg = frames > 0 ? +(frameMsTotal / frames).toFixed(1) : 0;
       stats.droppedTicks = dropped;
       stats.simBudgetCapped = cappedFrames > 0;
       stats.behind = speed > 0 && stats.targetTps > 0 && (cappedFrames > 0 || stats.tps < stats.targetTps * 0.85);

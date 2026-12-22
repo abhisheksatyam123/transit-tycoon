@@ -36,7 +36,7 @@ async function gateUnitSprites(game, label) {
  * A slot that exists but cannot be decoded/deserialized is never replaced silently: the caller warns
  * the player and this function locks the 'autosave' slot for this session so this fresh game cannot
  * overwrite it.
- * @returns {Promise<{game:any, source:'battle'|'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null}>}
+ * @returns {Promise<{game:any, source:'battle'|'scenario'|'autosave'|'campaign'|'random', bootLoadError:Error|null, battle?:{scenario:string, seed:number, battle:string, swap:boolean}}>}
  */
 export async function initialGame() {
   const q = new URLSearchParams(location.search);
@@ -46,16 +46,20 @@ export async function initialGame() {
     suspendAllAutosaves();
     const seed = Number(q.get('seed'));
     const swap = q.get('swap') === '1';
+    const battleSeed = Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1;
     let spawned = false;
     const game = await runWithLoading('Setting up the battle…', async () => {
-      const g = await Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: Number.isFinite(seed) && seed > 0 ? Math.floor(seed) : 1 });
+      const g = await Game.create({ scenario: SINGULARITY_SCENARIO_ID, seed: battleSeed });
       const res = g.civSpawnBattleLab({ id: battle, blueLeft: !swap, blueFirst: !swap });
       if (!res || !res.ok) return null;
       spawned = true;
       await gateUnitSprites(g, 'Loading battle sprites…');
       return g;
     });
-    if (spawned && game) return { game, source: 'battle', bootLoadError: null };
+    if (spawned && game) {
+      // what a sim worker needs to build the same game (js/simworker)
+      return { game, source: 'battle', bootLoadError: null, battle: { scenario: SINGULARITY_SCENARIO_ID, seed: battleSeed, battle, swap } };
+    }
   }
   const req = scenarioFromUrl(q);
   if (req) {
