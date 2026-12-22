@@ -34,23 +34,19 @@ goals below. Large features (signals, aircraft, ships, multiplayer) should be di
 Before opening a PR:
 ```sh
 bun run check                             # all imports resolve
-bun run simulate -- --seed 1 --years 2   # headless city run; exit 0 required
+bun run test                              # tests in tools/tests/
 bun run dev                               # play-test the change; no console errors
 ```
-`bun run simulate` exits `1` on any error-severity diagnostic or a save/load determinism MISMATCH.
-Run it on at least one seed when touching worldgen, roads, stations, traffic or the save format.
-
 ### Adding a diagnostic check
 1. Pick the file: `js/simulation/diagChecksMap.js` (map/roads/tracks) or `diagChecksEntities.js` (vehicles,
    stations, traffic, finance). Keep new files under ~400 lines.
 2. Write a pure `checkXxx(state)` that reads state only and returns Issues built with `mkIssue(id, severity, category, message, {x,y,...})`
    from `js/simulation/diagIssue.js`. Use `emitItems(items, family, severity, category, describe)` for lists; it aggregates above `AGG_LIMIT`.
 3. Register it in `runDiagnostics` in `js/simulation/diagnostics.js`.
-4. Add a `bun:test` case in `tests/` with a deliberately broken state that must produce the issue, and one clean state that must not.
-5. Check that the harness still reports `error=0` on the default seeds; warnings are fine but name the cause in the message.
+4. Add a test under `tools/tests/` with a deliberately broken state that must produce the issue, and one clean state that must not.
 
 Issue ids must be stable (they key the City Issues window). Use the `family:detail` pattern.
-Add or update tests in `tests/` for any change to `js/simulation/`. Bug fixes should come with a test
+Tests live in `tools/tests/`; run them with `bun run test`. Bug fixes should come with a test
 that fails without the fix.
 
 ## Code reviews

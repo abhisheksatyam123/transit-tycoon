@@ -307,7 +307,7 @@ Still open:
 | `action: 'walk'` | walk cycle |
 | `action: 'attack'` | attack clip, looping every 1.0 s, independent of the cooldown |
 | just took damage (`lastHitTick` within 16 ticks) | `hit` clip, if the body has one |
-| melee hit / projectile impact | yellow `hit_spark`, or orange `explosion` for explosive units and shells (`js/renderer/models/civBattleVfx.js`) |
+| melee hit / projectile impact | yellow `hit_spark`, or orange `explosion` for explosive units and shells (`js/renderer/civBattleVfx.js`) |
 | `action: 'dead'` | death clip (0.8 s fall, 0.8 s hold, 2.05 s fade) |
 | Veteran / Elite promotion | floating "★ Veteran!" / "★★ Elite!" text |
 | Civic Center captured | blue ring effect and "Civic Center Captured!" text |
