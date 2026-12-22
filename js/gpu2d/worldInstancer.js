@@ -1,11 +1,11 @@
 /**
  * W4a — Pure WebGPU unified instanced world renderer.
  *
- *  - ShelfAtlas: multi-page 2048x2048 shelf packer (2px padding). Any drawable (HTMLImageElement PNG/WebP, ImageBitmap,
+ *  - ShelfAtlas: multi-page 2048x2048 shelf packer (2px padding), one texture-array layer per page. Any drawable (HTMLImageElement PNG/WebP, ImageBitmap,
  *    OffscreenCanvas, HTMLCanvasElement baked from SVG/procedural art) is uploaded ONCE per key and then costs nothing.
  *  - WORLD_SPRITE_WGSL: one instanced pipeline (64-byte instances) with two modes: upright sprite, and a REAL sheared
  *    silhouette cast shadow (the sprite's own alpha, sheared along the sun and squashed onto the ground plane).
- *  - WorldInstancer: per-frame collection (depth order preserved) -> page runs -> 1 draw per contiguous atlas-page run.
+ *  - WorldInstancer: per-frame collection (depth order preserved) -> one draw per nonempty pass.
  */
 
 import { isPixelArtEnabled } from './pixelArt.js';
@@ -26,13 +26,13 @@ struct U {
   grade: vec4<f32>,  // gradeTint rgb, gradeMix
 };
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var tex: texture_2d<f32>;
+@group(0) @binding(1) var tex: texture_2d_array<f32>;
 @group(0) @binding(2) var smp: sampler;
 
 struct VIn {
   @builtin(vertex_index) vi: u32,
   @location(0) a: vec4<f32>,    // ax, ay (screen anchor = ground baseline point), sw, sh
-  @location(1) b: vec4<f32>,    // pivotX, pivotY (0..1), flipX, mode + shear (mode = round(w): 0 sprite, 1 shadow, 2 x-ray; shear = w - mode)
+  @location(1) b: vec4<f32>,    // pivotX, pivotY (0..1), 2 * layer + flipX, mode + shear (mode = round(w): 0 sprite, 1 shadow, 2 x-ray; shear = w - mode)
   @location(2) uv: vec4<f32>,   // u0, v0, u1, v1
   @location(3) tint: vec4<f32>, // sprite: r,g,b,alpha | shadow: skewX, scaleY, -, alpha
 };
@@ -41,6 +41,7 @@ struct VOut {
   @location(0) uv: vec2<f32>,
   @location(1) tint: vec4<f32>,
   @location(2) shadow: f32,
+  @location(3) @interpolate(flat) layer: u32,
 };
 
 @vertex
@@ -49,7 +50,8 @@ fn vs_main(in: VIn) -> VOut {
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
     vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0));
   let cn = corners[in.vi];
-  let flip = in.b.z > 0.5;
+  let flags = u32(in.b.z);
+  let flip = (flags & 1u) != 0u;
   let cxu = select(cn.x, 1.0 - cn.x, flip);
   let pxn = select(in.b.x, 1.0 - in.b.x, flip);
   let lx = (cn.x - pxn) * in.a.z;
@@ -68,12 +70,13 @@ fn vs_main(in: VIn) -> VOut {
   o.uv = vec2<f32>(mix(in.uv.x, in.uv.z, cxu), mix(in.uv.y, in.uv.w, cn.y));
   o.tint = in.tint;
   o.shadow = mode;
+  o.layer = flags >> 1u;
   return o;
 }
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-  let t = textureSample(tex, smp, in.uv);
+  let t = textureSample(tex, smp, in.uv, in.layer);
   if (in.shadow > 1.5) {
     // W14a x-ray ghost: the unit's own pixels lifted toward a light tint, drawn over whatever occludes it
     let a = t.a * in.tint.w;
@@ -101,9 +104,12 @@ export class ShelfAtlas {
     this.device = device;
     this.size = opts.size || ATLAS_SIZE;
     this.pad = opts.pad ?? ATLAS_PAD;
-    this.maxPages = opts.maxPages || 6;
+    this.maxPages = Math.min(opts.maxPages || 6, device?.limits?.maxTextureArrayLayers ?? Infinity);
     this.frame = 0; // bumped by WorldInstancer.beginFrame; pages touched this frame are never evicted
-    this.pages = []; // { shelves:[{y,h,x}], nextY, texture, bindGroup }
+    this.pages = []; // { shelves:[{y,h,x}], nextY, used }; page index is the array layer
+    this.texture = null;
+    this.bindGroup = null;
+    this._deferredTextures = [];
     this.slots = new Map();
     this.generation = 0;
     this.uploads = 0;
@@ -165,7 +171,7 @@ export class ShelfAtlas {
           pIdx = this._evictLru();
           if (pIdx < 0) return null; // every page is in use this frame: caller draws via Canvas 2D fallback
         } else {
-          this.pages.push({ shelves: [], nextY: pad, texture: null, bindGroup: null, used: this.frame });
+          this.pages.push({ shelves: [], nextY: pad, used: this.frame });
           pIdx = this.pages.length - 1;
         }
       }
@@ -199,28 +205,57 @@ export class ShelfAtlas {
 
   /** Drop everything (atlas full / device lost). Bumps `generation` so stale slots can be detected. */
   reset() {
-    for (const pg of this.pages) pg.texture?.destroy?.();
+    if (this.texture) this._deferredTextures.push(this.texture);
+    this.texture = null;
+    this.bindGroup = null;
     this.pages = [];
     this.slots.clear();
     this.generation++;
   }
 
   /** Stop all future WebGPU uploads/destroys without mutating live resources during Firefox teardown. */
-  markUnloading() { this._unloading = true; this.device = null; this.slots.clear(); this.pages = []; }
+  markUnloading() {
+    this._unloading = true;
+    this.device = null;
+    this.reset();
+    this._deferredTextures.length = 0;
+  }
 
-  dispose() { if (this._unloading) return; this.reset(); this.device = null; }
+  /** Called after frame submission, never while a pass could still reference an old view. */
+  flushDeferred() {
+    for (const tex of this._deferredTextures) tex.destroy();
+    this._deferredTextures.length = 0;
+  }
 
+  dispose() {
+    if (this._unloading) return;
+    this.reset();
+    this.flushDeferred();
+    this.device = null;
+  }
+
+  /** Shared array; callers address page p at origin.z = p. Grows lazily, not 96 MiB up front. */
   pageTexture(p) {
-    if (this._unloading) return null;
-    const pg = this.pages[p];
-    if (!pg) return null;
-    if (!pg.texture && this.device) {
-      pg.texture = this.device.createTexture({
-        size: [this.size, this.size], format: 'rgba8unorm',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
-      });
+    if (this._unloading || !this.device || !this.pages[p]) return null;
+    const old = this.texture;
+    if (old && p < old.depthOrArrayLayers) return old;
+    // Exactly one layer per page: growth happens at most maxPages - 1 times, and phones keep no spare 16 MiB layers.
+    const layers = this.pageCount;
+    const tex = this.device.createTexture({
+      size: [this.size, this.size, layers], format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC |
+        GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    if (old) {
+      // Queue order: preserve all previous uploads before writing the new layer or drawing this frame.
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyTextureToTexture({ texture: old }, { texture: tex }, [this.size, this.size, old.depthOrArrayLayers]);
+      this.device.queue.submit([encoder.finish()]);
+      this._deferredTextures.push(old);
     }
-    return pg.texture;
+    this.bindGroup = null;
+    this.texture = tex;
+    return tex;
   }
 
   /**
@@ -233,7 +268,7 @@ export class ShelfAtlas {
   _upload(slot, source) {
     if (this._unloading || !this.device) return false;
     const tex = this.pageTexture(slot.page);
-    if (!tex) return true;
+    if (!tex) return false;
     const q = this.device.queue;
     // Apple mobile WebKit silently uploads blank pixels for canvas sources via copyExternalImageToTexture;
     // fall through to the rasterised writeTexture path there (same guard as webgpuBackend.js).
@@ -242,7 +277,7 @@ export class ShelfAtlas {
       (typeof OffscreenCanvas !== 'undefined' && source instanceof OffscreenCanvas));
     if (isCanvas && source.width === slot.w && source.height === slot.h) {
       try {
-        q.copyExternalImageToTexture({ source }, { texture: tex, origin: [slot.x, slot.y], premultipliedAlpha: true }, [slot.w, slot.h]);
+        q.copyExternalImageToTexture({ source }, { texture: tex, origin: [slot.x, slot.y, slot.page], premultipliedAlpha: true }, [slot.w, slot.h]);
         this.uploads++;
         return true;
       } catch { /* fall through to raster path */ }
@@ -273,7 +308,7 @@ export class ShelfAtlas {
         }
       }
       if (!any) return false;
-      q.writeTexture({ texture: tex, origin: [slot.x, slot.y] }, out, { bytesPerRow: bpr, rowsPerImage: h }, [w, h]);
+      q.writeTexture({ texture: tex, origin: [slot.x, slot.y, slot.page] }, out, { bytesPerRow: bpr, rowsPerImage: h }, [w, h]);
       this.uploads++;
       return true;
     } catch { return false; }
@@ -294,7 +329,6 @@ export class WorldInstancer {
     this.sh = new Float32Array(this.cap * FLOATS_PER_INSTANCE);
     this.xr = new Float32Array(256 * FLOATS_PER_INSTANCE);
     this.spCount = 0; this.shCount = 0; this.xrCount = 0;
-    this.spRuns = []; this.shRuns = []; this.xrRuns = [];
     this.lastRect = { x: 0, y: 0, w: 0, h: 0 }; // screen quad of the most recent successful push() (for occlusion tests)
     this.active = false;
     this._frameGen = 0;
@@ -363,7 +397,6 @@ export class WorldInstancer {
     if (this._unloading) return;
     this.atlas.frame++;
     this.spCount = 0; this.shCount = 0; this.xrCount = 0;
-    this.spRuns.length = 0; this.shRuns.length = 0; this.xrRuns.length = 0;
     this._frameGen = this.atlas.generation;
     this._invalid = false;
     this.active = true;
@@ -391,6 +424,7 @@ export class WorldInstancer {
     if (!slot || !this.active) return false;
     if (slot.gen !== this.atlas.generation) { this._invalid = true; return false; }
     const flip = opts && opts.flip ? 1 : 0;
+    const flags = slot.page * 2 + flip;
     const sr = opts && opts.shear ? Number(opts.shear) : 0;
     const shear = sr > 0 ? Math.min(MAX_INSTANCE_SHEAR, sr) : sr < 0 ? Math.max(-MAX_INSTANCE_SHEAR, sr) : 0;
     const alpha = opts && opts.alpha !== undefined ? opts.alpha : 1;
@@ -401,25 +435,21 @@ export class WorldInstancer {
       this._grow('sh', this.shCount + 1);
       const a = this.sh;
       a[i] = ax; a[i + 1] = ay; a[i + 2] = sw; a[i + 3] = sh;
-      a[i + 4] = px; a[i + 5] = py; a[i + 6] = flip; a[i + 7] = 1 + shear;
+      a[i + 4] = px; a[i + 5] = py; a[i + 6] = flags; a[i + 7] = 1 + shear;
       a[i + 8] = slot.u0; a[i + 9] = slot.v0; a[i + 10] = slot.u1; a[i + 11] = slot.v1;
       a[i + 12] = opts && opts.skewX !== undefined ? opts.skewX : SHADOW_SKEW_X;
       a[i + 13] = opts && opts.scaleY !== undefined ? opts.scaleY : SHADOW_SCALE_Y;
       a[i + 14] = 0;
       a[i + 15] = (opts && opts.shadowAlpha !== undefined ? opts.shadowAlpha : SHADOW_ALPHA) * alpha;
-      const r = this.shRuns, last = r[r.length - 1];
-      if (last && last.page === slot.page) last.count++; else r.push({ page: slot.page, start: this.shCount, count: 1 });
       this.shCount++;
     }
     const i = this.spCount * FLOATS_PER_INSTANCE;
     this._grow('sp', this.spCount + 1);
     const a = this.sp;
     a[i] = ax; a[i + 1] = ay; a[i + 2] = sw; a[i + 3] = sh;
-    a[i + 4] = px; a[i + 5] = py; a[i + 6] = flip; a[i + 7] = shear;
+    a[i + 4] = px; a[i + 5] = py; a[i + 6] = flags; a[i + 7] = shear;
     a[i + 8] = slot.u0; a[i + 9] = slot.v0; a[i + 10] = slot.u1; a[i + 11] = slot.v1;
     a[i + 12] = tr; a[i + 13] = tg; a[i + 14] = tb; a[i + 15] = alpha;
-    const r = this.spRuns, last = r[r.length - 1];
-    if (last && last.page === slot.page) last.count++; else r.push({ page: slot.page, start: this.spCount, count: 1 });
     this.spCount++;
     const lr = this.lastRect;
     lr.x = ax - (flip ? 1 - px : px) * sw; lr.y = ay - py * sh; lr.w = sw; lr.h = sh;
@@ -434,11 +464,9 @@ export class WorldInstancer {
     const i = this.xrCount * FLOATS_PER_INSTANCE, a = this.xr;
     const t = opts && opts.tint ? opts.tint : XRAY_TINT;
     a[i] = ax; a[i + 1] = ay; a[i + 2] = sw; a[i + 3] = sh;
-    a[i + 4] = px; a[i + 5] = py; a[i + 6] = opts && opts.flip ? 1 : 0; a[i + 7] = 2;
+    a[i + 4] = px; a[i + 5] = py; a[i + 6] = slot.page * 2 + (opts && opts.flip ? 1 : 0); a[i + 7] = 2;
     a[i + 8] = slot.u0; a[i + 9] = slot.v0; a[i + 10] = slot.u1; a[i + 11] = slot.v1;
     a[i + 12] = t[0]; a[i + 13] = t[1]; a[i + 14] = t[2]; a[i + 15] = opts && opts.alpha !== undefined ? opts.alpha : XRAY_ALPHA;
-    const r = this.xrRuns, last = r[r.length - 1];
-    if (last && last.page === slot.page) last.count++; else r.push({ page: slot.page, start: this.xrCount, count: 1 });
     this.xrCount++;
     return true;
   }
@@ -446,7 +474,7 @@ export class WorldInstancer {
   /** End of collection: if the atlas was reset mid-frame the frame is dropped (next overlay frame repopulates). */
   endFrame() {
     if (this._invalid || this._frameGen !== this.atlas.generation) {
-      this.spCount = 0; this.shCount = 0; this.xrCount = 0; this.spRuns.length = 0; this.shRuns.length = 0; this.xrRuns.length = 0;
+      this.spCount = 0; this.shCount = 0; this.xrCount = 0;
     }
     this.stats.instances = this.spCount;
     this.stats.shadows = this.shCount;
@@ -457,6 +485,7 @@ export class WorldInstancer {
 
   /** Upload collected instances (call outside/inside pass; queue.writeBuffer is ordered before the submit). */
   upload() {
+    this.stats.draws = 0; // counted per submitted render; unchanged frames re-render without beginFrame()
     if (this._unloading || !this.device) return;
     const total = (this.shCount + this.spCount + this.xrCount) * BYTES_PER_INSTANCE;
     if (!total) return;
@@ -481,69 +510,42 @@ export class WorldInstancer {
     this.device?.queue.writeBuffer(this.uniformBuffer, 0, u);
   }
 
-  _bindGroup(p) {
-    const pg = this.atlas.pages[p];
-    if (!pg) return null;
-    const tex = this.atlas.pageTexture(p);
-    if (!tex) return null;
-    if (!pg.bindGroup) {
-      pg.bindGroup = this.device.createBindGroup({
+  _draw(pass, count, base) {
+    if (this._unloading || !this.device || !count || !this.buffer) return 0;
+    const atlas = this.atlas;
+    if (this._frameGen !== atlas.generation) return 0;
+    if (!atlas.bindGroup) {
+      const tex = atlas.pageTexture(atlas.pageCount - 1);
+      if (!tex) return 0;
+      atlas.bindGroup = this.device.createBindGroup({
         layout: this.pipeline.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: this.uniformBuffer } },
-          { binding: 1, resource: tex.createView() },
+          { binding: 1, resource: tex.createView({ dimension: '2d-array' }) },
           { binding: 2, resource: this.sampler },
         ],
       });
     }
-    return pg.bindGroup;
-  }
-
-  _drawRuns(pass, runs, base) {
-    let draws = 0;
-    for (let i = 0; i < runs.length; i++) {
-      const r = runs[i];
-      const bg = this._bindGroup(r.page);
-      if (!bg) continue;
-      pass.setBindGroup(0, bg);
-      pass.draw(6, r.count, 0, base + r.start);
-      draws++;
-    }
-    return draws;
+    pass.setPipeline(this.pipeline);
+    pass.setVertexBuffer(0, this.buffer);
+    pass.setBindGroup(0, atlas.bindGroup);
+    pass.draw(6, count, 0, base);
+    this.stats.draws++;
+    return 1;
   }
 
   /** Real sheared silhouette shadows, drawn over terrain before upright objects. */
-  renderShadows(pass) {
-    if (this._unloading || !this.device || !this.shCount || !this.buffer) return 0;
-    pass.setPipeline(this.pipeline);
-    pass.setVertexBuffer(0, this.buffer);
-    const n = this._drawRuns(pass, this.shRuns, 0);
-    this.stats.draws = n;
-    return n;
-  }
+  renderShadows(pass) { return this._draw(pass, this.shCount, 0); }
 
   /** Depth-ordered upright sprites. */
-  renderSprites(pass) {
-    if (this._unloading || !this.device || !this.spCount || !this.buffer) return 0;
-    pass.setPipeline(this.pipeline);
-    pass.setVertexBuffer(0, this.buffer);
-    const n = this._drawRuns(pass, this.spRuns, this.shCount);
-    this.stats.draws += n;
-    return n;
-  }
+  renderSprites(pass) { return this._draw(pass, this.spCount, this.shCount); }
 
   /** Ghost silhouettes of units hidden behind trees/roofs; after sprites so it overlays the occluder. */
-  renderXray(pass) {
-    if (this._unloading || !this.device || !this.xrCount || !this.buffer) return 0;
-    pass.setPipeline(this.pipeline);
-    pass.setVertexBuffer(0, this.buffer);
-    const n = this._drawRuns(pass, this.xrRuns, this.shCount + this.spCount);
-    this.stats.draws += n;
-    return n;
-  }
+  renderXray(pass) { return this._draw(pass, this.xrCount, this.shCount + this.spCount); }
 
   flushDeferred() {
-    if (this._unloading || !this._deferredBuffers.length) return;
+    if (this._unloading) return;
+    this.atlas.flushDeferred();
     for (const b of this._deferredBuffers) b?.destroy?.();
     this._deferredBuffers.length = 0;
   }
