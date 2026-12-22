@@ -16,7 +16,6 @@ import {
 } from '../../config/civUnits.js';
 import { onPaintedManifestLoaded } from '../../renderer/paintedSprites.js';
 import { getTreeGrove } from '../../simulation/civTrees.js';
-import { hudIcon } from '../hudIcons.js';
 import { BASE_TPS } from '../loop.js';
 import { createCivMinimap } from './civMinimap.js';
 import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
@@ -63,6 +62,7 @@ import { createVictorySummaryModal } from '../hud/civ/modals/victorySummary.js';
 import { createWarStatsModal } from '../hud/civ/modals/warStats.js';
 import { appendIllustratedUnitIcon } from '../hud/civ/portraits.js';
 import { createControlGroups } from '../hud/civ/selection/controlGroups.js';
+import { createNodeInspectors } from '../hud/civ/selection/nodeInspectors.js';
 import { createSelectionSection } from '../hud/civ/selection/selectionSection.js';
 import { createSfxPlayer } from '../hud/civ/sfx.js';
 import { createStartBuild } from '../hud/civ/startBuild.js';
@@ -743,173 +743,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     parent.appendChild(wrap);
   }
 
-  const TREE_SPECIES_NAMES = {
-    oak: 'Oak Grove',
-    pine: 'Pine Stand',
-    birch: 'Birch Woodland',
-    mixed: 'Mixed Timber Grove',
-  };
-  const TREE_STAGE_TAGS = ['Stump', 'Sparse', 'Thinned', 'Lush'];
-
-  function treeThumbSvg(species, stage) {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 48 48');
-    svg.setAttribute('width', '44');
-    svg.setAttribute('height', '44');
-    const mk = (tag, attrs) => {
-      const el = document.createElementNS(ns, tag);
-      for (const k of Object.keys(attrs)) el.setAttribute(k, attrs[k]);
-      svg.appendChild(el);
-    };
-    mk('ellipse', { cx: 26, cy: 41, rx: 15, ry: 4, fill: 'rgba(30,20,10,0.35)' });
-    if (stage <= 0) {
-      mk('ellipse', { cx: 24, cy: 37, rx: 8, ry: 4, fill: '#7a5632', stroke: '#2e1c0d', 'stroke-width': 1.4 });
-      mk('ellipse', { cx: 24, cy: 35, rx: 6, ry: 2.6, fill: '#c9a46c', stroke: '#2e1c0d', 'stroke-width': 1 });
-      return svg;
-    }
-    mk('rect', { x: 21.5, y: 28, width: 5, height: 11, rx: 1.5, fill: '#6b4a2b', stroke: '#2e1c0d', 'stroke-width': 1.2 });
-    const col = species === 'pine' ? '#3f6b46' : species === 'birch' ? '#9db45a' : species === 'mixed' ? '#5f8a4a' : '#4f8a3c';
-    const r = 6 + stage * 2.2;
-    if (species === 'pine') {
-      mk('polygon', { points: '24,4 ' + (24 + r + 2) + ',32 ' + (24 - r - 2) + ',32', fill: col, stroke: '#2e1c0d', 'stroke-width': 1.3 });
-    } else {
-      mk('circle', { cx: 24, cy: 22, r: r, fill: col, stroke: '#2e1c0d', 'stroke-width': 1.3 });
-      mk('circle', { cx: 21, cy: 19, r: r * 0.45, fill: 'rgba(255,255,220,0.25)' });
-    }
-    return svg;
-  }
-
-  function nearestPlayerVillager(state, tx, ty) {
-    const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
-    let best = null;
-    let bestScore = Infinity;
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.factionId !== PLAYER_FACTION_ID || u.typeId !== 'villager' || u.action === 'dead') continue;
-      const d = Math.hypot(u.x - tx, u.y - ty) + (u.action === 'idle' ? 0 : 1000);
-      if (d < bestScore) { bestScore = d; best = u; }
-    }
-    return best;
-  }
-
-  function renderTreeInspector(grove, state) {
-    const card = document.createElement('div');
-    card.className = 'civ-tree-card';
-    const thumb = document.createElement('div');
-    thumb.className = 'civ-tree-thumb';
-    thumb.appendChild(treeThumbSvg(grove.species, grove.stage));
-    const info = document.createElement('div');
-    info.className = 'civ-tree-info';
-    const titleRow = document.createElement('div');
-    titleRow.className = 'civ-tree-title-row';
-    const title = document.createElement('div');
-    title.className = 'civ-tree-title';
-    title.textContent = grove.stage === 0 ? 'Felled Tree Stump' : (TREE_SPECIES_NAMES[grove.species] || 'Timber Grove');
-    const tag = document.createElement('span');
-    tag.className = 'civ-tree-tag stage-' + grove.stage;
-    tag.textContent = TREE_STAGE_TAGS[Math.max(0, Math.min(3, grove.stage))];
-    titleRow.append(title, tag);
-    const wood = document.createElement('div');
-    wood.className = 'civ-tree-wood';
-    const ic = hudIcon('wood');
-    if (ic) { ic.classList.add('civ-tree-wood-ico'); wood.appendChild(ic); }
-    const txt = document.createElement('span');
-    txt.textContent = Math.ceil(grove.amount) + ' / ' + grove.maxAmount + ' Wood';
-    wood.appendChild(txt);
-    const bar = document.createElement('div');
-    bar.className = 'civ-tree-bar';
-    const fill = document.createElement('div');
-    fill.className = 'civ-tree-bar-fill';
-    const frac = grove.maxAmount > 0 ? Math.max(0, Math.min(1, grove.amount / grove.maxAmount)) : 0;
-    fill.style.width = Math.round(frac * 100) + '%';
-    bar.appendChild(fill);
-    const hint = document.createElement('div');
-    hint.className = 'civ-sel-hint civ-tree-hint';
-    hint.textContent = grove.amount > 0
-      ? 'Right-click any forest tree with Villagers to harvest'
-      : 'Nothing left to harvest here.';
-    const actions = document.createElement('div');
-    actions.className = 'civ-tree-actions';
-    if (grove.amount > 0) {
-      const send = document.createElement('button');
-      send.type = 'button';
-      send.className = 'civ-mini-btn civ-tree-send';
-      send.dataset.action = 'send-villager-tree';
-      send.textContent = 'Send Nearest Villager';
-      send.title = 'Order the nearest idle villager to chop this grove';
-      send.addEventListener('click', () => {
-        const st = ctx.game?.state;
-        const v = nearestPlayerVillager(st, grove.tx, grove.ty);
-        if (!v) return;
-        ctx.game?.civOrder?.([v.id], { type: 'gather', treeTileX: grove.tx, treeTileY: grove.ty });
-        playCivSfx('order', { orderType: 'gather' });
-        ctx.invalidateSelection();
-      });
-      actions.appendChild(send);
-    }
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'civ-mini-btn civ-tree-clear';
-    clear.dataset.action = 'deselect-tree';
-    clear.textContent = 'Deselect';
-    clear.title = 'Deselect tree (Esc)';
-    clear.addEventListener('click', () => {
-      rtsController?.clearSelection?.();
-      ctx.invalidateSelection();
-    });
-    actions.appendChild(clear);
-    info.append(titleRow, wood, bar, hint, actions);
-    card.append(thumb, info);
-    selBody.appendChild(card);
-  }
-
-  const RES_NODE_NAMES = { food: 'Berry Bush', berry: 'Berry Bush', berries: 'Berry Bush', wood: 'Timber', stone: 'Stone Outcrop', gold: 'Gold Vein', iron: 'Iron Deposit', coal: 'Coal Seam', oil: 'Oil Deposit' };
-  const RES_NODE_UNITS = { food: 'Food', berry: 'Food', berries: 'Food', wood: 'Wood', stone: 'Stone', gold: 'Gold', iron: 'Iron', coal: 'Coal', oil: 'Oil' };
-
-  /** Resource-object inspector (berry bush, stone outcrop, ore...): remaining amount, gatherers, one-tap assign. */
-  function renderResourceInspector(node, state) {
-    const card = document.createElement('div');
-    card.className = 'civ-tree-card civ-res-card';
-    const info = document.createElement('div');
-    info.className = 'civ-tree-info';
-    const key = String(node.type || node.resourceType || 'food');
-    const title = document.createElement('div');
-    title.className = 'civ-tree-title';
-    title.textContent = RES_NODE_NAMES[key] || (key.charAt(0).toUpperCase() + key.slice(1) + ' Node');
-    const amt = document.createElement('div');
-    amt.className = 'civ-tree-wood civ-res-amount';
-    const max = Number.isFinite(node.maxAmount) ? node.maxAmount : node.amount;
-    amt.textContent = Math.ceil(node.amount) + ' / ' + Math.ceil(max) + ' ' + (RES_NODE_UNITS[key] || key);
-    const gatherers = (Array.isArray(state?.civUnits) ? state.civUnits : []).filter((u) => u && u.action !== 'dead' && (u.targetResourceId === node.id || u.resourceId === node.id || u.gatherTargetId === node.id)).length;
-    const gat = document.createElement('div');
-    gat.className = 'civ-sel-hint civ-res-gatherers';
-    gat.textContent = 'Gatherers: ' + gatherers;
-    const actions = document.createElement('div');
-    actions.className = 'civ-tree-actions';
-    const send = document.createElement('button');
-    send.type = 'button';
-    send.className = 'civ-mini-btn civ-tree-send';
-    send.dataset.action = 'send-villager-resource';
-    send.textContent = 'Assign Nearest Villager';
-    send.addEventListener('click', () => {
-      const v = nearestPlayerVillager(ctx.game?.state, node.x, node.y);
-      if (!v) return;
-      ctx.game?.civOrder?.([v.id], { type: 'gather', resourceId: node.id });
-      playCivSfx('order', { orderType: 'gather' });
-      ctx.invalidateSelection();
-    });
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'civ-mini-btn civ-tree-clear';
-    clear.dataset.action = 'deselect-resource';
-    clear.textContent = 'Deselect';
-    clear.addEventListener('click', () => { rtsController?.clearSelection?.(); ctx.invalidateSelection(); });
-    actions.append(send, clear);
-    info.append(title, amt, gat, actions);
-    card.appendChild(info);
-    selBody.appendChild(card);
-  }
+  const { renderTreeInspector, renderResourceInspector } = createNodeInspectors(ctx, { selBody });
 
   function renderSelectionPanel(state, faction) {
     const sel = rtsController?.getSelection?.() || {

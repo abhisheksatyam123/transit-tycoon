@@ -340,3 +340,16 @@ export function countFleetAndUnits(state) {
     idleCount, playerChariots, playerUnits, playerVillagers, playerSoldiers, milByFaction,
   };
 }
+
+export function nearestPlayerVillager(state, tx, ty) {
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+  let best = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.factionId !== PLAYER_FACTION_ID || u.typeId !== 'villager' || u.action === 'dead') continue;
+    const d = Math.hypot(u.x - tx, u.y - ty) + (u.action === 'idle' ? 0 : 1000);
+    if (d < bestScore) { bestScore = d; best = u; }
+  }
+  return best;
+}
