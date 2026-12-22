@@ -17,7 +17,7 @@ import {
 import { getDayHour, isNightHour } from '../../world/dayCycle.js';
 import { getFactionWonderBonuses } from './civWonders.js';
 import { findNearestTreeGrove, materializeTreeResource, syncHarvestedTree } from './civTrees.js';
-import { invalidateCivPathCache, findCivUnitPath } from '../units/civPathfinder.js';
+import { invalidateCivPathCache, findCivUnitPath, blockedTileAhead } from '../units/civPathfinder.js';
 import { hasLineOfSight, isLandFootDry } from '../units/civSteering.js';
 import { findConstructionJob, isGatedJobOpen, isPlayerVillager, nearestJobReach, canAdvanceCivBuilding, resumeEarlierJob } from './campaignBuilders.js';
 import { tickCivGame, getCivDeer, findNearestDeer, killCivDeer } from './civHerds.js';
@@ -141,7 +141,11 @@ function stepUnitToward(state, u, tx, ty, speed, action) {
   if (!hasLineOfSight(state, u.x, u.y, tx, ty, 'land') || !stepOk(tx, ty)) {
     const key = Math.floor(tx) + ',' + Math.floor(ty);
     let gp = u.gatherPath;
-    if (!gp || gp.key !== key || !Array.isArray(gp.wps) || gp.wps.length === 0) {
+    const ahead = gp && gp.key === key && gp.wps?.length
+      ? blockedTileAhead(state, u, gp.wps[0].x, gp.wps[0].y, tx, ty)
+      : -1;
+    const replan = ahead >= 0 && ahead !== gp.replanTile;
+    if (replan || !gp || gp.key !== key || !Array.isArray(gp.wps) || gp.wps.length === 0) {
       const wps = findCivUnitPath(state, u.x, u.y, tx, ty, { domain: 'land', factionId: u.factionId, maxNodes: 2500 });
       if (wps.deferred) {
         u.action = action;
@@ -152,6 +156,7 @@ function stepUnitToward(state, u, tx, ty, speed, action) {
         return;
       }
       gp = { key, wps: wps.slice() };
+      if (replan) gp.replanTile = ahead;
       u.gatherPath = gp;
     }
     // Shoreline waypoints inside the dry-foot margin can never be stood on exactly (snap pushes the unit

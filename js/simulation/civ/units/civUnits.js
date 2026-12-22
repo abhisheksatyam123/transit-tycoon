@@ -13,7 +13,7 @@ import {
   getFactionTechModifiers,
 } from '../../../config/civ/civRtsEras.js';
 import { getDayHour, isNightHour } from '../../world/dayCycle.js';
-import { findCivUnitPath, invalidateCivPathCache } from './civPathfinder.js';
+import { findCivUnitPath, invalidateCivPathCache, deterministicCivPaths, blockedTileAhead } from './civPathfinder.js';
 import { findConstructionJob, isGatedJobOpen, nearestJobReach, canAdvanceCivBuilding } from '../economy/campaignBuilders.js';
 import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect, hasSplineBridgeAt } from '../../transport/spline/splineNet.js';
 import { isLandFootDry } from './civSteering.js';
@@ -499,11 +499,30 @@ function applyOrderToUnit(state, unit, order) {
     }
   }
 
+  delete unit.pathPending;
+  delete unit.replanTile;
   if (unit.action === 'walk' && Number.isFinite(unit.targetX) && Number.isFinite(unit.targetY)) {
-    unit.waypoints = findCivUnitPath(state, unit.x, unit.y, unit.targetX, unit.targetY, {
-      domain: getUnitDomain(unit),
-      factionId: unit.factionId,
-    });
+    planPath(state, unit);
+  }
+}
+
+/**
+ * Plan the walk to the unit's target. In the campaign and multiplayer a search deferred by the
+ * per-tick budget is remembered on the unit (saved state) and retried on later ticks.
+ */
+function planPath(state, u) {
+  const path = findCivUnitPath(state, u.x, u.y, u.targetX, u.targetY, {
+    domain: getUnitDomain(u),
+    factionId: u.factionId,
+  });
+  // Battle Lab issues its opening orders before `civRts.battleLab` exists, so its armies are
+  // known by the faction flag: they keep the old straight-line behaviour (digest goldens).
+  if (path.deferred && deterministicCivPaths(state) && !state.civFactions.some((f) => f.battleLab)) {
+    u.pathPending = true;
+    u.waypoints = null;
+  } else {
+    delete u.pathPending;
+    u.waypoints = path;
   }
 }
 
@@ -1871,11 +1890,19 @@ function wakeUp(state, u) {
 
 /** Request an A* path when the unit has none and its target is far. */
 function requestPathIfFar(state, u) {
-  if ((!Array.isArray(u.waypoints) || u.waypoints.length === 0) && Math.hypot(u.targetX - u.x, u.targetY - u.y) > 3) {
-    u.waypoints = findCivUnitPath(state, u.x, u.y, u.targetX, u.targetY, {
-      domain: getUnitDomain(u),
-      factionId: u.factionId,
-    });
+  if (u.pathPending || ((!Array.isArray(u.waypoints) || u.waypoints.length === 0) && Math.hypot(u.targetX - u.x, u.targetY - u.y) > 3)) {
+    planPath(state, u);
+  }
+}
+
+/** Re-plan when the next leg of a held path has become impassable (once per offending tile). */
+function replanIfBlocked(state, u) {
+  const wp = u.waypoints?.[0];
+  if (!wp) return;
+  const tile = blockedTileAhead(state, u, wp.x, wp.y, u.targetX, u.targetY, getUnitDomain(u));
+  if (tile >= 0 && tile !== u.replanTile) {
+    u.replanTile = tile;
+    planPath(state, u);
   }
 }
 
@@ -2043,6 +2070,9 @@ function moveUnit(ctx, u) {
   const speed = (Number(uDef?.speed) || 0.14) * getMults(ctx, u.factionId).moveSpeedMult * roadSpeedMult * gateEffect.speedMult;
 
   requestPathIfFar(state, u);
+  replanIfBlocked(state, u);
+  // Wait for a deferred search instead of walking straight at whatever lies between.
+  if (u.pathPending) return;
 
   let stepX = u.targetX;
   let stepY = u.targetY;

@@ -32,7 +32,7 @@ import {
   campaignHomeWeight,
   isCampaignHomeBuilding,
 } from './campaignTransitCargo.js';
-import { servingStations, deliverToStations } from './cargo.js';
+import { servingStations, splitToStations } from './cargo.js';
 import { getSetting } from '../../core/settings.js';
 import { getCityEventMultipliers } from '../../city/cityEvents.js';
 import { manhattan } from '../../core/state.js';
@@ -79,6 +79,48 @@ function scaleAmount(state, amount, extraMul) {
   if (Number.isFinite(scale) && scale !== 100) amount = Math.max(0, Math.round((amount * scale) / 100));
   if (extraMul !== 1) amount = Math.max(0, Math.round(amount * extraMul));
   return amount;
+}
+
+/**
+ * Offer `amount` units to the serving stations, scaled by the best rating. The hundredths the
+ * rounding leaves over are carried in `station.campaignCarry[cargo]` (saved; absent means 0), so
+ * small amounts add up instead of rounding to nothing.
+ * @returns {number} amount the stations accepted
+ */
+function deliverCampaignCargo(state, stations, cargoId, amount, sx, sy) {
+  const best = stations[0];
+  const carry = Number(best.campaignCarry?.[cargoId]) || 0;
+  const total = amount * (best.rating[cargoId] ?? 50) + carry;
+  const rest = total % 100;
+  if (rest !== carry) {
+    if (!best.campaignCarry) best.campaignCarry = {};
+    best.campaignCarry[cargoId] = rest;
+  }
+  return splitToStations(state, stations, cargoId, (total - rest) / 100, sx, sy);
+}
+
+/** True when the settlement's civ layer has nobody left: no living unit of the player faction. */
+function nobodyAlive(state) {
+  if (!state.settings?.civRtsMode) return false;
+  const player = (state.civFactions || []).find((f) => f && f.isPlayer);
+  if (!player) return false;
+  return !(state.civUnits || []).some((u) => u && u.factionId === player.id && u.action !== 'dead' && u.hp > 0);
+}
+
+/** Map tile indices under a building. */
+function footprint(b, width, height) {
+  const w = Math.max(1, Number(b.w) || 1), h = Math.max(1, Number(b.h) || 1);
+  const tiles = [];
+  for (let dy = 0; dy < h; dy++) {
+    const ty = b.y + dy;
+    if (ty < 0 || ty >= height) continue;
+    for (let dx = 0; dx < w; dx++) {
+      const tx = b.x + dx;
+      if (tx < 0 || tx >= width) continue;
+      tiles.push(ty * width + tx);
+    }
+  }
+  return tiles;
 }
 
 /**
@@ -131,6 +173,8 @@ export function distributeCampaignPassengers(game, coverage) {
 
     let homes = homesByTown.get(town.id);
     if (!homes || homes.length === 0) {
+      // The player's settlement with no home left and nobody alive produces nothing.
+      if (ti === 0 && nobodyAlive(state)) continue;
       // Settlement with no standing civ home yet: its people still live around the town centre.
       homes = [{ b: { x: town.x, y: town.y, w: 1, h: 1, centre: true }, weight: 1 }];
     }
@@ -138,43 +182,48 @@ export function distributeCampaignPassengers(game, coverage) {
     const passPerHome = splitByWeights(passMonthly, weights);
     const mailPerHome = mailMonthly > 0 ? splitByWeights(mailMonthly, weights) : null;
 
+    // Homes served by the same stations are pooled: the result must not depend on how many
+    // homes the same people are spread over. A pool is sent from its first home.
+    const pools = new Map();
+    const pool = (cargoId, tiles, sx, sy, amount) => {
+      if (!(amount > 0)) return;
+      const stops = servingStations(state, coverage, tiles, cargoId, sx, sy);
+      if (stops.length === 0) return;
+      const key = cargoId + ':' + stops.map((st) => st.id).sort((p, q) => p - q).join(',');
+      const entry = pools.get(key);
+      if (entry) entry.amount += amount;
+      else pools.set(key, { cargoId, stops, sx, sy, amount });
+    };
+
     for (let i = 0; i < homes.length; i++) {
       const b = homes[i].b;
-      const w = Math.max(1, Number(b.w) || 1), h = Math.max(1, Number(b.h) || 1);
-      const tiles = [];
-      for (let dy = 0; dy < h; dy++) {
-        const ty = b.y + dy;
-        if (ty < 0 || ty >= height) continue;
-        for (let dx = 0; dx < w; dx++) {
-          const tx = b.x + dx;
-          if (tx < 0 || tx >= width) continue;
-          tiles.push(ty * width + tx);
-        }
-      }
+      const tiles = footprint(b, width, height);
       if (tiles.length === 0) continue;
-      const sx = b.x + (w >> 1), sy = b.y + (h >> 1);
+      const sx = b.x + (Math.max(1, Number(b.w) || 1) >> 1);
+      const sy = b.y + (Math.max(1, Number(b.h) || 1) >> 1);
       const passChunk = chunkOfMonthly(passPerHome[i], chunk);
       if (passChunk > 0) {
         town.passengersThisMonth = (Number(town.passengersThisMonth) || 0) + passChunk;
         out.passengers += passChunk;
-        const sp = servingStations(state, coverage, tiles, 'PASS', sx, sy);
-        if (sp.length > 0) {
-          const moved = deliverToStations(state, sp, 'PASS', passChunk, sx, sy);
-          town.transportedThisMonth = (Number(town.transportedThisMonth) || 0) + moved;
-          out.deliveredPassengers += moved;
-        }
+        pool('PASS', tiles, sx, sy, passChunk);
       }
       if (mailPerHome) {
         const mailChunk = chunkOfMonthly(mailPerHome[i], chunk);
         if (mailChunk > 0) {
           town.mailThisMonth = (Number(town.mailThisMonth) || 0) + mailChunk;
           out.mail += mailChunk;
-          const sm = servingStations(state, coverage, tiles, 'MAIL', sx, sy);
-          if (sm.length > 0) {
-            const moved = deliverToStations(state, sm, 'MAIL', mailChunk, sx, sy);
-            out.deliveredMail += moved;
-          }
+          pool('MAIL', tiles, sx, sy, mailChunk);
         }
+      }
+    }
+
+    for (const { cargoId, stops, sx, sy, amount } of pools.values()) {
+      const moved = deliverCampaignCargo(state, stops, cargoId, amount, sx, sy);
+      if (cargoId === 'PASS') {
+        town.transportedThisMonth = (Number(town.transportedThisMonth) || 0) + moved;
+        out.deliveredPassengers += moved;
+      } else {
+        out.deliveredMail += moved;
       }
     }
   }

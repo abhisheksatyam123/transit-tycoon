@@ -5,6 +5,7 @@
  */
 
 import { smoothUnitPath } from './civSteering.js';
+import { pointInBuilding } from './civBuildingIndex.js';
 import { hasSplineBridgeAt } from '../../transport/spline/splineNet.js';
 
 const PATH_CACHE_MAX = 256;
@@ -59,6 +60,15 @@ function ensurePathBudget(state) {
     state._civPathBudget.used = 0;
   }
   return state._civPathBudget;
+}
+
+/**
+ * Campaign and multiplayer: give orders issued between ticks a full search budget. The budget is
+ * not saved, so without this a live game and a just-loaded one could defer different orders.
+ * @param {object} state
+ */
+export function releaseCivPathBudget(state) {
+  if (state?._civPathBudget && deterministicCivPaths(state)) state._civPathBudget.used = 0;
 }
 
 /**
@@ -281,19 +291,19 @@ export function deterministicCivPaths(state) {
     !(state.civRts && state.civRts.battleLab) && !state._simArena);
 }
 
-/**
- * Bounded 8-way A* search for the simplified tile-centre waypoint list.
- * @returns {{ found: boolean, simplified: Array<{x:number,y:number}> }}
- */
-function searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts) {
+/** Node budget of a search. */
+function nodeBudget(opts) {
+  return Math.max(16, Math.floor(Number(opts.maxNodes) || DEFAULT_MAX_NODES));
+}
+
+/** The search's passability test: every input of a search that can change during a game. */
+function passabilityTest(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId) {
   const isNaval = domain === 'naval';
-  const maxNodes = Math.max(16, Math.floor(Number(opts.maxNodes) || DEFAULT_MAX_NODES));
   const blocked = buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy, moverFactionId);
 
-  const startIdx = sy * width + sx;
   const goalIdx = gy * width + gx;
 
-  const isPassable = (tx, ty) => {
+  return (tx, ty) => {
     if (tx < 0 || ty < 0 || tx >= width || ty >= height) return false;
     const idx = ty * width + tx;
     if (idx === goalIdx) return true;
@@ -304,6 +314,34 @@ function searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, m
     if (isNaval) return isWater;
     return !isWater || hasSplineBridgeAt(state, tx + 0.5, ty + 0.5, 1.6);
   };
+}
+
+/** True when every tile the cached search looked at still gives the same answer. */
+function sameProbes(probes, isPassable, width) {
+  for (const code of probes) {
+    const idx = code >> 1;
+    if (isPassable(idx % width, (idx / width) | 0) !== ((code & 1) === 1)) return false;
+  }
+  return true;
+}
+
+/**
+ * Bounded 8-way A* search for the simplified tile-centre waypoint list.
+ * `probes`, when given, receives one `tileIndex * 2 + passable` entry per tile test.
+ * @returns {{ found: boolean, simplified: Array<{x:number,y:number}> }}
+ */
+function searchSimplified(isTilePassable, width, sx, sy, gx, gy, maxNodes, probes = null) {
+  const startIdx = sy * width + sx;
+  const goalIdx = gy * width + gx;
+
+  let isPassable = isTilePassable;
+  if (probes) {
+    isPassable = (tx, ty) => {
+      const ok = isTilePassable(tx, ty);
+      probes.add((ty * width + tx) * 2 + (ok ? 1 : 0));
+      return ok;
+    };
+  }
 
   const gScore = new Map();
   const cameFrom = new Map();
@@ -431,7 +469,8 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
       return deferredPath;
     }
     if (!opts.ignoreBudget) budget.used++;
-    const { found, simplified } = searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts);
+    const isPassable = passabilityTest(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId);
+    const { found, simplified } = searchSimplified(isPassable, width, sx, sy, gx, gy, nodeBudget(opts));
     let templatePath;
     if (found) {
       const smoothed = smoothUnitPath(state, x0, y0, simplified, domain);
@@ -449,8 +488,10 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
 
   // Campaign and multiplayer: every call consumes the same per-tick budget whether or not it
   // hits the cache, the cache holds the pre-smoothing tile waypoints, and smoothing is applied
-  // fresh with this call's exact position. A cache hit is therefore identical to a fresh search
-  // for the same inputs and tick, so an empty cache after load/snapshot gives identical results.
+  // fresh with this call's exact position. The key names every fixed input, and a hit is used only
+  // while every tile the search looked at is unchanged, so any change of passability (whoever
+  // makes it) is seen. A hit is therefore identical to a fresh search, and an empty cache after
+  // load/snapshot gives identical results.
   const budget = ensurePathBudget(state);
   if (!opts.ignoreBudget && budget.used >= MAX_ASTAR_PATHS_PER_TICK) {
     const deferredPath = [{ x: destX, y: destY }];
@@ -459,23 +500,72 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
   }
   if (!opts.ignoreBudget) budget.used++;
 
+  const maxNodes = nodeBudget(opts);
+  const fullKey = cacheKey + ':' + maxNodes;
+  const isPassable = passabilityTest(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId);
+  let entry = cache.get(fullKey);
   let simplified;
-  if (cache.has(cacheKey)) {
-    simplified = cache.get(cacheKey);
-    cache.delete(cacheKey);
-    cache.set(cacheKey, simplified);
+  if (entry && sameProbes(entry.probes, isPassable, width)) {
+    cache.delete(fullKey);
+    cache.set(fullKey, entry);
+    simplified = entry.simplified;
   } else {
-    const res = searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts);
+    cache.delete(fullKey);
+    const probes = new Set();
+    const res = searchSimplified(isPassable, width, sx, sy, gx, gy, maxNodes, probes);
     simplified = res.simplified;
     if (res.found) {
       if (cache.size >= PATH_CACHE_MAX) {
         const oldestKey = cache.keys().next().value;
         if (oldestKey !== undefined) cache.delete(oldestKey);
       }
-      cache.set(cacheKey, simplified);
+      cache.set(fullKey, { simplified, probes: Int32Array.from(probes) });
     }
   }
   const smoothed = smoothUnitPath(state, x0, y0, simplified, domain);
   const templatePath = Array.isArray(smoothed) && smoothed.length > 0 ? smoothed : simplified;
   return instantiatePath(templatePath, destX, destY);
+}
+
+/** How far ahead (tiles) a held path is checked, and the sample spacing. */
+const AHEAD_DIST = 1.6;
+const AHEAD_STEP = 0.4;
+
+/**
+ * Campaign and multiplayer: the tile index where the unit's next leg, towards `(wx, wy)`, runs
+ * into water or a building that appeared after the path was planned, or -1. A pure function of
+ * saved state, so live and loaded games re-plan on the same tick. The destination tile and
+ * buildings holding the unit or its destination never count.
+ * @returns {number}
+ */
+export function blockedTileAhead(state, unit, wx, wy, destX, destY, domain = 'land') {
+  if (domain === 'air' || !deterministicCivPaths(state)) return -1;
+  const map = state.map;
+  const width = map.width;
+  const dx = wx - unit.x;
+  const dy = wy - unit.y;
+  const dist = Math.hypot(dx, dy);
+  if (!(dist > AHEAD_STEP)) return -1;
+  const reach = Math.min(dist, AHEAD_DIST);
+  const destIdx = Math.floor(destY) * width + Math.floor(destX);
+  for (let d = AHEAD_STEP; d <= reach; d += AHEAD_STEP) {
+    const px = unit.x + (dx / dist) * d;
+    const py = unit.y + (dy / dist) * d;
+    const tx = Math.floor(px);
+    const ty = Math.floor(py);
+    if (tx < 0 || ty < 0 || tx >= width || ty >= map.height) return -1;
+    const idx = ty * width + tx;
+    if (idx === destIdx) continue;
+    const tile = map.tiles[idx];
+    if (!tile) continue;
+    const isWater = tile.terrain === 'water' || tile.isWater === true;
+    if (domain === 'naval' ? !isWater : isWater && !hasSplineBridgeAt(state, px, py)) return idx;
+    for (const b of state.civBuildings || []) {
+      if (!b || !b.completed || !(b.hp > 0) || !pointInBuilding(px, py, b)) continue;
+      if (b.typeId === 'palisade_gate' && b.factionId === unit.factionId) continue;
+      if (pointInBuilding(unit.x, unit.y, b) || pointInBuilding(destX, destY, b)) continue;
+      return idx;
+    }
+  }
+  return -1;
 }
