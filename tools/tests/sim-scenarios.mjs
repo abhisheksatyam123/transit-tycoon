@@ -66,6 +66,7 @@ function makeApi(sim, state) {
     if ('deposit' in t) t.deposit = null;
   }
   state.civTrees = {};
+  state._simArena = true; // synthetic arena: pathfinding keeps its historical warm-cache behaviour for the digests
   state.settings.civRtsMode = true;
   Object.assign(state, {
     civFactions: [], civBuildings: [], civUnits: [], civResources: [], civProjectiles: [], civFloatingEvents: [],

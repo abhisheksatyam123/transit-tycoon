@@ -12,7 +12,8 @@ import { getSetting } from './settings.js';
 import { isToyland } from './climate.js';
 import { inBounds } from './map.js';
 import { airportType, airportTypeId } from './airportTypes.js';
-import { settlementAcceptance } from './campaignIndustries.js';
+import { settlementAcceptance, campaignActive } from './campaignIndustries.js';
+import { campaignTransitAcceptance } from './campaignTransitCargo.js';
 
 /**
  * Create a new station record (not yet having tiles).
@@ -191,10 +192,10 @@ function houseAcceptance(state, level) {
 export function tileAcceptance(state, x, y) {
   const t = state.map.tiles[y * state.map.width + x];
   const b = t.building;
-  if (!b) return settlementAcceptance(state, x, y) || {}; // Singularity campaign: settlement marketplace
+  if (!b) return withCampaignTransitAcceptance(state, x, y, settlementAcceptance(state, x, y) || {}); // Singularity campaign: settlement marketplace
 
   if (b.type === 'house') {
-    return houseAcceptance(state, b.level);
+    return withCampaignTransitAcceptance(state, x, y, houseAcceptance(state, b.level));
   }
   if (b.type === 'city') {
     const equivPop = cityBuildingEquivPop(b);
@@ -203,15 +204,27 @@ export function tileAcceptance(state, x, y) {
     const a = houseAcceptance(state, level);
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
     if (spec && spec.category === 'commercial' && !a.GOOD) a.GOOD = Math.max(4, level * 2);
-    return a;
+    return withCampaignTransitAcceptance(state, x, y, a);
   }
   if (b.type === 'industry') {
     const ind = state.industries.find((i) => i.id === b.industryId);
     const type = ind && INDUSTRY_BY_ID[ind.typeId];
-    if (!type) return {};
-    return Object.fromEntries(type.accepts.map((c) => [c, 8]));
+    if (!type) return withCampaignTransitAcceptance(state, x, y, {});
+    return withCampaignTransitAcceptance(state, x, y, Object.fromEntries(type.accepts.map((c) => [c, 8])));
   }
-  return {};
+  return withCampaignTransitAcceptance(state, x, y, {});
+}
+
+/**
+ * Campaign (history10k): a tile near where people live or work also accepts PASS/MAIL, so
+ * stations there can unload passengers (fare income and commuter seats). Other games get the
+ * base acceptance object untouched.
+ */
+function withCampaignTransitAcceptance(state, x, y, base) {
+  if (!campaignActive(state)) return base;
+  const extra = campaignTransitAcceptance(state, x, y);
+  if (!extra) return base;
+  return { ...base, ...extra };
 }
 
 /** Optional hook registered by supplyFreightBridge.js to reapply bridged supply-chain acceptances (acyclic). */

@@ -25,6 +25,7 @@ import { updateDaily as townUpdateDaily } from './townManager.js';
 import { recessionHalve } from '../recession.js';
 import { getSetting } from '../settings.js';
 import { getCityEventMultipliers } from '../cityEvents.js';
+import { distributeCampaignPassengers, CAMPAIGN_CARGO_DAYS } from '../campaignPassengers.js';
 
 const TILE_TICKS_PER_MONTH = (30.4 * 96) / 256;
 const REMOVE_AGE = 40;
@@ -227,6 +228,11 @@ export function tick(game, newDay) {
   const start = (s.tileUpdateStart || 0) & 0xff;
   const mode = getSetting(s, 'townCargogenMode');
   const cov = getCoverage(s);
+  // Singularity campaign: settlements have no loco houses, so their people produce passengers/mail
+  // here from civ housing, scaled by settlement population, through the same coverage/rating path.
+  if (newDay && s.date && CAMPAIGN_CARGO_DAYS.indexOf(s.date.day) >= 0) {
+    distributeCampaignPassengers(game, cov);
+  }
   for (let y = start >> 4; y < h; y += 16) {
     for (let x = start & 15, i = y * w + x; x < w; x += 16, i += 16) {
       const b = tiles[i].building;

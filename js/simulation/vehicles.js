@@ -55,7 +55,7 @@ export function modelAvailable(state, model, ownerId = null) {
 }
 
 /** True when at least one tile of the map carries tram track. Lazy scan; tram models need it. */
-function hasTramTrack(state) {
+export function hasTramTrack(state) {
   const tiles = state.map && state.map.tiles;
   if (!tiles) return false;
   for (let i = 0; i < tiles.length; i++) if (tiles[i].tram) return true;
@@ -63,7 +63,7 @@ function hasTramTrack(state) {
 }
 
 /** True when at least one tile of the map is electrified (catenary). Lazy scan; electric models need it. */
-function hasElectrifiedTrack(state) {
+export function hasElectrifiedTrack(state) {
   const tiles = state.map && state.map.tiles;
   if (!tiles) return false;
   for (let i = 0; i < tiles.length; i++) if (tiles[i].elec) return true;

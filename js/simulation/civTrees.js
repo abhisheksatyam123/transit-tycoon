@@ -127,21 +127,70 @@ function tileAt(state, tx, ty) {
   return m.tiles[ty * m.width + tx] || null;
 }
 
-function blocked(tile) {
-  return !tile || tile.terrain === 'water' || tile.terrain === 'river' || tile.terrain === 'canal'
-    || !!tile.rail || !!tile.road || !!tile.building || !!tile.industry || tile.industryId != null
-    || !!tile.house || !!tile.station || !!tile.depot || tile.townId != null;
-}
-
 function baseTrees(tile) {
   const t = tile.trees | 0;
   return t > 0 ? Math.min(4, t) : 3;
 }
 
+/**
+ * Numeric-index view of the sparse `state.civTrees` records, cached per `civTrees` object
+ * (WeakMap, never saved). Every write below keeps it in step; a loaded or replaced
+ * `state.civTrees` rebuilds lazily on first lookup.
+ */
+const treeRecordIndex = new WeakMap();
+
+function treeRecords(state) {
+  const store = state && state.civTrees;
+  if (!store || typeof store !== 'object') return null;
+  const width = state.map ? state.map.width : 0;
+  let entry = treeRecordIndex.get(store);
+  if (!entry || entry.width !== width) {
+    const map = new Map();
+    const keys = Object.keys(store);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const c = k.indexOf(',');
+      if (c <= 0) continue;
+      const tx = Number(k.slice(0, c));
+      const ty = Number(k.slice(c + 1));
+      if (Number.isFinite(tx) && Number.isFinite(ty)) map.set(ty * width + tx, store[k]);
+    }
+    entry = { width, map };
+    treeRecordIndex.set(store, entry);
+  }
+  return entry;
+}
+
+function treeRecordAt(state, tx, ty) {
+  const recs = treeRecords(state);
+  return recs ? recs.map.get(ty * recs.width + tx) : undefined;
+}
+
+function setTreeRecord(state, tx, ty, rec) {
+  const store = ensureStore(state);
+  store[tx + ',' + ty] = rec;
+  const recs = treeRecords(state);
+  if (recs) recs.map.set(ty * recs.width + tx, rec);
+}
+
+function deleteTreeRecord(state, tx, ty) {
+  const store = state && state.civTrees;
+  if (!store) return;
+  delete store[tx + ',' + ty];
+  const recs = treeRecords(state);
+  if (recs) recs.map.delete(ty * recs.width + tx);
+}
+
 export function isTreeGroveTile(state, tx, ty) {
-  const tile = tileAt(state, tx, ty);
-  if (blocked(tile)) return false;
-  const rec = state.civTrees && state.civTrees[tx + ',' + ty];
+  const m = state && state.map;
+  if (!m || !m.tiles || tx < 0 || ty < 0 || tx >= m.width || ty >= m.height) return false;
+  const tile = m.tiles[ty * m.width + tx];
+  if (
+    !tile || tile.terrain === 'water' || tile.terrain === 'river' || tile.terrain === 'canal'
+    || tile.rail || tile.road || tile.building || tile.industry || tile.industryId != null
+    || tile.house || tile.station || tile.depot || tile.townId != null
+  ) return false;
+  const rec = treeRecordAt(state, tx, ty);
   if (rec) return rec.stage !== -1;
   return tile.terrain === 'forest' || (tile.trees | 0) > 0;
 }
@@ -158,10 +207,14 @@ function aliveMaterializedId(state, id) {
 /** @returns {null|{tx:number,ty:number,key:string,species:string,stage:number,amount:number,maxAmount:number,trees:number,seed:number,materializedId:number|null}} */
 export function getTreeGrove(state, tx, ty) {
   if (!isTreeGroveTile(state, tx, ty)) return null;
-  const tile = tileAt(state, tx, ty);
+  return buildTreeGrove(state, tx, ty, tileAt(state, tx, ty));
+}
+
+/** Build the grove record for a tile already known to be a grove. */
+function buildTreeGrove(state, tx, ty, tile) {
   const key = tx + ',' + ty;
   const seed = treeSeed(state, tx, ty);
-  const rec = state.civTrees && state.civTrees[key];
+  const rec = treeRecordAt(state, tx, ty);
   const base = baseTrees(tile);
   const maxAmount = rec && rec.maxAmount > 0 ? rec.maxAmount : 120 + (base - 1) * 20;
   const amount = rec ? Math.max(0, Math.min(maxAmount, Number(rec.amount) || 0)) : maxAmount;
@@ -207,13 +260,12 @@ export function forEachVisibleTreeGrove(state, bounds, cb, opts) {
   const occ = o.occupied || buildingTileSet(state);
   const x0 = Math.max(0, Math.floor(bounds.minX)), x1 = Math.min(m.width - 1, Math.ceil(bounds.maxX));
   const y0 = Math.max(0, Math.floor(bounds.minY)), y1 = Math.min(m.height - 1, Math.ceil(bounds.maxY));
-  const sparse = state.civTrees;
   for (let ty = y0; ty <= y1; ty++) {
     for (let tx = x0; tx <= x1; tx++) {
       const idx = ty * m.width + tx;
       const t = m.tiles[idx];
       if (!t) continue;
-      if (!sparse || !sparse[tx + ',' + ty]) {
+      if (!treeRecordAt(state, tx, ty)) {
         if (t.terrain !== 'forest' && !((t.trees | 0) > 0)) continue; // cheap reject, no allocation
       }
       if (occ.size && occ.has(idx)) continue;
@@ -243,8 +295,7 @@ export function materializeTreeResource(state, tx, ty) {
     isTreeGrove: true, treeTileX: tx, treeTileY: ty, species: g.species, seed: g.seed,
   };
   state.civResources.push(res);
-  const store = ensureStore(state);
-  store[g.key] = { amount: g.amount, maxAmount: g.maxAmount, stage: g.stage, trees: g.trees, materializedId: res.id };
+  setTreeRecord(state, tx, ty, { amount: g.amount, maxAmount: g.maxAmount, stage: g.stage, trees: g.trees, materializedId: res.id });
   return res;
 }
 
@@ -252,16 +303,14 @@ export function syncHarvestedTree(state, res) {
   if (!res || !res.isTreeGrove) return;
   const tx = res.treeTileX, ty = res.treeTileY;
   const tile = tileAt(state, tx, ty);
-  const store = ensureStore(state);
-  const key = tx + ',' + ty;
-  const prev = store[key] || {};
+  const prev = treeRecordAt(state, tx, ty) || {};
   const maxAmount = res.maxAmount > 0 ? res.maxAmount : prev.maxAmount || 120;
   const amount = Math.max(0, Math.min(maxAmount, Number(res.amount) || 0));
   const stage = stageForAmount(amount, maxAmount);
   const base = tile ? baseTrees(tile) : 3;
   const baseStored = prev.baseTrees || base;
   const rec = { amount, maxAmount, stage, trees: treesForStage(stage, baseStored), baseTrees: baseStored, materializedId: amount > 0 ? res.id : null };
-  store[key] = rec;
+  setTreeRecord(state, tx, ty, rec);
   if (tile) tile.trees = rec.trees;
 }
 
@@ -274,8 +323,7 @@ export function clearTreesInFootprint(state, x, y, w, h) {
     for (let tx = x; tx < x + w; tx++) {
       const tile = tileAt(state, tx, ty);
       if (!tile) continue;
-      const key = tx + ',' + ty;
-      const had = (state.civTrees && state.civTrees[key]) || tile.terrain === 'forest' || (tile.trees | 0) > 0;
+      const had = treeRecordAt(state, tx, ty) || tile.terrain === 'forest' || (tile.trees | 0) > 0;
       if (!had) continue;
       if (Array.isArray(state.civResources)) {
         for (let i = state.civResources.length - 1; i >= 0; i--) {
@@ -288,7 +336,7 @@ export function clearTreesInFootprint(state, x, y, w, h) {
       }
       if (tile.terrain === 'forest') tile.terrain = 'grass';
       tile.trees = 0;
-      ensureStore(state)[key] = { amount: 0, maxAmount: 0, stage: -1, trees: 0, materializedId: null };
+      setTreeRecord(state, tx, ty, { amount: 0, maxAmount: 0, stage: -1, trees: 0, materializedId: null });
       n++;
     }
   }
@@ -297,7 +345,7 @@ export function clearTreesInFootprint(state, x, y, w, h) {
 
 /** Remove any override at a tile (used when trees are planted again). */
 export function plantTreeAt(state, tx, ty) {
-  if (state && state.civTrees) delete state.civTrees[tx + ',' + ty];
+  deleteTreeRecord(state, tx, ty);
 }
 
 export function findNearestTreeGrove(state, x, y, maxRadius = 18) {
@@ -314,7 +362,7 @@ export function findNearestTreeGrove(state, x, y, maxRadius = 18) {
         const tx = cx + dx, ty = cy + dy;
         if (occ.size && occ.has(ty * w + tx)) continue;
         if (!isTreeGroveTile(state, tx, ty)) continue;
-        const g = getTreeGrove(state, tx, ty);
+        const g = buildTreeGrove(state, tx, ty, tileAt(state, tx, ty));
         if (!g || !(g.amount > 0)) continue;
         const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y);
         if (d < bestD) { bestD = d; best = g; }

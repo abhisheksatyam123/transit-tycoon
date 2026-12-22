@@ -6,7 +6,8 @@ import { vehiclePrice } from './prices.js';
 import { findDepot, findVehicle } from './state.js';
 import { spend, earn } from './economy.js';
 import { checkMoney } from './trackRules.js';
-import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue } from './vehicles.js';
+import { resolvePurchase, createVehicle, purchasable, modelAvailable, refundValue, hasElectrifiedTrack, hasTramTrack, hasTrackType } from './vehicles.js';
+import { isToyland, isTropic } from './climate.js';
 import { getSetting, isWorkforceEconomy } from './settings.js';
 import { isVehicleKindAllowedInWorkforceMode } from '../config/workforceEconomy.js';
 import {
@@ -68,6 +69,24 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
     }
     return modelAvailable(state, model, opts.owner ?? null);
   };
+  /** Why an opt-in model is not offered (the real reason instead of a generic one), or null. */
+  const modelUnavailableError = (model) => {
+    if (!model) return 'Model not yet available';
+    if (model.optIn === 'electric' && getSetting(state, 'disableElrails') !== true && !hasElectrifiedTrack(state)) {
+      return 'Electric trains need electrified track: convert a rail tile to electric (catenary) first';
+    }
+    if (model.optIn === 'tram' && !hasTramTrack(state)) return 'Trams need tram track built first';
+    if ((model.optIn === 'mono' || model.optIn === 'maglev') && !hasTrackType(state, model.railType)) {
+      return model.optIn === 'mono' ? 'Monorail trains need monorail track built first' : 'Maglev trains need maglev track built first';
+    }
+    if (model.optIn === 'articulated' && getSetting(state, 'articulatedRV') !== true) return 'Articulated vehicles are switched off in settings';
+    if (model.optIn === 'multihead' && getSetting(state, 'multiheadPairs') !== true) return 'Multihead pairs are switched off in settings';
+    if (model.optIn === 'tropic' && !isTropic(state)) return 'This vehicle is only available in sub-tropical climates';
+    if (model.optIn === 'toyland' && !isToyland(state)) return 'This vehicle is only available in toyland';
+    if (model.optIn === 'extraIndustries' && getSetting(state, 'extraIndustries') !== true) return 'This vehicle needs the extra industries setting';
+    if (model.kind === 'tram') return 'Tram models are switched off (features)';
+    return 'Model not yet available';
+  };
   if (spec && MODEL_BY_ID[spec.modelId]) {
     const eraLocked = history10kLockError(MODEL_BY_ID[spec.modelId]);
     if (eraLocked) return eraLocked;
@@ -76,7 +95,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
     const eraLocked = history10kLockError(MODEL_BY_ID[spec.wagonModelId]);
     if (eraLocked) return eraLocked;
   }
-  if (spec && MODEL_BY_ID[spec.modelId] && !isModelAvailableForBuy(MODEL_BY_ID[spec.modelId])) return { ok: false, error: 'Model not yet available' };
+  if (spec && MODEL_BY_ID[spec.modelId] && !isModelAvailableForBuy(MODEL_BY_ID[spec.modelId])) return { ok: false, error: modelUnavailableError(MODEL_BY_ID[spec.modelId]) };
   const techLockError = (model) => {
     if (!model) return null;
     if (state.history10k?.enabled && (model.primitive || model.animal) && isVehicleUnlockedInHistory10k(state, model)) return null;
@@ -122,7 +141,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
         const eraLocked = history10kLockError(em);
         if (eraLocked) return eraLocked;
       }
-      if (em && em.kind === 'engine' && !modelAvailable(state, em, opts.owner ?? null)) return { ok: false, error: 'Model not yet available' };
+      if (em && em.kind === 'engine' && !modelAvailable(state, em, opts.owner ?? null)) return { ok: false, error: modelUnavailableError(em) };
       if (em) {
         const locked = techLockError(em);
         if (locked) return locked;
