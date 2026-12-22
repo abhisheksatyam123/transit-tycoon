@@ -1,6 +1,6 @@
 /**
- * Per-faction unit grid for nearest-enemy searches: a search skips its own faction (and any faction it is
- * not at war with) as a whole instead of reading every friendly unit around it.
+ * Per-faction unit grid: a search reads only the factions it cares about instead of every unit around it.
+ * Used for nearest-enemy searches and for the friendly queries in friendlyQueries.js.
  *
  * Membership matches `rebuildCivSpatialHash` in civSpatialHash.js. The grid is a snapshot: it is only valid
  * while no indexed unit moves or changes faction. All buffers are reused from one build to the next.
@@ -8,11 +8,11 @@
  * Pure simulation module (zero DOM, zero renderer imports).
  */
 
-/** Cell edge in tiles. */
+/** Default cell edge in tiles. */
 export const FACTION_GRID_CELL_SIZE = 4;
 
 /**
- * Cell coordinates in `[MIN, MAX)` are gridded (tiles -256..2303, beyond any map). Units outside go to the
+ * Cell coordinates in `[MIN, MAX)` are gridded (default cells: tiles -256..2303, beyond any map). Units outside go to the
  * faction's `far` list, so one stray coordinate cannot size a huge cell array.
  */
 const MIN_CELL = -64;
@@ -44,11 +44,17 @@ const MAX_CELL = 576;
  * @property {Map<number|string, FactionCells>} byId
  * @property {Int32Array} unitCell Scratch: cell of each gridded unit.
  * @property {(FactionCells|null)[]} unitFaction Scratch: faction of each gridded unit, else null.
+ * @property {number} cellSize Cell edge in tiles.
+ * @property {((unit: object) => boolean)|null} accept Extra membership test, checked at build time.
  */
 
-/** @returns {FactionGrid} */
-export function createFactionGrid() {
-  return { factions: [], factionCount: 0, byId: new Map(), unitCell: new Int32Array(0), unitFaction: [] };
+/**
+ * @param {number} [cellSize]
+ * @param {((unit: object) => boolean)|null} [accept]
+ * @returns {FactionGrid}
+ */
+export function createFactionGrid(cellSize = FACTION_GRID_CELL_SIZE, accept = null) {
+  return { factions: [], factionCount: 0, byId: new Map(), unitCell: new Int32Array(0), unitFaction: [], cellSize, accept };
 }
 
 function createFactionCells() {
@@ -68,7 +74,7 @@ function createFactionCells() {
 export function rebuildFactionGrid(grid, units) {
   const n = units.length;
   if (grid.unitCell.length < n) grid.unitCell = new Int32Array(n * 2);
-  const { factions, byId, unitCell, unitFaction } = grid;
+  const { factions, byId, unitCell, unitFaction, cellSize, accept } = grid;
   byId.clear();
   unitFaction.length = n;
   let used = 0;
@@ -79,6 +85,7 @@ export function rebuildFactionGrid(grid, units) {
     unitFaction[i] = null;
     if (!u || u.action === 'dead' || u.action === 'riding' || u.insideBuildingId || (Number(u.hp) || 0) <= 0 || u.embarkedIn != null) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
+    if (accept && !accept(u)) continue;
 
     let f = byId.get(u.factionId);
     if (!f) {
@@ -92,8 +99,8 @@ export function rebuildFactionGrid(grid, units) {
       f.farOrder.length = 0;
       byId.set(u.factionId, f);
     }
-    const cx = Math.floor(u.x / FACTION_GRID_CELL_SIZE);
-    const cy = Math.floor(u.y / FACTION_GRID_CELL_SIZE);
+    const cx = Math.floor(u.x / cellSize);
+    const cy = Math.floor(u.y / cellSize);
     if (cx < MIN_CELL || cx >= MAX_CELL || cy < MIN_CELL || cy >= MAX_CELL) {
       f.far.push(u);
       f.farOrder.push(i);
@@ -129,7 +136,7 @@ export function rebuildFactionGrid(grid, units) {
     const f = unitFaction[i];
     if (!f) continue;
     const u = units[i];
-    const c = (Math.floor(u.x / FACTION_GRID_CELL_SIZE) - f.l) * f.h + Math.floor(u.y / FACTION_GRID_CELL_SIZE) - f.t;
+    const c = (Math.floor(u.x / cellSize) - f.l) * f.h + Math.floor(u.y / cellSize) - f.t;
     unitCell[i] = c;
     f.start[c]++;
   }
