@@ -21,7 +21,7 @@ const MAX_CELL = 576;
 /**
  * Units of one faction. Cell `(cx, cy)` with `l <= cx <= r`, `t <= cy <= b` is
  * `c = (cx - l) * h + cy - t` and holds `units[start[c] .. start[c + 1])`, in unit array order.
- * `order[p]` is the unit array index of `units[p]`.
+ * `order[p]` is the unit array index of `units[p]`, `xs[p]` / `ys[p]` its position at build time.
  * @typedef {object} FactionCells
  * @property {number|string} id
  * @property {number} l
@@ -33,6 +33,8 @@ const MAX_CELL = 576;
  * @property {Int32Array} start
  * @property {object[]} units
  * @property {Int32Array} order
+ * @property {Float64Array} xs
+ * @property {Float64Array} ys
  * @property {object[]} far Units outside the gridded range.
  * @property {number[]} farOrder Unit array index of each `far` unit.
  */
@@ -60,7 +62,8 @@ export function createFactionGrid(cellSize = FACTION_GRID_CELL_SIZE, accept = nu
 function createFactionCells() {
   return {
     id: 0, l: 0, r: 0, t: 0, b: 0, h: 0, count: 0,
-    start: new Int32Array(0), units: [], order: new Int32Array(0), far: [], farOrder: [],
+    start: new Int32Array(0), units: [], order: new Int32Array(0), xs: new Float64Array(0), ys: new Float64Array(0),
+    far: [], farOrder: [],
   };
 }
 
@@ -121,7 +124,11 @@ export function rebuildFactionGrid(grid, units) {
     const cells = f.count ? (f.r - f.l + 1) * f.h : 0;
     if (f.start.length < cells + 1) f.start = new Int32Array((cells + 1) * 2);
     f.start.fill(0, 0, cells + 1);
-    if (f.order.length < f.count) f.order = new Int32Array(f.count * 2);
+    if (f.order.length < f.count) {
+      f.order = new Int32Array(f.count * 2);
+      f.xs = new Float64Array(f.count * 2);
+      f.ys = new Float64Array(f.count * 2);
+    }
     f.units.length = f.count; // drops references to units that are gone
   }
   // Factions that vanished since the last build must not keep their units alive.
@@ -155,8 +162,11 @@ export function rebuildFactionGrid(grid, units) {
     const f = unitFaction[i];
     if (!f) continue;
     const p = --f.start[unitCell[i]];
-    f.units[p] = units[i];
+    const u = units[i];
+    f.units[p] = u;
     f.order[p] = i;
+    f.xs[p] = u.x;
+    f.ys[p] = u.y;
   }
   grid.factionCount = used;
   return grid;

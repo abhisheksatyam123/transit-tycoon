@@ -100,9 +100,10 @@ export function collectAuraUnits(q, grid, generalsByFaction, radius, ids) {
           for (let p = f.start[base + y0], end = f.start[base + y1 + 1]; p < end; p++) {
             const i = f.order[p];
             if (marked[i]) continue;
+            const dx = f.xs[p] - x, dy = f.ys[p] - y;
+            if (dx * dx + dy * dy > r2) continue;
             const u = f.units[p];
-            const dx = u.x - x, dy = u.y - y;
-            if (dx * dx + dy * dy <= r2 && u.action !== 'dead') {
+            if (u.action !== 'dead') {
               marked[i] = 1;
               ids.add(u.id);
             }
@@ -162,12 +163,14 @@ export function localLine(q, grid, hash, unit, radius, buildingTargets) {
     const x0 = Math.max(Math.floor((x - radius) / cs), f.l), x1 = Math.min(Math.floor((x + radius) / cs), f.r);
     const y0 = Math.max(Math.floor((y - radius) / cs), f.t), y1 = Math.min(Math.floor((y + radius) / cs), f.b);
     if (y0 <= y1) {
+      const { xs, ys, units: members, start } = f;
       for (let cx = x0; cx <= x1; cx++) {
         const base = (cx - f.l) * f.h - f.t;
-        for (let p = f.start[base + y0], end = f.start[base + y1 + 1]; p < end; p++) {
-          const o = f.units[p];
-          const dx = o.x - x, dy = o.y - y;
-          if (dx * dx + dy * dy <= r2 && o.action !== 'dead' && o !== unit) addToLine(o, buildingTargets);
+        for (let p = start[base + y0], end = start[base + y1 + 1]; p < end; p++) {
+          const dx = xs[p] - x, dy = ys[p] - y;
+          if (dx * dx + dy * dy > r2) continue;
+          const o = members[p];
+          if (o.action !== 'dead' && o !== unit) addToLine(o, buildingTargets);
         }
       }
     }

@@ -10,6 +10,7 @@ import { cellKey } from './civSpatialHash.js';
 import { isPointInLiveBuilding, pointInBuilding, rebuildBuildingIndex } from './buildingIndex.js';
 import { buildSepGrid, createSepGrid, releaseSepGrid, sepCellIndex } from './sepGrid.js';
 import { hasSplineBridgeAt } from './splineNet.js';
+import { createTileCache, resetTileCache, tileClass, TILE_DRY, TILE_WET } from './tileWater.js';
 
 const LOS_SAMPLE_STEP = 0.45;
 /** Slack on the segment bounding box, above the rounding of a sample point. */
@@ -23,6 +24,7 @@ const HARD_MIN_DIST_SQ_SAFE = HARD_MIN_DIST * HARD_MIN_DIST * (1 + 1e-6);
 const GATHER_CLAMP_RANGE = 0.91; // stays safely inside civGathering GATHER_RANGE (0.95) so gatherers never twitch
 const SEPARATION_CELL_SIZE = Math.max(2.5, DEFAULT_SEP_RADIUS * 2);
 const SEPARATION_NUDGE_SCALE = 0.09;
+const BELOW_UNIT_SQ = 1 - 1e-6;
 
 // Non-physical / hidden unit states never participate in collision or separation.
 // Direct string comparisons beat Set.has in the per-neighbour separation loops.
@@ -322,9 +324,27 @@ function findResourcePos(state, resId) {
   return null;
 }
 
+/** Water classes of the separation pass in progress (module scratch, reset at the start of every pass). */
+const terrain = createTileCache();
+
+/** Terrain and building test of the separation pass, which changes neither: `terrain` must be current. */
 function canUnitStandAt(state, buildingIndex, px, py, domain) {
-  if (!isTerrainPassable(state, px, py, domain)) return false;
   if (domain === 'air') return true;
+  const width = terrain.width;
+  if (width === 0) {
+    if (!isTerrainPassable(state, px, py, domain)) return false;
+  } else {
+    const tx = Math.floor(px);
+    const ty = Math.floor(py);
+    if (tx < 0 || ty < 0 || tx >= width || ty >= terrain.height) return false;
+    // NaN passes the range test; tileClass then finds no tile.
+    const c = tileClass(terrain, tx, ty);
+    if (domain === 'naval') {
+      if (c !== TILE_WET) return false;
+    } else if (c !== TILE_DRY && !(c === TILE_WET && hasSplineBridgeAt(state, px, py))) {
+      return false;
+    }
+  }
   return !isPointInLiveBuilding(buildingIndex, px, py);
 }
 
@@ -404,10 +424,13 @@ function gridSeparationVector(unit, grid, out) {
     }
   }
 
-  const mag = Math.hypot(sx, sy);
-  if (mag > 1.0) {
-    sx /= mag;
-    sy /= mag;
+  // Math.hypot only matters above 1, which a squared length this far below 1 cannot reach.
+  if (!(sx * sx + sy * sy < BELOW_UNIT_SQ)) {
+    const mag = Math.hypot(sx, sy);
+    if (mag > 1.0) {
+      sx /= mag;
+      sy /= mag;
+    }
   }
 
   out.sx = sx;
@@ -433,6 +456,8 @@ export function applyLocalSeparationPass(state) {
   buildSepGrid(grid, units);
   // The pass moves units only, so one building index serves all of it.
   const buildings = rebuildBuildingIndex(state);
+  // It changes no tile either.
+  resetTileCache(terrain, state.map);
 
   // Pass 1: smooth steering separation (working units act as obstacles AND gently space themselves inside GATHER_RANGE).
   const sepOut = { sx: 0, sy: 0 };
@@ -477,6 +502,8 @@ export function applyLocalSeparationPass(state) {
   const cs = SEPARATION_CELL_SIZE;
   buildSepGrid(grid, units);
   for (let iter = 0; iter < 2; iter++) {
+    // A rebuild may replace these buffers, so they are read again for each iteration.
+    const { start, units: slotUnits, xs, ys } = grid;
     let movedAny = false;
     for (let i = 0; i < units.length; i++) {
       const a = units[i];
@@ -484,25 +511,28 @@ export function applyLocalSeparationPass(state) {
       if (!Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
       const domA = resolveUnitDomain(a);
       const aWork = isWorkAction(a.action);
-      const minCx = Math.floor((a.x - HARD_MIN_DIST) / cs);
-      const maxCx = Math.floor((a.x + HARD_MIN_DIST) / cs);
-      const minCy = Math.floor((a.y - HARD_MIN_DIST) / cs);
-      const maxCy = Math.floor((a.y + HARD_MIN_DIST) / cs);
+      // `a`'s position, re-read only when it moves: it is compared with every unit of the cells around.
+      let posX = a.x;
+      let posY = a.y;
+      const minCx = Math.floor((posX - HARD_MIN_DIST) / cs);
+      const maxCx = Math.floor((posX + HARD_MIN_DIST) / cs);
+      const minCy = Math.floor((posY - HARD_MIN_DIST) / cs);
+      const maxCy = Math.floor((posY + HARD_MIN_DIST) / cs);
 
       for (let cx = minCx; cx <= maxCx; cx++) {
         for (let cy = minCy; cy <= maxCy; cy++) {
           const cell = sepCellIndex(grid, cx, cy);
           if (cell < 0) continue;
-          for (let j = grid.start[cell], end = grid.start[cell + 1]; j < end; j++) {
+          for (let j = start[cell], end = start[cell + 1]; j < end; j++) {
             // Same broad-phase reject as below, on the typed copy, so far units are never dereferenced.
-            const nearX = grid.xs[j] - a.x;
-            const nearY = grid.ys[j] - a.y;
+            const nearX = xs[j] - posX;
+            const nearY = ys[j] - posY;
             if (nearX * nearX + nearY * nearY > HARD_MIN_DIST_SQ_SAFE) continue;
-            const b = grid.units[j];
+            const b = slotUnits[j];
             if (b.id <= a.id) continue;
             if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
-            let dx = b.x - a.x;
-            let dy = b.y - a.y;
+            let dx = b.x - posX;
+            let dy = b.y - posY;
             // The reject above is conservative: borderline pairs are decided by Math.hypot.
             let dist = Math.hypot(dx, dy);
             if (dist >= HARD_MIN_DIST) continue;
@@ -523,15 +553,17 @@ export function applyLocalSeparationPass(state) {
             const wA = aWork === bWork ? 0.5 : (aWork ? 0.2 : 0.8);
             const wB = 1 - wA;
 
-            let ax = a.x - ux * push * 2 * wA;
-            let ay = a.y - uy * push * 2 * wA;
+            let ax = posX - ux * push * 2 * wA;
+            let ay = posY - uy * push * 2 * wA;
             let bx = b.x + ux * push * 2 * wB;
             let by = b.y + uy * push * 2 * wB;
             if (aWork) { const c = clampToWorkAnchor(state, a, ax, ay); ax = c.x; ay = c.y; }
             if (bWork) { const c = clampToWorkAnchor(state, b, bx, by); bx = c.x; by = c.y; }
 
-            if (canUnitStandAt(state, buildings, ax, ay, domA)) { a.x = ax; a.y = ay; syncSlot(grid, grid.slotOf[i], a); movedAny = true; nudged++; }
+            if (canUnitStandAt(state, buildings, ax, ay, domA)) { a.x = ax; a.y = ay; posX = ax; posY = ay; syncSlot(grid, grid.slotOf[i], a); movedAny = true; nudged++; }
             if (canUnitStandAt(state, buildings, bx, by, domB)) { b.x = bx; b.y = by; syncSlot(grid, j, b); movedAny = true; nudged++; }
+            // Ids that do not order (undefined, NaN) let `a` pair with itself.
+            if (b === a) { posX = a.x; posY = a.y; }
           }
         }
       }

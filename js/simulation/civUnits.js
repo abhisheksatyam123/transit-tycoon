@@ -17,6 +17,7 @@ import { findCivUnitPath, invalidateCivPathCache } from './civPathfinder.js';
 import { findConstructionJob, isGatedJobOpen, nearestJobReach, canAdvanceCivBuilding } from './campaignBuilders.js';
 import { getSplineRoadSpeedMultiplier, getGatehouseTransitEffect, hasSplineBridgeAt } from './splineNet.js';
 import { isLandFootDry } from './civSteering.js';
+import { isDryFooting } from './tileWater.js';
 export { getGatehouseTransitEffect };
 
 export const MAX_SIM_CITIZENS = 2000; // campaign, skirmish and multiplayer
@@ -217,6 +218,8 @@ function isWaterTileAt(map, tx, ty) {
 export function snapLandUnitToLand(state, u) {
   const map = state && state.map;
   if (!u || !map || !Array.isArray(map.tiles) || map.tiles.length === 0) return false;
+  // Almost every unit every tick: both tiles under its feet are dry, so nothing below would move it.
+  if (isDryFooting(map, u.x, u.y)) return false;
   if (u.insideBuildingId != null || u.isNaval || u.isAir) return false;
   if (getUnitDomain(u) !== 'land') return false;
   const w = Number(map.width) || 0;

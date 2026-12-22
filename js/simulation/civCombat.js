@@ -185,14 +185,16 @@ function hostileCached(state, factionA, factionB) {
   const tick = state?.tick ?? 0;
   if (!per || per.tick !== tick) {
     // NaN sentinel never equals a faction id, so the fast path starts cold on every reset.
-    per = { tick, m: new Map(), a: NaN, b: NaN, v: false };
+    per = { tick, m: new Map(), a: NaN, b: NaN, v: false, a2: NaN, b2: NaN, v2: false };
     hostilityCache.set(dip ?? state, per);
   }
-  // Hot path: combat repeatedly asks about the same attacker/defender faction pair in a tick.
+  // Hot path: the last two faction pairs, which covers both directions of a two-sided battle.
   if (per.a === factionA && per.b === factionB) return per.v;
+  if (per.a2 === factionA && per.b2 === factionB) return per.v2;
   const key = factionA + '\0' + factionB;
   let v = per.m.get(key);
   if (v === undefined) per.m.set(key, v = isHostileFactionRaw(state, factionA, factionB));
+  per.a2 = per.a; per.b2 = per.b; per.v2 = per.v;
   per.a = factionA; per.b = factionB; per.v = v;
   return v;
 }
@@ -399,7 +401,13 @@ function scanEnemyCell(state, f, cx, cy) {
   const dy = y < cellMinY ? cellMinY - y : y > cellMinY + cs ? y - (cellMinY + cs) : 0;
   if (dx * dx + dy * dy > nearest.d2) return;
   const c = (cx - f.l) * f.h + cy - f.t;
-  for (let p = f.start[c], end = f.start[c + 1]; p < end; p++) considerEnemy(state, f.units[p], f.order[p]);
+  const { xs, ys, units, order } = f;
+  for (let p = f.start[c], end = f.start[c + 1]; p < end; p++) {
+    // Reject by distance on the grid's position copy, so farther units are never read.
+    const ux = xs[p] - x;
+    const uy = ys[p] - y;
+    if (ux * ux + uy * uy <= nearest.d2) considerEnemy(state, units[p], order[p]);
+  }
 }
 
 /**

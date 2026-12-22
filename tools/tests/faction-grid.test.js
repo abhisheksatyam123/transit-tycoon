@@ -110,6 +110,10 @@ test('nearest enemy matches the reference search on random states', () => {
     const state = { tick: round, civUnits, civDiplomacy };
     const hash = rebuildCivSpatialHash(createCivSpatialHash(), civUnits);
     rebuildFactionGrid(grid, civUnits);
+    // The position copy the searches reject by must match the units it stands for.
+    for (const f of grid.factions.slice(0, grid.factionCount)) {
+      for (let p = 0; p < f.count; p++) expect([f.xs[p], f.ys[p]]).toEqual([f.units[p].x, f.units[p].y]);
+    }
     // Deaths after the grids were built, as during the combat loop.
     for (const u of civUnits) if (u && random() < 0.08) u.action = 'dead';
 
