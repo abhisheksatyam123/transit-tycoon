@@ -1,12 +1,13 @@
 /**
  * Pure Civ+RTS continuous-space steering module: line-of-sight checks,
- * greedy string-pulling path smoothing, and O(N) spatial-hashed local separation steering.
+ * greedy string-pulling path smoothing, and O(N) grid-based local separation steering.
  *
  * Layer 3 of the Hybrid World Architecture.
  * Zero DOM, zero `performance.now`, zero UI/renderer imports, zero circular imports.
  */
 
-import { cellKey, queryUnitsInRadius, rebuildCivSpatialHash } from './civSpatialHash.js';
+import { cellKey } from './civSpatialHash.js';
+import { buildSepGrid, createSepGrid, releaseSepGrid, sepCellIndex } from './sepGrid.js';
 import { hasSplineBridgeAt } from './splineNet.js';
 
 const LOS_SAMPLE_STEP = 0.45;
@@ -239,14 +240,15 @@ export function smoothUnitPath(state, startX, startY, waypoints, domain = 'land'
 }
 
 /**
- * Out-param form of computeSeparationVector(): writes the clamped separation vector into `out`.
+ * Compute a smooth inverse-distance local separation (repulsion) vector `(sx, sy)`
+ * for `unit` against nearby active units in `spatialHash`, clamped to max magnitude `1.0`.
+ *
  * @param {object} unit
  * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
- * @param {number} sepRadius
- * @param {{ sx: number, sy: number }} out
+ * @param {number} [sepRadius=DEFAULT_SEP_RADIUS]
  * @returns {{ sx: number, sy: number }}
  */
-function separationVectorInto(unit, spatialHash, sepRadius, out) {
+export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_SEP_RADIUS) {
   if (
     !unit ||
     !Number.isFinite(unit.x) ||
@@ -256,9 +258,7 @@ function separationVectorInto(unit, spatialHash, sepRadius, out) {
     !Number.isFinite(sepRadius) ||
     sepRadius <= 0
   ) {
-    out.sx = 0;
-    out.sy = 0;
-    return out;
+    return { sx: 0, sy: 0 };
   }
 
   const cs = Number(spatialHash.cellSize) > 0 ? Number(spatialHash.cellSize) : SEPARATION_CELL_SIZE;
@@ -313,62 +313,9 @@ function separationVectorInto(unit, spatialHash, sepRadius, out) {
     sy /= mag;
   }
 
-  out.sx = sx;
-  out.sy = sy;
-  return out;
+  return { sx, sy };
 }
 
-/**
- * Compute a smooth inverse-distance local separation (repulsion) vector `(sx, sy)`
- * for `unit` against nearby active units in `spatialHash`, clamped to max magnitude `1.0`.
- *
- * @param {object} unit
- * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
- * @param {number} [sepRadius=DEFAULT_SEP_RADIUS]
- * @returns {{ sx: number, sy: number }}
- */
-export function computeSeparationVector(unit, spatialHash, sepRadius = DEFAULT_SEP_RADIUS) {
-  return separationVectorInto(unit, spatialHash, sepRadius, { sx: 0, sy: 0 });
-}
-
-/**
- * Obtain a fine-grained spatial hash (cellSize = max(2.5, sepRadius * 2)) for O(N)
- * separation steering without dense-cell quadratic blowup.
- * @param {object} state
- * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
- * @returns {{ cellSize: number, buckets: Map<string, object[]> }}
- */
-function resolveSeparationHash(state, spatialHash) {
-  if (
-    spatialHash &&
-    spatialHash.buckets instanceof Map &&
-    Number(spatialHash.cellSize) > 0 &&
-    Number(spatialHash.cellSize) <= SEPARATION_CELL_SIZE + 0.5
-  ) {
-    return spatialHash;
-  }
-
-  if (!state._civSepSpatialHash || !(state._civSepSpatialHash.buckets instanceof Map)) {
-    Object.defineProperty(state, '_civSepSpatialHash', {
-      value: { cellSize: SEPARATION_CELL_SIZE, buckets: new Map() },
-      writable: true,
-      configurable: true,
-      enumerable: false,
-    });
-  }
-  return rebuildCivSpatialHash(state._civSepSpatialHash, state.civUnits);
-}
-
-/**
- * Apply a lightweight continuous local-separation nudge pass across all active
- * moving/fighting units (excluding `dead`, `riding`, `sleep`, `wait_transit`, and
- * units inside buildings), keeping land units off water tiles and naval units on water.
- * Uses a fine-grained spatial hash (`cellSize = max(2.5, radius * 2)`) for O(N) scaling.
- *
- * @param {object} state
- * @param {{ cellSize: number, buckets: Map<string, object[]> }|null|undefined} spatialHash
- * @returns {number} Number of units nudged.
- */
 function findResourcePos(state, resId) {
   if (resId == null || !Array.isArray(state?.civResources)) return null;
   const list = state.civResources;
@@ -404,12 +351,98 @@ function clampToWorkAnchor(state, u, px, py) {
   return { x: res.x + (dx / d) * GATHER_CLAMP_RANGE, y: res.y + (dy / d) * GATHER_CLAMP_RANGE };
 }
 
-export function applyLocalSeparationPass(state, spatialHash) {
+/** The separation grid of this game, kept on `state`; non-enumerable so saves do not include it. */
+function ensureSepGrid(state) {
+  if (!state._civSepGrid) {
+    Object.defineProperty(state, '_civSepGrid', {
+      value: createSepGrid(SEPARATION_CELL_SIZE),
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+  }
+  return state._civSepGrid;
+}
+
+/** Keep the grid's position copy in step with a unit moved mid-pass (`slot` -1: not listed). */
+function syncSlot(grid, slot, unit) {
+  if (slot < 0) return;
+  grid.xs[slot] = unit.x;
+  grid.ys[slot] = unit.y;
+}
+
+/**
+ * computeSeparationVector() with the default radius over the separation grid, written into `out`.
+ * Same cell order, neighbour order and float operations.
+ * @param {object} unit An active unit with a finite position.
+ * @param {ReturnType<typeof createSepGrid>} grid
+ * @param {{ sx: number, sy: number }} out
+ */
+function gridSeparationVector(unit, grid, out) {
+  const { start, units, xs, ys, cellSize } = grid;
+  const r2 = DEFAULT_SEP_RADIUS * DEFAULT_SEP_RADIUS;
+  const ux = unit.x;
+  const uy = unit.y;
+  const uid = unit.id;
+  const minCx = Math.floor((ux - DEFAULT_SEP_RADIUS) / cellSize);
+  const maxCx = Math.floor((ux + DEFAULT_SEP_RADIUS) / cellSize);
+  const minCy = Math.floor((uy - DEFAULT_SEP_RADIUS) / cellSize);
+  const maxCy = Math.floor((uy + DEFAULT_SEP_RADIUS) / cellSize);
+
+  let sx = 0;
+  let sy = 0;
+
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const cell = sepCellIndex(grid, cx, cy);
+      if (cell < 0) continue;
+      for (let j = start[cell], end = start[cell + 1]; j < end; j++) {
+        const dx = ux - xs[j];
+        const dy = uy - ys[j];
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= r2 || units[j].id === uid) continue;
+
+        if (d2 < 1e-8) {
+          const angle = (((Number(uid) || 0) * 1.61803398875) % 1) * Math.PI * 2;
+          sx += Math.cos(angle);
+          sy += Math.sin(angle);
+        } else {
+          const dist = Math.sqrt(d2);
+          const weight = (DEFAULT_SEP_RADIUS - dist) / DEFAULT_SEP_RADIUS;
+          sx += (dx / dist) * weight;
+          sy += (dy / dist) * weight;
+        }
+      }
+    }
+  }
+
+  const mag = Math.hypot(sx, sy);
+  if (mag > 1.0) {
+    sx /= mag;
+    sy /= mag;
+  }
+
+  out.sx = sx;
+  out.sy = sy;
+}
+
+/**
+ * Apply a lightweight continuous local-separation nudge pass across all active
+ * moving/fighting units (excluding `dead`, `riding`, `sleep`, `wait_transit`, and
+ * units inside buildings), keeping land units off water tiles and naval units on water.
+ * Neighbours come from a contiguous grid (`SEPARATION_CELL_SIZE`) that is rebuilt before pass 1,
+ * before pass 2 and between the two pass-2 iterations; in between, units stay in the cell they had.
+ *
+ * @param {object} state
+ * @returns {number} Number of units nudged.
+ */
+export function applyLocalSeparationPass(state) {
   if (!state || !Array.isArray(state.civUnits) || state.civUnits.length === 0) return 0;
 
-  let sepHash = resolveSeparationHash(state, spatialHash);
+  const grid = ensureSepGrid(state);
   let nudged = 0;
   const units = state.civUnits;
+  buildSepGrid(grid, units);
 
   // Pass 1: smooth steering separation (working units act as obstacles AND gently space themselves inside GATHER_RANGE).
   const sepOut = { sx: 0, sy: 0 };
@@ -418,7 +451,7 @@ export function applyLocalSeparationPass(state, spatialHash) {
     if (!u || isInactiveSeparationAction(u.action) || u.insideBuildingId != null) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
 
-    separationVectorInto(u, sepHash, DEFAULT_SEP_RADIUS, sepOut);
+    gridSeparationVector(u, grid, sepOut);
     const sx = sepOut.sx;
     const sy = sepOut.sy;
     if (sx === 0 && sy === 0) continue;
@@ -437,19 +470,22 @@ export function applyLocalSeparationPass(state, spatialHash) {
     if (canUnitStandAt(state, nx, ny, domain)) {
       u.x = nx;
       u.y = ny;
+      syncSlot(grid, grid.slotOf[i], u);
       nudged++;
     } else if (canUnitStandAt(state, nx, u.y, domain)) {
       u.x = nx;
+      syncSlot(grid, grid.slotOf[i], u);
       nudged++;
     } else if (canUnitStandAt(state, u.x, ny, domain)) {
       u.y = ny;
+      syncSlot(grid, grid.slotOf[i], u);
       nudged++;
     }
   }
 
   // Pass 2: symmetric hard minimum-distance resolution so units never stack/merge on the same pixel.
-  const cs = Number(sepHash.cellSize) > 0 ? Number(sepHash.cellSize) : SEPARATION_CELL_SIZE;
-  if (sepHash !== spatialHash) sepHash = rebuildCivSpatialHash(sepHash, units);
+  const cs = SEPARATION_CELL_SIZE;
+  buildSepGrid(grid, units);
   for (let iter = 0; iter < 2; iter++) {
     let movedAny = false;
     for (let i = 0; i < units.length; i++) {
@@ -465,16 +501,19 @@ export function applyLocalSeparationPass(state, spatialHash) {
 
       for (let cx = minCx; cx <= maxCx; cx++) {
         for (let cy = minCy; cy <= maxCy; cy++) {
-          const bucket = sepHash.buckets.get(cellKey(cx, cy));
-          if (!bucket) continue;
-          for (let j = 0; j < bucket.length; j++) {
-            const b = bucket[j];
-            if (!b || b.id <= a.id || isInactiveSeparationAction(b.action) || b.insideBuildingId != null) continue;
+          const cell = sepCellIndex(grid, cx, cy);
+          if (cell < 0) continue;
+          for (let j = grid.start[cell], end = grid.start[cell + 1]; j < end; j++) {
+            // Same broad-phase reject as below, on the typed copy, so far units are never dereferenced.
+            const nearX = grid.xs[j] - a.x;
+            const nearY = grid.ys[j] - a.y;
+            if (nearX * nearX + nearY * nearY > HARD_MIN_DIST_SQ_SAFE) continue;
+            const b = grid.units[j];
+            if (b.id <= a.id) continue;
             if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) continue;
             let dx = b.x - a.x;
             let dy = b.y - a.y;
-            // Conservative broad-phase reject: only skip Math.hypot when clearly beyond the hard radius.
-            if (dx * dx + dy * dy > HARD_MIN_DIST_SQ_SAFE) continue;
+            // The reject above is conservative: borderline pairs are decided by Math.hypot.
             let dist = Math.hypot(dx, dy);
             if (dist >= HARD_MIN_DIST) continue;
             const domB = resolveUnitDomain(b);
@@ -501,15 +540,16 @@ export function applyLocalSeparationPass(state, spatialHash) {
             if (aWork) { const c = clampToWorkAnchor(state, a, ax, ay); ax = c.x; ay = c.y; }
             if (bWork) { const c = clampToWorkAnchor(state, b, bx, by); bx = c.x; by = c.y; }
 
-            if (canUnitStandAt(state, ax, ay, domA)) { a.x = ax; a.y = ay; movedAny = true; nudged++; }
-            if (canUnitStandAt(state, bx, by, domB)) { b.x = bx; b.y = by; movedAny = true; nudged++; }
+            if (canUnitStandAt(state, ax, ay, domA)) { a.x = ax; a.y = ay; syncSlot(grid, grid.slotOf[i], a); movedAny = true; nudged++; }
+            if (canUnitStandAt(state, bx, by, domB)) { b.x = bx; b.y = by; syncSlot(grid, j, b); movedAny = true; nudged++; }
           }
         }
       }
     }
     if (!movedAny) break;
-    if (iter === 0 && sepHash !== spatialHash) sepHash = rebuildCivSpatialHash(sepHash, units);
+    if (iter === 0) buildSepGrid(grid, units);
   }
 
+  releaseSepGrid(grid);
   return nudged;
 }
