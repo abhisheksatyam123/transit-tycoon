@@ -7,7 +7,7 @@ import { num } from '../format.js';
 import { heading, listOrEmpty } from './common.js';
 import { INDUSTRY_BY_ID } from '../../config/industries.js';
 import { CARGO_BY_ID } from '../../config/cargos.js';
-import { drawChart, chronological } from './graphs.js';
+import { drawChart } from './graphs.js';
 import { monthName } from '../format.js';
 import { MAX_INDUSTRY_TEXT_LENGTH } from '../../simulation/cmdRename.js';
 import { cheatFlag } from '../../simulation/cheats.js';

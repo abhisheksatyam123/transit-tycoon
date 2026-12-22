@@ -8,7 +8,7 @@
 import { el, setText } from '../dom.js';
 import { toggleLinkOverlay } from '../linkLegend.js';
 import { INDUSTRY_BY_ID } from '../../config/industries.js';
-import { HALF_W, screenToTileFloat } from '../../renderer/iso.js';
+import { screenToTileFloat } from '../../renderer/iso.js';
 import { MINIMAP } from '../../renderer/palette.js';
 import { collectLinks, linkColour, linkWidth } from '../../renderer/layers/linkOverlay.js';
 import { playerColourOf } from '../../simulation/companyColour.js';

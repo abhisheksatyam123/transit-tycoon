@@ -37,7 +37,7 @@
 import { HALF_W, HALF_H } from '../../iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
 import { shade, playerVehicleColour } from '../../palette.js';
-import { SPEC, CAR_TYPES, CAR_PALETTE } from '../../sprites/cars.js';
+import { CAR_TYPES, CAR_PALETTE } from '../../sprites/cars.js';
 import { orient } from '../../sprites/iso3d.js';
 import { cargoColor } from '../../sprites/cargoColors.js';
 import { MODEL_BY_ID } from '../../../config/vehicles.js';

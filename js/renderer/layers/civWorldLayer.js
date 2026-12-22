@@ -20,8 +20,8 @@ import { getPaintedBuilding } from '../paintedSprites.js';
 import { getStaticSprite, statics as spriteStaticStats } from '../staticSprites.js';
 import { spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame } from '../spriteAtlases.js';
 import {
-  unitSpriteKindForTypeId, unitPoseFor, getUnitSprite, unitSpriteLayout, normalizeUnitSpriteEra,
-  SPRITE_CELL_W, SPRITE_CELL_H, UNIT_SPRITE_SCALE, spriteUnitTypeMapped, getUnitDrawSprite, realUnitEra, noteSpriteTypeDraw, framesForUnitPose,
+  unitSpriteKindForTypeId, unitPoseFor, unitSpriteLayout, normalizeUnitSpriteEra,
+  SPRITE_CELL_W, SPRITE_CELL_H, UNIT_SPRITE_SCALE, getUnitDrawSprite, realUnitEra, noteSpriteTypeDraw, framesForUnitPose,
 } from '../civUnitSprites.js';
 import {
   drawBattleVfxEvent,
@@ -56,7 +56,7 @@ import { drawCivResourceArt } from '../civResourceArt.js';
 import { setCampaignGround, getSeason } from '../canvasArt/infrastructure/groundArt.js';
 import { sortIsoRenderItems } from '../isoDepthSort.js';
 import {
-  drawInteractiveTreeGrove, groveLook, treeInstances, groveSprites, treeWindShear, treeWindTime, TREE_SWAY_MIN_ZOOM,
+  drawInteractiveTreeGrove, groveLook, treeInstances, groveSprites, treeWindTime, TREE_SWAY_MIN_ZOOM,
   shoreOffset,
 } from '../civTreeArt.js';
 import { drawVillageFootpaths } from '../civVillageGround.js';

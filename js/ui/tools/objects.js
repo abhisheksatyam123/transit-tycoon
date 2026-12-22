@@ -4,7 +4,7 @@
  * names the current kind and its price. Hover shows the price or the refusal reason.
  */
 import { createPlacementTool } from './placement.js';
-import { money } from '../format.js';
+import '../format.js';
 import { costText } from '../editorCost.js';
 import { OBJECT_TYPES } from '../../simulation/cmdObject.js';
 

@@ -5,7 +5,7 @@
 import { DIRS, OPPOSITE, dirBetween } from './constants.js';
 import { oneWayAllows } from './network.js';
 import { vehiclesOn, trainInBlock, beginOccupancy, releaseOccupancy } from './blocking.js';
-import { guardedBlock, isBlockWall } from './signals.js';
+import { guardedBlock } from './signals.js';
 import { isTypedSignal } from './pathSignals.js';
 import { tileOwnerId } from './owner.js';
 import { isTurnAllowed } from './laneControl.js';

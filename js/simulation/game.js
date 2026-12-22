@@ -108,7 +108,7 @@ import { campaignActive } from './campaignIndustries.js';
 import { getCivFaction, canAffordCost, spendCost, placeCivBuilding, trainCivUnit, issueUnitOrder, setUnitStance, setUnitFormation, startCivResearch, advanceCivEra, setBuildingRally, setBuildingRallyPoint, computeFactionPopStats } from './civUnits.js';
 import { initCivDiplomacy, setDiplomacyState, setCivDiplomaticStance, sendCivTribute, executeSpyAction, toggleTradePact } from './civDiplomacy.js';
 import { evaluateCivVictory } from './civVictory.js';
-import { isWonderAlreadyBuilt, getFactionWonderBonuses } from './civWonders.js';
+import { isWonderAlreadyBuilt } from './civWonders.js';
 import { buildSplineChain, initSplineNet } from './splineNet.js';
 import { spawnSplineVehicle, tickSplineVehicles } from './splineVehicles.js';
 import {
@@ -119,7 +119,7 @@ import {
   spawnUnifiedAirOrNavalCraft,
 } from './civTransitBridge.js';
 import { CIV_BUILDING_BY_ID } from '../config/civUnits.js';
-import { CIV_ERA_BY_ID, CIV_TECH_BY_ID } from '../config/civRtsEras.js';
+import { CIV_ERA_BY_ID } from '../config/civRtsEras.js';
 import { computeRciDemand } from './cityDemand.js';
 import { computeCityHappiness as computeCityHappinessOf, getBuildingInspection as getBuildingInspectionOf, isBuildingUnlocked as isBuildingUnlockedOf } from './cityServices.js';
 import { getTimeOfDay as getTimeOfDayOf, getWeatherState as getWeatherStateOf } from './atmosphere.js';

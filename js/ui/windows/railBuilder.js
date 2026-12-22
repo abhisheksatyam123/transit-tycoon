@@ -10,7 +10,7 @@ import { el } from '../dom.js';
 import { rctReadout } from './rctReadout.js';
 import { money } from '../format.js';
 import { RAIL_TYPES, selectorTrack, trackTypeAvailable, railBuildCost } from '../../config/railTypes.js';
-import { isTechDrivenAges, isTrackTypeUnlocked, getTransportTechRequirement } from '../../simulation/techTree.js';
+import { isTrackTypeUnlocked } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
 import { SHAPES, SHAPE_LABEL } from '../../simulation/shapes.js';
 import { RCT_PIECES, RCT_SLOPES } from '../../simulation/rctBuilder.js';

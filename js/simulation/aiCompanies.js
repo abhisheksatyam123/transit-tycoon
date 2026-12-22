@@ -23,7 +23,7 @@ import { allocId, findStation, manhattan } from './state.js';
 import { renewRivalFleet } from './aiRenew.js';
 import { upgradeRivalAirports } from './aiAirUpgrade.js';
 import { getTile, inBounds } from './map.js';
-import { labelComponents, labelComponentsAll } from './diagIssue.js';
+import { labelComponentsAll } from './diagIssue.js';
 import { TOWN_CORE_RADIUS } from './diagChecksMap.js';
 import { DIRS, OPPOSITE, CATCHMENT } from './constants.js';
 import { canAddBits } from './trackRules.js';

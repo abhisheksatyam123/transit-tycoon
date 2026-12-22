@@ -21,10 +21,10 @@
  *    here can try a house at every step along up to 75 road tiles).
  */
 import { DIR_BY_BIT, OPPOSITE } from '../constants.js';
-import { layStreet, placeHouse, nextToRoad, tileHasSpecialInfra } from '../towns.js';
+import { layStreet, placeHouse, tileHasSpecialInfra } from '../towns.js';
 import { placeLargeHouse } from '../largeHouses.js';
 import { erasEnabled, eraHouse, houseAllowedForState, pickEraHouseForState } from '../buildingEras.js';
-import { roadAllowedHere, nextGrowthAction } from '../townLayout.js';
+import { nextGrowthAction } from '../townLayout.js';
 import { getSetting } from '../settings.js';
 import { TICKS_PER_DAY } from '../constants.js';
 import { localAuthorityDist } from '../settings.js';

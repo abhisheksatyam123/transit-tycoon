@@ -3,7 +3,7 @@
  * (1x1 helipad, from 1963, helicopters only). Click to build; the footprint preview shows the cost.
  */
 import { createPlacementTool } from './placement.js';
-import { AIRPORT_TYPES, airportType } from '../../simulation/airportTypes.js';
+import { airportType } from '../../simulation/airportTypes.js';
 import { isTechDrivenAges, getTransportTechRequirement } from '../../simulation/techTree.js';
 
 /** Footprint size (tiles) of the City airport (kept for existing callers). */

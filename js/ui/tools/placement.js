@@ -2,7 +2,7 @@
  * Factory for click-to-place tools (stations, stops, depots). Hovering shows a dry-run
  * preview (green/red with cost) plus the catchment area for stations.
  */
-import { money } from '../format.js';
+import '../format.js';
 import { costText } from '../editorCost.js';
 import { catchmentAround } from './geometry.js';
 import { adjacentOwn, joinChoices, openJoinPicker } from './joinPicker.js';

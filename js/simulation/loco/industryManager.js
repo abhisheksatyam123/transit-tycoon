@@ -11,7 +11,7 @@
  * Note: capOfTypeOfIndustry's random part is `(s/2) * (randNext(0xFF) / 256)` in C++ integer maths, i.e. always 0;
  * the RNG call is kept, the result is too.
  */
-import { INDUSTRY_TYPES, INDUSTRY_BY_ID } from '../../config/industries.js';
+import { INDUSTRY_BY_ID } from '../../config/industries.js';
 import { clearFarmFields } from '../farmFields.js';
 import { canPlaceIndustry, placeIndustry, industryTypesFor } from '../industries.js';
 import { notify } from '../news.js';

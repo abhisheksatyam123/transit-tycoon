@@ -1,4 +1,4 @@
-import { airportLayoutFor, airportTypeId, AIRPORT_TYPES } from './airportTypes.js';
+import { airportTypeId, AIRPORT_TYPES } from './airportTypes.js';
 
 /**
  * Aircraft helpers: straight-line (Bresenham) flight paths, altitude ramp and the

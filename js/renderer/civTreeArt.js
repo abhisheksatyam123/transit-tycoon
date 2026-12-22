@@ -7,8 +7,8 @@
  * dark root AO at the trunk base so nothing floats. Deterministic, no Math.random.
  */
 
-import { getStaticSprite, drawSpriteTree, staticSpriteHasEntry, statics as spriteStaticStats } from './staticSprites.js';
-import { treeModelId } from '../../assets/trees/catalog.js';
+import { getStaticSprite, drawSpriteTree, staticSpriteHasEntry } from './staticSprites.js';
+import '../../assets/trees/catalog.js';
 
 const TAU = Math.PI * 2;
 const INK = '#2e1c0d';

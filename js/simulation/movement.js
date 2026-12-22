@@ -27,9 +27,9 @@ import { findStation, findDepot } from './state.js';
 import { historyNeeded, vehicleModel } from './vehicles.js';
 import { layerOf, stopKindOk, orderGoals, depotGoals, planRoute, findVehiclePath, flipTrain, canFlipTrain, needsElectric, trainTrack } from './routing.js';
 import { altitudeAt, isRunwayCentre } from './aircraft.js';
-import { isHelicopter, airportTypeId } from './airportTypes.js';
+import { isHelicopter } from './airportTypes.js';
 import { airSlotFree, airTookRunway, holdFlyLeg } from './airportFsa.js';
-import { ftaHeliFor, heliDepartPath, heliAnyFree, ftaGroundFor, ftaBlocked, ftaPartTiles, ftaTileOccupied, ftaRunwayBusy, takeoffViaTerminal, taxiPath, clearGround, setGroundPath, ftaCanLand, ftaParked, ftaClaimed, ftaNextIsTaxi } from './airportGround.js';
+import { ftaHeliFor, heliDepartPath, heliAnyFree, ftaGroundFor, ftaBlocked, ftaPartTiles, ftaRunwayBusy, takeoffViaTerminal, taxiPath, clearGround, setGroundPath, ftaCanLand, ftaParked, ftaClaimed, ftaNextIsTaxi } from './airportGround.js';
 import { trainEnters } from './trainCollision.js'; // vehicleCollisions setting (off by default)
 import { checkRailCollision, checkRoadCollision, applyCollisionImpact, tickCrashedVehicle } from './collisionSim.js';
 import { maybeCrashLanding } from './planeCrash.js'; // planeCrashes setting (off by default)

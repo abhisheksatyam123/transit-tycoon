@@ -4,7 +4,7 @@
  * with isometric footprints scaled proportionally to w x h tiles and height scaled to floors * visualScale.
  * No imports from js/ui/.
  */
-import { tileToScreen, HALF_W, HALF_H, TILE_W, TILE_H } from '../iso.js';
+import { tileToScreen, HALF_W, HALF_H, TILE_W } from '../iso.js';
 import { CITY_BUILDING_BY_ID } from '../../config/cityBuildings.js';
 import { drawStyledBuilding } from './buildingStyles.js';
 import { blit } from '../sprites/canvas.js';

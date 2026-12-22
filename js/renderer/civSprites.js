@@ -11,8 +11,6 @@ import { drawSpriteResourceNode } from './staticSprites.js';
 import {
   drawUnitSprite,
   flushUnitCorpsesForFrame,
-  unitSpriteKindForTypeId,
-  spriteUnitTypeMapped,
 } from './civUnitSprites.js';
 
 const TWO_PI = Math.PI * 2;

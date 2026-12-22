@@ -16,7 +16,7 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, getTransportTechRequirement, isTechDrivenAges, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
+import { isTransportUnlocked, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';
 import { steepRefused, STEEP_ERR } from './steep.js';

@@ -33,10 +33,24 @@ goals below. Large features (signals, aircraft, ships, multiplayer) should be di
 ### Pull request validation
 Before opening a PR:
 ```sh
-bun run check                             # all imports resolve
+bun run check                             # imports resolve; boundaries, cycles, unreachable files
+bun run lint                              # oxlint: real mistakes only, no style rules
+bun run typecheck
 bun run test                              # tests in tools/tests/
+bun run build:web && bun run check:dist
 bun run dev                               # play-test the change; no console errors
 ```
+CI (`.github/workflows/ci.yml`) runs the same on every push and pull request.
+
+### Automatic checks
+- Folder rules live in `tools/checks/config.js`: change them there when files move. `js/simulation/` and `js/config/`
+  may not import UI, rendering, input, audio, network, main or workers; renderer and GPU code may not import UI or
+  input; the simulation may not use DOM globals, `Math.random`, `Date.now` or `performance.now`; no new import cycles
+  (lazy `import()` does not count); every file must be reachable from `index.html`, a viewer, a worker or a tool.
+- Existing violations are listed in `tools/checks/boundaries-allow.txt`, `cycles-allow.txt` and `lint-baseline.txt`.
+  These lists only shrink: fix the finding instead of adding a line. After a fix or a file move, run
+  `bun tools/check-boundaries.js --prune` or `bun tools/lint.js --prune`.
+- `bun run check:size` lists files over 1,000 lines. It never fails.
 ### Adding a diagnostic check
 1. Pick the file: `js/simulation/diagChecksMap.js` (map/roads/tracks) or `diagChecksEntities.js` (vehicles,
    stations, traffic, finance). Keep new files under ~400 lines.

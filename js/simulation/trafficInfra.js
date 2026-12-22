@@ -7,7 +7,7 @@
  *  - buildInterchange(ctx, cx, cy, opts): 5x5 highway diamond/flyover interchange with slip links
  *  - setIntersectionControl(ctx, x, y, mode, opts): traffic lights / priority rules on 3-way & 4-way road junctions
  */
-import { COSTS } from '../config/costs.js';
+import '../config/costs.js';
 import { DIRS, OPPOSITE } from './constants.js';
 import { inBounds } from './map.js';
 import { linePath } from './network.js';

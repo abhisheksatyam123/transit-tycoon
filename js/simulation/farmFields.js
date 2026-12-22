@@ -9,7 +9,7 @@
  * Clearing: building over a field costs COSTS.clearField and removes it (trackRules clearingCost / clearTerrain).
  */
 import { INDUSTRY_BY_ID } from '../config/industries.js';
-import { COSTS } from '../config/costs.js';
+import '../config/costs.js';
 import { getSetting } from './settings.js';
 import { isArctic, snowLineOf } from './climate.js';
 

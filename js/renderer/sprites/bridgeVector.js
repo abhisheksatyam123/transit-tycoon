@@ -19,7 +19,7 @@ import { carriageHalfWidth, visualLanes, isPavedRoad } from '../../config/roadTy
 import { makeSprite } from './canvas.js';
 import { deckRoadArt, roadCanvasReady, ROAD_PAD_X, ROAD_PAD_Y, ROAD_SEAM } from '../canvasArt/infrastructure/roadArt.js';
 import { drawSloped } from '../slope.js';
-import { deckCorners, groundHAt, drawDeckGroundShadow, drawRampAbutment } from './landBridge.js';
+import { deckCorners, drawDeckGroundShadow, drawRampAbutment } from './landBridge.js';
 
 // ---------------------------------------------------------------- constants (tile units / levels)
 const EXT = 0.006;          // seam overlap along the axis so neighbouring slabs leave no gap

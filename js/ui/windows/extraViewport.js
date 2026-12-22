@@ -4,7 +4,7 @@
  * view on the main camera. Opens centred where the main view is (up to MAX_EXTRA_VIEWPORTS windows).
  */
 import { el } from '../dom.js';
-import { MAX_EXTRA_VIEWPORTS, freeSlot, registerExtra, unregisterExtra, extraCount } from '../extraViewport.js';
+import { MAX_EXTRA_VIEWPORTS, freeSlot, registerExtra, unregisterExtra } from '../extraViewport.js';
 
 /** Slot numbers in use by open windows (one per window). */
 const usedSlots = new Map(); // slot -> window id

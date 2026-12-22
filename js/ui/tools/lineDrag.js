@@ -10,7 +10,7 @@ import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridg
 import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/roadTypes.js';
 import { defaultRoadSurfaceFor } from '../../simulation/roadSurface.js';
-import { isTechDrivenAges, isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
+import { isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
 import { isProgressionGated } from '../../simulation/techTree.js';
 
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */

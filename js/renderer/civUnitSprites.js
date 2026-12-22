@@ -12,7 +12,7 @@
 
 import { tileToScreen } from './iso.js';
 import { CIV_UNIT_BY_ID, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
-import { spriteStats, spriteResolve, spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame, buildUnitSprite, spriteScaleFor, preloadSpriteUnits, onSpriteUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, spriteIndexReady, spritePlanBodyReady, preloadSpritePlan, pinSpriteBodyKeys, resetSpriteForRetry, spriteStateEpoch, SPRITE_FETCH_TIMEOUT_MS, resolveRaw,
+import { spriteStats, spriteResolve, spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame, buildUnitSprite, spriteScaleFor, preloadSpriteUnits, onSpriteUnitsReady, setSpriteCacheProbe, spriteIndexReady, spritePlanBodyReady, preloadSpritePlan, resetSpriteForRetry, spriteStateEpoch, SPRITE_FETCH_TIMEOUT_MS, resolveRaw,
 } from './spriteAtlases.js';
 import { loadUnitSpriteAtlas, hasUnitSprite as hasAtlasUnitSprite, getAtlasUnitSprite } from './unitSpriteAtlas.js';
 
