@@ -1105,6 +1105,10 @@ export function tickUnifiedTransitEconomy(state) {
   const out = { deliveries: 0, goldAdded: 0, cargoAdded: 0 };
   const vehicles = state?.splineNet?.vehicles;
   if (!Array.isArray(vehicles) || vehicles.length === 0) return out;
+  // R14 (campaign only): no income without real passengers actually carried from a source to a destination.
+  // Spline vehicles have no cargo model, so only citizens aboard (boarded at another node than the arrival)
+  // pay a fare; the invented cargoProfile cargo/gold is not credited. Skirmish / Battle Lab keep the old rule.
+  const campaign = !!(state && state.history10k && state.history10k.enabled);
 
   for (let i = 0; i < vehicles.length; i++) {
     const v = vehicles[i];
@@ -1125,8 +1129,23 @@ export function tickUnifiedTransitEconomy(state) {
       (v.kind === 'rail' ? UNIFIED_VEHICLE_PRESETS.train : UNIFIED_VEHICLE_PRESETS.bus);
     const profile = v.cargoProfile && typeof v.cargoProfile === 'object' ? v.cargoProfile : preset.cargoProfile;
 
-    const passengerBonus = Array.isArray(v.passengers) ? v.passengers.length * 2 : 0;
-    const goldGain = ((Number(profile.gold) || 0) + passengerBonus) * trips;
+    let carriedPassengers = 0;
+    if (campaign) {
+      const ids = Array.isArray(v.passengers) ? v.passengers : [];
+      const units = Array.isArray(state.civUnits) ? state.civUnits : [];
+      for (let k = 0; k < ids.length; k++) {
+        const u = units.find((x) => x && x.id === ids[k]);
+        if (!u || u.action === 'dead' || u.ridingSplineVehicleId !== v.id) continue;
+        const st = u.splineTransit;
+        if (!st || st.boardNodeId == null || st.boardNodeId !== v.lastArrivedNodeId) carriedPassengers++;
+      }
+      if (carriedPassengers <= 0) continue;
+    }
+
+    const passengerBonus = campaign ? carriedPassengers * 2 : (Array.isArray(v.passengers) ? v.passengers.length * 2 : 0);
+    const goldGain = campaign
+      ? passengerBonus * trips
+      : ((Number(profile.gold) || 0) + passengerBonus) * trips;
     if (goldGain > 0) {
       faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
       out.goldAdded += goldGain;
@@ -1136,7 +1155,7 @@ export function tickUnifiedTransitEconomy(state) {
     }
 
     let cargoSum = 0;
-    const cargoKeys = ['wood', 'stone', 'iron', 'food'];
+    const cargoKeys = campaign ? [] : ['wood', 'stone', 'iron', 'food'];
     for (let k = 0; k < cargoKeys.length; k++) {
       const key = cargoKeys[k];
       const amt = (Number(profile[key]) || 0) * trips;
@@ -1381,6 +1400,8 @@ export function tickUnifiedAirAndNavalTrade(state) {
   const out = { deliveries: 0, goldAdded: 0, cargoAdded: 0 };
   const crafts = state?.civRts?.unifiedCrafts;
   if (!Array.isArray(crafts) || crafts.length === 0) return out;
+  // R14 (campaign only): these shuttles track no real cargo or passengers, so the campaign credits nothing.
+  const campaign = !!(state && state.history10k && state.history10k.enabled);
 
   for (let i = 0; i < crafts.length; i++) {
     const c = crafts[i];
@@ -1422,6 +1443,7 @@ export function tickUnifiedAirAndNavalTrade(state) {
     c.y = target.y;
     c.leg = c.leg === 'return' ? 'outbound' : 'return';
     c.totalTrips = (c.totalTrips || 0) + 1;
+    if (campaign) continue;
 
     const faction = getCivFaction(state, c.factionId ?? 1);
     if (!faction || !isFactionAlive(state, faction.id)) continue;
