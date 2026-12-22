@@ -24,6 +24,7 @@ import { BASE_TPS } from '../loop.js';
 import { createCivMinimap } from './civMinimap.js';
 import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
 import { focusCameraOnTile } from '../hud/civ/camera.js';
+import { createHudContext } from '../hud/civ/context.js';
 import {
   BUILDINGS_BY_TECH_REQ,
   BUILDING_BY_ID,
@@ -60,6 +61,7 @@ import {
   isUnitDefMounted,
   isUnitLowSupply,
 } from '../hud/civ/format.js';
+import { createHeadlessHud } from '../hud/civ/headless.js';
 import {
   appendCostChips,
   appendIllustratedBuildingIcon,
@@ -67,6 +69,7 @@ import {
   campaignCommandIconSvg,
 } from '../hud/civ/icons.js';
 import { appendIllustratedUnitIcon } from '../hud/civ/portraits.js';
+import { createSfxPlayer } from '../hud/civ/sfx.js';
 import {
   ensureCivVictoryModule,
   ensureWarStatsModule,
@@ -75,6 +78,7 @@ import {
   readWarStatsFallback,
   warStatsMod,
 } from '../hud/civ/simModules.js';
+import { createStartBuild } from '../hud/civ/startBuild.js';
 import {
   computeVictoryPaths,
   findBestEnemyTarget,
@@ -93,9 +97,10 @@ import {
  *   container?: HTMLElement | null,
  * }} opts
  */
+
 export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool, container, onToolClear, onToolbarRefresh } = {}) {
-  let currentGame = game || null;
-  let idleCycleIndex = 0;
+  const ctx = createHudContext({ game, renderer, rtsController, splineBuildTool, onToolClear, onToolbarRefresh });
+  ctx.refresh = update;
   let techModalOpen = false;
   let diploModalOpen = false;
   let warStatsModalOpen = false;
@@ -103,7 +108,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let objectivesModalOpen = false;
   let victorySummaryModalOpen = false;
   let victorySummaryAutoOpened = false;
-  let lastSelSignature = '';
   // Flips once when painted manifest lands; included in sel sig so thumbs re-render once (no loop).
   let paintedManifestReady = false;
   const offPaintedManifestLoaded = onPaintedManifestLoaded(() => { paintedManifestReady = true; });
@@ -118,102 +122,12 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let lastWarStatsSignature = '';
   let lastObjectivesSignature = '';
   let lastVictorySummarySignature = '';
-
-  const getPlayerFaction = () => {
-    const factions = currentGame?.state?.civFactions;
-    if (!Array.isArray(factions)) return null;
-    return factions.find((f) => f && (f.id === PLAYER_FACTION_ID || f.isPlayer)) || factions[0] || null;
-  };
-
-  let extraBuildingById = null;
-  let onStartBuildUpdated = null;
-
-  function canStartBuildDef(b) {
-    if (!b) return false;
-    const state = currentGame?.state;
-    if (!state?.settings?.civRtsMode) return false;
-    const faction = getPlayerFaction();
-    if (!faction) return false;
-    const eraIdx = Number(faction.eraIndex) || 0;
-    const reqEraIdx = typeof b.eraIndex === 'number' ? b.eraIndex : (ERA_BY_ID[b.eraId]?.index ?? 0);
-    if (eraIdx < reqEraIdx) return false;
-    const reqTech = b.techReq ?? b.requiresTech ?? b.requiredTech ?? null;
-    if (reqTech) {
-      const unlocked = Array.isArray(faction.unlockedTechs) ? faction.unlockedTechs : [];
-      if (!unlocked.includes(reqTech)) return false;
-    }
-    if (!canAfford(faction.stockpile || {}, b.cost)) return false;
-    return true;
-  }
-
-  function startBuild(typeId) {
-    if (typeof typeId !== 'string' || !typeId) return false;
-    const b = extraBuildingById?.[typeId] || BUILDING_BY_ID[typeId] || null;
-    if (!b) return false;
-    const state = currentGame?.state;
-    if (!state?.settings?.civRtsMode) return false;
-    const curPending = rtsController?.getSelection?.()?.pendingBuildTypeId;
-    const nextPending = curPending === b.id ? null : b.id;
-    if (nextPending !== null && !canStartBuildDef(b)) return false;
-    splineBuildTool?.disarm?.();
-    onToolClear?.();
-    rtsController?.setPendingBuild?.(nextPending);
-    onToolbarRefresh?.();
-    playCivSfx('select');
-    onStartBuildUpdated?.();
-    return true;
-  }
+  const { getPlayerFaction } = ctx;
+  const playNewSfx = createSfxPlayer(ctx);
+  const startBuild = createStartBuild(ctx);
 
   const hasDom = typeof document !== 'undefined' && typeof document.createElement === 'function';
-  if (!hasDom) {
-    return {
-      el: null,
-      update() {
-        playNewSfx();
-      },
-      setGame(nextGame) { currentGame = nextGame || null; },
-      startBuild,
-      openTechTree() { techModalOpen = true; },
-      closeTechTree() { techModalOpen = false; },
-      toggleTechTree() { techModalOpen = !techModalOpen; },
-      openDiplomacy() { diploModalOpen = true; },
-      closeDiplomacy() { diploModalOpen = false; },
-      toggleDiplomacy() { diploModalOpen = !diploModalOpen; },
-      openWarStats() { warStatsModalOpen = true; },
-      closeWarStats() { warStatsModalOpen = false; },
-      toggleWarStats() { warStatsModalOpen = !warStatsModalOpen; },
-      openSkirmish() { skirmishModalOpen = true; },
-      closeSkirmish() { skirmishModalOpen = false; },
-      toggleSkirmish() { skirmishModalOpen = !skirmishModalOpen; },
-      openObjectives() { objectivesModalOpen = true; },
-      closeObjectives() { objectivesModalOpen = false; },
-      toggleObjectives() { objectivesModalOpen = !objectivesModalOpen; },
-      openVictorySummary() { victorySummaryModalOpen = true; },
-      closeVictorySummary() { victorySummaryModalOpen = false; },
-      toggleVictorySummary() { victorySummaryModalOpen = !victorySummaryModalOpen; },
-      destroy() {},
-    };
-  }
-
-  let sfxGame = null;
-  let sfxSeq = 0;
-
-  /** Play the sim's sound cues not heard yet. */
-  function playNewSfx() {
-    if (currentGame !== sfxGame) { sfxGame = currentGame; sfxSeq = 0; }
-    const read = currentGame?.civReadSfx?.(sfxSeq);
-    if (!read) return;
-    sfxSeq = read.seq;
-    const batch = read.cues;
-    for (let i = 0; i < batch.length; i++) {
-      const item = batch[i];
-      if (typeof item === 'string') {
-        playCivSfx(item);
-      } else if (item && typeof item === 'object' && typeof item.kind === 'string') {
-        playCivSfx(item.kind, item);
-      }
-    }
-  }
+  if (!hasDom) return createHeadlessHud(ctx, playNewSfx, startBuild);
 
   // ---- Root Container ----
   const root = document.createElement('div');
@@ -305,19 +219,19 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   idleBtn.addEventListener('click', () => {
     if (typeof rtsController?.focusNextIdleVillager === 'function') {
       rtsController.focusNextIdleVillager();
-      update();
+      ctx.refresh();
       return;
     }
-    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const units = Array.isArray(ctx.game?.state?.civUnits) ? ctx.game.state.civUnits : [];
     const idleVillagers = units.filter(
       (u) => u && u.factionId === PLAYER_FACTION_ID && u.typeId === 'villager' && u.action === 'idle',
     );
     if (idleVillagers.length === 0) return;
-    const target = idleVillagers[idleCycleIndex % idleVillagers.length];
-    idleCycleIndex = (idleCycleIndex + 1) % idleVillagers.length;
+    const target = idleVillagers[ctx.idleCycleIndex % idleVillagers.length];
+    ctx.idleCycleIndex = (ctx.idleCycleIndex + 1) % idleVillagers.length;
     rtsController?.selectUnits?.([target.id]);
-    focusCameraOnTile(currentGame, renderer, target.x, target.y);
-    update();
+    focusCameraOnTile(ctx.game, renderer, target.x, target.y);
+    ctx.refresh();
   });
 
   // Tech Tree button
@@ -328,7 +242,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   techBtn.title = 'Open the research tree';
   techBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleTechTree();
+    ctx.modals.tech.toggle();
   });
 
   // Diplomacy & Tribute / Victory button
@@ -340,7 +254,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   diploBtn.title = 'Manage Diplomacy, Tributes, Trade Pacts, and Victory Paths';
   diploBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleDiplomacy();
+    ctx.modals.diplomacy.toggle();
   });
 
   // Model Showcase / Codex button
@@ -351,7 +265,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   modelsBtn.title = 'Open Model Showcase & Animation Codex (Units, Buildings, Spline Vehicles)';
   modelsBtn.addEventListener('click', () => {
     playCivSfx('select');
-    openCivModelViewer(currentGame);
+    openCivModelViewer(ctx.game);
   });
 
   // Advance Era button
@@ -360,17 +274,17 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   eraAdvBtn.className = 'civ-rts-btn civ-btn-brass';
   eraAdvBtn.textContent = '⬆️ Advance Era';
   eraAdvBtn.addEventListener('click', () => {
-    if (!currentGame) return;
-    const fn = currentGame.civAdvanceEra;
+    if (!ctx.game) return;
+    const fn = ctx.game.civAdvanceEra;
     if (typeof fn !== 'function') return;
-    const res = fn.length >= 1 ? fn.call(currentGame, PLAYER_FACTION_ID) : fn.call(currentGame);
+    const res = fn.length >= 1 ? fn.call(ctx.game, PLAYER_FACTION_ID) : fn.call(ctx.game);
     if (res && res.ok !== false) {
       const idx = Number(res.eraIndex ?? getPlayerFaction()?.eraIndex) || 0;
       playCivSfx('era_up', { eraIndex: idx });
-      lastTechSignature = '';
-      lastDiploSignature = '';
-    lastWarStatsSignature = '';
-      update();
+      ctx.modals.tech.invalidate();
+      ctx.modals.diplomacy.invalidate();
+    ctx.modals.warStats.invalidate();
+      ctx.refresh();
     }
   });
 
@@ -382,17 +296,17 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   massWarBtn.textContent = '⚔️ 500v500 War';
   massWarBtn.title = 'Launch a 500 vs 500 multi-era pitched battle';
   massWarBtn.addEventListener('click', () => {
-    if (!currentGame) return;
-    if (typeof currentGame.dispatch === 'function') {
-      currentGame.dispatch('civSpawnMassWar', { perSide: 500 });
-    } else if (typeof currentGame.civSpawnMassWar === 'function') {
-      currentGame.civSpawnMassWar({ perSide: 500 });
+    if (!ctx.game) return;
+    if (typeof ctx.game.dispatch === 'function') {
+      ctx.game.dispatch('civSpawnMassWar', { perSide: 500 });
+    } else if (typeof ctx.game.civSpawnMassWar === 'function') {
+      ctx.game.civSpawnMassWar({ perSide: 500 });
     } else {
       return;
     }
     playCivSfx('order');
-    lastSelSignature = '';
-    update();
+    ctx.invalidateSelection();
+    ctx.refresh();
   });
 
   // War Analytics & Battle Telemetry button
@@ -404,7 +318,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   warStatsBtn.title = 'Open Live War Analytics & Battle Telemetry';
   warStatsBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleWarStats();
+    ctx.modals.warStats.toggle();
   });
 
   // Skirmish Map Preset Picker button
@@ -416,7 +330,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   skirmishBtn.title = 'Choose and launch a Skirmish Map Preset';
   skirmishBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleSkirmish();
+    ctx.modals.skirmish.toggle();
   });
 
   // Objectives Tracker button
@@ -428,7 +342,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   objectivesBtn.title = 'View Scenario Objectives & Victory Progress';
   objectivesBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleObjectives();
+    ctx.modals.objectives.toggle();
   });
 
   // Victory Summary button
@@ -440,7 +354,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   summaryBtn.title = 'Open Match Victory Summary & Faction Breakdown';
   summaryBtn.addEventListener('click', () => {
     playCivSfx('select');
-    toggleVictorySummary();
+    ctx.modals.victory.toggle();
   });
 
   let chronicleOpen = false;
@@ -458,7 +372,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     chroniclePopover.hidden = !chronicleOpen;
     if (chronicleOpen) {
       lastChronicleSignature = '';
-      renderChroniclePopover(currentGame?.state);
+      renderChroniclePopover(ctx.game?.state);
     }
   });
 
@@ -509,7 +423,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   cancelBuildBtn.addEventListener('click', () => {
     rtsController?.setPendingBuild?.(null);
     splineBuildTool?.disarm?.();
-    update();
+    ctx.refresh();
   });
   buildHeader.append(buildTitle, unifiedCounters, cancelBuildBtn);
 
@@ -538,7 +452,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
-    update();
+    ctx.refresh();
   }
 
   for (let i = 0; i < unifiedTabDefs.length; i++) {
@@ -559,7 +473,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function spawnUnifiedSplineVehicle(kind, vehicleType, modelId, label, opts = {}) {
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     if (!state) return;
     const segs = Array.isArray(state?.splineNet?.segments) ? state.splineNet.segments : [];
     const seg = segs.find((s) => s && s.kind === kind) || null;
@@ -568,7 +482,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       rtsController?.setPendingBuild?.(null);
       splineBuildTool?.arm?.(kind);
       playCivSfx('select');
-      update();
+      ctx.refresh();
       return;
     }
     const eraIdx = Number(getPlayerFaction()?.eraIndex) || 0;
@@ -587,19 +501,19 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       speed: Number.isFinite(opts.speed) ? opts.speed : (kind === 'rail' ? 0.16 : 0.13),
       capacity: Number.isFinite(opts.capacity) ? opts.capacity : (kind === 'rail' ? 48 : vehicleType === 'bus' ? 24 : vehicleType === 'truck' ? 16 : 4),
     };
-    if (typeof currentGame?.spawnUnifiedTransitVehicle === 'function') {
-      currentGame.spawnUnifiedTransitVehicle(spec);
-    } else if (typeof currentGame?.dispatch === 'function') {
-      currentGame.dispatch('spawnUnifiedTransitVehicle', spec);
-    } else if (typeof currentGame?.spawnSplineTrainOrBus === 'function') {
-      currentGame.spawnSplineTrainOrBus(spec);
+    if (typeof ctx.game?.spawnUnifiedTransitVehicle === 'function') {
+      ctx.game.spawnUnifiedTransitVehicle(spec);
+    } else if (typeof ctx.game?.dispatch === 'function') {
+      ctx.game.dispatch('spawnUnifiedTransitVehicle', spec);
+    } else if (typeof ctx.game?.spawnSplineTrainOrBus === 'function') {
+      ctx.game.spawnSplineTrainOrBus(spec);
     }
     playCivSfx('order');
-    update();
+    ctx.refresh();
   }
 
   function trainUnifiedCivUnit(candidateTypeIds, preferredBuildingIds, fallbackBuildId) {
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const faction = getPlayerFaction();
     if (!state || !faction) return;
     const eraIdx = Number(faction.eraIndex) || 0;
@@ -635,11 +549,11 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         rtsController?.setPendingBuild?.(fallbackBuildId);
       }
       playCivSfx('select');
-      update();
+      ctx.refresh();
       return;
     }
 
-    const res = currentGame?.civTrain?.(trainer.id, chosenTypeId);
+    const res = ctx.game?.civTrain?.(trainer.id, chosenTypeId);
     if (res && res.ok !== false) {
       playCivSfx('order');
     } else if (fallbackBuildId && res?.reason === 'invalid_building') {
@@ -647,8 +561,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       rtsController?.setPendingBuild?.(fallbackBuildId);
       playCivSfx('select');
     }
-    lastSelSignature = '';
-    update();
+    ctx.invalidateSelection();
+    ctx.refresh();
   }
 
   function makeUnifiedActionBtn(actionId, group, label, title, onClick) {
@@ -671,9 +585,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
     if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'road' && !curBridge) splineBuildTool.disarm();
     else if (splineBuildTool?.arm) splineBuildTool.arm('road');
-    else currentGame?.setTool?.('road');
+    else ctx.game?.setTool?.('road');
     playCivSfx('select');
-    update();
+    ctx.refresh();
     onToolbarRefresh?.();
   });
   const uBuildRailBtn = makeUnifiedActionBtn('build-rail', 'transit', 'Build Rail', 'Draw free-form spline railway', () => {
@@ -682,9 +596,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const curBridge = typeof splineBuildTool?.isBridge === 'function' ? !!splineBuildTool.isBridge() : false;
     if (splineBuildTool?.isArmed?.() && splineBuildTool.getKind?.() === 'rail' && !curBridge) splineBuildTool.disarm();
     else if (splineBuildTool?.arm) splineBuildTool.arm('rail');
-    else currentGame?.setTool?.('rail');
+    else ctx.game?.setTool?.('rail');
     playCivSfx('select');
-    update();
+    ctx.refresh();
     onToolbarRefresh?.();
   });
   const uSpawnTrainBtn = makeUnifiedActionBtn('spawn-train', 'transit', 'Spawn Train', 'Spawn a multi-car train on your spline railway', () => {
@@ -711,78 +625,78 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         splineBuildTool.arm('road', { isBridge: true, elevated: true });
       }
       playCivSfx('select');
-      update();
+      ctx.refresh();
       onToolbarRefresh?.();
       return;
     }
-    if (typeof currentGame?.buildUnifiedBridgeSegment === 'function') {
+    if (typeof ctx.game?.buildUnifiedBridgeSegment === 'function') {
       const faction = getPlayerFaction();
       const cx = Number.isFinite(faction?.capitalX) ? faction.capitalX : 24;
       const cy = Number.isFinite(faction?.capitalY) ? faction.capitalY : 24;
-      const res = currentGame.buildUnifiedBridgeSegment(
+      const res = ctx.game.buildUnifiedBridgeSegment(
         { x: cx - 3, y: cy, z: 1 },
         { x: cx + 3, y: cy, z: 1 },
         { kind: 'road', isBridge: true, elevated: true, factionId: PLAYER_FACTION_ID },
       );
       if (res && res.ok !== false) {
         playCivSfx('order');
-        update();
+        ctx.refresh();
         return;
       }
     }
-    currentGame?.setTool?.('viaduct');
+    ctx.game?.setTool?.('viaduct');
     playCivSfx('select');
-    update();
+    ctx.refresh();
   });
   const uSpawnPlaneBtn = makeUnifiedActionBtn('spawn-cargo-plane', 'transit', 'Spawn Cargo Plane', 'Spawn a Cargo Plane or arm Airfield/Airport placement', () => {
-    if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
-      const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'air', craftType: 'cargo_plane', factionId: PLAYER_FACTION_ID });
+    if (typeof ctx.game?.spawnUnifiedAirOrNavalCraft === 'function') {
+      const res = ctx.game.spawnUnifiedAirOrNavalCraft({ kind: 'air', craftType: 'cargo_plane', factionId: PLAYER_FACTION_ID });
       if (res && res.ok !== false) {
         playCivSfx('order');
-        update();
+        ctx.refresh();
         return;
       }
     }
     splineBuildTool?.disarm?.();
-    const blds = Array.isArray(currentGame?.state?.civBuildings) ? currentGame.state.civBuildings : [];
+    const blds = Array.isArray(ctx.game?.state?.civBuildings) ? ctx.game.state.civBuildings : [];
     const hasAirfield = blds.some((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'military_airfield');
-    if (hasAirfield || (Array.isArray(currentGame?.state?.airports) && currentGame.state.airports.length > 0)) {
-      currentGame?.setTool?.('airport');
+    if (hasAirfield || (Array.isArray(ctx.game?.state?.airports) && ctx.game.state.airports.length > 0)) {
+      ctx.game?.setTool?.('airport');
     } else if (BUILDING_BY_ID.military_airfield) {
       rtsController?.setPendingBuild?.('military_airfield');
     } else {
-      currentGame?.setTool?.('airport');
+      ctx.game?.setTool?.('airport');
     }
     playCivSfx('select');
-    update();
+    ctx.refresh();
   });
   const uSpawnShipBtn = makeUnifiedActionBtn('spawn-cargo-ship', 'transit', 'Spawn Cargo Ship', 'Spawn a Cargo Ship or arm Shipyard/Dock placement', () => {
-    if (typeof currentGame?.spawnUnifiedAirOrNavalCraft === 'function') {
-      const res = currentGame.spawnUnifiedAirOrNavalCraft({ kind: 'naval', craftType: 'cargo_ship', factionId: PLAYER_FACTION_ID });
+    if (typeof ctx.game?.spawnUnifiedAirOrNavalCraft === 'function') {
+      const res = ctx.game.spawnUnifiedAirOrNavalCraft({ kind: 'naval', craftType: 'cargo_ship', factionId: PLAYER_FACTION_ID });
       if (res && res.ok !== false) {
         playCivSfx('order');
-        update();
+        ctx.refresh();
         return;
       }
     }
     splineBuildTool?.disarm?.();
-    const blds = Array.isArray(currentGame?.state?.civBuildings) ? currentGame.state.civBuildings : [];
+    const blds = Array.isArray(ctx.game?.state?.civBuildings) ? ctx.game.state.civBuildings : [];
     const shipyard = blds.find((b) => b && b.factionId === PLAYER_FACTION_ID && b.completed && (Number(b.hp) || 0) > 0 && b.typeId === 'shipyard');
-    if (shipyard && typeof currentGame?.civTrain === 'function') {
-      const res = currentGame.civTrain(shipyard.id, 'transport_ship');
+    if (shipyard && typeof ctx.game?.civTrain === 'function') {
+      const res = ctx.game.civTrain(shipyard.id, 'transport_ship');
       if (res && res.ok !== false) {
         playCivSfx('order');
-        update();
+        ctx.refresh();
         return;
       }
     }
     if (BUILDING_BY_ID.shipyard && !shipyard) {
       rtsController?.setPendingBuild?.('shipyard');
     } else {
-      currentGame?.setTool?.('dock');
+      ctx.game?.setTool?.('dock');
     }
     playCivSfx('select');
-    update();
+    ctx.refresh();
   });
 
   // Civ & Military actions
@@ -803,7 +717,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     rtsController?.setPendingBuild?.(curPending === targetId ? null : targetId);
     onToolbarRefresh?.();
     playCivSfx('select');
-    update();
+    ctx.refresh();
   });
   const uBuildStructuresBtn = makeUnifiedActionBtn('build-structures', 'civ', 'Build Structures', 'Show Civ & Military structures in build palette', () => {
     playCivSfx('select');
@@ -815,7 +729,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   });
   const uTechBtn = makeUnifiedActionBtn('tech', 'wonders', 'Tech', 'Open 8-Era Industrial Tech Tree', () => {
     playCivSfx('select');
-    toggleTechTree();
+    ctx.modals.tech.toggle();
   });
 
   const buildGrid = document.createElement('div');
@@ -844,7 +758,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         splineBuildTool?.arm?.(kind);
       }
       playCivSfx('select');
-      update();
+      ctx.refresh();
       onToolbarRefresh?.();
     });
     return btn;
@@ -889,7 +803,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         },
       ];
   const HUD_BUILDING_BY_ID = Object.fromEntries(HUD_BUILDINGS.map((b) => [b.id, b]));
-  extraBuildingById = HUD_BUILDING_BY_ID;
+  ctx.buildingLookup = HUD_BUILDING_BY_ID;
 
   for (let i = 0; i < HUD_BUILDINGS.length; i++) {
     const b = HUD_BUILDINGS[i];
@@ -939,7 +853,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
   // Campaign build grid is a fixed 4x3 tile layout: dim recessed empty
   // slots pad the era/tab building tiles out to twelve (a pool of 12 is
-  // created here and update() shows only as many as the 4x3 grid needs,
+  // created here and ctx.refresh() shows only as many as the 4x3 grid needs,
   // based on the currently visible building buttons). The slots are
   // display:none outside campaign mode (see civRts.css), so the sandbox
   // build palette is unchanged.
@@ -957,7 +871,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   // Campaign bottom-right build menu: category tabs across the top. These
   // filter the same building buttons by campaignBuildCategoryFor(); the row
   // is only displayed in campaign mode (see CSS) and empty tabs are hidden
-  // by update() whenever the active lists change.
+  // by ctx.refresh() whenever the active lists change.
   const campaignBuildTabs = document.createElement('div');
   campaignBuildTabs.className = 'civ-campaign-build-tabs';
   campaignBuildTabs.setAttribute('role', 'tablist');
@@ -971,7 +885,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     }
-    update();
+    ctx.refresh();
   }
   for (let i = 0; i < CAMPAIGN_BUILD_TABS.length; i++) {
     const td = CAMPAIGN_BUILD_TABS[i];
@@ -1008,7 +922,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   allArmyBtn.textContent = '⚔️ All Army';
   allArmyBtn.title = 'Select all living player military units';
   allArmyBtn.addEventListener('click', () => {
-    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const units = Array.isArray(ctx.game?.state?.civUnits) ? ctx.game.state.civUnits : [];
     const armyIds = [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -1018,8 +932,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     if (armyIds.length === 0) return;
     rtsController?.selectUnits?.(armyIds);
     playCivSfx('select');
-    lastSelSignature = '';
-    update();
+    ctx.invalidateSelection();
+    ctx.refresh();
   });
 
   const idleVillBtn = document.createElement('button');
@@ -1032,22 +946,22 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     if (typeof rtsController?.focusNextIdleVillager === 'function') {
       rtsController.focusNextIdleVillager();
       playCivSfx('select');
-      lastSelSignature = '';
-      update();
+      ctx.invalidateSelection();
+      ctx.refresh();
       return;
     }
-    const units = Array.isArray(currentGame?.state?.civUnits) ? currentGame.state.civUnits : [];
+    const units = Array.isArray(ctx.game?.state?.civUnits) ? ctx.game.state.civUnits : [];
     const idleVillagers = units.filter(
       (u) => u && u.factionId === PLAYER_FACTION_ID && u.typeId === 'villager' && u.action === 'idle',
     );
     if (idleVillagers.length === 0) return;
-    const target = idleVillagers[idleCycleIndex % idleVillagers.length];
-    idleCycleIndex = (idleCycleIndex + 1) % idleVillagers.length;
+    const target = idleVillagers[ctx.idleCycleIndex % idleVillagers.length];
+    ctx.idleCycleIndex = (ctx.idleCycleIndex + 1) % idleVillagers.length;
     rtsController?.selectUnits?.([target.id]);
-    focusCameraOnTile(currentGame, renderer, target.x, target.y);
+    focusCameraOnTile(ctx.game, renderer, target.x, target.y);
     playCivSfx('select');
-    lastSelSignature = '';
-    update();
+    ctx.invalidateSelection();
+    ctx.refresh();
   });
 
   const cgStrip = document.createElement('div');
@@ -1060,7 +974,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function assignControlGroup(groupNum) {
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     if (!state) return;
     const sel = rtsController?.getSelection?.();
     const ids = Array.isArray(sel?.selectedUnitIds) ? sel.selectedUnitIds : [];
@@ -1070,13 +984,13 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     );
     const cleanIds = ids.filter((id) => aliveSet.has(id));
     if (cleanIds.length === 0) return;
-    currentGame.civSetControlGroup(groupNum, cleanIds);
+    ctx.game.civSetControlGroup(groupNum, cleanIds);
     playCivSfx('select');
     updateControlGroupStrip(state);
   }
 
   function recallControlGroup(groupNum) {
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     if (!state) return;
     const store = getControlGroupsStore(state);
     const rawIds = Array.isArray(store?.[String(groupNum)]) ? store[String(groupNum)] : [];
@@ -1085,12 +999,12 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
     );
     const aliveIds = rawIds.filter((id) => aliveSet.has(id));
-    if (store && aliveIds.length !== rawIds.length) currentGame.civSetControlGroup(groupNum, aliveIds);
+    if (store && aliveIds.length !== rawIds.length) ctx.game.civSetControlGroup(groupNum, aliveIds);
     if (aliveIds.length === 0) return;
     rtsController?.selectUnits?.(aliveIds);
     playCivSfx('select');
-    lastSelSignature = '';
-    update();
+    ctx.invalidateSelection();
+    ctx.refresh();
   }
 
   function updateControlGroupStrip(state) {
@@ -1177,7 +1091,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     armCatcher.hidden = true;
     armCatcher.textContent = '';
     if (wasArmed?.kind === 'attack-move') clearControllerAttackMove();
-    if (wasArmed) lastSelSignature = '';
+    if (wasArmed) ctx.invalidateSelection();
   }
 
   function armCampaignOrder(order) {
@@ -1189,7 +1103,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       : order.kind === 'attack-move'
         ? 'Click the map destination to attack-move — Esc to cancel'
         : 'Click the map destination — right-click or Esc to cancel';
-    lastSelSignature = '';
+    ctx.invalidateSelection();
     playCivSfx('select');
   }
 
@@ -1207,15 +1121,15 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function issueCampaignCivOrder(unitIds, order) {
     if (!Array.isArray(unitIds) || unitIds.length === 0 || !order) return false;
-    if (typeof currentGame?.civOrder === 'function') {
-      currentGame.civOrder(unitIds.slice(), order);
-    } else if (typeof currentGame?.dispatch === 'function') {
-      currentGame.dispatch('civOrder', { unitIds: unitIds.slice(), ...order });
+    if (typeof ctx.game?.civOrder === 'function') {
+      ctx.game.civOrder(unitIds.slice(), order);
+    } else if (typeof ctx.game?.dispatch === 'function') {
+      ctx.game.dispatch('civOrder', { unitIds: unitIds.slice(), ...order });
     } else {
       return false;
     }
     playCivSfx('order');
-    lastSelSignature = '';
+    ctx.invalidateSelection();
     return true;
   }
 
@@ -1228,14 +1142,14 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     if (armed.kind === 'gather-point' && armed.buildingId != null) {
       const bx = Math.round(tile.x);
       const by = Math.round(tile.y);
-      if (typeof currentGame?.civSetRally === 'function') {
-        currentGame.civSetRally(armed.buildingId, bx, by);
+      if (typeof ctx.game?.civSetRally === 'function') {
+        ctx.game.civSetRally(armed.buildingId, bx, by);
         playCivSfx('order');
-      } else if (typeof currentGame?.dispatch === 'function') {
-        currentGame.dispatch('civSetRally', { buildingId: armed.buildingId, x: bx, y: by });
+      } else if (typeof ctx.game?.dispatch === 'function') {
+        ctx.game.dispatch('civSetRally', { buildingId: armed.buildingId, x: bx, y: by });
         playCivSfx('order');
       }
-      lastSelSignature = '';
+      ctx.invalidateSelection();
     } else if (armed.kind === 'gather-point') {
       issueCampaignCivOrder(armed.unitIds, { type: 'gather', x: tile.x, y: tile.y });
     } else if (armed.kind === 'attack-move') {
@@ -1253,7 +1167,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         formation: rtsController?.getSelection?.()?.activeFormation || 'line',
       });
     }
-    update();
+    ctx.refresh();
   });
   armCatcher.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -1271,7 +1185,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           formation: rtsController?.getSelection?.()?.activeFormation || 'line',
         });
       }
-      update();
+      ctx.refresh();
       return;
     }
     disarmCampaignOrder();
@@ -1525,30 +1439,30 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         e.stopPropagation();
         chronicleOpen = false;
         chroniclePopover.hidden = true;
-      } else if (victorySummaryModalOpen) {
+      } else if (ctx.modals.victory.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeVictorySummary();
-      } else if (objectivesModalOpen) {
+        ctx.modals.victory.close();
+      } else if (ctx.modals.objectives.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeObjectives();
-      } else if (skirmishModalOpen) {
+        ctx.modals.objectives.close();
+      } else if (ctx.modals.skirmish.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeSkirmish();
-      } else if (warStatsModalOpen) {
+        ctx.modals.skirmish.close();
+      } else if (ctx.modals.warStats.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeWarStats();
-      } else if (diploModalOpen) {
+        ctx.modals.warStats.close();
+      } else if (ctx.modals.diplomacy.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeDiplomacy();
-      } else if (techModalOpen) {
+        ctx.modals.diplomacy.close();
+      } else if (ctx.modals.tech.isOpen()) {
         e.preventDefault();
         e.stopPropagation();
-        closeTechTree();
+        ctx.modals.tech.close();
       }
     }
   };
@@ -1556,11 +1470,10 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   const hasNativeMinimap = typeof document !== 'undefined' && typeof document.getElementById === 'function' && Boolean(document.getElementById('minimap-wrap'));
   let minimapDock = null;
-  let minimap = null;
   if (!hasNativeMinimap) {
     minimapDock = document.createElement('div');
     minimapDock.className = 'civ-minimap-dock';
-    minimap = createCivMinimap(minimapDock, currentGame, renderer);
+    ctx.minimap = createCivMinimap(minimapDock, ctx.game, renderer);
   }
 
   const chroniclePopover = document.createElement('div');
@@ -1649,16 +1562,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openTechTree() {
-    diploModalOpen = false;
-    diploModal.hidden = true;
-    warStatsModalOpen = false;
-    warStatsModal.hidden = true;
-    skirmishModalOpen = false;
-    skirmishModal.hidden = true;
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
-    victorySummaryModalOpen = false;
-    victorySummaryModal.hidden = true;
+    ctx.modals.closeOthers('tech');
     techModalOpen = true;
     techModal.hidden = false;
     lastTechSignature = '';
@@ -1676,16 +1580,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openDiplomacy() {
-    techModalOpen = false;
-    techModal.hidden = true;
-    warStatsModalOpen = false;
-    warStatsModal.hidden = true;
-    skirmishModalOpen = false;
-    skirmishModal.hidden = true;
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
-    victorySummaryModalOpen = false;
-    victorySummaryModal.hidden = true;
+    ctx.modals.closeOthers('diplomacy');
     diploModalOpen = true;
     diploModal.hidden = false;
     lastDiploSignature = '';
@@ -1703,16 +1598,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openWarStats() {
-    techModalOpen = false;
-    techModal.hidden = true;
-    diploModalOpen = false;
-    diploModal.hidden = true;
-    skirmishModalOpen = false;
-    skirmishModal.hidden = true;
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
-    victorySummaryModalOpen = false;
-    victorySummaryModal.hidden = true;
+    ctx.modals.closeOthers('warStats');
     warStatsModalOpen = true;
     warStatsModal.hidden = false;
     lastWarStatsSignature = '';
@@ -1737,7 +1623,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function renderSkirmishModal() {
     if (!skirmishModalOpen) return;
-    const activePresetId = currentGame?.state?.civRts?.activePreset || currentGame?.state?.civRts?.activeSkirmishPreset || currentGame?.state?.skirmishPresetId || currentGame?.state?.settings?.skirmishPresetId || null;
+    const activePresetId = ctx.game?.state?.civRts?.activePreset || ctx.game?.state?.civRts?.activeSkirmishPreset || ctx.game?.state?.skirmishPresetId || ctx.game?.state?.settings?.skirmishPresetId || null;
     skirmishBody.replaceChildren();
 
     const grid = document.createElement('div');
@@ -1798,22 +1684,22 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       launchBtn.dataset.launchPreset = preset.id;
       launchBtn.textContent = isCurrent ? '↻ Relaunch Map' : '🚀 Launch Preset';
       launchBtn.addEventListener('click', () => {
-        if (!currentGame) return;
-        if (typeof currentGame.dispatch === 'function') {
-          currentGame.dispatch('civLoadSkirmishPreset', { presetId: preset.id });
-        } else if (typeof currentGame.civLoadSkirmishPreset === 'function') {
-          currentGame.civLoadSkirmishPreset({ presetId: preset.id });
+        if (!ctx.game) return;
+        if (typeof ctx.game.dispatch === 'function') {
+          ctx.game.dispatch('civLoadSkirmishPreset', { presetId: preset.id });
+        } else if (typeof ctx.game.civLoadSkirmishPreset === 'function') {
+          ctx.game.civLoadSkirmishPreset({ presetId: preset.id });
         } else {
           return;
         }
         playCivSfx('select');
         closeSkirmish();
-        lastSelSignature = '';
-        lastTechSignature = '';
-        lastDiploSignature = '';
-        lastWarStatsSignature = '';
-        minimap?.setGame?.(currentGame, renderer);
-        update();
+        ctx.invalidateSelection();
+        ctx.modals.tech.invalidate();
+        ctx.modals.diplomacy.invalidate();
+        ctx.modals.warStats.invalidate();
+        ctx.minimap?.setGame?.(ctx.game, renderer);
+        ctx.refresh();
       });
 
       card.append(top, name, desc, factionRow, launchBtn);
@@ -1824,16 +1710,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openSkirmish() {
-    techModalOpen = false;
-    techModal.hidden = true;
-    diploModalOpen = false;
-    diploModal.hidden = true;
-    warStatsModalOpen = false;
-    warStatsModal.hidden = true;
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
-    victorySummaryModalOpen = false;
-    victorySummaryModal.hidden = true;
+    ctx.modals.closeOthers('skirmish');
     skirmishModalOpen = true;
     skirmishModal.hidden = false;
     renderSkirmishModal();
@@ -1851,7 +1728,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function renderObjectivesModal() {
     if (!objectivesModalOpen) return;
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const snap = readObjectivesSnapshot(state);
     const list = Array.isArray(snap?.objectives) ? snap.objectives : [];
     const sig = JSON.stringify(list);
@@ -1921,16 +1798,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openObjectives() {
-    techModalOpen = false;
-    techModal.hidden = true;
-    diploModalOpen = false;
-    diploModal.hidden = true;
-    warStatsModalOpen = false;
-    warStatsModal.hidden = true;
-    skirmishModalOpen = false;
-    skirmishModal.hidden = true;
-    victorySummaryModalOpen = false;
-    victorySummaryModal.hidden = true;
+    ctx.modals.closeOthers('objectives');
     objectivesModalOpen = true;
     objectivesModal.hidden = false;
     lastObjectivesSignature = '';
@@ -1955,7 +1823,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function renderVictorySummaryModal() {
     if (!victorySummaryModalOpen) return;
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const sum = readVictorySummarySnapshot(state);
     const sig = JSON.stringify(sum);
     if (sig === lastVictorySummarySignature) return;
@@ -2057,23 +1925,14 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     newSkirmishBtn.addEventListener('click', () => {
       playCivSfx('select');
       closeVictorySummary();
-      openSkirmish();
+      ctx.modals.skirmish.open();
     });
     footer.appendChild(newSkirmishBtn);
     victorySummaryBody.appendChild(footer);
   }
 
   function openVictorySummary() {
-    techModalOpen = false;
-    techModal.hidden = true;
-    diploModalOpen = false;
-    diploModal.hidden = true;
-    warStatsModalOpen = false;
-    warStatsModal.hidden = true;
-    skirmishModalOpen = false;
-    skirmishModal.hidden = true;
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
+    ctx.modals.closeOthers('victory');
     victorySummaryModalOpen = true;
     victorySummaryModal.hidden = false;
     lastVictorySummarySignature = '';
@@ -2122,14 +1981,14 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       b.addEventListener('click', () => {
         rtsController?.setFormation?.(opt.id);
         const unitIds = milUnits.map((u) => u.id);
-        if (typeof currentGame?.dispatch === 'function') {
-          currentGame.dispatch('civSetFormation', { unitIds, formation: opt.id });
-        } else if (typeof currentGame?.civSetFormation === 'function') {
-          currentGame.civSetFormation(unitIds, opt.id);
+        if (typeof ctx.game?.dispatch === 'function') {
+          ctx.game.dispatch('civSetFormation', { unitIds, formation: opt.id });
+        } else if (typeof ctx.game?.civSetFormation === 'function') {
+          ctx.game.civSetFormation(unitIds, opt.id);
         }
         playCivSfx('select');
-        lastSelSignature = '';
-        update();
+        ctx.invalidateSelection();
+        ctx.refresh();
       });
       fRow.appendChild(b);
     }
@@ -2152,14 +2011,14 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       b.addEventListener('click', () => {
         rtsController?.setSelectedStance?.(opt.id);
         const unitIds = milUnits.map((u) => u.id);
-        if (typeof currentGame?.dispatch === 'function') {
-          currentGame.dispatch('civSetStance', { unitIds, stance: opt.id });
-        } else if (typeof currentGame?.civSetStance === 'function') {
-          currentGame.civSetStance(unitIds, opt.id);
+        if (typeof ctx.game?.dispatch === 'function') {
+          ctx.game.dispatch('civSetStance', { unitIds, stance: opt.id });
+        } else if (typeof ctx.game?.civSetStance === 'function') {
+          ctx.game.civSetStance(unitIds, opt.id);
         }
         playCivSfx('select');
-        lastSelSignature = '';
-        update();
+        ctx.invalidateSelection();
+        ctx.refresh();
       });
       sRow.appendChild(b);
     }
@@ -2190,7 +2049,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
    * Campaign bottom-centre selection header for selected units: title,
    * portrait tiles, "Task: ..." line and the command buttons. Every button
    * is wired to the same order functions the RTS selection controls use
-   * (`currentGame.civOrder(...)` for move/gather/build/return_home, and
+   * (`ctx.game.civOrder(...)` for move/gather/build/return_home, and
    * `civSetRally` for a building gathering point) — buttons whose target
    * does not exist right now are disabled with an explanatory tooltip
    * rather than faked. Only rendered in campaign mode.
@@ -2448,7 +2307,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     taskLine.textContent = `Task: ${taskTextForUnit(selectedUnits[0])}`;
     wrap.appendChild(taskLine);
 
-    const hasOrderHandler = typeof currentGame?.civOrder === 'function' || typeof currentGame?.dispatch === 'function';
+    const hasOrderHandler = typeof ctx.game?.civOrder === 'function' || typeof ctx.game?.dispatch === 'function';
     if (hasOrderHandler) {
       const ids = selectedUnits.map((u) => u.id).filter((id) => Number.isFinite(Number(id)));
       const anchor = selectedUnits[0];
@@ -2526,7 +2385,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       }));
 
       cmdRow.appendChild(makeCampaignCommandButton('stop', 'Stop', 'Stop — halt and stand idle', () => {
-        if (issueCampaignCivOrder(ids, { type: 'stop' })) update();
+        if (issueCampaignCivOrder(ids, { type: 'stop' })) ctx.refresh();
       }));
 
       // Attack arms an attack-move: through the RTS controller when the
@@ -2550,7 +2409,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             }
           }
           armCampaignOrder({ kind: 'attack-move', unitIds: ids.slice() });
-          update();
+          ctx.refresh();
         },
       );
       attackBtn.classList.toggle(
@@ -2570,7 +2429,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           : 'Repair — no damaged own building',
         () => {
           if (!nearestDamaged) return;
-          if (issueCampaignCivOrder(ids, { type: 'build', buildingId: nearestDamaged.id })) update();
+          if (issueCampaignCivOrder(ids, { type: 'build', buildingId: nearestDamaged.id })) ctx.refresh();
         },
       );
       repairBtn.disabled = !nearestDamaged;
@@ -2592,7 +2451,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         nearestRes ? `Gather the nearest ${nearestRes.type || nearestRes.resourceType || 'resource'} node` : 'No resource node found to gather',
         () => {
           if (!nearestRes) return;
-          if (issueCampaignCivOrder(ids, { type: 'gather', resourceId: nearestRes.id })) update();
+          if (issueCampaignCivOrder(ids, { type: 'gather', resourceId: nearestRes.id })) ctx.refresh();
         },
       );
       gatherBtn.disabled = !nearestRes;
@@ -2610,7 +2469,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             : 'Deposit — no drop-off building found',
         () => {
           if (!hasCargo || !dropoffCentre) return;
-          if (issueCampaignCivOrder(ids, { type: 'return_home', x: dropoffCentre.x, y: dropoffCentre.y })) update();
+          if (issueCampaignCivOrder(ids, { type: 'return_home', x: dropoffCentre.x, y: dropoffCentre.y })) ctx.refresh();
         },
       );
       depositBtn.disabled = !hasCargo || !dropoffCentre;
@@ -2628,16 +2487,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           'Unload',
           passengerCount > 0 ? 'Unload all passengers onto nearby shore' : 'No passengers to unload',
           () => {
-            if (typeof currentGame?.dispatch === 'function') {
-              currentGame.dispatch('civDisembarkTransport', { transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
-            } else if (typeof currentGame?.civDisembarkTransport === 'function') {
-              currentGame.civDisembarkTransport({ transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
+            if (typeof ctx.game?.dispatch === 'function') {
+              ctx.game.dispatch('civDisembarkTransport', { transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
+            } else if (typeof ctx.game?.civDisembarkTransport === 'function') {
+              ctx.game.civDisembarkTransport({ transportId: firstUnit.id, x: firstUnit.x, y: firstUnit.y });
             } else {
               return;
             }
             playCivSfx('order');
-            lastSelSignature = '';
-            update();
+            ctx.invalidateSelection();
+            ctx.refresh();
           },
         );
         unloadBtn.disabled = passengerCount <= 0;
@@ -2746,12 +2605,12 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       send.textContent = 'Send Nearest Villager';
       send.title = 'Order the nearest idle villager to chop this grove';
       send.addEventListener('click', () => {
-        const st = currentGame?.state;
+        const st = ctx.game?.state;
         const v = nearestPlayerVillager(st, grove.tx, grove.ty);
         if (!v) return;
-        currentGame?.civOrder?.([v.id], { type: 'gather', treeTileX: grove.tx, treeTileY: grove.ty });
+        ctx.game?.civOrder?.([v.id], { type: 'gather', treeTileX: grove.tx, treeTileY: grove.ty });
         playCivSfx('order', { orderType: 'gather' });
-        lastSelSignature = '';
+        ctx.invalidateSelection();
       });
       actions.appendChild(send);
     }
@@ -2763,7 +2622,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     clear.title = 'Deselect tree (Esc)';
     clear.addEventListener('click', () => {
       rtsController?.clearSelection?.();
-      lastSelSignature = '';
+      ctx.invalidateSelection();
     });
     actions.appendChild(clear);
     info.append(titleRow, wood, bar, hint, actions);
@@ -2800,18 +2659,18 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     send.dataset.action = 'send-villager-resource';
     send.textContent = 'Assign Nearest Villager';
     send.addEventListener('click', () => {
-      const v = nearestPlayerVillager(currentGame?.state, node.x, node.y);
+      const v = nearestPlayerVillager(ctx.game?.state, node.x, node.y);
       if (!v) return;
-      currentGame?.civOrder?.([v.id], { type: 'gather', resourceId: node.id });
+      ctx.game?.civOrder?.([v.id], { type: 'gather', resourceId: node.id });
       playCivSfx('order', { orderType: 'gather' });
-      lastSelSignature = '';
+      ctx.invalidateSelection();
     });
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'civ-mini-btn civ-tree-clear';
     clear.dataset.action = 'deselect-resource';
     clear.textContent = 'Deselect';
-    clear.addEventListener('click', () => { rtsController?.clearSelection?.(); lastSelSignature = ''; });
+    clear.addEventListener('click', () => { rtsController?.clearSelection?.(); ctx.invalidateSelection(); });
     actions.append(send, clear);
     info.append(title, amt, gat, actions);
     card.appendChild(info);
@@ -2832,7 +2691,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
     // Campaign: the bottom-centre panel follows the controller selection,
     // but also honours a selection placed directly on state (harvested in
-    // update() into campaignExternalSelIds) so externally-set selections
+    // ctx.refresh() into campaignExternalSelIds) so externally-set selections
     // show up exactly like controller selections.
     const isCampaignSel = !!state?.history10k?.enabled;
     const effectiveUnitIds = (isCampaignSel && campaignExternalSelIds.length > 0)
@@ -2942,7 +2801,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       Math.floor(stockpile.compute || 0),
     ].join('|');
 
-    if (sig === lastSelSignature) return;
+    if (sig === ctx.selectionSignature) return;
     const prevScroll = selBody.scrollTop;
     const prevContext = selBody.dataset.selContext || '';
     const nextContext = sel.pendingBuildTypeId
@@ -2956,7 +2815,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         : selectedUnits.length > 0
           ? `units:${effectiveUnitIds.join(',')}`
           : 'empty';
-    lastSelSignature = sig;
+    ctx.selectionSignature = sig;
     selBody.dataset.selContext = nextContext;
     selBody.replaceChildren();
     const restoreScroll = () => {
@@ -2979,7 +2838,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     }
 
     if (sel.pendingBuildTypeId) {
-      const bDef = extraBuildingById?.[sel.pendingBuildTypeId] || BUILDING_BY_ID[sel.pendingBuildTypeId];
+      const bDef = ctx.buildingLookup?.[sel.pendingBuildTypeId] || BUILDING_BY_ID[sel.pendingBuildTypeId];
       if (!isCampaignSel) {
         const msg = document.createElement('div');
         msg.className = 'civ-sel-summary';
@@ -3057,8 +2916,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           onToolClear?.();
           onToolbarRefresh?.();
           playCivSfx('select');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         },
       );
       cancelBtn.classList.add('campaign-place-cancel');
@@ -3135,7 +2994,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
         bHead.append(bThumb, bInfo);
 
-        if (typeof currentGame?.civSetRally === 'function' || typeof currentGame?.dispatch === 'function') {
+        if (typeof ctx.game?.civSetRally === 'function' || typeof ctx.game?.dispatch === 'function') {
           const bActions = document.createElement('div');
           bActions.className = 'campaign-bld-actions';
           const gpBtn = makeCampaignCommandButton(
@@ -3292,16 +3151,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
               : `Strike ${target.label} at (${target.x}, ${target.y})`;
         launchBtn.addEventListener('click', () => {
           if (!target) return;
-          if (typeof currentGame?.dispatch === 'function') {
-            currentGame.dispatch('civLaunchMissile', { siloId: bld.id, x: target.x, y: target.y });
-          } else if (typeof currentGame?.civLaunchMissile === 'function') {
-            currentGame.civLaunchMissile(bld.id, target.x, target.y);
+          if (typeof ctx.game?.dispatch === 'function') {
+            ctx.game.dispatch('civLaunchMissile', { siloId: bld.id, x: target.x, y: target.y });
+          } else if (typeof ctx.game?.civLaunchMissile === 'function') {
+            ctx.game.civLaunchMissile(bld.id, target.x, target.y);
           } else {
             return;
           }
           playCivSfx('order');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         });
 
         siloBar.append(statusChip, launchBtn);
@@ -3432,11 +3291,11 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           }
 
           tBtn.addEventListener('click', () => {
-            const res = currentGame?.civTrain?.(bld.id, uDef.id);
+            const res = ctx.game?.civTrain?.(bld.id, uDef.id);
             if (res && res.ok !== false) {
               playCivSfx('select');
-              lastSelSignature = '';
-              update();
+              ctx.invalidateSelection();
+              ctx.refresh();
             }
           });
           trainGrid.appendChild(tBtn);
@@ -3585,16 +3444,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             targetUnitId: nearestEnemyUnit?.id ?? null,
             targetFactionId,
           };
-          if (typeof currentGame?.dispatch === 'function') {
-            currentGame.dispatch('civSpyAction', payload);
-          } else if (typeof currentGame?.civSpyAction === 'function') {
-            currentGame.civSpyAction(payload);
+          if (typeof ctx.game?.dispatch === 'function') {
+            ctx.game.dispatch('civSpyAction', payload);
+          } else if (typeof ctx.game?.civSpyAction === 'function') {
+            ctx.game.civSpyAction(payload);
           } else {
             return;
           }
           playCivSfx('order');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         };
 
         const spyDefs = [
@@ -3647,16 +3506,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         embarkBtn.disabled = pCount >= pCap || !nearestFriendly;
         embarkBtn.addEventListener('click', () => {
           if (!nearestFriendly) return;
-          if (typeof currentGame?.dispatch === 'function') {
-            currentGame.dispatch('civEmbarkUnit', { transportId: singleUnit.id, unitId: nearestFriendly.id });
-          } else if (typeof currentGame?.civEmbarkUnit === 'function') {
-            currentGame.civEmbarkUnit({ transportId: singleUnit.id, unitId: nearestFriendly.id });
+          if (typeof ctx.game?.dispatch === 'function') {
+            ctx.game.dispatch('civEmbarkUnit', { transportId: singleUnit.id, unitId: nearestFriendly.id });
+          } else if (typeof ctx.game?.civEmbarkUnit === 'function') {
+            ctx.game.civEmbarkUnit({ transportId: singleUnit.id, unitId: nearestFriendly.id });
           } else {
             return;
           }
           playCivSfx('order');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         });
 
         const disembarkBtn = document.createElement('button');
@@ -3667,16 +3526,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
         disembarkBtn.title = 'Unload all passengers onto nearby shore';
         disembarkBtn.disabled = pCount <= 0;
         disembarkBtn.addEventListener('click', () => {
-          if (typeof currentGame?.dispatch === 'function') {
-            currentGame.dispatch('civDisembarkTransport', { transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
-          } else if (typeof currentGame?.civDisembarkTransport === 'function') {
-            currentGame.civDisembarkTransport({ transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
+          if (typeof ctx.game?.dispatch === 'function') {
+            ctx.game.dispatch('civDisembarkTransport', { transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
+          } else if (typeof ctx.game?.civDisembarkTransport === 'function') {
+            ctx.game.civDisembarkTransport({ transportId: singleUnit.id, x: singleUnit.x, y: singleUnit.y });
           } else {
             return;
           }
           playCivSfx('order');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         });
 
         shipBar.append(embarkBtn, disembarkBtn);
@@ -3714,16 +3573,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             : `Launch air sortie against ${target.label} at (${target.x}, ${target.y})`;
         sortieBtn.addEventListener('click', () => {
           if (!target) return;
-          if (typeof currentGame?.dispatch === 'function') {
-            currentGame.dispatch('civCarrierSortie', { carrierId: singleUnit.id, x: target.x, y: target.y });
-          } else if (typeof currentGame?.civCarrierSortie === 'function') {
-            currentGame.civCarrierSortie(singleUnit.id, target.x, target.y);
+          if (typeof ctx.game?.dispatch === 'function') {
+            ctx.game.dispatch('civCarrierSortie', { carrierId: singleUnit.id, x: target.x, y: target.y });
+          } else if (typeof ctx.game?.civCarrierSortie === 'function') {
+            ctx.game.civCarrierSortie(singleUnit.id, target.x, target.y);
           } else {
             return;
           }
           playCivSfx('order');
-          lastSelSignature = '';
-          update();
+          ctx.invalidateSelection();
+          ctx.refresh();
         });
 
         carrierBar.append(cdChip, sortieBtn);
@@ -3983,13 +3842,13 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
         if (status === 'available') {
           card.addEventListener('click', () => {
-            const fn = currentGame?.civResearch;
+            const fn = ctx.game?.civResearch;
             if (typeof fn !== 'function') return;
-            const res = fn.call(currentGame, tech.id);
+            const res = fn.call(ctx.game, tech.id);
             if (res && res.ok !== false) {
               playCivSfx('select');
               lastTechSignature = '';
-              update();
+              ctx.refresh();
             }
           });
         }
@@ -4004,7 +3863,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function renderDiplomacyModal() {
     if (!diploModalOpen) return;
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const faction = getPlayerFaction();
     const factions = Array.isArray(state?.civFactions) ? state.civFactions : [];
     const rivals = factions.filter((f) => f && f.id !== PLAYER_FACTION_ID && !f.isPlayer);
@@ -4147,19 +4006,19 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
             onClick();
             playCivSfx('select');
             lastDiploSignature = '';
-            update();
+            ctx.refresh();
           });
           return btn;
         };
 
-        const canDispatch = typeof currentGame?.dispatch === 'function';
-        const canSetDiplo = canDispatch || typeof currentGame?.civSetDiplomacy === 'function';
-        const canToggleTrade = typeof currentGame?.civToggleTradePact === 'function';
-        const canSendTribute = canDispatch || typeof currentGame?.civSendTribute === 'function';
+        const canDispatch = typeof ctx.game?.dispatch === 'function';
+        const canSetDiplo = canDispatch || typeof ctx.game?.civSetDiplomacy === 'function';
+        const canToggleTrade = typeof ctx.game?.civToggleTradePact === 'function';
+        const canSendTribute = canDispatch || typeof ctx.game?.civSendTribute === 'function';
 
         const setDiploState = (nextState) => {
           if (canDispatch) {
-            currentGame.dispatch('civSetDiplomacy', {
+            ctx.game.dispatch('civSetDiplomacy', {
               factionA: PLAYER_FACTION_ID,
               factionB: rival.id,
               factionId: PLAYER_FACTION_ID,
@@ -4168,20 +4027,20 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
               state: nextState,
             });
           } else {
-            currentGame?.civSetDiplomacy?.(PLAYER_FACTION_ID, rival.id, nextState);
+            ctx.game?.civSetDiplomacy?.(PLAYER_FACTION_ID, rival.id, nextState);
           }
         };
 
         const sendTribute = (resource, amount = 100) => {
           if (canDispatch) {
-            currentGame.dispatch('civSendTribute', {
+            ctx.game.dispatch('civSendTribute', {
               fromFactionId: PLAYER_FACTION_ID,
               toFactionId: rival.id,
               resource,
               amount,
             });
           } else {
-            currentGame?.civSendTribute?.(PLAYER_FACTION_ID, rival.id, resource, amount);
+            ctx.game?.civSendTribute?.(PLAYER_FACTION_ID, rival.id, resource, amount);
           }
         };
 
@@ -4191,7 +4050,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
           makeActionBtn('Ally', () => setDiploState('alliance'), !canSetDiplo || rel.status === 'alliance', { diploAction: 'ally' }),
           makeActionBtn(
             rel.tradePact ? 'End Trade Pact' : 'Toggle Trade Pact',
-            () => currentGame?.civToggleTradePact?.(PLAYER_FACTION_ID, rival.id),
+            () => ctx.game?.civToggleTradePact?.(PLAYER_FACTION_ID, rival.id),
             !canToggleTrade || rel.status === 'war',
           ),
         );
@@ -4227,7 +4086,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   function renderWarStatsModal() {
     if (!warStatsModalOpen) return;
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const snapshot = typeof warStatsMod?.getWarStatsSnapshot === 'function'
       ? warStatsMod.getWarStatsSnapshot(state)
       : readWarStatsFallback(state);
@@ -4399,9 +4258,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function update() {
-    const state = currentGame?.state;
+    const state = ctx.game?.state;
     const active = Boolean(state?.settings?.civRtsMode);
-    const inCampaign = !!currentGame?.state?.history10k?.enabled;
+    const inCampaign = !!ctx.game?.state?.history10k?.enabled;
     root.hidden = !active;
     root.classList.toggle('is-campaign', inCampaign);
     // In the campaign the campaign HUD already shows resources/pop/military/era/research.
@@ -4411,12 +4270,12 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     }
 
     if (!active) {
-      if (techModalOpen) closeTechTree();
-      if (diploModalOpen) closeDiplomacy();
-      if (warStatsModalOpen) closeWarStats();
-      if (skirmishModalOpen) closeSkirmish();
-      if (objectivesModalOpen) closeObjectives();
-      if (victorySummaryModalOpen) closeVictorySummary();
+      if (ctx.modals.tech.isOpen()) ctx.modals.tech.close();
+      if (ctx.modals.diplomacy.isOpen()) ctx.modals.diplomacy.close();
+      if (ctx.modals.warStats.isOpen()) ctx.modals.warStats.close();
+      if (ctx.modals.skirmish.isOpen()) ctx.modals.skirmish.close();
+      if (ctx.modals.objectives.isOpen()) ctx.modals.objectives.close();
+      if (ctx.modals.victory.isOpen()) ctx.modals.victory.close();
       if (chronicleOpen) { chronicleOpen = false; chroniclePopover.hidden = true; }
       closeCivModelViewer();
       return;
@@ -4626,7 +4485,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     uBuildGatehouseBtn.classList.toggle('is-active', pendingBuild === 'gatehouse');
     uBuildStructuresBtn.classList.toggle('is-active', activeUnifiedTab === 'civ');
     uWondersBtn.classList.toggle('is-active', activeUnifiedTab === 'wonders');
-    uTechBtn.classList.toggle('is-active', techModalOpen);
+    uTechBtn.classList.toggle('is-active', ctx.modals.tech.isOpen());
 
     // Filter unified action buttons by active tab
     const actionBtns = unifiedActionsRow.children;
@@ -4766,7 +4625,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     renderSelectionPanel(state, faction);
 
     // 7b. Tactical Minimap
-    minimap?.update?.(state);
+    ctx.minimap?.update?.(state);
 
     // 8. Auto-open Victory Summary once when match ends, and render open modals
     ensureCivVictoryModule();
@@ -4775,40 +4634,40 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     // Battle Lab (?battle=): the banner shows the result; keep the battlefield visible (summary still opens on demand)
     if (isMatchOver && !victorySummaryAutoOpened && !state?.civRts?.battleLab) {
       victorySummaryAutoOpened = true;
-      openVictorySummary();
+      ctx.modals.victory.open();
     } else if (!isMatchOver && victorySummaryAutoOpened) {
       victorySummaryAutoOpened = false;
     }
 
-    if (techModalOpen) {
-      renderTechTree();
+    if (ctx.modals.tech.isOpen()) {
+      ctx.modals.tech.render();
     }
-    if (diploModalOpen) {
-      renderDiplomacyModal();
+    if (ctx.modals.diplomacy.isOpen()) {
+      ctx.modals.diplomacy.render();
     }
-    if (warStatsModalOpen) {
-      renderWarStatsModal();
+    if (ctx.modals.warStats.isOpen()) {
+      ctx.modals.warStats.render();
     }
-    if (objectivesModalOpen) {
-      renderObjectivesModal();
+    if (ctx.modals.objectives.isOpen()) {
+      ctx.modals.objectives.render();
     }
-    if (victorySummaryModalOpen) {
-      renderVictorySummaryModal();
+    if (ctx.modals.victory.isOpen()) {
+      ctx.modals.victory.render();
     }
   }
 
   function setGame(nextGame) {
-    currentGame = nextGame || null;
-    idleCycleIndex = 0;
+    ctx.game = nextGame || null;
+    ctx.idleCycleIndex = 0;
     victorySummaryAutoOpened = false;
-    lastSelSignature = '';
-    lastTechSignature = '';
-    lastDiploSignature = '';
-    lastWarStatsSignature = '';
-    lastObjectivesSignature = '';
-    lastVictorySummarySignature = '';
-    minimap?.setGame?.(currentGame, renderer);
-    update();
+    ctx.invalidateSelection();
+    ctx.modals.tech.invalidate();
+    ctx.modals.diplomacy.invalidate();
+    ctx.modals.warStats.invalidate();
+    ctx.modals.objectives.invalidate();
+    ctx.modals.victory.invalidate();
+    ctx.minimap?.setGame?.(ctx.game, renderer);
+    ctx.refresh();
   }
 
   function destroy() {
@@ -4816,7 +4675,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       document.body.classList.remove('civ-rts-active');
     }
     offPaintedManifestLoaded?.();
-    minimap?.destroy?.();
+    ctx.minimap?.destroy?.();
     closeCivModelViewer();
     window.removeEventListener('keydown', onKeyDown, true);
     if (root.parentNode) root.parentNode.removeChild(root);
@@ -4839,9 +4698,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     'build-structures': () => uBuildStructuresBtn.click(),
     wonders: () => uWondersBtn.click(),
     tech: () => uTechBtn.click(),
-    diplomacy: () => toggleDiplomacy(),
-    skirmish: () => toggleSkirmish(),
-    models: () => openCivModelViewer(currentGame),
+    diplomacy: () => ctx.modals.diplomacy.toggle(),
+    skirmish: () => ctx.modals.skirmish.toggle(),
+    models: () => openCivModelViewer(ctx.game),
   };
 
   function triggerUnifiedAction(actionId) {
@@ -4854,10 +4713,15 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function openModelViewer() {
-    openCivModelViewer(currentGame);
+    openCivModelViewer(ctx.game);
   }
 
-  onStartBuildUpdated = update;
+  ctx.modals.add('tech', { open: openTechTree, close: closeTechTree, toggle: toggleTechTree, render: renderTechTree, isOpen: () => techModalOpen, invalidate: () => { lastTechSignature = ''; } });
+  ctx.modals.add('diplomacy', { open: openDiplomacy, close: closeDiplomacy, toggle: toggleDiplomacy, render: renderDiplomacyModal, isOpen: () => diploModalOpen, invalidate: () => { lastDiploSignature = ''; } });
+  ctx.modals.add('warStats', { open: openWarStats, close: closeWarStats, toggle: toggleWarStats, render: renderWarStatsModal, isOpen: () => warStatsModalOpen, invalidate: () => { lastWarStatsSignature = ''; } });
+  ctx.modals.add('skirmish', { open: openSkirmish, close: closeSkirmish, toggle: toggleSkirmish, render: renderSkirmishModal, isOpen: () => skirmishModalOpen });
+  ctx.modals.add('objectives', { open: openObjectives, close: closeObjectives, toggle: toggleObjectives, render: renderObjectivesModal, isOpen: () => objectivesModalOpen, invalidate: () => { lastObjectivesSignature = ''; } });
+  ctx.modals.add('victory', { open: openVictorySummary, close: closeVictorySummary, toggle: toggleVictorySummary, render: renderVictorySummaryModal, isOpen: () => victorySummaryModalOpen, invalidate: () => { lastVictorySummarySignature = ''; } });
 
   return {
     el: root,
@@ -4868,27 +4732,27 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     openModelViewer,
     setUnifiedTab,
     getActiveUnifiedTab: () => activeUnifiedTab,
-    isTechTreeOpen: () => techModalOpen,
-    isDiplomacyOpen: () => diploModalOpen,
-    isSkirmishOpen: () => skirmishModalOpen,
-    openTechTree,
-    closeTechTree,
-    toggleTechTree,
-    openDiplomacy,
-    closeDiplomacy,
-    toggleDiplomacy,
-    openWarStats,
-    closeWarStats,
-    toggleWarStats,
-    openSkirmish,
-    closeSkirmish,
-    toggleSkirmish,
-    openObjectives,
-    closeObjectives,
-    toggleObjectives,
-    openVictorySummary,
-    closeVictorySummary,
-    toggleVictorySummary,
+    isTechTreeOpen: () => ctx.modals.tech.isOpen(),
+    isDiplomacyOpen: () => ctx.modals.diplomacy.isOpen(),
+    isSkirmishOpen: () => ctx.modals.skirmish.isOpen(),
+    openTechTree: ctx.modals.tech.open,
+    closeTechTree: ctx.modals.tech.close,
+    toggleTechTree: ctx.modals.tech.toggle,
+    openDiplomacy: ctx.modals.diplomacy.open,
+    closeDiplomacy: ctx.modals.diplomacy.close,
+    toggleDiplomacy: ctx.modals.diplomacy.toggle,
+    openWarStats: ctx.modals.warStats.open,
+    closeWarStats: ctx.modals.warStats.close,
+    toggleWarStats: ctx.modals.warStats.toggle,
+    openSkirmish: ctx.modals.skirmish.open,
+    closeSkirmish: ctx.modals.skirmish.close,
+    toggleSkirmish: ctx.modals.skirmish.toggle,
+    openObjectives: ctx.modals.objectives.open,
+    closeObjectives: ctx.modals.objectives.close,
+    toggleObjectives: ctx.modals.objectives.toggle,
+    openVictorySummary: ctx.modals.victory.open,
+    closeVictorySummary: ctx.modals.victory.close,
+    toggleVictorySummary: ctx.modals.victory.toggle,
     destroy,
   };
 }
