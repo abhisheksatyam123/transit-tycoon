@@ -371,7 +371,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
     if (renderer && renderer.overlay) {
       renderer.overlay.hoveredTreeTile = grove ? { tx: grove.tx, ty: grove.ty, key: grove.key } : null;
     }
-    // renderer.dirty is the write-only redraw flag (see js/renderer/apiMembers.js, js/main.js:285)
+    // renderer.dirty is the write-only redraw flag (see js/renderer/api.d.ts, js/main.js:285)
     if (renderer) renderer.dirty = true;
   };
 

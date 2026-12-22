@@ -1759,9 +1759,4 @@ export function vectorCivicSprite(buildingId, variant = 0) {
   return sp;
 }
 
-/** Clear the civic sprite cache. */
-export function clearCivicSprites() {
-  sprites.clear();
-}
-
 export { TILE_W, TILE_H };

@@ -1493,8 +1493,3 @@ export function vectorCityResSprite(buildingId, variant = 0) {
   }
   return sp;
 }
-
-/** Clear the cached city residential/commercial building sprites. */
-export function clearCityResSprites() {
-  sprites.clear();
-}

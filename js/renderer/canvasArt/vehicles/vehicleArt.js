@@ -2,8 +2,7 @@
  * Path2D procedural road-vehicle art (render-only). Town cars, player buses / trolleybuses / trams and
  * player trucks are described as small Path2D scenes in sprite space (origin = tile centre, y up =
  * negative) and rasterised synchronously with `new Path2D(d)` into a sprite canvas
- * (`sprites/canvas.js` makeSprite) — the same approach as canvasArt/roadArt.js, canvasArt/buildingArt.js and
- * canvasArt/treeArt.js: no <img> decoding, no per-frame path building.
+ * (`sprites/canvas.js` makeSprite) — the same approach as canvasArt/roadArt.js and canvasArt/buildingArt.js: no <img> decoding, no per-frame path building.
  *
  * Rail geometry follows the classic sprites; road vehicles (cars, buses, trams, trucks) use their own
  * low/long proportions (ROAD_CARS and the road* builders: convex solids with back-face culling and

@@ -3,12 +3,11 @@
  * Render benchmark: real frame time from the game's own rAF loop (includes GPU/compositor work),
  * plus render() CPU time. See docs/ARCHITECTURE.md "Benchmark".
  *
- *   bun tools/bench-render.js [--renderer canvas|gpu] [--url http://localhost:5173/] [--json out.json]
+ *   bun tools/bench-render.js [--url http://localhost:5173/] [--json out.json]
  *                             [--frames 300] [--big] [--scene classic-z0.5,...] [--soft]
  *
  * Launches Chromium (channel 'chromium') with WebGPU/Vulkan flags (real iGPU adapter where present;
- * --soft = default SwiftShader args). No --url: starts `bun server.js` on a free port (canvas only;
- * the gpu renderer needs a Vite url, e.g. `bunx vite --port 5174` or `vite preview`).
+ * --soft = default SwiftShader args). No --url: starts `bun server.js` on a free port.
  */
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -20,7 +19,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf('--' + n); return i < 0 ? d : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); };
-const renderer = String(opt('renderer', 'canvas'));
 const FRAMES = Number(opt('frames', 300));
 const big = !!opt('big', false);
 const soft = !!opt('soft', false);
@@ -49,12 +47,11 @@ if (!url) {
   url = 'http://localhost:' + port + '/';
   await new Promise((r) => setTimeout(r, 1500));
 }
-const sep = url.includes('?') ? '&' : '?';
-const pageUrl = url + sep + 'renderer=' + renderer;
+const pageUrl = url;
 
 const args = soft ? ['--js-flags=--expose-gc'] : ['--js-flags=--expose-gc', '--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'];
 const browser = await chromium.launch({ channel: 'chromium', args });
-const out = { date: new Date().toISOString(), renderer, url: pageUrl, frames: FRAMES, viewport: '1600x1000', scenes: [] };
+const out = { date: new Date().toISOString(), url: pageUrl, frames: FRAMES, viewport: '1600x1000', scenes: [] };
 
 try {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -69,7 +66,6 @@ try {
     return r;
   });
   console.log('GPU:', JSON.stringify(out.gpu));
-  if (renderer === 'gpu' && out.gpu.ctor === 'Renderer') console.warn('WARNING: gpu requested but canvas renderer is active (serve through Vite).');
 
   for (const sc of scenes) {
     const t0 = Date.now();

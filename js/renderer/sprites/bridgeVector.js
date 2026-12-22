@@ -1,7 +1,7 @@
 /**
  * Vector bridge decks for the modern road style (renderer/net/roadStyle.js modernRoads()).
  *
- * Replaces the OpenGFX pixel deck (pack/bridgeDeck.js) on every bridge deck tile. Each tile is drawn
+ * Replaces the OpenGFX pixel deck on every bridge deck tile. Each tile is drawn
  * as a smooth, anti-aliased slab exactly as wide as the road on it (roadTypes.carriageHalfWidth) plus a
  * kerb/parapet strip, with its SW & SE fascia visible. The road surface is the SVG bridge ribbon from
  * svg/infrastructure/roadArt.js (same look and lane count as the approach road). Railings, trusses,

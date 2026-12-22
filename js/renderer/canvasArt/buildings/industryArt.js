@@ -2,7 +2,7 @@
  * Path2D procedural industry art (render-only). Every industry tile is described as a small Path2D scene in
  * sprite space (origin = tile centre, y up = negative) and rasterised synchronously with `new Path2D(d)`
  * into a sprite canvas (`sprites/canvas.js` makeSprite) — the same approach as canvasArt/roadArt.js,
- * canvasArt/buildingArt.js and canvasArt/treeArt.js: no <img> decoding, no per-frame path building.
+ * canvasArt/buildingArt.js: no <img> decoding, no per-frame path building.
  *
  * Design: multi-tile industries keep the classic footprint, anchor and per-tile piece layout
  * (sprites/industries.js LAYOUT: a tile's local offset (dx,dy) picks a piece from the type's layout, so

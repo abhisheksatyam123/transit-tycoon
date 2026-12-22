@@ -30,15 +30,6 @@
   display: none !important;
 }
 
-/* Campaign: the campaign top bar replaces the old Civ strip, so drop the
- * extra vertical offset for the tool hint / cost readout (leave 98px gap gone). */
-body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar:not([hidden])) #tool-hint {
-  top: 54px;
-}
-body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar:not([hidden])) #cost-readout {
-  top: 92px;
-}
-
 .civ-rts-topbar {
   pointer-events: auto;
   position: absolute;
@@ -2529,7 +2520,7 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
  * keeps its original layout untouched. The cmdbar becomes a transparent,
  * zero-height positioning strip; its two sections become independent
  * framed panels themed per era (ctb-theme-wood / -iron / -glass classes,
- * same palette values as campaignTopBar.css). */
+ * one palette per era). */
 .civ-rts-hud.is-campaign .civ-rts-cmdbar {
   left: 0;
   right: 0;
@@ -2586,7 +2577,7 @@ body.civ-rts-active #viewport:has(.civ-rts-hud.is-campaign):has(.campaign-topbar
   display: none !important;
 }
 
-/* ---- Era frame themes (palette reused from campaignTopBar.css) ---- */
+/* ---- Era frame themes ---- */
 
 .civ-rts-hud.is-campaign .civ-cmd-build.ctb-theme-wood,
 .civ-rts-hud.is-campaign .civ-cmd-select.ctb-theme-wood {

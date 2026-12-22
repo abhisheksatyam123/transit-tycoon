@@ -1,1 +1,0 @@
-- 2026-12-05 11:21 [haiku I7] auto signals: traceRailSection + planSectionSignals + buildSignalSection (signalRun.js), game.buildSignalSection (undoable), signal tool Ctrl+click/Ctrl+hover section; tests/signalSection.test.js; targeted tests + check-imports pass

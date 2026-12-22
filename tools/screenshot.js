@@ -3,7 +3,7 @@
  * Headless screenshot harness (Playwright Chromium). See docs/ARCHITECTURE.md "Screenshots".
  *
  *   bun tools/screenshot.js [scene ...] [--out dir]                render scenes to PNG (default: all)
- *   bun tools/screenshot.js [scene ...] --renderer canvas|gpu --url http://localhost:5174 [--query gpuBackend=webgl2] [--out dir]   (via a Vite url; WebGPU flags)
+ *   bun tools/screenshot.js [scene ...] --url http://localhost:5174 [--query k=v] [--out dir]   (an already running server)
  *   ... --time <hour> (repeatable)   pin the time of day (default 12); file gets a -h<hour> suffix
  *   ... --zoom <z>   override the scene camera zoom (file gets a -z<z> suffix)
  *   bun tools/screenshot.js --compare <dirA> <dirB> [--diff dir]   pixel-diff same-named PNGs
@@ -305,7 +305,6 @@ async function shoot(browser, base, scene, outDir, query, hour = null, zoomOpt =
   try {
     await page.goto(base + '/' + (query ? '?' + query : ''), { waitUntil: 'load' });
     await page.waitForFunction(() => window.__app && window.__renderer, null, { timeout: 30000 });
-    if (query && query.includes('renderer=gpu')) await page.waitForFunction(() => window.__gpuBackend, null, { timeout: 30000 });
     const info = await page.evaluate(sceneInPage, scene);
     if (query && query.includes('noveh=1')) await page.evaluate(() => { const r = window.__renderer; if (r.setVehiclesVisible) r.setVehiclesVisible(false); });
     if (hour !== null) await page.evaluate((h) => { window.__renderer.overlay.timeOfDayOverride = h; }, hour);
@@ -429,14 +428,13 @@ export function compareDirs(dirA, dirB, diffDir) {
 }
 
 function parseArgs(argv) {
-  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, renderer: null, url: null, flags: [], hours: [], zoom: null };
+  const o = { scenes: [], out: DEFAULT_OUT, compare: null, diff: null, url: null, flags: [], hours: [], zoom: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') o.out = resolve(argv[++i]);
     else if (a === '--diff') o.diff = resolve(argv[++i]);
-    else if (a === '--renderer') o.renderer = argv[++i]; // canvas|gpu (with --url: a Vite url; webgpu launch flags)
     else if (a === '--url') o.url = argv[++i].replace(/\/$/, '');
-    else if (a === '--query') o.flags.push(argv[++i]); // extra url query, e.g. gpuBackend=webgl2
+    else if (a === '--query') o.flags.push(argv[++i]); // extra url query, e.g. noveh=1
     else if (a === '--zoom') o.zoom = Number(argv[++i]); // override the scene zoom; file gets a -z<zoom> suffix
     else if (a === '--time') o.hours.push(Number(argv[++i])); // time of day (hours, repeatable); default noon
     else if (a === '--compare') o.compare = [resolve(argv[++i]), resolve(argv[++i])];
@@ -459,11 +457,9 @@ async function main() {
   for (const s of scenes) if (!SCENES.includes(s)) throw new Error('unknown scene "' + s + '" (known: ' + SCENES.join(', ') + ')');
   mkdirSync(o.out, { recursive: true });
   const server = o.url ? { base: o.url, stop() {} } : await startServer();
-  const gpuLaunch = o.url || o.renderer;
-  const browser = gpuLaunch
-    ? await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'] })
-    : await chromium.launch({ headless: true });
-  const query = [o.renderer ? 'renderer=' + o.renderer : '', ...o.flags].filter(Boolean).join('&');
+  // the renderer is WebGPU-only, so every run needs the WebGPU launch flags
+  const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan,WebGPU', '--use-vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist'] });
+  const query = o.flags.join('&');
   try {
     for (const s of scenes) for (const hr of (o.hours.length ? o.hours : [null])) {
       const r = await shoot(browser, server.base, s, o.out, query, hr, o.zoom);

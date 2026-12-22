@@ -38,7 +38,7 @@ export const PLANT_MODES = ['normal', 'forestSmall', 'forestLarge'];
 export const FOREST_GROUP = { forestSmall: { radius: 5, count: 5 }, forestLarge: { radius: 12, count: 12 } };
 
 /**
- * Tree species the renderer can draw in the game's climate (pack/trees.js rows): temperate and toyland 9,
+ * Tree species the renderer can draw in the game's climate (OpenGFX tree rows): temperate and toyland 9,
  * sub-arctic 8, sub-tropical 4 (rainforest and cactus rows are picked by zone and ignore the index).
  * @param {object} state
  */

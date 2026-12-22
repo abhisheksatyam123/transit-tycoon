@@ -48,6 +48,3 @@ export function currentSpeedUnit() { return loadUnits().speed; }
 
 /** @returns {string} current date format id */
 export function currentDateFormat() { return loadUnits().dateFormat; }
-
-/** Test helper: forget the cached prefs so the next read hits localStorage again. */
-export function resetUnitsCache() { cache = null; }

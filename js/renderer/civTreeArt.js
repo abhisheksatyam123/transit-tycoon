@@ -49,15 +49,10 @@ const metrics = { hits: 0, misses: 0, size: 0, directDraws: 0 };
 /* Wind (render-only): subtle root-anchored sway from assets/trees/wind.js. No caches keyed by time: the sway is a   */
 /* draw-time shear of cached art (Canvas ctx.transform / GPU per-instance shear), never a re-raster.                  */
 /* ---------------------------------------------------------------------------------------------------------------- */
-let windReduced = false;
-/** Synced each overlay frame from the accessibility reduce-motion preference (baseOverlayRenderer). */
-export function setTreeWindReduced(v) { windReduced = !!v; }
-export function isTreeWindReduced() { return windReduced; }
 /** Shared wind clock (seconds) so Canvas and GPU trees agree within a frame. */
 export function treeWindTime() {
   return typeof performance !== 'undefined' && performance.now ? performance.now() / 1000 : Date.now() / 1000;
 }
-/** Shear (fraction of height) for one tree, 0 when reduced motion is on or time is not finite. */
 /** Tree wind sway disabled for now: always returns 0 (kept exported for API compatibility). */
 export function treeWindShear() {
   return 0;
@@ -747,16 +742,4 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
     ctx.fillRect(-14, y + 1, 28 * p, 2);
   }
   ctx.restore();
-}
-
-export function clearTreeArtCache() {
-  cache.clear();
-  metrics.hits = 0;
-  metrics.misses = 0;
-  metrics.size = 0;
-  metrics.directDraws = 0;
-}
-
-export function getTreeArtMetrics() {
-  return { hits: metrics.hits, misses: metrics.misses, size: cache.size, directDraws: metrics.directDraws };
 }

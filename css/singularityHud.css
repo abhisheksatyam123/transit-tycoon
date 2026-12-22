@@ -8,7 +8,7 @@
 /* Campaign owns the perimeter. Keep the classic controls for other scenarios. */
 body.shud-active { --dock: clamp(142px,19vh,180px); --left: 31%; --right: 26%; }
 .shud-active #app { grid-template-rows: 1fr; }
-.shud-active :is(#toolbar,#statusbar,#city-hud,#lens-dock,.qs-guide,.campaign-topbar,.civ-rts-topbar),
+.shud-active :is(#toolbar,#statusbar,#city-hud,#lens-dock,.qs-guide,.civ-rts-topbar),
 .shud-active:not(.shud-catalog) .civ-rts-cmdbar .civ-cmd-build,
 .shud-active .shud [hidden], .shud[hidden] { display:none !important; }
 .shud-active #tool-action-bar { bottom:calc(var(--dock) + 6px); }
