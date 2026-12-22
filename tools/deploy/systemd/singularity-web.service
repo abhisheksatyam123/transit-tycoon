@@ -1,0 +1,13 @@
+# systemd --user unit for the LAN release server. Install: docs/DEPLOY.md.
+# Runs the copy of serve.js that deploy.js puts next to the releases, so it does not need the repository.
+[Unit]
+Description=Singularity LAN release server (HTTP 8088, HTTPS 8449 and 8450)
+
+[Service]
+Type=simple
+ExecStart=%h/.bun/bin/bun %h/.local/share/singularity/bin/serve.js --root %h/.local/share/singularity/current --cert-dir %h/.local/share/singularity/certs --http 8088 --https 8449,8450 --telemetry off
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

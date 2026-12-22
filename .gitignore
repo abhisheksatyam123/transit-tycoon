@@ -8,3 +8,8 @@ dist/
 .host/
 tasks/
 dist-vite/
+# TLS keys and certificates are never committed
+*.pem
+*.key
+certs/
+lan-cert/
