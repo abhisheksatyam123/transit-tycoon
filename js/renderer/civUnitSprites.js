@@ -12,7 +12,8 @@
 
 import { tileToScreen } from './iso.js';
 import { CIV_UNIT_BY_ID, SHAMAN_HEALING_PULSE } from '../config/civUnits.js';
-import { spriteStats, spriteResolve, spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame, buildUnitSprite, spriteScaleFor, preloadSpriteUnits, onSpriteUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, spriteIndexReady, spritePlanBodyReady, preloadSpritePlan, pinSpriteBodyKeys, resetSpriteForRetry, spriteStateEpoch, SPRITE_FETCH_TIMEOUT_MS } from './spriteAtlases.js';
+import { spriteStats, spriteResolve, spriteVariantKey, spriteFrameKey, spriteUnitSheetFrame, buildUnitSprite, spriteScaleFor, preloadSpriteUnits, onSpriteUnitsReady, trimSpriteCanvas, setSpriteCacheProbe, spriteIndexReady, spritePlanBodyReady, preloadSpritePlan, pinSpriteBodyKeys, resetSpriteForRetry, spriteStateEpoch, SPRITE_FETCH_TIMEOUT_MS, resolveRaw,
+} from './spriteAtlases.js';
 import { loadUnitSpriteAtlas, hasUnitSprite as hasAtlasUnitSprite, getAtlasUnitSprite } from './unitSpriteAtlas.js';
 
 /** W3: the sprite cell is 128x128 (pivot 64,108); art is authored in a 64x64 logical space (x SPRITE_ART_SCALE). */
@@ -210,26 +211,12 @@ function resolveUnitEra(unit, explicitEraIndex) {
 }
 
 /**
- * Unwrap a civDisplayUnit `Object.create(simUnit)` proxy back to the stable
- * underlying unit object so WeakMap<unit, firstDeadTick> persists across frames
- * without mutating any unit field.
+ * The stable sim unit behind a civDisplayView copy (else the unit itself), so WeakMap<unit, firstDeadTick>
+ * persists across frames without mutating any unit field.
  */
-// Safe because unit proxies are created once per sim unit and never re-prototyped (civMotion pools the view
-// only while Object.getPrototypeOf(view) === u, creating a new view otherwise); WeakMap dies with the object.
-const canonicalUnitCache = new WeakMap();
 function canonicalUnitKey(unit) {
   if (!unit || typeof unit !== 'object') return null;
-  const cached = canonicalUnitCache.get(unit);
-  if (cached !== undefined) return cached;
-  let cur = unit;
-  while (true) {
-    const proto = Object.getPrototypeOf(cur);
-    if (!proto || proto === Object.prototype || !Object.prototype.hasOwnProperty.call(proto, 'typeId')) {
-      canonicalUnitCache.set(unit, cur);
-      return cur;
-    }
-    cur = proto;
-  }
+  return unit.simUnit || unit;
 }
 
 export function framesForUnitPose(pose) {
@@ -423,6 +410,10 @@ function computeDeathTiming(unit, now) {
 /** Sim ticks the 'hit' clip plays after a unit takes damage (unit.lastHitTick, civCombat.js applyUnitDamage). */
 export const HIT_FLINCH_TICKS = 16;
 
+/** spriteResolve for a unit without the defensive copy (read-only use). */
+const resolveLookupFor = (kind, u, era, pose, carry) => (u.typeId ? resolveRaw(u.typeId, u.id, era, pose, carry)
+  : spriteResolve({ kind, variant: u.id, eraIndex: era, pose, carry }));
+
 /**
  * Flinch progress in [0,1) when the unit was hit less than HIT_FLINCH_TICKS ago and its SPRITE body has a 'hit' clip
  * (with the same outfit as its current pose), else null. Bodies without the clip keep their normal pose.
@@ -436,9 +427,9 @@ function flinchPhase(u, tick, kind, basePose, eraIndex, carry) {
   const elapsed = t - t0;
   if (elapsed < 0 || elapsed >= HIT_FLINCH_TICKS) return null;
   const era = realUnitEra(u, eraIndex);
-  const r = spriteResolve({ kind, typeId: u.typeId, variant: u.id, eraIndex: era, pose: 'hit', carry });
+  const r = resolveLookupFor(kind, u, era, 'hit', carry);
   if (!r || r.static) return null;
-  const base = spriteResolve({ kind, typeId: u.typeId, variant: u.id, eraIndex: era, pose: basePose, carry });
+  const base = resolveLookupFor(kind, u, era, basePose, carry);
   if (!base || base.entryKey !== r.entryKey) return null;
   return elapsed / HIT_FLINCH_TICKS;
 }
@@ -908,12 +899,12 @@ function renderDetachedCorpses(ctx, zoom, now, state, renderer) {
   const camera = renderer?.camera || null;
   if (!ctx || !(zoom > 0) || !camera || typeof camera.worldToScreen !== 'function') return 0;
 
-  const liveIds = new Set();
+  const liveIds = new Set(); // ids of corpses whose unit is still in state.civUnits
   const units = Array.isArray(state?.civUnits) ? state.civUnits : null;
-  if (units) {
+  if (units && unitCorpses.size) {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
-      if (u && u.id != null) liveIds.add(u.id);
+      if (u && u.id != null && unitCorpses.has(u.id)) liveIds.add(u.id);
     }
   }
 

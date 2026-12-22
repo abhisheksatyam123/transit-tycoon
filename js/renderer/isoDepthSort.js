@@ -36,6 +36,51 @@ function baseCmp(a, b) {
   return (a.depth - b.depth) || ((a.tie || 0) - (b.tie || 0));
 }
 
+/** Bucket size from which the in-bucket insertion sort hands over to Array#sort. */
+const INSERTION_MAX = 32;
+let bucketEnd = new Int32Array(1024), bucketOf = new Int32Array(1024);
+
+/**
+ * The same order as a stable sort by baseCmp, in linear time for thousands of spread-out depths: items go into
+ * depth buckets (a bucket never holds a depth above the next one's), then each bucket is sorted on its own.
+ */
+function baseOrder(items, n) {
+  let min = Infinity, max = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = items[i].depth;
+    if (d < min) min = d;
+    if (d > max) max = d;
+  }
+  const scale = max > min ? (n - 1) / (max - min) : 0;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || !Number.isFinite(scale)) return items.slice().sort(baseCmp);
+  if (bucketEnd.length < n) { bucketEnd = new Int32Array(n * 2); bucketOf = new Int32Array(n * 2); }
+  bucketEnd.fill(0, 0, n);
+  for (let i = 0; i < n; i++) {
+    const b = ((items[i].depth - min) * scale) | 0; // NaN depth -> bucket 0
+    bucketOf[i] = b;
+    bucketEnd[b]++;
+  }
+  for (let b = 0, sum = 0; b < n; b++) { const c = bucketEnd[b]; bucketEnd[b] = sum; sum += c; } // bucket starts
+  const arr = new Array(n);
+  for (let i = 0; i < n; i++) arr[bucketEnd[bucketOf[i]]++] = items[i]; // index order kept; starts become ends
+  for (let b = 0, start = 0; b < n; b++) {
+    const end = bucketEnd[b];
+    if (end - start > INSERTION_MAX) {
+      const part = arr.slice(start, end).sort(baseCmp);
+      for (let k = 0; k < part.length; k++) arr[start + k] = part[k];
+    } else {
+      for (let i = start + 1; i < end; i++) {
+        const it = arr[i];
+        let j = i - 1;
+        while (j >= start && baseCmp(arr[j], it) > 0) { arr[j + 1] = arr[j]; j--; }
+        arr[j + 1] = it;
+      }
+    }
+    start = end;
+  }
+  return arr;
+}
+
 /**
  * @param {Array<{x0:number,y0:number,x1:number,y1:number,depth:number,tie?:number}>} items
  * @returns {Array} new array in draw order (back to front). Input is not mutated.
@@ -43,15 +88,9 @@ function baseCmp(a, b) {
 export function sortIsoRenderItems(items) {
   const n = items ? items.length : 0;
   if (n < 2) return n ? [items[0]] : [];
-  // stable base sort (index as final tie-break)
-  const base = items.map((it, i) => ({ it, i }));
-  base.sort((a, b) => baseCmp(a.it, b.it) || (a.i - b.i));
-  const arr = new Array(n);
+  const arr = baseOrder(items, n); // stable base sort (index as final tie-break)
   const boxes = [];
-  for (let r = 0; r < n; r++) {
-    arr[r] = base[r].it;
-    if (isBox(arr[r])) boxes.push(r);
-  }
+  for (let r = 0; r < n; r++) if (isBox(arr[r])) boxes.push(r);
   if (boxes.length === 0) return arr;
 
   const out = new Array(n); // adjacency: rank -> array of ranks drawn after it

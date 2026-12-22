@@ -48,7 +48,7 @@ let boundState = null;
  * Per-unit display state: drawn position (px,py), latest sim position (tx,ty), measured sim speed in tiles/ms (v),
  * eased drawn speed (sp) and last cruise speed (cruise), previous action (pa), screen facing (face), facing
  * hysteresis accumulator (fx), idle ticks (idle), distance walked (dist).
- * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, sp:number, cruise:number, face:number, fx:number, idle:number, dist:number, seen:number, step:number, pa:any}>}
+ * @type {Map<any, {px:number, py:number, tx:number, ty:number, v:number, sp:number, cruise:number, face:number, fx:number, idle:number, dist:number, seen:number, step:number, pa:any, keys:string[]|null, copy:Function|null}>}
  */
 const disp = new Map();
 let lastTick = -1;
@@ -61,6 +61,8 @@ let animSec = 0;
 let animPaused = false;
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+/** Math.hypot without its overflow guard (several times faster; tile-sized numbers only). */
+const length = (x, y) => Math.sqrt(x * x + y * y);
 
 /** Screen-space facing (+1 right / -1 left) for a tile-space direction index 0..7 (civUnits.js atan2 / 45deg). */
 function facingFromDir(dir) {
@@ -136,7 +138,7 @@ export function civMotionFrame(state, now = performance.now()) {
       d = {
         px: u.x, py: u.y, tx: u.x, ty: u.y, v: 0, sp: 0, cruise: 0,
         face: facingFromDir(u.dir), fx: 0, idle: 0, dist: 0, seen: frameSerial, step: 0, pa: u.action,
-        svx: 0, svy: 0, dir8: initDir8, candDir: initDir8, candAt: now,
+        svx: 0, svy: 0, dir8: initDir8, candDir: initDir8, candAt: now, keys: null, copy: null,
       };
       disp.set(u.id, d);
       continue;
@@ -147,17 +149,17 @@ export function civMotionFrame(state, now = performance.now()) {
       const prevAction = d.pa;
       d.pa = u.action;
       let ux = u.x, uy = u.y;
-      if (Math.hypot(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
+      if (length(ux - d.px, uy - d.py) > SNAP_TILES) { // teleport (entered a hut, transported): no glide
         d.px = d.tx = ux; d.py = d.ty = uy; d.v = 0; d.sp = 0; d.cruise = 0; d.fx = 0; d.idle = 0;
         d.svx = 0; d.svy = 0; d.candDir = d.dir8; d.candAt = now;
         continue;
       }
-      const jump = Math.hypot(ux - d.tx, uy - d.ty);
+      const jump = length(ux - d.tx, uy - d.ty);
       if (!walking && jump < 0.05) { // separation nudges while idle: drift slowly instead of shuffling
         ux = d.tx + (ux - d.tx) * 0.15;
         uy = d.ty + (uy - d.ty) * 0.15;
       }
-      const moved = Math.hypot(ux - d.tx, uy - d.ty);
+      const moved = length(ux - d.tx, uy - d.ty);
       // A new walking leg starts on an action transition, one tick before movement begins. Carry the facing
       // across the pause/leg handoff by anticipating the return leg instead of flipping mid-motion later.
       d.step = moved / ticksAdvanced;
@@ -174,7 +176,7 @@ export function civMotionFrame(state, now = performance.now()) {
     else if (d.sp > targetV) d.sp = Math.max(targetV, d.sp - Math.max(d.sp, targetV) * dt / EASE_MS);
     // advance the drawn position toward the latest sim position
     const lx = d.tx - d.px, ly = d.ty - d.py;
-    const lag = Math.hypot(lx, ly);
+    const lag = length(lx, ly);
     if (lag < 1e-6) {
       d.px = d.tx; d.py = d.ty;
       d.svx *= svDecay; d.svy *= svDecay;
@@ -198,7 +200,7 @@ export function civMotionFrame(state, now = performance.now()) {
     const k = adv / lag;
     const sx = lx * k, sy = ly * k;
     d.px += sx; d.py += sy;
-    if (walking) d.dist += Math.hypot(sx, sy);
+    if (walking) d.dist += length(sx, sy);
     // Smoothed on-screen movement vector (iso screen x ~ dx - dy, screen y ~ (dx + dy) / 2).
     const dsx = sx - sy;
     const dsy = (sx + sy) / 2;
@@ -215,7 +217,7 @@ export function civMotionFrame(state, now = performance.now()) {
       // 8-way screen direction from the smoothed vector, with hysteresis:
       // neighbouring sectors need ~100ms of persistence; large turns (>30 deg past the
       // 22.5 deg boundary, i.e. >52.5 deg from the current centre) switch immediately.
-      if (Math.hypot(d.svx, d.svy) > 1e-9) {
+      if (length(d.svx, d.svy) > 1e-9) {
         const ang = screenAngleFromVec(d.svx, d.svy);
         const newDir = Math.round(ang / 45) % 8;
         if (newDir === d.dir8) {
@@ -253,26 +255,70 @@ export function civMotionFrame(state, now = performance.now()) {
 }
 
 /**
- * Smoothed draw state for a unit: `{ x, y, unit }` where `unit` is a read-through view of the sim unit with the
- * screen facing (`screenFacing`) and distance-driven walk phase (`animTick`) applied.
+ * Smoothed motion state for a unit (drawn position `px,py`), or null when it has none yet. Cheap: callers cull on
+ * the position before building the draw view with civDisplayView.
  * @param {object} u
- * @param {number} [now]
  */
-export function civDisplayUnit(u, now = performance.now()) {
-  const d = u ? disp.get(u.id) : null;
-  if (!d) return { x: u.x, y: u.y, unit: u };
-  // T3: reuse the pooled view object when the proto chain is unchanged between calls
-  // for this unit (same sim unit object). Callers read synchronously within the frame;
-  // fields below are fully rewritten every call. Falls back to a fresh Object.create.
-  let view = d.view;
-  if (!view || Object.getPrototypeOf(view) !== u) { view = Object.create(u); d.view = view; }
+export function civDisplayState(u) {
+  return disp.get(u.id) || null;
+}
+
+/** Copy functions by key list: an object literal per unit shape, about ten times faster than `{ ...u }`. */
+const copiers = new Map();
+function makeCopier(keys) {
+  const sig = keys.join();
+  let fn = copiers.get(sig);
+  if (!fn) {
+    const src = keys.map((k) => { const q = JSON.stringify(k); return q + ':u[' + q + ']'; }).join();
+    try { fn = new Function('u', 'return {' + src + '}'); } catch { fn = (u) => ({ ...u }); } // no eval under a strict CSP
+    copiers.set(sig, fn);
+  }
+  return fn;
+}
+
+/** Shallow copy of `u` (= `{ ...u }`), with the copier remembered on the unit's display state until its keys change. */
+function copyUnit(u, d) {
+  let keys = d.keys;
+  if (keys) {
+    let i = 0;
+    for (const k in u) if (k !== keys[i++]) { keys = null; break; }
+    if (keys && i !== keys.length) keys = null;
+  }
+  if (!keys) {
+    d.keys = Object.keys(u);
+    d.copy = makeCopier(d.keys);
+  }
+  return d.copy(u);
+}
+
+/**
+ * Draw view of a unit: a shallow copy of the sim unit with the screen facing (`screenFacing`) and distance-driven
+ * walk phase (`animTick`) applied; `simUnit` links back to the sim unit for per-unit renderer caches.
+ * A copy, not `Object.create(u)`: an object used as a prototype gets its own hidden class in V8, so thousands of
+ * units made every property read in the renderer (and in the sim) megamorphic.
+ * @param {object} u
+ * @param {NonNullable<ReturnType<typeof civDisplayState>>} d
+ */
+export function civDisplayView(u, d) {
+  const view = copyUnit(u, d);
+  view.simUnit = u;
   view.screenFacing = d.face;
   view.screenDir8 = d.dir8;
   view.walkDist = d.dist;
   view.sheetTimeSec = animSec;
   // A unit still gliding to its work tile/target must not swing a tool: show the walk pose until it arrives.
-  const inTransit = Math.hypot(d.tx - d.px, d.ty - d.py) > TRANSIT_TILES; // drawn vs sim target (fresh: updated on the tick before drawing)
-  if (WORK_ACTIONS_POSE.has(u.action) && inTransit) view.action = 'walk'; else delete view.action;
-  if (WALK_ACTIONS.has(u.action) || view.action === 'walk') view.animTick = d.dist / STRIDE_TILES_PER_TICK; else delete view.animTick;
-  return { x: d.px, y: d.py, unit: view };
+  const inTransit = length(d.tx - d.px, d.ty - d.py) > TRANSIT_TILES; // drawn vs sim target (fresh: updated on the tick before drawing)
+  if (WORK_ACTIONS_POSE.has(u.action) && inTransit) view.action = 'walk';
+  if (WALK_ACTIONS.has(view.action)) view.animTick = d.dist / STRIDE_TILES_PER_TICK;
+  return view;
+}
+
+/**
+ * Smoothed draw state for a unit: `{ x, y, unit }`.
+ * @param {object} u
+ */
+export function civDisplayUnit(u) {
+  const d = u ? civDisplayState(u) : null;
+  if (!d) return { x: u.x, y: u.y, unit: u };
+  return { x: d.px, y: d.py, unit: civDisplayView(u, d) };
 }
