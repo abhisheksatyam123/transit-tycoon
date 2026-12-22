@@ -11,7 +11,7 @@ Zero runtime dependencies. Native ES modules in the browser (no bundler in dev; 
 - Static game data (cargo, industries, vehicle models, costs) lives in `js/config/*`, not in logic files.
 - `js/simulation/**` is PURE: no DOM, no `window`, no `Math.random` (use the game RNG), deterministic for a seed.
 - Render/UI layers only read `game.state`, call Game queries and commands. They never mutate state directly.
-- Each UI window is its own module in `js/ui/windows/`; each build tool its own module in `js/ui/tools/`.
+- Each UI window is its own module under `js/ui/windows/`; each build tool its own module under `js/ui/tools/`.
 - JSDoc on exported functions. Named exports only.
 
 ## Layout
@@ -20,31 +20,45 @@ but each area is a folder of small ES modules instead of one large script.
 ```
 singularity/
   index.html                 entry; <script type="module" src="js/main.js">
-  css/main.css, css/windows.css   dark-glass HUD theme (same palette as simcity_2000_project)
-  server.js                  bun static dev server, port 5173 (`bun run dev`, PORT env override)
-  package.json               scripts: dev, check (import checker), typecheck, build:web, host
+  css/                       HUD, window and panel stylesheets (main.css, windows.css, ...)
+  server.js, server/         bun dev/prod server (port 5173, PORT overrides) + multiplayer rooms and WebSocket
   js/initialGame.js          selects URL scenario, autosave, fresh campaign or automation map
   js/main.js                 wiring: Game, Renderer, Minimap, UI, game loop, autosave
-  js/config/                 static data tables: cargos, industries, vehicles, costs, names
-  js/simulation/             PURE deterministic core (no DOM). Game class in game.js composes:
-    constants rng events date map towns townGrowth industries cargo network trackRules pathfinder routing
-    stations orders vehicles movement vehicleLife economy news naming state queries save
-    cmdTrack (rail/road/demolish) cmdStation (stations/stops/depots) cmdVehicle (buy/orders/start/stop/sell)
-    townRoads (connectTowns intercity roads, repairTownRoads) stationLinks (rail station end half-links)
-    diagnostics diagIssue diagChecksMap diagChecksEntities (issue detector, read-only)
-    Command/sim modules receive ctx = {state, emit}.
-  js/renderer/               isometric art + 2D overlay: iso, camera, palette, groundCache, heights, slope, particles, minimap
-    layers/   terrain transport objects overlays civWorldLayer (and more)
-    sprites/  canvas shapes terrain transport houses buildings industries vehicles (procedural, cached)
-  js/gpu2d/                  WebGPU renderer (Gpu2DRenderer.js, worldInstancer.js, terrainGpu.js, networkGpu.js)
-  js/input/input.js          mouse/keyboard/wheel -> camera + active tool (keys incl. G issues)
-  js/ui/                     DOM: app (controller), toolbar, statusbar, windowManager, toast, storage, loop, diagCache, dom/format/icons/cargo
-    tools/    one file per tool: rail road station busStop truckStop depot demolish query addOrder (+ lineDrag, placement, geometry)
-    windows/  one file per window: tileInfo station town townList industry industryList depot buyVehicle
-              vehicleList vehicleDetail orders finances news saveLoad newGame help issues (City Issues)
-  js/audio/sfx.js            synthesized Web Audio sound effects + mute
-  tests/               tests (`bun run test`)
-  tools/check-imports.js     verifies every relative import resolves to an existing export
+  js/config/                 static data tables, by domain: city/ civ/ industry/ progression/ transport/
+                             (+ features.js, the feature flags)
+  js/simulation/             PURE deterministic core (no DOM)
+    core/                    game.js (Game class), tick.js, gameLoop.js, commandBus, rng, date, settings, events,
+                             news, queries, naming; save/ (save, saveCodec, saveMigrate)
+    world/                   map, heightmap, terraform, water, climate, weather/disasters, footprints
+    transport/               build/ (track, road, demolish, blueprint, viaduct) rail/ road/ signals/ routing/
+                             stations/ vehicles/ orders/ air/ water/ spline/
+    city/                    towns, town growth and roads, city buildings, zoning, services; utilities/
+    industry/                industries, distribution, supply chain, deposits, workforce
+    company/                 money, economy, cargo payment, infrastructure, groups, contracts, customs; ai/ rivals
+    progression/             unlocks, tech tree, research, eras, singularity
+    civ/                     campaign civilisation and RTS: world/ units/ economy/ combat/ ai/ battle/
+    diagnostics/             City Issues detector (read-only)
+                             Command modules receive ctx = {state, emit}.
+  js/renderer/               isometric art + 2D overlays:
+    core/                    createRenderer, iso, camera, palette, minimap, labels, sprite atlases
+    terrain/ transport/ city/ civ/ effects/ overlays/ layers/   drawing by subject
+    net/                     road and rail geometry and tiles
+    sprites/ canvasArt/ models/   procedural art, cached; pack/ (tables/) OpenGFX sprite pack
+  js/gpu2d/                  WebGPU backend (Gpu2DRenderer.js, worldInstancer.js, terrainGpu.js, networkGpu.js)
+  js/input/                  mouse/keyboard/wheel -> camera + active tool
+  js/ui/
+    core/                    app (controller), loop, window manager, diagCache, formatting, icons; save/
+    hud/                     toolbar, status bar, minimap; civ/ (campaign HUD: build/ modals/ selection/)
+    prefs/                   settings groups, hotkeys, stored preferences
+    tools/                   one file per tool; transport/ and city/
+    windows/                 one file per window; city/ civ/ company/ industry/ system/ transport/
+  js/audio/                  synthesized Web Audio sound effects
+  js/net/                    multiplayer client
+  js/simworker/              Battle Lab simulation worker and its mirror
+  js/workers/                simulation worker pools
+  js/telemetry/              performance and battle statistics
+  tests/                     tests (`bun run test`)
+  tools/                     checks (check-imports, check-boundaries, lint), build, deploy, benchmarks
 ```
 
 ## Coordinates & directions
@@ -125,9 +139,12 @@ export class Game {
 each tick runs tickDate (StationManager/VehicleManager/IndustryManager/MessageManager daily, then the date; at month end
 TownManager, IndustryManager, CompanyManager (monthly1, HQ), VehicleManager monthly, Economy inflation (<= 2029),
 quarterly/yearly company updates, then CompanyManager daily), then TileManager, TownManager, IndustryManager,
-VehicleManager, StationManager and CompanyManager ticks. Managers live in `js/simulation/loco/*Manager.js` with
-helpers `station.js`, `industry.js`, `town.js`, `vehicle.js`, `company.js`, `economy.js` (cargo payment:
-`calculateDeliveredCargoPayment`). UI runs 40 ticks/s (`ui/core/loop.js` BASE_TPS). `js/renderer/net/locoPieces.js`
+VehicleManager, StationManager and CompanyManager ticks. Each manager lives with its domain under
+`js/simulation/` (`transport/vehicles/vehicleManager.js`, `transport/stations/stationManager.js`,
+`industry/industryManager.js`, `city/townManager.js`, `city/tileManager.js`, `company/companyManager.js`,
+`core/messageManager.js`), as do their helpers (`transport/stations/stationCargo.js`, `industry/industryRecord.js`,
+`city/townTick.js`, `transport/vehicles/vehicleUpkeep.js`, `company/company.js`, and cargo payment in
+`company/cargoPayment.js`: `calculateDeliveredCargoPayment`). UI runs 40 ticks/s (`ui/core/loop.js` BASE_TPS). `js/renderer/net/locoPieces.js`
 centreline radii are used by `js/renderer/net/fit.js`.
 
 ## Gameplay rules
@@ -171,7 +188,7 @@ centreline radii are used by `js/renderer/net/fit.js`.
 - City Issues (`js/ui/windows/system/issues.js`, toolbar "Issues", key **G**): lists issues; `focusIssue` centres the view on one.
 
 ## Vehicle queueing (T3 stage 1)
-- `simulation/transport/signals/blocking.js`: per-tick occupancy index `ctx.occupancy` (tile key -> vehicles covering it, body cells = `history`; road vehicles index head + previous tile). Built by `loco/vehicleManager.js` tick before any vehicle moves, re-synced per vehicle after its move (`syncOccupancy`), cleared at tick end. Derived only: never serialized; saved games rebuild it. O(1) lookup per vehicle per tick.
+- `simulation/transport/signals/blocking.js`: per-tick occupancy index `ctx.occupancy` (tile key -> vehicles covering it, body cells = `history`; road vehicles index head + previous tile). Built by `simulation/transport/vehicles/vehicleManager.js` tick before any vehicle moves, re-synced per vehicle after its move (`syncOccupancy`), cleared at tick end. Derived only: never serialized; saved games rebuild it. O(1) lookup per vehicle per tick.
 - Rules: a vehicle holds at its tile boundary when the next tile holds a same-direction vehicle (trains and road vehicles; oncoming road traffic passes; a road stop tile blocks both ways since it is one bay). A vehicle loading at a stop blocks the bay. Vehicles spawned on the same depot tile leave in id order.
 - Deadlock safety net (`movement.js` hold/turnAround): a vehicle blocked by a moving vehicle for `BLOCK_TIMEOUT_TICKS` (3 days) turns around (trains reverse via `flipTrain`, road vehicles back up one tile) and then waits another full timeout (cooldown). A vehicle queued behind a loading vehicle never turns around. A road vehicle held at a busy bay tries a free stop tile of its order first. Cycles (vehicles waiting on each other, e.g. two trains whose bodies overlap each other's next tile) are broken after half a day: the lowest id in the `blockedBy` cycle passes through (`breaksCycle`).
 - Stage 2 block signals (`simulation/transport/signals/signals.js`, opt-in): `tile.signal = 1` on a straight plain rail tile (lazy field; tool "Signal", toolbar only). Blocks = rail flood fill split at signal tiles (derived, WeakMap cache, `invalidateBlocks()` on rail/signal/station/demolish changes, never saved); a block is guarded when a signal bounds it. A train stepping from outside into a guarded block is held while another train has a body cell in it (`movement.signalBlocker`, per-tick block -> trains index in blocking.js). Unsignalled track keeps stage-1 rules (head-on trains pass), so old saves are unchanged.
@@ -213,29 +230,29 @@ centreline radii are used by `js/renderer/net/fit.js`.
 ## Clone, shared orders, service intervals (T5/T6)
 - Clone (`cmdVehicle.cloneVehicle`, OpenLoco CloneVehicle): buys the same model/wagons/cargo in the source's depot at the normal inflated price (through `buyVehicle`), copies the orders; the copy inherits the service interval. `shareOrders: true` puts both vehicles in one shared order list.
 - Shared orders (`simulation/transport/orders/sharedOrders.js`): members carry `orderGroup` (an id from `allocId`, stored only when shared). Each member keeps its own `orderIndex`. `setOrders`/`modifyOrder` call `syncSharers`, which copies the list to every member and re-routes running ones. `unshareOrders` gives the vehicle its own copy; a group of two dissolves when one leaves; selling a member leaves the group. Vehicle groups are not modelled.
-- Service intervals (`simulation/transport/vehicles/service.js`, `loco/vehicle.js` daily, `movement.js` `startServiceTrip`/`serviceAtDepot`): `serviceIntervalDays` (absent = off), `lastServiceDay` (`dayNumber` in `date.js`), `serviceDue` (set daily once the interval elapses). Only when breakdowns are not `none`. Once the current stop is finished (or the vehicle is already running), the vehicle routes to the nearest reachable depot of its kind (`depotGoals` + `findVehiclePath`) with `serviceTrip`. On arrival `serviceAtDepot` restores reliability and bumps `services`, and the vehicle leaves again on its orders without stopping (state never becomes 'depot'). With no reachable depot the due service is postponed a full interval.
+- Service intervals (`simulation/transport/vehicles/service.js`, `simulation/transport/vehicles/vehicleUpkeep.js` daily, `movement.js` `startServiceTrip`/`serviceAtDepot`): `serviceIntervalDays` (absent = off), `lastServiceDay` (`dayNumber` in `date.js`), `serviceDue` (set daily once the interval elapses). Only when breakdowns are not `none`. Once the current stop is finished (or the vehicle is already running), the vehicle routes to the nearest reachable depot of its kind (`depotGoals` + `findVehiclePath`) with `serviceTrip`. On arrival `serviceAtDepot` restores reliability and bumps `services`, and the vehicle leaves again on its orders without stopping (state never becomes 'depot'). With no reachable depot the due service is postponed a full interval.
 - New vehicles take `settings.serviceIntervalDays` (default 0 = off; read at purchase, so changing the default later does not touch existing vehicles). Commands: `game.cloneVehicle(id, {shareOrders})`, `game.unshareOrders(id)`, `game.setServiceInterval(id, days)` (0..730). UI: vehicle window Clone / Clone (share orders) and service controls; orders window "Shared with N" + Unshare; Settings "Service interval (days)".
 
 ## Map, graphs, bankruptcy dialogs (T13/T14/T36)
 - `js/ui/windows/system/map.js` (key P): top-down map, one pixel per tile cached per mode (terrain, industries, routes, vehicles, towns; rebuilt at most every 3 s), live layer (vehicle dots, industry markers ≥ 5 px, viewport diamond) at ~4 fps; click/drag centres the main view.
 - `js/ui/windows/company/graphs.js` (key E): company value, income/expenses, cargo delivered, performance (OpenLoco rating titles) and league; data only from existing state (`companyValueHistory`, `ledger.history`, `cargoUnitsDeliveredHistory`, `performanceIndexHistory`); the player's current value is the live status-bar value.
-- `js/ui/windows/company/bankruptcy.js`: on each month event the UI reads `numMonthsInTheRed` / `bankrupt` (loco/companyManager.js) and opens "In trouble!" at 3 and 6 months and "Bankrupt" (new / load game) once; no simulation change.
+- `js/ui/windows/company/bankruptcy.js`: on each month event the UI reads `numMonthsInTheRed` / `bankrupt` (simulation/company/companyManager.js) and opens "In trouble!" at 3 and 6 months and "Bankrupt" (new / load game) once; no simulation change.
 
 ## Settings, inflation, subsidies, objectives (R15)
-- `js/simulation/core/settings.js`: `state.settings` (lazy; random worlds have none at day 0). Keys: `inflation`, `cargoPaymentPercent` (applied in `loco/economy.js` `calculateDeliveredCargoPayment`), `breakdowns` (`none`/`reduced`/`normal`, `loco/vehicle.js`), `subsidies`. UI: `ui/windows/system/settings.js`.
+- `js/simulation/core/settings.js`: `state.settings` (lazy; random worlds have none at day 0). Keys: `inflation`, `cargoPaymentPercent` (applied in `simulation/company/cargoPayment.js` `calculateDeliveredCargoPayment`), `breakdowns` (`none`/`reduced`/`normal`, `simulation/transport/vehicles/vehicleUpkeep.js`), `subsidies`. UI: `ui/windows/system/settings.js`.
 - `js/simulation/company/prices.js`: every construction cost, vehicle price and running cost goes through OpenLoco inflation (`inflateCost`, scale 1.0 at game start).
 - `js/simulation/company/subsidies.js`: monthly offers (own PRNG per month, never `game.rng`), awarded on first matching delivery in `orders.js` `unload()`, x2 payment for 12 months. UI: `ui/windows/company/subsidies.js`.
 - `js/simulation/company/objective.js`: OpenLoco-style scenario objective (`companyValue`/`vehicleProfit`/`performanceIndex`/`cargoDelivery`, time limit), won/lost dialog `ui/windows/company/objective.js`. New Game "Scenario options" pass `opts.settings`, `opts.objective`, `opts.maxLoan` to `Game.create`.
 
 ## City settings (happiness growth, service upkeep, events)
 - `simulation/city/happinessGrowth.js` (`happinessGrowth`): monthly, from `townManager.updateMonthly`. It reads `computeCityHappiness(...).townScores` and writes `town.happiness` and `town.buildSpeed` (+2 at 80+, +1 at 40+, -1 below 20, clamped to 1..6; below 10 it is 0 = no new houses, roads only).
-- `simulation/city/serviceUpkeep.js` (`serviceUpkeep`): 1% of the build cost per month for each completed civic city building, inflated with `COST_INDEX.property` and charged as ledger key `services` in `loco/companyManager.js`.
-- `simulation/city/cityBudget.js` (`cityTaxes`, `cityTaxRate` 0..20, neutral 6): monthly `earn(..., 'taxes')` in `loco/companyManager.js`, inflated with `COST_INDEX.general`. The tax base is the population of towns with a player station (`ownerId == null`) within `localAuthorityDist`, plus residents of finished city buildings and half of their jobs; 0.02 per taxpayer per percent. `taxHappinessDelta` (-2 per point above 6, -4 per point above 12, +3 per point below; above 12 only half of each extra point is collected, `collectedTaxRate`) is added to the citywide score and to the scores of served towns (unserved towns pay no tax and are unaffected) in `computeCityHappiness` and is part of its cache key. Finances shows a tax-rate select and treats `taxes`/`commerce`/`contracts` as revenue (`INCOME_TYPES`).
+- `simulation/city/serviceUpkeep.js` (`serviceUpkeep`): 1% of the build cost per month for each completed civic city building, inflated with `COST_INDEX.property` and charged as ledger key `services` in `simulation/company/companyManager.js`.
+- `simulation/city/cityBudget.js` (`cityTaxes`, `cityTaxRate` 0..20, neutral 6): monthly `earn(..., 'taxes')` in `simulation/company/companyManager.js`, inflated with `COST_INDEX.general`. The tax base is the population of towns with a player station (`ownerId == null`) within `localAuthorityDist`, plus residents of finished city buildings and half of their jobs; 0.02 per taxpayer per percent. `taxHappinessDelta` (-2 per point above 6, -4 per point above 12, +3 per point below; above 12 only half of each extra point is collected, `collectedTaxRate`) is added to the citywide score and to the scores of served towns (unserved towns pay no tax and are unaffected) in `computeCityHappiness` and is part of its cache key. Finances shows a tax-rate select and treats `taxes`/`commerce`/`contracts` as revenue (`INCOME_TYPES`).
 - `simulation/city/cityDemand.js` (`rciDemand`): `computeRciDemand(state,{happiness})` gives R/C/I in -100..100 from city-building residents and jobs (buildings under construction count, so zoning cannot overshoot), town population (shoppers), happiness (newcomers) and the tax rate. `zoning.js` `tickZoning` skips zone types whose demand is not positive. HUD: R/C/I pill once zones or city buildings exist.
-- City buildings in the transport game: completed (`stage === 3`) `type: 'city'` tiles accept PASS/MAIL (GOOD for commercial) and generate passengers/mail like houses, using a per-tile equivalent population `round((pop + jobs/2) / (w*h))` (`stations.js` `cityBuildingEquivPop`, `loco/tileManager.js` `tickCityBuilding`).
+- City buildings in the transport game: completed (`stage === 3`) `type: 'city'` tiles accept PASS/MAIL (GOOD for commercial) and generate passengers/mail like houses, using a per-tile equivalent population `round((pop + jobs/2) / (w*h))` (`stations.js` `cityBuildingEquivPop`, `simulation/city/tileManager.js` `tickCityBuilding`).
 - Tech bonuses (`techTree.js` `getTechBonuses`): `noiseMult`/`pollutionMult` scale emissions in `environment.js` (and the worker kernel `workers/simKernels.js`), `buildSpeedMult` scales city-building construction. All are exact no-ops at 1.
 - City commerce: `economy.js` `creditCompany` books supply-chain exports (`supplyChain.js`) as ledger key `commerce`.
-- `simulation/city/cityEvents.js`: one roll every 30 days (40%), so about 5 events a year; blizzards happen only in Dec–Feb on temperate/arctic maps. A start posts news, and `passengerDemandMul` scales house passenger generation (`loco/tileManager.js`).
+- `simulation/city/cityEvents.js`: one roll every 30 days (40%), so about 5 events a year; blizzards happen only in Dec–Feb on temperate/arctic maps. A start posts news, and `passengerDemandMul` scales house passenger generation (`simulation/city/tileManager.js`).
 
 ## Web delivery and smoothness (R17)
 - `server.js`: binds `TT_HOST` (default 0.0.0.0; not `HOST`, which conda sets to a target triple), gzip for text files (cached per ETag), ETag/304 revalidation. Dev only: start with `bun server.js` when needed, nothing runs as a service.
@@ -272,9 +289,9 @@ Gap #8. Sources: OpenLoco `World/Town.cpp` (`adjustCompanyRating`, `companyRatin
 `town_cmd.cpp` (`UpdateTownRating` station steps +12/-15, tree -35, road edge -18, advertising, statue, fund buildings).
 
 - Code: `js/simulation/city/townAuthority.js` (rating helpers, refusal/penalty gates, monthly update, `townAction`);
-  rating storage reuses `loco/town.js` `companyRating` (lazy: absent = 500).
+  rating storage reuses `simulation/city/townTick.js` `companyRating` (lazy: absent = 500).
 - Titles: >=400 Excellent, >=200 Good, >=0 Average, >=-500 Poor, else Appalling.
-- Monthly (`loco/townManager.updateMonthly` -> `updateAuthorityMonthly`): per station within 20 tiles of a town,
+- Monthly (`city/townManager.updateMonthly` -> `updateAuthorityMonthly`): per station within 20 tiles of a town,
   +12 if it picked up cargo in the last 20 days, else -15; then drift 1/20 of the distance toward 500.
 - Refusal (rating < 0): station construction within 20 tiles is refused, and so is demolition of houses and
   town roads. The error text names the town ("<Town> local authority refuses permission") and reaches the UI via `app.exec`.
@@ -294,7 +311,7 @@ Gap #8. Sources: OpenLoco `World/Town.cpp` (`adjustCompanyRating`, `companyRatin
   buyable model; wagons and the last model of each line never go obsolete. `vehicles.purchasable(model, year)`
   is the single purchase rule: buy list (`queries.listModels`) hides obsolete models, `resolvePurchase` refuses
   them. Existing vehicles keep running. Reliability decay keeps OpenLoco's successor rule
-  (`loco/vehicle.obsoleteYear`: successor intro + 5), so simulations are unchanged.
+  (`transport/vehicles/vehicleUpkeep.obsoleteYear`: successor intro + 5), so simulations are unchanged.
 - **New-model news**: `vehicleLife.vehiclesYearly` announces each model (aircraft included) once, on the yearly
   hook for its intro year. A fresh game never fires it for models introduced in the start year.
 - **Refit** (`cmdVehicle.refitVehicle`): only a vehicle stopped in a depot and empty; trains refit their wagons'
@@ -304,7 +321,7 @@ Gap #8. Sources: OpenLoco `World/Town.cpp` (`adjustCompanyRating`, `companyRatin
 - **Autorenew** (`simulation/transport/vehicles/autorenew.js`, setting `autorenew`, default off): a vehicle past `maxAge` that is
   stopped in a depot is replaced by a new vehicle of the same model/wagons/cargo (if still purchasable and
   affordable). Name, unit number, orders, shared order group, service interval and profit carry over; the
-  company pays new price minus the old vehicle's value. Hooked from `loco/vehicle.vehicleDaily` (depot branch).
+  company pays new price minus the old vehicle's value. Hooked from `transport/vehicles/vehicleUpkeep.vehicleDaily` (depot branch).
   Autorenew never changes the model; model changes are the autoreplace rules (`simulation/transport/vehicles/autoreplace.js`, company-wide and per group, see E2).
 
 ## N-waves: opt-in settings reference, save protection, editor, orders, rivals (N5-N10)

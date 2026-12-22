@@ -119,15 +119,18 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short:
 
 | Folder | Responsibility |
 |---|---|
-| `js/config/` | Game data tables: cargo, industries, vehicles, costs, names. |
-| `js/simulation/` | Pure, deterministic simulation (no DOM); `Game` in `game.js`; diagnostics. |
-| `js/renderer/` | WebGPU isometric renderer glue, sloped terrain, ground chunk cache, layers (2D canvas only for overlays/minimap and offscreen sprite baking); game backend is `js/gpu2d/` WebGPU. |
+| `js/config/` | Game data tables by domain (city, civ, industry, progression, transport) and feature flags. |
+| `js/simulation/` | Pure, deterministic simulation (no DOM): core (`core/game.js`), world, transport, city, industry, company, progression, civ, diagnostics. |
+| `js/renderer/` | Isometric renderer by subject (terrain, transport, city, civ, effects, overlays) and the sprite art. |
+| `js/gpu2d/` | WebGPU backend; 2D canvas is used only for overlays, the minimap and offscreen sprite baking. |
 | `js/input/` | Mouse/keyboard input -> camera and active tool. |
-| `js/ui/` | Toolbar, status bar, windows (one file each), build tools (one file each). |
+| `js/ui/` | App shell (`core/`), HUD (`hud/`), preferences (`prefs/`), tools and windows by domain (one file each). |
 | `js/audio/` | Synthesized sound effects. |
+| `js/net/`, `server/` | Multiplayer client and server. |
+| `js/simworker/`, `js/workers/` | Simulation workers. |
 | `js/main.js` | Wiring and the game loop. |
 | `css/` | Dark-glass HUD theme. |
-| `tools/` | Import checker, web build, hosting and benchmark scripts. |
+| `tools/` | Repository checks, web build, hosting, deploy and benchmark scripts. |
 
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md).

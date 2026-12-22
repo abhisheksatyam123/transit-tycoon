@@ -768,7 +768,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
   - All Republic R1–R13 modules adhere cleanly to lazy state initialization (`state.workforce`, `state.powerGrid`, `state.waterNetwork`, `state.customs`, `state.stateBudget`, `state.fuelNetwork`) and `hashSeed()` deterministic rolls.
   - **Architectural Hazards Found:**
     1. **Three Divergent Clock Domains:**
-       - `loco/gameLoop.js`: 1 calendar day = `65536 / 682 ≈ 96.09` ticks.
+       - `simulation/core/gameLoop.js`: 1 calendar day = `65536 / 682 ≈ 96.09` ticks.
        - `supplyChain.js` & `techTree.js`: `SUPPLY_CYCLE_TICKS = 24`, `RESEARCH_CYCLE_TICKS = 24` (4 cycles per calendar day, creating drift against `state.date.day`).
        - `fuel.js`: `TICKS_PER_DAY = 96`.
        - `nation*.js`: triggered on `state.date.day !== prevDay`.
@@ -776,7 +776,7 @@ Every node in the simulation must declare its exact resource, tech, utility, lab
     3. **Scale Bottleneck (R14):** Currently `recomputePowerGrid`, `recomputeWaterNetwork`, and `recomputeWorkforce` do `O(N²)` or full-array scans every cycle/month; on 512² country maps with 2,000+ buildings, power/water topology must be **dirty-flagged** (recompute graph only on build/demolish) and spatial lookups indexed by chunk/grid.
 - **(c) Required Simulation Rule:**
   - Introduce a single opt-in preset **`REALISTIC_REPUBLIC_SETTINGS`** (extending `REPUBLIC_MODE_SETTINGS` with `techTreeGating: true`, `realisticConstruction: true`, `physicalCustoms: true`, `strictVehicleClasses: true`, `depositGating: true`, `domesticZeroPay: true`, `physicalUtilities: true`, `heatingSupply: true`).
-  - **Unify the simulation clock:** Run all daily Republic cycles (supply, distribution dispatch, research, fuel, citizen consumption, workforce rolling average) on a single deterministic **calendar-day boundary** (`newDay` from `loco/gameLoop.js`) or explicit sub-day quarter-day phase aligned to `dayCounter`, eliminating the 24-tick vs. 96-tick drift.
+  - **Unify the simulation clock:** Run all daily Republic cycles (supply, distribution dispatch, research, fuel, citizen consumption, workforce rolling average) on a single deterministic **calendar-day boundary** (`newDay` from `simulation/core/gameLoop.js`) or explicit sub-day quarter-day phase aligned to `dayCounter`, eliminating the 24-tick vs. 96-tick drift.
   - **Deprecate/merge duplicate Nation Mode runtime loops** into the single `cityBuildings` + `vehicles` + `stations` simulation so there is only **one** source of truth for buildings, storage, research, and logistics.
   - **Dirty-flag utility graphs** (`state._powerDirty`, `state._waterDirty`, `state._heatDirty`—transient, rebuilt on load) so `recomputePowerGrid`/`recomputeWaterNetwork` only run union-find/BFS when a node or line/pipe is added or demolished.
 
@@ -1797,7 +1797,7 @@ Wave 27 hardens floating window/modal ergonomics, HiDPI charts, city analytics m
 - **Legacy Test Alignment & Isolation Fixes:**
   - `tests/labels.test.js`: Updated `loadLabelPrefs()` expectations for `signs: true`, updated collision priority expectation so stations outrank map signs (`['town:10', 'station:21', 'station:22']`), and updated draw order expectation (`['TownA (100)', 'S1', 'NOTE']`).
   - `tests/wave20MultiCoreAndScenarios.test.js`: Updated `diagCache` test so `scanIssues(g, false)` verifies `diagnostics.js` execution (`fromWorker` undefined, `Array.isArray(scanned.issues)` true) while `getWorkerDiagnosticsSummary(g)` continues to expose fresh worker summaries; added async `loadModule()` priming loop.
-  - `tests/wave29SaveStorageAndDiagnostics.test.js`: Added async `loadModule()` priming loop in `scanIssues()` test so lazy `import('../simulation/diagnostics.js')` resolves deterministically both standalone and under parallel sweep load.
+  - `tests/wave29SaveStorageAndDiagnostics.test.js`: Added async `loadModule()` priming loop in `scanIssues()` test so lazy `import('../js/simulation/diagnostics/diagnostics.js')` resolves deterministically both standalone and under parallel sweep load.
 - **Wave 29 Test Suites (`2/2` Green, `22/22` Checks Passing, `0` Failures):**
   - `tests/wave29SaveStorageAndDiagnostics.test.js` (`10/10`)
   - `tests/wave29WeatherDisastersAndViewports.test.js` (`12/12`)
