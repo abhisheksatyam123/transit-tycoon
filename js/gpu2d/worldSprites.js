@@ -324,15 +324,18 @@ export class WorldSprites {
     const s = Math.min(scale, (atlas.size - 64) / (x1 - x0), (atlas.size - 64) / (y1 - y0));
     const W = Math.ceil((x1 - x0) * s), H = Math.ceil((y1 - y0) * s);
     const canvas = this.workCanvas('paintCanvas', W, H);
-    const g = canvas.getContext('2d', { willReadFrequently: true });
+    const g = canvas.getContext('2d');
     g.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
     look.paint(g);
     const box = opaqueBox(g.getImageData(0, 0, W, H).data, W, H);
     if (!box) return atlas.add(key, null, 0, 0, {});
-    const w = box.w + 2, h = box.h + 2; // transparent border against bleeding from atlas neighbours
+    // transparent border against bleeding from atlas neighbours; the cut starts and ends on whole multiples of
+    // four texels so that minified art samples the same texel phase wherever the opaque pixels begin
+    const bx = Math.floor((box.x - 1) / 4) * 4, by = Math.floor((box.y - 1) / 4) * 4;
+    const w = Math.ceil((box.x + box.w + 1 - bx) / 4) * 4, h = Math.ceil((box.y + box.h + 1 - by) / 4) * 4;
     const cut = this.workCanvas('cutCanvas', w, h);
-    cut.getContext('2d').drawImage(canvas, box.x, box.y, box.w, box.h, 1, 1, box.w, box.h);
-    return atlas.add(key, cut, w, h, { wx: x0 + (box.x - 1) / s, wy: y0 + (box.y - 1) / s, ww: w / s, wh: h / s });
+    cut.getContext('2d').drawImage(canvas, -bx, -by);
+    return atlas.add(key, cut, w, h, { wx: x0 + bx / s, wy: y0 + by / s, ww: w / s, wh: h / s });
   }
 }
 

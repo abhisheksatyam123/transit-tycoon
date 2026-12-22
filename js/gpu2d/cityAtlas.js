@@ -54,8 +54,8 @@ export class CityAtlas {
       this.uploads++;
       page.keys.push(key);
       page.lastUsed = this.frame;
-      const pad = 0.5 / this.size;
-      entry = { ...rec, page, tex: page.tex, u0: x / this.size + pad, v0: y / this.size + pad, u1: (x + w) / this.size - pad, v1: (y + h) / this.size - pad };
+      // exact texel rectangle (no half-texel inset, it would rescale the art): sprites carry a transparent border
+      entry = { ...rec, page, tex: page.tex, u0: x / this.size, v0: y / this.size, u1: (x + w) / this.size, v1: (y + h) / this.size };
     }
     this.entries.set(key, entry);
     return entry;
