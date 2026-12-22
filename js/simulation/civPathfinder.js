@@ -266,69 +266,26 @@ function instantiatePath(cached, x1, y1) {
 }
 
 /**
- * Compute a waypoint list from `(x0, y0)` to `(x1, y1)` for a Civ+RTS unit.
- * Uses a fast bounded 8-way A* search with a per-state non-enumerable LRU cache (256 entries)
- * and falls back cleanly to `[{ x: x1, y: y1 }]` if unreachable within the node budget.
- *
+ * True when the pathfinder must be independent of its transient A* cache history.
+ * The cache and per-tick budget are not saved (a loaded game, or a multiplayer peer
+ * joining a snapshot, starts with an empty cache), so in the campaign and multiplayer
+ * (both run the Stone Age scenario) a cached path must be exactly what a fresh search
+ * gives and every call must consume the same budget. Battle Lab and the headless test
+ * arenas opt out (`civRts.battleLab` / `_simArena`) so their recorded digests keep the
+ * historical warm-cache behaviour.
  * @param {object} state
- * @param {number} x0
- * @param {number} y0
- * @param {number} x1
- * @param {number} y1
- * @param {{ domain?: 'land'|'naval'|'air', maxNodes?: number }} [opts={}]
- * @returns {Array<{ x: number, y: number }>}
+ * @returns {boolean}
  */
-export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
-  const destX = Number.isFinite(x1) ? x1 : (Number.isFinite(x0) ? x0 : 0);
-  const destY = Number.isFinite(y1) ? y1 : (Number.isFinite(y0) ? y0 : 0);
+export function deterministicCivPaths(state) {
+  return !!(state && state.history10k && state.history10k.enabled &&
+    !(state.civRts && state.civRts.battleLab) && !state._simArena);
+}
 
-  if (!Number.isFinite(x0) || !Number.isFinite(y0)) {
-    return [{ x: destX, y: destY }];
-  }
-
-  const domain = opts.domain || 'land';
-  if (domain === 'air' || Math.hypot(destX - x0, destY - y0) <= 2.5) {
-    return [{ x: destX, y: destY }];
-  }
-
-  const map = state?.map;
-  const tiles = map?.tiles;
-  const width = Number.isInteger(map?.width) ? map.width : 0;
-  const height = Number.isInteger(map?.height) ? map.height : 0;
-  if (!Array.isArray(tiles) || width <= 0 || height <= 0 || tiles.length < width * height) {
-    return [{ x: destX, y: destY }];
-  }
-
-  const sx = Math.max(0, Math.min(width - 1, Math.floor(x0)));
-  const sy = Math.max(0, Math.min(height - 1, Math.floor(y0)));
-  const gx = Math.max(0, Math.min(width - 1, Math.floor(destX)));
-  const gy = Math.max(0, Math.min(height - 1, Math.floor(destY)));
-
-  if (sx === gx && sy === gy) {
-    return [{ x: destX, y: destY }];
-  }
-
-  const moverFactionId = opts.factionId ?? null;
-  const cache = ensurePathCache(state);
-  const cacheKey = `${domain}:${moverFactionId}:${sx},${sy}->${gx},${gy}`;
-  if (cache.has(cacheKey)) {
-    const cached = cache.get(cacheKey);
-    // Refresh LRU recency (cache hits are always free)
-    cache.delete(cacheKey);
-    cache.set(cacheKey, cached);
-    return instantiatePath(cached, destX, destY);
-  }
-
-  const budget = ensurePathBudget(state);
-  if (!opts.ignoreBudget && budget.used >= MAX_ASTAR_PATHS_PER_TICK) {
-    const deferredPath = [{ x: destX, y: destY }];
-    deferredPath.deferred = true;
-    return deferredPath;
-  }
-  if (!opts.ignoreBudget) {
-    budget.used++;
-  }
-
+/**
+ * Bounded 8-way A* search for the simplified tile-centre waypoint list.
+ * @returns {{ found: boolean, simplified: Array<{x:number,y:number}> }}
+ */
+function searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts) {
   const isNaval = domain === 'naval';
   const maxNodes = Math.max(16, Math.floor(Number(opts.maxNodes) || DEFAULT_MAX_NODES));
   const blocked = buildBlockedBuildingSet(state, width, height, sx, sy, gx, gy, moverFactionId);
@@ -398,31 +355,127 @@ export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
     }
   }
 
-  let templatePath;
-  if (found) {
-    const rev = [];
-    let cur = goalIdx;
-    while (cur !== undefined && cur !== startIdx) {
-      const tx = cur % width;
-      const ty = (cur - tx) / width;
-      rev.push({ x: tx + 0.5, y: ty + 0.5 });
-      cur = cameFrom.get(cur);
+  if (!found) return { found: false, simplified: [{ x: gx + 0.5, y: gy + 0.5 }] };
+  const rev = [];
+  let cur = goalIdx;
+  while (cur !== undefined && cur !== startIdx) {
+    const tx = cur % width;
+    const ty = (cur - tx) / width;
+    rev.push({ x: tx + 0.5, y: ty + 0.5 });
+    cur = cameFrom.get(cur);
+  }
+  rev.reverse();
+  return { found: true, simplified: simplifyWaypoints(rev) };
+}
+
+/**
+ * Compute a waypoint list from `(x0, y0)` to `(x1, y1)` for a Civ+RTS unit.
+ * Uses a fast bounded 8-way A* search with a per-state non-enumerable LRU cache (256 entries)
+ * and falls back cleanly to `[{ x: x1, y: y1 }]` if unreachable within the node budget.
+ *
+ * @param {object} state
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @param {{ domain?: 'land'|'naval'|'air', maxNodes?: number }} [opts={}]
+ * @returns {Array<{ x: number, y: number }>}
+ */
+export function findCivUnitPath(state, x0, y0, x1, y1, opts = {}) {
+  const destX = Number.isFinite(x1) ? x1 : (Number.isFinite(x0) ? x0 : 0);
+  const destY = Number.isFinite(y1) ? y1 : (Number.isFinite(y0) ? y0 : 0);
+
+  if (!Number.isFinite(x0) || !Number.isFinite(y0)) {
+    return [{ x: destX, y: destY }];
+  }
+
+  const domain = opts.domain || 'land';
+  if (domain === 'air' || Math.hypot(destX - x0, destY - y0) <= 2.5) {
+    return [{ x: destX, y: destY }];
+  }
+
+  const map = state?.map;
+  const tiles = map?.tiles;
+  const width = Number.isInteger(map?.width) ? map.width : 0;
+  const height = Number.isInteger(map?.height) ? map.height : 0;
+  if (!Array.isArray(tiles) || width <= 0 || height <= 0 || tiles.length < width * height) {
+    return [{ x: destX, y: destY }];
+  }
+
+  const sx = Math.max(0, Math.min(width - 1, Math.floor(x0)));
+  const sy = Math.max(0, Math.min(height - 1, Math.floor(y0)));
+  const gx = Math.max(0, Math.min(width - 1, Math.floor(destX)));
+  const gy = Math.max(0, Math.min(height - 1, Math.floor(destY)));
+
+  if (sx === gx && sy === gy) {
+    return [{ x: destX, y: destY }];
+  }
+
+  const moverFactionId = opts.factionId ?? null;
+  const cache = ensurePathCache(state);
+  const cacheKey = domain + ':' + moverFactionId + ':' + sx + ',' + sy + '->' + gx + ',' + gy;
+
+  if (!deterministicCivPaths(state)) {
+    // Battle Lab / test arenas: the original warm-cache behaviour (digest goldens). Never
+    // use this path where a save or snapshot is reloaded mid-run.
+    if (cache.has(cacheKey)) {
+      const cached = cache.get(cacheKey);
+      cache.delete(cacheKey);
+      cache.set(cacheKey, cached);
+      return instantiatePath(cached, destX, destY);
     }
-    rev.reverse();
-    const simplified = simplifyWaypoints(rev);
-    const smoothed = smoothUnitPath(state, x0, y0, simplified, domain);
-    templatePath = Array.isArray(smoothed) && smoothed.length > 0 ? smoothed : simplified;
+    const budget = ensurePathBudget(state);
+    if (!opts.ignoreBudget && budget.used >= MAX_ASTAR_PATHS_PER_TICK) {
+      const deferredPath = [{ x: destX, y: destY }];
+      deferredPath.deferred = true;
+      return deferredPath;
+    }
+    if (!opts.ignoreBudget) budget.used++;
+    const { found, simplified } = searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts);
+    let templatePath;
+    if (found) {
+      const smoothed = smoothUnitPath(state, x0, y0, simplified, domain);
+      templatePath = Array.isArray(smoothed) && smoothed.length > 0 ? smoothed : simplified;
+      if (cache.size >= PATH_CACHE_MAX) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey !== undefined) cache.delete(oldestKey);
+      }
+      cache.set(cacheKey, templatePath);
+    } else {
+      templatePath = simplified;
+    }
+    return instantiatePath(templatePath, destX, destY);
+  }
+
+  // Campaign and multiplayer: every call consumes the same per-tick budget whether or not it
+  // hits the cache, the cache holds the pre-smoothing tile waypoints, and smoothing is applied
+  // fresh with this call's exact position. A cache hit is therefore identical to a fresh search
+  // for the same inputs and tick, so an empty cache after load/snapshot gives identical results.
+  const budget = ensurePathBudget(state);
+  if (!opts.ignoreBudget && budget.used >= MAX_ASTAR_PATHS_PER_TICK) {
+    const deferredPath = [{ x: destX, y: destY }];
+    deferredPath.deferred = true;
+    return deferredPath;
+  }
+  if (!opts.ignoreBudget) budget.used++;
+
+  let simplified;
+  if (cache.has(cacheKey)) {
+    simplified = cache.get(cacheKey);
+    cache.delete(cacheKey);
+    cache.set(cacheKey, simplified);
   } else {
-    templatePath = [{ x: gx + 0.5, y: gy + 0.5 }];
-  }
-
-  if (found) {
-    if (cache.size >= PATH_CACHE_MAX) {
-      const oldestKey = cache.keys().next().value;
-      if (oldestKey !== undefined) cache.delete(oldestKey);
+    const res = searchSimplified(state, tiles, width, height, sx, sy, gx, gy, domain, moverFactionId, opts);
+    simplified = res.simplified;
+    if (res.found) {
+      if (cache.size >= PATH_CACHE_MAX) {
+        const oldestKey = cache.keys().next().value;
+        if (oldestKey !== undefined) cache.delete(oldestKey);
+      }
+      cache.set(cacheKey, simplified);
     }
-    cache.set(cacheKey, templatePath);
   }
-
+  const smoothed = smoothUnitPath(state, x0, y0, simplified, domain);
+  const templatePath = Array.isArray(smoothed) && smoothed.length > 0 ? smoothed : simplified;
   return instantiatePath(templatePath, destX, destY);
 }
