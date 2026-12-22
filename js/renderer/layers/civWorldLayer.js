@@ -304,6 +304,9 @@ function isTileOutsideBounds(bounds, tx, ty) {
   );
 }
 
+/** Render cache kept off `state` (the renderer never writes civ state). @type {WeakMap<object, any>} */
+const borderCache = new WeakMap();
+
 /**
  * Return cached territory border segments, recomputing when territory or building count changes.
  */
@@ -311,7 +314,7 @@ function getCachedBorderSegments(state) {
   const dirty = Boolean(state.civTerritoryDirty);
   const bLen = Array.isArray(state.civBuildings) ? state.civBuildings.length : 0;
   const tRef = state.civTerritory || null;
-  const cache = state._civBorderCache;
+  const cache = borderCache.get(state);
 
   if (
     cache &&
@@ -325,12 +328,7 @@ function getCachedBorderSegments(state) {
   }
 
   const segments = getTerritoryBorderSegments(state);
-  state._civBorderCache = {
-    dirty,
-    bLen,
-    tRef,
-    segments,
-  };
+  borderCache.set(state, { dirty, bLen, tRef, segments });
   return segments;
 }
 

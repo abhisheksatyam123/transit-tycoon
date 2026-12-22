@@ -1139,7 +1139,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     return {
       el: null,
       update() {
-        drainSfxQueue(currentGame?.state);
+        playNewSfx();
       },
       setGame(nextGame) { currentGame = nextGame || null; },
       startBuild,
@@ -1165,11 +1165,16 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     };
   }
 
-  /** Drain `state.civSfxQueue` and trigger procedural Web Audio SFX. */
-  function drainSfxQueue(state) {
-    const queue = state?.civSfxQueue;
-    if (!Array.isArray(queue) || queue.length === 0) return;
-    const batch = queue.splice(0, queue.length);
+  let sfxGame = null;
+  let sfxSeq = 0;
+
+  /** Play the sim's sound cues not heard yet. */
+  function playNewSfx() {
+    if (currentGame !== sfxGame) { sfxGame = currentGame; sfxSeq = 0; }
+    const read = currentGame?.civReadSfx?.(sfxSeq);
+    if (!read) return;
+    sfxSeq = read.seq;
+    const batch = read.cues;
     for (let i = 0; i < batch.length; i++) {
       const item = batch[i];
       if (typeof item === 'string') {
@@ -2019,14 +2024,9 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   cgStrip.className = 'civ-cg-strip';
   const cgButtons = new Map();
 
-  function getControlGroupsStore(state, createIfMissing = false) {
-    if (!state) return null;
-    if (!state.civRts && createIfMissing) state.civRts = {};
-    if (!state.civRts) return null;
-    if (!state.civRts.controlGroups && createIfMissing) {
-      state.civRts.controlGroups = {};
-    }
-    return state.civRts.controlGroups || null;
+  /** Read-only; writes go through `game.civSetControlGroup`. */
+  function getControlGroupsStore(state) {
+    return state?.civRts?.controlGroups || null;
   }
 
   function assignControlGroup(groupNum) {
@@ -2040,8 +2040,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     );
     const cleanIds = ids.filter((id) => aliveSet.has(id));
     if (cleanIds.length === 0) return;
-    const store = getControlGroupsStore(state, true);
-    store[String(groupNum)] = cleanIds;
+    currentGame.civSetControlGroup(groupNum, cleanIds);
     playCivSfx('select');
     updateControlGroupStrip(state);
   }
@@ -2049,16 +2048,14 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   function recallControlGroup(groupNum) {
     const state = currentGame?.state;
     if (!state) return;
-    const store = getControlGroupsStore(state, false);
+    const store = getControlGroupsStore(state);
     const rawIds = Array.isArray(store?.[String(groupNum)]) ? store[String(groupNum)] : [];
     const units = Array.isArray(state.civUnits) ? state.civUnits : [];
     const aliveSet = new Set(
       units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
     );
     const aliveIds = rawIds.filter((id) => aliveSet.has(id));
-    if (store && aliveIds.length !== rawIds.length) {
-      store[String(groupNum)] = aliveIds;
-    }
+    if (store && aliveIds.length !== rawIds.length) currentGame.civSetControlGroup(groupNum, aliveIds);
     if (aliveIds.length === 0) return;
     rtsController?.selectUnits?.(aliveIds);
     playCivSfx('select');
@@ -2067,7 +2064,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
 
   function updateControlGroupStrip(state) {
-    const store = getControlGroupsStore(state, false);
+    const store = getControlGroupsStore(state);
     const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
     const aliveSet = new Set(
       units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
@@ -5395,7 +5392,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
       return;
     }
 
-    drainSfxQueue(state);
+    playNewSfx();
     // Campaign: harvest a selection placed directly on state
     // (state.civSelectedUnitIds / unit.selected) BEFORE the controller
     // sync overwrites it from its own internal list. When present it
