@@ -7,10 +7,13 @@
  */
 
 import { cellKey } from './civSpatialHash.js';
+import { isPointInLiveBuilding, pointInBuilding, rebuildBuildingIndex } from './buildingIndex.js';
 import { buildSepGrid, createSepGrid, releaseSepGrid, sepCellIndex } from './sepGrid.js';
 import { hasSplineBridgeAt } from './splineNet.js';
 
 const LOS_SAMPLE_STEP = 0.45;
+/** Slack on the segment bounding box, above the rounding of a sample point. */
+const LOS_BOUNDS_PAD = 1e-6;
 const DEFAULT_SEP_RADIUS = 0.92;
 const HARD_MIN_DIST = 0.62;
 // Conservative squared-distance rejection threshold for the pass-2 Math.hypot check.
@@ -110,21 +113,6 @@ export function isLandFootDry(state, x, y) {
 }
 
 /**
- * Return true if point `(x, y)` falls inside a building's axis-aligned footprint.
- * @param {number} x
- * @param {number} y
- * @param {object} b
- * @returns {boolean}
- */
-function pointInBuilding(x, y, b) {
-  const bx = Number(b.x) || 0;
-  const by = Number(b.y) || 0;
-  const bw = Number(b.w) || 1;
-  const bh = Number(b.h) || 1;
-  return x >= bx && x <= bx + bw && y >= by && y <= by + bh;
-}
-
-/**
  * Check whether a straight continuous line segment from `(x0, y0)` to `(x1, y1)` is
  * unobstructed for the given movement `domain` (`'land'`, `'naval'`, or `'air'`).
  *
@@ -160,12 +148,20 @@ export function hasLineOfSight(state, x0, y0, x1, y1, domain = 'land') {
     return isTerrainPassable(state, x0, y0, domain);
   }
 
+  // Only a building overlapping the segment's bounding box can contain a sample point.
+  const minX = Math.min(x0, x1) - LOS_BOUNDS_PAD;
+  const maxX = Math.max(x0, x1) + LOS_BOUNDS_PAD;
+  const minY = Math.min(y0, y1) - LOS_BOUNDS_PAD;
+  const maxY = Math.max(y0, y1) + LOS_BOUNDS_PAD;
   const obstacles = [];
   const buildings = state?.civBuildings;
   if (Array.isArray(buildings)) {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || !b.completed || (Number(b.hp) || 0) <= 0) continue;
+      const bx = Number(b.x) || 0;
+      const by = Number(b.y) || 0;
+      if (bx > maxX || bx + (Number(b.w) || 1) < minX || by > maxY || by + (Number(b.h) || 1) < minY) continue;
       if (pointInBuilding(x0, y0, b) || pointInBuilding(x1, y1, b)) continue;
       obstacles.push(b);
     }
@@ -326,18 +322,10 @@ function findResourcePos(state, resId) {
   return null;
 }
 
-function canUnitStandAt(state, px, py, domain) {
+function canUnitStandAt(state, buildingIndex, px, py, domain) {
   if (!isTerrainPassable(state, px, py, domain)) return false;
   if (domain === 'air') return true;
-  const bldgs = state.civBuildings;
-  if (Array.isArray(bldgs)) {
-    for (let bIdx = 0; bIdx < bldgs.length; bIdx++) {
-      const b = bldgs[bIdx];
-      if (!b || (Number(b.hp) || 0) <= 0) continue;
-      if (pointInBuilding(px, py, b)) return false;
-    }
-  }
-  return true;
+  return !isPointInLiveBuilding(buildingIndex, px, py);
 }
 
 function clampToWorkAnchor(state, u, px, py) {
@@ -443,6 +431,8 @@ export function applyLocalSeparationPass(state) {
   let nudged = 0;
   const units = state.civUnits;
   buildSepGrid(grid, units);
+  // The pass moves units only, so one building index serves all of it.
+  const buildings = rebuildBuildingIndex(state);
 
   // Pass 1: smooth steering separation (working units act as obstacles AND gently space themselves inside GATHER_RANGE).
   const sepOut = { sx: 0, sy: 0 };
@@ -467,16 +457,16 @@ export function applyLocalSeparationPass(state) {
       ny = clamped.y;
     }
 
-    if (canUnitStandAt(state, nx, ny, domain)) {
+    if (canUnitStandAt(state, buildings, nx, ny, domain)) {
       u.x = nx;
       u.y = ny;
       syncSlot(grid, grid.slotOf[i], u);
       nudged++;
-    } else if (canUnitStandAt(state, nx, u.y, domain)) {
+    } else if (canUnitStandAt(state, buildings, nx, u.y, domain)) {
       u.x = nx;
       syncSlot(grid, grid.slotOf[i], u);
       nudged++;
-    } else if (canUnitStandAt(state, u.x, ny, domain)) {
+    } else if (canUnitStandAt(state, buildings, u.x, ny, domain)) {
       u.y = ny;
       syncSlot(grid, grid.slotOf[i], u);
       nudged++;
@@ -540,8 +530,8 @@ export function applyLocalSeparationPass(state) {
             if (aWork) { const c = clampToWorkAnchor(state, a, ax, ay); ax = c.x; ay = c.y; }
             if (bWork) { const c = clampToWorkAnchor(state, b, bx, by); bx = c.x; by = c.y; }
 
-            if (canUnitStandAt(state, ax, ay, domA)) { a.x = ax; a.y = ay; syncSlot(grid, grid.slotOf[i], a); movedAny = true; nudged++; }
-            if (canUnitStandAt(state, bx, by, domB)) { b.x = bx; b.y = by; syncSlot(grid, j, b); movedAny = true; nudged++; }
+            if (canUnitStandAt(state, buildings, ax, ay, domA)) { a.x = ax; a.y = ay; syncSlot(grid, grid.slotOf[i], a); movedAny = true; nudged++; }
+            if (canUnitStandAt(state, buildings, bx, by, domB)) { b.x = bx; b.y = by; syncSlot(grid, j, b); movedAny = true; nudged++; }
           }
         }
       }

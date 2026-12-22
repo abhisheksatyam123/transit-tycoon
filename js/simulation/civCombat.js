@@ -19,6 +19,7 @@ import {
   rebuildCivSpatialHash,
   queryUnitsInRadius,
 } from './civSpatialHash.js';
+import { findNearestHostileBuilding, rebuildBuildingIndex } from './buildingIndex.js';
 import { FACTION_GRID_CELL_SIZE, createFactionGrid, rebuildFactionGrid } from './factionGrid.js';
 import {
   recordWarDamage,
@@ -437,34 +438,6 @@ export function findNearestEnemyUnit(state, grid, x, y, radius, attackerFactionI
   }
   const best = nearest.unit;
   nearest.unit = null;
-  return best;
-}
-
-/**
- * Find the nearest living hostile enemy building within `maxDist` of `(x, y)`.
- * @param {object} state
- * @param {number} x
- * @param {number} y
- * @param {number} maxDist
- * @param {number|string} attackerFactionId
- * @returns {object|null}
- */
-function findNearestEnemyBuilding(state, x, y, maxDist, attackerFactionId) {
-  const buildings = state.civBuildings;
-  if (!Array.isArray(buildings)) return null;
-
-  let best = null;
-  let bestDist = maxDist;
-  for (let i = 0; i < buildings.length; i++) {
-    const b = buildings[i];
-    if (!b || (Number(b.hp) || 0) <= 0) continue;
-    if (!hostileCached(state, attackerFactionId, b.factionId)) continue;
-    const d = distanceToBuilding(x, y, b);
-    if (d <= bestDist) {
-      bestDist = d;
-      best = b;
-    }
-  }
   return best;
 }
 
@@ -1083,6 +1056,8 @@ function indexUnitsAndClearStaleShamanState(state) {
 function createCombatContext(state, spatialHash) {
   const activeHash = resolveSpatialHash(state, spatialHash);
   const enemyGrid = resolveFactionGrid(state);
+  // Nothing in the combat phase places or moves a building, so one index lasts the whole tick.
+  const buildingIndex = rebuildBuildingIndex(state);
 
   // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
   const {
@@ -1120,7 +1095,7 @@ function createCombatContext(state, spatialHash) {
     return m;
   };
   return {
-    state, activeHash, enemyGrid, unitById, buildingById, factionById, getTechMods, getMults,
+    state, activeHash, enemyGrid, buildingIndex, unitById, buildingById, factionById, getTechMods, getMults,
     generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction,
     generalAuraUnitIds: new Set(),
     // Scratch fields overwritten for each attacker; never persist them on a unit.
@@ -1425,12 +1400,16 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
   } else if (!isCivilian && !targetUnit && !targetBuilding) {
     targetUnit = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, aggroRadius, u.factionId, activeHash.cellSize);
     if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
-      targetBuilding = findNearestEnemyBuilding(
+      // Buildings may die or change faction during the combat loop; the lookup reads both live.
+      targetBuilding = findNearestHostileBuilding(
+        ctx.buildingIndex,
         state,
         u.x,
         u.y,
         u.attackMove ? aggroRadius : range,
         u.factionId,
+        hostileCached,
+        distanceToBuilding,
       );
     }
   }
