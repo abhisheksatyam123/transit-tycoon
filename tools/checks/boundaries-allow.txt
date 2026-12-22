@@ -1,0 +1,21 @@
+# Known boundary violations
+# Shrink only. See tools/checks/ratchet.js.
+1 global js/simulation/save.js Date.now
+1 import js/renderer/civWildlife.js -> js/input/wildlifePet.js
+1 import js/renderer/vehicleFx.js -> js/audio/sfx.js
+1 import js/simulation/tick.js -> js/workers/protocol.js
+1 import js/simulation/tick.js -> js/workers/simKernels.js
+1 import js/simulation/tick.js -> js/workers/simWorkerPool.js
+1 import js/simworker/host.js -> js/ui/loop.js
+1 unreached js/renderer/apiMembers.js
+1 unreached js/renderer/canvasArt/infrastructure/treeArt.js
+1 unreached js/renderer/civTreeMask.js
+1 unreached js/renderer/layers/catenary.js
+1 unreached js/renderer/layers/oneway.js
+1 unreached js/renderer/layers/waterLife.js
+1 unreached js/renderer/pack/bridgeDeck.js
+1 unreached js/renderer/pack/lookup.js
+1 unreached js/renderer/pack/trees.js
+1 unreached js/renderer/renderScale.js
+1 unreached js/renderer/sprites/aqueduct.js
+1 unreached js/ui/windows/campaignTopBar.js
