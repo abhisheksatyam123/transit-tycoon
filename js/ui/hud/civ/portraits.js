@@ -114,12 +114,10 @@ export function appendIllustratedUnitIcon(parent, typeId, defName, eraIndex = 0,
     portraitPending.add(aKey);
     (async () => {
       try { await preloadUnitSpritesForTypes([tidS], eraN); } catch (_) { /* settle pending below */ }
-      finally {
-        portraitPending.delete(aKey);
-        if (!ph.isConnected) return;
-        ph.remove();
-        appendIllustratedUnitIcon(parent, typeId, defName, eraIndex, teamColor);
-      }
+      portraitPending.delete(aKey);
+      if (!ph.isConnected) return;
+      ph.remove();
+      appendIllustratedUnitIcon(parent, typeId, defName, eraIndex, teamColor);
     })();
   }
 }

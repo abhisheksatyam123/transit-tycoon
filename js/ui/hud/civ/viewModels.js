@@ -165,8 +165,7 @@ export function computeVictoryPaths(state, faction) {
   if (!Number.isFinite(conqPct)) {
     const rivals = factions.filter((f) => {
       if (!f || f.id === PLAYER_FACTION_ID || f.isPlayer) return false;
-      const diploInfo = getDiplomacyInfo(state, f.id);
-      return diploInfo.status !== 'alliance';
+      return readDiplomacyRelation(state, f).status !== 'alliance';
     });
     if (rivals.length === 0) {
       conqPct = 0;

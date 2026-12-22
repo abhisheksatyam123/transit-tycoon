@@ -77,9 +77,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const cmdbar = commandBar.el;
 
   const orders = createCampaignOrders(ctx);
-  const {
-    el: armCatcher, arm: armCampaignOrder, disarm: disarmCampaignOrder, issue: issueCampaignCivOrder,
-  } = orders;
+  const { el: armCatcher } = orders;
 
   const techModal = ctx.modals.add('tech', createTechTreeModal(ctx)).el;
   const diploModal = ctx.modals.add('diplomacy', createDiplomacyModal(ctx)).el;
@@ -152,10 +150,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     const stockpile = faction?.stockpile || {};
 
     const counts = countFleetAndUnits(state);
-    const {
-      activeTrains, activeRoadVehs, activePlanes, activeShips,
-      playerChariots, playerUnits, playerVillagers, playerSoldiers,
-    } = counts;
     topBar.update(state, faction, counts);
 
     const eraIdx = Number(faction?.eraIndex) || 0;

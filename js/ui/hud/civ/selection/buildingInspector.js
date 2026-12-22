@@ -26,7 +26,6 @@ export function renderBuilding(ctx, view) {
   const {
     selBody,
     restoreScroll,
-    sel,
     state,
     faction,
     stockpile,
