@@ -16,7 +16,7 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement, progressionUnlockMessage } from './techTree.js';
+import { isTrackTypeUnlocked, isProgressionGated } from './techTree.js';
 import { unlockRefusal, transportRef, isUnlocked } from './unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';

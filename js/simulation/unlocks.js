@@ -139,7 +139,6 @@ export function formatCampaignEraYear(year) {
  * @returns {{ kind: 'era', era: number, name: string, startYear: number } | { kind: 'tech', id: string, name: string } | { kind: 'campaignOnly' } | null}
  */
 function campaignMissing(state, entry) {
-  if (entry.nationOnly === true) return { kind: 'campaignOnly' };
   const cur = campaignEraIndex(state);
   if (typeof entry.era === 'number' && cur >= 0 && cur < entry.era) {
     const info = HISTORY_10K_ERAS[entry.era];

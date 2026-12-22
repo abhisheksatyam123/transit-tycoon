@@ -3,7 +3,7 @@ import { planTerraform } from './cmdTerraform.js';
 import { tropicZonesReset } from './climate.js';
 import { unionArea } from './levelRoad.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, getProgressionRequirement, progressionUnlockMessage } from './techTree.js';
+import { isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, progressionUnlockMessage } from './techTree.js';
 import { unlockRefusal, transportRef, isUnlocked } from './unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { campaignActive } from './campaignIndustries.js';

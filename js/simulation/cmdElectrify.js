@@ -8,7 +8,7 @@ import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { tileOwnerId, RIVAL_OWNED } from './owner.js';
 import { ERR, coordsOk, checkMoney } from './trackRules.js';
-import { isTrackTypeUnlocked, getTransportTechRequirement, progressionUnlockMessage } from './techTree.js';
+import { isTrackTypeUnlocked, progressionUnlockMessage } from './techTree.js';
 import { getSetting } from './settings.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { markTileDirty } from './map.js';
