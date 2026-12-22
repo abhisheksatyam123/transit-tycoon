@@ -28,7 +28,10 @@ import { ownerMismatch, RIVAL_OWNED, companyById, isHumanOwner } from '../core/o
 import { campaignActive } from '../industry/campaignIndustries.js';
 import { spend, refundSpend } from '../company/economy.js';
 import { transportGoodsFor } from '../../config/transport/infraGoods.js';
-import { checkGoodsAffordable, payGoods, refundGoods, scaleGoods } from '../company/campaignEconomy.js';
+import { checkGoodsAffordable, payGoods, refundGoods, scaleGoods, PREPAID, FROM_JOB } from '../company/campaignEconomy.js';
+import { sandboxPlan } from '../transport/build/buildPreview.js';
+import { settleUndoJob } from '../transport/build/buildUndo.js';
+import { tileOwnerId } from '../core/owner.js';
 import { CUSTOMS_HOUSE_ID } from '../../config/city/customsBuildings.js';
 import { BUILDING_RECIPES, SUPPLY_RESOURCE_BY_ID } from '../../config/industry/supplyChain.js';
 import { isStorageBuilding } from '../industry/storage.js';
@@ -272,11 +275,11 @@ function ensureOffices(state) {
 
 /** Execute or dry-run the underlying simulation build command for a job spec. */
 function runBuildCommand(ctx, job, dryRun) {
-  const opts = { ...(job.opts || {}), dryRun, instant: true, staged: false };
+  const opts = { ...(job.opts || {}), dryRun, instant: true, staged: false, [FROM_JOB]: true };
+  delete opts.plan;
   // Campaign direct-paid jobs were charged (money and goods) when queued; the finish must not charge again.
   // Old campaign jobs from saves before direct payment were never charged, so they pay on completion.
-  if (job.directPay === true && job.paid === true) opts.prepaid = true;
-  else delete opts.prepaid;
+  if (job.directPay === true && job.paid === true) opts[PREPAID] = true;
   if (job.kind === 'station') {
     if (!_executors.buildRailStation) return { ok: false, error: 'Station build executor not registered' };
     return _executors.buildRailStation(ctx, job.x0, job.y0, job.axis || 'x', job.length || 1, opts);
@@ -301,6 +304,95 @@ function runBuildCommand(ctx, job, dryRun) {
   if (!_executors.buildLine) return { ok: false, error: 'Track build executor not registered' };
   const layer = job.layer || (job.kind === 'rail' ? 'rail' : 'road');
   return _executors.buildLine(ctx, layer, job.x0, job.y0, job.x1, job.y1, opts);
+}
+
+/**
+ * Tiles of a job, derived from the build arguments alone (they price the goods and set the duration,
+ * so a caller's own tile list is never used).
+ */
+function jobTiles(state, job) {
+  const opts = job.opts || {};
+  if (job.kind === 'station') {
+    const platforms = Math.max(1, Math.min(6, Math.floor(opts.platforms) || 1));
+    const length = Math.max(1, Math.min(10, job.length));
+    const out = [];
+    for (let p = 0; p < platforms; p++) {
+      for (let i = 0; i < length; i++) {
+        out.push(job.axis === 'x' ? { x: job.x0 + i, y: job.y0 + p } : { x: job.x0 + p, y: job.y0 + i });
+      }
+    }
+    return out;
+  }
+  if (job.kind === 'catenary') {
+    const map = state.map;
+    const owner = officeCallerOwner(state, opts);
+    const out = [];
+    for (let y = Math.min(job.y0, job.y1); y <= Math.max(job.y0, job.y1); y++) {
+      for (let x = Math.min(job.x0, job.x1); x <= Math.max(job.x0, job.x1); x++) {
+        const t = map.tiles[y * map.width + x];
+        if (t && t.rail && !t.elec && (tileOwnerId(t) === undefined || tileOwnerId(t) === owner)) out.push({ x, y });
+      }
+    }
+    return out;
+  }
+  if (Array.isArray(opts.path) && job.kind !== 'flyover') return opts.path.map((t) => ({ x: t.x, y: t.y }));
+  return linePath(job.x0, job.y0, job.x1, job.y1);
+}
+
+/** Refund the fraction `frac` of what a direct-paid job was charged. The caller keeps it from being refunded again. */
+function refundJobPayment(state, job, frac) {
+  if (job.directPay !== true || job.paid !== true) return { money: 0, goods: null };
+  const paidMoney = Math.max(0, Math.round(Number(job.moneyPaid ?? job.cost) || 0));
+  const money = Math.round(paidMoney * frac);
+  const payee = companyById(state, job.ownerId ?? null) || state.company;
+  if (money > 0 && payee) refundSpend(payee, 'construction', money);
+  let goods = null;
+  if (job.goodsPaid) {
+    goods = scaleGoods(job.goodsPaid, frac);
+    refundGoods(state, goods);
+  }
+  return { money, goods };
+}
+
+/** Close a job that will never build: refund `frac` of its payment; its undo entry no longer refunds any of it. */
+function closeUnbuiltJob(state, job, frac) {
+  const paidMoney = job.directPay === true && job.paid === true ? Math.max(0, Math.round(Number(job.moneyPaid ?? job.cost) || 0)) : 0;
+  const paidGoods = job.paid === true ? job.goodsPaid : null;
+  const refund = refundJobPayment(state, job, frac);
+  if (job.directPay === true && job.paid === true) {
+    job.paid = false;
+    settleUndoJob(state, job.id, paidMoney, paidGoods, true);
+  }
+  return refund;
+}
+
+/**
+ * Before a paid job builds: return the share of its payment for tiles that something else has built since it
+ * was queued (an overlapping job or an instant build).
+ */
+function refundAlreadyBuilt(ctx, job) {
+  if (job.directPay !== true || job.paid !== true || !(job.paidUnits > 0)) return;
+  const check = runBuildCommand(ctx, job, true);
+  if (!check.ok || !(check.newTiles < job.paidUnits)) return;
+  const refund = refundJobPayment(ctx.state, job, (job.paidUnits - check.newTiles) / job.paidUnits);
+  job.paidUnits = check.newTiles;
+  // from here the job holds only what was not returned
+  job.moneyPaid = Math.max(0, Math.round(Number(job.moneyPaid ?? job.cost) || 0)) - refund.money;
+  if (job.goodsPaid) {
+    job.goodsPaid = Object.fromEntries(Object.entries(job.goodsPaid)
+      .map(([resId, qty]) => [resId, qty - (refund.goods[resId] || 0)]).filter(([, qty]) => qty > 0));
+  }
+  settleUndoJob(ctx.state, job.id, refund.money, refund.goods, false);
+}
+
+/** Why `candidate` could no longer be built once the open paid jobs are done, or null. Runs on a shadow state. */
+function coveredByOpenJobs(state, open, candidate) {
+  if (!open.length) return null;
+  const res = sandboxPlan(state, null, (c) => {
+    for (const j of open) runBuildCommand(c, j, false);
+    return runBuildCommand(c, candidate, true);
+  });
+  return res.ok ? null : res.error;
 }
 
 /** Resolve a construction vehicle spec from classic, CO dispatch, or Age VI robotic catalogs. */
@@ -1230,7 +1322,9 @@ export function queueConstructionJob(ctx, spec) {
   const openCount = store.jobs.filter((j) => j.status === 'active' || j.status === 'paused').length;
   if (openCount >= MAX_ACTIVE_JOBS) return { ok: false, error: `Maximum ${MAX_ACTIVE_JOBS} active construction jobs` };
 
-  const layer = spec.layer || (kind === 'rail' || kind === 'station' || kind === 'catenary' || kind === 'viaduct' ? 'rail' : 'road');
+  // road/rail/station/catenary kinds fix their layer (it decides the price); bridges and tunnels take either
+  const fixedLayer = kind === 'road' ? 'road' : (kind === 'rail' || kind === 'station' || kind === 'catenary' ? 'rail' : null);
+  const layer = fixedLayer || ((spec.layer === 'rail' || spec.layer === 'road') ? spec.layer : (kind === 'viaduct' ? 'rail' : 'road'));
   const candidate = {
     kind, layer,
     x0: spec.x0, y0: spec.y0, x1: spec.x1, y1: spec.y1,
@@ -1243,9 +1337,7 @@ export function queueConstructionJob(ctx, spec) {
   const check = runBuildCommand(ctx, candidate, true);
   if (!check.ok) return check;
 
-  const tiles = Array.isArray(spec.tiles) && spec.tiles.length > 0
-    ? spec.tiles.map((t) => ({ x: t.x, y: t.y }))
-    : linePath(spec.x0, spec.y0, spec.x1, spec.y1);
+  const tiles = jobTiles(state, candidate);
   if (!tiles.length) return { ok: false, error: 'Empty construction path' };
 
   const id = store.nextId++;
@@ -1284,8 +1376,14 @@ export function queueConstructionJob(ctx, spec) {
   let goodsPaid = null;
   if (directPay) {
     job.directPay = true;
+    const open = store.jobs.filter((j) => (j.status === 'active' || j.status === 'paused') && j.directPay === true && j.paid === true);
+    const covered = coveredByOpenJobs(state, open, { ...candidate, directPay: false });
+    if (covered) return { ok: false, error: 'Already covered by a queued construction job: ' + covered, reason: 'queued' };
     const eraIndex = h10Era ? h10Era.index : 0;
-    const goods = transportGoodsFor(eraIndex, kind, layer, tiles.length);
+    // goods are charged for the tiles this job really adds (existing road is not paid again)
+    const units = check.newTiles ?? tiles.length;
+    if (check.newTiles !== undefined) job.paidUnits = check.newTiles;
+    const goods = units > 0 ? transportGoodsFor(eraIndex, kind, layer, units) : {};
     const afford = checkGoodsAffordable(state, goods);
     if (!afford.ok) return { ok: false, error: afford.error, reason: 'goods' };
     const payee = companyById(state, jobOwnerId) || state.company;
@@ -1356,25 +1454,15 @@ export function cancelConstructionJob(ctx, jobId, opts = null) {
   const [removed] = store.jobs.splice(idx, 1);
   store.canceled++;
   // Campaign direct payment: refund in proportion to the work not yet done (money + goods).
-  let refunded = 0;
-  let goodsRefund = null;
-  if (removed.directPay === true && removed.paid === true) {
-    const frac = Math.max(0, Math.min(1, 1 - (Number(removed.progress) || 0)));
-    const cost = Math.max(0, Math.round(Number(removed.moneyPaid ?? removed.cost) || 0));
-    refunded = Math.round(cost * frac);
-    const payee = companyById(ctx.state, removed.ownerId ?? null) || ctx.state.company;
-    if (refunded > 0 && payee) refundSpend(payee, 'construction', refunded);
-    if (removed.goodsPaid) {
-      goodsRefund = scaleGoods(removed.goodsPaid, frac);
-      refundGoods(ctx.state, goodsRefund);
-    }
-  }
+  const frac = Math.max(0, Math.min(1, 1 - (Number(removed.progress) || 0)));
+  const { money: refunded, goods: goodsRefund } = closeUnbuiltJob(ctx.state, removed, frac);
   notify(ctx, 'Construction canceled: ' + removed.label, 'info', 'general');
   return { ok: true, job: removed, ...(refunded || goodsRefund ? { refund: { money: refunded, goods: goodsRefund } } : {}) };
 }
 
 /** Commit a job immediately (used on natural completion and rush-complete). */
 function finishJob(ctx, job) {
+  refundAlreadyBuilt(ctx, job);
   const res = runBuildCommand(ctx, job, false);
   const store = ctx.state.construction;
   if (res.ok) {
@@ -1387,6 +1475,7 @@ function finishJob(ctx, job) {
   } else {
     job.status = 'failed';
     job.error = res.error;
+    closeUnbuiltJob(ctx.state, job, 1);
     notify(ctx, `Construction halted (${job.label}): ${res.error}`, 'bad', 'general');
     if (ctx.emit) ctx.emit('construction', { status: 'failed', job, error: res.error });
   }

@@ -6,7 +6,33 @@
  * one goods store of the campaign. Transport infrastructure jobs pay goods from it when queued and
  * get a proportional refund when cancelled or undone.
  */
-import { STOCK_GOOD_NAMES } from '../../config/transport/infraGoods.js';
+import { STOCK_GOOD_NAMES, transportGoodsFor } from '../../config/transport/infraGoods.js';
+import { currentHistory10kEra } from '../../config/transport/historicalVehicles.js';
+import { isHumanOwner } from '../core/owner.js';
+
+/**
+ * Trusted flags of build command options. Symbol keys cannot be written in JSON command payloads, so only
+ * simulation code can set them; they survive the `{ ...opts }` copies the build commands make.
+ */
+/** The job was charged (money and goods) when queued: the finishing build must not charge or check money again. */
+export const PREPAID = Symbol('prepaid');
+/** The build is run by the construction manager, which handles goods itself. */
+export const FROM_JOB = Symbol('fromJob');
+
+/**
+ * Goods bill of a road build that does not go through a construction job (campaign, human owner): the same
+ * price a queued job pays for `units` new tiles. Rail builds outside a job keep taking money only.
+ * @returns {{ok:true, goods:Record<string,number>|null}|{ok:false, error:string, reason:'goods'}}
+ */
+export function immediateGoodsBill(state, opts, kind, layer, units) {
+  const owner = opts.owner !== undefined ? (opts.owner ?? null) : (state.activeCompanyId ?? null);
+  if (layer !== 'road' || opts[PREPAID] || opts[FROM_JOB] || state.editor || !(units > 0)
+    || !(state.history10k && state.history10k.enabled === true) || !isHumanOwner(state, owner)) return { ok: true, goods: null };
+  const era = currentHistory10kEra(state);
+  const goods = transportGoodsFor(era ? era.index : 0, kind, layer, units);
+  const afford = checkGoodsAffordable(state, goods);
+  return afford.ok ? { ok: true, goods } : { ok: false, error: afford.error, reason: 'goods' };
+}
 
 /** Player faction record of the campaign (first faction / the isPlayer one), or null. */
 export function playerCivFaction(state) {

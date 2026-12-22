@@ -113,6 +113,7 @@ export function recordBuildUndo(state, company, label, snapshot, cashBefore, ext
     // Staged infrastructure job queued by this command (campaign direct payment): undo cancels it and
     // returns the goods paid out of the faction stockpile.
     ...(extra && extra.jobId != null ? { jobId: extra.jobId } : {}),
+    ...(extra && extra.jobIds && extra.jobIds.length > 1 ? { jobIds: [...extra.jobIds] } : {}),
     ...(extra && extra.goods ? { goods: { ...extra.goods } } : {}),
   };
   state.undoStack.push(entry);
@@ -120,6 +121,51 @@ export function recordBuildUndo(state, company, label, snapshot, cashBefore, ext
     state.undoStack.splice(0, state.undoStack.length - MAX_UNDO_ENTRIES);
   }
   return entry;
+}
+
+/** Ids of the construction jobs an undo entry queued. */
+function entryJobIds(entry) {
+  return entry.jobIds || (entry.jobId != null ? [entry.jobId] : []);
+}
+
+/**
+ * A job's payment was (partly) returned outside undo (cancel, failure, already built): take it off the undo
+ * entry that queued the job so it is never returned twice. `closed` means the job will never build; an entry
+ * with nothing else left to reverse is removed.
+ *
+ * @param {object} state
+ * @param {number} jobId
+ * @param {number} money amount no longer refundable by undo
+ * @param {Record<string,number>|null|undefined} goods goods no longer refundable by undo
+ * @param {boolean} closed
+ */
+export function settleUndoJob(state, jobId, money, goods, closed) {
+  const stack = state && state.undoStack;
+  if (!Array.isArray(stack)) return;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const entry = stack[i];
+    const ids = entry ? entryJobIds(entry) : [];
+    if (!ids.includes(jobId)) continue;
+    entry.cashAfter = (typeof entry.cashAfter === 'number' ? entry.cashAfter : entry.cashBefore) + (money || 0);
+    if (entry.goods && goods) {
+      for (const [resId, qty] of Object.entries(goods)) {
+        const rest = (entry.goods[resId] || 0) - qty;
+        if (rest > 0) entry.goods[resId] = rest;
+        else delete entry.goods[resId];
+      }
+      if (!Object.keys(entry.goods).length) delete entry.goods;
+    }
+    if (!closed) continue;
+    const rest = ids.filter((id) => id !== jobId);
+    delete entry.jobId;
+    delete entry.jobIds;
+    if (rest.length) {
+      entry.jobId = rest[0];
+      if (rest.length > 1) entry.jobIds = rest;
+    } else if (entry.cashBefore - entry.cashAfter <= 0 && !entry.goods) {
+      stack.splice(i, 1);
+    }
+  }
 }
 
 /**
@@ -240,18 +286,9 @@ export function undoLastBuild(state, company) {
     }
   }
 
-  // A staged job queued by this command: undo cancels the job (if still open) and refunds its price and
-  // goods in proportion to the work not yet done. If the job already completed, tiles are restored above
-  // and the full price and goods are returned.
-  let jobRemaining = null;
-  if (entry.jobId != null && state.construction && Array.isArray(state.construction.jobs)) {
-    const jIdx = state.construction.jobs.findIndex((j) => j && j.id === entry.jobId && (j.status === 'active' || j.status === 'paused'));
-    if (jIdx >= 0) {
-      const [job] = state.construction.jobs.splice(jIdx, 1);
-      state.construction.canceled = (state.construction.canceled || 0) + 1;
-      jobRemaining = Math.max(0, Math.min(1, 1 - (Number(job.progress) || 0)));
-    }
-  }
+  // Staged jobs queued by this command: undo cancels the open ones and refunds their price and goods in
+  // proportion to the work not yet done. Completed jobs had their tiles restored above and are refunded in full.
+  // (Cancelled and failed jobs were already taken off the entry by settleUndoJob.)
   const comp = companyById(state, callerCompanyId) || company || state.company;
   // Refund exactly what this build cost (cash before -> after the build). Using the cash NOW would refund every
   // purchase made since (build $450, buy a $50,000 vehicle, undo -> $50,450) and swallow income earned since.
@@ -259,11 +296,27 @@ export function undoLastBuild(state, company) {
   const spent = typeof entry.cashAfter === 'number'
     ? entry.cashBefore - entry.cashAfter
     : entry.cashBefore - readCompanyCash(comp);
-  const refunded = Math.round(Math.max(0, spent) * (jobRemaining == null ? 1 : jobRemaining));
+  let refunded = Math.max(0, spent);
+  const goodsBack = entry.goods ? { ...entry.goods } : null;
+  const jobs = state.construction && Array.isArray(state.construction.jobs) ? state.construction.jobs : null;
+  for (const jobId of jobs ? entryJobIds(entry) : []) {
+    const jIdx = state.construction.jobs.findIndex((j) => j && j.id === jobId && (j.status === 'active' || j.status === 'paused'));
+    if (jIdx < 0) continue;
+    const [job] = state.construction.jobs.splice(jIdx, 1);
+    state.construction.canceled = (state.construction.canceled || 0) + 1;
+    const done = 1 - Math.max(0, Math.min(1, 1 - (Number(job.progress) || 0)));
+    const paid = Math.max(0, Number(job.moneyPaid ?? refunded) || 0);
+    refunded -= paid - Math.round(paid * (1 - done));
+    if (goodsBack && job.goodsPaid) {
+      const back = scaleGoods(job.goodsPaid, 1 - done);
+      for (const [resId, qty] of Object.entries(job.goodsPaid)) goodsBack[resId] = (goodsBack[resId] || 0) - (qty - (back[resId] || 0));
+    }
+  }
+  refunded = Math.round(Math.max(0, refunded));
   if (refunded > 0) refundCompanyCash(comp, refunded);
   let goodsRefunded = null;
-  if (entry.goods) {
-    goodsRefunded = scaleGoods(entry.goods, jobRemaining == null ? 1 : jobRemaining);
+  if (goodsBack) {
+    goodsRefunded = scaleGoods(goodsBack, 1);
     refundGoods(state, goodsRefunded);
   }
 

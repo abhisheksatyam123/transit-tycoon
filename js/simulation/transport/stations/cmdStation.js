@@ -19,6 +19,7 @@ import { getSetting } from '../../core/settings.js';
 import { isTrackTypeUnlocked, isProgressionGated } from '../../progression/techTree.js';
 import { unlockRefusal, transportRef, isUnlocked } from '../../progression/unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from '../../city/constructionManager.js';
+import { PREPAID } from '../../company/campaignEconomy.js';
 import { featureOn } from '../../../config/features.js';
 import { steepRefused, STEEP_ERR } from '../../world/steep.js';
 import { invalidateBlocks } from '../signals/signals.js';
@@ -148,7 +149,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
     cost += COSTS.railStation + clearingCost(t);
   }
   cost = constructionTotal(state, factor === 1 ? cost : Math.round(cost * factor));
-  const money = checkMoney(state, cost, companyById(state, opts.owner ?? null));
+  const money = opts[PREPAID] ? null : checkMoney(state, cost, companyById(state, opts.owner ?? null));
   if (money) return money;
   // Merge rule unchanged: join the first adjacent station. Player builds (opts.player) are refused
   // when that merge would exceed STATION_SPREAD; scenario code is not limited.
@@ -221,7 +222,7 @@ export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   for (const ep of extraDirty) markTileDirty(map, ep.x, ep.y);
   refreshKinds(st);
   recomputeAcceptance(state, st);
-  if (opts.prepaid !== true) spend(companyById(state, opts.owner ?? null), 'construction', cost);
+  if (!opts[PREPAID]) spend(companyById(state, opts.owner ?? null), 'construction', cost);
   return { ok: true, cost, stationId: st.id };
 }
 

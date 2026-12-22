@@ -15,6 +15,7 @@ import { inBounds } from '../../world/map.js';
 import { getSetting } from '../../core/settings.js';
 import { constructionTotal } from '../../company/prices.js';
 import { spend } from '../../company/economy.js';
+import { PREPAID, immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 import { invalidateBlocks } from '../signals/signals.js';
 import { tropicZonesReset } from '../../world/climate.js';
 import { applyDemolishPenalty } from '../../city/townAuthority.js';
@@ -210,8 +211,11 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   const cost = constructionTotal(state, plan.levelRaw + bridgeRaw);
   const earthworksCost = plan.levelRaw ? constructionTotal(state, plan.levelRaw) : 0;
   const bridgeCost = cost - earthworksCost;
-  const money = checkMoney(state, cost);
+  const money = opts[PREPAID] ? null : checkMoney(state, cost);
   if (money) return money;
+  const newTiles = changed - plan.levels.length;
+  const bill = immediateGoodsBill(state, opts, 'flyover', layer, newTiles);
+  if (opts.dryRun && !bill.ok) return bill;
   const summary = {
     ok: true,
     cost,
@@ -223,7 +227,8 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     area: plan.area,
     ...(btype ? { bridgeType: btype.id } : {}),
   };
-  if (opts.dryRun) return summary;
+  if (opts.dryRun) return { ...summary, newTiles };
+  if (!bill.ok) return bill;
 
   if (plan.levels.length) {
     if (plan.jobs && plan.jobs.length && !state.editor) applyDemolishPenalty(state, plan.jobs);
@@ -286,6 +291,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   }
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   invalidateBlocks(state);
-  if (opts.prepaid !== true) spend(state.company, 'construction', cost);
-  return summary;
+  if (!opts[PREPAID]) spend(state.company, 'construction', cost);
+  if (bill.goods) payGoods(state, bill.goods);
+  return bill.goods ? { ...summary, goodsPaid: bill.goods } : summary;
 }

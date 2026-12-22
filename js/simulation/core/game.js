@@ -74,6 +74,8 @@ import { buildRoadGrid as buildRoadGridCmd, gridTiles } from '../transport/road/
 import { planRctPiece as planRctPieceCmd, placeRctPiece as placeRctPieceCmd, undoRctPiece as undoRctPieceCmd } from '../transport/build/rctBuilder.js';
 import { sandboxPlan } from '../transport/build/buildPreview.js';
 import { planPaste as planBlueprintPaste, pasteBlueprint as pasteBlueprintCmd } from '../transport/build/blueprint.js';
+import { playerCivFaction } from '../company/campaignEconomy.js';
+import { STOCK_GOOD_NAMES } from '../../config/transport/infraGoods.js';
 import { captureTileRegion, recordBuildUndo, undoLastBuild as undoLastBuildCmd, getUndoHistory as getUndoHistoryOf } from '../transport/build/buildUndo.js';
 import { linePath } from '../transport/build/network.js';
 import { addRoadLane as addRoadLaneCmd, removeRoadLane as removeRoadLaneCmd, adjustRoadLanes as adjustRoadLanesCmd, setTurnRestriction as setTurnRestrictionCmd } from '../transport/road/laneControl.js';
@@ -868,11 +870,23 @@ export class Game {
     const snap = captureTileRegion(this.state, coords);
     const comp = this.state.company;
     const cashBefore = comp ? (comp.money ?? comp.cash ?? 0) : 0;
+    const stockBefore = { ...(playerCivFaction(this.state)?.stockpile || {}) };
+    const firstJobId = this.state.construction?.nextId ?? 1;
     const res = fn();
     if (res && res.ok) {
-      const extra = res.staged && res.jobId != null
-        ? { jobId: res.jobId, goods: res.job && res.job.goodsPaid ? res.job.goodsPaid : null }
-        : null;
+      // jobs this command queued (a grid or twin path can queue several) and the stockpile goods it used
+      const jobIds = (this.state.construction?.jobs || []).filter((j) => j.id >= firstJobId).map((j) => j.id);
+      let goods = res.job?.goodsPaid || res.goodsPaid || null;
+      if (!goods || jobIds.length > 1) {
+        const stock = playerCivFaction(this.state)?.stockpile || {};
+        goods = {};
+        for (const resId of Object.keys(STOCK_GOOD_NAMES)) {
+          const used = (stockBefore[resId] || 0) - (stock[resId] || 0);
+          if (used > 0) goods[resId] = used;
+        }
+        if (!Object.keys(goods).length) goods = null;
+      }
+      const extra = jobIds.length || goods ? { jobId: jobIds[0], jobIds, goods } : null;
       recordBuildUndo(this.state, comp, label, snap, cashBefore, extra);
     }
     return res;

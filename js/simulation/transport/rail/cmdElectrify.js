@@ -12,6 +12,7 @@ import { isTrackTypeUnlocked, progressionUnlockMessage } from '../../progression
 import { getSetting } from '../../core/settings.js';
 import { queueConstructionJob, registerConstructionExecutors } from '../../city/constructionManager.js';
 import { markTileDirty } from '../../world/map.js';
+import { PREPAID } from '../../company/campaignEconomy.js';
 
 /**
  * @param {{state:any}} ctx
@@ -50,11 +51,11 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
   }
   // unelectrify is free (refund-less removal); electrify costs per tile at the inflated construction price
   const cost = opts.unelectrify ? 0 : constructionTotal(state, COSTS.electrify * targets.length);
-  if (!opts.unelectrify) {
+  if (!opts.unelectrify && !opts[PREPAID]) {
     const money = checkMoney(state, cost);
     if (money) return money;
   }
-  if (opts.dryRun) return { ok: true, cost, tiles: targets.length };
+  if (opts.dryRun) return { ok: true, cost, tiles: targets.length, newTiles: targets.length };
 
   // Wave 20 Track C3: route rail electrification through staged catenary construction when active
   if (
@@ -84,7 +85,7 @@ export function convertRail(ctx, x0, y0, x1, y1, opts = {}) {
     else map.tiles[i].elec = 1;
     markTileDirty(map, i % map.width, Math.floor(i / map.width));
   }
-  if (!opts.unelectrify && opts.prepaid !== true) spend(state.company, 'construction', cost);
+  if (!opts.unelectrify && !opts[PREPAID]) spend(state.company, 'construction', cost);
   return { ok: true, cost, tiles: targets.length };
 }
 

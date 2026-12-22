@@ -7,6 +7,7 @@ import { isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, progressio
 import { unlockRefusal, transportRef, isUnlocked } from '../../progression/unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from '../../city/constructionManager.js';
 import { campaignActive } from '../../industry/campaignIndustries.js';
+import { PREPAID, immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 import { featureOn } from '../../../config/features.js';
 /**
  * Track commands: buildRail, buildRoad (shared line builder) and demolish.
@@ -386,9 +387,10 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   cost = constructionTotal(state, cost);
   const payee = companyById(state, caller);
   if (opts.owner != null && !payee) return { ok: false, error: 'Unknown company' };
-  const money = checkMoney(state, cost, payee || state.company);
+  const money = opts[PREPAID] ? null : checkMoney(state, cost, payee || state.company);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: n };
+  const bill = immediateGoodsBill(state, opts, 'tunnel', layer, changed);
+  if (opts.dryRun) return bill.ok ? { ok: true, cost, tiles: n, newTiles: changed } : bill;
   if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true || campaignBuilderGate(state, opts)) && !opts.instant && isHumanOwner(state, caller)) {
     const q = queueConstructionJob(ctx, {
       kind: 'tunnel',
@@ -401,6 +403,7 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
     if (!q.ok) return q;
     return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, tiles: n };
   }
+  if (!bill.ok) return bill;
   for (const p of pts) {
     const i = p.y * map.width + p.x;
     const t = map.tiles[i];
@@ -420,8 +423,9 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   for (const o of outer) map.tiles[o.y * map.width + o.x][layer] |= o.bit;
   markCoordsDirty(map, outer.length ? [...pts, ...outer] : pts);
   invalidateBlocks(state);
-  if (opts.prepaid !== true) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
-  return { ok: true, cost, tiles: n };
+  if (!opts[PREPAID]) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, tiles: n, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /**
@@ -662,7 +666,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     add(p.x, p.y, out);
     add(nx, ny, OPPOSITE[out]);
   }
-  let cost = 0, bridgeRaw = 0, changed = 0;
+  let cost = 0, bridgeRaw = 0, changed = 0, newTiles = 0;
   const base = layer === 'rail' ? COSTS.rail : layer === 'tram' ? COSTS.tram : COSTS.road;
   const onLine = new Set(pts.map((p) => p.y * map.width + p.x));
   const isHwy = layer === 'road' && !typed && opts.highway === true;
@@ -682,6 +686,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
       const takes = onLine.has(i) && (!t.road || typed.lanes > roadTypeLanes(t));
       if (!fresh && !takes) continue;
       changed++;
+      if (onLine.has(i)) newTiles++;
       if (takes) { typedSet.set(i, true); typedCost += constructionTotal(state, typed.costPerTile); }
       if (onLine.has(i)) {
         if (fresh) {
@@ -701,6 +706,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     const conv = layer === 'rail' && onLine.has(i) && !!t.rail && (t.trk | 0) !== trk && !plan.deck.has(i);
     if (!fresh && !upgrade && !conv && !laneUp) continue;
     changed++;
+    if (onLine.has(i)) newTiles++;
     const laneRaw = laneUp ? LANE_ADD_COST * (lanesReq - laneOld) : 0;
     const elecRaw = onLine.has(i) && opts.electric && layer === 'rail' && !t.elec ? COSTS.electrify : 0;
     if (plan.deck.has(i)) {
@@ -735,9 +741,12 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     : {};
   const payee = companyById(state, opts.owner ?? null);
   if (opts.owner != null && !payee) return { ok: false, error: 'Unknown company' };
-  const money = checkMoney(state, cost, payee || state.company);
+  const money = opts[PREPAID] ? null : checkMoney(state, cost, payee || state.company);
   if (money) return money;
-  if (opts.dryRun) return { ok: true, cost, tiles: n, ...bridgeMeta };
+  const jobKind = plan.deck.size > 0 ? 'bridge' : (layer === 'rail' ? 'rail' : 'road');
+  // trams are not construction jobs and have no goods price
+  const bill = immediateGoodsBill(state, opts, jobKind, layer, layer === 'tram' ? 0 : newTiles);
+  if (opts.dryRun) return bill.ok ? { ok: true, cost, tiles: n, newTiles, ...bridgeMeta } : bill;
   const realisticOn = getSetting(state, 'realisticConstruction') === true;
   const isPavedOrHeavyRoad = isHwy
     || (typed && (typed.highway === true || typed.id === 'avenue' || typed.id === 'boulevard'))
@@ -748,7 +757,6 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     (realisticOn && (layer === 'rail' || plan.deck.size > 0 || isPavedOrHeavyRoad))
   );
   if (shouldStage) {
-    const jobKind = plan.deck.size > 0 ? 'bridge' : (layer === 'rail' ? 'rail' : 'road');
     const q = queueConstructionJob(ctx, {
       kind: jobKind,
       layer,
@@ -760,6 +768,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
     if (!q.ok) return q;
     return { ok: true, staged: true, queued: true, jobId: q.job.id, job: q.job, cost: q.cost, tiles: n };
   }
+  if (!bill.ok) return bill;
   if (plan.levels && plan.levels.length) {
     if (plan.levelJobs && plan.levelJobs.length && !state.editor) {
       applyDemolishPenalty(state, plan.levelJobs);
@@ -820,8 +829,9 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   if (plan.levels && plan.levels.length && plan.levelArea) markAreaDirty(map, plan.levelArea, 1);
   markIndicesDirty(map, want.keys());
   invalidateBlocks(state);
-  if (opts.prepaid !== true) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
-  return { ok: true, cost, tiles: n, ...bridgeMeta };
+  if (!opts[PREPAID]) spend(payee || state.company, 'construction', state.editor ? 0 : cost);
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, tiles: n, ...bridgeMeta, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }
 
 /** Demolish job kind of a tile that a multi-tile job clears (station, industry, city, hq...), from its real state. */
