@@ -61,6 +61,8 @@ import { SpriteAtlas } from './spriteAtlas.js';
 import { prepareCivGpuBatch, submitPreparedCivGpuBatch } from './civGpuBatcher.js';
 /** GPU strategic markers for Civ units; off because the overlay already draws every unit (see render()). */
 const CIV_GPU_LOD_MARKERS = false;
+/** Building tiles redrawn per frame over vehicles, signals, walkers and wires (they share the atlas pages). */
+const MAX_OCCLUDERS = 256;
 import { ChunkTextureCache } from './chunkTextureCache.js';
 import { CityAtlas } from './cityAtlas.js';
 import { TerrainGpuPass } from './terrainGpu.js';
@@ -653,7 +655,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       rec: { wx: p.x - AX, wy: p.y - AY, ww: OCC_W, wh: OCC_H },
     };
     this._occluderCache.set(ti, entry);
-    if (this._occluderCache.size > 192) { // shared by vehicle occluders (<=48) and Civ unit occluders
+    if (this._occluderCache.size > MAX_OCCLUDERS + 64) { // shared by world-sprite occluders and Civ unit occluders
       let oldestKey = -1, oldestFrame = Infinity;
       for (const [k, v] of this._occluderCache) {
         if (v.lastUsed < oldestFrame) { oldestFrame = v.lastUsed; oldestKey = k; }
@@ -990,7 +992,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       let occBuilt = 0;
       const maxNewOcc = camMoved ? 4 : 12;
       for (const ti of this._objCache.front) {
-        if (occCount >= 48) break;
+        if (occCount >= MAX_OCCLUDERS) break;
         const tx = ti % W;
         const ty = (ti / W) | 0;
         if (tx < range.x0 || tx > range.x1 || ty < range.y0 || ty > range.y1) continue;
@@ -1007,13 +1009,14 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         }
         const entry = this._getOccluder(map, tx, ty, t, objKey, occScale, indLookup, waterAt, fieldAt, tr);
         if (!entry) continue;
-        const tex = this._chunkTex.sync(`f:${ti}`, entry.canvas, entry.sig, entry.scale);
-        if (!tex) continue;
+        const key = 'occ|' + sprites.generation + '|' + entry.sig + '|' + ti;
+        const e = this._cityAtlas.get(key) || this._cityAtlas.add(key, entry.canvas, entry.canvas.width, entry.canvas.height, {});
         occCount++;
         const diag = tx + ty;
         let arr = this._frontByDiag.get(diag);
         if (!arr) { arr = []; this._frontByDiag.set(diag, arr); }
-        arr.push({ tex, rec: entry.rec });
+        const r = entry.rec;
+        arr.push({ tex: e.tex, u0: e.u0, v0: e.v0, u1: e.u1, v1: e.v1, x: r.wx, y: r.wy, w: r.ww, h: r.wh });
       }
     }
     const occMs = performance.now() - tOcc0;
@@ -1028,7 +1031,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     let batchTex = this._atlas.texture; // vehicles and props; city buildings come from their own atlas pages
     const flush = () => {
       if (this._vehicleBatch.count > batchStart) {
-        this._depthOps.push({ kind: 'quads', tex: batchTex, start: batchStart, count: this._vehicleBatch.count - batchStart });
+        this._depthOps.push({ tex: batchTex, start: batchStart, count: this._vehicleBatch.count - batchStart });
         batchStart = this._vehicleBatch.count;
       }
     };
@@ -1142,10 +1145,9 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         useTexture(q.tex);
         this._vehicleBatch.push(q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, 1, 1, 1, 1);
       }
-      const occs = this._frontByDiag.get(d);
-      if (occs && occs.length) {
-        flush();
-        this._depthOps.push({ kind: 'occ', list: occs });
+      for (const q of this._frontByDiag.get(d) || []) {
+        useTexture(q.tex);
+        this._vehicleBatch.push(q.x, q.y, q.w, q.h, q.u0, q.v0, q.u1, q.v1, 1, 1, 1, 1);
       }
       const props = sprites.byDiag.get(d);
       if (props) for (const q of props) pushSprite(q);
@@ -1212,19 +1214,12 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
     }
     for (let i = 0; i < this._depthOps.length; i++) {
       const op = this._depthOps[i];
-      if (op.kind === 'quads') {
-        if (op.tex && op.count > 0) {
-          const viewSlice = this._vehicleBatch.data.subarray(
-            op.start * FLOATS_PER_QUAD,
-            (op.start + op.count) * FLOATS_PER_QUAD,
-          );
-          this._gpuBackend.drawBatch(op.tex, viewSlice, op.count);
-        }
-      } else {
-        const occs = op.list;
-        for (let j = 0; j < occs.length; j++) {
-          this._drawSingleChunkQuad(occs[j].tex, occs[j].rec);
-        }
+      if (op.tex && op.count > 0) {
+        const viewSlice = this._vehicleBatch.data.subarray(
+          op.start * FLOATS_PER_QUAD,
+          (op.start + op.count) * FLOATS_PER_QUAD,
+        );
+        this._gpuBackend.drawBatch(op.tex, viewSlice, op.count);
       }
     }
 
