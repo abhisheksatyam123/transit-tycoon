@@ -7,6 +7,7 @@
  * stage: 3 lush, 2 thinned, 1 sparse, 0 stump, -1 cleared override (no grove).
  * Zero DOM / renderer imports.
  */
+import { buildingTileSet } from './buildingIndex.js';
 import { allocId } from './state.js';
 
 const SPECIES = ['oak', 'pine', 'birch', 'mixed'];
@@ -192,25 +193,10 @@ export function getTreeGrove(state, tx, ty) {
   };
 }
 
-function occupiedSet(state) {
-  const set = new Set();
-  const m = state.map;
-  const bs = state.civBuildings;
-  if (!m || !Array.isArray(bs)) return set;
-  for (let i = 0; i < bs.length; i++) {
-    const b = bs[i];
-    if (!b || (Number(b.hp) || 0) <= 0) continue;
-    const w = Math.max(1, Math.floor(Number(b.w) || 1));
-    const h = Math.max(1, Math.floor(Number(b.h) || 1));
-    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) set.add((b.y + dy) * m.width + (b.x + dx));
-  }
-  return set;
-}
-
 /**
  * Iterate groves in bounds {minX,maxX,minY,maxY} (inclusive, clamped). cb(tx, ty, grove).
  * The grove object passed is a fresh object per visited grove tile only (none for non-forest tiles).
- * opts.occupied: prebuilt Set of tile indices (ty*width+tx) covered by buildings (else built once per call).
+ * opts.occupied: prebuilt Set of tile indices (ty*width+tx) covered by buildings (else buildingTileSet(state)).
  * opts.skipMaterialized: when true, groves whose materialized civResources entry is alive are NOT visited,
  *   so a renderer that also draws civResources never double-draws them. Default false.
  */
@@ -218,7 +204,7 @@ export function forEachVisibleTreeGrove(state, bounds, cb, opts) {
   const m = state && state.map;
   if (!m || !m.tiles) return;
   const o = opts || {};
-  const occ = o.occupied || occupiedSet(state);
+  const occ = o.occupied || buildingTileSet(state);
   const x0 = Math.max(0, Math.floor(bounds.minX)), x1 = Math.min(m.width - 1, Math.ceil(bounds.maxX));
   const y0 = Math.max(0, Math.floor(bounds.minY)), y1 = Math.min(m.height - 1, Math.ceil(bounds.maxY));
   const sparse = state.civTrees;
@@ -316,7 +302,7 @@ export function plantTreeAt(state, tx, ty) {
 
 export function findNearestTreeGrove(state, x, y, maxRadius = 18) {
   const cx = Math.floor(x), cy = Math.floor(y);
-  const occ = occupiedSet(state);
+  const occ = buildingTileSet(state);
   const w = state.map ? state.map.width : 0;
   let best = null, bestD = Infinity;
   for (let r = 0; r <= maxRadius; r++) {
