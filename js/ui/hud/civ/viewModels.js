@@ -2,6 +2,7 @@
 
 import { CIV_TECHS } from '../../../config/civRtsEras.js';
 import { BUILDING_BY_ID, PLAYER_FACTION_ID, UNIT_BY_ID } from './data.js';
+import { isMilitaryUnit } from './format.js';
 
 export function findBestEnemyTarget(state, originX, originY, { preferPriorityBuilding = false } = {}) {
   const blds = Array.isArray(state?.civBuildings) ? state.civBuildings : [];
@@ -262,3 +263,80 @@ export function computeVictoryPaths(state, faction) {
 }
 
 /** Center the renderer camera on a map tile `(x, y)`. */
+
+/** Fleet, unit and military counters shown in the top bar and the build header. */
+export function countFleetAndUnits(state) {
+  // Unified fleet & unit counters (SplineNet + legacy vehicles + CivRTS units)
+  const splineVehs = Array.isArray(state?.splineNet?.vehicles) ? state.splineNet.vehicles : [];
+  const tileVehs = Array.isArray(state?.vehicles) ? state.vehicles : [];
+  let activeTrains = 0;
+  let activeRoadVehs = 0;
+  let activePlanes = 0;
+  let activeShips = 0;
+  for (let i = 0; i < splineVehs.length; i++) {
+    const sv = splineVehs[i];
+    if (!sv) continue;
+    if (sv.kind === 'air' || sv.vehicleType === 'plane' || sv.vehicleType === 'cargo_plane') activePlanes++;
+    else if (sv.kind === 'naval' || sv.kind === 'water' || sv.vehicleType === 'ship' || sv.vehicleType === 'cargo_ship') activeShips++;
+    else if (sv.kind === 'rail' || sv.vehicleType === 'train') activeTrains++;
+    else activeRoadVehs++;
+  }
+  for (let i = 0; i < tileVehs.length; i++) {
+    const tv = tileVehs[i];
+    if (!tv) continue;
+    if (tv.type === 'air') activePlanes++;
+    else if (tv.type === 'water') activeShips++;
+    else if (tv.type === 'rail') activeTrains++;
+    else if (tv.type === 'road') activeRoadVehs++;
+  }
+  const unifiedCrafts = Array.isArray(state?.civRts?.unifiedCrafts) ? state.civRts.unifiedCrafts : [];
+  for (let i = 0; i < unifiedCrafts.length; i++) {
+    const c = unifiedCrafts[i];
+    if (!c) continue;
+    if (c.domain === 'air' || c.craftType === 'cargo_plane' || c.craftType === 'fighter_jet') activePlanes++;
+    else activeShips++;
+  }
+
+  // 3. Idle Villager button & Live Battle Strength Tracker
+  const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
+  let idleCount = 0;
+  let playerChariots = 0;
+  let playerUnits = 0;
+  let playerVillagers = 0;
+  let playerSoldiers = 0;
+  /** @type {Map<number, number>} */
+  const milByFaction = new Map();
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.action === 'dead') continue;
+    const uDef = UNIT_BY_ID[u.typeId];
+    const uRole = u.role || uDef?.role;
+    const uClass = u.unitClass || uDef?.unitClass;
+    const uAnim = u.animProfile || uDef?.animProfile;
+    if (uRole === 'air_ai' || uClass === 'air' || uAnim === 'aircraft' || uAnim === 'bomber') {
+      activePlanes++;
+    } else if (uRole === 'naval' || uClass === 'naval' || uAnim === 'naval_oar' || uAnim === 'naval_sail' || uAnim === 'naval_steel') {
+      activeShips++;
+    }
+    if (u.factionId === PLAYER_FACTION_ID) {
+      playerUnits++;
+      if (uRole === 'civilian') playerVillagers++;
+      else playerSoldiers++;
+      if (u.typeId === 'war_chariot' || u.animProfile === 'chariot') {
+        playerChariots++;
+      }
+      if (u.typeId === 'villager' && u.action === 'idle') {
+        idleCount++;
+      }
+    }
+    if (isMilitaryUnit(u)) {
+      const fid = Number(u.factionId) || 0;
+      milByFaction.set(fid, (milByFaction.get(fid) || 0) + 1);
+    }
+  }
+
+  return {
+    activeTrains, activeRoadVehs, activePlanes, activeShips,
+    idleCount, playerChariots, playerUnits, playerVillagers, playerSoldiers, milByFaction,
+  };
+}
