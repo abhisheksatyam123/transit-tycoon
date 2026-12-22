@@ -140,3 +140,19 @@ export function assignJobBuilders(state, job, builderIds) {
   if (!ids.length) return 0;
   return issueUnitOrder(state, ids, { type: 'build', jobId: job.id });
 }
+
+/**
+ * A villager whose job was finished or cancelled goes back to the oldest active job he was also assigned to.
+ * Without this, queueing a second road took every builder off the first one for good.
+ */
+export function resumeEarlierJob(state, u) {
+  const jobs = state?.construction?.jobs;
+  if (!Array.isArray(jobs) || !isPlayerVillager(u)) return;
+  for (let i = 0; i < jobs.length; i++) {
+    const j = jobs[i];
+    if (isGatedJobOpen(j) && j.status === 'active' && j.builderIds?.includes(u.id) && nearestJobReach(state, j, u.x, u.y)) {
+      assignJobBuilders(state, j, [u.id]);
+      return;
+    }
+  }
+}
