@@ -1592,32 +1592,79 @@ function hasScholarCampusBonus(state, scholar) {
   return false;
 }
 
-export function tickCivUnits(state) {
-  initCivState(state);
+/** Faction tech modifiers, cached for the current tick. */
+function getTechMods(ctx, factionId) {
+  let tm = ctx.techMods.get(factionId);
+  if (!tm) {
+    tm = getFactionTechModifiers(getCivFaction(ctx.state, factionId));
+    ctx.techMods.set(factionId, tm);
+  }
+  return tm;
+}
 
-  const hour = getDayHour(state);
-  const techModCache = new Map();
-  const getTechMods = (factionId) => {
-    let tm = techModCache.get(factionId);
-    if (!tm) {
-      tm = getFactionTechModifiers(getCivFaction(state, factionId));
-      techModCache.set(factionId, tm);
-    }
-    return tm;
-  };
-  const multCache = new Map();
-  const getMults = (factionId) => {
-    let m = multCache.get(factionId);
-    if (!m) {
-      m = getFactionTechMultipliers(state, factionId);
-      multCache.set(factionId, m);
-    }
-    return m;
-  };
+/** Faction tech multipliers, cached for the current tick. */
+function getMults(ctx, factionId) {
+  let m = ctx.mults.get(factionId);
+  if (!m) {
+    m = getFactionTechMultipliers(ctx.state, factionId);
+    ctx.mults.set(factionId, m);
+  }
+  return m;
+}
 
-  // 1. Advance building training queues and accumulate science generation.
-  const scienceByFaction = new Map();
-  const computeByFaction = new Map();
+/** Advance the head of a building's training queue, spawning the unit when ready. */
+function advanceTrainingQueue(state, b) {
+  if (Array.isArray(b.trainQueue) && b.trainQueue.length > 0) {
+    const head = b.trainQueue[0];
+    head.remainingTicks -= 1;
+    if (head.remainingTicks <= 0) {
+      b.trainQueue.shift();
+      const sx = Number.isFinite(b.rallyX) ? b.rallyX : b.x + b.w * 0.5;
+      const sy = Number.isFinite(b.rallyY) ? b.rallyY : b.y + b.h + 1;
+      const spawned = spawnCivUnit(state, {
+        factionId: b.factionId,
+        typeId: head.typeId,
+        x: sx,
+        y: sy,
+      });
+      if (spawned && b.rallyPoint && Number.isFinite(b.rallyPoint.x) && Number.isFinite(b.rallyPoint.y)) {
+        issueUnitOrder(state, [spawned.id], {
+          type: 'attack_move',
+          x: b.rallyPoint.x,
+          y: b.rallyPoint.y,
+        });
+      }
+    }
+  }
+}
+
+/** Add a building's science and compute output to the tick's faction totals. */
+function accumulateBuildingOutput(ctx, b) {
+  const { scienceByFaction, computeByFaction } = ctx;
+  const bDef = lookupById(CIV_BUILDING_BY_ID, b.typeId);
+  let sciRate = Number(bDef?.sciencePerTick) || 0;
+  if (sciRate === 0) {
+    if (b.typeId === 'research_hall') sciRate = 0.25;
+    else if (b.typeId === 'civic_center') sciRate = 0.08;
+  }
+  if (sciRate > 0) {
+    scienceByFaction.set(b.factionId, (scienceByFaction.get(b.factionId) || 0) + sciRate);
+  }
+
+  let compRate = Number(bDef?.computePerTick) || 0;
+  if (compRate === 0) {
+    if (b.typeId === 'research_hall') compRate = 0.35;
+    else if (b.typeId === 'civic_center') compRate = 0.15;
+    else if (b.typeId === 'wonder_supercollider') compRate = 0.8;
+  }
+  if (compRate > 0) {
+    computeByFaction.set(b.factionId, (computeByFaction.get(b.factionId) || 0) + compRate);
+  }
+}
+
+/** Training queues, sabotage stun and building science/compute. */
+function tickBuildingProduction(ctx) {
+  const { state } = ctx;
   for (let i = 0; i < state.civBuildings.length; i++) {
     const b = state.civBuildings[i];
     if (!b || !b.completed || b.hp <= 0) continue;
@@ -1630,51 +1677,14 @@ export function tickCivUnits(state) {
     }
     if (b.productionStunTicks) b.productionStunTicks = 0;
 
-    if (Array.isArray(b.trainQueue) && b.trainQueue.length > 0) {
-      const head = b.trainQueue[0];
-      head.remainingTicks -= 1;
-      if (head.remainingTicks <= 0) {
-        b.trainQueue.shift();
-        const sx = Number.isFinite(b.rallyX) ? b.rallyX : b.x + b.w * 0.5;
-        const sy = Number.isFinite(b.rallyY) ? b.rallyY : b.y + b.h + 1;
-        const spawned = spawnCivUnit(state, {
-          factionId: b.factionId,
-          typeId: head.typeId,
-          x: sx,
-          y: sy,
-        });
-        if (spawned && b.rallyPoint && Number.isFinite(b.rallyPoint.x) && Number.isFinite(b.rallyPoint.y)) {
-          issueUnitOrder(state, [spawned.id], {
-            type: 'attack_move',
-            x: b.rallyPoint.x,
-            y: b.rallyPoint.y,
-          });
-        }
-      }
-    }
-
-    const bDef = lookupById(CIV_BUILDING_BY_ID, b.typeId);
-    let sciRate = Number(bDef?.sciencePerTick) || 0;
-    if (sciRate === 0) {
-      if (b.typeId === 'research_hall') sciRate = 0.25;
-      else if (b.typeId === 'civic_center') sciRate = 0.08;
-    }
-    if (sciRate > 0) {
-      scienceByFaction.set(b.factionId, (scienceByFaction.get(b.factionId) || 0) + sciRate);
-    }
-
-    let compRate = Number(bDef?.computePerTick) || 0;
-    if (compRate === 0) {
-      if (b.typeId === 'research_hall') compRate = 0.35;
-      else if (b.typeId === 'civic_center') compRate = 0.15;
-      else if (b.typeId === 'wonder_supercollider') compRate = 0.8;
-    }
-    if (compRate > 0) {
-      computeByFaction.set(b.factionId, (computeByFaction.get(b.factionId) || 0) + compRate);
-    }
+    advanceTrainingQueue(state, b);
+    accumulateBuildingOutput(ctx, b);
   }
+}
 
-  // 1b. Accumulate steady science & compute generation from active Scholar specialists.
+/** Steady science & compute generation from active Scholar specialists. */
+function accumulateScholarOutput(ctx) {
+  const { state, scienceByFaction, computeByFaction } = ctx;
   for (let i = 0; i < state.civUnits.length; i++) {
     const u = state.civUnits[i];
     if (!u || u.typeId !== 'scholar' || u.action === 'dead' || u.action === 'sleep' || u.hp <= 0 || u.embarkedIn != null) {
@@ -1691,375 +1701,443 @@ export function tickCivUnits(state) {
       computeByFaction.set(u.factionId, (computeByFaction.get(u.factionId) || 0) + scholarComp);
     }
   }
+}
 
-  // 2. Apply science and Era 6+ compute gain to faction stockpiles and active research.
-  for (let i = 0; i < state.civFactions.length; i++) {
-    const f = state.civFactions[i];
-    if (!f) continue;
-    if (!f.stockpile || typeof f.stockpile !== 'object') {
-      f.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
-    }
-    if (!Number.isFinite(f.stockpile.compute)) {
-      f.stockpile.compute = Number(f.stockpile.compute) || 0;
-    }
+/** Apply one faction's science and Era 6+ compute gain to its stockpile and active research. */
+function applyFactionScience(ctx, f) {
+  if (!f.stockpile || typeof f.stockpile !== 'object') {
+    f.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
+  }
+  if (!Number.isFinite(f.stockpile.compute)) {
+    f.stockpile.compute = Number(f.stockpile.compute) || 0;
+  }
 
-    const sciMult = getMults(f.id).scienceRateMult * getTechMods(f.id).scienceRateMult;
-    const unlocked = Array.isArray(f.unlockedTechs) ? f.unlockedTechs : [];
-    const computeEligible =
-      (Number(f.eraIndex) || 0) >= 6 ||
-      unlocked.includes('semiconductors') ||
-      unlocked.includes('cloud_computing');
-    if (computeEligible) {
-      const baseComp = computeByFaction.get(f.id) || 0;
-      if (baseComp > 0) {
-        f.stockpile.compute = (Number(f.stockpile.compute) || 0) + baseComp * sciMult;
-      }
-    }
-
-    const baseSci = scienceByFaction.get(f.id) || 0;
-    if (baseSci <= 0) continue;
-
-    const gain = baseSci * sciMult;
-    f.stockpile.science = (Number(f.stockpile.science) || 0) + gain;
-
-    if (f.activeResearch) {
-      f.activeResearch.progress += gain;
-      if (f.activeResearch.progress >= f.activeResearch.required) {
-        const completedId = f.activeResearch.techId;
-        if (!Array.isArray(f.unlockedTechs)) f.unlockedTechs = [];
-        if (!f.unlockedTechs.includes(completedId)) {
-          f.unlockedTechs.push(completedId);
-        }
-        const techDef = lookupById(CIV_TECH_BY_ID, completedId);
-        pushFloatingEvent(state, {
-          type: 'tech',
-          factionId: f.id,
-          text: techDef?.name ?? completedId,
-          x: Number.isFinite(f.capitalX) ? f.capitalX : 0,
-          y: Number.isFinite(f.capitalY) ? f.capitalY : 0,
-          ttl: 90,
-        });
-        f.activeResearch = null;
-        multCache.delete(f.id);
-        techModCache.delete(f.id);
-      }
+  const sciMult = getMults(ctx, f.id).scienceRateMult * getTechMods(ctx, f.id).scienceRateMult;
+  const unlocked = Array.isArray(f.unlockedTechs) ? f.unlockedTechs : [];
+  const computeEligible =
+    (Number(f.eraIndex) || 0) >= 6 ||
+    unlocked.includes('semiconductors') ||
+    unlocked.includes('cloud_computing');
+  if (computeEligible) {
+    const baseComp = ctx.computeByFaction.get(f.id) || 0;
+    if (baseComp > 0) {
+      f.stockpile.compute = (Number(f.stockpile.compute) || 0) + baseComp * sciMult;
     }
   }
 
-  // 3. Advance unit movement, animation, and day/night routines.
-  let hasExpiredDead = false;
-  for (let i = 0; i < state.civUnits.length; i++) {
-    const u = state.civUnits[i];
-    if (!u) continue;
+  const baseSci = ctx.scienceByFaction.get(f.id) || 0;
+  if (baseSci <= 0) return;
 
-    if (u.action === 'dead') {
-      u.deadTicks = (u.deadTicks || 0) + 1;
-      if (u.deadTicks >= DEAD_UNIT_TTL_TICKS) hasExpiredDead = true;
-      continue;
+  const gain = baseSci * sciMult;
+  f.stockpile.science = (Number(f.stockpile.science) || 0) + gain;
+
+  if (f.activeResearch) {
+    f.activeResearch.progress += gain;
+    if (f.activeResearch.progress >= f.activeResearch.required) {
+      const completedId = f.activeResearch.techId;
+      if (!Array.isArray(f.unlockedTechs)) f.unlockedTechs = [];
+      if (!f.unlockedTechs.includes(completedId)) {
+        f.unlockedTechs.push(completedId);
+      }
+      const techDef = lookupById(CIV_TECH_BY_ID, completedId);
+      pushFloatingEvent(ctx.state, {
+        type: 'tech',
+        factionId: f.id,
+        text: techDef?.name ?? completedId,
+        x: Number.isFinite(f.capitalX) ? f.capitalX : 0,
+        y: Number.isFinite(f.capitalY) ? f.capitalY : 0,
+        ttl: 90,
+      });
+      f.activeResearch = null;
+      ctx.mults.delete(f.id);
+      ctx.techMods.delete(f.id);
     }
+  }
+}
 
-    if (u.hp <= 0) {
-      u.action = 'dead';
-      u.deadTicks = 0;
+/** Trickle crafted-goods revenue from an active Iron Smith. */
+function tickIronSmith(ctx, u) {
+  const { state } = ctx;
+  if (u.typeId === 'iron_smith' && u.action !== 'sleep') {
+    const smithFaction = getCivFaction(state, u.factionId);
+    if (smithFaction) {
+      if (!smithFaction.stockpile || typeof smithFaction.stockpile !== 'object') {
+        smithFaction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
+      }
+      const sDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
+      const gatherMult = getMults(ctx, u.factionId).gatherSpeedMult * getTechMods(ctx, u.factionId).gatherRateMult;
+      const goldGain = (Number(sDef?.goldPerTick) || 0.14) * gatherMult;
+      const ironGain = (Number(sDef?.ironPerTick) || 0.08) * gatherMult;
+      smithFaction.stockpile.gold = (Number(smithFaction.stockpile.gold) || 0) + goldGain;
+      smithFaction.stockpile.iron = (Number(smithFaction.stockpile.iron) || 0) + ironGain;
+      if (u.animTick > 0 && u.animTick % 180 === 0) {
+        pushFloatingEvent(state, {
+          type: 'trade',
+          factionId: u.factionId,
+          text: '+' + Math.round(goldGain * 180) + 'g +' + Math.round(ironGain * 180) + 'Fe',
+          x: u.x,
+          y: u.y,
+          ttl: 45,
+        });
+      }
+    }
+  }
+}
+
+/** Periodic research indicator for active Scholars (science itself is applied per faction). */
+function showScholarProgress(ctx, u) {
+  const { state } = ctx;
+  if (u.typeId === 'scholar' && u.action !== 'sleep' && u.animTick > 0 && u.animTick % 200 === 0) {
+    const sDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
+    const campusMult = hasScholarCampusBonus(state, u) ? SCHOLAR_CAMPUS_MULT : 1;
+    const sciGain = (Number(sDef?.sciencePerTick) || 0.2) * campusMult * getMults(ctx, u.factionId).scienceRateMult * getTechMods(ctx, u.factionId).scienceRateMult;
+    pushFloatingEvent(state, {
+      type: 'tech',
+      factionId: u.factionId,
+      text: '+' + Math.round(sciGain * 200) + ' sci',
+      x: u.x,
+      y: u.y,
+      ttl: 45,
+    });
+  }
+}
+
+/**
+ * Night half of the civilian routine: go home and sleep.
+ * @returns {boolean} true when the unit is finished for this tick
+ */
+function sleepAtNight(state, u) {
+  if (u.insideBuildingId != null) {
+    u.action = 'sleep';
+    u.vx = 0;
+    u.vy = 0;
+    return true;
+  }
+  const home = u.homeBuildingId != null ? getCivBuilding(state, u.homeBuildingId) : null;
+  if (home && home.completed && home.hp > 0) {
+    const hx = home.x + home.w * 0.5;
+    const hy = home.y + home.h * 0.5;
+    const distHome = Math.hypot(hx - u.x, hy - u.y);
+    if (distHome <= 1.2) {
+      u.insideBuildingId = home.id;
+      u.x = hx;
+      u.y = hy;
       u.vx = 0;
       u.vy = 0;
-      u.selected = false;
-      u.insideBuildingId = null;
-      detachUnitFromHome(state, u);
-      continue;
+      u.targetX = null;
+      u.targetY = null;
+      u.action = 'sleep';
+      return true;
     }
+    u.targetX = hx;
+    u.targetY = hy;
+    u.targetBuildingId = home.id;
+    u.action = 'walk';
+  } else {
+    u.action = 'sleep';
+    u.vx = 0;
+    u.vy = 0;
+    return true;
+  }
 
-    u.animTick = (u.animTick || 0) + 1;
-    u.animPhase = (u.animTick % 16) / 16;
+  return false;
+}
 
-    if (u.action === 'riding' || u.action === 'wait_transit' || u.embarkedIn != null) {
-      continue;
+/** Morning half of the civilian routine: leave home and become idle. */
+function wakeUp(state, u) {
+  if (u.insideBuildingId != null) {
+    const home = getCivBuilding(state, u.insideBuildingId);
+    if (home) {
+      u.x = home.x + home.w * 0.5;
+      u.y = home.y + home.h + 0.5;
     }
+    u.insideBuildingId = null;
+  }
+  u.action = 'idle';
+}
 
-    // Active Trade Shuttle (trade_cart, bullock_cart, merchant_truck) dispatch when idle.
-    if (TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) && u.action === 'idle' && !u.playerOrdered) {
-      assignTradeCartRoute(state, u);
+/** Request an A* path when the unit has none and its target is far. */
+function requestPathIfFar(state, u) {
+  if ((!Array.isArray(u.waypoints) || u.waypoints.length === 0) && Math.hypot(u.targetX - u.x, u.targetY - u.y) > 3) {
+    u.waypoints = findCivUnitPath(state, u.x, u.y, u.targetX, u.targetY, {
+      domain: getUnitDomain(u),
+      factionId: u.factionId,
+    });
+  }
+}
+
+/** Leg finished at a trade hub: pay out and turn around, or drop a broken route. */
+function completeTradeLeg(ctx, u, uDef) {
+  const { state } = ctx;
+  const fromHub = getCivBuilding(state, u.tradeRoute.fromId);
+  const toHub = getCivBuilding(state, u.tradeRoute.toId);
+  if (fromHub && toHub && fromHub.hp > 0 && toHub.hp > 0) {
+    const ca = getBuildingCenter(fromHub);
+    const cb = getBuildingCenter(toHub);
+    const routeDist = Math.hypot(cb.x - ca.x, cb.y - ca.y);
+    const shuttleMult = (Number(uDef?.tradePayoutMult) || 1.0) * getTechMods(ctx, u.factionId).tradePayoutMult;
+    let gold = Math.round((15 + Math.min(45, Math.round(routeDist * 1.5))) * shuttleMult);
+    if (hasTradeBonus(state, u.factionId)) {
+      gold = Math.round(gold * 1.25);
     }
-
-    // Live crafted-goods revenue trickle for active Iron Smiths.
-    if (u.typeId === 'iron_smith' && u.action !== 'sleep') {
-      const smithFaction = getCivFaction(state, u.factionId);
-      if (smithFaction) {
-        if (!smithFaction.stockpile || typeof smithFaction.stockpile !== 'object') {
-          smithFaction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
-        }
-        const sDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
-        const gatherMult = getMults(u.factionId).gatherSpeedMult * getTechMods(u.factionId).gatherRateMult;
-        const goldGain = (Number(sDef?.goldPerTick) || 0.14) * gatherMult;
-        const ironGain = (Number(sDef?.ironPerTick) || 0.08) * gatherMult;
-        smithFaction.stockpile.gold = (Number(smithFaction.stockpile.gold) || 0) + goldGain;
-        smithFaction.stockpile.iron = (Number(smithFaction.stockpile.iron) || 0) + ironGain;
-        if (u.animTick > 0 && u.animTick % 180 === 0) {
-          pushFloatingEvent(state, {
-            type: 'trade',
-            factionId: u.factionId,
-            text: '+' + Math.round(goldGain * 180) + 'g +' + Math.round(ironGain * 180) + 'Fe',
-            x: u.x,
-            y: u.y,
-            ttl: 45,
-          });
-        }
+    const foodYield = uDef?.tradeFoodWoodYield ? Math.max(6, Math.round(gold * 0.45)) : 0;
+    const woodYield = uDef?.tradeFoodWoodYield ? Math.max(5, Math.round(gold * 0.35)) : 0;
+    const faction = getCivFaction(state, u.factionId);
+    if (faction) {
+      if (!faction.stockpile || typeof faction.stockpile !== 'object') {
+        faction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
+      }
+      faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + gold;
+      if (foodYield > 0) {
+        faction.stockpile.food = (Number(faction.stockpile.food) || 0) + foodYield;
+      }
+      if (woodYield > 0) {
+        faction.stockpile.wood = (Number(faction.stockpile.wood) || 0) + woodYield;
       }
     }
+    u.tradeRoute.goldEarned = (Number(u.tradeRoute.goldEarned) || 0) + gold;
+    pushFloatingEvent(state, {
+      type: 'trade',
+      factionId: u.factionId,
+      text: uDef?.tradeFoodWoodYield ? `+${gold}g +${foodYield}f +${woodYield}w` : `+${gold}g`,
+      x: u.x,
+      y: u.y,
+      ttl: 45,
+    });
+    u.tradeRoute.leg = u.tradeRoute.leg === 'outbound' ? 'return' : 'outbound';
+    const nextHub = u.tradeRoute.leg === 'outbound' ? toHub : fromHub;
+    const nextCenter = getBuildingCenter(nextHub);
+    u.targetBuildingId = nextHub.id;
+    u.targetX = nextCenter.x;
+    u.targetY = nextCenter.y;
+    u.waypoints = null;
+    u.action = 'walk';
+    u.playerOrdered = false;
+  } else {
+    u.targetBuildingId = null;
+    u.tradeRoute = null;
+    u.action = 'idle';
+    u.playerOrdered = false;
+  }
+}
 
-    // Periodic research indicator for active Scholars (science applied in Step 1b/2).
-    if (u.typeId === 'scholar' && u.action !== 'sleep' && u.animTick > 0 && u.animTick % 200 === 0) {
-      const sDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
-      const campusMult = hasScholarCampusBonus(state, u) ? SCHOLAR_CAMPUS_MULT : 1;
-      const sciGain = (Number(sDef?.sciencePerTick) || 0.2) * campusMult * getMults(u.factionId).scienceRateMult * getTechMods(u.factionId).scienceRateMult;
-      pushFloatingEvent(state, {
-        type: 'tech',
-        factionId: u.factionId,
-        text: '+' + Math.round(sciGain * 200) + ' sci',
-        x: u.x,
-        y: u.y,
-        ttl: 45,
-      });
-    }
+/** Arrived at `targetBuildingId`: trade, build, sleep or idle. */
+function arriveAtBuilding(ctx, u, uDef) {
+  const { state, hour } = ctx;
+  const tb = getCivBuilding(state, u.targetBuildingId);
+  if (
+    TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) &&
+    u.tradeRoute &&
+    tb &&
+    tb.completed &&
+    tb.hp > 0 &&
+    (tb.id === u.tradeRoute.toId || tb.id === u.tradeRoute.fromId)
+  ) {
+    completeTradeLeg(ctx, u, uDef);
+    return;
+  }
 
-    // Automatic day/night sleep routine for non-player-ordered civilians (excluding trade shuttles).
-    if (!u.playerOrdered && !TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) && isCivilianRole(u.role)) {
-      const shouldSleep = isNightHour(hour + (u.wakeOffset || 0));
-      if (shouldSleep) {
-        if (u.insideBuildingId != null) {
-          u.action = 'sleep';
-          u.vx = 0;
-          u.vy = 0;
-          continue;
-        }
-        const home = u.homeBuildingId != null ? getCivBuilding(state, u.homeBuildingId) : null;
-        if (home && home.completed && home.hp > 0) {
-          const hx = home.x + home.w * 0.5;
-          const hy = home.y + home.h * 0.5;
-          const distHome = Math.hypot(hx - u.x, hy - u.y);
-          if (distHome <= 1.2) {
-            u.insideBuildingId = home.id;
-            u.x = hx;
-            u.y = hy;
-            u.vx = 0;
-            u.vy = 0;
-            u.targetX = null;
-            u.targetY = null;
-            u.action = 'sleep';
-            continue;
-          }
-          u.targetX = hx;
-          u.targetY = hy;
-          u.targetBuildingId = home.id;
-          u.action = 'walk';
-        } else {
-          u.action = 'sleep';
-          u.vx = 0;
-          u.vy = 0;
-          continue;
-        }
-      } else if (u.insideBuildingId != null || u.action === 'sleep') {
-        if (u.insideBuildingId != null) {
-          const home = getCivBuilding(state, u.insideBuildingId);
-          if (home) {
-            u.x = home.x + home.w * 0.5;
-            u.y = home.y + home.h + 0.5;
-          }
-          u.insideBuildingId = null;
-        }
-        u.action = 'idle';
-      }
-    }
+  if (tb && !tb.completed && tb.hp > 0) {
+    u.action = 'build';
+  } else if (
+    tb &&
+    tb.completed &&
+    tb.id === u.homeBuildingId &&
+    isNightHour(hour + (u.wakeOffset || 0))
+  ) {
+    u.insideBuildingId = tb.id;
+    u.action = 'sleep';
+    u.playerOrdered = false;
+  } else {
+    u.targetBuildingId = null;
+    u.action = 'idle';
+    u.playerOrdered = false;
+  }
+}
 
-    // Movement toward targetX/targetY (with A* waypoints for longer paths) and 8-direction facing (0..7).
-    if (u.action === 'walk' && Number.isFinite(u.targetX) && Number.isFinite(u.targetY)) {
-      const uDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
-      const roadSpeedMult = getSplineRoadSpeedMultiplier(state, u.x, u.y, u);
-      const gateEffect = getGatehouseTransitEffect(state, u.x, u.y, u.factionId);
-      const speed = (Number(uDef?.speed) || 0.14) * getMults(u.factionId).moveSpeedMult * roadSpeedMult * gateEffect.speedMult;
+function arriveAtResource(state, u) {
+  const res = state.civResources.find((r) => r && r.id === u.targetResourceId) ?? null;
+  if (res && res.amount > 0) {
+    u.action = gatherActionForResource(res.type);
+  } else {
+    u.targetResourceId = null;
+    u.action = 'idle';
+    u.playerOrdered = false;
+  }
+}
 
-      if ((!Array.isArray(u.waypoints) || u.waypoints.length === 0) && Math.hypot(u.targetX - u.x, u.targetY - u.y) > 3) {
-        u.waypoints = findCivUnitPath(state, u.x, u.y, u.targetX, u.targetY, {
-          domain: getUnitDomain(u),
-          factionId: u.factionId,
-        });
-      }
+function arriveAtUnit(state, u) {
+  const targetUnit = getCivUnit(state, u.targetUnitId);
+  if (targetUnit && targetUnit.action !== 'dead') {
+    u.action = 'attack';
+  } else {
+    u.targetUnitId = null;
+    u.action = 'idle';
+    u.playerOrdered = false;
+  }
+}
 
-      let stepX = u.targetX;
-      let stepY = u.targetY;
-      let usingWaypoint = false;
-      if (Array.isArray(u.waypoints) && u.waypoints.length > 0) {
-        const wp = u.waypoints[0];
-        if (wp && Number.isFinite(wp.x) && Number.isFinite(wp.y)) {
-          stepX = wp.x;
-          stepY = wp.y;
-          usingWaypoint = true;
-        } else {
-          u.waypoints.shift();
-        }
-      }
+function arriveAtDeer(state, u) {
+  // Arrived at the deer's (moving) stale position: keep hunting —
+  // tickCivGathering re-steps toward the live deer each tick.
+  const deerList = Array.isArray(state.civGame) ? state.civGame : [];
+  const deer = deerList.find((d) => d && d.id === u.targetDeerId) ?? null;
+  if (deer && deer.state !== 'dead' && deer.hp > 0) {
+    u.action = 'walk';
+  } else {
+    u.targetDeerId = null;
+    u.action = 'idle';
+    u.playerOrdered = false;
+  }
+}
 
-      const dx = stepX - u.x;
-      const dy = stepY - u.y;
-      const dist = Math.hypot(dx, dy);
+/** The unit reached its final destination: pick the follow-up action. */
+function arriveAtTarget(ctx, u, uDef) {
+  const { state } = ctx;
+  u.vx = 0;
+  u.vy = 0;
+  u.targetX = null;
+  u.targetY = null;
 
-      if (dist <= speed || dist < 0.05) {
-        u.x = stepX;
-        u.y = stepY;
-        if (usingWaypoint) {
-          u.waypoints.shift();
-          if (u.waypoints.length > 0) {
-            continue;
-          }
-          u.waypoints = null;
-        }
-        u.vx = 0;
-        u.vy = 0;
-        u.targetX = null;
-        u.targetY = null;
+  if (u.targetBuildingId != null) {
+    arriveAtBuilding(ctx, u, uDef);
+  } else if (u.targetResourceId != null) {
+    arriveAtResource(state, u);
+  } else if (u.targetUnitId != null) {
+    arriveAtUnit(state, u);
+  } else if (u.targetDeerId != null) {
+    arriveAtDeer(state, u);
+  } else if (Array.isArray(u.orderQueue) && u.orderQueue.length > 0) {
+    const nextOrder = u.orderQueue.shift();
+    applyOrderToUnit(state, u, nextOrder);
+  } else if (u.targetJobId != null) {
+    // U1a: arrived at a job's stand point; civGathering flips to 'build' on the next tick while in range.
+    u.action = 'walk';
+  } else {
+    u.action = 'idle';
+    u.playerOrdered = false;
+    u.attackMove = false;
+    u.forceMove = false;
+  }
+}
 
-        if (u.targetBuildingId != null) {
-          const tb = getCivBuilding(state, u.targetBuildingId);
-          if (
-            TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) &&
-            u.tradeRoute &&
-            tb &&
-            tb.completed &&
-            tb.hp > 0 &&
-            (tb.id === u.tradeRoute.toId || tb.id === u.tradeRoute.fromId)
-          ) {
-            const fromHub = getCivBuilding(state, u.tradeRoute.fromId);
-            const toHub = getCivBuilding(state, u.tradeRoute.toId);
-            if (fromHub && toHub && fromHub.hp > 0 && toHub.hp > 0) {
-              const ca = getBuildingCenter(fromHub);
-              const cb = getBuildingCenter(toHub);
-              const routeDist = Math.hypot(cb.x - ca.x, cb.y - ca.y);
-              const shuttleMult = (Number(uDef?.tradePayoutMult) || 1.0) * getTechMods(u.factionId).tradePayoutMult;
-              let gold = Math.round((15 + Math.min(45, Math.round(routeDist * 1.5))) * shuttleMult);
-              if (hasTradeBonus(state, u.factionId)) {
-                gold = Math.round(gold * 1.25);
-              }
-              const foodYield = uDef?.tradeFoodWoodYield ? Math.max(6, Math.round(gold * 0.45)) : 0;
-              const woodYield = uDef?.tradeFoodWoodYield ? Math.max(5, Math.round(gold * 0.35)) : 0;
-              const faction = getCivFaction(state, u.factionId);
-              if (faction) {
-                if (!faction.stockpile || typeof faction.stockpile !== 'object') {
-                  faction.stockpile = { wood: 0, food: 0, stone: 0, gold: 0, iron: 0, oil: 0, science: 0, compute: 0 };
-                }
-                faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + gold;
-                if (foodYield > 0) {
-                  faction.stockpile.food = (Number(faction.stockpile.food) || 0) + foodYield;
-                }
-                if (woodYield > 0) {
-                  faction.stockpile.wood = (Number(faction.stockpile.wood) || 0) + woodYield;
-                }
-              }
-              u.tradeRoute.goldEarned = (Number(u.tradeRoute.goldEarned) || 0) + gold;
-              pushFloatingEvent(state, {
-                type: 'trade',
-                factionId: u.factionId,
-                text: uDef?.tradeFoodWoodYield ? `+${gold}g +${foodYield}f +${woodYield}w` : `+${gold}g`,
-                x: u.x,
-                y: u.y,
-                ttl: 45,
-              });
-              u.tradeRoute.leg = u.tradeRoute.leg === 'outbound' ? 'return' : 'outbound';
-              const nextHub = u.tradeRoute.leg === 'outbound' ? toHub : fromHub;
-              const nextCenter = getBuildingCenter(nextHub);
-              u.targetBuildingId = nextHub.id;
-              u.targetX = nextCenter.x;
-              u.targetY = nextCenter.y;
-              u.waypoints = null;
-              u.action = 'walk';
-              u.playerOrdered = false;
-            } else {
-              u.targetBuildingId = null;
-              u.tradeRoute = null;
-              u.action = 'idle';
-              u.playerOrdered = false;
-            }
-          } else if (tb && !tb.completed && tb.hp > 0) {
-            u.action = 'build';
-          } else if (
-            tb &&
-            tb.completed &&
-            tb.id === u.homeBuildingId &&
-            isNightHour(hour + (u.wakeOffset || 0))
-          ) {
-            u.insideBuildingId = tb.id;
-            u.action = 'sleep';
-            u.playerOrdered = false;
-          } else {
-            u.targetBuildingId = null;
-            u.action = 'idle';
-            u.playerOrdered = false;
-          }
-        } else if (u.targetResourceId != null) {
-          const res = state.civResources.find((r) => r && r.id === u.targetResourceId) ?? null;
-          if (res && res.amount > 0) {
-            u.action = gatherActionForResource(res.type);
-          } else {
-            u.targetResourceId = null;
-            u.action = 'idle';
-            u.playerOrdered = false;
-          }
-        } else if (u.targetUnitId != null) {
-          const targetUnit = getCivUnit(state, u.targetUnitId);
-          if (targetUnit && targetUnit.action !== 'dead') {
-            u.action = 'attack';
-          } else {
-            u.targetUnitId = null;
-            u.action = 'idle';
-            u.playerOrdered = false;
-          }
-        } else if (u.targetDeerId != null) {
-          // Arrived at the deer's (moving) stale position: keep hunting —
-          // tickCivGathering re-steps toward the live deer each tick.
-          const deerList = Array.isArray(state.civGame) ? state.civGame : [];
-          const deer = deerList.find((d) => d && d.id === u.targetDeerId) ?? null;
-          if (deer && deer.state !== 'dead' && deer.hp > 0) {
-            u.action = 'walk';
-          } else {
-            u.targetDeerId = null;
-            u.action = 'idle';
-            u.playerOrdered = false;
-          }
-        } else if (Array.isArray(u.orderQueue) && u.orderQueue.length > 0) {
-          const nextOrder = u.orderQueue.shift();
-          applyOrderToUnit(state, u, nextOrder);
-        } else if (u.targetJobId != null) {
-          // U1a: arrived at a job's stand point; civGathering flips to 'build' on the next tick while in range.
-          u.action = 'walk';
-        } else {
-          u.action = 'idle';
-          u.playerOrdered = false;
-          u.attackMove = false;
-          u.forceMove = false;
-        }
-      } else {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        u.vx = nx * speed;
-        u.vy = ny * speed;
-        u.x += u.vx;
-        u.y += u.vy;
-        u.dir = ((Math.round(Math.atan2(ny, nx) / (Math.PI / 4)) % 8) + 8) % 8;
-      }
+/** Movement toward targetX/targetY (with A* waypoints for longer paths) and 8-direction facing (0..7). */
+function moveUnit(ctx, u) {
+  const { state } = ctx;
+  const uDef = lookupById(CIV_UNIT_BY_ID, u.typeId);
+  const roadSpeedMult = getSplineRoadSpeedMultiplier(state, u.x, u.y, u);
+  const gateEffect = getGatehouseTransitEffect(state, u.x, u.y, u.factionId);
+  const speed = (Number(uDef?.speed) || 0.14) * getMults(ctx, u.factionId).moveSpeedMult * roadSpeedMult * gateEffect.speedMult;
+
+  requestPathIfFar(state, u);
+
+  let stepX = u.targetX;
+  let stepY = u.targetY;
+  let usingWaypoint = false;
+  if (Array.isArray(u.waypoints) && u.waypoints.length > 0) {
+    const wp = u.waypoints[0];
+    if (wp && Number.isFinite(wp.x) && Number.isFinite(wp.y)) {
+      stepX = wp.x;
+      stepY = wp.y;
+      usingWaypoint = true;
+    } else {
+      u.waypoints.shift();
     }
   }
 
-  // 3b. Land-unit water guard: no land unit may end a tick on a water tile.
+  const dx = stepX - u.x;
+  const dy = stepY - u.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist <= speed || dist < 0.05) {
+    u.x = stepX;
+    u.y = stepY;
+    if (usingWaypoint) {
+      u.waypoints.shift();
+      if (u.waypoints.length > 0) {
+        return;
+      }
+      u.waypoints = null;
+    }
+    arriveAtTarget(ctx, u, uDef);
+  } else {
+    const nx = dx / dist;
+    const ny = dy / dist;
+    u.vx = nx * speed;
+    u.vy = ny * speed;
+    u.x += u.vx;
+    u.y += u.vy;
+    u.dir = ((Math.round(Math.atan2(ny, nx) / (Math.PI / 4)) % 8) + 8) % 8;
+  }
+}
+
+/** One unit's whole update. Phases are interleaved per unit, so their order here matters. */
+function updateUnit(ctx, u) {
+  const { state, hour } = ctx;
+
+  if (u.action === 'dead') {
+    u.deadTicks = (u.deadTicks || 0) + 1;
+    if (u.deadTicks >= DEAD_UNIT_TTL_TICKS) ctx.hasExpiredDead = true;
+    return;
+  }
+
+  if (u.hp <= 0) {
+    u.action = 'dead';
+    u.deadTicks = 0;
+    u.vx = 0;
+    u.vy = 0;
+    u.selected = false;
+    u.insideBuildingId = null;
+    detachUnitFromHome(state, u);
+    return;
+  }
+
+  u.animTick = (u.animTick || 0) + 1;
+  u.animPhase = (u.animTick % 16) / 16;
+
+  if (u.action === 'riding' || u.action === 'wait_transit' || u.embarkedIn != null) {
+    return;
+  }
+
+  // Active Trade Shuttle (trade_cart, bullock_cart, merchant_truck) dispatch when idle.
+  if (TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) && u.action === 'idle' && !u.playerOrdered) {
+    assignTradeCartRoute(state, u);
+  }
+
+  tickIronSmith(ctx, u);
+  showScholarProgress(ctx, u);
+
+  // Automatic day/night sleep routine for non-player-ordered civilians (excluding trade shuttles).
+  if (!u.playerOrdered && !TRADE_SHUTTLE_UNIT_TYPES.has(u.typeId) && isCivilianRole(u.role)) {
+    if (isNightHour(hour + (u.wakeOffset || 0))) {
+      if (sleepAtNight(state, u)) return;
+    } else if (u.insideBuildingId != null || u.action === 'sleep') {
+      wakeUp(state, u);
+    }
+  }
+
+  if (u.action === 'walk' && Number.isFinite(u.targetX) && Number.isFinite(u.targetY)) {
+    moveUnit(ctx, u);
+  }
+}
+
+/** Land-unit water guard: no land unit may end a tick on a water tile. */
+function keepLandUnitsDry(state) {
   for (let i = 0; i < state.civUnits.length; i++) {
     const gu = state.civUnits[i];
     if (gu && gu.action !== 'dead') snapLandUnitToLand(state, gu);
   }
+}
 
-  // 4. Clean up expired dead units and sync selection list.
-  if (hasExpiredDead) {
-    state.civUnits = state.civUnits.filter(
-      (u) => u && !(u.action === 'dead' && (u.deadTicks || 0) >= DEAD_UNIT_TTL_TICKS),
-    );
-  }
+/** Clean up expired dead units. */
+function removeExpiredDeadUnits(state) {
+  state.civUnits = state.civUnits.filter(
+    (u) => u && !(u.action === 'dead' && (u.deadTicks || 0) >= DEAD_UNIT_TTL_TICKS),
+  );
+}
+
+/** Drop dead or missing units from the selection list. */
+function pruneSelection(state) {
   if (state.civSelectedUnitIds.length > 0) {
     const aliveIds = new Set();
     for (let i = 0; i < state.civUnits.length; i++) {
@@ -2068,8 +2146,10 @@ export function tickCivUnits(state) {
     }
     state.civSelectedUnitIds = state.civSelectedUnitIds.filter((id) => aliveIds.has(id));
   }
+}
 
-  // 5. Age and prune floating events (capped at MAX_FLOATING_EVENTS).
+/** Age and prune floating events (capped at MAX_FLOATING_EVENTS). */
+function ageFloatingEvents(state) {
   if (state.civFloatingEvents.length > 0) {
     for (let i = state.civFloatingEvents.length - 1; i >= 0; i--) {
       const evt = state.civFloatingEvents[i];
@@ -2086,4 +2166,43 @@ export function tickCivUnits(state) {
       state.civFloatingEvents.splice(0, state.civFloatingEvents.length - MAX_FLOATING_EVENTS);
     }
   }
+}
+
+export function tickCivUnits(state) {
+  initCivState(state);
+
+  // Shared by every helper this tick; allocated once per tick, never per unit.
+  const ctx = {
+    state,
+    hour: getDayHour(state),
+    techMods: new Map(),
+    mults: new Map(),
+    scienceByFaction: new Map(),
+    computeByFaction: new Map(),
+    hasExpiredDead: false,
+  };
+
+  // 1. Building training queues and science generation, then Scholar specialists.
+  tickBuildingProduction(ctx);
+  accumulateScholarOutput(ctx);
+
+  // 2. Faction stockpiles and active research.
+  for (let i = 0; i < state.civFactions.length; i++) {
+    const f = state.civFactions[i];
+    if (f) applyFactionScience(ctx, f);
+  }
+
+  // 3. Per-unit movement, animation, and day/night routines.
+  for (let i = 0; i < state.civUnits.length; i++) {
+    const u = state.civUnits[i];
+    if (u) updateUnit(ctx, u);
+  }
+  keepLandUnitsDry(state);
+
+  // 4. Dead-unit and selection cleanup.
+  if (ctx.hasExpiredDead) removeExpiredDeadUnits(state);
+  pruneSelection(state);
+
+  // 5. Floating events.
+  ageFloatingEvents(state);
 }
