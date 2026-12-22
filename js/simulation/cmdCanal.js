@@ -15,6 +15,7 @@ import { ERR, clearingCost, clearTerrain, coordsOk, checkMoney, objectBlocks } f
 import { CHUNK_SIZE, getTile, markTileDirty, markAreaDirty } from './map.js';
 import { planAqueduct, buildAqueduct } from './aqueduct.js';
 import { getSetting } from './settings.js';
+import { unlockRefusal } from './unlocks.js';
 
 const CANAL_ERR = {
   notFlat: 'Canals must be built on flat land',
@@ -134,6 +135,8 @@ function areaOf(tiles) {
  */
 export function buildCanal(ctx, x0, y0, x1, y1, opts = {}) {
   const { state } = ctx;
+  const eraErr = unlockRefusal(state, 'water', 'canal');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   // sloped ends: the drag becomes an aqueduct over the valley (aqueduct.js)
@@ -183,6 +186,8 @@ export function buildCanal(ctx, x0, y0, x1, y1, opts = {}) {
  */
 export function buildLock(ctx, x, y, opts = {}) {
   const { state } = ctx;
+  const eraErr = unlockRefusal(state, 'water', 'lock');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   const bit = findLockBit(map, x, y, [1, 2, 4, 8].includes(opts.dir) ? opts.dir : 0);

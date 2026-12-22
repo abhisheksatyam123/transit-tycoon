@@ -9,7 +9,7 @@ import { checkMoney } from './trackRules.js';
 import { spend } from './economy.js';
 import { invalidateBlocks } from './signals.js';
 import { straightAxis } from './network.js';
-import { isRoadTypeUnlocked, getTransportTechRequirement } from './techTree.js';
+import { isRoadTypeUnlocked, getTransportTechRequirement, progressionUnlockMessage } from './techTree.js';
 
 /** Cost per tile of converting a road tile to a narrower type (flat, before construction inflation). */
 export const ROAD_DOWNGRADE_COST = 15;
@@ -48,7 +48,7 @@ export function oneWayDirs(pts, width, reverse = false) {
 export function upgradeRoadLine(state, pts, type, opts = {}) {
   if (type && !isRoadTypeUnlocked(state, type.id)) {
     const req = getTransportTechRequirement(`road_${type.id}`) || getTransportTechRequirement(type.id);
-    const msg = `Requires research: ${req ? req.name : type.name}`;
+    const msg = progressionUnlockMessage(state, 'road_' + type.id) || ('Requires research: ' + (req ? req.name : type.name));
     return { ok: false, error: msg, reason: msg };
   }
   const map = state.map;

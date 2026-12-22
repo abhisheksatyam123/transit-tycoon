@@ -14,7 +14,7 @@ import {
   history10kVehicleRequirement,
   currentHistory10kEra,
 } from '../config/historicalVehicles.js';
-import { isTransportUnlocked, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement } from './techTree.js';
+import { isTransportUnlocked, isTechDrivenAges, isVehicleUnlocked, getProgressionRequirement, progressionUnlockMessage } from './techTree.js';
 import { listCapacity } from './consist.js';
 import { allocId } from './state.js';
 import { normaliseOrders, setOrderField, isDepotOrder, noteDepotDeparture, orderIdentity } from './orders.js';
@@ -82,7 +82,7 @@ export function buyVehicle(ctx, depotId, spec, opts = {}) {
     if (state.history10k?.enabled && (model.primitive || model.animal) && isVehicleUnlockedInHistory10k(state, model)) return null;
     if (isTransportUnlocked(state, model)) return null;
     const req = getProgressionRequirement(state, model);
-    const msg = `Requires research: ${req ? req.name : model.id}`;
+    const msg = progressionUnlockMessage(state, model) || ('Requires research: ' + (req ? req.name : model.id));
     return { ok: false, error: msg, reason: msg };
   };
   if (spec && MODEL_BY_ID[spec.modelId]) {

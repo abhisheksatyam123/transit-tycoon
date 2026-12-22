@@ -16,7 +16,8 @@ import { allocId, findStation } from './state.js';
 import { stationTileBits } from './stationLinks.js';
 import { refusalAt } from './townAuthority.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
+import { isTransportUnlocked, isTrackTypeUnlocked, isProgressionGated, getProgressionRequirement, progressionUnlockMessage } from './techTree.js';
+import { unlockRefusal, transportRef, isUnlocked } from './unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { featureOn } from '../config/features.js';
 import { steepRefused, STEEP_ERR } from './steep.js';
@@ -32,12 +33,10 @@ import { extraEngineCount } from './consistEngines.js';
 function checkRailTech(state, opts = {}, extraElec = false, extraTrk = 0) {
   if (!isProgressionGated(state)) return null;
   const gate = (key, fallbackKey = null) => {
-    const resolved = getProgressionRequirement(state, key) ? key : fallbackKey;
-    if (!resolved) return null;
-    if (isTransportUnlocked(state, resolved)) return null;
-    const req = getProgressionRequirement(state, resolved);
-    const techName = (req && req.name) ? req.name : resolved;
-    const msg = `Requires research: ${techName}`;
+    const ref = transportRef(key) || (fallbackKey ? transportRef(fallbackKey) : null);
+    if (!ref) return null;
+    if (isUnlocked(state, ref.category, ref.id)) return null;
+    const msg = unlockRefusal(state, ref.category, ref.id) || 'Requires research';
     return { ok: false, error: msg, reason: msg };
   };
   const railType = opts.railType != null ? (opts.railType | 0) : ((opts.trk | 0) || (extraTrk | 0));
@@ -106,6 +105,8 @@ export function vehicleOnTile(state, x, y) {
 export function buildRailStation(ctx, x, y, axis, length = 1, opts = {}) {
   const { state } = ctx;
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
+  const eraErr = unlockRefusal(state, 'station', 'rail');
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   const map = state.map;
   if (axis !== 'x' && axis !== 'y') return { ok: false, error: 'Invalid axis' };
   length = Math.max(1, Math.min(10, Math.floor(length) || 1));
@@ -255,6 +256,8 @@ export function buildRoadStop(ctx, x, y, kind, opts = {}) {
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
   const map = state.map;
   if (kind !== 'bus' && kind !== 'truck' && kind !== 'tram') return { ok: false, error: 'Invalid stop kind' };
+  const eraErr = unlockRefusal(state, 'stop', kind);
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   if (kind === 'tram' && !featureOn('trams')) return { ok: false, error: 'Trams are disabled' };
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   if (steepRefused(map, [{ x, y }])) return { ok: false, error: STEEP_ERR };
@@ -356,6 +359,8 @@ export function buildDepot(ctx, x, y, kind, dir, opts = {}) {
   if (opts.owner != null && !companyById(state, opts.owner)) return { ok: false, error: 'Unknown company' };
   const map = state.map;
   if (kind !== 'rail' && kind !== 'road') return { ok: false, error: 'Invalid depot kind' };
+  const eraErr = unlockRefusal(state, 'depot', kind);
+  if (eraErr) return { ok: false, error: eraErr, reason: eraErr };
   if (![1, 2, 4, 8].includes(dir)) return { ok: false, error: 'Invalid direction' };
   if (!coordsOk(map, x, y)) return { ok: false, error: ERR.bounds };
   if (steepRefused(map, [{ x, y }])) return { ok: false, error: STEEP_ERR };

@@ -28,7 +28,9 @@ import {
   autoBridgeTypeForState,
   getProgressionRequirement,
   isProgressionGated,
+  progressionUnlockMessage,
 } from './techTree.js';
+import { unlockRefusal } from './unlocks.js';
 
 export { BRIDGE_HEIGHT_FACTOR, bridgeHeightMult };
 
@@ -119,13 +121,17 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
   if (layer === 'road' && opts.roadType !== undefined && opts.roadType !== null && !rType) {
     return { ok: false, error: 'Unknown road type' };
   }
+  if (layer === 'road' && opts.roadSurface !== undefined && opts.roadSurface !== null && ROAD_SURFACE_IDS.includes(opts.roadSurface)) {
+    const faceErr = unlockRefusal(state, 'surface', opts.roadSurface);
+    if (faceErr) return { ok: false, error: faceErr, reason: faceErr };
+  }
   const lanesReq = layer === 'road' && !rType && opts.lanes !== undefined && Number.isFinite(+opts.lanes)
     ? Math.min(MAX_ROAD_LANES, Math.max(MIN_ROAD_LANES, Math.round(+opts.lanes))) : 0;
   if (layer === 'road') {
     const roadId = rType ? rType.id : (opts.highway ? 'highway' : lanesReq >= 6 ? 'boulevard' : lanesReq >= 4 ? 'avenue' : 'street');
     if (!isRoadTypeUnlocked(state, roadId)) {
-      const req = getProgressionRequirement(state, `road_${roadId}`) || getProgressionRequirement(state, roadId);
-      const msg = `Requires research: ${req ? req.name : roadId}`;
+      const req = getProgressionRequirement(state, 'road_' + roadId) || getProgressionRequirement(state, roadId);
+      const msg = progressionUnlockMessage(state, 'road_' + roadId) || ('Requires research: ' + (req ? req.name : roadId));
       return { ok: false, error: msg, reason: msg };
     }
   }
@@ -136,14 +142,19 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
       if (isProgressionGated(state)) {
         const key = trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail';
         const req = getProgressionRequirement(state, key);
-        const msg = req ? `Requires research: ${req.name}` : `${RAIL_TYPES[trk]?.name || 'Rail'} track not yet available`;
+        const msg = progressionUnlockMessage(state, key) || (req ? ('Requires research: ' + req.name) : ((RAIL_TYPES[trk]?.name || 'Rail') + ' track not yet available'));
         return { ok: false, error: msg, reason: msg };
       }
       return { ok: false, error: `${RAIL_TYPES[trk].name} track not yet available` };
     }
   }
 
-  // Bridge type (config/bridges.js): absent = the standard bridge (no speed cap, base cost, always available).
+  // Bridge type (config/bridges.js): absent = the standard bridge (no speed cap, base cost). In the campaign
+  // even the untyped wooden bridge follows the era table (bridge:wooden, Bronze & Iron).
+  if (opts.bridgeType === undefined) {
+    const woodErr = unlockRefusal(state, 'bridge', 'wooden');
+    if (woodErr) return { ok: false, error: woodErr, reason: woodErr };
+  }
   let btype = null, costMult = 1;
   if (opts.bridgeType !== undefined) {
     btype = opts.bridgeType === 'auto' ? autoBridgeTypeForState(state, pts.length) : lookupBridgeType(opts.bridgeType); // auto: fastest that fits
@@ -151,7 +162,7 @@ export function buildLandBridge(ctx, x0, y0, x1, y1, opts = {}) {
     if (!isBridgeTypeUnlocked(state, btype)) {
       if (isTechDrivenAges(state)) {
         const req = getProgressionRequirement(state, btype.id);
-        const msg = req ? `Requires research: ${req.name}` : `${btype.name} bridge not yet available`;
+        const msg = unlockRefusal(state, 'bridge', btype.id) || (req ? ('Requires research: ' + req.name) : (btype.name + ' bridge not yet available'));
         return { ok: false, error: msg, reason: msg };
       }
       return { ok: false, error: `${btype.name} bridge not yet available` };

@@ -3,7 +3,8 @@ import { planTerraform } from './cmdTerraform.js';
 import { tropicZonesReset } from './climate.js';
 import { unionArea } from './levelRoad.js';
 import { getSetting } from './settings.js';
-import { isTransportUnlocked, isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, getProgressionRequirement } from './techTree.js';
+import { isTransportUnlocked, isTrackTypeUnlocked, isRoadTypeUnlocked, isProgressionGated, getProgressionRequirement, progressionUnlockMessage } from './techTree.js';
+import { unlockRefusal, transportRef, isUnlocked } from './unlocks.js';
 import { queueConstructionJob, registerConstructionExecutors } from './constructionManager.js';
 import { campaignActive } from './campaignIndustries.js';
 import { featureOn } from '../config/features.js';
@@ -96,14 +97,17 @@ function trackLockMessage(state, trk, electric) {
 function checkTrackTech(state, layer, opts = {}, typed = null) {
   if (!isProgressionGated(state)) return null;
   const gate = (key, fallbackKey = null) => {
-    const resolved = getProgressionRequirement(state, key) ? key : fallbackKey;
-    if (!resolved) return null;
-    if (isTransportUnlocked(state, resolved)) return null;
-    const req = getProgressionRequirement(state, resolved);
-    const techName = (req && req.name) ? req.name : resolved;
-    const msg = `Requires research: ${techName}`;
+    const ref = transportRef(key) || (fallbackKey ? transportRef(fallbackKey) : null);
+    if (!ref) return null;
+    if (isUnlocked(state, ref.category, ref.id)) return null;
+    const msg = unlockRefusal(state, ref.category, ref.id) || 'Requires research';
     return { ok: false, error: msg, reason: msg };
   };
+  const deny = (msg) => ({ ok: false, error: msg, reason: msg });
+  if (layer === 'tram') {
+    const msg = unlockRefusal(state, 'tram', 'track');
+    return msg ? deny(msg) : null;
+  }
   if (layer === 'rail') {
     const railType = opts.railType != null ? (opts.railType | 0) : (opts.trk | 0);
     if (railType === 3) return gate('maglev_rail');
@@ -340,9 +344,11 @@ export function buildTunnel(ctx, x0, y0, x1, y1, opts = {}) {
   const layer = opts.layer === 'road' ? 'road' : 'rail';
   const techErr = checkTrackTech(state, layer, opts);
   if (techErr) return techErr;
+  const tunnelErr = unlockRefusal(state, 'tunnel', layer);
+  if (tunnelErr) return { ok: false, error: tunnelErr, reason: tunnelErr };
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
-  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: trackLockMessage(state, trk, !!opts.electric) };
+  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: progressionUnlockMessage(state, trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail') || trackLockMessage(state, trk, !!opts.electric) };
   const pts = linePath(x0, y0, x1, y1);
   const allowCross = crossingTunnelsAllowed(state);
   const plan = planTunnel(map, pts, layer, getSetting(state, 'maxTunnelLength'), { ...opts, crossingTunnels: allowCross });
@@ -488,6 +494,10 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   const preTyped = layer === 'road' && opts.roadType !== undefined && opts.roadType !== null ? roadTypeById(opts.roadType) : null;
   const techErr = checkTrackTech(state, layer, opts, preTyped);
   if (techErr) return techErr;
+  if (layer === 'road' && opts.roadSurface !== undefined && opts.roadSurface !== null && ROAD_SURFACE_IDS.includes(opts.roadSurface)) {
+    const faceErr = unlockRefusal(state, 'surface', opts.roadSurface);
+    if (faceErr) return { ok: false, error: faceErr, reason: faceErr };
+  }
   if (opts.bridge === true) {
     if ((getSetting(state, 'realisticConstruction') === true || opts.staged === true || campaignBuilderGate(state, opts)) && !opts.instant && !opts.dryRun && isHumanOwner(state, opts.owner ?? null)) {
       const q = queueConstructionJob(ctx, {
@@ -590,7 +600,7 @@ export function buildLine(ctx, layer, x0, y0, x1, y1, opts = {}) {
   // carry tile.trk; existing track of another type on the line is converted (OpenTTD CmdConvertRail).
   const trk = layer === 'rail' ? (opts.trk | 0) : 0;
   if (trk && !RAIL_TYPES[trk]) return { ok: false, error: 'Unknown track type' };
-  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: trackLockMessage(state, trk, !!opts.electric) };
+  if (trk && !isTrackTypeUnlocked(state, trk, !!opts.electric)) return { ok: false, error: progressionUnlockMessage(state, trk === 3 ? 'maglev_rail' : trk === 2 ? 'monorail' : 'electric_rail') || trackLockMessage(state, trk, !!opts.electric) };
   const want = new Map(); // tile index -> bits to add
   const add = (x, y, bits) => {
     const i = y * map.width + x;
@@ -1235,6 +1245,10 @@ export function convertRoad(ctx, x0, y0, x1, y1, opts = {}) {
   if (!coordsOk(map, x0, y0, x1, y1)) return { ok: false, error: ERR.bounds };
   const to = opts.to === "road" ? "road" : "tram";
   const from = to === "road" ? "tram" : "road";
+  if (to === 'tram') {
+    const tramErr = unlockRefusal(state, 'tram', 'track');
+    if (tramErr) return { ok: false, error: tramErr, reason: tramErr };
+  }
   const xa = Math.min(x0, x1), xb = Math.max(x0, x1), ya = Math.min(y0, y1), yb = Math.max(y0, y1);
   const targets = [];
   for (let y = ya; y <= yb; y++) {
