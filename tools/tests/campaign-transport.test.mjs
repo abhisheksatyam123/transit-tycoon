@@ -164,6 +164,25 @@ scenario('rail: signal, tunnel, bridge, level crossing', () => {
     'train ' + trainOnCrossing + ', truck ' + truckOnCrossing + ', both at once ' + together + ', in tunnel ' + tunnelled);
 });
 
+// A signal holds a following train at the block boundary, short of the train standing ahead.
+scenario('signal holds a train', () => {
+  const g = world(3, 1930);
+  must(g.buildRail(10, 20, 50, 20), 'rail');
+  const a = must(g.buildRailStation(10, 20, 'x', 4), 'A').stationId, b = must(g.buildRailStation(45, 20, 'x', 4), 'B').stationId;
+  const west = must(g.buildDepot(9, 20, 'rail', 2), 'west depot').depotId;
+  const east = must(g.buildDepot(51, 20, 'rail', 8), 'east depot').depotId;
+  must(g.buildSignal(30, 20), 'signal');
+  const spec = { modelId: 'eng_puffer', wagonModelId: 'wag_flat', wagons: 1, cargoId: 'WOOD' };
+  const ahead = run(g, east, spec, b, a);
+  for (let k = 0; k < 3000 && !(ahead.tx <= 38 && ahead.tx > 30); k++) g.step();
+  must(g.stopVehicle(ahead.id), 'stop');
+  for (let k = 0; k < 500; k++) g.step();
+  const behind = run(g, west, spec, b, a);
+  let furthest = 0;
+  for (let k = 0; k < 2000; k++) { g.step(); furthest = Math.max(furthest, behind.tx); }
+  check(furthest === 30, 'train waits at the signal', 'furthest x ' + furthest + ', train ahead at ' + ahead.tx);
+});
+
 // 3. Electrification: an electric engine needs catenary.
 scenario('electric rail', () => {
   const g = world(3, 1960);
