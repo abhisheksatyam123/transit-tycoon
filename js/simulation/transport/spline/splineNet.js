@@ -5,6 +5,7 @@
  * Bézier segments, arc-length LUT sampling, Catmull-Rom chain construction, and
  * intersection auto-snapping. Zero DOM, zero UI/renderer imports.
  */
+import { campaignSplineBill, paySplineBill } from './campaignSpline.js';
 
 const DEFAULT_LUT_STEPS = 32;
 
@@ -429,6 +430,8 @@ export function buildSplineChain(state, points, opts = {}) {
   }
 
   const kind = opts.kind || 'road';
+  const bill = campaignSplineBill(state, points, opts);
+  if (!bill.ok) return { ok: false, nodeIds: [], segmentIds: [], totalLength: 0, error: bill.error, reason: bill.reason };
   const snapDist = Number.isFinite(opts.snapDist) ? opts.snapDist : 1.2;
   const alpha = Number.isFinite(opts.tension) ? opts.tension : 1 / 6;
 
@@ -500,6 +503,7 @@ export function buildSplineChain(state, points, opts = {}) {
     nodeIds: nodes.map((n) => n.id),
     segmentIds,
     totalLength,
+    ...(segmentIds.length > 0 ? paySplineBill(state, bill) : {}),
   };
 }
 

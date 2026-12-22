@@ -17,7 +17,8 @@ import {
   getCachedSplineNodesById,
 } from './splineNet.js';
 import { creditCompany } from '../../company/economy.js';
-import { campaignActive } from '../../industry/campaignIndustries.js';
+import { campaignCraftBill, paySplineBill } from './campaignSpline.js';
+import { campaignMatch } from '../../progression/campaignMatch.js';
 import { findSplinePath } from './splinePathfinder.js';
 import { invalidateCivPathCache } from '../../civ/units/civPathfinder.js';
 import { getSplineVehicleWorldPos, spawnSplineVehicle } from './splineVehicles.js';
@@ -1084,8 +1085,10 @@ export function spawnUnifiedTransitVehicle(state, spec = {}) {
     cars: Number.isFinite(spec.cars) ? spec.cars : preset.cars,
     capacity: Number.isFinite(spec.capacity) ? spec.capacity : preset.capacity,
     color: spec.color || preset.color,
+    chargeAs: rawType,
+    factionId: spec.factionId,
   });
-  if (!veh) return null;
+  if (!veh || veh.ok === false) return veh;
 
   veh.vehicleType = UNIFIED_VEHICLE_PRESETS[rawType] ? rawType : (kind === 'rail' ? 'train' : 'bus');
   veh.factionId = Number.isFinite(spec.factionId) ? spec.factionId : 1;
@@ -1109,7 +1112,7 @@ export function tickUnifiedTransitEconomy(state) {
   // R14 (campaign only): no income without real passengers actually carried from a source to a destination.
   // Spline vehicles have no cargo model, so only citizens aboard (boarded at another node than the arrival)
   // pay a fare; the invented cargoProfile cargo/gold is not credited. Skirmish / Battle Lab keep the old rule.
-  const campaign = !!(state && state.history10k && state.history10k.enabled);
+  const campaign = campaignMatch(state);
 
   for (let i = 0; i < vehicles.length; i++) {
     const v = vehicles[i];
@@ -1149,7 +1152,7 @@ export function tickUnifiedTransitEconomy(state) {
       : ((Number(profile.gold) || 0) + passengerBonus) * trips;
     if (goldGain > 0) {
       // Campaign D6: one wallet; creditCompany below is the single income (stockpile.gold is company.money).
-      if (!campaignActive(state)) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
+      if (!campaign) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
       out.goldAdded += goldGain;
       if (faction.isPlayer && state.company && typeof state.company === 'object') {
         creditCompany(state.company, goldGain * 10, 'income');
@@ -1367,6 +1370,9 @@ export function spawnUnifiedAirOrNavalCraft(state, craftTypeOrOpts, factionId = 
   if (!state.civRts || typeof state.civRts !== 'object') state.civRts = {};
   if (!Array.isArray(state.civRts.unifiedCrafts)) state.civRts.unifiedCrafts = [];
 
+  const bill = campaignCraftBill(state, craftKey, resolvedFactionId);
+  if (!bill.ok) return { ok: false, error: bill.error, reason: bill.reason };
+  paySplineBill(state, bill);
   const { origin, dest } = resolveCraftEndpoints(state, preset.domain, resolvedFactionId, resolvedOpts);
   const id = allocCivId(state);
   const craft = {
@@ -1403,7 +1409,7 @@ export function tickUnifiedAirAndNavalTrade(state) {
   const crafts = state?.civRts?.unifiedCrafts;
   if (!Array.isArray(crafts) || crafts.length === 0) return out;
   // R14 (campaign only): these shuttles track no real cargo or passengers, so the campaign credits nothing.
-  const campaign = !!(state && state.history10k && state.history10k.enabled);
+  const campaign = campaignMatch(state);
 
   for (let i = 0; i < crafts.length; i++) {
     const c = crafts[i];
@@ -1460,7 +1466,7 @@ export function tickUnifiedAirAndNavalTrade(state) {
     const goldGain = Number(profile.gold) || 0;
     if (goldGain > 0) {
       // Campaign D6: one wallet; creditCompany below is the single income (stockpile.gold is company.money).
-      if (!campaignActive(state)) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
+      if (!campaign) faction.stockpile.gold = (Number(faction.stockpile.gold) || 0) + goldGain;
       out.goldAdded += goldGain;
       if (faction.isPlayer && state.company && typeof state.company === 'object') {
         creditCompany(state.company, goldGain * 10, 'income');
