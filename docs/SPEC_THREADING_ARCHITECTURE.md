@@ -2,7 +2,7 @@
 
 ## 1. Current Threading Model
 
-Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) also runs on the main thread, except in a Battle Lab battle opened with `?simworker=1` (below).
+Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) also runs on the main thread, except in a Battle Lab battle (unless opened with `?simworker=0`) (below).
 
 ```
 MAIN THREAD (UI + Input + Camera + Renderer + Authoritative Kinematics)
@@ -43,9 +43,9 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
 
 ---
 
-### Battle Lab sim worker (`js/simworker/`, opt-in)
+### Battle Lab sim worker (`js/simworker/`, on by default)
 
-`?battle=<id>&simworker=1` runs the whole `Game.step` in one module worker (`worker.js`, `host.js`). The page's `game` becomes a mirror: `snapshot.js` copies civ state into it (typed, transferred buffers; no SharedArrayBuffer), and `client.js` replaces the state-changing `Game` methods with messages (`protocol.js` lists them; others are refused with a toast).
+`?battle=<id>` runs the whole `Game.step` in one module worker (`worker.js`, `host.js`). The page's `game` becomes a mirror: `snapshot.js` copies civ state into it (typed, transferred buffers; no SharedArrayBuffer), and `client.js` replaces the state-changing `Game` methods with messages (`protocol.js` lists them; others are refused with a toast). `&simworker=0` keeps the battle on the main thread.
 
 - Ignored without `?battle=`, and with `?room=`. Joining multiplayer, a new game or a loaded save disposes the worker.
 - If the worker cannot start, the battle runs on the main thread. If it dies later, the battle stops and the banner says so; Restart reloads.

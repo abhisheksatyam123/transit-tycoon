@@ -1,6 +1,6 @@
 # Hybrid World Architecture
 
-Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, WebGPU rendering, and a **500 vs 500 Mass War** scenario. Unit movement, AI and combat (`tickCivRts`) run on the main thread; only Battle Lab battles opened with `?simworker=1` step in a worker (see SPEC_THREADING_ARCHITECTURE.md). GPU rendering does not speed them up.
+Singularity + Civ RTS runs on a **3-Layer Hybrid World Architecture** that separates discrete landscape storage from continuous transport networks and continuous unit motion. Across **Waves 1–24**, all three layers have been implemented and unified with live Age of Empires / Rise of Nations mechanics, WebGPU rendering, and a **500 vs 500 Mass War** scenario. Unit movement, AI and combat (`tickCivRts`) run on the main thread; only Battle Lab battles (unless opened with `?simworker=0`) step in a worker (see SPEC_THREADING_ARCHITECTURE.md). GPU rendering does not speed them up.
 
 | Layer | Spatial Representation | Responsibility | Primary Modules |
 | :--- | :--- | :--- | :--- |

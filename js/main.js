@@ -657,10 +657,10 @@ async function main() {
     if (!logger.error('simulation', 'Simulation error', err)) console.error('Simulation error', err);
     app.toast('Simulation error: ' + (err && err.message ? err.message : err), 'error');
   };
-  // ?simworker=1: Battle Lab battles step in a worker; `game` becomes its mirror. Campaign and multiplayer ignore it.
+  // Battle Lab battles step in a worker (?simworker=0 turns it off); `game` becomes its mirror. Never in campaign or multiplayer.
   const query = new URLSearchParams(location.search);
   let simWorker = null;
-  if (source === 'battle' && battle && query.get('simworker') === '1' && !query.has('room')) {
+  if (source === 'battle' && battle && query.get('simworker') !== '0' && !query.has('room')) {
     simWorker = createSimWorkerClient({
       game,
       init: battle,

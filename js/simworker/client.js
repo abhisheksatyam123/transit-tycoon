@@ -311,7 +311,7 @@ export function createSimWorkerClient(o) {
         const meta = COMMAND_META[name];
         // Tool previews: dry runs read only.
         if (meta?.supportsDryRun && args.some((a) => a && typeof a === 'object' && a.dryRun === true)) return original(...args);
-        const error = name + ' is not supported with ?simworker=1';
+        const error = name + ' is not supported while the battle runs in a worker (?simworker=0 turns it off)';
         console.error('[simworker] ' + error);
         notice(error);
         return { ok: false, error, reason: 'unsupported_in_sim_worker' };
