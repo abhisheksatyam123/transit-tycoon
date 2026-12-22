@@ -10,6 +10,7 @@ import { arcticState } from '../js/renderer/pack/arctic.js';
 import { fakeCanvas, fakeBackend } from './fixtures/fakeGpu.js';
 import { catenaryPiecesByTile, sampleCurvedCatenaryEdge } from '../js/renderer/transport/catenary.js';
 import { getNet } from '../js/renderer/net/index.js';
+import { spawnGeneratorBubbles, liveBubbles, clearBubbles } from '../js/renderer/effects/bubbles.js';
 import { CityAtlas } from '../js/gpu2d/cityAtlas.js';
 import { prepareCityBuildingBuckets, CITY_ANIM_FRAMES } from '../js/renderer/city/cityBuildings.js';
 
@@ -142,5 +143,28 @@ describe('curved catenary in the depth-sorted pass', () => {
     expect(count(cut, 'masts')).toBe(count(whole, 'masts'));
     expect(count(cut, 'droppers')).toBe(count(whole, 'droppers'));
     for (const [k] of pieces) expect(map.tiles[k].elec).toBeTruthy();
+  });
+});
+
+describe('toyland bubbles', () => {
+  const run = (frames, over = {}) => {
+    clearBubbles();
+    const game = Game.create({ seed: 4, width: 64, height: 64, mapgen: { climate: 'toyland' } });
+    const state = game.state;
+    expect(state.industries.some((i) => i.typeId === 'bubble_generator')).toBe(true);
+    const before = JSON.stringify(state.industries) + state.tick;
+    const view = { x0: 0, y0: 0, x1: 63, y1: 63, ...over };
+    for (let f = 1; f <= frames; f++) spawnGeneratorBubbles(state, view, f, { centerH: () => 1 });
+    expect(JSON.stringify(state.industries) + state.tick).toBe(before); // a visual update only
+    return liveBubbles();
+  };
+
+  test('visible generators emit while frames advance, without any chunk being painted', () => {
+    expect(run(2)).toBe(0);
+    expect(run(60)).toBeGreaterThan(0);
+  });
+
+  test('generators outside the view emit nothing', () => {
+    expect(run(60, { x1: -1, y1: -1 })).toBe(0);
   });
 });

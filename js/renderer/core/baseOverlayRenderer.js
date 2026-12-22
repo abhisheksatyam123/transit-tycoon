@@ -21,7 +21,7 @@ import { drawConstructionSites } from '../city/construction.js';
 import { drawBottlenecks } from '../overlays/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from '../overlays/depositsOverlay.js';
 import { getActiveLightingHour, sampleTimeOfDayGrade } from '../effects/timeOfDayGrade.js';
-import { drawBubbles } from '../effects/bubbles.js';
+import { drawBubbles, spawnGeneratorBubbles, liveBubbles } from '../effects/bubbles.js';
 import { toylandState } from '../pack/toyland.js';
 import { drawSplineNetLayer } from '../transport/splineNetLayer.js';
 import { drawCivRtsWorld, drawStandardMapTrees } from '../civ/civWorldLayer.js';
@@ -631,6 +631,8 @@ export class BaseOverlayRenderer {
     this.colorGrade = todGrade;
     const colorGradeOn = this.overlay.colorGradeEnabled !== false;
     const segEmissiveStrength = colorGradeOn ? ((todGrade.emissiveStrength || 0) * nightEmissiveFactor(todHour)) : 0;
+    // effect emitters run every frame, also when the lazy overlay keeps its pixels
+    if (!paused && !reduceMotion && toylandState.on && toylandState.pack) spawnGeneratorBubbles(state, cam.visibleTileRange(), animFrame, this.heights);
     const lazy = this.overlayOnly && this.overlayLazy;
     if (lazy && this._overlaySkip(cam, state, paused)) {
       // nothing on the 2D overlay changed: keep the previous pixels, only refresh what picking/GPU vehicles need
@@ -772,7 +774,7 @@ export class BaseOverlayRenderer {
     const key = this._overlayKey(cam, state);
     this._ovKeyNext = key;
     if (this._ovForce || this._ovAnim || key === null || key !== this._ovKey) return false;
-    if (this.smoke.count > 0 || this.floating.items.length > 0) return false;
+    if (this.smoke.count > 0 || this.floating.items.length > 0 || liveBubbles() > 0) return false;
     const pings = this.overlay.mapPings;
     if (pings && pings.length) return false;
     // heartbeat: state the key cannot see (town population text, construction progress, ...) refreshes at 2 Hz (1 Hz paused)
