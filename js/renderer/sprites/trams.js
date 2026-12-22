@@ -3,7 +3,7 @@
  * company-coloured with a cream band; the electric tram adds a roof pantograph.
  */
 import { obox, shadow, wheels, lamp } from './iso3d.js';
-import { shade } from '../palette.js';
+import { shade } from '../core/palette.js';
 
 const GLASS = '#1e2a38';
 const CREAM = '#f8fafc';

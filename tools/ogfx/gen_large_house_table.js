@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Generates js/renderer/pack/large_house_table.js from OpenTTD src/table/town_land.h (_original_house_specs,
+ * Generates js/renderer/pack/tables/large_house_table.js from OpenTTD src/table/town_land.h (_original_house_specs,
  * _town_draw_tile_data, GPL-2.0): the temperate multi-tile houses (Size1x2 and Size2x2). A multi-tile house is a
  * group of consecutive house ids: a 2x2 spec S has parts S..S+3 at offsets (0,0),(0,1),(1,0),(1,1) (dx = p>>1,
  * dy = p&1, as GetHouseNorthPart in town_cmd.cpp); a 1x2 spec S has parts S, S+1 at (0,0),(0,1).
@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const OTTD = resolve(args.includes('--ottd') ? args[args.indexOf('--ottd') + 1] : join(here, '../../../scratchpad/openttd/src'));
-const OUT = resolve(join(here, '../../js/renderer/pack/large_house_table.js'));
+const OUT = resolve(join(here, '../../js/renderer/pack/tables/large_house_table.js'));
 const MANIFEST = resolve(join(here, '../../assets/opengfx/manifest.json'));
 const th = readFileSync(join(OTTD, 'table/town_land.h'), 'utf8');
 const sp = readFileSync(join(OTTD, 'table/sprites.h'), 'utf8');

@@ -1,6 +1,6 @@
 /**
  * Pure-code Path2D procedural Toyland industry art (render-only).
- * Covers all 11 Toyland industries from js/config/industries.js so the entire game has 100%
+ * Covers all 11 Toyland industries from js/config/industry/industries.js so the entire game has 100%
  * pure-code Path2D industry coverage with zero raster fallback.
  *
  * Every tile is described as a deterministic Path2D scene in sprite space (origin = tile centre,
@@ -9,9 +9,9 @@
  * soft ground contact shadows, glossy tank/vat speculars, striped awnings, and
  * synchronous Path2D(d) + makeSprite caching as js/renderer/canvasArt/industryArt.js.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Tallest sprite needed (tall chimneys, domes, bubble plumes fit inside). */
 export const TALL = 122;

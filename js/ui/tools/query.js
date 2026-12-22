@@ -1,8 +1,8 @@
 /** Query tool: click a tile to inspect it (opens station/depot/town/industry/city-building windows directly). */
-import { openCityBuildingInspector } from '../windows/buildingInspector.js';
+import { openCityBuildingInspector } from '../windows/city/buildingInspector.js';
 
 /**
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @returns {import('./index.js').Tool}
  */
 export function createQueryTool(app) {

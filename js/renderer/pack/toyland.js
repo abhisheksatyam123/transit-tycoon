@@ -6,15 +6,15 @@
  * GPL-2.0 (OpenTTD).
  */
 import { blitPackFrom } from './draw.js';
-import { spawnBubble } from '../bubbles.js';
-import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../iso.js';
+import { spawnBubble } from '../effects/bubbles.js';
+import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../core/iso.js';
 import { slopeBits } from './slope.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 import { makeSprite } from '../sprites/canvas.js';
 import { subtileOffset } from './subtile.js';
 import { tileHash } from '../sprites/canvas.js';
-import { TOYLAND_HOUSES, TOYLAND_TREE_ROWS, TOYLAND_INDUSTRY_LAYOUTS, TOYLAND_INDUSTRY_GFX, TOYLAND_INDUSTRY_CHILDREN } from './toyland_table.js';
-import { TOYLAND_OVERRIDE_BLOCKS } from './toyland_overrides.js';
+import { TOYLAND_HOUSES, TOYLAND_TREE_ROWS, TOYLAND_INDUSTRY_LAYOUTS, TOYLAND_INDUSTRY_GFX, TOYLAND_INDUSTRY_CHILDREN } from './tables/toyland_table.js';
+import { TOYLAND_OVERRIDE_BLOCKS } from './tables/toyland_overrides.js';
 import { TOYLAND_VEH_KEY, toylandVehicleSprites } from './toyland_vehicles.js';
 import { packState } from './state.js';
 import { clearTints } from './draw.js';

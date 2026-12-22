@@ -1,4 +1,4 @@
-/* ---- Road Builder panel (js/ui/windows/roadBuilder.js): visual steps, glyph chips, bridge cards, live info ---- */
+/* ---- Road Builder panel (js/ui/windows/transport/roadBuilder.js): visual steps, glyph chips, bridge cards, live info ---- */
 .rb-hidden { display: none !important; }
 .rb-dim { opacity: 0.5; }
 .rb-ico { display: block; }

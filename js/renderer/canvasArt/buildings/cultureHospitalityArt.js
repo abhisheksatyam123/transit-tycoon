@@ -11,9 +11,9 @@
  * Projection: `P(u, v, z) = [(u - v) * HALF_W, (u + v) * HALF_H - z]`
  * with `TILE_W = 64, TILE_H = 32` (`HALF_W = 32, HALF_H = 16`).
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Tallest sprite headroom above the back-most tile corner (matches civicArt.js). */
 export const TALL = 116;

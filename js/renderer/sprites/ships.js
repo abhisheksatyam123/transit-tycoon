@@ -3,7 +3,7 @@
  * Same conventions as the other sprite modules (tile space, makeSprite / SpriteCache).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { box, quad, cylinder, poly, P } from './shapes.js';
 
 const cache = new SpriteCache();

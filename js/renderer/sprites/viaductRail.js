@@ -4,8 +4,8 @@
  * cap beams, lifted concrete box-girder decks with acoustic parapets, and track guideway surfaces
  * (concrete straddle-beam for Monorail; metallic guideway with glowing cyan/violet coils for Maglev).
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
-import { HIGH_SPEED_VIADUCT_LIFT_LEVELS } from '../heights.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
+import { HIGH_SPEED_VIADUCT_LIFT_LEVELS } from '../terrain/heights.js';
 import { getNet } from '../net/index.js';
 import { netActive } from '../net/state.js';
 

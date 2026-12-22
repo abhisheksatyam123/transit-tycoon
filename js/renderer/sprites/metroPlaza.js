@@ -4,7 +4,7 @@
  * entrance pavilion (sprites/metro.js). No rail, no platform.
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { quad, P } from './shapes.js';
 
 const cache = new SpriteCache();

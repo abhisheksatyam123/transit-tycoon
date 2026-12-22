@@ -6,7 +6,7 @@
 **Watch any of these live:** open the game with `?battle=<id>` (e.g. `?battle=stone_spear_vs_club`; add `&swap=1` for the swapped run).
 The page builds the same battle as the first run below. The banner has speed buttons, restart, swap and a battle picker.
 
-**Setup (Battle Lab scenarios, js/simulation/civBattleLab.js):**
+**Setup (Battle Lab scenarios, js/simulation/civ/battle/civBattleLab.js):**
 - The Stone Age map (seed 1) flattened to grass. Two 100-unit blocks start 16 tiles apart: melee/armour in front, ranged behind, siege at the back.
 - Both sides are supplied (3 barracks behind each block), have no techs, and are Recruits.
 - Both sides are player-controlled, so the rival AI stays out. Both get an attack-move to the enemy rear; every 5 s idle units are re-sent towards the enemy centre.
@@ -628,7 +628,7 @@ Per unit type, averaged over the 4 runs:
 <a id="mass-war-100"></a>
 ## In-game scenario: Built-in Mass War at 100 per side
 
-The game's own createMassBattleScenario (js/simulation/civWarScenario.js) with perSide 100: its own layout, bases and towers, and the rival AI driving Red.
+The game's own createMassBattleScenario (js/simulation/civ/battle/civWarScenario.js) with perSide 100: its own layout, bases and towers, and the rival AI driving Red.
 
 - **Blue** (100 units, cost 24010): 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter
 - **Red** (100 units, cost 24010): 10 Pikeman, 9 Champion, 9 Elite Skirmisher, 5 Archer, 5 Crossbowman, 4 Musketeer, 4 Rifleman, 4 Sniper, 4 Machine Gunner, 4 Flamethrower, 4 Horse Archer, 4 Armored Knight, 4 Dragoon, 3 Mounted Rifleman, 3 War Elephant, 3 Main Battle Tank, 3 Mechanized Infantry, 3 Trebuchet, 3 Bombard Cannon, 3 Anti-Air Flak Gun, 3 General, 2 Monk, 2 Supply Wagon, 2 Attack Helicopter

@@ -6,11 +6,11 @@
  * and Age VI robotic construction units.
  * Pure canvas drawing — never mutates simulation state.
  */
-import * as constructionVehicleCatalog from '../../config/constructionVehicles.js';
-import { RAIL_CONSTRUCTION_VEHICLES } from '../../config/railConstructionBuildings.js';
-import { isReduceMotion } from '../vehicleFx.js';
-import { getLastEmissiveStrength } from '../layers/colorGradePass.js';
-import { getVehicleSprite, drawVehicleSprite } from '../vehicleSprites.js';
+import * as constructionVehicleCatalog from '../../config/city/constructionVehicles.js';
+import { RAIL_CONSTRUCTION_VEHICLES } from '../../config/city/railConstructionBuildings.js';
+import { isReduceMotion } from '../transport/vehicleFx.js';
+import { getLastEmissiveStrength } from '../effects/colorGradePass.js';
+import { getVehicleSprite, drawVehicleSprite } from '../transport/vehicleSprites.js';
 import { angleFromDir } from '../canvasArt/isoAngle.js';
 
 /** Safe fallback specs for Track 18-1 CO dispatch vehicles when catalog lookup is unavailable. */

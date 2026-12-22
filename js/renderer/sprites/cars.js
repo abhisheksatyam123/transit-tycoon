@@ -6,7 +6,7 @@
  */
 import { makeSprite } from './canvas.js';
 import { obox, shadow, orient, lamp, wheels } from './iso3d.js';
-import { shade } from '../palette.js';
+import { shade } from '../core/palette.js';
 
 export const CAR_TYPES = [
   'hatch', 'sedan', 'lada', 'suv', 'taxi', 'van', 'truck', 'minibus', 'police', 'ambulance',

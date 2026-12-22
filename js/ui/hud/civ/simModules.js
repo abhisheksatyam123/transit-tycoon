@@ -8,7 +8,7 @@ export let warStatsMod = null;
 export function ensureWarStatsModule(onReady) {
   if (warStatsMod) return;
   if (!warStatsModPromise) {
-    warStatsModPromise = import('../../../simulation/civWarStats.js')
+    warStatsModPromise = import('../../../simulation/civ/combat/civWarStats.js')
       .then((m) => {
         warStatsMod = m;
         if (typeof onReady === 'function') onReady();
@@ -48,7 +48,7 @@ export let civVictoryMod = null;
 export function ensureCivVictoryModule(onReady) {
   if (civVictoryMod) return;
   if (!civVictoryModPromise) {
-    civVictoryModPromise = import('../../../simulation/civVictory.js')
+    civVictoryModPromise = import('../../../simulation/civ/ai/civVictory.js')
       .then((m) => {
         civVictoryMod = m;
         if (typeof onReady === 'function') onReady();

@@ -2,13 +2,13 @@
  * OpenGFX dispatcher for building tiles (houses and industries). Landmarks, stations and depots
  * stay procedural. Called from layers/objects.js drawObject when packActive().
  */
-import { HALF_H, HEIGHT_STEP as S } from '../iso.js';
+import { HALF_H, HEIGHT_STEP as S } from '../core/iso.js';
 import { drawOgfxHouse } from './houses.js';
 import { drawOgfxIndustryTile } from './industries.js';
 import { toylandState, drawToylandIndustryTile } from './toyland.js';
 import { industryStyle, industryPiece } from '../sprites/buildings.js';
 import { arcticState } from './arctic.js';
-import { snowDensity } from '../../simulation/climate.js';
+import { snowDensity } from '../../simulation/world/climate.js';
 
 /**
  * @param {CanvasRenderingContext2D} ctx

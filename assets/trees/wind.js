@@ -8,7 +8,7 @@
  *   period (~4.2..6.8 s) and phase from (seed, id), so a grove never sways in lockstep.
  *   Non-finite inputs return 0. Same inputs always give the same output (game + preview agree).
  *
- * Used by the game renderers (js/renderer/civTreeArt.js, civWorldLayer.js GPU path) and the
+ * Used by the game renderers (js/renderer/civ/civTreeArt.js, civWorldLayer.js GPU path) and the
  * tree preview (assets/trees/preview.js).
  */
 

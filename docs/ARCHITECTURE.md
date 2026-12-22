@@ -43,7 +43,7 @@ singularity/
     windows/  one file per window: tileInfo station town townList industry industryList depot buyVehicle
               vehicleList vehicleDetail orders finances news saveLoad newGame help issues (City Issues)
   js/audio/sfx.js            synthesized Web Audio sound effects + mute
-  tools/tests/               tests (`bun run test`)
+  tests/               tests (`bun run test`)
   tools/check-imports.js     verifies every relative import resolves to an existing export
 ```
 
@@ -93,13 +93,13 @@ Water tiles are unbuildable. Forest is cleared (cost) when building on it.
   age, reliability, breakdownTicks, profitThisYear, profitLastYear, value, loadingTicks }
 ```
 
-## Game API (js/simulation/game.js)
+## Game API (js/simulation/core/game.js)
 ```js
 export class Game {
   static create({seed=1234, width=96, height=96, startYear=1950, townCount=8, industryCount=18})
   static deserialize(json) ; serialize() -> string
   state
-  step()                              // advance ONE tick (OpenLoco GameScene::tick, js/simulation/loco/gameLoop.js); day/month/year events
+  step()                              // advance ONE tick (OpenLoco GameScene::tick, js/simulation/core/gameLoop.js); day/month/year events
   stepDays(n)                         // tick until n calendar days have passed (a day = 65536/682 ~ 96 ticks)
   // Commands -> {ok:true, cost, ...extra} | {ok:false, error}. Last arg opts {dryRun:true} = validate+cost only.
   buildRail(x0,y0,x1,y1,opts)         // straight or L-shaped (x first, then y); connects consecutive tiles
@@ -121,7 +121,7 @@ export class Game {
 ```
 
 ## Game loop (OpenLoco port, R12)
-`js/simulation/loco/gameLoop.js` mirrors OpenLoco (MIT) `GameScene::tick` / `tickDate` / `Date::updateDayCounter`:
+`js/simulation/core/gameLoop.js` mirrors OpenLoco (MIT) `GameScene::tick` / `tickDate` / `Date::updateDayCounter`:
 each tick runs tickDate (StationManager/VehicleManager/IndustryManager/MessageManager daily, then the date; at month end
 TownManager, IndustryManager, CompanyManager (monthly1, HQ), VehicleManager monthly, Economy inflation (<= 2029),
 quarterly/yearly company updates, then CompanyManager daily), then TileManager, TownManager, IndustryManager,
@@ -142,33 +142,33 @@ centreline radii are used by `js/renderer/net/fit.js`.
 - Towns grow faster with transported passengers & delivered goods. Loan in 10k steps, interest monthly.
 
 ## Rendering: sloped terrain
-- `js/renderer/heights.js` (`Heights`): continuous height field on tile **corners**. A corner's height is 0 next to
+- `js/renderer/terrain/heights.js` (`Heights`): continuous height field on tile **corners**. A corner's height is 0 next to
   water (flat shore), else the average of neighbouring tile heights. `surfaceH(x,y)` gives the height at a point.
-- `js/renderer/slope.js` (`drawSloped`): draws each tile as two triangles split on the N–S diagonal, so roads and
+- `js/renderer/terrain/slope.js` (`drawSloped`): draws each tile as two triangles split on the N–S diagonal, so roads and
   rail follow the slope. Rendering only; the simulation ignores slopes.
 - `layers/terrain.js`: no interior cliffs; a dark earth skirt is drawn only on the map's south/east edges.
-- `js/renderer/groundCache.js` (`GroundCache`, `CHUNK`=16, `MAX_CHUNKS`=24, `chunkScaleFor`): ground and transport are
+- `js/renderer/terrain/groundCache.js` (`GroundCache`, `CHUNK`=16, `MAX_CHUNKS`=24, `chunkScaleFor`): ground and transport are
   pre-rendered per 16x16 chunk. Raster scale follows zoom*dpr (0.5 / 1 / 2). Ground is always cached. LRU of 24 chunks;
   older chunks are released and stale-scale chunks are drawn scaled until rebuilt.
 
 ## World generation (roads and stations)
-- `js/simulation/townRoads.js`: `connectTowns(state)` lays intercity roads at generation (`findRoadPath`, `layRoadPath`);
+- `js/simulation/city/townRoads.js`: `connectTowns(state)` lays intercity roads at generation (`findRoadPath`, `layRoadPath`);
   `repairTownRoads(state)` re-splits town roads after growth.
-- `js/simulation/stationLinks.js`: `stationTileBits`, `isStationPort` give rail station ends their half-links so track
+- `js/simulation/transport/rail/stationLinks.js`: `stationTileBits`, `isStationPort` give rail station ends their half-links so track
   connects into a station at either end.
 
 ## Diagnostics (read-only)
-- `js/simulation/diagnostics.js`: `runDiagnostics(game)` runs all checks; `summarizeIssues(issues)` counts by severity and category.
+- `js/simulation/diagnostics/diagnostics.js`: `runDiagnostics(game)` runs all checks; `summarizeIssues(issues)` counts by severity and category.
 - Issue shape: `{id, severity:'error'|'warn'|'info', category, message, x?, y?, vehicleId?, stationId?, townId?}`.
   `diagIssue.js` has `mkIssue` and `emitItems` (aggregates to one issue when more than `AGG_LIMIT`=20 items).
 - Checks: `diagChecksMap.js` (`checkTrackBits`, `checkTownRoads`, `checkDeadEnds`) and
   `diagChecksEntities.js` (`checkInvariants`, `checkVehicles`, `checkStations`, `checkOrderAcceptance`, `checkFinance`, `checkCivAndSplineInvariants`), plus `diagChecksRepublic.js`
   (`checkRepublicBottlenecks`).
-- UI: `js/ui/diagCache.js` (`scanIssues`, rescans at most every `SCAN_INTERVAL_MS`=2000 ms). The toolbar badge and the
+- UI: `js/ui/core/diagCache.js` (`scanIssues`, rescans at most every `SCAN_INTERVAL_MS`=2000 ms). The toolbar badge and the
   City Issues window read it.
 
 ## UI monitoring
-- City Issues (`js/ui/windows/issues.js`, toolbar "Issues", key **G**): lists issues; `focusIssue` centres the view on one.
+- City Issues (`js/ui/windows/system/issues.js`, toolbar "Issues", key **G**): lists issues; `focusIssue` centres the view on one.
 
 ## Vehicle queueing (T3 stage 1)
 - `simulation/blocking.js`: per-tick occupancy index `ctx.occupancy` (tile key -> vehicles covering it, body cells = `history`; road vehicles index head + previous tile). Built by `loco/vehicleManager.js` tick before any vehicle moves, re-synced per vehicle after its move (`syncOccupancy`), cleared at tick end. Derived only: never serialized; saved games rebuild it. O(1) lookup per vehicle per tick.
@@ -185,8 +185,8 @@ centreline radii are used by `js/renderer/net/fit.js`.
 - Slopes affecting track building: slopes are render-only by design (protects determinism and existing scenarios); terraforming autoslope is supported (`cmdTerraform.js`).
 
 ## Airports & aircraft (T30)
-- Config: `js/config/aircraft.js` `AIRCRAFT_MODELS` (kind `'aircraft'`, `shape` prop|jet|widebody, cargos PASS+MAIL).
-  `js/config/vehicles.js` exports `ALL_VEHICLE_MODELS` (road/rail + aircraft); `MODEL_BY_ID` covers both.
+- Config: `js/config/transport/aircraft.js` `AIRCRAFT_MODELS` (kind `'aircraft'`, `shape` prop|jet|widebody, cargos PASS+MAIL).
+  `js/config/transport/vehicles.js` exports `ALL_VEHICLE_MODELS` (road/rail + aircraft); `MODEL_BY_ID` covers both.
   `VEHICLE_MODELS` (news list) is unchanged. `listModels(state,'aircraft')` / `'air'` lists aircraft.
 - Command: `game.buildAirport(x, y, opts)` -> `{ok, cost, stationId, depotId}` (`opts.dryRun` supported).
   Top-left corner (x,y), footprint `AIRPORT_W=6 x AIRPORT_H=4` (constants.js). Layout: `airportLayout()` in `aircraft.js`:
@@ -217,15 +217,15 @@ centreline radii are used by `js/renderer/net/fit.js`.
 - New vehicles take `settings.serviceIntervalDays` (default 0 = off; read at purchase, so changing the default later does not touch existing vehicles). Commands: `game.cloneVehicle(id, {shareOrders})`, `game.unshareOrders(id)`, `game.setServiceInterval(id, days)` (0..730). UI: vehicle window Clone / Clone (share orders) and service controls; orders window "Shared with N" + Unshare; Settings "Service interval (days)".
 
 ## Map, graphs, bankruptcy dialogs (T13/T14/T36)
-- `js/ui/windows/map.js` (key P): top-down map, one pixel per tile cached per mode (terrain, industries, routes, vehicles, towns; rebuilt at most every 3 s), live layer (vehicle dots, industry markers ≥ 5 px, viewport diamond) at ~4 fps; click/drag centres the main view.
-- `js/ui/windows/graphs.js` (key E): company value, income/expenses, cargo delivered, performance (OpenLoco rating titles) and league; data only from existing state (`companyValueHistory`, `ledger.history`, `cargoUnitsDeliveredHistory`, `performanceIndexHistory`); the player's current value is the live status-bar value.
-- `js/ui/bankruptcy.js`: on each month event the UI reads `numMonthsInTheRed` / `bankrupt` (loco/companyManager.js) and opens "In trouble!" at 3 and 6 months and "Bankrupt" (new / load game) once; no simulation change.
+- `js/ui/windows/system/map.js` (key P): top-down map, one pixel per tile cached per mode (terrain, industries, routes, vehicles, towns; rebuilt at most every 3 s), live layer (vehicle dots, industry markers ≥ 5 px, viewport diamond) at ~4 fps; click/drag centres the main view.
+- `js/ui/windows/company/graphs.js` (key E): company value, income/expenses, cargo delivered, performance (OpenLoco rating titles) and league; data only from existing state (`companyValueHistory`, `ledger.history`, `cargoUnitsDeliveredHistory`, `performanceIndexHistory`); the player's current value is the live status-bar value.
+- `js/ui/windows/company/bankruptcy.js`: on each month event the UI reads `numMonthsInTheRed` / `bankrupt` (loco/companyManager.js) and opens "In trouble!" at 3 and 6 months and "Bankrupt" (new / load game) once; no simulation change.
 
 ## Settings, inflation, subsidies, objectives (R15)
-- `js/simulation/settings.js`: `state.settings` (lazy; random worlds have none at day 0). Keys: `inflation`, `cargoPaymentPercent` (applied in `loco/economy.js` `calculateDeliveredCargoPayment`), `breakdowns` (`none`/`reduced`/`normal`, `loco/vehicle.js`), `subsidies`. UI: `ui/windows/settings.js`.
-- `js/simulation/prices.js`: every construction cost, vehicle price and running cost goes through OpenLoco inflation (`inflateCost`, scale 1.0 at game start).
-- `js/simulation/subsidies.js`: monthly offers (own PRNG per month, never `game.rng`), awarded on first matching delivery in `orders.js` `unload()`, x2 payment for 12 months. UI: `ui/windows/subsidies.js`.
-- `js/simulation/objective.js`: OpenLoco-style scenario objective (`companyValue`/`vehicleProfit`/`performanceIndex`/`cargoDelivery`, time limit), won/lost dialog `ui/windows/objective.js`. New Game "Scenario options" pass `opts.settings`, `opts.objective`, `opts.maxLoan` to `Game.create`.
+- `js/simulation/core/settings.js`: `state.settings` (lazy; random worlds have none at day 0). Keys: `inflation`, `cargoPaymentPercent` (applied in `loco/economy.js` `calculateDeliveredCargoPayment`), `breakdowns` (`none`/`reduced`/`normal`, `loco/vehicle.js`), `subsidies`. UI: `ui/windows/settings.js`.
+- `js/simulation/company/prices.js`: every construction cost, vehicle price and running cost goes through OpenLoco inflation (`inflateCost`, scale 1.0 at game start).
+- `js/simulation/company/subsidies.js`: monthly offers (own PRNG per month, never `game.rng`), awarded on first matching delivery in `orders.js` `unload()`, x2 payment for 12 months. UI: `ui/windows/subsidies.js`.
+- `js/simulation/company/objective.js`: OpenLoco-style scenario objective (`companyValue`/`vehicleProfit`/`performanceIndex`/`cargoDelivery`, time limit), won/lost dialog `ui/windows/objective.js`. New Game "Scenario options" pass `opts.settings`, `opts.objective`, `opts.maxLoan` to `Game.create`.
 
 ## City settings (happiness growth, service upkeep, events)
 - `simulation/happinessGrowth.js` (`happinessGrowth`): monthly, from `townManager.updateMonthly`. It reads `computeCityHappiness(...).townScores` and writes `town.happiness` and `town.buildSpeed` (+2 at 80+, +1 at 40+, -1 below 20, clamped to 1..6; below 10 it is 0 = no new houses, roads only).
@@ -244,7 +244,7 @@ centreline radii are used by `js/renderer/net/fit.js`.
 
 ## Terraform + cost preview (T12)
 - Height model: one integer height 0..7 per tile (its N corner, see `renderer/heights.js`). Neighbour rule: all 8-adjacent tiles differ by at most 1 level.
-- `js/simulation/cmdTerraform.js`: `terraform(ctx, op, rect, opts)` for `raise|lower|level|plant`; `estimateTerraform` and `planTerraform` are pure and shared by the command and the UI preview.
+- `js/simulation/world/cmdTerraform.js`: `terraform(ctx, op, rect, opts)` for `raise|lower|level|plant`; `estimateTerraform` and `planTerraform` are pure and shared by the command and the UI preview.
 - Raise/lower seed the rectangle; a worklist relaxes the free neighbours into `[max(nb)-1, min(nb)+1]`. Water, buildings and track are never modified; a change touching them (or water edges) is refused with nothing applied. Level pins the rectangle to the start tile height.
 - Costs: `COSTS.terraformStep` (60) per level moved on one tile, `COSTS.plantTree` (25) per grass tile, inflated via `constructionTotal`.
 - Renderer: after a terraform, `app.exec` calls `Heights.refreshArea` for the changed area (+1 vertex border) before the ground chunk invalidation.
@@ -252,15 +252,15 @@ centreline radii are used by `js/renderer/net/fit.js`.
 - Trees are forest terrain; demolish clears forest back to grass.
 
 ## Rename, reverse, mass start (T37/T40)
-- `js/simulation/cmdRename.js`: renameStation / renameVehicle / renameTown / renameCompany. Only the `name` field changes (ids are used everywhere else, so orders and lists survive). Rules: trimmed, 1..32 characters, no control characters; stations, towns and vehicles must be unique (case-insensitive) among their kind. Depots have no name field, so they are not renamed.
-- `js/ui/prompt.js`: reusable modal text prompt (input, OK/Cancel, Enter/Escape, error shown inline). `js/ui/rename.js` opens it for each kind. Game shortcuts ignore INPUT targets (input.js), so typing does not fire them.
+- `js/simulation/core/cmdRename.js`: renameStation / renameVehicle / renameTown / renameCompany. Only the `name` field changes (ids are used everywhere else, so orders and lists survive). Rules: trimmed, 1..32 characters, no control characters; stations, towns and vehicles must be unique (case-insensitive) among their kind. Depots have no name field, so they are not renamed.
+- `js/ui/core/prompt.js`: reusable modal text prompt (input, OK/Cancel, Enter/Escape, error shown inline). `js/ui/core/rename.js` opens it for each kind. Game shortcuts ignore INPUT targets (input.js), so typing does not fire them.
 - Reverse (`cmdVehicle.reverseVehicle`, trains only): flips the consist on its recorded track history (`flipTrain`), clears the path and re-plans a running or lost train to its current order or depot. Refused in a depot or while loading. A stopped train stays stopped and leaves in the new direction when started.
 - Mass start/stop (`cmdVehicle.massStartStop(ids, start)`): loops the single-vehicle commands and skips vehicles that cannot change state. Used by the depot window (Start all / Stop all) and the vehicle list (current kind filter).
 
 ## Player bridges/tunnels (T7)
 
 - **Tile representation:** a bridge is a straight run of tiles with `terrain: 'water'` that carry the layer bits (`rail` or `road`), between two land "heads" at the same `height` on the same line. The renderer draws water track as deck (`layers/transport.js`), and routing/movement already traverse those bits, so no special traversal code exists.
-- **Planner:** `planBridges(map, pts)` in `js/simulation/cmdTrack.js`. Water on a drag is allowed only if the line is straight, both ends are land, the heads have equal height, and the total length (deck + 2 heads) is at most `MAX_BRIDGE_LENGTH` = 12 (`trackRules.js`). Otherwise the drag returns the error (`Can't build on water`, `Bridge heads must be at the same height`, `Bridge too long (max 12 tiles)`).
+- **Planner:** `planBridges(map, pts)` in `js/simulation/transport/build/cmdTrack.js`. Water on a drag is allowed only if the line is straight, both ends are land, the heads have equal height, and the total length (deck + 2 heads) is at most `MAX_BRIDGE_LENGTH` = 12 (`trackRules.js`). Otherwise the drag returns the error (`Can't build on water`, `Bridge heads must be at the same height`, `Bridge too long (max 12 tiles)`).
 - **Cost:** each new deck tile costs `COSTS.bridgeRail` (300) or `COSTS.bridgeRoad` (220) on top of the normal heads' track cost; the drag preview and dry run report the same total.
 - **Demolish:** demolishing any tile of a bridge (head or deck) removes the whole bridge (`bridgeCells`), charged as track demolition per tile.
 - **Tunnels:** player rail and road tunnels (`buildTunnel`, `planAutoTunnel` in `cmdTrack.js`) use portal tiles (`tunnelPortal=1`) and underground runs (`tunnel=1, playerTunnel=1`) across elevated hills, with optional `crossingTunnels` cheat support.
@@ -271,7 +271,7 @@ Gap #8. Sources: OpenLoco `World/Town.cpp` (`adjustCompanyRating`, `companyRatin
 `GameCommands/Buildings/RemoveBuilding.cpp` (refusal when rating < 0), `TownWindow.cpp` (rank titles); OpenTTD
 `town_cmd.cpp` (`UpdateTownRating` station steps +12/-15, tree -35, road edge -18, advertising, statue, fund buildings).
 
-- Code: `js/simulation/townAuthority.js` (rating helpers, refusal/penalty gates, monthly update, `townAction`);
+- Code: `js/simulation/city/townAuthority.js` (rating helpers, refusal/penalty gates, monthly update, `townAction`);
   rating storage reuses `loco/town.js` `companyRating` (lazy: absent = 500).
 - Titles: >=400 Excellent, >=200 Good, >=0 Average, >=-500 Poor, else Appalling.
 - Monthly (`loco/townManager.updateMonthly` -> `updateAuthorityMonthly`): per station within 20 tiles of a town,
@@ -429,8 +429,8 @@ Render fixed scenes to PNG with Playwright Chromium, so visual changes can be ch
 - Dev deps: `playwright`, `pngjs`, `pixelmatch`.
 
 ## Renderer (WebGPU)
-`js/main.js` builds the renderer through `js/renderer/createRenderer.js`, which always loads `js/gpu2d/Gpu2DRenderer.js`. WebGPU is required: there is no Canvas fallback and no renderer preference. The `#world-gpu2d` canvas draws the world; a transparent 2D canvas on top (`BaseOverlayRenderer`, `overlayOnly`) draws labels, ghosts, selection, smoke and overlays.
-The seam used by UI/input/tools is typed in `js/renderer/api.d.ts` (`RendererApi`). `bun run typecheck` (`tsc --noEmit`) type-checks `js/gpu2d/**` + `api.d.ts` (`checkJs` is off).
+`js/main.js` builds the renderer through `js/renderer/core/createRenderer.js`, which always loads `js/gpu2d/Gpu2DRenderer.js`. WebGPU is required: there is no Canvas fallback and no renderer preference. The `#world-gpu2d` canvas draws the world; a transparent 2D canvas on top (`BaseOverlayRenderer`, `overlayOnly`) draws labels, ghosts, selection, smoke and overlays.
+The seam used by UI/input/tools is typed in `js/renderer/core/api.d.ts` (`RendererApi`). `bun run typecheck` (`tsc --noEmit`) type-checks `js/gpu2d/**` + `api.d.ts` (`checkJs` is off).
 
 ## Vite dev
 `bun server.js` (port 5173: static + multiplayer `/ws`, `/api/rooms/*`, `/telemetry`) stays the production-like server. For Vite dev run `bunx vite --port 5174` (`bun run dev:vite`); `vite.config.ts` proxies `/ws`, `/api`, `/telemetry` to the Bun server (`TT_BUN_URL`, default http://localhost:5173). `bun run build:web` (`tools/build-web.js`, or `bun run build:vite`) writes `dist/` (hashed chunks in `vite-assets/`, runtime `assets/` copied). Preview: `bunx vite preview`.

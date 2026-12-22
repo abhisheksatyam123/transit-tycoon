@@ -13,8 +13,8 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from './png.js';
 import { readSpriteDefs } from './pnml.js';
-import { TOYLAND_HOUSES, TOYLAND_INDUSTRY_GFX, TOYLAND_INDUSTRY_CHILDREN } from '../../js/renderer/pack/toyland_table.js';
-import { TOYLAND_OVERRIDE_BLOCKS, TOYLAND_PACK_ONLY_BLOCKS, TOYLAND_LATE_BLOCKS } from '../../js/renderer/pack/toyland_overrides.js';
+import { TOYLAND_HOUSES, TOYLAND_INDUSTRY_GFX, TOYLAND_INDUSTRY_CHILDREN } from '../../js/renderer/pack/tables/toyland_table.js';
+import { TOYLAND_OVERRIDE_BLOCKS, TOYLAND_PACK_ONLY_BLOCKS, TOYLAND_LATE_BLOCKS } from '../../js/renderer/pack/tables/toyland_overrides.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -179,7 +179,7 @@ for (const id of [4719, 4720]) {
 }
 
 // IA5 bubble generator effect sprites (OTTD effectvehicle.cpp EV_BUBBLE, SPR_BUBBLE_* = 4748..4762): last block
-// (order 550000+), so no earlier key moves. Drawn render-only by js/renderer/bubbles.js.
+// (order 550000+), so no earlier key moves. Drawn render-only by js/renderer/effects/bubbles.js.
 for (let id = 4748; id <= 4762; id++) {
   const d = rawDef(id);
   if (!d) throw new Error(`bubble sprite ${id} has no OpenGFX definition`);

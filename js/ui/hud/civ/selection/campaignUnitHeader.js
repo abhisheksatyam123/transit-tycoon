@@ -7,8 +7,8 @@ import {
   GENERAL_DAMAGE_TAKEN_MULT,
   SHAMAN_HEALING_PULSE,
   getUnitDamageType,
-} from '../../../../config/civUnits.js';
-import { BASE_TPS } from '../../../loop.js';
+} from '../../../../config/civ/civUnits.js';
+import { BASE_TPS } from '../../../core/loop.js';
 import { makeCampaignCommandButton } from '../commandButton.js';
 import { BUILDING_BY_ID, PLAYER_FACTION_ID, RES_ICON_BY_ID, UNIT_BY_ID } from '../data.js';
 import { capitalize, formatUnitAction, getFactionBadgeMeta } from '../format.js';

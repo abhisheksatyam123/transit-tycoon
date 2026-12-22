@@ -1,69 +1,69 @@
 import { trace } from './telemetry/bootTrace.js'; // TEMP: Firefox blank-screen diagnosis
-import { preloadSpriteUnits } from './renderer/spriteAtlases.js';
-import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civUnitSprites.js';
-import { showLoading, hideLoading, setLoadingText, showLoadingFailure } from './ui/loading.js';
-import { createCityHud } from './ui/cityHud.js';
+import { preloadSpriteUnits } from './renderer/core/spriteAtlases.js';
+import { preloadUnitSpritesForState, isUnitRosterSpriteReady } from './renderer/civ/civUnitSprites.js';
+import { showLoading, hideLoading, setLoadingText, showLoadingFailure } from './ui/core/loading.js';
+import { createCityHud } from './ui/hud/cityHud.js';
 import { createRtsSelectController } from './ui/tools/rtsSelectTool.js';
 import { createSplineBuildTool } from './ui/tools/splineBuildTool.js';
-import { createCivRtsHud } from './ui/windows/civRtsHud.js';
-import { selectHudSnapshot } from './ui/hudViewModel.js';
-import { getEraRadarLenses, getEraSpecForState } from './config/eraRegistry.js';
-import { createVehicleSelectionResolver } from './ui/vehicleSelection.js';
-import { focusVehicleRefit } from './ui/windows/vehicleDetail.js';
-import { createSingularityHud } from './ui/singularityHud.js';
-import { createRtsOverlay } from './ui/rtsOverlay.js';
-import { roadSurfaceForButton } from './ui/roadSurfaceButton.js';
-import { createToolActionBar } from './ui/toolActionBar.js';
-import { createLensDock } from './ui/lensDock.js';
-import { isSimCacheDue } from './ui/simCacheDue.js';
-import { createCommandPalette } from './ui/commandPalette.js';
-import { createQuickStartGuide } from './ui/quickStartGuide.js';
-import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/minimapLenses.js';
-import { createCitySoundscape } from './ui/soundscape.js';
+import { createCivRtsHud } from './ui/windows/civ/civRtsHud.js';
+import { selectHudSnapshot } from './ui/hud/hudViewModel.js';
+import { getEraRadarLenses, getEraSpecForState } from './config/progression/eraRegistry.js';
+import { createVehicleSelectionResolver } from './ui/windows/transport/vehicleSelection.js';
+import { focusVehicleRefit } from './ui/windows/transport/vehicleDetail.js';
+import { createSingularityHud } from './ui/hud/singularityHud.js';
+import { createRtsOverlay } from './ui/hud/rtsOverlay.js';
+import { roadSurfaceForButton } from './ui/hud/roadSurfaceButton.js';
+import { createToolActionBar } from './ui/hud/toolActionBar.js';
+import { createLensDock } from './ui/hud/lensDock.js';
+import { isSimCacheDue } from './ui/core/simCacheDue.js';
+import { createCommandPalette } from './ui/hud/commandPalette.js';
+import { createQuickStartGuide } from './ui/hud/quickStartGuide.js';
+import { drawMinimapLensOverlay, hitTestMinimapAlert, mountMinimapLensBar } from './ui/hud/minimapLenses.js';
+import { createCitySoundscape } from './ui/core/soundscape.js';
 import { createSimWorkerPool } from './workers/simPool.js';
 import { createSimWorkerPool as createMultiCoreWorkerPool } from './workers/simWorkerPool.js';
-import { attachSimWorkerPool, tickMultiCoreWorkers } from './simulation/tick.js';
+import { attachSimWorkerPool, tickMultiCoreWorkers } from './simulation/core/tick.js';
 import { createWorkerOffload } from './workers/workerOffload.js';
-import { toggleEnvironmentOverlay } from './renderer/layers/environmentOverlay.js';
-import { toggleBottlenecks } from './renderer/layers/bottlenecks.js';
+import { toggleEnvironmentOverlay } from './renderer/overlays/environmentOverlay.js';
+import { toggleBottlenecks } from './renderer/overlays/bottlenecks.js';
 /**
  * Entry point: creates/loads the Game, wires renderer, minimap, UI and the game loop.
  * Globals: `window.__game` (debug handle to the current Game instance), `window.__app` / `window.__renderer`
  *   (debug handles used by tools/screenshot.js) and
  * `window.__ttLog` (file logger handle; see docs/logger.md).
  */
-import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged, performUndoBuild } from './ui/hotkeys.js';
+import { HOTKEY_ACTIONS, shortcutTable, effectiveKeys, currentOverrides, onHotkeysChanged, performUndoBuild } from './ui/prefs/hotkeys.js';
 import { initialGame } from './initialGame.js';
-import { Game } from './simulation/game.js';
-import { createRenderer } from './renderer/createRenderer.js';
+import { Game } from './simulation/core/game.js';
+import { createRenderer } from './renderer/core/createRenderer.js';
 import { recordFrame, addTelemetrySource, reportError } from './telemetry/perf.js';
 import { countVehicles } from './telemetry/vehicleStats.js';
 import { createBattleTelemetry } from './telemetry/battleStats.js';
-import { Minimap } from './renderer/minimap.js';
+import { Minimap } from './renderer/core/minimap.js';
 import { setCargoColors } from './renderer/sprites/vehicles.js';
-import { App } from './ui/app.js';
-import { createToolbar } from './ui/toolbar.js';
-import { syncLinkLegend, toggleLinkOverlay } from './ui/linkLegend.js';
-import { applyA11y } from './ui/a11yPrefs.js';
-import { createStatusbar } from './ui/statusbar.js';
+import { App } from './ui/core/app.js';
+import { createToolbar } from './ui/hud/toolbar.js';
+import { syncLinkLegend, toggleLinkOverlay } from './ui/hud/linkLegend.js';
+import { applyA11y } from './ui/prefs/a11yPrefs.js';
+import { createStatusbar } from './ui/hud/statusbar.js';
 import { setupInput } from './input/input.js';
-import { startLoop } from './ui/loop.js';
+import { startLoop } from './ui/core/loop.js';
 import { createSimWorkerClient } from './simworker/client.js';
-import { updateCostReadout } from './ui/costReadout.js';
-import { AutosaveController } from './ui/autosaveController.js';
-import { cargoColorMap } from './ui/cargo.js';
+import { updateCostReadout } from './ui/hud/costReadout.js';
+import { AutosaveController } from './ui/core/save/autosaveController.js';
+import { cargoColorMap } from './ui/core/cargo.js';
 import { installAudioUnlock, isMuted, getAudioContext } from './audio/sfx.js';
 import { setAudioCamera } from './audio/spatial.js';
 import { initPack, togglePack } from './renderer/pack/index.js';
-import { openTitleMenu, titleMenuOpen } from './ui/titleMenu.js';
-import { isEraDispatchModalOpen } from './ui/windows/eraDispatchModal.js';
-import { screenshotCanvas } from './ui/screenshot.js';
-import { renderExtras } from './ui/extraViewport.js';
-import { initLogger, logger } from './ui/logger.js';
-import { helpDismissed } from './ui/helpPrefs.js';
-import { createMultiplayerController, createMpHud } from './ui/mpHud.js';
-import { getRoomCodeFromUrl } from './net/protocol.js';
-import { mountBattleLabBanner } from './ui/battleLabBanner.js';
+import { openTitleMenu, titleMenuOpen } from './ui/windows/system/titleMenu.js';
+import { isEraDispatchModalOpen } from './ui/windows/civ/eraDispatchModal.js';
+import { screenshotCanvas } from './ui/core/screenshot.js';
+import { renderExtras } from './ui/core/extraViewport.js';
+import { initLogger, logger } from './ui/core/logger.js';
+import { helpDismissed } from './ui/prefs/helpPrefs.js';
+import { createMultiplayerController, createMpHud } from './ui/hud/mpHud.js';
+import { getRoomCodeFromUrl } from './net/mpProtocol.js';
+import { mountBattleLabBanner } from './ui/hud/battleLabBanner.js';
 
 const WINDOW_REFRESH_MS = 250;
 const STATUS_REFRESH_MS = 200;
@@ -548,7 +548,7 @@ async function main() {
     }
   });
 
-  // Global shortcuts come from the hotkey table (js/ui/hotkeys.js); overrides from 'tt.hotkeys'.
+  // Global shortcuts come from the hotkey table (js/ui/prefs/hotkeys.js); overrides from 'tt.hotkeys'.
   /** @type {Record<string,()=>void>} */
   const shortcuts = {};
   /** @type {Record<string,()=>void>} action id -> handler */

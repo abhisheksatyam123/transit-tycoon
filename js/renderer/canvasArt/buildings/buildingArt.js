@@ -16,7 +16,7 @@
  * localStorage key `tt.buildingStyle`, default 'vector'. Without Path2D (bun tests) or in classic mode
  * `vectorHouseSprite()` returns null and the caller falls back to the existing house renderer.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
 
 /** Style switch storage key (default 'vector'). */

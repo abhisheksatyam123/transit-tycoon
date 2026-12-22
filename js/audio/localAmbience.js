@@ -6,8 +6,8 @@
  */
 
 import { computeSpatial } from './spatial.js';
-import { MODEL_BY_ID } from '../config/vehicles.js';
-import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
+import { MODEL_BY_ID } from '../config/transport/vehicles.js';
+import { CITY_BUILDING_BY_ID } from '../config/city/cityBuildings.js';
 
 const CROSSFADE_TC = 0.22;
 

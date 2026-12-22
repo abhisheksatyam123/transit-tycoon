@@ -12,7 +12,7 @@ import {
   WORKFORCE_RULES,
   WORKFORCE_KPI_BANDS,
   workforceIndustrySpec,
-} from '../js/config/workforceEconomy.js';
+} from '../js/config/industry/workforceEconomy.js';
 import {
   initIndustryReserves,
   mineRichnessFactor,
@@ -21,7 +21,7 @@ import {
   computeRouteThroughput,
   industryOutputStorageCap,
   industryWorkforceMultiplier,
-} from '../js/simulation/resourceFlow.js';
+} from '../js/simulation/industry/resourceFlow.js';
 
 /** Run the deterministic 25-year balance simulation and return structured KPI metrics. */
 export function runBalanceSimulation() {

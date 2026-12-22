@@ -1,6 +1,6 @@
 /** Pure view models read from the sim state. No DOM. */
 
-import { CIV_TECHS } from '../../../config/civRtsEras.js';
+import { CIV_TECHS } from '../../../config/civ/civRtsEras.js';
 import { BUILDING_BY_ID, PLAYER_FACTION_ID, UNIT_BY_ID } from './data.js';
 import { isMilitaryUnit } from './format.js';
 

@@ -10,15 +10,15 @@
  */
 
 import { playCivSfx } from '../../audio/civSfx.js';
-import { getDiplomacyState } from '../../simulation/civDiplomacy.js';
-import { isUnitStealthedTo } from '../../simulation/civNaval.js';
-import { getTreeGrove } from '../../simulation/civTrees.js';
-import { CIV_BUILDINGS } from '../../config/civUnits.js';
-import { applicableUnitIds } from './groupOrders.js';
+import { getDiplomacyState } from '../../simulation/civ/ai/civDiplomacy.js';
+import { isUnitStealthedTo } from '../../simulation/civ/combat/civNaval.js';
+import { getTreeGrove } from '../../simulation/civ/economy/civTrees.js';
+import { CIV_BUILDINGS } from '../../config/civ/civUnits.js';
+import { applicableUnitIds } from './transport/groupOrders.js';
 
-import { siteAtTile, siteOrderPayload, selectedBuilderIds, readSites, workerOrderOpts } from './siteOrders.js';
-import { campaignActive } from '../../simulation/campaignIndustries.js';
-import { getUnitHpBarLayout, estimateBuildingRoofHeight } from '../../renderer/civMarkers.js';
+import { siteAtTile, siteOrderPayload, selectedBuilderIds, readSites, workerOrderOpts } from './city/siteOrders.js';
+import { campaignActive } from '../../simulation/industry/campaignIndustries.js';
+import { getUnitHpBarLayout, estimateBuildingRoofHeight } from '../../renderer/civ/civMarkers.js';
 export const PLAYER_FACTION_ID = 1;
 
 export const SELECTABLE_PRODUCTION_BUILDINGS = Object.freeze([
@@ -371,7 +371,7 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
     if (renderer && renderer.overlay) {
       renderer.overlay.hoveredTreeTile = grove ? { tx: grove.tx, ty: grove.ty, key: grove.key } : null;
     }
-    // renderer.dirty is the write-only redraw flag (see js/renderer/api.d.ts, js/main.js:285)
+    // renderer.dirty is the write-only redraw flag (see js/renderer/core/api.d.ts, js/main.js:285)
     if (renderer) renderer.dirty = true;
   };
 

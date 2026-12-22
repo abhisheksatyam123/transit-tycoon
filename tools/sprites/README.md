@@ -91,7 +91,7 @@ bounds.
   exclude labels, and expect possible baseline-shadow remnants at feet.
 - `profile: big-cats` is the only special-case profile; everything else is config.
 
-Tests (synthetic, no `~/Downloads` dependency): `bun tools/tests/extract-animations.test.mjs`
+Tests (synthetic, no `~/Downloads` dependency): `bun tests/extract-animations.test.mjs`
 
 
 ## Paths (2026-12-21 layout)
@@ -99,7 +99,7 @@ Tests (synthetic, no `~/Downloads` dependency): `bun tools/tests/extract-animati
 - Atlases write to `assets/sprites/characters/<id>/` and register in `assets/sprites/index.json`
   (schema `sprite-atlases/1`; entries `characters/<stem>` / `trees/<stem>`, `dir` relative to the index,
   existing format IDs/metadata preserved — importers only add/update their entry).
-- Runtime: `js/renderer/spriteAtlases.js` (index, `?spriteroot=` / `?spritetrim=` debug overrides),
+- Runtime: `js/renderer/core/spriteAtlases.js` (index, `?spriteroot=` / `?spritetrim=` debug overrides),
   `staticSprites.js`, `vehicleSprites.js`, `civUnitSprites.js`; HUD/paints via `paintedSprites.js`
   (`assets/sprites/buildings/manifest.json`), legacy unit sheets `assets/sprites/units/`.
 - Authoring sources: `assets/source/sprites/` (formerly `art/sprites/`; not shipped). Public standalone

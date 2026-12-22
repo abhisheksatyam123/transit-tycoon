@@ -3,8 +3,8 @@
  * industry_gui.cpp SortIndustries, signs_gui.cpp SortSigns). Sort and filter state lives on each window
  * instance only (UI state, never saved). Ties break on id so the order is stable across refreshes.
  */
-import { townRating } from '../../simulation/townAuthority.js';
-import { INDUSTRY_BY_ID } from '../../config/industries.js';
+import { townRating } from '../../simulation/city/townAuthority.js';
+import { INDUSTRY_BY_ID } from '../../config/industry/industries.js';
 
 /** Sort keys: [key, label]. */
 export const TOWN_SORTS = [['name', 'Name'], ['population', 'Population'], ['rating', 'Rating']];

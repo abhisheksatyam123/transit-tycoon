@@ -1,4 +1,4 @@
 # Imports that are part of an existing import cycle
 # Shrink only. See tools/checks/ratchet.js.
-1 cycle js/simulation/campaignBuilders.js -> js/simulation/civUnits.js
-1 cycle js/simulation/civUnits.js -> js/simulation/campaignBuilders.js
+1 cycle js/simulation/civ/economy/campaignBuilders.js -> js/simulation/civ/units/civUnits.js
+1 cycle js/simulation/civ/units/civUnits.js -> js/simulation/civ/economy/campaignBuilders.js

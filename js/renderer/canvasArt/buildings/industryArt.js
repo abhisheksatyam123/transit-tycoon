@@ -21,10 +21,10 @@
  * sprite call returns null and the caller falls back to the existing pack / procedural renderer.
  * Smoke emitters are unchanged: the classic piece names are returned so renderer.js SMOKE still works.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
-import { periodThemeActive } from '../../periodTheme.js';
+import { shade } from '../../core/palette.js';
+import { periodThemeActive } from '../../effects/periodTheme.js';
 
 /** Style switch storage key (default 'vector'). */
 const KEY = 'tt.industryStyle';

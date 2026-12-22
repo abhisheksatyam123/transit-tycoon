@@ -5,9 +5,9 @@
  * cactus 108..111, sub-tropical 112..127; the tree rows are already in the base atlas). GPL-2.0 (OpenTTD).
  */
 import { blitPackFrom } from './draw.js';
-import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../iso.js';
+import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../core/iso.js';
 import { slopeBits } from './slope.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 import { makeSprite } from '../sprites/canvas.js';
 
 /** Desert ground group bases, density 0..3 (OpenTTD SPR_FLAT_{1,2,3}_QUART_DESERT_TILE, full): 19 sprites each. */

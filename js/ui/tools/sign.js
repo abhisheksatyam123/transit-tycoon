@@ -3,12 +3,12 @@
  * tile opens the shared text prompt and places a sign there; clicking a sign label edits it (empty text
  * deletes it). Clicking a sign with no tool does the same (see input.js).
  */
-import { openPrompt } from '../prompt.js';
-import { SIGN_MAX_LENGTH, signAt } from '../../simulation/cmdSign.js';
+import { openPrompt } from '../core/prompt.js';
+import { SIGN_MAX_LENGTH, signAt } from '../../simulation/world/cmdSign.js';
 
 /**
  * Prompt to create (x,y) or edit the sign with `id`. Empty text on a new sign just closes.
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @param {{id?:number|null, x:number, y:number, text?:string}} target
  */
 export function openSignPrompt(app, target) {
@@ -31,7 +31,7 @@ export function openSignPrompt(app, target) {
 }
 
 /**
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @returns {import('./index.js').Tool}
  */
 export function createSignTool(app) {

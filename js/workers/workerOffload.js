@@ -5,12 +5,12 @@
  * Only dispatches real work that has an active consumer; idle maps with no vehicles, no city buildings,
  * and no environment overlay dispatch zero batches.
  */
-import { setCachedEnvMap, setCachedTownEnvReports } from '../simulation/cityServices.js';
+import { setCachedEnvMap, setCachedTownEnvReports } from '../simulation/city/cityServices.js';
 import { packEnvInput, packNavGraph } from './simKernels.js';
-import { layerOf, orderGoals, needsElectric, trainTrack } from '../simulation/routing.js';
-import { getSetting } from '../simulation/settings.js';
-import { routeCacheKey, hasCachedRoute, setCachedRoute, syncRouteCacheSig } from '../simulation/routeCache.js';
-import { getAsyncWorkerHorizon } from '../simulation/tick.js';
+import { layerOf, orderGoals, needsElectric, trainTrack } from '../simulation/transport/routing/routing.js';
+import { getSetting } from '../simulation/core/settings.js';
+import { routeCacheKey, hasCachedRoute, setCachedRoute, syncRouteCacheSig } from '../simulation/transport/routing/routeCache.js';
+import { getAsyncWorkerHorizon } from '../simulation/core/tick.js';
 
 const ROUTE_PREFETCH_INTERVAL = 12;
 const ROUTE_PREFETCH_MAX_BATCH = 32;

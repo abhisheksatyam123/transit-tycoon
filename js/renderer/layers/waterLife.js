@@ -3,7 +3,7 @@
  * and the shimmering reflections of lit buildings at night (GPU sprites, gpu2d/worldSprites.js).
  * Render-only and deterministic. Water itself (waves, glints, foam) is drawn by the terrain shader.
  */
-import { HALF_W, HALF_H } from '../iso.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 
 const POWER_IDS = new Set(['power_plant', 'coal_power_plant', 'gas_power_plant', 'nuclear_power_plant', 'solar_plant',
   'wind_turbine', 'hydro_plant', 'geothermal_plant', 'substation']);

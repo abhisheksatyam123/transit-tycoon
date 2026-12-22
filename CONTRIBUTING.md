@@ -28,7 +28,7 @@ goals below. Large features (signals, aircraft, ships, multiplayer) should be di
   - One responsibility per file; split files that grow beyond ~400 lines.
   - Named exports, JSDoc on exported functions, ES modules, no new runtime dependencies.
 - Update `docs/ARCHITECTURE.md` (module map, state shape, Game API, data flow) when you change the state shape or Game API, and bump
-  `state.version` with a migration in `js/simulation/save.js` if old saves would break.
+  `state.version` with a migration in `js/simulation/core/save/save.js` if old saves would break.
 
 ### Pull request validation
 Before opening a PR:
@@ -36,7 +36,7 @@ Before opening a PR:
 bun run check                             # imports resolve; boundaries, cycles, unreachable files
 bun run lint                              # oxlint: real mistakes only, no style rules
 bun run typecheck
-bun run test                              # tests in tools/tests/
+bun run test                              # tests in tests/
 bun run build:web && bun run check:dist
 bun run dev                               # play-test the change; no console errors
 ```
@@ -52,15 +52,15 @@ CI (`.github/workflows/ci.yml`) runs the same on every push and pull request.
   `bun tools/check-boundaries.js --prune` or `bun tools/lint.js --prune`.
 - `bun run check:size` lists files over 1,000 lines. It never fails.
 ### Adding a diagnostic check
-1. Pick the file: `js/simulation/diagChecksMap.js` (map/roads/tracks) or `diagChecksEntities.js` (vehicles,
+1. Pick the file: `js/simulation/diagnostics/diagChecksMap.js` (map/roads/tracks) or `diagChecksEntities.js` (vehicles,
    stations, traffic, finance). Keep new files under ~400 lines.
 2. Write a pure `checkXxx(state)` that reads state only and returns Issues built with `mkIssue(id, severity, category, message, {x,y,...})`
-   from `js/simulation/diagIssue.js`. Use `emitItems(items, family, severity, category, describe)` for lists; it aggregates above `AGG_LIMIT`.
-3. Register it in `runDiagnostics` in `js/simulation/diagnostics.js`.
-4. Add a test under `tools/tests/` with a deliberately broken state that must produce the issue, and one clean state that must not.
+   from `js/simulation/diagnostics/diagIssue.js`. Use `emitItems(items, family, severity, category, describe)` for lists; it aggregates above `AGG_LIMIT`.
+3. Register it in `runDiagnostics` in `js/simulation/diagnostics/diagnostics.js`.
+4. Add a test under `tests/` with a deliberately broken state that must produce the issue, and one clean state that must not.
 
 Issue ids must be stable (they key the City Issues window). Use the `family:detail` pattern.
-Tests live in `tools/tests/`; run them with `bun run test`. Bug fixes should come with a test
+Tests live in `tests/`; run them with `bun run test`. Bug fixes should come with a test
 that fails without the fix.
 
 ## Code reviews

@@ -7,15 +7,15 @@
  * trains behind them are covered and trains in front are not. `front` lists tiles whose buildings must be
  * redrawn over them. A per-chunk tile index keeps the cost near zero on maps without any of these things.
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../renderer/iso.js';
-import { CHUNK_SIZE, getChunkVersion } from '../simulation/map.js';
-import { signalAspect } from '../simulation/pathSignals.js';
-import { drawSignalPost, drawReservedTile, signalPostSideSign } from '../renderer/layers/signals.js';
-import { drawTunnelPortal } from '../renderer/layers/transport.js';
-import { stationCommuters, sidewalkWalkers, hasAdjacentUrban, drawTinyPerson, drawSuitcase, isHidePeopleSprites } from '../renderer/layers/streetLife.js';
-import { prepareCityBuildingBuckets } from '../renderer/layers/cityBuildings.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../renderer/core/iso.js';
+import { CHUNK_SIZE, getChunkVersion } from '../simulation/world/map.js';
+import { signalAspect } from '../simulation/transport/signals/pathSignals.js';
+import { drawSignalPost, drawReservedTile, signalPostSideSign } from '../renderer/transport/signals.js';
+import { drawTunnelPortal } from '../renderer/transport/transport.js';
+import { stationCommuters, sidewalkWalkers, hasAdjacentUrban, drawTinyPerson, drawSuitcase, isHidePeopleSprites } from '../renderer/city/streetLife.js';
+import { prepareCityBuildingBuckets } from '../renderer/city/cityBuildings.js';
 import { waterReflection, drawReflectionRibbons } from '../renderer/layers/waterLife.js';
-import { classAlpha } from '../renderer/transparency.js';
+import { classAlpha } from '../renderer/core/transparency.js';
 import { packActive } from '../renderer/pack/state.js';
 import { getSeason } from '../renderer/canvasArt/infrastructure/groundArt.js';
 

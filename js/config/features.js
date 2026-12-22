@@ -11,7 +11,7 @@
  * - viaducts (default on): straight elevated decks built at a chosen height (simulation/viaduct.js). Off: refused.
  * - blueprints (default on): copy/paste track/road/station/signal layouts (simulation/blueprint.js).
  * - waterLevels (default on): raise/lower enclosed lake water levels (simulation/cmdWater.js).
- * - Sprite atlases (assets/sprites/index.json baked PNG sheets, js/renderer/spriteAtlases.js) are unconditional: no feature flag and no ?sprite= override. A missing/unloaded sprite draws nothing; there is no procedural/vector fallback.
+ * - Sprite atlases (assets/sprites/index.json baked PNG sheets, js/renderer/core/spriteAtlases.js) are unconditional: no feature flag and no ?sprite= override. A missing/unloaded sprite draws nothing; there is no procedural/vector fallback.
  * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
  *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
  *   it never refuses; ratings still move (penalties, monthly drift, town actions).

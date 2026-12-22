@@ -1,7 +1,7 @@
 /** Unified Transit/Civ tabs and the direct action strip above the build grid. */
 
 import { playCivSfx } from '../../../../audio/civSfx.js';
-import { openCivModelViewer } from '../../../windows/civModelViewer.js';
+import { openCivModelViewer } from '../../../windows/civ/civModelViewer.js';
 import {
   BUILDING_BY_ID,
   ERA_BY_ID,

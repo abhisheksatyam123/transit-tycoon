@@ -1,7 +1,7 @@
 /** Cost chips, painted building icons and campaign SVG icons. */
 
-import { getPaintedBuildingSrc } from '../../../renderer/paintedSprites.js';
-import { hudIcon } from '../../hudIcons.js';
+import { getPaintedBuildingSrc } from '../../../renderer/core/paintedSprites.js';
+import { hudIcon } from '../hudIcons.js';
 import { BUILDING_ICON_ALIASES, RES_ICON_BY_ID, RES_LABEL_BY_ID } from './data.js';
 import { capitalize } from './format.js';
 
@@ -45,7 +45,7 @@ export function appendCostChips(parent, cost, stockpile = null) {
 }
 
 // Building thumbnails resolve through the shared painted-sprite manifest
-// (js/renderer/paintedSprites.js getPaintedBuildingSrc) instead of duplicating
+// (js/renderer/core/paintedSprites.js getPaintedBuildingSrc) instead of duplicating
 // per-era paths here. chariot_stable is a HUD-only alias of chariot_yard art.
 
 export function resolveBuildingPaintedPath(typeId, eraIndex = 0) {

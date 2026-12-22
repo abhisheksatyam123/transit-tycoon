@@ -1,5 +1,5 @@
 # T-IA: extracts OpenTTD layouts (src/table/build_industry.h) and tile sprite pairs (src/table/industry_land.h)
-# for bank, printing works, food processing, paper mill. Prints JS snippets for js/renderer/pack/ottd_tables.js.
+# for bank, printing works, food processing, paper mill. Prints JS snippets for js/renderer/pack/tables/ottd_tables.js.
 # Usage: python3 tools/ogfx/industry_chain.py <openttd/src dir>
 import re, sys
 root = sys.argv[1] if len(sys.argv) > 1 else '/home/abhi/project/city_sim/scratchpad/openttd/src'

@@ -1,7 +1,7 @@
 /** Inspector card for a selected tree grove. */
 
 import { playCivSfx } from '../../../../audio/civSfx.js';
-import { hudIcon } from '../../../hudIcons.js';
+import { hudIcon } from '../../hudIcons.js';
 import { nearestPlayerVillager } from '../viewModels.js';
 
 export function createTreeInspector(ctx, { selBody }) {

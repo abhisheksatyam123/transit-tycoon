@@ -3,7 +3,7 @@
  * ("Not enough money: costs $X, you have $Y") so the player sees how far short they are;
  * every other refusal reason is shown unchanged. Pure: no game state is touched here.
  */
-import { money } from '../format.js';
+import { money } from '../core/format.js';
 
 export const NOT_ENOUGH_MONEY = 'Not enough money';
 

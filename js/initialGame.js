@@ -1,13 +1,13 @@
-import { TOWN_LAYOUT_MODES } from './simulation/towns.js';
-import { Game } from './simulation/game.js';
-import { SCENARIO_IDS } from './simulation/scenarios/index.js';
-import { runWithLoading, buildingLabel, setLoadingText } from './ui/loading.js';
-import { readSlot } from './ui/storage.js';
-import { lockAutosaveSlot, suspendAllAutosaves } from './ui/autosaveGuard.js';
-import { BATTLE_LAB_BY_ID } from './simulation/civBattleLab.js';
-import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/newGamePrefs.js';
-import { logger } from './ui/logger.js';
-import { preloadUnitSpritesForState } from './renderer/civUnitSprites.js';
+import { TOWN_LAYOUT_MODES } from './simulation/city/towns.js';
+import { Game } from './simulation/core/game.js';
+import { SCENARIO_IDS } from './simulation/core/scenarios.js';
+import { runWithLoading, buildingLabel, setLoadingText } from './ui/core/loading.js';
+import { readSlot } from './ui/core/save/storage.js';
+import { lockAutosaveSlot, suspendAllAutosaves } from './ui/core/save/autosaveGuard.js';
+import { BATTLE_LAB_BY_ID } from './simulation/civ/battle/civBattleLab.js';
+import { loadPlayStyle, playStyleSettings, SINGULARITY_SCENARIO_ID } from './ui/prefs/newGamePrefs.js';
+import { logger } from './ui/core/logger.js';
+import { preloadUnitSpritesForState } from './renderer/civ/civUnitSprites.js';
 
 /**
  * URL boot: `?scenario=<id>[&seed=N]` for a known scenario id (see SCENARIO_IDS); null otherwise.

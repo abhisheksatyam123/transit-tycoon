@@ -3,7 +3,7 @@
  * travel axis, b = across), z in screen pixels. Shared by cars, buses, trucks, trains.
  */
 import { poly } from './shapes.js';
-import { shade } from '../palette.js';
+import { shade } from '../core/palette.js';
 
 const EDGE = 'rgba(0,0,0,0.3)';
 

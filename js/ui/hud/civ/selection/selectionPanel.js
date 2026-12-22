@@ -1,7 +1,7 @@
 /** Selection body: works out what is selected, redraws only when its signature changes. */
 
-import { onPaintedManifestLoaded } from '../../../../renderer/paintedSprites.js';
-import { getTreeGrove } from '../../../../simulation/civTrees.js';
+import { onPaintedManifestLoaded } from '../../../../renderer/core/paintedSprites.js';
+import { getTreeGrove } from '../../../../simulation/civ/economy/civTrees.js';
 import { BUILDING_BY_ID, PLAYER_FACTION_ID } from '../data.js';
 import { isUnitLowSupply } from '../format.js';
 import { renderBuilding } from './buildingInspector.js';

@@ -4,15 +4,15 @@
  * names the current kind and its price. Hover shows the price or the refusal reason.
  */
 import { createPlacementTool } from './placement.js';
-import '../format.js';
-import { costText } from '../editorCost.js';
-import { OBJECT_TYPES } from '../../simulation/cmdObject.js';
+import '../core/format.js';
+import { costText } from '../core/editorCost.js';
+import { OBJECT_TYPES } from '../../simulation/world/cmdObject.js';
 
 /** Kinds in cycle order: the three cmdObject types, then the HQ. */
 const OBJECT_KINDS = [...OBJECT_TYPES, 'hq'];
 const LABEL = { transmitter: 'Transmitter', lighthouse: 'Lighthouse', owned: 'Owned land', hq: 'Company HQ' };
 
-/** @param {import('../app.js').App} app */
+/** @param {import('../core/app.js').App} app */
 export function createObjectsTool(app) {
   let kind = 'transmitter';
   const price = () => (kind === 'hq' ? app.game.estimateHQ(0, 0).cost : app.game.estimateObject(kind, 0, 0).cost);

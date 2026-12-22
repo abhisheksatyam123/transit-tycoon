@@ -11,14 +11,14 @@
  *   school, university, research_lab, tech_campus, clinic, hospital,
  *   police_station, fire_station, pocket_park, civic_park, customs_house.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Tallest sprite headroom above the back-most tile corner. */
 export const TALL = 116;
 
-/** Tile footprints [w, h] matching js/config/cityBuildings.js (kept local: render-only module). */
+/** Tile footprints [w, h] matching js/config/city/cityBuildings.js (kept local: render-only module). */
 export const CIVIC_FOOTPRINTS = Object.freeze({
   school: [2, 2],
   university: [3, 2],

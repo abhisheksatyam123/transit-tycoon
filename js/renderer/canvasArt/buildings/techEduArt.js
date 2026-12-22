@@ -17,9 +17,9 @@
  *   - `observatory` (2x2): Crisp white hilltop astronomical observatory with ribbed hemispherical
  *                          dome, dark telescope slit shutter, observation drum & starlight terrace.
  */
-import { HALF_W, HALF_H } from '../../iso.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Tallest sprite headroom above the back-most tile corner (matches civicArt.js). */
 export const TALL = 116;

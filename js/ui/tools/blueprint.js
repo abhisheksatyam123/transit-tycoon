@@ -5,12 +5,12 @@
  * Keys: R rotates the ghost a quarter turn, C switches back to copy mode. Esc cancels (cancel()).
  * Gated by the feature flag `blueprints` (js/config/features.js): when off, the tool only says so.
  */
-import { money } from '../format.js';
+import { money } from '../core/format.js';
 import { featureOn } from '../../config/features.js';
-import { capture, rotateBlueprint, normRect } from '../../simulation/blueprint.js';
-import { listBlueprints, saveBlueprint, BLUEPRINT_MAX } from '../blueprintStorage.js';
+import { capture, rotateBlueprint, normRect } from '../../simulation/transport/build/blueprint.js';
+import { listBlueprints, saveBlueprint, BLUEPRINT_MAX } from '../core/save/blueprintStorage.js';
 
-/** @param {import('../app.js').App} app */
+/** @param {import('../core/app.js').App} app */
 export function createBlueprintTool(app) {
   let mode = 'copy'; // 'copy' | 'paste'
   let start = null; // copy drag anchor

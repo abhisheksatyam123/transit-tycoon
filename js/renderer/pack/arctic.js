@@ -6,11 +6,11 @@
  */
 import { packState } from './state.js';
 import { blitPackFrom } from './draw.js';
-import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../iso.js';
+import { HALF_H, HEIGHT_STEP as S, TILE_W, TILE_H } from '../core/iso.js';
 import { slopeBits } from './slope.js';
 import { makeSprite } from '../sprites/canvas.js';
-import { drawSloped } from '../slope.js';
-import { snowDensity } from '../../simulation/climate.js';
+import { drawSloped } from '../terrain/slope.js';
+import { snowDensity } from '../../simulation/world/climate.js';
 
 /** OpenGFX rocky ground group base (arctic pack ids 96..114, arctic-0073-rough-land.pnml spr96 rocks-arctic.png). */
 const ROCK_BASE = 96;

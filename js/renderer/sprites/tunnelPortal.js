@@ -6,7 +6,7 @@
  * Drawn over the portal's surface track (layers/transport.js). Procedural, cached per (axis, side, kind).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { P } from './shapes.js';
 
 const cache = new SpriteCache();

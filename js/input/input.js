@@ -1,4 +1,4 @@
-import { saveHeld } from '../simulation/saveHold.js';
+import { saveHeld } from '../simulation/core/save/saveHold.js';
 /**
  * Input: mouse / keyboard / touch on the world canvas -> camera movement and active tool.
  * Left button = tool (or inspect when no tool), right/middle drag = pan, wheel = zoom,
@@ -6,14 +6,14 @@ import { saveHeld } from '../simulation/saveHold.js';
  */
 import { play } from '../audio/sfx.js';
 import { netActive, setNetActive } from '../renderer/net/state.js';
-import { labelAt } from '../renderer/layers/labels.js';
+import { labelAt } from '../renderer/overlays/labelLayer.js';
 import { openSignPrompt } from '../ui/tools/sign.js';
-import { findSign } from '../simulation/cmdSign.js';
-import { TRANSPARENCY_OPTIONS, TRANSPARENCY_HIDDEN, loadTransparency, setTransparency, setTransparencyValue } from '../renderer/transparency.js';
-import { getSetting } from '../simulation/settings.js';
+import { findSign } from '../simulation/world/cmdSign.js';
+import { TRANSPARENCY_OPTIONS, TRANSPARENCY_HIDDEN, loadTransparency, setTransparency, setTransparencyValue } from '../renderer/core/transparency.js';
+import { getSetting } from '../simulation/core/settings.js';
 import { runFixedShortcut } from './fixedShortcuts.js';
-import { keyFromEvent, isEditableTarget } from '../ui/hotkeys.js';
-import { dismissTopToast } from '../ui/toast.js';
+import { keyFromEvent, isEditableTarget } from '../ui/prefs/hotkeys.js';
+import { dismissTopToast } from '../ui/hud/toast.js';
 import { petWildlifeAt, petWildlifeAnimal, isPettableAnimal } from './wildlifePet.js';
 
 
@@ -21,7 +21,7 @@ const PAN_SPEED = 700; // CSS px per second
 
 /**
  * Wire input handlers.
- * @param {import('../ui/app.js').App} app
+ * @param {import('../ui/core/app.js').App} app
  * @param {HTMLCanvasElement} canvas
  * @param {Record<string,()=>void>} shortcuts key -> action (lower-case keys)
  * @returns {{update:(dt:number)=>void}} per-frame updater for held keys

@@ -8,13 +8,13 @@
  * water top instead, so no procedural bridge railing is ever drawn in pack mode.
  */
 import { packTop } from './ground.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 import { blitPack } from './draw.js';
 import { packState } from './state.js';
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
 import { roadSprite } from './road.js';
 import { railIds } from './rail.js';
-import { periodThemeActive } from '../periodTheme.js';
+import { periodThemeActive } from '../effects/periodTheme.js';
 
 /** Flat water top (OpenGFX 4061). */
 export const WATER_SPRITE = 4061;

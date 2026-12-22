@@ -3,10 +3,10 @@
  * by worker snapshots and its state-changing methods are replaced to send commands. `serializeAsync` asks the worker
  * for the save, and `savesElsewhere` tells synchronous savers to use it.
  */
-import { COMMAND_META } from '../simulation/commandBus.js';
-import { campaignActive } from '../simulation/campaignIndustries.js';
+import { COMMAND_META } from '../simulation/core/commandBus.js';
+import { campaignActive } from '../simulation/industry/campaignIndustries.js';
 import { createSnapshotApplier } from './snapshot.js';
-import { BOTH_COMMANDS, OTHER_MUTATORS, ROUTED_COMMANDS, WORLD_COMMANDS } from './protocol.js';
+import { BOTH_COMMANDS, OTHER_MUTATORS, ROUTED_COMMANDS, WORLD_COMMANDS } from './mirrorProtocol.js';
 
 const START_TIMEOUT_MS = 10000;
 /** No worker message for this long while running (and this many frames) means it hung or died. */

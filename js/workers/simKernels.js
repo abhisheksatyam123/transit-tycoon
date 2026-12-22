@@ -6,12 +6,12 @@
  * order and Float32Array precision so striped parallel results match
  * single-threaded `computeEnvironmentMap()` byte-for-byte.
  */
-import { getRoadLaneCount } from '../simulation/laneControl.js';
-import { CITY_BUILDING_BY_ID } from '../config/cityBuildings.js';
-import { getTownEnvironmentReport } from '../simulation/environment.js';
-import { getTechBonuses } from '../simulation/techTree.js';
-import { DIRS, OPPOSITE } from '../simulation/constants.js';
-import { isTypedSignal } from '../simulation/pathSignals.js';
+import { getRoadLaneCount } from '../simulation/transport/road/laneControl.js';
+import { CITY_BUILDING_BY_ID } from '../config/city/cityBuildings.js';
+import { getTownEnvironmentReport } from '../simulation/city/environment.js';
+import { getTechBonuses } from '../simulation/progression/techTree.js';
+import { DIRS, OPPOSITE } from '../simulation/core/constants.js';
+import { isTypedSignal } from '../simulation/transport/signals/pathSignals.js';
 
 const HEAVY_INDUSTRIES = new Set([
   'coal_mine', 'power_station', 'oil_wells', 'refinery', 'factory',

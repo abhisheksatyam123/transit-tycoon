@@ -7,8 +7,8 @@
  * Pure pixel maths (no canvas), so it runs in groundCache chunk builds and in tests.
  */
 
-import { carriageHalfWidth } from '../../config/roadTypes.js';
-import { periodThemeActive, periodEra } from '../periodTheme.js';
+import { carriageHalfWidth } from '../../config/transport/roadTypes.js';
+import { periodThemeActive, periodEra } from '../effects/periodTheme.js';
 
 /** Persisted style switch: 'modern' (default) or 'classic' (original OpenGFX/procedural textures). */
 const KEY = 'tt.roadStyle';

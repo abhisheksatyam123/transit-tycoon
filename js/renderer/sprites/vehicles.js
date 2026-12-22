@@ -4,8 +4,8 @@
  * `info` is the owning vehicle (modelId, id, kind, livery, metroLine) passed by the renderer;
  * without it the generic cargo-based look is used.
  */
-import { playerVehicleColour, shade } from '../palette.js';
-import { HALF_W, HALF_H } from '../iso.js';
+import { playerVehicleColour, shade } from '../core/palette.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 import { makeSprite, SpriteCache } from './canvas.js';
 import { orient, obox, shadow } from './iso3d.js';
 import { setCargoColorMap, cargoColor } from './cargoColors.js';

@@ -7,7 +7,7 @@
  */
 
 import { computeSpatial, getAudioCamera } from './spatial.js';
-import { classifyTrainTraction } from '../renderer/trainAnim.js';
+import { classifyTrainTraction } from '../renderer/transport/trainAnim.js';
 
 const MUTE_KEY = 'tt.muted';
 const VOLUME_KEY = 'tt.sfxVolume';

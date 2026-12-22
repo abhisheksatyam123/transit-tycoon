@@ -1,6 +1,6 @@
 # Civ + RTS HUD
 
-`js/ui/windows/civRtsHud.js` composes these panels and runs the update order.
+`js/ui/windows/civ/civRtsHud.js` composes these panels and runs the update order.
 
 ## Adding a panel
 

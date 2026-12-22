@@ -3,8 +3,8 @@
  * Tile space: u along +x (screen down-right), v along +y (screen down-left), z up in px.
  * Origin = tile centre; a tile spans u,v in [-0.5, 0.5].
  */
-import { HALF_W, HALF_H } from '../iso.js';
-import { shade } from '../palette.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
+import { shade } from '../core/palette.js';
 
 /**
  * Project tile-space point to sprite px.

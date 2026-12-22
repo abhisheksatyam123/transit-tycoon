@@ -4,7 +4,7 @@
  * ships, aircraft). Enables smooth 16-heading (22.5-degree) rotation along curved
  * roads, roundabouts, curved rails, diagonal tracks, and flight/water paths.
  *
- * Coordinate convention (matches js/renderer/net/pose.js & js/renderer/iso.js):
+ * Coordinate convention (matches js/renderer/net/pose.js & js/renderer/core/iso.js):
  *  - Tile-space heading angle `ang` (radians):
  *      0       -> +u (East,  dir bit 2, screen down-right)
  *      +pi/2   -> +v (South, dir bit 4, screen down-left)
@@ -22,8 +22,8 @@
  *  - Camera looks from (+1, +1, +z) toward the origin, so a vertical face with
  *    tile-space outward normal (nx, ny) is camera-facing iff (nx + ny) > 0.
  */
-import { HALF_W, HALF_H } from '../iso.js';
-import { shade } from '../palette.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
+import { shade } from '../core/palette.js';
 
 /** Number of quantized heading bins around 360 degrees (22.5-degree steps). */
 export const HEADING_STEPS = 16;

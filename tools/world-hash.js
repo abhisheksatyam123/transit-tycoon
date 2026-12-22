@@ -6,8 +6,8 @@ import { createHash } from 'crypto';
  * changes such as dropping per-tick traffic scratch must not move this pin.
  * Usage: bun tools/world-hash.js [seed] [days]
  */
-import { Game } from '../js/simulation/game.js';
-import '../js/simulation/constants.js';
+import { Game } from '../js/simulation/core/game.js';
+import '../js/simulation/core/constants.js';
 
 const seed = Number(process.argv[2] || 1), days = Number(process.argv[3] || 60);
 const g = Game.create({ seed });

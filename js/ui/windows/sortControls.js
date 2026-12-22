@@ -2,7 +2,7 @@
  * Sort-key select plus ascending/descending toggle for list windows. The state object
  * ({sort, dir}) belongs to the window instance; changing it re-renders via `onChange`.
  */
-import { el } from '../dom.js';
+import { el } from '../core/dom.js';
 
 /**
  * @param {[string,string][]} sorts [key,label]

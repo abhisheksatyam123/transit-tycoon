@@ -8,7 +8,7 @@
  */
 import { packState } from './state.js';
 import { blitPackFrom } from './draw.js';
-import { HALF_H, HEIGHT_STEP as S } from '../iso.js';
+import { HALF_H, HEIGHT_STEP as S } from '../core/iso.js';
 import { twoCornerSlope } from './rail.js';
 
 /** Flat water in the base pack (OpenTTD SPR_FLAT_WATER_TILE). */

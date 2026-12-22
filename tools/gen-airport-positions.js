@@ -1,5 +1,5 @@
-// Generates js/simulation/airportPositions.js from OpenTTD src/table/airport_movement.h (AirportMovingData).
-// Usage: bun tools/gen-airport-positions.js <path to airport_movement.h> > js/simulation/airportPositions.js
+// Generates js/simulation/transport/air/airportPositions.js from OpenTTD src/table/airport_movement.h (AirportMovingData).
+// Usage: bun tools/gen-airport-positions.js <path to airport_movement.h> > js/simulation/transport/air/airportPositions.js
 // Per plane airport type: all nodes (x, y in 1/16 tile, relative to the airport origin; flags; comment name),
 // the touchdown node (flag Land) and the holding nodes (comment "Fly around waiting for a landing spot").
 import { readFileSync } from 'fs';

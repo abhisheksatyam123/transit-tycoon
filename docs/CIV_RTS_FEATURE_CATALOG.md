@@ -13,10 +13,10 @@ All core Civ-RTS, 3-Layer Hybrid World, and AoE/RoN strategic systems across **W
 
 | Subsystem | Verified Count / Metric | Source Module(s) |
 | :--- | :--- | :--- |
-| **Eras & Tech Tree** | **8 Eras**, **74 Technologies**, **8 Core Resources** | `js/config/civRtsEras.js` |
-| **Trainable Units** | **57 Trainable Units** (land, naval, submarine, air, missile, support) | `js/config/civUnits.js` |
-| **Buildings & Wonders** | **31 Buildings** (**6 World Wonders**, **2 fortifications** — Watchtower & Castle — plus AA Turret & Missile Silo) | `js/config/civUnits.js`, `js/simulation/civWonders.js` |
-| **Unit Models & Gear (sprite atlases)** | Unit rendering uses sprite atlases (legacy procedural vector unit-model fallback removed); **5-slot Unit Gear Catalog** (62 entries / 61 equippable items, expanded from initial 46-item baseline, across `weapon`, `headgear`, `armor`, `offhand`, `pack`) | `js/renderer/civSprites.js`, `js/renderer/civVectorUnits.js`, `js/config/civUnitInventory.js` |
+| **Eras & Tech Tree** | **8 Eras**, **74 Technologies**, **8 Core Resources** | `js/config/civ/civRtsEras.js` |
+| **Trainable Units** | **57 Trainable Units** (land, naval, submarine, air, missile, support) | `js/config/civ/civUnits.js` |
+| **Buildings & Wonders** | **31 Buildings** (**6 World Wonders**, **2 fortifications** — Watchtower & Castle — plus AA Turret & Missile Silo) | `js/config/civ/civUnits.js`, `js/simulation/civ/economy/civWonders.js` |
+| **Unit Models & Gear (sprite atlases)** | Unit rendering uses sprite atlases (legacy procedural vector unit-model fallback removed); **5-slot Unit Gear Catalog** (62 entries / 61 equippable items, expanded from initial 46-item baseline, across `weapon`, `headgear`, `armor`, `offhand`, `pack`) | `js/renderer/civ/civSprites.js`, `js/renderer/civVectorUnits.js`, `js/config/civ/civUnitInventory.js` |
 | **Procedural Web Audio SFX** | **30 Procedural SFX** (`MAX_CIV_VOICES = 24`) | `js/audio/civSfx.js` |
 | **3-Layer Hybrid World** | Layer 1 tile terrain/territory, Layer 2 cubic Bézier spline roads/rail + live citizen boarding, Layer 3 continuous steering + **`48/tick` A* budget** + **WebGPU unit batching** | `splineNet.js`, `civTransitBridge.js`, `civPathfinder.js`, `civSteering.js`, `civWorldLayer.js` |
 | **Skirmish & Mass War** | **4 Skirmish Presets** (`continental_divide`, `archipelago_straits`, `highland_crossroads`, `mass_war_arena`) + **500 vs 500 Mass War & Analytics** | `civSkirmishPresets.js`, `civWarScenario.js`, `civWarStats.js` |
@@ -43,7 +43,7 @@ This blueprint evolves **Singularity** into a unified civilization-building, rea
 ### 0.2 Engineering Principles & Living-World Simulation Policy
 
 1. **Relaxed Determinism in `civRtsMode` (Lively Simulation Priority):** Unlike Classic/Republic multiplayer lockstep, **strict bit-for-bit determinism is intentionally relaxed in `civRtsMode`** in favor of a lively, organic, visually rich world. Citizens exhibit natural stride variance, organic idle fidgets, staggered morning/evening commutes, subtle crowd-avoidance jitter, and live flickering campfires/torches. Baseline Classic and Republic scenarios remain untouched behind the opt-in `civRtsMode` flag.
-2. **100% Procedural JavaScript Animations (Canvas 2D / `Path2D` / SVG):** Every citizen, soldier, war chariot, battle tank, bus passenger, campfire, and drone is animated purely in JavaScript using articulated Canvas 2D / `Path2D` / SVG vector geometry (`js/renderer/canvasArt/**`, `js/renderer/nationSpriteCache.js`, `js/renderer/particles.js`, `js/renderer/timeOfDayGrade.js`)—zero external raster sprite sheets required.
+2. **100% Procedural JavaScript Animations (Canvas 2D / `Path2D` / SVG):** Every citizen, soldier, war chariot, battle tank, bus passenger, campfire, and drone is animated purely in JavaScript using articulated Canvas 2D / `Path2D` / SVG vector geometry (`js/renderer/canvasArt/**`, `js/renderer/nationSpriteCache.js`, `js/renderer/effects/particles.js`, `js/renderer/effects/timeOfDayGrade.js`)—zero external raster sprite sheets required.
 3. **Zero Layer Violations:** `js/config/**` holds pure static data; `js/simulation/**` updates entity/world state (no DOM); `js/renderer/**` reads state and executes procedural animations; `js/ui/**` dispatches player commands. Verified via `node tools/check-imports.js`.
 4. **Every Entity Has Real Identity & Gameplay Purpose:** No decorative crowds or fake traffic. Every citizen has a real `entityId`, an assigned home (`homeBuildingId`), an assigned workplace or gather task, a daily Day/Night schedule, and—when riding buses or trains—a real seat in the vehicle's `passengerManifest`.
 
@@ -65,7 +65,7 @@ The gameplay loop fuses **Age of Empires** micro-economy and unit tactics, **Ris
 
 ### 1.2 Individual Home Assignment & Day/Night Cycle
 
-Every citizen is a persistent individual with a specific home and daily rhythm synchronized with `js/renderer/timeOfDayGrade.js`:
+Every citizen is a persistent individual with a specific home and daily rhythm synchronized with `js/renderer/effects/timeOfDayGrade.js`:
 
 - **Specific House Assignment (`homeBuildingId`):**
   - Each Hut/House/Apartment/Arcology tracks `residentIds[]` up to its `housingCapacity` (Hut: `5`, Cottage: `8`, Townhouse: `14`, Brick Apartments: `25`, Courtyard Apts: `35`, Highrise: `45`, Sky Residences: `80`, Mega Tower: `110`, Arcology Spire: `150`).
@@ -106,7 +106,7 @@ Every citizen runs a unified finite-state machine (FSM) spanning resource gather
 
 ## 2. Exhaustive Procedural JavaScript Animation & Visual Feedback Catalog
 
-All animations are authored in **pure procedural JavaScript (Canvas 2D / `Path2D` / SVG)** inside `js/renderer/` using articulated limb transforms, velocity-coupled wheel/tread rotation, and particle emitters (`js/renderer/particles.js`). Because strict determinism is relaxed in `civRtsMode`, per-entity jitter, micro-pauses, and natural flicker make crowds and towns feel genuinely alive.
+All animations are authored in **pure procedural JavaScript (Canvas 2D / `Path2D` / SVG)** inside `js/renderer/` using articulated limb transforms, velocity-coupled wheel/tread rotation, and particle emitters (`js/renderer/effects/particles.js`). Because strict determinism is relaxed in `civRtsMode`, per-entity jitter, micro-pauses, and natural flicker make crowds and towns feel genuinely alive.
 
 ### 2.1 Villager & Citizen Procedural JS Animations (11 States)
 

@@ -13,7 +13,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng } from './png.js';
 import { readSpriteDefs } from './pnml.js';
-import { ARCTIC_HOUSES } from '../../js/renderer/pack/arctic_house_table.js';
+import { ARCTIC_HOUSES } from '../../js/renderer/pack/tables/arctic_house_table.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);

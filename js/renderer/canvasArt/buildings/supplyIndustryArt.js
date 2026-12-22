@@ -13,9 +13,9 @@
  * recessed multi-pane factory windows with sky glint highlights, collared smokestacks, dome-cap
  * silos & tanks with catwalks/ladders, roll-up loading bays with canopies, and truss conveyors.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Tallest sprite headroom above the tile diamond (fits tall stacks, flare, pylons, water tower). */
 export const TALL = 104;

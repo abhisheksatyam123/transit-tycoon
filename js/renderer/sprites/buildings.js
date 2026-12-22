@@ -3,8 +3,8 @@
  * re-exported here so callers can import every building sprite from one place).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { COMPANY } from '../palette.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
+import { COMPANY } from '../core/palette.js';
 import { box, quad, poly, gableRoof, P } from './shapes.js';
 import { drawRails, drawRoad } from './transport.js';
 

@@ -1,5 +1,5 @@
 /* Command palette (Ctrl+K) — overrides loaded after theme.css.
-   DOM: js/ui/commandPalette.js. Backdrop uses inline display (flex/none). */
+   DOM: js/ui/hud/commandPalette.js. Backdrop uses inline display (flex/none). */
 
 .cmd-palette-backdrop {
   position: fixed;

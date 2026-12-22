@@ -1,4 +1,4 @@
-/* ---- City Building Catalog floating window (js/ui/windows/buildingCatalog.js) ---- */
+/* ---- City Building Catalog floating window (js/ui/windows/city/buildingCatalog.js) ---- */
 .bc-wrap {
   display: flex;
   flex-direction: column;
@@ -323,7 +323,7 @@
   border-radius: var(--radius-sm, 3px);
 }
 
-/* ---- Construction Hub & Crew Manager (js/ui/windows/constructionManager.js) ---- */
+/* ---- Construction Hub & Crew Manager (js/ui/windows/city/constructionManager.js) ---- */
 .cm-mode-row,
 .cm-tab-row {
   margin-top: 0;
@@ -443,7 +443,7 @@
   opacity: 0.5;
 }
 
-/* ---- Buy Vehicle Window (js/ui/windows/buyVehicle.js) ---- */
+/* ---- Buy Vehicle Window (js/ui/windows/transport/buyVehicle.js) ---- */
 .ui-veh-card.ui-veh-preview {
   padding: 9px 10px;
   margin-bottom: 6px;
@@ -542,7 +542,7 @@
   display: none;
 }
 
-/* ---- New Game Dialog (js/ui/windows/newGame.js) ---- */
+/* ---- New Game Dialog (js/ui/windows/system/newGame.js) ---- */
 .ng-scenario-desc {
   max-width: none;
   margin: 0;

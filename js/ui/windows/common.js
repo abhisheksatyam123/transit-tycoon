@@ -1,9 +1,9 @@
 /**
  * Shared building blocks for windows: key/value grids, small tables, cargo amount lists.
  */
-import { el, setText, patchList } from '../dom.js';
-import '../cargo.js';
-import '../format.js';
+import { el, setText, patchList } from '../core/dom.js';
+import '../core/cargo.js';
+import '../core/format.js';
 
 /**
  * Key/value grid whose values can be updated in place.

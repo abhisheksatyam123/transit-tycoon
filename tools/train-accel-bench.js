@@ -3,8 +3,8 @@
  * ms/day for a rail-heavy run with settings.trainAcceleration original vs realistic (same world).
  * Usage: bun tools/train-accel-bench.js [--seed N] [--days D]
  */
-import { Game } from '../js/simulation/game.js';
-import { setSetting } from '../js/simulation/settings.js';
+import { Game } from '../js/simulation/core/game.js';
+import { setSetting } from '../js/simulation/core/settings.js';
 
 const args = { seed: 1, days: 120 };
 for (let i = 2; i < process.argv.length; i++) {

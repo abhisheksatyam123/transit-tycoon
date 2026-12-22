@@ -8,7 +8,7 @@
  * bottom edges onto the top edges of the diamond exactly.
  */
 import { packState } from './state.js';
-import '../iso.js';
+import '../core/iso.js';
 
 /** Edge bits: our N=1 (top-right edge), E=2 (bottom-right), S=4 (bottom-left), W=8 (top-left). */
 const EDGE_N = 1;

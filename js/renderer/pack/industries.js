@@ -4,7 +4,7 @@
  * Our footprint (dx along our x, dy along our y) maps to OpenTTD tile offsets X = dy, Y = dx.
  */
 import { blitPack } from './draw.js';
-import { INDUSTRY_LAYOUTS, INDUSTRY_GFX } from './ottd_tables.js';
+import { INDUSTRY_LAYOUTS, INDUSTRY_GFX } from './tables/ottd_tables.js';
 
 /**
  * TP sub-tropical water industries (OpenTTD IT_WATER_TOWER / IT_WATER_SUPPLY). Layout gfx ids 900..903 are our own

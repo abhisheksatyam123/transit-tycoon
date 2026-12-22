@@ -1,24 +1,24 @@
 #!/usr/bin/env bun
 /**
- * 100 v 100 battle simulator on the REAL game simulation (js/simulation/civTick.js tickCivRts, every subsystem on).
+ * 100 v 100 battle simulator on the REAL game simulation (js/simulation/civ/world/civTick.js tickCivRts, every subsystem on).
  *
  *   bun tools/combat/battle-sim.mjs                 # all scenarios, 4 runs each -> docs/BATTLE_SIMULATIONS.md + docs/battle-sim/*.svg
  *   bun tools/combat/battle-sim.mjs --only stone_mirror,pikes_vs_knights
  *   bun tools/combat/battle-sim.mjs --runs 2
  *
- * Scenarios and setup live in js/simulation/civBattleLab.js and are shared with the live game (`?battle=<id>`):
+ * Scenarios and setup live in js/simulation/civ/battle/civBattleLab.js and are shared with the live game (`?battle=<id>`):
  * this tool builds the same Stone Age game the page builds (Game.create + civSpawnBattleLab) and advances it with
  * Game.step(), so a report run and a live run of the same variant produce the same battle.
  * Each scenario runs 4 times: blue on the left/right x blue spawned first/second (the sim processes units in spawn order).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tickCivRts } from '../../js/simulation/civTick.js';
-import { issueUnitOrder } from '../../js/simulation/civUnits.js';
-import { createMassBattleScenario } from '../../js/simulation/civWarScenario.js';
-import { BATTLE_LAB_SCENARIOS, BATTLE_LAB_MAX_TICKS } from '../../js/simulation/civBattleLab.js';
-import { Game } from '../../js/simulation/game.js';
-import { CIV_UNIT_BY_ID } from '../../js/config/civUnits.js';
-import { BASE_TPS } from '../../js/ui/loop.js';
+import { tickCivRts } from '../../js/simulation/civ/world/civTick.js';
+import { issueUnitOrder } from '../../js/simulation/civ/units/civUnits.js';
+import { createMassBattleScenario } from '../../js/simulation/civ/battle/civWarScenario.js';
+import { BATTLE_LAB_SCENARIOS, BATTLE_LAB_MAX_TICKS } from '../../js/simulation/civ/battle/civBattleLab.js';
+import { Game } from '../../js/simulation/core/game.js';
+import { CIV_UNIT_BY_ID } from '../../js/config/civ/civUnits.js';
+import { BASE_TPS } from '../../js/ui/core/loop.js';
 
 const ARGS = process.argv.slice(2);
 const argVal = (k) => { const i = ARGS.indexOf(k); return i >= 0 ? ARGS[i + 1] : null; };
@@ -178,7 +178,7 @@ for (const sc of SCENARIOS) {
 }
 if (!ONLY || ONLY.has('mass_war_100')) {
   const sc = { id: 'mass_war_100', era: 'In-game scenario', title: 'Built-in Mass War at 100 per side',
-    why: 'The game\'s own createMassBattleScenario (js/simulation/civWarScenario.js) with perSide 100: its own layout, bases and towers, and the rival AI driving Red.' };
+    why: 'The game\'s own createMassBattleScenario (js/simulation/civ/battle/civWarScenario.js) with perSide 100: its own layout, bases and towers, and the rival AI driving Red.' };
   const runs = [];
   for (let i = 0; i < Math.min(RUNS, 2); i++) {
     const { s, step } = buildMassWar();
@@ -202,7 +202,7 @@ L.push('> **Generated file.** Regenerate with `bun tools/combat/battle-sim.mjs`.
 L.push('> (`tickCivRts`: movement, combat, projectiles, supply, auras, everything). Rules: [COMBAT_SYSTEM.md](COMBAT_SYSTEM.md).', '');
 L.push('**Watch any of these live:** open the game with `?battle=<id>` (e.g. `?battle=stone_spear_vs_club`; add `&swap=1` for the swapped run).');
 L.push('The page builds the same battle as the first run below. The banner has speed buttons, restart, swap and a battle picker.', '');
-L.push('**Setup (Battle Lab scenarios, js/simulation/civBattleLab.js):**');
+L.push('**Setup (Battle Lab scenarios, js/simulation/civ/battle/civBattleLab.js):**');
 L.push('- The Stone Age map (seed 1) flattened to grass. Two 100-unit blocks start 16 tiles apart: melee/armour in front, ranged behind, siege at the back.');
 L.push('- Both sides are supplied (3 barracks behind each block), have no techs, and are Recruits.');
 L.push('- Both sides are player-controlled, so the rival AI stays out. Both get an attack-move to the enemy rear; every 5 s idle units are re-sent towards the enemy centre.');

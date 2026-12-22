@@ -1,7 +1,7 @@
 /** Selected building: status, rally, queue, special actions and train grid. */
 
 import { playCivSfx } from '../../../../audio/civSfx.js';
-import { CIV_UNIT_TYPES } from '../../../../config/civUnits.js';
+import { CIV_UNIT_TYPES } from '../../../../config/civ/civUnits.js';
 import { makeCampaignCommandButton } from '../commandButton.js';
 import {
   BUILDING_BY_ID,

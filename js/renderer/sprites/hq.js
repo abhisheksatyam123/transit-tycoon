@@ -3,9 +3,9 @@
  * (levels 0..4). Procedural, same box/poly helpers as the depot sprites; cached per level.
  */
 import { makeSprite } from './canvas.js';
-import { HALF_W, HALF_H } from '../iso.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 import { box, poly } from './shapes.js';
-import { COMPANY } from '../palette.js';
+import { COMPANY } from '../core/palette.js';
 
 const cache = new Map();
 

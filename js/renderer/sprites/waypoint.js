@@ -3,7 +3,7 @@
  * black cap sits on the rail; same sprite conventions as the other procedural sprites (SpriteCache, makeSprite).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { box } from './shapes.js';
 
 const cache = new SpriteCache();

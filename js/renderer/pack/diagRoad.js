@@ -6,7 +6,7 @@
  * centre dashes, pavement) rotated into the diagonal; grass outside the band comes from the tile ground.
  */
 import { makeSprite } from '../sprites/canvas.js';
-import { TILE_W, TILE_H } from '../iso.js';
+import { TILE_W, TILE_H } from '../core/iso.js';
 import { packState } from './state.js';
 import { roadSprite } from './road.js';
 import { EDGE, CORNER } from '../sprites/roadDiag.js';

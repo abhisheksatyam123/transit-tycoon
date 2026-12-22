@@ -3,7 +3,7 @@ import { createLineTool } from './lineDrag.js';
 import { rectTiles } from './geometry.js';
 
 /**
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @returns {import('./index.js').Tool}
  */
 export function createDemolishTool(app) {

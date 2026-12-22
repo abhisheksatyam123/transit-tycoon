@@ -443,7 +443,7 @@
   font-size: 12px;
 }
 
-/* ---- Competitive Live Scoreboard Window (js/ui/windows/mpScoreboard.js) ---- */
+/* ---- Competitive Live Scoreboard Window (js/ui/windows/system/mpScoreboard.js) ---- */
 .mp-sb {
   display: flex;
   flex-direction: column;

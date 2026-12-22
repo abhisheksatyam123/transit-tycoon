@@ -3,8 +3,8 @@
  * layout by its local offset inside the footprint, so multi-tile industries depth-sort per tile.
  */
 import { makeSprite, texRng, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import '../palette.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
+import '../core/palette.js';
 import { box, gableRoof, quad, poly, cylinder, tree, windows, P } from './shapes.js';
 
 const cache = new SpriteCache();

@@ -3,7 +3,7 @@
  * Executes 16-20 tick cadence jobs (`env_grid`, `diagnostics`, `ai_candidates`)
  * with in-worker signature-keyed static map caching and zero-copy transferable replies.
  */
-import { ROLE_SPATIAL } from './protocol.js';
+import { ROLE_SPATIAL } from './poolProtocol.js';
 import { runSpatialCadenceJob } from './simKernels.js';
 import { createWorkerCache, bindWorkerLoop } from './workerRuntime.js';
 

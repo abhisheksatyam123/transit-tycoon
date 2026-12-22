@@ -3,8 +3,8 @@
  * cliff side faces, and tree clusters for forest tiles. All cached.
  */
 import { makeSprite, texRng, SpriteCache } from './canvas.js';
-import { HALF_W, HALF_H, TILE_W, TILE_H, HEIGHT_STEP } from '../iso.js';
-import { TERRAIN, FACES, shade } from '../palette.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H, HEIGHT_STEP } from '../core/iso.js';
+import { TERRAIN, FACES, shade } from '../core/palette.js';
 import { tree } from './shapes.js';
 
 export const TERRAIN_VARIANTS = 4;

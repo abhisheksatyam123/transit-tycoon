@@ -22,7 +22,7 @@
  * Chunk cache invalidation: `onGroundStyleChange(fn)` is called on a switch (groundCache.js registers
  * `invalidate()`).
  */
-import { HALF_W, HALF_H, HEIGHT_STEP as S } from '../../iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP as S } from '../../core/iso.js';
 
 /** Persisted style key (default 'vector'). */
 const KEY = 'tt.groundStyle';

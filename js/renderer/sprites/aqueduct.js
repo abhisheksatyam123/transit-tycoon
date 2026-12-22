@@ -3,7 +3,7 @@
  * A deck tile (tile.aqueduct.role 'deck') carries a water channel slab at tile.aqueduct.level with two pillars down
  * to the valley floor. Heads are ordinary canal water (drawn by terrain.js), so the ramp is the terrain's own slope.
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
 
 export function drawAqueductDeck(ctx, tile, sx, groundSy, heights, x, y) {
   const aq = tile.aqueduct;

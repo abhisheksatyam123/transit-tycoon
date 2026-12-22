@@ -1,7 +1,7 @@
 /** Pure formatting and unit/faction predicates of the civ HUD. No DOM. */
 
-import { CIV_ERAS, CIV_TECHS } from '../../../config/civRtsEras.js';
-import { CIV_UNIT_TYPES } from '../../../config/civUnits.js';
+import { CIV_ERAS, CIV_TECHS } from '../../../config/civ/civRtsEras.js';
+import { CIV_UNIT_TYPES } from '../../../config/civ/civUnits.js';
 import {
   BUILDING_BY_ID,
   FACTION_BADGE_META,

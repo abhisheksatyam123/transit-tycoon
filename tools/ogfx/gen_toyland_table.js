@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Generates js/renderer/pack/toyland_table.js from OpenTTD sources (GPL-2.0):
+ * Generates js/renderer/pack/tables/toyland_table.js from OpenTTD sources (GPL-2.0):
  *  - src/table/town_land.h: 1x1 houses with HouseZone::ClimateToyland (stage-3 [ground, building, dx, dy] per TileHash2Bit)
  *  - src/table/tree_land.h: _tree_layout_sprite rows 128..163 (TREE_TOYLAND = 0x20, 9 tree types, 4 rows each)
  * Usage: bun tools/ogfx/gen_toyland_table.js [--ottd <openttd src dir>]
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const OTTD = resolve(args.includes('--ottd') ? args[args.indexOf('--ottd') + 1] : join(here, '../../../scratchpad/openttd/src'));
-const OUT = resolve(join(here, '../../js/renderer/pack/toyland_table.js'));
+const OUT = resolve(join(here, '../../js/renderer/pack/tables/toyland_table.js'));
 const th = readFileSync(join(OTTD, 'table/town_land.h'), 'utf8');
 const sp = readFileSync(join(OTTD, 'table/sprites.h'), 'utf8');
 const tl = readFileSync(join(OTTD, 'table/tree_land.h'), 'utf8');

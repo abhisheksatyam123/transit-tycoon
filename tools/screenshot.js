@@ -33,8 +33,8 @@ const VIEW = { width: 1600, height: 1000 };
 async function sceneInPage(name) {
   const app = window.__app;
   const R = window.__renderer;
-  const { Game } = await import('/js/simulation/game.js');
-  const { getTile } = await import('/js/simulation/map.js');
+  const { Game } = await import('/js/simulation/core/game.js');
+  const { getTile } = await import('/js/simulation/world/map.js');
   app.setSpeed(0);
   const log = [];
   const ok = (label, r) => { log.push(label + ': ' + (r && r.ok === false ? 'FAIL ' + (r.error || '') : 'ok')); return r; };
@@ -227,7 +227,7 @@ async function sceneInPage(name) {
       // curved + diagonal roads and rails (shapes.js routes, Circle/Curve ellipses stored on the road tiles) and a signalled straight line
       g = Game.create({ seed: 5, width: 128, height: 128 });
       app.setGame(g);
-      const { routeFor, diagPath, arcPath } = await import('/js/simulation/shapes.js');
+      const { routeFor, diagPath, arcPath } = await import('/js/simulation/core/shapes.js');
       const m = g.state.map, BW = 28, BH = 27;
       let box = null;
       for (let r = 0; r < 40 && !box; r++) for (let dy = -r; dy <= r && !box; dy++) for (let dx = -r; dx <= r && !box; dx++) {

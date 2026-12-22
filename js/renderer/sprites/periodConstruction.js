@@ -3,7 +3,7 @@
  * Used when periodThemeActive(): replaces cones/Jersey barriers/steel scaffolds/strobes and the
  * modern construction vehicles with stakes + twine, log/stone piles, a timber pole frame and labourers.
  */
-import { isReduceMotion } from '../vehicleFx.js';
+import { isReduceMotion } from '../transport/vehicleFx.js';
 
 /** Work-zone art for one tile. (p = tileToScreen point, hw/hh half tile size.) era: 0-1 Stone/Bronze, 2+ later. */
 export function drawPeriodWorkTile(ctx, p, hw, hh, x, y, paused, progress, era) {

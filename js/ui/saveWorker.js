@@ -4,7 +4,7 @@
  * (the worker concatenates the data pieces, then compresses). The one-shot form {id, meta, data} still works.
  * Out: {id, packed} | {id, error}.
  */
-import { compress } from './lz.js';
+import { compress } from './core/save/lz.js';
 
 /** @type {Map<number, {meta:object, parts:string[]}>} */
 const jobs = new Map();

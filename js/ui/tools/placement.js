@@ -2,15 +2,15 @@
  * Factory for click-to-place tools (stations, stops, depots). Hovering shows a dry-run
  * preview (green/red with cost) plus the catchment area for stations.
  */
-import '../format.js';
-import { costText } from '../editorCost.js';
+import '../core/format.js';
+import { costText } from '../core/editorCost.js';
 import { catchmentAround } from './geometry.js';
-import { adjacentOwn, joinChoices, openJoinPicker } from './joinPicker.js';
-import { tileAcceptance } from '../../simulation/stations.js';
-import { ACCEPT_THRESHOLD } from '../../simulation/constants.js';
-import { CARGO_BY_ID } from '../../config/cargos.js';
+import { adjacentOwn, joinChoices, openJoinPicker } from './transport/joinPicker.js';
+import { tileAcceptance } from '../../simulation/transport/stations/stations.js';
+import { ACCEPT_THRESHOLD } from '../../simulation/core/constants.js';
+import { CARGO_BY_ID } from '../../config/industry/cargos.js';
 import { refusalLabel, priceWhenRefused, NOT_ENOUGH_MONEY } from './refusal.js';
-import { INDUSTRY_BY_ID } from '../../config/industries.js';
+import { INDUSTRY_BY_ID } from '../../config/industry/industries.js';
 
 /** Industries this near a new stop (Chebyshev tiles) are named in the catchment toast. */
 const NEAR_INDUSTRY_TILES = 6;
@@ -60,7 +60,7 @@ export function catchmentWarning(state, tiles, radius) {
  */
 
 /**
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @param {PlacementOptions} o
  * @returns {import('./index.js').Tool}
  */

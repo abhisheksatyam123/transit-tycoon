@@ -4,8 +4,8 @@
 import {
   getUnitPortraitSprite,
   preloadUnitSpritesForTypes,
-} from '../../../renderer/civUnitSprites.js';
-import { onSpriteAssetLoaded } from '../../../renderer/spriteAtlases.js';
+} from '../../../renderer/civ/civUnitSprites.js';
+import { onSpriteAssetLoaded } from '../../../renderer/core/spriteAtlases.js';
 
 export const unitPortraitCache = new Map();
 onSpriteAssetLoaded(() => unitPortraitCache.clear());

@@ -1,7 +1,7 @@
 /** Diplomacy, tribute and victory-paths modal. */
 
 import { playCivSfx } from '../../../../audio/civSfx.js';
-import { CIV_ERAS } from '../../../../config/civRtsEras.js';
+import { CIV_ERAS } from '../../../../config/civ/civRtsEras.js';
 import { PLAYER_FACTION_ID } from '../data.js';
 import { capitalize, getFactionBadgeMeta } from '../format.js';
 import { computeVictoryPaths, readDiplomacyRelation } from '../viewModels.js';

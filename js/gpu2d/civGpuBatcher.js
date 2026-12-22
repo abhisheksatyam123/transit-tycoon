@@ -9,8 +9,8 @@
  * Safe no-op when headless or when `gpuRenderer` has no active backend.
  */
 
-import { CIV_UNIT_TYPES } from '../config/civUnits.js';
-import { tileToScreen } from '../renderer/iso.js';
+import { CIV_UNIT_TYPES } from '../config/civ/civUnits.js';
+import { tileToScreen } from '../renderer/core/iso.js';
 import { QuadBatch } from './quadBatch.js';
 
 export const CIV_GPU_UNIT_CLASSES = Object.freeze([

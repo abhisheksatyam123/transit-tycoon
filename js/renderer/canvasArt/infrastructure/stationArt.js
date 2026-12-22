@@ -26,9 +26,9 @@
  * tile (2+ tiles), both bits = a middle tile (3+ tiles). That picks the 1/2/3 storey station
  * house drawn on the platform start tile; every tile gets the platform canopy.
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
-import { shade, COMPANY } from '../../palette.js';
+import { shade, COMPANY } from '../../core/palette.js';
 import { COLORS as ROAD } from './roadArt.js';
 
 /** Style switch storage key (default 'vector'). */

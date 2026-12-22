@@ -1,7 +1,7 @@
 /** 8-Era Industrial Tech Tree modal. */
 
 import { playCivSfx } from '../../../../audio/civSfx.js';
-import { CIV_ERAS, CIV_TECHS, canResearchCivTech } from '../../../../config/civRtsEras.js';
+import { CIV_ERAS, CIV_TECHS, canResearchCivTech } from '../../../../config/civ/civRtsEras.js';
 import { BUILDINGS_BY_TECH_REQ, TECH_BY_ID, UNITS_BY_TECH_REQ } from '../data.js';
 import {
   countUnlockedInEra,

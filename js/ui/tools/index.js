@@ -3,37 +3,37 @@
  *   move(tile) on hover, down(tile) on left press, up(tile) on left release,
  *   key(event) for tool-specific keys (return true if consumed), cancel() on deactivate.
  */
-import { createTramTool } from './tram.js';
-import { createRailTool } from './rail.js';
-import { createRoadTool } from './road.js';
-import { createStationTool } from './station.js';
-import { createBusStopTool } from './busStop.js';
-import { createTramStopTool } from './tramStop.js';
-import { createTruckStopTool } from './truckStop.js';
-import { createBusTerminalTool, createTruckTerminalTool } from './terminal.js';
-import { createDepotTool } from './depot.js';
+import { createTramTool } from './transport/tram.js';
+import { createRailTool } from './transport/rail.js';
+import { createRoadTool } from './transport/road.js';
+import { createStationTool } from './transport/station.js';
+import { createBusStopTool } from './transport/busStop.js';
+import { createTramStopTool } from './transport/tramStop.js';
+import { createTruckStopTool } from './transport/truckStop.js';
+import { createBusTerminalTool, createTruckTerminalTool } from './transport/terminal.js';
+import { createDepotTool } from './transport/depot.js';
 import { createDemolishTool } from './demolish.js';
-import { createElectrifyTool } from './electrify.js';
-import { createWaypointTool, createRoadWaypointTool } from './waypoint.js';
+import { createElectrifyTool } from './transport/electrify.js';
+import { createWaypointTool, createRoadWaypointTool } from './transport/waypoint.js';
 import { createQueryTool } from './query.js';
-import { createAirportTool } from './airport.js';
+import { createAirportTool } from './transport/airport.js';
 import { createTerraformTool } from './terraform.js';
-import { createPlantTool } from './plant.js';
-import { createFoundTownTool, createFundIndustryTool } from './found.js';
-import { createHQTool } from './hq.js';
+import { createPlantTool } from './city/plant.js';
+import { createFoundTownTool, createFundIndustryTool } from './city/found.js';
+import { createHQTool } from './city/hq.js';
 import { createObjectsTool } from './objects.js';
-import { createSignalTool } from './signal.js';
-import { createOneWayTool } from './oneWay.js';
-import { createShipTool } from './ship.js';
-import { createCanalTool, createLockTool } from './canal.js';
+import { createSignalTool } from './transport/signal.js';
+import { createOneWayTool } from './transport/oneWay.js';
+import { createShipTool } from './transport/ship.js';
+import { createCanalTool, createLockTool } from './transport/canal.js';
 import { createSignTool } from './sign.js';
-import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createSpiralRoundaboutTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './trafficInfra.js';
-import { createCityBuildingTool, createZoneTool } from './cityBuilding.js';
+import { createHighwayTool, createRoundaboutTool, createInterchangeTool, createTrafficLightsTool, createJunctionInspectorTool, createRoundaboutSizedTool, createSpiralRoundaboutTool, createCloverleafTool, createTrumpetTool, createAddLaneTool, createRemoveLaneTool } from './transport/trafficInfra.js';
+import { createCityBuildingTool, createZoneTool } from './city/cityBuilding.js';
 import { createBlueprintTool } from './blueprint.js';
-import { createWaterTool } from './water.js';
-import { createViaductTool } from './viaduct.js';
-import { createUtilityLinkTool } from './utilityLink.js';
-import { createConduitTool } from './conduit.js';
+import { createWaterTool } from './transport/water.js';
+import { createViaductTool } from './transport/viaduct.js';
+import { createUtilityLinkTool } from './city/utilityLink.js';
+import { createConduitTool } from './city/conduit.js';
 
 /**
  * @typedef {Object} Tool
@@ -49,7 +49,7 @@ import { createConduitTool } from './conduit.js';
 
 /**
  * Build all toolbar tools.
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @returns {Record<string, Tool>}
  */
 export function createTools(app) {

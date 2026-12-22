@@ -16,7 +16,7 @@
  */
 import { smoothPath } from './fit.js';
 import { shapeRuns, shapeKey, ellipseRun, ellipseLoop, ellipsePoint, spurIntoRing } from './shapeFit.js';
-import { visualLanes, carriageHalfWidth } from '../../config/roadTypes.js';
+import { visualLanes, carriageHalfWidth } from '../../config/transport/roadTypes.js';
 
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], BIT = [1, 2, 4, 8], OPP = [2, 3, 0, 1];
 const cache = new WeakMap();

@@ -11,7 +11,7 @@ import {
   initSplineNet,
   buildSplineChain,
   findNearestSplineNode,
-} from '../../simulation/splineNet.js';
+} from '../../simulation/transport/spline/splineNet.js';
 
 const SNAP_RADIUS_TILES = 0.85;
 const MIN_POINT_DIST = 0.2;

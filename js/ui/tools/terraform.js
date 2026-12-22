@@ -5,16 +5,16 @@
  * Drag a rectangle; the preview highlights the tiles that will change and shows the estimated cost
  * (red + reason when invalid or unaffordable). Commits on release via game.terraform.
  */
-import { costText } from '../editorCost.js';
+import { costText } from '../core/editorCost.js';
 import { rectTiles, brushRect } from './geometry.js';
 import { loadBrushSize, saveBrushSize, clampBrush, dragSteps, brushLabel } from './terraformPrefs.js';
-import { companyById } from '../../simulation/owner.js';
+import { companyById } from '../../simulation/core/owner.js';
 
 const TERRA_MODES = ['raise', 'lower', 'level', 'hill', 'dig'];
 const MODE_LABEL = { raise: 'Raise', lower: 'Lower', level: 'Level', hill: 'Hill', dig: 'Dig' };
 
 /**
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @returns {import('./index.js').Tool}
  */
 export function createTerraformTool(app) {

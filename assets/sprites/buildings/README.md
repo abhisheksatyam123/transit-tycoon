@@ -127,7 +127,7 @@ the renderer silently falls back to today's procedural drawing.
 
 ## Type IDs
 
-Building ids come from `CIV_BUILDINGS` in `js/config/civUnits.js`. Stone Age
+Building ids come from `CIV_BUILDINGS` in `js/config/civ/civUnits.js`. Stone Age
 (`stone_age`, era 0) ids that matter first:
 
 - `civic_center` — settlement heart / town center
@@ -136,7 +136,7 @@ Building ids come from `CIV_BUILDINGS` in `js/config/civUnits.js`. Stone Age
 - `granary` — food storage
 - `barracks` — military training building
 
-Unit ids come from `CIV_UNIT_TYPES` in `js/config/civUnits.js`. Stone Age
+Unit ids come from `CIV_UNIT_TYPES` in `js/config/civ/civUnits.js`. Stone Age
 (`eraMin: 0`, `stone_age`) ids that matter first:
 
 - `villager` — civilian gatherer/builder

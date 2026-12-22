@@ -3,8 +3,8 @@
  * T20 report: income with settings.gradients OFF vs ON on the same world (random world).
  * Usage: bun tools/gradients-effect.js [--seed N] [--months M]
  */
-import { Game } from '../js/simulation/game.js';
-import { setSetting } from '../js/simulation/settings.js';
+import { Game } from '../js/simulation/core/game.js';
+import { setSetting } from '../js/simulation/core/settings.js';
 
 const args = { seed: 1, months: 6 };
 for (let i = 2; i < process.argv.length; i++) {

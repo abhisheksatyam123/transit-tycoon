@@ -372,7 +372,7 @@ html.hc .tb-fly-h { color: #ffffff; border-color: #ffffff; }
 .map-win .map-frame { box-sizing: border-box; }
 .map-win canvas { image-rendering: pixelated; }
 
-/* ---- Distant-join station picker (js/ui/tools/joinPicker.js) ---- */
+/* ---- Distant-join station picker (js/ui/tools/transport/joinPicker.js) ---- */
 .join-picker { z-index: 70; }
 
 /* ---- Text prompt (rename, T37) ---- */
@@ -522,7 +522,7 @@ html.hc .tb-fly-h { color: #ffffff; border-color: #ffffff; }
   .tm-foot { margin-top: 6px; }
 }
 
-/* ---- accessibility (js/ui/a11yPrefs.js: <html> gets --ui-scale, .hc, .reduce-motion) ---- */
+/* ---- accessibility (js/ui/prefs/a11yPrefs.js: <html> gets --ui-scale, .hc, .reduce-motion) ---- */
 /* UI scale: CSS zoom on the chrome only (toolbar, status bar, flyouts, windows). The map canvas is not zoomed.
    At the default 1 these are identity, so nothing changes unless the user picks another scale. */
 #toolbar, #statusbar, .tb-flyout, .win, .era-dispatch-card { zoom: var(--ui-scale, 1); }
@@ -662,7 +662,7 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
   .age6-unlock-banner-close { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
 }
 
-/* ---- Era I-VI Milestone Broadsheet Modal (js/ui/windows/eraDispatchModal.js) ---- */
+/* ---- Era I-VI Milestone Broadsheet Modal (js/ui/windows/civ/eraDispatchModal.js) ---- */
 .era-dispatch-overlay {
   position: fixed;
   inset: 0;

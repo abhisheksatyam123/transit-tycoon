@@ -135,7 +135,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 **GPL-2.0** for the whole project (`LICENSE`). The game contains code and data tables ported from
 [OpenTTD](https://github.com/OpenTTD/OpenTTD) (GPL-2.0; © the OpenTTD team). Ported files say so in their header
-(e.g. `js/renderer/pack/ottd_tables.js`, `js/renderer/pack/rail.js`, `js/renderer/pack/road.js`).
+(e.g. `js/renderer/pack/tables/ottd_tables.js`, `js/renderer/pack/rail.js`, `js/renderer/pack/road.js`).
 Third-party content shipped in this folder:
 - `assets/opengfx/` — sprites extracted from OpenGFX, **GPL-2.0** (see `assets/opengfx/LICENSE`); the
   corresponding source is the OpenGFX repository plus the `tools/ogfx/` extractor.

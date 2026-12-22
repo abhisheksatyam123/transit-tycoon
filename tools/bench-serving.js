@@ -5,9 +5,9 @@
  * reference (same selection algorithm, findStation per covered id) so the win is reproducible
  * without a profiler. 5 reps, median. Usage: bun tools/bench-serving.js [--json]
  */
-import { servingStations } from '../js/simulation/cargo.js';
-import { buildCoverage, acceptsFromSource } from '../js/simulation/stations.js';
-import { findStation, manhattan } from '../js/simulation/state.js';
+import { servingStations } from '../js/simulation/transport/stations/cargo.js';
+import { buildCoverage, acceptsFromSource } from '../js/simulation/transport/stations/stations.js';
+import { findStation, manhattan } from '../js/simulation/core/state.js';
 
 /** Original servingStations (the pre-N10 oracle). */
 function reference(state, coverage, tileIdxs, cargoId, sx, sy) {

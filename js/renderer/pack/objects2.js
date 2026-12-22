@@ -3,7 +3,7 @@
  * present (OpenTTD SPR_TRANSMITTER 2601, SPR_LIGHTHOUSE 2602); owned land has no OpenGFX sprite in the pack
  * (SPR_BOUGHT_LAND 4790 is absent), so it is drawn procedurally in both modes. Called from layers/objects.js.
  */
-import { HALF_H, HALF_W } from '../iso.js';
+import { HALF_H, HALF_W } from '../core/iso.js';
 import { blitPack } from './draw.js';
 import { packActive, packState } from './state.js';
 

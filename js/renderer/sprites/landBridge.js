@@ -3,9 +3,9 @@
  * Supports straight decks, curved 90-degree bridge decks, sloped ramps,
  * overpass decks (overBits), parapets, and support piers down to terrain/water.
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
 import { railSprite, roadSprite } from './transport.js';
-import { drawSloped, smoothSlopes } from '../slope.js';
+import { drawSloped, smoothSlopes } from '../terrain/slope.js';
 
 /**
  * Terrain height (levels) at tile-local (u, v) in [0, 1]^2 from corners [hN, hE, hS, hW],

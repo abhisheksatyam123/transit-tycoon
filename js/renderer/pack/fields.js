@@ -7,7 +7,7 @@
  * Field state is a deterministic function of the tile position (no simulation state).
  */
 import { blitPack } from './draw.js';
-import { HALF_W, HALF_H } from '../iso.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 import {
   groundArtReady,
   hash01,

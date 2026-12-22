@@ -35,14 +35,14 @@ are built from delivered materials.
 | Size | ~97k lines of JS: simulation 198 files / 43.7k lines (incl. `loco/` OpenLoco-style game loop, `scenarios/`), renderer 148 / 25.9k, UI 144 / 21.6k, config 21 / 3.8k, web workers 4 / 1.5k |
 | Tests | 499 test files, 3774 tests, all passing (`bun test`, ~5.5–6 min); import checker `bun tools/check-imports.js` |
 | Headless harness | `bun tools/simulate-city.js --seed N --years N --settings k=v,…`: monthly KPIs, invariants, save/load determinism check |
-| Saves | Whole state as JSON (`js/simulation/save.js`) with packed formats for real-map scenarios; autosave; save slots |
-| Settings | 188 settings (`DEFAULT_SETTINGS`, `js/simulation/settings.js`), grouped in `js/ui/settingsGroups.js` |
-| Maps | Random worlds 64–192 tiles per side (`js/ui/windows/newGame.js:94`); real-map scenarios Moscow, Tokyo, Mumbai, London (`js/simulation/scenarios/index.js`); scenario editor; temperate, sub-arctic, sub-tropical and toyland climates |
+| Saves | Whole state as JSON (`js/simulation/core/save/save.js`) with packed formats for real-map scenarios; autosave; save slots |
+| Settings | 188 settings (`DEFAULT_SETTINGS`, `js/simulation/core/settings.js`), grouped in `js/ui/prefs/settingsGroups.js` |
+| Maps | Random worlds 64–192 tiles per side (`js/ui/windows/system/newGame.js:94`); real-map scenarios Moscow, Tokyo, Mumbai, London (`js/simulation/core/scenarios.js`); scenario editor; temperate, sub-arctic, sub-tropical and toyland climates |
 
 ### 2.2 Transport (mature, OpenTTD/OpenLoco parity is the long-standing focus)
 - **Modes:** road (buses, trucks, trams), rail (engines, wagons, signals, path signals, electrification, bridges and
   tunnels; metro is rail track tagged `metro`), ships, aircraft and airports (runway occupancy, holding). Playable catalogue
-  (`js/config/vehicles.js` + `aircraft.js` + `ships.js`): 23 engines, 30 wagons, 34 trucks, 13 buses, 7 trams,
+  (`js/config/transport/vehicles.js` + `aircraft.js` + `ships.js`): 23 engines, 30 wagons, 34 trucks, 13 buses, 7 trams,
   12 aircraft and 5 ships.
 - **Operations:** orders, conditional orders, timetables, shared orders, groups, autoreplace and autorenew, servicing,
   breakdowns, refit, cargodist (`cargodist.js`), headway spacing and unbunching (`headwaySpacing.js`, `unbunch.js`),
@@ -53,27 +53,27 @@ are built from delivered materials.
   rights.
 
 ### 2.3 Economy: two parallel systems
-1. **Classic industries.** 38 OpenTTD-style industry types across the 4 climates (`js/config/industries.js`; a
-   temperate map uses 10 plus optional extras) and 31 cargos (`js/config/cargos.js`). Cargo payment depends on distance
+1. **Classic industries.** 38 OpenTTD-style industry types across the 4 climates (`js/config/industry/industries.js`; a
+   temperate map uses 10 plus optional extras) and 31 cargos (`js/config/industry/cargos.js`). Cargo payment depends on distance
    and time. The company earns money by delivering. Farm output scales with field tiles (`farmFields.js`), forests
    regrow (`treeGrowth.js`), and recessions halve production (`recession.js`).
-2. **City supply chain.** 14 resources and 19 recipes in 3 tiers (`js/config/supplyChain.js:12-85`): mines, farms →
+2. **City supply chain.** 14 resources and 19 recipes in 3 tiers (`js/config/industry/supplyChain.js:12-85`): mines, farms →
    steel, aluminium, concrete, food, electronics → vehicles, consumer goods. These are player-placed city buildings.
    Only 4 recipes earn export revenue (bakery, auto workshop, car factory, logistics hub). By default all recipes share
    one global stockpile (`state.supplyChain.stockpile`, cap 500 per resource).
    - **Freight bridge** (`supplyFreightBridge.js`): supply output is loaded onto rail or truck stations within 6 tiles,
      and deliveries are credited to consumers. The supply→cargo mapping loses information: bauxite→IORE,
      aluminium→STEL, and electronics, vehicles and consumer goods all→GOOD.
-- Finance: one company balance, loans, inflation, monthly ledger by income type (`js/simulation/economy.js`; Finances
-  window `js/ui/windows/finances.js`), bankruptcy, company value.
+- Finance: one company balance, loans, inflation, monthly ledger by income type (`js/simulation/company/economy.js`; Finances
+  window `js/ui/windows/company/finances.js`), bankruptcy, company value.
 
 ### 2.4 City and society
 - **Towns** (OpenTTD style) grow by themselves. Local authority ratings and actions (`townAuthority.js`). Desert towns
   need FOOD and WATER deliveries, and snow-line arctic towns need FOOD, to grow (`townGrowth.js`, `growthNeeds` in
-  `js/ui/windows/town.js`). This is the only existing form of consumption.
+  `js/ui/windows/city/town.js`). This is the only existing form of consumption.
 - **City buildings:** 48 types: 27 residential, commercial, office, civic, agriculture and industrial types
-  (`js/config/cityBuildings.js`) plus 9 supply/research (`js/config/supplyBuildings.js`), 2 logistics, 2 power, 3 water,
-  2 public-service (`js/config/serviceBuildings.js`) 2 fuel types (`js/config/fuelBuildings.js`) and 1 customs house (`js/config/customsBuildings.js`), all merged into
+  (`js/config/city/cityBuildings.js`) plus 9 supply/research (`js/config/industry/supplyBuildings.js`), 2 logistics, 2 power, 3 water,
+  2 public-service (`js/config/city/serviceBuildings.js`) 2 fuel types (`js/config/city/fuelBuildings.js`) and 1 customs house (`js/config/city/customsBuildings.js`), all merged into
   `CITY_BUILDINGS`. They are placed directly or by zoning with R/C/I demand
   (`cityDemand.js`).
 - **Happiness:** per town, a weighted mix of health 25%, education 20%, recreation 15%, environment 25% and
@@ -86,7 +86,7 @@ are built from delivered materials.
   11 techs (`techTree.js`; unlock buildings and give noise, pollution and build-speed bonuses), scenario objectives and
   goals, disasters and crashes (`disasters.js`, `planeCrash.js`, `trainCollision.js`).
 - **Construction:** optional staged construction with crews and animated construction vehicles
-  (`constructionManager.js`, `js/config/constructionVehicles.js`). Steel and concrete *speed up* building (1.35×) but are
+  (`constructionManager.js`, `js/config/city/constructionVehicles.js`). Steel and concrete *speed up* building (1.35×) but are
   not required (`BUILDING_MATERIAL_BONUS`).
 
 ### 2.5 Country-game foundations already built (roadmap R1–R3)

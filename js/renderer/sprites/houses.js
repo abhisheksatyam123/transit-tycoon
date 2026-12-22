@@ -3,8 +3,8 @@
  * Level 1: cottage, 2: town house, 3: apartment block, 4: office tower.
  */
 import { makeSprite, texRng, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
-import { HOUSE_COLOURS, shade } from '../palette.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
+import { HOUSE_COLOURS, shade } from '../core/palette.js';
 import { box, gableRoof, quad, windows, tree } from './shapes.js';
 
 const cache = new SpriteCache();

@@ -1,5 +1,5 @@
-import { Game } from '../js/simulation/game.js';
-import { setSetting } from '../js/simulation/settings.js';
+import { Game } from '../js/simulation/core/game.js';
+import { setSetting } from '../js/simulation/core/settings.js';
 const seed = Number(process.argv[2] || 15), days = Number(process.argv[3] || 730);
 const g = Game.create({ seed, width: 96, height: 96, townCount: 8 });
 setSetting(g.state, 'aiCompanies', 1);

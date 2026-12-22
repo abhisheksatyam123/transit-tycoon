@@ -1,6 +1,6 @@
 /**
  * Pure-code isometric Path2D assets for all 15 Residential & Commercial City Buildings
- * in `js/config/cityBuildings.js` (render-only module).
+ * in `js/config/city/cityBuildings.js` (render-only module).
  *
  * Each building is authored as a deterministic isometric Path2D scene in sprite space
  * (origin = front-most tile centre, y up = negative) and rasterised synchronously via
@@ -12,9 +12,9 @@
  * with crisp ~1px outlines, directional ground contact shadows, stone plinths, recessed framed
  * windows with sills/lintels/glints, warm night-glow compatibility, and detailed rooflines.
  */
-import { HALF_W, HALF_H } from '../../iso.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
 import { makeSprite, texRng } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Ordered list of all 15 residential & commercial city building IDs covered by this module. */
 export const CITY_RES_ART_IDS = Object.freeze([
@@ -682,7 +682,7 @@ const PALETTES = {
 
 /* ============================================================================================== *
  * 15 Building Scene Builders
- * Footprints match `js/config/cityBuildings.js`:
+ * Footprints match `js/config/city/cityBuildings.js`:
  *   u spans [-(fw - 1) - 0.46 .. 0.46], v spans [-(fh - 1) - 0.46 .. 0.46]
  * ============================================================================================== */
 

@@ -10,9 +10,9 @@
  * Customizable airline livery colour (`livery = '#2563eb'`) tints the tailfin, fuselage
  * cheatline stripe, and modern wingtip sharklets/winglets.
  */
-import { HALF_W, HALF_H } from '../../iso.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 import { angleToBin, binToAngle } from '../isoAngle.js';
 
 /** Sprite logical dimensions & anchor (matches sprites/aircraft.js 120x120 @ 60,60). */

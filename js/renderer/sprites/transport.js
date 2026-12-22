@@ -5,7 +5,7 @@
  * Corner geometry (chamfer vs arc) lives in roadDiag.js.
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { ROAD_PAD_X, ROAD_PAD_Y } from '../canvasArt/infrastructure/roadArt.js';
 import { quad, P } from './shapes.js';
 import { EDGE, OPP, BITS, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED, CORNER, cornerLine } from './roadDiag.js';

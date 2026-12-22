@@ -1,4 +1,4 @@
-/* Quick Start checklist card (js/ui/quickStartGuide.js). Loaded after theme.css,
+/* Quick Start checklist card (js/ui/hud/quickStartGuide.js). Loaded after theme.css,
    so these rules supersede the older .qs-guide-* rules there. */
 
 .qs-guide {

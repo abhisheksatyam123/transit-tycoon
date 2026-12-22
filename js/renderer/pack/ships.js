@@ -6,9 +6,9 @@
  */
 import { blitPack, DEFAULT_CC } from './draw.js';
 import { packState } from './state.js';
-import { HALF_W, HALF_H } from '../iso.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 import { dirFromAng, dirFromBit, vehicleColour } from './vehicles.js';
-import { playerVehicleColour } from '../palette.js';
+import { playerVehicleColour } from '../core/palette.js';
 
 /** First sprite of each ship model (8 consecutive directions, OpenTTD 0 = N). */
 export const SHIP_BASE = { ship_cargo: 3677, ship_oiltanker: 3669, ship_ferry: 3685 };

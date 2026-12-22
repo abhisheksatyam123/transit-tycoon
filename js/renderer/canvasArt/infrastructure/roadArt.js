@@ -14,8 +14,8 @@
  *    main thread, so this avoids async <img> decoding pop-in and per-shape image loads.
  * When Path2D is unavailable (bun tests), callers fall back to the per-pixel shader (net/roadStyle.js).
  */
-import { HALF_W, HALF_H } from '../../iso.js';
-import { MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../../config/roadTypes.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
+import { MIN_ROAD_LANES, MAX_ROAD_LANES, carriageHalfWidth } from '../../../config/transport/roadTypes.js';
 
 /** canvas units per tile edge. */
 export const U = 128;

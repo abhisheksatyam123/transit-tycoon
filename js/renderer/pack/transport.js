@@ -12,8 +12,8 @@ import { railStationIds, roadStopIds } from './stations.js';
 import { railDepotIds, roadDepotId } from './depots.js';
 import { blitPack } from './draw.js';
 import { packTop, flatGroundId } from './ground.js';
-import { drawSloped } from '../slope.js';
-import { HALF_H, HEIGHT_STEP } from '../iso.js';
+import { drawSloped } from '../terrain/slope.js';
+import { HALF_H, HEIGHT_STEP } from '../core/iso.js';
 import { drawBridgeTile } from './bridges.js';
 import { diagRoadTop } from './diagRoad.js';
 

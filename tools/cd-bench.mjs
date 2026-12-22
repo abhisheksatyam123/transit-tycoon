@@ -1,7 +1,7 @@
 // Cargodist monthly graph rebuild timing: 256x256 random map, ~50 stations, dense random order legs.
-import { Game } from '../js/simulation/game.js';
-import { noteLeg, rebuildGraph } from '../js/simulation/cargodist.js';
-import { setSetting } from '../js/simulation/settings.js';
+import { Game } from '../js/simulation/core/game.js';
+import { noteLeg, rebuildGraph } from '../js/simulation/transport/stations/cargodist.js';
+import { setSetting } from '../js/simulation/core/settings.js';
 const g = Game.create({ seed: 3, width: 256, height: 256 });
 const s = g.state;
 setSetting(s, 'cargodist', 'symmetric');

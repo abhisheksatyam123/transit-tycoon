@@ -4,7 +4,7 @@
  * 12: distribution plan, 18: workforce/needs/population) with in-worker
  * signature-keyed snapshot caching and transferable ArrayBuffer replies.
  */
-import { ROLE_ECON } from './protocol.js';
+import { ROLE_ECON } from './poolProtocol.js';
 import { runEconStaggerPhase } from './simKernels.js';
 import { createWorkerCache, resolveEconPhase, bindWorkerLoop } from './workerRuntime.js';
 

@@ -10,18 +10,18 @@
  *   (`getMaxTick`), 250ms host `tick_sync` broadcast, snapshot push/load, and chat/activity log.
  */
 import { NetClient } from './netClient.js';
-import { buildWsUrl, SERVER_MSG } from './protocol.js';
-import { parseState, serializeState } from '../simulation/save.js';
-import { flushMultiCoreWorkers } from '../simulation/tick.js';
-import { saveHeld } from '../simulation/saveHold.js';
-import { DEFAULT_PLAYER_COLOUR } from '../simulation/companyColour.js';
+import { buildWsUrl, SERVER_MSG } from './mpProtocol.js';
+import { parseState, serializeState } from '../simulation/core/save/save.js';
+import { flushMultiCoreWorkers } from '../simulation/core/tick.js';
+import { saveHeld } from '../simulation/core/save/saveHold.js';
+import { DEFAULT_PLAYER_COLOUR } from '../simulation/company/companyColour.js';
 import {
   COMMAND_ALLOWLIST,
   COMMAND_OPTS_INDEX,
   DRY_RUN_SUPPORTED_COMMANDS,
   withCompanyContext,
-} from '../simulation/commandBus.js';
-import { TECH_BY_ID } from '../config/techTree.js';
+} from '../simulation/core/commandBus.js';
+import { TECH_BY_ID } from '../config/progression/techTree.js';
 
 const TICK_SYNC_MS = 250;
 const RESYNC_COOLDOWN_MS = 5000;

@@ -816,7 +816,7 @@ html.hc .ui-meter-strip { background: #000000; border-color: #ffffff; box-shadow
 .build-card-title { font-size: 12px; font-weight: 700; color: var(--ink); }
 .build-card-desc { font-size: 10.5px; color: var(--ink-muted); line-height: 1.3; }
 
-/* ---- Getting started: compact first-run hint (js/ui/windows/gettingStarted.js) ---- */
+/* ---- Getting started: compact first-run hint (js/ui/windows/system/gettingStarted.js) ---- */
 .win.getting-started .win-body {
   max-height: min(60vh, 520px);
   overflow: auto;
@@ -880,7 +880,7 @@ html.hc .ui-meter-strip { background: #000000; border-color: #ffffff; box-shadow
 }
 .gs-dismiss { color: var(--ink-muted); }
 
-/* ---- Help & reference sections (js/ui/windows/help.js) ---- */
+/* ---- Help & reference sections (js/ui/windows/system/help.js) ---- */
 .help .win-body { max-height: min(72vh, 680px); }
 .help-section { padding: 5px 0; border-top: 1px solid var(--border-hairline); }
 .help-section:first-child { padding-top: 0; border-top: 0; }
@@ -908,7 +908,7 @@ html.hc .ui-meter-strip { background: #000000; border-color: #ffffff; box-shadow
   .win.getting-started .win-stick { display: none; }
 }
 
-/* ---- City Analytics Cards & Badges (js/ui/windows/cityAnalytics.js) ---- */
+/* ---- City Analytics Cards & Badges (js/ui/windows/city/cityAnalytics.js) ---- */
 .ca-card {
   padding: 8px 10px;
   border-radius: var(--radius-md);

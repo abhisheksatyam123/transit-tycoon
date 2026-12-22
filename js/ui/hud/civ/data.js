@@ -1,7 +1,7 @@
 /** Data tables of the civ HUD. No DOM. */
 
-import { CIV_ERAS, CIV_RESOURCES, CIV_TECHS } from '../../../config/civRtsEras.js';
-import { CIV_BUILDINGS, CIV_UNIT_TYPES } from '../../../config/civUnits.js';
+import { CIV_ERAS, CIV_RESOURCES, CIV_TECHS } from '../../../config/civ/civRtsEras.js';
+import { CIV_BUILDINGS, CIV_UNIT_TYPES } from '../../../config/civ/civUnits.js';
 
 export const PLAYER_FACTION_ID = 1;
 

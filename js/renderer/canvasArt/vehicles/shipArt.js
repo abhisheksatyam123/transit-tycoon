@@ -14,9 +14,9 @@
  * classic style or no Path2D (bun tests) → vectorShipSprite returns null and the caller keeps the
  * OpenGFX / procedural ship.
  */
-import { HALF_W, HALF_H } from '../../iso.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 import { ellipseD, face, vbox, drawVehicleScene, vehicleStyle, vehicleArtReady } from './vehicleArt.js';
 import { angleToBin, binToAngle, isoRotPt, polyPath, verticalLight, rotPoly, rotBox } from '../isoAngle.js';
 

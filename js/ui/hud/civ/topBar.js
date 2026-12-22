@@ -1,9 +1,9 @@
 /** Top bar: resources, era, clock, counters and the action buttons. */
 
 import { playCivSfx } from '../../../audio/civSfx.js';
-import { CIV_ERAS, CIV_RESOURCES } from '../../../config/civRtsEras.js';
-import { formatClockTime, getDayHour, getDayPhase } from '../../../simulation/dayCycle.js';
-import { openCivModelViewer } from '../../windows/civModelViewer.js';
+import { CIV_ERAS, CIV_RESOURCES } from '../../../config/civ/civRtsEras.js';
+import { formatClockTime, getDayHour, getDayPhase } from '../../../simulation/world/dayCycle.js';
+import { openCivModelViewer } from '../../windows/civ/civModelViewer.js';
 import { focusCameraOnTile } from './camera.js';
 import { PHASE_ICON, PHASE_LABEL, PLAYER_FACTION_ID, TECH_BY_ID } from './data.js';
 import {

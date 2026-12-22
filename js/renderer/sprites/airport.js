@@ -4,10 +4,10 @@
  * `{ type:'station', kind:'airport', part }` and air depots (`kind:'air'`, hangar).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { quad, box, gableRoof, poly } from './shapes.js';
-import { shade } from '../palette.js';
-import { isReduceMotion } from '../vehicleFx.js';
+import { shade } from '../core/palette.js';
+import { isReduceMotion } from '../transport/vehicleFx.js';
 
 const cache = new SpriteCache();
 

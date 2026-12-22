@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Full history: after a digest mismatch tools/tests/sim-digest.mjs re-runs the js/ tree of the golden.
+          # Full history: after a digest mismatch tests/sim-digest.mjs re-runs the js/ tree of the golden.
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:

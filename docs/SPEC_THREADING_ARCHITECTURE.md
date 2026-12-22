@@ -2,11 +2,11 @@
 
 ## 1. Current Threading Model
 
-Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) also runs on the main thread, except in a Battle Lab battle (unless opened with `?simworker=0`) (below).
+Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/core/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) also runs on the main thread, except in a Battle Lab battle (unless opened with `?simworker=0`) (below).
 
 ```
 MAIN THREAD (UI + Input + Camera + Renderer + Authoritative Kinematics)
-  • Fixed-step simulation loop (js/ui/loop.js)
+  • Fixed-step simulation loop (js/ui/core/loop.js)
   • Deterministic vehicle motion, signal reservations, cargo/station queues
   • Routes background work between simPool (K = 0) and simWorkerPool (K > 0), no duplicate packing
    │
@@ -29,8 +29,8 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
 
 2. **`app.simWorkerPool` (`js/workers/simWorkerPool.js`, `lazy: true`, 3 roles):**
    - Constructed in `js/main.js` with `horizon: initHorizon` (`game.state.settings.asyncWorkerHorizon ?? 0`) and `lazy: true`.
-   - When `horizon === 0` (Classic / City / Nation default), zero workers are spawned (`mode: 'idle'`, `workersActive === 0`) and `tickMultiCoreWorkers()` (`js/simulation/tick.js`) returns `null` immediately with zero allocations or state mutations.
-   - When `setConfig({ horizon: K })` sets `K > 0` (via the Parallel City Workers window `js/ui/windows/simWorkers.js`, settings, or loading a save in `app.setGame`), the pool lazily spawns its role workers:
+   - When `horizon === 0` (Classic / City / Nation default), zero workers are spawned (`mode: 'idle'`, `workersActive === 0`) and `tickMultiCoreWorkers()` (`js/simulation/core/tick.js`) returns `null` immediately with zero allocations or state mutations.
+   - When `setConfig({ horizon: K })` sets `K > 0` (via the Parallel City Workers window `js/ui/windows/system/simWorkers.js`, settings, or loading a save in `app.setGame`), the pool lazily spawns its role workers:
      - `ROLE_ECON` (`econWorker.js`): `1` worker — 24-tick staggered economy phases (`tick % 24 === 0, 6, 12, 18`: `power_water`, `supply_waste`, `distribution_plan`, `workforce_population`).
      - `ROLE_SPATIAL` (`spatialWorker.js`): `1` worker — 20-tick cadence (`tick % 20 === 0` `env_grid`, `tick % 20 === 10` `diagnostics`).
      - `ROLE_PATH` (`pathWorker.js`): `1` worker (`2` when `navigator.hardwareConcurrency >= 6`) — 10-tick batch cadence (`tick % 10 === 5` `path_batch`).
@@ -38,8 +38,8 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
    - When `horizon > 0`, `workerOffload.step()` skips duplicate `simPool` env/route packing and reads `state._workerCommits.spatial.env_grid` directly.
 
 3. **Save Compression Worker (`js/ui/saveWorker.js`):**
-   - Lazily created inside `js/ui/storage.js` on the first save operation.
-   - Streams serialized chunks (`begin` -> `chunk` -> `end`) and runs LZ compression (`js/ui/lz.js`) off the main thread.
+   - Lazily created inside `js/ui/core/save/storage.js` on the first save operation.
+   - Streams serialized chunks (`begin` -> `chunk` -> `end`) and runs LZ compression (`js/ui/core/save/lz.js`) off the main thread.
 
 ---
 
@@ -59,7 +59,7 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
    - If a worker reply has not arrived by `commitTick`, the pool executes the identical pure kernel synchronously via `executeKernelSync()` (`js/workers/simKernels.js`), increments `lateFallbacks`, and silently discards the stale worker reply when it eventually arrives.
    - `flushMultiCoreWorkers(state, pool)` drains all in-flight jobs deterministically before multiplayer resync snapshots.
 
-2. **Zero-Copy Transferables & FNV-1a Dirty-Signature Caching (`js/workers/protocol.js`):**
+2. **Zero-Copy Transferables & FNV-1a Dirty-Signature Caching (`js/workers/poolProtocol.js`):**
    - Typed arrays are transferred via `ArrayBuffer` transfer lists; for `horizon > 0`, `allowDetach` is disabled so main-thread fallback buffers remain intact if a worker is late.
    - Per-slot FNV-1a 32-bit signatures avoid re-sending unchanged static map grids and navigation graphs (`0` bytes transferred on cache hit). Worker `CACHE_MISS` replies invalidate the slot's cached signature and trigger deterministic synchronous fallback.
    - `packEnvInput()` packs road lane counts as `Uint8Array` (cutting 96×96 env payload from ~63 KB to ~36 KB).
@@ -80,6 +80,6 @@ Headless profiling on `stress_nation` (`192×192`, `1,200` vehicles) established
 
 ### Optional Future Roadmap (If Full Off-Main-Thread Simulation Is Pursued)
 If future mega-map targets (`512×512`, `3,000+` vehicles) saturate the main thread even with `simWorkerPool` (`K = 4..10`):
-- **Stage A — Authoritative Sim Thread:** Move the `Game` instance into a dedicated simulation Web Worker that runs the fixed-step loop, executes allowlisted `commandBus` commands (`js/simulation/commandBus.js`), and handles `serialize`/`deserialize` off-thread.
+- **Stage A — Authoritative Sim Thread:** Move the `Game` instance into a dedicated simulation Web Worker that runs the fixed-step loop, executes allowlisted `commandBus` commands (`js/simulation/core/commandBus.js`), and handles `serialize`/`deserialize` off-thread.
 - **Stage B — Double-Buffered Render Snapshots:** Transfer recycled `Float32Array`/`Int32Array` vehicle & dirty-tile buffers (`postMessage` transfer lists) back and forth between the simulation worker and the renderer with zero per-frame GC allocation.
 - **Stage C — Direct Worker-to-Worker Offload:** Connect the simulation worker directly to compute workers via `MessageChannel` so heavy A\* / environment / deposit batches bypass main-thread message relay latency.

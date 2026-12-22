@@ -33,13 +33,13 @@
  * in classic mode the `vector*Sprite()` calls return null and the caller falls back to the existing
  * classic sprite.
  */
-import { HALF_W, HALF_H } from '../../iso.js';
+import { HALF_W, HALF_H } from '../../core/iso.js';
 import { makeSprite, spritePixelScale } from '../../sprites/canvas.js';
-import { shade, playerVehicleColour } from '../../palette.js';
+import { shade, playerVehicleColour } from '../../core/palette.js';
 import { CAR_TYPES, CAR_PALETTE } from '../../sprites/cars.js';
 import { orient } from '../../sprites/iso3d.js';
 import { cargoColor } from '../../sprites/cargoColors.js';
-import { MODEL_BY_ID } from '../../../config/vehicles.js';
+import { MODEL_BY_ID } from '../../../config/transport/vehicles.js';
 import { HEADING_STEPS, resolveHeadingAngle, angleToBin, binToAngle, isoRotPt, rotBox, rotPoly, rotShadow, rotEndPatch, rotSidePatch } from '../isoAngle.js';
 
 /** Style switch storage key (default 'vector'). */

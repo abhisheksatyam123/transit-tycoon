@@ -4,10 +4,10 @@
  * slope sprite = base + SlopeToSpriteOffset. Our slope bits are OpenTTD's (W=1,S=2,E=4,N=8).
  */
 import { blitPack } from './draw.js';
-import { HALF_W, HALF_H, TILE_W, TILE_H, HEIGHT_STEP as S } from '../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H, HEIGHT_STEP as S } from '../core/iso.js';
 import { slopeBits } from './slope.js';
 import { packState } from './state.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 import { makeSprite } from '../sprites/canvas.js';
 
 /**

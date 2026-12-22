@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Generates js/renderer/pack/tropic_house_table.js from OpenTTD src/table/town_land.h (_original_house_specs,
+ * Generates js/renderer/pack/tables/tropic_house_table.js from OpenTTD src/table/town_land.h (_original_house_specs,
  * _town_draw_tile_data, GPL-2.0): the sub-tropical (HouseZone::ClimateSubtropic) 1x1 houses. Stage-3 [ground,
  * building, dx, dy] per TileHash2Bit, plus min year and population. Desert and rainforest share this zone in OpenTTD.
  * Usage: bun tools/ogfx/gen_tropic_house_table.js --ottd <openttd src dir>
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const OTTD = resolve(args.includes('--ottd') ? args[args.indexOf('--ottd') + 1] : join(here, '../../../scratchpad/openttd/src'));
-const OUT = resolve(join(here, '../../js/renderer/pack/tropic_house_table.js'));
+const OUT = resolve(join(here, '../../js/renderer/pack/tables/tropic_house_table.js'));
 const th = readFileSync(join(OTTD, 'table/town_land.h'), 'utf8');
 const sp = readFileSync(join(OTTD, 'table/sprites.h'), 'utf8');
 const names = new Map();

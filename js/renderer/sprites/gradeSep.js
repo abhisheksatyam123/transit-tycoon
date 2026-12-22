@@ -5,7 +5,7 @@
  * level-crossing sprite gave these tiles.
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { ROAD_PAD_X, ROAD_PAD_Y } from '../canvasArt/infrastructure/roadArt.js';
 import { P, quad } from './shapes.js';
 import { drawRails, drawRoad } from './transport.js';

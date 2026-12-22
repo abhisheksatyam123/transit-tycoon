@@ -13,7 +13,7 @@ import {
   createResultEnvelope,
   createErrorEnvelope,
   extractTransferables,
-} from './protocol.js';
+} from './poolProtocol.js';
 
 export { extractTransferables };
 

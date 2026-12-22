@@ -6,7 +6,7 @@
  * itself is drawn lifted by LIFT px so the renderer can offset it by altitude.
  */
 import { makeSprite, SpriteCache, spritePixelScale } from './canvas.js';
-import { HALF_W, HALF_H } from '../iso.js';
+import { HALF_W, HALF_H } from '../core/iso.js';
 
 const cache = new SpriteCache();
 /** Size (logical px) of an aircraft sprite; anchor at its centre. */

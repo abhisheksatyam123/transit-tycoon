@@ -5,7 +5,7 @@
  * illuminated "M" sign on a short pole (OpenGFX pixel style, roughly 16 px tall).
  */
 import { makeSprite, SpriteCache } from './canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { P, poly, box } from './shapes.js';
 
 const cache = new SpriteCache();

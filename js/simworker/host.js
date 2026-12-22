@@ -1,12 +1,12 @@
 /**
  * Worker side of the Battle Lab sim worker: owns the authoritative Game and the clock. Same fixed-step rules as
- * js/ui/loop.js (speed, catch-up limit, per-batch time budget, dropped ticks, stats window). See protocol.js.
+ * js/ui/core/loop.js (speed, catch-up limit, per-batch time budget, dropped ticks, stats window). See protocol.js.
  */
-import { Game } from '../simulation/game.js';
-import { serializeState } from '../simulation/save.js';
-import { BASE_TPS, MAX_STEPS_PER_FRAME, MAX_SIM_DT } from '../ui/loop.js';
+import { Game } from '../simulation/core/game.js';
+import { serializeState } from '../simulation/core/save/save.js';
+import { BASE_TPS, MAX_STEPS_PER_FRAME, MAX_SIM_DT } from '../ui/core/loop.js';
 import { createSnapshotPacker } from './snapshot.js';
-import { EXTRA_KEYS, SNAPSHOT_WINDOW, WORKER_COMMANDS } from './protocol.js';
+import { EXTRA_KEYS, SNAPSHOT_WINDOW, WORKER_COMMANDS } from './mirrorProtocol.js';
 
 /** As main.js passes to startLoop. */
 const MAX_SIM_MS = 30;

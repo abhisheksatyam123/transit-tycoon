@@ -5,13 +5,13 @@
  * drawn with drawSloped so it follows the terrain. Ground chunks are cached, so this runs once per chunk build.
  */
 import { makeSprite } from '../sprites/canvas.js';
-import { TILE_W, TILE_H, HALF_W, HALF_H } from '../iso.js';
+import { TILE_W, TILE_H, HALF_W, HALF_H } from '../core/iso.js';
 import { packState } from '../pack/state.js';
 import { roadSprite } from '../pack/road.js';
 import { getNet } from './index.js';
-import { visualLanes, isPavedRoad } from '../../config/roadTypes.js';
+import { visualLanes, isPavedRoad } from '../../config/transport/roadTypes.js';
 import { modernRoads, shadeRoad, roadSurfaceOf } from './roadStyle.js';
-import { periodThemeActive } from '../periodTheme.js';
+import { periodThemeActive } from '../effects/periodTheme.js';
 import { U, ribbonItems, drawItems, roadCanvasReady, ROAD_SEAM, ROAD_PAD_X, ROAD_PAD_Y } from '../canvasArt/infrastructure/roadArt.js';
 import { railRibbonItems } from '../canvasArt/infrastructure/railArt.js';
 

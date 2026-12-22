@@ -1,7 +1,7 @@
 /**
  * Browser WebSocket multiplayer client with RTT ping measurement and reconnect handling.
  */
-import { CLIENT_MSG, SERVER_MSG, buildWsUrl, normalizeRoomCode } from './protocol.js';
+import { CLIENT_MSG, SERVER_MSG, buildWsUrl, normalizeRoomCode } from './mpProtocol.js';
 
 const PING_INTERVAL_MS = 5_000;
 const MAX_RECONNECT_ATTEMPTS = 5;

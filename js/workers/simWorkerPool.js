@@ -19,7 +19,7 @@ import {
   createJobEnvelope,
   cloneForTransfer,
   extractTransferables,
-} from './protocol.js';
+} from './poolProtocol.js';
 import {
   runEconStaggerPhase,
   runSpatialCadenceJob,

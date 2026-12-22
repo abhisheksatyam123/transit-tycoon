@@ -12,7 +12,7 @@ Short version for the Stone Age game:
   - Melee damage lands the moment the swing starts. Arrows land 0.175 s later.
   - When nothing is left to fight, the soldier goes idle.
   - A **Move** order is a force move: the unit ignores enemies until it arrives.
-- Unit stats, counter bonuses and tower volleys all come from one file: `js/config/civUnits.js`.
+- Unit stats, counter bonuses and tower volleys all come from one file: `js/config/civ/civUnits.js`.
 
 ---
 
@@ -20,19 +20,19 @@ Short version for the Stone Age game:
 
 | Step (per tick) | Code |
 |---|---|
-| Move units, gather, separate | `js/simulation/civTick.js:62-65` |
-| **Combat**: auras, targeting, attacks, tower volleys, projectiles | `tickCivCombat`, `js/simulation/civCombat.js` (called at `civTick.js:67`) |
-| Naval (transports, submarine stealth) | `js/simulation/civNaval.js` |
-| Strategic missiles, air sorties | `js/simulation/civAirMissile.js` |
-| Supply state and attrition (every 20 ticks) | `js/simulation/civSupply.js:292` |
-| Rival AI decisions (every 20 ticks) | `js/simulation/civRivalAi.js:1036` |
+| Move units, gather, separate | `js/simulation/civ/world/civTick.js:62-65` |
+| **Combat**: auras, targeting, attacks, tower volleys, projectiles | `tickCivCombat`, `js/simulation/civ/combat/civCombat.js` (called at `civTick.js:67`) |
+| Naval (transports, submarine stealth) | `js/simulation/civ/combat/civNaval.js` |
+| Strategic missiles, air sorties | `js/simulation/civ/combat/civAirMissile.js` |
+| Supply state and attrition (every 20 ticks) | `js/simulation/civ/combat/civSupply.js:292` |
+| Rival AI decisions (every 20 ticks) | `js/simulation/civ/ai/civRivalAi.js:1036` |
 
-`tickCivRts` runs once per game step (`js/simulation/game.js:445`).
-Unit and building stats are in `js/config/civUnits.js`: `CIV_UNIT_TYPES` (61 units) and `CIV_BUILDINGS`.
+`tickCivRts` runs once per game step (`js/simulation/core/game.js:445`).
+Unit and building stats are in `js/config/civ/civUnits.js`: `CIV_UNIT_TYPES` (61 units) and `CIV_BUILDINGS`.
 
 ## 2. Time: ticks and seconds
 
-The game runs **40 ticks per second at 1× speed** (`BASE_TPS = 40`, `js/ui/loop.js:8`).
+The game runs **40 ticks per second at 1× speed** (`BASE_TPS = 40`, `js/ui/core/loop.js:8`).
 Every cooldown and timer in combat is in ticks:
 
 | Value | Ticks | Seconds at 1× |
@@ -167,7 +167,7 @@ if the defender stands in its own General's aura:  damage = max(1, round(damage 
 
 | Factor | Value | Source |
 |---|---|---|
-| `attack` | attacker config `attack` | `js/config/civUnits.js` |
+| `attack` | attacker config `attack` | `js/config/civ/civUnits.js` |
 | `techAttack` | product of every unlocked tech's `attackMult` for the attacker's faction. Applies to **all** its units, e.g. Tribal Spears ×1.1 | `getFactionTechMultipliers`, `civUnits.js:1346` |
 | `militaryTier` | +12% per unlocked tier tech: `iron_smelting`, `bessemer_steel`, `composite_armor` | `getFactionTechModifiers`, `civRtsEras.js:1391-1419` |
 | `counter` | attacker config `bonusVs[defender role]`, see §8 | `getUnitCounterMultiplier`, `civCombat.js:651` |
@@ -307,7 +307,7 @@ Still open:
 | `action: 'walk'` | walk cycle |
 | `action: 'attack'` | attack clip, looping every 1.0 s, independent of the cooldown |
 | just took damage (`lastHitTick` within 16 ticks) | `hit` clip, if the body has one |
-| melee hit / projectile impact | yellow `hit_spark`, or orange `explosion` for explosive units and shells (`js/renderer/civBattleVfx.js`) |
+| melee hit / projectile impact | yellow `hit_spark`, or orange `explosion` for explosive units and shells (`js/renderer/civ/civBattleVfx.js`) |
 | `action: 'dead'` | death clip (0.8 s fall, 0.8 s hold, 2.05 s fade) |
 | Veteran / Elite promotion | floating "★ Veteran!" / "★★ Elite!" text |
 | Civic Center captured | blue ring effect and "Civic Center Captured!" text |
@@ -324,7 +324,7 @@ bun tools/combat/battle-sim.mjs                # 100 v 100 Battle Lab battles ->
 
 ## Stone Age roles, Shaman/Chief auras, and attack classification
 
-> Current behaviour summary (no line citations — verify in `js/config/civUnits.js` and `js/simulation/civCombat.js`). Unit stats live in `civUnits.js`; combat runs in `civCombat.js` at 40 ticks/sec.
+> Current behaviour summary (no line citations — verify in `js/config/civ/civUnits.js` and `js/simulation/civ/combat/civCombat.js`). Unit stats live in `civUnits.js`; combat runs in `civCombat.js` at 40 ticks/sec.
 
 ### Melee contact by role
 - **Clubman / Old Man / Chieftain (Crush):** close brawlers — they walk into contact (centre distance at the shared brawler range) before striking. Damage is instant on the swing.

@@ -5,15 +5,15 @@
  */
 import { blitPack, DEFAULT_CC } from './draw.js';
 import { packState } from './state.js';
-import { HOUSE_TABLE } from './ottd_tables.js';
+import { HOUSE_TABLE } from './tables/ottd_tables.js';
 import { tileHash } from '../sprites/canvas.js';
 import { subtileOffset } from './subtile.js';
 import { arcticState, snowSpriteId } from './arctic.js';
-import { ARCTIC_HOUSES } from './arctic_house_table.js';
+import { ARCTIC_HOUSES } from './tables/arctic_house_table.js';
 import { tropicState } from './tropic.js';
-import { TROPIC_HOUSES } from './tropic_house_table.js';
+import { TROPIC_HOUSES } from './tables/tropic_house_table.js';
 import { blitPackFrom } from './draw.js';
-import { LARGE_HOUSES } from './large_house_table.js';
+import { LARGE_HOUSES } from './tables/large_house_table.js';
 import { toylandState, drawToylandHouse } from './toyland.js';
 
 /** Concrete ground used when a house has no ground sprite. */

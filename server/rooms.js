@@ -3,7 +3,7 @@
  * Manages lobby rooms, host authority, deterministic command sequencing, snapshots, and chat.
  */
 import { randomBytes } from 'node:crypto';
-import { COMMAND_ALLOWLIST, HOST_ONLY_COMMANDS } from '../js/simulation/commandBus.js';
+import { COMMAND_ALLOWLIST, HOST_ONLY_COMMANDS } from '../js/simulation/core/commandBus.js';
 
 const BASE_TICKS_PER_SEC = 40;
 const MAX_TICK_EXTRAPOLATION_MS = 2000;

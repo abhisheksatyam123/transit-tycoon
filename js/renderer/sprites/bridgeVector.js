@@ -14,11 +14,11 @@
  * The camera-facing faces are the perp "+" long face (SE for mask 5, SW for mask 10) and the along "+"
  * end face (SW for mask 5, SE for mask 10).
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
-import { carriageHalfWidth, visualLanes, isPavedRoad } from '../../config/roadTypes.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
+import { carriageHalfWidth, visualLanes, isPavedRoad } from '../../config/transport/roadTypes.js';
 import { makeSprite } from './canvas.js';
 import { deckRoadArt, roadCanvasReady, ROAD_PAD_X, ROAD_PAD_Y, ROAD_SEAM } from '../canvasArt/infrastructure/roadArt.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 import { deckCorners, drawDeckGroundShadow, drawRampAbutment } from './landBridge.js';
 
 // ---------------------------------------------------------------- constants (tile units / levels)

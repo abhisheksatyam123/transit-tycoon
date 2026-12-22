@@ -2,32 +2,32 @@
  * Factory for drag-to-build tools (rail, road, demolish). Shows a live dry-run preview
  * (green/red + estimated cost) while dragging; commits on release.
  */
-import { costText } from '../editorCost.js';
+import { costText } from '../core/editorCost.js';
 import { refusalLabel, NOT_ENOUGH_MONEY } from './refusal.js';
-import { checkMoney } from '../../simulation/trackRules.js';
-import { companyById } from '../../simulation/owner.js';
-import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/bridges.js';
-import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
-import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/roadTypes.js';
-import { defaultRoadSurfaceFor } from '../../simulation/roadSurface.js';
-import { isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/techTree.js';
-import { isProgressionGated } from '../../simulation/techTree.js';
+import { checkMoney } from '../../simulation/transport/build/trackRules.js';
+import { companyById } from '../../simulation/core/owner.js';
+import { BRIDGE_TYPES, bridgeTypesAvailable, bridgeCostMult, bridgeType as bridgeTypeOf, bridgeSpanLimits } from '../../config/transport/bridges.js';
+import { RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/transport/railTypes.js';
+import { ROAD_TYPES, PLAYER_ROAD_TYPE_IDS, roadType as roadTypeOf, isSingleCarriagewayMode } from '../../config/transport/roadTypes.js';
+import { defaultRoadSurfaceFor } from '../../simulation/transport/road/roadSurface.js';
+import { isTrackTypeUnlocked, isRoadTypeUnlocked, isBridgeTypeUnlocked } from '../../simulation/progression/techTree.js';
+import { isProgressionGated } from '../../simulation/progression/techTree.js';
 
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */
 const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
 /** Labels of the rail track selector (config/railTypes.js RAIL_SELECTOR). */
 const RAIL_SEL_LABEL = { rail: 'Rail', electric: 'Electric', mono: 'Monorail', maglev: 'Maglev' };
-import { SHAPES, SHAPE_LABEL, routeFor } from '../../simulation/shapes.js';
-import { RCT_PIECES, allowedSlopes } from '../../simulation/rctBuilder.js';
-import { DIRS } from '../../simulation/constants.js';
-import { MAX_BRIDGE_LENGTH } from '../../simulation/trackRules.js';
-import { gridTiles, GRID_MIN_SPACING, GRID_MAX_SPACING, GRID_DEFAULT_SPACING } from '../../simulation/roadGrid.js';
+import { SHAPES, SHAPE_LABEL, routeFor } from '../../simulation/core/shapes.js';
+import { RCT_PIECES, allowedSlopes } from '../../simulation/transport/build/rctBuilder.js';
+import { DIRS } from '../../simulation/core/constants.js';
+import { MAX_BRIDGE_LENGTH } from '../../simulation/transport/build/trackRules.js';
+import { gridTiles, GRID_MIN_SPACING, GRID_MAX_SPACING, GRID_DEFAULT_SPACING } from '../../simulation/transport/road/roadGrid.js';
 import { lTiles } from './geometry.js';
-import { workerOrderOpts } from './siteOrders.js';
-import { isDiagonalDrag, choosePiece } from './autorail.js';
-import { planSummary, ghostLabel } from '../../renderer/layers/buildGhost.js';
-import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/iso.js';
+import { workerOrderOpts } from './city/siteOrders.js';
+import { isDiagonalDrag, choosePiece } from './transport/autorail.js';
+import { planSummary, ghostLabel } from '../../renderer/overlays/buildGhost.js';
+import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/core/iso.js';
 
 /**
  * @typedef {Object} LineToolOptions
@@ -45,7 +45,7 @@ import { screenToTileFloat, HEIGHT_STEP } from '../../renderer/iso.js';
 
 /**
  * Create a drag tool.
- * @param {import('../app.js').App} app
+ * @param {import('../core/app.js').App} app
  * @param {LineToolOptions} o
  * @returns {import('./index.js').Tool}
  */

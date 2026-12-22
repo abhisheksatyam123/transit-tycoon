@@ -3,10 +3,10 @@
  * Executes batched deterministic road-BFS (CO/DO/Technical Services), road/rail/tram A*,
  * ship water A* path jobs, and Civ+RTS `civ_batch_paths` offload jobs with in-worker caching.
  */
-import { ROLE_PATH, unpackPathBatchPayload } from './protocol.js';
+import { ROLE_PATH, unpackPathBatchPayload } from './poolProtocol.js';
 import { runPathBatchJob } from './simKernels.js';
 import { createWorkerCache, bindWorkerLoop } from './workerRuntime.js';
-import { findCivUnitPath } from '../simulation/civPathfinder.js';
+import { findCivUnitPath } from '../simulation/civ/units/civPathfinder.js';
 
 const graphCache = createWorkerCache(16);
 

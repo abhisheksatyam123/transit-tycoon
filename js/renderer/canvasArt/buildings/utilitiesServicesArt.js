@@ -11,9 +11,9 @@
  *   Utilities: solar_plant (2×2), wind_turbine (1×1), water_tower (1×1), recycling_plant (2×2)
  *   Services:  fire_station (2×2), police_hq (2×2), post_office (1×1), city_hall (3×2)
  */
-import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../iso.js';
+import { HALF_W, HALF_H, TILE_W, TILE_H } from '../../core/iso.js';
 import { makeSprite } from '../../sprites/canvas.js';
-import { shade } from '../../palette.js';
+import { shade } from '../../core/palette.js';
 
 /** Sprite headroom above the back-most tile corner (fits wind turbine & City Hall finial). */
 export const TALL = 128;

@@ -4,7 +4,7 @@
  */
 import { obox, shadow, lamp } from './iso3d.js';
 import { cargoColor } from './cargoColors.js';
-import { shade } from '../palette.js';
+import { shade } from '../core/palette.js';
 
 const GLASS = '#1e2a38';
 const BOGIE = '#262626';

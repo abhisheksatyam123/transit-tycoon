@@ -5,7 +5,7 @@
  * neighbour redraws the same span there, so the neighbour's ground never hides a ribbon.
  * Ported from OpenLoco (MIT) track/road layering; geometry is our own (see r6-contract.md).
  */
-import { HALF_W, HALF_H, HEIGHT_STEP } from '../iso.js';
+import { HALF_W, HALF_H, HEIGHT_STEP } from '../core/iso.js';
 import { getNet } from './index.js';
 import { netActive } from './state.js';
 import { drawRoadSpan } from './drawRoad.js';
@@ -13,7 +13,7 @@ import { roadSurfaceOf } from './roadStyle.js';
 import { drawRailSpan } from './drawRail.js';
 import { packActive } from '../pack/state.js';
 import { netTileSprite, netTexReady } from './texTile.js';
-import { drawSloped } from '../slope.js';
+import { drawSloped } from '../terrain/slope.js';
 
 /** Reusable screen-point buffer. */
 let buf = new Float32Array(256);
