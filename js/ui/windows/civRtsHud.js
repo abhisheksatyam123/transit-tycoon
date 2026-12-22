@@ -21,7 +21,6 @@ import { BASE_TPS } from '../loop.js';
 import { createCivMinimap } from './civMinimap.js';
 import { closeCivModelViewer, isCivModelViewerOpen, openCivModelViewer } from './civModelViewer.js';
 import { createBuildPanel } from '../hud/civ/build/buildPanel.js';
-import { focusCameraOnTile } from '../hud/civ/camera.js';
 import { createChronicle } from '../hud/civ/chronicle.js';
 import { createCommandBar } from '../hud/civ/commandBar.js';
 import { createHudContext } from '../hud/civ/context.js';
@@ -62,6 +61,8 @@ import { createTechTreeModal } from '../hud/civ/modals/techTree.js';
 import { createVictorySummaryModal } from '../hud/civ/modals/victorySummary.js';
 import { createWarStatsModal } from '../hud/civ/modals/warStats.js';
 import { appendIllustratedUnitIcon } from '../hud/civ/portraits.js';
+import { createControlGroups } from '../hud/civ/selection/controlGroups.js';
+import { createSelectionSection } from '../hud/civ/selection/selectionSection.js';
 import { createSfxPlayer } from '../hud/civ/sfx.js';
 import { createStartBuild } from '../hud/civ/startBuild.js';
 import { createTopBar } from '../hud/civ/topBar.js';
@@ -111,159 +112,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const { el: buildSection, setCampaignBuildTab } = buildPanel;
   ctx.buildingLookup = HUD_BUILDING_BY_ID;
 
-  const selSection = document.createElement('div');
-  selSection.className = 'civ-cmd-section civ-cmd-select';
-  const selHeader = document.createElement('div');
-  selHeader.className = 'civ-cmd-header';
-  const selTitle = document.createElement('span');
-  selTitle.textContent = 'Selection & Training';
-  const quickHotbar = document.createElement('div');
-  quickHotbar.className = 'civ-quick-hotbar';
-
-  const allArmyBtn = document.createElement('button');
-  allArmyBtn.type = 'button';
-  allArmyBtn.className = 'civ-mini-btn civ-quick-btn';
-  allArmyBtn.dataset.action = 'select-all-army';
-  allArmyBtn.textContent = '⚔️ All Army';
-  allArmyBtn.title = 'Select all living player military units';
-  allArmyBtn.addEventListener('click', () => {
-    const units = Array.isArray(ctx.game?.state?.civUnits) ? ctx.game.state.civUnits : [];
-    const armyIds = [];
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (!u || u.factionId !== PLAYER_FACTION_ID || u.action === 'dead') continue;
-      if (isMilitaryUnit(u)) armyIds.push(u.id);
-    }
-    if (armyIds.length === 0) return;
-    rtsController?.selectUnits?.(armyIds);
-    playCivSfx('select');
-    ctx.invalidateSelection();
-    ctx.refresh();
-  });
-
-  const idleVillBtn = document.createElement('button');
-  idleVillBtn.type = 'button';
-  idleVillBtn.className = 'civ-mini-btn civ-quick-btn';
-  idleVillBtn.dataset.action = 'select-idle-villagers';
-  idleVillBtn.textContent = '👷 Idle Villagers';
-  idleVillBtn.title = 'Focus next idle villager (.)';
-  idleVillBtn.addEventListener('click', () => {
-    if (typeof rtsController?.focusNextIdleVillager === 'function') {
-      rtsController.focusNextIdleVillager();
-      playCivSfx('select');
-      ctx.invalidateSelection();
-      ctx.refresh();
-      return;
-    }
-    const units = Array.isArray(ctx.game?.state?.civUnits) ? ctx.game.state.civUnits : [];
-    const idleVillagers = units.filter(
-      (u) => u && u.factionId === PLAYER_FACTION_ID && u.typeId === 'villager' && u.action === 'idle',
-    );
-    if (idleVillagers.length === 0) return;
-    const target = idleVillagers[ctx.idleCycleIndex % idleVillagers.length];
-    ctx.idleCycleIndex = (ctx.idleCycleIndex + 1) % idleVillagers.length;
-    rtsController?.selectUnits?.([target.id]);
-    focusCameraOnTile(ctx.game, renderer, target.x, target.y);
-    playCivSfx('select');
-    ctx.invalidateSelection();
-    ctx.refresh();
-  });
-
-  const cgStrip = document.createElement('div');
-  cgStrip.className = 'civ-cg-strip';
-  const cgButtons = new Map();
-
-  /** Read-only; writes go through `game.civSetControlGroup`. */
-  function getControlGroupsStore(state) {
-    return state?.civRts?.controlGroups || null;
-  }
-
-  function assignControlGroup(groupNum) {
-    const state = ctx.game?.state;
-    if (!state) return;
-    const sel = rtsController?.getSelection?.();
-    const ids = Array.isArray(sel?.selectedUnitIds) ? sel.selectedUnitIds : [];
-    const units = Array.isArray(state.civUnits) ? state.civUnits : [];
-    const aliveSet = new Set(
-      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
-    );
-    const cleanIds = ids.filter((id) => aliveSet.has(id));
-    if (cleanIds.length === 0) return;
-    ctx.game.civSetControlGroup(groupNum, cleanIds);
-    playCivSfx('select');
-    updateControlGroupStrip(state);
-  }
-
-  function recallControlGroup(groupNum) {
-    const state = ctx.game?.state;
-    if (!state) return;
-    const store = getControlGroupsStore(state);
-    const rawIds = Array.isArray(store?.[String(groupNum)]) ? store[String(groupNum)] : [];
-    const units = Array.isArray(state.civUnits) ? state.civUnits : [];
-    const aliveSet = new Set(
-      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
-    );
-    const aliveIds = rawIds.filter((id) => aliveSet.has(id));
-    if (store && aliveIds.length !== rawIds.length) ctx.game.civSetControlGroup(groupNum, aliveIds);
-    if (aliveIds.length === 0) return;
-    rtsController?.selectUnits?.(aliveIds);
-    playCivSfx('select');
-    ctx.invalidateSelection();
-    ctx.refresh();
-  }
-
-  function updateControlGroupStrip(state) {
-    const store = getControlGroupsStore(state);
-    const units = Array.isArray(state?.civUnits) ? state.civUnits : [];
-    const aliveSet = new Set(
-      units.filter((u) => u && u.factionId === PLAYER_FACTION_ID && u.action !== 'dead').map((u) => u.id)
-    );
-    for (let g = 1; g <= 5; g++) {
-      const entry = cgButtons.get(g);
-      if (!entry) continue;
-      const rawIds = Array.isArray(store?.[String(g)]) ? store[String(g)] : [];
-      const count = rawIds.filter((id) => aliveSet.has(id)).length;
-      entry.btn.textContent = count > 0 ? `${g}·${count}` : String(g);
-      entry.btn.classList.toggle('has-units', count > 0);
-      entry.btn.title = count > 0
-        ? `Group ${g} (${count} units) — Click or press ${g} to select, Ctrl+${g} or + to assign`
-        : `Group ${g} (empty) — Ctrl+Click or + to assign selected units`;
-    }
-  }
-
-  for (let g = 1; g <= 5; g++) {
-    const pill = document.createElement('div');
-    pill.className = 'civ-cg-pill';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'civ-mini-btn civ-cg-btn';
-    btn.dataset.controlGroup = String(g);
-    btn.textContent = String(g);
-    btn.addEventListener('click', (e) => {
-      if (e.ctrlKey || e.metaKey) assignControlGroup(g);
-      else recallControlGroup(g);
-    });
-
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.className = 'civ-mini-btn civ-cg-add';
-    addBtn.dataset.assignGroup = String(g);
-    addBtn.textContent = '+';
-    addBtn.title = `Assign selected units to Group ${g} (Ctrl+${g})`;
-    addBtn.addEventListener('click', () => assignControlGroup(g));
-
-    pill.append(btn, addBtn);
-    cgStrip.appendChild(pill);
-    cgButtons.set(g, { pill, btn, addBtn });
-  }
-
-  quickHotbar.append(cgStrip, allArmyBtn, idleVillBtn);
-  selHeader.append(selTitle, quickHotbar);
-
-  const selBody = document.createElement('div');
-  selBody.className = 'civ-sel-body';
-  selSection.append(selHeader, selBody);
+  const controlGroups = createControlGroups(ctx);
+  const { el: selSection, body: selBody } = createSelectionSection(ctx, { cgStrip: controlGroups.el });
 
   const commandBar = createCommandBar({ buildSection, selSection });
   const cmdbar = commandBar.el;
@@ -2237,7 +2087,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
     // 7. Selection, Control Groups, Chronicle Ticker, Live Inspector & Train panel
     chronicle.render(state);
-    updateControlGroupStrip(state);
+    controlGroups.update(state);
     renderSelectionPanel(state, faction);
 
     // 7b. Tactical Minimap
