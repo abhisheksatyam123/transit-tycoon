@@ -1,6 +1,6 @@
 /**
  * Worker side of the Battle Lab sim worker: owns the authoritative Game and the clock. Same fixed-step rules as
- * js/ui/core/loop.js (speed, catch-up limit, per-batch time budget, dropped ticks, stats window). See protocol.js.
+ * js/ui/core/loop.js (speed, catch-up limit, per-batch time budget, dropped ticks, stats window). See simworker/mirrorProtocol.js.
  */
 import { Game } from '../simulation/core/game.js';
 import { serializeState } from '../simulation/core/save/save.js';

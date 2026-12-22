@@ -2,7 +2,7 @@
  * Era-advance fanfare synthesizer (pure Web Audio, zero audio files).
  *
  * Retained from the former Nation Mode sound module for its one surviving caller:
- * `ui/appEvents.js` plays `playEraAdvanceFanfare(ageIndex)` on every Ages
+ * `ui/core/appEvents.js` plays `playEraAdvanceFanfare(ageIndex)` on every Ages
  * `ageUp` event (the Era Dispatch modal). The nation-only construction foley and
  * research chime were deleted with Nation Mode; this file keeps the legacy name
  * for import stability.

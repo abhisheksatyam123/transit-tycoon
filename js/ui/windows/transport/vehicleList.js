@@ -35,7 +35,7 @@ export const VEHICLE_SORTS = [
   ['number', 'Number'], ['capacity', 'Total capacity'], // OpenTTD vehicle_gui.cpp ADI sorts (vehicle number, total capacity); appended so existing indices are unchanged
 ];
 
-/** Tooltip for the group protect checkbox, matching the active autoreplace protection semantics (settings.js autoreplaceProtectOttd). */
+/** Tooltip for the group protect checkbox, matching the active autoreplace protection semantics (setting autoreplaceProtectOttd, simulation/core/settings.js). */
 function protectTitle(ottd) {
   return ottd
     ? 'Protect this group from autoreplace (OpenTTD ReplaceProtection): blocks only the company-wide rule; the group\'s own rule and autorenew still run'

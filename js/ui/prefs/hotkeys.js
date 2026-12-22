@@ -21,7 +21,7 @@ export const RESERVED_KEYS = ['escape', 'arrowup', 'arrowdown', 'arrowleft', 'ar
 
 /**
  * Combinations the game already consumes before the rebindable table: Ctrl+1..9 (and Ctrl+Shift+1..9) toggle
- * the transparency classes (input/input.js, renderer/transparency.js), Ctrl+Alt+C opens the cheats window.
+ * the transparency classes (input/input.js, renderer/core/transparency.js), Ctrl+Alt+C opens the cheats window.
  * Binding one of these would make a shortcut that can never fire.
  */
 export const RESERVED_COMBOS = Object.freeze([

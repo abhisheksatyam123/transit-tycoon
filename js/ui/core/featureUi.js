@@ -1,8 +1,8 @@
 /**
  * UI visibility for project feature flags (js/config/features.js). Pure helpers: a toolbar item, hotkey
  * action, minimap lens, settings row or company colour row owned by a switched-off feature is not shown.
- * Turning a flag back on restores the item with no other change (the lists in toolbar.js, hotkeys.js,
- * minimapLenses.js and settingsGroups.js are never edited for this).
+ * Turning a flag back on restores the item with no other change (the lists in ui/hud/toolbar.js, ui/prefs/hotkeys.js,
+ * ui/hud/minimapLenses.js and ui/prefs/settingsGroups.js are never edited for this).
  */
 import { featureOn } from '../../config/features.js';
 
@@ -15,7 +15,7 @@ const ITEM_FEATURE = new Map([
   ['metro', 'metro'],
   ['win:metro', 'metro'],
   ['toggle:metroOverlay', 'metro'],
-  ['metroOverlay', 'metro'], // hotkey action id (hotkeys.js HOTKEY_ACTIONS)
+  ['metroOverlay', 'metro'], // hotkey action id (ui/prefs/hotkeys.js HOTKEY_ACTIONS)
   ['lens:metro', 'metro'],
 ]);
 

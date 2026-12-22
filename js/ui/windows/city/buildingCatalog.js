@@ -1,6 +1,6 @@
 /**
  * City Building Catalog floating window: searchable, category-filtered 2-column visual picker
- * for all placeable city buildings, synced with `ui/tools/cityBuilding.js`.
+ * for all placeable city buildings, synced with `ui/tools/city/cityBuilding.js`.
  */
 import { el } from '../../core/dom.js';
 import { money } from '../../core/format.js';

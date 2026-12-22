@@ -368,7 +368,7 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
         id: building.id != null ? building.id : null,
         missing: [],
         deficits: {},
-        // Population dynamics (population.js): name the cause when the job needs educated workers.
+        // Population dynamics (simulation/city/population.js): name the cause when the job needs educated workers.
         reason: (state.workforce && state.workforce.byBuilding && state.workforce.byBuilding[building.id]
           && state.workforce.byBuilding[building.id].skilledShort > 0) ? 'skilled workers' : 'no workers',
       });
@@ -420,7 +420,7 @@ export function tickSupplyChain(state, bonuses = null, opts = null) {
     }
 
     // R8 public services (opt-in): a building hit by an uncovered fire runs at half rate until a
-    // fire station covers it again (publicServices.js clears `damaged` on repair).
+    // fire station covers it again (simulation/city/publicServices.js clears `damaged` on repair).
     if (publicServicesEnabled(state) && building.damaged === true) ratio *= DAMAGED_OUTPUT_RATIO;
 
     // Clamp execution ratio to available input share so partial stocks execute proportionally.

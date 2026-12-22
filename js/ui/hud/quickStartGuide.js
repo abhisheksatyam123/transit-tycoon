@@ -45,7 +45,7 @@ const HEATING_PLANT_IDS = new Set([
   'heat_exchanger',
 ]);
 
-/** True when `st` is a waypoint record (no station role), mirroring simulation/cmdRename.js. */
+/** True when `st` is a waypoint record (no station role), mirroring simulation/core/cmdRename.js. */
 function isWaypointRecord(st) {
   return !!st && Array.isArray(st.tiles) && st.tiles.length > 0
     && st.tiles.every((p) => p && p.kind === 'waypoint');

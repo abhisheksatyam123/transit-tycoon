@@ -2,7 +2,7 @@
  * Rail Builder panel: unified floating window to pick track type (Rail / Electric / Monorail / Maglev),
  * draw shape (Straight L / Diagonal / RCT piece-by-piece Curve & Curved Bridge / Circle),
  * level (Ground / Tunnel / Bridge with bridge type cards), and quick-switch rail components.
- * Everything drives the rail line tool (ui/tools/rail.js -> ui/tools/lineDrag.js, layer 'rail')
+ * Everything drives the rail line tool (ui/tools/transport/rail.js -> ui/tools/lineDrag.js, layer 'rail')
  * through setOption/getOptions so hotkeys and the panel always stay in sync.
  * Opened automatically by app.setTool('rail') in app.js; `update()` polls the active tool on each refresh tick.
  */
@@ -24,7 +24,7 @@ import {
 
 export { rctCurveGlyphSvg, rctSlopeGlyphSvg };
 
-/** Track type selector entries (config/railTypes.js RAIL_SELECTOR). */
+/** Track type selector entries (config/transport/railTypes.js RAIL_SELECTOR). */
 export const RAIL_TRACK_OPTIONS = [
   { id: 'rail', name: 'Rail', desc: 'Standard railway track', accent: '#94a3b8' },
   { id: 'electric', name: 'Electric', desc: 'Overhead catenary track', accent: '#38bdf8' },

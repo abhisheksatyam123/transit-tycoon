@@ -160,7 +160,7 @@ export function openCompanies(app) {
         const withShares = !!getSetting(app.game.state, 'shares');
         const techAges = isTechDrivenAges(app.game.state);
         const rowAges = techAges ? rows.map((r) => getCurrentTechAge(app.game.state, r.player ? null : r.id)) : null;
-        const cheated = !!app.game.state.cheated; // OpenTTD marks a cheated company (lazy state.cheated, cheats.js)
+        const cheated = !!app.game.state.cheated; // OpenTTD marks a cheated company (lazy state.cheated, simulation/company/cheats.js)
         scheme.update(); // cheap: rebuilds only when the scheme changed
         const hasMpVictory = !!app.game.state.mpVictory;
         const rankMap = new Map();

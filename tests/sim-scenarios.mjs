@@ -249,7 +249,7 @@ const naval = {
     for (const f of [1, 2]) {
       const k = f - 1, x = f === 1 ? 46.5 : 63.5, dir = f === 1 ? 1 : -1;
       for (let i = 0; i < 36; i++) fleet[k].push(api.unit(f, ships[i % ships.length], x - dir * (i % 2) * 2, 8 + i * 2.6).id);
-      // There is no submarine entry in config/civUnits.js; the stealth rules key on typeId alone.
+      // There is no submarine entry in config/civ/civUnits.js; the stealth rules key on typeId alone.
       for (let i = 0; i < 10; i++) {
         const s = api.unit(f, 'galley', x + dir * 5, 12 + i * 9);
         s.typeId = 'submarine';

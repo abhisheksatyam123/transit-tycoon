@@ -1,5 +1,5 @@
 /**
- * Main side of the Battle Lab sim worker (see protocol.js). `game` becomes a mirror: its civ state is overwritten
+ * Main side of the Battle Lab sim worker (see simworker/mirrorProtocol.js). `game` becomes a mirror: its civ state is overwritten
  * by worker snapshots and its state-changing methods are replaced to send commands. `serializeAsync` asks the worker
  * for the save, and `savesElsewhere` tells synchronous savers to use it.
  */

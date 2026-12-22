@@ -16,7 +16,7 @@ import { isProgressionGated } from '../../simulation/progression/techTree.js';
 /** Normalised rectangle {x0,y0,x1,y1} spanned by two tiles (demolish ghost outline). */
 const rectOf = (a, b) => ({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) });
 
-/** Labels of the rail track selector (config/railTypes.js RAIL_SELECTOR). */
+/** Labels of the rail track selector (config/transport/railTypes.js RAIL_SELECTOR). */
 const RAIL_SEL_LABEL = { rail: 'Rail', electric: 'Electric', mono: 'Monorail', maglev: 'Maglev' };
 import { SHAPES, SHAPE_LABEL, routeFor } from '../../simulation/core/shapes.js';
 import { RCT_PIECES, allowedSlopes } from '../../simulation/transport/build/rctBuilder.js';
@@ -206,12 +206,12 @@ export function createLineTool(app, o) {
   /** Stored shape for a road drag route (null = none). */
   const shapeOf = (r) => (o.layer === 'road' && fit === 'exact' && r && r.geom ? r.geom : null);
   // Circle / Curve roads: 'follow' drapes the road over the terrain (hills bend the drawn shape); 'level' levels
-  // the ground under the road to one height first (game.buildRoadPath levelGround, simulation/levelRoad.js)
+  // the ground under the road to one height first (game.buildRoadPath levelGround, simulation/transport/road/levelRoad.js)
   let ground = 'follow';
   const levelOf = (r) => (o.layer === 'road' && ground === 'level' && r && r.geom ? { levelGround: true } : {});
-  // road type (config/roadTypes.js ROAD_TYPES): Street 2 / Avenue 4 / Boulevard 6 / Highway. H cycles.
+  // road type (config/transport/roadTypes.js ROAD_TYPES): Street 2 / Avenue 4 / Boulevard 6 / Highway. H cycles.
   let roadTypeId = 'street';
-  let roadSurfaceId = ''; // explicit surface (dirt/gravel/cobble/asphalt); '' = era default (simulation/roadSurface.js)
+  let roadSurfaceId = ''; // explicit surface (dirt/gravel/cobble/asphalt); '' = era default (simulation/transport/road/roadSurface.js)
   const roadTypeCur = () => roadTypeOf(roadTypeId) || ROAD_TYPES[0];
   // road builds get the highway flag and lane count of the chosen type; rail never gets lanes
   // Road Builder (T6): roadType is the registry id (tile.roadType); upgrade converts the existing road in place.
@@ -243,7 +243,7 @@ export function createLineTool(app, o) {
     app.ui?.updateHint?.();
     app.toast?.(`Road type: ${t.name} (${t.lanes} lanes)`, 'info');
   };
-  // rail track selector (config/railTypes.js RAIL_SELECTOR): ';' cycles Rail / Electric / Monorail / Maglev. Shared
+  // rail track selector (config/transport/railTypes.js RAIL_SELECTOR): ';' cycles Rail / Electric / Monorail / Maglev. Shared
   // with the station and depot tools through app.railSelector so one choice applies to every rail build.
   const railSelOf = () => app.railSelector || 'rail';
   // Bridge mode (U): the bridge type picked with K (0 = auto: fastest type that fits the span; then each type available this year)
@@ -566,7 +566,7 @@ export function createLineTool(app, o) {
         app.toast?.(`Rail track: ${RAIL_SEL_LABEL[railSel]}`, 'info');
         return true;
       }
-      // Road type keys: digits 1-5 are the global tool hotkeys (ui/hotkeys.js), so the road tool cycles with
+      // Road type keys: digits 1-5 are the global tool hotkeys (ui/prefs/hotkeys.js), so the road tool cycles with
       // Tab / Shift+Tab (and H, as before). G toggles upgrade mode (G is also the Issues window key; the tool wins while active).
       if (o.layer === 'road' && (e.key === 'v' || e.key === 'V')) {
         dir = dir === 'forward' ? 'reverse' : 'forward';

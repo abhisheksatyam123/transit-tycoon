@@ -11,7 +11,7 @@ import { CITY_BUILDING_BY_ID } from '../../config/city/cityBuildings.js';
 /** Ordered list of supported minimap lens IDs. */
 export const MINIMAP_LENSES = ['default', 'metro', 'zones', 'environment', 'utility'];
 
-/** Lenses the player can pick now: the metro lens waits for its feature flag (featureUi.js). */
+/** Lenses the player can pick now: the metro lens waits for its feature flag (ui/core/featureUi.js). */
 export function visibleMinimapLenses() {
   return MINIMAP_LENSES.filter((id) => featureItemShown('lens:' + id));
 }

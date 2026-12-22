@@ -12,7 +12,7 @@
  *                One table for every transport thing. In the campaign the calendar year window is ignored
  *                (D3, D10) and only `era` (and optional `tech`) gates; Classic / Ages / gated modes ignore `era`
  *                and keep their calendar / tech rules unchanged.
- *  - tech:       optional campaign technology id (config/history10kTechs.js) that must also be researched.
+ *  - tech:       optional campaign technology id (config/progression/history10kTechs.js) that must also be researched.
  *  - classicLocked: entry only offered through the campaign era gate (models the Classic tables never listed).
  * Keys are 'category:id'. Categories: road, surface, rail (0 rail, 1 electrified, 2 monorail, 3 maglev),
  * bridge, airport, vehicle, building.

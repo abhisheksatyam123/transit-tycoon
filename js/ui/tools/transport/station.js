@@ -9,7 +9,7 @@ import { createPlacementTool } from '../placement.js';
 import { stationFootprint } from '../geometry.js';
 import { selectorTrack } from '../../../config/transport/railTypes.js';
 
-/** Track type (config/railTypes.js) chosen with the rail tool's ';' selector (app.railSelector); 0 = plain. */
+/** Track type (config/transport/railTypes.js) chosen with the rail tool's ';' selector (app.railSelector); 0 = plain. */
 const selectorTrackOf = (app) => selectorTrack(app.railSelector || 'rail');
 import { availableStyles, styleById, DEFAULT_STYLE } from '../../../config/transport/stationTypes.js';
 

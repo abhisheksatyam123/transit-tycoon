@@ -3,7 +3,7 @@
  * Inspired by Traficity's road palette: the lane count sets the drawn width, so a 2-lane street, a 4-lane
  * avenue and a 6-lane boulevard read differently at a glance.
  *
- * Simulation lane count lives on the tile: `tile.roadLanes` (1..6, see simulation/laneControl.js).
+ * Simulation lane count lives on the tile: `tile.roadLanes` (1..6, see simulation/transport/road/laneControl.js).
  * Tiles without `roadLanes` fall back to a visual default (highway 4, avenue classes 6/6/4, else 2).
  */
 
@@ -16,7 +16,7 @@ export const MAX_ROAD_LANES = 6;
  * Buildable road types (Road Builder panel / road tool). Contract (2026-11-30 road-builder P1):
  *  - id: stable string stored on tiles as `tile.roadType`
  *  - lanes: total drawn lanes (written to tile.roadLanes); lanesFwd/lanesBack: per direction
- *    (lanesBack 0 = one-way: the build sets tile.oneWay along the drag direction, see simulation/network.js)
+ *    (lanesBack 0 = one-way: the build sets tile.oneWay along the drag direction, see simulation/transport/build/network.js)
  *  - highway: keeps tile.highway = 1 semantics (expressway speed + highway look)
  *  - category: 'urban' | 'arterial' | 'highway' (junction rules in a later phase)
  *  - median: 'none' | 'paint' | 'planted' | 'barrier'; sidewalk: town kerbs/sidewalks

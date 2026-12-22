@@ -3,7 +3,7 @@
  * the hotkey editor only lists. UI-only: nothing here touches the simulation.
  *
  * The keys are handled by input.js after the active tool's own keys (so Terraform / line-drag keep C)
- * and never while a text field has focus. The hotkey table in ui/hotkeys.js shows them as read-only.
+ * and never while a text field has focus. The hotkey table in ui/prefs/hotkeys.js shows them as read-only.
  */
 
 /** Tool ids whose key() consumes C (Terraform: cycle mode; rail/road/tram line drag: cycle shape). */

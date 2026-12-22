@@ -6,7 +6,7 @@
  * - min_length / max_length: OTTD counts tiles *between* the two heads (heads not counted). Our build span
  *   counts the heads too (MAX_BRIDGE_LENGTH = 12 heads included), so span = length + 2 tiles. UINT16_MAX = no limit.
  * - price: OTTD price multiplier in 1/256ths style units (80 = wooden). costMult = price / 80, applied to the
- *   bridge surcharge per deck tile (config/costs.js bridgeRail / bridgeRoad). Wooden (the untyped default) = 1.0.
+ *   bridge surcharge per deck tile (config/transport/costs.js bridgeRail / bridgeRoad). Wooden (the untyped default) = 1.0.
  * - speed: OTTD BridgeSpec::speed, "1 unit = 1/1.6 mph = 1 km-ish/h", so the value is km/h. A typed bridge caps a
  *   train or road vehicle on its tiles at this speed (OTTD train_cmd.cpp:437, roadveh likewise).
  * Palette/sprite/pillar fields are not modelled: the deck sprite is shared (renderer/pack/bridges.js).

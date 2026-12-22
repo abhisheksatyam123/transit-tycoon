@@ -332,7 +332,7 @@ export function setupInput(app, canvas, shortcuts) {
       const t = app.renderer.pickTile(p.x, p.y);
       if (app.tool) {
         const clamped = clampTile(t);
-        // ctrl and the screen point let a station tool open its distant-join picker (ui/tools/joinPicker.js)
+        // ctrl and the screen point let a station tool open its distant-join picker (ui/tools/transport/joinPicker.js)
         app.tool.up({ ...clamped, ctrl: !!(e.ctrlKey || e.metaKey), cx: e.clientX, cy: e.clientY, sx: p.x, sy: p.y });
         lastTile = { x: -1, y: -1 };
       } else if (!pressedWithTool) click(p);
@@ -421,7 +421,7 @@ export function setupInput(app, canvas, shortcuts) {
     if (e.ctrlKey && e.altKey && !e.metaKey && e.key.toLowerCase() === 'c') { // hidden cheats window (OpenTTD cheat_gui)
       e.preventDefault(); app.open('cheats'); return;
     }
-    if (e.ctrlKey && !e.altKey && !e.metaKey && /^Digit[1-9]$/.test(e.code || '')) { // transparency toggles (renderer/transparency.js); Ctrl+Shift+1..9 too, browsers keep Ctrl+1..9 for tabs
+    if (e.ctrlKey && !e.altKey && !e.metaKey && /^Digit[1-9]$/.test(e.code || '')) { // transparency toggles (renderer/core/transparency.js); Ctrl+Shift+1..9 too, browsers keep Ctrl+1..9 for tabs
       e.preventDefault();
       const digit = Number(e.code.slice(5));
       const opt = TRANSPARENCY_OPTIONS[digit - 1];
@@ -441,7 +441,7 @@ export function setupInput(app, canvas, shortcuts) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) {
-      // A shortcut rebound to a modifier combination (ui/hotkeys.js, e.g. 'ctrl+shift+k'). The fixed
+      // A shortcut rebound to a modifier combination (ui/prefs/hotkeys.js, e.g. 'ctrl+shift+k'). The fixed
       // Ctrl combinations above (transparency, cheats) win; browser-reserved ones never reach us.
       const combo = keyFromEvent(e);
       const fn = combo ? shortcuts[combo] : null;

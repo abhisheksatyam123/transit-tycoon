@@ -330,7 +330,7 @@ export function openConstructionManager(app, arg) {
         shapeBtns.set(sh, b);
         shapeGroup.append(b);
       }
-      // road type picker (config/roadTypes.js): Street 2 / Avenue 4 / Boulevard 6 / Highway
+      // road type picker (config/transport/roadTypes.js): Street 2 / Avenue 4 / Boulevard 6 / Highway
       const roadClassGroup = el('div.build-opts-group', null, el('span.build-opts-label', { text: 'Type:' }));
       const roadTypeBtns = new Map();
       for (const rt of ROAD_TYPES) {
