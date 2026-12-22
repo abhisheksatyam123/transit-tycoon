@@ -5,6 +5,7 @@
 
 import { createCivSpatialHash, rebuildCivSpatialHash } from '../units/civSpatialHash.js';
 import { tickCivUnits } from '../units/civUnits.js';
+import { releaseCivPathBudget } from '../units/civPathfinder.js';
 import { applyLocalSeparationPass } from '../units/civSteering.js';
 import { tickCivGathering } from '../economy/civGathering.js';
 import { tickCivTransitCommutes } from '../../transport/spline/civTransitBridge.js';
@@ -74,4 +75,5 @@ export function tickCivRts(state, dtSec = 1 / 60) {
   tickCivRivalAi(state);
   tickCivWonders(state, dtSec);
   evaluateCivVictory(state);
+  releaseCivPathBudget(state);
 }
