@@ -9,6 +9,7 @@
  * redrawn by the loop after that vehicle, so vehicles stay behind the buildings in front of them.
  * Chunks not built yet are drawn live by the loop, so nothing goes missing from the screen.
  */
+import { hasTrackDecor } from './layers/trackDecor.js';
 import { periodThemeActive } from './periodTheme.js';
 import { HALF_W, HALF_H, HEIGHT_STEP } from './iso.js';
 import { setSpriteLod } from './sprites/canvas.js';
@@ -144,6 +145,8 @@ export class ObjectChunkCache {
       h = mix(h, t.field !== undefined ? 3 + (typeof t.field === 'number' ? t.field : 1) : 0);
       if (t.terrain) h = mix(h, strH(String(t.terrain)));
       if (t.bridgeDeck !== undefined) h = mix(h, 977 + (t.bridgeDeck * 8 | 0) * 31 + (t.bridgeRamp ? 7 : 0) + (t.road | 0) * 131 + (t.rail | 0) * 17 + strH(String(t.bridgeType || '')));
+      if (t.road || t.rail || t.tram) h = mix(h, (t.road | 0) + (t.rail | 0) * 16 + (t.tram | 0) * 256 + (t.elec ? 4096 : 0) + (t.oneWay | 0) * 8192);
+      if (t.aqueduct) h = mix(h, strH(t.aqueduct.id + t.aqueduct.role) + t.aqueduct.level);
       if (t.object) h = mix(h, strH(String(t.object.id ?? t.object.name ?? t.object.type ?? 'o')));
       const b = t.building;
       if (b) {
@@ -269,7 +272,7 @@ export class ObjectChunkCache {
     for (let y = y0; y <= y1 && !anyPaint; y++) for (let x = x0; x <= x1; x++) {
       const t = m.tiles[y * W + x];
       if (!t) continue;
-      if (t.bridgeDeck !== undefined || t.building || t.object) { anyPaint = true; break; }
+      if (t.bridgeDeck !== undefined || t.building || t.object || hasTrackDecor(t)) { anyPaint = true; break; }
       if (t.field !== undefined && !t.rail && !t.road) { anyPaint = true; break; }
       if (t.deposit && t.terrain !== 'water' && !t.rail && !t.road && t.deposit.type !== 'timber') { anyPaint = true; break; }
     }

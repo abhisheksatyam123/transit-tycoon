@@ -38,7 +38,8 @@ import { getActiveLightingHour, hourFromTick, sampleTimeOfDayGrade } from '../re
 import { nightEmissiveFactor } from '../renderer/layers/colorGradePass.js';
 import { invalidateNet, invalidateNetArea, netEdgeTilesInArea } from '../renderer/net/index.js';
 import { setPoseMap, smoothPose, poseCovered, angleFromBit } from '../renderer/net/pose.js';
-import { loadTransparency, tileTransparency } from '../renderer/transparency.js';
+import { loadTransparency, tileTransparency, catenaryAlpha } from '../renderer/transparency.js';
+import { drawTrackDecor } from '../renderer/layers/trackDecor.js';
 import { getSetting, shouldHidePeopleSprites } from '../simulation/settings.js';
 import { setHidePeopleSprites } from '../renderer/layers/streetLife.js';
 import { isArctic, snowLineOf, isTropic, isToyland } from '../simulation/climate.js';
@@ -877,7 +878,8 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
       const nt = (tx >= 0 && ty >= 0 && tx < map.width && ty < map.height) ? map.tiles[ty * map.width + tx] : null;
       return !!nt && !!nt.building && nt.building.type === 'field';
     };
-    const objKey = `${getSeason()}:${Math.round(getWinterBlend() * 10)}:${tr?.trees ?? 0}:${tr?.houses ?? 0}:${tr?.industries ?? 0}:${tr?.buildings ?? 0}`;
+    const objKey = `${getSeason()}:${Math.round(getWinterBlend() * 10)}:${tr?.trees ?? 0}:${tr?.houses ?? 0}:${tr?.industries ?? 0}:${tr?.buildings ?? 0}:${tr?.catenary ?? 0}`;
+    const wireAlpha = catenaryAlpha(tr);
     this._objCache.draw(null, range, pixelScale, {
       key: objKey,
       buckets: this.buckets,
@@ -895,6 +897,7 @@ export class Gpu2DRenderer extends BaseOverlayRenderer {
         const sx = p.x, sy = p.y;
         if (alpha < 1) c.globalAlpha = alpha;
         if (t.bridgeDeck !== undefined) drawBridgeVectorTile(c, t, sx, sy, this.heights, map, x, y, periodThemeActive());
+        drawTrackDecor(c, t, map, this.heights, x, y, sx, sy, wireAlpha);
         const piece = drawObject(c, t, x, y, sx, sy, indLookup, waterAt, fieldAt, null);
         if (alpha < 1) c.globalAlpha = 1;
         return piece ? { piece, sx, sy } : null;
