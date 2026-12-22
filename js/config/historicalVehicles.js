@@ -9,22 +9,7 @@ import { HISTORY_10K_ERAS, historyEraForYear } from './history10k.js';
 
 /** Pre-industrial animal-drawn road vehicles available on dirt, gravel, and asphalt roads. */
 export const HISTORICAL_PRIMITIVE_VEHICLES = Object.freeze([
-  Object.freeze({
-    id: 'bullock_cart',
-    name: 'Bullock Cart',
-    kind: 'truck',
-    introYear: 0,
-    speed: 8,
-    capacity: 8,
-    cost: 400,
-    running: 60,
-    reliability: 0.9,
-    cargos: Object.freeze(['WOOD', 'STON', 'GRAI', 'FOOD', 'GOOD']),
-    minHistoryEra: 0,
-    primitive: true,
-    roadTiers: Object.freeze(['dirt', 'gravel', 'asphalt']),
-    news: false,
-  }),
+  // bullock_cart is defined once, in vehicles.js ANIMAL_VEHICLE_MODELS.
   Object.freeze({
     id: 'heavy_ox_wagon',
     name: 'Heavy Ox Wagon',

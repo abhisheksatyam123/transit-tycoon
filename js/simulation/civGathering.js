@@ -19,7 +19,7 @@ import { getFactionWonderBonuses } from './civWonders.js';
 import { findNearestTreeGrove, materializeTreeResource, syncHarvestedTree } from './civTrees.js';
 import { invalidateCivPathCache, findCivUnitPath } from './civPathfinder.js';
 import { hasLineOfSight, isLandFootDry } from './civSteering.js';
-import { findConstructionJob, isGatedJobOpen, isPlayerVillager, nearestJobReach, canAdvanceCivBuilding } from './campaignBuilders.js';
+import { findConstructionJob, isGatedJobOpen, isPlayerVillager, nearestJobReach, canAdvanceCivBuilding, resumeEarlierJob } from './campaignBuilders.js';
 import { tickCivGame, getCivDeer, findNearestDeer, killCivDeer } from './civGame.js';
 
 const NON_GATHERING_CIVILIANS = new Set([
@@ -458,6 +458,7 @@ function tickCivGatheringInner(state) {
           u.action = 'idle';
           u.playerOrdered = false;
         }
+        if (!job) resumeEarlierJob(state, u);
       } else if (near.d <= BUILD_RANGE) {
         u.action = 'build';
         u.vx = 0;
