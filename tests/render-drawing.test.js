@@ -12,7 +12,7 @@ import { catenaryPiecesByTile, sampleCurvedCatenaryEdge } from '../js/renderer/t
 import { getNet } from '../js/renderer/net/index.js';
 import { spawnGeneratorBubbles, liveBubbles, clearBubbles } from '../js/renderer/effects/bubbles.js';
 import { CityAtlas } from '../js/gpu2d/cityAtlas.js';
-import { prepareCityBuildingBuckets, CITY_ANIM_FRAMES } from '../js/renderer/city/cityBuildings.js';
+import { prepareCityBuildingBuckets, CITY_CRANE_FRAMES } from '../js/renderer/city/cityBuildings.js';
 
 let oldDocument, oldPath2D, canvases;
 beforeAll(() => {
@@ -93,7 +93,7 @@ describe('city building looks', () => {
     expect(new Set([0, 8, 80, 800].map((t) => looks(null, t).key)).size).toBe(1);
     const cranes = new Set();
     for (let t = 0; t < 4000; t += 8) cranes.add(looks((b) => { b.stage = 'frame'; }, t).key);
-    expect(cranes.size).toBe(CITY_ANIM_FRAMES);
+    expect(cranes.size).toBe(CITY_CRANE_FRAMES);
   });
 });
 

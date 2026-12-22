@@ -1455,6 +1455,8 @@ export function drawCityBuildingLiveProps(ctx, b, ox, oy, meta, elev, tick = 0, 
 
 /** Frames of the looping animation shared by all city buildings of one look. */
 export const CITY_ANIM_FRAMES = 8;
+/** A turning crane needs more: 16 steps per turn, close to the 0.36 rad step of the unshared art. */
+export const CITY_CRANE_FRAMES = 16;
 
 /** True when drawCityBuildingLiveProps draws something that moves on this completed building. */
 function isAnimatedProp(bid, zoom) {
@@ -1662,9 +1664,10 @@ export function prepareCityBuildingBuckets(game, heights, range, opts = null) {
     // procedural styles puff smoke; they are only drawn when the building has no catalogue art
     const styled = !!meta.style && !catalogSprite(bid, b.variant ?? pos).sprite;
     const moving = !reduceMotion && (meta.stage < 3 || meta.floors === 0 || styled || isAnimatedProp(bid, zoom));
-    const phase = moving ? ((Math.floor(tick / 8) + pos) & (CITY_ANIM_FRAMES - 1)) : 0;
+    const frames = meta.stage === 2 ? CITY_CRANE_FRAMES : CITY_ANIM_FRAMES;
+    const phase = moving ? ((Math.floor(tick / 8) + pos) % frames) : 0;
     // the crane turns a full circle over the shared frames; other props step as before and repeat
-    const artTick = meta.stage === 2 ? (phase * Math.PI * 2) / (0.045 * CITY_ANIM_FRAMES) : phase * 8;
+    const artTick = meta.stage === 2 ? (phase * Math.PI * 2) / (0.045 * frames) : phase * 8;
     const patrons = zoom >= 0.65 && PLAZA_PATRON_IDS.has(bid) ? 1 : 0;
     const base = [bid, meta.stage, meta.floors, meta.w, meta.h, b.rot ?? 0, meta.visualScale, meta.category,
       meta.style ? JSON.stringify(meta.style) : '', meta.colors.wall, meta.colors.roof, meta.colors.accent,
