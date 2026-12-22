@@ -332,7 +332,23 @@ function chooseWalkTarget(a, map, bRects) {
   return false;
 }
 
-function updateAnimal(a, map, units, bRects, dt) {
+/** x,y of the units that can frighten an animal, filtered once per frame instead of once per animal. */
+let threatXY = new Float64Array(2048);
+let threatLen = 0;
+function collectThreats(units) {
+  threatLen = 0;
+  if (!Array.isArray(units)) return;
+  if (threatXY.length < units.length * 2) threatXY = new Float64Array(units.length * 4);
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.action === 'dead' || u.insideBuildingId != null) continue;
+    if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
+    threatXY[threatLen++] = u.x;
+    threatXY[threatLen++] = u.y;
+  }
+}
+
+function updateAnimal(a, map, bRects, dt) {
   if (!(dt > 0)) return;
 
   // Water/canal carved under the animal: snap to the nearest dry tile.
@@ -361,20 +377,15 @@ function updateAnimal(a, map, units, bRects, dt) {
     let tx = 0;
     let ty = 0;
     let bestD = FLEE_UNIT_RADIUS * FLEE_UNIT_RADIUS;
-    if (Array.isArray(units)) {
-      for (let i = 0; i < units.length; i++) {
-        const u = units[i];
-        if (!u || u.action === 'dead' || u.insideBuildingId != null) continue;
-        if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
-        const dx = a.x - u.x;
-        const dy = a.y - u.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 <= bestD) {
-          bestD = d2;
-          tx = dx;
-          ty = dy;
-          threat = true;
-        }
+    for (let i = 0; i < threatLen; i += 2) {
+      const dx = a.x - threatXY[i];
+      const dy = a.y - threatXY[i + 1];
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= bestD) {
+        bestD = d2;
+        tx = dx;
+        ty = dy;
+        threat = true;
       }
     }
     if (!threat) {
@@ -1023,6 +1034,7 @@ export function appendCivWildlife(state, drawList, opts) {
   const timeSec = Number.isFinite(opts.timeSec) ? opts.timeSec : 0;
   const tileBounds = opts.tileBounds;
   const units = opts.units;
+  let threatsReady = false;
   const viewW = opts.viewW || 1280;
   const viewH = opts.viewH || 720;
   const project = opts.project;
@@ -1096,7 +1108,8 @@ export function appendCivWildlife(state, drawList, opts) {
 
       for (let i = 0; i < herd.animals.length; i++) {
         const a = herd.animals[i];
-        updateAnimal(a, map, units, bRects, dt);
+        if (!threatsReady) { collectThreats(units); threatsReady = true; }
+        updateAnimal(a, map, bRects, dt);
         if (!farFromBuildings(bRects, a.x, a.y)) continue;
         if (a.x < tileBounds.minTx - 3 || a.x > tileBounds.maxTx + 3 ||
             a.y < tileBounds.minTy - 3 || a.y > tileBounds.maxTy + 3) continue;

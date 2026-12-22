@@ -381,21 +381,37 @@ function _spriteResolveInner({ kind, typeId = null, variant, eraIndex = null, po
 
 /**
  * Single memoized resolve lookup shared by the public defensive-copy API and internal read-only hot paths.
- * Returns the shared memo entry (or a fresh uncached inner result) — callers must treat it as read-only.
+ * Returns the shared memo entry — callers must treat it as read-only.
  * `typeId` wins when non-empty, else `kind` (same key contract as before).
+ * The result depends on the variant only through its body and height class, so the memo is keyed on that class
+ * (not on the unit id: thousands of units overflowed the old per-id string cache) and needs no key string.
  */
 function resolveLookup(kind, typeId, variant, eraIndex, pose, carry) {
   if (!reg.index) return null;
-  const _rk = (typeof typeId === 'string' && typeId ? typeId : (kind ?? '')) + '|' + (variant ?? '') + '|' + (eraIndex ?? '') + '|' + (pose ?? '') + '|' + (carry ?? '');
-  const _c = _resolveCache.get(_rk);
+  const type = typeof typeId === 'string' && typeId ? typeId : (kind ?? '');
+  let byEra = _resolveCache.get(type);
+  if (byEra === undefined) _resolveCache.set(type, byEra = new Map());
+  const era = eraIndex ?? '';
+  let node = byEra.get(era);
+  if (node === undefined) {
+    const ub = spriteUnitBodies(type, eraIndex);
+    byEra.set(era, node = { period: (ub ? ub.bodies.length : 1) * SPRITE_HEIGHT_MULS.length * 2, poses: new Map() });
+  }
+  let byCarry = node.poses.get(pose ?? '');
+  if (byCarry === undefined) node.poses.set(pose ?? '', byCarry = new Map());
+  let list = byCarry.get(carry ?? '');
+  if (list === undefined) byCarry.set(carry ?? '', list = []);
+  const n = spriteVariantNumber(variant);
+  const slot = n === null ? 0 : 1 + (n % node.period);
+  const _c = list[slot];
   if (_c !== undefined) {
     if (_c === null) return null;
     if (reg.failed.has(_c.bodyKey)) return null; // failed bodies are dynamic state, never cached as resolved
     return _c;
   }
   const r = _spriteResolveInner({ kind, typeId, variant, eraIndex, pose, carry });
-  if (r === null) { if (_resolveCache.size < 16384) _resolveCache.set(_rk, null); return null; }
-  if (!reg.failed.has(r.bodyKey) && _resolveCache.size < 16384) _resolveCache.set(_rk, r);
+  if (r === null) { list[slot] = null; return null; }
+  if (!reg.failed.has(r.bodyKey)) list[slot] = r;
   return r;
 }
 
@@ -653,7 +669,11 @@ function enforceBudget(protect) {
   let total = totalDecodedBytes();
   while (total > SPRITE_BUDGET_BYTES) {
     let victim = null;
-    for (const k of reg.bodies.keys()) { if (k !== protect && !reg.pinned.has(k)) { victim = k; break; } }
+    let oldest = Infinity;
+    for (const [k, b] of reg.bodies) {
+      const used = b.used || 0;
+      if (k !== protect && !reg.pinned.has(k) && used < oldest) { victim = k; oldest = used; }
+    }
     if (victim === null) break;
     const b = reg.bodies.get(victim);
     total -= bodyBytes(b);
@@ -664,10 +684,12 @@ function enforceBudget(protect) {
   }
 }
 
+let useClock = 0;
+
 /** Loaded body (touches the LRU) or null. */
 function getBody(key) {
   const b = reg.bodies.get(key);
-  if (b) { reg.bodies.delete(key); reg.bodies.set(key, b); }
+  if (b) b.used = ++useClock; // a stamp, not a Map re-insert: this runs once per drawn unit per frame
   return b || null;
 }
 
@@ -689,6 +711,7 @@ function startLoad(key, makeLoader) {
   p = Promise.resolve().then(makeLoader).then(
     (body) => {
       reg.pending.delete(key);
+      body.used = ++useClock;
       reg.bodies.set(key, body);
       enforceBudget(key);
       notifySpriteAssetLoaded();
@@ -917,7 +940,7 @@ function spriteFeetRow(f, scale) {
 
 /** Internal read-only resolve for hot paths: delegates to resolveLookup (one implementation/key/memo as spriteResolve)
  * without the per-call copy/spread allocation. Callers must not mutate the returned object. */
-function resolveRaw(typeId, variant, eraIndex, pose, carry) {
+export function resolveRaw(typeId, variant, eraIndex, pose, carry) {
   return resolveLookup(undefined, typeId, variant, eraIndex, pose, carry);
 }
 

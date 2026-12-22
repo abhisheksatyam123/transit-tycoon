@@ -31,7 +31,7 @@ import {
 } from '../civBattleVfx.js';
 import { drawCivUnitLod, CIV_UNIT_LOD_THRESHOLD, civUnitLodStep } from '../civSpriteCache.js';
 import { unitBodyScale } from '../roleSilhouette.js';
-import { civMotionFrame, civDisplayUnit } from '../civMotion.js';
+import { civMotionFrame, civDisplayState, civDisplayView } from '../civMotion.js';
 import {
   appendCivWildlife,
   drawCivWildlife,
@@ -1601,9 +1601,10 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     if (!u || u.action === 'riding' || u.insideBuildingId != null) continue;
     if (u.factionId !== PLAYER_FACTION_ID && isUnitStealthedTo(u, PLAYER_FACTION_ID, state)) continue;
     if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
-    const du = civDisplayUnit(u, frameNow);
-    if (isTileOutsideBounds(tileBounds, du.x, du.y)) continue;
-    const sp = projectTile(state, camera, heights, du.x, du.y);
+    const motion = civDisplayState(u);
+    const ux = motion ? motion.px : u.x, uy = motion ? motion.py : u.y;
+    if (isTileOutsideBounds(tileBounds, ux, uy)) continue;
+    const sp = projectTile(state, camera, heights, ux, uy);
     if (
       sp.x < -uMargin ||
       sp.x > viewW + uMargin ||
@@ -1616,12 +1617,12 @@ export function drawCivRtsWorld(ctx, state, camera, viewport = null, overlayStat
     visibleUnitCount++;
     drawList.push({
       kind: 'unit',
-      depth: du.x + du.y,
-      depthX: du.x,
-      depthY: du.y,
+      depth: ux + uy,
+      depthX: ux,
+      depthY: uy,
       sx: sp.x,
       sy: sp.y,
-      entity: du.unit,
+      entity: motion ? civDisplayView(u, motion) : u,
       factionId: u.factionId,
       isSelected: Boolean(u.selected),
     });
