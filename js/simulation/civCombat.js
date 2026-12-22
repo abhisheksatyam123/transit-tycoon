@@ -14,11 +14,12 @@ import {
   getFactionTechMultipliers,
 } from './civUnits.js';
 import {
-  cellKey,
+  CELL_SIZE,
   createCivSpatialHash,
   rebuildCivSpatialHash,
   queryUnitsInRadius,
 } from './civSpatialHash.js';
+import { FACTION_GRID_CELL_SIZE, createFactionGrid, rebuildFactionGrid } from './factionGrid.js';
 import {
   recordWarDamage,
   recordWarHeal,
@@ -312,68 +313,130 @@ function resolveSpatialHash(state, spatialHash) {
 }
 
 /**
- * Find the nearest hostile living unit within `radius` of `(x, y)` using direct
- * spatial-hash cell iteration (zero intermediate array allocations).
+ * Rebuild this game's per-faction enemy grid (cached non-enumerable on `state`, so saves skip it).
+ * Invariant for the rest of the combat loop: no indexed unit moves, changes faction, embarks, boards or
+ * enters a building. Combat writes orders, hp and `action` ('dead' is re-checked per search; stealth is
+ * checked per search). Its only write to `x`/`y` (applyBuildingDamage) ejects garrisoned units, which
+ * were never indexed.
  * @param {object} state
- * @param {{ cellSize: number, buckets: Map<string, object[]> }} spatialHash
+ * @returns {import('./factionGrid.js').FactionGrid}
+ */
+function resolveFactionGrid(state) {
+  if (!state._combatFactionGrid) {
+    Object.defineProperty(state, '_combatFactionGrid', {
+      value: createFactionGrid(),
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+  }
+  return rebuildFactionGrid(state._combatFactionGrid, state.civUnits);
+}
+
+/**
+ * Best candidate of the search in progress (module scratch, reset by every search, no unit kept after it).
+ * Equal distances are resolved by the larger (spatial-hash cell x, cell y, unit array index).
+ */
+const nearest = {
+  unit: null, d2: 0, cellX: 0, cellY: 0, order: 0,
+  x: 0, y: 0, factionId: 0, tieCellSize: CELL_SIZE, minCx: 0, maxCx: 0, minCy: 0, maxCy: 0,
+};
+
+/** Offer one unit of a hostile faction as the nearest enemy of the current search. */
+function considerEnemy(state, other, order) {
+  if (other.action === 'dead') return;
+  const dx = other.x - nearest.x;
+  const dy = other.y - nearest.y;
+  const d2 = dx * dx + dy * dy;
+  if (d2 > nearest.d2) return;
+  const cellX = Math.floor(other.x / nearest.tieCellSize);
+  const cellY = Math.floor(other.y / nearest.tieCellSize);
+  // Only hash cells overlapped by the radius' bounding box count (matters at rounding edges).
+  if (cellX < nearest.minCx || cellX > nearest.maxCx || cellY < nearest.minCy || cellY > nearest.maxCy) return;
+  if (
+    d2 === nearest.d2 && nearest.unit !== null &&
+    (cellX < nearest.cellX ||
+      (cellX === nearest.cellX && (cellY < nearest.cellY || (cellY === nearest.cellY && order <= nearest.order))))
+  ) return;
+  if (isUnitStealthedTo(other, nearest.factionId, state)) return;
+  nearest.unit = other;
+  nearest.d2 = d2;
+  nearest.cellX = cellX;
+  nearest.cellY = cellY;
+  nearest.order = order;
+}
+
+/** Offer the units of faction cell `(cx, cy)` unless the whole cell is farther than the current best. */
+function scanEnemyCell(state, f, cx, cy) {
+  const cs = FACTION_GRID_CELL_SIZE;
+  const x = nearest.x;
+  const y = nearest.y;
+  const cellMinX = cx * cs;
+  const cellMinY = cy * cs;
+  const dx = x < cellMinX ? cellMinX - x : x > cellMinX + cs ? x - (cellMinX + cs) : 0;
+  const dy = y < cellMinY ? cellMinY - y : y > cellMinY + cs ? y - (cellMinY + cs) : 0;
+  if (dx * dx + dy * dy > nearest.d2) return;
+  const c = (cx - f.l) * f.h + cy - f.t;
+  for (let p = f.start[c], end = f.start[c + 1]; p < end; p++) considerEnemy(state, f.units[p], f.order[p]);
+}
+
+/**
+ * Find the nearest hostile, visible, living unit within `radius` (>= 0) of `(x, y)`.
+ * @param {object} state
+ * @param {import('./factionGrid.js').FactionGrid} grid Built from `state.civUnits` with no unit moved since.
  * @param {number} x
  * @param {number} y
  * @param {number} radius
  * @param {number|string} attackerFactionId
+ * @param {number} [tieCellSize=CELL_SIZE] Cell size of the tick's spatial hash; orders equidistant enemies.
  * @returns {object|null}
  */
-function findNearestEnemyUnit(state, spatialHash, x, y, radius, attackerFactionId) {
-  const cs = Number(spatialHash.cellSize) > 0 ? Number(spatialHash.cellSize) : 8;
-  const r2 = radius * radius;
-  const minCx = Math.floor((x - radius) / cs);
-  const maxCx = Math.floor((x + radius) / cs);
-  const minCy = Math.floor((y - radius) / cs);
-  const maxCy = Math.floor((y + radius) / cs);
-  const ny = maxCy - minCy + 1;
-
-  let best = null;
-  let bestD2 = r2;
-  let bestOrder = -1;
-
-  const scanCell = (cx, cy) => {
-    const bucket = spatialHash.buckets.get(cellKey(cx, cy));
-    if (!bucket) return;
-    const baseOrder = ((cx - minCx) * ny + (cy - minCy)) * 100000;
-    for (let i = 0; i < bucket.length; i++) {
-      const other = bucket[i];
-      if (!other || other.action === 'dead') continue;
-      if (attackerFactionId === other.factionId) continue;
-      const dx = other.x - x;
-      const dy = other.y - y;
-      const d2 = dx * dx + dy * dy;
-      if (d2 > bestD2) continue;
-      const order = baseOrder + i;
-      if (d2 === bestD2 && order <= bestOrder) continue;
-      if (!hostileCached(state, attackerFactionId, other.factionId)) continue;
-      if (isUnitStealthedTo(other, attackerFactionId, state)) continue;
-      bestD2 = d2;
-      best = other;
-      bestOrder = order;
-    }
-  };
-
+export function findNearestEnemyUnit(state, grid, x, y, radius, attackerFactionId, tieCellSize = CELL_SIZE) {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const cs = FACTION_GRID_CELL_SIZE;
+  nearest.unit = null;
+  nearest.d2 = radius * radius;
+  nearest.x = x;
+  nearest.y = y;
+  nearest.factionId = attackerFactionId;
+  nearest.tieCellSize = tieCellSize;
+  nearest.minCx = Math.floor((x - radius) / tieCellSize);
+  nearest.maxCx = Math.floor((x + radius) / tieCellSize);
+  nearest.minCy = Math.floor((y - radius) / tieCellSize);
+  nearest.maxCy = Math.floor((y + radius) / tieCellSize);
+  // The slack covers float rounding in `x +/- radius`; the distance test decides.
+  const reach = radius + 1e-6;
+  const minCx = Math.floor((x - reach) / cs);
+  const maxCx = Math.floor((x + reach) / cs);
+  const minCy = Math.floor((y - reach) / cs);
+  const maxCy = Math.floor((y + reach) / cs);
   const ownCx = Math.floor(x / cs);
   const ownCy = Math.floor(y / cs);
-  scanCell(ownCx, ownCy);
 
-  for (let cx = minCx; cx <= maxCx; cx++) {
-    const cMinX = cx * cs;
-    const cMaxX = cMinX + cs;
-    const dxCell = x < cMinX ? cMinX - x : x > cMaxX ? x - cMaxX : 0;
-    for (let cy = minCy; cy <= maxCy; cy++) {
-      if (cx === ownCx && cy === ownCy) continue;
-      const cMinY = cy * cs;
-      const cMaxY = cMinY + cs;
-      const dyCell = y < cMinY ? cMinY - y : y > cMaxY ? y - cMaxY : 0;
-      if (dxCell * dxCell + dyCell * dyCell > bestD2) continue;
-      scanCell(cx, cy);
+  for (let s = 0; s < grid.factionCount; s++) {
+    const f = grid.factions[s];
+    if (f.id === attackerFactionId || !hostileCached(state, attackerFactionId, f.id)) continue;
+    for (let i = 0; i < f.far.length; i++) considerEnemy(state, f.far[i], f.farOrder[i]);
+    if (!f.count) continue;
+    // Skip the whole army when its bounding box is farther than the current best.
+    const left = f.l * cs, right = (f.r + 1) * cs, top = f.t * cs, bottom = (f.b + 1) * cs;
+    const dx = x < left ? left - x : x > right ? x - right : 0;
+    const dy = y < top ? top - y : y > bottom ? y - bottom : 0;
+    if (dx * dx + dy * dy > nearest.d2) continue;
+
+    const x0 = Math.max(minCx, f.l), x1 = Math.min(maxCx, f.r);
+    const y0 = Math.max(minCy, f.t), y1 = Math.min(maxCy, f.b);
+    // Own cell first: a close hit early lets the distance test reject most other cells.
+    const hasOwn = ownCx >= x0 && ownCx <= x1 && ownCy >= y0 && ownCy <= y1;
+    if (hasOwn) scanEnemyCell(state, f, ownCx, ownCy);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        if (cx !== ownCx || cy !== ownCy) scanEnemyCell(state, f, cx, cy);
+      }
     }
   }
+  const best = nearest.unit;
+  nearest.unit = null;
   return best;
 }
 
@@ -727,7 +790,7 @@ export function getUnitCounterMultiplier(attackerTypeId, defenderRole, defenderT
  *  (nearest engaged/injured fighters) along that axis, clamped to >=3.5 tiles from the foe; if already
  *  inside 3.5, retreat directly away from the foe (safety over heal coverage, tighter deadband).
  *  Returns handled=false when no fighting escort exists (last-survivor falls through to normal combat). */
-function shamanSupportAnchor(state, activeHash, u) {
+function shamanSupportAnchor(state, activeHash, enemyGrid, u) {
   const STANDOFF = 3.5, BEHIND = 2.75, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, SCAN = 10;
   const fighters = queryUnitsInRadius(activeHash, u.x, u.y, SCAN,
     (o) => o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' && o.insideBuildingId == null &&
@@ -740,7 +803,7 @@ function shamanSupportAnchor(state, activeHash, u) {
   let cx = 0, cy = 0;
   for (const f of line) { cx += f.x; cy += f.y; }
   cx /= line.length; cy /= line.length;
-  const foe = findNearestEnemyUnit(state, activeHash, u.x, u.y, SCAN + 2, u.factionId);
+  const foe = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, SCAN + 2, u.factionId, activeHash.cellSize);
   let gx, gy, deadband = DEADBAND;
   if (foe) {
     const dx = foe.x - u.x, dy = foe.y - u.y, d = Math.hypot(dx, dy) || 1;
@@ -775,7 +838,7 @@ function shamanSupportAnchor(state, activeHash, u) {
  *  position (no stall/loop); no threat nearby -> trail the advancing line centroid. If no fighter is in
  *  scan range but friendly fighters still live, regroup toward the nearest one instead of charging.
  *  Returns handled=false when no friendly fighters remain, so the last survivor finishes the fight. */
-function chieftainSupportAnchor(state, activeHash, u) {
+function chieftainSupportAnchor(state, activeHash, enemyGrid, u) {
   const SCAN = 10, BEHIND = 2.5, STANDOFF = 3.5, RETREAT_TRIGGER = 3.0, DEADBAND = 0.35, RETREAT_DEADBAND = 0.15, RETARGET = 0.6;
   const isFighter = (o) =>
     o && o.id !== u.id && o.factionId === u.factionId && o.action !== 'dead' &&
@@ -797,7 +860,7 @@ function chieftainSupportAnchor(state, activeHash, u) {
     }
     if (!far) return { handled: false }; // last survivor: normal combat finishes the fight
   }
-  const foe = findNearestEnemyUnit(state, activeHash, u.x, u.y, SCAN + 2, u.factionId);
+  const foe = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, SCAN + 2, u.factionId, activeHash.cellSize);
   let gx, gy, deadband = DEADBAND;
   if (far) {
     const cd = foe ? Math.hypot(u.x - foe.x, u.y - foe.y) : Infinity;
@@ -1019,6 +1082,7 @@ function indexUnitsAndClearStaleShamanState(state) {
 
 function createCombatContext(state, spatialHash) {
   const activeHash = resolveSpatialHash(state, spatialHash);
+  const enemyGrid = resolveFactionGrid(state);
 
   // Build O(1) lookup tables and pre-index Generals & Monks once per tick.
   const {
@@ -1056,7 +1120,7 @@ function createCombatContext(state, spatialHash) {
     return m;
   };
   return {
-    state, activeHash, unitById, buildingById, factionById, getTechMods, getMults,
+    state, activeHash, enemyGrid, unitById, buildingById, factionById, getTechMods, getMults,
     generalsByFaction, monksByFaction, shamansByFaction, chieftainsByFaction, fightersByFaction,
     generalAuraUnitIds: new Set(),
     // Scratch fields overwritten for each attacker; never persist them on a unit.
@@ -1321,7 +1385,7 @@ function resolveAttackOrder(ctx, u, isCivilian) {
 }
 
 function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
-  const { state, activeHash, stance, range, unitById } = ctx;
+  const { state, activeHash, enemyGrid, stance, range, unitById } = ctx;
   let { targetUnit, targetBuilding } = ctx;
   // Shaman support: manual orders win. 'move' orders set forceMove+playerOrdered and 'attackMove' sets
   // attackMove+playerOrdered (civUnits.issueUnitOrder); battle-lab AI reissues attackMove every reorder tick.
@@ -1331,7 +1395,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
   // playerOrdered+attackMove (not forceMove) as AI-managed. stand_ground fighters never get support pushes.
   const genuineMoveOrder = u.forceMove === true && u.playerOrdered && !u.attackMove;
   if (u.typeId === 'shaman' && stance !== 'stand_ground' && !genuineMoveOrder && u.targetUnitId == null && u.targetBuildingId == null) {
-    if (shamanSupportAnchor(state, activeHash, u).handled) return;
+    if (shamanSupportAnchor(state, activeHash, enemyGrid, u).handled) return;
   }
   // Chieftain rear support: explicit unit/building attacks, force-move and stand-ground win; battle-lab
   // attack-move is AI-managed (same rule as shaman support). Falls through to normal combat when no
@@ -1340,7 +1404,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
     u.typeId === 'chieftain' && stance !== 'stand_ground' && !genuineMoveOrder && u.forceMove !== true &&
     u.targetUnitId == null && u.targetBuildingId == null
   ) {
-    if (chieftainSupportAnchor(state, activeHash, u).handled) return;
+    if (chieftainSupportAnchor(state, activeHash, enemyGrid, u).handled) return;
   }
 
   const guardChief =
@@ -1359,7 +1423,7 @@ function acquireCombatTarget(ctx, u, isCivilian, aggroRadius) {
   if (guarding) {
     targetUnit = findGuardTarget(state, activeHash, u, guardChief);
   } else if (!isCivilian && !targetUnit && !targetBuilding) {
-    targetUnit = findNearestEnemyUnit(state, activeHash, u.x, u.y, aggroRadius, u.factionId);
+    targetUnit = findNearestEnemyUnit(state, enemyGrid, u.x, u.y, aggroRadius, u.factionId, activeHash.cellSize);
     if (!targetUnit && (u.attackMove || u.action === 'idle' || !u.playerOrdered)) {
       targetBuilding = findNearestEnemyBuilding(
         state,
