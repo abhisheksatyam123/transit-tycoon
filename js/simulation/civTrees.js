@@ -196,7 +196,7 @@ export function getTreeGrove(state, tx, ty) {
 /**
  * Iterate groves in bounds {minX,maxX,minY,maxY} (inclusive, clamped). cb(tx, ty, grove).
  * The grove object passed is a fresh object per visited grove tile only (none for non-forest tiles).
- * opts.occupied: prebuilt Set of tile indices (ty*width+tx) covered by buildings (else built once per call).
+ * opts.occupied: prebuilt Set of tile indices (ty*width+tx) covered by buildings (else buildingTileSet(state)).
  * opts.skipMaterialized: when true, groves whose materialized civResources entry is alive are NOT visited,
  *   so a renderer that also draws civResources never double-draws them. Default false.
  */
