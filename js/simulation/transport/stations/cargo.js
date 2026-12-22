@@ -71,10 +71,18 @@ function stationById(state, coverage) {
 export function deliverToStations(state, stations, cargoId, amount, sx, sy) {
   if (amount <= 0 || stations.length === 0) return 0;
   const best = stations[0].rating[cargoId] ?? 50;
-  const moved = Math.floor((amount * best) / 100);
-  if (moved <= 0) return 0;
+  return splitToStations(state, stations, cargoId, Math.floor((amount * best) / 100), sx, sy);
+}
+
+/**
+ * Split `moved` units, already scaled by the rating, between the (at most two) serving stations.
+ * @returns {number} amount the stations accepted
+ */
+export function splitToStations(state, stations, cargoId, moved, sx, sy) {
+  if (moved <= 0 || stations.length === 0) return 0;
+  const best = stations[0].rating[cargoId] ?? 50;
   if (stations.length === 1) return addToStation(state, stations[0], cargoId, moved, sx, sy);
-  const r0 = stations[0].rating[cargoId] ?? 50, r1 = stations[1].rating[cargoId] ?? 50;
+  const r0 = best, r1 = stations[1].rating[cargoId] ?? 50;
   const first = Math.round((moved * r0) / Math.max(1, r0 + r1));
   // Offer the first station's rejected part (it may be at MAX_WAITING) to the second one, so production is not
   // lost while station 1 still has room. Identical whenever station 0 accepts its full share.

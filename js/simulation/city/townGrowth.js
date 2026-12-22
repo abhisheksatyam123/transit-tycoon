@@ -56,8 +56,9 @@ export function rollTownStats(state, town) {
  * Record passengers delivered to a town or goods delivered (boosts growth).
  */
 export function recordTownDelivery(town, cargoId, amount, state = null) {
-  if (cargoId === 'GOOD' || cargoId === 'FOOD' || cargoId === 'BMAT') { town.goodsThisMonth += amount; town.goodsDelivered += amount; } // FOOD/BMAT: T-IN
-  else if (cargoId === 'PASS' || cargoId === 'MAIL') town.deliveredPassThisMonth += amount;
+  if (cargoId === 'GOOD' || cargoId === 'FOOD' || cargoId === 'BMAT') { town.goodsThisMonth = (town.goodsThisMonth || 0) + amount; town.goodsDelivered = (town.goodsDelivered || 0) + amount; } // FOOD/BMAT: T-IN
+  // `|| 0`: campaign saves made before the counters existed hold them missing or null
+  else if (cargoId === 'PASS' || cargoId === 'MAIL') town.deliveredPassThisMonth = (town.deliveredPassThisMonth || 0) + amount;
   // sub-arctic (opt-in): food delivered this month is kept for the snow-line growth rule (climate.js); lazy field
   if (cargoId === 'FOOD' && (isArctic(state) || isTropic(state))) town.foodThisMonth = (town.foodThisMonth || 0) + amount;
   if (cargoId === 'WATER' && isTropic(state)) town.waterThisMonth = (town.waterThisMonth || 0) + amount;
