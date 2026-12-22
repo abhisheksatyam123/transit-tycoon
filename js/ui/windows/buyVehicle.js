@@ -9,12 +9,12 @@
 import { el, setText, clear } from '../dom.js';
 import { longestPlatform, maxTrainLengthTiles } from '../../simulation/platformLength.js';
 import { getSetting } from '../../simulation/settings.js';
-import { isTransportUnlocked, isVehicleUnlocked, isTechDrivenAges, getTransportTechRequirement, isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
+import { isTransportUnlocked, isVehicleUnlocked, isTechDrivenAges, isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
 import { money, num, kmhText } from '../format.js';
 import { cargoName } from '../cargo.js';
 import { chooseBuyDefaults } from '../buyDefaults.js';
 import { effectiveCargos } from '../../simulation/refit.js';
-import { isEngineHidden, setEngineHidden } from '../../simulation/cmdEngineVisibility.js';
+import { isEngineHidden } from '../../simulation/cmdEngineVisibility.js';
 import { engineDisplayName } from '../../simulation/cmdRename.js';
 import { modelTractiveKn } from '../../simulation/vehicleSpec.js';
 import { openRename } from '../rename.js';

@@ -21,9 +21,10 @@ import { drawConstructionSites } from './layers/construction.js';
 import { drawBottlenecks } from './layers/bottlenecks.js';
 import { drawDepositsOverlay, depositRevealEra } from './layers/depositsOverlay.js';
 import { getActiveLightingHour, sampleTimeOfDayGrade } from './timeOfDayGrade.js';
+import { drawBubbles } from './bubbles.js';
+import { toylandState } from './pack/toyland.js';
 import { drawSplineNetLayer } from './layers/splineNetLayer.js';
 import { drawCivRtsWorld, drawStandardMapTrees } from './layers/civWorldLayer.js';
-import { setTreeWindReduced } from './civTreeArt.js';
 import { nightEmissiveFactor } from './layers/colorGradePass.js';
 import { getWeatherState } from '../simulation/atmosphere.js';
 import { drawMetroOverlay, invalidateMetro } from './layers/metro.js';
@@ -54,7 +55,8 @@ import { articParts } from '../simulation/articulated.js';
 import { signalPostSide, signalPostSideSign } from './layers/signals.js';
 import { drawLabels } from './layers/labels.js';
 import { loadLabelPrefs } from './labels.js';
-import { loadTransparency } from './transparency.js';
+import { loadTransparency, catenaryAlpha } from './transparency.js';
+import { drawCurvedRailCatenary } from './layers/catenary.js';
 import { drawLinkOverlay } from './layers/linkOverlay.js';
 import { drawAircraftLayer, pruneAir } from './layers/air.js';
 import { drawRouteRadarOverlay } from './layers/routeRadarOverlay.js';
@@ -193,7 +195,7 @@ export class BaseOverlayRenderer {
   resize() {
     if (this.fixedView) return; // whole-map export: the caller sets canvas size and camera
     this.baseDpr = Math.min(2, window.devicePixelRatio || 1);
-    const dpr = this.baseDpr * (this.renderScale ? this.renderScale.factor : 1);
+    const dpr = this.baseDpr;
     const w = this.canvas.clientWidth || 800, h = this.canvas.clientHeight || 600;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
@@ -547,6 +549,7 @@ export class BaseOverlayRenderer {
     const windX = reduceMotion ? 0 : windSpeed * 0.85;
     const windY = reduceMotion ? 0 : windSpeed * 0.25;
     { const _t = performance.now(), _a = this._ovOps; this.smoke.draw(ctx, simDt, r, { windX, windY, nightEmissive: segEmissiveStrength }); this._ovAnimOps += this._ovOps - _a; ovp('smoke', _t); }
+    { const _a = this._ovOps; drawBubbles(ctx, toylandState.on ? toylandState.pack : null, simDt); this._ovAnimOps += this._ovOps - _a; }
   }
 
   /** Shared late world-space overlays (build ghost, utility overlays, tile overlays, alert badges). */
@@ -608,7 +611,6 @@ export class BaseOverlayRenderer {
     const paused = Boolean(opts?.paused || state?.paused);
     const simDt = paused ? 0 : dt;
     const reduceMotion = isReduceMotion();
-    setTreeWindReduced(reduceMotion); // tree wind sway (civTreeArt) honours the accessibility preference
     if (!paused) this.frame++;
     const animFrame = reduceMotion ? 0 : this.frame;
     this.animFrame = animFrame;
@@ -675,6 +677,9 @@ export class BaseOverlayRenderer {
     if (smokeOn && !reduceMotion) this.emitIndustrySmoke(range, r);
 
     this._renderMidOverlays(ctx, state, range, cam, r, simDt, animFrame, segEmissiveStrength, activeWeather, reduceMotion);
+
+    // Overhead wires along smooth rail spans, above the trains running under them.
+    drawCurvedRailCatenary(ctx, map, range, this.heights, r, catenaryAlpha(tr));
 
     if (this.airSegs.length) {
       // T45: aircraft pass (ground shadow + lifted body) -- was never invoked, so planes were invisible

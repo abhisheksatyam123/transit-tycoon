@@ -11,7 +11,7 @@ import { hotkeyTitle, currentOverrides, effectiveKeys, onHotkeysChanged, keyLabe
 import { el } from './dom.js';
 import { openTitleMenu } from './titleMenu.js';
 import { icon } from './icons.js';
-import { toggleLinkOverlay, syncLinkLegend } from './linkLegend.js';
+import { toggleLinkOverlay } from './linkLegend.js';
 import { scanIssues } from './diagCache.js';
 import { isMuted, setMuted, play, unlockAudio, getAudioContext } from '../audio/sfx.js';
 import { AIRPORT_TOOL_TYPE } from './tools/airport.js';

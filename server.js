@@ -76,7 +76,7 @@ function parseNdjsonLines(lines) {
 }
 
 /**
- * Frontend telemetry sink (same contract as tools/serve-dist.js): POST appends JSON lines to
+ * Frontend telemetry sink (same contract as tools/deploy/serve.js): POST appends JSON lines to
  * .host/telemetry.ndjson; GET /telemetry?n=50 returns the last n records.
  */
 async function telemetry(req, dir) {

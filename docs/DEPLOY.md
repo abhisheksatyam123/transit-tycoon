@@ -124,6 +124,123 @@ Upload or deploy the contents of `dist/` directly. No backend or runtime contain
 
 ---
 
+## LAN release hosting (`tools/deploy/`)
+
+This is how the game is served to devices on the LAN (HTTP 8088, HTTPS 8449 and 8450). Nothing that is being
+served lives inside the repository, so cleaning the checkout or `tasks/` cannot take the site down.
+
+```
+~/.local/share/singularity/        # SINGULARITY_HOME overrides this
+  releases/<UTC time>-<commit>/    # one directory per deploy (+ release.json)
+  current -> releases/...          # the live release, switched by an atomic rename
+  certs/cert.pem, key.pem          # TLS; never in git (*.pem, *.key, certs/ are ignored)
+  bin/serve.js                     # copy of tools/deploy/serve.js that the service runs
+```
+
+### Deploy, rollback, check
+
+```sh
+bun run deploy                 # build:web, check:dist, publish, switch, check the served build.json
+bun run deploy --from DIR      # publish an already built directory (still verified)
+bun run deploy rollback        # back to what was live before (repeat to go further back)
+bun run deploy rollback NAME   # or any name from the list
+bun run deploy list            # * marks the live release
+bun run deploy check URL...    # does each URL serve the live release's build.json?
+```
+
+- The check URL is `http://127.0.0.1:8088`; change it with `--check URL,URL` or `SINGULARITY_CHECK_URL`,
+  or skip with `--no-check`. If a deploy's check fails, the previous release is put back and it exits 1.
+- A failed build or `check:dist` leaves the live release untouched. Uncommitted changes are built, with a warning.
+- The last `SINGULARITY_KEEP` releases (default 5) are kept, always including the live one and its predecessor.
+- Open tabs: hashed `vite-assets/` of the kept releases are hard-linked into each new release (and into the
+  target of a rollback), so a tab can still lazy-load its own chunks. Unhashed `assets/` are replaced, so
+  reload tabs after a change to art.
+- `assets/sprites/review` (a hand-published review gallery) is carried over from the live release.
+- A server restart is only needed when `serve.js` itself changed (`systemctl --user restart singularity-web`).
+- If a deploy was killed, remove the leftover `lock` directory in `SINGULARITY_HOME`.
+
+### The server
+
+`tools/deploy/serve.js` (formerly `tools/serve-dist.js`, still behind `bun run serve:dist`):
+`--root --http PORT[,PORT] --https PORT[,PORT] --cert-dir --host --telemetry on|write-only|off`.
+Hashed bundles are immutable; everything else revalidates (ETag); text is gzipped; extensionless paths
+return the app. The service uses `--telemetry off`: `POST /telemetry` gets 405, as on the earlier LAN servers
+(the game ignores it). `server.js` (`tools/host.sh`, below) stays the host for multiplayer on port 8080.
+
+### Install the service
+
+```sh
+mkdir -p ~/.config/systemd/user
+cp tools/deploy/systemd/singularity-web.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now singularity-web     # starts at boot when `loginctl enable-linger` is on
+systemctl --user status singularity-web
+journalctl --user -u singularity-web -n 40
+# remove: systemctl --user disable --now singularity-web && rm ~/.config/systemd/user/singularity-web.service
+```
+The unit has the default paths written in; with another `SINGULARITY_HOME`, edit `ExecStart`.
+
+### Certificate
+
+The certificate is self-signed for `192.168.1.14` and `localhost`. The one in use **expires 2027-01-17**. Renew
+(then restart the service and accept the warning again on each device):
+```sh
+cd ~/.local/share/singularity/certs
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=192.168.1.14 \
+  -addext "subjectAltName=IP:192.168.1.14,DNS:localhost" -keyout key.pem -out cert.pem
+chmod 600 key.pem
+```
+
+### Migration runbook: 8088, 8449, 8450 from `tasks/` to the service (once)
+
+Run from `/home/abhi/projects/singulariy`, on a `main` that contains `tools/deploy/`. Steps 1-4 do not touch the
+running servers. After migration all three ports serve the same release (today 8450 has a newer build than
+8088/8449).
+
+1. Certificates:
+   ```sh
+   H=~/.local/share/singularity; mkdir -p $H/certs && chmod 700 $H/certs
+   cp tasks/2026-12-17-unify/artifacts/lan-cert/{cert,key}.pem $H/certs/ && chmod 600 $H/certs/key.pem
+   ```
+2. Seed with exactly what is live, then publish what should be live afterwards:
+   ```sh
+   bun run deploy --from tasks/2026-12-17-unify/artifacts/w13-site --no-check
+   bun run deploy --no-check       # fresh build of main; or --from tasks/2026-12-22-phone-https/artifacts/https-site
+   ```
+   The seed keeps the review gallery and the chunks that open tabs use; `bun run deploy rollback` returns to it.
+3. Rehearse on spare ports (Ctrl-C when done), and open `https://192.168.1.14:5402/` on a device:
+   ```sh
+   ~/.bun/bin/bun $H/bin/serve.js --root $H/current --http 5401 --https 5402 --telemetry off
+   ```
+4. Install the unit without starting it: the first three commands under "Install the service" except `enable`
+   (`mkdir`, `cp`, `daemon-reload`).
+5. Cut over. Find the old processes (19946 and 142884 when this was written) and check them before killing:
+   ```sh
+   ss -ltnp | grep -E ':(8088|8449|8450)\b'
+   ps -o pid,cmd -p 19946,142884                 # must be serve-lan.mjs and serve-https-8450.mjs
+   kill 19946 142884 && systemctl --user enable --now singularity-web
+   ```
+   **Expected downtime: a few seconds** (from `kill` to the service listening; an estimate, not measured on
+   these ports). A page being loaded at that moment needs a reload; a running game continues in the browser.
+6. Verify:
+   ```sh
+   systemctl --user status singularity-web --no-pager
+   bun run deploy check http://127.0.0.1:8088 https://localhost:8449 https://localhost:8450
+   ```
+   and load `https://192.168.1.14:8449/` and `:8450/` on a device. Keep `tasks/` as it is until satisfied.
+
+**Undo the migration** (also a few seconds of downtime), back to the servers in `tasks/`:
+```sh
+systemctl --user disable --now singularity-web
+cd /home/abhi/projects/singulariy
+setsid nohup ~/.bun/bin/bun tasks/2026-12-17-unify/artifacts/serve-lan.mjs \
+  --root tasks/2026-12-17-unify/artifacts/w13-site --http 8088 --https 8449 >/tmp/serve-lan.log 2>&1 &
+setsid nohup ~/.bun/bin/bun tasks/2026-12-22-phone-https/artifacts/serve-https-8450.mjs >/tmp/serve-8450.log 2>&1 &
+```
+A bad release after migration needs no undo: `bun run deploy rollback`.
+
+---
+
 ## Tailscale / LAN hosting
 
 Tailscale gives every device a stable `100.x.y.z` address (and a `*.ts.net` MagicDNS name) over WireGuard,

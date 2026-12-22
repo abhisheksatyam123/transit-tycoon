@@ -58,9 +58,6 @@ export function setLabelPref(key, on) {
   return p;
 }
 
-/** Drop the cached prefs (tests). */
-export function resetLabelPrefsCache() { cache = null; }
-
 /** Town sign text: "Name" or "Name (pop)" at zoom >= TOWN_POP_MIN_ZOOM. */
 export function townSignText(name, population, zoom) {
   if (zoom < TOWN_POP_MIN_ZOOM) return name;

@@ -45,7 +45,6 @@ import { buildCityBuildingIndex, queryRadius } from './spatialIndex.js';
 import { ownerMismatch, RIVAL_OWNED } from './owner.js';
 import {
   physicalDispatchEnabled,
-  findRoadPath,
   spawnDispatchTrip,
   activeTripsForOffice,
   inFlightQtyForTarget,

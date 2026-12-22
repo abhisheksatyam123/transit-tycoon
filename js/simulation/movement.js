@@ -7,7 +7,7 @@
  * Signals are not simulated; head-on trains on single track pass each other.
  */
 import { TICKS_PER_DAY, DIRS, dirBetween } from './constants.js';
-import { landSpeedStep, airSpeedStep, gradeMph, DIAGONAL_STEP, MPH_TO_TILES_PER_TICK, AIR_MPH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
+import { landSpeedStep, airSpeedStep, gradeMph, hillCrawlStep, DIAGONAL_STEP, MPH_TO_TILES_PER_TICK, AIR_MPH_TO_TILES_PER_TICK } from './loco/vehicleMotion.js';
 
 /** OL taxi speed cap for aircraft on the ground (VehicleHead.cpp:2074/2098 20_mph), in air tiles per tick. */
 const TAXI_TILES = 20 * AIR_MPH_TO_TILES_PER_TICK;
@@ -27,9 +27,9 @@ import { findStation, findDepot } from './state.js';
 import { historyNeeded, vehicleModel } from './vehicles.js';
 import { layerOf, stopKindOk, orderGoals, depotGoals, planRoute, findVehiclePath, flipTrain, canFlipTrain, needsElectric, trainTrack } from './routing.js';
 import { altitudeAt, isRunwayCentre } from './aircraft.js';
-import { isHelicopter, airportTypeId } from './airportTypes.js';
+import { isHelicopter } from './airportTypes.js';
 import { airSlotFree, airTookRunway, holdFlyLeg } from './airportFsa.js';
-import { ftaHeliFor, heliDepartPath, heliAnyFree, ftaGroundFor, ftaBlocked, ftaPartTiles, ftaTileOccupied, ftaRunwayBusy, takeoffViaTerminal, taxiPath, clearGround, setGroundPath, ftaCanLand, ftaParked, ftaClaimed, ftaNextIsTaxi } from './airportGround.js';
+import { ftaHeliFor, heliDepartPath, heliAnyFree, ftaGroundFor, ftaBlocked, ftaPartTiles, ftaRunwayBusy, takeoffViaTerminal, taxiPath, clearGround, setGroundPath, ftaCanLand, ftaParked, ftaClaimed, ftaNextIsTaxi } from './airportGround.js';
 import { trainEnters } from './trainCollision.js'; // vehicleCollisions setting (off by default)
 import { checkRailCollision, checkRoadCollision, applyCollisionImpact, tickCrashedVehicle } from './collisionSim.js';
 import { maybeCrashLanding } from './planeCrash.js'; // planeCrashes setting (off by default)
@@ -470,6 +470,8 @@ function move(ctx, v) {
       } else {
         v.speed = landSpeedStep(v, vehicleModel(v), maxTiles, grade); // default: the original OpenLoco path
       }
+      // Campaign only: road vehicles never stall on a hill (classic games keep the OpenLoco stall).
+      if (grade > 0 && state.history10k?.enabled) v.speed = hillCrawlStep(v, vehicleModel(v), v.speed, maxTiles);
     } else {
       v.speed = landSpeedStep(v, vehicleModel(v), maxTiles, grade);
     }

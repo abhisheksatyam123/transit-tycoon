@@ -5,7 +5,7 @@
  * (airportPositions.js), in 1/16 tile, relative to the touchdown node, sorted into a loop by angle.
  */
 import { OTTD_AIRPORT_NODES } from './airportPositions.js';
-import { airportTypeId, isHelicopter } from './airportTypes.js';
+import './airportTypes.js';
 
 const cache = new Map();
 

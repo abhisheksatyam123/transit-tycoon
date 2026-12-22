@@ -110,6 +110,22 @@ export function landSpeedStep(v, model, targetTiles, grade = 0) {
   return Math.max(0, Math.min(mph, target)) * k;
 }
 
+/** Uphill crawl of an empty road vehicle as a fraction of its speed limit (campaign hill rule). */
+export const HILL_CRAWL_FRACTION = 0.5;
+
+/**
+ * Campaign hill rule for road vehicles (carts, wagons, buses, lorries, trams) going uphill with `gradients` on.
+ * The OpenLoco pitch term is larger than the whole tractive force of an animal (power 1) and of the heaviest
+ * loads, so from a standstill they never moved again. Animals climb at the crawl speed; motor vehicles keep the
+ * physics result and are only lifted to the crawl speed when it would be lower. The crawl speed falls with the
+ * load and is always below the speed limit `targetTiles` in force on that tile.
+ * @returns {number} new speed in tiles per tick
+ */
+export function hillCrawlStep(v, model, speed, targetTiles) {
+  const crawl = targetTiles * HILL_CRAWL_FRACTION * ROAD_WEIGHT / Math.max(ROAD_WEIGHT, totalWeight(v));
+  return model && model.animal || model && model.primitive ? crawl : Math.max(speed, crawl);
+}
+
 /** One tick of aircraft speed change (VehicleHead::updateAir): +2 mph up, table deceleration down. */
 export function airSpeedStep(v, targetTiles) {
   const k = AIR_MPH_TO_TILES_PER_TICK;

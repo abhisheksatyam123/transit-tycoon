@@ -1102,7 +1102,11 @@ export function migrate(state) {
       }
     }
     let maxCivId = 0;
-    const idSources = [state.civFactions, state.civBuildings, state.civUnits, state.civResources, state.civGame, state.civProjectiles];
+    // Resource nodes are numbered apart from nextCivId (a fresh campaign has trees above it). Counting them when the
+    // save has its own counter made every unit born after a load get another id than without the save, so the two
+    // games drifted apart. Only a save without a counter needs them.
+    const hasCounter = Number.isInteger(state.nextCivId) && state.nextCivId > 0;
+    const idSources = [state.civFactions, state.civBuildings, state.civUnits, hasCounter ? [] : state.civResources, state.civGame, state.civProjectiles];
     if (Array.isArray(state.civRts.unifiedCrafts)) idSources.push(state.civRts.unifiedCrafts);
     for (const arr of idSources) {
       for (let i = 0; i < arr.length; i++) {

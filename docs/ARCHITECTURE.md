@@ -430,7 +430,7 @@ Render fixed scenes to PNG with Playwright Chromium, so visual changes can be ch
 
 ## Renderer (WebGPU)
 `js/main.js` builds the renderer through `js/renderer/createRenderer.js`, which always loads `js/gpu2d/Gpu2DRenderer.js`. WebGPU is required: there is no Canvas fallback and no renderer preference. The `#world-gpu2d` canvas draws the world; a transparent 2D canvas on top (`BaseOverlayRenderer`, `overlayOnly`) draws labels, ghosts, selection, smoke and overlays.
-The seam used by UI/input/tools is typed in `js/renderer/api.d.ts` (`RendererApi`); the member names are listed in `js/renderer/apiMembers.js`. `bun run typecheck` (`tsc --noEmit`) type-checks `js/gpu2d/**` + `api.d.ts` (`checkJs` is off).
+The seam used by UI/input/tools is typed in `js/renderer/api.d.ts` (`RendererApi`). `bun run typecheck` (`tsc --noEmit`) type-checks `js/gpu2d/**` + `api.d.ts` (`checkJs` is off).
 
 ## Vite dev
 `bun server.js` (port 5173: static + multiplayer `/ws`, `/api/rooms/*`, `/telemetry`) stays the production-like server. For Vite dev run `bunx vite --port 5174` (`bun run dev:vite`); `vite.config.ts` proxies `/ws`, `/api`, `/telemetry` to the Bun server (`TT_BUN_URL`, default http://localhost:5173). `bun run build:web` (`tools/build-web.js`, or `bun run build:vite`) writes `dist/` (hashed chunks in `vite-assets/`, runtime `assets/` copied). Preview: `bunx vite preview`.

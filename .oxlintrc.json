@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [],
+  "categories": { "correctness": "off" },
+  "env": { "builtin": true, "es2024": true },
+  "rules": {
+    "no-undef": "error",
+    "no-unused-vars": ["error", { "args": "none", "caughtErrors": "none", "ignoreRestSiblings": true }],
+    "no-unreachable": "error",
+    "no-dupe-keys": "error",
+    "no-dupe-class-members": "error",
+    "no-dupe-else-if": "error",
+    "no-duplicate-case": "error",
+    "no-self-assign": "error",
+    "no-const-assign": "error",
+    "no-import-assign": "error",
+    "no-func-assign": "error",
+    "no-class-assign": "error",
+    "no-this-before-super": "error",
+    "constructor-super": "error",
+    "no-obj-calls": "error",
+    "use-isnan": "error",
+    "valid-typeof": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-finally": "error",
+    "no-setter-return": "error",
+    "getter-return": "error",
+    "no-async-promise-executor": "error"
+  },
+  "overrides": [
+    { "files": ["js/**"], "env": { "browser": true, "worker": true } },
+    { "files": ["js/workers/**"], "globals": { "process": "readonly" } },
+    { "files": ["tools/**", "server/**", "server.js", "vite.config.ts"], "env": { "node": true, "browser": true }, "globals": { "Bun": "readonly" } }
+  ]
+}

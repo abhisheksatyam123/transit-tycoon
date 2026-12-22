@@ -1,7 +1,6 @@
 /**
  * Renderer contract implemented by the WebGPU 2D-Sprite renderer (js/gpu2d/Gpu2DRenderer.js)
- * and BaseOverlayRenderer. Member list mirrored in js/renderer/apiMembers.js (RENDERER_API_MEMBERS),
- * enforced by tests/rendererApi.test.js.
+ * and BaseOverlayRenderer.
  */
 import type { Camera } from './camera.js';
 import type { Heights } from './heights.js';

@@ -11,7 +11,7 @@
  * Area is bounded by WATER_MAX_AREA tiles per command. estimateWater is pure and shared by the UI preview.
  */
 import { MAX_HEIGHT } from './cmdTerraform.js';
-import { COSTS } from '../config/costs.js';
+import '../config/costs.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
 import { coordsOk, objectError, clearingCost, clearTerrain, checkMoney, ERR } from './trackRules.js';

@@ -2,7 +2,7 @@
  * Save / Load windows: localStorage slots 1-3 (+ autosave when loading), JSON export/import.
  */
 import { el, setText } from '../dom.js';
-import { saveToSlotAsync, readSlot, slotPresence, slotMeta, deleteSlot, exportToFile, importFromFile } from '../storage.js';
+import { saveToSlotAsync, readSlot, slotPresence, deleteSlot, exportToFile, importFromFile } from '../storage.js';
 import { unlockAutosaveSlot } from '../autosaveGuard.js';
 import { date, money } from '../format.js';
 import { AUTOSAVE_SLOTS, autosaveLabel } from '../autosavePrefs.js';

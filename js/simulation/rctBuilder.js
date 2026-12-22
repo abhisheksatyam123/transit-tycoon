@@ -9,13 +9,13 @@
  *   - dir:    0=N, 1=E, 2=S, 3=W (entry travel heading; enters tile from (dir+2)%4)
  *   - elev:   entry elevation level (integer >= 0; > ground height => elevated bridge deck)
  */
-import { DIRS, OPPOSITE } from './constants.js';
+import { DIRS } from './constants.js';
 import { inBounds } from './map.js';
 import { COSTS } from '../config/costs.js';
-import { bridgeType as lookupBridgeType, bridgeCostMult, autoBridgeType } from '../config/bridges.js';
+import { bridgeType as lookupBridgeType, bridgeCostMult } from '../config/bridges.js';
 import { roadType as roadTypeById } from '../config/roadTypes.js';
 import { planAutoTunnel, buildTunnel } from './cmdTrack.js';
-import { railBuildCost, trackTypeAvailable, RAIL_TYPES } from '../config/railTypes.js';
+import { railBuildCost, RAIL_TYPES } from '../config/railTypes.js';
 import { ERR, canAddBits, clearingCost, clearTerrain, checkMoney, objectBlocks } from './trackRules.js';
 import { constructionTotal } from './prices.js';
 import { spend } from './economy.js';
@@ -31,11 +31,10 @@ import {
   isRoadTypeUnlocked,
   isBridgeTypeUnlocked,
   autoBridgeTypeForState,
-  getTransportTechRequirement,
   getProgressionRequirement,
   isProgressionGated,
 } from './techTree.js';
-import { getSetting } from './settings.js';
+import './settings.js';
 
 /** Maximum elevation levels above terrain or water for an elevated viaduct/bridge. */
 export const RCT_MAX_ELEV_ABOVE = 8;

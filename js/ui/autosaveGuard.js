@@ -22,6 +22,3 @@ export function suspendAllAutosaves() { suspended = true; }
 
 /** @returns {boolean} true while no autosave of any kind may be written. */
 export function allAutosavesSuspended() { return suspended; }
-
-/** Test helper: clear the guard (the game itself never needs this). */
-export function resetAutosaveGuard() { locked = false; suspended = false; }

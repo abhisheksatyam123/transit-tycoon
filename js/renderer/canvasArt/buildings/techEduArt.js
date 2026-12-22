@@ -1222,8 +1222,3 @@ export function getTechEduSprite(id) {
   }
   return sp;
 }
-
-/** Clear the cached Tech, Research & Education sprites. */
-export function clearTechEduSprites() {
-  spriteCache.clear();
-}

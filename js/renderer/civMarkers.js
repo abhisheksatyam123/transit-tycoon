@@ -10,7 +10,7 @@ import { AOE_BUILDING_MODEL_TYPES } from './models/aoeBuildingModels.js';
 import { CORE_BUILDING_MODEL_TYPES } from './models/coreBuildingModels.js';
 import { RON_BUILDING_MODEL_TYPES } from './models/ronWonderModels.js';
 
-import { formatBuildingHpLabel } from './civSelectionCues.js';
+import './civSelectionCues.js';
 import { roleSilhouetteFor, unitBodyScale } from './roleSilhouette.js';
 
 const AOE_SET = new Set(Array.isArray(AOE_BUILDING_MODEL_TYPES) ? AOE_BUILDING_MODEL_TYPES : []);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cellKey, createCivSpatialHash, rebuildCivSpatialHash } from '../../js/simulation/civSpatialHash.js';
+import { cellKey, rebuildCivSpatialHash } from '../../js/simulation/civSpatialHash.js';
 import { hasSplineBridgeAt } from '../../js/simulation/splineNet.js';
 import { applyLocalSeparationPass } from '../../js/simulation/civSteering.js';
 import { MAX_DENSE_CELLS } from '../../js/simulation/sepGrid.js';

@@ -2,7 +2,7 @@
 /**
  * Unified production web build: runs Vite (including TypeScript WebGPU renderer, CSS, and workers)
  * into dist/ (or --out / TT_OUT_DIR), copies assets/, and writes build.json.
- * Serve dist/ via `TT_DIST=1 bun server.js` (with multiplayer WS + API) or `bun tools/serve-dist.js`.
+ * Serve dist/ via `TT_DIST=1 bun server.js` (with multiplayer WS + API) or `bun tools/deploy/serve.js`.
  *
  * Usage: bun tools/build-web.js [--out dist] [--base /subpath/ | env BASE_PATH]
  */

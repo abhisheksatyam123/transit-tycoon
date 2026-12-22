@@ -34,7 +34,6 @@ import { manhattan } from './state.js';
 import { WALK_RADIUS, workforceEnabled } from './workforce.js';
 import {
   SITE_RESOURCES,
-  EXTENDED_SITE_RESOURCES,
   activeSiteResources,
   strictPhysicalConstructionEnabled,
   siteAcceptsResource,

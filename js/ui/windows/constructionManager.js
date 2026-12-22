@@ -32,12 +32,10 @@ import { toggleEnvironmentOverlay } from '../../renderer/layers/environmentOverl
 import { toggleDayNight, toggleWeather } from '../../renderer/layers/atmosphere.js';
 import { RAIL_TYPES, RAIL_SELECTOR, selectorTrack, trackTypeAvailable } from '../../config/railTypes.js';
 import {
-  isTechDrivenAges,
   isTrackTypeUnlocked,
   isRoadTypeUnlocked,
   isAirportTypeUnlocked,
   isTechUnlocked,
-  getTransportTechRequirement,
 } from '../../simulation/techTree.js';
 import { isProgressionGated, getProgressionRequirement } from '../../simulation/techTree.js';
 import { localCompanyId } from '../localCompany.js';

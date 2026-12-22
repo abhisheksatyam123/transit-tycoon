@@ -5,7 +5,7 @@
  * as a 45° chamfer (see sprites/roadDiag.js); isolated turns stay arcs.
  */
 import { drawTramPack } from '../pack/extra.js';
-import { railSprite, roadSprite, earthRoadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_SEP, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
+import { railSprite, roadSprite, earthRoadSprite, crossingSprite, V_CHAMFER, V_BRIDGE, V_RCHAMFER, V_BARRED } from '../sprites/transport.js';
 import { railStationGround } from '../sprites/buildings.js';
 import { drawSloped } from '../slope.js';
 import { drawPackTransport } from '../pack/transport.js';
@@ -19,8 +19,8 @@ import { netActive } from '../net/state.js';
 import { drawHighSpeedViaductNode } from '../sprites/viaductRail.js';
 import { gradeSepSprite } from '../sprites/gradeSep.js';
 import { metroPlazaGround } from '../sprites/metroPlaza.js';
-import { metroEntranceSprite } from '../sprites/metro.js';
-import { blit, makeSprite } from '../sprites/canvas.js';
+import '../sprites/metro.js';
+import { makeSprite } from '../sprites/canvas.js';
 import { modernRoads, junctionSprite, roadSurfaceOf } from '../net/roadStyle.js';
 import { junctionSprite as canvasJunctionSprite, crossingRoadArt, deckRoadArt, roadCanvasReady } from '../canvasArt/infrastructure/roadArt.js';
 import { vectorPlatformSprite, stationVectorActive } from '../canvasArt/infrastructure/stationArt.js';
@@ -208,10 +208,10 @@ export function roadNodeRoute(tile, f) {
 /** Road/rail/station ground of a tile (the body of drawTransport). */
 function drawTransportBase(ctx, tile, sx, sy, c, map = null, x = 0, y = 0, state = null) {
   if (tile.overBridge) {
-    // deck over ground track: only the ground layer is drawn here, the deck by drawLandBridgeDeck (objects pass)
+    // deck over ground track: only the ground layer is drawn here, the deck by drawBridgeVectorTile (object chunks)
     return drawTransportBase(ctx, { ...tile, [tile.overBridge]: 0, bridgeDeck: undefined, overBridge: undefined }, sx, sy, c, map, x, y, state);
   }
-  if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawLandBridgeDeck in objects pass
+  if (tile.bridgeDeck !== undefined) return; // drawn as elevated deck by drawBridgeVectorTile (object chunks)
   // vector rail platforms (canvasArt/stationArt.js): drawn before the smooth-net early-out so a station
   // tile always keeps its raised platforms, white edge line and tactile strip. Null = classic.
   const bld = tile.building;

@@ -15,12 +15,9 @@
  * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
  *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
  *   it never refuses; ratings still move (penalties, monthly drift, town actions).
- *
- * Tests run with every feature on except steepLand (tests/setup/allFeatures.js, preloaded by bunfig.toml) so the systems
- * keep their coverage while terraform tests keep the 1-level baseline; tests/features.test.js checks the shipped defaults.
  */
 
-/** Shipped defaults (focus mode, plus steepLand, viaducts, waterLevels and blueprints). Frozen; use setFeatures() in tests and tools. */
+/** Shipped defaults (focus mode, plus steepLand, viaducts, waterLevels and blueprints). Frozen; use setFeatures() to override. */
 export const DEFAULT_FEATURES = Object.freeze({
   metro: false,
   trams: false,

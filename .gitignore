@@ -8,3 +8,11 @@ dist/
 .host/
 tasks/
 dist-vite/
+dist-singularity/
+__pycache__/
+*.pyc
+# TLS keys and certificates are never committed
+*.pem
+*.key
+certs/
+lan-cert/

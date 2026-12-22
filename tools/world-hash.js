@@ -7,7 +7,7 @@ import { createHash } from 'crypto';
  * Usage: bun tools/world-hash.js [seed] [days]
  */
 import { Game } from '../js/simulation/game.js';
-import { TICKS_PER_DAY } from '../js/simulation/constants.js';
+import '../js/simulation/constants.js';
 
 const seed = Number(process.argv[2] || 1), days = Number(process.argv[3] || 60);
 const g = Game.create({ seed });

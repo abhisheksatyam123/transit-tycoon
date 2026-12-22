@@ -131,10 +131,3 @@ export function applyA11y(root) {
   r.classList.toggle('reduce-motion', effectiveReduceMotion);
   ensureReducedMotionListener();
 }
-
-/** Test helper: forget the cached prefs and OS listener so the next read hits localStorage/matchMedia again. */
-export function resetA11yCache() {
-  cache = null;
-  lastRoot = null;
-  detachReducedMotionListener();
-}

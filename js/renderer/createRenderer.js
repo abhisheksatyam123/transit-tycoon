@@ -2,11 +2,6 @@
  * Renderer factory: WebGPU-only 2D-Sprite isometric renderer (js/gpu2d/Gpu2DRenderer.js).
  */
 
-/** @returns {'webgpu'} */
-export function rendererPreference() {
-  return 'webgpu';
-}
-
 /**
  * Create the WebGPU 2D-Sprite renderer attached to `canvas`.
  * @param {HTMLCanvasElement} canvas
