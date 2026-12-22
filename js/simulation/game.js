@@ -1195,6 +1195,51 @@ export class Game {
     }
     return setBuildingRallyPoint(this.state, buildingIdOrOpts, x, y);
   }
+  // UI -> sim boundary: UI, input, renderer and audio code never writes civ state itself (it may run
+  // against a worker mirror later). These are local to this player: not in COMMAND_META, so never replicated.
+  /**
+   * Publish the player's selection. Sim-visible: `civBuild` and `civSetStance` read `civSelectedUnitIds`,
+   * and both it and `unit.selected` are saved.
+   * @param {number[]} unitIds living units of `factionId` (the caller filters)
+   */
+  civSetSelection(unitIds, factionId = 1) {
+    const wanted = new Set(unitIds);
+    for (const u of this.state.civUnits || []) {
+      if (u) u.selected = u.factionId === factionId && u.action !== 'dead' && wanted.has(u.id);
+    }
+    const list = this.state.civSelectedUnitIds;
+    if (Array.isArray(list)) {
+      list.length = 0;
+      for (const id of unitIds) list.push(id);
+    }
+  }
+  /** Saved control group (HUD strip), `state.civRts.controlGroups[1..9]`. */
+  civSetControlGroup(groupNum, unitIds) {
+    const rts = (this.state.civRts ||= {});
+    (rts.controlGroups ||= {})[String(groupNum)] = unitIds.slice();
+  }
+  /** Floating red text for an order the UI could not give. */
+  civShowError(x, y, text) {
+    const st = this.state;
+    if (!Array.isArray(st.civFloatingEvents)) st.civFloatingEvents = [];
+    st.civFloatingEvents.push({ type: 'error', x, y, text, color: '#f87171', tick: Number.isFinite(st.tick) ? st.tick : 0, ttl: 60, maxTtl: 60 });
+  }
+  /**
+   * Sound cues newer than `afterSeq`. Moves what the sim queued in `state.civSfxQueue` into a
+   * sequence-numbered log (same 20 cap), so readers only keep a cursor. Call with 0 on a new Game.
+   * @returns {{ seq: number, cues: any[] }}
+   */
+  civReadSfx(afterSeq = 0) {
+    const log = (this._civSfxLog ||= []);
+    let seq = this._civSfxSeq || 0;
+    const queue = this.state.civSfxQueue;
+    if (Array.isArray(queue) && queue.length) {
+      for (const cue of queue.splice(0, queue.length)) log.push({ seq: ++seq, cue });
+      if (log.length > 20) log.splice(0, log.length - 20);
+      this._civSfxSeq = seq;
+    }
+    return { seq, cues: log.filter((e) => e.seq > afterSeq).map((e) => e.cue) };
+  }
   civPopStats(factionId = 1) { return computeFactionPopStats(this.state, factionId); }
   civSetStance(unitIdsOrOpts, stance) {
     if (unitIdsOrOpts && typeof unitIdsOrOpts === 'object' && !Array.isArray(unitIdsOrOpts)) {

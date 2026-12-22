@@ -681,11 +681,7 @@ export function createLineTool(app, o) {
       const res = build(app.game, s.x, s.y, effEnd.x, effEnd.y, { ...opts, ...bOpts });
       // U3b: a committed road/bridge with no selected villagers gets no workers (sim no longer auto-picks): say so
       if (o.layer === 'road' && bOpts.builderIds && !bOpts.builderIds.length && res && res.ok !== false && !res.dryRun) {
-        const st = app.game && app.game.state;
-        if (st) {
-          if (!Array.isArray(st.civFloatingEvents)) st.civFloatingEvents = [];
-          st.civFloatingEvents.push({ type: 'error', x: effEnd.x, y: effEnd.y, text: 'No workers: select villagers to build', color: '#f87171', tick: Number.isFinite(st.tick) ? st.tick : 0, ttl: 60, maxTtl: 60 });
-        }
+        app.game?.civShowError?.(effEnd.x, effEnd.y, 'No workers: select villagers to build');
       }
       const area = (res && res.area) || { x0: Math.min(s.x, effEnd.x), y0: Math.min(s.y, effEnd.y), x1: Math.max(s.x, effEnd.x), y1: Math.max(s.y, effEnd.y) };
       app.exec(res, { x: effEnd.x, y: effEnd.y, sound: resolveSound(), area });
