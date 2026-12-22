@@ -5,8 +5,8 @@
  * friendly building selection + rally points, building placement, and
  * right-click contextual orders.
  *
- * Named exports only; never mutates simulation state directly except through
- * `game.civ*` commands and selection highlight flags.
+ * Named exports only; never writes simulation state, only calls `game.civ*` methods.
+ * Selection lives here and is published with `game.civSetSelection`.
  */
 
 import { playCivSfx } from '../../audio/civSfx.js';
@@ -278,10 +278,8 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
 
   /** U3b: visible floating text at a tile (same event shape placePending already uses). */
   const pushNoWorkersFeedback = (at, text) => {
-    const st = getState();
-    if (!st) return;
-    if (!Array.isArray(st.civFloatingEvents)) st.civFloatingEvents = [];
-    st.civFloatingEvents.push({ type: 'error', x: at.x, y: at.y, text, color: '#f87171', tick: Number.isFinite(st.tick) ? st.tick : 0, ttl: 60, maxTtl: 60 });
+    if (!getState()) return;
+    currentGame.civShowError(at.x, at.y, text);
     playCivSfx('select');
     notify();
   };
@@ -309,10 +307,8 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
       notify();
       return res;
     }
-    const st = getState();
-    if (st) {
-      if (!Array.isArray(st.civFloatingEvents)) st.civFloatingEvents = [];
-      st.civFloatingEvents.push({ type: 'error', x: anchor.x, y: anchor.y, text: res?.reason ? 'Cannot build: ' + String(res.reason).replace(/_/g, ' ') : 'Cannot build here', color: '#f87171', tick: Number.isFinite(st.tick) ? st.tick : 0, ttl: 60, maxTtl: 60 });
+    if (getState()) {
+      currentGame.civShowError(anchor.x, anchor.y, res?.reason ? 'Cannot build: ' + String(res.reason).replace(/_/g, ' ') : 'Cannot build here');
     }
     playCivSfx('select');
     notify();
@@ -341,15 +337,10 @@ export function createRtsSelectController({ game, renderer, onSelectionChange } 
       for (let i = 0; i < state.civUnits.length; i++) {
         const u = state.civUnits[i];
         if (!u) continue;
-        const isSel = u.factionId === PLAYER_FACTION_ID && u.action !== 'dead' && selSet.has(u.id);
-        u.selected = isSel;
-        if (isSel) aliveSelected.push(u.id);
+        if (u.factionId === PLAYER_FACTION_ID && u.action !== 'dead' && selSet.has(u.id)) aliveSelected.push(u.id);
       }
       selectedUnitIds = aliveSelected;
-      if (Array.isArray(state.civSelectedUnitIds)) {
-        state.civSelectedUnitIds.length = 0;
-        for (let i = 0; i < aliveSelected.length; i++) state.civSelectedUnitIds.push(aliveSelected[i]);
-      }
+      currentGame.civSetSelection?.(aliveSelected, PLAYER_FACTION_ID);
     }
 
     if (selectedUnitIds.length === 0 && attackMoveArmed) {
