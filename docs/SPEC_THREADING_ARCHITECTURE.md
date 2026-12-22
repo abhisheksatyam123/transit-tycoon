@@ -2,7 +2,7 @@
 
 ## 1. Current Threading Model
 
-Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) runs on the main thread.
+Singularity executes authoritative per-tick kinematics (`game.step()` via `js/ui/loop.js`) on the main thread to preserve byte-identical OpenLoco/Classic determinism (`tools/world-hash.js`), while offloading heavy compute and save compression to **three lazily-spawned Web Worker subsystems**. The Civ-RTS unit simulation (`tickCivRts`) also runs on the main thread, except in a Battle Lab battle opened with `?simworker=1` (below).
 
 ```
 MAIN THREAD (UI + Input + Camera + Renderer + Authoritative Kinematics)
@@ -42,6 +42,15 @@ All worker pools use **lazy spawning** so initial page boot starts with **zero**
    - Streams serialized chunks (`begin` -> `chunk` -> `end`) and runs LZ compression (`js/ui/lz.js`) off the main thread.
 
 ---
+
+### Battle Lab sim worker (`js/simworker/`, opt-in)
+
+`?battle=<id>&simworker=1` runs the whole `Game.step` in one module worker (`worker.js`, `host.js`). The page's `game` becomes a mirror: `snapshot.js` copies civ state into it (typed, transferred buffers; no SharedArrayBuffer), and `client.js` replaces the state-changing `Game` methods with messages (`protocol.js` lists them; others are refused with a toast).
+
+- Ignored without `?battle=`, and with `?room=`. Joining multiplayer, a new game or a loaded save disposes the worker.
+- If the worker cannot start, the battle runs on the main thread. If it dies later, the battle stops and the banner says so; Restart reloads.
+- A save made from the mirror holds only what is mirrored: map tiles and `civTrees` changes are not sent (Battle Lab arenas are flat grass), and non-civ state (`EXTRA_KEYS`) can lag by up to 0.5 s.
+- It takes no part in campaign, autosave or lockstep multiplayer.
 
 ## 2. Determinism, Caching & Resilience Rules
 
