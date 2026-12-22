@@ -64,16 +64,13 @@ import {
   campaignCommandIconSvg,
 } from '../hud/civ/icons.js';
 import { createDiplomacyModal } from '../hud/civ/modals/diplomacy.js';
+import { createObjectivesModal } from '../hud/civ/modals/objectives.js';
 import { createSkirmishModal } from '../hud/civ/modals/skirmish.js';
 import { createTechTreeModal } from '../hud/civ/modals/techTree.js';
 import { createWarStatsModal } from '../hud/civ/modals/warStats.js';
 import { appendIllustratedUnitIcon } from '../hud/civ/portraits.js';
 import { createSfxPlayer } from '../hud/civ/sfx.js';
-import {
-  ensureCivVictoryModule,
-  readObjectivesSnapshot,
-  readVictorySummarySnapshot,
-} from '../hud/civ/simModules.js';
+import { ensureCivVictoryModule, readVictorySummarySnapshot } from '../hud/civ/simModules.js';
 import { createStartBuild } from '../hud/civ/startBuild.js';
 import { findBestEnemyTarget } from '../hud/civ/viewModels.js';
 
@@ -93,7 +90,6 @@ import { findBestEnemyTarget } from '../hud/civ/viewModels.js';
 export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool, container, onToolClear, onToolbarRefresh } = {}) {
   const ctx = createHudContext({ game, renderer, rtsController, splineBuildTool, onToolClear, onToolbarRefresh });
   ctx.refresh = update;
-  let objectivesModalOpen = false;
   let victorySummaryModalOpen = false;
   let victorySummaryAutoOpened = false;
   // Flips once when painted manifest lands; included in sel sig so thumbs re-render once (no loop).
@@ -105,7 +101,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   let activeCampaignBuildTab = 'shelters';
   let campaignExternalSelIds = [];
   let campaignArmedOrder = null;
-  let lastObjectivesSignature = '';
   let lastVictorySummarySignature = '';
   const { getPlayerFaction } = ctx;
   const playNewSfx = createSfxPlayer(ctx);
@@ -1180,45 +1175,7 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   const diploModal = ctx.modals.add('diplomacy', createDiplomacyModal(ctx)).el;
   const warStatsModal = ctx.modals.add('warStats', createWarStatsModal(ctx)).el;
   const skirmishModal = ctx.modals.add('skirmish', createSkirmishModal(ctx)).el;
-  // ---- 7. Objectives & Victory Progress Modal ----
-  const objectivesModal = document.createElement('div');
-  objectivesModal.className = 'civ-obj-modal';
-  objectivesModal.hidden = true;
-  objectivesModal.setAttribute('role', 'dialog');
-  objectivesModal.setAttribute('aria-modal', 'true');
-  objectivesModal.setAttribute('aria-label', 'Objectives and Victory Progress');
-
-  const objectivesDialog = document.createElement('div');
-  objectivesDialog.className = 'civ-obj-dialog';
-
-  const objectivesHeader = document.createElement('div');
-  objectivesHeader.className = 'civ-tech-header';
-  const objectivesTitleWrap = document.createElement('div');
-  objectivesTitleWrap.className = 'civ-tech-title-wrap';
-  const objectivesTitle = document.createElement('h2');
-  objectivesTitle.className = 'civ-tech-title';
-  objectivesTitle.textContent = '🎯 Objectives & Victory Progress';
-  const objectivesSubtitle = document.createElement('div');
-  objectivesSubtitle.className = 'civ-tech-subtitle';
-  objectivesSubtitle.textContent = 'Live scenario milestones and victory path progress';
-  objectivesTitleWrap.append(objectivesTitle, objectivesSubtitle);
-
-  const objectivesCloseBtn = document.createElement('button');
-  objectivesCloseBtn.type = 'button';
-  objectivesCloseBtn.className = 'civ-rts-btn';
-  objectivesCloseBtn.textContent = '✕ Close';
-  objectivesCloseBtn.addEventListener('click', () => closeObjectives());
-  objectivesHeader.append(objectivesTitleWrap, objectivesCloseBtn);
-
-  const objectivesBody = document.createElement('div');
-  objectivesBody.className = 'civ-obj-body';
-
-  objectivesDialog.append(objectivesHeader, objectivesBody);
-  objectivesModal.appendChild(objectivesDialog);
-  objectivesModal.addEventListener('click', (e) => {
-    if (e.target === objectivesModal) closeObjectives();
-  });
-
+  const objectivesModal = ctx.modals.add('objectives', createObjectivesModal(ctx)).el;
   // ---- 8. Victory Summary Modal ----
   const victorySummaryModal = document.createElement('div');
   victorySummaryModal.className = 'civ-summary-modal';
@@ -1393,101 +1350,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
   }
   if (container && typeof container.appendChild === 'function') {
     container.appendChild(root);
-  }
-
-  function renderObjectivesModal() {
-    if (!objectivesModalOpen) return;
-    const state = ctx.game?.state;
-    const snap = readObjectivesSnapshot(state);
-    const list = Array.isArray(snap?.objectives) ? snap.objectives : [];
-    const sig = JSON.stringify(list);
-    if (sig === lastObjectivesSignature) return;
-    lastObjectivesSignature = sig;
-
-    objectivesBody.replaceChildren();
-    if (list.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'civ-war-empty';
-      empty.textContent = 'No active scenario objectives yet.';
-      objectivesBody.appendChild(empty);
-      return;
-    }
-
-    const wrap = document.createElement('div');
-    wrap.className = 'civ-obj-list';
-    for (let i = 0; i < list.length; i++) {
-      const obj = list[i];
-      if (!obj) continue;
-      const done = Boolean(obj.done || obj.completed);
-      const pct = Math.max(0, Math.min(100, Math.round(Number(obj.pct ?? (obj.target > 0 ? ((Number(obj.progress) || 0) / obj.target) * 100 : (done ? 100 : 0))) || 0)));
-
-      const row = document.createElement('div');
-      row.className = `civ-obj-row${done ? ' is-done' : ''}`;
-
-      const head = document.createElement('div');
-      head.className = 'civ-obj-row-head';
-
-      const check = document.createElement('span');
-      check.className = 'civ-obj-check';
-      check.textContent = done ? '☑' : '☐';
-
-      const title = document.createElement('span');
-      title.className = 'civ-obj-title';
-      title.textContent = obj.title || obj.label || obj.id || `Objective ${i + 1}`;
-
-      const metric = document.createElement('span');
-      metric.className = 'civ-obj-metric';
-      if (obj.target != null && obj.progress != null) {
-        metric.textContent = `${obj.progress} / ${obj.target} (${pct}%)`;
-      } else {
-        metric.textContent = `${pct}%`;
-      }
-
-      head.append(check, title, metric);
-      row.appendChild(head);
-
-      if (obj.description || obj.desc) {
-        const desc = document.createElement('div');
-        desc.className = 'civ-obj-desc';
-        desc.textContent = obj.description || obj.desc;
-        row.appendChild(desc);
-      }
-
-      const bar = document.createElement('div');
-      bar.className = 'civ-obj-bar';
-      const fill = document.createElement('div');
-      fill.className = 'civ-obj-bar-fill';
-      fill.style.width = `${pct}%`;
-      bar.appendChild(fill);
-      row.appendChild(bar);
-
-      wrap.appendChild(row);
-    }
-    objectivesBody.appendChild(wrap);
-  }
-
-  function openObjectives() {
-    ctx.modals.closeOthers('objectives');
-    objectivesModalOpen = true;
-    objectivesModal.hidden = false;
-    lastObjectivesSignature = '';
-    ensureCivVictoryModule(() => {
-      if (objectivesModalOpen) {
-        lastObjectivesSignature = '';
-        renderObjectivesModal();
-      }
-    });
-    renderObjectivesModal();
-  }
-
-  function closeObjectives() {
-    objectivesModalOpen = false;
-    objectivesModal.hidden = true;
-  }
-
-  function toggleObjectives() {
-    if (objectivesModalOpen) closeObjectives();
-    else openObjectives();
   }
 
   function renderVictorySummaryModal() {
@@ -3770,7 +3632,6 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
     openCivModelViewer(ctx.game);
   }
 
-  ctx.modals.add('objectives', { open: openObjectives, close: closeObjectives, toggle: toggleObjectives, render: renderObjectivesModal, isOpen: () => objectivesModalOpen, invalidate: () => { lastObjectivesSignature = ''; } });
   ctx.modals.add('victory', { open: openVictorySummary, close: closeVictorySummary, toggle: toggleVictorySummary, render: renderVictorySummaryModal, isOpen: () => victorySummaryModalOpen, invalidate: () => { lastVictorySummarySignature = ''; } });
 
   return {
