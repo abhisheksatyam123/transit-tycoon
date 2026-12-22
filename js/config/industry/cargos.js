@@ -52,7 +52,7 @@ export const CARGOS = [
  * saves and tests. `CARGO_BY_ID` includes them (names/payments for the bridge) but no classic
  * iteration sees them.
  *
- * Vehicle models (`js/config/transport/vehicles.js`, `ships.js`, `aircraft.js`) must list these ids in their
+ * Vehicle models (`js/config/transport/vehicles.js`, `config/transport/ships.js`, `config/transport/aircraft.js`) must list these ids in their
  * `cargos` array for a vehicle to be refittable to them; that is a separate engine-config change.
  * `supplyOnly` marks them for UI/debug code that wants to filter the supply-only entries out.
  */

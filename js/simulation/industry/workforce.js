@@ -331,7 +331,7 @@ export function recomputeWorkforce(state) {
   for (const b of buildings) {
     if (!b || b.stage !== 3) continue;
     const spec = CITY_BUILDING_BY_ID[b.buildingId];
-    // R7 on: follow the residents written back by population.js (clamped to the catalogue capacity).
+    // R7 on: follow the residents written back by simulation/city/population.js (clamped to the catalogue capacity).
     const pop = popOn && typeof b.pop === 'number' ? b.pop : (spec && spec.pop > 0 ? spec.pop : 0);
     if (pop > 0) {
       const src = { key: 'b' + b.id, bid: b.id, x: b.originX, y: b.originY, workers: Math.round(pop * WORKER_SHARE), left: 0 };

@@ -699,7 +699,7 @@ async function main() {
       globalThis.__ttTraceRender?.();
       renderer.render(dt, { paused: !renderer.gpuUsable || app.effectiveSpeed() === 0 });
       recordFrame(renderer.perfFrame, performance.now() - tRender); // frontend telemetry (telemetry/perf.js)
-      renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/extraViewport.js)
+      renderExtras(dt, app.game); // extra viewports (throttled inside; see ui/core/extraViewport.js)
       updateCostReadout(app); // T43 construction cost readout (no-op unless a build tool previews)
       toolActionBar.update();
       if (!app.game.state.history10k?.enabled) lensDock.update();

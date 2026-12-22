@@ -725,7 +725,7 @@ export function syncSupplyStations(state, opts = null) {
   }
 
   // R11 + Wave 18 fuelSupply: a station near a finished fuel depot or gas station accepts FUEL so tankers can unload into it.
-  // Depots and gas stations are delivery targets without a recipe (see fuel.js creditDepotFuel), like warehouses.
+  // Depots and gas stations are delivery targets without a recipe (see simulation/transport/vehicles/fuel.js creditDepotFuel), like warehouses.
   if (useStorage && fuelEnabled(state)) {
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -827,7 +827,7 @@ export function syncSupplyStations(state, opts = null) {
  */
 /**
  * Reapply bridged supply-chain cargo acceptances for a single station `st` without pushing cargo.
- * Called by `stations.js:recomputeAcceptance` so catchment recomputes never wipe bridged acceptances
+ * Called by `simulation/transport/stations/stations.js:recomputeAcceptance` so catchment recomputes never wipe bridged acceptances
  * or trigger spurious acceptance-change alerts.
  */
 export function applyBridgedAcceptance(state, st) {

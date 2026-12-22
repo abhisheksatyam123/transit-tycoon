@@ -3,7 +3,7 @@
  * type, draw shape, level (ground / tunnel / bridge with a bridge type), direction and build mode, plus the
  * component tools (roundabouts, interchanges, junctions, stops & depots). Everything drives the existing road line
  * tool (ui/tools/lineDrag.js, layer 'road') through setOption/getOptions, so hotkeys and the panel always show the
- * same state. The trumpet component exposes its stem N/E/S/W the same way (ui/tools/trafficInfra.js).
+ * same state. The trumpet component exposes its stem N/E/S/W the same way (ui/tools/transport/trafficInfra.js).
  * Opened by the road tool (app.setTool('road') in app.js); `update()` polls the active tool on every refresh tick.
  */
 import { el } from '../../core/dom.js';
@@ -202,7 +202,7 @@ const GROUP_ICON = {
   junctions: '<path d="M11 3V19M11 11L3 4M11 11L19 4"/>',
   stops: '<rect x="5" y="3" width="12" height="10" rx="2"/><path d="M7 16V13M15 16V13"/>',
 };
-/** Bridge family silhouettes (viewBox 48x18), keyed by the id prefix of config/bridges.js BRIDGE_TYPES. */
+/** Bridge family silhouettes (viewBox 48x18), keyed by the id prefix of config/transport/bridges.js BRIDGE_TYPES. */
 const BRIDGE_SILHOUETTE = {
   wooden: '<path d="M2 8H46" stroke-width="2.2"/><path d="M9 8V16M24 8V16M39 8V16" stroke-width="1.4"/>',
   concrete: '<rect x="2" y="5" width="44" height="6" fill="currentColor" stroke="none"/><path d="M7 11V17M41 11V17" stroke-width="2.4"/>',
@@ -274,7 +274,7 @@ export function laneLabel(t) {
 const LANE_TOOLS = ['addLane', 'removeLane'];
 const LANE_CHIPS = [['addLane', '+1 lane', 'Widen: +1 lane on each road tile (max 6)'], ['removeLane', '−1 lane', 'Narrow: −1 lane on each road tile (min 1)']];
 
-/** " Undo (Ctrl+Z or !) reverts the whole drag." from the current undo keys (ui/hotkeys.js undoKeysLabel). */
+/** " Undo (Ctrl+Z or !) reverts the whole drag." from the current undo keys (ui/prefs/hotkeys.js undoKeysLabel). */
 function undoKeyText() {
   const k = undoKeysLabel(effectiveKeys(currentOverrides()));
   return k ? ` Undo (${k}) reverts the whole drag.` : '';
@@ -484,7 +484,7 @@ export function openRoadBuilder(app) {
         modeBar.append(b);
       }
 
-      // Lanes mode: +1 / -1 lane tools (ui/tools/trafficInfra.js lane drag); shown while a lane tool is active
+      // Lanes mode: +1 / -1 lane tools (ui/tools/transport/trafficInfra.js lane drag); shown while a lane tool is active
       const laneBtns = new Map();
       const laneRow = el('div.rb-dirs');
       for (const [id, text, tip] of LANE_CHIPS) {

@@ -23,7 +23,7 @@ export const CUSTOMS_HOUSE_ID = 'customs_house';
 /**
  * Import markup over the resource's drifted import price. Mirrors `IMPORT_MARKUP` in
  * js/simulation/city/constructionSites.js (asserted equal by tests/customs.test.js) for the same
- * cycle reason: constructionSites.js imports supplyChain.js.
+ * cycle reason: constructionSites.js imports config/industry/supplyChain.js.
  */
 export const CUSTOMS_IMPORT_MARKUP = 1.25;
 

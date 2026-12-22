@@ -1,10 +1,10 @@
 /**
  * Autoreplace window (OpenTTD autoreplace_gui, simplified): one row per model the company (or the selected vehicle
  * group) runs, with the number of vehicles, a select of compatible purchasable replacement models and \"Stop replacing\".
- * Rules apply when a vehicle of that model is stopped in a depot (simulation/autorenew.js). The scope selector switches
+ * Rules apply when a vehicle of that model is stopped in a depot (simulation/transport/vehicles/autorenew.js). The scope selector switches
  * between the company-wide rule table and a group's own rules (group rule wins for that group's vehicles).
  * Two sections: the vehicles themselves (engines, buses, trucks...) and the wagons carried by trains. Wagon rules use
- * the same storage and commands, keyed by the wagon model id (see simulation/autoreplace.js).
+ * the same storage and commands, keyed by the wagon model id (see simulation/transport/vehicles/autoreplace.js).
  */
 import { el, setText } from '../../core/dom.js';
 import { listOrEmpty, heading } from '../common.js';

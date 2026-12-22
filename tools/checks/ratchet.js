@@ -17,7 +17,9 @@ export function readList(file) {
 
 function writeList(file, header, list) {
   const rows = [...list].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, n]) => `${n} ${k}`);
-  writeFileSync(file, `# ${header}\n# Shrink only. See tools/checks/ratchet.js.\n${rows.join('\n')}\n`);
+  // Lines starting `# why ` give the reason for an allowed entry and survive --prune.
+  const notes = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith('# why ')) : [];
+  writeFileSync(file, `${[`# ${header}`, '# Shrink only. See tools/checks/ratchet.js.', ...notes, ...rows].join('\n')}\n`);
 }
 
 /** @param {Map<string, {count:number, where:string[]}>} found */

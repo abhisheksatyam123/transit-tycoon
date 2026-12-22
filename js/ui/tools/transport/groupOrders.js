@@ -17,7 +17,7 @@ export function isCivilianUnit(u) {
 }
 
 /** True for combat units (non-civilian). */
-/** True only for villagers: the sole unit type that gathers resources in the sim (config/civUnits.js id 'villager'). */
+/** True only for villagers: the sole unit type that gathers resources in the sim (config/civ/civUnits.js id 'villager'). */
 export function isGatherer(u) {
   return Boolean(u) && u.typeId === 'villager';
 }

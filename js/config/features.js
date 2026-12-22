@@ -7,13 +7,13 @@
  * - metro: the metro window / minimap lens.
  * - trams: tram track, tram stops and tram vehicles.
  * - steepLand (default on): neighbouring tiles may differ by 2 levels (double-height slopes); steep tiles refuse track,
- *   roads, stations and depots (simulation/steep.js). Off: the classic 1-level terraform rule.
- * - viaducts (default on): straight elevated decks built at a chosen height (simulation/viaduct.js). Off: refused.
- * - blueprints (default on): copy/paste track/road/station/signal layouts (simulation/blueprint.js).
- * - waterLevels (default on): raise/lower enclosed lake water levels (simulation/cmdWater.js).
+ *   roads, stations and depots (simulation/world/steep.js). Off: the classic 1-level terraform rule.
+ * - viaducts (default on): straight elevated decks built at a chosen height (simulation/transport/build/viaduct.js). Off: refused.
+ * - blueprints (default on): copy/paste track/road/station/signal layouts (simulation/transport/build/blueprint.js).
+ * - waterLevels (default on): raise/lower enclosed lake water levels (simulation/world/cmdWater.js).
  * - Sprite atlases (assets/sprites/index.json baked PNG sheets, js/renderer/core/spriteAtlases.js) are unconditional: no feature flag and no ?sprite= override. A missing/unloaded sprite draws nothing; there is no procedural/vector fallback.
  * - townAuthorityRefusal: a town's local authority may refuse station / waypoint building and demolition of
- *   town roads and houses when the company rating is low (simulation/townAuthority.js refusalAt). While off,
+ *   town roads and houses when the company rating is low (simulation/city/townAuthority.js refusalAt). While off,
  *   it never refuses; ratings still move (penalties, monthly drift, town actions).
  */
 

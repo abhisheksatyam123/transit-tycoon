@@ -3,7 +3,7 @@
  * lane-center offsets from a road's drawn centerline (matching js/renderer/canvasArt/infrastructure/roadArt.js
  * carriageway half-widths and planted/painted medians) for 1..6 lane roads,
  * one-way streets, highways, boulevards, roundabouts, and overtaking.
- * Pure data + math; imports only config/roadTypes.js.
+ * Pure data + math; imports only config/transport/roadTypes.js.
  */
 import { visualLanes, carriageHalfWidth } from './roadTypes.js';
 

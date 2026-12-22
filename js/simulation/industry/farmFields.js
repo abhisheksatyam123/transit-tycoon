@@ -91,7 +91,7 @@ export function plantInitialFields(state, ind) {
 /**
  * Monthly: a farm below its target plants one more field on a random ring tile (game.rng, one draw each month
  * while below target; no draws when the setting is off), then the production rate follows the field count.
- * Called from loco/industry.js updateMonthly.
+ * Called from simulation/industry/industryRecord.js updateMonthly.
  */
 export function updateFarmMonthly(game, ind) {
   const state = game.state;

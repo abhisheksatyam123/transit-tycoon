@@ -30,7 +30,7 @@ import { syncBuilderDock } from '../hud/builderDock.js';
 const FAST_FORWARD_SPEED = 4;
 /**
  * Game commands that change orders, vehicles, stations or track: they mark the Issues scan stale.
- * Single source of truth: `COMMAND_META[name].invalidatesIssues` in simulation/commandBus.js.
+ * Single source of truth: `COMMAND_META[name].invalidatesIssues` in simulation/core/commandBus.js.
  */
 export const ISSUE_COMMANDS = ISSUE_INVALIDATING_COMMANDS;
 

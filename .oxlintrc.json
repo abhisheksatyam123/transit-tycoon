@@ -30,6 +30,6 @@
   "overrides": [
     { "files": ["js/**"], "env": { "browser": true, "worker": true } },
     { "files": ["js/workers/**"], "globals": { "process": "readonly" } },
-    { "files": ["tools/**", "server/**", "server.js", "vite.config.ts"], "env": { "node": true, "browser": true }, "globals": { "Bun": "readonly" } }
+    { "files": ["tools/**", "tests/**", "server/**", "server.js", "vite.config.ts"], "env": { "node": true, "browser": true }, "globals": { "Bun": "readonly" } }
   ]
 }

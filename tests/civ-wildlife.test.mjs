@@ -51,7 +51,7 @@ console.log('swipe triggers on approach, faces threat, does not reset');
   // Threat at distance 1.9 (inside flee radius 2, outside old 1.2): unit east (+x, slightly north)
   const threat = { id: 9001, x: cat.x + 1.9, y: cat.y - 0.4, hp: 50, action: 'walk' };
   st.civUnits = [threat];
-  const beforeDir = cat.dir, beforeFace = cat.screenFace;
+  const beforeDir = cat.dir;
   tickCivGame(st);
   ok(cat.defensiveSwipeTicks > 0 && cat.defensiveSwipeTicks <= 18, 'swipe triggered at ~2 tiles (ticks=' + cat.defensiveSwipeTicks + ')');
   // Facing: swipeDir should point toward threat (east-ish: dx>0,dy<0 => dir 0, face 1)

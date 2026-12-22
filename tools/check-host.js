@@ -64,7 +64,9 @@ if (chunk) {
 }
 
 const png = await headRes('/assets/opengfx/atlas0.png');
-ok(png.status === 200 && /image\/png/.test(png.headers.get('content-type') || ''), 'OpenGFX atlas 200 png', `${png.status} ${png.headers.get('cache-control')}`);
+ok(png.status === 200 && /image\/png/.test(png.headers.get('content-type') || ''), 'OpenGFX atlas 200 png', `${png.status}`);
+const pngCache = png.headers.get('cache-control') || '';
+ok((/^(no-cache|public, max-age=60, must-revalidate)$/).test(pngCache) && !!png.headers.get('etag'), 'unhashed image short cache with ETag', pngCache || 'missing');
 
 console.log(fails ? `\n${fails} check(s) failed for ${base}` : `\nall checks passed for ${base}`);
 process.exit(fails ? 1 : 0);

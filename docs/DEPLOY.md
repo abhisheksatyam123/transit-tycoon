@@ -68,7 +68,9 @@ PNG files are already compressed; recompressing them is unnecessary.
 ### Cache-Control Recommendations
 - `index.html`: `no-cache` or `max-age=0, must-revalidate` (so browser always checks for newest build).
 - `vite-assets/*`: `public, max-age=31536000, immutable` (content-hashed files).
-- `assets/**`: `public, max-age=86400` (or immutable if versioned).
+- Images (`*.png`, `*.jpg`, `*.webp`, `*.svg`, `*.ico`): their names carry no hash, so use
+  `public, max-age=60, must-revalidate` with an `ETag`. `server.js` and `tools/deploy/serve.js` both do this.
+- Everything else: `no-cache` with an `ETag`.
 
 ---
 
@@ -91,9 +93,14 @@ server {
     }
 
     # Cache immutable hashed files
-    location /vite-assets/ {
+    location ^~ /vite-assets/ {
         expires 1y;
         add_header Cache-Control "public, immutable";
+    }
+
+    # Unhashed images: short cache, then revalidate
+    location ~* \.(png|jpe?g|webp|svg|ico)$ {
+        add_header Cache-Control "public, max-age=60, must-revalidate";
     }
 
     # Ensure index.html revalidates
@@ -113,6 +120,12 @@ example.com {
 
     @chunks path /vite-assets/*
     header @chunks Cache-Control "public, max-age=31536000, immutable"
+
+    @images {
+        path *.png *.jpg *.jpeg *.webp *.svg *.ico
+        not path /vite-assets/*
+    }
+    header @images Cache-Control "public, max-age=60, must-revalidate"
 
     @html path /index.html
     header @html Cache-Control "no-cache"
@@ -151,20 +164,26 @@ bun run deploy check URL...    # does each URL serve the live release's build.js
 - The check URL is `http://127.0.0.1:8088`; change it with `--check URL,URL` or `SINGULARITY_CHECK_URL`,
   or skip with `--no-check`. If a deploy's check fails, the previous release is put back and it exits 1.
 - A failed build or `check:dist` leaves the live release untouched. Uncommitted changes are built, with a warning.
-- The last `SINGULARITY_KEEP` releases (default 5) are kept, always including the live one and its predecessor.
+- A release is marked good (`"check": "ok"` in its `release.json`) only when the check passes; `--no-check`
+  leaves it `unchecked`.
+- The last `SINGULARITY_KEEP` releases (default 5) are kept. The live one, its predecessor and the last good one
+  before it are always kept; releases that failed their check are pruned first.
 - Open tabs: hashed `vite-assets/` of the kept releases are hard-linked into each new release (and into the
   target of a rollback), so a tab can still lazy-load its own chunks. Unhashed `assets/` are replaced, so
-  reload tabs after a change to art.
+  reload tabs after a change to art (a browser may reuse an image for up to a minute).
 - `assets/sprites/review` (a hand-published review gallery) is carried over from the live release.
 - A server restart is only needed when `serve.js` itself changed (`systemctl --user restart singularity-web`).
-- If a deploy was killed, remove the leftover `lock` directory in `SINGULARITY_HOME`.
+- Ctrl-C or `systemctl stop` (SIGINT, SIGTERM) removes the lock and the staging folder. If that happens during
+  the check, the new release stays live and `unchecked`; `deploy rollback` goes back.
+- After `kill -9` or a power cut, the next run takes over a lock whose process is gone. A lock without a `pid`
+  file (written by an older `deploy.js`) must be removed by hand.
 
 ### The server
 
 `tools/deploy/serve.js` (formerly `tools/serve-dist.js`, still behind `bun run serve:dist`):
 `--root --http PORT[,PORT] --https PORT[,PORT] --cert-dir --host --telemetry on|write-only|off`.
-Hashed bundles are immutable; everything else revalidates (ETag); text is gzipped; extensionless paths
-return the app. The service uses `--telemetry off`: `POST /telemetry` gets 405, as on the earlier LAN servers
+Hashed bundles are immutable; unhashed images are cached for a minute; everything else revalidates (ETag);
+text is gzipped; extensionless paths return the app. The service uses `--telemetry off`: `POST /telemetry` gets 405, as on the earlier LAN servers
 (the game ignores it). `server.js` (`tools/host.sh`, below) stays the host for multiplayer on port 8080.
 
 ### Install the service

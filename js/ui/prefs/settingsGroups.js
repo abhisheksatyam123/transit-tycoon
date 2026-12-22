@@ -1,6 +1,6 @@
 /**
  * Settings window metadata (T43): OpenTTD settings_gui.cpp style categories. Pure data + helpers so the
- * grouping can be unit-tested. Every key of DEFAULT_SETTINGS (simulation/settings.js) belongs to exactly one group.
+ * grouping can be unit-tested. Every key of DEFAULT_SETTINGS (simulation/core/settings.js) belongs to exactly one group.
  * Interface holds UI-only preferences (localStorage), not game settings.
  */
 

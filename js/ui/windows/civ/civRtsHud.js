@@ -47,7 +47,6 @@ import { countFleetAndUnits, harvestCampaignSelection } from '../../hud/civ/view
 
 export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool, container, onToolClear, onToolbarRefresh } = {}) {
   const ctx = createHudContext({ game, renderer, rtsController, splineBuildTool, onToolClear, onToolbarRefresh });
-  ctx.refresh = update;
   // Campaign: selection harvested from state (see harvestCampaignSelection).
   let campaignExternalSelIds = [];
   const { getPlayerFaction } = ctx;
@@ -56,6 +55,8 @@ export function createCivRtsHud({ game, renderer, rtsController, splineBuildTool
 
   const hasDom = typeof document !== 'undefined' && typeof document.createElement === 'function';
   if (!hasDom) return createHeadlessHud(ctx, playNewSfx, startBuild);
+  // Only with a DOM: update() uses the elements built below, so headless keeps the context's no-op.
+  ctx.refresh = update;
 
   // ---- Root Container ----
   const root = document.createElement('div');

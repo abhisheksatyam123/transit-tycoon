@@ -3,7 +3,7 @@
  * signal; click a tile that already has one to remove it. Hover shows the price or the refusal reason.
  *
  * Drag (OpenTTD drag signals): press on one tile, drag along a straight, diagonal or L run, release to place a
- * signal every `signalSpacing` tiles (ui/signalSpacing.js, default 4), using the selected kind. Ctrl+drag removes
+ * signal every `signalSpacing` tiles (ui/tools/transport/signalSpacing.js, default 4), using the selected kind. Ctrl+drag removes
  * the signals on the run. The preview shows the run's total cost. A run stops at junctions/stations (signalRun.js).
  * A press and release on the same tile is a plain click, unchanged. Ctrl+click (no drag) on an existing signal
  * converts it to the selected kind (OpenTTD convert flag; cost = signal build price, see convertSignal).
