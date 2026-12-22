@@ -72,11 +72,12 @@ const MIME = {
 const GZIP = /\.(js|mjs|css|json|html|svg|md|txt|map)$/;
 const gz = new Map();
 
-/** Hashed bundles are immutable; everything else (unhashed, replaced by deploys) revalidates by ETag. */
+/** Hashed bundles are immutable; unhashed images are cached for a minute; everything else revalidates (ETag). */
 function cacheControl(p) {
   if (/\/vite-assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[a-z0-9.]+$/i.test(p) || /\/js\/chunk-[A-Za-z0-9_-]+\.js$/.test(p)) {
     return 'public, max-age=31536000, immutable';
   }
+  if (/\.(png|jpe?g|webp|svg|ico)$/i.test(p)) return 'public, max-age=60, must-revalidate';
   return 'no-cache';
 }
 

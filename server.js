@@ -128,7 +128,7 @@ const MIME = {
 };
 
 /**
- * Cache-Control policy: in dist mode, hashed Vite/chunk assets are immutable, images cached 1 day,
+ * Cache-Control policy: in dist mode, hashed Vite/chunk assets are immutable, images cached 1 minute,
  * everything else revalidates; in dev mode, always no-cache.
  * @param {string} pathname
  * @param {boolean} [distMode]
@@ -138,8 +138,8 @@ export function cacheControlFor(pathname, distMode = DIST_MODE) {
     if (/\/vite-assets\/[^/]+-[A-Za-z0-9_-]{6,}\.[a-z0-9.]+$/i.test(pathname) || /\/js\/chunk-[A-Za-z0-9_-]+\.js$/.test(pathname)) {
       return 'public, max-age=31536000, immutable';
     }
-    if (/\.(png|svg|ico)$/i.test(pathname)) {
-      return 'public, max-age=86400';
+    if (/\.(png|jpe?g|webp|svg|ico)$/i.test(pathname)) {
+      return 'public, max-age=60, must-revalidate';
     }
   }
   return 'no-cache';
