@@ -7,6 +7,7 @@ import { roadType, roadTypeOf } from '../../../config/transport/roadTypes.js';
 import { constructionTotal } from '../../company/prices.js';
 import { checkMoney } from '../build/trackRules.js';
 import { spend } from '../../company/economy.js';
+import { PREPAID, immediateGoodsBill, payGoods } from '../../company/campaignEconomy.js';
 import { invalidateBlocks } from '../signals/signals.js';
 import { straightAxis } from '../build/network.js';
 import { isRoadTypeUnlocked, getTransportTechRequirement, progressionUnlockMessage } from '../../progression/techTree.js';
@@ -71,8 +72,11 @@ export function upgradeRoadLine(state, pts, type, opts = {}) {
     plan.push({ i, dir });
   }
   if (plan.length === 0) return { ok: false, error: 'No road to upgrade' };
-  const money = checkMoney(state, cost);
+  // a job charged when queued (PREPAID) never charges or checks again
+  const money = opts[PREPAID] ? null : checkMoney(state, cost);
   if (money) return money;
+  const bill = immediateGoodsBill(state, opts, 'road', 'road', plan.length);
+  if (!bill.ok) return bill;
   if (opts.dryRun) {
     // exact plan of the apply below: one 'upgrade' per changed road tile, final type/lanes/highway/oneWay
     const tilesPlan = plan.map(({ i, dir }) => {
@@ -92,6 +96,7 @@ export function upgradeRoadLine(state, pts, type, opts = {}) {
     else delete t.oneWay;
   }
   invalidateBlocks(state);
-  spend(state.company, 'construction', state.editor ? 0 : cost);
-  return { ok: true, cost, tiles: plan.length };
+  if (!opts[PREPAID]) spend(state.company, 'construction', state.editor ? 0 : cost);
+  if (bill.goods) payGoods(state, bill.goods);
+  return { ok: true, cost, tiles: plan.length, ...(bill.goods ? { goodsPaid: bill.goods } : {}) };
 }

@@ -165,6 +165,8 @@ export function buildRoadGrid(ctx, x0, y0, x1, y1, opts = {}) {
         built++;
       } else {
         if (r.error === ERR.money) return { ok: false, error: ERR.money };
+        // campaign: never leave a partial grid when the stockpile runs short (the preflight refuses first)
+        if (r.reason === 'goods') return { ok: false, error: r.error, reason: r.reason };
         lastError = r.error || lastError;
       }
     }
@@ -176,7 +178,8 @@ export function buildRoadGrid(ctx, x0, y0, x1, y1, opts = {}) {
   const preview = sandboxPlan(ctx.state, tileCoords, runAll);
   if (!preview.ok) {
     const err = preview.error || ERR.built;
-    return opts.dryRun ? { ok: false, error: err, plan: [] } : { ok: false, error: err };
+    const why = preview.reason ? { reason: preview.reason } : {};
+    return opts.dryRun ? { ok: false, error: err, ...why, plan: [] } : { ok: false, error: err, ...why };
   }
 
   let ax0 = minX, ay0 = minY, ax1 = maxX, ay1 = maxY;

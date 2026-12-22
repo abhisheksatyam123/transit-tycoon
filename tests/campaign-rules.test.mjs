@@ -4,6 +4,7 @@ import path from 'node:path';
 const root = process.env.TT_ROOT || path.resolve(import.meta.dir, '..');
 const J = (p) => import(path.join(root, 'js', p));
 const { Game } = await J('simulation/core/game.js');
+const { executeCommand } = await J('simulation/core/commandBus.js');
 const { syncCampaignCivEra } = await J('simulation/civ/economy/campaignCiv.js');
 const { HISTORY_10K_ERAS } = await J('config/progression/history10k.js');
 const { MODEL_BY_ID } = await J('config/transport/vehicles.js');
@@ -76,7 +77,7 @@ for (const [name, prep, run] of TOOLS) {
       && before[0] - after[0] === (paid.wood || 0) && before[1] - after[1] === (paid.stone || 0) && before[2] - after[2] === (paid.iron || 0),
     JSON.stringify([paid, before, after]));
     const p = campaign(5, 0);
-    Object.assign(p.state.civFactions[0].stockpile, { wood: 6 });
+    Object.assign(p.state.civFactions[0].stockpile, { wood: 20, stone: 20 });
     if (prep) prep(p);
     Object.assign(p.state.civFactions[0].stockpile, { wood: 0, stone: 0, iron: 0 });
     const b2 = snap(p);
@@ -202,6 +203,47 @@ attempt('menu', () => {
   check('menu lists only buyable models', bad.length === 0, bad.map((i) => i.id).join());
   check('tram track not offered', !campaignTransportOptions(g.state).available.some((i) => i.key === 'tram:track' || i.key === 'stop:tram'));
 });
+
+// after merging fix/money: queued upgrades, grid, command flags, undo
+attempt('queued upgrade', () => {
+  const g = campaign(5);
+  g.buildRoad(60, 50, 55, 50, { instant: true });
+  const q = g.queueConstructionJob({ kind: 'road', layer: 'road', x0: 60, y0: 50, x1: 55, y1: 50, opts: { roadType: 'avenue', upgrade: true } });
+  check('upgrade job queued', q.ok === true, q.error);
+  const after = snap(g);
+  for (let i = 0; i < 3000 && g.state.construction.jobs.some((j) => j.id === q.job.id); i++) g.step();
+  const t = g.state.map.tiles[50 * g.state.map.width + 57];
+  check('upgrade job finished', t.roadType === 'avenue', t.roadType);
+  check('upgrade job not charged again', goods(g) === after.split('|')[1], after + ' -> ' + snap(g));
+});
+attempt('grid shortage', () => {
+  const g = campaign(5, 0);
+  g.state.civFactions[0].stockpile.stone = 15;
+  const tiles = () => g.state.map.tiles.filter((t) => t.road).length;
+  const before = [snap(g), tiles()].join();
+  const r = g.buildRoadGrid(30, 30, 40, 40, {});
+  check('grid refused whole', r.ok === false && /Not enough/.test(r.error) && [snap(g), tiles()].join() === before, JSON.stringify(r));
+});
+attempt('command flags', () => {
+  const g = campaign(0);
+  const flags = { free: true, instant: true, prepaid: true, ignoreTechGate: true };
+  for (const [cmd, args] of [['buildInterchange', [55, 50, flags]], ['buildUnifiedSplineRail', [pts, flags]], ['upgradeHighway', [60, 50, 55, 50, flags]]]) {
+    const r = executeCommand(g, cmd, args);
+    check(cmd + ' gate holds with trusted flags', r.ok === false, JSON.stringify(r).slice(0, 100));
+  }
+});
+for (const [name, prep, run] of TOOLS) {
+  // waypoints and traffic lights add no undo entry
+  if (['toggleOneWay', 'traffic lights', 'buildRoadWaypoint'].includes(name)) continue;
+  attempt(name + ' undo', () => {
+    const g = campaign(5);
+    if (prep) prep(g);
+    const before = snap(g);
+    run(g);
+    const u = g.undo();
+    check(name + ' undo returns money and goods', u.ok === true && snap(g) === before, before + ' -> ' + snap(g));
+  });
+}
 
 console.log('campaign-rules: ' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);
