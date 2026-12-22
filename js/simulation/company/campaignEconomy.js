@@ -7,6 +7,7 @@
  * get a proportional refund when cancelled or undone.
  */
 import { STOCK_GOOD_NAMES } from '../../config/transport/infraGoods.js';
+import { campaignMatch } from '../progression/campaignMatch.js';
 
 /** Player faction record of the campaign (first faction / the isPlayer one), or null. */
 export function playerCivFaction(state) {
@@ -105,7 +106,7 @@ export function creditGood(state, resId, qty) {
  * @returns {boolean} true when the campaign wallet is installed
  */
 export function installUnifiedWallet(state) {
-  if (!state || !state.history10k || state.history10k.enabled !== true) return false;
+  if (!campaignMatch(state)) return false;
   const comp = state.company;
   if (!comp || typeof comp.money !== 'number') return false;
   const f = playerCivFaction(state);

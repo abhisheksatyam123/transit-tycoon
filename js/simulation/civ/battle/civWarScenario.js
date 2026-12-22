@@ -242,6 +242,7 @@ export function createMassBattleScenario(state, opts = {}) {
     state.civRts.wonderTimers = {};
   }
   state.civRts.territoryDirty = true;
+  if (state.history10k?.enabled) state.civRts.massWar = true; // no longer a campaign match (campaignMatch.js)
 
   // Reset Civ+RTS entity containers cleanly for the mass battle
   state.civFactions = [];

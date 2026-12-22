@@ -6,6 +6,7 @@
  * deliveries feed the people (food) and stock wood/stone for building -> population and research grow -> next era.
  * Pure simulation module (no DOM). Only active when state.history10k.enabled.
  */
+import { campaignMatch } from '../progression/campaignMatch.js';
 import { INDUSTRY_BY_ID } from '../../config/industry/industries.js';
 import { currentHistory10kEra } from '../../config/transport/historicalVehicles.js';
 
@@ -42,7 +43,7 @@ export const SETTLEMENT_HUBS = Object.freeze(['civic_center', 'castle', 'market'
 export const FOOD_VALUE = Object.freeze({ GRAI: 1, LVST: 1, FOOD: 2 });
 
 export function campaignActive(state) {
-  return !!(state && state.history10k && state.history10k.enabled);
+  return campaignMatch(state);
 }
 
 function eraIndex(state) {

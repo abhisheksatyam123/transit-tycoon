@@ -11,7 +11,7 @@ import { CIV_ERAS } from '../../../config/civ/civRtsEras.js';
 import { eraIndexForYear } from '../../../config/progression/eraTable.js';
 import { CIV_UNIT_BY_ID } from '../../../config/civ/civUnits.js';
 import { getCivFaction, computeFactionPopStats, spawnCivUnit } from '../units/civUnits.js';
-import { campaignActive, FOOD_VALUE } from '../../industry/campaignIndustries.js';
+import { FOOD_VALUE } from '../../industry/campaignIndustries.js';
 
 /** Campaign era id (js/config/progression/history10k.js) -> Civ era index (js/config/civ/civRtsEras.js). */
 export const HISTORY_TO_CIV_ERA = Object.freeze({
@@ -156,7 +156,9 @@ export function tickCampaignVillagerGrowth(state) {
 
 /** True when the Civ-RTS layer runs inside the campaign. */
 export function campaignCivActive(state) {
-  return campaignActive(state) && !!state.settings?.civRtsMode;
+  // Deliberately the raw flag, not campaignActive(): the civ layer keeps running as before when a skirmish is
+  // loaded over a campaign.
+  return !!state?.history10k?.enabled && !!state.settings?.civRtsMode;
 }
 
 /** Bootstrap options for the player's civilization on the campaign map. */
