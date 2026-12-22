@@ -14,7 +14,7 @@ import { KMH_TO_TILES_PER_TICK, AIR_KMH_TO_TILES_PER_TICK } from '../simulation/
 /** Default fleet cap per era when explicit cap/settings are absent. */
 const DEFAULT_FLEET_CAP_BY_ERA = Object.freeze([12, 20, 30, 45, 80, 150, 300, 500]);
 
-/** Compact amount formatter matching `campaignTopBar.js`: `1,420`, `14.2k`, `1.2M`. */
+/** Compact amount formatter: `1,420`, `14.2k`, `1.2M`. */
 function formatCompactNumber(value) {
   const n = Math.trunc(Number(value) || 0);
   const abs = Math.abs(n);
@@ -37,8 +37,7 @@ function formatCurrency(value, signed = false) {
 }
 
 /**
- * Elapsed game clock as `HH:MM:SS` (20 simulation ticks per game second,
- * matching `campaignTopBar.js`).
+ * Elapsed game clock as `HH:MM:SS` (20 simulation ticks per game second).
  */
 function formatGameClock(tick) {
   const totalSeconds = Math.max(0, Math.floor((Number(tick) || 0) / 20));

@@ -194,7 +194,7 @@ export class BaseOverlayRenderer {
   resize() {
     if (this.fixedView) return; // whole-map export: the caller sets canvas size and camera
     this.baseDpr = Math.min(2, window.devicePixelRatio || 1);
-    const dpr = this.baseDpr * (this.renderScale ? this.renderScale.factor : 1);
+    const dpr = this.baseDpr;
     const w = this.canvas.clientWidth || 800, h = this.canvas.clientHeight || 600;
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
