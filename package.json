@@ -18,6 +18,8 @@
     "dev:vite": "vite --port 5174",
     "build:vite": "vite build",
     "typecheck": "tsc --noEmit",
+    "test": "bun tools/tests/run.mjs",
+    "bench:sim": "bun tools/tests/sim-bench.mjs",
     "bench:render": "bun tools/bench-render.js"
   },
   "devDependencies": {
