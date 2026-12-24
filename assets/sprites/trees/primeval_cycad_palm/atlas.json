@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "primeval_cycad_palm",
+ "cell": {
+  "w": 251,
+  "h": 282
+ },
+ "pxPerTile": 306.52,
+ "image": "atlas.png",
+ "size": {
+  "w": 251,
+  "h": 282
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 251,
+   "h": 282,
+   "pivotInRect": {
+    "x": 125,
+    "y": 281
+   },
+   "heightPx": 282,
+   "clipped": false
+  }
+ ]
+}

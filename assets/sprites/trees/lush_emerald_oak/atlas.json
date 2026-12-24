@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "lush_emerald_oak",
+ "cell": {
+  "w": 199,
+  "h": 190
+ },
+ "pxPerTile": 206.52,
+ "image": "atlas.png",
+ "size": {
+  "w": 199,
+  "h": 190
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 199,
+   "h": 190,
+   "pivotInRect": {
+    "x": 100,
+    "y": 178
+   },
+   "heightPx": 190,
+   "clipped": false
+  }
+ ]
+}

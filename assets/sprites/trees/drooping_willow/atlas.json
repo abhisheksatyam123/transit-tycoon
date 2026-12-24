@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "drooping_willow",
+ "cell": {
+  "w": 159,
+  "h": 159
+ },
+ "pxPerTile": 172.83,
+ "image": "atlas.png",
+ "size": {
+  "w": 159,
+  "h": 159
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 159,
+   "h": 159,
+   "pivotInRect": {
+    "x": 84,
+    "y": 156
+   },
+   "heightPx": 159,
+   "clipped": false
+  }
+ ]
+}

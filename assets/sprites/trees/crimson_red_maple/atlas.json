@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "crimson_red_maple",
+ "cell": {
+  "w": 177,
+  "h": 195
+ },
+ "pxPerTile": 211.96,
+ "image": "atlas.png",
+ "size": {
+  "w": 177,
+  "h": 195
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 177,
+   "h": 195,
+   "pivotInRect": {
+    "x": 87,
+    "y": 180
+   },
+   "heightPx": 195,
+   "clipped": false
+  }
+ ]
+}

@@ -5,6 +5,7 @@
  */
 
 import { HALF_W, HALF_H } from '../core/iso.js';
+import { packedEarthPattern, packedEarthReady } from '../core/packedEarth.js';
 
 const MAX_LINK_TILES = 8;
 const HUB_TYPES = new Set(['civic_center', 'town_center']);
@@ -51,7 +52,7 @@ export function villageGroundKey(state) {
     if (!b || b.completed === false || (Number.isFinite(b.hp) && b.hp <= 0)) continue;
     items.push([b.id, b.factionId, b.typeId, b.x, b.y, b.w, b.h, eraOf(b)]);
   }
-  return JSON.stringify(items);
+  return JSON.stringify([packedEarthReady(), items]); // redraw the cached decal once the art arrives
 }
 
 function centerOf(b) {
@@ -214,6 +215,26 @@ function scatterRimDetail(ctx, projectTile, state, b, bx0, by0, bx1, by1, m, zoo
   }
 }
 
+/**
+ * Ragged rounded outline around a tile-space rect (deterministic), projected: the soft alternative to the
+ * cell-by-cell diamond for early-era yards.
+ */
+function raggedPath(ctx, proj, x0, y0, x1, y1, grow, seed) {
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 + grow, ry = (y1 - y0) / 2 + grow;
+  const n = 28, ph = (seed & 1023) / 163;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283185, ca = Math.cos(a), sa = Math.sin(a);
+    const wob = 1 + 0.07 * Math.sin(a * 3 + ph) + 0.05 * Math.sin(a * 7 + ph * 2.3) + 0.04 * Math.sin(a * 11 + ph * 4.1);
+    // superellipse: follows the rectangular footprint without corners
+    const q = proj(cx + Math.sign(ca) * Math.sqrt(Math.abs(ca)) * rx * wob, cy + Math.sign(sa) * Math.sqrt(Math.abs(sa)) * ry * wob);
+    if (!q) return false;
+    if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+  }
+  ctx.closePath();
+  return true;
+}
+
 export function drawVillagePlazas(ctx, state, projectTileRaw, zoom, bounds = null, view = null) {
   if (!ctx || !state || typeof projectTileRaw !== 'function' || !(zoom > 0)) return 0;
   const live = liveBuildings(state, bounds);
@@ -239,23 +260,31 @@ export function drawVillagePlazas(ctx, state, projectTileRaw, zoom, bounds = nul
     const bx0 = b.x - 0.5, by0 = b.y - 0.5, bx1 = b.x + w - 0.5, by1 = b.y + h - 0.5;
     const outer = landCells(state, bx0 - m, by0 - m, bx1 + m, by1 + m);
     if (outer.length === 0) continue;
+    const inner = landCells(state, bx0 - m * 0.45, by0 - m * 0.45, bx1 + m * 0.45, by1 + m * 0.45);
     // W3: soft multi-pass feathered edge (dirt -> grass) so the yard melts into the terrain, no hard diamond.
     const soft = era <= 4;
     if (soft) {
-      for (const [k, f] of [[1.5, 0.22], [1.28, 0.42], [1.1, 0.7]]) {
-        const ring = landCells(state, bx0 - m * k, by0 - m * k, bx1 + m * k, by1 + m * k);
-        if (ring.length === 0) continue;
-        cellsPath(ctx, projectTile, ring);
-        ctx.fillStyle = scaleAlpha(st.rim, f); ctx.fill();
+      // feathered ragged yard, clipped to land; Stone/Bronze use the packed-earth art
+      const seed = hashStr(String(b.id ?? '') + b.typeId + b.x + ',' + b.y);
+      const earth = era <= 1 ? packedEarthPattern(ctx, projectTileRaw(0, 0, c), zoom) : null;
+      ctx.save();
+      cellsPath(ctx, projectTile, landCells(state, bx0 - m * 3, by0 - m * 3, bx1 + m * 3, by1 + m * 3));
+      ctx.clip();
+      for (const [grow, alpha, paint] of [[m * 1.7, 0.14, st.rim], [m * 1.2, 0.24, st.rim], [m * 0.8, 0.3, st.fill], [m * 0.4, 0.45, st.fill]]) {
+        if (!raggedPath(ctx, projectTile, bx0, by0, bx1, by1, grow, seed)) continue;
+        ctx.globalAlpha = earth ? alpha * 1.25 : 1;
+        ctx.fillStyle = earth || scaleAlpha(paint, 0.6);
+        ctx.fill();
       }
+      ctx.restore();
+      if (zoom >= 0.3) scatterRimDetail(ctx, projectTile, state, b, bx0, by0, bx1, by1, m, zoom, era);
+    } else {
+      cellsPath(ctx, projectTile, outer);
+      ctx.fillStyle = st.rim; ctx.fill();
+      cellsPath(ctx, projectTile, inner);
+      ctx.fillStyle = st.fill; ctx.fill();
     }
-    cellsPath(ctx, projectTile, outer);
-    ctx.fillStyle = st.rim; ctx.fill();
-    const inner = landCells(state, bx0 - m * 0.45, by0 - m * 0.45, bx1 + m * 0.45, by1 + m * 0.45);
-    cellsPath(ctx, projectTile, inner);
-    ctx.fillStyle = st.fill; ctx.fill();
-    if (soft && zoom >= 0.3) scatterRimDetail(ctx, projectTile, state, b, bx0, by0, bx1, by1, m, zoom, era);
-    if (zoom >= 0.35 && inner.length) {
+    if (era >= 2 && zoom >= 0.35 && inner.length) {
       ctx.strokeStyle = st.seam;
       ctx.lineWidth = (st.style === 'concourse' ? 1.2 : 0.7) * zoom;
       ctx.beginPath();
@@ -331,8 +360,29 @@ export function drawVillageFootpaths(ctx, state, projectTile, zoom, bounds = nul
           Math.max(pa.y, cy, pb.y) < -pad || Math.min(pa.y, cy, pb.y) > view.viewH + pad) continue;
       view.drawn = true;
     }
-    path(); ctx.strokeStyle = st.feather; ctx.lineWidth = w * 1.5; ctx.stroke();
-    path(); ctx.strokeStyle = st.core; ctx.lineWidth = w; ctx.stroke();
+    const earth = era <= 1 ? packedEarthPattern(ctx, projectTile(0, 0), zoom) : null;
+    if (earth) {
+      // three wandering passes of different width give a worn, irregular edge
+      const h = hashStr(link.key);
+      ctx.strokeStyle = earth;
+      for (const [wide, alpha, k] of [[1.8, 0.22, 0], [1.25, 0.35, 1], [0.7, 0.6, 2]]) {
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = w * wide;
+        ctx.beginPath();
+        for (let i = 0; i <= 14; i++) {
+          const t = i / 14, u = 1 - t;
+          const off = Math.sin(i * 2.1 + k * 2.4 + (h & 63)) * 1.3 * zoom * Math.sin(t * 3.14159);
+          const x = u * u * pa.x + 2 * u * t * cx + t * t * pb.x + off;
+          const y = u * u * pa.y + 2 * u * t * cy + t * t * pb.y + off * 0.5;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      path(); ctx.strokeStyle = st.feather; ctx.lineWidth = w * 1.5; ctx.stroke();
+      path(); ctx.strokeStyle = st.core; ctx.lineWidth = w; ctx.stroke();
+    }
     if (zoom >= 0.4 && (era >= 6 || st.joint)) {
       if (era >= 6) {
         path(); ctx.strokeStyle = st.seam; ctx.lineWidth = (era >= 7 ? 1.1 : 0.8) * zoom;

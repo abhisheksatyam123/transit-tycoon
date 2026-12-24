@@ -1039,7 +1039,7 @@ export function gpuAddTree(gi, grove, item, zoom, windT = treeWindTime()) {
   const season = item.season || 'summer';
   const mask = item.waterMask | 0;
   const look = groveLook(grove, { season, waterMask: mask });
-  const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed, look.tx, look.ty) : [];
+  const insts = look.stage > 0 ? treeInstances(look.species, look.variant, look.stage, look.shore, look.seed, look.tx, look.ty, look.season) : [];
   const spriteS = groveSprites(insts);
   if (spriteS) return gpuAddSpriteTrees(gi, grove, item, zoom, windT, look, insts, spriteS);
   const key = 'tree:' + look.species + ':' + look.variant + ':' + look.stage + ':' + look.season + ':' + look.mask;

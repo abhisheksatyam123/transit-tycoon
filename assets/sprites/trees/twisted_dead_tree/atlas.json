@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "twisted_dead_tree",
+ "cell": {
+  "w": 144,
+  "h": 162
+ },
+ "pxPerTile": 176.09,
+ "image": "atlas.png",
+ "size": {
+  "w": 144,
+  "h": 162
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 144,
+   "h": 162,
+   "pivotInRect": {
+    "x": 69,
+    "y": 157
+   },
+   "heightPx": 162,
+   "clipped": false
+  }
+ ]
+}

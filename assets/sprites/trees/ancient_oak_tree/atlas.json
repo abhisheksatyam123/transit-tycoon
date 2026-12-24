@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "ancient_oak_tree",
+ "cell": {
+  "w": 326,
+  "h": 321
+ },
+ "pxPerTile": 348.91,
+ "image": "atlas.png",
+ "size": {
+  "w": 326,
+  "h": 321
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 326,
+   "h": 321,
+   "pivotInRect": {
+    "x": 163,
+    "y": 317
+   },
+   "heightPx": 321,
+   "clipped": false
+  }
+ ]
+}

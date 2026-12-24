@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "tropical_palm",
+ "cell": {
+  "w": 160,
+  "h": 172
+ },
+ "pxPerTile": 186.96,
+ "image": "atlas.png",
+ "size": {
+  "w": 160,
+  "h": 172
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 160,
+   "h": 172,
+   "pivotInRect": {
+    "x": 77,
+    "y": 166
+   },
+   "heightPx": 172,
+   "clipped": false
+  }
+ ]
+}

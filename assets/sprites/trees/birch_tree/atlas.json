@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "birch_tree",
+ "cell": {
+  "w": 184,
+  "h": 312
+ },
+ "pxPerTile": 339.13,
+ "image": "atlas.png",
+ "size": {
+  "w": 184,
+  "h": 312
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 184,
+   "h": 312,
+   "pivotInRect": {
+    "x": 89,
+    "y": 311
+   },
+   "heightPx": 312,
+   "clipped": false
+  }
+ ]
+}

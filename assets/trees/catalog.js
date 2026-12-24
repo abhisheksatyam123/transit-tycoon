@@ -7,33 +7,46 @@
  */
 
 export const TREES = Object.freeze([
-  // Oak / broad-leaf deciduous
-  Object.freeze({ id: 'oak', name: 'Oak', group: 'oak' }),
-  Object.freeze({ id: 'wild_fruit_tree', name: 'Wild Fruit Tree', group: 'oak' }),
-  Object.freeze({ id: 'wild_fig', name: 'Wild Fig', group: 'oak' }),
+  // Live set: the only ids picked for groves. `height` = base-to-crown px at layout scale 1 (zoom 1).
+  // group 'oak' = broadleaf, 'pine' = conifer; 'mixed' = warm/shore and dead trees.
+  Object.freeze({ id: 'ancient_oak_tree', name: 'Ancient Oak', group: 'oak', height: 60 }),
+  Object.freeze({ id: 'lush_emerald_oak', name: 'Emerald Oak', group: 'oak', height: 56 }),
+  Object.freeze({ id: 'golden_autumn_oak', name: 'Golden Autumn Oak', group: 'oak', height: 55 }),
+  Object.freeze({ id: 'crimson_red_maple', name: 'Crimson Maple', group: 'oak', height: 52 }),
+  Object.freeze({ id: 'pink_cherry_blossom', name: 'Cherry Blossom', group: 'oak', height: 49 }),
+  Object.freeze({ id: 'drooping_willow', name: 'Drooping Willow', group: 'oak', height: 46 }),
+  Object.freeze({ id: 'tall_pine_conifer', name: 'Tall Pine', group: 'pine', height: 64 }),
+  Object.freeze({ id: 'deep_green_pine', name: 'Deep Green Pine', group: 'pine', height: 58 }),
+  Object.freeze({ id: 'frosted_snow_pine', name: 'Frosted Snow Pine', group: 'pine', height: 58 }),
+  Object.freeze({ id: 'birch_tree', name: 'Birch', group: 'birch', height: 52 }),
+  Object.freeze({ id: 'pale_silver_birch', name: 'Pale Silver Birch', group: 'birch', height: 50 }),
+  Object.freeze({ id: 'tropical_palm', name: 'Tropical Palm', group: 'mixed', height: 54 }),
+  Object.freeze({ id: 'primeval_cycad_palm', name: 'Primeval Cycad', group: 'mixed', height: 40 }),
+  Object.freeze({ id: 'dead_gnarled_tree', name: 'Dead Gnarled Tree', group: 'mixed', height: 44 }),
+  Object.freeze({ id: 'twisted_dead_tree', name: 'Twisted Dead Tree', group: 'mixed', height: 40 }),
 
-  // Pine / conifer
-  Object.freeze({ id: 'pine', name: 'Pine', group: 'pine' }),
-  Object.freeze({ id: 'giant_redwood', name: 'Giant Redwood', group: 'pine' }),
-
-  // Birch / light & golden deciduous
-  Object.freeze({ id: 'birch', name: 'White Birch', group: 'birch' }),
-  Object.freeze({ id: 'golden_ginkgo', name: 'Golden Ginkgo', group: 'birch' }),
-
-  // Mixed / tropical, savanna & arid
-  Object.freeze({ id: 'palm', name: 'Wild Palm', group: 'mixed' }),
-  Object.freeze({ id: 'baobab', name: 'Baobab', group: 'mixed' }),
-  Object.freeze({ id: 'fern_tree', name: 'Tree Fern', group: 'mixed' }),
-  Object.freeze({ id: 'savanna_acacia', name: 'Savanna Acacia', group: 'mixed' }),
-  Object.freeze({ id: 'wild_papaya', name: 'Wild Papaya', group: 'mixed' }),
-  Object.freeze({ id: 'hollow_dry_tree', name: 'Hollow Dry Tree', group: 'mixed' }),
+  // Legacy ids: still valid when asked for by explicit id (viewer, old saves), never picked for live groves.
+  Object.freeze({ id: 'oak', name: 'Oak', group: 'oak', legacy: true }),
+  Object.freeze({ id: 'wild_fruit_tree', name: 'Wild Fruit Tree', group: 'oak', legacy: true }),
+  Object.freeze({ id: 'wild_fig', name: 'Wild Fig', group: 'oak', legacy: true }),
+  Object.freeze({ id: 'pine', name: 'Pine', group: 'pine', legacy: true }),
+  Object.freeze({ id: 'giant_redwood', name: 'Giant Redwood', group: 'pine', legacy: true }),
+  Object.freeze({ id: 'birch', name: 'White Birch', group: 'birch', legacy: true }),
+  Object.freeze({ id: 'golden_ginkgo', name: 'Golden Ginkgo', group: 'birch', legacy: true }),
+  Object.freeze({ id: 'palm', name: 'Wild Palm', group: 'mixed', legacy: true }),
+  Object.freeze({ id: 'baobab', name: 'Baobab', group: 'mixed', legacy: true }),
+  Object.freeze({ id: 'fern_tree', name: 'Tree Fern', group: 'mixed', legacy: true }),
+  Object.freeze({ id: 'savanna_acacia', name: 'Savanna Acacia', group: 'mixed', legacy: true }),
+  Object.freeze({ id: 'wild_papaya', name: 'Wild Papaya', group: 'mixed', legacy: true }),
+  Object.freeze({ id: 'hollow_dry_tree', name: 'Hollow Dry Tree', group: 'mixed', legacy: true }),
 ]);
 
+/** Species -> ids treeModelId may pick (live ids only; accents, snow, shore and dead trees are groveTreeModel's job). */
 const GROUP_IDS = Object.freeze({
-  oak: Object.freeze(TREES.filter((t) => t.group === 'oak').map((t) => t.id)),
-  pine: Object.freeze(TREES.filter((t) => t.group === 'pine').map((t) => t.id)),
-  birch: Object.freeze(TREES.filter((t) => t.group === 'birch').map((t) => t.id)),
-  mixed: Object.freeze(TREES.filter((t) => t.group === 'mixed').map((t) => t.id)),
+  oak: Object.freeze(['ancient_oak_tree', 'lush_emerald_oak']),
+  pine: Object.freeze(['tall_pine_conifer', 'deep_green_pine']),
+  birch: Object.freeze(['birch_tree', 'pale_silver_birch']),
+  mixed: Object.freeze(['ancient_oak_tree', 'lush_emerald_oak', 'birch_tree', 'pale_silver_birch', 'tall_pine_conifer', 'deep_green_pine']),
 });
 
 const KNOWN_IDS = new Set(TREES.map((t) => t.id));
@@ -61,7 +74,7 @@ function mix32(x) {
 
 /**
  * Deterministically select a tree model id for a simulation species ('oak'|'pine'|'birch'|'mixed')
- * or preserve an explicit model id (e.g. 'palm', 'baobab').
+ * or preserve an explicit model id (e.g. 'tropical_palm', 'baobab'). 'oak', 'pine' and 'birch' are read as species.
  *
  * @param {string} species - Simulation species or explicit tree id.
  * @param {number|string} [seed=0] - Deterministic per-tree / per-tile seed.

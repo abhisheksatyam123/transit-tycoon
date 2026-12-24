@@ -9,9 +9,15 @@
  * ((w-cam)*zoom + view/2). Vertex (cx,cy) of the (W+1)x(H+1) heights grid sits at tile coords (cx-.5, cy-.5)
  * (tile centres are integers, see iso.js pickTileQuad), so terrain aligns sub-pixel with sprites.
  *
+ * Once painted seamless textures (terrainTextures.js) are loaded, their strokes modulate the procedural land colours
+ * (texel / layer mean, so the palette stays the procedural one) under the same crisp grain/tuft/flower detail; until
+ * then, or if loading fails, the procedural ground is drawn alone (uniform mapi.w selects).
+ *
  * Roads / rail / stations / bridges stay in GroundCache but in transparent "overlay" mode (no ground base, see
  * Gpu2DRenderer NativeTerrainGroundCache): they composite over this pass.
  */
+
+import { loadTerrainTextureArray, TERRAIN_LAYERS } from './terrainTextures.js';
 
 export const TILE_W = 64;
 export const TILE_H = 32;
@@ -176,11 +182,18 @@ export const TERRAIN_WGSL = /* wgsl */ `
 struct Uniforms {
   cam: vec4<f32>,   // camX, camY, zoom, dpr
   view: vec4<f32>,  // viewW, viewH, time, eraIndex
-  mapi: vec4<f32>,  // mapW, mapH, winterBlend, unused
+  mapi: vec4<f32>,  // mapW, mapH, winterBlend, textured (0/1)
   grade: vec4<f32>, // gradeTint rgb, gradeMix
+  mean: array<vec4<f32>, 7>, // mean colour of each texture layer
 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var mapTex: texture_2d<f32>;
+@group(0) @binding(2) var groundSamp: sampler;
+@group(0) @binding(3) var groundTex: texture_2d_array<f32>; // 1x1 placeholder until loaded
+
+// layer order = TERRAIN_LAYERS (terrainTextures.js)
+const L_GRASS = 0; const L_MEADOW = 1; const L_FOREST = 2; const L_ROCK = 3; const L_SAND = 4;
+const L_SNOW = 5; const L_DIRT = 6;
 
 struct VsIn {
   @location(0) tp: vec2<f32>,   // tile-space corner position
@@ -248,12 +261,38 @@ fn landWet(p: vec2<f32>) -> f32 {
   return mix(mix(ga, gb, f.x), mix(gc, gd, f.x), f.y) / 255.0;
 }
 
+// Painted strokes of one layer relative to its mean colour (multiplies the procedural palette). Exactly ONE fetch
+// per pixel: the caller picks the layer and warps q with smooth noise so the repeat is not recognisable.
+// area = tile^2 covered by one device pixel. Kept free of branches (SwiftShader runs every arm of an if).
+fn strokes(layer: i32, q: vec2<f32>, area: f32) -> vec3<f32> {
+  // tiles per repeat and stroke strength, in L_* order
+  var SPAN = array<f32, 7>(1.15, 1.25, 1.3, 1.3, 1.3, 1.4, 1.3);
+  var AMOUNT = array<f32, 7>(1.35, 1.0, 1.1, 1.2, 1.0, 0.7, 1.0);
+  let span = SPAN[layer];
+  let lod = 0.5 * log2(max(area, 1e-8)) + log2(256.0 / span);
+  let t = textureSampleLevel(groundTex, groundSamp, q / span, layer, lod).rgb;
+  return max(vec3<f32>(0.0), vec3<f32>(1.0) + (t / u.mean[layer].rgb - vec3<f32>(1.0)) * AMOUNT[layer]);
+}
+
+// procedural palette per land biome id (0..9); grass/meadow share one noise-driven field
+fn biomeBase(id: i32, hue: f32, meadowBlend: f32) -> vec3<f32> {
+  let grass = mix(vec3<f32>(0.41, 0.54, 0.24), vec3<f32>(0.48, 0.60, 0.27), meadowBlend);
+  var BASE = array<vec3<f32>, 10>(
+    vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.33, 0.435, 0.205), vec3<f32>(0.52, 0.49, 0.44), vec3<f32>(0.78, 0.69, 0.46),
+    vec3<f32>(0.90, 0.93, 0.96), vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.58, 0.50, 0.28), vec3<f32>(0.54, 0.44, 0.30));
+  let forestDrift = select(vec3<f32>(0.0), vec3<f32>(0.06, 0.03, 0.01) * (hue - 0.5), id == 2);
+  return select(BASE[clamp(id, 0, 9)] + forestDrift, grass, id <= 1);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let zoomPx = u.cam.z * u.cam.w;             // device px per world px
   let ppt = 45.0 * zoomPx;                    // device px per tile unit
   let time = u.view.z;
   let p = in.tp;
+  let dx = dpdx(p); // taken here: derivatives must be in uniform control flow
+  let dy = dpdy(p);
+  let textured = u.mapi.w > 0.5;
   // octave fade: never evaluate detail finer than ~1.5 device px (no shimmer when zoomed out)
   let wGrain = clamp(ppt / 60.0 - 0.25, 0.0, 1.0);
   let wFine = clamp(ppt / 120.0 - 0.25, 0.0, 1.0);
@@ -272,6 +311,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   var rgb = vec3<f32>(0.40, 0.64, 0.26);
   var lit = 1.0;
   var waterPix = false;
+  var painted = false;
 
   if (id == 6 || id == 7) {
     waterPix = true;
@@ -320,18 +360,32 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
   } else {
     // Smooth continuous olive-sage meadow (no harsh per-tile grass/meadow checkerboard jump)
-    let meadowBlend = smoothstep(0.28, 0.76, vnoise(p * 0.24 + 3.7) * 0.65 + vnoise(p * 0.55 + 11.2) * 0.35);
-    let grassBase = mix(vec3<f32>(0.41, 0.54, 0.24), vec3<f32>(0.48, 0.60, 0.27), meadowBlend);
-    var base = grassBase;
-    if (id == 2) { base = mix(vec3<f32>(0.30, 0.42, 0.20), vec3<f32>(0.36, 0.45, 0.21), vnoise(p * 0.6)); }
-    else if (id == 3) { base = vec3<f32>(0.52, 0.49, 0.44); }
-    else if (id == 4) { base = vec3<f32>(0.78, 0.69, 0.46); }
-    else if (id == 5) { base = vec3<f32>(0.90, 0.93, 0.96); }
-    else if (id == 8) { base = vec3<f32>(0.58, 0.50, 0.28); }
-    else if (id == 9) { base = vec3<f32>(0.54, 0.44, 0.30); }
+    let mA = vnoise(p * 0.24 + 3.7);
+    let mB = vnoise(p * 0.55 + 11.2);
+    let hue = vnoise(p * 0.45);
+    let meadowBlend = smoothstep(0.28, 0.76, mA * 0.65 + mB * 0.35);
     // regional hue drift + soft organic variation
-    var c = mix(base * 0.90, base * 1.09, n1);
-    c = c + vec3<f32>(0.015, 0.012, -0.012) * (vnoise(p * 0.45) - 0.5) * 2.0;
+    var c = biomeBase(id, hue, meadowBlend);
+    painted = textured && id != 8; // farmland keeps its furrow shading
+    // cross-fade the palette into a different neighbouring biome across the (jittered) tile border
+    let bf = fract(p + vec2<f32>(0.5, 0.5) + jit * 0.42);
+    let near = min(bf, vec2<f32>(1.0) - bf);
+    let side = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), near.x < near.y);
+    let stp = vec2<i32>(side * sign(bf - vec2<f32>(0.5, 0.5)));
+    let other = i32(round(tex(tc + stp).x));
+    let fadeW = select(0.0, 0.5 * (1.0 - smoothstep(0.0, 0.12, min(near.x, near.y))), painted && other != 6 && other != 7 && other != 8);
+    c = mix(c, biomeBase(other, hue, meadowBlend), fadeW);
+    c = mix(c * 0.90, c * 1.09, n1) + vec3<f32>(0.015, 0.012, -0.012) * (hue - 0.5) * 2.0;
+    let rockMix = smoothstep(0.55, 1.15, slope) * select(1.0, 0.0, id == 5 || id == 8);
+    // ids 0..9 -> texture layer; meadow patches and steep faces only swap which strokes are fetched
+    var LAYER = array<i32, 10>(L_GRASS, L_GRASS, L_FOREST, L_ROCK, L_SAND, L_SNOW, L_GRASS, L_GRASS, L_GRASS, L_DIRT);
+    var layer = LAYER[clamp(id, 0, 9)];
+    layer = select(layer, L_MEADOW, id <= 1 && meadowBlend + (n1 - 0.5) * 0.25 > 0.55);
+    layer = select(layer, L_ROCK, rockMix > 0.5);
+    // smooth domain warp (reuses the noise above): each repeat of a texture lands differently
+    let wq = p + (vec2<f32>(mB, hue) - vec2<f32>(0.5, 0.5)) * 1.1;
+    let tone = strokes(layer, wq, abs(dx.x * dy.y - dx.y * dy.x));
+    c = c * select(vec3<f32>(1.0), tone, painted);
     // soil / blade grain (sharp at any zoom)
     c = c * (1.0 + (nG - 0.5) * 0.22 * wGrain);
     if (id <= 2) {
@@ -371,16 +425,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (id == 5) { c = c * (0.97 + nG * 0.05) + vec3<f32>(0.0, 0.01, 0.03) * (1.0 - n1); }
     // elevation / slope: steep faces turn to stratified rock, high ground cools
     let elev = floor(t.z / 32.0);
-    let rockMix = smoothstep(0.55, 1.15, slope) * select(1.0, 0.0, id == 5 || id == 8);
     let strata = 0.9 + 0.1 * sin((p.x + p.y) * 20.0 + (in.h * 3.0) + n1 * 3.0);
-    c = mix(c, vec3<f32>(0.50, 0.47, 0.42) * strata * (0.9 + nG * 0.2), rockMix);
+    let rockCol = vec3<f32>(0.50, 0.47, 0.42) * strata * (0.9 + nG * 0.2) * select(vec3<f32>(1.0), tone, painted && rockMix > 0.5);
+    c = mix(c, rockCol, rockMix);
     c = mix(c, vec3<f32>(dot(c, vec3<f32>(0.33, 0.33, 0.34))) * vec3<f32>(1.0, 1.02, 1.06), clamp(elev * 0.03, 0.0, 0.2));
     // shoreline: wet sand / pebble band
-    let wet = smoothstep(0.55, 0.95, landWet(p + jit * 0.25) + (n1 - 0.5) * 0.18);
-    let wetCol = mix(vec3<f32>(0.62, 0.55, 0.38), vec3<f32>(0.44, 0.40, 0.30), step(0.86, nG) * wFine);
+    let shore = landWet(p + jit * 0.25) + (n1 - 0.5) * 0.18;
+    let wet = smoothstep(0.55, 0.95, shore);
+    // stepped edge: pale golden dry sand outside (painted ground only), the damp tone at the waterline
+    let sandCol = select(vec3<f32>(0.62, 0.55, 0.38), vec3<f32>(0.80, 0.70, 0.45), painted && shore < 0.86);
+    let wetCol = mix(sandCol, vec3<f32>(0.44, 0.40, 0.30), step(0.86, nG) * wFine);
     c = mix(c, wetCol, wet * 0.9);
     // winter blend
-    c = mix(c, vec3<f32>(0.90, 0.94, 0.98) * (0.96 + nG * 0.05), clamp(u.mapi.z, 0.0, 1.0) * select(0.0, 0.85, id != 8));
+    let snowCol = vec3<f32>(0.90, 0.94, 0.98) * (0.96 + nG * 0.05);
+    c = mix(c, snowCol, clamp(u.mapi.z, 0.0, 1.0) * select(0.0, 0.85, id != 8));
     rgb = c;
     // directional hillshade; warm sun from the NW, same side the building sprites are lit from
     let nrm = normalize(vec3<f32>(-in.grad.x * 0.62, -in.grad.y * 0.62, 1.0));
@@ -435,12 +493,54 @@ export class TerrainGpuPass {
       fragment: { module, entryPoint: 'fs_main', targets: [{ format }] },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
     });
-    this.uniforms = new Float32Array(16);
-    this.uniformBuffer = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniforms = new Float32Array(16 + TERRAIN_LAYERS.length * 4).fill(1);
+    this.uniformBuffer = device.createBuffer({ size: this.uniforms.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.mapTex = null; this.vbuf = null; this.ibuf = null; this.bindGroup = null;
     this.W = 0; this.H = 0; this.indexCount = 0;
     this.uploads = 0;
     this._mesh = null; this._pack = null; this._ver = -1; this._frame = 0;
+
+    this.sampler = device.createSampler({
+      addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'nearest',
+    });
+    this.groundTex = device.createTexture({ size: [1, 1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+    /** true once the painted textures are bound; `texturesEnabled=false` forces the procedural ground. */
+    this.texturesReady = false;
+    this.texturesEnabled = true;
+    this.texturesError = null;
+    this.texturesPromise = this._loadTextures();
+  }
+
+  async _loadTextures() {
+    if (typeof document === 'undefined') return;
+    const device = this.device;
+    const alive = () => this.device === device;
+    try {
+      const loaded = await loadTerrainTextureArray(device, alive);
+      if (!loaded) return;
+      const { texture, means } = loaded;
+      if (!alive()) { texture.destroy(); return; }
+      means.forEach((m, i) => this.uniforms.set(m, 16 + i * 4));
+      this.groundTex.destroy();
+      this.groundTex = texture;
+      this.texturesReady = true;
+      if (this.mapTex) this._makeBindGroup();
+    } catch (e) {
+      this.texturesError = String(e?.message || e);
+      console.warn('[terrain] painted textures unavailable, keeping procedural ground:', this.texturesError);
+    }
+  }
+
+  _makeBindGroup() {
+    this.bindGroup = this.device.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.uniformBuffer } },
+        { binding: 1, resource: this.mapTex.createView() },
+        { binding: 2, resource: this.sampler },
+        { binding: 3, resource: this.groundTex.createView({ dimension: '2d-array' }) },
+      ],
+    });
   }
 
   /** Cheap whole-map terrain version: sum of chunk versions (no per-tile scan). */
@@ -479,13 +579,7 @@ export class TerrainGpuPass {
       this.vbuf = dev.createBuffer({ size: this._mesh.vertices.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
       this.ibuf = dev.createBuffer({ size: this._mesh.indices.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
       dev.queue.writeBuffer(this.ibuf, 0, this._mesh.indices);
-      this.bindGroup = dev.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.uniformBuffer } },
-          { binding: 1, resource: this.mapTex.createView() },
-        ],
-      });
+      this._makeBindGroup();
       this.W = W; this.H = H; this.indexCount = this._mesh.indexCount;
     }
     dev.queue.writeTexture({ texture: this.mapTex }, this._pack, { bytesPerRow: W * 4, rowsPerImage: H }, [W, H]);
@@ -500,7 +594,7 @@ export class TerrainGpuPass {
     const u = this.uniforms;
     u[0] = f.camX; u[1] = f.camY; u[2] = f.zoom; u[3] = f.dpr;
     u[4] = f.viewW; u[5] = f.viewH; u[6] = f.time || 0; u[7] = f.eraIndex || 0;
-    u[8] = this.W; u[9] = this.H; u[10] = f.winter || 0; u[11] = 0;
+    u[8] = this.W; u[9] = this.H; u[10] = f.winter || 0; u[11] = this.texturesReady && this.texturesEnabled ? 1 : 0;
     u[12] = f.gradeTint ? f.gradeTint[0] : 1; u[13] = f.gradeTint ? f.gradeTint[1] : 1; u[14] = f.gradeTint ? f.gradeTint[2] : 1;
     u[15] = f.gradeMix || 0;
     this.device.queue.writeBuffer(this.uniformBuffer, 0, u);
@@ -511,12 +605,13 @@ export class TerrainGpuPass {
     pass.drawIndexed(this.indexCount);
   }
 
-  markUnloading() { this.device = null; this.mapTex = null; this.vbuf = null; this.ibuf = null; this.uniformBuffer = null; this.bindGroup = null; }
+  markUnloading() { this.device = null; this.groundTex = null; this.mapTex = null; this.vbuf = null; this.ibuf = null; this.uniformBuffer = null; this.bindGroup = null; }
 
   dispose() {
     if (!this.device) return;
-    this.mapTex?.destroy?.(); this.vbuf?.destroy?.(); this.ibuf?.destroy?.(); this.uniformBuffer?.destroy?.();
-    this.mapTex = this.vbuf = this.ibuf = this.bindGroup = null;
+    this.mapTex?.destroy?.(); this.vbuf?.destroy?.(); this.ibuf?.destroy?.(); this.uniformBuffer?.destroy?.(); this.groundTex?.destroy?.();
+    this.mapTex = this.vbuf = this.ibuf = this.bindGroup = this.groundTex = null;
+    this.device = null; // cancels a pending texture load
   }
 }
 

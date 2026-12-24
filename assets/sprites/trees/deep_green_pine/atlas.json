@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "deep_green_pine",
+ "cell": {
+  "w": 120,
+  "h": 185
+ },
+ "pxPerTile": 201.09,
+ "image": "atlas.png",
+ "size": {
+  "w": 120,
+  "h": 185
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 120,
+   "h": 185,
+   "pivotInRect": {
+    "x": 62,
+    "y": 184
+   },
+   "heightPx": 185,
+   "clipped": false
+  }
+ ]
+}

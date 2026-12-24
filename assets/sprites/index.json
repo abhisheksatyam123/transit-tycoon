@@ -917,6 +917,426 @@
    "figurePx": 64,
    "gear": "embedded",
    "source": "sheet-direct"
+  },
+  "trees/ancient_oak_tree": {
+   "category": "trees",
+   "dir": "trees/ancient_oak_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 117849,
+   "pivot": {
+    "x": 163,
+    "y": 317
+   },
+   "cell": {
+    "w": 326,
+    "h": 321
+   },
+   "pxPerUnit": 348.91,
+   "worldSize": [
+    0.9343,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/tall_pine_conifer": {
+   "category": "trees",
+   "dir": "trees/tall_pine_conifer/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 62858,
+   "pivot": {
+    "x": 102,
+    "y": 320
+   },
+   "cell": {
+    "w": 196,
+    "h": 321
+   },
+   "pxPerUnit": 348.91,
+   "worldSize": [
+    0.5617,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/birch_tree": {
+   "category": "trees",
+   "dir": "trees/birch_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 69363,
+   "pivot": {
+    "x": 89,
+    "y": 311
+   },
+   "cell": {
+    "w": 184,
+    "h": 312
+   },
+   "pxPerUnit": 339.13,
+   "worldSize": [
+    0.5426,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/primeval_cycad_palm": {
+   "category": "trees",
+   "dir": "trees/primeval_cycad_palm/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 87427,
+   "pivot": {
+    "x": 125,
+    "y": 281
+   },
+   "cell": {
+    "w": 251,
+    "h": 282
+   },
+   "pxPerUnit": 306.52,
+   "worldSize": [
+    0.8189,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/dead_gnarled_tree": {
+   "category": "trees",
+   "dir": "trees/dead_gnarled_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 47828,
+   "pivot": {
+    "x": 109,
+    "y": 269
+   },
+   "cell": {
+    "w": 228,
+    "h": 288
+   },
+   "pxPerUnit": 313.04,
+   "worldSize": [
+    0.7283,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/lush_emerald_oak": {
+   "category": "trees",
+   "dir": "trees/lush_emerald_oak/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 48658,
+   "pivot": {
+    "x": 100,
+    "y": 178
+   },
+   "cell": {
+    "w": 199,
+    "h": 190
+   },
+   "pxPerUnit": 206.52,
+   "worldSize": [
+    0.9636,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/golden_autumn_oak": {
+   "category": "trees",
+   "dir": "trees/golden_autumn_oak/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 48101,
+   "pivot": {
+    "x": 101,
+    "y": 180
+   },
+   "cell": {
+    "w": 201,
+    "h": 185
+   },
+   "pxPerUnit": 201.09,
+   "worldSize": [
+    0.9996,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/crimson_red_maple": {
+   "category": "trees",
+   "dir": "trees/crimson_red_maple/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 53196,
+   "pivot": {
+    "x": 87,
+    "y": 180
+   },
+   "cell": {
+    "w": 177,
+    "h": 195
+   },
+   "pxPerUnit": 211.96,
+   "worldSize": [
+    0.8351,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/pink_cherry_blossom": {
+   "category": "trees",
+   "dir": "trees/pink_cherry_blossom/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 54946,
+   "pivot": {
+    "x": 94,
+    "y": 177
+   },
+   "cell": {
+    "w": 188,
+    "h": 196
+   },
+   "pxPerUnit": 213.04,
+   "worldSize": [
+    0.8825,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/deep_green_pine": {
+   "category": "trees",
+   "dir": "trees/deep_green_pine/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 26460,
+   "pivot": {
+    "x": 62,
+    "y": 184
+   },
+   "cell": {
+    "w": 120,
+    "h": 185
+   },
+   "pxPerUnit": 201.09,
+   "worldSize": [
+    0.5967,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/frosted_snow_pine": {
+   "category": "trees",
+   "dir": "trees/frosted_snow_pine/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 29354,
+   "pivot": {
+    "x": 60,
+    "y": 183
+   },
+   "cell": {
+    "w": 116,
+    "h": 184
+   },
+   "pxPerUnit": 200.0,
+   "worldSize": [
+    0.58,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/pale_silver_birch": {
+   "category": "trees",
+   "dir": "trees/pale_silver_birch/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 25282,
+   "pivot": {
+    "x": 53,
+    "y": 161
+   },
+   "cell": {
+    "w": 107,
+    "h": 162
+   },
+   "pxPerUnit": 176.09,
+   "worldSize": [
+    0.6076,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/drooping_willow": {
+   "category": "trees",
+   "dir": "trees/drooping_willow/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 36526,
+   "pivot": {
+    "x": 84,
+    "y": 156
+   },
+   "cell": {
+    "w": 159,
+    "h": 159
+   },
+   "pxPerUnit": 172.83,
+   "worldSize": [
+    0.92,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/tropical_palm": {
+   "category": "trees",
+   "dir": "trees/tropical_palm/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 39993,
+   "pivot": {
+    "x": 77,
+    "y": 166
+   },
+   "cell": {
+    "w": 160,
+    "h": 172
+   },
+   "pxPerUnit": 186.96,
+   "worldSize": [
+    0.8558,
+    0.92,
+    0
+   ],
+   "root": "trunk"
+  },
+  "trees/twisted_dead_tree": {
+   "category": "trees",
+   "dir": "trees/twisted_dead_tree/",
+   "era": null,
+   "kind": "static",
+   "clips": {
+    "static": 1
+   },
+   "dirs": [
+    "SW"
+   ],
+   "bytes": 22005,
+   "pivot": {
+    "x": 69,
+    "y": 157
+   },
+   "cell": {
+    "w": 144,
+    "h": 162
+   },
+   "pxPerUnit": 176.09,
+   "worldSize": [
+    0.8178,
+    0.92,
+    0
+   ],
+   "root": "trunk"
   }
  },
  "units": {

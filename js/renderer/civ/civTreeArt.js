@@ -7,8 +7,9 @@
  * dark root AO at the trunk base so nothing floats. Deterministic, no Math.random.
  */
 
-import { getStaticSprite, drawSpriteTree, staticSpriteHasEntry } from '../core/staticSprites.js';
-import '../../../assets/trees/catalog.js';
+import { getStaticSprite, drawSpriteTree } from '../core/staticSprites.js';
+import { onSpriteUnitsReady } from '../core/spriteAtlases.js';
+import { TREES } from '../../../assets/trees/catalog.js';
 
 const TAU = Math.PI * 2;
 const INK = '#2e1c0d';
@@ -45,6 +46,16 @@ const MAX_SPRITE_CACHE = 128;
 const cache = new Map();
 const metrics = { hits: 0, misses: 0, size: 0, directDraws: 0 };
 
+const LIVE_TREES = TREES.filter((t) => !t.legacy);
+const TREE_HEIGHT = new Map(LIVE_TREES.map((t) => [t.id, t.height]));
+/** Shrinks catalog heights so neighbouring crowns do not close into a wall. */
+const SPRITE_TREE_SCALE = 0.9;
+
+// Warm every live tree atlas as soon as the sprite index is in, so groves switch from painted art together.
+onSpriteUnitsReady(() => {
+  for (const t of LIVE_TREES) getStaticSprite('trees', t.id);
+});
+
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* Wind (render-only): subtle root-anchored sway from assets/trees/wind.js. No caches keyed by time: the sway is a   */
 /* draw-time shear of cached art (Canvas ctx.transform / GPU per-instance shear), never a re-raster.                  */
@@ -66,12 +77,6 @@ function instSeed(seed, idx) {
   return ((h ^ (h >>> 13)) >>> 0) || 1;
 }
 
-/**
- * Catalog model id for one tree of a grove (assets/trees/catalog.js treeModelId; same answer for Canvas and GPU).
- * oak/pine/birch groves pick variants of their own group. 'mixed' groves keep the procedural mixed-forest pair
- * (oak/pine/birch kinds) for most trees and use the catalog's 'mixed' group (palm, baobab, acacia, ...) for the
- * grove's first layout tree only, so every catalog model appears without turning temperate forests tropical.
- */
 function coarseHash(ix, iy, salt) {
   let h = (Math.imul(ix | 0, 374761393) ^ Math.imul(iy | 0, 668265263) ^ Math.imul(salt | 0, 1442695041)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
@@ -79,52 +84,55 @@ function coarseHash(ix, iy, salt) {
 }
 
 /**
- * Ecologically coherent catalog model id for one tree of a grove (shared by Canvas and GPU).
- * Dominates each stand with its primary species while clustering companion/accent trees in
- * natural sub-groves instead of mixing every biome model on the same tile.
+ * Catalog model id for one tree of a grove (assets/trees/catalog.js; same answer for Canvas and GPU).
+ * Each 6x6-tile patch has a dominant model of its family; broadleaf colour accents follow the season (accentModel),
+ * 'mixed' groves follow the tree's kind (oak/pine/birch) or go palm/cycad/willow on the shore, dead trees are rare,
+ * and the frosted pine appears only when season is 'winter'. Deterministic.
  */
-export function groveTreeModel(species, kind, seed, idx, tx = null, ty = null, shore = false) {
+export function groveTreeModel(species, kind, seed, idx, tx = null, ty = null, shore = false, season = 'summer') {
   const s = instSeed(seed, idx);
   const r = (s >>> 8) % 100;
   const hasPos = Number.isFinite(tx) && Number.isFinite(ty);
   const patchX = hasPos ? Math.floor(tx / 6) : ((seed >>> 16) & 15);
   const patchY = hasPos ? Math.floor(ty / 6) : ((seed >>> 20) & 15);
   const patchR = coarseHash(patchX, patchY, 71);
-  const subR = hasPos ? coarseHash(Math.floor(tx / 3), Math.floor(ty / 3), 131) : patchR;
 
-  if (species === 'pine') {
-    // Dominant pine stands with giant redwood clustered deep in select patches
-    if (subR > 0.78 && r < 45) return 'giant_redwood';
-    if (r < 6) return 'hollow_dry_tree';
-    return 'pine';
+  if (species === 'mixed' && shore) {
+    // Each shore patch leans to palm or willow, with cycads mixed in.
+    if (patchR < 0.55) return r < 62 ? 'tropical_palm' : r < 88 ? 'primeval_cycad_palm' : 'drooping_willow';
+    return r < 68 ? 'drooping_willow' : r < 86 ? 'tropical_palm' : 'primeval_cycad_palm';
   }
-  if (species === 'birch') {
-    // Sunlit birch groves with golden ginkgo forming cohesive warm accent pockets
-    if (subR > 0.72 && r < 68) return 'golden_ginkgo';
-    if (r < 5 && patchR > 0.65) return 'golden_ginkgo';
-    return 'birch';
+  const family = species === 'mixed' ? kind : species;
+  // Snags: about 1 tree in 80, none in birch stands.
+  if (family !== 'birch' && h01(s, 1900) < 0.012) return (s & 1) ? 'dead_gnarled_tree' : 'twisted_dead_tree';
+  const lead = (patchR < 0.5) === (r < 78);
+  if (family === 'pine') {
+    if (season === 'winter' && h01(s, 1901) < 0.75) return 'frosted_snow_pine';
+    return lead ? 'tall_pine_conifer' : 'deep_green_pine';
   }
-  if (species === 'mixed') {
-    if (shore) {
-      // Coastal damp grove: palm, tree fern, wild papaya (never pine or baobab)
-      if (patchR < 0.45) return r < 68 ? 'palm' : r < 90 ? 'fern_tree' : 'wild_papaya';
-      return r < 52 ? 'fern_tree' : r < 84 ? 'palm' : 'wild_fig';
-    }
-    if (patchR < 0.36) {
-      // Temperate oak-birch woodland edge
-      return r < 52 ? 'oak' : r < 88 ? 'birch' : 'wild_fig';
-    }
-    if (patchR < 0.72) {
-      // Temperate oak-pine transition ridge
-      return r < 54 ? 'oak' : r < 92 ? 'pine' : 'hollow_dry_tree';
-    }
-    // Sparse warm savanna pocket
-    return r < 58 ? 'savanna_acacia' : r < 86 ? 'baobab' : 'hollow_dry_tree';
+  if (family === 'birch') return lead ? 'birch_tree' : 'pale_silver_birch';
+  if (shore && h01(s, 1902) < 0.3) return 'drooping_willow';
+  const accent = accentModel(seed, idx, tx, ty, patchX, patchY, r, season);
+  return accent || (lead ? 'ancient_oak_tree' : 'lush_emerald_oak');
+}
+
+/**
+ * Colour accent for one broadleaf tree, or null. Autumn (golden/maple) and spring (cherry) get clustered 4x4-tile
+ * pockets. Summer has only lone trees: at most one per grove, on every other tile each way so two groves never touch.
+ */
+function accentModel(seed, idx, tx, ty, patchX, patchY, r, season) {
+  const hasPos = Number.isFinite(tx) && Number.isFinite(ty);
+  if (season === 'autumn' || season === 'spring') {
+    const ax = hasPos ? Math.floor(tx / 4) : patchX;
+    const ay = hasPos ? Math.floor(ty / 4) : patchY;
+    if (coarseHash(ax, ay, 131) <= 0.78 || r >= 65) return null;
+    if (season === 'spring') return 'pink_cherry_blossom';
+    return coarseHash(ax, ay, 197) < 0.55 ? 'golden_autumn_oak' : 'crimson_red_maple';
   }
-  // Oak woodland: predominantly oak with gentle wild fruit / fig pockets
-  if (subR > 0.76 && r < 52) return 'wild_fruit_tree';
-  if (subR < 0.22 && r < 46) return 'wild_fig';
-  return r < 86 ? 'oak' : r < 93 ? 'wild_fig' : 'wild_fruit_tree';
+  if (season !== 'summer' || (hasPos && ((tx | ty) & 1))) return null;
+  if (h01(seed, 1910) >= (hasPos ? 0.048 : 0.012) || idx !== (seed >>> 3) % 3) return null;
+  const c = h01(seed, 1911);
+  return c < 0.5 ? 'golden_autumn_oak' : c < 0.75 ? 'crimson_red_maple' : 'pink_cherry_blossom';
 }
 
 function h01(seed, salt) {
@@ -459,28 +467,46 @@ export function crownApexY(species, variant, stage, shore = false) {
 }
 
 /**
- * A4a: per-tree instances of a grove, same items, order and stage scaling as paintSprite/crownApexY.
+ * Sprite trees drawn for a grove: a fixed per-grove density (1-3 at full stage, fewer in pine stands) that drops as
+ * the grove is chopped. Drawing only: wood amounts and stages are untouched.
+ */
+function spriteTreeCount(species, groveSeed, stage) {
+  const d = h01(groveSeed, 1920);
+  const [one, two] = species === 'pine' ? [0.65, 0.97] : [0.45, 0.92];
+  const full = d < one ? 1 : d < two ? 2 : 3;
+  return Math.max(1, full - (3 - Math.min(3, stage)));
+}
+
+/**
+ * A4a: per-tree instances of a grove, in layout slots of paintSprite (back to front; a lower stage keeps a prefix).
  * Returns [{ x, y, h, kind, idx, model, frame, swaySeed }] in grove local px: x/y = trunk base, h = base-to-crown-apex
- * height (the art's current height), kind = procedural kind, idx = layout slot, model = catalog tree id
+ * height (the model's catalog height), kind = procedural kind, idx = layout slot, model = catalog tree id
  * (groveTreeModel), frame = SPRITE yaw variant (wraps over the baked frames), swaySeed = per-tree wind seed.
  * `groveSeed` (the grove's full uint32 seed) only feeds model/frame/wind choice; defaults to `variant`.
  */
-export function treeInstances(species, variant, stage, shore = false, groveSeed = variant, tx = null, ty = null) {
+export function treeInstances(species, variant, stage, shore = false, groveSeed = variant, tx = null, ty = null, season = 'summer') {
   if (!(stage > 0)) return [];
   const seed = variant * 7919 + 13;
   const gs = Number.isFinite(groveSeed) ? groveSeed >>> 0 : variant;
   const base = LAYOUTS[variant % LAYOUTS.length];
   const lay = shore ? base.map((t) => [t[0] * 0.7, t[1] * 0.8, t[2]]) : base;
   const items = lay.map((t, i) => ({ x: t[0], y: t[1], s: t[2], k: kindAt(species, seed, i), i })).sort((a, b) => a.y - b.y);
-  const n = stage === 3 ? 3 : stage === 2 ? 2 : 1;
+  // Some groves are young: one small tree, which opens real gaps in the middle of a forest.
+  const young = h01(gs, 1923) < 0.3;
+  const n = young ? 1 : spriteTreeCount(species, gs, stage);
+  const groveScale = young ? SPRITE_TREE_SCALE * 0.65 : SPRITE_TREE_SCALE;
+  // Loosen the tile grid so ground shows between groves: spread the slots and shift the whole grove a little.
+  const jx = shore ? 0 : (h01(gs, 1921) - 0.5) * 24;
+  const jy = shore ? 0 : (h01(gs, 1922) - 0.5) * 12;
   const out = [];
   for (let i = 0; i < n; i++) {
     const t = items[i];
-    const sizeVar = 0.88 + h01(gs, 600 + t.i * 17) * 0.22;
+    const sizeVar = 0.85 + h01(gs, 600 + t.i * 17) * 0.3;
     const sc = (stage === 1 ? t.s * 0.78 : stage === 2 && i === 1 ? t.s * 0.92 : t.s) * sizeVar;
+    const model = groveTreeModel(species, t.k, gs, t.i, tx, ty, shore, season);
     out.push({
-      x: t.x, y: t.y, h: t.y - crownTop(t.k, t.y, sc), kind: t.k, idx: t.i,
-      model: groveTreeModel(species, t.k, gs, t.i, tx, ty, shore), frame: variant + t.i, swaySeed: (gs + t.i * 7919) >>> 0,
+      x: t.x * 1.15 + jx, y: t.y * 1.1 + jy, h: TREE_HEIGHT.get(model) * sc * groveScale, kind: t.k, idx: t.i,
+      model, frame: variant + t.i, swaySeed: (gs + t.i * 7919) >>> 0,
     });
   }
   return out;
@@ -488,8 +514,8 @@ export function treeInstances(species, variant, stage, shore = false, groveSeed 
 
 /**
  * SPRITE sprites for every standing tree of a grove, or null unless ALL are ready (a grove never mixes SPRITE and painted
- * trees; it keeps the painted art until the last needed atlas has loaded). A missing catalog entry falls back to the
- * tree's base kind (oak/pine/birch) when the index has that one. Starts loads as a side effect (never blocks).
+ * trees; it keeps the painted art until the last needed atlas has loaded, or for good when one is missing). Starts loads
+ * as a side effect (never blocks).
  */
 export function groveSprites(insts) {
   if (!insts.length) return null;
@@ -497,8 +523,7 @@ export function groveSprites(insts) {
   let ready = true;
   for (let i = 0; i < insts.length; i++) {
     const t = insts[i];
-    const id = staticSpriteHasEntry('trees', t.model) ? t.model : t.kind;
-    const s = getStaticSprite('trees', id, t.frame);
+    const s = getStaticSprite('trees', t.model, t.frame);
     if (!s) { ready = false; continue; }
     (out || (out = []))[i] = s;
   }
@@ -655,8 +680,9 @@ export function groveLook(grove, opts = {}) {
     species, seed, variant: seed % 4, stage: normStage(grove),
     season: SEASON_SHIFT[opts.season] !== undefined ? opts.season : 'summer',
     mask, shore: mask !== 0, pull: (mask & (2 | 4 | 32)) !== 0,
-    tx: Number.isFinite(grove.tx) ? grove.tx : null,
-    ty: Number.isFinite(grove.ty) ? grove.ty : null,
+    // Materialised (being harvested) groves are resources carrying treeTileX/Y: same position, same trees.
+    tx: Number.isFinite(grove.tx) ? grove.tx : Number.isFinite(grove.treeTileX) ? grove.treeTileX : null,
+    ty: Number.isFinite(grove.ty) ? grove.ty : Number.isFinite(grove.treeTileY) ? grove.treeTileY : null,
   };
 }
 
@@ -709,7 +735,7 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
   }
   // SPRITE static trees (trees/<catalog id>) per grove instance over the painted ground layer (stumps/litter/shadow);
   // the painted grove stays until every needed atlas is ready.
-  const insts = stage > 0 ? treeInstances(species, variant, stage, shore, seed, tx, ty) : [];
+  const insts = stage > 0 ? treeInstances(species, variant, stage, shore, seed, tx, ty, season) : [];
   const spriteS = groveSprites(insts);
   if (spriteS) {
     const g = groveGroundSprite(look, zoom);
@@ -735,7 +761,8 @@ export function drawInteractiveTreeGrove(ctx, sx, sy, zoom, grove, opts = {}) {
   const amt = Number(grove.amount) || 0;
   if (max > 0 && stage > 0 && amt > 0 && (opts.hovered || opts.selected || opts.showBar)) {
     const p = Math.max(0, Math.min(1, amt / max));
-    const y = Math.round(crownApexY(species, variant, stage, shore)) - 13;
+    const apex = spriteS ? Math.min(...insts.map((t) => t.y - t.h)) : crownApexY(species, variant, stage, shore);
+    const y = Math.round(apex) - 13;
     ctx.fillStyle = 'rgba(38, 27, 16, 0.75)';
     ctx.fillRect(-15, y, 30, 4);
     ctx.fillStyle = '#c9a24a';

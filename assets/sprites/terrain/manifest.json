@@ -1,0 +1,116 @@
+{
+  "schema": "terrain-textures/1",
+  "size": 256,
+  "layers": [
+    {
+      "id": "grass",
+      "file": "grass.png",
+      "sheet": "0649",
+      "tile": "lush_green_grass",
+      "mean": [
+        116,
+        152,
+        53
+      ]
+    },
+    {
+      "id": "meadow",
+      "file": "meadow.png",
+      "sheet": "0649",
+      "tile": "wild_meadow_turf",
+      "mean": [
+        112,
+        140,
+        56
+      ]
+    },
+    {
+      "id": "forest",
+      "file": "forest.png",
+      "sheet": "0649",
+      "tile": "mossy_forest_floor",
+      "mean": [
+        89,
+        103,
+        45
+      ]
+    },
+    {
+      "id": "rock",
+      "file": "rock.png",
+      "sheet": "0649",
+      "tile": "stony_gravel_ground",
+      "mean": [
+        130,
+        127,
+        123
+      ]
+    },
+    {
+      "id": "sand",
+      "file": "sand.png",
+      "sheet": "2A4F",
+      "tile": "golden_beach_shoreline",
+      "mean": [
+        204,
+        178,
+        118
+      ]
+    },
+    {
+      "id": "snow",
+      "file": "snow.png",
+      "sheet": "2A4F",
+      "tile": "snow_covered_tundra",
+      "mean": [
+        208,
+        224,
+        231
+      ]
+    },
+    {
+      "id": "dirt",
+      "file": "dirt.png",
+      "sheet": "0649",
+      "tile": "packed_earth_dirt",
+      "mean": [
+        148,
+        114,
+        78
+      ]
+    },
+    {
+      "id": "camp",
+      "file": "camp.png",
+      "sheet": "0649",
+      "tile": "trampled_camp_ground",
+      "mean": [
+        154,
+        132,
+        88
+      ]
+    },
+    {
+      "id": "grass_patchy",
+      "file": "grass_patchy.png",
+      "sheet": "0649",
+      "tile": "patchy_grass_dirt",
+      "mean": [
+        124,
+        117,
+        63
+      ]
+    },
+    {
+      "id": "grass_dry",
+      "file": "grass_dry.png",
+      "sheet": "0649",
+      "tile": "dry_steppe_turf",
+      "mean": [
+        164,
+        150,
+        80
+      ]
+    }
+  ]
+}

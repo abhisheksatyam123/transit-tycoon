@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "frosted_snow_pine",
+ "cell": {
+  "w": 116,
+  "h": 184
+ },
+ "pxPerTile": 200.0,
+ "image": "atlas.png",
+ "size": {
+  "w": 116,
+  "h": 184
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 116,
+   "h": 184,
+   "pivotInRect": {
+    "x": 60,
+    "y": 183
+   },
+   "heightPx": 184,
+   "clipped": false
+  }
+ ]
+}

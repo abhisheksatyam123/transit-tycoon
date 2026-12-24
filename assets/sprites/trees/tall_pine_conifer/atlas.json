@@ -1,0 +1,41 @@
+{
+ "schema": "compact-atlas/1",
+ "kind": "static",
+ "mode": "variants",
+ "category": "trees",
+ "id": "tall_pine_conifer",
+ "cell": {
+  "w": 196,
+  "h": 321
+ },
+ "pxPerTile": 348.91,
+ "image": "atlas.png",
+ "size": {
+  "w": 196,
+  "h": 321
+ },
+ "dirs": [
+  "SW"
+ ],
+ "clips": {
+  "static": 1
+ },
+ "frames": [
+  {
+   "clip": "static",
+   "dir": "SW",
+   "frame": 0,
+   "rot": 0,
+   "x": 0,
+   "y": 0,
+   "w": 196,
+   "h": 321,
+   "pivotInRect": {
+    "x": 102,
+    "y": 320
+   },
+   "heightPx": 321,
+   "clipped": false
+  }
+ ]
+}

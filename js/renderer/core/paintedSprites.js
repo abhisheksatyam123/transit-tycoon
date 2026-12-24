@@ -28,6 +28,8 @@
  * }
  */
 
+import { packedEarthStamp } from './packedEarth.js';
+
 const MANIFEST_URL = 'assets/sprites/buildings/manifest.json';
 
 const state = {
@@ -195,24 +197,41 @@ export function getPaintedBuilding(typeId, eraIndex = 0) {
     if (cap !== undefined && Math.round(era) > cap) return null;
     const eraKey = String(Math.round(era));
     let src = entry.src;
+    let variantKey = null;
     if (isObject(entry.eras)) {
       // Never revert an upgraded building to its Stone Age base when this era has no variant.
       for (let idx = Math.min(7, Number(eraKey)); idx >= 0; idx--) {
         const candidate = entry.eras[idx];
-        if (typeof candidate === 'string' && candidate) { src = candidate; break; }
+        if (typeof candidate === 'string' && candidate) { src = candidate; variantKey = String(idx); break; }
       }
     }
     if (typeof src !== 'string' || src.length === 0) return null;
-    const img = state.buildingImages.get(`${typeId}|${src}`);
+    const img = state.buildingImages.get(typeId + '|' + src);
     if (!isImageReady(img)) return null;
+    // Optional per-era framing override (manifest `eraFraming`): a redrawn
+    // variant with a different canvas size centres/scales itself without
+    // changing the later-era images that share this type. Default is the
+    // entry's single anchorX/anchorY/scale.
+    const framing = variantKey !== null && isObject(entry.eraFraming) && isObject(entry.eraFraming[variantKey])
+      ? entry.eraFraming[variantKey]
+      : null;
+    const anchorX = framing && Number.isFinite(Number(framing.anchorX))
+      ? Number(framing.anchorX)
+      : finiteOr(Number(entry.anchorX), 0.5);
+    const anchorY = framing && Number.isFinite(Number(framing.anchorY))
+      ? Number(framing.anchorY)
+      : finiteOr(Number(entry.anchorY), 0.85);
+    const scale = framing && Number.isFinite(Number(framing.scale)) && Number(framing.scale) > 0
+      ? Number(framing.scale)
+      : (Number.isFinite(entry.scale) && entry.scale > 0 ? Number(entry.scale) : 1);
     return {
       img,
       src,
       typeId,
       eraIndex: era,
-      anchorX: finiteOr(Number(entry.anchorX), 0.5),
-      anchorY: finiteOr(Number(entry.anchorY), 0.85),
-      scale: Number.isFinite(entry.scale) && entry.scale > 0 ? Number(entry.scale) : 1,
+      anchorX,
+      anchorY,
+      scale,
     };
   } catch {
     return null;
@@ -525,10 +544,21 @@ export function drawPaintedGrounding(ctx, a = {}, sy, radiusOrW, zoom, eraIndex,
   ctx.save();
   ctx.translate(x, y + 3 * scale);
   // (a) courtyard / packed-earth apron, radially feathered to transparent
-  outline(restrained ? 0.94 : 1.12, restrained ? 0.035 : 0.07, 0, 0, rnd);
+  // iso squash for the circular gradients below
+  const yk = Math.min(1, Math.max(0.2, hh / hw));
+  const earth = era < 5 ? packedEarthStamp(hashSeed(String(seedRaw))) : null;
+  outline(restrained ? 0.94 : 1.12, restrained ? 0.035 : 0.07, 0, 0, rnd); // also advances rnd for the layers below
+  if (earth) {
+    // cached ragged patch of packed earth, laid into the iso plane of the footprint
+    const half = earth.width / 2, k = (restrained ? 1.1 : 1.45) * scale / half;
+    ctx.save();
+    ctx.transform(U * hw * k, U * hh * k, -V * hw * k, V * hh * k, 0, 0);
+    ctx.globalAlpha *= (restrained ? 0.3 : era >= 3 ? 0.6 : 0.75) * dim;
+    ctx.drawImage(earth, -half, -half);
+    ctx.restore();
+  } else {
   // Gradient is squashed to the iso aspect (hh/hw) so it reaches alpha 0 at the outline's short (vertical) axis too;
   // a circular gradient left a visible hard rectangular/diamond edge on wide footprints.
-  const yk = Math.min(1, Math.max(0.2, hh / hw));
   ctx.save();
   ctx.scale(1, yk);
   const g = ctx.createRadialGradient(0, 0, extent * 0.1, 0, 0, extent * 1.08);
@@ -539,6 +569,7 @@ export function drawPaintedGrounding(ctx, a = {}, sy, radiusOrW, zoom, eraIndex,
   ctx.fillStyle = g;
   ctx.fill();
   ctx.restore();
+  }
   // (b) directional SE cast shadow, shifted lower-right
   // W3: compact base-hugging contact shadow (was 0.2/0.34 + 0.95 extent: a giant oval floating below the front posts).
   const sdx = (U + V) * hw * scale * 0.04, sdy = (U + V) * hh * scale * 0.06;
